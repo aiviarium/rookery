@@ -29,6 +29,7 @@ jobs:
       go: ${{ steps.f.outputs.go }}
       platform: ${{ steps.f.outputs.platform }}
       integration: ${{ steps.f.outputs.integration }}
+      exthost: ${{ steps.f.outputs.exthost }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
@@ -50,10 +51,28 @@ jobs:
               - 'go.work'
               - 'go.work.sum'
               - '.github/workflows/go.yml'
+            exthost:
+              - 'sdk/**'
+              - 'host/**'
+              - 'platform/exthost/**'
+              - 'platform/plugins/**'
+              - 'platform/runtime/**'
+              - 'rookery/cmd/rookery/plugins_test.go'
+              - 'package.json'
+              - 'bun.lock'
+              - 'tsconfig.base.json'
+              - 'biome.json'
+              - 'Makefile'
+              - '.github/workflows/go.yml'
             integration:
               - 'rookery/cmd/**'
               - 'platform/api/**'
               - 'platform/facets/**'
+              - 'platform/runtime/**'
+              - 'platform/plugins/**'
+              - 'platform/exthost/**'
+              - 'host/**'
+              - 'sdk/**'
               - 'interfaces/**'
               - 'go.work'
               - 'go.work.sum'
@@ -133,4 +152,32 @@ jobs:
           sparrow-ref: ${{ env.SPARROW_REF }}
           cache: integration
           sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
+      # The fixture plugin on Postgres runs the real Bun host.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
       - run: make integration
+
+  # The plugin SDK and the extension host: biome, tsc and bun test, the
+  # embedded bundle against its sources, and the Go tests that run the
+  # real Bun host. It needs nothing from check, so it starts at once.
+  exthost:
+    needs: changes
+    if: needs.changes.outputs.exthost == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/go
+        with:
+          sparrow-ref: ${{ env.SPARROW_REF }}
+          cache: exthost
+          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: make bun-check
+      - run: make host-bundle-check
+      - run: make exthost-test
