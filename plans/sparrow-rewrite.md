@@ -312,7 +312,7 @@ Decided on 2026-11-29 from a review of what plugins do. Every plugin in the repo
 
 - One Sparrow node per machine, physical or virtual. Plugins never open nodes. A facet's name shows where it comes from: the machine's node, then the plugin.
 - Code over config. A plugin has one general manifest, and everything it contributes is typed code that the compiler and `rookery plugin check` verify. No hand-written JSON beyond the manifest.
-- Setup is local. A plugin's setup calls are ordinary API calls on its own machine and never travel through the hub. Whether an API is backed by Sparrow is an implementation detail. Sparrow gets nothing for plugins.
+- Setup is local. A plugin's setup calls are ordinary API calls on its own machine and never travel through the hub. Whether an API is backed by Sparrow is an implementation detail. Sparrow gets nothing plugin-specific.
 - Known before anything runs: who a plugin is, what it may do, and what it puts on a machine can be read without starting it.
 - Rookery sets the limit: a plugin never widens what it may do at runtime.
 - Everything a plugin creates (grants, jobs, records, webhooks) is tagged with it and removed with it on uninstall.
@@ -358,6 +358,14 @@ Decided on 2026-11-29 from a review of what plugins do. Every plugin in the repo
 - Fixed webhooks and schedules are in the definition, so they exist and queue jobs while the plugin is down. Ones that depend on data, such as one webhook per repository, are added at runtime (`rk.webhooks.add`) under the same permissions.
 - The platform's APIs (entities, documents, raw SQL, storage, events, settings, users, commands) are Rookery's own and take the same path: fixed parts in the definition, use through the SDK, access by permissions.
 - The extension host's per-plugin tokens enforce the permissions on every call.
+
+**Many facets.** Features as facets means one facet per applied feature per host; 100 hosts with 100 features each is 10,000 facets, and that must not make anything noticeably slower. Today's hub would: spike 5 measured 1 MB of schema and about 28 MiB per see-everything session at 901 facets, and every change recomposes every view. Almost all of those facets are copies of about 100 definitions, so Sparrow gets three generic hub changes, listed in section 14:
+
+1. delta refresh of only the viewers whose visible set changed;
+2. definitions sent and held once by hash, with each instance as its name and facet ID;
+3. shared decoded schemas and codecs for sessions with the same view.
+
+Spike 5 extended to 100 feature facets per node checks it. The plugin model doesn't ship before that check passes.
 
 **Removed from the manifest:** `provides` and all of `contributes`. **Closed gaps:** actions never reaching the host, and uninstall leaving grants behind.
 
