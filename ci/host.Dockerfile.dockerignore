@@ -1,3 +1,0 @@
-# The test host takes only its init.
-*
-!ci/host.sh
