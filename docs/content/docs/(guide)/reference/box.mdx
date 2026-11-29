@@ -8,12 +8,7 @@ icon: Box
 
 ```text
 box status                          who the host is and how it is doing
-box actions                         the actions you may run
-box run ACTION [NAME=VALUE...]      run one; its output here, its exit code as box's
 box exec -- COMMAND...              run a command to its end, within a minute
-box publish TOPIC TEXT [--keep]     send a message on the host's channel
-box listen [TOPIC]                  print messages as they come, one a line
-box services                        the services on the host, and whether each is up
 ```
 
 `rookery box …` does the same. `ROOKERY_SOCKET` points it at another socket.
@@ -24,20 +19,8 @@ rookeryd knows the caller from the socket's peer credentials. Only three account
 
 | Account | Level |
 | --- | --- |
-| root | `manage`: every action, and commands as any account |
-| The agent account | `use`: the actions the agent may run, commands as the agent |
+| root | `manage`: everything, and commands as any account |
+| The agent account | `use`: commands as the agent |
 | The operator account | `use` |
 
 Anyone else is refused.
-
-## Actions
-
-`box actions` lists the host's actions: the built-in `status`, `update` and `reboot`, and those in `/etc/rookery/actions.json`. `box run` runs one. Arguments go as `NAME=VALUE` and reach the script as `ROOKERY_ARG_NAME`.
-
-## The channel
-
-`box publish` sends a text message on a topic. `--keep` keeps it on disk as the topic's last message, for listeners that come later. `box listen` prints each message as `TOPIC FROM TEXT`, only those whose topic starts with `TOPIC` when one is given. Callers outside the host use the same channel through the host's facet.
-
-## Services
-
-`box services` lists each service declared in `/etc/rookery/services.json` with its facet, whether its program is connected, and its description. See [Services on a host](/docs/extend/services).

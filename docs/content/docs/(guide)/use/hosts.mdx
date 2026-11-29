@@ -110,17 +110,14 @@ rookery unit restart dev-1 docker
 rookery logs dev-1 --unit rookeryd -n 100 --follow
 ```
 
-## Actions
-
-Actions are named scripts a host offers, such as `status`, `update` and `reboot`, plus those in `/etc/rookery/actions.json`.
+## Updates and reboots
 
 ```bash
-rookery action list dev-1
-rookery run dev-1 status
-rookery run dev-1 update --privileged
+rookery host update dev-1
+rookery host reboot dev-1
 ```
 
-An action that the agent may run has level `use`. Others, such as `update` and `reboot`, have level `manage`, and need `--privileged` and a grant of `manage` on the host. Arguments go as `NAME=VALUE` and reach the script as `ROOKERY_ARG_NAME`.
+`host update` upgrades the host's packages with apt, as root, and shows the output. It runs as a session on the host, so it goes on if you stop watching. `host reboot` refuses while sessions run, unless you give `--force`. Both need `manage` on the host.
 
 ## On the host itself
 

@@ -17,16 +17,16 @@ dummy = {
  'host invite': ['x'], 'host add': ['x', 'y'], 'host status': ['x'], 'apply': ['x'], 'host apply': ['x'],
  'profile show': ['x'], 'profile set': ['x'], 'provisioner show': ['x'], 'provisioner set': ['x'],
  'machine delete': ['x'], 'machine logs': ['x'], 'machine seed': ['x'], 'plugin install': ['x', 'y'],
- 'plugin uninstall': ['x'], 'plugin source add': ['git', 'x'], 'run': ['x', 'y'], 'exec': ['x'],
+ 'plugin uninstall': ['x'], 'plugin source add': ['git', 'x'], 'host update': ['x'], 'host reboot': ['x'], 'exec': ['x'],
  'session': ['list', 'x'], 'file': ['put', 'x'], 'logs': ['x'],
 }
 groups = [
  ('Signing in', ['login', 'logout']),
- ('Hosts', ['host list', 'host invite', 'host add', 'host join', 'host status']),
+ ('Hosts', ['host list', 'host invite', 'host add', 'host join', 'host status', 'host update', 'host reboot']),
  ('Profiles and applying', ['apply', 'host apply', 'rollout', 'profile show', 'profile set', 'profile features', 'job watch']),
  ('Provisioners and machines', [c[0] for c in cmds if c[0].startswith('provisioner') or c[0].startswith('machine')]),
  ('Plugins and webhooks', [c[0] for c in cmds if c[0].startswith('plugin') or c[0].startswith('webhook')]),
- ('On a host, through the hub', ['action list', 'run', 'exec', 'session', 'file', 'unit', 'logs']),
+ ('On a host, through the hub', ['exec', 'session', 'file', 'unit', 'logs']),
  ('The mesh', [c[0] for c in cmds if c[0].startswith('mesh')]),
  ('Installer media', [c[0] for c in cmds if c[0].startswith('media')]),
  ('The server', ['server install', 'server firewall', 'server status', 'server doctor']),
@@ -34,7 +34,7 @@ groups = [
  ('Other', ['version']),
 ]
 extra = {
- 'box': 'rookery box status\nrookery box actions\nrookery box run ACTION [NAME=VALUE...]\nrookery box exec -- COMMAND...\nrookery box publish TOPIC TEXT [--keep]\nrookery box listen [TOPIC]\nrookery box services',
+ 'box': 'rookery box status\nrookery box exec -- COMMAND...',
  'unit': 'rookery unit list HOST\nrookery unit show HOST UNIT\nrookery unit start|stop|restart|reload|enable|disable HOST UNIT',
  'file': 'rookery file put HOST LOCAL REMOTE [--overwrite]\nrookery file get HOST REMOTE LOCAL\nrookery file ls HOST PATH\nrookery file rm HOST PATH [--recursive]',
  'session': 'rookery session list HOST\nrookery session open HOST [--terminal] [--as ACCOUNT] [--title T] [COMMAND...]\nrookery session attach HOST ID [--read-only]\nrookery session screen HOST ID [--ansi]\nrookery session write HOST ID [TEXT|-]\nrookery session output HOST ID\nrookery session close HOST ID',
@@ -45,7 +45,7 @@ seen = set(x for _, l in groups for x in l)
 missing = [c for c in info if c not in seen]
 assert not missing, missing
 def flags(name):
-    if name in ('box', 'hub', 'serve', 'mesh daemon', 'version', 'logout', 'media installer prepare', 'media installer stage', 'media enrol', 'server firewall', 'server doctor', 'unit', 'machine exec', 'machine start', 'machine stop', 'action list', 'job watch', 'provisioner check', 'provisioner remove', 'plugin enable', 'plugin disable', 'plugin source accept', 'plugin source remove', 'plugin source check', 'webhook list', 'webhook secret', 'profile features'):
+    if name in ('box', 'hub', 'serve', 'mesh daemon', 'version', 'logout', 'media installer prepare', 'media installer stage', 'media enrol', 'server firewall', 'server doctor', 'unit', 'machine exec', 'machine start', 'machine stop', 'job watch', 'provisioner check', 'provisioner remove', 'plugin enable', 'plugin disable', 'plugin source accept', 'plugin source remove', 'plugin source check', 'webhook list', 'webhook secret', 'profile features'):
         pass
     args = name.split() + dummy.get(name, []) + ['--help']
     try:

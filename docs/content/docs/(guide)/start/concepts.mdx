@@ -16,7 +16,7 @@ Every part of Rookery is a node or a client of one Sparrow hub. The hub routes e
                                                         │ mesh
                                 ┌───────────────────────┴─────────────────────┐
                                 │ a host: Nebula, rookeryd (node host.<id>)   │
-                                │         box and services on its socket      │
+                                │         box on its socket                   │
                                 └─────────────────────────────────────────────┘
 ```
 
@@ -40,7 +40,7 @@ All of them are the one `rookery` program, run as different commands by their ow
 
 - **Control**, such as applying a profile or making a machine, goes from you to the hub to `rookery serve`. Rookery then calls the host through the hub.
 - **Data paths**, such as terminals, files and logs, go from you through the hub to the host directly. A restart of `rookery serve` doesn't end a terminal.
-- **Programs on a host** talk to rookeryd over its Unix socket. They never reach the hub themselves. rookeryd publishes a host's services to the hub as facets of their own.
+- **Programs on a host** talk to rookeryd over its Unix socket. They never reach the hub themselves.
 
 ## Words used in these docs
 

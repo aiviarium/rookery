@@ -112,6 +112,26 @@ rookery host status HOST [--json]
 | --- | --- |
 | `--json` | print JSON |
 
+### `rookery host update`
+
+Upgrade a host's packages and show the output.
+
+```text
+rookery host update HOST
+```
+
+### `rookery host reboot`
+
+Reboot a host.
+
+```text
+rookery host reboot HOST [--force]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--force` | reboot although sessions run |
+
 ## Profiles and applying
 
 ### `rookery apply`
@@ -502,26 +522,6 @@ rookery webhook secret PLUGIN NAME < SECRET
 ```
 
 ## On a host, through the hub
-
-### `rookery action list`
-
-A host's actions.
-
-```text
-rookery action list HOST
-```
-
-### `rookery run`
-
-Run an action on a host and show its output.
-
-```text
-rookery run HOST ACTION [NAME=VALUE...]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--privileged` | run an action whose level is manage (Actions.runPrivileged) |
 
 ### `rookery exec`
 
@@ -916,12 +916,7 @@ On a host: reach rookeryd over its socket.
 
 ```text
 rookery box status
-rookery box actions
-rookery box run ACTION [NAME=VALUE...]
 rookery box exec -- COMMAND...
-rookery box publish TOPIC TEXT [--keep]
-rookery box listen [TOPIC]
-rookery box services
 ```
 
 ## Other

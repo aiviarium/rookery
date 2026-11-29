@@ -23,13 +23,12 @@ icon: CircleOff
 
 - **No public web edge.** A browser gets to the hub only through the Sparrow desktop app on a machine on the mesh.
 - **No command prints the web root key**, or a link for the desktop app with it. The desktop app needs that key to trust the console.
-- **No `rookery secret` command.** Hosts can hold secrets and registry logins, but the CLI has no command to set them.
 - **No `rookery host remove`** for a host that no provisioner made. `rookery machine delete` removes a machine and its host.
 - **No detach key** in `rookery session attach`. End the `rookery` process, and the session keeps running.
 
 ## Plugins
 
-- **The features' `actions` in `plugin.json` are not installed** on the host. rookeryd reads its actions from `/etc/rookery/actions.json` and its services from `services.json`, and a feature's tasks have to write both.
+- **The features' `actions` in `plugin.json` are not installed** on the host. A host has only its built-in operations, `rookery host update` and `rookery host reboot`.
 - **Provisioners only for Incus and Docker.** A node serves provisioner facets for the engines built into Rookery. Another engine needs a node of its own, `ext.<id>`.
 - **Uninstalling a plugin keeps its grants.**
 - **With several Rookery servers**, a plugin's host and client halves run only on the server that installed it.

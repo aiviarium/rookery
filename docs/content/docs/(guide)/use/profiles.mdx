@@ -64,7 +64,7 @@ An apply is a job. Rookery builds a bundle for this one apply. It has the role a
 
 The server doesn't use SSH for this, and your machine doesn't need Ansible. The role checks the host first. It needs Ubuntu 24.04 or later, on amd64 or arm64.
 
-At the end the role writes `/etc/rookery/applied.json` on the host. It records the revision, the bundle's SHA-256, the type and the features, and on a node the provisioners its features offer. `rookery host status` shows it. A run that fails leaves the record of the apply before.
+rookeryd keeps a record of each apply in `/var/lib/rookeryd/record.json`: the revision, the bundle's SHA-256 and whether it succeeded. An apply that succeeds also records the type and the features, and on a node the provisioners its features offer, which the role reports at its end. `rookery host status` shows it. A run that fails keeps the type and features of the one before.
 
 A feature's argument `NAME` becomes the Ansible variable `rookery_<plugin>_<name>`, and a setting becomes `rookery_<setting in snake case>`.
 

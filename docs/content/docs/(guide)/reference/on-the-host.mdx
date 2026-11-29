@@ -37,18 +37,12 @@ icon: FolderTree
 | --- | --- |
 | `/usr/local/bin/rookery` | The program |
 | `/usr/local/bin/box` | A link to it, as [`box`](/docs/reference/box) |
-| `/etc/rookery/host.json` | The host's id, name and type, and the hub's address and pin |
+| `/etc/rookery/host.json` | The host's id and name, and the hub's address and pin |
 | `/etc/rookery/host.credential` | The link credential rookeryd dials in with |
-| `/etc/rookery/rookeryd.json` | rookeryd's settings, below |
-| `/etc/rookery/actions.json` | The host's actions, besides the built-in ones |
-| `/etc/rookery/services.json` | The services programs on the host may publish ([Services](/docs/extend/services)) |
-| `/etc/rookery/applied.json` | The last apply's revision, bundle, type, features and offers |
 | `/etc/rookery/guides/` | The guides of the applied features, for agents |
 | `/etc/rookery/mesh/` | The host's Nebula profile, CAs, certificate and key |
-| `/var/lib/rookeryd/` | rookeryd's state. It has the channel's kept messages and the secrets it was given. Each apply runs in a folder under `apply/` |
-| `/run/rookeryd/rookeryd.sock` | rookeryd's socket, for `box` and services |
-| `~agent/.config/rookery/secrets.env` | Secrets given to the host, as environment variables for the agent |
-| `~agent/.npmrc`, `~agent/.docker/config.json`, `~agent/.config/pip/pip.conf` | Registry logins given to the host, in a part rookeryd manages |
+| `/var/lib/rookeryd/` | rookeryd's own state. `record.json` has the agent's and the operator's accounts, the last apply, and the type, features and offers of the last one that succeeded. Each apply runs in a folder under `apply/` |
+| `/run/rookeryd/rookeryd.sock` | rookeryd's socket, for `box` |
 
 | Unit | Runs |
 | --- | --- |
@@ -58,19 +52,9 @@ icon: FolderTree
 
 The mesh's names, such as `hub.mesh.internal`, are in `/etc/hosts`.
 
-## rookeryd.json
+## Accounts and files
 
-Every key is optional.
-
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `agent` | `agent` | The account methods at level `use` act as |
-| `operator` | | The account people log in as over SSH |
-| `roots` | The agent's home | The folders the file methods may use |
-| `readOnly` | | Roots that may only be read |
-| `workspaces` | | Where git checkouts go, inside a root |
-| `units` | Every unit | The units `rookery unit list` shows |
-| `agentEnv` | `/usr/local/bin/agent-env` | A wrapper for programs run as the agent, used when it exists |
+Methods at level `use` act as the agent account, `agent` until a workstation's apply names another, or the account `rookery host add` logged in as. A workstation's apply also names the operator, the account people log in as. The file methods reach the agent's home. Programs run as the agent go through `/usr/local/bin/agent-env` when it exists.
 
 ## On a workstation
 
