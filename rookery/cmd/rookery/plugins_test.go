@@ -120,10 +120,11 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	if _, err := e.p.Users().Seen(ctx, "user:ada"); err != nil {
 		t.Fatal(err)
 	}
+	nodes := &wiring.Nodes{}
 	e.rt, err = prt.New(ctx, prt.Options{
 		Platform: e.p,
 		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
-			return wiring.PlatformFacets(e.p, ps, log, caller)
+			return wiring.PipeFacets(e.p, ps, log, caller, nodes)
 		},
 		Parts: parts,
 		Alter: func(ctx context.Context, plugin string, a exthost.Alter) error {
@@ -154,7 +155,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		Version: "test",
 		Log:     log,
 	}
-	e.srv = serve.New(wiring.ServeOptions(o, ps))
+	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o, ps)))
 	sctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {

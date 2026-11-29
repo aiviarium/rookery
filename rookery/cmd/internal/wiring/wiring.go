@@ -6,6 +6,8 @@ package wiring
 import (
 	"context"
 	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -14,6 +16,7 @@ import (
 	"github.com/aiviarium/rookery/platform/facets"
 	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -37,4 +40,51 @@ func PlatformFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
 		d = parts.Deps(d)
 	}
 	return facets.Build(d)
+}
+
+// PipeFacets are the facets on the extension host's pipe: the platform's,
+// and the read-only part of rookery.hosts, whose hosts' states nodes
+// gives.
+func PipeFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
+	caller func(context.Context, *session.ServerCall) api.Actor, nodes facet.NodeStates) ([]*node.Facet, error) {
+	fs, err := PlatformFacets(p, parts, log, caller)
+	if err != nil {
+		return nil, err
+	}
+	hv, err := hosts.BuildView(facet.Deps{Platform: p, Log: log, Caller: caller, Nodes: nodes}, facets.PluginMay)
+	if err != nil {
+		return nil, err
+	}
+	return append(fs, hv), nil
+}
+
+// Nodes are the hub's node states once serve has built node rookery's
+// facets, which carry them; none before.
+type Nodes struct {
+	mu sync.Mutex
+	n  facet.NodeStates
+}
+
+// Node implements facet.NodeStates.
+func (n *Nodes) Node(id string) (string, time.Time, bool) {
+	n.mu.Lock()
+	s := n.n
+	n.mu.Unlock()
+	if s == nil {
+		return "", time.Time{}, false
+	}
+	return s.Node(id)
+}
+
+// Capture returns o with its PlatformFacets recording the node states
+// serve passes them.
+func (n *Nodes) Capture(o serve.Options) serve.Options {
+	pf := o.PlatformFacets
+	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
+		n.mu.Lock()
+		n.n = d.Nodes
+		n.mu.Unlock()
+		return pf(d)
+	}
+	return o
 }

@@ -77,8 +77,10 @@ type Daemon struct {
 	t      *sval.Types
 	manage map[uint64]bool // method IDs that need manage
 
-	mu       sync.Mutex
-	hub      *node.Node
+	mu  sync.Mutex
+	hub *node.Node
+	// relinks asks the link for a new session alongside the current one.
+	relinks  chan string
 	started  time.Time
 	sessions *sessions
 	mesh     *meshState
@@ -123,6 +125,7 @@ func New(o Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.apl.rec = rec
+	d.relinks = make(chan string, 1)
 	d.sessions = newSessions(d)
 	d.mesh = newMeshState(d)
 	return d, nil
@@ -207,8 +210,45 @@ func (d *Daemon) link(ctx context.Context, n *node.Node) error {
 	return nil
 }
 
-// connect dials the hub once and holds the session until it ends.
+// relink asks for a new hub session. The hub routes calls to it once it
+// is up and sends the old one away, so calls in flight finish on the old
+// one and new calls wait for the new one.
+func (d *Daemon) relink(why string) {
+	select {
+	case d.relinks <- why:
+	default:
+	}
+}
+
+// connect dials the hub and holds the session until it ends, dialing a
+// new one alongside when relink asks.
 func (d *Daemon) connect(ctx context.Context, n *node.Node) error {
+	if err := d.dial(ctx, n); err != nil {
+		return err
+	}
+	d.log.Info("linked to the hub", "node", d.Node())
+	for {
+		wctx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- n.Wait(wctx) }()
+		select {
+		case err := <-done:
+			cancel()
+			return err
+		case why := <-d.relinks:
+			cancel()
+			<-done
+			if err := d.dial(ctx, n); err != nil {
+				d.log.Warn("cannot dial a new hub session; keeping the one there is", "why", why, "err", err)
+				continue
+			}
+			d.log.Info("linked to the hub on a new session", "why", why)
+		}
+	}
+}
+
+// dial makes one hub session for n.
+func (d *Daemon) dial(ctx context.Context, n *node.Node) error {
 	dctx, cancel := context.WithTimeout(ctx, DialTimeout)
 	defer cancel()
 	var conn transport.Conn
@@ -231,8 +271,7 @@ func (d *Daemon) connect(ctx context.Context, n *node.Node) error {
 		_ = conn.Close(status.Unavailable, "handshake failed")
 		return fmt.Errorf("the hub refused the link: %w", err)
 	}
-	d.log.Info("linked to the hub", "node", d.Node())
-	return n.Wait(ctx)
+	return nil
 }
 
 // caller is who a call acts for.

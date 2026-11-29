@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -323,4 +325,121 @@ func tag(t *sval.Types, typ, variant string) uint64 {
 		}
 	}
 	panic(typ + "." + variant)
+}
+
+// relinkHost is a host's rookeryd as far as a pushed configuration's
+// confirm goes: it takes Mesh.confirm only over a session made after
+// Mesh.configure, and, if back is set, dials in again after a change.
+type relinkHost struct {
+	e    *testenv.Env
+	id   string
+	cred []byte
+	back bool
+
+	mu         sync.Mutex
+	configured *session.Session
+	pending    uint64
+	confirmed  []uint64
+}
+
+func (h *relinkHost) dial(t *testing.T) error {
+	f, err := conform.Bind(interfaces.Host, h.id, map[string]session.Handler{
+		"Mesh.configure": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+			in, err := call.Input()
+			if err != nil {
+				return nil, err
+			}
+			c, err := sval.New(conform.Facet(interfaces.Host, h.id)).Fields("MeshConfig", in)
+			if err != nil {
+				return nil, err
+			}
+			h.mu.Lock()
+			h.configured, h.pending = call.Session(), sval.Uint(c, "revision")
+			h.mu.Unlock()
+			if h.back {
+				go func() { _ = h.dial(t) }()
+			}
+			return nil, nil
+		}),
+		"Mesh.confirm": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+			in, _ := call.Input()
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if h.pending != in.(uint64) {
+				return nil, &session.Error{Code: status.NotFound, Message: "nothing waits"}
+			}
+			if call.Session() == h.configured {
+				return nil, &session.Error{Code: status.Unavailable, Message: "confirm over a new session"}
+			}
+			h.confirmed = append(h.confirmed, h.pending)
+			h.pending = 0
+			return nil, nil
+		}),
+	})
+	if err != nil {
+		t.Error(err)
+		return err
+	}
+	_, err = h.e.DialIn(h.id, h.cred, f)
+	return err
+}
+
+func (h *relinkHost) done() []uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]uint64(nil), h.confirmed...)
+}
+
+// TestConfirmAfterTheHostIsBack: Rookery confirms a host's new mesh
+// configuration only once the host is back on a new session; a host that
+// does not come back is left to revert.
+func TestConfirmAfterTheHostIsBack(t *testing.T) {
+	e := testenv.New(t)
+	online, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, []netip.Prefix{meshtest.Network}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offline, err := pki.NewCA("rookery-offline", nebcfg.OfflineGroups, []netip.Prefix{meshtest.Network}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No Nebula runs: only the CAs and the lighthouse's address are used.
+	m := &meshtest.Mesh{T: t, Online: online, Offline: offline, LighthouseListen: "127.0.0.1:4242"}
+	o := e.ServeOptions()
+	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: make([]byte, 32)})
+	window := o.Mesh.ConfirmWithin
+	e.Serve(o, true)
+
+	host := func(name string, back bool) *relinkHost {
+		h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: name, Type: api.HostManaged})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := authority.HostNode(h.ID)
+		l, err := hubctl.EnsureLink(e.Ctx, o.Platform, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &relinkHost{e: e, id: id, cred: l.Credential, back: back}
+	}
+	back, gone := host("back", true), host("gone", false)
+	for _, h := range []*relinkHost{back, gone} {
+		e.Eventually("the host dials in", func() bool { return h.dial(t) == nil })
+	}
+	e.Eventually("the host that came back is confirmed", func() bool { return len(back.done()) > 0 })
+
+	gone.mu.Lock()
+	configured := gone.configured != nil
+	gone.mu.Unlock()
+	if !configured {
+		e.Eventually("the other host is configured", func() bool {
+			gone.mu.Lock()
+			defer gone.mu.Unlock()
+			return gone.configured != nil
+		})
+	}
+	time.Sleep(window + window/2)
+	if c := gone.done(); len(c) != 0 {
+		t.Fatalf("a host that never came back was confirmed: %v", c)
+	}
 }
