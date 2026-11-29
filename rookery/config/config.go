@@ -118,6 +118,11 @@ type Client struct {
 	Socket string `json:"socket,omitempty"`
 	// RedirectPort is the loopback port of the sign-in redirect.
 	RedirectPort int `json:"redirectPort,omitempty"`
+	// Mesh is this machine's mesh directory (`rookery mesh join`). The
+	// CLI runs Nebula in user space from it to reach the hub, unless
+	// SystemMesh says the system's Nebula (rookery-mesh) carries it.
+	Mesh       string `json:"mesh,omitempty"`
+	SystemMesh bool   `json:"systemMesh,omitempty"`
 }
 
 // Read reads a JSON file into v, refusing unknown fields.

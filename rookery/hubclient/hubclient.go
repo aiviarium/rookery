@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,11 +22,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quic-go/quic-go"
+
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/transport/websocket"
+	"github.com/aiviarium/sparrow/go/transport/webtransport"
 	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/wire"
 
@@ -37,9 +42,21 @@ import (
 // Timeout bounds every request and the handshake.
 const Timeout = 15 * time.Second
 
+// Net is a network the hub and the identity provider are reached over
+// instead of the system's: the mesh in user space (package meshnet).
+type Net interface {
+	DialContext(ctx context.Context, network, addr string) (net.Conn, error)
+	DialQUIC(ctx context.Context, addr string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error)
+}
+
+// TryTimeout bounds the WebTransport try before the WebSocket one.
+const TryTimeout = 5 * time.Second
+
 // Hub is one hub as the CLI reaches it.
 type Hub struct {
 	Config config.Client
+	// Net, if set, carries every connection (the mesh in user space).
+	Net Net
 	// Tokens is where tokens are cached.
 	Tokens *oidc.Cache
 	// Out is where sign-in tells the person what to do.
@@ -64,7 +81,15 @@ func (h *Hub) hubHTTP() (*http.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the hub's pin %q: %w", h.Config.Pin, err)
 	}
-	return &http.Client{Timeout: Timeout, Transport: &http.Transport{TLSClientConfig: tlspin.Config(pin), TLSHandshakeTimeout: 10 * time.Second}}, nil
+	return &http.Client{Timeout: Timeout, Transport: h.transport(tlspin.Config(pin))}, nil
+}
+
+func (h *Hub) transport(tc *tls.Config) *http.Transport {
+	t := &http.Transport{TLSClientConfig: tc, TLSHandshakeTimeout: 10 * time.Second}
+	if h.Net != nil {
+		t.DialContext = h.Net.DialContext
+	}
+	return t
 }
 
 func (h *Hub) providerHTTP() (*http.Client, error) {
@@ -83,8 +108,11 @@ func (h *Hub) providerHTTP() (*http.Client, error) {
 		}
 		tc.RootCAs = pool
 	}
-	return &http.Client{Timeout: Timeout, Transport: &http.Transport{TLSClientConfig: tc, TLSHandshakeTimeout: 10 * time.Second}}, nil
+	return &http.Client{Timeout: Timeout, Transport: h.transport(tc)}, nil
 }
+
+// HTTP is a client for the identity provider (its CA trusted), over Net.
+func (h *Hub) HTTP() (*http.Client, error) { return h.providerHTTP() }
 
 // Auth is what GET /sparrow/auth says.
 func (h *Hub) Auth(ctx context.Context) (*web.AuthDiscovery, error) {
@@ -188,6 +216,38 @@ func (h *Hub) AccessToken(ctx context.Context) (string, error) {
 	return t.AccessToken, nil
 }
 
+// Dial opens a connection to the hub at base (https://host:port):
+// WebTransport first, then WebSocket, over n if it is set.
+func Dial(ctx context.Context, base string, pin []byte, n Net) (transport.Conn, error) {
+	u, err := url.Parse(base)
+	if err != nil {
+		return nil, err
+	}
+	wt := "https://" + u.Host + "/sparrow/wt"
+	o := &webtransport.DialOptions{TLSConfig: tlspin.Config(pin)}
+	if n != nil {
+		o.DialAddr = n.DialQUIC
+	}
+	tctx, cancel := context.WithTimeout(ctx, TryTimeout)
+	conn, wtErr := webtransport.Dial(tctx, wt, o)
+	cancel()
+	if wtErr == nil {
+		return conn, nil
+	}
+	ws := "wss://" + u.Host + "/sparrow/ws"
+	t := &http.Transport{TLSClientConfig: tlspin.Config(pin), TLSHandshakeTimeout: 10 * time.Second}
+	if n != nil {
+		t.DialContext = n.DialContext
+	}
+	// The WebSocket library takes its deadline from ctx and refuses a
+	// client with a Timeout of its own.
+	wsc, err := websocket.Dial(ctx, ws, &websocket.DialOptions{HTTPClient: &http.Client{Transport: t}})
+	if err != nil {
+		return nil, fmt.Errorf("cannot open a session at %s (%v) or %s: %w", wt, wtErr, ws, err)
+	}
+	return wsc, nil
+}
+
 // Connect opens a session at the hub as the signed-in person.
 func (h *Hub) Connect(ctx context.Context) (*node.Node, error) {
 	tok, err := h.AccessToken(ctx)
@@ -211,17 +271,13 @@ func (h *Hub) Connect(ctx context.Context) (*node.Node, error) {
 	}
 	// Dial where the hub was reached, which a client knows works, rather
 	// than the endpoint it advertises.
-	u, err := url.Parse(h.Config.Hub)
+	pin, err := tlspin.Parse(h.Config.Pin)
 	if err != nil {
 		return nil, err
 	}
-	ws := "wss://" + u.Host + "/sparrow/ws"
-	// The WebSocket library takes its deadline from ctx and refuses a
-	// client with a Timeout of its own.
-	wsc := &http.Client{Transport: hc.Transport}
-	conn, err := websocket.Dial(ctx, ws, &websocket.DialOptions{HTTPClient: wsc})
+	conn, err := Dial(ctx, h.Config.Hub, pin, h.Net)
 	if err != nil {
-		return nil, fmt.Errorf("cannot open a session at %s: %w", ws, err)
+		return nil, err
 	}
 	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, cr.Ticket)}})
 	if err := n.Connect(ctx, conn, false); err != nil {

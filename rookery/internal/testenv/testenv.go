@@ -6,9 +6,14 @@ package testenv
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -20,10 +25,14 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/transport/mem"
+	"github.com/aiviarium/sparrow/go/transport/webtransport"
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/tlspin"
+	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -215,4 +224,54 @@ func (e *Env) Eventually(what string, cond func() bool) {
 func Sees(n *node.Node, facet string) bool {
 	s := n.Session()
 	return s != nil && s.PeerFacet(facet) != nil
+}
+
+// ServeOver serves the hub with a self-signed certificate on a TCP
+// listener (WebSocket) and a UDP socket (WebTransport), such as the mesh's
+// in user space, and returns the certificate's pin.
+func (e *Env) ServeOver(ln net.Listener, pc net.PacketConn, names ...string) []byte {
+	e.T.Helper()
+	cert, _, err := webtransport.SelfSigned(names...)
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	tc := &tls.Config{Certificates: []tls.Certificate{cert}}
+	srv := webtransport.NewServer(webtransport.ServerOptions{TLSConfig: tc})
+	mux := http.NewServeMux()
+	mux.Handle("/sparrow/wt", e.Hub.WebTransportHandler(srv))
+	srv.WT.H3.Handler = mux
+	go func() { _ = srv.Serve(pc) }()
+	wmux := http.NewServeMux()
+	wmux.Handle("/sparrow/ws", e.Hub.WebSocketHandler(nil))
+	hs := &http.Server{Handler: wmux, ReadHeaderTimeout: 5 * time.Second, TLSConfig: tc.Clone()}
+	go func() { _ = hs.ServeTLS(ln, "", "") }()
+	e.T.Cleanup(func() { _ = srv.Close(); _ = hs.Close() })
+	return tlspin.Of(leaf)
+}
+
+// MeshOptions run rookery serve's mesh on m's CAs, with short intervals.
+func (e *Env) MeshOptions(m *meshtest.Mesh, hub authority.HubAccess) *serve.MeshOptions {
+	e.T.Helper()
+	dir := e.T.TempDir()
+	write := func(name string, b []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			e.T.Fatal(err)
+		}
+		return p
+	}
+	return &serve.MeshOptions{
+		Config: authority.Config{Network: meshtest.Network, Lighthouses: m.Lighthouses(), HubPort: meshtest.HubPort,
+			Hub:         func() (authority.HubAccess, error) { return hub, nil },
+			TLSCA:       []byte("tls-ca"),
+			Identity:    &authority.Identity{Issuer: "https://id.mesh.internal", ClientID: "cli"},
+			RetireAfter: 10 * time.Millisecond,
+			Import: authority.ImportFiles{OnlineCert: write("online.crt", m.Online.CertPEM()), OnlineKey: write("online.key", m.Online.KeyPEM()),
+				OfflineCert: write("offline.crt", m.Offline.CertPEM())}},
+		BlocklistFile: filepath.Join(dir, "blocklist"), Poll: 50 * time.Millisecond, ConfirmWithin: 2 * time.Second,
+	}
 }
