@@ -7,7 +7,6 @@ package platformfake
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -20,15 +19,13 @@ import (
 
 // Backend is the shared state, like one database.
 type Backend struct {
-	mu       sync.Mutex
-	hosts    map[[16]byte]api.Host
-	secrets  map[[2]string][]byte
-	settings map[string][]byte
-	links    map[string]api.HubLink
-	grants   map[[2]string]string
-	leader   *lease
-	subs     map[chan struct{}]struct{}
-	mesh     *meshState
+	mu     sync.Mutex
+	hosts  map[[16]byte]api.Host
+	links  map[string]api.HubLink
+	grants map[[2]string]string
+	leader *lease
+	subs   map[chan struct{}]struct{}
+	mesh   *meshState
 	// Facilities hold jobs, topics, people and the rest, shared by the
 	// handles like the hosts; tests may tune its JobOptions.
 	Facilities *apitest.FakeBackend
@@ -38,8 +35,7 @@ type Backend struct {
 
 // New returns an empty backend.
 func New() *Backend {
-	return &Backend{hosts: map[[16]byte]api.Host{}, secrets: map[[2]string][]byte{}, settings: map[string][]byte{},
-		links: map[string]api.HubLink{}, grants: map[[2]string]string{}, subs: map[chan struct{}]struct{}{},
+	return &Backend{hosts: map[[16]byte]api.Host{}, links: map[string]api.HubLink{}, grants: map[[2]string]string{}, subs: map[chan struct{}]struct{}{},
 		Facilities: apitest.NewFake()}
 }
 
@@ -53,8 +49,6 @@ type Platform struct {
 }
 
 func (p *Platform) Hosts() api.Hosts       { return hosts{p.b} }
-func (p *Platform) Secrets() api.Secrets   { return secrets{p.b} }
-func (p *Platform) Settings() api.Settings { return settings{p.b} }
 func (p *Platform) HubLinks() api.HubLinks { return links{p.b} }
 func (p *Platform) Grants() api.Grants     { return grants{p.b} }
 func (p *Platform) Leader() api.Leader     { return leader{p.b} }
@@ -280,112 +274,6 @@ func uuidV7() [16]byte {
 	u[6] = u[6]&0x0f | 0x70
 	u[8] = u[8]&0x3f | 0x80
 	return u
-}
-
-// ---- secrets
-
-type secrets struct{ b *Backend }
-
-func (x secrets) Put(_ context.Context, scope, name string, v []byte) error {
-	unlock, err := x.b.lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if scope == "" || name == "" {
-		return fmt.Errorf("a secret needs a scope and a name: %w", api.ErrInvalid)
-	}
-	x.b.secrets[[2]string{scope, name}] = append([]byte{}, v...)
-	return nil
-}
-
-func (x secrets) Get(_ context.Context, scope, name string) ([]byte, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	v, ok := x.b.secrets[[2]string{scope, name}]
-	if !ok {
-		return nil, fmt.Errorf("secret %s/%s: %w", scope, name, api.ErrNotFound)
-	}
-	return append([]byte{}, v...), nil
-}
-
-func (x secrets) Delete(_ context.Context, scope, name string) error {
-	unlock, err := x.b.lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	k := [2]string{scope, name}
-	if _, ok := x.b.secrets[k]; !ok {
-		return fmt.Errorf("secret %s/%s: %w", scope, name, api.ErrNotFound)
-	}
-	delete(x.b.secrets, k)
-	return nil
-}
-
-func (x secrets) List(_ context.Context, scope string) ([]string, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	out := []string{}
-	for k := range x.b.secrets {
-		if k[0] == scope {
-			out = append(out, k[1])
-		}
-	}
-	sort.Strings(out)
-	return out, nil
-}
-
-// ---- settings
-
-type settings struct{ b *Backend }
-
-func (x settings) Get(_ context.Context, key string) ([]byte, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	v, ok := x.b.settings[key]
-	if !ok {
-		return nil, fmt.Errorf("setting %s: %w", key, api.ErrNotFound)
-	}
-	return append([]byte{}, v...), nil
-}
-
-func (x settings) Set(_ context.Context, key string, v []byte) error {
-	unlock, err := x.b.lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if key == "" || !json.Valid(v) {
-		return fmt.Errorf("a setting is a key and a JSON value: %w", api.ErrInvalid)
-	}
-	x.b.settings[key] = append([]byte{}, v...)
-	return nil
-}
-
-func (x settings) Delete(_ context.Context, key string) error {
-	unlock, err := x.b.lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if _, ok := x.b.settings[key]; !ok {
-		return fmt.Errorf("setting %s: %w", key, api.ErrNotFound)
-	}
-	delete(x.b.settings, key)
-	return nil
-}
-
-func (x settings) List(_ context.Context, prefix string) (map[string][]byte, error) {
-	x.b.mu.Lock()
-	defer x.b.mu.Unlock()
-	out := map[string][]byte{}
-	for k, v := range x.b.settings {
-		if strings.HasPrefix(k, prefix) {
-			out[k] = append([]byte{}, v...)
-		}
-	}
-	return out, nil
 }
 
 // ---- hub links

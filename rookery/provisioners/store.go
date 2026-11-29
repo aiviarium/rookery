@@ -4,15 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/machine"
 )
 
@@ -20,7 +18,7 @@ import (
 const Namespace = "rookery.provisioners"
 
 // Record is a registered provisioner. Its secrets are in the platform's
-// secrets, scope provisioner:<hex>.
+// secrets, namespace provisioner:<hex>.
 type Record struct {
 	ID       [16]byte       `json:"id"`
 	Name     string         `json:"name"`
@@ -82,51 +80,30 @@ func ProvisionerURI(id [16]byte) string { return "provisioner://" + hex.EncodeTo
 // ResourceURI is a resource's name for grants.
 func ResourceURI(id [16]byte) string { return "resource://" + hex.EncodeToString(id[:]) }
 
-// SecretScope is where a provisioner's secrets are.
-func SecretScope(id [16]byte) string { return "provisioner:" + hex.EncodeToString(id[:]) }
+// SecretNamespace is where a provisioner's secrets are.
+func SecretNamespace(id [16]byte) string { return "provisioner:" + hex.EncodeToString(id[:]) }
 
-func skey(k string) api.StorageKey {
-	return api.StorageKey{Namespace: Namespace, Scope: api.StorageGlobal, Key: k}
+// SecretKey names one of a provisioner's secrets.
+func SecretKey(id [16]byte, name string) api.SecretKey {
+	return api.SecretKey{Namespace: SecretNamespace(id), Name: name}
+}
+
+func (s Store) records() stored.Records {
+	return stored.Records{Storage: s.P.Storage(), Namespace: Namespace}
 }
 
 func (s Store) get(ctx context.Context, k string, v any) (bool, error) {
-	e, err := s.P.Storage().Get(ctx, skey(k))
-	if err != nil || e == nil {
-		return false, err
-	}
-	m, _ := e.Value.(map[string]any)
-	txt, _ := m["json"].(string)
-	return true, json.Unmarshal([]byte(txt), v)
+	e, err := s.records().Get(ctx, k, v)
+	return e != nil, err
 }
 
-func (s Store) put(ctx context.Context, k string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
+func (s Store) secretNames(ctx context.Context, id [16]byte) ([]string, error) {
+	infos, err := s.P.Secrets().List(ctx, api.SecretQuery{Namespace: SecretNamespace(id), Owners: []string{""}})
+	names := make([]string, len(infos))
+	for i, in := range infos {
+		names[i] = in.Key.Name
 	}
-	_, err = s.P.Storage().Set(ctx, skey(k), api.Values{"json": string(b)}, nil)
-	return err
-}
-
-func (s Store) list(ctx context.Context, prefix string, each func(v []byte) error) error {
-	after := ""
-	for {
-		es, next, err := s.P.Storage().List(ctx, api.StorageList{Namespace: Namespace, Scope: api.StorageGlobal, Prefix: prefix, After: after, Limit: 1000})
-		if err != nil {
-			return err
-		}
-		for _, e := range es {
-			m, _ := e.Value.(map[string]any)
-			txt, _ := m["json"].(string)
-			if err := each([]byte(txt)); err != nil {
-				return err
-			}
-		}
-		if next == "" {
-			return nil
-		}
-		after = next
-	}
+	return names, err
 }
 
 // Get is one provisioner; api.ErrNotFound when it is not registered.
@@ -136,22 +113,20 @@ func (s Store) Get(ctx context.Context, id [16]byte) (Record, error) {
 	if err == nil && !ok {
 		err = api.ErrNotFound
 	}
-	r.Settings = Numbers(r.Settings)
+	if r.Settings == nil {
+		r.Settings = map[string]any{}
+	}
 	return r, err
 }
 
 // List is every provisioner, by name.
 func (s Store) List(ctx context.Context) ([]Record, error) {
-	var out []Record
-	err := s.list(ctx, "p/", func(b []byte) error {
-		var r Record
-		if err := json.Unmarshal(b, &r); err != nil {
-			return err
+	out, err := stored.List[Record](ctx, s.records(), "p/")
+	for i := range out {
+		if out[i].Settings == nil {
+			out[i].Settings = map[string]any{}
 		}
-		r.Settings = Numbers(r.Settings)
-		out = append(out, r)
-		return nil
-	})
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, err
 }
@@ -175,22 +150,21 @@ func (s Store) Put(ctx context.Context, r Record) error {
 	if r.Settings == nil {
 		r.Settings = map[string]any{}
 	}
-	return s.put(ctx, "p/"+hex.EncodeToString(r.ID[:]), r)
+	return s.records().Put(ctx, "p/"+hex.EncodeToString(r.ID[:]), r, nil)
 }
 
 // Delete forgets a provisioner with its secrets.
 func (s Store) Delete(ctx context.Context, id [16]byte) error {
-	names, err := s.P.Secrets().List(ctx, SecretScope(id))
+	names, err := s.secretNames(ctx, id)
 	if err != nil {
 		return err
 	}
 	for _, n := range names {
-		if err := s.P.Secrets().Delete(ctx, SecretScope(id), n); err != nil && !errors.Is(err, api.ErrNotFound) {
+		if _, err := s.P.Secrets().Delete(ctx, SecretKey(id, n)); err != nil {
 			return err
 		}
 	}
-	_, err = s.P.Storage().Delete(ctx, skey("p/"+hex.EncodeToString(id[:])), nil)
-	return err
+	return s.records().Delete(ctx, "p/"+hex.EncodeToString(id[:]))
 }
 
 // Config is what a provisioner's calls carry: its settings and secrets.
@@ -199,12 +173,12 @@ func (s Store) Config(ctx context.Context, r Record) (machine.Config, error) {
 	for k, v := range r.Settings {
 		c.Settings[k] = v
 	}
-	names, err := s.P.Secrets().List(ctx, SecretScope(r.ID))
+	names, err := s.secretNames(ctx, r.ID)
 	if err != nil {
 		return c, err
 	}
 	for _, n := range names {
-		v, err := s.P.Secrets().Get(ctx, SecretScope(r.ID), n)
+		v, err := s.P.Secrets().Get(ctx, SecretKey(r.ID, n))
 		if err != nil {
 			return c, fmt.Errorf("secret %s of %s: %w", n, r.Name, err)
 		}
@@ -215,7 +189,7 @@ func (s Store) Config(ctx context.Context, r Record) (machine.Config, error) {
 
 // SecretNames are the names of a provisioner's secrets that have values.
 func (s Store) SecretNames(ctx context.Context, id [16]byte) (map[string]bool, error) {
-	names, err := s.P.Secrets().List(ctx, SecretScope(id))
+	names, err := s.secretNames(ctx, id)
 	out := map[string]bool{}
 	for _, n := range names {
 		out[n] = true
@@ -230,22 +204,20 @@ func (s Store) GetResource(ctx context.Context, id [16]byte) (Resource, error) {
 	if err == nil && !ok {
 		err = api.ErrNotFound
 	}
-	r.Arguments = Numbers(r.Arguments)
+	if r.Arguments == nil {
+		r.Arguments = map[string]any{}
+	}
 	return r, err
 }
 
 // Resources is every resource, by name.
 func (s Store) Resources(ctx context.Context) ([]Resource, error) {
-	var out []Resource
-	err := s.list(ctx, "r/", func(b []byte) error {
-		var r Resource
-		if err := json.Unmarshal(b, &r); err != nil {
-			return err
+	out, err := stored.List[Resource](ctx, s.records(), "r/")
+	for i := range out {
+		if out[i].Arguments == nil {
+			out[i].Arguments = map[string]any{}
 		}
-		r.Arguments = Numbers(r.Arguments)
-		out = append(out, r)
-		return nil
-	})
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Name != out[j].Name {
 			return out[i].Name < out[j].Name
@@ -260,13 +232,12 @@ func (s Store) PutResource(ctx context.Context, r Resource) error {
 	if r.Arguments == nil {
 		r.Arguments = map[string]any{}
 	}
-	return s.put(ctx, "r/"+hex.EncodeToString(r.ID[:]), r)
+	return s.records().Put(ctx, "r/"+hex.EncodeToString(r.ID[:]), r, nil)
 }
 
 // DeleteResource forgets a resource.
 func (s Store) DeleteResource(ctx context.Context, id [16]byte) error {
-	_, err := s.P.Storage().Delete(ctx, skey("r/"+hex.EncodeToString(id[:])), nil)
-	return err
+	return s.records().Delete(ctx, "r/"+hex.EncodeToString(id[:]))
 }
 
 // Held counts the resources of each provisioner.
@@ -277,34 +248,6 @@ func (s Store) Held(ctx context.Context) (map[[16]byte]int, error) {
 		out[r.Provisioner]++
 	}
 	return out, err
-}
-
-// Numbers turns the whole numbers JSON decoded as floats back into
-// int64, as the values came in.
-func Numbers(m map[string]any) map[string]any {
-	if m == nil {
-		return map[string]any{}
-	}
-	for k, v := range m {
-		m[k] = number(v)
-	}
-	return m
-}
-
-func number(v any) any {
-	switch x := v.(type) {
-	case float64:
-		if x == math.Trunc(x) && math.Abs(x) < 1<<53 {
-			return int64(x)
-		}
-	case []any:
-		for i := range x {
-			x[i] = number(x[i])
-		}
-	case map[string]any:
-		return Numbers(x)
-	}
-	return v
 }
 
 // NewID is a new UUIDv7.

@@ -130,11 +130,13 @@ These are Rookery's product platform and stay, built and tested. What changes is
 - **Standby takeover, in order:** take the lock; write what lives in local files from the database and blob store (plugin folders, the extension host's state); then dial in as `node:rookery` and start the job worker, which first fails the attempts the old leader left running; then resume the loops (hub watch, mesh pushes, host status). Leader and standby share the blob store. Writing plugin folders is not built (section 18).
 - **One attempt per apply.** Applies, roll-outs and provisioning run with one attempt. An attempt a stopped leader left running fails as `job.interrupted` and is not rerun by itself; a person decides. Other kinds retry with a doubling wait unless the error is permanent.
 - **Record grants with inheritance.** `view`, `use` and `manage` on any resource, inherited through parents (up to 16 levels). The hub gates the facet; the platform checks the record against the call's acting principal.
-- **Sealing with a key id.** AES-256-GCM under a key in a file outside the database: `/var/lib/rookery/secrets/seal.key`, made by the install and named by the server config's `secretKeyFile`. Each value names its key by a short id, so a rekey can tell old from new, and binds its table, scope and name as associated data, so a value copied to another row does not open.
+- **Sealing with a key id.** AES-256-GCM under a key in a file outside the database: `/var/lib/rookery/secrets/seal.key`, made by the install and named by the server config's `secretKeyFile`. Each value names its key by a short id, so a rekey can tell old from new, and binds its row (a secret's namespace, owner and name; a rename seals it again) as associated data, so a value copied to another row does not open.
 
-### Storage (open)
+### Storage and secrets
 
-`api.Settings` folds into `Storage` under namespace `rookery`. One sealed secrets table serves `rookery.secrets` and the platform's secrets. Stored values are structured, not JSON strings, and the float-to-int `Normalize` hack goes.
+Rookery's own values live in `Storage` like anyone's: the mesh's CA certificates are `mesh.cas` in namespace `rookery`; profiles, plugin sources and provisioners have namespaces `rookery.profiles`, `rookery.plugins` and `rookery.provisioners`. Stored values are structured (integers, floats, times, bytes, UUIDs, lists and maps, as Sparrow values are), never JSON text: `rookery/internal/stored` keeps a Go record as a map by its fields' JSON names, each field with its type, so a profile's arguments read back as they were written.
+
+`api.Secrets` is one facility and one sealed table, `rookery.secrets`, keyed by namespace, owner (`""` for the namespace's own, a person's principal for theirs) and name. The facet `rookery.secrets` serves it with its access rules; Rookery's own secrets (the online CA's key `mesh.online-ca-key`, resource bindings) are in namespace `rookery`, provisioners' in `provisioner:<hex>`. The facet refuses namespace `rookery` to every caller, administrators included; Rookery's code reads those secrets through `api.Secrets` alone.
 
 ## 6. Nebula
 
@@ -448,7 +450,6 @@ Decided 2026-11-29. Sparrow's many-facets work comes first, since the plugin mod
 | Provisioners on Sparrow, `prov.<plugin>.<type>`, no registry, `rookery.machines` | 11 |
 | `Host.update`; built-in `Actions` go; rookeryd's own state; host services, `Secrets`, `Registries`, `Channel`, `Host.screenshot` go | 8 |
 | `Hosts.remove`, `update`, `watch`; dead `rookery.hosts@1` methods go; the handler check | 4, 8 |
-| Settings into `Storage`, one secrets table, structured values | 5 |
 | One `server.json` | 15 |
 | One module list, one `serve.Options` constructor, one `api.Actor`, one `sval`, one dialer, `hubctl.BuiltinGrants`, host status as a loop | 4 |
 | CLI addressing, one `K=V` parser, `--json` from the schema | 14, 15 |
