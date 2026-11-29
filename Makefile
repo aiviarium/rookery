@@ -1,7 +1,7 @@
-# The Go code: rookery/ (the domain, the CLI, cmd/), platform/ and
-# interfaces/, in one workspace (go.work). Every CI job of
-# .github/workflows/go.yml is one target here, and runs the same way on a
-# laptop. The Rust tree has its own commands; see AGENTS.md.
+# Rookery: rookery/ (the domain, the CLI, cmd/), platform/ and interfaces/
+# in one Go workspace (go.work), with sdk/, host/ and web/ in TypeScript.
+# Every job of .github/workflows/ci.yml is one target here, and runs the
+# same way on a laptop.
 
 GO        ?= go
 GOFLAGS   ?=
@@ -29,7 +29,7 @@ PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-image apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-dev \
-	media-iso boot-test
+	media-iso boot-test cross dist sh-check vale
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -54,6 +54,10 @@ help:
 	@echo "web-dev        a hub with fakes and a fake host serving the desktop page, to try the console in a browser"
 	@echo "media-iso      download Ubuntu Server's ISO for the boot test, checked against SHA256SUMS"
 	@echo "boot-test      the installer media in QEMU: USB and ISO install unattended and enrol (needs KVM)"
+	@echo "cross          build the CLI for macOS and Windows, as a check"
+	@echo "dist           the release's files in $(DIST): rookery for each system and SHA256SUMS"
+	@echo "sh-check       the shell syntax of install.sh and the recipes"
+	@echo "vale           Vale on the docs and the plugins' guides"
 
 go-check: build vet fmt-check lint test gen-check
 
@@ -205,3 +209,31 @@ media-iso:
 
 boot-test:
 	ROOKERY_BOOT_CACHE=$${ROOKERY_BOOT_CACHE:-$(BOOT_CACHE)} $(GO) test -tags boot -timeout $(BOOT_TIMEOUT) -count=1 -v -run TestBoot ./rookery/media/boottest/
+
+# The release (.github/workflows/release.yml): one static binary for each
+# system, which embeds the extension host's bundle, the console's module,
+# the Ansible role and the built-in plugins, named as install.sh and
+# install.ps1 fetch them, and SHA256SUMS. VERSION is a tag without its v.
+DIST    ?= dist
+VERSION ?= $(shell git describe --tags --match 'v*' 2>/dev/null | sed 's/^v//')
+RELEASE_TARGETS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
+LDFLAGS = -s -w -X main.version=$(or $(VERSION),0.0.0-dev+$(shell git rev-parse --short HEAD))
+
+dist:
+	@mkdir -p $(DIST)
+	@for t in $(RELEASE_TARGETS); do os=$${t%/*}; arch=$${t#*/}; ext=; [ $$os = windows ] && ext=.exe; \
+	  echo "rookery-$$os-$$arch$$ext"; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/rookery-$$os-$$arch$$ext ./rookery/cmd/rookery || exit 1; done
+	cd $(DIST) && sha256sum rookery-* > SHA256SUMS
+
+cross:
+	@for t in darwin/amd64 darwin/arm64 windows/amd64; do \
+	  CGO_ENABLED=0 GOOS=$${t%/*} GOARCH=$${t#*/} $(GO) build -o /dev/null ./rookery/cmd/rookery || exit 1; done
+
+sh-check:
+	sh -n install.sh
+	bash -n recipes/rescue-install/install.sh
+	@if command -v shellcheck >/dev/null; then shellcheck install.sh recipes/rescue-install/install.sh; fi
+
+vale:
+	vale --output=line --minAlertLevel=warning docs/AGENTS.md docs/content/docs plugins/rookery/*/rookery/guide.md

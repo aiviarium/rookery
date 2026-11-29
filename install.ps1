@@ -1,15 +1,17 @@
-# Installs rookery for this user on Windows: the released program, checked
-# against its SHA-256, into %LOCALAPPDATA%\Programs\rookery (or
-# ROOKERY_INSTALL_DIR). On Windows rookery uses the hosts of a rookery serve elsewhere.
+# Installs the rookery CLI on Windows: the release's rookery-windows-amd64.exe,
+# checked against the release's SHA256SUMS, into
+# %LOCALAPPDATA%\Programs\rookery (or ROOKERY_INSTALL_DIR). Servers and hosts
+# run on Linux; on Windows rookery is the CLI that reaches them.
 #
 #   irm https://raw.githubusercontent.com/aiviarium/rookery/main/install.ps1 | iex
 #
-# ROOKERY_VERSION picks a release tag such as v0.5.0; the default is the latest.
+# ROOKERY_VERSION picks a release tag such as v0.7.0 (default: the latest).
+# ROOKERY_DOWNLOAD_URL takes the files from another place than the release.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $repo = 'aiviarium/rookery'
-$asset = 'rookery-x86_64-windows.zip'
+$asset = 'rookery-windows-amd64.exe'
 $dir = if ($env:ROOKERY_INSTALL_DIR) { $env:ROOKERY_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rookery' }
 $version = if ($env:ROOKERY_VERSION) { $env:ROOKERY_VERSION } else { 'latest' }
 
@@ -20,10 +22,12 @@ function Fail([string] $message) {
 }
 
 if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
-    Fail "no released program for this processor: build it with cargo install --locked --git https://github.com/$repo rookery"
+    Fail 'there is a release for 64-bit x86 Windows only'
 }
 
-$url = if ($version -eq 'latest') {
+$url = if ($env:ROOKERY_DOWNLOAD_URL) {
+    $env:ROOKERY_DOWNLOAD_URL.TrimEnd('/')
+} elseif ($version -eq 'latest') {
     "https://github.com/$repo/releases/latest/download"
 } else {
     "https://github.com/$repo/releases/download/$version"
@@ -32,24 +36,29 @@ $url = if ($version -eq 'latest') {
 $work = Join-Path ([IO.Path]::GetTempPath()) ("rookery-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $zip = Join-Path $work $asset
-    try { Invoke-WebRequest -UseBasicParsing -Uri "$url/$asset" -OutFile $zip } catch { Fail "could not download $url/$asset" }
-    try { Invoke-WebRequest -UseBasicParsing -Uri "$url/$asset.sha256" -OutFile "$zip.sha256" } catch { Fail 'could not download the checksum' }
-    $want = ((Get-Content -Raw "$zip.sha256").Trim() -split '\s+')[0]
-    if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $want) { Fail 'the download does not match its checksum' }
-    Expand-Archive -Path $zip -DestinationPath (Join-Path $work 'unpacked')
+    $exe = Join-Path $work $asset
+    $sums = Join-Path $work 'SHA256SUMS'
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 600 -Uri "$url/$asset" -OutFile $exe } catch { Fail "could not download $url/$asset" }
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$url/SHA256SUMS" -OutFile $sums } catch { Fail "could not download $url/SHA256SUMS" }
+    $want = $null
+    foreach ($line in Get-Content $sums) {
+        $f = $line.Trim() -split '\s+'
+        if ($f.Count -ge 2 -and $f[1].TrimStart('*') -eq $asset) { $want = $f[0]; break }
+    }
+    if (-not $want) { Fail "SHA256SUMS names no $asset" }
+    if ((Get-FileHash -Algorithm SHA256 $exe).Hash -ne $want.ToUpper()) { Fail "$asset does not match its SHA-256 in SHA256SUMS" }
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $program = Join-Path $dir 'rookery.exe'
-    Copy-Item -Force (Join-Path $work 'unpacked\rookery.exe') $program
+    Copy-Item -Force $exe $program
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 
 $said = try { & $program --version } catch { 'rookery' }
-Write-Host "Installed $said to $program"
+Write-Host "Installed $said as $program"
 $path = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (-not (($path -split ';') -contains $dir)) {
     Write-Host "Add $dir to your Path to run it as rookery:"
     Write-Host "  [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';$dir', 'User')"
 }
-Write-Host "Next: rookery login URL, with the setup key of your rookery server."
+Write-Host 'Next: rookery server install root@ADDRESS sets up a server; rookery mesh join INVITE joins one.'

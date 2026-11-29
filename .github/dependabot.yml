@@ -1,13 +1,13 @@
 version: 2
 updates:
-  - package-ecosystem: cargo
-    directory: /
+  - package-ecosystem: gomod
+    directories: [/rookery, /platform, /interfaces, /rookery/e2e]
     labels: [dependencies]
     open-pull-requests-limit: 0
     schedule:
       interval: weekly
     groups:
-      cargo:
+      go:
         patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
@@ -16,17 +16,11 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: npm
-    directory: /docs
+    directories: [/, /web, /docs]
     labels: [dependencies]
     open-pull-requests-limit: 0
     schedule:
       interval: monthly
     groups:
-      docs:
+      npm:
         patterns: ["*"]
-  - package-ecosystem: docker
-    directories: [/container, /ci]
-    labels: [dependencies]
-    open-pull-requests-limit: 0
-    schedule:
-      interval: monthly

@@ -29,7 +29,15 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: docs/package-lock.json
-      # The checks of the docs base. Vale runs on the docs in CI's lint job.
+      # The prose rules of .vale.ini on the docs and the plugins' guides.
+      - name: Vale
+        env:
+          VALE_VERSION: 3.25.1
+        run: |
+          curl -fsSL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" vale
+          PATH="$RUNNER_TEMP:$PATH" make vale
+      # The checks of the docs base.
       - name: Install and check
         working-directory: docs
         run: |

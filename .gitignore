@@ -1,32 +1,14 @@
-.venv/
-__pycache__/
-*.pyc
 build/
+dist/
+node_modules/
 .env
-provision/config/*.json
-!provision/config/example.json
-# Left in a checkout from before provision/: local profiles and built programs.
-/config/
-/ansible/
-secrets/
-!/platform/secrets/
+.env.*
+*.log
+*.credentials.json
 *.qcow2
 *.iso
-
-/target/
-/provision/ansible/roles/rookery/files/bin/
-
-*.credentials.json
-
-*.log
-# The job output of a store the import tests read.
-!crates/rookery/tests/fixtures/store-0.6/jobs/*.log
-.env.*
+secrets/
+!/platform/secrets/
 .claude/*
 # The skills are a link to .agents/skills, which every agent reads.
 !.claude/skills
-node_modules/
-dist/
-# The extension host's bundle is committed: a release carries it, and a test keeps it current.
-!/host/dist/
-

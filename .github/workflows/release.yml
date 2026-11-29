@@ -1,57 +1,48 @@
-name: Build
+name: Release
+# The rookery binary for every system, from one Linux runner: Go
+# cross-compiles it with no C, and it embeds the extension host's bundle,
+# the console's module, the Ansible role and the built-in plugins. A tag
+# vX.Y.Z publishes the files as release X.Y.Z, where install.sh and
+# install.ps1 fetch them.
 on:
   push:
     branches: [main]
     tags: ['v*']
   pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'install.sh'
+      - 'install.ps1'
+      - 'Makefile'
   workflow_dispatch:
 permissions:
   contents: read
-# A newer push to a pull request ends the builds of the one before, which would hold runners the
-# pull request's other checks wait for. Builds of main and of tags always run to their end.
 concurrency:
-  group: build-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  SPARROW_REF: rookery-prereqs
 jobs:
-  # rookery for each system, built on that system so that its version can be
-  # run there. On Linux it carries rookeryd and box for the hosts, which are
-  # built for x86_64 wherever rookery is; on macOS and Windows it is a client
-  # of a rookery serve elsewhere.
-  binary:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            asset: rookery-x86_64-linux.tar.gz
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            asset: rookery-aarch64-linux.tar.gz
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            asset: rookery-aarch64-macos.tar.gz
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            asset: rookery-x86_64-macos.tar.gz
-          - runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            asset: rookery-x86_64-windows.zip
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      # The C runtime goes into the program, so that Windows needs nothing installed.
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
-      # The bundled SQLite and ring's C are built against musl too, so that
-      # the program runs on any Linux.
-      CC_x86_64_unknown_linux_musl: musl-gcc
-      CC_aarch64_unknown_linux_musl: musl-gcc
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      # A tag vX.Y.Z builds version X.Y.Z. Any other build says the version in
-      # Cargo.toml, which is that of the latest release.
+      - uses: ./.github/actions/go
+        with:
+          sparrow-ref: ${{ env.SPARROW_REF }}
+          cache: release
+          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      # What the binary embeds is what its sources build.
+      - name: The embedded bundles
+        run: |
+          bun install --frozen-lockfile
+          (cd web && bun install --frozen-lockfile)
+          make host-bundle-check web-bundle-check
+      # A tag vX.Y.Z builds version X.Y.Z; any other build is a development one.
       - name: The version
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -60,247 +51,43 @@ jobs:
               echo "::error::$GITHUB_REF_NAME is not a version tag such as v1.2.0 or v1.2.0-rc.1"
               exit 1
             fi
-            echo "ROOKERY_BUILD_VERSION=$version" >> "$GITHUB_ENV"
+            echo "VERSION=$version" >> "$GITHUB_ENV"
           fi
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          # On Linux the host programs are built for x86_64 as well.
-          targets: ${{ matrix.target }}${{ runner.os == 'Linux' && ',x86_64-unknown-linux-musl' || '' }}
-      - name: musl compiler
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
-      # rookeryd and box have no C in them: on an arm runner they are linked
-      # for x86_64 by Rust's own linker.
-      - name: A linker for the host programs
-        if: matrix.target == 'aarch64-unknown-linux-musl'
-        run: echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
-      - name: Build rookery
-        run: cargo build --release --locked --target ${{ matrix.target }} -p rookery
-      - name: Pack
+      - run: make dist
+      # install.sh against these files, as a user and as root.
+      - name: Install from the files
         run: |
-          mkdir dist
-          program=rookery
-          [ "$RUNNER_OS" = Windows ] && program=rookery.exe
-          cp "target/${{ matrix.target }}/release/$program" LICENSE-MIT LICENSE-APACHE dist/
-          case "${{ matrix.asset }}" in
-            *.zip) (cd dist && 7z a -tzip -bso0 "../${{ matrix.asset }}" "$program" LICENSE-MIT LICENSE-APACHE) ;;
-            *) tar -czf "${{ matrix.asset }}" -C dist "$program" LICENSE-MIT LICENSE-APACHE ;;
-          esac
-          if command -v sha256sum >/dev/null; then
-            sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
-          else
-            shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
-          fi
-      - name: Check the versions
-        # rookery, and on Linux the rookeryd and box it carries, all say the same.
-        run: |
-          want=${ROOKERY_BUILD_VERSION:-$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)}
-          program=rookery
-          [ "$RUNNER_OS" = Windows ] && program=rookery.exe
-          programs=dist/$program
-          if [ "$RUNNER_OS" = Linux ]; then
-            cp target/host/x86_64-unknown-linux-musl/release/rookeryd target/host/x86_64-unknown-linux-musl/release/box dist/
-            [ "${{ matrix.target }}" = x86_64-unknown-linux-musl ] && programs="$programs dist/rookeryd dist/box"
-          fi
-          for program in $programs; do
-            said=$("$program" --version)
-            echo "$program: $said"
-            # On Windows the program ends in .exe and says its name without it.
-            name=${program##*/}
-            name=${name%.exe}
-            case "$said" in
-              "$name $want" | "$name $want "*) ;;
-              *) echo "::error::$program says $said, not $want"; exit 1 ;;
-            esac
-          done
-      - name: Check the commands
-        # The commands of a client of a server, which is all rookery is on macOS and Windows: its
-        # grammar and completions, and a command that needs a server saying so rather than failing
-        # another way. The server's own commands are offered on Linux alone.
-        run: |
-          program=rookery
-          [ "$RUNNER_OS" = Windows ] && program=rookery.exe
-          program="dist/$program"
-          want=${ROOKERY_BUILD_VERSION:-$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)}
-          # Nothing of the runner's own settings is read or written.
-          work=$(mktemp -d)
-          mkdir -p "$work/config" "$work/run"
-          export HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_RUNTIME_DIR="$work/run"
-          if [ "$RUNNER_OS" = Windows ]; then
-            # Windows reads the settings of a program from a native path.
-            export LOCALAPPDATA="$(cygpath -w "$work" 2>/dev/null || echo "$work")"
-          fi
-          "$program" --help > /dev/null
-          for command in ls apply exec ssh run host action session provisioner resource job key \
-              secret registry plugin config port inbox kv channel service login logout update \
-              version completion; do
-            "$program" help "$command" > /dev/null
-          done
-          "$program" completion bash > "$work/bash"
-          "$program" completion powershell > "$work/powershell"
-          "$program" version > "$work/version"
-          grep -q "rookery $want " "$work/version"
-          if [ "$RUNNER_OS" = Linux ]; then
-            "$program" help server > /dev/null
-            "$program" help serve > /dev/null
-          else
-            for command in server serve; do
-              if "$program" help "$command" > /dev/null 2>&1; then
-                echo "::error::$program offers $command on $RUNNER_OS, where no server runs"
-                exit 1
-              fi
-            done
-          fi
-          # Without a server every command that needs one exits 4 and says what to do.
-          set +e
-          "$program" ls > "$work/said" 2>&1
-          code=$?
-          set -e
-          if [ "$code" -ne 4 ]; then
-            echo "::error::$program ls exited $code without a server: $(cat "$work/said")"
-            exit 1
-          fi
-          grep -qi "no rookery server is set" "$work/said"
+          ROOKERY_DOWNLOAD_URL="file://$PWD/dist" ROOKERY_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/rookery" --version
+          "$RUNNER_TEMP/bin/rookery" help >/dev/null
       - uses: actions/upload-artifact@v4
         with:
-          name: rookery-${{ matrix.target }}
-          path: |
-            ${{ matrix.asset }}
-            ${{ matrix.asset }}.sha256
-      - uses: actions/upload-artifact@v4
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        with:
-          name: host-programs-x86_64-linux
-          path: |
-            dist/rookeryd
-            dist/box
+          name: rookery-dist
+          path: dist/
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [binary]
+    needs: [build]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
-          pattern: rookery-*
-          merge-multiple: true
+          name: rookery-dist
+          path: dist
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "$GITHUB_REF_NAME" > VERSION
-          # A tag such as v0.4.0-rc.1 is a pre-release, which rookery update and
-          # the install scripts pass over.
+          # A tag such as v0.8.0-rc.1 is a pre-release, which the install
+          # scripts' "latest" passes over.
           prerelease=
           case "$GITHUB_REF_NAME" in *-*) prerelease=--prerelease ;; esac
           # A release made on GitHub's page exists already, and only lacks the files.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $prerelease
-          gh release upload "$GITHUB_REF_NAME" --clobber rookery-*.tar.gz rookery-*.tar.gz.sha256 \
-            rookery-*.zip rookery-*.zip.sha256 install.sh install.ps1 VERSION
-  # The image holds the program the release publishes for x86_64, so it is
-  # built once. Its Dockerfile is the one rookery carries to build an image of
-  # itself on a server.
-  image:
-    needs: [binary]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7
-      # A tag vX.Y.Z builds version X.Y.Z. Any other build says the version in
-      # Cargo.toml, which is that of the latest release.
-      - name: The version
-        run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version=${GITHUB_REF_NAME#v}
-            if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-              echo "::error::$GITHUB_REF_NAME is not a version tag such as v1.2.0 or v1.2.0-rc.1"
-              exit 1
-            fi
-            echo "ROOKERY_BUILD_VERSION=$version" >> "$GITHUB_ENV"
-          fi
-      - uses: actions/download-artifact@v4
-        with:
-          name: rookery-x86_64-unknown-linux-musl
-      - name: The context
-        run: |
-          mkdir -p build/image
-          tar -xzf rookery-x86_64-linux.tar.gz -C build/image rookery
-          cp provision/requirements.txt container/rookery-container.sh build/image/
-          version=${ROOKERY_BUILD_VERSION:-$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)}
-          echo "ROOKERY_IMAGE_VERSION=$version" >> "$GITHUB_ENV"
-          echo "ROOKERY_IMAGE_SHA256=$(sha256sum build/image/rookery | cut -d' ' -f1)" >> "$GITHUB_ENV"
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
-        if: github.event_name != 'pull_request'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=edge,branch=main
-      - uses: docker/build-push-action@v6
-        with:
-          context: build/image
-          file: container/rookery.Dockerfile
-          build-args: |
-            ROOKERY_VERSION=${{ env.ROOKERY_IMAGE_VERSION }}
-            ROOKERY_SHA256=${{ env.ROOKERY_IMAGE_SHA256 }}
-            ROOKERY_SOURCE=published
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-  # main says the version of the latest release, so that a build from it is
-  # never older than what rookery update offers. A pre-release leaves it alone.
-  main:
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-    needs: [release, image]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Set the version on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=${GITHUB_REF_NAME#v}
-          current=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-          if [ "$(printf '%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$current" ]; then
-            echo "main says $current, which is not older than $version"
-            exit 0
-          fi
-          sed -i "/^\[workspace.package\]/,/^\[/s/^version = \".*\"/version = \"$version\"/" Cargo.toml
-          cargo update --workspace
-          # The API documents name the version too.
-          sed -i -E "s/^( *\"version\": )\"${current//./\\.}\"\$/\1\"$version\"/" docs/openapi/*.json
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898283+github-actions[bot]@users.noreply.github.com'
-          git commit -am "chore(release): $version"
-          # main takes changes only as pull requests, so the version goes there as one.
-          branch="release/$version"
-          git push --force origin "HEAD:refs/heads/$branch"
-          gh pr create --base main --head "$branch" --title "chore(release): $version" \
-            --body "Sets the version on main to $version, the release that was just published. Merge it when its checks have passed."
-          # A push with this job's token starts no workflows of its own.
-          gh workflow run CI --ref "$branch"
+          gh release upload "$GITHUB_REF_NAME" --clobber dist/rookery-* dist/SHA256SUMS install.sh install.ps1

@@ -1,6 +1,6 @@
-name: Go
-# The Go rewrite (plans/sparrow-rewrite.md, section 4): each job is one
-# make target, chosen by the paths a change touches. The first job is
+name: CI
+# Rookery's CI (plans/sparrow-rewrite.md, section 4): each job is one make
+# target, chosen by the paths a change touches. The first job is
 # build, vet, lint and the unit tests; the others wait for it, so a change
 # that fails there costs nothing more. Go's build and test caches are kept
 # between runs, so unchanged packages do not run again.
@@ -35,6 +35,7 @@ jobs:
       exthost: ${{ steps.f.outputs.exthost }}
       web: ${{ steps.f.outputs.web }}
       machines: ${{ steps.f.outputs.machines }}
+      scripts: ${{ steps.f.outputs.scripts }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
@@ -50,13 +51,13 @@ jobs:
               - 'go.work.sum'
               - 'Makefile'
               - '.golangci.yml'
-              - '.github/workflows/go.yml'
+              - '.github/workflows/ci.yml'
             platform:
               - 'platform/**'
               - 'interfaces/**'
               - 'go.work'
               - 'go.work.sum'
-              - '.github/workflows/go.yml'
+              - '.github/workflows/ci.yml'
             exthost:
               - 'sdk/**'
               - 'host/**'
@@ -69,7 +70,7 @@ jobs:
               - 'tsconfig.base.json'
               - 'biome.json'
               - 'Makefile'
-              - '.github/workflows/go.yml'
+              - '.github/workflows/ci.yml'
             web:
               - 'web/**'
               - 'rookery/console/**'
@@ -80,7 +81,7 @@ jobs:
               - 'go.work'
               - 'go.work.sum'
               - 'Makefile'
-              - '.github/workflows/go.yml'
+              - '.github/workflows/ci.yml'
             machines:
               - 'rookery/machine/**'
               - 'rookery/resources/**'
@@ -90,7 +91,13 @@ jobs:
               - 'rookery/provision/builtin/incus/**'
               - 'rookery/provision/builtin/docker/**'
               - 'Makefile'
-              - '.github/workflows/go.yml'
+              - '.github/workflows/ci.yml'
+            scripts:
+              - 'install.sh'
+              - 'install.ps1'
+              - 'recipes/**'
+              - 'Makefile'
+              - '.github/workflows/ci.yml'
             integration:
               - 'rookery/cmd/**'
               - 'platform/api/**'
@@ -103,7 +110,7 @@ jobs:
               - 'interfaces/**'
               - 'go.work'
               - 'go.work.sum'
-              - '.github/workflows/go.yml'
+              - '.github/workflows/ci.yml'
 
   # Build, vet, lint, gofmt, the generated documents and the unit tests,
   # which need no Postgres (the domain runs against fakes of platform/api).
@@ -125,6 +132,19 @@ jobs:
       - name: golangci-lint
         run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
       - run: make go-check
+      # The CLI builds for macOS and Windows too.
+      - run: make cross
+
+  # The install script and the recipes' scripts parse.
+  scripts:
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get install -y -q shellcheck
+      - run: make sh-check
 
   # The platform's tests on Postgres: one service container, a database
   # cloned from a template per test.
@@ -306,3 +326,20 @@ jobs:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
       - run: sg incus-admin -c "make e2e E2E_TIMEOUT=15m"
+
+  # One check for branch protection: it fails when a job that ran failed,
+  # and passes when the paths skipped them.
+  ci:
+    if: always()
+    needs: [check, scripts, platform, integration, exthost, web, machines]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The jobs' results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case $r in success|skipped) ;; *) exit 1 ;; esac
+          done
