@@ -22,7 +22,7 @@ func connectionsDef(b *Builder) {
 		F("id", String, "Its id: registry, http, or <plugin>.<type>."),
 		F("label", String, "Its name for people."),
 		O("plugin", PluginId, "The plugin that declares it. Absent: Rookery's own."),
-		F("config", ValueT, "The JSON Schema of its plain config."),
+		F("config", Bytes, "Its plain config's type: a Sparrow facet document whose struct type Config it is, with rookery.ui.* annotations."),
 		F("secrets", List(secretDecl), "The secrets it holds."),
 		F("scopes", List(scope), "The scopes it may be made in. Empty: all."),
 		F("testable", Bool, "Whether test can check it."))

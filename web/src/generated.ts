@@ -2784,6 +2784,16 @@ export namespace plugins {
     types?: Uint8Array
     /** Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. */
     migrates: boolean
+    /** The struct type in types whose fields are its settings. Fields carry rookery.ui.* annotations, and rookery.settings.scopes (global, space, user) where a value may be set; without it, all three. */
+    settings?: string
+    /** The types of connection it brings. */
+    connections: ConnectionTypeDefinition[]
+    /** The schedules it starts jobs on. */
+    schedules: ScheduleDefinition[]
+    /** The kinds of space it brings. */
+    spaceKinds: SpaceKindDefinition[]
+    /** Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. */
+    migratesData: boolean
   }
 
   /** A host feature: what an apply installs and runs on a host that lists it, and the actions it brings. */
@@ -2836,6 +2846,8 @@ export namespace plugins {
     history: boolean
     /** Whether a deleted row goes to the trash first. */
     trash: boolean
+    /** Its rows are entities, which rookery.entities indexes. */
+    entity?: EntityDefinition
   }
 
   /** Whom a collection's rows belong to. */
@@ -2871,6 +2883,64 @@ export namespace plugins {
     deliveryHeader?: string
     /** How old a timestamp may be, in seconds. */
     toleranceSecs?: number
+  }
+
+  /** A type of connection, <plugin>.<name>. */
+  export interface ConnectionTypeDefinition {
+    /** Its name within the plugin. */
+    name: string
+    /** Its name for people. */
+    label: string
+    /** The struct type in types a connection's config is. Fields with rookery.ui.secret are its secrets: they are sent apart, sealed, and reach only the plugin. */
+    config: string
+    /** Where a connection may be made: global, space or user. Empty: all. */
+    scopes: string[]
+    /** Whether the plugin's server half tests a connection. */
+    testable: boolean
+  }
+
+  /** A schedule that starts a job of the plugin. */
+  export interface ScheduleDefinition {
+    /** Its name within the plugin. */
+    name: string
+    /** The kind of job it starts, <plugin>.<name>. */
+    job: string
+    /** A cron expression; this or everySecs. */
+    cron?: string
+    /** Every so many seconds. */
+    everySecs?: number
+    /** The time zone cron is read in. UTC when absent. */
+    timezone?: string
+    /** What to do about runs missed while the server was down: skip (the default) or once. */
+    missed?: string
+    /** The job's parameters. */
+    params: ValueMap
+    /** Whether it starts out on. True when absent. */
+    enabled?: boolean
+  }
+
+  /** A kind of space. */
+  export interface SpaceKindDefinition {
+    /** Its id within the plugin. */
+    id: string
+    /** Its name for people. */
+    label: string
+    /** What it is for. */
+    description?: string
+  }
+
+  /** How a collection's rows are entities: a URI <scheme>://<row id> and the fields that describe it. */
+  export interface EntityDefinition {
+    /** The URI scheme, <plugin> or <plugin>.<name>. */
+    scheme: string
+    /** The field that is its title. */
+    title: string
+    /** The field that is its subtitle. */
+    subtitle?: string
+    /** An icon name. */
+    icon?: string
+    /** The field that holds its parent's URI. */
+    parent?: string
   }
 
   /** Every method, by Service.method. */
@@ -4522,8 +4592,8 @@ export namespace connections {
     label: string
     /** The plugin that declares it. Absent: Rookery's own. */
     plugin?: PluginId
-    /** The JSON Schema of its plain config. */
-    config: Value
+    /** Its plain config's type: a Sparrow facet document whose struct type Config it is, with rookery.ui.* annotations. */
+    config: Uint8Array
     /** The secrets it holds. */
     secrets: SecretField[]
     /** The scopes it may be made in. Empty: all. */
@@ -5588,7 +5658,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "1.1.0",
-    hash: "019715dba3e84ae9ac6b1c1a6c8b84353d2379911ab391c7b8ff599208eabc57b1",
+    hash: "013a5e9a0bb9c1421d03cdcd477788fede78a7a4462635d0a2c9d97edeed8231c7",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -5757,7 +5827,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.connections": {
     name: "rookery.connections",
     version: "1.0.0",
-    hash: "01a7405df113c175f34356a1bf2528ad64b1523b79454fedaf4842edfa3c34ffb6",
+    hash: "01b480abe68d818aae22857eb9ad47b81f8e4f1c4036ef652e1b400ccb3e7f68a0",
     methods: {
       "Connections.types": { kind: "unary", level: "use", idempotent: true },
       "Connections.list": { kind: "unary", level: "use", idempotent: true },

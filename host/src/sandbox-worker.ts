@@ -63,7 +63,10 @@ async function run() {
   if (!isDefinition(def)) throw new Error("plugin.ts must `export default definePlugin({ ... })`")
   if (data.method === "evaluate") {
     const i = data.input as { plugin: string; version: string }
-    return toDefinition(i.plugin, i.version, def, typeof mod.migrate === "function")
+    return toDefinition(i.plugin, i.version, def, {
+      migrate: typeof mod.migrate === "function",
+      migrateData: typeof mod.migrateData === "function",
+    })
   }
   const i = data.input as { feature: string; from: string; config: unknown }
   if (typeof mod.migrate !== "function") throw new Error("plugin.ts exports no migrate")

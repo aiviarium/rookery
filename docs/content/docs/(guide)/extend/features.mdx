@@ -1,6 +1,6 @@
 ---
 title: Features and tasks
-description: Host features in plugin.ts, the Ansible tasks an apply runs for them, their config, actions, guides and the provisioners they offer.
+description: Host features in plugin.ts, their config, the Ansible tasks an apply runs for them, their actions as methods of the feature's facet, guides, and the provisioners they offer.
 icon: Layers
 ---
 
@@ -45,27 +45,33 @@ export default definePlugin({
 | `script` | A script in the plugin that the feature's actions run |
 | `guide` | A Markdown file, installed for agents as `/etc/rookery/guides/<plugin>-<feature>.md` |
 | `config` | The values a profile gives the feature, a struct of Sparrow types |
-| `offers` | Provisioner types it can offer on a node |
+| `offers` | Provisioner types it offers on a node |
 | `units` | The systemd units whose state rookeryd reports once it is applied |
-| `actions` | What people can run on a host with the feature |
+| `actions` | What people run on a host with the feature |
 
 ## Config
 
-`config` is a `t.struct` whose fields are `t.string`, `t.bool`, `t.int`, `t.float64` or `t.list(t.string)`, each optional or not. `ui` says how the console draws a field:
+`config` is a `t.struct`. Its fields are `t.string`, `t.bool`, `t.int`, `t.float` or `t.list(t.string)`, optional or not, with the `ui` annotations of [the definition](/docs/extend#the-definition). A profile's value of the feature is a value of that struct. The console draws its form from the type, and Rookery checks it as a Sparrow value. A field marked `secret` is delivered with the apply and never shown again.
 
-| Key | Meaning |
+A profile sets the fields as `docker/engine:sysbox=true`. The tasks read them as `rookery_<plugin>_<name>`, here `rookery_docker_sysbox`, with `-` in the plugin's id written as `_`. A field the profile leaves out has its default.
+
+## The feature's facet and its actions
+
+Once a host applies a feature, its rookeryd publishes the feature as a facet, `host.<id>.f.<plugin>.<feature>`, of the interface `rookery.feature@1`. Its `state` says what was applied: the config and units, the plugin's version and the last apply.
+
+Each action is a method of that facet. Its input is the action's `input` struct, or nothing. It runs the feature's script with the action's name as its first argument, as the agent account or, with `account: "root"`, as root. A root action needs `manage` on the host. Its output is the script's lines, or a byte stream with `terminal: true`, for an action that talks to a person.
+
+| `action({ ... })` | Meaning |
 | --- | --- |
-| `label`, `help` | The field's name and what it is for |
-| `default` | The value a profile gets when it gives none. A field without one, and not optional, is required |
-| `choices` | The values a string can take |
-| `secret` | The value is a secret |
+| `label`, `help` | What the console shows |
+| `input` | A struct of the values it takes |
+| `account` | `agent`, the default, or `root` |
+| `confirm` | A question the console asks before it runs |
+| `extends` | The host's own operations it adds to, such as `status` or `update` |
+| `terminal` | It runs in a terminal |
 | `group` | Where the console puts it |
 
-A profile sets them as `docker/engine:sysbox=true`. The tasks read them as `rookery_<plugin>_<name>`, here `rookery_docker_sysbox`, with `-` in the plugin's id written as `_`. Every field has a value: the profile's or its default.
-
-## Actions
-
-Each action is a method of the feature. It runs the feature's script with the action's name as its first argument, as the agent account or, with `account: "root"`, as root. `confirm` asks a question before it runs, `input` takes a struct, `terminal: true` gives it a terminal, and `extends` adds it to the host's own operations, such as `status`. The role installs the script as `/usr/local/lib/rookery/features/<plugin>-<feature>`.
+In `choices`, a string field of an action's input may give a method of the same facet. Once the feature is applied, the console calls that method for the values. The facet's methods are those of the host's last apply. A host runs the actions of the version it applied. The role installs the script as `/usr/local/lib/rookery/features/<plugin>-<feature>`. Write it with subcommands, one per action, as `rookery/plugins/backup/scripts/backup.sh` does.
 
 ## Tasks
 
@@ -83,20 +89,11 @@ Variables the tasks can use:
 
 The log of every task goes back to Rookery as the apply's log. `rookery apply HOST --tag T` runs only the tasks with a tag.
 
-## Offering provisioners
+## Provisioners
 
-A node's feature can make machines. List the provisioner types in the feature's `offers`. When the tasks are sure the engine works, they set `rookery_offer`:
+A node's feature can make machines. Its `offers` list the provisioner types, each with a label. Once a node applies the feature and its engine is ready, rookeryd publishes a facet `host.<id>.prov.<plugin>.<type>` for each type, of the interface `rookery.provisioner@1`. A kind of machine's create arguments are its create method's input struct. A provisioner can do what its facet has methods for.
 
-```yaml
-- name: Offer the provisioners
-  ansible.builtin.set_fact:
-    rookery_offer:
-      provisioners: ["container"]
-```
-
-The role reports the offers at the end of the apply, and rookeryd keeps them in its record. It then publishes a facet `host.<id>.prov.<plugin>-<type>` for each, and Rookery registers it as a provisioner named `<host>-<plugin>-<type>`.
-
-This version serves those facets only for the engines built into Rookery, Incus and Docker. A provisioner for another engine is a Sparrow node of its own, `ext.<id>`, with a facet of the interface `rookery.provisioner@1`.
+Rookery lists as provisioners the hub's facets of the interface, and keeps only the machines and which facet holds each. `rookery provisioner list` shows them, and `rookery machine create` makes a machine with one.
 
 ## Guides for agents
 
