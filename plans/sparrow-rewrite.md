@@ -412,6 +412,7 @@ Little. Nebula gives ordinary IP addresses, so links, pins and credentials work 
 | Bulk byte streams | Apply bundles and images | Measured: on loopback WebTransport 584 MiB/s, WebSocket 261 MiB/s. Over a 10 ms round trip WebSocket is limited by the 64 KiB default credit to about 6 MiB/s. Rookery raises credit on its byte-stream calls now; credit growth (core 7.4) comes to Sparrow later |
 | A Go client for the pipe binding on a Unix socket, with peer credentials | rookeryd and box, `rookery serve` and the extension host, the local break-glass socket | Done: `pipe.Listen`, `pipe.DialUnix`, `Conn.Peer` |
 | Dialing over another network stack, and QUIC's first packet size | Embedded Nebula, `tun.mtu` 1300 | Done: `DialAddr` in the dial options, initial packets of 1252 bytes |
+| The groups of a call's principal, forwarded to nodes | rookeryd and Rookery give the local, admin and ops groups their levels | Done: metadata key 38 `groups` (core 10.6), set by the hub on calls it forwards |
 
 Still open in Sparrow, none blocking phase 1: credit growth (7.4), delta schema refreshes for large hubs, a standard `sparrow.doc` annotation, error-detail types counted as reachable, a fuller `node.FacetBuilder` (type IDs, `implements`, starting from an interface), and a CBOR diagnostic-notation writer.
 
@@ -471,5 +472,7 @@ The local install is built without the mesh. The hub (port 7443) and Zitadel (84
 ### Hosts
 
 `rookery host add` keeps today's first contact: its own SSH key, or a password or key used once to install it, with the host key recorded. Then the same binary is copied over, and `rookery host join` runs there with an invite the server made for this host. So both ways of enrolling end in the same code. The invite is valid for an hour, and a host can use it once.
+
+As built in phase 3: `rookery host add` runs `rookery host join` over SSH with the invite on standard input, and `sudo -n` when the SSH user isn't root. The agent account defaults to the SSH user when that isn't root. rookeryd checks its certificate every minute and renews at half its lifetime. Sessions live in rookeryd's memory and end when it restarts. Files act as the agent through per-thread file-system credentials, with paths resolved beneath the roots. A service on the host connects to rookeryd's socket and publishes `svc.<plugin>-<name>`, declared in `services.json`; rookeryd republishes it as `host.<id>.svc.<plugin>-<name>`. `apply` answers `host.no_apply` until phase 4.
 
 A machine Rookery can't reach over SSH, such as one behind NAT or a laptop, enrols from its own shell with `curl … | sh -s -- host INVITE`. It only needs outbound UDP to the lighthouse.

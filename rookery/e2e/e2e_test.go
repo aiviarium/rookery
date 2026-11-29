@@ -1,17 +1,19 @@
 //go:build e2e
 
-// Package e2e proves phases 1 and 2a end to end: from this machine, one
+// Package e2e proves phases 1, 2a and 3 end to end: from this machine, one
 // `rookery server install root@ADDRESS` over SSH installs a fresh Ubuntu
 // 24.04 in an Incus container with the hub, Zitadel and Rookery on the
 // mesh, keeps the offline CA here, and ends with this machine on the mesh
 // (Nebula in this process) and signed in through Zitadel's real login
 // pages, which Chrome reaches through the CLI's SOCKS5 proxy. The server
 // runs Nebula with a real TUN device behind its firewall; from outside
-// only SSH and Nebula's port answer.
+// only SSH and Nebula's port answer. Then two more containers become
+// managed hosts (hosts_test.go), one over SSH and one from its own shell,
+// and are used over the hub with SSH stopped.
 //
 // It needs Incus (run it as a member of incus-admin) with /dev/net/tun,
 // Docker with the images saved (it saves them), Chrome, ssh and Go.
-// Everything it makes is named rk2a-*. ROOKERY_E2E_KEEP=1 leaves the
+// Everything it makes is named rk2a-* (the server) or rk3-* (the hosts). ROOKERY_E2E_KEEP=1 leaves the
 // container running.
 //
 // The container has no internet here (firewalld refuses the bridge, spike
@@ -289,6 +291,7 @@ func TestInstallOverSSH(t *testing.T) {
 	timed(t, "fresh Ubuntu 24.04 container", func() { fresh(t) })
 	var key, knownHosts string
 	timed(t, "openssh-server and a key", func() { key, knownHosts = sshInto(t) })
+	ready := prepareHosts(t, key)
 
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
@@ -475,5 +478,7 @@ func TestInstallOverSSH(t *testing.T) {
 			t.Fatalf("login --device exited %d: %s", c, stderr.String())
 		}
 	})
-	t.Logf("to the sign-in page: %.1f s; end to end: %.1f s", installed.Seconds(), time.Since(start).Seconds())
+	hostsAt := time.Now()
+	enrolHosts(t, ready, bin, key)
+	t.Logf("to the sign-in page: %.1f s; the hosts: %.1f s; end to end: %.1f s", installed.Seconds(), time.Since(hostsAt).Seconds(), time.Since(start).Seconds())
 }
