@@ -17,7 +17,7 @@ rookery logout
 
 The CLI signs in with PKCE and a loopback redirect on port 47999 (`--redirect-port`). `--no-browser` prints the URL instead of opening it. The tokens are kept per issuer in `tokens.json` in the CLI's config directory, and refreshed as needed.
 
-On the server itself, `rookery login` uses `/etc/rookery/client.json`. To point the CLI at a hub by hand: `rookery login --hub https://hub.mesh.internal:7443 --pin PIN`, with the pin `rookery server install` printed.
+On the server itself, `rookery login` finds the hub from the server's own files. To point the CLI at a hub by hand: `rookery login --hub https://hub.mesh.internal:7443 --pin PIN`, with the pin `rookery server install` printed.
 
 ## Groups and levels
 
