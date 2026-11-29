@@ -1,10 +1,8 @@
 // The core library's Value (a union, like JSON with bytes, times and ids) and plain JS values, both ways.
 
-/** A Value as the codec gives it: { variant, value }. */
-export interface Value {
-  variant: string
-  value?: unknown
-}
+import type { Value } from "./generated"
+
+export type { Value }
 
 /** A plain JS value from a Value. */
 export function fromValue(v: Value | undefined | null): unknown {
@@ -32,7 +30,7 @@ export function fromValueMap(m: Record<string, Value> | undefined): Record<strin
 export function toValue(x: unknown): Value {
   if (x === null || x === undefined) return { variant: "null", value: null }
   if (typeof x === "boolean") return { variant: "bool", value: x }
-  if (typeof x === "bigint") return { variant: "int", value: x }
+  if (typeof x === "bigint") return { variant: "int", value: x as unknown as number }
   if (typeof x === "number") return Number.isInteger(x) ? { variant: "int", value: x } : { variant: "float", value: x }
   if (typeof x === "string") return { variant: "text", value: x }
   if (x instanceof Date) return { variant: "time", value: x }

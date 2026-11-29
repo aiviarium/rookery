@@ -7,5 +7,6 @@ import { registerConsole } from "./app"
 import { hostRpc } from "./rpc"
 
 export default function register(host: ModuleHost): void {
-  registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet))
+  const stop = registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet))
+  host.onDispose(stop)
 }

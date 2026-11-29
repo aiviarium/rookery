@@ -176,6 +176,24 @@ async function run(browser: Browser, info: Info) {
     await sees(page, area, "a host of rookery webdev")
   })
 
+  await step(page, "the profile editor: a feature's config from its stored definition, checked and saved", async () => {
+    await page.getByRole("tab", { name: "Profile" }).click()
+    await sees(page, area, "Revision 0")
+    await page.getByRole("radio", { name: "Workstation" }).click()
+    await page.getByRole("button", { name: "Add a feature" }).click()
+    const dlg = page.getByRole("dialog")
+    await dlg.getByRole("combobox").click()
+    await page.getByRole("option", { name: /backup\/restic/ }).click()
+    await dlg.getByRole("button", { name: "Add", exact: true }).click()
+    // The form is backup/restic's Config, with its labels and defaults.
+    await sees(page, area, "Backups", "Repository", "Daily snapshots")
+    await page.getByLabel("Repository").fill("rclone:b2:rk-console/web-1")
+    await page.getByRole("button", { name: "Check", exact: true }).click()
+    await sees(page, area, "The profile is valid")
+    await page.getByRole("button", { name: "Save", exact: true }).click()
+    await sees(page, area, "Revision 1")
+  })
+
   await step(page, "a grant on web-1", async () => {
     await page.getByRole("tab", { name: "Access" }).click()
     await page.getByRole("button", { name: "Grant", exact: true }).click()

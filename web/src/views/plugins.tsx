@@ -6,10 +6,13 @@ import type { Ref } from "@aiviarium/sparrow-client/ui"
 import { Badge, Button, Callout, Dialog, Empty, Form, Props, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, Show } from "solid-js"
 import type { JobRef, PluginDefinition, PluginInfo, PluginReview, PluginSource, Setting, Webhook } from "../api"
-import { ago, argumentFields, when } from "../format"
+import { ago, when } from "../format"
 import { load } from "../load"
+import { decodeFacet, type FormSchema, formOf } from "../schema"
 import { fromValue, show, toValue } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { Definition, Permissions } from "./definition"
+import { SchemaForm } from "./schemaform"
 
 const stateTone = (s: PluginInfo["state"]) =>
   s === "active" ? "ok" : s === "failed" ? "danger" : s === "installing" ? "info" : "neutral"
@@ -23,7 +26,6 @@ const provides = (id: string, d: PluginDefinition) => [
 /** A plugin's review: its manifest's identity and permissions with what its definition contributes. */
 function Review(p: { r: PluginReview }) {
   const r = p.r
-  const d = r.definition
   return (
     <div class="sp-stack">
       <strong>
@@ -36,7 +38,6 @@ function Review(p: { r: PluginReview }) {
       <Show when={r.refused}>{(why) => <Callout tone="danger">{why()}</Callout>}</Show>
       <Props
         items={[
-          { label: "Permissions", value: r.permissions.join(", ") || "none" },
           {
             label: "Requires",
             value:
@@ -45,21 +46,24 @@ function Review(p: { r: PluginReview }) {
                 .join(", ") || "nothing",
           },
           { label: "License", value: r.license ?? "not given" },
-          {
-            label: "Features",
-            value:
-              d.features.map((f) => `${r.plugin}/${f.id} (${f.label}, for ${f.hostTypes.join(" and ")})`).join("; ") || "none",
-          },
-          {
-            label: "Provisioners",
-            value: d.features.flatMap((f) => f.offers.map((o) => `${r.plugin}/${o.type}`)).join(", ") || "none",
-          },
-          { label: "Collections", value: d.collections.map((c) => `${c.name} (${c.scope})`).join(", ") || "none" },
-          { label: "Webhooks", value: d.webhooks.map((w) => w.name).join(", ") || "none" },
         ]}
       />
+      <div class="sp-section__title">What it may do</div>
+      <Permissions permissions={r.permissions} />
+      <div class="sp-section__title">What it brings</div>
+      <Definition plugin={r.plugin} definition={r.definition} />
     </div>
   )
+}
+
+/** The form of a plugin's settings, from the struct its definition names, or undefined. */
+export function settingsForm(d: PluginDefinition): FormSchema | undefined {
+  if (!d.settings || !d.types?.length) return undefined
+  try {
+    return formOf(decodeFacet(d.types), d.settings)
+  } catch {
+    return undefined
+  }
 }
 
 export function pluginsPlace(ctx: Ctx) {
@@ -358,19 +362,14 @@ export function pluginView(ctx: Ctx) {
                       { label: "Id", value: x().id, mono: true },
                       { label: "Version", value: x().version },
                       { label: "Commit", value: x().commit.slice(0, 12), mono: true },
-                      { label: "Permissions", value: x().permissions.join(", ") || "none" },
-                      { label: "Provides", value: provides(x().id, x().definition).join(", ") || "nothing" },
-                      {
-                        label: "Collections",
-                        value:
-                          x()
-                            .definition.collections.map((c) => c.name)
-                            .join(", ") || "none",
-                      },
                       { label: "Facets", value: x().facets.join(", ") || "none" },
                       { label: "Installed", value: when(x().installedAt) },
                     ]}
                   />
+                  <div class="sp-section__title">What it may do</div>
+                  <Permissions permissions={x().permissions} />
+                  <div class="sp-section__title">What it brings</div>
+                  <Definition plugin={x().id} definition={x().definition} />
                 </Section>
               )}
             </Show>
@@ -379,23 +378,28 @@ export function pluginView(ctx: Ctx) {
         <Section title="Settings" sub={<span class="sp-mono">{id}</span>}>
           <Loading data={settings} what="the settings">
             {(list) => (
-              <Show when={list.length} fallback={<div class="sp-muted">It has no settings.</div>}>
-                <Form
-                  fields={argumentFields(list.map((s) => ({ ...s.declaration, name: s.key })))}
-                  value={current(list)}
-                  submit="Save"
-                  onSubmit={async (v) => {
-                    const was = current(list)
-                    for (const s of list) {
-                      const x = v[s.key]
-                      if (show(x) === show(was[s.key])) continue
-                      if (x === undefined || x === "") await ctx.api.settings.reset(id, s.key)
-                      else await ctx.api.settings.set(id, s.key, toValue(s.declaration.kind === "number" ? Number(x) : x))
-                    }
-                    ctx.ui.toast({ title: "Saved", tone: "ok" })
-                    await settings.reload()
-                  }}
-                />
+              <Show
+                when={info.value() && settingsForm(info.value()!.definition)}
+                fallback={<div class="sp-muted">It has no settings.</div>}
+              >
+                {(form) => (
+                  <SchemaForm
+                    schema={form()}
+                    value={current(list)}
+                    submit="Save"
+                    onSubmit={async (v) => {
+                      const was = current(list)
+                      for (const f of form().fields) {
+                        const x = v[f.key]
+                        if (show(x) === show(was[f.key])) continue
+                        if (x === undefined || x === "") await ctx.api.settings.reset(id, f.key)
+                        else await ctx.api.settings.set(id, f.key, toValue(x))
+                      }
+                      ctx.ui.toast({ title: "Saved", tone: "ok" })
+                      await settings.reload()
+                    }}
+                  />
+                )}
               </Show>
             )}
           </Loading>

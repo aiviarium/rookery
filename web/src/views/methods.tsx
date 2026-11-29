@@ -1,0 +1,142 @@
+// The methods of a facet, from its schema as the hub offers it: each one's label, and a dialog that draws its input
+// struct with SchemaForm, calls it and shows its output as it streams. A feature's actions are the methods of its
+// facet host.<id>.f.<plugin>.<feature>, so the host's actions page lists them with this.
+
+import { schema } from "@aiviarium/sparrow"
+import { Button, Callout, Dialog, Empty, Rows } from "@aiviarium/sparrow-client/ui"
+import { createSignal, For, Show } from "solid-js"
+import { atLeast } from "../format"
+import { describe } from "../rpc"
+import { type Facet, type FormSchema, formOf } from "../schema"
+import { show } from "../value"
+import type { Ctx } from "./common"
+import { SchemaForm } from "./schemaform"
+
+/** A method as the panel lists it. */
+export interface MethodInfo {
+  /** Service.method, to call it by. */
+  name: string
+  label: string
+  help?: string
+  confirm?: string
+  level: "view" | "use" | "manage"
+  /** Its input's form; undefined when the input is not a struct (nor nothing). */
+  form?: FormSchema
+  /** It takes nothing: its input is unit. */
+  unit: boolean
+  output: "value" | "items" | "bytes"
+}
+
+const text = (v: unknown) => (typeof v === "string" && v ? v : undefined)
+
+/** The methods of a facet's services, in their order. */
+export function methodsOf(f: Facet): MethodInfo[] {
+  return f.services.flatMap((s) =>
+    s.methods.map((m): MethodInfo => {
+      const a = m.annotations
+      let form: FormSchema | undefined
+      if (m.input === schema.T.unit) form = { fields: [], defaults: {} }
+      else if (typeof m.input === "number")
+        try {
+          form = formOf(f, m.input)
+        } catch {
+          form = undefined
+        }
+      const level = text(a["sparrow.level"])
+      return {
+        name: `${s.name}.${m.name}`,
+        label: text(a["rookery.ui.label"]) ?? text(a["ui.label"]) ?? m.name,
+        help: text(a["rookery.ui.help"]) ?? text(a.doc),
+        confirm: text(a["rookery.confirm"]),
+        level: level === "manage" || level === "view" ? level : "use",
+        form,
+        unit: m.input === schema.T.unit,
+        output: schema.isStream(m.output) ? "items" : schema.isByteStream(m.output) ? "bytes" : "value",
+      }
+    }),
+  )
+}
+
+/** One run of a method: its input form, then its output as it comes. */
+function RunMethod(p: { ctx: Ctx; facet: string; method: MethodInfo; onClose: () => void }) {
+  const [out, setOut] = createSignal<string>()
+  const [error, setError] = createSignal<string>()
+  const [running, setRunning] = createSignal(false)
+  let cancel: (() => void) | undefined
+  const close = () => {
+    cancel?.()
+    p.onClose()
+  }
+  const run = async (input: Record<string, unknown>) => {
+    setOut("")
+    setError(undefined)
+    setRunning(true)
+    const m = p.method
+    const call = p.ctx.api.rpc.open(p.facet, m.name, m.unit ? null : input)
+    cancel = () => call.cancel()
+    const add = (s: string) => setOut((x) => (x ?? "") + s)
+    try {
+      if (m.output === "items") for await (const item of call) add(typeof item === "string" ? `${item}\n` : `${show(item)}\n`)
+      else if (m.output === "bytes") {
+        const dec = new TextDecoder()
+        for await (const b of call.byteChunks(0)) add(dec.decode(b, { stream: true }))
+      } else add(show(await call.result()))
+    } catch (e) {
+      setError(describe(e))
+    } finally {
+      setRunning(false)
+      cancel = undefined
+    }
+  }
+  return (
+    <Dialog open onClose={close} title={p.method.label} description={p.method.help} size="lg">
+      <Show when={p.method.confirm}>{(q) => <Callout tone="warn">{q()}</Callout>}</Show>
+      <Show when={p.method.form} fallback={<Callout tone="warn">Its input is not a struct; the console cannot draw it.</Callout>}>
+        {(f) => <SchemaForm schema={f()} submit={running() ? "Running…" : "Run"} onSubmit={run} />}
+      </Show>
+      <Show when={error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
+      <Show when={out() !== undefined}>
+        <pre
+          class="sp-mono sp-card"
+          style={{ padding: "8px", "max-height": "50vh", overflow: "auto", "white-space": "pre-wrap" }}
+          role="log"
+          aria-label="Output"
+        >
+          {out()}
+        </pre>
+      </Show>
+    </Dialog>
+  )
+}
+
+/** The methods of a facet the hub offers, each with a Run button that opens its form. */
+export function FacetMethods(p: { ctx: Ctx; facet: string; level?: "view" | "use" | "manage" }) {
+  const [running, setRunning] = createSignal<MethodInfo>()
+  const f = () => p.ctx.api.rpc.facet(p.facet)
+  return (
+    <Show when={f()} fallback={<Empty title="Not offered">The hub does not offer {p.facet} to you.</Empty>}>
+      {(facet) => (
+        <>
+          <Rows
+            items={methodsOf(facet()).map((m) => {
+              const blocked = p.level && !atLeast(p.level, m.level) ? `needs ${m.level}` : undefined
+              return {
+                id: m.name,
+                label: m.label,
+                sub: [m.help, blocked].filter(Boolean).join(" ") || m.name,
+                end: (
+                  <Button size="sm" disabled={!!blocked} onClick={() => setRunning(m)}>
+                    Run
+                  </Button>
+                ),
+              }
+            })}
+          />
+          <For each={running() ? [running()!] : []}>
+            {(m) => <RunMethod ctx={p.ctx} facet={p.facet} method={m} onClose={() => setRunning(undefined)} />}
+          </For>
+        </>
+      )}
+    </Show>
+  )
+}

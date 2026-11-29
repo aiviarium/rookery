@@ -4,11 +4,14 @@ import type { Ref } from "@aiviarium/sparrow-client/ui"
 import { Button, Callout, State } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, onCleanup, onSettled, Show } from "solid-js"
 import type { Screen, Session } from "../api"
+import type { host } from "../generated"
 import { load } from "../load"
+import { type Call, describe } from "../rpc"
 import { fitSize, keyBytes, TerminalModel } from "../terminal"
 import { type Ctx, Page, Section, useAction } from "./common"
 
 const enc = new TextEncoder()
+type Attached = host.Attached
 
 /** The terminal: a focusable grid of the host's screen; keys go to the session. */
 export function Terminal(p: { ctx: Ctx; host: string; session: string }) {
@@ -115,21 +118,71 @@ export function Terminal(p: { ctx: Ctx; host: string; session: string }) {
   )
 }
 
-/** A process's output, read from its start. */
-function ProcessOutput(p: { ctx: Ctx; host: string; session: Session }) {
+/** How long following a process's output waits before it attaches again after a failure. */
+export const OUTPUT_RETRY_MS = 1_000
+
+/**
+ * A process's output, streamed: Sessions.attach from the start, read-only, its bytes as they come. When the stream
+ * ends while the program still runs (the viewer fell too far behind), it attaches again from where it got to;
+ * once the program has ended, the rest of the transcript is read once.
+ */
+export function ProcessOutput(p: { ctx: Ctx; host: string; session: Session }) {
   const h = p.ctx.api.host(p.host)
-  const out = load(async () => new TextDecoder().decode((await h.output(p.session.id)).data))
-  const timer = setInterval(() => void out.reload(), 1000)
-  onCleanup(() => clearInterval(timer))
+  const [text, setText] = createSignal("")
+  const [error, setError] = createSignal<string>()
+  const dec = new TextDecoder()
+  let at = 0
+  let call: Call | undefined
+  let stopped = false
+  const add = (b: Uint8Array, last = false) => {
+    const t = dec.decode(b, { stream: !last })
+    if (t) setText((x) => x + t)
+  }
+  const follow = async () => {
+    for (let fails = 0; !stopped && fails < 10; ) {
+      const c = h.attach(p.session.id, at)
+      call = c
+      try {
+        const res = (await c.result()) as Attached
+        at = res.offset
+        for await (const chunk of c.byteChunks(res.output)) {
+          if (stopped) return
+          at += chunk.length
+          add(chunk)
+        }
+        if (stopped) return
+        setError(undefined)
+        const s = await h.session(p.session.id)
+        if (s.state !== "running") {
+          const rest = await h.output(p.session.id, at)
+          add(rest.data, true)
+          return
+        }
+      } catch (e) {
+        if (stopped) return
+        fails++
+        setError(describe(e))
+        await new Promise((ok) => setTimeout(ok, OUTPUT_RETRY_MS))
+      }
+    }
+  }
+  void follow()
+  onCleanup(() => {
+    stopped = true
+    call?.cancel()
+  })
   return (
-    <pre
-      class="sp-mono sp-card"
-      style={{ padding: "8px", "max-height": "70vh", overflow: "auto" }}
-      role="log"
-      aria-label="Output"
-    >
-      {out.value() ?? ""}
-    </pre>
+    <>
+      <Show when={error()}>{(e) => <Callout tone="warn">{e()}</Callout>}</Show>
+      <pre
+        class="sp-mono sp-card"
+        style={{ padding: "8px", "max-height": "70vh", overflow: "auto" }}
+        role="log"
+        aria-label="Output"
+      >
+        {text()}
+      </pre>
+    </>
   )
 }
 

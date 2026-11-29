@@ -2,7 +2,10 @@
 // reached through a federating hub carry its peer prefix (`<peer>/rookery.hosts`, core 10.8); the console names
 // them without it and adds the prefix its own facet has.
 
+import type { schema } from "@aiviarium/sparrow"
 import type { ModuleHost } from "@aiviarium/sparrow-client"
+
+type Facet = schema.Facet
 
 /** Core status codes the console tells apart (core section 8). */
 export const Code = {
@@ -22,6 +25,8 @@ export const Code = {
 export interface Call extends AsyncIterable<unknown> {
   result(): Promise<unknown>
   bytes(token: number): Promise<Uint8Array>
+  /** An output byte token's data chunk by chunk, as it comes. */
+  byteChunks(token: number): AsyncIterable<Uint8Array>
   sendBytes(token: number, data: Uint8Array, fin?: boolean): Promise<void>
   cancel(): void
 }
@@ -37,6 +42,8 @@ export interface Rpc {
   open(facet: string, method: string, input?: unknown, opts?: CallOptions): Call
   /** Whether the hub offers a facet to this session. */
   has(facet: string): boolean
+  /** A facet's schema as the hub offers it, named without the peer prefix. */
+  facet(name: string): Facet | undefined
   /** The facets the session sees, without the peer prefix. */
   facets(): string[]
   /** Calls cb when the facets change or the connection comes back. */
@@ -118,6 +125,9 @@ export function hostRpc(host: ModuleHost): Rpc {
     },
     has(facet) {
       return host.facet(prefix + facet) !== undefined
+    },
+    facet(name) {
+      return host.facet(prefix + name)
     },
     facets() {
       return host

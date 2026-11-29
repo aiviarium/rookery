@@ -1,4 +1,6 @@
 import { expect, describe as group, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import type { HostInfo, Screen } from "../src/api"
 import { Api } from "../src/api"
 import {
@@ -12,15 +14,21 @@ import {
   joinCommands,
   labelsText,
   meshJoinCommand,
+  PERMISSIONS,
   parentPath,
   parseLabels,
   parsePrincipal,
+  permissionText,
   principalLabel,
   validHostName,
 } from "../src/format"
+import { descriptors } from "../src/generated"
 import { Code, describe, hostRpc, prefixOf, RpcError } from "../src/rpc"
+import { decodeFacet, formOf, grouped, problemsAt, startValues, structValue } from "../src/schema"
 import { fitSize, keyBytes, TerminalModel } from "../src/terminal"
 import { fromValue, toValue } from "../src/value"
+import { methodsOf } from "../src/views/methods"
+import { facetBytes, incusServer } from "./facets"
 import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
 
 const dec = (b?: Uint8Array) => (b ? [...b] : undefined)
@@ -143,9 +151,10 @@ group("api", () => {
   test("the hosts list follows pages", async () => {
     const fake = new FakeRpc()
     let n = 0
-    fake.on("rookery.hosts", "Hosts.list", (q: { after?: Uint8Array }) => {
+    const h = fake.w.hosts[0]!
+    fake.on("rookery.hosts", "Hosts.list", (q) => {
       n++
-      return q.after ? { hosts: [{ id: "b" }] } : { hosts: [{ id: "a" }], next: new Uint8Array([1]) }
+      return q.after ? { hosts: [{ ...h, id: "b" }] } : { hosts: [{ ...h, id: "a" }], next: new Uint8Array([1]) }
     })
     const hosts = await new Api(fake).hosts.list()
     expect(hosts.map((h) => h.id)).toEqual(["a", "b"])
@@ -213,5 +222,83 @@ group("terminal", () => {
     )
     await m.poll()
     expect(m.ended).toBe(true)
+  })
+})
+
+group("schema forms", () => {
+  test("fields from rookery.ui annotations", () => {
+    const f = formOf(decodeFacet(facetBytes(incusServer)), "Config")
+    expect(f.fields.map((x) => [x.key, x.kind, x.title, x.required ?? false])).toEqual([
+      ["driver", "enum", "Storage driver", true],
+      ["pool_size", "number", "Pool size", true],
+      ["token", "secret", "Cluster token", false],
+    ])
+    expect(f.fields[0]?.options?.map((o) => o.value)).toEqual(["dir", "btrfs"])
+    expect(f.fields[1]?.help).toBe("In GB.")
+    expect(f.fields[2]?.group).toBe("Cluster")
+    expect(f.defaults).toEqual({ driver: "dir", pool_size: 20 })
+    expect(grouped(f.fields).map((g) => [g.group, g.fields.length])).toEqual([
+      [undefined, 2],
+      ["Cluster", 1],
+    ])
+  })
+  test("values: defaults under what is set, blanks left out", () => {
+    const f = formOf(incusServer, "Config")
+    expect(startValues(f, { pool_size: 30 })).toEqual({ driver: "dir", pool_size: 30 })
+    expect(structValue(f, { driver: "btrfs", pool_size: 30, token: "" })).toEqual({ driver: "btrfs", pool_size: 30 })
+  })
+  test("problems by field", () => {
+    const p = problemsAt(
+      [
+        { path: ["features", "0", "arguments", "pool_size"], message: "too small" },
+        { path: ["features", "1", "arguments", "x"], message: "other feature" },
+        { path: ["features", "0", "arguments"], message: "whole" },
+      ],
+      ["features", "0", "arguments"],
+    )
+    expect(p).toEqual({ byField: { pool_size: "too small" }, other: ["whole"] })
+  })
+  test("a facet's methods", () => {
+    const m = methodsOf(incusServer)
+    expect(m.map((x) => [x.name, x.label, x.level, x.output, x.unit])).toEqual([
+      ["Actions.restore", "Restore a snapshot", "manage", "items", false],
+      ["Actions.status", "Status", "use", "value", true],
+    ])
+    expect(m[0]?.form?.defaults).toEqual({ snapshot: "latest" })
+  })
+})
+
+group("the fake", () => {
+  // The fake stands in for Rookery's facets, so it must not drift from interfaces/: every facet it offers is
+  // an interface's, and every method it answers is one of that interface's.
+  const ifaceOf = (facet: string) => (facet === "host" || facet.startsWith("host.") ? "rookery.host" : facet)
+  test("offers only facets of interfaces", () => {
+    for (const f of new FakeRpc().facetNames) expect(Object.keys(descriptors)).toContain(ifaceOf(f))
+  })
+  test("answers only methods of the interfaces", () => {
+    const fake = new FakeRpc()
+    const wrong: string[] = []
+    for (const key of fake.handlers.keys()) {
+      const [facet, method] = key.split(" ") as [string, string]
+      const d = descriptors[ifaceOf(facet) as keyof typeof descriptors]
+      if (!d?.methods[method]) wrong.push(key)
+    }
+    // The streams it answers in open().
+    expect(descriptors["rookery.hosts"].methods["Hosts.watch"]).toBeDefined()
+    expect(descriptors["rookery.jobs"].methods["Jobs.watch"]).toBeDefined()
+    expect(descriptors["rookery.host"].methods["Sessions.attach"]).toBeDefined()
+    expect(wrong).toEqual([])
+  })
+})
+
+group("permissions", () => {
+  test("the plain words are platform/api/plugindef's", () => {
+    const go = readFileSync(join(import.meta.dir, "..", "..", "platform", "api", "plugindef", "manifest.go"), "utf8")
+    const block = go.slice(go.indexOf("var Permissions = map[string]string{"))
+    const want: Record<string, string> = {}
+    for (const m of block.slice(0, block.indexOf("\n}")).matchAll(/"([^"]+)":\s*"([^"]+)"/g)) want[m[1]!] = m[2]!
+    expect(Object.keys(want).length).toBeGreaterThan(5)
+    expect(PERMISSIONS).toEqual(want)
+    expect(permissionText("machines:apply")).toContain("as root")
   })
 })

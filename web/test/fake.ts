@@ -3,14 +3,22 @@
 
 import type {
   AuditEntry,
+  Catalogue,
   CertificateInfo,
   Grant,
   Group,
+  HostEvent,
   HostInfo,
+  Iface,
+  In,
   InviteInfo,
   Job,
+  MethodOf,
+  Out,
   PluginInfo,
   PluginSource,
+  Problem,
+  Profile,
   ProvisionerInfo,
   ProvisionerType,
   Resource,
@@ -22,12 +30,14 @@ import type {
 } from "../src/api"
 import type { Call, CallOptions, Rpc } from "../src/rpc"
 import { Code, RpcError } from "../src/rpc"
+import { type Facet, facetBytes, incusServer, incusTypes } from "./facets"
 
 export const HOST_ID = "0f7c2a9e-1b3d-4c5e-8f60-123456789abc"
 export const HOST_HEX = HOST_ID.replace(/-/g, "")
 const t0 = new Date("2026-11-01T10:00:00Z")
 
 type Handler = (input: any) => unknown | Promise<unknown>
+type Typed<I extends Iface, M extends MethodOf<I>> = (input: In<I, M>) => Out<I, M> | Promise<Out<I, M>>
 
 export interface World {
   hosts: HostInfo[]
@@ -49,6 +59,12 @@ export interface World {
   resources: Resource[]
   screen: Screen
   typed: Uint8Array[]
+  profiles: Profile[]
+  catalogue: Catalogue
+  /** What each process session wrote. */
+  output: Record<string, string>
+  /** Live facets beside the platform's, such as a feature's, by name. */
+  liveFacets: Facet[]
 }
 
 export function world(): World {
@@ -66,6 +82,7 @@ export function world(): World {
         lastSeenAt: t0,
         createdAt: t0,
         level: "manage",
+        profileRevision: 1,
       },
     ],
     users: [
@@ -103,6 +120,7 @@ export function world(): World {
         cancelRequested: false,
         createdAt: t0,
         createdBy: "user:ada",
+        logSize: 0,
       },
     ],
     audit: [{ seq: 1, at: t0, actor: "user:ada", action: "rookery.hosts.invite", subject: `host://${HOST_HEX}`, details: {} }],
@@ -133,13 +151,21 @@ export function world(): World {
               label: "Incus server",
               hostTypes: ["node"],
               requires: [],
-              packages: [],
+              packages: ["incus"],
+              units: ["incus.service"],
               offers: [{ type: "vm", label: "Incus VM" }],
+              facet: facetBytes(incusServer),
             },
           ],
           collections: [],
-          webhooks: [],
+          webhooks: [{ name: "events", job: "incus.events", verify: { scheme: "hmac" } }],
           migrates: false,
+          types: facetBytes(incusTypes),
+          settings: "Settings",
+          connections: [],
+          schedules: [{ name: "prune", job: "incus.prune", cron: "0 3 * * *", params: {} }],
+          spaceKinds: [],
+          migratesData: false,
         },
         facets: ["incus"],
         installedAt: t0,
@@ -199,6 +225,8 @@ export function world(): World {
               actions: [],
             },
           ],
+          actions: [],
+          collections: [],
         },
       },
     ],
@@ -214,12 +242,45 @@ export function world(): World {
         address: "10.77.0.5",
         endpoints: [],
         arguments: {},
+        secrets: [],
         createdAt: t0,
         level: "manage",
       },
     ],
     screen: { lines: ["$ "], cursorRow: 0, cursorCol: 2, size: { cols: 80, rows: 24 }, offset: 0 },
     typed: [],
+    profiles: [
+      {
+        host: HOST_ID,
+        revision: 1,
+        type: "managed",
+        features: [],
+        settings: {},
+        updatedAt: t0,
+        updatedBy: "user:ada",
+      },
+    ],
+    catalogue: {
+      types: [
+        { type: "managed", label: "Managed", description: "Sessions, files, units and logs" },
+        { type: "node", label: "Node", description: "Applies a profile and hosts machines" },
+        { type: "workstation", label: "Workstation", description: "The whole profile" },
+      ],
+      settings: [],
+      features: [
+        {
+          feature: "incus/server",
+          plugin: "incus",
+          label: "Incus server",
+          arguments: [],
+          types: ["node"],
+          requires: [],
+          offers: ["vm"],
+        },
+      ],
+    },
+    output: {},
+    liveFacets: [incusServer],
   }
 }
 
@@ -231,8 +292,37 @@ function doneCall(result: Promise<unknown>, items: unknown[] = []): Call {
     },
     result: () => result,
     bytes: async () => new Uint8Array(),
+    async *byteChunks() {},
     sendBytes: async () => {},
     cancel() {},
+  }
+}
+
+/** A stream that yields these items, then waits until it is cancelled, as a watch does. */
+function liveCall(items: unknown[]): Call & { cancelled: () => boolean } {
+  let stop: () => void = () => {}
+  let cancelled = false
+  const ended = new Promise<void>((ok) => {
+    stop = ok
+  })
+  return {
+    async *[Symbol.asyncIterator]() {
+      for (const i of items) yield i
+      await ended
+      throw new RpcError(Code.cancelled, "cancelled")
+    },
+    result: async () => {
+      await ended
+      return null
+    },
+    bytes: async () => new Uint8Array(),
+    async *byteChunks() {},
+    sendBytes: async () => {},
+    cancel() {
+      cancelled = true
+      stop()
+    },
+    cancelled: () => cancelled,
   }
 }
 
@@ -257,15 +347,26 @@ export class FakeRpc implements Rpc {
       "rookery.settings",
       "rookery.provisioners",
       "rookery.resources",
+      "rookery.profiles",
       `host.${HOST_HEX}`,
     ]
     this.install()
   }
 
-  on(facet: string, method: string, h: Handler): this {
-    this.handlers.set(`${facet} ${method}`, h)
+  /** Handles a method of a facet named as its interface; the types are the interface's. */
+  on<I extends Iface, M extends MethodOf<I>>(facet: I, method: M, h: Typed<I, M>): this {
+    this.handlers.set(`${facet} ${method}`, h as Handler)
     return this
   }
+
+  /** Handles a method of rookery.host, on every host.<hex>. */
+  onHost<M extends MethodOf<"rookery.host">>(method: M, h: Typed<"rookery.host", M>): this {
+    this.handlers.set(`host ${method}`, h as Handler)
+    return this
+  }
+
+  /** The watches still open. */
+  readonly watches: (Call & { cancelled: () => boolean })[] = []
 
   called(method: string) {
     return this.calls.filter((c) => c.method === method)
@@ -285,11 +386,45 @@ export class FakeRpc implements Rpc {
       this.calls.push({ facet, method, input })
       return doneCall(Promise.resolve(null), [])
     }
+    if (method === "Hosts.watch") {
+      this.calls.push({ facet, method, input })
+      const events: HostEvent[] = [...this.w.hosts.map((h) => ({ variant: "changed" as const, value: structuredClone(h) }))]
+      const c = liveCall([...events, { variant: "synced", value: null }])
+      this.watches.push(c)
+      return c
+    }
+    if (method === "Sessions.attach") {
+      // A process's output, all of it, on byte token 1; then the stream ends, as when its program has ended.
+      this.calls.push({ facet, method, input })
+      const r = input as { session: string; from?: number }
+      const data = new TextEncoder().encode(this.w.output[r.session] ?? "").slice(r.from ?? 0)
+      const session = this.w.sessions.find((x) => x.id === r.session)
+      return {
+        ...doneCall(Promise.resolve({ session, offset: r.from ?? 0, output: 1 })),
+        async *byteChunks() {
+          if (data.length) yield data
+        },
+      }
+    }
+    if (this.w.liveFacets.some((f) => f.name === facet)) {
+      // A live facet's stream method: two lines that name its input.
+      this.calls.push({ facet, method, input })
+      return doneCall(Promise.resolve(null), [`ran ${method}`, JSON.stringify(input)])
+    }
     return doneCall(this.call(facet, method, input, opts))
   }
 
   has(facet: string): boolean {
-    return this.facetNames.includes(facet)
+    return this.facetNames.includes(facet) || this.w.liveFacets.some((f) => f.name === facet)
+  }
+
+  facet(name: string): Facet | undefined {
+    return this.w.liveFacets.find((f) => f.name === name)
+  }
+
+  /** Tells the views that the facets changed. */
+  changed() {
+    for (const l of this.listeners) l()
   }
 
   facets(): string[] {
@@ -320,7 +455,7 @@ export class FakeRpc implements Rpc {
     }))
     this.on("rookery.console", "Console.hostPage", (id: string) => {
       const h = host(id)
-      return { host: { id: h.id, name: h.name, state: h.state }, jobs: [], level: "manage" }
+      return { host: { id: h.id, name: h.name, state: h.state }, units: [], jobs: [], level: "manage" as const }
     })
     this.on("rookery.hosts", "Hosts.list", () => ({ hosts: w.hosts }))
     this.on("rookery.hosts", "Hosts.get", (id: string) => host(id))
@@ -336,9 +471,10 @@ export class FakeRpc implements Rpc {
         sessions: 0,
         createdAt: t0,
         level: "manage",
+        profileRevision: 0,
       }
       w.hosts.push(h)
-      return { host: h, invite: { id: "i-h", kind: "host", token: "JOIN-TOKEN-FOR-TEST", expiresAt: t0, uses: 1 } }
+      return { host: h, invite: { id: "i-h", kind: "host" as const, token: "JOIN-TOKEN-FOR-TEST", expiresAt: t0, uses: 1 } }
     })
     this.on("rookery.mesh", "Ca.status", () => ({
       network: "10.42.0.0/16",
@@ -346,7 +482,7 @@ export class FakeRpc implements Rpc {
         {
           fingerprint: new Uint8Array([9, 9]),
           name: "rookery",
-          role: "online",
+          role: "online" as const,
           notBefore: t0,
           notAfter: t0,
           groups: [],
@@ -358,12 +494,13 @@ export class FakeRpc implements Rpc {
       revoked: w.certs.filter((c) => c.revoked).length,
     }))
     this.on("rookery.mesh", "Ca.certificates", () => ({ certificates: w.certs }))
-    this.on("rookery.mesh", "Ca.revoke", (r: { target: { variant: string; value: Uint8Array } }) => {
-      for (const c of w.certs) if (c.fingerprint.join() === r.target.value.join()) c.revoked = true
-      return null
+    this.on("rookery.mesh", "Ca.revoke", (r) => {
+      const fp = r.target.value
+      for (const c of w.certs) if (typeof fp !== "string" && c.fingerprint.join() === fp.join()) c.revoked = true
+      return []
     })
     this.on("rookery.mesh", "Invites.list", () => w.invites)
-    this.on("rookery.mesh", "Invites.invite", (r: { name?: string; uses?: number }) => {
+    this.on("rookery.mesh", "Invites.invite", (r) => {
       w.invites.push({
         id: `mi-${w.invites.length}`,
         kind: "person",
@@ -373,17 +510,23 @@ export class FakeRpc implements Rpc {
         expiresAt: t0,
         uses: r.uses ?? 1,
       })
-      return { id: `mi-${w.invites.length - 1}`, kind: "person", token: "MESH-TOKEN-FOR-TEST", expiresAt: t0, uses: r.uses ?? 1 }
+      return {
+        id: `mi-${w.invites.length - 1}`,
+        kind: "person" as const,
+        token: "MESH-TOKEN-FOR-TEST",
+        expiresAt: t0,
+        uses: r.uses ?? 1,
+      }
     })
     this.on("rookery.mesh", "Invites.revoke", (id: string) => {
       w.invites = w.invites.filter((i) => i.id !== id)
       return null
     })
-    this.on("rookery.users", "Users.me", () => ({ user: w.users[0], admin: true }))
+    this.on("rookery.users", "Users.me", () => ({ user: w.users[0]!, admin: true, personalSpace: "sp-ada" }))
     this.on("rookery.users", "Users.list", () => ({ users: w.users }))
-    this.on("rookery.users", "Users.setDisabled", (r: { id: string; disabled: boolean }) => {
-      const u = w.users.find((x) => x.id === r.id)
-      if (u) u.disabled = r.disabled
+    this.on("rookery.users", "Users.setDisabled", (r) => {
+      const u = w.users.find((x) => x.id === r.id)!
+      u.disabled = r.disabled
       return u
     })
     this.on("rookery.users", "Groups.groups", () => w.groups)
@@ -424,7 +567,7 @@ export class FakeRpc implements Rpc {
     this.on("rookery.jobs", "Jobs.list", (q: { states?: string[] }) => ({
       jobs: w.jobs.filter((j) => !q?.states?.length || q.states.includes(j.state)),
     }))
-    this.on("rookery.jobs", "Jobs.get", (id: string) => w.jobs.find((j) => j.id === id))
+    this.on("rookery.jobs", "Jobs.get", (id) => w.jobs.find((j) => j.id === id)!)
     this.on("rookery.jobs", "Jobs.retry", (id: string) => {
       const j = w.jobs.find((x) => x.id === id)!
       const n = { ...j, id: `${id}r`, state: "queued" as const, failure: undefined }
@@ -449,6 +592,43 @@ export class FakeRpc implements Rpc {
     this.on("rookery.plugins", "Sources.check", () => ({ id: "j-check", kind: "plugins.check" }))
     this.on("rookery.plugins", "Sources.accept", () => ({ id: "j-accept", kind: "plugins.update" }))
     this.on("rookery.plugins", "Plugins.list", () => w.plugins)
+    this.on("rookery.plugins", "Plugins.get", (id) => {
+      const p = w.plugins.find((x) => x.id === id)
+      if (!p) throw new RpcError(Code.notFound, `no plugin ${id}`)
+      return p
+    })
+    this.on("rookery.profiles", "Profiles.get", (id) => {
+      const p = w.profiles.filter((x) => x.host === id).at(-1)
+      if (!p) throw new RpcError(Code.notFound, "no such host")
+      return p
+    })
+    this.on("rookery.profiles", "Profiles.catalogue", () => w.catalogue)
+    // The fake's checks: features fit the type, and incus/server's pool is at least 10 GB.
+    const check = (d: { type: string; features: { feature: string; arguments: Record<string, { value?: unknown }> }[] }) => {
+      const out: Problem[] = []
+      if (d.type === "managed" && d.features.length)
+        out.push({ path: ["features"], message: "a managed host has no features", code: "invalid" })
+      d.features.forEach((u, i) => {
+        const f = w.catalogue.features.find((x) => x.feature === u.feature)
+        if (!f) out.push({ path: ["features", String(i), "feature"], message: `no feature ${u.feature}`, code: "not_found" })
+        else if (!f.types.includes(d.type as never))
+          out.push({ path: ["features", String(i), "feature"], message: `${u.feature} is not for a ${d.type}`, code: "invalid" })
+        const size = u.arguments.pool_size?.value
+        if (u.feature === "incus/server" && typeof size === "number" && size < 10)
+          out.push({ path: ["features", String(i), "arguments", "pool_size"], message: "at least 10 GB", code: "invalid" })
+      })
+      return out
+    }
+    this.on("rookery.profiles", "Profiles.check", (r) => check(r.profile))
+    this.on("rookery.profiles", "Profiles.put", (r) => {
+      const cur = w.profiles.filter((x) => x.host === r.host).at(-1)!
+      if (r.base !== cur.revision) throw new RpcError(Code.cancelled + 9, "the profile changed")
+      const probs = check(r.profile)
+      if (probs.length) throw new RpcError(Code.invalidArgument, probs[0]!.message)
+      const p: Profile = { ...r.profile, host: r.host, revision: cur.revision + 1, updatedAt: t0, updatedBy: "user:ada" }
+      w.profiles.push(p)
+      return p
+    })
     this.on("rookery.plugins", "Plugins.review", (r: { plugins: string[] }) =>
       r.plugins.map((id) => ({
         plugin: id,
@@ -456,7 +636,16 @@ export class FakeRpc implements Rpc {
         version: "1.0.0",
         permissions: ["machines:apply"],
         requires: { rookery: "^1.0.0" },
-        definition: { features: [], collections: [], webhooks: [], migrates: false },
+        definition: {
+          features: [],
+          collections: [],
+          webhooks: [],
+          migrates: false,
+          connections: [],
+          schedules: [],
+          spaceKinds: [],
+          migratesData: false,
+        },
         digest: new Uint8Array(32),
       })),
     )
@@ -478,7 +667,7 @@ export class FakeRpc implements Rpc {
     this.on("rookery.provisioners", "Provisioners.types", () => w.provisionerTypes)
     this.on("rookery.provisioners", "Provisioners.check", (r: { id: string }) => {
       const p = w.provisioners.find((x) => x.id === r.id)!
-      return p.health
+      return p.health!
     })
     this.on("rookery.provisioners", "Provisioners.register", (r: { name: string; facet: string }) => {
       const t = w.provisionerTypes.find((x) => x.facet === r.facet)!
@@ -510,6 +699,7 @@ export class FakeRpc implements Rpc {
         state: "pending",
         endpoints: [],
         arguments: {},
+        secrets: [],
         createdAt: t0,
         level: "manage",
       }
@@ -525,13 +715,13 @@ export class FakeRpc implements Rpc {
       return { id: "j-power", kind: "resources.power" }
     })
     this.on("rookery.resources", "Resources.act", () => ({
-      variant: "value",
+      variant: "value" as const,
       value: {
-        variant: "map",
+        variant: "map" as const,
         value: {
-          exit: { variant: "int", value: 0 },
-          stdout: { variant: "text", value: "ct-1\n" },
-          stderr: { variant: "text", value: "" },
+          exit: { variant: "int" as const, value: 0 },
+          stdout: { variant: "text" as const, value: "ct-1\n" },
+          stderr: { variant: "text" as const, value: "" },
         },
       },
     }))
@@ -543,18 +733,18 @@ export class FakeRpc implements Rpc {
       s.value = r.value
       return null
     })
-    this.on("host", "Host.status", () => ({
+    this.onHost("Host.status", () => ({
       id: HOST_ID,
       hostname: "web-1",
       version: "0.1.0",
       os: { name: "Debian", version: "13", arch: "amd64", kernel: "6.12" },
       bootedAt: t0,
-      type: "managed",
+      type: "managed" as const,
       features: [],
       roots: [{ path: "/srv", writable: true }],
       sessions: w.sessions.length,
     }))
-    this.on("host", "Host.stats", () => ({
+    this.onHost("Host.stats", () => ({
       at: t0,
       load: [0.1, 0.2, 0.3],
       cpus: 4,
@@ -562,10 +752,12 @@ export class FakeRpc implements Rpc {
       memory: { total: 8e9, used: 2e9, available: 6e9 },
       swap: { total: 0, used: 0, available: 0 },
       filesystems: [],
+      network: [],
+      gpus: [],
       units: { active: 10, failed: 0, inactive: 2 },
       uptimeMs: 3600_000,
     }))
-    this.on("host", "Host.update", () => {
+    this.onHost("Host.update", () => {
       const s: Session = {
         id: `sess-${w.sessions.length + 1}`,
         kind: "process",
@@ -573,6 +765,7 @@ export class FakeRpc implements Rpc {
         command: ["update"],
         account: "root",
         owner: "user:ada",
+        participants: ["user:ada"],
         action: "Host.update",
         state: "running",
         startedAt: t0,
@@ -581,16 +774,27 @@ export class FakeRpc implements Rpc {
       w.sessions.push(s)
       return s
     })
-    this.on("host", "Host.power", () => null)
-    this.on("host", "Sessions.list", () => w.sessions)
-    this.on("host", "Sessions.listAll", () => w.sessions)
-    this.on("host", "Sessions.open", () => {
+    this.onHost("Host.power", () => null)
+    this.onHost("Sessions.list", () => w.sessions)
+    this.onHost("Sessions.get", (id) => {
+      const x = w.sessions.find((s) => s.id === id)
+      if (!x) throw new RpcError(Code.notFound, "no such session")
+      return x
+    })
+    this.onHost("Sessions.output", (r) => {
+      const all = new TextEncoder().encode(w.output[r.session] ?? "")
+      const from = r.from ?? 0
+      return { data: all.slice(from), from, next: all.length, ended: true }
+    })
+    this.onHost("Sessions.listAll", () => w.sessions)
+    this.onHost("Sessions.open", () => {
       const s: Session = {
         id: `sess-${w.sessions.length + 1}`,
         kind: "terminal",
         command: ["bash"],
         account: "ada",
         owner: "user:ada",
+        participants: ["user:ada"],
         state: "running",
         startedAt: t0,
         outputBytes: 0,
@@ -598,19 +802,20 @@ export class FakeRpc implements Rpc {
       w.sessions.push(s)
       return s
     })
-    this.on("host", "Sessions.screen", () => w.screen)
-    this.on("host", "Sessions.write", (r: { data: Uint8Array }) => {
+    this.onHost("Sessions.screen", () => w.screen)
+    this.onHost("Sessions.write", (r: { data: Uint8Array }) => {
       w.typed.push(r.data)
       const text = new TextDecoder().decode(r.data)
       const line = w.screen.lines[w.screen.cursorRow] + text
       w.screen = { ...w.screen, lines: [line], cursorCol: line.length, offset: w.screen.offset + 1 }
       return null
     })
-    this.on("host", "Sessions.resize", () => null)
-    this.on("host", "Sessions.close", () => null)
-    this.on("host", "Files.list", (r: { path: string }) => ({
+    this.onHost("Sessions.resize", () => null)
+    this.onHost("Sessions.close", () => null)
+    this.onHost("Files.list", (r) => ({
       path: r.path,
-      entries: r.path === "/srv" ? [{ path: "/srv/README.txt", kind: "file", size: 6, mode: 0o644, modifiedAt: t0 }] : [],
+      entries:
+        r.path === "/srv" ? [{ path: "/srv/README.txt", kind: "file" as const, size: 6, mode: 0o644, modifiedAt: t0 }] : [],
     }))
   }
 }

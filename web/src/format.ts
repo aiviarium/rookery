@@ -1,5 +1,6 @@
 // How the console shows things: sizes, times, states and their tones, and the commands it hands people.
 
+import type { FieldSpec } from "@aiviarium/sparrow-client/ui"
 import type {
   ActionInfo,
   Argument,
@@ -13,6 +14,24 @@ import type {
   Tone,
 } from "./api"
 import { fromValue, type Value } from "./value"
+
+/** What each permission a plugin's manifest asks for lets it do, as platform/api/plugindef.Permissions says. */
+export const PERMISSIONS: Record<string, string> = {
+  "machines:apply": "run its features as root on the hosts whose profiles list them",
+  data: "keep rows in its own collections",
+  sql: "run SQL in its own database schema",
+  "sql:direct": "hand out database credentials for its own schema",
+  storage: "keep values in its own storage",
+  jobs: "run jobs of its own kinds",
+  webhooks: "take webhook deliveries from outside",
+  "secrets:read": "read the secrets it is given",
+  "hosts:view": "see the hosts and their state",
+}
+
+/** A permission in plain words. */
+export function permissionText(p: string): string {
+  return PERMISSIONS[p] ?? "a permission this console does not know"
+}
 
 /** 1536 → "1.5 KiB". */
 export function bytes(n: number | undefined): string {
@@ -161,22 +180,13 @@ export function parsePrincipal(s: string): string {
   return `user:${t}`
 }
 
-/** A field of the UI kit's form (spec/ui.md 4.1), as far as the console needs one. */
-export interface Field {
-  key: string
-  kind: string
-  title?: string
-  help?: string
-  required?: boolean
-  options?: { value: string; label?: string }[]
-  mono?: boolean
-  placeholder?: string
-}
-
-/** The fields of a form for an action's arguments. */
-export function argumentFields(args: readonly Argument[]): Field[] {
+/**
+ * The fields of a form for a provisioner's Argument list. Only machine create and provisioner registration use it
+ * still, until provisioners are typed as facets; every other form is a SchemaForm over a struct type.
+ */
+export function argumentFields(args: readonly Argument[]): FieldSpec[] {
   return args.map((a) => {
-    const f: Field = { key: a.name, kind: "text", title: a.label || a.name, help: a.description, required: a.required }
+    const f: FieldSpec = { key: a.name, kind: "text", title: a.label || a.name, help: a.description, required: a.required }
     switch (a.kind) {
       case "longText":
         f.kind = "longtext"
@@ -226,7 +236,7 @@ export function argumentValues(args: readonly Argument[], v: Record<string, unkn
 }
 
 /** Why an action cannot run now for this caller, or undefined when it can. */
-export function actionBlocked(a: ActionInfo, level: Level | undefined): string | undefined {
+export function actionBlocked(a: Pick<ActionInfo, "level" | "unavailable">, level: Level | undefined): string | undefined {
   if (a.unavailable) return a.unavailable.message
   if (!atLeast(level, a.level)) return `needs ${a.level} on this host`
   return undefined
