@@ -1,142 +1,88 @@
 ---
 title: Install Rookery
-description: Put the Rookery command on the machine you work from. It is one file.
+description: Put the rookery program on your own machine, install a server, or enrol a host from its shell. Each is one command.
 icon: Download
 ---
 
-Rookery sets hosts up from Linux. The program contains everything it puts on a host, so installing it means placing one file on your `PATH`. On macOS and Windows the same program is a client of a [Rookery server](/docs/use/server) on another machine: every command that calls a server works, and the commands of the server's own machine are not built. Those are `rookery serve`, `rookery server <command>`, `rookery host inventory`, `rookery registry publish` and `rookery registry push-image` ([Not in this version](/docs/reference/not-in-this-version)).
+Rookery is one program, `rookery`. The install script puts it in place and checks it against the release's `SHA256SUMS`. What it does next depends on what you pass it.
 
-<Tabs items={['Install script', 'Windows', 'Cargo', 'Container image']}>
-<Tab value="Install script">
+| You want | Run |
+| --- | --- |
+| The command line on your machine | `curl … \| sh` |
+| A Rookery server on this machine | `curl … \| sh -s -- server` |
+| This machine as a host | `curl … \| sh -s -- host INVITE` |
 
-```bash title="Linux and macOS"
+## The client
+
+<Tabs items={['Linux and macOS', 'Windows']}>
+<Tab value="Linux and macOS">
+
+```bash
 curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh
 ```
 
-The script downloads the latest release for this machine from GitHub, checks it against its SHA-256 and installs it to `~/.local/bin/rookery`. Releases have it for Linux on x86_64 and arm64, and for macOS on Apple silicon and Intel.
-
-| Variable | Effect |
-| --- | --- |
-| `ROOKERY_INSTALL_DIR` | Install somewhere else than `~/.local/bin` |
-| `ROOKERY_VERSION` | Install a release tag such as `v0.2.0` instead of the latest |
-
-On other architectures, build it with cargo.
+The script downloads the release asset for this machine from GitHub, such as `rookery-linux-amd64`. It checks the file and installs it as `rookery` in a bin directory of yours. It tells you when that directory is not on your `PATH`.
 
 </Tab>
 <Tab value="Windows">
 
-```powershell title="Windows, in PowerShell"
+```powershell
 irm https://raw.githubusercontent.com/aiviarium/rookery/main/install.ps1 | iex
 ```
 
-The script installs `rookery.exe` to `%LOCALAPPDATA%\Programs\rookery`, checked in the same way. `ROOKERY_INSTALL_DIR` and `ROOKERY_VERSION` work as for `install.sh`. See [From macOS or Windows](/docs/use/server#on-other-systems).
-
-</Tab>
-<Tab value="Cargo">
-
-Building needs Rust 1.88 or newer, Python 3 and the musl target, because the build also makes the two static programs every host gets, `rookeryd` and `box`:
-
-```bash
-rustup target add x86_64-unknown-linux-musl
-cargo install --locked --git https://github.com/aiviarium/rookery rookery
-```
-
-From a checkout, `cargo install --locked --path crates/rookery` does the same. On macOS and Windows the build is the client alone, which only needs Rust.
-
-</Tab>
-<Tab value="Container image">
-
-`ghcr.io/aiviarium/rookery` holds Rookery with SSH, Python and Ansible beside it. Its default command is `rookery serve` on port 7777:
-
-```bash
-docker run -d --name rookery -p 127.0.0.1:7777:7777 \
-  -v rookery-config:/config -v rookery-data:/data \
-  -v ~/.ssh:/home/rookery/.ssh:ro \
-  ghcr.io/aiviarium/rookery
-```
-
-Any other command goes after the image name, such as `ls`:
-
-```bash
-docker run --rm -it -v rookery-config:/config -v rookery-data:/data ghcr.io/aiviarium/rookery ls
-```
-
-See [`rookery serve`](/docs/extend/serve#in-a-container) for the volumes and the database. A Rookery installed on your machine, as a client, uses the container's hosts once it has signed in with a link made there:
-
-```bash
-docker exec rookery rookery server setup-key   # prints a sign-in link
-rookery login http://127.0.0.1:7777/auth/link/CODE
-rookery ls
-```
-
-See [A Rookery server](/docs/use/server).
+The script installs `rookery.exe`, checked in the same way. On Windows and macOS, `rookery` is a client: it joins the mesh, signs in and calls the hub. The server, rookeryd and the installer media need Linux.
 
 </Tab>
 </Tabs>
 
+Releases have the program for Linux on amd64 and arm64, macOS on amd64 and arm64, and Windows on amd64. Each is one file named `rookery-<os>-<arch>`, so you can also download one from the [releases](https://github.com/aiviarium/rookery/releases) and check it with `sha256sum -c SHA256SUMS --ignore-missing`.
+
 Check it:
 
 ```bash
-rookery --version
-rookery
+rookery version
+rookery help
 ```
 
-## What else Rookery uses
+## A server
 
-| For | Needs |
-| --- | --- |
-| Setting up a host over SSH or applying its configuration | `ssh`, `python3`, `ansible-playbook` (ansible-core 2.21, which needs Python 3.12 or newer) |
-| Building a USB installer | `python3`, `xorriso`, `curl` |
-| Hashing passwords | `openssl` |
-| Installing plugins from a git registry | `git` |
-
-The install script lists what is missing. A source checkout with a `.venv` gets its own `ansible-playbook` from there:
+On a fresh Ubuntu 24.04 machine, as root:
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r provision/requirements.txt
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh -s -- server --admin-email you@example.com --single
 ```
 
-## Where Rookery keeps things
+The script installs the program as `/usr/local/bin/rookery` and runs `rookery server install` with the flags you give it. [The server](/docs/use/server) explains the install, its flags and the choice between `--single` and an offline CA.
+
+To install a server from your own machine instead, over SSH, use the client:
+
+```bash
+rookery server install root@203.0.113.10 --admin-email you@example.com
+```
+
+That keeps the mesh's offline CA on your machine, and ends with your machine on the mesh and signed in.
+
+## A host
+
+Take an invite from `rookery host invite` to the machine, and run this there as root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh -s -- host INVITE
+```
+
+The script installs the program and runs `rookery host join INVITE`. The machine needs outbound UDP to the server's Nebula port, 4242. See [Hosts](/docs/use/hosts).
+
+## The client's files
 
 | What | Where |
 | --- | --- |
-| Settings of this machine, listed below | `~/.config/rookery/config.json` |
-| The other settings, registries, secret values and registry passwords | The server's [database](/docs/use/store) |
-| One profile per host, its generated passwords and the record of a machine Rookery created for it | The server's database too. `rookery host export HOST` prints a profile and `rookery host credentials HOST` the passwords |
-| Rookery's SSH keys | The server's database. A key is written to `~/.local/share/rookery/keys/NAME` of the server's machine when ssh needs it |
-| The server's secret key | The file of `ROOKERY_SECRET_KEY_FILE` |
-| Your own plugins | `~/.config/rookery/plugins/`, and in the server's database what reinstalls them |
-| Provisioning source, unpacked from the program | `~/.local/share/rookery/source/` |
-| Build output such as the release archive, seeds and installer images | `~/.local/share/rookery/build/` |
-| Downloaded Ubuntu installer ISOs | `~/.local/share/rookery/iso/` (setting `iso_dir`) |
+| Which hub to use, its pin, and the mesh directory | `~/.config/rookery/config.json` |
+| This machine's Nebula key, certificate and the mesh's CAs | `~/.config/rookery/mesh/` |
+| The sign-in tokens | `~/.config/rookery/tokens.json` |
+| Rookery's SSH key and the host keys it has seen, for `rookery host add` | `~/.config/rookery/ssh/` |
+| The offline CA made by `rookery mesh ca init` | `~/.config/rookery/ca/` |
+| The offline CA of a server installed over SSH | `~/.config/rookery/servers/ADDRESS/` |
 
-`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honoured. `rookery config list` prints the paths and settings, and `rookery config set KEY VALUE` changes one, in the file or on the server. See [The database](/docs/use/store), which also says how to restore an installation.
+These are in the system's config directory for the user: `~/.config/rookery` on Linux, or `$XDG_CONFIG_HOME/rookery` when that is set. macOS and Windows have their own, such as `~/Library/Application Support/rookery`.
 
-These settings stay in `config.json`, as they belong to this machine:
-
-| Settings | What they are for |
-| --- | --- |
-| `server`, `server_token` | The Rookery server this machine uses, kept by `rookery login` |
-| `source`, `iso_dir` | Folders on this machine |
-
-<Callout type="warn">
-  Profiles hold Wi-Fi passwords, and the database holds generated passwords and the tailnet's API key, sealed with the server's [secret key](/docs/use/store#the-secret-key). Keep the database and its key file private, and keep files that `rookery host export` writes out of version control.
-</Callout>
-
-## The provisioning source
-
-The *provisioning source* is what Rookery puts on a host. It holds the Ansible role with `rookeryd` and `box`, the bootstrap scripts and the built-in plugins. It is built into the program and unpacked into the data directory the first time it is needed, and again after an update. The program can be copied to another machine as it is.
-
-Rookery looks for the source in this order:
-
-1. `ROOKERY_SOURCE`
-2. the `source` setting
-3. a checkout in the current directory, when Rookery is started inside one
-4. the built-in copy
-
-To work on the role, point Rookery at your checkout, and clear the setting to go back:
-
-```bash
-rookery config set source ~/src/rookery
-rookery config set source ""
-```
+On the server itself, the client reads `/etc/rookery/client.json` when you have no config of your own. See [On the host](/docs/reference/on-the-host) for the server's and the hosts' files.

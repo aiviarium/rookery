@@ -1,76 +1,46 @@
 ---
 title: Cloud machine from a seed
-description: Render cloud-init user data that sets up a fresh cloud machine on its first boot.
+description: Make cloud-init user data that downloads rookery on a new machine and joins it as a host with a one-time invite.
 icon: Cloud
 ---
 
-A cloud seed is cloud-init user data for a fresh Ubuntu 26.04 amd64 instance, at Hetzner or any provider that takes cloud-init. On first boot it creates the operator's access and then downloads, checks and applies the release archive.
+`rookery machine seed` writes cloud-init user data for a machine that no provisioner of Rookery makes, such as a VM at a cloud provider. On its first boot the machine downloads `rookery`, checks its SHA-256 and runs `rookery host join` with the invite in the seed. Rookery doesn't create or pay for the machine: you make it at the provider and paste the seed in as its user data.
 
-Rookery does not create or pay for cloud machines. Create the instance at your provider and paste the seed in as its user data.
+## Make the seed
 
-The seed gives the operator [the key of Rookery itself](/docs/reference/profile#the-key-of-rookery-itself). You can also add that key at your provider as an SSH key. A new machine then takes it from the start, before the seed has run. `rookery key show rookery` prints it.
-
-## Render the seed
-
-<Steps>
-<Step>
-
-### Set the profile
-
-Create the host with `--method cloud-seed`, which switches a `laptop` target to `cloud`. With Tailscale on, Rookery puts a one-use key it makes into the seed, and the host joins the tailnet on first boot. That needs the secret `tailnet_api_key` ([joining the tailnet](/docs/use/access#joining-the-tailnet)). The key lasts 24 hours. When Rookery writes the seed, it says until when the key works.
-
-</Step>
-<Step>
-
-### Choose the release source
-
-The machine downloads the generic release archive on first boot. The release fields are part of the settings:
-
-- `release_store` names a file server or raw repository of the registries. Rookery uploads the archive there when it makes the seed. See [Publishing the release archive](/docs/use/registries#publishing-the-release-archive).
-- Or upload it yourself and set its HTTPS address as `release_url`.
-
-</Step>
-<Step>
-
-### Limit SSH
-
-Set your network with `rookery host set cloud-1 bootstrap_ssh_cidr=198.51.100.7/32`. It is `rookery_bootstrap_ssh_cidr` under `ansible_vars`.
-
-</Step>
-<Step>
-
-### Make it
-
-At the end, check that no problem is listed and answer yes to installing it, or give `--run`:
+The machine downloads the program from a URL you give, usually a release asset. Take the SHA-256 from the release's `SHA256SUMS`:
 
 ```bash
-rookery host seed cloud-1
+v=v0.5.0   # the release you want
+curl -fsSL https://github.com/aiviarium/rookery/releases/download/$v/SHA256SUMS | grep ' rookery-linux-amd64$'
+
+rookery machine seed cloud-1 --type node --feature docker/engine \
+  --binary-url https://github.com/aiviarium/rookery/releases/download/$v/rookery-linux-amd64 \
+  --sha256 HEX --out cloud-1.yaml
 ```
 
-</Step>
-</Steps>
+| Flag | Does |
+| --- | --- |
+| `--binary-url URL` | Where the machine downloads `rookery` |
+| `--sha256 HEX` | The program's SHA-256, which the machine checks |
+| `--type T`, `--feature F`, `--label K=V` | The host it becomes |
+| `--agent NAME` | The account sessions act as, `agent` by default |
+| `--out FILE` | Write the seed to a file, mode 0600, instead of standard output |
 
-<Callout type="warn" title="No recovery CIDR means SSH from anywhere">
-  Without a recovery SSH CIDR, a cloud host accepts SSH from any address. Keep **SSH hardening** on in that case, so only keys work, and use a provider firewall scoped to your admin IP. Do not open VNC, T3 or Cockpit to the internet.
+The seed sets the hostname to the host's name, which is 1 to 63 letters, digits and `-`.
+
+<Callout type="warn" title="The seed holds an invite">
+  The invite works once, for a day. Keep the seed private and use it the same day. The machine removes the invite once it has joined.
 </Callout>
 
-## What you get
+## Make the machine
 
-| File | Use |
-| --- | --- |
-| `~/.local/share/rookery/build/HOST/cloud/user-data` | Paste as user data when creating the server |
-| `~/.local/share/rookery/build/rookery-release.tar.gz` | Upload unchanged to the release address, unless Rookery publishes it |
+1. At the provider, make an Ubuntu 24.04 machine and paste the seed as its user data, or cloud-init configuration.
+2. Let its firewall allow outbound UDP to the server's port 4242. The machine takes no connections from outside.
+3. Once it has booted, `rookery host list` shows it. Apply its profile with `rookery apply cloud-1`.
 
-The user data is JSON-form YAML with the `#cloud-config` header. It holds the expected SHA-256 of the archive. Every seed build repackages the release, so the digest in the seed matches the current source. It is limited to 32 KiB, the size of Hetzner's user data field.
+When it doesn't show up, look at `/var/log/cloud-init-output.log` on the machine, through the provider's console.
 
-The cloud bootstrap does not partition or format disks and keeps the provider's default account and networking. Follow progress on the machine as for the [USB installer](/docs/deploy/usb#boot-it).
+## Incus VMs
 
-## Without Rookery
-
-From a source checkout:
-
-```bash
-python3 provision/bin/rookery.py render --kind cloud --config provision/config/local.json
-```
-
-The files are written to `build/` in the checkout.
+An Incus VM that Rookery makes doesn't need a seed: the `incus/vm` provisioner enrols it through Incus. See [Machines and provisioners](/docs/use/machines).

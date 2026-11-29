@@ -1,70 +1,46 @@
 ---
-title: Existing server over SSH
-description: Set up an Ubuntu 26.04 machine you can already log in to, without reinstalling it.
+title: Existing machine over SSH
+description: Enrol a machine you can log in to with rookery host add, and set up a dedicated server from its provider's rescue system first.
 icon: Server
 ---
 
-This method runs the role over SSH against a machine that already has Ubuntu. The role adds accounts, packages and services to the existing system without partitioning or reinstalling.
+`rookery host add` is for a machine you can already log in to over SSH, such as a server at a provider or a VM. It uses SSH once, to put Rookery on the machine. After that the host dials in to the hub and SSH is no longer used.
 
-A machine that should stay as it is can be added with only an address instead, and get Rookery's controller alone or nothing at all ([Host types](/docs/use/types)). `type` says which.
+## Enrol it
 
-<Callout type="warn" title="Dedicated machines only">
-  The role installs services, changes the firewall policy and grants the agent sudo for the entire machine. Do not point it at a computer you use for anything else.
+```bash
+rookery host add build-1 root@203.0.113.30 --type node --feature docker/engine
+rookery apply build-1
+```
+
+What happens:
+
+1. Rookery logs in with its own key from `~/.config/rookery/ssh/`, your SSH agent's keys or `--key FILE`. `--password-stdin` takes a password for this one login.
+2. It records the machine's host key in `~/.config/rookery/ssh/known_hosts` and refuses a changed one later.
+3. It installs its own public key for break-glass.
+4. It copies this `rookery` program to the machine, as `/usr/local/bin/rookery`.
+5. It runs `rookery host join` there, with a one-time invite on standard input. The invite never shows in a process list. When the user isn't root, it runs it with `sudo -n`.
+6. The machine starts `rookery-mesh` and `rookeryd`, and appears in `rookery host list`.
+
+The program you run must be Linux for the machine's architecture. From macOS or Windows, or for another architecture, download the right release asset and pass it as `--binary FILE`.
+
+The machine needs outbound UDP to the server's port 4242. It takes no connections from outside.
+
+| Flag | Does |
+| --- | --- |
+| `--type T` | `managed`, `node` or `workstation`. The default is `managed` |
+| `--feature F`, `--label K=V` | The profile's features and the host's labels, repeatable |
+| `--agent NAME` | The account sessions act as. The default is the SSH user, or `agent` when that is root |
+| `--port N` | SSH's port |
+
+## A dedicated server from its rescue system
+
+Some providers have no installer for the Ubuntu release you want. For those, the recipe `recipes/rescue-install` in the repository installs Ubuntu from the provider's rescue system. It sets up a RAID 1 over two disks or one plain disk, with UEFI boot and SSH as root with your key. It ends by installing Rookery with `install.sh server`, and the machine comes up as a Rookery server. The server install needs Ubuntu 24.04, so pass `--release noble`: the recipe's default is 26.04. Its README has the steps and options.
+
+<Callout type="error" title="The recipe erases the disks you give it">
+  It lists the disks and asks you to type the host name before it wipes them.
 </Callout>
 
-## Requirements
+## Removing a host
 
-- Ubuntu 26.04 on amd64
-- Python 3
-- SSH access with a login that can use sudo
-
-Your machine needs `ssh` and `ansible-playbook` ([Install](/docs/start/install#what-else-rookery-uses)).
-
-## Install
-
-<Steps>
-<Step>
-
-### Choose the method
-
-`rookery host create studio --method ssh` asks for the way to log in and the address first.
-
-</Step>
-<Step>
-
-### Give the address
-
-It asks for the address as `address`: a hostname, an IP address or a `Host` alias from your SSH configuration. Rookery logs in from the machine its server runs on, with that machine's SSH configuration and its aliases.
-
-</Step>
-<Step>
-
-### Say how to log in
-
-`login` says how Rookery logs in ([Logging in to hosts](/docs/use/accounts#logging-in-to-hosts)). The default is [the key of Rookery itself](/docs/reference/profile#the-key-of-rookery-itself). `ssh` uses your own ssh-agent and SSH configuration. A host that doesn't take Rookery's key yet gets it with `rookery key trust HOST` and a password used once. `ask_become_pass` says whether Rookery asks for a sudo password on the target. Rookery records the host's SSH host key at the first login, and refuses the host if the key changes later.
-
-</Step>
-<Step>
-
-### Run
-
-Answer the rest of the questions, and answer yes to applying it. Rookery writes a temporary private Ansible inventory and runs the role against the host in your terminal, through `rookery apply studio`. When it finishes, the profile keeps the SSH address and `rookery host show studio` says how the host is.
-
-</Step>
-</Steps>
-
-## The firewall
-
-The role turns on UFW. It keeps SSH open for the address you installed from and for the recovery SSH CIDR, `bootstrap_ssh_cidr`, if you set one. Everything else, including Cockpit, goes through the tailnet: UFW allows management on `tailscale0`.
-
-<Callout type="warn">
-  Remove a temporary SSH rule only after checking that SSH over the tailnet works.
-</Callout>
-
-Docker's published ports can bypass UFW's input rules. Publish project services on loopback, or set Docker's forwarding policy yourself.
-
-## Applying changes later
-
-The same profile installs the host again with `rookery apply studio`, such as after switching a feature on. Applying is safe to repeat, and a second run on an unchanged profile does not change anything.
-
-Profiles of other kinds, and installing without Rookery, are on [Ansible directly](/docs/deploy/ansible).
+A machine made by a provisioner is removed with `rookery machine delete`. For other hosts, this version has no command that removes one. Stop `rookeryd` and `rookery-mesh` on the machine to take it off the mesh.

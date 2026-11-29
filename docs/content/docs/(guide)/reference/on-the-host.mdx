@@ -1,118 +1,83 @@
 ---
 title: On the host
-description: Where Rookery puts things on a host, and what an agent finds there to learn about the machine.
+description: Where Rookery keeps its files and which units it runs, on the server and on every host.
 icon: FolderTree
 ---
 
-## Files
-
-<Files>
-  <Folder name="/etc/rookery" defaultOpen>
-    <File name="AGENT.md" />
-    <Folder name="guides">
-      <File name="desktop.md" />
-      <File name="graphics.md" />
-      <File name="PLUGIN-FEATURE.md" />
-    </Folder>
-    <File name="expected-commands" />
-    <File name="mcp.json" />
-    <File name="environment" />
-    <File name="rookeryd.json" />
-    <File name="actions.json" />
-    <File name="services.json" />
-    <File name="channels.json" />
-    <File name="applied.json" />
-    <File name="profile.json" />
-  </Folder>
-  <Folder name="/var/lib/rookery">
-    <File name="provision-state" />
-    <File name="ready" />
-    <File name="toolchains.json" />
-  </Folder>
-  <Folder name="/run/rookery">
-    <File name="control.sock" />
-    <File name="agent.sock" />
-  </Folder>
-  <Folder name="/home/agent">
-    <Folder name=".config/rookery">
-      <File name="secrets.env" />
-    </Folder>
-    <Folder name=".config/tigervnc">
-      <File name="password" />
-    </Folder>
-    <Folder name=".config/mise">
-      <File name="config.toml" />
-    </Folder>
-  </Folder>
-  <Folder name="/srv/agent" defaultOpen>
-    <Folder name="workspaces" />
-    <Folder name="artifacts" />
-  </Folder>
-</Files>
+## On the server
 
 | Path | Holds |
 | --- | --- |
-| `/etc/rookery/AGENT.md` | The description of the machine for agents (below) |
-| `/etc/rookery/guides/` | Longer guides for the desktop, graphics, and each plugin feature with a guide |
-| `/etc/rookery/expected-commands` | Commands the self-test requires, including those plugins list |
-| `/etc/rookery/mcp.json` | The desktop MCP server, to merge into an MCP client's configuration |
-| `/etc/rookery/*.json` | rookeryd's settings, actions, services and channel topics |
-| `/etc/rookery/applied.json` | The versions of Rookery and its plugins at the last apply |
-| `/etc/rookery/profile.json` | The host's profile, for root only, which [another Rookery can adopt](/docs/use/moving) |
-| `/usr/local/lib/rookery/tasks/` | The scripts of Rookery's own actions |
-| `/var/lib/rookery/provision-state` | The state of the first-boot provisioning |
-| `/var/lib/rookery/ready` | Written when Ansible converged, with the release's digest |
-| `/var/lib/rookery/toolchains.json` | The runtime versions that were installed |
-| `/var/lib/rookeryd/` | rookeryd's state: session transcripts and the kept channel messages |
-| `/run/rookery/` | rookeryd's sockets, host level and agent level |
-| `~/.config/rookery/secrets.env` | Secrets given as environment variables |
-| `~/.config/tigervnc/password` | The desktop's password |
-| `/srv/agent/workspaces`, `/srv/agent/artifacts` | Where agents keep projects and output, such as screenshots |
+| `/usr/local/bin/rookery` | The program |
+| `/usr/lib/rookery/bun` | Bun, for the extension host |
+| `/etc/rookery/server.json` | `rookery serve`'s config. It gives the data directory, the files of the database URL and the seal key, the mesh and the `hooks` listener |
+| `/etc/rookery/hub.json` | The hub's config: its listeners, certificate, data directory and OpenID settings |
+| `/etc/rookery/client.json` | Which hub `rookery` on the server uses, and its pin. No secrets |
+| `/etc/rookery/ca.pem` | Rookery's own CA, which signs the sign-in pages' certificate |
+| `/etc/rookery/mesh/` | The server's Nebula profile, CAs, certificate and key, readable by root |
+| `/etc/rookery/firewall.nft` | The firewall's rules |
+| `/var/lib/rookery/secrets/` | Every generated secret, one file each, readable by root or `rookery` |
+| `/var/lib/rookery/hub/` | The hub's data, with its pin and the web modules it serves in `modules/` |
+| `/var/lib/rookery/serve/` | `rookery serve`'s state: blobs, the extension host's state and installed plugins |
+| `/var/lib/rookery/mesh/` | The blocklist `rookery serve` writes and Nebula reloads |
+| `/run/rookery/rookery.sock` | The local socket, for root and `rookery` ([Break-glass](/docs/use/break-glass)) |
 
-## Services
+| Unit or container | Runs |
+| --- | --- |
+| `rookery-mesh.service` | `rookery mesh daemon`, Nebula and the lighthouse |
+| `rookery-hub.service` | `rookery hub`, as `rookery` |
+| `rookery-serve.service` | `rookery serve`, as `rookery`, and the extension host |
+| `rookery-firewall.service` | Loads the firewall at boot |
+| `rookery-postgres` | Postgres on `127.0.0.1:5433` |
+| `rookery-zitadel`, `rookery-login`, `rookery-proxy` | Zitadel, its login pages, and the TLS proxy in front at `id.mesh.internal` |
+
+## On every host
+
+| Path | Holds |
+| --- | --- |
+| `/usr/local/bin/rookery` | The program |
+| `/usr/local/bin/box` | A link to it, as [`box`](/docs/reference/box) |
+| `/etc/rookery/host.json` | The host's id, name and type, and the hub's address and pin |
+| `/etc/rookery/host.credential` | The link credential rookeryd dials in with |
+| `/etc/rookery/rookeryd.json` | rookeryd's settings, below |
+| `/etc/rookery/actions.json` | The host's actions, besides the built-in ones |
+| `/etc/rookery/services.json` | The services programs on the host may publish ([Services](/docs/extend/services)) |
+| `/etc/rookery/applied.json` | The last apply's revision, bundle, type, features and offers |
+| `/etc/rookery/guides/` | The guides of the applied features, for agents |
+| `/etc/rookery/mesh/` | The host's Nebula profile, CAs, certificate and key |
+| `/var/lib/rookeryd/` | rookeryd's state. It has the channel's kept messages and the secrets it was given. Each apply runs in a folder under `apply/` |
+| `/run/rookeryd/rookeryd.sock` | rookeryd's socket, for `box` and services |
+| `~agent/.config/rookery/secrets.env` | Secrets given to the host, as environment variables for the agent |
+| `~agent/.npmrc`, `~agent/.docker/config.json`, `~agent/.config/pip/pip.conf` | Registry logins given to the host, in a part rookeryd manages |
 
 | Unit | Runs |
 | --- | --- |
-| `rookeryd.service` | rookeryd, as root |
-| `rookery-svc-PLUGIN-NAME.service` | One per [plugin service](/docs/extend/services) |
-| `rookery-provision.service` | The first-boot provisioning of a USB or cloud install, with a retry timer |
-| The agent's user services | The virtual desktop, noVNC and, when a plugin installed it, T3 Code |
+| `rookery-mesh.service` | `rookery mesh daemon`, Nebula with its TUN device |
+| `rookeryd.service` | `rookery hostd`, rookeryd, as root |
+| `rookery-enrol.service` | On a machine from the [installer media](/docs/deploy/usb), the first-boot enrolment |
 
-## What agents read
+The mesh's names, such as `hub.mesh.internal`, are in `/etc/hosts`.
 
-`/etc/rookery/AGENT.md` is generated on each host from what was installed there. It lists the tool categories, the coding agents and the CPU or GPU rendering, with one line per plugin feature. It stays short and points to `/etc/rookery/guides/` for the rest.
+## rookeryd.json
 
-When a plugin installs a coding agent, the agent's own instruction file points to it, without overwriting existing text. The files are:
+Every key is optional.
 
-| Agent | File |
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `agent` | `agent` | The account methods at level `use` act as |
+| `operator` | | The account people log in as over SSH |
+| `roots` | The agent's home | The folders the file methods may use |
+| `readOnly` | | Roots that may only be read |
+| `workspaces` | | Where git checkouts go, inside a root |
+| `units` | Every unit | The units `rookery unit list` shows |
+| `agentEnv` | `/usr/local/bin/agent-env` | A wrapper for programs run as the agent, used when it exists |
+
+## On a workstation
+
+The role makes the agent's and the operator's accounts, `agent` and `ops` by default, and these folders for the agent:
+
+| Path | For |
 | --- | --- |
-| Claude Code | `~/.claude/CLAUDE.md` |
-| Codex | `~/.codex/AGENTS.md` |
-| Pi | `~/.pi/agent/AGENTS.md` |
-
-GUI programs, and T3 Code and the commands it starts, share the desktop's `DISPLAY`, Xauthority and session bus. Ordinary shell commands get them with [`box exec`](/docs/reference/box#desktop-environment).
-
-## The self-test
-
-`rookery-smoke` is the **Self-Test** action. It checks:
-
-- that the expected commands exist
-- llvmpipe on the shared desktop and in Xvfb, and lavapipe enumeration
-- that the coding clients start with `--version`
-- the desktop, browsers and artifact tools
-- whatever the host's plugins add
-
- It saves graphics reports and screenshots in its artifact directory.
-
-```bash
-rookery run studio smoke
-```
-
-The browser check starts Playwright's Chromium with its sandbox on. How Chromium sandboxes itself depends on the machine:
-
-| Machine | Sandbox |
-| --- | --- |
-| Laptop, server or virtual machine | A user namespace, which an AppArmor profile of the role allows |
-| Container, such as one from Incus or Docker | Chromium's setuid helper, which the role puts beside the Chromium it installs |
-
-A container can't use the user namespace, because Ubuntu's AppArmor on the machine that runs the container takes away the rights Chromium needs in it. A Chromium that the agent installs itself in a container has no helper, so it can't start sandboxed. When the sandbox can't start, the check says so, names the kind of machine and fails. Chromium's own output is in `browser-error.txt` in the artifact directory. The [container image](/docs/deploy/container) runs under Docker's default seccomp profile, where neither way works, and there the check is listed as skipped.
+| `/srv/agent/workspaces` | Projects |
+| `/srv/agent/artifacts` | Output, such as screenshots |
+| `/srv/agent/shared` | Files to share |

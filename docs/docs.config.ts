@@ -25,9 +25,9 @@ export interface Themed {
 }
 
 export interface DocsConfig {
-  /** The name in title case, as it appears in prose: "Hatchery". */
+  /** The name in title case, as it appears in prose: "Rookery". */
   name: string;
-  /** The lowercase name used in URLs, packages and commands: "hatchery". */
+  /** The lowercase name used in URLs, packages and commands: "rookery". */
   slug: string;
   /** One sentence, shown under the wordmark and in the page metadata. */
   description: string;
@@ -84,7 +84,7 @@ export interface DocsConfig {
 const config: DocsConfig = {
   name: 'Rookery',
   slug: 'rookery',
-  description: 'Provisioning and management for development machines.',
+  description: 'Hosts, machines and plugins for coding agents, on a Sparrow hub over a Nebula mesh.',
   area: 'Development machines',
   colour: { dark: '#F2B33D', light: '#9A6200' },
   repo: 'https://github.com/aiviarium/rookery',
@@ -95,7 +95,7 @@ const config: DocsConfig = {
     release: true,
   },
   install: {
-    label: 'Install on Linux x86_64',
+    label: 'Install the client on Linux or macOS',
     command: 'curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh',
   },
   actions: [
@@ -114,40 +114,39 @@ const config: DocsConfig = {
   },
   nav: [
     { text: 'Guide', url: '/docs' },
-    { text: 'API', url: '/docs/api' },
+    { text: 'CLI', url: '/docs/reference/cli' },
   ],
   features: [
     {
-      title: 'A desktop you can watch',
+      title: 'One command installs a server',
       description:
-        'XFCE on a persistent virtual display, in your browser through noVNC, ready for the tools you install.',
-      url: '/docs/use/access',
+        'The hub, Rookery, Postgres, Zitadel and the mesh, on one Ubuntu machine. Running it again changes only what is missing.',
+      url: '/docs/use/server',
     },
     {
-      title: 'One command line for every host',
-      description: 'Status, a shell, updates and reboots per host, from the same API a script uses.',
-      url: '/docs/use/cli',
+      title: 'A mesh it runs itself',
+      description: 'Rookery is the Nebula CA. Hosts and people join with one-time invites and renew their own certificates.',
+      url: '/docs/use/mesh',
     },
     {
-      title: 'Sign-ins and secrets',
-      description: 'Sign the agents in from your own browser, and hand over tokens and registry logins.',
-      url: '/docs/use/sign-ins',
+      title: 'Hosts without SSH',
+      description: 'rookeryd dials in to the hub. Terminals, files, units and logs go through it, after one enrolment.',
+      url: '/docs/use/hosts',
     },
     {
-      title: 'Plugins',
-      description:
-        'Coding agents, provisioners and other software as npm packages: Docker, Incus, Unity, backups, or your own.',
-      url: '/docs/extend/plugins',
+      title: 'Profiles applied on the host',
+      description: 'Rookery sends a bundle of the role and the features. Ansible runs locally on the host and streams its log back.',
+      url: '/docs/use/profiles',
     },
     {
-      title: 'APIs on both sides',
-      description: 'rookeryd on each host and rookery serve on your machine, described as OpenAPI and AsyncAPI.',
-      url: '/docs/extend/serve',
+      title: 'Machines from Incus and Docker',
+      description: 'A node makes containers and VMs through the engine, and each one joins as a host and is applied.',
+      url: '/docs/use/machines',
     },
     {
-      title: 'One role for every install',
-      description: 'The same Ansible role sets up a laptop, a server, a cloud machine or a container.',
-      url: '/docs/start/concepts',
+      title: 'Plugins from folders and git',
+      description: 'Sources pinned by commit. Host features, host halves on Bun and client halves as signed web modules.',
+      url: '/docs/extend',
     },
   ],
 };

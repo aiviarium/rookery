@@ -21,8 +21,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   if (!page) notFound();
   const MDX = page.data.body;
   const { lastModified } = page.data;
-  // The API reference by operation is generated from docs/openapi and has no source file to edit.
-  const edit = /^api\/(host|serve)\//.test(page.path) ? undefined : editUrl(page.path);
+  const edit = editUrl(page.path);
   return (
     <DocsPage toc={page.data.toc} tableOfContent={{ style: 'clerk' }}>
       <DocsTitle>{page.data.title}</DocsTitle>
@@ -39,12 +38,10 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
         {/* Links between pages can be written as file names, such as ./deploying.mdx. */}
         <MDX components={getMDXComponents({ a: createRelativeLink(source, page) })} />
       </DocsBody>
-      {edit && (
-        <div className="flex flex-row flex-wrap items-center justify-between gap-4 border-t pt-4">
-          <EditOnGitHub href={edit} />
-          {lastModified && <PageLastUpdate date={new Date(lastModified)} />}
-        </div>
-      )}
+      <div className="flex flex-row flex-wrap items-center justify-between gap-4 border-t pt-4">
+        <EditOnGitHub href={edit} />
+        {lastModified && <PageLastUpdate date={new Date(lastModified)} />}
+      </div>
     </DocsPage>
   );
 }

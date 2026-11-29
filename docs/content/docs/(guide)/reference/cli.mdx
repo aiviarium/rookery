@@ -1,1657 +1,935 @@
 ---
-title: Command reference
-description: Every command of rookery with its arguments, made from the same definition as rookery --help.
+title: Command line
+description: Every rookery command with its arguments and flags, as the program's own help gives them.
 icon: SquareTerminal
 ---
 
-This page is generated from the commands themselves. [The command line](/docs/use/cli) explains them by what they do.
+{/* Written by docs/scripts/cli-reference.py from `rookery COMMAND --help`. Run it again when a command changes. */}
 
-## Flags of every command
+`rookery help` lists the commands, and `rookery COMMAND --help` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `host.<id>`.
 
-| Flag | What it does |
-| --- | --- |
-| `--server URL` | Use this rookery server for this command: https://HOST, http://HOST:PORT or unix:/path. rookery login keeps one. |
-| `--token-file FILE` | Read the server's token from this file. |
-| `--token-stdin` | Read the server's token from standard input. |
-| `-o, --output OUTPUT` | What is printed on standard output: a table for people, or the API's own JSON. One of `table`, `json`. By default `table`. |
-| `--no-input` | Never ask. What is missing is an error that names the flag to pass. |
-| `-y, --yes` | Answer yes to a confirmation. |
-| `-q, --quiet` | Print only the result. |
-| `--sudo-password-stdin` | Read the SSH user's sudo password from standard input, for a host whose sudo asks for one. |
-| `--color WHEN` | Colours: on a terminal, always or never. NO_COLOR turns them off as well. One of `auto`, `always`, `never`. By default `auto`. |
-
-Flags go before or after the names, as `--tail 50` or `--tail=50`. `--` ends the flags; what follows it is passed on as it is.
-
-## Exit statuses
-
-| Status | Means |
-| --- | --- |
-| 0 | done |
-| 1 | the work failed: a job failed, or a host did not answer |
-| 2 | the command line was wrong: an unknown word, a missing value, a bad flag |
-| 3 | refused: the role is too low, the host or this server cannot do it now, or a confirmation was declined |
-| 4 | the server could not be reached |
-
-A command run on a host, such as `rookery exec`, ends with that command's own status.
-
-## Environment
-
-| Variable | What it does |
-| --- | --- |
-| `ROOKERY_SERVER` | The server, when no --server is given. It wins over the one rookery login kept. |
-| `ROOKERY_TOKEN` | Its token, when no --token-file or --token-stdin is given. For containers and CI. |
-| `NO_COLOR` | No colours, as --color never. |
-| `ROOKERY_ and a setting's name` | A setting of the server, in capitals, such as ROOKERY_RETENTION_DAYS, for a server in a container. |
-| `XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_RUNTIME_DIR` | Where rookery keeps its settings, its data and its socket. |
-| `VISUAL, EDITOR` | The editor of rookery host edit. |
-
-## rookery ls
-
-Short for rookery host list.
-
-```text
-rookery ls
-```
-
-## rookery apply
-
-Short for rookery host apply.
-
-```text
-rookery apply NAME [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-## rookery exec
-
-Run a command on a host and pass its exit status through.
-
-```text
-rookery exec HOST [--user USER] [--detach] [--keep] -- COMMAND…
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `--user USER` | The account it runs as: agent, operator or root. By default `agent`. |
-| `--detach` | Start it and return; rookery session logs HOST ID shows what it writes. |
-| `--keep` | Keep the session once it has ended, for rookery session logs. |
-| `COMMAND…` | The command and its arguments, after --. |
-
-## rookery ssh
-
-A shell on a host, or a command run there: plain SSH with the server's key on its machine, a terminal through the server elsewhere.
-
-```text
-rookery ssh HOST [--agent] [-- COMMAND…]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `--agent` | As the agent account, rather than the SSH user. |
-| `COMMAND…` | A command to run there, after --. |
-
-## rookery run
-
-Run one of a host's actions: rookery action list HOST names them.
-
-```text
-rookery run HOST ACTION [NAME=VALUE…] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `ACTION` | The action's name. |
-| `NAME=VALUE…` | The action's arguments. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-## rookery host
-
-The hosts: list, create, add, change, install and remove them.
-
-### rookery host list
-
-The hosts, with their address and whether each answers.
-
-`rookery host ls` is the same.
-
-```text
-rookery host list
-```
-
-### rookery host show
-
-One host: its type, address, state and actions.
-
-```text
-rookery host show NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery host create
-
-Describe a new host, then install it. Asks what is missing on a terminal.
-
-```text
-rookery host create NAME [--method METHOD] [--from PROFILE] [--type TYPE] [--feature FEATURE] [--no-feature FEATURE] [--set KEY=VALUE] [--generate-passwords] [--provisioner PROVISIONER] [NAME=VALUE…] [--run] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--method METHOD` | How it is installed: provisioner, iso, cloud-seed, ssh or ssh-only. |
-| `--from PROFILE` | Start from a profile: a host's name, a JSON file, or - for standard input. |
-| `--type TYPE` | What rookery does with it: workstation, or node for a server of machines, applied over SSH. |
-| `--feature FEATURE` | Switch on a plugin's feature, PLUGIN/FEATURE. Again for more. |
-| `--no-feature FEATURE` | Switch off a plugin's feature. |
-| `--set KEY=VALUE` | Set a field of the profile. Again for more; the keys are listed below. |
-| `--generate-passwords` | Generate the accounts' passwords; rookery host credentials NAME shows them. |
-| `--provisioner PROVISIONER` | Make the machine with this provisioner, which also sets it up. |
-| `NAME=VALUE…` | The provisioner's arguments, such as cpus=2. |
-| `--run` | Install it once it is saved: apply, render the seed or build the installer. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-The ways to install, for `--method`:
-
-| Method | What it is |
-| --- | --- |
-| `provisioner` | From a provisioner |
-| `iso` | USB installer |
-| `cloud-seed` | Cloud-init seed |
-| `ssh` | Existing host over SSH |
-| `ssh-only` | Existing host, SSH only |
-
-The fields of a profile, for `--set KEY=VALUE` here and `rookery host set`. A switch takes `on` or `off`. `feature.PLUGIN/FEATURE=on`, `secret.NAME=VARIABLE` and `registry.NAME=on` give a host those as well.
-
-| Key | Field |
-| --- | --- |
-| `type` | Type |
-| `target` | Target |
-| `address` | SSH address |
-| `user` | SSH user |
-| `port` | SSH port |
-| `auth` | Log in with |
-| `sudo` | Ask for sudo password |
-| `power_stop` | Stopped by |
-| `hostname` | Hostname |
-| `install_tailscale` | Tailscale |
-| `tools_web` | JavaScript runtimes |
-| `tools_native` | Native development |
-| `tools_jvm` | JVM development |
-| `tools_dotnet` | .NET development |
-| `tools_scripting` | Scripting languages |
-| `tools_scientific` | Scientific computing |
-| `tools_chrome` | Google Chrome |
-| `install_playwright` | Playwright |
-| `software_rendering` | Software graphics |
-| `install_cockpit` | Cockpit web console |
-| `install_docker` | Docker on host |
-| `operator_username` | Operator username |
-| `operator_ssh_public_keys` | SSH key |
-| `operator_password_hash` | Operator password hash |
-| `agent_username` | Agent username |
-| `agent_password_hash` | Agent password hash |
-| `agent_ssh_public_keys` | SSH key |
-| `agent_privileges` | Agent privileges |
-| `agent_passwordless_sudo` | Agent passwordless sudo |
-| `harden_ssh` | SSH hardening |
-| `bootstrap_ssh_cidr` | Recovery SSH CIDR |
-| `geometry` | Desktop size |
-| `target_disk_mode` | Disk selection |
-| `target_disk_serial` | Target disk serial |
-| `target_disk_model` | Disk model pattern |
-| `target_disk_path` | Disk path pattern |
-| `target_disk_ssd` | Disk type filter |
-| `keyboard` | Keyboard layout |
-| `wifi_enabled` | Wi-Fi |
-| `wifi_ssid` | Wi-Fi SSID |
-| `wifi_password` | Wi-Fi password |
-| `wifi_interface` | Wi-Fi interface |
-| `release_store` | Publish release to |
-| `release_url` | Release HTTPS URL |
-| `release_private` | Download with login |
-| `iso` | Source ISO |
-| `iso_sha256` | ISO SHA256 |
-| `usb_device` | Then write to USB drive |
-| `inventory` | Ansible inventory |
-
-### rookery host add
-
-Take in a machine that exists, by its address, and log in to it once.
-
-```text
-rookery host add NAME ADDRESS [--user USER] [--port PORT] [--auth AUTH] [--type TYPE] [--feature FEATURE] [--no-contact] [--password-stdin]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `ADDRESS` | Its name or IP address, or a Host alias of the server's SSH configuration. |
-| `--user USER` | The account rookery logs in as. |
-| `--port PORT` | Its SSH port, when not 22. |
-| `--auth AUTH` | How rookery logs in: rookery, key:NAME, password or ssh. |
-| `--type TYPE` | What rookery does with it: ssh, managed, node or workstation. By default `ssh`. |
-| `--feature FEATURE` | Switch on a plugin's feature of a node or a workstation, PLUGIN/FEATURE, such as incus/server. Again for more. |
-| `--no-contact` | Save it without logging in to it. |
-| `--password-stdin` | Read a password from standard input that installs rookery's key on it, once. |
-
-### rookery host set
-
-Change settings of a host's profile: KEY=VALUE, as rookery host create --help lists the keys.
-
-```text
-rookery host set NAME KEY=VALUE…
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `KEY=VALUE…` | KEY=VALUE, where KEY is a field (rookery host create --help), feature.PLUGIN/FEATURE, secret.NAME or registry.NAME. |
-
-### rookery host edit
-
-Change a host's profile in $EDITOR.
-
-```text
-rookery host edit NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery host export
-
-A host's profile as JSON on standard output.
-
-```text
-rookery host export NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery host import
-
-Save the profile in FILE (- for standard input) as the host's, new or changed.
-
-```text
-rookery host import NAME FILE
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `FILE` | The profile as JSON, such as rookery host export wrote; - for standard input. |
-
-### rookery host apply
-
-Apply the host's profile to it over SSH, or install its controller alone when it is managed.
-
-```text
-rookery host apply NAME [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery host seed
-
-The cloud-init user data that installs the host on first boot, on standard output.
-
-```text
-rookery host seed NAME [--file FILE]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--file FILE` | Write it to FILE instead. |
-
-### rookery host iso
-
-Build the host's unattended USB installer where the server runs, and write it to a drive.
-
-```text
-rookery host iso NAME [--write DEVICE] [--password-stdin] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--write DEVICE` | Write it to this USB drive, which is erased, such as /dev/sdb. |
-| `--password-stdin` | Read your sudo password for writing the drive from standard input. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery host rename
-
-Give a host another name in rookery. The machine is left as it is.
-
-```text
-rookery host rename NAME NEW [--hostname]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `NEW` | Its new name. |
-| `--hostname` | Make NEW its profile's hostname as well, and its device's name on the tailnet, for the next apply. |
-
-### rookery host remove
-
-Forget a host. The machine is left as it is, unless --destroy.
-
-`rookery host rm` is the same.
-
-```text
-rookery host remove NAME [--destroy]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--destroy` | Destroy the machine a provisioner made for it as well, with its disk, and remove its device from the tailnet. |
-
-### rookery host duplicate
-
-Save a copy of a host's profile as the host NEW, without what belongs to its machine. No disk is cloned.
-
-```text
-rookery host duplicate NAME NEW [--create] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `NEW` | The copy's name. |
-| `--create` | Have the provisioner that made NAME make NEW's machine at once. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery host adopt
-
-Take in a host rookery set up before, from the profile it keeps.
-
-```text
-rookery host adopt NAME [ADDRESS] [--port PORT] [--key FILE] [--force] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `ADDRESS` | [USER@]ADDRESS; without it, the saved host of that name. |
-| `--port PORT` | Its SSH port, when not 22. |
-| `--key FILE` | A private key file where the server runs, offered as well for reading the profile only. |
-| `--force` | Replace a host of that name. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery host credentials
-
-The passwords rookery generated for a host's accounts.
-
-```text
-rookery host credentials NAME [--show]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--show` | Print them even when standard output is no terminal. |
-
-### rookery host verify
-
-Check the host's SSH host key, and accept a new one.
-
-```text
-rookery host verify NAME [--accept]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--accept` | Accept the key the host shows now. |
-
-### rookery host start
-
-Start a host, through the provisioner that made it.
-
-```text
-rookery host start NAME [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery host stop
-
-Stop a host: through the provisioner that made it, or as its profile's power.stop says.
-
-```text
-rookery host stop NAME [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery host inventory
-
-The hosts as an Ansible inventory. Needs the installation on this machine.
-
-```text
-rookery host inventory [NAMES…]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAMES…` | The hosts; all with an address when none is named. |
-
-## rookery rollout
-
-Bring the hosts up to date, one at a time.
-
-```text
-rookery rollout [--only HOST] [--except HOST] [--all] [--update] [--reboot] [--force] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `--only HOST` | Only these hosts. Again for more. |
-| `--except HOST` | Leave these hosts out. Again for more. |
-| `--all` | Take hosts that are up to date as well. |
-| `--update` | Run each host's update action as well. |
-| `--reboot` | Reboot the hosts that need it, unless sessions run there. |
-| `--force` | With --reboot: even when sessions run. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-## rookery action
-
-What a host can do.
-
-### rookery action list
-
-What a host can do, or the installation without a host.
-
-`rookery action ls` is the same.
-
-```text
-rookery action list [HOST]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-
-## rookery session
-
-The terminal and process sessions of a host.
-
-### rookery session list
-
-A host's sessions, running and ended.
-
-`rookery session ls` is the same.
-
-```text
-rookery session list HOST
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-
-### rookery session attach
-
-This terminal onto a terminal session, or onto a new shell as the agent. Ctrl+Q leaves it running.
-
-```text
-rookery session attach HOST [ID]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `ID` | Its id. |
-
-### rookery session logs
-
-What a session wrote.
-
-```text
-rookery session logs HOST ID [-f, --follow] [--tail N]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `ID` | Its id. |
-| `-f, --follow` | Go on as it writes more. |
-| `--tail N` | Only the last N lines. |
-
-### rookery session stop
-
-End a session.
-
-```text
-rookery session stop HOST ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `ID` | Its id. |
-
-## rookery provisioner
-
-What can make hosts and resources, such as Incus or Docker.
-
-### rookery provisioner list
-
-The provisioners, and whether each can be used here.
-
-`rookery provisioner ls` is the same.
-
-```text
-rookery provisioner list
-```
-
-### rookery provisioner types
-
-The types of provisioner the plugins bring.
-
-```text
-rookery provisioner types
-```
-
-### rookery provisioner add
-
-Register a provisioner of a type, such as incus/vm, under a name of its own.
-
-```text
-rookery provisioner add NAME TYPE [NAME=VALUE…]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `TYPE` | Its type, as rookery provisioner types lists them. |
-| `NAME=VALUE…` | Its settings. |
-
-### rookery provisioner show
-
-How it is now and what it holds. NAME=VALUE gives one of its settings another value for this once.
-
-```text
-rookery provisioner show NAME [NAME=VALUE…]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `NAME=VALUE…` | A setting with another value for this once. |
-
-### rookery provisioner set
-
-Change its settings.
-
-```text
-rookery provisioner set NAME NAME=VALUE…
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `NAME=VALUE…` | A setting and its new value. |
-
-### rookery provisioner rename
-
-Give a provisioner another name in rookery, with its settings, secrets and what it made.
-
-```text
-rookery provisioner rename NAME NEW
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `NEW` | Its new name. |
-
-### rookery provisioner remove
-
-Forget a provisioner that holds nothing.
-
-`rookery provisioner rm` is the same.
-
-```text
-rookery provisioner remove NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery provisioner actions
-
-What it can do.
-
-```text
-rookery provisioner actions NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery provisioner run
-
-Run one of its actions.
-
-```text
-rookery provisioner run NAME ACTION [NAME=VALUE…] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `ACTION` | The action's name. |
-| `NAME=VALUE…` | The action's arguments; a required one that is missing is asked for. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-## rookery resource
-
-What provisioners made that is not a host, such as a deployment.
-
-### rookery resource list
-
-What provisioners made.
-
-`rookery resource ls` is the same.
-
-```text
-rookery resource list [--kind KIND] [--provisioner PROVISIONER] [--host HOST]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `--kind KIND` | Only those of this kind, such as deployment or machine. |
-| `--provisioner PROVISIONER` | Only those this provisioner made. |
-| `--host HOST` | Only the machine of this host. |
-
-### rookery resource show
-
-One of them as its provisioner says it is now.
-
-```text
-rookery resource show ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-
-### rookery resource create
-
-Make a resource, such as a deployment from a Compose file.
-
-```text
-rookery resource create NAME --provisioner PROVISIONER [--kind KIND] [--spec FILE] [--secret NAME[:VARIABLE]] [NAME=VALUE…] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--provisioner PROVISIONER` | The provisioner that makes it. |
-| `--kind KIND` | Its kind, where the provisioner makes several. |
-| `--spec FILE` | The specification, such as a Compose file; - for standard input. |
-| `--secret NAME[:VARIABLE]` | A secret it gets, NAME or NAME:VARIABLE. Again for more. |
-| `NAME=VALUE…` | The arguments of its kind. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery resource set
-
-Change a resource: other arguments, a new specification, other secrets.
-
-```text
-rookery resource set ID [--spec FILE] [--secret NAME[:VARIABLE]] [NAME=VALUE…] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-| `--spec FILE` | A new specification; - for standard input. |
-| `--secret NAME[:VARIABLE]` | The secrets it gets from now on, NAME or NAME:VARIABLE. Again for more. |
-| `NAME=VALUE…` | Arguments with new values. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery resource remove
-
-Remove a resource with its provisioner.
-
-`rookery resource rm` is the same.
-
-```text
-rookery resource remove ID [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery resource logs
-
-What it wrote.
-
-```text
-rookery resource logs ID [-f, --follow] [--tail N]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-| `-f, --follow` | Go on as it writes more. |
-| `--tail N` | Only the last N lines. |
-
-### rookery resource exec
-
-Run a command in it, for a kind that has exec, and exit with its exit status.
-
-```text
-rookery resource exec ID [--stdin] -- COMMAND… [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-| `--stdin` | Give the command what rookery reads on standard input, to its end. |
-| `COMMAND…` | The command and its arguments, after --. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery resource actions
-
-What it can do.
-
-```text
-rookery resource actions ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-
-### rookery resource run
-
-Run one of its actions.
-
-```text
-rookery resource run ID ACTION [NAME=VALUE…] [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-| `ACTION` | The action's name. |
-| `NAME=VALUE…` | The action's arguments; a required one that is missing is asked for. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-## rookery job
-
-The work the server does: applies, installers, roll-outs.
-
-### rookery job list
-
-The jobs, newest first.
-
-`rookery job ls` is the same.
-
-```text
-rookery job list [--limit LIMIT] [--host HOST] [--subject SUBJECT] [--running] [--before ID]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `--limit LIMIT` | By default `20`. |
-| `--host HOST` | Only the jobs about this host. |
-| `--subject SUBJECT` | Only the jobs of this subject, such as provisioner:NAME or installation. |
-| `--running` | Only the jobs that are still running. |
-| `--before ID` | Only the jobs that started before this one, to see the next page. |
-
-### rookery job show
-
-One job's state.
-
-```text
-rookery job show ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-
-### rookery job logs
-
-What a job wrote.
-
-```text
-rookery job logs ID [-f, --follow]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-| `-f, --follow` | Go on as it writes more, until it ends. |
-
-### rookery job wait
-
-Wait for a job to end and exit with its result.
-
-```text
-rookery job wait ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-
-### rookery job stop
-
-Stop a running job: its programs end, and its record says who stopped it.
-
-```text
-rookery job stop ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-
-## rookery key
-
-The SSH keys rookery logs in to hosts with.
-
-### rookery key list
-
-The keys of rookery's key ring, by their public halves.
-
-`rookery key ls` is the same.
-
-```text
-rookery key list
-```
-
-### rookery key show
-
-One key's public half, which a host's operator takes.
-
-```text
-rookery key show [NAME]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. By default `rookery`. |
-
-### rookery key create
-
-Make a new ed25519 key.
-
-```text
-rookery key create NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery key import
-
-Add an OpenSSH private key without a passphrase from FILE (- for standard input).
-
-```text
-rookery key import NAME FILE
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `FILE` | The private key file, in OpenSSH format. |
-
-### rookery key remove
-
-Remove a key no host logs in with.
-
-`rookery key rm` is the same.
-
-```text
-rookery key remove NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery key rotate
-
-Replace a key on every host that takes it.
-
-```text
-rookery key rotate NAME [--detach]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--detach` | Print the job's id and return; rookery job wait ID waits for it. Needs a rookery serve. |
-
-### rookery key trust
-
-Install a key on a host that does not take it yet, with a password used once.
-
-```text
-rookery key trust HOST [--key NAME] [--password-stdin]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `--key NAME` | Log in once with this key of the ring, to install the one the host logs in with. |
-| `--password-stdin` | Read the password from standard input. |
-
-## rookery secret
-
-Secret values the server keeps and gives to hosts.
-
-### rookery secret list
-
-The names of the secrets.
-
-`rookery secret ls` is the same.
-
-```text
-rookery secret list
-```
-
-### rookery secret set
-
-Set a secret's value: asked for, or read from a file or standard input.
-
-```text
-rookery secret set NAME [--value-file FILE]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--value-file FILE` | Read the value from FILE. |
-
-### rookery secret rename
-
-Give a secret another name. The profiles that hand it to hosts go on doing so.
-
-`rookery secret mv` is the same.
-
-```text
-rookery secret rename NAME NEW
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | The secret, by its name or its id. |
-| `NEW` | Its new name. |
-
-### rookery secret remove
-
-Remove a secret.
-
-`rookery secret rm` is the same.
-
-```text
-rookery secret remove NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-## rookery registry
-
-Registries: Nexus servers, npm, file and Docker registries.
-
-### rookery registry list
-
-The registries.
-
-`rookery registry ls` is the same.
-
-```text
-rookery registry list
-```
-
-### rookery registry add
-
-Add a registry, or change its address or user.
-
-```text
-rookery registry add NAME TYPE URL [--user USER]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `TYPE` | nexus, npm, raw or docker. |
-| `URL` | The address. |
-| `--user USER` | The user of its login; without one the login is a token. |
-
-### rookery registry add-repo
-
-Add a repository of a Nexus registry.
-
-```text
-rookery registry add-repo NAME FORMAT REPOSITORY [--address ADDRESS]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `FORMAT` | npm, raw or docker. |
-| `REPOSITORY` | The repository's name on the registry. |
-| `--address ADDRESS` | Its own address, HOST[:PORT], for a Docker repository. |
-
-### rookery registry login
-
-Keep the password or token of a registry.
-
-```text
-rookery registry login NAME [--password-stdin]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-| `--password-stdin` | Read it from standard input. |
-
-### rookery registry check
-
-Whether a registry answers and takes its login.
-
-```text
-rookery registry check [NAME]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery registry rename
-
-Give a registry another name. Its login and the hosts that use it stay with it.
-
-`rookery registry mv` is the same.
-
-```text
-rookery registry rename NAME NEW
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | The registry, by its name or its id. |
-| `NEW` | Its new name. |
-
-### rookery registry remove
-
-Remove a registry with its login.
-
-`rookery registry rm` is the same.
-
-```text
-rookery registry remove NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | Its name. |
-
-### rookery registry publish
-
-Upload the release archive to a raw repository or file server, and use it as HOST's release address.
-
-```text
-rookery registry publish DESTINATION [--host HOST] [--login REGISTRY]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `DESTINATION` | REGISTRY or REGISTRY/REPOSITORY. |
-| `--host HOST` | A host's name. |
-| `--login REGISTRY` | The cloud seed carries this registry's login; the destination's without a name. |
-
-### rookery registry push-image
-
-Push rookery's container image.
-
-```text
-rookery registry push-image DESTINATION [TAG]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `DESTINATION` | REGISTRY or REGISTRY/REPOSITORY. |
-| `TAG` | By default `latest`. |
-
-## rookery plugin
-
-Plugins and what they install.
-
-### rookery plugin list
-
-The plugins and where they come from.
-
-`rookery plugin ls` is the same.
-
-```text
-rookery plugin list
-```
-
-### rookery plugin show
-
-What a plugin brings: its features with their actions, services and channels, and its provisioners.
-
-```text
-rookery plugin show ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-
-### rookery plugin add
-
-Install a plugin: a package of the plugin registries, such as example/hello@^1, the address of an egg, an egg or package folder of this machine, or with --git one folder of a git repository.
-
-```text
-rookery plugin add [SPEC] [--git GIT] [--path PATH] [--ref REF] [--allow-young]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `SPEC` | A package, such as example/hello@^1, an egg's address, or an egg or package folder. |
-| `--git GIT` | A git repository to install one folder of. |
-| `--path PATH` | With --git: the package's folder in the repository. |
-| `--ref REF` | With --git: a tag, branch or commit. |
-| `--allow-young` | Install a version younger than the registry's minimum release age. |
-
-### rookery plugin remove
-
-Remove one of the server's own plugins.
-
-`rookery plugin rm` is the same.
-
-```text
-rookery plugin remove ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-
-### rookery plugin update
-
-Update one plugin or all to the newest version their registry allows.
-
-```text
-rookery plugin update [ID] [--check]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `ID` | Its id. |
-| `--check` | Only say which have a newer version. |
-
-### rookery plugin check
-
-Check a package folder, or each package of a registry folder, against Rookery's plugin contract, as the CI of a repository of plugins does.
-
-```text
-rookery plugin check DIR
-```
-
-| Argument | What it is |
-| --- | --- |
-| `DIR` | A folder. |
-
-### rookery plugin registry
-
-The registries the server installs plugins from.
-
-#### rookery plugin registry list
-
-The plugin registries, in the order they are searched.
-
-`rookery plugin registry ls` is the same.
-
-```text
-rookery plugin registry list
-```
-
-#### rookery plugin registry add
-
-Add a plugin registry after the others, or change the one at the same location or with the same name.
-
-```text
-rookery plugin registry add KIND LOCATION [--name NAME] [--only GROUP] [--key KEY] [--min-age MIN_AGE] [--unsigned-tags]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `KIND` | One of `git`, `http`, `dir`. |
-| `LOCATION` | A repository address, a base URL or a folder. |
-| `--name NAME` | Its name. The name rookery takes the place of the registry that comes with rookery. |
-| `--only GROUP` | Serve only this group. Again for more. |
-| `--key KEY` | The registry's public key, ed25519:…; eggs from it must then be signed. |
-| `--min-age MIN_AGE` | How long a new version waits before it is installed, such as 3d or 0. |
-| `--unsigned-tags` | With --key: install versions of a git registry that have only a tag, unsigned. |
-
-#### rookery plugin registry remove
-
-Remove a plugin registry, by its location or name. What was installed from it stays.
-
-`rookery plugin registry rm` is the same.
-
-```text
-rookery plugin registry remove LOCATION
-```
-
-| Argument | What it is |
-| --- | --- |
-| `LOCATION` | The registry's address or folder. |
-
-#### rookery plugin registry disable
-
-Turn off the registry that comes with rookery. Its plugins stay, and can be removed.
-
-```text
-rookery plugin registry disable NAME
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAME` | The registry's name: rookery. |
-
-## rookery config
-
-The settings: the server's, and this rookery's own, such as the server it uses.
-
-### rookery config list
-
-The settings, with what each means and where it is kept.
-
-`rookery config ls` is the same.
-
-```text
-rookery config list
-```
-
-### rookery config get
-
-One setting's value.
-
-```text
-rookery config get KEY
-```
-
-| Argument | What it is |
-| --- | --- |
-| `KEY` | The setting or key. |
-
-### rookery config set
-
-Change a setting.
-
-```text
-rookery config set KEY VALUE
-```
-
-| Argument | What it is |
-| --- | --- |
-| `KEY` | The setting or key. |
-| `VALUE` | The value. |
-
-### rookery config unset
-
-Set a setting back to its default.
-
-```text
-rookery config unset KEY
-```
-
-| Argument | What it is |
-| --- | --- |
-| `KEY` | The setting or key. |
-
-## rookery port
-
-Reach a port of a host, or an endpoint of a resource, from this machine.
-
-### rookery port forward
-
-Listen on this machine and pass each connection to a port of a host, or to an endpoint of a resource.
-
-TARGET is a host's name. A resource's id or name is taken when no host has that name, or always with --resource.
-
-```text
-rookery port forward TARGET [LOCAL:]PORT|ENDPOINT… [--resource] [--address ADDRESS]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `TARGET` | A host's name, or a resource's id or name. |
-| `[LOCAL:]PORT|ENDPOINT…` | [LOCAL:]PORT for a host's port. For a resource, [LOCAL:]ENDPOINT, an endpoint's name or port; LOCAL is the endpoint's port unless given. |
-| `--resource` | TARGET is a resource, even where a host has the same name. |
-| `--address ADDRESS` | The address to listen on. By default `127.0.0.1`. |
-
-## rookery inbox
-
-Messages taken in from the hosts' channels.
-
-### rookery inbox list
-
-The messages, oldest first.
-
-`rookery inbox ls` is the same.
-
-```text
-rookery inbox list [HOST] [--topic PREFIX] [--all] [--before SEQ]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `--topic PREFIX` | Only topics that start with PREFIX. |
-| `--all` | Done ones as well. |
-| `--before SEQ` | Only those taken in before this one, by the number the list ends with. |
-
-### rookery inbox done
-
-Mark a message done, so the list leaves it out.
-
-```text
-rookery inbox done HOST ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `ID` | Its id. |
-
-### rookery inbox reopen
-
-Mark a done message as open again.
-
-```text
-rookery inbox reopen HOST ID
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `ID` | Its id. |
-
-## rookery kv
-
-The server's key-value store.
-
-### rookery kv list
-
-The keys of a namespace with their values.
-
-`rookery kv ls` is the same.
-
-```text
-rookery kv list NAMESPACE
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAMESPACE` | The namespace. |
-
-### rookery kv get
-
-One key's value.
-
-```text
-rookery kv get NAMESPACE KEY
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAMESPACE` | The namespace. |
-| `KEY` | The setting or key. |
-
-### rookery kv set
-
-Write a key: JSON, or else text.
-
-```text
-rookery kv set NAMESPACE KEY VALUE
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAMESPACE` | The namespace. |
-| `KEY` | The setting or key. |
-| `VALUE` | The value. |
-
-### rookery kv remove
-
-Remove a key.
-
-`rookery kv rm` is the same.
-
-```text
-rookery kv remove NAMESPACE KEY
-```
-
-| Argument | What it is |
-| --- | --- |
-| `NAMESPACE` | The namespace. |
-| `KEY` | The setting or key. |
-
-## rookery channel
-
-A host's channel.
-
-### rookery channel listen
-
-Messages on a host's channel as they come, one JSON object per line.
-
-```text
-rookery channel listen HOST [--topic PREFIX] [--since ID]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `--topic PREFIX` | Only topics that start with PREFIX. |
-| `--since ID` | From after this message on. |
-
-## rookery service
-
-Services that plugins run on a host.
-
-### rookery service call
-
-Call a method of a service a plugin runs on the host.
-
-```text
-rookery service call HOST SERVICE METHOD [BODY]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `HOST` | A host's name. |
-| `SERVICE` | PLUGIN/NAME of the service. |
-| `METHOD` | The service's method. |
-| `BODY` | The body, as JSON. |
-
-## rookery server
-
-The rookery server of this machine: its sign-in links and tokens, importing an older store, its secrets and its image.
-
-### rookery server setup-key
-
-A one-time sign-in link for the first admin of the rookery serve on this machine, valid for a day.
-
-```text
-rookery server setup-key
-```
-
-### rookery server token
-
-An access token of a person for scripts, made over the server's socket; the person is made too when there is none of that name.
-
-```text
-rookery server token --user NAME [--name NAME] [--admin]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `--user NAME` | The person, by name or email. |
-| `--name NAME` | What the token is for, which its list shows. By default `cli`. |
-| `--admin` | A person made for it is an admin. |
-
-### rookery server import
-
-Bring an existing Rookery store into the server's database, once, into an empty one; the old store is only read.
-
-```text
-rookery server import [--from FILE|URL] [--from-file FILE] [--if-not-imported] [--key-file FILE] [--owner NAME]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `--from FILE|URL` | The store: its SQLite file, or postgres://… of one on PostgreSQL, with its password in PGPASSWORD. |
-| `--from-file FILE` | A file whose first line names the store, as --from does; it may hold the password. |
-| `--if-not-imported` | Succeed without doing anything when this database had its import already. |
-| `--key-file FILE` | The old store's key file, when it is sealed; the server's own key is ROOKERY_SECRET_KEY or ROOKERY_SECRET_KEY_FILE. |
-| `--owner NAME` | The person, by name or email, who owns every imported host, made as an admin when there is none of that name; the server's one admin without it. |
-
-### rookery server secrets
-
-The secrets of rookery serve.
-
-#### rookery server secrets rekey
-
-Seal every secret and credential again under a new key, on the database of ROOKERY_DATABASE_URL; the old key is ROOKERY_SECRET_KEY or ROOKERY_SECRET_KEY_FILE, and rookery serve is stopped.
-
-```text
-rookery server secrets rekey [--new-key-file FILE] [--write-new-key FILE]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `--new-key-file FILE` | The new key, 64 hex digits, from FILE. |
-| `--write-new-key FILE` | Make a new key and write it to FILE, readable by this user alone. FILE must not exist. |
-
-### rookery server image
-
-Build the server's image from this rookery with this machine's Docker engine.
-
-```text
-rookery server image [--tag TAG]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `--tag TAG` | The image's tag: rookery:VERSION, this rookery's version, unless another is given. |
-
-### rookery server deploy
-
-Run the rookery server on a machine with Docker, over SSH: from an image built there from this rookery, or from a release.
-
-```text
-rookery server deploy [USER@]HOST [--container NAME] [--port PORT] [--release VERSION]
-```
-
-| Argument | What it is |
-| --- | --- |
-| `[USER@]HOST` | The machine, as ssh reaches it with your own keys and settings. |
-| `--container NAME` | The server's container there. By default `rookery`. |
-| `--port PORT` | The port the server listens on there, on 127.0.0.1. A new container gets 7777 without it. |
-| `--release VERSION` | Pull the published image of this version instead, as ghcr.io/aiviarium/rookery:VERSION. |
-
-## rookery serve
-
-Run the rookery server on the Postgres database of ROOKERY_DATABASE_URL.
-
-```text
-rookery serve
-```
+## Signing in
 
-## rookery login
+### `rookery login`
 
-Use the rookery server at URL: sign in through a browser, with a sign-in link, or with a token.
+Sign in to the hub through its identity provider.
 
 ```text
-rookery login URL [--link-stdin] [--no-browser]
+rookery login [--hub URL --pin PIN [--ca FILE]] [--device]
 ```
 
-| Argument | What it is |
+| Flag | Meaning |
 | --- | --- |
-| `URL` | https://HOST or http://HOST:PORT, or a sign-in link of the server. |
-| `--link-stdin` | Read a sign-in link from standard input, as `rookery server setup-key` prints one. |
-| `--no-browser` | Ask for a sign-in link instead of opening a browser. |
+| `--ca VALUE` | the CA file of the identity provider's certificate, when the system does not trust it |
+| `--device` | sign in on another device with a code, for SSH sessions and machines with no browser |
+| `--hub VALUE` | the hub's address, https://HOST:PORT (default: the one configured, or this server's) |
+| `--no-browser` | print the sign-in URL and do not open a browser |
+| `--pin VALUE` | the hub certificate's pin, as `rookery server install` printed it |
+| `--redirect-port N` | the loopback port of the sign-in redirect (default 47999) |
 
-## rookery logout
+### `rookery logout`
 
-Stop using the rookery server rookery login kept.
+Forget this machine's sign-in.
 
 ```text
 rookery logout
 ```
 
-## rookery update
+## Hosts
 
-Install the latest release in this program's place.
+### `rookery host list`
+
+List the hosts.
 
 ```text
-rookery update [--check] [--from URL]
+rookery host list [--json] [--local]
 ```
 
-| Argument | What it is |
+| Flag | Meaning |
 | --- | --- |
-| `--check` | Only say whether there is a newer release. |
-| `--from URL` | Where releases are, instead of rookery's own. |
+| `--json` | print JSON |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+| `--name VALUE` | only hosts whose name contains this |
 
-## rookery version
+### `rookery host invite`
 
-The version of this rookery, and of the server it uses.
+Add a host that joins with a one-time invite.
+
+```text
+rookery host invite NAME [--type T] [--feature F] [--label K=V]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--expires DURATION` | how long the invite works (a day at most) (default 1h0m0s) |
+| `--feature VALUE` | a plugin feature for its profile, such as docker/engine (repeatable) |
+| `--json` | print JSON |
+| `--label VALUE` | a label, key=value (repeatable) |
+| `--type VALUE` | managed, node or workstation (default "managed") |
+
+### `rookery host add`
+
+Enrol a host over SSH, once.
+
+```text
+rookery host add NAME [USER@]ADDRESS [--key F] [--password-stdin]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--agent VALUE` | the host's agent account (default: the SSH user, or agent for root) |
+| `--binary VALUE` | the rookery binary for the host (default: this one) |
+| `--feature VALUE` | a plugin feature for its profile, such as docker/engine (repeatable) |
+| `--key VALUE` | an SSH key to log in with the first time, besides Rookery's own and ssh-agent's |
+| `--label VALUE` | a label, key=value (repeatable) |
+| `--password-stdin` | read a password from standard input to log in with once; Rookery's key is installed with it |
+| `--port N` | SSH port (default 22) |
+| `--type VALUE` | managed, node or workstation (default "managed") |
+
+### `rookery host join`
+
+Enrol this host with an invite (as root on the host).
+
+```text
+rookery host join INVITE|- [--agent NAME]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--agent VALUE` | the account sessions and files act as (default agent) |
+| `--name VALUE` | the host's name (default its hostname) |
+| `--single VALUE` | enrol into DIR as this user, without system services (development) |
+
+### `rookery host status`
+
+Who a host is and how it is doing.
+
+```text
+rookery host status HOST [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+## Profiles and applying
+
+### `rookery apply`
+
+Apply a host's profile and follow the job.
+
+```text
+rookery apply HOST [--check] [--tag T] [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--check` | only report what would change |
+| `--no-follow` | print the job and return without following it |
+| `--tag VALUE` | only the tasks with this tag (repeatable) |
+
+### `rookery host apply`
+
+The same as apply.
+
+```text
+rookery host apply HOST [--check] [--tag T] [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--check` | only report what would change |
+| `--no-follow` | print the job and return without following it |
+| `--tag VALUE` | only the tasks with this tag (repeatable) |
+
+### `rookery rollout`
+
+Apply many hosts, a batch at a time.
+
+```text
+rookery rollout [--host H] [--type T] [--batch N] [--stop-on-failure]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--batch N` | how many hosts at a time, up to 4 (default 1) |
+| `--host VALUE` | only this host (repeatable); none: every host that is applied |
+| `--no-follow` | print the job and return without following it |
+| `--stop-on-failure` | stop at the first batch with a host that fails |
+| `--type VALUE` | only hosts of this type, node or workstation (repeatable) |
+
+### `rookery profile show`
+
+A host's profile.
+
+```text
+rookery profile show HOST [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery profile set`
+
+Store a new revision of a host's profile.
+
+```text
+rookery profile set HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--keep]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--feature VALUE` | a plugin feature, plugin/feature[:name=value,...] (repeatable, in the order they apply) |
+| `--json` | print the profile stored as JSON |
+| `--keep` | keep the features and settings the profile has, and add these |
+| `--setting VALUE` | a setting of the role, name=value (repeatable) |
+| `--type VALUE` | managed, node or workstation (default: as it is) |
+
+### `rookery profile features`
+
+The features a profile can hold.
+
+```text
+rookery profile features
+```
+
+### `rookery job watch`
+
+Follow a job's log until it ends.
+
+```text
+rookery job watch ID
+```
+
+## Provisioners and machines
+
+### `rookery provisioner types`
+
+The provisioner types Rookery can reach, such as those nodes offer.
+
+```text
+rookery provisioner types [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery provisioner list`
+
+The registered provisioners and their health.
+
+```text
+rookery provisioner list [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery provisioner show`
+
+One provisioner with its settings.
+
+```text
+rookery provisioner show NAME [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery provisioner add`
+
+Register a provisioner with settings and secrets.
+
+```text
+rookery provisioner add NAME --facet F [K=V...] [--secret K=FILE]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--facet VALUE` | the implementation's facet, as `rookery provisioner types` lists it |
+| `--secret VALUE` | NAME=FILE: a secret read from a file, such as client_key=key.pem (repeatable) |
+
+### `rookery provisioner set`
+
+Change a provisioner's settings or name.
+
+```text
+rookery provisioner set NAME [K=V...] [--name NEW]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--name VALUE` | a new name |
+
+### `rookery provisioner check`
+
+Ask the engine whether the provisioner can be used.
+
+```text
+rookery provisioner check NAME
+```
+
+### `rookery provisioner remove`
+
+Forget a provisioner that holds no machines.
+
+```text
+rookery provisioner remove NAME
+```
+
+### `rookery machine list`
+
+The machines provisioners made.
+
+```text
+rookery machine list [--all] [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--all` | every resource, not only machines |
+| `--json` | print JSON |
+
+### `rookery machine create`
+
+Make a machine that joins as a host and is applied.
+
+```text
+rookery machine create NAME --provisioner P [K=V...] [--type T] [--feature F]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--feature VALUE` | a plugin feature for the host's profile, such as docker/engine (repeatable) |
+| `--label VALUE` | a label of the host, key=value (repeatable) |
+| `--no-follow` | print the job and return without following it |
+| `--no-host` | make the machine only, without a host that joins |
+| `--provisioner VALUE` | the provisioner, as `rookery provisioner list` names it |
+| `--type VALUE` | the host it becomes: managed, node or workstation (default "managed") |
+
+### `rookery machine delete`
+
+Destroy a machine and remove its host.
+
+```text
+rookery machine delete NAME [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery machine start`
+
+Start a machine.
+
+```text
+rookery machine start NAME
+```
+
+### `rookery machine stop`
+
+Stop a machine.
+
+```text
+rookery machine stop NAME
+```
+
+### `rookery machine exec`
+
+Run a command in a machine through its engine.
+
+```text
+rookery machine exec NAME -- COMMAND...
+```
+
+### `rookery machine logs`
+
+A machine's console or log.
+
+```text
+rookery machine logs NAME [-n N] [--follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--follow` | go on with what follows |
+| `--n N` | start with this many of the last lines (default 50) |
+
+### `rookery machine seed`
+
+A cloud-init seed that joins a machine made elsewhere.
+
+```text
+rookery machine seed NAME --binary-url URL --sha256 HEX [--out FILE]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--agent VALUE` | the account sessions act as (default agent) |
+| `--binary-url VALUE` | where the machine downloads rookery, such as a release asset (https) |
+| `--feature VALUE` | a plugin feature for the host's profile (repeatable) |
+| `--label VALUE` | a label of the host, key=value (repeatable) |
+| `--out VALUE` | write the user-data to this file (mode 0600) instead of standard output |
+| `--sha256 VALUE` | the binary's SHA-256, as hex |
+| `--type VALUE` | the host it becomes: managed, node or workstation (default "managed") |
+
+## Plugins and webhooks
+
+### `rookery plugin list`
+
+The plugins, built in and installed, and whether they run.
+
+```text
+rookery plugin list [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery plugin install`
+
+Install plugins from a source at its commit.
+
+```text
+rookery plugin install SOURCE PLUGIN... [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery plugin uninstall`
+
+Remove a plugin.
+
+```text
+rookery plugin uninstall PLUGIN [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery plugin enable`
+
+Turn a plugin on.
+
+```text
+rookery plugin enable PLUGIN
+```
+
+### `rookery plugin disable`
+
+Turn a plugin off.
+
+```text
+rookery plugin disable PLUGIN
+```
+
+### `rookery plugin source list`
+
+The plugin sources and the commits they are pinned to.
+
+```text
+rookery plugin source list [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery plugin source add`
+
+Add a plugin source and read it.
+
+```text
+rookery plugin source add folder|git LOCATION [--ref REF]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--no-follow` | print the job and return without following it |
+| `--ref VALUE` | the branch or tag to follow (git) |
+
+### `rookery plugin source check`
+
+Look for newer commits; installs nothing.
+
+```text
+rookery plugin source check [SOURCE]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery plugin source accept`
+
+Move a source to a newer commit and update its plugins.
+
+```text
+rookery plugin source accept SOURCE COMMIT
+```
+
+### `rookery plugin source remove`
+
+Remove a source no plugin is installed from.
+
+```text
+rookery plugin source remove SOURCE
+```
+
+### `rookery webhook list`
+
+The plugins' webhooks and whether they take deliveries.
+
+```text
+rookery webhook list
+```
+
+### `rookery webhook secret`
+
+Set a webhook's secret from standard input.
+
+```text
+rookery webhook secret PLUGIN NAME < SECRET
+```
+
+## On a host, through the hub
+
+### `rookery action list`
+
+A host's actions.
+
+```text
+rookery action list HOST
+```
+
+### `rookery run`
+
+Run an action on a host and show its output.
+
+```text
+rookery run HOST ACTION [NAME=VALUE...]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--privileged` | run an action whose level is manage (Actions.runPrivileged) |
+
+### `rookery exec`
+
+Run a command on a host to its end.
+
+```text
+rookery exec HOST [--as ACCOUNT] -- COMMAND...
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--as VALUE` | run as another account, such as root (needs manage on the host) |
+| `--cwd VALUE` | the folder to run in |
+| `--timeout DURATION` | at most this long (an hour at most) (default 1m0s) |
+
+### `rookery session`
+
+Terminals and processes on a host.
+
+```text
+rookery session list HOST
+rookery session open HOST [--terminal] [--as ACCOUNT] [--title T] [COMMAND...]
+rookery session attach HOST ID [--read-only]
+rookery session screen HOST ID [--ansi]
+rookery session write HOST ID [TEXT|-]
+rookery session output HOST ID
+rookery session close HOST ID
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--ansi` | screen: keep colours |
+| `--as VALUE` | open: as another account, such as root |
+| `--read-only` | attach: only watch |
+| `--terminal` | open: a terminal (default a process) |
+| `--title VALUE` | open: a title |
+
+### `rookery file`
+
+Files on a host.
+
+```text
+rookery file put HOST LOCAL REMOTE [--overwrite]
+rookery file get HOST REMOTE LOCAL
+rookery file ls HOST PATH
+rookery file rm HOST PATH [--recursive]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--overwrite` | put: replace a file that exists |
+| `--recursive` | rm: also a folder with what it holds |
+
+### `rookery unit`
+
+A host's systemd units.
+
+```text
+rookery unit list HOST
+rookery unit show HOST UNIT
+rookery unit start|stop|restart|reload|enable|disable HOST UNIT
+```
+
+### `rookery logs`
+
+A host's journal.
+
+```text
+rookery logs HOST [--unit U] [-n N] [--follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--follow` | then each new entry, until interrupted |
+| `--n N` | the last N entries (default 50) |
+| `--unit VALUE` | only this unit's entries |
+
+## The mesh
+
+### `rookery mesh join`
+
+Join the mesh with an invite, and sign in.
+
+```text
+rookery mesh join TOKEN [--system] [--no-login] [--device]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--device` | sign in on another device with a code |
+| `--dir VALUE` | this machine's mesh directory (default ~/.config/rookery/mesh) |
+| `--no-browser` | print the sign-in URL and do not open a browser |
+| `--no-login` | join only; sign in later with rookery login |
+| `--system` | run Nebula as a service (rookery-mesh, with a TUN device; needs root), for browsers and other programs |
+
+### `rookery mesh invite`
+
+Make a one-time invite to the mesh.
+
+```text
+rookery mesh invite --name NAME [--uses N] [--expires D] [--local] [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--expires DURATION` | how long it is valid, at most 24h (default 24h0m0s) |
+| `--json` | print JSON |
+| `--local` | make it through rookery serve's local socket, on the server |
+| `--name VALUE` | who or which machine it is for |
+| `--uses N` | how many machines may join with it (default 1) |
+
+### `rookery mesh status`
+
+This machine's place on the mesh.
+
+```text
+rookery mesh status [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--dir VALUE` | the mesh directory (default: the one configured) |
+| `--json` | print JSON |
+
+### `rookery mesh proxy`
+
+A SOCKS5 proxy onto the mesh, for a browser.
+
+```text
+rookery mesh proxy [--listen ADDR]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--listen VALUE` | the SOCKS5 proxy's address (default "127.0.0.1:1080") |
+
+### `rookery mesh ca init`
+
+Make the offline CA on this machine.
+
+```text
+rookery mesh ca init [--dir DIR] [--overlay CIDR]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--dir VALUE` | where the offline CA is kept (default ~/.config/rookery/ca) |
+| `--overlay VALUE` | the overlay network (default "10.42.0.0/16") |
+| `--single` | one CA on the server for both roles (a lab): pass --single to rookery server install instead |
+
+### `rookery mesh ca export`
+
+Copy the offline CA somewhere safe.
+
+```text
+rookery mesh ca export --out PATH [--server ADDR | --dir DIR]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--dir VALUE` | the offline CA's directory (default ~/.config/rookery/ca) |
+| `--out VALUE` | write PATH.crt and PATH.key (the key is a secret: put it on a USB stick or in a password manager) |
+| `--server VALUE` | the CA of a server installed over SSH, by its address |
+
+### `rookery mesh keygen`
+
+Make this host's Nebula key once and print its public key.
+
+```text
+rookery mesh keygen [--out FILE]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--out VALUE` | the key file, made once and kept (default "/etc/rookery/mesh/host.key") |
+
+### `rookery mesh daemon`
+
+Run Nebula with a TUN device (the rookery-mesh unit runs this).
+
+```text
+rookery mesh daemon --config FILE
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--config VALUE` | the mesh profile (default "/etc/rookery/mesh/mesh.json") |
+
+## Installer media
+
+### `rookery media fetch`
+
+Download Ubuntu Server's ISO, checked against SHA256SUMS.
+
+```text
+rookery media fetch [--dir DIR] [--release 26.04]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--dir VALUE` | where to put the ISO (default ".") |
+| `--release VALUE` | the Ubuntu release (default "26.04") |
+
+### `rookery media build`
+
+Make the installer: an ISO that is also the USB image.
+
+```text
+rookery media build --source ISO --out IMAGE [--invite-file F] [--disk P] [...]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--binary VALUE` | the rookery binary for the installed system (default: this one) |
+| `--console VALUE` | also a serial console, such as ttyS0 (servers and virtual machines) |
+| `--disk VALUE` | the disk to erase: auto (the only one eligible), largest, smallest, serial:ID, model:GLOB or path:/dev/X (default "auto") |
+| `--disk-kind VALUE` | only ssd or only hdd disks |
+| `--hostname VALUE` | the installed system's hostname (default "rookery-host") |
+| `--invite-file VALUE` | bake this host invite (from `rookery host invite NAME`) into the media; - reads standard input |
+| `--keyboard VALUE` | the keyboard layout (default "us") |
+| `--out VALUE` | the image to write: an ISO that is also the USB image |
+| `--overwrite` | replace --out if it exists |
+| `--password-hash-file VALUE` | a file with the account's password as a crypt hash (mkpasswd -m sha-512); default: no password |
+| `--sha256 VALUE` | the SHA-256 the source must have |
+| `--source VALUE` | the Ubuntu Server live ISO to start from (`rookery media fetch` downloads one) |
+| `--ssh-key VALUE` | a file of OpenSSH public keys for the account (repeatable); installs the SSH server, keys only |
+| `--user VALUE` | the account the installer makes, which Rookery's sessions act as (default "ops") |
+| `--wifi-interface VALUE` | the wireless interface (default: the installer finds it) |
+| `--wifi-password-file VALUE` | a file with the Wi-Fi network's password; - reads standard input |
+| `--wifi-ssid VALUE` | also join this Wi-Fi network, besides wired DHCP |
+
+### `rookery media flash`
+
+Write the installer to a USB stick, after asking.
+
+```text
+rookery media flash IMAGE --device DEV [--yes]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--device VALUE` | the USB stick to erase and write, such as /dev/sdb (or a file) |
+| `--yes` | do not ask before erasing the device |
+
+### `rookery media installer prepare`
+
+In the installer: pick the disk to install on.
+
+```text
+rookery media installer prepare
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--autoinstall VALUE` | the autoinstall file to rewrite (default "/autoinstall.yaml") |
+| `--media VALUE` | the media's rookery folder (default "/cdrom/rookery") |
+
+### `rookery media installer stage`
+
+In the installer: put enrolment on the installed system.
+
+```text
+rookery media installer stage
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--media VALUE` | the media's rookery folder (default "/cdrom/rookery") |
+| `--target VALUE` | the installed system (default "/target") |
+
+### `rookery media enrol`
+
+On the first boot: join with the media's invite or one typed in (the rookery-enrol unit runs this).
+
+```text
+rookery media enrol
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--dir VALUE` | the enrolment's folder (default "/var/lib/rookery/media") |
+
+## The server
+
+### `rookery server install`
+
+Install a Rookery server, here or over SSH.
+
+```text
+rookery server install [root@ADDRESS] [--plan] [--yes] [--answers FILE] [...]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--address VALUE` | this server's public address, where machines reach its lighthouse (default: the address of the default route) |
+| `--admin-email VALUE` | the email address of the first admin, made in Zitadel |
+| `--answers VALUE` | a JSON file of answers (`--plan` prints one) |
+| `--binary VALUE` | over SSH: the rookery binary for the server (default: this one) |
+| `--bun VALUE` | install Bun from this file (its release's bun-linux-ARCH.zip, or a bun binary) instead of downloading it |
+| `--control-cert VALUE` | with --offline-ca: this host's certificate, signed by the offline CA (rookery mesh keygen makes its key) |
+| `--device` | over SSH: sign in with a code on another device |
+| `--hub-port N` | the hub's port, TCP and UDP (default 7443) |
+| `--identity-port N` | Zitadel's HTTPS port on the mesh (default 443) |
+| `--images VALUE` | load the container images from this file (docker save) instead of pulling them |
+| `--no-browser` | over SSH: print the sign-in URL and do not open a browser |
+| `--no-firewall-confirm VALUE` | leave the firewall to `rookery server firewall confirm` from a new SSH connection; it reverts otherwise |
+| `--no-invite` | do not make an invite for the first machine |
+| `--no-login` | over SSH: join the mesh here, and sign in later |
+| `--offline-ca VALUE` | the offline CA's certificate (its key stays elsewhere) |
+| `--offline-ca-out VALUE` | make the offline CA as PATH.crt and PATH.key; move PATH.key off this server afterwards |
+| `--oidc-audience VALUE` | with --oidc-issuer: the audience the hub expects (default: the client ID) |
+| `--oidc-client VALUE` | with --oidc-issuer: the client ID of Rookery's CLI app there |
+| `--oidc-issuer VALUE` | use this OpenID provider instead of installing Zitadel |
+| `--overlay VALUE` | the mesh's overlay network (default 10.42.0.0/16) |
+| `--plan` | print what would be done, and change nothing |
+| `--postgres-port N` | Postgres's port on 127.0.0.1 (default 5433) |
+| `--single` | keep both mesh CAs on this server (a lab: whoever holds the server holds every identity on the mesh) |
+| `--ssh-key VALUE` | over SSH: the private key (default: ssh's) |
+| `--ssh-option VALUE` | over SSH: an ssh -o option, repeatable |
+| `--yes` | take the defaults and ask nothing |
+
+### `rookery server firewall`
+
+Keep or remove the host firewall the install applied.
+
+```text
+rookery server firewall confirm
+rookery server firewall revert
+```
+
+### `rookery server status`
+
+What runs on this server, and what is unhealthy.
+
+```text
+rookery server status [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery server doctor`
+
+Check this server and say how to fix each problem.
+
+```text
+rookery server doctor
+```
+
+## Services the units run
+
+### `rookery hub`
+
+Run the hub (the rookery-hub unit runs this).
+
+```text
+rookery hub --config FILE
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--config VALUE` | the hub's config file (default "/etc/rookery/hub.json") |
+
+### `rookery serve`
+
+Run rookery serve, node rookery (the rookery-serve unit runs this).
+
+```text
+rookery serve --config FILE
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--config VALUE` | rookery serve's config file (default "/etc/rookery/server.json") |
+
+### `rookery hostd`
+
+Run rookeryd, the host's node (the rookeryd unit runs this).
+
+```text
+rookery hostd [--single DIR]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--single VALUE` | run from DIR as this user, every account mapped to it (development) |
+
+### `rookery box`
+
+On a host: reach rookeryd over its socket.
+
+```text
+rookery box status
+rookery box actions
+rookery box run ACTION [NAME=VALUE...]
+rookery box exec -- COMMAND...
+rookery box publish TOPIC TEXT [--keep]
+rookery box listen [TOPIC]
+rookery box services
+```
+
+## Other
+
+### `rookery version`
+
+Print the version.
 
 ```text
 rookery version
 ```
-
-## rookery completion
-
-The completions of a shell, to source from its start-up file.
-
-```text
-rookery completion SHELL
-```
-
-| Argument | What it is |
-| --- | --- |
-| `SHELL` | bash, zsh, fish, elvish or powershell. One of `bash`, `elvish`, `fish`, `powershell`, `zsh`. |

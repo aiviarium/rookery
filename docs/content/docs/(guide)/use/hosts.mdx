@@ -1,0 +1,127 @@
+---
+title: Hosts
+description: Enrol machines as hosts, and use them through the hub, with terminals, commands, files, units, logs and actions.
+icon: Monitor
+---
+
+A host is a machine with rookeryd on it. rookeryd runs as root and dials in to the hub over the mesh as node `host.<id>`. It serves everything below. Ubuntu 24.04 or later is what Rookery applies profiles to. A `managed` host needs only Linux with systemd.
+
+## Host types
+
+| Type | Gets |
+| --- | --- |
+| `managed` | rookeryd and `box` only, for sessions, files, units, logs and actions. An apply doesn't change it |
+| `node` | A server with no desktop or people's accounts: the base system and its plugin features, such as engines that make machines |
+| `workstation` | A machine an agent and people work on. It gets the agent's and the operator's accounts and their tools, and the plugin features |
+
+`--type` sets it at enrolment, and `rookery profile set HOST --type T` changes it later. See [Profiles and applying](/docs/use/profiles).
+
+## Enrolling
+
+Each way of enrolling ends in `rookery host join` on the machine, with a one-time invite. It installs Nebula with a certificate and rookeryd with its link credential, and the host shows up in `rookery host list`.
+
+### Over SSH
+
+```bash
+rookery host add dev-1 root@198.51.100.20 --type workstation --feature github/cli
+```
+
+Rookery logs in with its own key from `~/.config/rookery/ssh/`, your SSH agent's keys, or `--key FILE`. With `--password-stdin` it reads a password to log in with once, and installs its own key. It records the host key the first time and refuses a changed one. Then it copies this program over and runs `rookery host join` there, with the invite on standard input and `sudo -n` when the user isn't root.
+
+| Flag | Does |
+| --- | --- |
+| `--type T`, `--feature F`, `--label K=V` | The host's type, profile features and labels |
+| `--agent NAME` | The account sessions and files act as. The default is the SSH user, or `agent` when that is root |
+| `--port N` | SSH's port, 22 by default |
+| `--binary FILE` | The program to copy, when yours is not Linux for the host's architecture |
+
+### From the host's shell
+
+When Rookery can't reach the machine over SSH, such as a laptop behind NAT, make an invite and take it there:
+
+```bash
+rookery host invite garage-laptop --type workstation --expires 4h
+```
+
+Then on the machine, as root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh -s -- host INVITE
+# or, with the program already there:
+sudo rookery host join INVITE
+```
+
+An invite lasts an hour by default and a day at most, and works once. `-` in place of the invite reads it from standard input. `--name` sets the host's name, which is its hostname by default.
+
+[Installer media](/docs/deploy/usb) and [cloud-init seeds](/docs/deploy/cloud) bring an invite to the machine for you. Machines made by a [provisioner](/docs/use/machines) are enrolled through their engine.
+
+## Finding hosts
+
+```bash
+rookery host list                 # name, type, state, last seen, labels
+rookery host list --name dev --json
+rookery host status dev-1         # who it is and how it is doing
+```
+
+A host is named by its name or by its node name, `host.<id>`. See [Names and ids](/docs/reference/ids).
+
+## Running commands
+
+```bash
+rookery exec dev-1 -- df -h /
+rookery exec dev-1 --as root --cwd /etc -- ls
+```
+
+`exec` runs a command to its end and returns its exit code, within `--timeout`, a minute by default. Piped standard input goes to the command. `--as` runs it as another account, which needs `manage` on the host.
+
+## Terminals and sessions
+
+Sessions are terminals and processes that keep running on the host while you are away. They live in rookeryd's memory, and end when rookeryd restarts.
+
+```bash
+rookery session open dev-1 --terminal --title build   # prints the session's id
+rookery session attach dev-1 ID
+rookery session list dev-1
+rookery session screen dev-1 ID                        # what the terminal shows now
+rookery session write dev-1 ID 'make test'
+rookery session output dev-1 ID
+rookery session close dev-1 ID
+```
+
+`open` without `--terminal` starts a process, given after the host: `rookery session open dev-1 -- make build`. `--as root` opens one as another account. `attach --read-only` only watches. `attach` has no detach key yet. End the `rookery` process, and the session keeps running.
+
+## Files
+
+```bash
+rookery file put dev-1 ./build.tar.gz build.tar.gz
+rookery file get dev-1 notes.md ./notes.md
+rookery file ls dev-1 .
+rookery file rm dev-1 old --recursive
+```
+
+Files act as the agent account, inside the host's file roots, which are the agent's home by default. Relative paths start there. `put` replaces a file only with `--overwrite`.
+
+## Units and logs
+
+```bash
+rookery unit list dev-1
+rookery unit show dev-1 docker
+rookery unit restart dev-1 docker
+rookery logs dev-1 --unit rookeryd -n 100 --follow
+```
+
+## Actions
+
+Actions are named scripts a host offers, such as `status`, `update` and `reboot`, plus those in `/etc/rookery/actions.json`.
+
+```bash
+rookery action list dev-1
+rookery run dev-1 status
+rookery run dev-1 update --privileged
+```
+
+An action that the agent may run has level `use`. Others, such as `update` and `reboot`, have level `manage`, and need `--privileged` and a grant of `manage` on the host. Arguments go as `NAME=VALUE` and reach the script as `ROOKERY_ARG_NAME`.
+
+## On the host itself
+
+Programs on the host talk to rookeryd with [`box`](/docs/reference/box), over its socket `/run/rookeryd/rookeryd.sock`. See [On the host](/docs/reference/on-the-host) for rookeryd's files.

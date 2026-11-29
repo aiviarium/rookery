@@ -1,48 +1,41 @@
 ---
 title: Not in this version
-description: What this release of Rookery leaves out on purpose, what to do instead, and what an import from an older store does not bring.
-icon: CircleSlash
+description: What this version of Rookery doesn't do yet, and what to do instead.
+icon: CircleOff
 ---
-
-Rookery is new software. This page lists what it does not do yet, so that you do not look for it. Rookery ships no user interface: a shell on top of the same server is a separate program, with its own documentation.
-
-## Hosts and agents
-
-| Left out | What to do instead |
-| --- | --- |
-| A connector on a person's own machine, which lends the machine to a server from inside its own desktop | Save the machine as a host that Rookery reaches over SSH: `rookery host add NAME ADDRESS` ([Types of host](/docs/use/types)) |
-| The agent drivers of Rookery's predecessor, which ran the agent CLIs in the server and its plugins | A host runs `parrot serve`, and a client opens a session to it through `agents.connect` ([The server's methods](/docs/api#the-servers-methods)) |
-| An agent session started by a plugin's app service, rather than by a person | Install the agent on the host as a [plugin](/docs/extend/plugins), and start the session from a client |
-
-Rookery runs no agent itself. The agent CLIs are on the host, and a session is a stream from a client to `parrot serve` there.
 
 ## The server
 
-One server leads a database. Another server on the same database waits for the leader lock and answers `503` until it has it. There are no read replicas, and a standby serves no reads while it waits. Size the one leader for every read.
+- **No `rookery server upgrade` or `uninstall`.** To upgrade, run `rookery server install` again with the new program. To remove Rookery, stop and disable its units and remove its containers by hand.
+- **No `rookery server install --node`.** The server doesn't apply itself as a node. Enrol a separate machine as the node.
+- **Ubuntu 24.04 only** for the server. Hosts take Ubuntu 24.04 or later.
+- **One lighthouse**, on the server. A lighthouse of its own on another host is not built.
+- **Renewing the server's certificate**, which the offline CA signs for a year, means running the install over SSH again from the machine with the offline CA.
+- **About 300 hosts** per hub. Past that the hub needs changes in Sparrow.
 
-An installation speaks one version of the API. A client refuses a server with an older API and says to update the server first. Update the server, then its clients, then its hosts.
+## The mesh
+
+- **No `ops` certificates.** SSH over the mesh by group `ops` is not issued. Public SSH on port 22 is open, as before.
+- **No command revokes a certificate.** Short lifetimes are the protection: 7 days for hosts, 30 for people.
+- **The mesh's TLS CA is not added to the system's trust store.** The CLI uses its copy in the mesh directory. Import `tls-ca.pem` into a browser by hand.
+
+## Clients
+
+- **No public web edge.** A browser gets to the hub only through the Sparrow desktop app on a machine on the mesh.
+- **No command prints the web root key**, or a link for the desktop app with it. The desktop app needs that key to trust the console.
+- **No `rookery secret` command.** Hosts can hold secrets and registry logins, but the CLI has no command to set them.
+- **No `rookery host remove`** for a host that no provisioner made. `rookery machine delete` removes a machine and its host.
+- **No detach key** in `rookery session attach`. End the `rookery` process, and the session keeps running.
 
 ## Plugins
 
-A plugin's host half registers methods with `rookery.rpc.handle`, and a client calls one with `plugins.rpc`. Rookery has no MCP server, so a plugin's methods and tools are not offered to an agent as MCP tools. The MCP server of a host is `box mcp`, which offers the desktop and nothing of the plugins ([box](/docs/reference/box)).
+- **The features' `actions` in `plugin.json` are not installed** on the host. rookeryd reads its actions from `/etc/rookery/actions.json` and its services from `services.json`, and a feature's tasks have to write both.
+- **Provisioners only for Incus and Docker.** A node serves provisioner facets for the engines built into Rookery. Another engine needs a node of its own, `ext.<id>`.
+- **Uninstalling a plugin keeps its grants.**
+- **With several Rookery servers**, a plugin's host and client halves run only on the server that installed it.
+- **`@rookery/sdk` is not on npm.** The extension host provides it at run time. Its types are in `sdk/` of the repository.
 
-`contributes.tools` and `rookery.agents.tool` are for a later version. This Rookery accepts a plugin's tools and drops them when the plugin loads, so nothing promises what it cannot run. `rookery plugin check` and an install say so.
+## Machines
 
-A host half's runtime answers `UNAVAILABLE` for these parts in this version:
-
-| Left out | What to do instead |
-| --- | --- |
-| `rookery.streams`: a stream from a client to a host half, which would be served by `rookery.streams.handle` | Call the host half with `rookery.host.call`; for a stream, declare the method with `"stream": true` in `contributes.rpc` and read it with `rookery.host.stream` |
-| `rookery.topics.subscribe`: a host half that reads a durable topic | Publish from the host half, and subscribe from a client half or an app service |
-
-## From an older store
-
-`rookery server import` brings an existing Rookery store into the server's database. It leaves out these, and its report says so:
-
-- The old server's token. Make an access token with `rookery server token --user NAME`.
-- What clients cached of a server: the state kinds `mirror` and `meta`.
-- Rows of a scope of a server's clients. Only the installation's own state comes in.
-- Jobs older than `retention_days`, and jobs that never ended.
-- The role `rookery:admin`. Set `ROOKERY_ADMINS=group:rookery:admin` to keep it.
-
-The database's own details are in [The database](/docs/use/store#from-an-older-store).
+- **The machine image is not published.** Build `rookery-machine` with `make machine-images`, or start from a plain Ubuntu image, which is slower.
+- **Webhooks** need the `/hooks` listener, which you turn on by hand in `server.json`, and a firewall rule of your own.

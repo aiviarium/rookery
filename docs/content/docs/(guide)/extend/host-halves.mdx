@@ -1,0 +1,82 @@
+---
+title: Host halves
+description: TypeScript that runs on the server in the extension host, with definePlugin from the SDK.
+icon: Server
+---
+
+A plugin's host half runs on the Rookery server, in the extension host: a child process of `rookery serve` on Bun. Each plugin runs in a worker of its own. Rookery publishes its methods and services at the hub as `rookery.p.<plugin>` and relays calls to it. Before it acts for the plugin, it checks the plugin's grants.
+
+Name the entry in `plugin.json` as `"host": "host.ts"`. Bun runs TypeScript as it is, so there is no build step. The extension host provides `@rookery/sdk` at run time. Its sources are in `sdk/` of the repository, for types in your editor.
+
+## A host half
+
+```ts title="host.ts"
+import { definePlugin, z } from "@rookery/sdk"
+
+export default definePlugin((rookery) => {
+  rookery.rpc.handle("greet", {
+    level: "own",
+    params: z.object({ name: z.string() }),
+    run: (ctx, { name }) => ({ greeting: `Hello, ${name}`, as: ctx.principal.id }),
+  })
+
+  rookery.rpc.handle("wipe", { level: "admin", run: () => ({ wiped: true }) })
+
+  rookery.jobs.handle("hello.count", {
+    params: z.object({ to: z.number() }),
+    run: async (job, { to }) => {
+      for (let i = 1; i <= to; i++) await job.progress(i, to, `counted ${i}`)
+      await rookery.storage.set("last", to)
+      return { counted: to }
+    },
+  })
+})
+```
+
+`definePlugin` takes a function that runs when the plugin is activated. It gets `rookery`, the plugin's API. Parameters are checked with zod schemas before a handler runs.
+
+## Methods
+
+`rookery.rpc.handle(name, def)` adds a method that callers reach through `rookery.p.<plugin>`. Every method says who may call it:
+
+| Level | Who |
+| --- | --- |
+| `own` | Anyone signed in. The handler checks the rest against `ctx.principal` |
+| `admin` | Only those with `manage`. The hub checks it |
+
+Each call has the caller's identity in `ctx`. A call back into Rookery's facets from the handler acts for that caller, so it can reach only what they may reach.
+
+## What `rookery` offers
+
+| Member | For |
+| --- | --- |
+| `rpc`, `commands` | Methods and commands others call |
+| `services` | Services with methods and streams, each published as `rookery.p.<plugin>.<service>` |
+| `jobs`, `schedules`, `leases` | Long work as jobs, jobs on a schedule, leases |
+| `data`, `sql`, `entities`, `spaces`, `documents` | The plugin's collections, raw SQL in its own schema, entities, spaces and live documents |
+| `storage`, `settings`, `secrets`, `blobs`, `connections` | Key-value state, the plugin's settings, sealed secrets, files and credentials for outside services |
+| `events`, `topics`, `notify` | Events, durable topics and notifications |
+| `users`, `audit` | People, and the audit log |
+| `terminals`, `streams` | Byte streams such as terminals |
+| `log`, `env`, `manifest`, `id`, `onDispose` | The plugin's logger, its environment, its manifest and id, and clean-up |
+
+## Jobs
+
+Declare each job in `contributes.jobs`, with an id `<plugin>.<name>`, an optional `title`, `timeoutSecs` and `maxAttempts`. The host half handles it with `rookery.jobs.handle`. Progress goes through `job.progress`, and callers follow it with `rookery job watch ID`. A webhook in `contributes.webhooks` names the job each delivery starts.
+
+## Data
+
+```json title="plugin.json"
+"contributes": {
+  "collections": [
+    { "name": "notes", "scope": "user", "trash": true,
+      "fields": [{ "name": "text", "type": "text", "required": true, "search": true }] }
+  ]
+}
+```
+
+In a handler, `ctx.data.notes` reads and writes the collection as the caller: `insert`, `find`, `count`, `update` with the row's `rev`, and more. The collections live in Postgres in the schema `p_<plugin>`.
+
+## Trying it
+
+`make exthost-test` runs the extension host and the test plugins on real Bun, from Go. `platform/plugins/testdata/fixture` is a small plugin with both halves, a method, a stream, a job and a collection.

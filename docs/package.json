@@ -4,19 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "node scripts/gather.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/gather.mjs",
     "build": "next build",
     "start": "sirv out --port 3000",
-    "pretypecheck": "node scripts/gather.mjs",
     "typecheck": "fumadocs-mdx && next typegen && tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "links": "tsx scripts/check-links.ts",
-    "vale": "cd .. && vale --output=line --minAlertLevel=warning --glob='!docs/content/docs/api/{host,serve}/**' docs/AGENTS.md docs/content/docs",
+    "vale": "cd .. && vale --output=line --minAlertLevel=warning docs/AGENTS.md docs/content/docs",
     "check": "npm run typecheck && npm run lint && npm run links && npm run vale && npm run build",
-    "postinstall": "node scripts/gather.mjs && fumadocs-mdx",
-    "gather": "node scripts/gather.mjs"
+    "postinstall": "fumadocs-mdx"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

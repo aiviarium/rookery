@@ -1,0 +1,95 @@
+---
+title: Machines and provisioners
+description: Make Incus containers and VMs and Docker containers on a node. Each becomes a host on the mesh without SSH.
+icon: Boxes
+---
+
+*Provisioners* make *machines*, containers and virtual machines that join Rookery as hosts and are applied with their profiles. Incus and Docker are built into Rookery.
+
+| Provisioner type | Makes | Offered by the feature |
+| --- | --- | --- |
+| `incus/container` | An Incus system container | `incus/server` |
+| `incus/vm` | An Incus KVM guest. The node needs KVM | `incus/server` |
+| `docker/container` | A Docker container that runs systemd | `docker/engine` |
+
+## Set up a node
+
+A node is a `node` host with an engine's feature:
+
+```bash
+rookery host add big root@203.0.113.20 --type node --feature incus/server --feature docker/engine
+rookery apply big
+```
+
+After the apply, the node publishes the provisioners its features offer, and Rookery registers each one by itself, named `<host>-<plugin>-<type>`:
+
+```bash
+rookery provisioner list      # big-incus-container, big-incus-vm, big-docker-container
+rookery provisioner check big-incus-container
+```
+
+A node's rookeryd talks to the engine on its local socket. An apply that would drop a provisioner that machines still use is refused.
+
+## Make a machine
+
+```bash
+rookery machine create web-1 --provisioner big-incus-container
+rookery machine create ci-1 --provisioner big-incus-vm --type node --feature docker/engine memory=8GiB disk=40GiB
+rookery machine create tmp-1 --provisioner big-docker-container image=rookery-machine:latest
+```
+
+Creating a machine is a job, which `machine create` follows. The engine makes the machine. Then the node's rookeryd puts its own `rookery` program and a one-time host invite into it through the engine's exec and file API, and runs `rookery host join` there. Last, the new host is applied with its profile. No SSH is used.
+
+| Flag | Does |
+| --- | --- |
+| `--type T` | The host it becomes: `managed` (the default), `node` or `workstation` |
+| `--feature F`, `--label K=V` | Its profile's features and its labels |
+| `--no-host` | Make the machine only, without a host that joins |
+| `--no-follow` | Print the job's id and return |
+
+The machine's arguments follow as `NAME=VALUE`:
+
+| Argument | Incus | Docker |
+| --- | --- | --- |
+| `image` | `images:ubuntu/24.04`, or `images:ubuntu/24.04/cloud` for a VM, or a local alias such as `rookery-machine` | `rookery-machine:latest` |
+| `cpus`, `memory` | No limit for a container. A VM gets 2 and `4GiB` | No limit |
+| `disk`, `pool` | The profile's | |
+| `network` | The default profile's | The default bridge |
+| `nesting` | `true`, so Docker runs inside the container | |
+| `network_config` | A VM's netplan, for a network without DHCP | |
+
+Incus instances get the profile `rookery-nebula`, which gives them `/dev/net/tun` for their own Nebula. The machine image `rookery-machine` has Ubuntu 24.04 with systemd, ansible-core and the role's base packages, so a machine is applied in seconds rather than minutes. It is built from a checkout with `make machine-images`. A plain Ubuntu image works too, only slower.
+
+## Look after machines
+
+```bash
+rookery machine list                 # --all shows those without a host too
+rookery machine stop web-1
+rookery machine start web-1
+rookery machine exec web-1 -- systemctl status rookeryd
+rookery machine logs web-1 -n 100 --follow
+rookery machine delete web-1
+```
+
+`machine exec` and `machine logs` go through the engine, so they work before rookeryd is up. `machine delete` destroys the machine and removes its host.
+
+## Provisioners of your own
+
+`rookery provisioner types` lists every facet at the hub of the interface `rookery.provisioner@1`, such as those of your nodes. Register one with settings and secrets:
+
+```bash
+rookery provisioner types
+rookery provisioner add lab-incus --facet host.<id>.prov.incus-vm server=https://192.0.2.10:8443 \
+  --secret client_cert=client.crt --secret client_key=client.key
+rookery provisioner show lab-incus
+rookery provisioner set lab-incus project=lab --name lab
+rookery provisioner remove lab
+```
+
+Incus takes `socket` or `server`, with `project`, and the secrets `client_cert`, `client_key` and `server_cert` for a server reached over HTTPS. Docker takes `socket`. A provisioner that holds machines can't be removed.
+
+A provisioner written outside Rookery is a Sparrow node of its own, named `ext.<id>`, with a facet of the interface `rookery.provisioner@1`.
+
+## Machines Rookery can't make
+
+For a cloud's VM or any machine an engine doesn't make, a cloud-init seed joins it. See [Cloud machine from a seed](/docs/deploy/cloud).

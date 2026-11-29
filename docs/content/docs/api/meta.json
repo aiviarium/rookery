@@ -1,7 +1,0 @@
-{
-  "title": "API",
-  "description": "rookeryd and rookery serve",
-  "icon": "Plug",
-  "root": true,
-  "pages": ["index", "server", "portal", "host"]
-}

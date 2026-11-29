@@ -33,3 +33,13 @@ exceptions:
   - VNC
   - Wi-Fi
   - AGENT.md
+  - Nebula
+  - Zitadel
+  - Incus
+  - Sparrow
+  - Bun
+  - Postgres
+  - CA
+  - VMs
+  - Go
+  - TypeScript

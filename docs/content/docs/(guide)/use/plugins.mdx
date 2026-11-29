@@ -1,0 +1,75 @@
+---
+title: Plugins
+description: Add plugin sources, install plugins at a pinned commit, and take newer commits only when you accept them.
+icon: Puzzle
+---
+
+Plugins add host features, provisioners, and code that runs in Rookery: a host half on the server and a client half in the console. They come from *sources*. A source is one of three kinds:
+
+| Kind | What it is | Its commit |
+| --- | --- | --- |
+| `builtin` | The plugins that come with this release of Rookery | The SHA-256 of their files. It moves with Rookery's releases |
+| `folder` | A folder on the server | The SHA-256 of its files |
+| `git` | A git repository, following a branch or tag | The git commit |
+
+Rookery reads a source at one commit and keeps a snapshot of its plugins in its storage. Every apply builds its bundles from that snapshot. A newer commit is installed only when someone accepts it.
+
+## Sources
+
+```bash
+rookery plugin source list
+rookery plugin source add git https://github.com/example/rookery-plugins --ref main
+rookery plugin source add folder /srv/rookery-plugins
+rookery plugin source check                   # look for newer commits; installs nothing
+rookery plugin source accept SOURCE COMMIT    # move to it and update its plugins
+rookery plugin source remove SOURCE
+```
+
+A source is named by its id, as `plugin source list` prints it, or `builtin`. Rookery finds each `plugin.json` up to four levels below the source's root, and knows the plugin by the id it declares. A git source is pinned to the commit `git ls-remote` gives, and fetched at depth 1.
+
+A folder source is read by `rookery serve`, which runs as the `rookery` account and can't see `/home`. Put the folder somewhere like `/srv`, readable by that account.
+
+## Installing
+
+```bash
+rookery plugin list
+rookery plugin install SOURCE my-plugin other-plugin
+rookery plugin disable my-plugin
+rookery plugin enable my-plugin
+rookery plugin uninstall my-plugin
+```
+
+Installing runs as a job. A plugin with only host features needs no more than its record: its features show up in `rookery profile features`, and an apply copies it into the bundle. A plugin with a host half, a client half or data is also extracted on the server and loaded into the plugin runtime.
+
+With several Rookery servers, a plugin's halves run only on the one that installed it. Uninstalling doesn't yet remove the grants the plugin had.
+
+## The built-in plugins
+
+The built-in plugins are there without installing them, at the commit of this release. Installing a plugin of the same id from another source takes its place.
+
+| Plugin | Features |
+| --- | --- |
+| `workstation` | `desktop`, `toolchains`, `applications` |
+| `host` | `physical`, `cockpit` |
+| `docker` | `engine`, which offers `docker/container` |
+| `incus` | `server`, which offers `incus/container` and `incus/vm` |
+| `github` | `cli` |
+| `backup` | `restic` |
+| `unity` | `cli`, `editor` |
+
+See [Profiles and applying](/docs/use/profiles#the-built-in-features) for what each installs.
+
+## Host halves and Bun
+
+Host halves run in the extension host, a child process of `rookery serve` on Bun. The install puts Bun at `/usr/lib/rookery/bun`. Without Bun, `rookery serve` runs without plugins' host halves and live documents, and logs a warning. Rookery publishes each plugin's methods at the hub as `rookery.p.<plugin>`, and checks the plugin's grants before it acts for it.
+
+## Webhooks
+
+A plugin can declare webhooks. Each delivery starts one of the plugin's jobs. They need the `/hooks` listener, which is off by default ([Webhooks](/docs/use/server#webhooks)).
+
+```bash
+rookery webhook list
+rookery webhook secret my-plugin push < secret.txt
+```
+
+To write a plugin, see [Writing plugins](/docs/extend).

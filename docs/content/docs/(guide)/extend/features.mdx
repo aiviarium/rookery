@@ -1,0 +1,99 @@
+---
+title: Features and tasks
+description: Host features in plugin.json, the Ansible tasks an apply runs for them, their arguments, guides and the provisioners they offer.
+icon: Layers
+---
+
+Host features are what a plugin installs on a host, each named `plugin/feature`. Profiles list them in the order they apply, and on each apply the role on the host runs them one after another.
+
+## Declaring a feature
+
+```json title="plugin.json"
+{
+  "contributes": {
+    "hostFeatures": [
+      {
+        "id": "engine",
+        "group": "Servers",
+        "label": "Docker engine",
+        "description": "Install Docker on a node, for Rookery's machines.",
+        "summary": "The Docker engine (`docker`) runs containers here.",
+        "types": ["node"],
+        "offers": ["container"],
+        "units": ["docker"],
+        "packages": ["docker.io"],
+        "tasks": "tasks/engine.yml",
+        "guide": "guide.md",
+        "arguments": [
+          { "name": "sysbox", "label": "Sysbox", "kind": "boolean", "default": false,
+            "description": "Install Sysbox beside Docker." }
+        ]
+      }
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Lowercase letters, digits, `-` and `_`, starting with a letter |
+| `label`, `group`, `description`, `summary` | What `rookery profile features` and the console show |
+| `types` | The host types it is for: `node`, `workstation` or both. The default is `workstation` |
+| `requires` | Other features it needs |
+| `packages` | Ubuntu packages the role installs before the tasks |
+| `tasks` | An Ansible tasks file in the plugin, run after the packages |
+| `guide` | A Markdown file, installed for agents as `/etc/rookery/guides/<plugin>-<feature>.md` |
+| `arguments` | Values a profile gives the feature |
+| `offers` | Provisioner types it can offer on a node |
+| `units` | The systemd units whose state rookeryd reports once it is applied |
+
+## Arguments
+
+Each argument has a `name`, a `label`, a `description` and a `kind`. `default` and `required` are optional.
+
+| Kind | Value |
+| --- | --- |
+| `text`, `longText` | A line, or several |
+| `boolean`, `number` | `true` or `false`, or a number |
+| `choice` | One of its `choices` |
+| `size` | A size such as `4GiB` |
+| `path`, `list` | A path, or a list of values |
+
+A profile sets them as `docker/engine:sysbox=true`. The tasks read them as `rookery_<plugin>_<name>`, here `rookery_docker_sysbox`, with `-` in the plugin's id written as `_`.
+
+## Tasks
+
+The tasks run on the host as root, with `ansible-playbook -c local`. They are ordinary Ansible tasks, included by the role once the feature's packages are in. Write them so a second run doesn't change anything.
+
+Variables the tasks can use:
+
+| Variable | Holds |
+| --- | --- |
+| `rookery_type` | The host's type |
+| `rookery_plugin_dir` | The plugin's folder inside the bundle, for files and templates |
+| `rookery_<plugin>_<argument>` | The feature's arguments |
+| `rookery_agent`, `rookery_operator` | The accounts, on a workstation |
+| `rookery_etc` | `/etc/rookery` |
+
+The log of every task goes back to Rookery as the apply's log. `rookery apply HOST --tag T` runs only the tasks with a tag.
+
+## Offering provisioners
+
+A node's feature can make machines. List the provisioner types in `contributes.provisioners` and the feature's `offers`. When the tasks are sure the engine works, they set `rookery_offer`:
+
+```yaml
+- name: Offer the provisioners
+  ansible.builtin.set_fact:
+    rookery_offer:
+      provisioners: ["container"]
+      settings:
+        socket: /var/run/docker.sock
+```
+
+`rookery_offer` may also hold `secrets`, `aliases` and a `fingerprint` of the engine. The apply records the offer in `/etc/rookery/applied.json`. rookeryd then publishes a facet `host.<id>.prov.<plugin>-<type>` for each, and Rookery registers it as a provisioner named `<host>-<plugin>-<type>`.
+
+This version serves those facets only for the engines built into Rookery, Incus and Docker. A provisioner for another engine is a Sparrow node of its own, `ext.<id>`, with a facet of the interface `rookery.provisioner@1`.
+
+## Guides for agents
+
+A feature's guide is installed for agents on the host. Write it for an agent that has never seen the machine. Say what is installed and which commands to use. It is an Ansible template, so it can use the feature's arguments.

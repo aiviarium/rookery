@@ -1,22 +1,5 @@
 {
   "title": "Using Rookery",
   "icon": "SquareTerminal",
-  "pages": [
-    "cli",
-    "types",
-    "lifecycle",
-    "nodes",
-    "server",
-    "store",
-    "raw-sql",
-    "access",
-    "accounts",
-    "sign-ins",
-    "secrets",
-    "registries",
-    "backups",
-    "moving",
-    "updates",
-    "from-berth"
-  ]
+  "pages": ["server", "mesh", "hosts", "profiles", "machines", "plugins", "access", "console", "break-glass"]
 }

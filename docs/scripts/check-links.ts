@@ -61,7 +61,7 @@ for (const file of files) {
   scanned.urls.set(file.url, { hashes: headingIds(file.content) });
 }
 for (const url of ['/', '/llms.txt', '/llms-full.txt']) scanned.urls.set(url, {});
-// Files in public/, such as the API documents in /openapi.
+// Files in public/, such as the brand images, count as pages.
 function walkPublic(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);

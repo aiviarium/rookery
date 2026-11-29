@@ -1,0 +1,58 @@
+---
+title: Break-glass
+description: The ways in when the hub, the identity provider, Rookery or the mesh is down.
+icon: LifeBuoy
+---
+
+Nothing in the normal path is the only way in.
+
+| What fails | The way in |
+| --- | --- |
+| The hub | On the server, `rookery` talks to `rookery serve` over its local socket. The hub's bootstrap admin credential is a file there |
+| Zitadel | The local socket works without a token |
+| `rookery serve` | Hosts keep running, and terminals and files still go through the hub |
+| Nebula or the firewall | SSH on port 22, which the firewall always lets in |
+| SSH as well | The provider's console or rescue system, or `incus console` for a machine |
+
+## The local socket
+
+On the server, root and the `rookery` account can call `rookery serve` at `/run/rookery/rookery.sock`. This works while the hub is down, and you don't need to sign in:
+
+```bash
+sudo rookery host list --local
+sudo rookery mesh invite --name alice-laptop --local
+```
+
+## Check and repair
+
+```bash
+sudo rookery server status
+sudo rookery server doctor
+journalctl -u rookery-hub -u rookery-serve -u rookery-mesh -n 100
+docker logs rookery-zitadel
+```
+
+`doctor` prints the command that fixes each problem it finds. Running `rookery server install` again puts back whatever is missing and changes nothing else.
+
+## The firewall
+
+The server's firewall lets SSH in from anywhere. A firewall that locks you out reverts by itself after 3 minutes unless it was confirmed. From the provider's console:
+
+```bash
+sudo rookery server firewall revert
+```
+
+## A host that fell off the mesh
+
+A host whose certificate ran out, because it was offline for more than its 7 days, can't renew it. Enrol it again with an invite, over SSH or from its console:
+
+```bash
+rookery host invite dev-1
+sudo rookery host join INVITE     # on the host
+```
+
+`journalctl -u rookeryd -u rookery-mesh` on the host shows why it doesn't connect.
+
+## Secrets on the server
+
+The generated secrets are in `/var/lib/rookery/secrets`, one file each, readable only by root or the `rookery` account. They include the hub's bootstrap credential, `hub-bootstrap`, the key that seals secrets in Postgres, `seal.key`, the database's passwords and Zitadel's admin password. Back up that directory and the database together.

@@ -1,158 +1,79 @@
 ---
-title: Building and releasing
-description: Build Rookery from a checkout, run the checks and the docs, and make a release.
+title: Building and testing
+description: The repository's layout, building rookery from source, and the make targets that check it.
 icon: Hammer
 ---
 
 ## The repository
 
-| Folder | Holds |
+| Path | Holds |
 | --- | --- |
-| `crates/rookery/` | `rookery`. On Linux the commands and `rookery serve`, in `src/local/`; on every system the command line and its prompts |
-| `crates/rookery-core/`, `rookery-api/`, `rookery-pty/`, `rookery-setup/` | Shared libraries. `rookery-setup` is a host's set-up: the fields of its profile and the flow that writes them |
-| `crates/vendor/` | The vendored `tui-input` crate |
-| `crates/rookeryd/`, `crates/box/` | `rookeryd` and `box`, built static for hosts |
-| `provision/ansible/` | The Rookery role |
-| `provision/bootstrap/` | First-boot provisioning |
-| `provision/bin/` | `rookery.py` (release, seeds, ISO), `qemu.py`, `write-usb.sh` |
-| `provision/config/` | `example.json`, the profile a new host starts from |
-| `plugins/` | The plugins that come with Rookery |
-| `container/` | The desktop image and Rookery's own image |
-| `ci/` | The images and scripts for the checks and the end-to-end tests |
+| `rookery/` | The Go module of the domain. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning, machines and media have packages of their own |
+| `platform/` | The Go module of the platform. It has the store on Postgres, data, jobs, documents, secrets and the plugin runtime |
+| `interfaces/` | The interface documents of every facet, with test vectors and their generator |
+| `sdk/` | `@rookery/sdk`, the plugin API in TypeScript |
+| `host/` | The extension host, on Bun. Its bundle is embedded in the program |
+| `web/` | The console, a Solid web module. Its bundle is embedded in the program |
+| `plugins/rookery/` | The built-in plugins. `make builtin-plugins` copies them into `rookery/provision/builtin` |
+| `rookery/provision/ansible/` | The Ansible role an apply runs on a host, embedded in the program |
+| `recipes/rescue-install/` | Installing Ubuntu from a provider's rescue system |
 | `docs/` | This site |
-| `tests/` | Python tests, and the end-to-end tests in `tests/e2e/` |
+| `plans/`, `spikes/` | The design of the rewrite and the experiments behind it |
 
 ## Build
 
+Building needs Go, at the version `go.work` names, and Bun for `sdk/`, `host/` and `web/`.
+
 ```bash
-rustup target add x86_64-unknown-linux-musl     # once
-cargo build --release -p rookery
-cargo install --locked --path crates/rookery       # into ~/.cargo/bin
+go build -o rookery ./rookery/cmd/rookery
+./rookery version
 ```
 
-The build first makes `rookeryd` and `box` as static musl binaries and places them in the role's files. It then packs the provisioning source and embeds it in `rookery`. It needs Python 3 for the packing.
+The program embeds the role, the built-in plugins, the extension host's bundle and the console's bundle, all of which are committed. A release sets the version with `-ldflags "-X main.version=v0.5.0"`. Without it, `rookery version` prints `dev`.
 
-A release build embeds release builds of `rookeryd` and `box`. A development or test build (`cargo build`, `cargo test`) embeds quicker ones:
-
-| Part | Profile | Built |
-| --- | --- | --- |
-| `rookeryd`, `box` | `host-dev` | Optimised for size, incrementally, with debug assertions |
-| Rookery itself | `dev` | Line numbers, no other debug information |
-
-For a debugger, `CARGO_PROFILE_DEV_DEBUG=true` gives Rookery's own crates full debug information.
-
-While changing the role or plugins, point Rookery at the checkout instead of the built-in copy:
+After changing `plugins/rookery`, `host/` or `web/`, write the embedded copies again:
 
 ```bash
-rookery config set source "$PWD"
+make builtin-plugins
+make host-bundle
+make web-bundle
 ```
 
 ## Check
 
-```bash
-cargo test --locked
-python3 -m venv .venv && .venv/bin/pip install -r provision/requirements.txt
-.venv/bin/python -m unittest discover -s tests
-ANSIBLE_CONFIG=provision/ansible.cfg .venv/bin/ansible-playbook -i localhost, provision/ansible/site.yml --syntax-check
-vale README.md docs/content/docs
-```
+`make help` lists every target. These need at most Postgres and Bun:
 
-Two of the Rust tests compare the API that rookeryd and `rookery serve` describe with the committed documents: rookeryd's in `docs/openapi/`, and the server's methods in `api/methods.json`. After changing a route or a method, regenerate them. `ROOKERY_UPDATE_DOCS=1 cargo test` writes them.
-
-## In containers
-
-With Docker or Podman you need nothing else on your machine. `ci/run.sh` builds an image with Rust and its targets, Python with Ansible, and Vale. Everything runs in it. CI runs the same script.
-
-```bash
-ci/run.sh check              # what CI checks
-ci/run.sh check clippy vale  # some of it
-ci/run.sh e2e                # the end-to-end tests
-ci/run.sh shell              # a shell with the toolchain, the checkout at /src
-```
-
-The checkout is mounted, and files are written as you. Cargo's downloads and the target directory stay in the volumes `rookery-ci-cargo` and `rookery-ci-target`, so later runs are fast. `ci/run.sh clean` removes them and the images.
-
-The end-to-end tests have two test hosts, `studio` and `forge`. Each is an Ubuntu container with SSH and an operator account, and the two run in parallel. A profile is applied to a host over SSH, with the role's tasks for the accounts, the plugins and rookeryd. The tests then use the host through Rookery's commands, rookeryd's API and `rookery serve`. Test cases that look at the same state of a host follow each other, so the state is applied once. The desktop packages, toolchains and browsers are left out. Some modules need less than that. `e2e_access` and `e2e_controller.Controller` use the bare host `forge`, which has only SSH. `e2e_provisioners` runs without a host. `e2e_restore` starts a second `rookery serve` on the host `studio` and leaves the host as it is. With Docker, `ci/run.sh` also starts an engine on the test network for the Docker plugin's cases. `ROOKERY_CI_DOCKER` switches it on or off, and `ROOKERY_CI_DIND_IMAGES` names images to load into it. The test hosts and the tests are on an internal network with no way out. Each run starts from new hosts and removes them afterwards. A run ends with the time of each test and the number of playbook runs. After a failure the hosts' logs are in `build/ci/logs/`.
-
-To run one module or one test case, name it: `ci/run.sh e2e e2e_serve.Roles`. `ci/run.sh e2e --shard plain` runs one shard on a fresh host, as a CI job does. The test cases of each host are listed in order in `tests/e2e/run.py`, and cut into shards in `SHARDS` there. A new one goes after the ones whose state it uses, and into their shard.
-
-### Boot tests
-
-```bash
-ci/run.sh boot cloud                 # the cloud seed in QEMU
-ci/run.sh boot iso                   # the USB installer on a blank virtual disk
-ci/run.sh boot cloud --keep          # and leave the guest running afterwards
-ci/run.sh boot cloud -- boot_host.Reboot
-```
-
-They need `/dev/kvm`. `--tcg` runs without it, but takes hours. QEMU runs in a container of its own, `ci/boot.Dockerfile`, which also holds the package cache, the release server and the tests. The guest's disks are files under `build/boot/`. No block device is ever attached. With `--keep` the run ends with the commands to log in over SSH or to reach the serial console.
-
-| Setting | Effect |
+| Target | Runs |
 | --- | --- |
-| `ROOKERY_CI_BOOT_ISO` | An Ubuntu Server ISO already on your machine, used read-only. Without it the ISO is downloaded to `build/boot/images` |
-| `ROOKERY_CI_BOOT_ISO_SHA256` | The checksum it must have. Without it, Ubuntu's `SHA256SUMS` |
-| `ROOKERY_CI_BOOT_MEMORY`, `ROOKERY_CI_BOOT_CPUS` | The guest's memory in MiB and its vCPUs, 4096 and 4 by default |
-| `ROOKERY_CI_BOOT_SSH_PORT` | The loopback port of the guest's SSH with `--keep`, 22722 by default |
+| `make go-check` | Build, vet, golangci-lint, gofmt, the unit tests and `gen-check`, which checks every generated file |
+| `make platform-test` | The platform's tests on Postgres. `make pg-up` starts one on `127.0.0.1:55433` |
+| `make integration` | The whole program with the platform on Postgres |
+| `make bun-check` | Biome, tsc and `bun test` for `sdk/` and `host/` |
+| `make web-check` | The same for `web/` |
+| `make exthost-test` | The extension host and the test plugins on real Bun, from Go |
 
-The cloud image and the ISO are checked against Ubuntu's `SHA256SUMS` on every run. `build/boot/KIND/report.json` has the time of each step, the disk and memory used and how much came from the package cache. The modules are listed in order in `tests/e2e/boot.py`.
+Unit tests have a 60 s budget and must not need Postgres, Incus or Docker.
 
-## The release archive
+## Slower tests
 
-```bash
-python3 provision/bin/rookery.py release
-```
+| Target | Needs | Runs |
+| --- | --- | --- |
+| `make e2e` | Incus, Docker and Chrome | `rookery server install root@ADDRESS` over SSH into an Incus container, ending on the mesh and signed in |
+| `make apply-contract` | Incus | The fake Ansible against `ansible-playbook` |
+| `make engine-contract` | Incus and Docker | The fakes of Incus and Docker against the real engines |
+| `make machine-images` | Incus and Docker | Builds the machine image `rookery-machine` for both |
+| `make web-e2e` | Chromium | The console in Sparrow's desktop page, against a hub in the same process |
+| `make boot-test` | QEMU with KVM | Boots the USB image and the ISO of the installer media, which install unattended and enrol. `make media-iso` downloads the ISO first |
 
-writes `build/rookery-release.tar.gz` and `build/release.sha256`. The archive is deterministic for the same source files and uses an explicit allowlist: it never contains local host profiles, secrets, virtualenvs or build output. Host-specific installer images and seeds are private and must not be published.
+`make web-dev` serves the console against a hub with fakes and a fake host, to try it in a browser.
 
 ## The docs
 
 ```bash
 cd docs
-npm install
-npm run dev         # http://localhost:3000
-npm run build       # static site in docs/out
+npm ci
+npm run dev       # http://localhost:3000
+npm run check     # type check, lint, links, Vale and the build
 ```
 
-The guide pages are MDX files in `docs/content/docs/(guide)`. The API reference is generated before every build from `docs/openapi/` and `api/methods.json` by `docs/scripts/gather.mjs`. Set `DOCS_BASE_PATH` when the site is served from a folder, such as `/rookery` on GitHub Pages.
-
-## Releases
-
-GitHub Actions build on every push:
-
-| Workflow | Does |
-| --- | --- |
-| CI | The checks above and the end-to-end tests, both with `ci/run.sh`, and Vale. Rookery is built once, and the tests of each test host run in a job of their own |
-| Boot | The boot tests. `boot cloud` runs for changes to provisioning. `boot iso` runs once a week and when started by hand, because the installer takes longest and is used least |
-| Docs | The docs build, and publishing it to GitHub Pages from `main` |
-| Build | `rookery` for each system as artifact `rookery-<target>`, the host programs as `host-programs-x86_64-linux`, and the container image `ghcr.io/aiviarium/rookery`, tagged `edge` from `main` |
-
-To release, push a tag such as `v0.3.0`, or create the release on GitHub's release page with a new tag. Build then:
-
-1. Builds `rookery`, `rookeryd` and `box` with the version of the tag, and checks that each says it. Runs `boot cloud`. When it fails, nothing is published.
-2. Publishes the release with the archives of `rookery`, their checksum files, `install.sh`, `install.ps1` and `VERSION`. A release made on the page gets the files added.
-3. Pushes the image tagged `0.3.0`, `0.3` and `latest`.
-4. Opens a pull request that sets the version on `main` in `Cargo.toml`, `Cargo.lock` and `docs/openapi/`. Merge it once its checks have passed.
-
-You don't edit a version anywhere. A build from a checkout says the version in `Cargo.toml`, which is that of the latest release. That way `rookery update` never offers an older version. `rookery`, `rookeryd` and `box` take the version from `rookery_api::VERSION`. A release build sets it with `ROOKERY_BUILD_VERSION`, and `docker build` takes the same name as a build argument.
-
-A tag with a suffix, such as `v0.4.0-rc.1`, makes a pre-release. Its programs say `0.4.0-rc.1` and its image is tagged only with that. `main` stays as it is. The install scripts and `rookery update` pass over pre-releases, and `ROOKERY_VERSION=v0.4.0-rc.1` installs one.
-
-## On every system
-
-`rookery` builds on Linux, macOS and Windows. Its installation, `rookery serve` and the commands are compiled for Linux alone, in `crates/rookery/src/local/`. On macOS and Windows it is the commands, `rookery login` and `rookery update`, a client of a server elsewhere. The program builds on the system it is for:
-
-```bash
-cargo build --release --locked -p rookery
-```
-
-A release builds it on a runner of each system and checks that it says its version:
-
-| System | Target | Archive |
-| --- | --- | --- |
-| Linux x86_64 | `x86_64-unknown-linux-musl`, with rookeryd and box | `rookery-x86_64-linux.tar.gz` |
-| Linux arm64 | `aarch64-unknown-linux-musl`, with rookeryd and box for x86_64 hosts | `rookery-aarch64-linux.tar.gz` |
-| macOS on Apple silicon | `aarch64-apple-darwin` | `rookery-aarch64-macos.tar.gz` |
-| macOS on Intel | `x86_64-apple-darwin` | `rookery-x86_64-macos.tar.gz` |
-| Windows x86_64 | `x86_64-pc-windows-msvc`, with the C runtime linked in | `rookery-x86_64-windows.zip` |
-
-On Windows, the build needs Rust from rustup and the Visual Studio build tools.
+The command reference, [Command line](/docs/reference/cli), is made from the program's own help texts. Write it again when a command or a flag changes.

@@ -10,10 +10,9 @@ To take a later version of the base, compare the base from `dcffeac` to its new 
 
 | File | What Rookery adds |
 | --- | --- |
-| `package.json` | The name, and `scripts/gather.mjs` before `dev`, `build`, `typecheck` and after install. `npm run vale` runs Vale with the repository's `.vale.ini` |
-| `src/app/docs/[[...slug]]/page.tsx` | No "Edit on GitHub" for the generated API pages |
+| `package.json` | The name. `npm run vale` runs Vale with the repository's `.vale.ini` |
 | `scripts/check-links.ts` | Folders in parentheses, such as `(guide)`, have no part in the URL, and files in `public/` count as pages |
-| `.gitignore` | The generated API pages, and `/screens/` for the screenshots of the site that are never committed |
+| `.gitignore` | `/screens/` for the screenshots of the site that are never committed |
 
 Change the theme in the base, not here.
 
@@ -24,9 +23,8 @@ Change the theme in the base, not here.
 | `docs.config.ts` | Rookery's name, colour, links, badges, install command and landing cards |
 | `public/brand/` | Rookery's icons and wordmarks, from the brand folder of aiviarium/.github |
 | `content/docs/(guide)/` | The guide, in MDX, with `meta.json` for the order |
-| `content/docs/api/` | The API overview and the portal page. `api/host/` and `api/server/` are generated and not committed |
-| `openapi/` | rookeryd's committed API documents, written by the Rust tests. The server's methods are in `../api/methods.json` |
-| `scripts/gather.mjs`, `scripts/reference.mjs` | Write the API pages from `openapi/` and `../api/methods.json`, and copy the documents to `public/openapi/` |
+| `content/docs/(guide)/reference/cli.mdx` | The command reference, written by `scripts/cli-reference.py` from `rookery COMMAND --help`. Vale skips it |
+| `scripts/cli-reference.py` | Writes the command reference from a built `rookery` |
 | `scripts/site-screens.py` | Screenshots of the built site for review, into `screens/`, which git ignores |
 | `scripts/check-links.ts` | The link check |
 | `src/` | The base's routes, components, theme and helpers |
@@ -34,7 +32,7 @@ Change the theme in the base, not here.
 ## Build and check
 
 ```bash
-npm install         # also writes the API pages
+npm install
 npm run dev         # http://localhost:3000
 npm run typecheck
 npm run lint
@@ -51,7 +49,8 @@ The Docs workflow runs the type check, lint, link check and build. CI's lint job
 - The site is a static export. Route handlers export `dynamic = 'force-static'`. Plain URLs to files in `public/` go through `asset()` so they get the base path.
 - Keep project values in `docs.config.ts`. Code reads them from there.
 - Follow the design rules of the base (`docs/design.md` there). The project colour never fills a panel, card, button or callout. Only the value of a badge is filled with it.
-- Do not edit the pages under `content/docs/api/host` and `api/serve`. They are written again on every build.
+- Document only commands and flags the `rookery` program has. Build it from the repository root with `go build -o /tmp/rookery ./rookery/cmd/rookery`, and check `rookery COMMAND --help`. When a command changes, write `reference/cli.mdx` again with `python3 docs/scripts/cli-reference.py /tmp/rookery`.
+- What Rookery doesn't do yet goes in `reference/not-in-this-version.mdx`, not in hedges on other pages.
 
 <!-- vale off -->
 <!-- BEGIN:nextjs-agent-rules -->

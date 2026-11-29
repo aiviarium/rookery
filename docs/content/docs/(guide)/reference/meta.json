@@ -1,17 +1,5 @@
 {
   "title": "Reference",
   "icon": "Library",
-  "pages": [
-    "cli",
-    "tools",
-    "graphics",
-    "box",
-    "on-the-host",
-    "profile",
-    "ids",
-    "not-in-this-version",
-    "from-the-prototype",
-    "validation",
-    "building"
-  ]
+  "pages": ["cli", "box", "on-the-host", "ids", "building", "not-in-this-version"]
 }

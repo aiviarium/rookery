@@ -1,57 +1,51 @@
 ---
 title: Introduction
-description: Rookery sets up Ubuntu hosts for coding agents and manages them afterwards, on machines you have or that its provisioner plugins create.
+description: Rookery sets up and manages Ubuntu hosts for coding agents, from one server on a Sparrow hub and a Nebula mesh.
 icon: House
 ---
 
 import { Cloud, Container, Server, Usb } from 'lucide-react';
 
-Rookery sets up Ubuntu 26.04 amd64 machines for coding agents and manages them from your own computer. Each machine, a *host*, gets a desktop you can watch from the browser and the tools around the agents. The agents themselves come from [plugins](/docs/extend/plugins). Rookery's command line shows a host's status, sign-ins, updates and secrets, and does every one of them.
+Rookery manages Ubuntu machines for coding agents. Each machine is a *host*: it runs `rookeryd`, which dials in to a Sparrow hub over a Nebula mesh. Through the hub you open terminals on a host, move files and read its logs. You run its actions and apply its profile the same way, without SSH once the host is enrolled.
 
-Rookery can also make the machines. A provisioner plugin, such as the Docker or Incus plugin, creates a container or a VM, and Rookery sets it up like any other host ([Provisioners](/docs/deploy/provisioners)).
+A Rookery server is one Ubuntu machine. `rookery server install` puts everything on it: the hub, `rookery serve`, Postgres, Zitadel for sign-in, and the mesh's lighthouse. The same `rookery` program is the command line you use from your own machine, the daemon on every host and the installer.
 
-## On each host
+## What Rookery does
 
-- XFCE on a persistent virtual display, reached in the browser through noVNC
-- The agents you choose, installed by [plugins](/docs/extend/plugins)
-- Firefox, Chromium, Chrome, LibreOffice, image, PDF and OCR tools
-- Development toolchains for Node, Python, Go, Rust, the JVM, .NET and more ([Tools](/docs/reference/tools))
-- A desktop adapter for agents, as a command and as an MCP server ([box](/docs/reference/box))
-- Tailscale, the Cockpit web console and unattended security updates
-- An *operator* account for you and an *agent* account for the coding agents
+- **Hosts.** Enrol a machine over SSH or from its own shell with a one-time invite. Then reach it through the hub with `rookery session`, `rookery file`, `rookery unit` and `rookery logs`.
+- **Profiles.** A host's profile lists its type and the plugin features it gets. Applying it sends a bundle to the host, where Ansible runs locally and streams the log back.
+- **Machines.** A *node* with the Incus or Docker feature makes containers and virtual machines. Each new machine joins as a host and is applied, with no SSH.
+- **Plugins.** Plugins come from folders and git repositories, pinned by commit. They add host features, provisioners, host halves that run on Bun and client halves for the console.
+- **Access.** People sign in at Zitadel or another OpenID provider. Rookery keeps their grants on hosts and writes them into the hub's policy.
 
-A laptop also gets a physical XFCE login. Graphics run on the host's GPU or on the CPU ([Graphics](/docs/reference/graphics)). Other software, such as the GitHub CLI, the Unity CLI or nightly backups, comes as plugins too.
-
-## Ways to deploy
-
-They all run the same Ansible role, so the result is the same.
+## Ways to bring in a host
 
 <Cards>
-  <Card icon={<Usb />} title="Laptop from a USB stick" href="/docs/deploy/usb">
-    An unattended installer that sets up a blank machine without questions.
+  <Card icon={<Server />} title="Existing machine over SSH" href="/docs/deploy/ssh">
+    `rookery host add` logs in once, copies the program over and enrols the host.
   </Card>
-  <Card icon={<Server />} title="Existing server over SSH" href="/docs/deploy/ssh">
-    A host you can already log in to, set up in place.
+  <Card icon={<Container />} title="Machine from a provisioner" href="/docs/use/machines">
+    Incus containers and VMs, and Docker containers, on one of your nodes.
   </Card>
   <Card icon={<Cloud />} title="Cloud machine from a seed" href="/docs/deploy/cloud">
-    cloud-init user data for Hetzner or any provider that takes it.
+    cloud-init user data that downloads the program and joins with an invite.
   </Card>
-  <Card icon={<Container />} title="Container" href="/docs/deploy/container">
-    The desktop as a Docker image, for trying things out.
+  <Card icon={<Usb />} title="Laptop from a USB stick" href="/docs/deploy/usb">
+    An unattended installer that erases one disk and enrols the machine on its first boot.
   </Card>
 </Cards>
 
 ## Status
 
 <Callout type="warn" title="Early software">
-  [Validation](/docs/reference/validation) lists what is checked and how. Try a profile in the container or a VM before booting the installer on real hardware: **the installer erases the disk it selects.**
+  [Not in this version](/docs/reference/not-in-this-version) lists what is missing. Try an install in a virtual machine first. **The USB installer erases the disk it selects.**
 </Callout>
 
 ## Where to go next
 
 <Cards>
-  <Card title="Install Rookery" href="/docs/start/install">One command, or build it with cargo.</Card>
-  <Card title="Quick start" href="/docs/start/quick-start">From an empty profile to a running host.</Card>
-  <Card title="How it fits together" href="/docs/start/concepts">Profiles, the role, `rookeryd` and `box`.</Card>
-  <Card title="Using Rookery" href="/docs/use">The commands, access and sign-ins.</Card>
+  <Card title="How it fits together" href="/docs/start/concepts">The hub, the mesh, rookeryd and the words these docs use.</Card>
+  <Card title="Install Rookery" href="/docs/start/install">The client, a server, or a host.</Card>
+  <Card title="Quick start" href="/docs/start/quick-start">From a fresh server to an applied host.</Card>
+  <Card title="Command line" href="/docs/reference/cli">Every command and flag.</Card>
 </Cards>

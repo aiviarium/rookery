@@ -1,0 +1,48 @@
+---
+title: Client halves
+description: A plugin's views and commands in the console, as a web module that Rookery builds and signs.
+icon: PanelsTopLeft
+---
+
+A plugin's client half runs in the Sparrow desktop app, beside Rookery's console. Rookery turns it into a web module, `rookery.p.<plugin>.client`, which the hub sends to people signed in.
+
+Name the entry in `plugin.json` as `"client": "client.ts"`. When the plugin is installed, Rookery builds a TypeScript entry with Bun into one ES module. Then it signs the module with a publisher key of the plugin, certified for the namespace `rookery.p.<plugin>.` under the server's web root key. The app accepts the module because it checks the signatures up to that root. A plugin can't sign modules in another plugin's namespace.
+
+## A client half
+
+```ts title="client.ts"
+import { defineClient } from "@rookery/sdk/client"
+
+export default defineClient((rookery) => {
+  rookery.commands.register("hello.greet", {
+    title: "Say hello",
+    run: async () => {
+      const r = await rookery.rpc.call<{ greeting: string }>("greet", { name: "console" })
+      rookery.workbench.toast(r.greeting)
+    },
+  })
+})
+```
+
+`defineClient` takes a function that runs when the module loads. It gets `rookery`, the client half's API. Views are Solid components.
+
+## What `rookery` offers
+
+| Member | For |
+| --- | --- |
+| `views`, `blocks`, `widgets` | Views of the plugin's own, blocks in documents, and widgets |
+| `nav`, `chrome`, `workbench` | Entries in the navigation, parts of the window, opening views and toasts |
+| `commands` | Commands people run |
+| `rpc` | Calls to the plugin's host half |
+| `data`, `entities`, `spaces`, `documents`, `search` | The plugin's collections, live, and the platform's data |
+| `jobs`, `streams`, `terminals`, `host` | Following jobs, byte streams and terminals |
+| `settings`, `storage`, `connections`, `blobs` | The plugin's settings, state, credentials and files |
+| `notify`, `notifications`, `events` | The person's notifications, and events |
+
+Everything a client half reads, it reads as the person signed in, so it sees only what they may see.
+
+## Signing and keys
+
+The web root key is made when `rookery serve` first starts, and sealed in Postgres. The publisher keys go into the hub's `ref.web` only while the hub has its Web Profile on, which it does when sign-in goes through an OpenID provider. The module's files go into the hub's modules directory, `/var/lib/rookery/hub/modules`.
+
+Rookery's own console is a module of the same kind, `rookery.console.web`, signed with the web root key itself. Its sources are in `web/` of the repository.

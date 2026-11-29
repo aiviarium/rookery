@@ -1,0 +1,43 @@
+---
+title: The console in the desktop app
+description: Rookery's web module, which the Sparrow desktop app shows once it is connected to the hub.
+icon: AppWindow
+---
+
+Rookery's console is a web module, `rookery.console.web`, which the hub serves from the facet `rookery.console`. Sparrow's desktop app loads it after you connect to the hub and sign in. The module is signed with the server's web root key, which the app checks before it runs the module.
+
+## What it has
+
+| Place | Shows |
+| --- | --- |
+| Overview | How many hosts are online, offline and pending, failed units and jobs |
+| Hosts | Every host you may view. A host's page has its overview, sessions, files, units, logs, actions and access. A terminal is a view of a host's session |
+| Machines | The machines provisioners made, and making new ones |
+| Provisioners | The registered provisioners, their settings and health |
+| Plugins | Sources, installed plugins, and accepting newer commits |
+| Access | People, groups and grants |
+| Mesh | The mesh's certificates, and invites |
+| Jobs | Applies, roll-outs and other jobs, with their logs |
+| Audit | Who did what |
+
+Everything the console does goes through the same facets as the CLI. Each place shows only what you may view.
+
+## Connect the desktop app
+
+The desktop app connects to the hub at `hub.mesh.internal`. For that the machine needs system Nebula:
+
+```bash
+sudo rookery mesh join TOKEN --system
+```
+
+In the app, connect a hub with its address, `https://hub.mesh.internal:7443`, and the pin `rookery server install` printed. `sudo rookery server status` on the server shows both again. Sign in at Zitadel when the app asks. The console appears once the module is loaded.
+
+The app also needs the server's web root key to trust the console. This version has no command that prints it ([Not in this version](/docs/reference/not-in-this-version)).
+
+## Plugins in the console
+
+A plugin's client half is a web module of its own, `rookery.p.<plugin>.client`, signed with a key for that plugin under the web root key. It loads beside the console. See [Client halves](/docs/extend/client-halves).
+
+## Trying it from a checkout
+
+`make web-dev` runs a hub with fakes and a host, and serves Sparrow's desktop page against them, to try the console in a browser. See [Building and testing](/docs/reference/building).
