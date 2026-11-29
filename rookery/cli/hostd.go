@@ -268,13 +268,22 @@ func runHostJoin(ctx context.Context, e *Env, args []string) error {
 	agent := fs.String("agent", "", "the account sessions and files act as (default agent)")
 	name := fs.String("name", "", "the host's name (default its hostname)")
 	single := fs.String("single", "", "enrol into DIR as this user, without system services (development)")
-	if len(args) == 0 {
+	// The invite may come before or after the flags.
+	var rest []string
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return usageError{err}
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		rest = append(rest, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if len(rest) != 1 {
 		return usagef("rookery host join INVITE (or - to read it from standard input)")
 	}
-	token := args[0]
-	if err := fs.Parse(args[1:]); err != nil {
-		return usageError{err}
-	}
+	token := rest[0]
 	if token == "-" {
 		line, err := bufio.NewReader(e.Stdin).ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
