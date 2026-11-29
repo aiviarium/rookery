@@ -21,6 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/provisioners"
 )
 
 // Job kinds of applies.
@@ -86,6 +87,9 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 	if !rec.Profile.Applies() {
 		return nil, h.notApplied(x, rec.Profile.Type)
 	}
+	if err := h.strands(ctx, x, rec.Profile); err != nil {
+		return nil, err
+	}
 	tags := append([]any{}, sval.List(r, "tags")...)
 	check, _ := r["check"].(bool)
 	j, err := h.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: c.Principal, MaxAttempts: 1,
@@ -94,6 +98,26 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 		return nil, err
 	}
 	return h.jobRef(j), nil
+}
+
+// strands refuses a profile that drops the feature behind a provisioner
+// of the node that still holds resources.
+func (h *hostsFacet) strands(ctx context.Context, x api.Host, p provision.Profile) error {
+	dropped, err := provisioners.Dropped(ctx, h.d, x.ID, p)
+	if err != nil || len(dropped) == 0 {
+		return err
+	}
+	msg := strandsMessage(x, dropped)
+	return h.t.Error(status.FailedPrecondition, msg, "precondition", "Precondition", map[string]any{"reason": "hosts.strands_resources",
+		"message": msg, "fix": "destroy its machines first (rookery machine list), or keep the feature"})
+}
+
+func strandsMessage(x api.Host, dropped []provisioners.Record) string {
+	var names []string
+	for _, r := range dropped {
+		names = append(names, r.Name)
+	}
+	return x.Name + "'s profile no longer offers " + strings.Join(names, ", ") + ", which still holds machines"
 }
 
 func (h *hostsFacet) notApplied(x api.Host, typ string) error {
@@ -180,6 +204,11 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 	}
 	if !rec.Profile.Applies() {
 		return nil, api.Fail(9, "hosts.not_applied", x.Name+" is a "+rec.Profile.Type+" host, which is not applied")
+	}
+	if dropped, err := provisioners.Dropped(ctx, a.d, x.ID, rec.Profile); err != nil {
+		return nil, err
+	} else if len(dropped) > 0 && !check {
+		return nil, api.Fail(9, "hosts.strands_resources", strandsMessage(x, dropped))
 	}
 	_, plugins, err := a.d.Catalogue(ctx)
 	if err != nil {

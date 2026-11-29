@@ -323,7 +323,7 @@ func (c *Client) unreachable(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	return fmt.Errorf("Incus does not answer at %s: %w", c.Where(), err)
+	return fmt.Errorf("the Incus server does not answer at %s: %w", c.Where(), err)
 }
 
 type operation struct {
@@ -396,7 +396,7 @@ func (c *Client) Server(ctx context.Context) (Server, error) {
 		return Server{}, err
 	}
 	if m.Auth != "" && m.Auth != "trusted" {
-		return Server{}, fmt.Errorf("Incus at %s does not trust this client (%s): add its certificate with incus config trust add-certificate", c.Where(), m.Auth)
+		return Server{}, fmt.Errorf("the Incus server at %s does not trust this client (%s): add its certificate with incus config trust add-certificate", c.Where(), m.Auth)
 	}
 	s := Server{Version: m.Environment.ServerVersion, Project: c.o.Project}
 	for _, d := range strings.Split(m.Environment.Driver, "|") {

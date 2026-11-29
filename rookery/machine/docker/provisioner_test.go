@@ -1,0 +1,53 @@
+package docker_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/machine"
+	"github.com/aiviarium/rookery/rookery/machine/docker"
+	"github.com/aiviarium/rookery/rookery/machine/docker/fakedocker"
+)
+
+func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
+	f := fakedocker.New(t.TempDir())
+	f.Images = []string{docker.DefaultImage}
+	p := docker.New()
+	p.Connect = func(machine.Config) (docker.Engine, error) { return f, nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	req := machine.CreateRequest{Config: machine.Config{Settings: api.Values{}}, Token: [16]byte{1}, Kind: machine.KindMachine, Name: "dock",
+		Labels: map[string]string{machine.LabelResource: "01"}, Arguments: api.Values{"memory": "512MiB"}}
+	got, err := p.Create(ctx, req, machine.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != machine.StateRunning {
+		t.Fatalf("made %+v", got)
+	}
+	n := f.Made["dock"]
+	if !n.Privileged || !n.CgroupnsPrivate || n.StopSignal != "SIGRTMIN+3" || n.Memory != 512<<20 || n.Labels[machine.LabelResource] != "01" || n.Hostname != "dock" {
+		t.Fatalf("asked for %+v", n)
+	}
+	if again, err := p.Create(ctx, req, machine.Discard); err != nil || again.ID != got.ID {
+		t.Fatalf("again: %+v %v", again, err)
+	}
+	req.Token = [16]byte{2}
+	var me *machine.Error
+	if _, err := p.Create(ctx, req, machine.Discard); !errors.As(err, &me) || me.Reason != "machine.name_taken" {
+		t.Fatalf("a taken name: %v", err)
+	}
+	req.Name, req.Arguments = "other", api.Values{"image": "nowhere:1"}
+	if _, err := p.Create(ctx, req, machine.Discard); !errors.As(err, &me) || me.Reason != "machine.no_image" {
+		t.Fatalf("a missing image: %v", err)
+	}
+	if _, err := p.Destroy(ctx, machine.Target{Kind: machine.KindMachine, ID: got.ID}, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := p.List(ctx, req.Config, map[string]string{machine.LabelResource: "01"}); len(l) != 0 {
+		t.Fatalf("left %v", l)
+	}
+}

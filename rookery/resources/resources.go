@@ -68,7 +68,7 @@ func (f *resourcesFacet) level(ctx context.Context, c facet.Caller, r provisione
 	l := provisioners.Level(ctx, f.d, c, provisioners.ResourceURI(r.ID))
 	if r.Host != nil {
 		// Whoever manages the host manages its machine.
-		if h := f.d.HostLevel(ctx, *r.Host, c); h > l && !(h == api.LevelView && l == api.LevelNone) {
+		if h := f.d.HostLevel(ctx, *r.Host, c); h >= api.LevelUse && h > l {
 			l = h
 		}
 	}
@@ -325,7 +325,8 @@ func validName(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-'
+		if !ok {
 			return false
 		}
 	}

@@ -143,7 +143,7 @@ func (c *Client) req(ctx context.Context, hc *http.Client, method, p string, q u
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, err
 		}
-		return nil, fmt.Errorf("Docker does not answer at %s: %w", c.Where(), err)
+		return nil, fmt.Errorf("the Docker engine does not answer at %s: %w", c.Where(), err)
 	}
 	if resp.StatusCode >= 400 {
 		defer resp.Body.Close()
@@ -430,7 +430,7 @@ func (c *Client) Exec(ctx context.Context, id string, cmd []string, stdin io.Rea
 	conn, err := d.DialContext(dctx, "unix", c.sock)
 	cancel()
 	if err != nil {
-		return -1, fmt.Errorf("Docker does not answer at %s: %w", c.Where(), err)
+		return -1, fmt.Errorf("the Docker engine does not answer at %s: %w", c.Where(), err)
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })

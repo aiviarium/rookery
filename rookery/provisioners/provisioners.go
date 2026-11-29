@@ -28,6 +28,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/machine"
+	"github.com/aiviarium/rookery/rookery/profiles"
+	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // Name is the facet's name.
@@ -182,7 +184,36 @@ func Sync(ctx context.Context, d facet.Deps) ([]Record, error) {
 		names[strings.ToLower(r.Name)] = true
 	}
 	ts := sval.New(conform.Facet(interfaces.Provisioners, Name))
-	for _, t := range Types(ctx, n) {
+	types := Types(ctx, n)
+	offered := map[string]bool{}
+	for _, t := range types {
+		offered[t.Facet] = true
+	}
+	// A node's provisioner goes when its node is connected and no longer
+	// offers it, unless it holds resources.
+	held, err := s.Held(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kept := all[:0]
+	for _, r := range all {
+		if r.Auto && r.Node != nil && !offered[r.Facet] && held[r.ID] == 0 && d.Nodes != nil {
+			if st, _, ok := d.Nodes.Node("host." + hex.EncodeToString(r.Node[:])); ok && st == "connected" && !appliedOffers(ctx, d, *r.Node)[r.Type] {
+				if err := s.Delete(ctx, r.ID); err != nil {
+					return nil, err
+				}
+				_ = d.Platform.Access().Forget(ctx, ProvisionerURI(r.ID))
+				delete(have, r.Facet)
+				if d.Log != nil {
+					d.Log.Info("a node no longer offers a provisioner", "name", r.Name, "facet", r.Facet)
+				}
+				continue
+			}
+		}
+		kept = append(kept, r)
+	}
+	all = kept
+	for _, t := range types {
 		if t.Node == nil || have[t.Facet] {
 			continue
 		}
@@ -342,7 +373,8 @@ func validName(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+		if !ok {
 			return false
 		}
 	}
@@ -645,4 +677,84 @@ func (f *provisionersFacet) collections(ctx context.Context, call *session.Serve
 		return nil, err
 	}
 	return []any{}, nil
+}
+
+// Offered are the provisioner types a profile's features offer once it
+// is applied, such as incus/container.
+func Offered(cat provision.Catalogue, p provision.Profile) map[string]bool {
+	out := map[string]bool{}
+	if p.Type != provision.TypeNode {
+		return out
+	}
+	for _, fu := range p.Features {
+		f, ok := cat.Feature(fu.Feature)
+		if !ok {
+			continue
+		}
+		plugin, _, _ := strings.Cut(f.ID, "/")
+		for _, o := range f.Offers {
+			if !strings.Contains(o, "/") {
+				o = plugin + "/" + o
+			}
+			out[o] = true
+		}
+	}
+	return out
+}
+
+// Dropped are the provisioners of a node that hold resources and that
+// the profile would no longer offer: applying it would strand them.
+func Dropped(ctx context.Context, d facet.Deps, host [16]byte, p provision.Profile) ([]Record, error) {
+	s := Store{P: d.Platform}
+	all, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	held, err := s.Held(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var mine []Record
+	for _, r := range all {
+		if r.Node != nil && *r.Node == host && held[r.ID] > 0 {
+			mine = append(mine, r)
+		}
+	}
+	if len(mine) == 0 {
+		return nil, nil
+	}
+	cat, _, err := d.Catalogue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	offered := Offered(cat, p)
+	var out []Record
+	for _, r := range mine {
+		if !offered[r.Type] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// appliedOffers are the types a node's applied profile offers.
+func appliedOffers(ctx context.Context, d facet.Deps, node [16]byte) map[string]bool {
+	ps := profiles.Store{P: d.Platform}
+	a, err := ps.Applied(ctx, node)
+	if err != nil || a == nil {
+		return map[string]bool{}
+	}
+	h, err := d.Platform.Hosts().Get(ctx, node)
+	if err != nil {
+		return map[string]bool{}
+	}
+	rec, err := ps.Revision(ctx, h, a.Revision)
+	if err != nil {
+		return map[string]bool{}
+	}
+	cat, _, err := d.Catalogue(ctx)
+	if err != nil {
+		return map[string]bool{}
+	}
+	return Offered(cat, rec.Profile)
 }

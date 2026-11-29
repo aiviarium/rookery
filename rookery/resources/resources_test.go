@@ -396,6 +396,18 @@ func TestMachinesBecomeHosts(t *testing.T) {
 		t.Fatalf("removing a provisioner with resources: %v", err)
 	}
 
+	// forge keeps the feature behind a provisioner that holds a machine.
+	prt := w.types(t, "rookery.profiles")
+	if _, err := w.call(w.ada, "rookery.profiles", "Profiles.put", prt.MustStruct("PutProfile", map[string]any{"host": value.UUID(forge.ID), "base": uint64(1),
+		"profile": draft(prt, "node", "docker/engine")})); err != nil {
+		t.Fatal(err)
+	}
+	hst := w.types(t, hosts.Name)
+	if _, err := w.call(w.ada, hosts.Name, "Actions.apply", hst.MustStruct("ApplyRequest", map[string]any{"host": value.UUID(forge.ID), "check": false,
+		"tags": []any{}})); session.Code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), "forge-incus-container") {
+		t.Fatalf("applying forge without Incus: %v", err)
+	}
+
 	// Stop, start, destroy.
 	sv, err := w.call(w.ada, resources.Name, "Resources.setPower", rt.MustStruct("SetPower", map[string]any{"id": box["resource"], "state": rt.Enum("PowerState.stopped")}))
 	if err != nil {
@@ -420,7 +432,28 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	if is, _ := w.incus.Instances(w.e.Ctx); len(is) != 0 {
 		t.Fatalf("Incus holds %v", is)
 	}
-	if _, err := w.call(w.ada, provisioners.Name, "Provisioners.remove", ic["id"]); err != nil {
+
+	// Without its feature, forge's Incus provisioners go.
+	av, err = w.call(w.ada, hosts.Name, "Actions.apply", hst.MustStruct("ApplyRequest", map[string]any{"host": value.UUID(forge.ID), "check": false, "tags": []any{}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := w.waitJob(t, jobID(t, hst, av)); j.State != api.JobSucceeded {
+		t.Fatalf("forge's apply: %s %+v", j.State, j.Failure)
+	}
+	w.e.Eventually("forge's Incus provisioners go", func() bool {
+		v, err := w.call(w.ada, provisioners.Name, "Provisioners.list", nil)
+		if err != nil {
+			return false
+		}
+		var names []string
+		for _, x := range v.([]any) {
+			m, _ := pt.Fields("ProvisionerInfo", x)
+			names = append(names, sval.String(m, "name"))
+		}
+		return strings.Join(names, " ") == "forge-docker-container"
+	})
+	if _, err := w.call(w.ada, provisioners.Name, "Provisioners.remove", dc["id"]); err != nil {
 		t.Fatalf("removing an empty provisioner: %v", err)
 	}
 }
