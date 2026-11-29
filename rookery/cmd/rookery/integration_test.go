@@ -61,7 +61,7 @@ func TestIntegrationServe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	env := func() *cli.Env {
-		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate, PlatformFacets: platformFacets, ServeParts: serveParts}}
+		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate, ServeParts: serveParts}}
 	}
 	hubDone := make(chan int, 1)
 	go func() { hubDone <- cli.Run(ctx, env(), []string{"hub", "--config", hubFile}) }()

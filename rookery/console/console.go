@@ -48,12 +48,13 @@ var (
 	bundleVersion string
 )
 
-// Module is the console's web module, unsigned.
-func Module() facet.WebModule {
+// WebModule is the console's web module, unsigned.
+func WebModule() facet.WebModule {
 	return facet.WebModule{ID: ModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, Eager: true, File: bundle}
 }
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build}
 
 // overviewHosts is how many hosts the start page lists.
 const overviewHosts = 50
@@ -75,7 +76,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		return nil, err
 	}
 	if d.Web != nil {
-		entry, err := d.Web.Publish(Module())
+		entry, err := d.Web.Publish(WebModule())
 		if err != nil {
 			if d.Log != nil {
 				d.Log.Warn("the console's web module is not served", "err", err)

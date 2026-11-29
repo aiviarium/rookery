@@ -68,7 +68,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return fmt.Errorf("the database URL: %w", err)
 	}
-	if e.Wiring.OpenPlatform == nil {
+	if e.Wiring.OpenPlatform == nil || e.Wiring.ServeParts == nil {
 		return fmt.Errorf("this build has no platform")
 	}
 	p, err := e.Wiring.OpenPlatform(ctx, dbURL, c.SecretKeyFile, log)
@@ -87,16 +87,14 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		socket = config.SocketPath
 	}
 	o := serve.Options{Platform: p, Dial: hubdial.FromDataDir(hc.DataDir), BootstrapCredential: cred,
-		SocketPath: socket, LocalUIDs: uids, Version: e.Version, PlatformFacets: e.Wiring.PlatformFacets, Log: log}
+		SocketPath: socket, LocalUIDs: uids, Version: e.Version, Log: log}
 	if c.Mesh != nil {
 		if o.Mesh, err = meshOptions(c.Mesh, hc); err != nil {
 			return err
 		}
 	}
-	if e.Wiring.ServeParts != nil {
-		if err := e.Wiring.ServeParts(ctx, p, &c, hc, &o); err != nil {
-			return err
-		}
+	if err := e.Wiring.ServeParts(ctx, p, &c, hc, &o); err != nil {
+		return err
 	}
 	return serve.New(o).Run(ctx)
 }

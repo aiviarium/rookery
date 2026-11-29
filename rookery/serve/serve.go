@@ -1,6 +1,6 @@
 // Package serve is `rookery serve`: node rookery of the hub. It waits for
 // the leader lock, then holds the hub link through hubctl and publishes
-// every registered facet there. It also serves the local socket, for
+// node rookery's facets there. It also serves the local socket, for
 // break-glass and local administration, to root and the rookery account
 // only, whether or not it leads.
 package serve
@@ -19,13 +19,18 @@ import (
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
-	_ "github.com/aiviarium/rookery/rookery/facet/all" // every facet of node rookery
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/meshfacet"
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
+	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/resources"
 )
 
 // Options configure a Server.
@@ -46,9 +51,10 @@ type Options struct {
 	Mesh *MeshOptions
 	// Version is reported by the local status.
 	Version string
+	// Modules are Rookery's own facets of node rookery, usually Modules().
+	Modules []facet.Module
 	// PlatformFacets builds the platform's facets (rookery.jobs and the
-	// rest), which rookery/cmd wires in; nil publishes none. Like a
-	// registered facet, it is built once per published node.
+	// rest), which rookery/cmd wires in; nil publishes none.
 	PlatformFacets FacetsFunc
 	// HostStatusEvery is how often the leader records when hosts were
 	// last connected (default DefaultHostStatusEvery).
@@ -96,18 +102,31 @@ func New(o Options) *Server {
 	return &Server{o: o, log: log, ready: make(chan struct{})}
 }
 
-// facets builds every facet of node rookery: the registered ones and the
+// Modules are Rookery's own facets of node rookery.
+func Modules() []facet.Module {
+	return []facet.Module{console.Module, hosts.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module,
+		provisioners.Module, resources.Module}
+}
+
+// facets builds every facet of node rookery: the modules' and the
 // platform's.
 func (s *Server) facets(d facet.Deps) ([]*node.Facet, error) {
-	fs, err := facet.Build(d)
-	if err != nil || s.o.PlatformFacets == nil {
-		return fs, err
+	var out []*node.Facet
+	for _, m := range s.o.Modules {
+		f, err := m.Build(d)
+		if err != nil {
+			return nil, fmt.Errorf("facet %s: %w", m.Name, err)
+		}
+		out = append(out, f)
+	}
+	if s.o.PlatformFacets == nil {
+		return out, nil
 	}
 	more, err := s.o.PlatformFacets(d)
 	if err != nil {
 		return nil, fmt.Errorf("the platform's facets: %w", err)
 	}
-	return append(fs, more...), nil
+	return append(out, more...), nil
 }
 
 // Node implements facet.NodeStates through the current controller.
@@ -169,8 +188,13 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("the mesh: %w", err)
 	}
 	deps := s.Deps()
-	for _, j := range facet.Jobs(deps) {
-		s.o.Platform.Jobs().Handle(j.Kind, j.Handler, j.Options)
+	for _, m := range s.o.Modules {
+		if m.Jobs == nil {
+			continue
+		}
+		for _, j := range m.Jobs(deps) {
+			s.o.Platform.Jobs().Handle(j.Kind, j.Handler, j.Options)
+		}
 	}
 	facets, err := s.facets(deps)
 	if err != nil {

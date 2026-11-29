@@ -34,7 +34,8 @@ const Name = "rookery.mesh"
 // credential: a machine joining over its invite's certificate.
 const Anonymous = "user:anonymous"
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build}
 
 type meshFacet struct {
 	d facet.Deps

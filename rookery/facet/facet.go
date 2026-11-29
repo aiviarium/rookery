@@ -1,17 +1,12 @@
-// Package facet is how Rookery's facets are registered. Each facet lives
-// in a package of its own that registers a Module from init; package
-// facet/all imports them all, and `rookery serve` publishes whatever is
-// registered. A later phase adds a facet by adding its package and one
-// import line to facet/all, without touching the wiring.
+// Package facet is what Rookery's facets of node rookery share. Each
+// facet lives in a package of its own that exports a Module; the list
+// rookery serve publishes is serve.Modules.
 package facet
 
 import (
 	"context"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
-	"sort"
-	"sync"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/cbor"
@@ -113,11 +108,10 @@ type NodeStates interface {
 type Module struct {
 	// Name is the facet's name, such as rookery.hosts.
 	Name string
-	// Build makes the facet. It is called once per published node (the
-	// hub link and the local socket), so it must not start anything.
+	// Build makes the facet, once; the hub link and the local socket
+	// publish the same one. It must not start anything.
 	Build func(d Deps) (*node.Facet, error)
-	// Jobs are the job kinds the facet's work runs as, registered once
-	// per server; nil: none.
+	// Jobs are the job kinds the facet's work runs as; nil: none.
 	Jobs func(d Deps) []Job
 }
 
@@ -126,60 +120,6 @@ type Job struct {
 	Kind    string
 	Handler api.JobHandler
 	Options api.HandlerOptions
-}
-
-var (
-	mu      sync.Mutex
-	modules = map[string]Module{}
-)
-
-// Register adds a module. A name registered twice is a programming error.
-func Register(m Module) {
-	mu.Lock()
-	defer mu.Unlock()
-	if _, dup := modules[m.Name]; dup {
-		panic("facet: " + m.Name + " is registered twice")
-	}
-	modules[m.Name] = m
-}
-
-// Modules returns the registered modules by name.
-func Modules() []Module {
-	mu.Lock()
-	defer mu.Unlock()
-	out := make([]Module, 0, len(modules))
-	for _, m := range modules {
-		out = append(out, m)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
-// Jobs are the job kinds of every registered facet.
-func Jobs(d Deps) []Job {
-	var out []Job
-	for _, m := range Modules() {
-		if m.Jobs != nil {
-			out = append(out, m.Jobs(d)...)
-		}
-	}
-	return out
-}
-
-// Build builds every registered facet.
-func Build(d Deps) ([]*node.Facet, error) {
-	var out []*node.Facet
-	for _, m := range Modules() {
-		f, err := m.Build(d)
-		if err != nil {
-			return nil, fmt.Errorf("facet %s: %w", m.Name, err)
-		}
-		if f.Def.Name != m.Name {
-			return nil, fmt.Errorf("facet %s builds a facet named %s", m.Name, f.Def.Name)
-		}
-		out = append(out, f)
-	}
-	return out, nil
 }
 
 // HostResource is a host's resource for grants: host://<32 hex digits>.

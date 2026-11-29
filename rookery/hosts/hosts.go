@@ -30,7 +30,8 @@ import (
 // Name is the facet's name.
 const Name = "rookery.hosts"
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build, Jobs: Jobs}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build, Jobs: Jobs}
 
 // NodeID is the hub node of a host: host. and the 32 hex digits of its id.
 func NodeID(id [16]byte) string { return "host." + hex.EncodeToString(id[:]) }

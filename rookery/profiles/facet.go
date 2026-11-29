@@ -23,7 +23,8 @@ import (
 // Name is the facet's name.
 const Name = "rookery.profiles"
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build}
 
 type profilesFacet struct {
 	d facet.Deps

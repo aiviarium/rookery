@@ -34,7 +34,7 @@ func TestImplementsConsoleInterface(t *testing.T) {
 
 // The module is built and embedded: an ES module with a default export.
 func TestModuleIsEmbedded(t *testing.T) {
-	m := console.Module()
+	m := console.WebModule()
 	if m.ID != "rookery.console.web" || m.Version == "" || len(m.File) < 1000 {
 		t.Fatalf("module: %s %q, %d bytes; run make web-bundle", m.ID, m.Version, len(m.File))
 	}
@@ -99,7 +99,7 @@ func TestConsoleThroughTheHub(t *testing.T) {
 	if r := v.Verify(en.Module); r != websign.ReasonOK {
 		t.Fatalf("the module's signature: %s", r)
 	}
-	if len(signer.got) == 0 || !en.Module.VerifyFile(signer.got[0].File) || !en.Module.VerifyFile(console.Module().File) {
+	if len(signer.got) == 0 || !en.Module.VerifyFile(signer.got[0].File) || !en.Module.VerifyFile(console.WebModule().File) {
 		t.Fatal("the signed hash is not the embedded module's")
 	}
 	other, _, _ := ed25519.GenerateKey(rand.Reader)

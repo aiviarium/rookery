@@ -28,11 +28,9 @@ type Wiring struct {
 	OpenPlatform func(ctx context.Context, databaseURL, keyFile string, log *slog.Logger) (api.Platform, error)
 	// NewSecretKey returns a new sealing key in its file format.
 	NewSecretKey func() string
-	// PlatformFacets builds the platform's facets for `rookery serve`.
-	PlatformFacets serve.FacetsFunc
-	// ServeParts, if set, adds the platform's parts to `rookery serve`
-	// before it starts: the extension host and the plugins, and the
-	// parts' background work (phase 5b).
+	// ServeParts adds node rookery's facets to `rookery serve` before it
+	// starts, with the platform's parts: the extension host and the
+	// plugins, and the parts' background work.
 	ServeParts func(ctx context.Context, p api.Platform, c *config.Server, hub *hubserver.Config, o *serve.Options) error
 }
 

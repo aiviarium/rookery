@@ -119,6 +119,7 @@ func (e *Env) Dial(ctx context.Context) (transport.Conn, error) {
 func (e *Env) ServeOptions() serve.Options {
 	return serve.Options{
 		Platform:            e.Backend.Open(),
+		Modules:             serve.Modules(),
 		Dial:                e.Dial,
 		BootstrapCredential: BootstrapCredential,
 		Hub: hubctl.Options{

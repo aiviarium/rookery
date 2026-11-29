@@ -43,7 +43,8 @@ const (
 	UninstallKind = "plugins.uninstall"
 )
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build, Jobs: Jobs}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build, Jobs: Jobs}
 
 // started stands for when the built-in plugins were installed.
 var started = time.Now().UTC()
