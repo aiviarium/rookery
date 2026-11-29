@@ -2,13 +2,14 @@
 // facet a node publishes; the arguments a machine takes are its createMachine method's input, read from its
 // schema. A machine made with a host joins the mesh by itself, through the engine, and is applied; no SSH.
 
-import { Badge, Button, Callout, Dialog, Empty, Form, State, Table } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Callout, Dialog, Empty, Form, State, Table, validate } from "@aiviarium/sparrow-client/ui"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { HostType, JobRef, Machine, MachineState, ProvisionerInfo, ProvisionerState } from "../api"
-import { createArguments } from "../api"
-import { ago, argumentDefaults, argumentFields, argumentValues, atLeast, validHostName } from "../format"
+import { ago, atLeast, validHostName } from "../format"
 import { load } from "../load"
+import { createForm } from "../schema"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { SchemaForm } from "./schemaform"
 
 /** How often the machine list is read again while it is shown: their jobs move it on. */
 export const MACHINES_EVERY_MS = 5_000
@@ -36,7 +37,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   const usable = () => p.provisioners.filter((x) => atLeast(x.level, "use"))
   const [chosen, setChosen] = createSignal<string>()
   const prov = () => usable().find((x) => x.facet === (chosen() ?? usable()[0]?.facet))
-  const args = () => createArguments(prov() && p.ctx.api.provisioners.schema(prov()!.facet))
+  const args = () => createForm(prov() && p.ctx.api.provisioners.schema(prov()!.facet))
   return (
     <Dialog open={p.open} onClose={p.onClose} title="Make a machine" description="A host's machine joins the mesh by itself">
       <Show
@@ -62,45 +63,54 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
         <Show when={prov()} keyed>
           {(pv) => (
             <Show when={args()} fallback={<Callout tone="warn">{pv.label} makes no machines.</Callout>}>
-              {(as) => (
-                <Form
-                  fields={[
-                    { key: "name", kind: "text", title: "Name", required: true, help: "The machine's, and its host's" },
-                    {
-                      key: "hostType",
-                      kind: "enum",
-                      title: "Host",
-                      required: true,
-                      segmented: true,
-                      help: "What it becomes: a node or a workstation is applied too; none makes the machine only",
-                      options: [
-                        { value: "managed", label: "Managed" },
-                        { value: "node", label: "Node" },
-                        { value: "workstation", label: "Workstation" },
-                        { value: "none", label: "None" },
-                      ],
-                    },
-                    ...argumentFields(as()),
-                  ]}
-                  value={{ hostType: "managed", ...argumentDefaults(as()) }}
-                  submit="Make it"
-                  onSubmit={async (v) => {
-                    const name = String(v.name ?? "").trim()
-                    if (!validHostName(name))
-                      throw new Error("A machine's name is 1 to 63 letters, digits and -, not starting with -.")
-                    const ht = String(v.hostType)
-                    const made = await p.ctx.api.machines.create({
-                      name,
-                      provisioner: pv.facet,
-                      arguments: argumentValues(as(), v),
-                      host: ht === "none" ? undefined : { name, type: ht as HostType, features: [], labels: {} },
-                    })
-                    started(p.ctx, `Making ${name}`, made.job)
-                    p.onMade()
-                    p.onClose()
-                  }}
-                />
-              )}
+              {(as) => {
+                // The kind's arguments are the provisioner's own struct, drawn by SchemaForm; name and host
+                // type are Rookery's.
+                let values: Record<string, unknown> = {}
+                return (
+                  <>
+                    <SchemaForm schema={as()} onChange={(v) => (values = v)} />
+                    <Form
+                      fields={[
+                        { key: "name", kind: "text", title: "Name", required: true, help: "The machine's, and its host's" },
+                        {
+                          key: "hostType",
+                          kind: "enum",
+                          title: "Host",
+                          required: true,
+                          segmented: true,
+                          help: "What it becomes: a node or a workstation is applied too; none makes the machine only",
+                          options: [
+                            { value: "managed", label: "Managed" },
+                            { value: "node", label: "Node" },
+                            { value: "workstation", label: "Workstation" },
+                            { value: "none", label: "None" },
+                          ],
+                        },
+                      ]}
+                      value={{ hostType: "managed" }}
+                      submit="Make it"
+                      onSubmit={async (v) => {
+                        const name = String(v.name ?? "").trim()
+                        if (!validHostName(name))
+                          throw new Error("A machine's name is 1 to 63 letters, digits and -, not starting with -.")
+                        const bad = Object.entries(validate(as().fields, values))
+                        if (bad.length) throw new Error(bad.map(([k, m]) => `${k}: ${m}`).join(" "))
+                        const ht = String(v.hostType)
+                        const made = await p.ctx.api.machines.create({
+                          name,
+                          provisioner: pv.facet,
+                          arguments: values,
+                          host: ht === "none" ? undefined : { name, type: ht as HostType, features: [], labels: {} },
+                        })
+                        started(p.ctx, `Making ${name}`, made.job)
+                        p.onMade()
+                        p.onClose()
+                      }}
+                    />
+                  </>
+                )
+              }}
             </Show>
           )}
         </Show>

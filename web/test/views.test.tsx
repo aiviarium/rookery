@@ -4,14 +4,17 @@ import { flush } from "solid-js"
 import { Api } from "../src/api"
 import { registerConsole } from "../src/app"
 import { accessPlace, GrantsEditor } from "../src/views/access"
+import { Definition, Permissions } from "../src/views/definition"
 import { hostViews } from "../src/views/host"
 import { hostsPlace, hostsStore } from "../src/views/hosts"
 import { auditPlace, jobsPlace } from "../src/views/jobs"
 import { machinesPlace, provisionersPlace } from "../src/views/machines"
 import { meshPlace } from "../src/views/mesh"
+import { FacetMethods } from "../src/views/methods"
 import { overviewPlace } from "../src/views/overview"
 import { pluginsPlace, pluginView } from "../src/views/plugins"
-import { Terminal } from "../src/views/session"
+import { profileView } from "../src/views/profile"
+import { ProcessOutput, Terminal } from "../src/views/session"
 import { FakeRpc, HOST_HEX, HOST_ID, PROV_FACET } from "./fake"
 import { button, type Drawn, draw, fakeHost, fill, NS, testUi, text, until } from "./render"
 
@@ -148,7 +151,7 @@ group("machines", () => {
     await until(() => text(document.body).includes("Image"), "the kind's arguments")
     const dlg = document.body.querySelector(".sp-dialog") as Element
     fill(dlg, "Name", "ct-2")
-    submit(dlg, "Image")
+    submit(dlg, "Name")
     await until(() => fake.w.machines.length === 2, "the machine made")
     expect(fake.called("Machines.create")[0]?.input).toMatchObject({
       name: "ct-2",
@@ -219,7 +222,16 @@ group("host", () => {
   })
   test("actions list the host's features and their methods", async () => {
     const d = keep(draw((c) => hostViews(c, places).HostActions, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
-    await until(() => text(d.el).includes("docker/engine") && text(d.el).includes("Actions.status"), "the feature's methods")
+    await until(
+      () => text(d.el).includes("docker/engine") && text(d.el).includes("The version of the Docker engine"),
+      "the methods",
+    )
+    const runs = [...d.el.querySelectorAll("button")].filter((b) => text(b) === "Run")
+    runs.at(-1)?.click()
+    await until(() => !!document.body.querySelector(".sp-dialog form"), "its run dialog")
+    submit(document.body.querySelector(".sp-dialog") as Element)
+    await until(() => text(document.body).includes("ran Actions.status"), "its output")
+    expect(d.fake.calls.at(-1)).toMatchObject({ facet: `host.${HOST_HEX}.f.docker.engine`, input: null })
   })
 })
 
@@ -232,6 +244,7 @@ group("terminal", () => {
       command: ["bash"],
       account: "ada",
       owner: "user:ada",
+      participants: ["user:ada"],
       state: "running",
       startedAt: new Date(),
       outputBytes: 0,
@@ -245,5 +258,128 @@ group("terminal", () => {
     expect(new TextDecoder().decode(fake.w.typed[0])).toBe("ls\r")
     await until(() => text(d.el).includes("ls"), "the screen read again", 3000)
     flush()
+  })
+})
+
+group("profile", () => {
+  const target = { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }
+  test("adds a feature, draws its config from the stored definition, checks and saves", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => profileView(c), target, fake))
+    await until(() => text(d.el).includes("Revision 1"), "the profile")
+    // A managed host takes no features: make it a node first.
+    const node = [...d.el.querySelectorAll("[role=radio]")].find((b) => text(b) === "Node") as HTMLElement
+    node.click()
+    flush()
+    button(d.el, "Add a feature").click()
+    await until(() => !!document.body.querySelector(".sp-dialog form"), "the add dialog")
+    submit(document.body.querySelector(".sp-dialog") as Element)
+    await until(() => text(d.el).includes("Storage driver") && text(d.el).includes("Cluster"), "the feature's config")
+    fill(d.el, "Pool size", "5")
+    button(d.el, "Check").click()
+    await until(() => text(d.el).includes("at least 10 GB"), "the check's problem at its field")
+    expect(fake.called("Profiles.check")[0]?.input).toMatchObject({
+      host: HOST_ID,
+      profile: { type: "node", features: [{ feature: "incus/server", arguments: { pool_size: { variant: "int", value: 5 } } }] },
+    })
+    fill(d.el, "Pool size", "40")
+    button(d.el, "Check").click()
+    await until(() => text(d.el).includes("The profile is valid"), "valid")
+    button(d.el, "Save").click()
+    await until(() => text(d.el).includes("Revision 2"), "the new revision")
+    expect(fake.w.profiles.at(-1)?.features[0]?.arguments).toEqual({
+      driver: { variant: "text", value: "dir" },
+      pool_size: { variant: "int", value: 40 },
+    })
+  })
+  test("edits a stored feature from its values", async () => {
+    const fake = new FakeRpc()
+    fake.w.profiles[0] = {
+      ...fake.w.profiles[0]!,
+      type: "node",
+      features: [{ feature: "incus/server", arguments: { pool_size: { variant: "int", value: 64 } } }],
+    }
+    const d = keep(draw((c) => profileView(c), target, fake))
+    await until(() => text(d.el).includes("Storage driver"), "the config")
+    const input = [...d.el.querySelectorAll("input")].find((i) => i.value === "64")
+    expect(input).toBeDefined()
+    button(d.el, "Remove incus/server").click()
+    flush()
+    expect(text(d.el)).not.toContain("Storage driver")
+  })
+})
+
+group("plugin definition", () => {
+  test("the plugin view shows its permissions in plain words and what it brings", async () => {
+    const d = keep(draw((c) => pluginView(c), { target: { kind: `${NS}.plugin`, id: "incus", label: "Incus" } }))
+    await until(() => text(d.el).includes("What it brings"), "the definition")
+    const t = text(d.el)
+    expect(t).toContain("run its features as root on the hosts whose profiles list them")
+    expect(t).toContain("incus/server")
+    expect(t).toContain("Storage driver, Pool size, Cluster token")
+    expect(t).toContain("Restore a snapshot")
+    expect(t).toContain("prune (cron 0 3 * * *, job incus.prune)")
+    expect(t).toContain("events (job incus.events, checked by hmac)")
+  })
+  test("the install review draws the same parts", () => {
+    const def = new FakeRpc().w.plugins[0]!.definition
+    const r = keep(draw(() => () => <Definition plugin="caddy" definition={def} />))
+    expect(text(r.el)).toContain("caddy/server")
+    const p = keep(draw(() => () => <Permissions permissions={["machines:apply", "webhooks"]} />))
+    expect(text(p.el)).toContain("take webhook deliveries from outside")
+  })
+})
+
+group("streams", () => {
+  test("hosts come from Hosts.watch, not a re-read", async () => {
+    const fake = new FakeRpc()
+    let store: ReturnType<typeof hostsStore> | undefined
+    const d = keep(
+      draw(
+        (c) => {
+          store = hostsStore(c)
+          return hostsPlace(c, store)
+        },
+        {},
+        fake,
+      ),
+    )
+    await until(() => text(d.el).includes("web-1"), "the hosts")
+    expect(fake.called("Hosts.watch").length).toBe(1)
+    expect(fake.called("Hosts.list").length).toBe(0)
+    store?.stop()
+    expect(fake.watches.every((w) => w.cancelled())).toBe(true)
+  })
+  test("a process's output streams from Sessions.attach", async () => {
+    const fake = new FakeRpc()
+    const s = {
+      id: "sess-9",
+      kind: "process" as const,
+      command: ["apt"],
+      account: "root",
+      owner: "user:ada",
+      participants: ["user:ada"],
+      state: "exited" as const,
+      startedAt: new Date(),
+      outputBytes: 12,
+    }
+    fake.w.sessions.push(s)
+    fake.w.output["sess-9"] = "line 1\nline 2\n"
+    const d = keep(draw((c) => () => <ProcessOutput ctx={c} host={HOST_ID} session={s} />, {}, fake))
+    await until(() => text(d.el).includes("line 2"), "the output")
+    expect(fake.called("Sessions.attach")[0]?.input).toMatchObject({ session: "sess-9", readOnly: true })
+    expect(fake.called("Sessions.output")[0]?.input).toMatchObject({ from: 14 })
+  })
+  test("a facet's methods: a form for the input, the output as it streams", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => () => <FacetMethods ctx={c} facet="incus.server" level="manage" />, {}, fake))
+    expect(text(d.el)).toContain("Restore a snapshot")
+    ;[...d.el.querySelectorAll("button")].find((b) => text(b) === "Run")?.click()
+    await until(() => text(document.body).includes("Snapshot"), "the method's form")
+    // The snapshot's choices come from the facet's ids method.
+    await until(() => fake.calls.some((c) => c.method === "Actions.ids"), "the choices asked for")
+    submit(document.body.querySelector(".sp-dialog") as Element)
+    await until(() => text(document.body).includes("ran Actions.restore"), "the output")
+    expect(fake.calls.at(-1)).toMatchObject({ facet: "incus.server", method: "Actions.restore", input: { snapshot: "latest" } })
   })
 })

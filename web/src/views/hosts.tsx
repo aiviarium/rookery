@@ -1,19 +1,78 @@
 // Hosts: the list, enrolling one with an invite, and a host's record (rename, labels, apply, remove).
 
 import { Badge, Button, Callout, Dialog, Empty, Form, Props, State, Table } from "@aiviarium/sparrow-client/ui"
-import { createSignal, onCleanup, Show } from "solid-js"
-import type { HostInfo, HostInvited, HostType } from "../api"
+import { createSignal, Show } from "solid-js"
+import type { HostEvent, HostInfo, HostInvited, HostType } from "../api"
 import { ago, atLeast, byProblems, hostTone, joinCommands, labelsText, parseLabels, validHostName, when } from "../format"
-import { type Loaded, load } from "../load"
+import type { Loaded } from "../load"
+import { type Call, describe } from "../rpc"
 import { CopyBlock, type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
 
-/** How often the host list is read again while it is shown. */
-export const HOSTS_EVERY_MS = 5_000
+/** How long the watch waits before it starts again after it ended or failed. */
+export const HOSTS_RETRY_MS = 3_000
 
-/** The hosts, shared by the place, its records in the sidebar and the host views. */
-export function hostsStore(ctx: Ctx): Loaded<HostInfo[]> & { byId: (id: string) => HostInfo | undefined } {
-  const data = load(async () => (ctx.api.has("rookery.hosts") ? byProblems(await ctx.api.hosts.list()) : []))
-  return Object.assign(data, { byId: (id: string) => data.value()?.find((h) => h.id === id) })
+/**
+ * The hosts, shared by the place, its records in the sidebar and the host views: one Hosts.watch, the hosts as
+ * they are and then each change. It starts on the first reload and starts again when it ends or fails.
+ */
+export function hostsStore(ctx: Ctx): Loaded<HostInfo[]> & { byId: (id: string) => HostInfo | undefined; stop: () => void } {
+  const [value, setValue] = createSignal<HostInfo[] | undefined>(undefined)
+  const [loading, setLoading] = createSignal(true)
+  const [error, setError] = createSignal<string | undefined>(undefined)
+  let call: Call | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
+  const watch = async () => {
+    if (call || stopped) return
+    if (!ctx.api.has("rookery.hosts")) {
+      setValue([])
+      setLoading(false)
+      return
+    }
+    const c = ctx.api.hosts.watch()
+    call = c
+    const hosts = new Map<string, HostInfo>()
+    let synced = false
+    try {
+      for await (const ev of c as AsyncIterable<HostEvent>) {
+        if (ev.variant === "changed") hosts.set(ev.value.id, ev.value)
+        else if (ev.variant === "removed") hosts.delete(ev.value)
+        else synced = true
+        if (synced) {
+          setValue(() => byProblems([...hosts.values()]))
+          setLoading(false)
+          setError(undefined)
+        }
+      }
+    } catch (e) {
+      if (call === c) setError(describe(e))
+    }
+    if (call !== c) return
+    call = undefined
+    setLoading(false)
+    if (!stopped) retry = setTimeout(() => void watch(), HOSTS_RETRY_MS)
+  }
+  const off = ctx.api.rpc.onChange(() => void watch())
+  return {
+    value,
+    loading,
+    error,
+    reload: async () => {
+      if (retry) clearTimeout(retry)
+      retry = undefined
+      await Promise.resolve()
+      void watch()
+    },
+    set: (v) => setValue(() => v),
+    byId: (id: string) => value()?.find((h) => h.id === id),
+    stop: () => {
+      stopped = true
+      off()
+      if (retry) clearTimeout(retry)
+      call?.cancel()
+      call = undefined
+    },
+  }
 }
 
 export function InviteResult(p: { ctx: Ctx; invited: HostInvited }) {
@@ -92,8 +151,6 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
   return function Hosts() {
     if (!ctx.api.has("rookery.hosts")) return <Missing facet="rookery.hosts" what="Hosts" />
     void store.reload()
-    const timer = setInterval(() => void store.reload(), HOSTS_EVERY_MS)
-    onCleanup(() => clearInterval(timer))
     const [adding, setAdding] = createSignal(false)
     const open = (h: HostInfo) => ctx.ui.nav.open({ kind: k.host, id: h.id, label: h.name })
     return (

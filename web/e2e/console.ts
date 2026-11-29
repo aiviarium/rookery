@@ -176,6 +176,24 @@ async function run(browser: Browser, info: Info) {
     await sees(page, area, "a host of rookery webdev")
   })
 
+  await step(page, "the profile editor: a feature's config from its stored definition, checked and saved", async () => {
+    await page.getByRole("tab", { name: "Profile" }).click()
+    await sees(page, area, "Revision 0")
+    await page.getByRole("radio", { name: "Workstation" }).click()
+    await page.getByRole("button", { name: "Add a feature" }).click()
+    const dlg = page.getByRole("dialog")
+    await dlg.getByRole("combobox").click()
+    await page.getByRole("option", { name: /backup\/restic/ }).click()
+    await dlg.getByRole("button", { name: "Add", exact: true }).click()
+    // The form is backup/restic's Config, with its labels and defaults.
+    await sees(page, area, "Backups", "Repository", "Daily snapshots")
+    await page.getByLabel("Repository").fill("rclone:b2:rk-console/web-1")
+    await page.getByRole("button", { name: "Check", exact: true }).click()
+    await sees(page, area, "The profile is valid")
+    await page.getByRole("button", { name: "Save", exact: true }).click()
+    await sees(page, area, "Revision 1")
+  })
+
   await step(page, "a grant on web-1", async () => {
     await page.getByRole("tab", { name: "Access" }).click()
     await page.getByRole("button", { name: "Grant", exact: true }).click()
@@ -236,12 +254,12 @@ async function run(browser: Browser, info: Info) {
 
   await step(page, "machines: forge-1's provisioners make one, and delete it", async () => {
     await place(page, "Provisioners")
-    await sees(page, area, "forge-1-docker-container", "forge-1-incus-container")
+    await sees(page, area, "Docker container", "Incus container", ".prov.docker.container")
     await place(page, "Machines")
     await sees(page, area, "No machines yet")
     await page.getByRole("button", { name: "Make a machine" }).click()
     const dlg = page.getByRole("dialog")
-    await dlg.getByLabel("Name").fill("box-1")
+    await dlg.getByLabel(/^Name/).fill("box-1")
     await dlg.getByRole("radio", { name: "None" }).click()
     await dlg.getByRole("button", { name: "Make it" }).click()
     await sees(page, area, "box-1", "running")

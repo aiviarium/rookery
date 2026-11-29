@@ -12,6 +12,7 @@ import { machinesPlace, provisionersPlace } from "./views/machines"
 import { meshPlace } from "./views/mesh"
 import { overviewPlace } from "./views/overview"
 import { pluginsPlace, pluginView } from "./views/plugins"
+import { profileView } from "./views/profile"
 import { sessionView } from "./views/session"
 
 /** The ids of the console's places under a namespace. */
@@ -29,8 +30,8 @@ export const placeIds = (ns: string) => ({
 
 export const GROUP = "Rookery"
 
-/** Registers the console on a UI handle. Everything goes when the handle is disposed. */
-export function registerConsole(ui: Ui, api: Api, ns: string): void {
+/** Registers the console on a UI handle. Everything goes when the handle is disposed; the result stops the watches. */
+export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
   const ctx: Ctx = { api, ui, ns }
   const ids = placeIds(ns)
   const k = kinds(ns)
@@ -74,6 +75,7 @@ export function registerConsole(ui: Ui, api: Api, ns: string): void {
   const host = [
     ["overview", "Overview", "overview", hv.HostOverview],
     ["actions", "Actions", "check", hv.HostActions],
+    ["profile", "Profile", "sliders", profileView(ctx)],
     ["sessions", "Sessions", "external", hv.HostSessions],
     ["files", "Files", "copy", hv.HostFiles],
     ["units", "Units", "sliders", hv.HostUnits],
@@ -95,4 +97,5 @@ export function registerConsole(ui: Ui, api: Api, ns: string): void {
 
   // The hosts list feeds the place's count and records even before the place is opened.
   if (api.has("rookery.hosts")) void hosts.reload()
+  return () => hosts.stop()
 }

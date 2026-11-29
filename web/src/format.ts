@@ -1,18 +1,25 @@
 // How the console shows things: sizes, times, states and their tones, and the commands it hands people.
 
-import type {
-  ActionInfo,
-  Argument,
-  ConsoleHostState,
-  HostInfo,
-  HostState,
-  Invite,
-  JobState,
-  Level,
-  SystemUnit,
-  Tone,
-} from "./api"
-import { fromValue, type Value } from "./value"
+import type { ConsoleHostState, HostInfo, HostState, Invite, JobState, Level, SystemUnit, Tone } from "./api"
+
+/** What each permission a plugin's manifest asks for lets it do, as platform/api/plugindef.Permissions says. */
+export const PERMISSIONS: Record<string, string> = {
+  "machines:apply": "run its features as root on the hosts whose profiles list them",
+  data: "keep rows in its own collections",
+  sql: "run SQL in its own database schema",
+  "sql:direct": "hand out database credentials for its own schema",
+  storage: "keep values in its own storage",
+  jobs: "run jobs of its own kinds",
+  webhooks: "take webhook deliveries from outside",
+  "secrets:read": "read the secrets it is given",
+  "hosts:view": "see the hosts and their state",
+  "people:view": "see the installation's people and groups",
+}
+
+/** A permission in plain words. */
+export function permissionText(p: string): string {
+  return PERMISSIONS[p] ?? "a permission this console does not know"
+}
 
 /** 1536 → "1.5 KiB". */
 export function bytes(n: number | undefined): string {
@@ -161,72 +168,11 @@ export function parsePrincipal(s: string): string {
   return `user:${t}`
 }
 
-/** A field of the UI kit's form (spec/ui.md 4.1), as far as the console needs one. */
-export interface Field {
-  key: string
-  kind: string
-  title?: string
-  help?: string
-  required?: boolean
-  options?: { value: string; label?: string }[]
-  mono?: boolean
-  placeholder?: string
-}
-
-/** The fields of a form for an action's arguments. */
-export function argumentFields(args: readonly Argument[]): Field[] {
-  return args.map((a) => {
-    const f: Field = { key: a.name, kind: "text", title: a.label || a.name, help: a.description, required: a.required }
-    switch (a.kind) {
-      case "longText":
-        f.kind = "longtext"
-        break
-      case "secret":
-        f.kind = "secret"
-        break
-      case "number":
-        f.kind = "number"
-        break
-      case "boolean":
-        f.kind = "boolean"
-        f.required = false
-        break
-      case "list":
-        f.kind = "tags"
-        break
-      case "path":
-      case "size":
-        f.mono = true
-        break
-    }
-    if (a.choices?.length) {
-      f.kind = "enum"
-      f.options = a.choices.map((c) => ({ value: String(fromValue(c)) }))
-    }
-    return f
-  })
-}
-
-/** The starting values of an action's form: each argument's default. */
-export function argumentDefaults(args: readonly Argument[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const a of args) if (a.default) out[a.name] = fromValue(a.default as Value)
-  return out
-}
-
-/** The arguments to send from a form's values: empty optional ones left out, numbers as numbers. */
-export function argumentValues(args: readonly Argument[], v: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const a of args) {
-    const x = v[a.name]
-    if (x === undefined || x === "" || (Array.isArray(x) && x.length === 0 && !a.required)) continue
-    out[a.name] = a.kind === "number" && typeof x === "string" ? Number(x) : x
-  }
-  return out
-}
-
 /** Why an action cannot run now for this caller, or undefined when it can. */
-export function actionBlocked(a: ActionInfo, level: Level | undefined): string | undefined {
+export function actionBlocked(
+  a: { level: Level; unavailable?: { message: string } },
+  level: Level | undefined,
+): string | undefined {
   if (a.unavailable) return a.unavailable.message
   if (!atLeast(level, a.level)) return `needs ${a.level} on this host`
   return undefined
