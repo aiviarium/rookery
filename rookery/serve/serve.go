@@ -227,7 +227,10 @@ func (s *Server) serveLocal(ctx context.Context, ln *pipe.Listener, facets []*no
 		cred, ok := conn.Peer()
 		if !ok || !s.allowed(cred.UID) {
 			s.log.Warn("refused a local connection", "uid", cred.UID, "pid", cred.PID)
-			_ = conn.Close(status.PermissionDenied, "only root and the rookery account may use this socket")
+			// Close lingers for the peer; the accept loop does not wait.
+			go func() {
+				_ = conn.Close(status.PermissionDenied, "only root and the rookery account may use this socket")
+			}()
 			continue
 		}
 		go func() {

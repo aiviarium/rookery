@@ -1,0 +1,142 @@
+// Package cli is the `rookery` command line. Every command that reaches
+// Rookery is a Sparrow client: through the hub after an OIDC sign-in, or
+// through the local socket on the server itself. Output is for people by
+// default and JSON with --json; errors say what failed and what to try.
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/config"
+)
+
+// Wiring is what cmd/rookery gives the CLI: the platform's implementation,
+// which the domain does not import (plan section 4).
+type Wiring struct {
+	// OpenPlatform opens the platform for `rookery serve`.
+	OpenPlatform func(ctx context.Context, databaseURL, keyFile string, log *slog.Logger) (api.Platform, error)
+	// NewSecretKey returns a new sealing key in its file format.
+	NewSecretKey func() string
+}
+
+// Env is where a command runs.
+type Env struct {
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+	Version        string
+	Wiring         Wiring
+	// Hub, if set, replaces how commands reach the hub (tests).
+	Hub Connector
+}
+
+type command struct {
+	name, args, summary string
+	run                 func(ctx context.Context, e *Env, args []string) error
+}
+
+func commands() []command {
+	return []command{
+		{"login", "[--hub URL --pin PIN [--ca FILE]] [--device]", "sign in to the hub through its identity provider", runLogin},
+		{"logout", "", "forget this machine's sign-in", runLogout},
+		{"host list", "[--json] [--local]", "list the hosts", runHostList},
+		{"server install", "[--plan] [--yes] [--answers FILE] [...]", "install a Rookery server on this machine", runServerInstall},
+		{"server status", "[--json]", "what runs on this server, and what is unhealthy", runServerStatus},
+		{"server doctor", "", "check this server and say how to fix each problem", runServerDoctor},
+		{"hub", "--config FILE", "run the hub (the rookery-hub unit runs this)", runHub},
+		{"serve", "--config FILE", "run rookery serve, node rookery (the rookery-serve unit runs this)", runServe},
+		{"version", "", "print the version", func(_ context.Context, e *Env, _ []string) error {
+			fmt.Fprintln(e.Stdout, "rookery", e.Version)
+			return nil
+		}},
+	}
+}
+
+// Run runs the command line and returns the exit code.
+func Run(ctx context.Context, e *Env, args []string) int {
+	if e.Stdout == nil {
+		e.Stdout = os.Stdout
+	}
+	if e.Stderr == nil {
+		e.Stderr = os.Stderr
+	}
+	if e.Stdin == nil {
+		e.Stdin = os.Stdin
+	}
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		usage(e.Stdout)
+		return 0
+	}
+	cmds := commands()
+	sort.SliceStable(cmds, func(i, j int) bool { return len(cmds[i].name) > len(cmds[j].name) })
+	line := strings.Join(args, " ")
+	for _, c := range cmds {
+		if line == c.name || strings.HasPrefix(line, c.name+" ") {
+			n := len(strings.Fields(c.name))
+			err := c.run(ctx, e, args[n:])
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			if err != nil {
+				fmt.Fprintln(e.Stderr, "rookery:", err)
+				var ue usageError
+				if errors.As(err, &ue) {
+					return 2
+				}
+				return 1
+			}
+			return 0
+		}
+	}
+	fmt.Fprintf(e.Stderr, "rookery: unknown command %q; run `rookery help`\n", line)
+	return 2
+}
+
+func usage(w io.Writer) {
+	fmt.Fprintln(w, "rookery: development machines on a Sparrow hub")
+	fmt.Fprintln(w)
+	for _, c := range commands() {
+		fmt.Fprintf(w, "  rookery %-15s %-40s %s\n", c.name, c.args, c.summary)
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Run `rookery COMMAND --help` for a command's flags.")
+}
+
+// usageError is a mistake on the command line.
+type usageError struct{ error }
+
+func usagef(f string, a ...any) error { return usageError{fmt.Errorf(f, a...)} }
+
+// flags makes a flag set that prints its errors as usage errors.
+func flags(e *Env, name string) *flag.FlagSet {
+	fs := flag.NewFlagSet("rookery "+name, flag.ContinueOnError)
+	fs.SetOutput(e.Stderr)
+	return fs
+}
+
+func parse(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return err
+		}
+		return usageError{err}
+	}
+	if fs.NArg() > 0 {
+		return usagef("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	return nil
+}
+
+// loadClient reads the CLI's hub config.
+func loadClient() (*config.Client, error) {
+	c, _, err := config.LoadClient()
+	return c, err
+}
