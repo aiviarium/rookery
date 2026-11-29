@@ -205,11 +205,11 @@ Nebula decides who can reach whom; Sparrow decides who is who and who may call w
 Host types are `managed`, `node` and `workstation` (open question in section 18).
 
 - rookeryd keeps sessions in memory; they end when it restarts. Files act as the agent through per-thread file-system credentials. `Processes` and `Network` stay: built, tested, used by the console.
-- Built-in operations are typed methods of `rookery.host@1`: `Host.status`, `Host.update` (**open**), `Host.power` (which covers reboot). The `Actions` service, `actions.json` and `ROOKERY_ARG_*` for built-ins go (**open**).
+- Built-in operations are typed methods of `rookery.host@1`: `Host.status`, `Host.update` (apt upgrade as root, returned as a `Session` the caller follows), `Host.power` (which covers reboot). The `Actions` service, `actions.json` and `ROOKERY_ARG_*` for built-ins are gone.
 - Files on the host: `host.json` (`id`, `name`, `hub`, `pin`), the credential and the mesh files. Nothing else.
-- **rookeryd's own state** lives under `/var/lib/rookery` (**open**). Agent and operator accounts and the apply record come from `Apply.apply`, not files; the agent's home is the root for files. Going: `rookeryd.json` and its SIGHUP reload, `Roots`, `ReadOnly`, `Workspaces`, `Units`, `applied.json`, `provision.ReadApplied`, `rookery_applied_file`, `applied.yml`, `Offer.Settings/Aliases/Fingerprint`, `Applied.Units`.
-- **Removed (open):** host services (`services.go`, `services.json`, `Services.list`, `HostService`, `box services`); the `Secrets` and `Registries` services and their files (a feature's secrets are config fields marked `rookery.ui.secret`, delivered with the apply); the `Channel` service, `box publish/listen` and `channel.json`; the `Host.screenshot` stub. Code that runs on hosts gets designed when a real case arrives.
-- `rookery.hosts@1` implements `Hosts.remove`, `update` and `watch`, and drops `credentials`, `Actions.actions/act`, `Messages` and `Registries` (**open**).
+- **rookeryd's own state** is `/var/lib/rookeryd/record.json`: the agent and operator accounts (`agent` until a workstation's apply names them, or the `--agent` of `host join`), the last apply, and the type, features and offers of the last one that succeeded. rookeryd writes it from the bundle and the run's result; the role reports offers through `set_stats` in its end event, and rookeryd hands the role its own facts in `local.json` in the bundle. Not files the role writes; the agent's home is the root for files. Going: `rookeryd.json` and its SIGHUP reload, `Roots`, `ReadOnly`, `Workspaces`, `Units`, `applied.json`, `provision.ReadApplied`, `rookery_applied_file`, `applied.yml`, `Offer.Settings/Aliases/Fingerprint`, `Applied.Units`.
+- **Removed:** host services (`services.go`, `services.json`, `Services.list`, `HostService`, `box services`); the `Secrets` and `Registries` services and their files (a feature's secrets are config fields marked `rookery.ui.secret`, delivered with the apply); the `Channel` service, `box publish/listen` and `channel.json`; the `Host.screenshot` stub. Code that runs on hosts gets designed when a real case arrives.
+- `rookery.hosts@1` implements `Hosts.remove`, `update` and `watch`, and drops `credentials`, `Actions.actions/act`, `Messages` and `Registries`. `Hosts.remove` is a job; with `destroyMachine` a provisioned host goes with its machine through `resources.destroy`, without it the machine stays and loses its host. `conform.AssertImplements` fails for a bound facet with a declared method that has no handler. `Ca.rotate` went from `rookery.mesh@1`, as nothing implemented it.
 
 **Enrolment.** Every route ends in `rookery host join`, which installs Nebula with a certificate and rookeryd with its credential and the hub's URL and pin. Rookery then registers `host.<id>` in the hub's document.
 
@@ -464,6 +464,8 @@ Decided 2026-11-29. Sparrow's many-facets work comes first, since the plugin mod
 | `ops` certificates | Needed for SSH over the mesh |
 | SSH limited to `rookery_ssh_from` | Break-glass hardening |
 | A rekey command | The key id is ready for it |
+| Mesh CA rotation (`Ca.rotate`) | Removed from `rookery.mesh@1` until it is built |
+| `rookery host remove` | `Hosts.remove` exists; the CLI has no command yet |
 | Plugin folders written from the database at takeover | Today only the server that installed a plugin has its folder |
 | Blob storage a standby can share | Blobs are a local directory |
 | `rookery server uninstall` | Deferred |
