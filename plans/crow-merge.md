@@ -1,6 +1,6 @@
 # Folding Crow into Rookery
 
-Status: superseded by `sparrow-rewrite.md` (2026-11-29) where they disagree. Its decisions about the platform's behaviour still hold.
+Historical. Nothing in it binds; plans/sparrow-rewrite.md is the plan.
 
 Rookery becomes the one server product. It takes almost all of Crow: the kernel, store, protocols, plugin system, SDKs, and everything that serves the frontend and talks to it. Rookery's hosts are the environments, with no layer around them. It runs as a server on Postgres. The Crow repository keeps only the frontend application code. The `rookery` command line and the terminal screens become clients of the merged API.
 
