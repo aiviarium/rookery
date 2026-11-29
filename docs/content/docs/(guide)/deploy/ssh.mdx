@@ -35,7 +35,7 @@ The machine needs outbound UDP to the server's port 4242. It takes no connection
 
 ## A dedicated server from its rescue system
 
-Some providers have no installer for the Ubuntu release you want. For those, the recipe `recipes/rescue-install` in the repository installs Ubuntu from the provider's rescue system. It sets up a RAID 1 over two disks or one plain disk, with UEFI boot and SSH as root with your key. It ends by installing Rookery with `install.sh server`, and the machine comes up as a Rookery server. The server install needs Ubuntu 24.04, so pass `--release noble`: the recipe's default is 26.04. Its README has the steps and options.
+Some providers have no installer for the Ubuntu release you want. For those, the recipe `recipes/rescue-install` in the repository installs Ubuntu 24.04 from the provider's rescue system. It sets up a RAID 1 over two disks or one plain disk, with UEFI boot and SSH as root with your key. After the reboot, run `rookery server install root@ADDRESS` or `rookery host add NAME root@ADDRESS` from your machine. With `--invite FILE`, a host invite from `rookery host invite`, the server instead enrols itself on its first boot. Its README has the steps and options.
 
 <Callout type="error" title="The recipe erases the disks you give it">
   It lists the disks and asks you to type the host name before it wipes them.

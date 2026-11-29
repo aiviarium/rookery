@@ -2,11 +2,22 @@
 
 This recipe installs Ubuntu on a server from its provider's rescue system. It
 is for a server whose provider has no working installer for the Ubuntu
-release you want. The result is a plain server with SSH, which Rookery can then
-apply as a [node](../../docs/content/docs/%28guide%29/use/nodes.mdx): a server
-for Incus and Docker machines.
+release you want. The result is a plain server with SSH. Rookery then goes on
+it in one of two ways:
 
-It was run for Ubuntu 26.04, from a rescue system that is Debian or Ubuntu.
+- **A Rookery server:** from your own machine, `rookery server install
+  root@ADDRESS` once the server has booted from its disk.
+- **A host of a Rookery server you have,** such as a
+  [node](../../docs/content/docs/%28guide%29/use/machines.mdx) for Incus and
+  Docker machines: make an invite with `rookery host invite NAME --type node
+  --expires 24h --json | jq -r .token > invite`, copy the file to the rescue
+  system and pass `--invite invite`. On its first
+  boot the server runs `install.sh host` with it, retrying until the network is
+  up, and removes the invite once it has joined. `rookery host add NAME
+  root@ADDRESS` after the reboot does the same over SSH.
+
+The default release is Ubuntu 24.04, the one `rookery server install`
+supports. The script was run from a rescue system that is Debian or Ubuntu.
 
 ## What you get
 
@@ -49,7 +60,8 @@ ssh root@192.0.2.10
 | `--disks A,B` | The disks to install on. With one disk there is no RAID |
 | `--key FILE` | Public keys that may log in as root. A rescue system often has yours in `~/.ssh/authorized_keys` |
 | `--hostname NAME` | The server's name |
-| `--release NAME` | The Ubuntu release by code name. The default is `resolute`, which is 26.04 |
+| `--release NAME` | The Ubuntu release by code name. The default is `noble`, which is 24.04 |
+| `--invite FILE` | A host invite. The first boot enrols the server with it |
 | `--mac ADDRESS` | The network card to set up. The default is the one with the default route |
 | `--ipv6 ADDRESS/N` | A fixed IPv6 address. It needs `--gateway6 ADDRESS` |
 | `--yes` | Do not ask before the disks are wiped |

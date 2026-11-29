@@ -1,65 +1,194 @@
 ---
 name: install-rookery
-description: "Use when installing or setting up Rookery. That covers the client, a Rookery server and a node, a server that hosts Incus and Docker machines. It also covers a server installed from a provider's rescue system. Covers which recipe to pick, the exact commands, what is destructive, and how to hand the server over to the user."
+description: "Use when installing or setting up Rookery: the rookery CLI, a Rookery server (over SSH or from the server's own shell), enrolling hosts and nodes for Incus and Docker machines, joining a person's machine to the mesh, installer media, and a server installed from a provider's rescue system. Covers the exact commands, what is destructive, and how to hand the server over to the user."
 ---
 
 # Install Rookery
 
 ## What Rookery is
 
-Rookery sets up Ubuntu 26.04 hosts for coding agents and manages them from a
-terminal. It creates machines through provisioner plugins, and the coding
-agents come from plugins too. A set-up has these pieces:
+Rookery manages development machines on a Sparrow hub, over a Nebula mesh it
+runs itself. Everything is one program, `rookery`: the CLI, the server's
+units, the host daemon and the mesh. A set-up has these pieces:
 
 | Piece | What it is |
 | --- | --- |
-| `rookery` client | The program on the user's machine: its commands, and the set-up prompts they ask with. |
-| Rookery server | Optional. `rookery serve`, usually in a Docker container, reached over a tailnet with TLS. It keeps the hosts, profiles and secrets. |
-| Host | A machine Rookery logs in to over SSH. Its type is one of four: `ssh` means Rookery only logs in, `managed` adds rookeryd and box, `node` is a server Rookery applies without a desktop, and `workstation` is set up from a profile. A machine that exists is added with `rookery host add NAME ADDRESS --user USER`. |
-| Node | A server for machines. Its features `incus/server` and `docker/engine` install Incus and Docker, and after the apply Rookery registers their provisioners, such as `big-incus-vm`, `big-incus-container` and `big-docker-container`. |
-| Provisioner | Creates the machine for a host, such as on Docker or Incus. Plugins bring the types `docker/container`, `incus/vm` and `incus/container`, and Rookery runs each provisioner under a name of its own, registered with `rookery provisioner add NAME TYPE` or by a node. `rookery provisioner list` lists them, and `rookery provisioner show NAME` says what one requires and what Rookery made with it. |
+| `rookery` CLI | On the user's machine (Linux, macOS, Windows). It joins the mesh in user space and signs in through the browser |
+| Rookery server | Ubuntu 24.04 with the units `rookery-mesh` (Nebula, the lighthouse), `rookery-hub` (the Sparrow hub), `rookery-serve` (Rookery itself), and Postgres, Zitadel and its login pages in Docker containers |
+| Host | A machine running `rookeryd` (unit `rookeryd`) and Nebula (unit `rookery-mesh`), enrolled with `host add` or `host join`. Its type is `managed`, `workstation` or `node` |
+| Node | A host whose features `incus/server` or `docker/engine` install Incus or Docker. After its apply it offers the provisioners `NODE-incus-container`, `NODE-incus-vm` and `NODE-docker-container` |
+| Machine | A container or VM a node makes with `rookery machine create`. It joins as a host by itself, with no SSH |
 
 ## Where to look things up
 
 | Path | Answers |
 | --- | --- |
-| `README.md` | Installing the client |
-| `docs/content/docs/(guide)/start/quick-start.mdx` | A first host, from the prompt down |
-| `docs/content/docs/(guide)/use/server.mdx` | Running a server and connecting to it |
-| `docs/content/docs/(guide)/use/types.mdx` | Host types, and adding a machine by its address |
-| `docs/content/docs/(guide)/use/nodes.mdx` | Nodes, which are servers for Incus and Docker machines, and taking in one that exists |
-| `docs/content/docs/(guide)/use/store.mdx` | Where a server keeps its state, and restoring it |
-| `docs/content/docs/(guide)/deploy/index.mdx` | The install methods |
-| `docs/content/docs/(guide)/deploy/provisioners.mdx` | Creating a host's machine with a provisioner |
-| `recipes/README.md` | The list of recipes |
-| `recipes/*/README.md` | One recipe, with what it needs, its command and its settings |
-| `plugins/rookery/incus/rookery/guide.md`, `plugins/rookery/docker/rookery/guide.md` | The provisioners and their arguments, and the settings of the features `incus/server` and `docker/engine` |
-| `AGENTS.md` | Working in this repository |
+| `docs/content/docs/(guide)/start/install.mdx` | Installing the CLI, a server or a host with `install.sh` |
+| `docs/content/docs/(guide)/start/quick-start.mdx` | A server and a first host, from a laptop |
+| `docs/content/docs/(guide)/use/server.mdx` | The install's steps and flags, the firewall, `server status` and `server doctor` |
+| `docs/content/docs/(guide)/use/mesh.mdx` | Invites, `mesh join`, the offline CA |
+| `docs/content/docs/(guide)/use/hosts.mdx` | `host add`, `host invite`, `host join` |
+| `docs/content/docs/(guide)/use/machines.mdx` | Nodes, provisioners and machines |
+| `docs/content/docs/(guide)/deploy/usb.mdx` | The installer media |
+| `docs/content/docs/(guide)/use/break-glass.mdx` | Getting back in when the hub, Zitadel or the firewall is in the way |
+| `recipes/rescue-install/README.md` | Ubuntu from a provider's rescue system |
+| `plugins/rookery/incus/rookery/guide.md`, `plugins/rookery/docker/rookery/guide.md` | The features `incus/server` and `docker/engine`, and the machines' arguments |
+| `rookery COMMAND --help` | Every flag, from the program itself |
 
 ## Choosing a set-up
 
 | The user has or wants | Follow |
 | --- | --- |
-| A rented dedicated server whose installer fails | `rescue-install`, then add it as a node |
-| An empty server to host many machines | Add it as a node with the features `incus/server` and `docker/engine`. To run the server there too, `rookery-server` with `rookery_server_node=true` first. |
-| A server the old `incus-host` recipe set up | Add it as a node with the same features. They keep its pools, bridge, trust and guests. |
-| A small VM just for the server | `rookery-server` |
-| Only a client | The install instructions in `README.md` and the quick start |
+| Only the CLI, for a server someone else runs | [The CLI](#the-cli), then `rookery mesh join INVITE` with an invite from an admin |
+| A server, reachable over SSH from their machine | [A server over SSH](#a-server-over-ssh). This is the default: the offline CA stays on their machine |
+| A server they can only reach from its own shell or console | [A server from its own shell](#a-server-from-its-own-shell) |
+| A rented dedicated server whose installer fails | [`rescue-install`](#rescue-install) first |
+| A server for many machines | Enrol it as a [node](#hosts-and-nodes) of an existing server |
+| A laptop or desktop to install from scratch | [Installer media](#installer-media) |
 
-A recipe runs without Rookery. Fetch the `recipes` folder on the target machine
-and run the recipe's `install.sh`. The commands below fetch only that folder.
+The server and its nodes are separate machines for now: `server install` has
+no `--node` yet, so one machine can't be both the server and a node.
 
-## The recipes
+## The CLI
 
-### `rescue-install`
+```bash
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh
+```
 
-Installs Ubuntu on a server from its provider's rescue system, on two disks as
-a RAID 1 (one disk works without RAID). It needs a rescue system that is Debian
-or Ubuntu, a UEFI start and your public key. It was run for Ubuntu 26.04.
+It puts the release's binary for this system, checked against the release's
+`SHA256SUMS`, in `~/.local/bin` (`/usr/local/bin` as root, or
+`ROOKERY_INSTALL_DIR`). `ROOKERY_VERSION=v0.7.0` picks a release. On Windows:
 
-**It erases the disks. Confirm with the user which server and disks, and that
-the data is backed up, before you run it.** The script asks you to type the host
-name before it wipes them. `--yes` skips that, so do not use it without the
+```powershell
+irm https://raw.githubusercontent.com/aiviarium/rookery/main/install.ps1 | iex
+```
+
+Check it with `rookery --version`.
+
+## A server over SSH
+
+Needs: a fresh Ubuntu 24.04 server with systemd, root over SSH with a key,
+enough free disk in `/var/lib` for the images and databases, and the CLI on
+the user's machine.
+
+```bash
+rookery server install root@192.0.2.10 --admin-email owner@example.com
+```
+
+It makes the offline CA on the user's machine (in
+`~/.config/rookery/servers/ADDRESS`), copies the binary over, runs the install
+there, confirms the firewall from a new SSH connection, then joins this machine
+to the mesh and opens the browser to sign in. `--plan` prints what it would do
+and changes nothing; run it first when the user is unsure. `--device` signs in
+with a code on another device, `--no-login` joins without signing in. Running
+the same command again is safe: each step checks first and changes only what's
+missing, so a run that stopped halfway resumes.
+
+Afterwards have the user copy the offline CA somewhere safe:
+
+```bash
+rookery mesh ca export --out /media/usb/rookery-ca --server 192.0.2.10
+```
+
+## A server from its own shell
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- server --offline-ca-out /media/usb/rookery-ca
+```
+
+The flags after `server` go to `rookery server install`. There is no other
+machine for the offline CA, so the user picks one:
+
+- `--offline-ca-out PATH` writes the offline CA as `PATH.crt` and `PATH.key`,
+  ideally onto a USB stick. **The key must leave the server afterwards.** Ask
+  the user where it goes.
+- `--single` keeps both CAs on the server. Whoever holds the server then holds
+  every identity on the mesh. Only for a lab, and only when the user agrees.
+
+The install ends with a one-time invite for the user's own machine:
+`rookery mesh join INVITE` there joins the mesh and signs in. On the server
+itself, `rookery login --device` then `rookery host list` works.
+
+`--yes` takes every default and asks nothing; `--answers FILE` gives every
+answer (`--plan` prints a file to start from). Without Zitadel:
+`--oidc-issuer URL --oidc-client ID` uses another OpenID provider.
+
+## What the server install changes
+
+Tell the user before running it, and get their go-ahead:
+
+- **A host firewall** (nftables, table `rookery_fw`): only SSH (port 22) and
+  Nebula's UDP 4242 are open from outside. It reverts by itself after 3 minutes
+  unless `rookery server firewall confirm` runs from a new SSH connection. The
+  install over SSH does that for you. From the server's shell, confirm it from a
+  second SSH session, or it reverts. `rookery server firewall revert` removes
+  it. Anything else the server served publicly is cut off.
+- **Docker** from Ubuntu's packages (`docker.io`), when missing, and the
+  containers `rookery-postgres`, Zitadel, its login pages and a proxy.
+- **The system account `rookery`**, `/etc/rookery`, `/var/lib/rookery` and its
+  `secrets/`, the units, the mesh's names in `/etc/hosts`, and Bun at
+  `/usr/lib/rookery/bun`.
+- **It refuses** to start when the preflight finds problems: not root,
+  another Ubuntu release, no systemd, an `--address` that isn't this
+  machine's, too little disk, no Docker and no apt, no TUN device. It lists
+  every problem with its fix; fix them, don't work around them.
+
+## Hosts and nodes
+
+From a machine signed in to the server:
+
+```bash
+# Over SSH, once: Rookery installs itself there and the host joins the mesh.
+rookery host add big root@192.0.2.20 --type node --feature incus/server --feature docker/engine
+rookery apply big
+```
+
+`host add` uses the user's SSH key (`--key FILE`, or `--password-stdin` for a
+password that logs in once). It copies the binary over and runs `rookery host
+join` there with a one-time invite. After that no SSH is used.
+
+From the host's own shell, for a machine Rookery can't reach (behind NAT, a
+laptop):
+
+```bash
+rookery host invite big --type node --feature incus/server    # on a signed-in machine; valid for an hour, once
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- host INVITE
+```
+
+Then `rookery apply big`. After a node's apply, `rookery provisioner list`
+shows its provisioners, and machines come from them:
+
+```bash
+rookery machine create box1 --provisioner big-incus-container --type workstation
+```
+
+The features never erase a disk: the Incus pool is made in a folder, or on a
+source the user names (`--feature incus/server:pool_driver=btrfs,pool_source=/srv/incus`).
+An Incus or Docker set up before keeps its pools, networks, containers and
+guests. VMs need KVM; on a rented virtual server without it use
+`incus/server:virtual_machines=false`.
+
+## A person's machine
+
+An admin makes an invite, valid for a day:
+
+```bash
+rookery mesh invite --name alice-laptop
+```
+
+On the person's machine, after installing the CLI: `rookery mesh join INVITE`.
+It embeds Nebula in user space, so it needs no root. `--system` runs system
+Nebula as a service instead, for browsers and other programs (needs root).
+People sign in at Zitadel; add them there, and grant them hosts in the console.
+
+## `rescue-install`
+
+Installs Ubuntu 24.04 on a server from its provider's rescue system, on two
+disks as a RAID 1 (one disk works without RAID).
+
+**It erases the disks. Confirm with the user which server and which disks, and
+that the data is backed up, before you run it.** The script asks for the host
+name before it wipes them; `--yes` skips that, so never use it without the
 user's say-so.
 
 ```bash
@@ -69,117 +198,68 @@ cd recipes/rescue-install
 ./install.sh --disks /dev/nvme0n1,/dev/nvme1n1 --key ~/.ssh/authorized_keys --hostname big
 ```
 
-Find the disks with `lsblk` first. Afterwards the user sets the server to start
-from its disk in the provider's panel, restarts it and logs in over SSH. A
-second run would wipe the disks again, so there is no reason to repeat it.
+Find the disks with `lsblk` first. Then the user boots the server from its
+disk, and from their own machine runs `rookery server install root@ADDRESS`
+or `rookery host add NAME root@ADDRESS`. With `--invite FILE`, the server
+enrols itself as a host on its first boot; make the file with `rookery host
+invite NAME --type node --expires 24h --json | jq -r .token > FILE`.
 
-### A node for machines
-
-Rookery applies a node itself, with no recipe. It needs Ubuntu 24.04 or later on
-x86_64 and a login as root or as an account with sudo. On the user's own
-machine, or on a Rookery connected to their server, with the made-up name `big`:
+## Installer media
 
 ```bash
-rookery host add big 192.0.2.20 --user root --auth ssh --type node \
-  --feature docker/engine --feature incus/server
-rookery apply big
+rookery media fetch --dir ~/iso
+rookery host invite garage-laptop --type workstation --expires 24h --json | jq -r .token > invite.txt
+rookery media build --source ~/iso/ubuntu-*.iso --out garage-laptop.iso --invite-file invite.txt
+rookery media flash garage-laptop.iso --device /dev/sdX
 ```
 
-`--auth ssh` uses the user's own SSH configuration and agent, and works with a
-local Rookery only. The default `--auth rookery` uses Rookery's own key, which Rookery
-installs on first contact with a password or a private key that logs in once.
-The apply gives the SSH user Rookery's key and allows only keys for SSH. Root
-keeps a login with keys. Its `ufw` firewall keeps these open: SSH, the
-tailnet, the guests' bridge `incusbr0` and the Incus API on port 8444. Rookery
-then registers the provisioners. Check with `rookery run big status` and
-`rookery provisioner list`.
+**`media flash` erases the stick, and the machine that boots the media erases
+one of its disks and installs without asking.** `flash` only writes to a whole
+removable disk with nothing mounted, and asks for the device's path to be
+typed; confirm the device with the user (`lsblk`), and never pass `--yes`.
+Confirm which machine will boot it, and that its disk may be erased.
 
-The features never erase a disk. They make an Incus storage pool in a folder,
-or use one the user names in `rookery_incus_pool`. A server with Incus or Docker
-already keeps its pools, networks, trusted clients, containers and guests, and
-a provisioner registered for it by hand becomes the node's when it names the
-node's address. The apply names any it left alone, with the command that makes
-it the node's: `rookery provisioner run NAME adopt node=big`.
+## Checking and fixing
 
-Virtual machines need KVM. On a rented virtual server without it, set
-`rookery_incus_virtual_machines` to `false` in `ansible_vars`. For Sysbox beside
-Docker, set `rookery_docker_sysbox` to `true` on the first apply.
+| Command | Where | Says |
+| --- | --- | --- |
+| `rookery server status` | The server | What runs, and what is unhealthy |
+| `rookery server doctor` | The server | Each problem with the command that fixes it |
+| `rookery mesh status` | Any machine | This machine's place on the mesh |
+| `rookery host list`, `rookery host status HOST` | A signed-in machine | The hosts and how they are doing |
+| `journalctl -u rookery-hub -u rookery-serve -u rookery-mesh` | The server | The units' logs |
 
-### `rookery-server`
-
-Turns a small Ubuntu machine into a Rookery server. 2 GB of memory is enough. It sets up `docker.io`,
-the container `rookery` from `ghcr.io/aiviarium/rookery` with data in `/srv/rookery`,
-port 7777 on this machine only, Tailscale, `tailscale serve` with TLS and a
-`ufw` firewall. It needs Ubuntu 24.04 or later.
-
-```bash
-curl -fsSL https://github.com/aiviarium/rookery/archive/refs/heads/main.tar.gz \
-  | tar xz --strip-components=1 --wildcards '*/recipes' \
-    '*/provision/ansible/roles/rookery/files/rookery-server-upgrade.py'
-cd recipes/rookery-server
-sudo ./install.sh -e tailscale_auth_key=tskey-auth-EXAMPLE
-```
-
-To let the server apply its own machine as a node, add
-`-e rookery_server_node=true`. The server's own key then logs in to it as
-`root`. The container finds the machine at the name `node` and has the Docker
-socket. Add the
-node from the server with `rookery host add big node --user root --type node`,
-then as in the node's section above.
-
-A second run changes nothing in place. The container `rookery` keeps its image,
-data and options. A stopped one is started. To update the
-server, fetch the recipe of the new version and run
-`sudo ./install.sh -e rookery_server_update=true`. It makes the container again
-from the new image with the options of the old one, and starts the old one
-again if the new one fails. On a node, the node's action `upgrade-server` does
-the same. Never update with `docker rm -f rookery`: a new container loses the
-options passed by hand, such as the name `incus-host` that a registered
-provisioner may reach it by. Update a server before its clients and hosts.
-
-## Things that go wrong
-
-| Symptom or risk | What to do |
+| Symptom | What to do |
 | --- | --- |
-| The tailnet address does not work | HTTPS certificates must be on for the tailnet. Or set `rookery_server_tailscale_serve` to `false` to keep the server on the machine only. |
-| The image does not pull | A private image needs `sudo docker login ghcr.io` before the run. |
-| Virtual machines fail on a rented virtual server | They need KVM. Set `rookery_incus_virtual_machines` to `false` and use containers. |
-| The bridge clashes with the server's network | Change `rookery_incus_bridge_address` if `10.77.0.0/24` is taken. |
-| Locked out of SSH | With `ssh_from` in `rookery-server`, or `rookery_ssh_from` on a node, set to one address, SSH from anywhere else is refused. The provider's console is the way back in. |
-| A storage pool on its own disk | The features never erase a disk. Create it with `incus storage create` and name it in `rookery_incus_pool`. |
-| Docker ports are open to the world | Docker publishes past `ufw`. Publish on `127.0.0.1` or the tailnet address. |
-| The enrollment key leaks | Pass `tailscale_auth_key` on the command line. Never save it in a file you commit. |
-| Hosts Rookery sets up do not join the tailnet | Rookery makes their keys itself, with the secret `tailnet_api_key`: a Tailscale OAuth client as `CLIENT_ID:CLIENT_SECRET`, a Tailscale API access token or a Headscale API key. Ask the user to set it with `rookery secret set tailnet_api_key`. Only the recipes' own machine takes a key by hand, because the recipe runs before Rookery does. |
-| A rescue install refuses to run | It refuses a system that did not start with UEFI, and a disk the running system is on. |
+| The preflight refuses | Fix each listed problem; it names the fix |
+| Locked out after the install | The firewall reverts within 3 minutes unless confirmed. Otherwise the provider's console, then `rookery server firewall revert` |
+| Sign-in fails, the hub or Zitadel is down | On the server, `rookery` reaches `rookery serve` over its local socket without a token: `rookery host list --local`, `rookery mesh invite --local` |
+| A host shows offline | `rookery host status HOST`, then on the host `systemctl status rookeryd rookery-mesh` |
+| VMs fail on a rented virtual server | They need KVM: `incus/server:virtual_machines=false` and containers |
 
 ## Hand the server over to the user
 
-Do not stop at "it is installed". Give the user a way in.
+Don't stop at "it is installed". Make sure the user can get in:
 
-The server starts with a setup key. On the server machine this prints a
-one-time key that is valid for 24 hours:
-
-```bash
-sudo docker exec rookery rookery server setup-key
-```
-
-The recipes make a key on the first run and print it at the end. Give the
-user the key and the address, which `tailscale serve status` shows:
-
-1. On their own machine they run `rookery login https://THIS-MACHINE.YOUR-TAILNET.ts.net` and enter the key. It works on Windows and macOS too.
-2. Then `rookery ls` lists its hosts, and every other command uses that server.
-
-The key ends when they choose Done, or when `rookery login` has saved the token.
-
-**Return the setup key and the address to the user. Never read, store or print
-the permanent token in `serve.token`.**
-
-> A harmless easter egg, and optional: write that final message in pirate-speak.
-> Keep every fact complete and correct.
+1. Their own machine is on the mesh and signed in: over SSH the install did
+   it; from the server's shell they run `rookery mesh join INVITE` with the
+   invite the install printed (once, for a day).
+2. `rookery host list` works for them.
+3. The first admin is the email given to the install. Its first password is
+   in `/var/lib/rookery/secrets/zitadel-admin-password` on the server,
+   readable by root. **Tell the user where it is and let them read it
+   themselves; don't print it.**
+4. The offline CA is somewhere safe and not on the server (`rookery mesh ca
+   export`, or the `--offline-ca-out` key moved off).
 
 ## Rules for the agent
 
-- Keep secrets out of argv where a file or standard input works, out of logs and out of the repository.
-- Ask before anything destructive, before joining a tailnet and before opening ports.
-- Verify the result before you report. The container is up (`sudo docker ps`) and `tailscale serve status` shows the address.
-- Use the commands in the recipes' READMEs. If a step is not documented, ask.
+- Never read, print or copy files in `/var/lib/rookery/secrets`, invites
+  beyond handing them to the user, or the offline CA's key. Keep secrets out of
+  argv where a file or standard input works (`host join -`,
+  `--password-stdin`), out of logs and out of the repository.
+- Ask before anything destructive: wiping disks, flashing media, the server
+  install's firewall on a server that serves other things, `--single`.
+- Verify before you report: `rookery server status` on the server, `rookery
+  host list` from the user's machine.
+- Use the commands here and in `--help`. If a step isn't documented, ask.

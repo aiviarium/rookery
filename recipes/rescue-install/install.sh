@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Install Ubuntu on a server from its provider's rescue system, for when the
 # provider's own installer does not work: two disks as a RAID 1, booting with
-# UEFI from either of them, and SSH with your key.
+# UEFI from either of them, and SSH with your key. It ends with Rookery: with
+# --invite the server enrols itself as a host on its first boot; without it,
+# install a Rookery server on it with rookery server install root@ADDRESS.
 #
 #   ./install.sh --disks /dev/nvme0n1,/dev/nvme1n1 --key ~/.ssh/authorized_keys --hostname big
 #
 # Everything on the disks is lost.
 set -euo pipefail
 
-release=resolute
+release=noble
+invite=
 disks=
 key=
 hostname=
@@ -17,13 +20,16 @@ ipv6=
 gateway6=
 yes=
 usage() {
-  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'USAGE'
 
   --disks A,B        the two disks to install on; one disk gives no RAID
   --key FILE         public keys that may log in as root
   --hostname NAME    the server's name
-  --release NAME     the Ubuntu release, by code name (default: resolute, 26.04)
+  --release NAME     the Ubuntu release, by code name (default: noble, 24.04,
+                     the release a Rookery server installs on)
+  --invite FILE      a host invite (rookery host invite NAME): the first boot
+                     runs install.sh host with it, and removes it
   --mac ADDRESS      the network card to configure (default: the one with the default route)
   --ipv6 ADDRESS/N   a fixed IPv6 address, with --gateway6 ADDRESS
   --yes              do not ask before the disks are wiped
@@ -35,6 +41,7 @@ while (($#)); do
     --key) key=$2; shift 2 ;;
     --hostname) hostname=$2; shift 2 ;;
     --release) release=$2; shift 2 ;;
+    --invite) invite=$2; shift 2 ;;
     --mac) mac=$2; shift 2 ;;
     --ipv6) ipv6=$2; shift 2 ;;
     --gateway6) gateway6=$2; shift 2 ;;
@@ -50,6 +57,7 @@ fail() { echo "$*" >&2; exit 1; }
 [[ $hostname =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || fail "Not a host name: $hostname"
 [[ -d /sys/firmware/efi ]] || fail 'This system did not boot with UEFI, which the installed one needs.'
 [[ -z $ipv6 || -n $gateway6 ]] || fail '--ipv6 needs --gateway6.'
+[[ -z $invite || -s $invite ]] || fail "No invite in $invite."
 IFS=, read -r -a disk <<<"$disks"
 ((${#disk[@]} == 1 || ${#disk[@]} == 2)) || fail 'Name one or two disks.'
 for d in "${disk[@]}"; do
@@ -172,6 +180,31 @@ NET
 } > "$target/etc/netplan/01-uplink.yaml"
 chmod 0600 "$target/etc/netplan/01-uplink.yaml"
 
+# Rookery on the first boot: install.sh host with the invite, until it has
+# joined, as the installer media's enrol unit does. The invite is removed
+# once the host has joined.
+if [[ -n $invite ]]; then
+  install -d -m 0700 "$target/etc/rookery"
+  install -m 0600 "$invite" "$target/etc/rookery/invite"
+  cat > "$target/etc/systemd/system/rookery-firstboot.service" <<'UNIT'
+[Unit]
+Description=Enrol this server in Rookery with the invite the rescue install left
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/rookery/invite
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'curl -fsSL --retry 5 --max-time 120 -o /run/rookery-install.sh https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh && sh /run/rookery-install.sh host - < /etc/rookery/invite && rm -f /etc/rookery/invite'
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+fi
+
 # The initramfs would otherwise wait for every disk it was built with, the
 # first disk's boot partition among them, and not start when that disk is gone.
 mkdir -p "$target/etc/dracut.conf.d"
@@ -194,6 +227,7 @@ apt-get purge -y 'linux-image-*virtual*' 'linux-*-kvm' >/dev/null 2>&1 || true
 { echo 'MAILADDR root'; mdadm --detail --scan; } > /etc/mdadm/mdadm.conf
 ssh-keygen -A
 systemctl enable ssh.service systemd-networkd.service >/dev/null 2>&1 || true
+[ ! -f /etc/systemd/system/rookery-firstboot.service ] || systemctl enable rookery-firstboot.service
 sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT=""/; s/^GRUB_CMDLINE_LINUX=.*/GRUB_CMDLINE_LINUX="console=tty1 console=ttyS0,115200n8"/' /etc/default/grub
 sed -i "s/^GRUB_CMDLINE_LINUX=\"\(.*\)\"/GRUB_CMDLINE_LINUX=\"\1$RAID\"/" /etc/default/grub
 rm -f /etc/default/grub.d/*cloudimg*
@@ -217,5 +251,11 @@ fi
 sync
 umount -R "$target"
 echo
-echo "Installed. Leave the rescue system: boot from disk, then ssh root@THE-SERVER."
+echo "Installed. Leave the rescue system and boot from disk."
+if [[ -n $invite ]]; then
+  echo "On its first boot the server joins Rookery with the invite: rookery host list shows it."
+else
+  echo "Then, from your own machine: rookery server install root@THE-SERVER"
+  echo "or, to enrol it as a host of a server you have: rookery host add $hostname root@THE-SERVER"
+fi
 ((${#disk[@]} == 2)) && echo "The RAID finishes copying to the second disk in the background: cat /proc/mdstat"
