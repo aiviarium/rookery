@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,6 +21,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/sparrow/go/schema"
 )

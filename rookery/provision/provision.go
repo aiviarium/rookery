@@ -11,11 +11,11 @@ package provision
 import (
 	"embed"
 	"fmt"
-	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"io/fs"
 	"sort"
 	"strings"
 
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/sparrow/go/schema"
 
 	builtin "github.com/aiviarium/rookery/rookery/plugins"
