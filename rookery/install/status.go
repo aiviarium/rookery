@@ -10,10 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/slackhq/nebula/cert"
+
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/localsock"
+	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
 
 // Component is one part of the server and how it is.
@@ -59,7 +62,12 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		return s
 	}
 	s.Installed, s.Hub = true, hc
-	for _, u := range []string{HubUnit, ServeUnit} {
+	units := []string{HubUnit, ServeUnit}
+	_, meshErr := os.Stat(meshProfile)
+	if meshErr == nil {
+		units = append([]string{MeshUnit}, units...)
+	}
+	for _, u := range units {
 		out, _ := i.run(ctx, "systemctl", "is-active", u)
 		c := Component{Name: u, State: out, OK: out == "active"}
 		if !c.OK {
@@ -116,6 +124,9 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		}
 		add(c)
 	}
+	if meshErr == nil {
+		add(i.meshComponent(ctx))
+	}
 	if hc.OIDC != nil {
 		c := Component{Name: "identity", Detail: hc.OIDC.Issuer}
 		hcl, err := issuerClient(hc.OIDC.CAFile)
@@ -130,6 +141,36 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		add(c)
 	}
 	return s
+}
+
+// meshComponent is the control host's certificate and the firewall.
+func (i *Installer) meshComponent(ctx context.Context) Component {
+	c := Component{Name: "mesh"}
+	b, err := os.ReadFile(meshHostCert)
+	if err == nil {
+		var crt cert.Certificate
+		if crt, err = pki.ParseCertificate(b); err == nil {
+			left := time.Until(crt.NotAfter())
+			c.Detail = fmt.Sprintf("%s, certificate valid %d more days", crt.Networks()[0].Addr(), int(left.Hours()/24))
+			c.State, c.OK = "up", true
+			if left < 30*24*time.Hour {
+				c.State, c.OK = "certificate expiring", false
+				c.Fix = "sign a new one with the offline CA: run rookery server install root@ADDRESS again from the machine that holds it"
+			}
+		}
+	}
+	if err != nil {
+		return Component{Name: "mesh", State: "no certificate", Detail: err.Error(), Fix: "run rookery server install again"}
+	}
+	if _, err := i.run(ctx, "nft", "list", "table", "inet", FirewallTable); err != nil {
+		c.Detail += "; no host firewall"
+	} else if i.revertPending(ctx) {
+		c.Detail += "; the firewall reverts soon unless confirmed"
+		c.State, c.OK, c.Fix = "firewall unconfirmed", false, "from a new SSH connection: sudo rookery server firewall confirm"
+	} else {
+		c.Detail += "; firewall on"
+	}
+	return c
 }
 
 func issuerClient(caFile string) (*http.Client, error) {

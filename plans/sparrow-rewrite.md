@@ -237,6 +237,14 @@ The control host is the first lighthouse and relay. That role needs no CA key, b
 
 Joining needs a first credential before the user can sign in, since sign-in goes over the mesh. `rookery mesh join` takes a one-time invite that an admin makes with `rookery mesh invite`. It's valid for a day, and it's what replaces today's one-time links.
 
+**As built in phase 2a**, where it differs from the above:
+
+- `--single` is a flag of `rookery server install`, which makes the CAs. `rookery mesh ca init` makes the offline CA on the owner's machine. `rookery server install root@ADDRESS` makes one by itself in `~/.config/rookery/servers/ADDRESS`, and `rookery mesh ca export` copies it out. From the server's shell, the install takes `--offline-ca-out PATH` or `--single`.
+- The online CA's key is made by the install as a file in the server's secrets. `rookery serve` imports it, sealed, into Postgres on first start.
+- The offline CA signs the control host's certificate (`hub`, `rookery`, `lighthouse`) for a year. Renewing it means running the install over SSH again. `ops` certificates aren't issued yet.
+- An invite's certificate is a `user` certificate with no person. The first renewal after sign-in claims the machine for whoever signed in.
+- The mesh TLS CA isn't installed in the user's trust store. The CLI uses its copy in the mesh directory. With embedded Nebula, sign-in runs a SOCKS5 proxy onto the mesh for the browser, and `rookery mesh proxy` keeps one running. `rookery mesh join --system` runs system Nebula (`rookery-mesh`) instead.
+
 ## 7. Identity and access
 
 ### Sign-in
