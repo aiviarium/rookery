@@ -21,7 +21,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test \
-	bun-check host-bundle host-bundle-check exthost-test
+	bun-check host-bundle host-bundle-check exthost-test web-check web-bundle web-bundle-check web-e2e web-dev
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -34,6 +34,10 @@ help:
 	@echo "bun-check      biome, tsc and bun test for sdk/ and host/"
 	@echo "host-bundle    build the extension host into platform/exthost/bundle"
 	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
+	@echo "web-check      biome, tsc and bun test for web/, the console's module"
+	@echo "web-bundle     build the console's module into rookery/console/bundle"
+	@echo "web-e2e        the console in Sparrow's desktop page, in headless Chromium, against an in-process hub"
+	@echo "web-dev        a hub with fakes and a fake host serving the desktop page, to try the console in a browser"
 
 go-check: build vet fmt-check lint test gen-check
 
@@ -112,3 +116,29 @@ host-bundle-check: host-bundle
 exthost-test:
 	$(GO) test -race -timeout $(TEST_TIMEOUT) ./platform/exthost/... ./platform/plugins/...
 	$(GO) test -race -timeout $(TEST_TIMEOUT) -run TestFixturePluginThroughTheHub ./rookery/cmd/rookery/
+
+# The console's web module (web/, Solid on Sparrow's UI kit). It reads the
+# kit's sources from ../sparrow/client; SPARROW_DIR overrides.
+web-check:
+	cd web && $(BUN) install --frozen-lockfile
+	cd web && $(BUN) run lint
+	cd web && $(BUN) run typecheck
+	cd web && $(BUN) run test
+
+# rookery embeds the module's bundle; CI checks it matches the sources.
+web-bundle:
+	cd web && $(BUN) run build
+
+web-bundle-check: web-bundle
+	@out=$$(git status --porcelain -- rookery/console/bundle); if [ -n "$$out" ]; then \
+	  echo "rookery/console/bundle is out of date; run make web-bundle:"; echo "$$out"; exit 1; fi
+
+# The console in Sparrow's desktop page (desktop/frontend/dist, built), in
+# headless Chromium driven by playwright-core, against rookery/cmd/webdev.
+# PLAYWRIGHT_CHROMIUM names the browser; else playwright's own download.
+web-e2e: web-bundle
+	cd web && timeout 300 $(BUN) run e2e
+
+# The same server for a person: it prints the page's address.
+web-dev: web-bundle
+	$(GO) run ./rookery/cmd/webdev
