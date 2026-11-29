@@ -49,12 +49,6 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	})
 }
 
-// FacetName is the facet of a provisioner type a node offers:
-// host.<hex>.prov.<plugin>.<type>.
-func FacetName(nodeID, typ string) string {
-	return nodeID + ".prov." + strings.Replace(typ, "/", ".", 1)
-}
-
 // TypeOf is the type, plugin/type, of a provisioner facet, or "".
 func TypeOf(facetName string) string {
 	_, rest, ok := strings.Cut(facetName, ".prov.")

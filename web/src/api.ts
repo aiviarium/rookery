@@ -115,8 +115,6 @@ export type In<I extends Iface, M extends MethodOf<I>> = Interfaces[I][M] extend
 export type Out<I extends Iface, M extends MethodOf<I>> = Interfaces[I][M] extends { output: infer X } ? X : never
 
 export const hostFacet = (id: string) => `host.${id.replace(/-/g, "")}`
-/** A host's resource for grants. */
-export const hostResource = (id: string) => `host://${id.replace(/-/g, "")}`
 
 const none = undefined
 

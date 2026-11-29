@@ -115,9 +115,6 @@ func (h *Hub) providerHTTP() (*http.Client, error) {
 	return &http.Client{Timeout: Timeout, Transport: h.transport(tc)}, nil
 }
 
-// HTTP is a client for the identity provider (its CA trusted), over Net.
-func (h *Hub) HTTP() (*http.Client, error) { return h.providerHTTP() }
-
 // Auth is what GET /sparrow/auth says.
 func (h *Hub) Auth(ctx context.Context) (*web.AuthDiscovery, error) {
 	hc, err := h.hubHTTP()
