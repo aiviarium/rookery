@@ -9,10 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/aiviarium/rookery/rookery/hostd"
-	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/media"
-	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
 )
 
 // The installer media (phase 8): building the image, flashing it, and the
@@ -176,32 +173,4 @@ func runMediaStage(_ context.Context, e *Env, args []string) error {
 		return err
 	}
 	return media.Stage(*dir, *target, e.Stderr)
-}
-
-func runMediaEnrol(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "media enrol")
-	dir := fs.String("dir", media.StateDir, "the enrolment's folder")
-	if err := parse(fs, args); err != nil {
-		return err
-	}
-	if os.Geteuid() != 0 {
-		return errors.New("rookery media enrol runs as root, from the rookery-enrol unit")
-	}
-	l := hostd.SystemLayout()
-	// The unit gives standard output to the console and standard error
-	// to the journal: both get everything.
-	out := io.MultiWriter(e.Stdout, e.Stderr)
-	return media.Enrol(ctx, media.EnrolOptions{Dir: *dir, In: e.Stdin, Out: out,
-		Enrolled: func() bool { _, err := os.Stat(l.Identity); return err == nil },
-		Join: func(ctx context.Context, invite string, en media.Enrolment) error {
-			// A join that got as far as host.json only needs the units.
-			if _, err := os.Stat(l.Identity); err != nil {
-				id, err := hostd.Join(ctx, invite, hostd.JoinOptions{Layout: l, Agent: en.Agent, Hostname: en.Name, Out: out, HostsFile: hostsfile.Path})
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(out, "rookery: joined the mesh as %s; the hub is %s\n", id.Node(), id.Hub)
-			}
-			return install.StartHost(ctx, nil)
-		}})
 }

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/aiviarium/rookery/rookery/mesh/daemon"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
@@ -35,10 +34,9 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 	if !localAddress(i.a.Address) {
 		add(fmt.Sprintf("%s is not an address of this machine", i.a.Address), "pass --address with one of this machine's addresses (ip -br addr)")
 	}
-	var st syscall.Statfs_t
 	dir := "/var/lib"
-	if err := syscall.Statfs(dir, &st); err == nil {
-		if free := st.Bavail * uint64(st.Bsize); free < MinFreeBytes {
+	if free, ok := freeBytes(dir); ok {
+		if free < MinFreeBytes {
 			add(fmt.Sprintf("%s has %d MiB free; the images and databases need %d MiB", dir, free>>20, MinFreeBytes>>20), "free some space on "+dir)
 		}
 	}

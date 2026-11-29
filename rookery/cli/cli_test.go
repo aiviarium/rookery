@@ -116,8 +116,10 @@ func TestUsage(t *testing.T) {
 	if code, _, errOut := run(t, e, "frobnicate"); code != 2 || !strings.Contains(errOut, "rookery help") {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	if code, out, _ := run(t, e, "version"); code != 0 || out != "rookery test\n" {
-		t.Fatalf("version: %d %q", code, out)
+	for _, a := range []string{"version", "--version"} {
+		if code, out, _ := run(t, e, a); code != 0 || out != "rookery test\n" {
+			t.Fatalf("%s: %d %q", a, code, out)
+		}
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if code, _, errOut := run(t, e, "login", "--hub", "https://h:7443"); code != 2 || !strings.Contains(errOut, "--pin") {

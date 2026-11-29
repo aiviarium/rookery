@@ -3,38 +3,15 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 )
 
 // box is the host's own end of Rookery: programs and people on a host
 // reach rookeryd over its local socket, never the hub. It runs as
 // `rookery box …`, or as `box …` through a link named box.
-
-// BoxSocket is rookeryd's socket; ROOKERY_SOCKET overrides it.
-func BoxSocket() string {
-	if s := os.Getenv("ROOKERY_SOCKET"); s != "" {
-		return s
-	}
-	return hostd.SocketPath
-}
-
-func openBox(ctx context.Context) (*hostConn, error) {
-	n, err := hostd.DialLocal(ctx, BoxSocket())
-	if err != nil {
-		return nil, err
-	}
-	f := hostd.LocalFacet(n)
-	if f == "" {
-		n.Close()
-		return nil, fmt.Errorf("rookeryd on %s publishes no host facet", BoxSocket())
-	}
-	return &hostConn{n: n, facet: f, t: sval.New(n.Session().PeerFacet(f))}, nil
-}
 
 func runBox(ctx context.Context, e *Env, args []string) error {
 	if len(args) == 0 {

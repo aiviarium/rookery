@@ -9,10 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -24,10 +22,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/rookery/hostadd"
-	"github.com/aiviarium/rookery/rookery/hostd"
-	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
-	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
 )
 
 // The commands for hosts (phase 3): enrolling them, rookeryd itself, and
@@ -269,90 +264,6 @@ func waitOnline(ctx context.Context, e *Env, name, facet string) error {
 		case <-time.After(time.Second):
 		}
 	}
-}
-
-func runHostJoin(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "host join")
-	agent := fs.String("agent", "", "the account sessions and files act as (default agent)")
-	name := fs.String("name", "", "the host's name (default its hostname)")
-	single := fs.String("single", "", "enrol into DIR as this user, without system services (development)")
-	// The invite may come before or after the flags.
-	var rest []string
-	for len(args) > 0 {
-		if err := fs.Parse(args); err != nil {
-			return usageError{err}
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		rest = append(rest, fs.Arg(0))
-		args = fs.Args()[1:]
-	}
-	if len(rest) != 1 {
-		return usagef("rookery host join INVITE (or - to read it from standard input)")
-	}
-	token := rest[0]
-	if token == "-" {
-		line, err := bufio.NewReader(e.Stdin).ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		token = strings.TrimSpace(line)
-	}
-	l := hostd.SystemLayout()
-	o := hostd.JoinOptions{Agent: *agent, Hostname: *name, Out: e.Stderr}
-	if *single != "" {
-		l = hostd.SingleLayout(*single)
-	} else {
-		if os.Geteuid() != 0 {
-			return errors.New("rookery host join needs root: it runs Nebula with a TUN device and rookeryd as services; run it with sudo")
-		}
-		o.HostsFile = hostsfile.Path
-	}
-	o.Layout = l
-	id, err := hostd.Join(ctx, token, o)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(e.Stderr, "Joined the mesh as %s; the hub is %s.\n", id.Node(), id.Hub)
-	if *single != "" {
-		fmt.Fprintf(e.Stdout, "Enrolled as %s. Run it with: rookery hostd --single %s\n", id.Node(), *single)
-		return nil
-	}
-	if err := install.StartHost(ctx, nil); err != nil {
-		return err
-	}
-	fmt.Fprintf(e.Stdout, "Enrolled as %s; rookeryd runs (systemctl status rookeryd).\n", id.Node())
-	return nil
-}
-
-func runHostd(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "hostd")
-	single := fs.String("single", "", "run from DIR as this user, every account mapped to it (development)")
-	if err := parse(fs, args); err != nil {
-		return err
-	}
-	l := hostd.SystemLayout()
-	if *single != "" {
-		l = hostd.SingleLayout(*single)
-	}
-	log := logger(e.Stderr, "info")
-	d, err := hostd.New(hostd.Options{Layout: l, Version: e.Version, Log: log})
-	if err != nil {
-		return err
-	}
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
-	defer signal.Stop(hup)
-	go func() {
-		for range hup {
-			if err := d.Reload(); err != nil {
-				log.Error("reload rookeryd.json", "err", err)
-			}
-		}
-	}()
-	log.Info("rookeryd starts", "node", d.Node(), "version", e.Version)
-	return d.Run(ctx)
 }
 
 // ---- using a host

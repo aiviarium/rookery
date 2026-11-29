@@ -145,6 +145,9 @@ func Run(ctx context.Context, e *Env, args []string) int {
 		usage(e.Stdout)
 		return 0
 	}
+	if args[0] == "--version" {
+		args = []string{"version"}
+	}
 	cmds := commands()
 	sort.SliceStable(cmds, func(i, j int) bool { return len(cmds[i].name) > len(cmds[j].name) })
 	line := strings.Join(args, " ")

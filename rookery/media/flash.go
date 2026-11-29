@@ -11,9 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
-
-	"golang.org/x/sys/unix"
 )
 
 // FlashOptions configure Flash.
@@ -66,8 +63,10 @@ func CheckTarget(dev, sys, proc string) (*Target, error) {
 	if st.Mode()&os.ModeDevice == 0 || st.Mode()&os.ModeCharDevice != 0 {
 		return nil, fmt.Errorf("%s is neither a block device nor a file", dev)
 	}
-	rdev := st.Sys().(*syscall.Stat_t).Rdev
-	major, minor := unix.Major(uint64(rdev)), unix.Minor(uint64(rdev))
+	major, minor, err := deviceNumbers(st)
+	if err != nil {
+		return nil, err
+	}
 	link, err := filepath.EvalSymlinks(filepath.Join(sys, "dev/block", fmt.Sprintf("%d:%d", major, minor)))
 	if err != nil {
 		return nil, fmt.Errorf("%s is not in %s/dev/block: %w", dev, sys, err)
@@ -213,7 +212,7 @@ func Flash(o FlashOptions) error {
 	}
 	if err == nil && t.Kind != "file" {
 		// Read back the device, not the page cache.
-		_ = unix.Fadvise(int(out.Fd()), 0, 0, unix.FADV_DONTNEED)
+		dropCache(out)
 	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
@@ -228,7 +227,7 @@ func Flash(o FlashOptions) error {
 	}
 	defer back.Close()
 	if t.Kind != "file" {
-		_ = unix.Fadvise(int(back.Fd()), 0, 0, unix.FADV_DONTNEED)
+		dropCache(back)
 	}
 	got := sha256.New()
 	if _, err := io.CopyBuffer(got, io.LimitReader(back, n), buf); err != nil {
