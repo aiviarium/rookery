@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/value"
+
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/pgtest"
 	"github.com/aiviarium/rookery/platform/seal"
@@ -17,6 +19,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/cli"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubserver"
+	"github.com/aiviarium/rookery/rookery/localsock"
+	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 // TestIntegrationServe runs `rookery hub` and `rookery serve` from their
@@ -56,7 +60,7 @@ func TestIntegrationServe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	env := func() *cli.Env {
-		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate}}
+		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate, PlatformFacets: platformFacets}}
 	}
 	hubDone := make(chan int, 1)
 	go func() { hubDone <- cli.Run(ctx, env(), []string{"hub", "--config", hubFile}) }()
@@ -119,6 +123,32 @@ func TestIntegrationServe(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	// The leader runs the domain's host status job on the platform's jobs,
+	// and the platform's facets answer on the local socket.
+	deadline = time.Now().Add(20 * time.Second)
+	for {
+		page, err := st.Jobs().List(ctx, api.JobQuery{Kinds: []string{serve.HostStatusKind}, States: []api.JobState{api.JobSucceeded}})
+		if err == nil && len(page.Jobs) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no host status job succeeded: %+v %v", page, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	n, err := localsock.Dial(ctx, sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", serve.HostStatusKind)
+	n.Close()
+	if err != nil {
+		t.Fatalf("rookery.jobs on the local socket: %v", err)
+	}
+	if _, ok := ls.(value.Struct); !ok {
+		t.Fatalf("lease state %#v", ls)
+	}
+
 	stopServe()
 	if code := <-serveDone; code != 0 {
 		t.Fatalf("rookery serve exited %d", code)

@@ -83,6 +83,6 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		socket = config.SocketPath
 	}
 	s := serve.New(serve.Options{Platform: p, Dial: hubdial.FromDataDir(hc.DataDir), BootstrapCredential: cred,
-		SocketPath: socket, LocalUIDs: uids, Version: e.Version, Log: log})
+		SocketPath: socket, LocalUIDs: uids, Version: e.Version, PlatformFacets: e.Wiring.PlatformFacets, Log: log})
 	return s.Run(ctx)
 }

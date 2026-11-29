@@ -42,13 +42,24 @@ type Options struct {
 	Mesh *MeshOptions
 	// Version is reported by the local status.
 	Version string
-	Log     *slog.Logger
+	// PlatformFacets builds the platform's facets (rookery.jobs and the
+	// rest), which rookery/cmd wires in; nil publishes none. Like a
+	// registered facet, it is built once per published node.
+	PlatformFacets FacetsFunc
+	// HostStatusEvery is how often the host status job runs (default
+	// DefaultHostStatusEvery).
+	HostStatusEvery time.Duration
+	Log             *slog.Logger
 }
+
+// FacetsFunc builds facets for a published node.
+type FacetsFunc func(d facet.Deps) ([]*node.Facet, error)
 
 // Server is a running `rookery serve`.
 type Server struct {
-	o   Options
-	log *slog.Logger
+	o        Options
+	log      *slog.Logger
+	instance string // names this server as a lease holder
 
 	mu     sync.Mutex
 	mesh   *authority.Authority
@@ -64,7 +75,23 @@ func New(o Options) *Server {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Server{o: o, log: log, ready: make(chan struct{})}
+	s := &Server{o: o, log: log, ready: make(chan struct{}), instance: newInstance()}
+	o.Platform.Jobs().Handle(HostStatusKind, api.JobHandlerFunc(s.hostStatus), api.HandlerOptions{MaxAttempts: 3})
+	return s
+}
+
+// facets builds every facet of node rookery: the registered ones and the
+// platform's.
+func (s *Server) facets(d facet.Deps) ([]*node.Facet, error) {
+	fs, err := facet.Build(d)
+	if err != nil || s.o.PlatformFacets == nil {
+		return fs, err
+	}
+	more, err := s.o.PlatformFacets(d)
+	if err != nil {
+		return nil, fmt.Errorf("the platform's facets: %w", err)
+	}
+	return append(fs, more...), nil
 }
 
 // Node implements facet.NodeStates through the current controller.
@@ -104,12 +131,12 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("the mesh: %w", err)
 	}
 	deps := facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh}
-	facets, err := facet.Build(deps)
+	facets, err := s.facets(deps)
 	if err != nil {
 		return err
 	}
 	if s.o.SocketPath != "" {
-		local, err := facet.Build(deps)
+		local, err := s.facets(deps)
 		if err != nil {
 			return err
 		}
@@ -155,6 +182,20 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	s.mu.Lock()
 	s.ctrl, s.leader, s.since = ctrl, true, time.Now()
 	s.mu.Unlock()
+	// Only the leader runs jobs: it holds the hub link that the domain's
+	// jobs need, and it first ends what a stopped leader left running.
+	var work sync.WaitGroup
+	work.Add(2)
+	go func() {
+		defer work.Done()
+		if err := s.o.Platform.Jobs().Work(lctx); err != nil && lctx.Err() == nil {
+			s.log.Error("the job runner stopped", "err", err)
+		}
+	}()
+	go func() {
+		defer work.Done()
+		s.scheduleHostStatus(lctx)
+	}()
 	go func() {
 		select {
 		case <-ctrl.Ready():
@@ -169,6 +210,8 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 		}
 	}()
 	_ = ctrl.Run(lctx)
+	cancel()
+	work.Wait()
 	s.mu.Lock()
 	s.ctrl, s.leader = nil, false
 	s.mu.Unlock()
