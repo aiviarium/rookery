@@ -122,8 +122,7 @@ machine-images:
 	NAME=$(MACHINE_IMAGE) rookery/machine/image/build.sh
 	@if [ -n "$$INCUS" ]; then I="$$INCUS"; else I="sh -c"; fi; \
 	if $$I "incus list" >/dev/null 2>&1 && ! $$I "incus image show $(MACHINE_IMAGE)-vm" >/dev/null 2>&1; then \
-	  echo "copying images:ubuntu/24.04/cloud (VM) as $(MACHINE_IMAGE)-vm"; \
-	  timeout 900 $$I "incus image copy images:ubuntu/24.04/cloud local: --vm --alias $(MACHINE_IMAGE)-vm"; fi
+	  NAME=$(MACHINE_IMAGE)-vm rookery/machine/image/vm.sh; fi
 
 # The fakes' contract against this machine's Incus and Docker, with the
 # machine image (make machine-images).

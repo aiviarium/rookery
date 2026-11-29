@@ -340,7 +340,8 @@ Machines are the common case, so they are made cheap. **Proposal:** a pre-built 
 - The CLI's old `resource` and `host create` are `rookery machine create|list|delete|start|stop|exec|logs|seed` and `rookery provisioner types|list|show|add|set|check|remove`. The console has places for machines and provisioners.
 - A feature's manifest lists its `units`, which the fake Ansible reports as the role does. The role's end event counts a task a rescue handled as not failed.
 - incus/server fits Incus's id range into a container's own, and docker/engine's firewall lets Incus's bridge through.
-- The e2e's Incus VM case runs when `ROOKERY_E2E_VM` is not 0. On this development machine's Incus (7.5.1) every cloud image tried reboot-loops in a VM, so it ran with the case off; the real-machines CI job runs it.
+- The e2e's Incus VM case runs when `ROOKERY_E2E_VM` is not 0.
+- The VM image (`rookery/machine/image/vm.sh`) is `images:ubuntu/24.04/cloud` with two changes. Its templates are `create_only`, a workaround for Incus 7.5.0 and 7.5.1, where the agent reboots after rewriting the cloud-init seed before the host sees it start, so a VM reboot-loops forever (introduced by lxc/incus `40a974bab`, fixed in 7.6.0 by `4e799f7287` and `a1fb42b45`). Rookery's machines are always made fresh, so `create_only` costs nothing on a fixed Incus; drop it once 7.5.x is gone. Its vendor-data also makes the `agent` account, which the container image gets from its Dockerfile; that part stays.
 
 **Endpoints of resources** are reached as today: the node's rookeryd dials them, and the caller gets a byte stream through the hub. Machines that run Nebula themselves can also be reached directly at their overlay address.
 
