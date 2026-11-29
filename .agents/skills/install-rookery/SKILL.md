@@ -128,7 +128,7 @@ Tell the user before running it, and get their go-ahead:
   `secrets/`, the units, the mesh's names in `/etc/hosts`, and Bun at
   `/usr/lib/rookery/bun`.
 - **It refuses** to start when the preflight finds problems: not root,
-  another Ubuntu release, no systemd, an `--address` that isn't this
+  an Ubuntu release other than 24.04 or 26.04, no systemd, an `--address` that isn't this
   machine's, too little disk, no Docker and no apt, no TUN device. It lists
   every problem with its fix; fix them, don't work around them.
 
