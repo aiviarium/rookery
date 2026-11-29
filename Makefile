@@ -164,10 +164,8 @@ host-bundle-check: host-bundle
 	@out=$$(git status --porcelain -- platform/exthost/bundle); if [ -n "$$out" ]; then \
 	  echo "platform/exthost/bundle is out of date; run make host-bundle:"; echo "$$out"; exit 1; fi
 
-# The Postgres tests of platform/plugins run in platform-test, which has a
-# database; this job has none.
 exthost-test: bun-deps
-	$(GO) test -race -timeout $(TEST_TIMEOUT) -skip 'PG' ./platform/exthost/... ./platform/plugins/...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) ./platform/exthost/... ./platform/plugins/...
 	$(GO) test -race -timeout $(TEST_TIMEOUT) -run TestFixturePluginThroughTheHub ./rookery/cmd/rookery/
 
 # The console's web module (web/, Solid on Sparrow's UI kit). It reads the
