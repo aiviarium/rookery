@@ -48,7 +48,7 @@ const (
 // Where the CAs live in the platform, namespace rookery: the certificates
 // in storage, the online CA's key as a secret.
 const (
-	Namespace    = "rookery"
+	Namespace    = api.RookeryNamespace
 	StorageCAs   = "mesh.cas"
 	SecretCAKey  = "mesh.online-ca-key"
 	ControlOwner = "control"

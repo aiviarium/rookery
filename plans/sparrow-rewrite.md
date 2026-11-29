@@ -136,7 +136,7 @@ These are Rookery's product platform and stay, built and tested. What changes is
 
 Rookery's own values live in `Storage` like anyone's: the mesh's CA certificates are `mesh.cas` in namespace `rookery`; profiles, plugin sources and provisioners have namespaces `rookery.profiles`, `rookery.plugins` and `rookery.provisioners`. Stored values are structured (integers, floats, times, bytes, UUIDs, lists and maps, as Sparrow values are), never JSON text: `rookery/internal/stored` keeps a Go record as a map by its fields' JSON names, each field with its type, so a profile's arguments read back as they were written.
 
-`api.Secrets` is one facility and one sealed table, `rookery.secrets`, keyed by namespace, owner (`""` for the namespace's own, a person's principal for theirs) and name. The facet `rookery.secrets` serves it with its access rules; Rookery's own secrets (the online CA's key `mesh.online-ca-key`, resource bindings) are in namespace `rookery`, provisioners' in `provisioner:<hex>`. An administrator reaches namespace `rookery` through the facet.
+`api.Secrets` is one facility and one sealed table, `rookery.secrets`, keyed by namespace, owner (`""` for the namespace's own, a person's principal for theirs) and name. The facet `rookery.secrets` serves it with its access rules; Rookery's own secrets (the online CA's key `mesh.online-ca-key`, resource bindings) are in namespace `rookery`, provisioners' in `provisioner:<hex>`. The facet refuses namespace `rookery` to every caller, administrators included; Rookery's code reads those secrets through `api.Secrets` alone.
 
 ## 6. Nebula
 

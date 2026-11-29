@@ -145,7 +145,7 @@ func (w *worker) make(ctx context.Context, run api.JobRun, r *provisioners.Resou
 	}
 	env := map[string][]byte{}
 	for _, b := range r.Secrets {
-		v, err := w.d.Platform.Secrets().Get(ctx, api.SecretKey{Namespace: "rookery", Name: b.Secret})
+		v, err := w.d.Platform.Secrets().Get(ctx, api.SecretKey{Namespace: api.RookeryNamespace, Name: b.Secret})
 		if err != nil {
 			return nil, api.Fail(9, "resources.secret", "the secret "+b.Secret+" for "+r.Name+": "+err.Error())
 		}
