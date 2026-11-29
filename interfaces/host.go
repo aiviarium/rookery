@@ -434,7 +434,8 @@ func hostDef(b *Builder) {
 		F("lighthouses", List(lighthouse), "The lighthouses."),
 		F("firewall", List(firewallRule), "The inbound firewall."),
 		F("mtu", Uint, "The TUN device's MTU, at least 1280."),
-		F("confirmWithinMs", Uint, "Revert unless Mesh.confirm comes within this. 0: confirmed at once."))
+		F("confirmWithinMs", Uint, "Revert unless Mesh.confirm comes within this. 0: confirmed at once."),
+		O("names", Map(String, String), "The mesh's stable names, such as hub.mesh.internal, and their overlay addresses, for /etc/hosts."))
 	renewed := b.Struct(197, "Renewed", "A certificate the host just got.",
 		F("fingerprint", Bytes, "Its fingerprint."),
 		F("expiresAt", Time, "When it expires."))

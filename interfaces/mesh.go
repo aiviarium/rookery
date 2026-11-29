@@ -56,9 +56,11 @@ func meshDef(b *Builder) {
 		F("hub", hubAccess, "The hub."),
 		F("tlsCa", Bytes, "The CA of TLS on the mesh, as PEM, to trust for the sign-in pages."),
 		O("host", joinedHost, "For a host invite: its id and hub credential."),
-		O("identity", identity, "For a person's invite: where to sign in."))
+		O("identity", identity, "For a person's invite: where to sign in."),
+		O("names", Map(String, String), "The mesh's stable names, such as hub.mesh.internal, and their overlay addresses, for /etc/hosts or a resolver in the process. Rookery hands them out because the lighthouse's DNS serves only one name per host."))
 	renewReq := b.Struct(137, "RenewRequest", "A new certificate for the caller.",
-		F("publicKey", Bytes, "The new Nebula public key the caller made."))
+		F("publicKey", Bytes, "The new Nebula public key the caller made."),
+		O("current", Bytes, "The fingerprint of the certificate being renewed. A person's machine names it, since a person may have several; the first renewal after joining claims the machine's certificate for the caller."))
 	caRole := b.Enum(138, "CaRole", "Which CA.",
 		E(128, "online", "Held by Rookery. Signs host, node, machine and user certificates."),
 		E(129, "offline", "Held by the owner. Signs hub, rookery, lighthouse and ops certificates."))

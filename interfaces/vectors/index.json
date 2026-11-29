@@ -1,8 +1,8 @@
 [
   {
     "interface": "rookery.host@1",
-    "version": "1.0.0",
-    "hash": "01db0009a1aab24f820a725ea0f9395ac7c07ea6706fd6c47ad505aea172591326",
+    "version": "1.1.0",
+    "hash": "0135e48c82e56724b412d4d38d98fabe9e151ae5292a73ff9567b8a4eabcdbd976",
     "implementers": "host.<id>, published by rookeryd on every managed host",
     "vectors": "vectors/rookery.host@1.json",
     "docs": "docs/rookery.host@1.md",
@@ -73,8 +73,8 @@
   },
   {
     "interface": "rookery.mesh@1",
-    "version": "1.0.0",
-    "hash": "01d98280dc2d1948f811c1f18eed994996c948c3ab1d3c94386fc58d350416812a",
+    "version": "1.1.0",
+    "hash": "0166a6542c395218129665614bd00474c6fff46b9d64a6561825ce372f7bb284af",
     "implementers": "rookery.mesh on node rookery",
     "vectors": "vectors/rookery.mesh@1.json",
     "docs": "docs/rookery.mesh@1.md",

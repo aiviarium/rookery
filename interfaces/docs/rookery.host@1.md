@@ -4,9 +4,9 @@
 
 The host controller: status, actions, sessions as byte streams, files, units, logs, processes, secrets and registry logins, applying a bundle, the host's mesh configuration, its services, port forwards and endpoint dialing. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01db0009a1aab24f820a725ea0f9395ac7c07ea6706fd6c47ad505aea172591326`
+- Hash: `0135e48c82e56724b412d4d38d98fabe9e151ae5292a73ff9567b8a4eabcdbd976`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -1146,6 +1146,7 @@ struct 196. The host's mesh configuration, as Rookery computes it.
 | 4 | `firewall` | list<[FirewallRule](#firewallrule)> | The inbound firewall. |
 | 5 | `mtu` | uint | The TUN device's MTU, at least 1280. |
 | 6 | `confirmWithinMs` | uint | Revert unless Mesh.confirm comes within this. 0: confirmed at once. |
+| 7 | `names` | map<string, string>, optional | The mesh's stable names, such as hub.mesh.internal, and their overlay addresses, for /etc/hosts. |
 
 ### Renewed
 

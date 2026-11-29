@@ -4,9 +4,9 @@
 
 Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs and their rotation, issued certificates and revocation.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.mesh on node rookery
-- Hash: `01d98280dc2d1948f811c1f18eed994996c948c3ab1d3c94386fc58d350416812a`
+- Hash: `0166a6542c395218129665614bd00474c6fff46b9d64a6561825ce372f7bb284af`
 - Vectors: [vectors/rookery.mesh@1.json](../vectors/rookery.mesh@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -181,6 +181,7 @@ struct 136. Everything a machine needs on the mesh.
 | 3 | `tlsCa` | bytes | The CA of TLS on the mesh, as PEM, to trust for the sign-in pages. |
 | 4 | `host` | [JoinedHost](#joinedhost), optional | For a host invite: its id and hub credential. |
 | 5 | `identity` | [Identity](#identity), optional | For a person's invite: where to sign in. |
+| 6 | `names` | map<string, string>, optional | The mesh's stable names, such as hub.mesh.internal, and their overlay addresses, for /etc/hosts or a resolver in the process. Rookery hands them out because the lighthouse's DNS serves only one name per host. |
 
 ### RenewRequest
 
@@ -189,6 +190,7 @@ struct 137. A new certificate for the caller.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `publicKey` | bytes | The new Nebula public key the caller made. |
+| 1 | `current` | bytes, optional | The fingerprint of the certificate being renewed. A person's machine names it, since a person may have several; the first renewal after joining claims the machine's certificate for the caller. |
 
 ### CaRole
 
