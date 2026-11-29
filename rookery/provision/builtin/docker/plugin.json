@@ -36,6 +36,9 @@
         "tasks": "tasks/engine.yml",
         "types": [
           "node"
+        ],
+        "units": [
+          "docker"
         ]
       }
     ],

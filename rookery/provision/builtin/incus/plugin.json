@@ -87,6 +87,9 @@
         },
         "types": [
           "node"
+        ],
+        "units": [
+          "incus"
         ]
       }
     ],

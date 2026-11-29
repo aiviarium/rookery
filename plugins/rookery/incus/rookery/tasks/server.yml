@@ -48,6 +48,36 @@
   environment:
     DEBIAN_FRONTEND: noninteractive
 
+# In a container Incus has only the ids the container's map gives it, and
+# the package's default range for root (1000000:1000000000) may not fit, so
+# no guest would start. Shrink the range to what the map holds.
+- name: Fit Incus's id range for guests into this container's ids
+  ansible.builtin.shell: |
+    set -eu
+    systemd-detect-virt --quiet --container || exit 0
+    changed=0
+    for kind in uid gid; do
+      top=$(awk '{ e = $1 + $3; if (e > m) m = e } END { print m + 0 }' /proc/self/${kind}_map)
+      file=/etc/sub$kind
+      have=$(awk -F: '$1 == "root" { print $2 + $3; exit }' "$file" 2>/dev/null || true)
+      [ -n "$have" ] && [ "$have" -le "$top" ] && continue
+      size=$((top - 1000000))
+      [ "$size" -ge 65536 ] || { echo "this container maps only $top ${kind}s, too few for Incus's guests" >&2; exit 1; }
+      touch "$file"
+      sed -i '/^root:/d' "$file"
+      echo "root:1000000:$size" >> "$file"
+      changed=1
+    done
+    [ "$changed" = 0 ] || echo changed
+  register: rookery_incus_ids
+  changed_when: "'changed' in rookery_incus_ids.stdout"
+
+- name: Restart Incus with its new id range
+  ansible.builtin.systemd_service:
+    name: incus.service
+    state: restarted
+  when: rookery_incus_ids is changed and rookery_start_services
+
 - name: Start Incus now and at boot
   ansible.builtin.systemd_service:
     name: "{{ item }}"
@@ -149,6 +179,36 @@
       ansible.builtin.file:
         path: /root/rookery-incus-client.crt
         state: absent
+
+# Docker sets the policy of iptables' FORWARD chain to drop, which cuts the
+# guests off from everything past the bridge. Its DOCKER-USER chain is
+# where it lets rules through; this unit puts the bridge's there whenever
+# Docker starts, and does nothing on a node without Docker.
+- name: Let the guests through Docker's firewall
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/rookery-incus-forward.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Let Incus guests on {{ rookery_incus.bridge }} through Docker's firewall
+      After=docker.service incus.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/sh -c 'iptables -n -L DOCKER-USER >/dev/null 2>&1 || exit 0; \
+        iptables -C DOCKER-USER -i {{ rookery_incus.bridge }} -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -i {{ rookery_incus.bridge }} -j ACCEPT; \
+        iptables -C DOCKER-USER -o {{ rookery_incus.bridge }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -o {{ rookery_incus.bridge }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
+      [Install]
+      WantedBy=multi-user.target docker.service
+  register: rookery_incus_forward
+
+- name: Put the guests' rules into Docker's firewall
+  ansible.builtin.systemd_service:
+    name: rookery-incus-forward.service
+    enabled: true
+    daemon_reload: "{{ rookery_incus_forward is changed }}"
+    state: "{{ 'restarted' if rookery_incus_forward is changed else 'started' }}"
+  when: rookery_start_services
 
 - name: Read the server's certificate
   ansible.builtin.slurp:

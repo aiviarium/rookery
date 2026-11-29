@@ -1,7 +1,8 @@
 {
-  "_": "What the built-in plugins' plugin.json cannot say yet, since the Rust tree's schema refuses it: the arguments of their host features. make builtin-plugins merges it into provision/builtin; at the cut-over it moves into each plugin.json.",
+  "_": "What the built-in plugins' plugin.json cannot say yet, since the Rust tree's schema refuses it: the arguments of their host features, and the units whose state rookeryd reports once one is applied. make builtin-plugins merges it into provision/builtin; at the cut-over it moves into each plugin.json.",
   "docker": {
     "engine": {
+      "units": ["docker"],
       "arguments": [
         {"name": "sysbox", "label": "Sysbox", "description": "Install Sysbox beside Docker, for containers that run systemd and Docker themselves.", "kind": "boolean", "default": false}
       ]
@@ -9,6 +10,7 @@
   },
   "incus": {
     "server": {
+      "units": ["incus"],
       "arguments": [
         {"name": "virtual_machines", "label": "Virtual machines", "description": "Install QEMU, so the node can run virtual machines as well as containers.", "kind": "boolean", "default": true},
         {"name": "pool", "label": "Storage pool", "description": "The storage pool guests go in.", "kind": "text", "default": "default"},
