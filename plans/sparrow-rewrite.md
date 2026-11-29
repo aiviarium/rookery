@@ -279,14 +279,13 @@ A plugin is a folder `<id>/` with `plugin.json`, `plugin.ts`, tasks, scripts and
 
 A provisioner is a facet of the node that offers it, implementing `rookery.provisioner@1`. The built-ins are `incus/server` (containers, VMs) and `docker/engine` (containers), small REST clients over the engines' sockets in `rookery/machine/incus` and `rookery/machine/docker`, held to the real engines by `make engine-contract`.
 
-Decided and **open**:
-
-- A kind's create arguments are its create method's input struct; a capability is "the method exists". `act`, `collections`, `change`, `plan`'s generic form, `ValueMap` arguments and per-call `Config{settings,secrets}` go.
-- `rookery.provisioners` is not a registry: `list` returns the hub's facets implementing the interface, with the caller's grants. `register`, `update`, stored settings and secrets, `Sync`'s copying and pruning, `ext.<id>` and remote Incus over HTTPS go. Rookery stores only machines and which facet holds each.
-- `rookery.machines` replaces `rookery.resources`. `Resources.actions` and `act` go; `exec` is a typed method.
-
 Built:
 
+- A kind's create arguments are the input struct of a `createMachine` method the provisioner facet adds (types 1024 and up, method 100), with `rookery.ui.label`, `help` and `default`; a capability is "the method exists". `act`, `collections`, `change`, `plan`, `ProvisionerDescription` and per-call `Config{settings,secrets}` are gone. `Machines.create` carries the arguments as a `ValueMap` by field name (a `Dynamic` cannot name another facet's type), and the hub checks them against the provisioner facet's struct before it starts the job.
+- `rookery.provisioners` is not a registry: `list` returns the hub's facets implementing the interface, with the caller's level, and `check` asks one. `register`, `update`, stored settings and secrets, `Sync`, `ext.<id>` and remote Incus over HTTPS are gone. Rookery stores only machines and which facet holds each (`rookery/machines/store`).
+- `rookery.machines` replaces `rookery.resources`; `Resources.actions` and `act` are gone and `exec` is a typed method. `provision.Argument` and `ArgumentKind` stay for profiles and settings; `ActionInfo` and `ActionResult` are gone.
+- The engine's connection is the node's: the Incus provisioner uses the local socket in the default project, and `incus/vm` takes `ROOKERY_INCUS_VM_SOCKET` from rookeryd's environment for an Incus that can boot VMs (the e2e's node in a container uses it).
+- rookeryd still publishes provisioners as `host.<id>.prov.<plugin>-<type>`; the hub reads both that and `host.<id>.prov.<plugin>.<type>` until it moves (**open**, with features as facets).
 - A machine gets the node's own binary and a one-time invite through the engine's exec and file API, runs `rookery host join`, and is applied with its profile. An apply that would drop a provisioner that machines still use is refused.
 - Machine images (`rookery/machine/image`, `make machine-images`): Ubuntu 24.04 with systemd, ansible-core and the role's base packages, one recipe for Docker and Incus, rebuilt on change and weekly. The VM image sets its templates to `create_only` to work around a reboot loop in Incus 7.5.0 and 7.5.1.
 - Machine endpoints are dialled by the node's rookeryd and handed to the caller as a byte stream through the hub. Machines with Nebula are also reachable at their overlay address.
@@ -328,10 +327,10 @@ The plugin model ships after this passes.
 
 `rookery` is a Sparrow client with embedded Nebula and OIDC sign-in with PKCE, for Linux, macOS and Windows. The host-side commands (`hostd`, `host join`, `box`, `media enrol`) are Linux only.
 
-- **Addressing:** hosts by name, features as `PLUGIN/FEATURE`, actions as `rookery run HOST PLUGIN/FEATURE.ACTION [K=V…]`, such as `rookery run anvil backup/restic.snapshot` (**open**; today `rookery run HOST ACTION`).
-- One `K=V` parser reads values against a struct type from the peer's schema, for profiles, machines and feature methods (**open**).
-- `--json` output is derived from the schema by field names (**open**).
-- `rookery machine create|list|delete|start|stop|exec|logs|seed`; `rookery provisioner list|show|check` (registration commands go, **open**).
+- **Addressing:** hosts by name or id, features as `PLUGIN/FEATURE`, actions as `rookery run HOST PLUGIN/FEATURE.ACTION [K=V…]`, such as `rookery run anvil backup/restic.snapshot`, which calls the method on `host.<id>.f.<plugin>.<feature>` and streams its output (built; the facets themselves come with section 9).
+- One `K=V` parser (`rookery/cli/kv.go`, over `sval.ParseText` and `StructFromPlain`) reads values against a struct type: the peer's schema for machines and feature methods, and a struct made from the catalogue's arguments for profile features and settings (built).
+- `--json` output is derived from the schema by field names (`sval.ToPlain`) for provisioners, machines and `run` (built; older commands still print their own structs).
+- `rookery machine create|list|delete|start|stop|exec|logs|seed`; `rookery provisioner list|check`; `rookery host remove HOST [--destroy-machine]` (built).
 
 ### The web module
 
@@ -467,7 +466,6 @@ Decided 2026-11-29. Sparrow's many-facets work comes first, since the plugin mod
 | SSH limited to `rookery_ssh_from` | Break-glass hardening |
 | A rekey command | The key id is ready for it |
 | Mesh CA rotation (`Ca.rotate`) | Removed from `rookery.mesh@1` until it is built |
-| `rookery host remove` | `Hosts.remove` exists; the CLI has no command yet |
 | Plugin folders written from the database at takeover | Today only the server that installed a plugin has its folder |
 | Blob storage a standby can share | Blobs are a local directory |
 | `rookery server uninstall` | Deferred |
