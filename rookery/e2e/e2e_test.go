@@ -269,11 +269,14 @@ func TestInstall(t *testing.T) {
 	install := "rookery-installer server install --yes --admin-email " + adminMail + " --address " + address + " --images /root/images.tar"
 	var out string
 	timed(t, "rookery server install", func() {
-		o, err := inside(t, 4*time.Minute, install+" 2>&1")
+		// The output goes to a file too, to be read again if the exec
+		// itself breaks.
+		o, err := inside(t, 4*time.Minute, install+" >/root/install.log 2>&1; rc=$?; cat /root/install.log; exit $rc")
 		out = o
 		t.Log("\n" + o)
 		if err != nil {
-			t.Fatal(err)
+			again, _ := inside(t, 30*time.Second, "cat /root/install.log; echo; journalctl -n 60 --no-pager")
+			t.Fatalf("%v\n%s", err, again)
 		}
 	})
 	timed(t, "rookery server install, again", func() {
