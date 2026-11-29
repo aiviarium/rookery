@@ -55,7 +55,8 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 		return err
 	}
 	// The facets of node rookery, on the hub link and the local socket.
-	*o = wiring.ServeOptions(*o, parts)
+	nodes := &wiring.Nodes{}
+	*o = nodes.Capture(wiring.ServeOptions(*o, parts))
 	o.Leader = append(o.Leader, parts.Leader()...)
 	o.Webhooks, o.StateDir = webhooks{parts.Hooks}, state
 
@@ -79,9 +80,10 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 	rt, err := runtime.New(ctx, runtime.Options{
 		Platform: p,
 		// The same facets on the extension host's pipe, for plugins'
-		// host halves, with the caller their tokens name.
+		// host halves, with the caller their tokens name, and a read-only
+		// rookery.hosts.
 		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
-			return wiring.PlatformFacets(p, parts, log, caller)
+			return wiring.PipeFacets(p, parts, log, caller, nodes)
 		},
 		ServeFacets: func() ([]*node.Facet, error) {
 			f, err := parts.Documents.TableFacet()
