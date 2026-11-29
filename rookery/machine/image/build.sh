@@ -42,9 +42,13 @@ else
   FORCE_INCUS=1
 fi
 
-if ! incus_cmd list >/dev/null 2>&1; then
+if ! command -v incus >/dev/null 2>&1; then
   echo "no Incus here: the Incus image is not made"
   exit 0
+fi
+if ! out=$(incus_cmd list 2>&1 >/dev/null); then
+  echo "build.sh: incus is installed but does not answer: $out" >&2
+  exit 1
 fi
 
 fresh_incus() {
