@@ -17,7 +17,6 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/localsock"
 )
@@ -46,12 +45,7 @@ func connect(ctx context.Context, e *Env, local bool) (*node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, err := hubclient.New(*c)
-	if err != nil {
-		return nil, err
-	}
-	h.Out, h.Version = e.Stderr, e.Version
-	return h.Connect(ctx)
+	return hubSession(ctx, e, *c)
 }
 
 // facetTypes finds a facet in the session's schema, with a message that

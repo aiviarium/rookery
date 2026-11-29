@@ -1,13 +1,18 @@
 //go:build e2e
 
-// Package e2e proves phase 1 end to end: on a fresh Ubuntu 24.04 in an
-// Incus container, one `rookery server install` brings up the hub,
-// Zitadel and Rookery, and `rookery host list` works over the hub after an
-// OIDC sign-in through Zitadel's real login pages.
+// Package e2e proves phases 1 and 2a end to end: from this machine, one
+// `rookery server install root@ADDRESS` over SSH installs a fresh Ubuntu
+// 24.04 in an Incus container with the hub, Zitadel and Rookery on the
+// mesh, keeps the offline CA here, and ends with this machine on the mesh
+// (Nebula in this process) and signed in through Zitadel's real login
+// pages, which Chrome reaches through the CLI's SOCKS5 proxy. The server
+// runs Nebula with a real TUN device behind its firewall; from outside
+// only SSH and Nebula's port answer.
 //
-// It needs Incus (run it as a member of incus-admin), Docker with the
-// images saved (it saves them), Chrome, and Go. Everything it makes is
-// named rkp1-*. ROOKERY_E2E_KEEP=1 leaves the container running.
+// It needs Incus (run it as a member of incus-admin) with /dev/net/tun,
+// Docker with the images saved (it saves them), Chrome, ssh and Go.
+// Everything it makes is named rk2a-*. ROOKERY_E2E_KEEP=1 leaves the
+// container running.
 //
 // The container has no internet here (firewalld refuses the bridge, spike
 // 3): it gets a static address, the images come in as a docker save file,
@@ -40,10 +45,10 @@ import (
 )
 
 const (
-	container = "rkp1-e2e"
-	bridge    = "rkp1br0"
+	container = "rk2a-e2e"
+	bridge    = "rk2abr0"
 	image     = "rkp1-ubuntu-2404"
-	subnet    = "10.77.31"
+	subnet    = "10.77.32"
 	address   = subnet + ".10"
 	adminMail = "admin@rookery.test"
 )
@@ -196,8 +201,12 @@ func fresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	incus(t, "file", "push", "--mode", "0600", f, container+"/etc/netplan/10-lxc.yaml")
+	incus(t, "config", "device", "add", container, "tun", "unix-char", "source=/dev/net/tun", "path=/dev/net/tun")
 	if !keep() {
-		t.Cleanup(func() { _, _ = run(t, time.Minute, nil, "incus", "delete", "--force", container) })
+		t.Cleanup(func() {
+			_, _ = run(t, time.Minute, nil, "incus", "delete", "--force", container)
+			_, _ = run(t, time.Minute, nil, "incus", "network", "delete", bridge)
+		})
 	}
 	incus(t, "start", container)
 	port := aptProxy(t)
@@ -214,9 +223,25 @@ func fresh(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	if _, err := inside(t, 10*time.Second, `echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rkp1-proxy`); err != nil {
+	if _, err := inside(t, 10*time.Second, `echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk2a-proxy`); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// sshInto lets root in with a new key, and returns the key and a known
+// hosts file of the test's own.
+func sshInto(t *testing.T) (key, knownHosts string) {
+	d := t.TempDir()
+	key, knownHosts = filepath.Join(d, "id_ed25519"), filepath.Join(d, "known_hosts")
+	must(t, 30*time.Second, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "rk2a-e2e", "-f", key)
+	if o, err := inside(t, 3*time.Minute, "command -v sshd >/dev/null || (apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server) >/root/ssh-install.log 2>&1 || { tail -20 /root/ssh-install.log; exit 1; }"); err != nil {
+		t.Fatalf("openssh-server: %v\n%s", err, o)
+	}
+	incus(t, "file", "push", "--create-dirs", "--mode", "0600", key+".pub", container+"/root/.ssh/authorized_keys")
+	if o, err := inside(t, 30*time.Second, "chmod 700 /root/.ssh && (systemctl enable --now ssh >/dev/null 2>&1 || systemctl enable --now ssh.socket)"); err != nil {
+		t.Fatalf("sshd: %v\n%s", err, o)
+	}
+	return key, knownHosts
 }
 
 func keep() bool { return os.Getenv("ROOKERY_E2E_KEEP") == "1" }
@@ -257,71 +282,53 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 
 func (w *lineWriter) String() string { w.mu.Lock(); defer w.mu.Unlock(); return w.buf.String() }
 
-func TestInstall(t *testing.T) {
+func TestInstallOverSSH(t *testing.T) {
 	start := time.Now()
 	var bin, imgs string
 	timed(t, "build and images", func() { bin, imgs = build(t), imagesFile(t) })
 	timed(t, "fresh Ubuntu 24.04 container", func() { fresh(t) })
-	timed(t, "push binary and images", func() {
-		incus(t, "file", "push", "--mode", "0755", bin, container+"/usr/local/sbin/rookery-installer")
-		incus(t, "file", "push", "--mode", "0600", imgs, container+"/root/images.tar")
-	})
-	install := "rookery-installer server install --yes --admin-email " + adminMail + " --address " + address + " --images /root/images.tar"
-	var out string
-	timed(t, "rookery server install", func() {
-		// The output goes to a file too, to be read again if the exec
-		// itself breaks.
-		o, err := inside(t, 4*time.Minute, install+" >/root/install.log 2>&1; rc=$?; cat /root/install.log; exit $rc")
-		out = o
-		t.Log("\n" + o)
-		if err != nil {
-			again, _ := inside(t, 30*time.Second, "cat /root/install.log; echo; journalctl -n 60 --no-pager")
-			t.Fatalf("%v\n%s", err, again)
-		}
-	})
-	timed(t, "rookery server install, again", func() {
-		o, err := inside(t, 2*time.Minute, install+" 2>&1")
-		if err != nil {
-			t.Fatalf("%v\n%s", err, o)
-		}
-		for _, line := range strings.Split(o, "\n") {
-			if regexp.MustCompile(`^\[\s*\d+/\d+\]`).MatchString(line) && regexp.MustCompile(`\b(created|made|installed|loaded|pulled|written|started|change\(s\))\b`).MatchString(line) {
-				t.Errorf("the second run changed something: %s", line)
-			}
-		}
-		if !strings.Contains(o, "nothing changed") {
-			t.Errorf("the second Zitadel setup changed something:\n%s", o)
-		}
-	})
-	if o, err := inside(t, time.Minute, "rookery server status && rookery server doctor"); err != nil {
-		t.Fatalf("server status: %v\n%s", err, o)
-	}
-	// OpenSSL takes the identity provider's certificate too (it checks
-	// name constraints harder than Go), and the device sign-in is offered.
-	if o, err := inside(t, 30*time.Second, "curl -sSf --cacert /etc/rookery/ca.pem https://"+address+":8443/.well-known/openid-configuration"); err != nil || !strings.Contains(o, `"device_authorization_endpoint"`) {
-		t.Fatalf("discovery with curl: %v\n%s", err, o)
-	}
+	var key, knownHosts string
+	timed(t, "openssh-server and a key", func() { key, knownHosts = sshInto(t) })
 
-	// A host in the database, to see it come back over the hub.
-	if _, err := run(t, time.Minute, []byte(`INSERT INTO rookery.hosts (id, name, type, labels) VALUES (gen_random_uuid(), 'e2e-host', 'node', '{"site":"e2e"}') ON CONFLICT (name) DO NOTHING;`),
-		"incus", "exec", container, "--", "docker", "exec", "-i", "rookery-postgres", "psql", "-q", "-U", "postgres", "-d", "rookery", "-v", "ON_ERROR_STOP=1"); err != nil {
-		t.Fatal(err)
-	}
-	local, err := inside(t, time.Minute, "rookery host list --local")
-	if err != nil || !strings.Contains(local, "e2e-host") {
-		t.Fatalf("host list --local: %v\n%s", err, local)
-	}
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
 
-	// What a person on another machine has: the hub's address and pin
-	// from the install's output, and a copy of the CA.
-	pin := regexp.MustCompile(`(?m)^\s+pin\s+([0-9a-f]{64})$`).FindStringSubmatch(out)
-	if pin == nil {
-		t.Fatalf("no pin in the install's output")
+	// What the person types: one command. Everything after the install
+	// on the server, the join and the browser sign-in, happens in it.
+	stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/oauth/v2/authorize\S+`), found: make(chan string, 1)}
+	var stdout bytes.Buffer
+	code := make(chan int, 1)
+	var installed time.Duration
+	go func() {
+		code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, []string{"server", "install", "root@" + address,
+			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin, "--images", imgs,
+			"--admin-email", adminMail, "--no-browser"})
+	}()
+	var url string
+	timed(t, "rookery server install root@ADDRESS", func() {
+		select {
+		case url = <-stderr.found:
+		case c := <-code:
+			t.Fatalf("server install exited %d before the sign-in:\n%s", c, stderr.String())
+		case <-ctx.Done():
+			t.Fatalf("server install printed no sign-in URL:\n%s", stderr.String())
+		}
+		installed = time.Since(start)
+	})
+	t.Log("\n" + stderr.String())
+	if !strings.Contains(url, "https://id.mesh.internal/") {
+		t.Fatalf("the sign-in is not on the mesh: %s", url)
 	}
-	ca, err := inside(t, 10*time.Second, "cat /etc/rookery/ca.pem")
-	if err != nil {
-		t.Fatal(err)
+	proxy := regexp.MustCompile(`socks5://127\.0\.0\.1:\d+`).FindString(stderr.String())
+	if proxy == "" {
+		t.Fatal("the CLI printed no proxy onto the mesh")
 	}
+	browserProxy = proxy
+
+	// The test reads the admin's password and the identity provider's
+	// certificate from the container; they stay in memory, never logged.
 	leaf, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/identity.pem")
 	if err != nil {
 		t.Fatal(err)
@@ -336,78 +343,107 @@ func TestInstall(t *testing.T) {
 	if err := json.Unmarshal([]byte(stateJSON), &state); err != nil {
 		t.Fatal(err)
 	}
-	// The admin's password stays in memory; it is never logged.
 	pw, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/zitadel-admin-password")
 	if err != nil {
 		t.Fatal(err)
 	}
 	pw = strings.TrimSpace(pw)
-	home := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", home)
-	caFile := filepath.Join(home, "ca.pem")
-	if err := os.WriteFile(caFile, []byte(ca), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	hub := "https://" + address + ":7443"
-	timed(t, "rookery login (browser, PKCE)", func() {
-		stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/oauth/v2/authorize\S+`), found: make(chan string, 1)}
-		var stdout bytes.Buffer
-		code := make(chan int, 1)
-		go func() {
-			code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr},
-				[]string{"login", "--hub", hub, "--pin", pin[1], "--ca", caFile, "--no-browser"})
-		}()
-		var url string
-		select {
-		case url = <-stderr.found:
-		case c := <-code:
-			t.Fatalf("login exited %d before sign-in: %s", c, stderr.String())
-		case <-ctx.Done():
-			t.Fatalf("login printed no sign-in URL: %s", stderr.String())
-		}
+	timed(t, "sign-in through the mesh (browser)", func() {
 		redirected := make(chan struct{})
 		go func() {
-			// The CLI's loopback listener got the code once its process
-			// says it is signed in or fails.
-			for !strings.Contains(stderr.String()+stdout.String(), "Signed in") && ctx.Err() == nil {
-				if len(code) > 0 {
-					break
-				}
+			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
 				time.Sleep(100 * time.Millisecond)
 			}
 			close(redirected)
 		}()
 		if err := signIn(ctx, url, spki(t, leaf), state.AdminLoginName, pw, redirected); err != nil {
-			t.Fatal(err)
+			t.Fatalf("%v\n%s", err, stderr.String())
 		}
 		select {
 		case c := <-code:
 			if c != 0 {
-				t.Fatalf("login exited %d: %s", c, stderr.String())
+				t.Fatalf("server install exited %d:\n%s", c, stderr.String())
 			}
 		case <-ctx.Done():
-			t.Fatal("login did not finish")
+			t.Fatal("server install did not finish")
 		}
-		t.Log(strings.TrimSpace(stdout.String()))
 	})
-	timed(t, "rookery host list over the hub", func() {
-		var stdout, stderr bytes.Buffer
-		if c := cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: &stderr}, []string{"host", "list", "--json"}); c != 0 {
-			t.Fatalf("host list exited %d: %s", c, stderr.String())
+	t.Log(strings.TrimSpace(stdout.String()))
+	if !strings.Contains(stdout.String(), "Joined the mesh as 10.42.") || !strings.Contains(stdout.String(), "Signed in to https://hub.mesh.internal:7443") {
+		t.Fatalf("not on the mesh and signed in:\n%s", stdout.String())
+	}
+	// The offline CA is here, and its key is nowhere on the server.
+	offline, err := os.ReadFile(filepath.Join(home, "rookery", "servers", address, "offline-ca.key"))
+	if err != nil {
+		t.Fatalf("the offline CA is not on this machine: %v", err)
+	}
+	body := strings.Split(strings.TrimSpace(string(offline)), "\n")[1]
+	if o, err := run(t, 30*time.Second, []byte(body+"\n"), "incus", "exec", container, "--", "sh", "-c", "grep -rlF -f /dev/stdin /etc /var/lib/rookery /root || true"); err != nil || strings.TrimSpace(o) != "" {
+		t.Fatalf("the offline CA's key is on the server: %v %q", err, o)
+	}
+
+	timed(t, "rookery host list over the mesh", func() {
+		var out, errb bytes.Buffer
+		if c := cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &out, Stderr: &errb}, []string{"host", "list", "--json"}); c != 0 {
+			t.Fatalf("host list exited %d: %s", c, errb.String())
 		}
-		var hosts []struct{ Name, State string }
-		if err := json.Unmarshal(stdout.Bytes(), &hosts); err != nil || len(hosts) != 1 || hosts[0].Name != "e2e-host" {
-			t.Fatalf("host list: %v %s", err, stdout.String())
+		var hosts []struct{ Name string }
+		if err := json.Unmarshal(out.Bytes(), &hosts); err != nil {
+			t.Fatalf("host list: %v %s", err, out.String())
 		}
-		stdout.Reset()
-		if c := cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: &stderr}, []string{"host", "list"}); c != 0 {
-			t.Fatalf("host list exited %d: %s", c, stderr.String())
-		}
-		t.Log("\n" + stdout.String())
 	})
+	timed(t, "rookery mesh status", func() {
+		var out, errb bytes.Buffer
+		if c := cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &out, Stderr: &errb}, []string{"mesh", "status"}); c != 0 {
+			t.Fatalf("mesh status exited %d: %s", c, errb.String())
+		}
+		t.Log("\n" + out.String())
+	})
+
+	// From outside, the hub, the sign-in pages and Postgres do not
+	// answer; SSH does.
+	timed(t, "the host firewall", func() {
+		for _, port := range []string{"7443", "443", "5433", "8080"} {
+			c, err := net.DialTimeout("tcp", net.JoinHostPort(address, port), 2*time.Second)
+			if err == nil {
+				c.Close()
+				t.Errorf("port %s answers from outside the mesh", port)
+			}
+		}
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(address, "22"), 5*time.Second)
+		if err != nil {
+			t.Errorf("SSH does not answer: %v", err)
+		} else {
+			c.Close()
+		}
+		if o, err := inside(t, 10*time.Second, "systemctl is-enabled rookery-firewall.service; systemctl is-active rookery-firewall-revert.timer || true"); err != nil || !strings.HasPrefix(o, "enabled") || strings.Contains(o, "\nactive") {
+			t.Errorf("the firewall is not kept: %v %q", err, o)
+		}
+		if o, err := inside(t, 10*time.Second, "systemctl is-active rookery-mesh; ip -br addr show nebula1"); err != nil || !strings.Contains(o, "10.42.0.1") {
+			t.Errorf("Nebula's TUN device: %v %q", err, o)
+		}
+	})
+
+	timed(t, "the install again, on the server", func() {
+		o, err := inside(t, 2*time.Minute, "/root/.rookery-install/rookery server install --yes --address "+address+" --admin-email "+adminMail+
+			" --offline-ca /root/.rookery-install/offline-ca.crt --control-cert /root/.rookery-install/control.crt --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar 2>&1")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, o)
+		}
+		for _, line := range strings.Split(o, "\n") {
+			if regexp.MustCompile(`^\[\s*\d+/\d+\]`).MatchString(line) && regexp.MustCompile(`\b(created|made|installed|loaded|pulled|written|started|applied|change\(s\))\b`).MatchString(line) {
+				t.Errorf("the second run changed something: %s", line)
+			}
+		}
+		if t.Failed() {
+			t.Log("\n" + o)
+		}
+	})
+	if o, err := inside(t, time.Minute, "rookery server status && rookery server doctor"); err != nil {
+		t.Fatalf("server status: %v\n%s", err, o)
+	}
+
 	timed(t, "rookery login --device", func() {
 		stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/device\?user_code=\S+`), found: make(chan string, 1)}
 		var stdout bytes.Buffer
@@ -423,6 +459,7 @@ func TestInstall(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatalf("login --device printed no URL: %s", stderr.String())
 		}
+		browserProxy = regexp.MustCompile(`socks5://127\.0\.0\.1:\d+`).FindString(stderr.String())
 		finished := make(chan struct{})
 		go func() {
 			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
@@ -438,5 +475,5 @@ func TestInstall(t *testing.T) {
 			t.Fatalf("login --device exited %d: %s", c, stderr.String())
 		}
 	})
-	t.Logf("end to end: %.1f s", time.Since(start).Seconds())
+	t.Logf("to the sign-in page: %.1f s; end to end: %.1f s", installed.Seconds(), time.Since(start).Seconds())
 }

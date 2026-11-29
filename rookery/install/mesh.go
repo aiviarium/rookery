@@ -15,6 +15,7 @@ import (
 	"github.com/slackhq/nebula/cert"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/mesh/daemon"
 	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
@@ -402,4 +403,43 @@ func (i *Installer) serverMesh() *config.ServerMesh {
 		Lighthouses: []config.MeshLighthouse{{Overlay: i.a.ControlAddress().String(), Public: []string{net.JoinHostPort(n.Public, strconv.Itoa(nebcfg.Port))}}},
 		HubPort:     i.a.HubPort, OnlineCert: meshOnlineCert, OnlineKey: secretPath(meshOnlineKeyFile), OfflineCert: meshOfflineCert,
 		BlocklistFile: config.BlocklistFile, TLSCAFile: config.CAFile}
+}
+
+// StartMeshUnit runs system Nebula on a person's machine that joined
+// with `rookery mesh join --system`: the rookery-mesh unit, from this
+// binary installed as BinaryPath.
+func StartMeshUnit(ctx context.Context, sys System) error {
+	if sys == nil {
+		sys = Exec{}
+	}
+	i := &Installer{sys: sys}
+	if err := daemon.CheckTUN(); err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if fileHash(self) != fileHash(BinaryPath) {
+		b, err := os.ReadFile(self)
+		if err != nil {
+			return err
+		}
+		if err := config.WriteFile(BinaryPath, b, 0o755); err != nil {
+			return err
+		}
+	}
+	if _, err := writeIfChanged(filepath.Join(UnitDir, MeshUnit), []byte(meshUnit()), 0o644); err != nil {
+		return err
+	}
+	if _, err := i.run(ctx, "systemctl", "daemon-reload"); err != nil {
+		return err
+	}
+	if _, err := i.run(ctx, "systemctl", "enable", MeshUnit); err != nil {
+		return err
+	}
+	if _, err := i.run(ctx, "systemctl", "restart", MeshUnit); err != nil {
+		return fmt.Errorf("start %s: %w (journalctl -u %s)", MeshUnit, err, MeshUnit)
+	}
+	return nil
 }

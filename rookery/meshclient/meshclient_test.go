@@ -71,6 +71,9 @@ func TestJoinAndRenewOverTheMesh(t *testing.T) {
 	if j.Client.Hub != "https://hub.mesh.internal:7443" || j.Client.Mesh != dir || j.Issuer != "https://id.mesh.internal" {
 		t.Fatalf("joined: %+v", j)
 	}
+	if meshclient.Claimed(dir) {
+		t.Fatal("a machine that only joined is claimed")
+	}
 	if due, err := meshclient.Due(dir, time.Now()); err != nil || due {
 		t.Fatalf("a new certificate is due: %v %v", due, err)
 	}
@@ -108,6 +111,9 @@ func TestJoinAndRenewOverTheMesh(t *testing.T) {
 	fp, err := meshclient.Renew(ctx, n, dir, mn)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !meshclient.Claimed(dir) {
+		t.Fatal("the renewal did not claim the machine")
 	}
 	rec, err := o.Platform.Mesh().Certificate(ctx, fp)
 	if err != nil || rec.Principal != "user:ada" {

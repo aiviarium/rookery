@@ -40,7 +40,17 @@ const (
 	CertFile  = "host.crt"
 	KeyFile   = "host.key"
 	TLSCAFile = "tls-ca.pem"
+	// unclaimedFile marks a machine that joined and has not renewed
+	// yet: its certificate is the person's only after that renewal.
+	unclaimedFile = "unclaimed"
 )
+
+// Claimed reports whether the machine in dir renewed since it joined,
+// which claims it for the person signed in.
+func Claimed(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, unclaimedFile))
+	return errors.Is(err, os.ErrNotExist)
+}
 
 // JoinTimeout bounds getting onto the mesh with the invite and joining.
 const JoinTimeout = 90 * time.Second
@@ -71,6 +81,8 @@ type JoinOptions struct {
 	Listen string
 	// Timers, for tests, shortens Nebula's timers.
 	Timers int
+	// HostsFile, for system Nebula, is where the mesh's names go.
+	HostsFile string
 }
 
 // Join redeems an invite: it gets onto the mesh with the invite's
@@ -156,7 +168,7 @@ func Join(ctx context.Context, token, dir string, o JoinOptions) (*Joined, error
 		lhs = append(lhs, lh)
 	}
 	prof := &nebcfg.Profile{Role: "user", CA: CAFile, Cert: CertFile, Key: KeyFile, Lighthouses: lhs, Names: sval.StringMap(j["names"]),
-		MTU: tok.MTU, Firewall: nebcfg.Policy("user", tok.HubPort), Listen: o.Listen, Timers: o.Timers}
+		MTU: tok.MTU, Firewall: nebcfg.Policy("user", tok.HubPort), Listen: o.Listen, Timers: o.Timers, HostsFile: o.HostsFile}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -165,7 +177,7 @@ func Join(ctx context.Context, token, dir string, o JoinOptions) (*Joined, error
 		name string
 		b    []byte
 		mode os.FileMode
-	}{{CAFile, cas, 0o644}, {CertFile, crt["certificate"].([]byte), 0o644}, {KeyFile, kp.PrivatePEM(), 0o600}, {TLSCAFile, tlsCA, 0o644}} {
+	}{{CAFile, cas, 0o644}, {CertFile, crt["certificate"].([]byte), 0o644}, {KeyFile, kp.PrivatePEM(), 0o600}, {TLSCAFile, tlsCA, 0o644}, {unclaimedFile, nil, 0o600}} {
 		if err := config.WriteFile(filepath.Join(dir, w.name), w.b, w.mode); err != nil {
 			return nil, err
 		}
@@ -269,6 +281,9 @@ func Renew(ctx context.Context, n *node.Node, dir string, mn *meshnet.Net) (stri
 		return "", err
 	}
 	if err := os.Rename(filepath.Join(dir, CertFile+".new"), filepath.Join(dir, CertFile)); err != nil {
+		return "", err
+	}
+	if err := os.Remove(filepath.Join(dir, unclaimedFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
 	if mn != nil {

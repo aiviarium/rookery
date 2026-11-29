@@ -12,6 +12,21 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+// browserProxy, if set, is the proxy Chrome reaches the sign-in pages
+// through: the CLI's SOCKS5 proxy onto the mesh.
+var browserProxy string
+
+func browserOptions(spkiPin string) []chromedp.ExecAllocatorOption {
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.ExecPath(chromePath()),
+		chromedp.Flag("ignore-certificate-errors-spki-list", spkiPin),
+	)
+	if browserProxy != "" {
+		opts = append(opts, chromedp.ProxyServer(browserProxy))
+	}
+	return opts
+}
+
 func chromePath() string {
 	if p := os.Getenv("CHROME"); p != "" {
 		return p
@@ -24,11 +39,7 @@ func chromePath() string {
 // the CLI's loopback listener (done reports that). Chrome trusts the
 // identity provider's certificate by its SPKI pin (base64).
 func signIn(ctx context.Context, url, spkiPin, login, password string, done <-chan struct{}) error {
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(chromePath()),
-		chromedp.Flag("ignore-certificate-errors-spki-list", spkiPin),
-	)
-	actx, cancelA := chromedp.NewExecAllocator(ctx, opts...)
+	actx, cancelA := chromedp.NewExecAllocator(ctx, browserOptions(spkiPin)...)
 	defer cancelA()
 	bctx, cancel := chromedp.NewContext(actx)
 	defer cancel()
@@ -129,11 +140,7 @@ func signIn(ctx context.Context, url, spkiPin, login, password string, done <-ch
 // /device leads to): the user code, the login name, the password, then the
 // consent, until done.
 func deviceSignIn(ctx context.Context, url, userCode, spkiPin, login, password string, done <-chan struct{}) error {
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(chromePath()),
-		chromedp.Flag("ignore-certificate-errors-spki-list", spkiPin),
-	)
-	actx, cancelA := chromedp.NewExecAllocator(ctx, opts...)
+	actx, cancelA := chromedp.NewExecAllocator(ctx, browserOptions(spkiPin)...)
 	defer cancelA()
 	bctx, cancel := chromedp.NewContext(actx)
 	defer cancel()

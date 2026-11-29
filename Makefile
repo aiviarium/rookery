@@ -20,7 +20,7 @@ PG_URL   ?= postgres://rookery:rookery-test@127.0.0.1:$(PG_PORT)/postgres?sslmod
 DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
-.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e pg-up pg-down go-test
+.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -28,7 +28,7 @@ help:
 	@echo "platform-test  the platform's tests on Postgres (make pg-up first)"
 	@echo "integration    the whole binary with the platform on Postgres"
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
-	@echo "e2e            rookery server install in an Incus container, then login and host list"
+	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container: on the mesh and signed in"
 	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT))"
 
 go-check: build vet fmt-check lint test gen-check
@@ -63,6 +63,10 @@ go-test:
 
 # Its own module (chromedp needs Go 1.25), outside the workspace. Needs
 # Incus (a member of incus-admin), Docker and Chrome.
+# e2e-mesh is e2e: the one end-to-end test is the install over SSH onto
+# the mesh (phase 2a), which covers phase 1's too.
+e2e-mesh: e2e
+
 e2e:
 	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v ./
 
