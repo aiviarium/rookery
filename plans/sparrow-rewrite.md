@@ -302,21 +302,47 @@ Machines are the common case, so they are made cheap. **Proposal:** a pre-built 
 
 - **Host halves** run in the extension host on Bun, as today. The host speaks Sparrow over the pipe binding (the TypeScript package has it), and the SDK's `definePlugin` keeps its shape. Rookery publishes each plugin's facets as `rookery.p.<plugin>` and checks the plugin's grants before relaying a call to the platform for it.
 - **Client halves** become web modules in the plugin's `web.modules`, drawn with the UI kit. Rookery signs them with a namespace key per plugin, under a root key made at init (Web Profile 9.5).
-- **Other languages**: a plugin can instead be a Sparrow node of its own (`ext.<id>`), run by whatever runs it and registered by Rookery. That's the way for a provisioner written outside Rookery.
+- **Other languages**: superseded. A plugin never opens a node of its own (see the revised model below).
 
 ### Plugin model, revised after phase 8
 
-Rookery is RPC first: a plugin extends it with code that calls facets, not with config data that Rookery interprets. Config is only one client of the same RPCs, never a second path. This replaces the service plumbing that phases 3 and 5b built.
+Decided on 2026-11-29 from a review of what plugins do. Every plugin in the repository is content for machines: Ansible features, shell actions, provisioner offers. Server and client halves exist only in the test fixture. This section replaces the service plumbing of phases 3 and 5b, and wins where the phase notes below disagree.
 
-- **One node per machine.** A machine, physical or virtual, has one Sparrow node: rookeryd's `host.<id>` on a host, node rookery on the server. Plugins never open nodes. A plugin process connects to its machine node's local socket and publishes its facets there, and the node republishes them under its own name (`host.<id>.svc.<plugin>…` on a host, `rookery.p.<plugin>…` on the server) and forwards each call.
-- **The definitions are the plugin's own schema** on that session: its types, methods and annotations. The node accepts only names under the plugin's own prefix. Where a facet comes from is its name (the machine node, then the plugin) and the plugin's record.
-- **Forwarding is one Rookery package,** used by rookeryd and node rookery alike, on Sparrow's `ForwardRequest` and `Relay`. It replaces the two copies in `rookery/hostd/services.go` and `platform/plugins/relay.go`, and republishes after the node's hub link comes back.
-- **Identity stays with the machine node.** Toward the hub a plugin acts as its machine's node. The node knows which local session is which plugin, checks that plugin's grants, and lets a plugin act for a person only within a call it forwarded, through that call's context (the per-call tokens of phase 5b).
-- **Registration is RPC.** At start a plugin declares its jobs, webhooks, settings schemas and host actions by calling the platform's and the host's facets (`Jobs.declare`, `Webhooks.declare`, `Actions.declare` and so on). The platform stores them, so a webhook still enqueues a job while the plugin is down. Those calls go out through the machine node, which checks them against the plugin's grants; Rookery sets those at install from the admin's approval.
-- **The manifest keeps only what must be known before anything runs:** id, name, version, API version, entry points and the signature. `provides.services` and `contributes` go.
-- **Host actions are RPC too.** `host.<id>` gets `Actions.declare` and `Actions.remove`; a feature's Ansible role calls them through `rookery host action set`, a thin client of the same methods. `actions.json` goes. The built-in actions (status, update, reboot) stay built in.
-- **Removed:** `services.json`, `provides.services`, `contributes`, `actions.json`, and the second relay.
-- **Nothing in Sparrow changes.** Every piece above is a primitive Sparrow already has.
+**Principles.**
+
+- One Sparrow node per machine, physical or virtual. Plugins never open nodes. A facet's name shows where it comes from: the machine's node, then the plugin.
+- Code over config. A plugin has one general manifest, and everything it contributes is typed code that the compiler and `rookery plugin check` verify. No hand-written JSON beyond the manifest.
+- Setup is local. A plugin's setup calls are ordinary API calls on its own machine and never travel through the hub. Whether an API is backed by Sparrow is an implementation detail. Sparrow gets nothing for plugins.
+- Known before anything runs: who a plugin is, what it may do, and what it puts on a machine can be read without starting it.
+- Rookery sets the limit: a plugin never widens what it may do at runtime.
+- Everything a plugin creates (grants, jobs, records, webhooks) is tagged with it and removed with it on uninstall.
+
+**The package.**
+
+- `plugin.json`, the manifest, has a fixed schema shipped with the SDK as a JSON Schema: `id`, `name`, `version`, `description`, `license`, `requires` (the Rookery API range and other plugins; replaces `apiVersion`), `entry` (`definition`, and optionally `server` and `client`) and `permissions`. Features, arguments, actions, scripts, jobs and collections never go in it.
+- `permissions` are named capabilities, shown in plain words at install and enforced by Rookery: `machines:apply` (its features run as root on the hosts they're applied to), and for a server half `data`, `jobs`, `webhooks`, `secrets:read`, `hosts:view` and so on, one per platform area.
+- `plugin.ts`, the definition, exports the contributions through the SDK's typed builders: features (arguments, packages, tasks, units, offers, actions), webhooks, schedules, collections, entity types, settings and commands. Shell scripts are `sh` templates or script files, not strings in JSON. Ansible tasks stay YAML.
+- The signature covers the manifest, the definition and every file.
+
+**Install.** The review reads the manifest alone, so a person sees who the plugin is and what it may do before any of its code runs. Once they accept, Rookery evaluates `plugin.ts` in Bun with no platform access, no network and a short time limit, validates the result, also against the permissions, and stores it in Postgres with the version and source commit. From then on the stored definition is what the console shows, what the profile editor's forms come from and what an apply bundles. An upgrade replaces it; what the new version drops is retired, and a retired collection keeps its data until uninstall.
+
+**Machine content.**
+
+- Features and provisioner offers keep their meaning, written with the builders.
+- Actions travel with the apply: `Apply.apply`'s input carries the applied features' actions, rookeryd keeps them in its own state with the record of the apply and serves them as `host.<id>` `Actions.list` and `Actions.run` beside the built-in status, update and reboot. Who may run one is the host's grants; running as root needs manage.
+- rookeryd keeps as files only what it needs before it can reach anyone: `host.json`, its credential and the mesh files. `rookeryd.json` and `applied.json` become its own state.
+- Removed: host services (`rookery/hostd/services.go`, `services.json`, `Services.list`, `HostService`), which nothing used, and `actions.json`. Code on hosts gets designed when a real case arrives, behind rookeryd.
+
+**Server code.**
+
+- Server halves run in the extension host. Their setup calls (`rk.jobs.handle`, `rk.facet`, settings) are local calls over the extension host's pipe.
+- A plugin's API is the facets it builds in code. node rookery publishes them as `rookery.p.<plugin>…` through `platform/plugins/relay.go`, accepting only names under the plugin's own prefix. `provides.services` goes; a call from one plugin to another is a call to the other's facet, acting for the person.
+- Job kinds are dynamic: a server half registers each kind with its handler (`rk.jobs.handle(kind, options, fn)`), at start or later, only under its own id (`<plugin>.*`). Anyone with the right queues jobs. A job of a kind nobody handles waits, as the queue already allows, and uninstalling fails the plugin's waiting jobs.
+- Fixed webhooks and schedules are in the definition, so they exist and queue jobs while the plugin is down. Ones that depend on data, such as one webhook per repository, are added at runtime (`rk.webhooks.add`) under the same permissions.
+- The platform's APIs (entities, documents, raw SQL, storage, events, settings, users, commands) are Rookery's own and take the same path: fixed parts in the definition, use through the SDK, access by permissions.
+- The extension host's per-plugin tokens enforce the permissions on every call.
+
+**Removed from the manifest:** `provides` and all of `contributes`. **Closed gaps:** actions never reaching the host, and uninstall leaving grants behind.
 
 **As built in phase 5b**, where it differs from the above or fills it in:
 
@@ -533,6 +559,6 @@ The local install is built without the mesh. The hub (port 7443) and Zitadel (84
 
 `rookery host add` keeps today's first contact: its own SSH key, or a password or key used once to install it, with the host key recorded. Then the same binary is copied over, and `rookery host join` runs there with an invite the server made for this host. So both ways of enrolling end in the same code. The invite is valid for an hour, and a host can use it once.
 
-As built in phase 3: `rookery host add` runs `rookery host join` over SSH with the invite on standard input, and `sudo -n` when the SSH user isn't root. The agent account defaults to the SSH user when that isn't root. rookeryd checks its certificate every minute and renews at half its lifetime. Sessions live in rookeryd's memory and end when it restarts. Files act as the agent through per-thread file-system credentials, with paths resolved beneath the roots. A service on the host connects to rookeryd's socket and publishes `svc.<plugin>-<name>`, declared in `services.json`; rookeryd republishes it as `host.<id>.svc.<plugin>-<name>`. `apply` answered `host.no_apply` until phase 4, which replaced it with `Apply.apply`.
+As built in phase 3: `rookery host add` runs `rookery host join` over SSH with the invite on standard input, and `sudo -n` when the SSH user isn't root. The agent account defaults to the SSH user when that isn't root. rookeryd checks its certificate every minute and renews at half its lifetime. Sessions live in rookeryd's memory and end when it restarts. Files act as the agent through per-thread file-system credentials, with paths resolved beneath the roots. A service on the host connects to rookeryd's socket and publishes `svc.<plugin>-<name>`, declared in `services.json`; rookeryd republishes it as `host.<id>.svc.<plugin>-<name>`; the revised plugin model in section 8 removes host services. `apply` answered `host.no_apply` until phase 4, which replaced it with `Apply.apply`.
 
 A machine Rookery can't reach over SSH, such as one behind NAT or a laptop, enrols from its own shell with `curl … | sh -s -- host INVITE`. It only needs outbound UDP to the lighthouse.
