@@ -1,5 +1,5 @@
 name: CI
-# Rookery's CI (plans/sparrow-rewrite.md, section 4): each job is one make
+# Rookery's CI (plans/sparrow-rewrite.md, section 17): each job is one make
 # target, chosen by the paths a change touches. The first job is
 # build, vet, lint and the unit tests; the others wait for it, so a change
 # that fails there costs nothing more. Go's build and test caches are kept
@@ -281,7 +281,7 @@ jobs:
         run: bunx playwright-core install --with-deps --only-shell chromium
       - run: make web-e2e
 
-  # Real machines (plan section 4): the engine fakes' contract against
+  # Real machines (plan section 17): the engine fakes' contract against
   # Incus and Docker on the runner, and an e2e. A pull request that touches
   # provisioning runs the machines alone (make e2e-machines): a node in an
   # Incus container, joined to a server in the test's process, makes an

@@ -1,6 +1,5 @@
-// Package zitadel sets Zitadel v4 up for Rookery through its APIs, ported
-// from spike 6: every step reads first and changes only what is missing
-// or different, so a second run changes nothing. It signs in as the setup
+// Package zitadel sets Zitadel v4 up for Rookery through its APIs: every
+// step reads first and changes only what is missing or different, so a second run changes nothing. It signs in as the setup
 // service account Zitadel's first instance makes (a machine key, JWT
 // bearer grant).
 //
