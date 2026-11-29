@@ -1,0 +1,470 @@
+package hostd
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/rookery/provision"
+)
+
+// An apply unpacks the bundle Rookery streams into the state directory,
+// writes host.json beside its vars.json with where things go on this
+// host, and runs ansible-playbook -c local on it. Only one runs at a
+// time. What the role records (applied.json, in the identity's folder)
+// is the host's type, features and offers from then on; the last apply,
+// failed or not, is in the state directory.
+
+// lastApply is the state directory's record of the last apply.
+type lastApply struct {
+	Revision uint64    `json:"revision"`
+	SHA256   string    `json:"sha256"`
+	At       time.Time `json:"at"`
+	OK       bool      `json:"ok"`
+}
+
+// applyState is what rookeryd knows of applies.
+type applyState struct {
+	run     sync.Mutex // held while an apply runs
+	mu      sync.Mutex
+	applied *provision.Applied
+	last    *lastApply
+	offered []string // the provisioner facets published
+}
+
+func (d *Daemon) appliedFile() string {
+	return filepath.Join(filepath.Dir(d.layout.Identity), "applied.json")
+}
+
+func (d *Daemon) lastApplyFile() string { return filepath.Join(d.layout.State, "apply", "last.json") }
+
+// loadApplied reads what earlier applies left.
+func (d *Daemon) loadApplied() {
+	a, err := provision.ReadApplied(d.appliedFile())
+	if err != nil {
+		d.log.Warn("the record of the last apply cannot be read", "err", err)
+	}
+	var last *lastApply
+	if b, err := os.ReadFile(d.lastApplyFile()); err == nil {
+		var l lastApply
+		if json.Unmarshal(b, &l) == nil {
+			last = &l
+		}
+	}
+	d.apl.mu.Lock()
+	d.apl.applied, d.apl.last = a, last
+	d.apl.mu.Unlock()
+}
+
+// hostType is the type and features the host was applied as, or those it
+// enrolled with before its first apply.
+func (d *Daemon) hostType() (string, []string) {
+	d.apl.mu.Lock()
+	a := d.apl.applied
+	d.apl.mu.Unlock()
+	if a != nil && a.Type != "" {
+		return a.Type, append([]string{}, a.Features...)
+	}
+	typ := d.id.Type
+	if typ == "" {
+		typ = provision.TypeManaged
+	}
+	return typ, append([]string{}, d.id.Features...)
+}
+
+func (d *Daemon) lastApplied() value.Struct {
+	d.apl.mu.Lock()
+	l := d.apl.last
+	d.apl.mu.Unlock()
+	if l == nil {
+		return nil
+	}
+	sum, _ := hex.DecodeString(l.SHA256)
+	return d.t.MustStruct("Applied", map[string]any{"revision": l.Revision, "sha256": sum, "at": l.At, "ok": l.OK})
+}
+
+func (d *Daemon) ansible() provision.Ansible {
+	if d.o.Ansible != nil {
+		return d.o.Ansible
+	}
+	return provision.Playbook{}
+}
+
+func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+	f, err := d.input(call, "ApplyRequest")
+	if err != nil {
+		return nil, err
+	}
+	tok, ok := f["bundle"].(value.Token)
+	if !ok {
+		return nil, fmt.Errorf("%w: the bundle is a byte stream", errInvalid)
+	}
+	sum, _ := f["sha256"].([]byte)
+	if len(sum) != 32 {
+		return nil, fmt.Errorf("%w: sha256 is the bundle's 32-byte SHA-256", errInvalid)
+	}
+	rev := sval.Uint(f, "revision")
+	check, _ := f["check"].(bool)
+	var tags []string
+	for _, t := range sval.List(f, "tags") {
+		if s, ok := t.(string); ok && s != "" {
+			tags = append(tags, s)
+		}
+	}
+	if !d.apl.run.TryLock() {
+		return nil, fmt.Errorf("%w: an apply is running on this host; wait for it to end", errAborted)
+	}
+	defer d.apl.run.Unlock()
+
+	ev := &applyEvents{d: d, call: call}
+	dir := filepath.Join(d.layout.State, "apply", fmt.Sprintf("run-%d", time.Now().UnixNano()))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	err = provision.Unpack(call.Reader(uint64(tok)), sum, func(name string, mode int64, r io.Reader) error {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			return err
+		}
+		w, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_EXCL, os.FileMode(mode&0o755|0o600))
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(w, r); err != nil {
+			w.Close()
+			return err
+		}
+		return w.Close()
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &session.Error{Code: status.DataLoss, Message: err.Error()}
+	}
+	etc := filepath.Dir(d.layout.Identity)
+	host := map[string]any{"rookery_etc": etc, "rookery_applied_file": d.appliedFile(), "rookery_bundle_sha256": hex.EncodeToString(sum),
+		"rookery_start_services": d.systemd(), "rookery_single": d.layout.Single}
+	if d.layout.Single {
+		host["rookery_home"] = d.layout.Home
+	}
+	hb, _ := json.MarshalIndent(host, "", "  ")
+	if err := os.WriteFile(filepath.Join(dir, provision.HostVarsFile), hb, 0o600); err != nil {
+		return nil, err
+	}
+	a := d.ansible()
+	if err := d.ensureAnsible(ctx, a, ev); err != nil {
+		return nil, err
+	}
+	what := "applying"
+	if check {
+		what = "checking"
+	}
+	d.log.Info("an apply starts", "revision", rev, "check", check, "by", c.Principal)
+	ev.log("info", fmt.Sprintf("rookeryd on %s is %s revision %d", hostname(), what, rev), nil)
+	out := &lineWriter{line: func(s string) { ev.log("info", s, nil) }}
+	var end provision.Event
+	exit, runErr := a.Run(ctx, provision.Invocation{Dir: dir, Check: check, Tags: tags}, out, func(e provision.Event) {
+		if e.End {
+			end = e
+			return
+		}
+		ev.task(e)
+	})
+	out.Flush()
+	if runErr != nil && ctx.Err() != nil {
+		d.recordApply(rev, sum, false, check)
+		return nil, ctx.Err()
+	}
+	res := map[string]any{"ok": runErr == nil && exit == 0 && (end.OK || !end.End), "revision": rev,
+		"changed": end.Changed, "failed": end.Failed, "skipped": end.Skipped}
+	if !end.End {
+		res["changed"], res["failed"], res["skipped"] = ev.changed, ev.failed, ev.skipped
+	}
+	if msg := applyFailure(exit, runErr, ev.lastFailed); msg != "" {
+		res["ok"] = false
+		res["failure"] = d.t.MustStruct("Failure", map[string]any{"status": uint64(2), "message": msg})
+	}
+	ok = res["ok"].(bool)
+	d.recordApply(rev, sum, ok, check)
+	if ok && !check {
+		d.loadApplied()
+		d.publishOffers(ctx)
+	}
+	d.log.Info("an apply ended", "revision", rev, "ok", ok, "exit", exit)
+	return nil, ev.send(ctx, "result", d.t.MustStruct("ApplyResult", res))
+}
+
+func applyFailure(exit int, err error, task string) string {
+	switch {
+	case err != nil:
+		return "ansible-playbook did not run: " + err.Error()
+	case exit == 0:
+		return ""
+	case exit == 2 && task != "":
+		return "the task " + task + " failed"
+	case exit == 2:
+		return "a task failed"
+	case exit == 4:
+		return "ansible-playbook could not reach localhost"
+	}
+	return fmt.Sprintf("ansible-playbook exited with %d before the play ran; its log says why", exit)
+}
+
+// ensureAnsible installs ansible-core when the host has none, which only
+// a host's own rookeryd (running as root) can.
+func (d *Daemon) ensureAnsible(ctx context.Context, a provision.Ansible, ev *applyEvents) error {
+	p, ok := a.(provision.Playbook)
+	if !ok {
+		return nil
+	}
+	if _, err := p.Find(); err == nil {
+		return nil
+	}
+	if d.layout.Single || os.Geteuid() != 0 {
+		return d.precondition("host.no_ansible", "ansible-playbook is not installed on this host", "install ansible-core (apt install ansible-core) and apply again")
+	}
+	ev.log("info", "installing ansible-core, which applies run with", nil)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	out := &lineWriter{line: func(s string) { ev.log("debug", s, nil) }}
+	for _, args := range [][]string{{"update", "-q"}, {"install", "-y", "-q", "--no-install-recommends", "ansible-core"}} {
+		cmd := exec.CommandContext(ctx, "apt-get", args...)
+		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+		cmd.Stdout, cmd.Stderr = out, out
+		if err := cmd.Run(); err != nil {
+			out.Flush()
+			return d.precondition("host.no_ansible", "apt-get "+strings.Join(args, " ")+": "+err.Error(), "install ansible-core by hand and apply again")
+		}
+	}
+	out.Flush()
+	if _, err := p.Find(); err != nil {
+		return d.precondition("host.no_ansible", err.Error(), "install ansible-core by hand and apply again")
+	}
+	return nil
+}
+
+func (d *Daemon) recordApply(rev uint64, sum []byte, ok, check bool) {
+	if check {
+		return
+	}
+	l := &lastApply{Revision: rev, SHA256: hex.EncodeToString(sum), At: time.Now().UTC().Truncate(time.Millisecond), OK: ok}
+	d.apl.mu.Lock()
+	d.apl.last = l
+	d.apl.mu.Unlock()
+	b, _ := json.MarshalIndent(l, "", "  ")
+	_ = os.MkdirAll(filepath.Dir(d.lastApplyFile()), 0o700)
+	if err := writeAtomic(d.lastApplyFile(), b, 0o600); err != nil {
+		d.log.Warn("the record of the apply cannot be written", "err", err)
+	}
+}
+
+// applyEvents sends an apply's events in order.
+type applyEvents struct {
+	d    *Daemon
+	call *session.ServerCall
+
+	mu                       sync.Mutex
+	seq                      uint64
+	changed, failed, skipped uint64
+	lastFailed               string
+	err                      error
+}
+
+func (e *applyEvents) send(ctx context.Context, variant string, v any) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.err != nil {
+		return e.err
+	}
+	e.err = e.call.Send(ctx, e.d.t.MustUnion("ApplyEvent", variant, v))
+	return e.err
+}
+
+func (e *applyEvents) log(level, text string, fields map[string]any) {
+	e.mu.Lock()
+	e.seq++
+	seq := e.seq
+	e.mu.Unlock()
+	item := map[string]any{"seq": seq, "at": time.Now().UTC(), "level": e.d.t.Enum("LogLevel." + level), "text": text}
+	if fields != nil {
+		item["fields"] = fields
+	}
+	_ = e.send(context.Background(), "log", e.d.t.MustStruct("LogItem", item))
+}
+
+func (e *applyEvents) task(ev provision.Event) {
+	e.mu.Lock()
+	switch ev.Status {
+	case "changed":
+		e.changed++
+	case "failed":
+		e.failed++
+		e.lastFailed = ev.Task
+	case "skipped":
+		e.skipped++
+	}
+	e.mu.Unlock()
+	_ = e.send(context.Background(), "task", e.d.t.MustStruct("TaskEvent", map[string]any{"play": ev.Play, "task": ev.Task,
+		"status": e.d.t.Enum("TaskStatus." + ev.Status), "durationMs": ev.Ms}))
+}
+
+// lineWriter turns output into lines.
+type lineWriter struct {
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	line func(string)
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf.Write(p)
+	for {
+		i := bytes.IndexByte(w.buf.Bytes(), '\n')
+		if i < 0 {
+			if w.buf.Len() > 16<<10 {
+				w.emit(w.buf.Len())
+			}
+			return len(p), nil
+		}
+		w.emit(i + 1)
+	}
+}
+
+func (w *lineWriter) emit(n int) {
+	s := strings.TrimRight(string(w.buf.Next(n)), "\r\n")
+	if strings.TrimSpace(s) != "" {
+		w.line(s)
+	}
+}
+
+// Flush sends what is left.
+func (w *lineWriter) Flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.buf.Len() > 0 {
+		w.emit(w.buf.Len())
+	}
+}
+
+// ---- Provisioners a node offers
+
+// ProvisionerFacet is the facet of a provisioner type a node offers:
+// host.<id>.prov.<plugin>-<type>.
+func ProvisionerFacet(node, typ string) string {
+	return node + ".prov." + strings.ReplaceAll(typ, "/", "-")
+}
+
+// offerFacets are the provisioner facets the applied features offer, by
+// name, each with the type it implements.
+func (d *Daemon) offerFacets() map[string]string {
+	d.apl.mu.Lock()
+	a := d.apl.applied
+	d.apl.mu.Unlock()
+	out := map[string]string{}
+	if a == nil || a.Type != provision.TypeNode {
+		return out
+	}
+	for _, o := range a.Offers {
+		plugin, _, _ := strings.Cut(o.Feature, "/")
+		for _, p := range o.Provisioners {
+			typ := p
+			if !strings.Contains(p, "/") {
+				typ = plugin + "/" + p
+			}
+			out[ProvisionerFacet(d.Node(), typ)] = typ
+		}
+	}
+	return out
+}
+
+// publishOffers makes the node's provisioner facets match what it was
+// applied with. Each answers describe; the engines behind them come later.
+func (d *Daemon) publishOffers(ctx context.Context) {
+	d.mu.Lock()
+	hub := d.hub
+	d.mu.Unlock()
+	if hub == nil {
+		return
+	}
+	want := d.offerFacets()
+	d.apl.mu.Lock()
+	had := d.apl.offered
+	d.apl.mu.Unlock()
+	for _, name := range had {
+		if _, keep := want[name]; !keep {
+			_ = hub.Remove(ctx, name)
+			d.log.Info("a provisioner is withdrawn", "facet", name)
+		}
+	}
+	have := map[string]bool{}
+	for _, n := range had {
+		have[n] = true
+	}
+	names := make([]string, 0, len(want))
+	for name, typ := range want {
+		names = append(names, name)
+		if have[name] {
+			continue
+		}
+		f, err := d.provisionerFacet(name, typ)
+		if err == nil {
+			_, err = hub.Add(ctx, f)
+		}
+		if err != nil {
+			d.log.Warn("a provisioner cannot be published", "facet", name, "err", err)
+			continue
+		}
+		d.log.Info("a provisioner is offered", "facet", name)
+	}
+	sort.Strings(names)
+	d.apl.mu.Lock()
+	d.apl.offered = names
+	d.apl.mu.Unlock()
+}
+
+// provisionerFacet is a node's facet for one provisioner type. Only
+// describe answers so far: the engines are another phase's.
+func (d *Daemon) provisionerFacet(name, typ string) (*node.Facet, error) {
+	t := sval.New(conform.Facet(interfaces.Provisioner, name))
+	label, desc := typ, ""
+	if p, err := provision.Builtin(); err == nil {
+		plugin, id, _ := strings.Cut(typ, "/")
+		if pl := p[plugin]; pl != nil {
+			for _, pr := range pl.Provisioners {
+				if pr.ID == id {
+					label, desc = pr.Label, pr.Description
+				}
+			}
+		}
+	}
+	describe := session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+		f := map[string]any{"type": typ, "label": label, "version": d.o.Version, "settings": []any{}, "secrets": []any{},
+			"kinds": []any{}, "actions": []any{}, "collections": []any{}}
+		if desc != "" {
+			f["description"] = desc
+		}
+		return t.Struct("ProvisionerDescription", f)
+	})
+	return conform.Bind(interfaces.Provisioner, name, map[string]session.Handler{"Provisioner.describe": describe})
+}

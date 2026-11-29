@@ -24,6 +24,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
+	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // Timeouts of the hub link.
@@ -52,6 +53,8 @@ type Options struct {
 	// a minute).
 	RenewEvery time.Duration
 	Now        func() time.Time
+	// Ansible, if set, replaces ansible-playbook (tests).
+	Ansible provision.Ansible
 }
 
 // Daemon is a running rookeryd.
@@ -73,6 +76,7 @@ type Daemon struct {
 	services *services
 	mesh     *meshState
 	cpu      cpuSample
+	apl      applyState
 }
 
 // New makes a daemon from its layout; Run starts it.
@@ -117,6 +121,7 @@ func New(o Options) (*Daemon, error) {
 	}
 	d.services = newServices(d)
 	d.mesh = newMeshState(d)
+	d.loadApplied()
 	return d, nil
 }
 
@@ -173,6 +178,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Lock()
 	d.hub = hub
 	d.mu.Unlock()
+	d.publishOffers(ctx)
 	if d.layout.Socket != "" {
 		ln, err := d.listenLocal()
 		if err != nil {

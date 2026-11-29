@@ -44,12 +44,9 @@ func (d *Daemon) status(ctx context.Context, call *session.ServerCall, c *caller
 	if err != nil {
 		return nil, err
 	}
-	typ := d.id.Type
-	if typ == "" {
-		typ = "managed"
-	}
+	typ, fs := d.hostType()
 	features := []any{}
-	for _, f := range d.id.Features {
+	for _, f := range fs {
 		features = append(features, f)
 	}
 	roots := []any{}
@@ -60,6 +57,9 @@ func (d *Daemon) status(ctx context.Context, call *session.ServerCall, c *caller
 	}
 	f := map[string]any{"id": id, "hostname": hostname(), "version": d.o.Version, "os": d.osInfo(), "bootedAt": bootedAt(),
 		"type": d.t.Enum("HostType." + typ), "features": features, "roots": roots, "sessions": uint64(d.sessions.running())}
+	if a := d.lastApplied(); a != nil {
+		f["applied"] = a
+	}
 	return d.t.MustStruct("HostStatus", f), nil
 }
 
@@ -755,10 +755,4 @@ func (d *Daemon) followLogs(ctx context.Context, call *session.ServerCall, c *ca
 		}
 	}
 	return nil, ctx.Err()
-}
-
-// ---- Apply
-
-func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-	return nil, d.precondition("host.no_apply", "this rookeryd does not apply profiles yet", "applying comes with node and workstation hosts")
 }

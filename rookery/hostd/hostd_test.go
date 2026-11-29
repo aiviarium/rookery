@@ -37,6 +37,12 @@ type host struct {
 
 func start(t *testing.T, settings map[string]any) *host {
 	t.Helper()
+	return startWith(t, settings, nil)
+}
+
+// startWith starts a host whose options mod changes.
+func startWith(t *testing.T, settings map[string]any, mod func(*hostd.Options)) *host {
+	t.Helper()
 	t.Parallel()
 	e := testenv.New(t)
 	o := e.ServeOptions()
@@ -67,7 +73,11 @@ func start(t *testing.T, settings map[string]any) *host {
 	}
 	writeJSON(t, l.Settings, settings)
 	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "web-1", Type: "managed"}
-	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: e.Log, Identity: id, Credential: link.Credential, Dial: e.Dial})
+	ho := hostd.Options{Layout: l, Version: "test", Log: e.Log, Identity: id, Credential: link.Credential, Dial: e.Dial}
+	if mod != nil {
+		mod(&ho)
+	}
+	d, err := hostd.New(ho)
 	if err != nil {
 		t.Fatal(err)
 	}
