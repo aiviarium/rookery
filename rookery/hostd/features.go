@@ -220,11 +220,11 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 			cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			h := p.Check(cctx)
 			cancel()
-			// An engine that answers is offered, even degraded or set up
-			// for less than the type needs here: a provisioner registered
-			// with other settings (another socket) may still use it.
-			if h.State == machine.Unreachable {
-				d.log.Warn("a provisioner is not offered: its engine does not answer", "type", typ, "message", h.Message)
+			// Only an engine that can make the type is offered: an Incus
+			// without QEMU offers no VMs (incus/vm can name another
+			// Incus with ROOKERY_INCUS_VM_SOCKET).
+			if h.State != machine.Ready {
+				d.log.Warn("a provisioner is not offered: its engine is not ready", "type", typ, "state", h.State, "message", h.Message)
 				continue
 			}
 			pf, err := machine.Facet(name, p, machine.NodeOnly(func() *node.Node {
