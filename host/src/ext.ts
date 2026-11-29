@@ -1,14 +1,14 @@
 // The extension host's main thread: one Sparrow session with rookery serve, on the pipe binding. Go
 // started this process, so Go is the server and the host the client (core 4.7). The host publishes
-// rookery.ext, the facets of every active plugin and those of the built-ins; each plugin's host half
-// runs in a worker of its own, which reaches the session only through this thread.
+// rookery.ext, the facets of every active plugin and those of the built-ins; each plugin's server
+// half runs in a worker of its own, which reaches the session only through this thread.
 //
 // Who a call acts for: Go gives each plugin a token when it activates it, and a fresh token with
 // every call it relays to the plugin or job it runs. The tokens stay on this thread; a worker names
-// an invocation by its local call id, and this thread stamps the matching token on what the worker
+// a relayed call by its local call id, and this thread stamps the matching token on what the worker
 // calls. Go reads the plugin and the person from the token alone, so a worker cannot speak for
-// another plugin or another person through the API. Workers share this process, so they are not a
-// sandbox against a plugin that means harm: they keep a plugin's mistakes from reaching others.
+// another plugin or another person. Workers share this process, so they are not a sandbox against a
+// plugin that means harm: they keep a plugin's mistakes from reaching others.
 import { Worker } from "node:worker_threads"
 import {
   type CallContext,
@@ -18,15 +18,28 @@ import {
   Router,
   Session,
   SparrowError,
+  schema,
 } from "@aiviarium/sparrow"
-import { RookeryError } from "@rookery/sdk/errors"
-import type { ErrorBody } from "@rookery/sdk/generated"
-import type { Invoke, CallContext as InvokeContext, Registration } from "@rookery/sdk/runtime/host"
-import { fromValue, toValue } from "@rookery/sdk/value"
-import { bridge, fromSparrow, toSparrow } from "./bridge"
+import { ERROR_DETAIL_TYPE, type ErrorBody, RookeryError } from "@rookery/sdk/errors"
+import { descriptors, type ext } from "@rookery/sdk/generated"
 import type { Builtin, BuiltinLink } from "./builtins"
-import type { FromWorker, ToWorker, TransformData, TransformMessage, WorkerData } from "./protocol"
-import { EXT, EXTHOST, extFacet, PRINCIPAL, pluginFacetName, pluginFacets, TOKEN } from "./schema"
+import { bodyOf, errorOf } from "./port"
+import type { FromWorker, LogLevel, ToWorker, TransformData, WorkerCall, WorkerData } from "./protocol"
+
+/** The metadata key of the token Go issued: it names the plugin, and the person a call serves. */
+export const TOKEN = "rookery.token"
+/** The metadata key of the person a relayed call serves, user:<sub>. */
+export const PRINCIPAL = "rookery.principal"
+export const EXT = "rookery.ext"
+export const EXTHOST = "rookery.exthost"
+
+/** What a worker may call of rookery.exthost; the rest are the host's own. */
+const WORKER_EXTHOST = new Set([
+  "ExtHost.handle",
+  "ExtHost.unhandle",
+  "ExtHost.jobProgress",
+  "ExtHost.jobLog",
+])
 
 /** A module beside this one: its source when the host runs from source, its bundle in `dist/`. */
 function sibling(name: string): URL {
@@ -34,8 +47,24 @@ function sibling(name: string): URL {
 }
 
 const DEACTIVATE_GRACE_MS = 3000
-/** How long a relayed call may run when the caller sent no deadline. */
-const DEFAULT_DEADLINE_MS = 300_000
+
+/** rookery.ext as conform.Facet makes it, with the facet ID id. */
+export function extFacet(id: number): Facet {
+  const b64 = descriptors[EXT].facet!
+  const f = schema.decodeFacet(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))
+  return { ...f, id }
+}
+
+/** A RookeryError, or anything thrown, as the SparrowError a handler throws. */
+export function toSparrow(e: unknown): SparrowError {
+  if (e instanceof SparrowError) return e
+  const r = RookeryError.from(e)
+  return new SparrowError(
+    r.code,
+    r.message,
+    r.detail ? { type: ERROR_DETAIL_TYPE, value: r.detail } : undefined,
+  )
+}
 
 interface Waiting {
   resolve: (v: unknown) => void
@@ -44,16 +73,16 @@ interface Waiting {
 
 interface Slot {
   plugin: string
-  version: string
   worker: Worker
   token: string
   waiting: Map<number, Waiting>
-  registrations: Registration[]
   facets: Facet[]
-  /** Tokens of the invocations running, by local call id. */
-  invocations: Map<string, string>
-  /** The relayed calls of streaming methods, by local call id. */
+  /** Tokens of the relayed calls and jobs running, by local call id. */
+  tokens: Map<string, string>
+  /** The relayed calls whose output streams, by local call id. */
   streams: Map<string, CallContext>
+  /** The worker's own calls, by its id, to end them. */
+  calls: Map<number, AbortController>
   stopping: boolean
 }
 
@@ -91,14 +120,14 @@ export class Ext {
   /** Connects to rookery serve on conn and serves until the session ends. */
   async connect(conn: Conn): Promise<Session> {
     const router = new Router()
-    router.handle(EXT, "activate", (input) => this.activate(input))
+    router.handle(EXT, "activate", (input: ext.Activate) => this.activate(input))
     router.handle(EXT, "deactivate", async (plugin: string) => {
       await this.stop(plugin, true)
       return null
     })
-    router.handle(EXT, "job", (input, ctx) => this.job(input, ctx))
-    router.handle(EXT, "transform", (input) => this.transform(input))
-    router.handle(EXT, "status", () =>
+    router.handle(EXT, "job", (input: ext.JobCall, ctx) => this.job(input, ctx))
+    router.handle(EXT, "transform", (input: ext.Transform) => this.transform(input))
+    router.handle(EXT, "status", (): ext.PluginState[] =>
       [...this.slots.values()].map((s) => ({ plugin: s.plugin, facets: s.facets.map((f) => f.name) })),
     )
     const link: BuiltinLink = {
@@ -145,15 +174,13 @@ export class Ext {
     }
   }
 
-  private logTo(plugin: string, level: string, message: string) {
-    if (!this.session?.isOpen) {
-      this.log(`[${plugin || "host"}] ${level}: ${message}`)
-      return
-    }
+  private logTo(plugin: string, level: LogLevel, message: string) {
+    const fallback = () => this.log(`[${plugin || "host"}] ${level}: ${message}`)
+    if (!this.session?.isOpen) return fallback()
     try {
-      this.session.notify(EXTHOST, "log", { plugin, level, message })
+      this.session.notify(EXTHOST, "ExtHost.log", { plugin, level, message })
     } catch {
-      this.log(`[${plugin || "host"}] ${level}: ${message}`)
+      fallback()
     }
   }
 
@@ -171,7 +198,19 @@ export class Ext {
     })
   }
 
-  async activate(input: { plugin: string; dir: string; manifest: string; token: string }) {
+  /** The facets a worker declared, with their IDs; each must be the plugin's. */
+  private facetsOf(slot: Slot, declared: Facet[]): Facet[] {
+    const main = `rookery.p.${slot.plugin}`
+    return declared.map((f) => {
+      if (f.name !== main && !f.name.startsWith(`${main}.`))
+        throw new RookeryError("invalid_argument", `${slot.plugin} may not publish facet ${f.name}`)
+      const out = { ...f, id: this.facetId(f.name) }
+      schema.validateFacet(out)
+      return out
+    })
+  }
+
+  async activate(input: ext.Activate): Promise<ext.Activated> {
     const manifest = JSON.parse(input.manifest)
     if (this.slots.has(input.plugin)) await this.stop(input.plugin, false)
     if (!manifest?.host) return { facets: [] }
@@ -180,14 +219,13 @@ export class Ext {
     })
     const slot: Slot = {
       plugin: input.plugin,
-      version: String(manifest.version ?? "0.0.0"),
       worker,
       token: input.token,
       waiting: new Map(),
-      registrations: [],
       facets: [],
-      invocations: new Map(),
+      tokens: new Map(),
       streams: new Map(),
+      calls: new Map(),
       stopping: false,
     }
     this.slots.set(input.plugin, slot)
@@ -195,12 +233,11 @@ export class Ext {
     worker.on("error", (e: Error) => this.logTo(slot.plugin, "error", `${e?.stack ?? e}`))
     worker.on("exit", (code) => this.exited(slot, code))
     try {
-      slot.registrations = await this.request(slot, (id) => ({ type: "activate", id }))
+      slot.facets = this.facetsOf(slot, await this.request(slot, (id) => ({ type: "activate", id })))
     } catch (e) {
       await this.stop(input.plugin, false)
       throw toSparrow(e)
     }
-    slot.facets = pluginFacets(slot.plugin, slot.version, slot.registrations, this.facetId)
     await this.publish()
     return { facets: slot.facets.map((f) => f.name) }
   }
@@ -217,7 +254,7 @@ export class Ext {
       ])
     }
     this.slots.delete(plugin)
-    this.fail(slot, new RookeryError("UNAVAILABLE", `the host half of ${plugin} was stopped`))
+    this.fail(slot, new RookeryError("unavailable", `the server half of ${plugin} was stopped`))
     await slot.worker.terminate()
     await this.publish().catch(() => {})
   }
@@ -225,24 +262,21 @@ export class Ext {
   private fail(slot: Slot, e: RookeryError) {
     for (const w of slot.waiting.values()) w.reject(e)
     slot.waiting.clear()
+    for (const ac of slot.calls.values()) ac.abort()
+    slot.calls.clear()
   }
 
   private exited(slot: Slot, code: number) {
     if (slot.stopping || this.slots.get(slot.plugin) !== slot) return
     this.slots.delete(slot.plugin)
     const message = `the worker of ${slot.plugin} ended (code ${code})`
-    this.fail(slot, new RookeryError("UNAVAILABLE", message))
+    this.fail(slot, new RookeryError("unavailable", message))
     this.publish().catch(() => {})
     if (this.session?.isOpen) {
       try {
-        this.session.notify(EXTHOST, "exited", { plugin: slot.plugin, message })
+        this.session.notify(EXTHOST, "ExtHost.exited", { plugin: slot.plugin, message })
       } catch {}
     }
-  }
-
-  private registrationsChanged(slot: Slot) {
-    slot.facets = pluginFacets(slot.plugin, slot.version, slot.registrations, this.facetId)
-    this.publish().catch((e) => this.logTo(slot.plugin, "error", `cannot publish its facets: ${e}`))
   }
 
   private fromWorker(slot: Slot, m: FromWorker) {
@@ -250,194 +284,153 @@ export class Ext {
       const w = slot.waiting.get(id)
       if (!w) return
       slot.waiting.delete(id)
-      if (error) w.reject(new RookeryError(error.code, error.message, error.details))
+      if (error) w.reject(errorOf(error))
       else w.resolve(value)
     }
     switch (m.type) {
       case "activated":
-        return settle(m.id, undefined, m.registrations)
-      case "failed":
-        return settle(m.id, m.error, undefined)
-      case "invoked":
+        return settle(m.id, undefined, m.facets)
+      case "done":
         return settle(m.id, m.error, m.result ?? null)
-      case "deactivated":
-        return settle(m.id, undefined, null)
       case "call":
-        this.callFor(slot, m.method, m.params).then(
-          (result) => this.send(slot, { type: "result", id: m.id, result: result ?? null }),
-          (e) => this.send(slot, { type: "result", id: m.id, error: RookeryError.from(e).toBody() }),
-        )
+        return this.callFor(slot, m)
+      case "close":
+        slot.calls.get(m.id)?.abort()
         return
-      case "registered":
-        slot.registrations = [
-          ...slot.registrations.filter(
-            (r) => !(r.kind === m.registration.kind && r.key === m.registration.key),
-          ),
-          m.registration,
-        ]
-        return this.registrationsChanged(slot)
-      case "unregistered":
-        slot.registrations = slot.registrations.filter((r) => !(r.kind === m.kind && r.key === m.key))
-        return this.registrationsChanged(slot)
+      case "facets":
+        try {
+          slot.facets = this.facetsOf(slot, m.facets)
+        } catch (e) {
+          this.logTo(slot.plugin, "error", `cannot publish its facets: ${RookeryError.from(e).message}`)
+          return
+        }
+        this.publish().catch((e) => this.logTo(slot.plugin, "error", `cannot publish its facets: ${e}`))
+        return
       case "log":
         return this.logTo(slot.plugin, m.level, m.message)
     }
   }
 
-  /** What a worker calls, with the token of the plugin or of the invocation it names. */
-  private async callFor(slot: Slot, method: string, params: Record<string, any>): Promise<unknown> {
-    const tokenOf = (callId: unknown) => {
-      const t = typeof callId === "string" ? slot.invocations.get(callId) : undefined
-      if (!t) throw new RookeryError("NOT_FOUND", `${slot.plugin} has no running call ${String(callId)}`)
-      return t
+  /** A call a worker makes, with the token of the plugin or of the relayed call it names. */
+  private async callFor(slot: Slot, m: WorkerCall) {
+    const answer = (result: unknown) => this.send(slot, { type: "result", id: m.id, result: result ?? null })
+    const refuse = (e: unknown) => this.send(slot, { type: "result", id: m.id, error: bodyOf(e) })
+    if (m.op === "emit") {
+      const ctx = slot.streams.get(m.callId)
+      if (!ctx)
+        return refuse(new RookeryError("not_found", `${slot.plugin} has no running stream ${m.callId}`))
+      return ctx.send(m.item).then(answer, refuse)
     }
-    switch (method) {
-      case "host.data":
-        return bridge(this.session, slot.plugin, tokenOf(params.callId), params.method, params.params ?? {})
-      case "host.stream.item": {
-        const ctx = slot.streams.get(params.callId)
-        if (!ctx) throw new RookeryError("NOT_FOUND", `${slot.plugin} has no running stream ${params.callId}`)
-        await ctx.send(toValue(params.item))
-        return {}
-      }
-      case "host.job.progress": {
-        const p = params.progress ?? {}
-        await this.session.call(EXTHOST, "jobProgress", {
-          token: tokenOf(params.callId),
-          done: Math.max(0, Math.floor(Number(p.done ?? 0))),
-          ...(p.total !== undefined ? { total: Math.max(0, Math.floor(Number(p.total))) } : {}),
-          ...(p.message ? { note: String(p.message) } : {}),
-        })
-        return {}
-      }
-      case "host.job.log":
-        await this.session.call(EXTHOST, "jobLog", {
-          token: tokenOf(params.callId),
-          level: String(params.level ?? "info"),
-          text: String(params.text ?? ""),
-        })
-        return {}
-      case "host.env":
-      case "host.services.open":
-      case "host.services.next":
-      case "host.services.close":
-        throw new RookeryError(
-          "UNAVAILABLE",
-          `${method} is not available to host halves in this version of Rookery`,
-        )
+    const token = m.as === undefined ? slot.token : slot.tokens.get(m.as)
+    if (!token) return refuse(new RookeryError("not_found", `${slot.plugin} has no running call ${m.as}`))
+    if (m.facet === EXT || (m.facet === EXTHOST && !WORKER_EXTHOST.has(m.method)))
+      return refuse(new RookeryError("permission_denied", `a plugin does not call ${m.facet} ${m.method}`))
+    const ac = new AbortController()
+    slot.calls.set(m.id, ac)
+    const opts = {
+      metadata: { [TOKEN]: token },
+      signal: ac.signal,
+      ...(m.timeoutMs !== undefined ? { timeoutMs: m.timeoutMs } : {}),
     }
-    return bridge(this.session, slot.plugin, slot.token, method, params)
+    try {
+      if (m.op === "unary") {
+        answer(await this.session.call(m.facet, m.method, m.input, opts))
+        return
+      }
+      for await (const item of this.session.stream(m.facet, m.method, m.input, opts)) {
+        if (ac.signal.aborted) break
+        this.send(slot, { type: "item", id: m.id, item })
+      }
+      this.send(slot, { type: "end", id: m.id })
+    } catch (e) {
+      if (m.op === "unary") refuse(e)
+      else this.send(slot, { type: "end", id: m.id, error: bodyOf(e) })
+    } finally {
+      slot.calls.delete(m.id)
+    }
   }
 
-  /** Runs one invocation in a plugin's worker, with its token kept here for its calls. */
-  private async invoke(
+  /** Runs a relayed call or a job in a plugin's worker, with its token kept here for its calls. */
+  private async run(
     slot: Slot,
-    inv: Omit<Invoke, "plugin" | "ctx">,
-    ctx: InvokeContext,
+    callId: string,
     token: string,
-    call?: CallContext,
+    call: CallContext,
+    stream: boolean,
+    m: (id: number) => ToWorker,
   ) {
-    slot.invocations.set(ctx.callId, token)
-    if (inv.stream && call) slot.streams.set(ctx.callId, call)
+    slot.tokens.set(callId, token)
+    if (stream) slot.streams.set(callId, call)
     const cancel = () =>
-      this.send(slot, {
-        type: "cancel",
-        callId: ctx.callId,
-        reason: call?.signal.reason?.code ?? "cancelled",
-      })
-    call?.signal.addEventListener("abort", cancel)
+      this.send(slot, { type: "cancel", callId, reason: String(call.signal.reason?.code ?? "cancelled") })
+    call.signal.addEventListener("abort", cancel)
     try {
-      return await this.request(slot, (id) => ({
-        type: "invoke",
-        id,
-        invoke: { plugin: slot.plugin, ...inv, ctx },
-      }))
+      return await this.request(slot, m)
     } catch (e) {
       throw toSparrow(e)
     } finally {
-      call?.signal.removeEventListener("abort", cancel)
-      slot.invocations.delete(ctx.callId)
-      slot.streams.delete(ctx.callId)
+      call.signal.removeEventListener("abort", cancel)
+      slot.tokens.delete(callId)
+      slot.streams.delete(callId)
     }
+  }
+
+  private running(plugin: string): Slot {
+    const slot = this.slots.get(plugin)
+    if (!slot || slot.stopping)
+      throw new SparrowError("unavailable", `the server half of ${plugin} does not run`)
+    return slot
   }
 
   /** A call Go relayed to one of a plugin's facets. */
   private async relayed(input: unknown, ctx: CallContext): Promise<unknown> {
     const name = ctx.facet.name
     const rest = name.startsWith("rookery.p.") ? name.slice("rookery.p.".length) : ""
-    const dot = rest.indexOf(".")
-    const plugin = dot < 0 ? rest : rest.slice(0, dot)
-    const service = dot < 0 ? "" : rest.slice(dot + 1)
-    const slot = this.slots.get(plugin)
-    if (!slot || slot.stopping)
-      throw new SparrowError("unavailable", `the host half of ${plugin} does not run`)
+    const slot = this.running(rest.split(".")[0] ?? "")
     const token = metaText(ctx, TOKEN)
     if (!token)
       throw new SparrowError("permission_denied", "a call to a plugin carries the token Rookery gave it")
-    const principal = metaText(ctx, PRINCIPAL)
-    const invokeCtx: InvokeContext = {
-      callId: crypto.randomUUID(),
-      user: principal?.startsWith("user:") ? ({ id: principal.slice(5) } as any) : null,
-      principal: principal?.startsWith("user:")
-        ? ({ kind: "user", id: principal.slice(5) } as any)
-        : ({ kind: "plugin", id: plugin } as any),
-      space: null,
-      deadline: ctx.deadline ?? Date.now() + DEFAULT_DEADLINE_MS,
-    }
-    const params = fromValue(input)
-    const svc = serviceOf(ctx)
-    if (service === "") {
-      const kind = svc === "Commands" ? "command" : "rpc"
-      return toValue(await this.invoke(slot, { kind, key: ctx.method.name, params }, invokeCtx, token, ctx))
-    }
-    const streaming = Array.isArray(ctx.method.output) && ctx.method.output[0] === 3
-    const out = await this.invoke(
-      slot,
-      { kind: "service", key: service, params: { method: ctx.method.name, params }, stream: streaming },
-      invokeCtx,
-      token,
-      ctx,
-    )
-    return streaming ? undefined : toValue(out)
-  }
-
-  /** rookery.ext Ext.job: one attempt of a plugin's job. */
-  private async job(input: any, ctx: CallContext): Promise<unknown> {
-    const slot = this.slots.get(input.plugin)
-    if (!slot || slot.stopping)
-      throw new SparrowError("unavailable", `the host half of ${input.plugin} does not run`)
-    const invokeCtx: InvokeContext = {
-      callId: crypto.randomUUID(),
-      user: null,
-      principal: { kind: "plugin", id: input.plugin } as any,
-      space: null,
-      deadline: ctx.deadline ?? Date.now() + 24 * 3600_000,
-    }
-    const result = await this.invoke(
-      slot,
-      {
-        kind: "job",
-        key: input.kind,
-        params: {
-          params: fromValue(input.params),
-          job: {
-            id: input.id,
-            attempt: Number(input.attempt),
-            maxAttempts: Number(input.maxAttempts),
-            kind: input.kind,
-            subject: input.subject ?? null,
-          },
-        },
+    const principal = metaText(ctx, PRINCIPAL) ?? `plugin:${slot.plugin}`
+    const callId = crypto.randomUUID()
+    const stream = schema.isStream(ctx.method.output)
+    const out = await this.run(slot, callId, token, ctx, stream, (id) => ({
+      type: "invoke",
+      id,
+      invocation: {
+        callId,
+        facet: name,
+        method: ctx.method.name,
+        input,
+        principal,
+        ...(ctx.deadline !== undefined ? { deadline: ctx.deadline } : {}),
       },
-      invokeCtx,
-      input.token,
-      ctx,
-    )
-    return toValue(result)
+      stream,
+    }))
+    return stream ? undefined : out
   }
 
-  /** rookery.ext Ext.transform: a migration's transform step, in a worker of its own. */
-  async transform(t: TransformData & { token: string }): Promise<null> {
+  /** Ext.job: one attempt of a plugin's job. */
+  private job(input: ext.JobCall, ctx: CallContext): Promise<unknown> {
+    const slot = this.running(input.plugin)
+    const callId = crypto.randomUUID()
+    return this.run(slot, callId, input.token, ctx, false, (id) => ({
+      type: "job",
+      id,
+      job: {
+        callId,
+        kind: input.kind,
+        id: input.id,
+        attempt: Number(input.attempt),
+        maxAttempts: Number(input.maxAttempts),
+        subject: input.subject ?? null,
+        params: input.params,
+        ...(ctx.deadline !== undefined ? { deadline: ctx.deadline } : {}),
+      },
+    }))
+  }
+
+  /** Ext.transform: a migration's transform step, in a worker of its own. */
+  async transform(t: ext.Transform): Promise<null> {
     const worker = new Worker(sibling("transform"), {
       workerData: {
         plugin: t.plugin,
@@ -446,16 +439,25 @@ export class Ext {
         migration: t.migration,
       } satisfies TransformData,
     })
+    const slot: Slot = {
+      plugin: t.plugin,
+      worker,
+      token: t.token,
+      waiting: new Map(),
+      facets: [],
+      tokens: new Map(),
+      streams: new Map(),
+      calls: new Map(),
+      stopping: false,
+    }
     try {
       await new Promise<void>((resolve, reject) => {
-        worker.on("message", (m: TransformMessage) => {
-          if (m.type === "done") resolve()
-          else if (m.type === "failed") reject(toSparrow(new RookeryError(m.error.code, m.error.message)))
-          else if (m.type === "call")
-            bridge(this.session, t.plugin, t.token, m.method, m.params).then(
-              (result) => worker.postMessage({ type: "result", id: m.id, result }),
-              (e) => worker.postMessage({ type: "result", id: m.id, error: fromSparrow(e).toBody() }),
-            )
+        worker.on("message", (m: FromWorker) => {
+          if (m.type === "done") {
+            if (m.error) reject(toSparrow(errorOf(m.error)))
+            else resolve()
+          } else if (m.type === "call") this.callFor(slot, m)
+          else if (m.type === "close") slot.calls.get(m.id)?.abort()
           else if (m.type === "log") this.logTo(t.plugin, m.level, m.message)
         })
         worker.on("error", (e) => reject(toSparrow(e)))
@@ -469,6 +471,7 @@ export class Ext {
         )
       })
     } finally {
+      this.fail(slot, new RookeryError("unavailable", "the transform step ended"))
       await worker.terminate()
     }
     return null
@@ -477,17 +480,9 @@ export class Ext {
   plugins(): string[] {
     return [...this.slots.keys()]
   }
-
-  /** The facet name of a plugin's service, for tests. */
-  static facetName = pluginFacetName
 }
 
 function metaText(ctx: CallContext, key: string): string | undefined {
   const v = ctx.metadata.get(key)
   return typeof v === "string" ? v : undefined
-}
-
-function serviceOf(ctx: CallContext): string | undefined {
-  for (const s of ctx.facet.services) if (s.methods.some((m) => m.id === ctx.method.id)) return s.name
-  return undefined
 }

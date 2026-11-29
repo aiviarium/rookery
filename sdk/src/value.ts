@@ -16,6 +16,8 @@
 // Reading, uuid becomes its string form and time an ISO 8601 string, so a value read back is what
 // JSON.stringify would keep.
 
+import type { Value, ValueMap } from "./generated"
+
 /** A Value as the Sparrow codec represents a union. */
 export interface ValueUnion {
   variant: string | number
@@ -23,7 +25,7 @@ export interface ValueUnion {
 }
 
 /** A plain value as a Value union. */
-export function toValue(v: unknown): ValueUnion {
+export function toValue(v: unknown): Value {
   if (v === null || v === undefined) return { variant: "null", value: null }
   switch (typeof v) {
     case "boolean":
@@ -31,7 +33,7 @@ export function toValue(v: unknown): ValueUnion {
     case "number":
       return Number.isSafeInteger(v) ? { variant: "int", value: v } : { variant: "float", value: v }
     case "bigint":
-      return { variant: "int", value: v }
+      return { variant: "int", value: v as unknown as number }
     case "string":
       return { variant: "text", value: v }
   }
@@ -46,8 +48,8 @@ export function toValue(v: unknown): ValueUnion {
 }
 
 /** A plain object as a ValueMap: undefined members are left out. */
-export function toValueMap(m: Record<string, unknown>): Record<string, ValueUnion> {
-  const out: Record<string, ValueUnion> = {}
+export function toValueMap(m: Record<string, unknown>): ValueMap {
+  const out: ValueMap = {}
   for (const [k, x] of Object.entries(m)) if (x !== undefined) out[k] = toValue(x)
   return out
 }
