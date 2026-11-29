@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
@@ -33,6 +34,26 @@ type Deps struct {
 	// Mesh is the mesh's certificate authority, or nil before it is
 	// loaded (or on a server without a mesh).
 	Mesh func() *authority.Authority
+	// Web publishes the web modules Rookery's facets ship (the console's),
+	// or is nil on a server that serves none.
+	Web WebModules
+}
+
+// WebModules signs Rookery's own web modules and puts their files where
+// the hub serves them.
+type WebModules interface {
+	// Publish returns the signed web-module entry of a module, for a
+	// facet's web.modules.
+	Publish(m WebModule) (cbor.Raw, error)
+}
+
+// WebModule is one of Rookery's web modules.
+type WebModule struct {
+	ID      string
+	Version string
+	HostAPI string
+	Eager   bool
+	File    []byte
 }
 
 // NodeStates reports nodes' states at the hub.

@@ -17,6 +17,7 @@ import (
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/platform/store"
 
+	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubserver"
@@ -58,6 +59,14 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 			}}))
 	}
 	o.Leader = append(o.Leader, parts.Leader()...)
+
+	// Rookery's own web module (the console's), signed with the web root
+	// key, which the plugins' client halves share.
+	signer, err := plugins.NewSigner(ctx, &plugins.PGStore{Pool: st.Pool()}, key)
+	if err != nil {
+		return err
+	}
+	o.Web = &webmod.Publisher{Signer: signer, Dir: hub.Modules()}
 
 	bun, err := exthost.FindBun()
 	if err != nil {
