@@ -11,10 +11,8 @@ import (
 
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
-	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/facets"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -59,11 +57,7 @@ func startFixture(t *testing.T, public string, life time.Duration) *fixture {
 	// The platform's facets (rookery.jobs and the rest), as rookery serve
 	// builds them.
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return facets.Build(facets.Deps{Platform: d.Platform, Log: d.Log,
-			Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-				c := d.Caller(ctx, call)
-				return api.Actor{Principal: c.Principal, Local: c.Local}
-			}})
+		return facets.Build(facets.Deps{Platform: d.Platform, Log: d.Log, Caller: d.Caller})
 	}
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://" + nebcfg.HubName + ":7443/sparrow/wt", Pin: pin})
 	o.Mesh.Config.Lighthouses = []nebcfg.Lighthouse{{Overlay: meshtest.ControlAddr.String(), Public: []string{public}}}

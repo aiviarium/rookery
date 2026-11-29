@@ -1,4 +1,4 @@
-package hubdial_test
+package hubserver_test
 
 import (
 	"context"
@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/transport"
+
+	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/hubdial"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -21,10 +24,10 @@ import (
 func TestServeOverRealTransports(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		breakIt func(e *hubserver.Endpoints)
+		breakIt func(e *config.Endpoints)
 	}{
 		{"webtransport", nil},
-		{"websocket fallback", func(e *hubserver.Endpoints) { e.WebTransport = []string{"https://127.0.0.1:1/sparrow/wt"} }},
+		{"websocket fallback", func(e *config.Endpoints) { e.WebTransport = []string{"https://127.0.0.1:1/sparrow/wt"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -32,19 +35,20 @@ func TestServeOverRealTransports(t *testing.T) {
 			if err := os.WriteFile(cred, []byte("bootstrap-secret\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			cfg := &hubserver.Config{DataDir: filepath.Join(dir, "hub"), Listen: []string{"127.0.0.1:0"},
-				Bootstrap: hubserver.Bootstrap{Principal: "user:bootstrap", CredentialFile: cred}}
-			if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+			hubDir := filepath.Join(dir, "hub")
+			cfg := &config.Hub{Listen: []string{"127.0.0.1:0"},
+				Bootstrap: config.Bootstrap{Principal: "user:bootstrap", CredentialFile: cred}}
+			if err := os.MkdirAll(hubDir, 0o700); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			ready := make(chan hubserver.Endpoints, 1)
+			ready := make(chan config.Endpoints, 1)
 			hubDone := make(chan error, 1)
 			go func() {
-				hubDone <- hubserver.Run(ctx, cfg, testenv.Logger(t), func(e hubserver.Endpoints) { ready <- e })
+				hubDone <- hubserver.Run(ctx, hubDir, cfg, testenv.Logger(t), func(e config.Endpoints) { ready <- e })
 			}()
-			var eps hubserver.Endpoints
+			var eps config.Endpoints
 			select {
 			case eps = <-ready:
 			case err := <-hubDone:
@@ -52,12 +56,12 @@ func TestServeOverRealTransports(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("hub not ready")
 			}
-			dial := hubdial.FromDataDir(cfg.DataDir)
+			dial := hubclient.Local(hubDir)
 			if tc.breakIt != nil {
 				tc.breakIt(&eps)
-				dial = hubdial.New(func() (*hubserver.Endpoints, error) { return &eps, nil })
+				dial = func(ctx context.Context) (transport.Conn, error) { return hubclient.DialEndpoints(ctx, &eps, nil) }
 			}
-			s := serve.New(serve.Options{Platform: platformfake.New().Open(), Dial: dial, BootstrapCredential: "bootstrap-secret",
+			s := serve.New(serve.Options{Platform: platformfake.New().Open(), Modules: serve.Modules(), Dial: dial, BootstrapCredential: "bootstrap-secret",
 				Hub: hubctl.Options{ConfirmWithin: 3 * time.Second, MinInterval: 50 * time.Millisecond, Timeout: 5 * time.Second}, Log: testenv.Logger(t)})
 			sctx, scancel := context.WithCancel(ctx)
 			serveDone := make(chan error, 1)

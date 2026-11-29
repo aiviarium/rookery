@@ -1,4 +1,4 @@
-// Package hubctl is Rookery as the hub's controller (plan section 13): it
+// Package hubctl is Rookery as the hub's controller: it
 // bootstraps the hub as its bootstrap administrator, then dials in as
 // node rookery and keeps the hub's document equal to the one computed
 // from the platform's state.
@@ -322,7 +322,7 @@ func (c *Controller) adminSession(ctx context.Context) (*node.Node, *admin.Clien
 }
 
 // Bootstrap commits the computed document as the bootstrap administrator
-// and confirms it over a second, new session (plan section 13). It is
+// and confirms it over a second, new session. It is
 // also how a document that locked node rookery out is put right.
 func (c *Controller) Bootstrap(ctx context.Context) error {
 	n, ac, err := c.adminSession(ctx)

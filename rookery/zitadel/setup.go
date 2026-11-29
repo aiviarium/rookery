@@ -31,7 +31,6 @@ var Roles = [][2]string{{"admin", "Rookery administrator"}, {"ops", "Operations"
 
 // Files in the secrets directory.
 const (
-	StateFile         = "zitadel-state.json"
 	HubSecretFile     = "zitadel-hub-secret"
 	AdminPasswordFile = "zitadel-admin-password"
 )
@@ -44,8 +43,8 @@ type Options struct {
 	HTTP *http.Client
 	// SetupKeyFile is the machine key of the setup service account.
 	SetupKeyFile string
-	// SecretsDir receives the state, the hub's client secret and the
-	// admin's password, each mode 0600.
+	// SecretsDir receives the hub's client secret and the admin's
+	// password, each mode 0600.
 	SecretsDir string
 	// AdminEmail is the human admin's address.
 	AdminEmail string
@@ -115,10 +114,9 @@ func Setup(ctx context.Context, o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Every step finds what it needs in Zitadel by name, so nothing is
+	// kept between runs.
 	s := &setup{z: &client{issuer: o.Issuer, hc: o.HTTP, token: tok}, o: o}
-	if b, err := os.ReadFile(s.path(StateFile)); err == nil {
-		_ = json.Unmarshal(b, &s.st)
-	}
 	steps := []struct {
 		name string
 		fn   func(context.Context) error
@@ -133,10 +131,6 @@ func Setup(ctx context.Context, o Options) (*Result, error) {
 	for _, st := range steps {
 		if err := st.fn(ctx); err != nil {
 			return nil, fmt.Errorf("zitadel, %s: %w", st.name, err)
-		}
-		b, _ := json.MarshalIndent(s.st, "", "  ")
-		if err := writeSecret(s.path(StateFile), append(b, '\n')); err != nil {
-			return nil, err
 		}
 	}
 	r := s.st

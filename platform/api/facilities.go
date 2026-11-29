@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/aiviarium/sparrow/go/value"
 )
 
 // More errors every implementation returns; test with errors.Is.
@@ -27,8 +29,9 @@ type Value = any
 // Values are values by name.
 type Values = map[string]any
 
-// UUID is a UUID value inside a Value, told apart from bytes.
-type UUID [16]byte
+// UUID is a UUID value inside a Value, told apart from bytes: Sparrow's
+// own, so values pass between facets and the platform unchanged.
+type UUID = value.UUID
 
 // Failure is an error as data: a core status code (core 8) and what went
 // wrong, such as why a job failed.
@@ -61,6 +64,9 @@ type Progress struct {
 type Actor struct {
 	// Principal is user:<sub>, node:<id>, or "local" on the local socket.
 	Principal string
+	// Groups are the groups the hub holds for the principal and
+	// forwards with the call, such as group:admin.
+	Groups []string
 	// Local is set for the local socket: break-glass, root or the
 	// rookery account, holding every level.
 	Local bool

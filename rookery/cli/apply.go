@@ -17,7 +17,7 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 )
 
 // Applying, roll-outs, profiles and the provisioner types nodes offer.

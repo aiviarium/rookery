@@ -61,6 +61,10 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The online CA's key is in the database now, not on disk.
+	if _, err := os.Stat(files.OnlineKey); !os.IsNotExist(err) {
+		t.Fatalf("the imported key file is still there: %v", err)
+	}
 	// A second start reads the CAs from the platform, not the files.
 	cfg.Import = authority.ImportFiles{}
 	if _, err := authority.Load(ctx, e.p, cfg); err != nil {

@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/sparrow/go/value"
-
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/pgtest"
 	"github.com/aiviarium/rookery/platform/seal"
@@ -18,9 +16,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/cli"
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
-	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 // TestIntegrationServe runs `rookery hub` and `rookery serve` from their
@@ -40,34 +36,27 @@ func TestIntegrationServe(t *testing.T) {
 		}
 		return p
 	}
-	hubData := filepath.Join(dir, "hub")
-	if err := os.MkdirAll(hubData, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	hubFile := filepath.Join(dir, "hub.json")
-	if err := config.Write(hubFile, hubserver.Config{DataDir: hubData, Listen: []string{"127.0.0.1:0"},
-		Bootstrap: hubserver.Bootstrap{Principal: "user:bootstrap", CredentialFile: write("bootstrap", "integration-bootstrap\n")}}, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	keyFile := write("seal.key", seal.Generate()+"\n")
-	sock := filepath.Join(dir, "rookery.sock")
 	serverFile := filepath.Join(dir, "server.json")
-	// rookery serve writes only beneath its state directory, and starts
-	// and links without Bun, with plugins off.
-	state := filepath.Join(dir, "serve")
-	t.Setenv("ROOKERY_BUN", filepath.Join(dir, "no-bun"))
-	if err := config.Write(serverFile, config.Server{DataDir: dir, StateDir: state, DatabaseURLFile: write("database-url", dbURL), SecretKeyFile: keyFile,
-		HubConfig: hubFile, Socket: sock}, 0o600); err != nil {
+	c := config.Server{DataDir: dir, DatabaseURLFile: write("database-url", dbURL), SecretKeyFile: keyFile,
+		Hub: config.Hub{Listen: []string{"127.0.0.1:0"},
+			Bootstrap: config.Bootstrap{Principal: "user:bootstrap", CredentialFile: write("bootstrap", "integration-bootstrap\n")}}}
+	if err := config.Write(serverFile, c, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	sock := c.Socket()
+	// rookery serve writes only beneath its directory, and starts and
+	// links without Bun, with plugins off.
+	state := config.ServeDir(dir)
+	t.Setenv("ROOKERY_BUN", filepath.Join(dir, "no-bun"))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	env := func() *cli.Env {
-		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate, PlatformFacets: platformFacets, ServeParts: serveParts}}
+		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate, ServeParts: serveParts}}
 	}
 	hubDone := make(chan int, 1)
-	go func() { hubDone <- cli.Run(ctx, env(), []string{"hub", "--config", hubFile}) }()
+	go func() { hubDone <- cli.Run(ctx, env(), []string{"hub", "--config", serverFile}) }()
 	serveCtx, stopServe := context.WithCancel(ctx)
 	serveDone := make(chan int, 1)
 	go func() { serveDone <- cli.Run(serveCtx, env(), []string{"serve", "--config", serverFile}) }()
@@ -127,31 +116,15 @@ func TestIntegrationServe(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	// The leader runs the domain's host status job on the platform's jobs,
-	// and the platform's facets answer on the local socket.
-	deadline = time.Now().Add(20 * time.Second)
-	for {
-		page, err := st.Jobs().List(ctx, api.JobQuery{Kinds: []string{serve.HostStatusKind}, States: []api.JobState{api.JobSucceeded}})
-		if err == nil && len(page.Jobs) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no host status job succeeded: %+v %v", page, err)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	// The platform's facets answer on the local socket.
 	n, err := localsock.Dial(ctx, sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ls, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", serve.HostStatusKind)
-	n.Close()
-	if err != nil {
+	if _, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", "rookery.none"); err != nil {
 		t.Fatalf("rookery.jobs on the local socket: %v", err)
 	}
-	if _, ok := ls.(value.Struct); !ok {
-		t.Fatalf("lease state %#v", ls)
-	}
+	n.Close()
 	// The platform's parts are wired in: rookery.spaces answers too.
 	n, err = localsock.Dial(ctx, sock)
 	if err != nil {

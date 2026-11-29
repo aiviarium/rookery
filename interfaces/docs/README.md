@@ -32,3 +32,4 @@ The reference of every interface, generated from the definitions. See [../README
 | [rookery.audit@1](rookery.audit@1.md) | 1.0.0 | rookery.audit on node rookery | The record of what was done, by whom, to what. |
 | [rookery.users@1](rookery.users@1.md) | 1.0.0 | rookery.users on node rookery | The people who sign in, and the groups grants can name. |
 | [rookery.console@1](rookery.console@1.md) | 1.0.0 | rookery.console on node rookery | A sketch: views composed from several facets for the console's pages, one call each. |
+| [rookery.local@1](rookery.local@1.md) | 1.0.0 | rookery.local on rookery serve's local socket | This rookery serve's own state, on the local socket only, for the CLI on the same machine. |

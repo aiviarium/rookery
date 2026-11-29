@@ -13,7 +13,7 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 )
 
 // Plugin sources, the plugins installed from them, and their webhooks:

@@ -10,10 +10,10 @@ import (
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/internal/race"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"

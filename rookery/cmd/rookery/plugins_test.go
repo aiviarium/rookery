@@ -24,18 +24,17 @@ import (
 	"github.com/aiviarium/sparrow/go/websign"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/facets"
 	"github.com/aiviarium/rookery/platform/pgtest"
 	"github.com/aiviarium/rookery/platform/plugins"
 	prt "github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
 	pstore "github.com/aiviarium/rookery/platform/store"
-	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
@@ -96,7 +95,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := func(d facets.Deps) facets.Deps { return d }
+	var ps *prt.Parts
 	var parts []plugins.Part
 	if pg {
 		st, err := pstore.Open(ctx, pstore.Options{URL: pgtest.URL(t), Key: key, Logger: log})
@@ -104,12 +103,12 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 			t.Fatal(err)
 		}
 		t.Cleanup(st.Close)
-		ps, err := prt.OpenParts(ctx, prt.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st,
+		ps, err = prt.OpenParts(ctx, prt.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st,
 			DataDir: t.TempDir(), Log: log})
 		if err != nil {
 			t.Fatal(err)
 		}
-		e.p, deps, parts = st, ps.Deps, ps.Install()
+		e.p, parts = st, ps.Install()
 	} else {
 		e.p = platformfake.New().Open()
 	}
@@ -119,8 +118,8 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	}
 	e.rt, err = prt.New(ctx, prt.Options{
 		Platform: e.p,
-		PlatformFacets: func(caller exthost.Caller) ([]*node.Facet, error) {
-			return facets.Build(deps(facets.Deps{Platform: e.p, Log: log, Caller: caller}))
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
+			return wiring.PlatformFacets(e.p, ps, log, caller)
 		},
 		Parts:       parts,
 		SealKey:     key,
@@ -129,11 +128,8 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		ModulesDir:  e.modules,
 		WebKeys:     true,
 		Builtin:     []string{filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture")},
-		Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-			c := e.srv.Caller(ctx, call)
-			return api.Actor{Principal: c.Principal, Local: c.Local}
-		},
-		Log: log,
+		Caller:      func(ctx context.Context, call *session.ServerCall) api.Actor { return e.srv.Caller(ctx, call) },
+		Log:         log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -144,18 +140,11 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		BootstrapCredential: testenv.BootstrapCredential,
 		Hub: hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second,
 			Timeout: 3 * time.Second, Dynamic: e.rt},
-		PlatformFacets: func(d facet.Deps) ([]*node.Facet, error) {
-			return facets.Build(deps(facets.Deps{Platform: d.Platform, Log: d.Log,
-				Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-					c := d.Caller(ctx, call)
-					return api.Actor{Principal: c.Principal, Local: c.Local}
-				}}))
-		},
 		Leader:  []func(context.Context) error{e.rt.Run},
 		Version: "test",
 		Log:     log,
 	}
-	e.srv = serve.New(o)
+	e.srv = serve.New(wiring.ServeOptions(o, ps))
 	sctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {

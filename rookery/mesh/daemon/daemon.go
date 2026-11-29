@@ -1,6 +1,6 @@
 // Package daemon is `rookery mesh daemon`: Nebula as a library with a TUN
-// device, run by the rookery-mesh unit on the control host and on hosts
-// (plan section 6). It reads the profile and its files, reloads Nebula
+// device, run by the rookery-mesh unit on the control host and on hosts.
+// It reads the profile and its files, reloads Nebula
 // when they change or on SIGHUP (the blocklist arrives that way), keeps
 // the mesh's names in /etc/hosts, and tells systemd when the device is up.
 package daemon

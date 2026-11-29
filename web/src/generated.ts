@@ -5528,6 +5528,33 @@ export namespace console {
   }
 }
 
+// ---- rookery.local@1
+
+/** This rookery serve's own state, on the local socket only, for the CLI on the same machine. */
+export namespace local {
+  /** How this rookery serve is. */
+  export interface Status {
+    /** Whether it holds the leader lock. */
+    leader: boolean
+    /** Whether it holds the hub link. */
+    linked: boolean
+    /** The revision of the hub's document it last committed or saw. */
+    revision: number
+    /** How many documents it committed since it started leading. */
+    commits: number
+    /** Its version. */
+    version: string
+    /** When it started leading. */
+    leaderSince?: Date
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** This server's state. */
+    "Local.status": { input: null; output: Status; kind: "unary" }
+  }
+}
+
 /** The methods of every interface here, by interface name. */
 export interface Interfaces {
   "rookery.host": host.Methods
@@ -5556,6 +5583,7 @@ export interface Interfaces {
   "rookery.audit": audit.Methods
   "rookery.users": users.Methods
   "rookery.console": console.Methods
+  "rookery.local": local.Methods
 }
 
 /** What describes an interface at run time. */
@@ -6015,6 +6043,14 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
     methods: {
       "Console.hostPage": { kind: "unary", level: "use", idempotent: true },
       "Console.overview": { kind: "unary", level: "use", idempotent: true },
+    },
+  },
+  "rookery.local": {
+    name: "rookery.local",
+    version: "1.0.0",
+    hash: "014a99f1119ce5f785ee4f2c46908e3215b19d2b0886e708e93614980fb290477d",
+    methods: {
+      "Local.status": { kind: "unary", level: "use", idempotent: true },
     },
   },
 }

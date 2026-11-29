@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -51,6 +52,25 @@ var BuiltinGrants = []api.Grant{
 	// Joining the mesh works before anyone signs in: the invite is the
 	// capability, and the facet lets an anonymous caller only join.
 	{Principal: "*", Facet: "rookery.mesh", Level: "use"},
+}
+
+// RoleLevel is the level a caller's groups give everywhere under a facet
+// name, such as host.<hex> or rookery.provisioners: the highest of the
+// blanket grants in BuiltinGrants (those on a prefix, name.*) that match
+// it. Rookery's own checks on hosts, provisioners and resources start
+// from it, so a role's levels are written down once, here.
+func RoleLevel(groups []string, facet string) api.Level {
+	l := api.LevelNone
+	for _, g := range BuiltinGrants {
+		prefix, blanket := strings.CutSuffix(g.Facet, "*")
+		if !blanket || prefix == "" || !strings.HasPrefix(facet, prefix) || !slices.Contains(groups, g.Principal) {
+			continue
+		}
+		if gl, ok := api.ParseLevel(g.Level); ok && gl > l {
+			l = gl
+		}
+	}
+	return l
 }
 
 // Desired computes the hub's document from the platform's state: a node

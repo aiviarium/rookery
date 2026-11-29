@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -30,7 +28,7 @@ func TestPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"https://hub.mesh.internal:7443", "Zitadel at https://id.mesh.internal", "zitadel setup", "firewall", `"adminEmail": "ada@example.com"`} {
+	for _, want := range []string{"https://hub.mesh.internal:7443", "Zitadel at https://id.mesh.internal", "zitadel setup", "firewall", "first admin ada@example.com", "server config"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan lacks %q:\n%s", want, out)
 		}
@@ -63,29 +61,6 @@ func TestQuestions(t *testing.T) {
 	_, err = plan(t, Options{Answers: Answers{Address: "not-an-ip", AdminEmail: "nope", OIDCIssuer: "https://id.example.com"}, Yes: true})
 	if !errors.As(err, &p) || len(p) != 4 {
 		t.Fatalf("err %v", err)
-	}
-}
-
-func TestAnswersFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "answers.json")
-	if err := os.WriteFile(path, []byte(`{"address": "10.0.0.7", "adminEmail": "ada@example.com", "hubPort": 9443}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := ReadAnswers(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := Answers{HubPort: 7000}
-	a.Merge(f)
-	a.Defaults()
-	if a.Address != "10.0.0.7" || a.HubPort != 7000 || a.IdentityPort != 443 || a.AdminEmail != "ada@example.com" {
-		t.Fatalf("answers %+v", a)
-	}
-	if err := os.WriteFile(path, []byte(`{"adress": "10.0.0.7"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadAnswers(path); err == nil {
-		t.Fatal("an unknown field was accepted")
 	}
 }
 

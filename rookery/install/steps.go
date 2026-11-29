@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -40,7 +41,6 @@ const (
 	sealKeyFile         = "seal.key"
 	bootstrapFile       = "hub-bootstrap"
 	databaseURLFile     = "database-url"
-	rookeryDBPassFile   = "postgres-rookery-password"
 	postgresPassFile    = "postgres-password"
 	zitadelDBPassFile   = "postgres-zitadel-password"
 	masterkeyFile       = "zitadel-masterkey"
@@ -52,7 +52,6 @@ const (
 	caKeyFile           = "ca.key"
 	identityCertFile    = "identity.pem"
 	identityKeyFile     = "identity.key"
-	hubDataDir          = "hub"
 	redirectPortDefault = config.DefaultRedirectPort
 )
 
@@ -86,11 +85,9 @@ func (i *Installer) steps() []step {
 		)
 	}
 	s = append(s,
-		step{"hub config", config.HubFile, i.hubConfig},
-		step{"server config", config.ServerFile, i.serverConfig},
+		step{"server config", config.ServerFile + ", the hub's and rookery serve's", i.serverConfig},
 		step{"systemd units", HubUnit + " and " + ServeUnit + ", enabled and started", i.units},
 		step{"hub and serve", "wait until rookery serve is linked to the hub", i.waitLinked},
-		step{"client config", config.ClientFile + ", for the CLI on this server", i.clientConfig},
 		step{"firewall", "nftables: only SSH and UDP 4242 from outside, reverting by itself unless confirmed", i.firewall},
 	)
 	if !i.a.NoInvite {
@@ -160,12 +157,14 @@ func (i *Installer) directories(ctx context.Context) (string, error) {
 		mode     os.FileMode
 		uid, gid int
 	}{
+		// Everyone may pass through to the hub's endpoints.json, which the
+		// CLI on this server reads; nothing else in them is theirs.
 		{config.EtcDir, 0o755, 0, 0},
-		{config.DataDir, 0o750, 0, gid},
+		{config.DataDir, 0o751, 0, gid},
 		{config.SecretsDir(config.DataDir), 0o750, 0, gid},
-		{filepath.Join(config.DataDir, hubDataDir), 0o700, uid, gid},
-		{filepath.Join(config.DataDir, hubDataDir, "modules"), 0o750, uid, gid},
-		{filepath.Join(config.DataDir, config.ServeStateDir), 0o700, uid, gid},
+		{config.HubDir(config.DataDir), 0o711, uid, gid},
+		{hubserver.ModulesDir(config.HubDir(config.DataDir)), 0o750, uid, gid},
+		{config.ServeDir(config.DataDir), 0o700, uid, gid},
 	} {
 		c, err := ensureDir(d.path, d.mode, d.uid, d.gid)
 		if err != nil {
@@ -297,7 +296,7 @@ func (i *Installer) ensureSecret(name string, gen func() string, rookery bool) (
 	return created, os.Chown(path, uid, gid)
 }
 
-func readSecret(name string) (string, error) { return hubserver.ReadSecretFile(secretPath(name)) }
+func readSecret(name string) (string, error) { return config.ReadSecret(secretPath(name)) }
 
 func password() string { return "Rk-" + randHex(12) + "-Aa1!" }
 
@@ -315,7 +314,6 @@ func (i *Installer) secrets(ctx context.Context) (string, error) {
 		{sealKeyFile, i.o.NewSecretKey, true, false},
 		{bootstrapFile, func() string { return randHex(32) }, true, false},
 		{postgresPassFile, func() string { return randHex(24) }, false, false},
-		{rookeryDBPassFile, func() string { return randHex(24) }, false, false},
 		{zitadelDBPassFile, func() string { return randHex(24) }, false, true},
 		{masterkeyFile, func() string { return randHex(16) }, false, true},
 		{iamPasswordFile, password, false, true},
@@ -332,16 +330,18 @@ func (i *Installer) secrets(ctx context.Context) (string, error) {
 			n++
 		}
 	}
-	pw, err := readSecret(rookeryDBPassFile)
-	if err != nil {
-		return "", err
+	// The database URL holds the rookery role's password; a new port
+	// keeps the password.
+	pw, _ := rookeryPassword()
+	if pw == "" {
+		pw = randHex(24)
 	}
-	url := fmt.Sprintf("postgres://rookery:%s@127.0.0.1:%d/rookery?sslmode=disable", pw, i.a.PostgresPort)
-	if cur, _ := readSecret(databaseURLFile); cur != url {
+	dbURL := fmt.Sprintf("postgres://rookery:%s@127.0.0.1:%d/rookery?sslmode=disable", pw, i.a.PostgresPort)
+	if cur, _ := readSecret(databaseURLFile); cur != dbURL {
 		if err := os.Remove(secretPath(databaseURLFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
-		if _, err := i.ensureSecret(databaseURLFile, func() string { return url }, true); err != nil {
+		if _, err := i.ensureSecret(databaseURLFile, func() string { return dbURL }, true); err != nil {
 			return "", err
 		}
 		n++
@@ -350,6 +350,23 @@ func (i *Installer) secrets(ctx context.Context) (string, error) {
 		return "exist", nil
 	}
 	return fmt.Sprintf("made %d in %s", n, config.SecretsDir(config.DataDir)), nil
+}
+
+// rookeryPassword is the rookery role's password, from the database URL.
+func rookeryPassword() (string, error) {
+	v, err := readSecret(databaseURLFile)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", databaseURLFile, err)
+	}
+	pw, ok := u.User.Password()
+	if !ok || pw == "" {
+		return "", fmt.Errorf("%s holds no password", databaseURLFile)
+	}
+	return pw, nil
 }
 
 func (i *Installer) network(ctx context.Context) (string, error) {
@@ -424,14 +441,17 @@ func (i *Installer) psql(ctx context.Context, sql string) (string, error) {
 }
 
 func (i *Installer) databases(ctx context.Context) (string, error) {
-	type db struct{ name, passFile string }
-	dbs := []db{{"rookery", rookeryDBPassFile}}
+	type db struct {
+		name     string
+		password func() (string, error)
+	}
+	dbs := []db{{"rookery", rookeryPassword}}
 	if i.a.Zitadel() {
-		dbs = append(dbs, db{"zitadel", zitadelDBPassFile})
+		dbs = append(dbs, db{"zitadel", func() (string, error) { return readSecret(zitadelDBPassFile) }})
 	}
 	var made []string
 	for _, d := range dbs {
-		pw, err := readSecret(d.passFile)
+		pw, err := d.password()
 		if err != nil {
 			return "", err
 		}
@@ -783,40 +803,26 @@ func writeConfig(path string, v any, mode os.FileMode) (bool, error) {
 	return true, os.Rename(tmp, path)
 }
 
-func (i *Installer) hubConfig(ctx context.Context) (string, error) {
+func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	n := i.a.Network()
-	c := hubserver.Config{
-		DataDir:   filepath.Join(config.DataDir, hubDataDir),
+	h := config.Hub{
 		Listen:    n.HubListen(),
 		Names:     []string{n.HubName, n.Address, "127.0.0.1", "localhost"},
-		Advertise: n.HubName,
 		Anonymous: true,
-		Bootstrap: hubserver.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
+		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
 	}
 	if i.a.Zitadel() {
 		if i.zitadel == nil {
 			return "", errors.New("the Zitadel setup did not run")
 		}
-		c.OIDC = &hubserver.OIDC{Issuer: i.a.Issuer(), ClientID: i.zitadel.CLIClientID, Audience: i.zitadel.ProjectID,
+		h.OIDC = &config.OIDC{Issuer: i.a.Issuer(), ClientID: i.zitadel.CLIClientID, Audience: i.zitadel.ProjectID,
 			IntrospectionURL: i.a.Issuer() + "/oauth/v2/introspect", IntrospectionClientID: i.zitadel.HubClientID,
 			IntrospectionClientSecretFile: secretPath(hubSecretFile), CAFile: config.CAFile}
 	} else {
-		c.OIDC = &hubserver.OIDC{Issuer: i.a.Issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
+		h.OIDC = &config.OIDC{Issuer: i.a.Issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
 	}
-	changed, err := writeConfig(config.HubFile, c, 0o644)
-	if err != nil {
-		return "", err
-	}
-	i.unitsChanged = i.unitsChanged || changed
-	if changed {
-		return "written", nil
-	}
-	return "up to date", nil
-}
-
-func (i *Installer) serverConfig(ctx context.Context) (string, error) {
-	c := config.Server{DataDir: config.DataDir, StateDir: filepath.Join(config.DataDir, config.ServeStateDir), DatabaseURLFile: secretPath(databaseURLFile), SecretKeyFile: secretPath(sealKeyFile),
-		HubConfig: config.HubFile, Socket: config.SocketPath, Network: i.a.Network(), Mesh: i.serverMesh()}
+	c := config.Server{DataDir: config.DataDir, DatabaseURLFile: secretPath(databaseURLFile), SecretKeyFile: secretPath(sealKeyFile),
+		Hub: h, Mesh: i.serverMesh()}
 	changed, err := writeConfig(config.ServerFile, c, 0o644)
 	if err != nil {
 		return "", err
@@ -829,10 +835,10 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 }
 
 func (i *Installer) waitLinked(ctx context.Context) (string, error) {
-	dir := filepath.Join(config.DataDir, hubDataDir)
-	var eps *hubserver.Endpoints
+	dir := config.HubDir(config.DataDir)
+	var eps *config.Endpoints
 	if err := poll(ctx, "the hub's endpoints", ReadyTimeout, 500*time.Millisecond, func(context.Context) error {
-		e, err := hubserver.ReadEndpoints(dir)
+		e, err := config.ReadEndpoints(dir)
 		eps = e
 		return err
 	}); err != nil {
@@ -854,21 +860,6 @@ func (i *Installer) waitLinked(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%w; see journalctl -u %s -u %s", err, ServeUnit, HubUnit)
 	}
 	return fmt.Sprintf("linked, hub document revision %d", st.Revision), nil
-}
-
-func (i *Installer) clientConfig(ctx context.Context) (string, error) {
-	c := config.Client{Hub: i.a.Network().HubWeb(), Pin: i.pin, Socket: config.SocketPath}
-	if i.a.Zitadel() {
-		c.CAFile = config.CAFile
-	}
-	changed, err := writeConfig(config.ClientFile, c, 0o644)
-	if err != nil {
-		return "", err
-	}
-	if changed {
-		return "written", nil
-	}
-	return "up to date", nil
 }
 
 func jsonIndent(v any) ([]byte, error) {

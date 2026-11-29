@@ -1,8 +1,8 @@
 // Package console is the facet rookery.console (interface
-// rookery.console@1): views a screen of the console needs in one call,
-// and the console's web module, which the facet ships in web.modules
-// (plan sections 10 and 11). Nothing outside the module depends on it;
-// everything it answers can also be had from the other facets.
+// rookery.console@1): views a screen of the console needs in one call, and
+// the console's web module, which the facet ships in web.modules. Nothing
+// outside the module depends on it; everything it answers can also be had
+// from the other facets.
 package console
 
 import (
@@ -23,9 +23,10 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 )
 
 // Name is the facet's name.
@@ -47,12 +48,13 @@ var (
 	bundleVersion string
 )
 
-// Module is the console's web module, unsigned.
-func Module() facet.WebModule {
+// WebModule is the console's web module, unsigned.
+func WebModule() facet.WebModule {
 	return facet.WebModule{ID: ModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, Eager: true, File: bundle}
 }
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build}
 
 // overviewHosts is how many hosts the start page lists.
 const overviewHosts = 50
@@ -74,7 +76,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		return nil, err
 	}
 	if d.Web != nil {
-		entry, err := d.Web.Publish(Module())
+		entry, err := d.Web.Publish(WebModule())
 		if err != nil {
 			if d.Log != nil {
 				d.Log.Warn("the console's web module is not served", "err", err)
@@ -115,33 +117,17 @@ func (c *consoleFacet) lastSeen(x api.Host) *time.Time {
 	return x.LastSeenAt
 }
 
-func nodeID(id [16]byte) string       { return "host." + hex.EncodeToString(id[:]) }
-func hostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id[:]) }
+func nodeID(id [16]byte) string { return "host." + hex.EncodeToString(id[:]) }
 
 // privileged is whether the caller sees everything: the local socket,
-// administrators and ops.
-func privileged(cl facet.Caller) bool {
-	if cl.Local {
-		return true
-	}
-	for _, g := range cl.Groups {
-		if g == "group:admin" || g == "group:ops" {
-			return true
-		}
-	}
-	return false
+// and the roles that manage every host (administrators and ops).
+func privileged(cl api.Actor) bool {
+	return cl.Local || hubctl.RoleLevel(cl.Groups, "host.*") >= api.LevelManage
 }
 
 // level is the caller's level on a host, as rookery.hosts gives it.
-func (c *consoleFacet) level(ctx context.Context, x api.Host, cl facet.Caller) api.Level {
-	if privileged(cl) {
-		return api.LevelManage
-	}
-	l, err := c.d.Platform.Access().Level(ctx, cl.Principal, hostResource(x.ID))
-	if err != nil || l < api.LevelView {
-		return api.LevelView
-	}
-	return l
+func (c *consoleFacet) level(ctx context.Context, x api.Host, cl api.Actor) api.Level {
+	return c.d.HostLevel(ctx, x.ID, cl)
 }
 
 func (c *consoleFacet) summary(x api.Host) value.Struct {
@@ -162,7 +148,7 @@ func (c *consoleFacet) jobRef(j api.Job) value.Struct {
 
 // jobs are the jobs in some states that the caller may see: every one
 // for the privileged, their own otherwise.
-func (c *consoleFacet) jobs(ctx context.Context, cl facet.Caller, q api.JobQuery, keep func(api.Job) bool) ([]any, error) {
+func (c *consoleFacet) jobs(ctx context.Context, cl api.Actor, q api.JobQuery, keep func(api.Job) bool) ([]any, error) {
 	if !privileged(cl) {
 		q.CreatedBy = cl.Principal
 	}
@@ -268,7 +254,7 @@ func (c *consoleFacet) hostPage(ctx context.Context, call *session.ServerCall) (
 		return nil, err
 	}
 	cl := c.d.Caller(ctx, call)
-	jobs, err := c.jobs(ctx, cl, api.JobQuery{Subject: hostResource(x.ID), States: []api.JobState{api.JobQueued, api.JobRunning}}, nil)
+	jobs, err := c.jobs(ctx, cl, api.JobQuery{Subject: facet.HostResource(x.ID), States: []api.JobState{api.JobQueued, api.JobRunning}}, nil)
 	if err != nil {
 		return nil, err
 	}

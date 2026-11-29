@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
-// The host firewall (plan section 6): everything Rookery serves is on
+// The host firewall: everything Rookery serves is on
 // the overlay, so from outside only SSH and Nebula's port are open. It is
 // applied with an automatic revert: unless `rookery server firewall
 // confirm` comes in time, from a new SSH connection, the table goes away

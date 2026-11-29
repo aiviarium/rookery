@@ -1,17 +1,12 @@
-// Package facet is how Rookery's facets are registered. Each facet lives
-// in a package of its own that registers a Module from init; package
-// facet/all imports them all, and `rookery serve` publishes whatever is
-// registered. A facet is added with its package and one import line in
-// facet/all, without touching the wiring.
+// Package facet is what Rookery's facets of node rookery share. Each
+// facet lives in a package of its own that exports a Module; the list
+// rookery serve publishes is serve.Modules.
 package facet
 
 import (
 	"context"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
-	"sort"
-	"sync"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/cbor"
@@ -19,6 +14,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
@@ -32,7 +28,7 @@ type Deps struct {
 	// watch reports them.
 	Nodes NodeStates
 	// Caller says who a call acts for.
-	Caller func(ctx context.Context, call *session.ServerCall) Caller
+	Caller func(ctx context.Context, call *session.ServerCall) api.Actor
 	// Mesh is the mesh's certificate authority, or nil before it is
 	// loaded (or on a server without a mesh).
 	Mesh func() *authority.Authority
@@ -108,28 +104,14 @@ type NodeStates interface {
 	Node(id string) (state string, lastSeen time.Time, ok bool)
 }
 
-// Caller is who a call acts for.
-type Caller struct {
-	// Principal is the acting principal the hub named (user:…, node:…),
-	// or "local:<uid>" for the local socket.
-	Principal string
-	// Groups are the groups the hub holds for the principal, such as
-	// group:admin.
-	Groups []string
-	// Local is set for a call on the local socket, from root or the
-	// rookery account: break-glass, with every level.
-	Local bool
-}
-
 // Module is one facet.
 type Module struct {
 	// Name is the facet's name, such as rookery.hosts.
 	Name string
-	// Build makes the facet. It is called once per published node (the
-	// hub link and the local socket), so it must not start anything.
+	// Build makes the facet, once; the hub link and the local socket
+	// publish the same one. It must not start anything.
 	Build func(d Deps) (*node.Facet, error)
-	// Jobs are the job kinds the facet's work runs as, registered once
-	// per server; nil: none.
+	// Jobs are the job kinds the facet's work runs as; nil: none.
 	Jobs func(d Deps) []Job
 }
 
@@ -140,81 +122,22 @@ type Job struct {
 	Options api.HandlerOptions
 }
 
-var (
-	mu      sync.Mutex
-	modules = map[string]Module{}
-)
-
-// Register adds a module. A name registered twice is a programming error.
-func Register(m Module) {
-	mu.Lock()
-	defer mu.Unlock()
-	if _, dup := modules[m.Name]; dup {
-		panic("facet: " + m.Name + " is registered twice")
-	}
-	modules[m.Name] = m
-}
-
-// Modules returns the registered modules by name.
-func Modules() []Module {
-	mu.Lock()
-	defer mu.Unlock()
-	out := make([]Module, 0, len(modules))
-	for _, m := range modules {
-		out = append(out, m)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
-// Jobs are the job kinds of every registered facet.
-func Jobs(d Deps) []Job {
-	var out []Job
-	for _, m := range Modules() {
-		if m.Jobs != nil {
-			out = append(out, m.Jobs(d)...)
-		}
-	}
-	return out
-}
-
-// Build builds every registered facet.
-func Build(d Deps) ([]*node.Facet, error) {
-	var out []*node.Facet
-	for _, m := range Modules() {
-		f, err := m.Build(d)
-		if err != nil {
-			return nil, fmt.Errorf("facet %s: %w", m.Name, err)
-		}
-		if f.Def.Name != m.Name {
-			return nil, fmt.Errorf("facet %s builds a facet named %s", m.Name, f.Def.Name)
-		}
-		out = append(out, f)
-	}
-	return out, nil
-}
-
 // HostResource is a host's resource for grants: host://<32 hex digits>.
 func HostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id[:]) }
 
-// HostLevel is a caller's level on a host: manage on the local socket and
-// for administrators and ops (whose groups the hub forwards), else the
-// grants on host://<hex>, and at least view for whoever reaches the
+// HostLevel is a caller's level on a host: manage on the local socket,
+// what the caller's groups give on host facets (hubctl.RoleLevel), else
+// the grants on host://<hex>, and at least view for whoever reaches the
 // facet that asks.
-func (d Deps) HostLevel(ctx context.Context, id [16]byte, c Caller) api.Level {
+func (d Deps) HostLevel(ctx context.Context, id [16]byte, c api.Actor) api.Level {
 	if c.Local {
 		return api.LevelManage
 	}
-	for _, g := range c.Groups {
-		if g == "group:admin" || g == "group:ops" {
-			return api.LevelManage
-		}
+	l := hubctl.RoleLevel(c.Groups, "host."+hex.EncodeToString(id[:]))
+	if g, err := d.Platform.Access().Level(ctx, c.Principal, HostResource(id)); err == nil && g > l {
+		l = g
 	}
-	l, err := d.Platform.Access().Level(ctx, c.Principal, HostResource(id))
-	if err != nil || l < api.LevelView {
-		return api.LevelView
-	}
-	return l
+	return max(l, api.LevelView)
 }
 
 // PluginRuntime runs plugins' host and client halves: the extension host

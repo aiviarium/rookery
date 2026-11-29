@@ -19,9 +19,9 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -30,7 +30,8 @@ import (
 // Name is the facet's name.
 const Name = "rookery.hosts"
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build, Jobs: Jobs}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build, Jobs: Jobs}
 
 // NodeID is the hub node of a host: host. and the 32 hex digits of its id.
 func NodeID(id [16]byte) string { return "host." + hex.EncodeToString(id[:]) }
@@ -145,14 +146,14 @@ func (h *hostsFacet) state(x api.Host) string {
 	return "pending"
 }
 
-func (h *hostsFacet) level(ctx context.Context, x api.Host, c facet.Caller) api.Level {
+func (h *hostsFacet) level(ctx context.Context, x api.Host, c api.Actor) api.Level {
 	return h.d.HostLevel(ctx, x.ID, c)
 }
 
 // Resource is a host's resource for grants: host://<32 hex digits>.
 func Resource(id [16]byte) string { return facet.HostResource(id) }
 
-func (h *hostsFacet) info(ctx context.Context, x api.Host, c facet.Caller) value.Struct {
+func (h *hostsFacet) info(ctx context.Context, x api.Host, c api.Actor) value.Struct {
 	labels := map[string]any{}
 	for k, v := range x.Labels {
 		labels[k] = v

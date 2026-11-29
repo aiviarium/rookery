@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 )
 
 // box is the host's own end of Rookery: programs and people on a host

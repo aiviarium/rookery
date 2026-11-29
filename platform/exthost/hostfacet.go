@@ -12,9 +12,9 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/internal/codes"
-	"github.com/aiviarium/rookery/platform/internal/sval"
 )
 
 // JobKind is a kind of job a plugin's server half handles (ExtHost.handle).

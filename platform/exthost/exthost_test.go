@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -20,9 +21,9 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/internal/sval"
 )
 
 func repo(t *testing.T) string {
@@ -50,7 +51,7 @@ type storage struct {
 	kinds  []string // the job kinds handled, as plugin/kind
 }
 
-func (st *storage) facet(caller exthost.Caller) *node.Facet {
+func (st *storage) facet(caller func(context.Context, *session.ServerCall) api.Actor) *node.Facet {
 	t := sval.New(conform.Facet(interfaces.Storage, "rookery.storage"))
 	record := func(ctx context.Context, call *session.ServerCall) {
 		st.mu.Lock()
@@ -115,7 +116,7 @@ func start(t *testing.T, st *storage) (*exthost.Host, context.CancelFunc, chan e
 	main := filepath.Join(repo(t), "host", "src", "main.ts")
 	h := exthost.New(exthost.Options{
 		Command: exthost.SourceCommand(bun(t), main),
-		Facets: func(caller exthost.Caller) ([]*node.Facet, error) {
+		Facets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
 			return []*node.Facet{st.facet(caller)}, nil
 		},
 		OnHandle: func(plugin string, k exthost.JobKind) error {
@@ -180,7 +181,7 @@ func typedIn(t *sval.Types, r schema.TypeRef, in map[string]any) (any, error) {
 	for k, v := range in {
 		for _, fd := range td.Fields {
 			if fd.Name == k && isValue(fd.Type) {
-				v = exthost.ValueOut(t, v)
+				v = sval.ValueOut(t, v)
 			}
 		}
 		fields[k] = v
@@ -190,7 +191,7 @@ func typedIn(t *sval.Types, r schema.TypeRef, in map[string]any) (any, error) {
 
 func typedOut(t *sval.Types, r schema.TypeRef, v any) (any, error) {
 	if isValue(r) {
-		return exthost.ValueIn(t, v)
+		return sval.ValueIn(t, v)
 	}
 	td := t.Facet().Type(r.ID)
 	if r.Kind != schema.RefNamed || td == nil || td.Kind != schema.KindStruct {
@@ -283,7 +284,7 @@ func TestHostRelaysAndResolvesTokens(t *testing.T) {
 	st.mu.Lock()
 	actors := append([]api.Actor(nil), st.actors...)
 	st.mu.Unlock()
-	if len(actors) != 2 || actors[0] != (api.Actor{Plugin: "echo"}) {
+	if len(actors) != 2 || !reflect.DeepEqual(actors[0], api.Actor{Plugin: "echo"}) {
 		t.Fatalf("storage actors %v", actors)
 	}
 	st.mu.Lock()
@@ -299,12 +300,12 @@ func TestHostRelaysAndResolvesTokens(t *testing.T) {
 	ty := sval.New(f)
 	m, _ := node.MethodByName(f, "job")
 	res, err := s.Unary(ctx, f.ID, m.ID, ty.MustStruct("JobCall", map[string]any{"plugin": "echo", "kind": "echo.build",
-		"id": value.UUID{1}, "attempt": uint64(1), "maxAttempts": uint64(3), "params": exthost.ValuesOut(ty, api.Values{"n": int64(21)}),
+		"id": value.UUID{1}, "attempt": uint64(1), "maxAttempts": uint64(3), "params": sval.ValuesOut(ty, api.Values{"n": int64(21)}),
 		"token": jt}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, _ := exthost.ValueIn(ty, res)
+	v, _ := sval.ValueIn(ty, res)
 	if v.(api.Values)["built"] != int64(42) {
 		t.Fatalf("job: %v", v)
 	}
@@ -342,7 +343,9 @@ func TestBundleRuns(t *testing.T) {
 	b := bun(t)
 	st := &storage{vals: map[string]any{}}
 	h := exthost.New(exthost.Options{Command: exthost.BundleCommand(b, t.TempDir()), Grace: time.Second,
-		Facets:   func(caller exthost.Caller) ([]*node.Facet, error) { return []*node.Facet{st.facet(caller)}, nil },
+		Facets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
+			return []*node.Facet{st.facet(caller)}, nil
+		},
 		OnHandle: func(string, exthost.JobKind) error { return nil }})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

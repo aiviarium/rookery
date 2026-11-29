@@ -20,9 +20,9 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
@@ -43,7 +43,8 @@ const (
 	UninstallKind = "plugins.uninstall"
 )
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build, Jobs: Jobs}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build, Jobs: Jobs}
 
 // started stands for when the built-in plugins were installed.
 var started = time.Now().UTC()

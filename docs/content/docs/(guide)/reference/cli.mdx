@@ -836,14 +836,13 @@ rookery media enrol
 Install a Rookery server, here or over SSH.
 
 ```text
-rookery server install [root@ADDRESS] [--plan] [--yes] [--answers FILE] [...]
+rookery server install [root@ADDRESS] [--plan] [--yes] [...]
 ```
 
 | Flag | Meaning |
 | --- | --- |
 | `--address VALUE` | this server's public address, where machines reach its lighthouse (default: the address of the default route) |
 | `--admin-email VALUE` | the email address of the first admin, made in Zitadel |
-| `--answers VALUE` | a JSON file of answers (`--plan` prints one) |
 | `--binary VALUE` | over SSH: the rookery binary for the server (default: this one) |
 | `--bun VALUE` | install Bun from this file (its release's bun-linux-ARCH.zip, or a bun binary) instead of downloading it |
 | `--control-cert VALUE` | with --offline-ca: this host's certificate, signed by the offline CA (rookery mesh keygen makes its key) |
@@ -908,7 +907,7 @@ rookery hub --config FILE
 
 | Flag | Meaning |
 | --- | --- |
-| `--config VALUE` | the hub's config file (default "/etc/rookery/hub.json") |
+| `--config VALUE` | the hub's config file (default "/etc/rookery/server.json") |
 
 ### `rookery serve`
 

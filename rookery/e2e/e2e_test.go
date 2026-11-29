@@ -423,15 +423,10 @@ func TestInstallOverSSH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stateJSON, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/zitadel-state.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var state struct {
-		AdminLoginName string `json:"adminLoginName"`
-	}
-	if err := json.Unmarshal([]byte(stateJSON), &state); err != nil {
-		t.Fatal(err)
+	// The install names the admin's login.
+	admin := regexp.MustCompile(`admin\s+(\S+); the password is in`).FindStringSubmatch(stderr.String())
+	if admin == nil {
+		t.Fatalf("the install named no admin:\n%s", stderr.String())
 	}
 	pw, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/zitadel-admin-password")
 	if err != nil {
@@ -447,7 +442,7 @@ func TestInstallOverSSH(t *testing.T) {
 			}
 			close(redirected)
 		}()
-		if err := signIn(ctx, url, spki(t, leaf), state.AdminLoginName, pw, redirected); err != nil {
+		if err := signIn(ctx, url, spki(t, leaf), admin[1], pw, redirected); err != nil {
 			t.Fatalf("%v\n%s", err, stderr.String())
 		}
 		select {
@@ -563,7 +558,7 @@ func TestInstallOverSSH(t *testing.T) {
 			close(finished)
 		}()
 		userCode := regexp.MustCompile(`user_code=(\S+)`).FindStringSubmatch(url)[1]
-		if err := deviceSignIn(ctx, url, userCode, spki(t, leaf), state.AdminLoginName, pw, finished); err != nil {
+		if err := deviceSignIn(ctx, url, userCode, spki(t, leaf), admin[1], pw, finished); err != nil {
 			t.Fatal(err)
 		}
 		if c := <-code; c != 0 {

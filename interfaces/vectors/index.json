@@ -310,5 +310,17 @@
     "services": 1,
     "methods": 2,
     "sigils": 16
+  },
+  {
+    "interface": "rookery.local@1",
+    "version": "1.0.0",
+    "hash": "014a99f1119ce5f785ee4f2c46908e3215b19d2b0886e708e93614980fb290477d",
+    "implementers": "rookery.local on rookery serve's local socket",
+    "vectors": "vectors/rookery.local@1.json",
+    "docs": "docs/rookery.local@1.md",
+    "types": 1,
+    "services": 1,
+    "methods": 1,
+    "sigils": 0
   }
 ]

@@ -8,10 +8,11 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubdial"
+	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -34,41 +35,37 @@ func logger(w io.Writer, level string) *slog.Logger {
 
 func runHub(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "hub")
-	path := fs.String("config", config.HubFile, "the hub's config file")
+	path := fs.String("config", config.ServerFile, "the server's config file, whose hub section the hub reads")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	c, err := hubserver.LoadConfig(*path)
+	c, err := config.ReadServer(*path)
 	if err != nil {
 		return err
 	}
-	return hubserver.Run(ctx, c, logger(e.Stderr, c.Log), nil)
+	return hubserver.Run(ctx, config.HubDir(c.DataDir), &c.Hub, logger(e.Stderr, c.Log), nil)
 }
 
 func runServe(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "serve")
-	path := fs.String("config", config.ServerFile, "rookery serve's config file")
+	path := fs.String("config", config.ServerFile, "the server's config file")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	var c config.Server
-	if err := config.Read(*path, &c); err != nil {
+	c, err := config.ReadServer(*path)
+	if err != nil {
 		return err
 	}
 	log := logger(e.Stderr, c.Log)
-	hc, err := hubserver.LoadConfig(c.HubConfig)
-	if err != nil {
-		return fmt.Errorf("the hub's config: %w", err)
-	}
-	cred, err := hubserver.ReadSecretFile(hc.Bootstrap.CredentialFile)
+	cred, err := config.ReadSecret(c.Hub.Bootstrap.CredentialFile)
 	if err != nil {
 		return fmt.Errorf("the hub's bootstrap credential: %w", err)
 	}
-	dbURL, err := hubserver.ReadSecretFile(c.DatabaseURLFile)
+	dbURL, err := config.ReadSecret(c.DatabaseURLFile)
 	if err != nil {
 		return fmt.Errorf("the database URL: %w", err)
 	}
-	if e.Wiring.OpenPlatform == nil {
+	if e.Wiring.OpenPlatform == nil || e.Wiring.ServeParts == nil {
 		return fmt.Errorf("this build has no platform")
 	}
 	p, err := e.Wiring.OpenPlatform(ctx, dbURL, c.SecretKeyFile, log)
@@ -82,27 +79,22 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if uid, ok := localsock.AccountUID(); ok {
 		uids = append(uids, uid)
 	}
-	socket := c.Socket
-	if socket == "" {
-		socket = config.SocketPath
-	}
-	o := serve.Options{Platform: p, Dial: hubdial.FromDataDir(hc.DataDir), BootstrapCredential: cred,
-		SocketPath: socket, LocalUIDs: uids, Version: e.Version, PlatformFacets: e.Wiring.PlatformFacets, Log: log}
+	o := serve.Options{Platform: p, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
+		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log}
 	if c.Mesh != nil {
-		if o.Mesh, err = meshOptions(c.Mesh, hc); err != nil {
+		if o.Mesh, err = meshOptions(c); err != nil {
 			return err
 		}
 	}
-	if e.Wiring.ServeParts != nil {
-		if err := e.Wiring.ServeParts(ctx, p, &c, hc, &o); err != nil {
-			return err
-		}
+	if err := e.Wiring.ServeParts(ctx, p, c, &o); err != nil {
+		return err
 	}
 	return serve.New(o).Run(ctx)
 }
 
 // meshOptions turn server.json's mesh into the authority's configuration.
-func meshOptions(m *config.ServerMesh, hc *hubserver.Config) (*serve.MeshOptions, error) {
+func meshOptions(c *config.Server) (*serve.MeshOptions, error) {
+	m := c.Mesh
 	network, err := netip.ParsePrefix(m.Network)
 	if err != nil {
 		return nil, fmt.Errorf("server.json mesh.network: %w", err)
@@ -117,10 +109,12 @@ func meshOptions(m *config.ServerMesh, hc *hubserver.Config) (*serve.MeshOptions
 			return nil, fmt.Errorf("the mesh's TLS CA: %w", err)
 		}
 	}
+	hubDir := config.HubDir(c.DataDir)
 	cfg := authority.Config{Network: network, Lighthouses: lhs, HubPort: m.HubPort, MTU: m.MTU, TLSCA: tlsCA,
-		Import: authority.ImportFiles{OnlineCert: m.OnlineCert, OnlineKey: m.OnlineKey, OfflineCert: m.OfflineCert},
+		Import: authority.ImportFiles{OnlineCert: config.MeshOnlineCert, OfflineCert: config.MeshOfflineCert,
+			OnlineKey: filepath.Join(config.ServeDir(c.DataDir), config.MeshOnlineKeyFile)},
 		Hub: func() (authority.HubAccess, error) {
-			eps, err := hubserver.ReadEndpoints(hc.DataDir)
+			eps, err := config.ReadEndpoints(hubDir)
 			if err != nil {
 				return authority.HubAccess{}, err
 			}
@@ -137,8 +131,8 @@ func meshOptions(m *config.ServerMesh, hc *hubserver.Config) (*serve.MeshOptions
 			}
 			return a, nil
 		}}
-	if hc.OIDC != nil {
-		cfg.Identity = &authority.Identity{Issuer: hc.OIDC.Issuer, ClientID: hc.OIDC.ClientID}
+	if o := c.Hub.OIDC; o != nil {
+		cfg.Identity = &authority.Identity{Issuer: o.Issuer, ClientID: o.ClientID}
 	}
 	return &serve.MeshOptions{Config: cfg, BlocklistFile: m.BlocklistFile}, nil
 }

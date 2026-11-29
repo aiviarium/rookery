@@ -5,31 +5,26 @@ import (
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
-	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 )
 
-// LocalFacet is the facet only the local socket publishes: this server's
-// own state, for `rookery server status` and `doctor` on the server. It
-// is not an interface of the hub; nothing outside the CLI on the same
-// machine depends on it.
+// LocalFacet is the facet only the local socket publishes (rookery.local).
 const LocalFacet = "rookery.local"
 
-func (s *Server) localFacet() *node.Facet {
-	b := node.NewFacet(LocalFacet, "1.0.0")
-	st := b.Struct("Status",
-		node.Field("leader", node.Bool),
-		node.Field("linked", node.Bool),
-		node.Field("revision", node.Uint),
-		node.Field("commits", node.Uint),
-		node.Field("version", node.String),
-		node.OptionalField("leaderSince", node.Timestamp))
-	b.Service("Local").Method("status", node.Unit, st, func(ctx context.Context, call *session.ServerCall) (any, error) {
-		v := s.Status()
-		out := value.Struct{0: v.Leader, 1: v.Linked, 2: v.Revision, 3: uint64(v.Commits), 4: s.o.Version}
-		if !v.Since.IsZero() {
-			out[5] = v.Since
-		}
-		return out, nil
-	}, node.Idempotent())
-	return b.MustBuild()
+func (s *Server) localFacet() (*node.Facet, error) {
+	t := sval.New(conform.Facet(interfaces.Local, LocalFacet))
+	return conform.Bind(interfaces.Local, LocalFacet, map[string]session.Handler{
+		"Local.status": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+			v := s.Status()
+			out := map[string]any{"leader": v.Leader, "linked": v.Linked, "revision": v.Revision,
+				"commits": uint64(v.Commits), "version": s.o.Version}
+			if !v.Since.IsZero() {
+				out["leaderSince"] = v.Since
+			}
+			return t.Struct("Status", out)
+		}),
+	})
 }

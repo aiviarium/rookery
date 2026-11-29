@@ -109,8 +109,7 @@ The install ends with a one-time invite for the user's own machine:
 `rookery mesh join INVITE` there joins the mesh and signs in. On the server
 itself, `rookery login --device` then `rookery host list` works.
 
-`--yes` takes every default and asks nothing; `--answers FILE` gives every
-answer (`--plan` prints a file to start from). Without Zitadel:
+`--yes` takes every default and asks nothing. Without Zitadel:
 `--oidc-issuer URL --oidc-client ID` uses another OpenID provider.
 
 ## What the server install changes

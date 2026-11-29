@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hubserver"
 )
 
 func hubUnit() string {
@@ -18,14 +19,14 @@ Wants=network-online.target ` + MeshUnit + `
 [Service]
 User=` + config.Account + `
 Group=` + config.Account + `
-ExecStart=` + BinaryPath + ` hub --config ` + config.HubFile + `
+ExecStart=` + BinaryPath + ` hub --config ` + config.ServerFile + `
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + filepath.Join(config.DataDir, hubDataDir) + `
+ReadWritePaths=` + config.HubDir(config.DataDir) + `
 
 [Install]
 WantedBy=multi-user.target
@@ -50,7 +51,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.MeshStateDir + ` ` + filepath.Join(config.DataDir, config.ServeStateDir) + ` ` + filepath.Join(config.DataDir, hubDataDir, "modules") + `
+ReadWritePaths=` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + hubserver.ModulesDir(config.HubDir(config.DataDir)) + `
 
 [Install]
 WantedBy=multi-user.target

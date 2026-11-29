@@ -14,9 +14,9 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 )
 
@@ -291,6 +291,30 @@ func TestHostGrants(t *testing.T) {
 	for _, g := range gs {
 		if g.Principal == "user:ola" && g.Facet == "host."+hx && g.Level != hub.LevelManage {
 			t.Fatalf("the owner holds %v", g.Level)
+		}
+	}
+}
+
+// The roles' levels everywhere come from the blanket grants.
+func TestRoleLevel(t *testing.T) {
+	for _, c := range []struct {
+		groups []string
+		facet  string
+		want   api.Level
+	}{
+		{[]string{"group:admin"}, "host.00ff", api.LevelManage},
+		{[]string{"group:ops"}, "host.00ff", api.LevelManage},
+		{[]string{"group:ops"}, "rookery.provisioners", api.LevelUse},
+		{[]string{"group:member", "group:ops"}, "rookery.provisioners", api.LevelUse},
+		{[]string{"group:admin"}, "rookery.provisioners", api.LevelManage},
+		// A member's grants are on single facets; Rookery checks their
+		// level on each record.
+		{[]string{"group:member"}, "rookery.provisioners", api.LevelNone},
+		{[]string{"group:member"}, "host.00ff", api.LevelNone},
+		{nil, "host.00ff", api.LevelNone},
+	} {
+		if got := hubctl.RoleLevel(c.groups, c.facet); got != c.want {
+			t.Errorf("RoleLevel(%v, %s) = %v, want %v", c.groups, c.facet, got, c.want)
 		}
 	}
 }

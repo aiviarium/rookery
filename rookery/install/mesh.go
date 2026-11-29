@@ -21,24 +21,26 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
 
-// The mesh on the control host (plan section 6).
+// The mesh on the control host.
 const (
-	MeshUnit          = "rookery-mesh.service"
-	DefaultOverlay    = "10.42.0.0/16"
-	OnlineCALife      = 365 * 24 * time.Hour
-	OfflineCALife     = 10 * 365 * 24 * time.Hour
-	InfraCertLife     = 365 * 24 * time.Hour
-	dockerDropIn      = "/etc/systemd/system/docker.service.d/10-rookery-mesh.conf"
-	meshOnlineKeyFile = "mesh-online-ca.key"
+	MeshUnit       = "rookery-mesh.service"
+	DefaultOverlay = "10.42.0.0/16"
+	OnlineCALife   = 365 * 24 * time.Hour
+	OfflineCALife  = 10 * 365 * 24 * time.Hour
+	InfraCertLife  = 365 * 24 * time.Hour
+	dockerDropIn   = "/etc/systemd/system/docker.service.d/10-rookery-mesh.conf"
 	// meshOfflineKeyFile holds the offline CA's key with --single only.
 	meshOfflineKeyFile = "mesh-offline-ca.key"
 )
 
 // Files in the mesh's directory.
 var (
-	meshCADir        = filepath.Join(config.MeshDir, "ca")
-	meshOnlineCert   = filepath.Join(meshCADir, "online.crt")
-	meshOfflineCert  = filepath.Join(meshCADir, "offline.crt")
+	meshCADir       = filepath.Dir(config.MeshOnlineCert)
+	meshOnlineCert  = config.MeshOnlineCert
+	meshOfflineCert = config.MeshOfflineCert
+	// meshOnlineKey is where rookery serve finds the online CA's key to
+	// import; it removes the file once the key is in the database.
+	meshOnlineKey    = filepath.Join(config.ServeDir(config.DataDir), config.MeshOnlineKeyFile)
 	meshBundle       = filepath.Join(config.MeshDir, "ca.crt")
 	meshHostCert     = filepath.Join(config.MeshDir, "host.crt")
 	meshHostKey      = filepath.Join(config.MeshDir, "host.key")
@@ -146,22 +148,23 @@ func (i *Installer) meshStep(ctx context.Context) (string, error) {
 		return "", err
 	}
 
-	// The online CA: Rookery's, its key readable by the rookery account.
+	// The online CA: Rookery's. Its key is left for rookery serve, which
+	// imports it into the database, sealed, and removes the file.
 	if _, err := os.Stat(meshOnlineCert); errors.Is(err, os.ErrNotExist) {
 		ca, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, []netip.Prefix{overlay}, OnlineCALife)
 		if err != nil {
 			return "", err
 		}
-		if err := config.WriteFile(secretPath(meshOnlineKeyFile), ca.KeyPEM(), 0o600); err != nil {
+		if err := config.WriteFile(meshOnlineKey, ca.KeyPEM(), 0o600); err != nil {
+			return "", err
+		}
+		if err := os.Chown(meshOnlineKey, uid, gid); err != nil {
 			return "", err
 		}
 		if err := config.WriteFile(meshOnlineCert, ca.CertPEM(), 0o644); err != nil {
 			return "", err
 		}
 		did = append(did, "the online CA")
-	}
-	if err := os.Chown(secretPath(meshOnlineKeyFile), uid, gid); err != nil {
-		return "", err
 	}
 
 	// The offline CA's certificate. Its key is the owner's.
@@ -400,8 +403,8 @@ func (i *Installer) dockerDropIn() (bool, error) {
 func (i *Installer) serverMesh() *config.ServerMesh {
 	n := i.a.Network()
 	return &config.ServerMesh{Network: i.a.overlay().String(),
-		Lighthouses: []config.MeshLighthouse{{Overlay: i.a.ControlAddress().String(), Public: []string{net.JoinHostPort(n.Public, strconv.Itoa(nebcfg.Port))}}},
-		HubPort:     i.a.HubPort, OnlineCert: meshOnlineCert, OnlineKey: secretPath(meshOnlineKeyFile), OfflineCert: meshOfflineCert,
+		Lighthouses:   []config.MeshLighthouse{{Overlay: i.a.ControlAddress().String(), Public: []string{net.JoinHostPort(n.Public, strconv.Itoa(nebcfg.Port))}}},
+		HubPort:       i.a.HubPort,
 		BlocklistFile: config.BlocklistFile, TLSCAFile: config.CAFile}
 }
 

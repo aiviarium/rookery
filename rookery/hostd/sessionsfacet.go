@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 )
 
 // Limits of the methods that answer output in one message, which holds 1
