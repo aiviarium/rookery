@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -49,8 +50,8 @@ type Options struct {
 	// rest), which rookery/cmd wires in; nil publishes none. Like a
 	// registered facet, it is built once per published node.
 	PlatformFacets FacetsFunc
-	// HostStatusEvery is how often the host status job runs (default
-	// DefaultHostStatusEvery).
+	// HostStatusEvery is how often the leader records when hosts were
+	// last connected (default DefaultHostStatusEvery).
 	HostStatusEvery time.Duration
 	// Leader runs while this server leads, beside the hub link and the
 	// jobs: the platform parts' background work and the extension host
@@ -75,9 +76,8 @@ type FacetsFunc func(d facet.Deps) ([]*node.Facet, error)
 
 // Server is a running `rookery serve`.
 type Server struct {
-	o        Options
-	log      *slog.Logger
-	instance string // names this server as a lease holder
+	o   Options
+	log *slog.Logger
 
 	mu     sync.Mutex
 	mesh   *authority.Authority
@@ -93,9 +93,7 @@ func New(o Options) *Server {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	s := &Server{o: o, log: log, ready: make(chan struct{}), instance: newInstance()}
-	o.Platform.Jobs().Handle(HostStatusKind, api.JobHandlerFunc(s.hostStatus), api.HandlerOptions{MaxAttempts: 3})
-	return s
+	return &Server{o: o, log: log, ready: make(chan struct{})}
 }
 
 // facets builds every facet of node rookery: the registered ones and the
@@ -179,7 +177,7 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	if s.o.SocketPath != "" {
-		local, err := s.facets(deps)
+		lf, err := s.localFacet()
 		if err != nil {
 			return err
 		}
@@ -188,7 +186,7 @@ func (s *Server) Run(ctx context.Context) error {
 			return fmt.Errorf("the local socket %s: %w", s.o.SocketPath, err)
 		}
 		defer ln.Close()
-		go s.serveLocal(ctx, ln, local)
+		go s.serveLocal(ctx, ln, append(slices.Clip(facets), lf))
 	}
 	for ctx.Err() == nil {
 		s.log.Info("waiting for the leader lock")
@@ -240,7 +238,7 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	}()
 	go func() {
 		defer work.Done()
-		s.scheduleHostStatus(lctx)
+		s.recordHostStatus(lctx, ctrl)
 	}()
 	for _, run := range s.o.Leader {
 		work.Add(1)
@@ -316,7 +314,7 @@ func (s *Server) allowed(uid uint32) bool {
 
 func (s *Server) serveLocal(ctx context.Context, ln *pipe.Listener, facets []*node.Facet) {
 	n := node.New(node.Options{ID: hubctl.RookeryNode, SchemaName: "rookery-local", Logger: s.log})
-	for _, f := range append(facets, s.localFacet()) {
+	for _, f := range facets {
 		if _, err := n.Add(ctx, f); err != nil {
 			s.log.Error("the local socket cannot publish a facet", "facet", f.Def.Name, "err", err)
 			return
