@@ -38,7 +38,7 @@ From your machine, onto a fresh Ubuntu 24.04 server you reach as root over SSH:
 rookery server install root@192.0.2.10   # the server, then this machine on its mesh, signed in
 rookery host add forge root@192.0.2.20 --type nest --feature incus/server
 rookery apply forge
-rookery machine create box1 --provisioner forge-incus-container --type workstation
+rookery machine create box1 --provisioner incus/container --type workstation
 rookery host list
 ```
 
@@ -59,7 +59,7 @@ The documentation is at [rookery.helight.dev](https://rookery.helight.dev/). The
 - [Getting started](docs/content/docs/%28guide%29/start/install.mdx) installs Rookery and brings up a first host.
 - [Using Rookery](docs/content/docs/%28guide%29/use/index.mdx): the server, the mesh, hosts, profiles, machines, plugins and access.
 - [Deploying](docs/content/docs/%28guide%29/deploy/index.mdx): enrolling over SSH, cloud-init seeds and the installer media.
-- [Extending](docs/content/docs/%28guide%29/extend/index.mdx): plugins, their features, host and client halves, and services.
+- [Extending](docs/content/docs/%28guide%29/extend/index.mdx): plugins, their features, data, and host and client halves.
 - [Reference](docs/content/docs/%28guide%29/reference/index.mdx): the CLI, `box`, paths and units, names, and building from source.
 
 Working on Rookery itself: [AGENTS.md](AGENTS.md) and `make help`.

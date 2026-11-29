@@ -9,7 +9,7 @@
 // the rest is root's. Firewall rules name groups; the CA that may sign each
 // group is read from the CA certificates themselves, and every rule
 // matches both the group and that CA's name, so a group from the wrong CA
-// matches nothing (spike 2).
+// matches nothing.
 package nebcfg
 
 import (

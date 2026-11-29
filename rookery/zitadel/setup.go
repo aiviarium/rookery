@@ -383,7 +383,7 @@ func (s *setup) apps(ctx context.Context) error {
 // ActionScript puts the person's roles in the Rookery project into a flat
 // "groups" claim. It filters by project: ctx.v1.user.grants holds the
 // grants of every project, and a role in another project must not become
-// a group at the hub (spike 6).
+// a group at the hub.
 func ActionScript(project string) string {
 	return `function rookeryGroups(ctx, api) {
   var groups = [];

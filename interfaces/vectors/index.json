@@ -14,7 +14,7 @@
   {
     "interface": "rookery.provisioner@1",
     "version": "1.0.0",
-    "hash": "01ea4f265f358c744f6075224a00dfc5f68d35b374b4cb2d4f02ab5606d1db84f7",
+    "hash": "010279414f50adb0747db5b7ee83873ee39bc601ae3191472dadc20c2a310bd868",
     "implementers": "host.<id>.prov.<plugin>.<type>, published by a node's rookeryd for each provisioner type its features offer",
     "vectors": "vectors/rookery.provisioner@1.json",
     "docs": "docs/rookery.provisioner@1.md",
@@ -74,7 +74,7 @@
   {
     "interface": "rookery.machines@1",
     "version": "1.0.0",
-    "hash": "01a78bb7f5d8b4f038f89cf0616705e3d0e7af0c89d4fe60070f972afc47ac6c04",
+    "hash": "01b31ef243ad33b17025671af9debbf32bf72dd5890c6792677a34f1146ff90729",
     "implementers": "rookery.machines on node rookery",
     "vectors": "vectors/rookery.machines@1.json",
     "docs": "docs/rookery.machines@1.md",

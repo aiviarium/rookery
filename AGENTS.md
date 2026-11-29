@@ -2,7 +2,7 @@
 
 Rookery provisions and manages development machines. It is one Go program, `rookery`, on Sparrow and Nebula: the CLI, the hub (`rookery hub`), Rookery itself (`rookery serve`, node `rookery`), the daemon on every host (`rookery hostd`, node `host.<id>`), `box`, and the mesh (`rookery mesh daemon`). Hosts are applied with Ansible locally, from bundles Rookery builds. Plugins add features, host halves that run on Bun, and client halves that are web modules. This file is for coding agents working in this repository.
 
-The design is `plans/sparrow-rewrite.md`. Its "As built" notes say where the code differs from the plan's first text. The Rust system it replaced is at the local tag `rust-final`.
+The design is `plans/sparrow-rewrite.md`. The Rust system it replaced is at the local tag `rust-final`.
 
 ## Layout
 
@@ -13,12 +13,12 @@ The design is `plans/sparrow-rewrite.md`. Its "As built" notes say where the cod
 | `rookery/cli/` | The command line. `cli.go` has the table of commands. The commands that run on a host itself (rookeryd, `host join`, box's socket, the media's first boot) are in `hostside_linux.go`, with stubs elsewhere |
 | `rookery/install/` | `rookery server install`, here (`install.go`, `steps.go`) and over SSH (`remote.go`), `server status` and `doctor` (`status.go`), the host firewall, and the units |
 | `rookery/serve/`, `rookery/hubctl/`, `rookery/hubclient/`, `rookery/hubserver/` | `rookery serve`, Rookery as the hub's controller and only writer of its document, how everything dials the hub, and `rookery hub` |
-| `rookery/hosts/`, `profiles/`, `provisioners/`, `machines/`, `meshfacet/`, `pluginsfacet/`, `console/` | The facets of node `rookery`: `rookery.hosts`, `.profiles`, `.provisioners`, `.machines`, `.mesh`, `.plugins` and `.console`. `facet/all` registers them |
+| `rookery/hosts/`, `profiles/`, `provisioners/`, `machines/`, `meshfacet/`, `pluginsfacet/`, `console/` | The facets of node `rookery`: `rookery.hosts`, `.profiles`, `.provisioners`, `.machines`, `.mesh`, `.plugins` and `.console`. `serve.Modules` lists them |
 | `rookery/hostd/`, `rookery/hostadd/` | rookeryd, and enrolling a host over SSH |
 | `rookery/mesh/` | Nebula: the CAs and signer (`authority`), certificates (`pki`), config files (`nebcfg`), the TUN daemon, Nebula in user space (`meshnet`, `usnet`), and an in-process mesh for tests (`meshtest`) |
 | `rookery/meshclient/`, `rookery/oidc/`, `rookery/hubclient/` | A person's machine on the mesh, signing in, and the CLI's hub connection |
 | `rookery/machine/` | `rookery.provisioner@1` in Go: Incus and Docker clients and their fakes, held to the real engines by `make engine-contract`, the machine image (`image/`) and cloud-init seeds (`seed/`) |
-| `rookery/provision/` | Applying: the Ansible role (`ansible/`, embedded), bundles, the built-in plugins (`builtin/`, a generated copy), Rookery's own plugins (`plugins/`) and a fake Ansible |
+| `rookery/provision/` | Applying: the Ansible role (`ansible/`, embedded), bundles and a fake Ansible |
 | `rookery/media/` | The installer media and their QEMU boot test |
 | `rookery/zitadel/` | Setting Zitadel up through its APIs |
 | `rookery/e2e/` | The end-to-end tests on real machines, a module of its own (chromedp needs a newer Go) |
@@ -34,8 +34,7 @@ The design is `plans/sparrow-rewrite.md`. Its "As built" notes say where the cod
 | `install.sh`, `install.ps1` | Install the release's binary: the CLI, or `sh -s -- server` / `host INVITE` |
 | `docs/` | The documentation site (Fumadocs). `docs/AGENTS.md` says how it is built |
 | `.agents/skills/` | Skills for coding agents, such as installing Rookery. `.claude/skills` links here |
-| `spikes/` | Phase 0's spikes and findings, kept as the record of what the plan's facts rest on. Not built by CI |
-| `plans/` | The rewrite's plan and the platform's decisions it builds on |
+| `plans/` | The design |
 
 ## Skills
 

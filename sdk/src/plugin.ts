@@ -334,10 +334,4 @@ export function sandboxCodec(): { codec: Codec; facet: schema.Facet } {
   return sandbox
 }
 
-/** The definition encoded as rookery.plugin's PluginDefinition. */
-export function encodeDefinition(d: plugin.PluginDefinition): Uint8Array {
-  const { codec } = sandboxCodec()
-  return codec.encode(codec.typeId("PluginDefinition")!, d)
-}
-
 export type { StructOf }

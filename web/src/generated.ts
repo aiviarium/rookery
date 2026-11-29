@@ -1088,7 +1088,7 @@ export namespace host {
 
 // ---- rookery.provisioner@1
 
-/** An engine adapter on the node's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs. */
+/** An engine adapter on the nest's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs. */
 export namespace provisioner {
   /** What a provisioner is. */
   export interface About {
@@ -1197,7 +1197,7 @@ export namespace provisioner {
   export interface BootstrapRequest {
     /** The machine. */
     target: Target
-    /** The rookery binary to push into it. Absent: the node pushes its own. */
+    /** The rookery binary to push into it. Absent: the nest pushes its own. */
     binary?: ByteToken
     /** The binary's SHA-256, which the machine checks. */
     sha256: Uint8Array
@@ -1846,7 +1846,7 @@ export namespace machines {
     "Machines.exec": { input: ExecRequest; output: ExecResult; kind: "unary" }
     /** A machine's console or log: its last lines, then what follows. */
     "Machines.logs": { input: LogsRequest; output: LogItem; kind: "serverStream" }
-    /** A byte stream to one of a machine's endpoints, dialed from its node. Needs use on it. */
+    /** A byte stream to one of a machine's endpoints, dialed from its nest. Needs use on it. */
     "Machines.connect": { input: ConnectRequest; output: ByteToken; kind: "unary" }
   }
 }
@@ -5098,7 +5098,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.provisioner": {
     name: "rookery.provisioner",
     version: "1.0.0",
-    hash: "01ea4f265f358c744f6075224a00dfc5f68d35b374b4cb2d4f02ab5606d1db84f7",
+    hash: "010279414f50adb0747db5b7ee83873ee39bc601ae3191472dadc20c2a310bd868",
     methods: {
       "Provisioner.describe": { kind: "unary", level: "use", idempotent: true },
       "Provisioner.check": { kind: "unary", level: "use", idempotent: true },
@@ -5160,7 +5160,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.machines": {
     name: "rookery.machines",
     version: "1.0.0",
-    hash: "01a78bb7f5d8b4f038f89cf0616705e3d0e7af0c89d4fe60070f972afc47ac6c04",
+    hash: "01b31ef243ad33b17025671af9debbf32bf72dd5890c6792677a34f1146ff90729",
     methods: {
       "Machines.list": { kind: "unary", level: "use", idempotent: true },
       "Machines.get": { kind: "unary", level: "use", idempotent: true },

@@ -206,29 +206,6 @@ func (c *Client) Status(ctx context.Context, t Target) (Status, error) {
 	return s, nil
 }
 
-// List lists the machines the engine holds with these labels.
-func (c *Client) List(ctx context.Context, labels map[string]string) ([]Listed, error) {
-	ls := map[string]any{}
-	for k, v := range labels {
-		ls[k] = v
-	}
-	v, err := c.call(ctx, "list", c.t.MustStruct("ListRequest", map[string]any{"labels": ls}))
-	if err != nil {
-		return nil, err
-	}
-	l, _ := v.([]any)
-	var out []Listed
-	for _, x := range l {
-		m, err := c.t.Fields("Listed", x)
-		if err != nil {
-			continue
-		}
-		out = append(out, Listed{ID: sval.String(m, "id"), Name: sval.String(m, "name"),
-			State: c.t.EnumName(m["state"]), Labels: sval.StringMap(m["labels"])})
-	}
-	return out, nil
-}
-
 // Logs streams a machine's log to line until it ends or ctx does.
 func (c *Client) Logs(ctx context.Context, t Target, tail int, follow bool, line func(string)) error {
 	cc, err := c.N.Open(ctx, c.Facet, "Provisioner.logs", c.t.MustStruct("LogsRequest", map[string]any{"target": c.target(t),

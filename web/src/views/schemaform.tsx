@@ -1,4 +1,4 @@
-// SchemaForm: every form the console draws from a Sparrow struct type (decision 23). The fields come from the UI
+// SchemaForm: every form the console draws from a Sparrow struct type. The fields come from the UI
 // kit's fieldsFor over the type's rookery.ui.* annotations (schema.ts); the controls and their look are the
 // kit's, with a heading per rookery.ui.group. What it gives back is the struct's value.
 

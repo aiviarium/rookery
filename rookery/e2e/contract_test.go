@@ -60,8 +60,8 @@ func TestApplyContract(t *testing.T) {
 		{"failing nest", provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{"fail": true}}}}, "", ""},
 		{"workstation", provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "demo/thing"}}, Settings: ws}, "", ""},
 		{"check of the nest", provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, "", ""},
-		// The workstation role's parts from before the rewrite. The
-		// desktop runs as the agent's user services, in the container too.
+		// The workstation plugin's features. The desktop runs as the agent's
+		// user services, in the container too.
 		{"workstation with the desktop", provision.Profile{Type: "workstation", Settings: ws,
 			Features: []provision.FeatureUse{{Feature: "workstation/desktop"}}},
 			"sleep 3; systemctl --user -M agent@ is-active rookery-desktop.service rookery-novnc.service; DISPLAY=:1 XAUTHORITY=/home/agent/.config/rookery.Xauthority runuser -u agent -- xdpyinfo | grep -m1 dimensions",

@@ -6,7 +6,7 @@ The machines provisioners made, each with the provisioner facet that holds it: c
 
 - Version: 1.0.0
 - Implemented by: rookery.machines on node rookery
-- Hash: `01a78bb7f5d8b4f038f89cf0616705e3d0e7af0c89d4fe60070f972afc47ac6c04`
+- Hash: `01b31ef243ad33b17025671af9debbf32bf72dd5890c6792677a34f1146ff90729`
 - Vectors: [vectors/rookery.machines@1.json](../vectors/rookery.machines@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -25,7 +25,7 @@ What provisioners made.
 | 5 | `refresh` | [MachineId](#machineid) | [Machine](#machine) | use | not_found | Asks the provisioner now what the machine is doing, and stores it. |
 | 6 | `exec` | [ExecRequest](#execrequest) | [ExecResult](#execresult) | use | invalid_argument, not_found, permission_denied, failed_precondition | Runs a command in a machine as root through its engine, for at most two minutes. Needs manage on it. |
 | 7 | `logs` | [LogsRequest](#logsrequest) | stream<[LogItem](#logitem)> | use | not_found, failed_precondition | A machine's console or log: its last lines, then what follows. |
-| 8 | `connect` | [ConnectRequest](#connectrequest) | bytes stream | use | not_found, permission_denied, unavailable | A byte stream to one of a machine's endpoints, dialed from its node. Needs use on it. |
+| 8 | `connect` | [ConnectRequest](#connectrequest) | bytes stream | use | not_found, permission_denied, unavailable | A byte stream to one of a machine's endpoints, dialed from its nest. Needs use on it. |
 
 ## Types
 
