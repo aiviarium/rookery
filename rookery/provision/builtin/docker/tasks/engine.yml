@@ -1,6 +1,6 @@
 ---
-# A Docker engine on a node, for the plugin's machines, deployments and
-# instances. An engine that is installed already, from Ubuntu's packages or
+# A Docker engine on a node, for its machines. The node's rookeryd reaches
+# it over its local socket. An engine that is installed already, from Ubuntu's packages or
 # Docker's own, is taken as it is, with its containers, volumes and settings.
 # Sysbox is installed beside it when the profile asks.
 - name: Take the Docker settings of the profile
@@ -35,7 +35,7 @@
     state: started
   when: rookery_start_services
 
-- name: Let the SSH user use Docker
+- name: Let the agent account use Docker
   ansible.builtin.user:
     name: "{{ rookery_user }}"
     groups: docker
@@ -86,33 +86,8 @@
         state: started
       when: rookery_start_services
 
-# A rookery server in a container here, with this engine's socket, calls it
-# its local engine: when the apply comes from that container, a provisioner
-# of its local engine is this one.
-- name: Find the addresses and mounts of a rookery server's container here
-  ansible.builtin.command: >-
-    docker container inspect --format
-    '{% raw %}{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}|{{range .Mounts}}{{.Destination}} {{end}}{% endraw %}'
-    {{ rookery_server_container | default('rookery') | quote }}
-  register: rookery_docker_server
-  changed_when: false
-  failed_when: false
-
-# A server applying from its container with the socket reaches the engine
-# without SSH; any other rookery reaches it over SSH as the account it applies as.
 - name: Offer the provisioner of this engine
   ansible.builtin.set_fact:
     rookery_node_units: "{{ rookery_node_units + ['docker'] }}"
     rookery_offer:
       provisioners: [container]
-      settings:
-        host: "{{ '' if rookery_docker_local else 'ssh://{user}@{address}:{port}' }}"
-      aliases:
-        host: "{{ [''] if rookery_docker_here else [] }}"
-  vars:
-    rookery_docker_container: "{{ (rookery_docker_server.stdout ~ '|').split('|') if rookery_docker_server.rc == 0 else ['', ''] }}"
-    rookery_docker_here: >-
-      {{ (rookery_apply_from | default('')) | length > 0
-         and (rookery_apply_from | default('')) in rookery_docker_container[0].split() }}
-    rookery_docker_local: "{{ rookery_docker_here and '/var/run/docker.sock' in rookery_docker_container[1].split() }}"
-

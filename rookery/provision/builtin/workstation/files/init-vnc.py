@@ -11,7 +11,7 @@ def main():
     password = folder / 'password'
     encoded = folder / 'passwd'
     if not password.exists():
-        # VncAuth uses only eight characters. Tailnet/SSH protects the transport.
+        # VncAuth uses only eight characters. The mesh protects the transport.
         value = ''.join(secrets.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(8))
         fd = os.open(password, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, 'w') as stream:

@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -120,8 +119,7 @@ func (p Playbook) Run(ctx context.Context, inv Invocation, output io.Writer, eve
 		"ANSIBLE_HOME="+filepath.Join(inv.Dir, ".ansible"))
 	cmd.Env = append(cmd.Env, inv.Env...)
 	// Cancelling stops the whole run, its modules too.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	ownGroup(cmd)
 	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Start(); err != nil {
 		r.Close()
