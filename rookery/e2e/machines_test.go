@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	incusapi "github.com/aiviarium/rookery/rookery/machine/incus"
 )
 
 // Phase 5a: the node rk4-node makes machines through its provisioners,
@@ -186,7 +188,7 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 	const hostSocket = "/run/rk5a-host-incus.socket"
 	want := 2
 	if withVM() {
-		incus(t, "config", "device", "add", node, "rk5ahostincus", "proxy", "bind=container", "listen=unix:"+hostSocket, "connect=unix:/run/incus/unix.socket",
+		incus(t, "config", "device", "add", node, "rk5ahostincus", "proxy", "bind=container", "listen=unix:"+hostSocket, "connect=unix:"+incusapi.LocalSocket(),
 			"uid=0", "gid=0", "mode=0600")
 		want = 3
 	}
