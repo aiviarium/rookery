@@ -29,7 +29,7 @@ PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-dev \
-	media-iso boot-test cross dist sh-check vale
+	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -58,6 +58,8 @@ help:
 	@echo "dist           the release's files in $(DIST): rookery for each system and SHA256SUMS"
 	@echo "sh-check       the shell syntax of install.sh and the recipes"
 	@echo "vale           Vale on the docs and the plugins' guides"
+	@echo "cli-reference  write the docs' command reference from rookery help --markdown"
+	@echo "cli-reference-check  the command reference matches the program"
 
 go-check: build vet fmt-check lint test gen-check
 
@@ -235,3 +237,13 @@ sh-check:
 
 vale:
 	vale --output=line --minAlertLevel=warning docs/AGENTS.md docs/content/docs plugins/rookery/*/rookery/guide.md
+
+# The docs' command reference is the program's own: rookery help --markdown.
+CLI_REFERENCE = docs/content/docs/(guide)/reference/cli.mdx
+
+cli-reference:
+	$(GO) run ./rookery/cmd/rookery help --markdown > '$(CLI_REFERENCE)'
+
+cli-reference-check:
+	@$(GO) run ./rookery/cmd/rookery help --markdown | diff -u '$(CLI_REFERENCE)' - || { \
+	  echo "$(CLI_REFERENCE) is out of date; run make cli-reference"; exit 1; }

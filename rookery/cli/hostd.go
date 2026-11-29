@@ -25,7 +25,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 )
 
-// The commands for hosts (phase 3): enrolling them, rookeryd itself, and
+// The commands for hosts: enrolling them, rookeryd itself, and
 // using a host through its facet at the hub (or rookeryd's socket, for
 // box), with no SSH.
 
