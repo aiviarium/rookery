@@ -10,10 +10,10 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 )
 

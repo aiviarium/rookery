@@ -23,9 +23,9 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 )
 
 // Name is the facet's name.

@@ -23,6 +23,7 @@ import (
 	"github.com/aiviarium/sparrow/go/websign"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/facets"
@@ -205,7 +206,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 // open starts a call by facet and method name with a Value input.
-func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, *exthost.Codec, error) {
+func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, *sval.Codec, error) {
 	f := s.PeerFacet(facet)
 	if f == nil {
 		return nil, nil, session.Errorf(status.Unimplemented, "no facet %s", facet)
@@ -214,7 +215,7 @@ func open(ctx context.Context, s *session.Session, facet, method string, in map[
 	if err != nil {
 		return nil, nil, err
 	}
-	c := exthost.NewCodec(f)
+	c := sval.NewCodec(f)
 	cc, err := s.Call(ctx, f.ID, m.ID, c.Out(in), &session.CallOptions{})
 	return cc, c, err
 }

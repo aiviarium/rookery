@@ -14,9 +14,9 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/install"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/media"
 	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
 )

@@ -22,7 +22,7 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/docker"
 	"github.com/aiviarium/rookery/rookery/machine/incus"

@@ -21,8 +21,8 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostadd"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 )
 
 // The commands for hosts (phase 3): enrolling them, rookeryd itself, and

@@ -12,8 +12,8 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 )
 
 // fakePlugins is rookery.plugins in memory, as interfaces/plugins.go
