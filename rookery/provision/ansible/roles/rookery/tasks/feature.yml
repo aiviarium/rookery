@@ -1,0 +1,55 @@
+---
+# One feature of a plugin, named PLUGIN/FEATURE. The bundle holds the
+# plugin's folder at the commit its source is pinned to, as
+# rookery_plugin_dirs names it.
+- name: Find the feature {{ rookery_plugin_feature }}
+  vars:
+    rookery_plugin_id: "{{ rookery_plugin_feature.split('/')[0] }}"
+    rookery_plugin_dir: "{{ playbook_dir ~ '/' ~ rookery_plugin_dirs[rookery_plugin_feature.split('/')[0]] }}"
+    rookery_manifest: "{{ lookup('ansible.builtin.file', rookery_plugin_dir ~ '/plugin.json') | from_json }}"
+  ansible.builtin.set_fact:
+    rookery_plugin_id: "{{ rookery_plugin_id }}"
+    rookery_plugin_dir: "{{ rookery_plugin_dir }}"
+    rookery_feature: >-
+      {{ (rookery_manifest.contributes.hostFeatures | default([])
+          | selectattr('id', 'equalto', rookery_plugin_feature.split('/')[1]) | list
+          + [{}]) | first }}
+    # Its tasks set this to the provisioners they found, once they are sure of them.
+    rookery_offer: {}
+- name: Require the feature to be in its plugin
+  ansible.builtin.assert:
+    that: rookery_feature | length > 0
+    fail_msg: "{{ rookery_plugin_dir }}/plugin.json has no host feature {{ rookery_plugin_feature.split('/')[1] }}"
+- name: Take the feature's arguments
+  ansible.builtin.set_fact:
+    "{{ 'rookery_' ~ rookery_plugin_id | replace('-', '_') ~ '_' ~ item.key }}": "{{ item.value }}"
+  loop: "{{ (rookery_feature_args[rookery_plugin_feature] | default({})) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+- name: Install the feature's packages
+  ansible.builtin.apt:
+    name: "{{ rookery_feature.packages }}"
+    state: present
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  when: rookery_feature.packages | default([]) | length > 0
+- name: Run the feature's tasks
+  ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/{{ rookery_feature.tasks }}"
+  when: rookery_feature.tasks | default('') | length > 0
+- name: Record the provisioners the feature offers
+  ansible.builtin.set_fact:
+    rookery_plugin_offers: >-
+      {{ rookery_plugin_offers + [{
+           'feature': rookery_plugin_feature,
+           'provisioners': rookery_offer.provisioners | default(rookery_feature.offers) | intersect(rookery_feature.offers),
+           'settings': rookery_offer.settings | default({}),
+           'aliases': rookery_offer.aliases | default({}),
+           'fingerprint': rookery_offer.fingerprint | default('')}] }}
+  when: rookery_type == 'node' and rookery_feature.offers | default([]) | length > 0 and rookery_offer | length > 0
+- name: Install the feature's guide for agents
+  ansible.builtin.template:
+    src: "{{ rookery_plugin_dir }}/{{ rookery_feature.guide }}"
+    dest: "{{ rookery_etc }}/guides/{{ rookery_plugin_feature | replace('/', '-') }}.md"
+    mode: '0644'
+  when: rookery_feature.guide | default('') | length > 0

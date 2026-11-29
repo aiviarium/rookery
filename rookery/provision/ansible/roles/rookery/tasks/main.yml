@@ -1,0 +1,17 @@
+---
+# A node is a server with no desktop or people's accounts: the base system
+# and the plugin features its profile names, such as the engines that host
+# machines. A workstation also gets the agent's and the operator's
+# accounts and what they work with.
+- name: Check the host and the profile
+  ansible.builtin.import_tasks: check.yml
+- name: Install the base system
+  ansible.builtin.import_tasks: system.yml
+- name: Set up the workstation's accounts and programs
+  ansible.builtin.include_tasks: workstation.yml
+  when: rookery_type == 'workstation'
+- name: Apply the plugin features
+  ansible.builtin.import_tasks: features.yml
+# Last, so a run that failed leaves the host recorded as it was before.
+- name: Record the apply
+  ansible.builtin.import_tasks: applied.yml

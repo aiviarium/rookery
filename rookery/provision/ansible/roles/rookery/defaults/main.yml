@@ -1,0 +1,52 @@
+---
+# What vars.json does not say. Rookery writes every variable of the
+# catalogue's role settings into vars.json, so these are only for a
+# playbook run by hand.
+rookery_type: node
+rookery_revision: 0
+rookery_features: []
+rookery_plugin_dirs: {}
+rookery_feature_args: {}
+rookery_settings: {}
+# rookeryd's host.json: where the record of the apply goes.
+rookery_etc: /etc/rookery
+rookery_applied_file: "{{ rookery_etc }}/applied.json"
+rookery_bundle_sha256: ""
+# Services start; an image build turns it off.
+rookery_start_services: true
+# The role's settings, as the catalogue declares them.
+rookery_timezone: Etc/UTC
+rookery_security_updates: true
+rookery_packages: []
+rookery_agent: agent
+rookery_operator: ops
+rookery_agent_privileges: full
+rookery_operator_keys: ""
+# What every host gets.
+rookery_base_packages:
+  - sudo
+  - ca-certificates
+  - curl
+  - gnupg
+  - locales
+  - tzdata
+  - git
+  - jq
+  - rsync
+  - unzip
+  - xz-utils
+  - zstd
+  - iproute2
+  - unattended-upgrades
+  - python3
+# What a workstation's agent and people work with, besides the base.
+rookery_workstation_packages:
+  - openssh-client
+  - ripgrep
+  - fd-find
+  - zip
+  - wget
+  - python3-venv
+  - python3-pip
+  - build-essential
+  - pkg-config

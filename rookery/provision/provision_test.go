@@ -1,0 +1,130 @@
+package provision_test
+
+import (
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/aiviarium/rookery/rookery/provision"
+)
+
+func builtin(t *testing.T) map[string]*provision.Plugin {
+	t.Helper()
+	p, err := provision.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestBuiltin(t *testing.T) {
+	c := provision.NewCatalogue(builtin(t))
+	f, ok := c.Feature("incus/server")
+	if !ok || !f.ForType(provision.TypeNode) || f.ForType(provision.TypeWorkstation) || len(f.Offers) != 2 {
+		t.Fatalf("incus/server: %+v", f)
+	}
+	if f, ok := c.Feature("github/cli"); !ok || !f.ForType(provision.TypeWorkstation) {
+		t.Fatalf("github/cli: %+v", f)
+	}
+}
+
+func TestCheck(t *testing.T) {
+	c := provision.NewCatalogue(builtin(t))
+	for _, tc := range []struct {
+		p    provision.Profile
+		code string
+	}{
+		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, ""},
+		{provision.Profile{Type: "workstation", Settings: map[string]any{"agent": "bot", "agentPrivileges": "limited"}}, ""},
+		{provision.Profile{Type: "server"}, "invalid"},
+		{provision.Profile{Type: "managed", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "invalid"},
+		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "nope/thing"}}}, "not_found"},
+		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "Docker"}}}, "invalid"},
+		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "docker/engine"}}}, "duplicate"},
+		{provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "invalid"},
+		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine", Arguments: map[string]any{"color": "red"}}}}, "unknown"},
+		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Arguments: map[string]any{"pool_driver": "ntfs"}}}}, "invalid"},
+		{provision.Profile{Type: "node", Settings: map[string]any{"agent": "bot"}}, "invalid"},
+		{provision.Profile{Type: "workstation", Settings: map[string]any{"agent": "Bad Name"}}, "invalid"},
+		{provision.Profile{Type: "node", Settings: map[string]any{"securityUpdates": "yes"}}, "invalid"},
+		{provision.Profile{Type: "node", Settings: map[string]any{"colour": "x"}}, "unknown"},
+	} {
+		probs := provision.Check(tc.p, c)
+		got := ""
+		if len(probs) > 0 {
+			got = probs[0].Code
+		}
+		if got != tc.code {
+			t.Errorf("%+v: %v, want %q", tc.p, probs, tc.code)
+		}
+	}
+}
+
+func TestBundle(t *testing.T) {
+	p := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Arguments: map[string]any{"pool": "tank"}}},
+		Settings: map[string]any{"timezone": "Europe/Berlin"}}
+	a, err := provision.Build(p, 7, builtin(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := provision.Build(p, 7, builtin(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(a.Data, b.Data) {
+		t.Fatal("the same profile gave two bundles")
+	}
+	if a.Vars["rookery_timezone"] != "Europe/Berlin" || a.Vars["rookery_security_updates"] != true {
+		t.Fatalf("vars: %v", a.Vars)
+	}
+	args := a.Vars["rookery_feature_args"].(map[string]any)["incus/server"].(map[string]any)
+	if args["pool"] != "tank" || args["bridge"] == nil {
+		t.Fatalf("feature args with defaults: %v", args)
+	}
+	files := map[string]string{}
+	err = provision.Unpack(bytes.NewReader(a.Data), a.SHA256[:], func(name string, mode int64, r io.Reader) error {
+		bb, err := io.ReadAll(r)
+		files[name] = string(bb)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"apply.yml", "ansible.cfg", "vars.json", "roles/rookery/tasks/main.yml", "plugins/incus/plugin.json", "plugins/incus/tasks/server.yml"} {
+		if _, ok := files[f]; !ok {
+			t.Errorf("the bundle has no %s", f)
+		}
+	}
+	if _, ok := files["plugins/docker/plugin.json"]; ok {
+		t.Error("the bundle holds a plugin the profile does not use")
+	}
+	other := a.SHA256
+	other[0] ^= 1
+	if err := provision.Unpack(bytes.NewReader(a.Data), other[:], func(string, int64, io.Reader) error { return nil }); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("a wrong SHA-256: %v", err)
+	}
+	if _, err := provision.Build(provision.Profile{Type: "managed"}, 1, builtin(t)); err == nil {
+		t.Fatal("a managed host's bundle")
+	}
+}
+
+func TestVar(t *testing.T) {
+	if v := provision.Var("agentPrivileges"); v != "rookery_agent_privileges" {
+		t.Fatal(v)
+	}
+}
+
+func TestParseEvent(t *testing.T) {
+	if e, err := provision.ParseEvent([]byte(`{"play":"p","task":"t","status":"changed","ms":5}`)); err != nil || e.Status != "changed" {
+		t.Fatal(e, err)
+	}
+	if _, err := provision.ParseEvent([]byte(`{"task":"t","status":"weird"}`)); err == nil {
+		t.Fatal("an unknown status")
+	}
+	var got []provision.Event
+	provision.ReadEvents(strings.NewReader("{\"task\":\"a\",\"status\":\"ok\"}\nnot json\n{\"end\":true,\"ok\":true}\n"), func(e provision.Event) { got = append(got, e) })
+	if len(got) != 2 || !got[1].End {
+		t.Fatal(got)
+	}
+}

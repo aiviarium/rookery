@@ -38,6 +38,7 @@ jobs:
           filters: |
             go:
               - 'rookery/**'
+              - 'plugins/rookery/**'
               - 'platform/**'
               - 'interfaces/**'
               - 'go.work'

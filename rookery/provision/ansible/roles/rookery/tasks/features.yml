@@ -1,0 +1,22 @@
+---
+- name: Start without what features add
+  ansible.builtin.set_fact:
+    # The provisioners each feature offers once applied on a node, the
+    # units whose state rookeryd reports, and the firewall rules they ask
+    # for; the record of the apply keeps them.
+    rookery_plugin_offers: []
+    rookery_node_units: []
+    rookery_firewall_rules: []
+    # The features' own names for these.
+    rookery_user: "{{ rookery_agent if rookery_type == 'workstation' else 'root' }}"
+    rookery_level: "{{ rookery_type }}"
+- name: Create the directory for the features' guides
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/guides"
+    state: directory
+    mode: '0755'
+- name: Apply each feature
+  ansible.builtin.include_tasks: feature.yml
+  loop: "{{ rookery_features }}"
+  loop_control:
+    loop_var: rookery_plugin_feature

@@ -1,0 +1,227 @@
+package provision
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Bundle is what one apply streams to a host: a gzipped tar of the
+// playbook and role, the folders of the plugins whose features the
+// profile lists, and vars.json. The same profile and plugins always give
+// the same bytes, so its SHA-256 says whether a host has what Rookery
+// would apply now.
+type Bundle struct {
+	Data   []byte
+	SHA256 [32]byte
+	// Vars are vars.json's.
+	Vars map[string]any
+}
+
+// Bundle limits.
+const (
+	// MaxBundle is the largest bundle a host takes.
+	MaxBundle = 64 << 20
+	// VarsFile and PlaybookFile are where the bundle keeps them.
+	VarsFile     = "vars.json"
+	PlaybookFile = "apply.yml"
+)
+
+// epoch is every entry's time, so a bundle depends on its contents only.
+var epoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// Vars are the variables of an apply: the profile with every default of
+// the role's settings and of the features' arguments filled in.
+func Vars(p Profile, revision uint64, c Catalogue) map[string]any {
+	settings := map[string]any{}
+	for _, a := range Settings() {
+		v, ok := p.Settings[a.Name]
+		if !ok || v == nil {
+			v = a.Default
+		}
+		if v == nil {
+			v = zero(a.Kind)
+		}
+		settings[a.Name] = v
+	}
+	args := map[string]any{}
+	dirs := map[string]any{}
+	for _, u := range p.Features {
+		f, _ := c.Feature(u.Feature)
+		m := map[string]any{}
+		for _, a := range f.Arguments {
+			if v, ok := u.Arguments[a.Name]; ok && v != nil {
+				m[a.Name] = v
+			} else if a.Default != nil {
+				m[a.Name] = a.Default
+			}
+		}
+		args[u.Feature] = m
+		dirs[f.Plugin] = "plugins/" + f.Plugin
+	}
+	vars := map[string]any{
+		"rookery_type":         p.Type,
+		"rookery_revision":     revision,
+		"rookery_features":     toAny(p.FeatureIDs()),
+		"rookery_feature_args": args,
+		"rookery_plugin_dirs":  dirs,
+		"rookery_settings":     settings,
+	}
+	for k, v := range settings {
+		vars[Var(k)] = v
+	}
+	return vars
+}
+
+func zero(kind string) any {
+	switch kind {
+	case "boolean":
+		return false
+	case "list":
+		return []any{}
+	case "number":
+		return int64(0)
+	}
+	return ""
+}
+
+func toAny(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
+}
+
+// Build makes the bundle of a profile at a revision. plugins must hold
+// every plugin whose feature the profile lists; Check it first.
+func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, error) {
+	c := NewCatalogue(plugins)
+	if probs := Check(p, c); len(probs) > 0 {
+		return nil, fmt.Errorf("the profile: %s: %s", strings.Join(probs[0].Path, "."), probs[0].Message)
+	}
+	if !p.Applies() {
+		return nil, fmt.Errorf("a %s host is not applied", p.Type)
+	}
+	vars := Vars(p, revision, c)
+	files := map[string][]byte{}
+	add := func(prefix string, fsys fs.FS) error {
+		return fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := fs.ReadFile(fsys, name)
+			if err != nil {
+				return err
+			}
+			files[path.Join(prefix, name)] = b
+			return nil
+		})
+	}
+	if err := add(".", Role()); err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	for _, u := range p.Features {
+		id, _, _ := strings.Cut(u.Feature, "/")
+		if used[id] {
+			continue
+		}
+		used[id] = true
+		pl := plugins[id]
+		if pl == nil {
+			return nil, fmt.Errorf("the plugin %s is not installed", id)
+		}
+		if err := add("plugins/"+id, pl.Files); err != nil {
+			return nil, fmt.Errorf("the plugin %s: %w", id, err)
+		}
+	}
+	vb, err := json.MarshalIndent(vars, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	files[VarsFile] = append(vb, '\n')
+	data, err := pack(files)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxBundle {
+		return nil, fmt.Errorf("the bundle is %d bytes, more than a host takes (%d)", len(data), MaxBundle)
+	}
+	return &Bundle{Data: data, SHA256: sha256.Sum256(data), Vars: vars}, nil
+}
+
+func pack(files map[string][]byte) ([]byte, error) {
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	zw.ModTime = epoch
+	tw := tar.NewWriter(zw)
+	for _, n := range names {
+		b := files[n]
+		mode := int64(0o644)
+		if strings.HasSuffix(n, ".sh") || strings.HasPrefix(path.Base(path.Dir(n)), "bin") {
+			mode = 0o755
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: mode, Size: int64(len(b)), ModTime: epoch, Typeflag: tar.TypeReg, Format: tar.FormatPAX}); err != nil {
+			return nil, err
+		}
+		if _, err := tw.Write(b); err != nil {
+			return nil, err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// Unpack reads a bundle into files, refusing names that leave it and
+// anything but regular files, and checks its SHA-256.
+func Unpack(r io.Reader, sum []byte, write func(name string, mode int64, data io.Reader) error) error {
+	h := sha256.New()
+	tee := io.TeeReader(io.LimitReader(r, MaxBundle+1), h)
+	zr, err := gzip.NewReader(tee)
+	if err != nil {
+		return fmt.Errorf("the bundle is not gzipped: %w", err)
+	}
+	tr := tar.NewReader(zr)
+	for {
+		hd, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("the bundle: %w", err)
+		}
+		name := path.Clean(hd.Name)
+		if hd.Typeflag != tar.TypeReg || path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") {
+			return fmt.Errorf("the bundle holds %q, which is not a file inside it", hd.Name)
+		}
+		if err := write(name, hd.Mode&0o755, tr); err != nil {
+			return err
+		}
+	}
+	_, _ = io.Copy(io.Discard, zr)
+	_, _ = io.Copy(io.Discard, tee)
+	if len(sum) > 0 && !bytes.Equal(h.Sum(nil), sum) {
+		return fmt.Errorf("the bundle's SHA-256 is not the one given: it was damaged on the way")
+	}
+	return nil
+}

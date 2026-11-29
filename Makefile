@@ -21,7 +21,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test
+	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-contract
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -35,6 +35,8 @@ help:
 	@echo "host-bundle    build the extension host into platform/exthost/bundle"
 	@echo "bun-deps       bun install, for the tests that run plugins from the checkout"
 	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
+	@echo "builtin-plugins copy plugins/rookery into rookery/provision/builtin (gen-check checks it)"
+	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 
 go-check: build vet fmt-check lint test gen-check
 
@@ -61,6 +63,11 @@ test:
 
 gen-check:
 	cd interfaces && $(GO) run ./cmd/gen -check
+	$(GO) run ./rookery/provision/internal/genbuiltin -check
+
+# The plugins an apply ships are a copy of plugins/rookery, embedded.
+builtin-plugins:
+	$(GO) run ./rookery/provision/internal/genbuiltin
 
 platform-test:
 	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -race -timeout $(TEST_TIMEOUT) $(PLATFORM)

@@ -1,0 +1,91 @@
+---
+# A workstation: the operator people log in as, the agent sessions run as,
+# with what it may do as root, and the programs both work with.
+- name: Install what a workstation works with
+  ansible.builtin.apt:
+    name: "{{ rookery_workstation_packages + rookery_packages }}"
+    state: present
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+- name: Create the operator's account
+  ansible.builtin.user:
+    name: "{{ rookery_operator }}"
+    shell: /bin/bash
+    create_home: true
+    groups: sudo
+    append: true
+- name: Read the operator's password field
+  ansible.builtin.getent:
+    database: shadow
+    key: "{{ rookery_operator }}"
+  no_log: true
+# Without PAM, sshd refuses key logins to an account whose password field
+# starts with `!`, which is how useradd locks one. `*` allows no password
+# either, and sshd takes keys for it.
+- name: Lock the operator's password so its keys still log in
+  ansible.builtin.user:
+    name: "{{ rookery_operator }}"
+    password: '*'
+  no_log: true
+  when: (ansible_facts.getent_shadow[rookery_operator][0] | default('')) is match('^(!|$)')
+- name: Let the operator administer the host
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/99-rookery-operator
+    content: "{{ rookery_operator }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: '0440'
+    validate: /usr/sbin/visudo -cf %s
+- name: Give the operator the profile's keys
+  ansible.builtin.blockinfile:
+    path: "/home/{{ rookery_operator }}/.ssh/authorized_keys"
+    create: true
+    owner: "{{ rookery_operator }}"
+    group: "{{ rookery_operator }}"
+    mode: '0600'
+    marker: '# {mark} ROOKERY PROFILE'
+    block: "{{ rookery_operator_keys }}"
+    state: "{{ 'present' if rookery_operator_keys | length > 0 else 'absent' }}"
+- name: Create the agent's account
+  ansible.builtin.user:
+    name: "{{ rookery_agent }}"
+    shell: /bin/bash
+    create_home: true
+- name: Say what the agent may do as root
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-rookery-agent
+    owner: root
+    group: root
+    mode: '0440'
+    validate: /usr/sbin/visudo -cf %s
+    content: |
+      # Managed by Rookery: what {{ rookery_agent }} may do as root ({{ rookery_agent_privileges }}).
+      {% if rookery_agent_privileges == 'full' %}
+      {{ rookery_agent }} ALL=(ALL:ALL) NOPASSWD: ALL
+      {% elif rookery_agent_privileges == 'limited' %}
+      # Packages only. This guards against accidents, not intent: what a package installs runs as root.
+      Defaults:{{ rookery_agent }} env_keep += "DEBIAN_FRONTEND"
+      {% for apt in ['/usr/bin/apt-get', '/usr/bin/apt'] %}
+      {{ rookery_agent }} ALL=(root) NOPASSWD: {{ apt }} update
+      {{ rookery_agent }} ALL=(root) NOPASSWD: {{ apt }} install *, {{ apt }} -y install *
+      {% endfor %}
+      {% endif %}
+- name: Make the folders the agent works in
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ rookery_agent }}"
+    group: "{{ rookery_agent }}"
+    mode: '0755'
+  loop:
+    - /srv/agent
+    - /srv/agent/workspaces
+    - /srv/agent/artifacts
+    - /srv/agent/shared
+- name: Provide the fd command
+  ansible.builtin.file:
+    src: /usr/bin/fdfind
+    dest: /usr/local/bin/fd
+    state: link
+  when: "'fd-find' in rookery_workstation_packages + rookery_packages"

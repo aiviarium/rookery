@@ -1,0 +1,46 @@
+---
+# What every host Rookery applies gets: the base packages, its time zone,
+# an English locale and Ubuntu's security updates without reboots.
+- name: Install the base packages
+  ansible.builtin.apt:
+    name: "{{ rookery_base_packages + (rookery_packages if rookery_type == 'node' else []) }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+- name: Set the time zone
+  ansible.builtin.file:
+    src: "/usr/share/zoneinfo/{{ rookery_timezone }}"
+    dest: /etc/localtime
+    state: link
+    force: true
+- name: Enable the English locale
+  ansible.builtin.lineinfile:
+    path: /etc/locale.gen
+    regexp: '^#?\s*en_US.UTF-8 UTF-8'
+    line: en_US.UTF-8 UTF-8
+    create: true
+    mode: '0644'
+  register: rookery_locale
+- name: Generate the locale
+  ansible.builtin.command: locale-gen
+  when: rookery_locale.changed
+- name: Install security updates without reboots
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52rookery
+    mode: '0644'
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      Unattended-Upgrade::Automatic-Reboot "false";
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Ubuntu,codename=${distro_codename},label=Ubuntu-Security";
+      };
+  when: rookery_security_updates | bool
+- name: Leave security updates to the owner
+  ansible.builtin.file:
+    path: /etc/apt/apt.conf.d/52rookery
+    state: absent
+  when: not (rookery_security_updates | bool)
