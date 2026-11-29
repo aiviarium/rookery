@@ -1,0 +1,480 @@
+package hostd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/creack/pty"
+
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/machine"
+	"github.com/aiviarium/rookery/rookery/provision"
+)
+
+// A feature the host's last good apply applied is a facet of the host's
+// node, host.<id>.f.<plugin>.<feature>, implementing rookery.feature@1.
+// Its definition is the interface's and the feature's own facet document
+// from the plugin's definition (Config, and the actions as the service
+// Actions) with the feature's IDs moved past the interface's. It holds
+// nothing of the host, so every host that applied the same version of a
+// feature publishes the same definition, which Sparrow holds once.
+//
+// An action runs the feature's script, installed by the role at
+// provision.ScriptPath, as the account its rookery.account annotation
+// names (agent by default, or root), with the action's name as the first
+// argument and the input's fields after it, in their order: text as it
+// is, a bool as true or false, a number in decimal, a list as its items
+// one a line, an absent optional field as "". A line action streams the
+// script's output, stdout and stderr, as lines; a terminal action
+// (output a byte stream) runs it on a terminal and streams the bytes. A
+// script that exits with anything but 0 fails the call with
+// failed_precondition, after its output.
+
+// FeatureFacet is a feature's facet name on a node.
+func FeatureFacet(node, feature string) string {
+	return node + ".f." + strings.ReplaceAll(feature, "/", ".")
+}
+
+// ComposeFeature is the definition of a feature's facet, without a name.
+func ComposeFeature(f plugindef.Feature, version string) (*schema.Facet, error) {
+	out := conform.Facet(interfaces.Feature, "").Clone()
+	out.Name = ""
+	out.Version = version
+	if f.Facet == nil {
+		return nil, fmt.Errorf("feature %s has no facet", f.ID)
+	}
+	src := f.Facet.Clone()
+	var maxType, maxSigil, maxSvc, maxMethod uint64 = 127, 127, 0, 0
+	for _, t := range out.Types {
+		maxType = max(maxType, t.ID)
+	}
+	for _, s := range out.Sigils {
+		maxSigil = max(maxSigil, s.ID)
+	}
+	for _, s := range out.Services {
+		maxSvc = max(maxSvc, s.ID)
+		for _, m := range s.Methods {
+			maxMethod = max(maxMethod, m.ID)
+		}
+	}
+	// The feature's own types and sigils (128 on) move past the
+	// interface's; the core ones below 128 are the same in both.
+	tid := func(id uint64) uint64 {
+		if id < 128 {
+			return id
+		}
+		return id + maxType - 127
+	}
+	sid := func(id uint64) uint64 {
+		if id < 128 {
+			return id
+		}
+		return id + maxSigil - 127
+	}
+	var ref func(r *schema.TypeRef)
+	ref = func(r *schema.TypeRef) {
+		if r.Kind == schema.RefNamed && r.ID > schema.MaxBuiltinType {
+			r.ID = tid(r.ID)
+		}
+		if r.Elem != nil {
+			ref(r.Elem)
+		}
+		if r.Key != nil {
+			ref(r.Key)
+		}
+	}
+	for _, t := range src.Types {
+		if t.ID < 128 {
+			if out.Type(t.ID) == nil {
+				out.Types = append(out.Types, t)
+			}
+			continue
+		}
+		t.ID = tid(t.ID)
+		for i := range t.Fields {
+			ref(&t.Fields[i].Type)
+		}
+		ref(&t.Target)
+		for i := range t.Values {
+			t.Values[i] = sid(t.Values[i])
+		}
+		out.Types = append(out.Types, t)
+	}
+	for _, s := range src.Sigils {
+		if s.ID < 128 {
+			if out.Sigil(s.ID) == nil {
+				out.Sigils = append(out.Sigils, s)
+			}
+			continue
+		}
+		s.ID = sid(s.ID)
+		out.Sigils = append(out.Sigils, s)
+	}
+	for _, s := range src.Services {
+		s.ID += maxSvc + 1
+		for i := range s.Methods {
+			m := &s.Methods[i]
+			m.ID += maxMethod + 1
+			ref(&m.Input)
+			ref(&m.Output)
+		}
+		out.Services = append(out.Services, s)
+	}
+	for k, v := range src.Annotations {
+		out.Annotations[k] = v
+	}
+	c := out.Canonical()
+	v := *c
+	v.ID, v.Name = 16, "f"
+	if err := v.Validate(); err != nil {
+		return nil, fmt.Errorf("feature %s: its facet: %w", f.ID, err)
+	}
+	if err := conform.Implements(c, interfaces.Feature); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// applied is a feature as the record keeps it, decoded.
+type applied struct {
+	plugin, version string
+	f               plugindef.Feature
+	config          map[string]any // without secrets
+}
+
+func (a applied) id() string { return a.plugin + "/" + a.f.ID }
+
+// appliedFeatures are the features of the record's last good apply.
+func (d *Daemon) appliedFeatures() []applied {
+	r := d.record()
+	var out []applied
+	for _, fr := range r.Applied {
+		f, err := plugindef.DecodeFeature(fr.Definition)
+		if err != nil {
+			d.log.Warn("the record holds a feature that does not decode", "plugin", fr.Plugin, "err", err)
+			continue
+		}
+		cfg, err := provision.DecodeConfig(f, fr.Config, false)
+		if err != nil {
+			d.log.Warn("the record holds a config that does not decode", "feature", fr.Plugin+"/"+f.ID, "err", err)
+			continue
+		}
+		out = append(out, applied{plugin: fr.Plugin, version: fr.Version, f: f, config: cfg})
+	}
+	return out
+}
+
+// publishFeatures makes the node's feature and provisioner facets match
+// the last good apply. A node offers a provisioner type a feature
+// declares when rookeryd has its engine and the engine's check finds it
+// usable.
+func (d *Daemon) publishFeatures(ctx context.Context) {
+	d.mu.Lock()
+	hub := d.hub
+	d.mu.Unlock()
+	if hub == nil {
+		return
+	}
+	d.apl.pub.Lock()
+	defer d.apl.pub.Unlock()
+	want := map[string]*node.Facet{}
+	r := d.record()
+	for _, a := range d.appliedFeatures() {
+		name := FeatureFacet(d.Node(), a.id())
+		f, err := d.featureFacet(name, a)
+		if err != nil {
+			d.log.Warn("a feature's facet cannot be built", "feature", a.id(), "err", err)
+			continue
+		}
+		want[name] = f
+		if r.Type != provision.TypeNode {
+			continue
+		}
+		for _, o := range a.f.Offers {
+			typ := a.plugin + "/" + o.Type
+			name := ProvisionerFacet(d.Node(), typ)
+			p := d.provisioner(typ)
+			if p == nil {
+				d.log.Info("a feature offers a provisioner rookeryd has no engine for", "type", typ)
+				continue
+			}
+			cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			h := p.Check(cctx, machine.Config{})
+			cancel()
+			if h.State == machine.Unreachable || h.State == machine.Misconfigured {
+				d.log.Warn("a provisioner is not offered: its engine's check fails", "type", typ, "state", h.State, "message", h.Message)
+				continue
+			}
+			pf, err := machine.Facet(name, p, machine.NodeOnly(func() *node.Node {
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				return d.hub
+			}))
+			if err != nil {
+				d.log.Warn("a provisioner cannot be published", "facet", name, "err", err)
+				continue
+			}
+			want[name] = pf
+		}
+	}
+	for _, name := range d.apl.published {
+		if _, keep := want[name]; !keep {
+			_ = hub.Remove(ctx, name)
+			d.log.Info("a facet is withdrawn", "facet", name)
+		}
+	}
+	had := map[string]bool{}
+	for _, n := range d.apl.published {
+		had[n] = true
+	}
+	names := make([]string, 0, len(want))
+	for name, f := range want {
+		// A provisioner facet that is there already stays; a feature's
+		// is replaced, as its definition may be another version's.
+		if had[name] && strings.Contains(name, ".prov.") {
+			names = append(names, name)
+			continue
+		}
+		if _, err := hub.Add(ctx, f); err != nil {
+			d.log.Warn("a facet cannot be published", "facet", name, "err", err)
+			continue
+		}
+		names = append(names, name)
+		if !had[name] {
+			d.log.Info("a facet is published", "facet", name)
+		}
+	}
+	sort.Strings(names)
+	d.apl.published = names
+}
+
+// featureFacet builds a feature's facet: state, and each action.
+func (d *Daemon) featureFacet(name string, a applied) (*node.Facet, error) {
+	def, err := ComposeFeature(a.f, a.version)
+	if err != nil {
+		return nil, err
+	}
+	def.Name = name
+	t := sval.New(def)
+	b := node.NewFacet(name, def.Version)
+	svc := b.Service("bind")
+	for _, s := range def.Services {
+		for _, m := range s.Methods {
+			var h session.Handler
+			if s.Name == "Feature" && m.Name == "state" {
+				h = d.featureState(t, a)
+			} else {
+				h = d.featureAction(t, a, m)
+			}
+			svc.RawMethod(s.Name+"."+m.Name, schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit), h, node.MethodID(m.ID))
+		}
+	}
+	nf, err := b.Build()
+	if err != nil {
+		return nil, err
+	}
+	nf.Def = *def
+	return nf, nil
+}
+
+func (d *Daemon) featureState(t *sval.Types, a applied) session.Handler {
+	return session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+		r := d.record()
+		at := time.Time{}
+		var rev uint64
+		if r.Good != nil {
+			at, rev = r.Good.At, r.Good.Revision
+		}
+		return t.Struct("FeatureState", map[string]any{"plugin": a.plugin, "feature": a.f.ID, "version": a.version,
+			"config": sval.ValuesOut(t, a.config), "units": anys(a.f.Units),
+			"applied": t.MustStruct("FeatureApply", map[string]any{"revision": rev, "at": at})})
+	})
+}
+
+func anys(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
+}
+
+// scripts is where the role installs the features' scripts.
+func (d *Daemon) script(feature string) string {
+	if d.o.Scripts != "" {
+		return filepath.Join(d.o.Scripts, strings.ReplaceAll(feature, "/", "-"))
+	}
+	return provision.ScriptPath(feature)
+}
+
+// actionArgs are an action's arguments: its name, then the input's
+// fields in their order.
+func actionArgs(def *schema.Facet, m schema.Method, in any) ([]string, error) {
+	args := []string{m.Name}
+	if m.Input.Kind != schema.RefNamed || m.Input.ID == schema.TypeUnit {
+		return args, nil
+	}
+	td := def.Type(m.Input.ID)
+	if td == nil || td.Kind != schema.KindStruct {
+		return args, nil
+	}
+	s, _ := in.(value.Struct)
+	fields := append([]schema.Field(nil), td.Fields...)
+	sort.Slice(fields, func(i, j int) bool { return fields[i].Tag < fields[j].Tag })
+	for _, f := range fields {
+		if f.Removed() {
+			continue
+		}
+		args = append(args, argText(s[f.Tag]))
+	}
+	return args, nil
+}
+
+func argText(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case bool:
+		return strconv.FormatBool(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case uint64:
+		return strconv.FormatUint(x, 10)
+	case float64:
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case []any:
+		parts := make([]string, len(x))
+		for i, e := range x {
+			parts[i] = argText(e)
+		}
+		return strings.Join(parts, "\n")
+	}
+	return fmt.Sprint(v)
+}
+
+func (d *Daemon) featureAction(t *sval.Types, a applied, m schema.Method) session.Handler {
+	def := t.Facet()
+	account := "agent"
+	if v, _ := plugindef.Annotation(m.Annotations, "rookery.account"); v == "root" {
+		account = "root"
+	}
+	terminal := m.Output.Kind == schema.RefByteStream
+	return session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+		in, err := call.Input()
+		if err != nil {
+			return nil, err
+		}
+		args, err := actionArgs(def, m, in)
+		if err != nil {
+			return nil, err
+		}
+		script := d.script(a.id())
+		if _, err := os.Stat(script); err != nil {
+			return nil, d.precondition("feature.no_script", a.id()+" has no script on this host", "apply the host's profile again")
+		}
+		acct, err := d.resolve(account)
+		if err != nil {
+			return nil, d.wire(err)
+		}
+		cmd, err := d.command(acct, account, append([]string{script}, args...), "", map[string]string{"ROOKERY_FEATURE": a.id()})
+		if err != nil {
+			return nil, d.wire(err)
+		}
+		d.log.Info("a feature's action runs", "feature", a.id(), "action", m.Name)
+		var code int
+		if terminal {
+			code, err = runTerminal(ctx, cmd, call.Writer(ctx, 0))
+		} else {
+			out := &lineWriter{line: func(s string) { _ = call.Send(ctx, s) }}
+			code, err = runLines(ctx, cmd, out)
+			out.Flush()
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, &session.Error{Code: status.Internal, Message: a.id() + " " + m.Name + ": " + err.Error()}
+		}
+		if code != 0 {
+			return nil, d.precondition("feature.action_failed", fmt.Sprintf("%s %s exited with %d", a.id(), m.Name, code), "")
+		}
+		return nil, nil
+	})
+}
+
+// runLines runs a program with its output to w, killing it when ctx ends.
+func runLines(ctx context.Context, cmd *exec.Cmd, w io.Writer) (int, error) {
+	cmd.Stdout, cmd.Stderr = w, w
+	cmd.SysProcAttr.Setpgid = true
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	return wait(ctx, cmd)
+}
+
+// runTerminal runs a program on a terminal and copies what it writes to
+// w, which it closes.
+func runTerminal(ctx context.Context, cmd *exec.Cmd, w io.WriteCloser) (int, error) {
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color")
+	attr := cmd.SysProcAttr
+	ptmx, err := pty.StartWithAttrs(cmd, &pty.Winsize{Rows: defaultRows, Cols: defaultCols}, attr)
+	if err != nil {
+		return 0, err
+	}
+	copied := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(w, ptmx)
+		close(copied)
+	}()
+	code, err := wait(ctx, cmd)
+	select {
+	case <-copied:
+	case <-time.After(2 * time.Second):
+	}
+	ptmx.Close()
+	_ = w.Close()
+	return code, err
+}
+
+// wait waits for a program, killing its process group when ctx ends.
+func wait(ctx context.Context, cmd *exec.Cmd) (int, error) {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		case <-done:
+		}
+	}()
+	err := cmd.Wait()
+	close(done)
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if ctx.Err() != nil {
+			return -1, ctx.Err()
+		}
+		return ee.ExitCode(), nil
+	}
+	return 0, err
+}

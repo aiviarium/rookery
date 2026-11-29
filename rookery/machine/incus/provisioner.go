@@ -145,7 +145,8 @@ func (p *Provisioner) Check(ctx context.Context, c machine.Config) machine.Healt
 	h := machine.Health{State: machine.Ready, Details: []machine.Detail{{Label: "Incus", Value: s.Version},
 		{Label: "Drivers", Value: strings.Join(s.Drivers, ", ")}, {Label: "Project", Value: c.Setting("project", "default")}}}
 	if p.vm && !contains(s.Drivers, "qemu") {
-		h.State, h.Message = machine.Degraded, "this Incus runs no virtual machines: it has no QEMU driver (KVM missing?)"
+		// Not set up for them: the node does not offer incus/vm.
+		h.State, h.Message = machine.Misconfigured, "this Incus runs no virtual machines: it has no QEMU driver (KVM missing, or virtual_machines off?)"
 	}
 	if ims, err := e.Images(ctx); err == nil {
 		var names []any

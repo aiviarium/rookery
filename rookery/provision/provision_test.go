@@ -44,16 +44,26 @@ func TestBuiltin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := b.Vars["rookery_feature_args"].(map[string]any)
-	if a := args["host/physical"].(map[string]any); a["laptop"] != "yes" || a["lid_suspends_on_battery"] != false || a["login"] != true {
+	rf, err := provision.RoleFeatures(b.Features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := map[string]map[string]any{}
+	for _, x := range rf {
+		m := x.(map[string]any)
+		role[m["id"].(string)] = m
+	}
+	if a := role["host/physical"]["vars"].(map[string]any); a["rookery_host_laptop"] != "yes" || a["rookery_host_lid_suspends_on_battery"] != false || a["rookery_host_login"] != true {
 		t.Fatalf("host/physical: %v", a)
 	}
-	if a := args["workstation/toolchains"].(map[string]any); a["jvm"] != false || a["web"] != true {
+	if a := role["workstation/toolchains"]["vars"].(map[string]any); a["rookery_workstation_jvm"] != false || a["rookery_workstation_web"] != true {
 		t.Fatalf("workstation/toolchains: %v", a)
 	}
-	defs := b.Vars["rookery_feature_defs"].(map[string]any)
-	if d := defs["host/cockpit"].(map[string]any); d["tasks"] != "tasks/cockpit.yml" || len(d["units"].([]any)) != 1 {
+	if d := role["host/cockpit"]; d["tasks"] != "tasks/cockpit.yml" || d["plugin"] != "host" {
 		t.Fatalf("host/cockpit: %v", d)
+	}
+	if b.Features[4].ID() != "host/cockpit" || len(b.Features[4].Feature.Units) != 1 {
+		t.Fatalf("the bundle's features: %+v", b.Features)
 	}
 	if probs := provision.Check(provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "host/physical", Arguments: map[string]any{"laptop": "maybe"}}}}, c); len(probs) == 0 {
 		t.Fatal("laptop: maybe was taken")
@@ -109,9 +119,9 @@ func TestBundle(t *testing.T) {
 	if a.Vars["rookery_timezone"] != "Europe/Berlin" || a.Vars["rookery_security_updates"] != true {
 		t.Fatalf("vars: %v", a.Vars)
 	}
-	args := a.Vars["rookery_feature_args"].(map[string]any)["incus/server"].(map[string]any)
-	if args["pool"] != "tank" || args["bridge"] == nil {
-		t.Fatalf("feature args with defaults: %v", args)
+	args, err := provision.DecodeConfig(a.Features[0].Feature, a.Features[0].Config, true)
+	if err != nil || args["pool"] != "tank" || args["bridge"] != "incusbr0" {
+		t.Fatalf("feature config with defaults: %v %v", args, err)
 	}
 	files := map[string]string{}
 	err = provision.Unpack(bytes.NewReader(a.Data), a.SHA256[:], func(name string, mode int64, r io.Reader) error {

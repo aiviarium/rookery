@@ -29,7 +29,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/machine"
-	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
@@ -184,8 +183,8 @@ func Sync(ctx context.Context, d facet.Deps) ([]Record, error) {
 	for _, t := range types {
 		offered[t.Facet] = true
 	}
-	// A node's provisioner goes when its node is connected and no longer
-	// offers it, unless it holds resources.
+	// A node's provisioner goes when its node is connected and does not
+	// offer it, unless it holds resources.
 	held, err := s.Held(ctx)
 	if err != nil {
 		return nil, err
@@ -193,7 +192,7 @@ func Sync(ctx context.Context, d facet.Deps) ([]Record, error) {
 	kept := all[:0]
 	for _, r := range all {
 		if r.Auto && r.Node != nil && !offered[r.Facet] && held[r.ID] == 0 && d.Nodes != nil {
-			if st, _, ok := d.Nodes.Node("host." + hex.EncodeToString(r.Node[:])); ok && st == "connected" && !appliedOffers(ctx, d, *r.Node)[r.Type] {
+			if st, _, ok := d.Nodes.Node("host." + hex.EncodeToString(r.Node[:])); ok && st == "connected" {
 				if err := s.Delete(ctx, r.ID); err != nil {
 					return nil, err
 				}
@@ -671,29 +670,6 @@ func (f *provisionersFacet) collections(ctx context.Context, call *session.Serve
 	return []any{}, nil
 }
 
-// Offered are the provisioner types a profile's features offer once it
-// is applied, such as incus/container.
-func Offered(cat provision.Catalogue, p provision.Profile) map[string]bool {
-	out := map[string]bool{}
-	if p.Type != provision.TypeNode {
-		return out
-	}
-	for _, fu := range p.Features {
-		f, ok := cat.Feature(fu.Feature)
-		if !ok {
-			continue
-		}
-		plugin, _, _ := strings.Cut(f.ID, "/")
-		for _, o := range f.Offers {
-			if !strings.Contains(o, "/") {
-				o = plugin + "/" + o
-			}
-			out[o] = true
-		}
-	}
-	return out
-}
-
 // Dropped are the provisioners of a node that hold resources and that
 // the profile would no longer offer: applying it would strand them.
 func Dropped(ctx context.Context, d facet.Deps, host [16]byte, p provision.Profile) ([]Record, error) {
@@ -719,7 +695,18 @@ func Dropped(ctx context.Context, d facet.Deps, host [16]byte, p provision.Profi
 	if err != nil {
 		return nil, err
 	}
-	offered := Offered(cat, p)
+	// The types the profile's features declare; whether the node offers
+	// them once applied is for its rookeryd to say.
+	offered := map[string]bool{}
+	if p.Type == provision.TypeNode {
+		for _, fu := range p.Features {
+			if f, ok := cat.Feature(fu.Feature); ok {
+				for _, o := range f.Offers {
+					offered[f.Plugin+"/"+o] = true
+				}
+			}
+		}
+	}
 	var out []Record
 	for _, r := range mine {
 		if !offered[r.Type] {
@@ -727,26 +714,4 @@ func Dropped(ctx context.Context, d facet.Deps, host [16]byte, p provision.Profi
 		}
 	}
 	return out, nil
-}
-
-// appliedOffers are the types a node's applied profile offers.
-func appliedOffers(ctx context.Context, d facet.Deps, node [16]byte) map[string]bool {
-	ps := profiles.Store{P: d.Platform}
-	a, err := ps.Applied(ctx, node)
-	if err != nil || a == nil {
-		return map[string]bool{}
-	}
-	h, err := d.Platform.Hosts().Get(ctx, node)
-	if err != nil {
-		return map[string]bool{}
-	}
-	rec, err := ps.Revision(ctx, h, a.Revision)
-	if err != nil {
-		return map[string]bool{}
-	}
-	cat, _, err := d.Catalogue(ctx)
-	if err != nil {
-		return map[string]bool{}
-	}
-	return Offered(cat, rec.Profile)
 }

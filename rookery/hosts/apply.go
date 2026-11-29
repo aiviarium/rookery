@@ -237,8 +237,12 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 	}
 	cctx, cancel := context.WithTimeout(ctx, ApplyTimeout)
 	defer cancel()
+	features, err := provision.Values(ht, b.Features)
+	if err != nil {
+		return nil, err
+	}
 	cc, err := n.Open(cctx, node, "Apply.apply", ht.MustStruct("ApplyRequest", map[string]any{"bundle": value.Token(1),
-		"sha256": b.SHA256[:], "revision": rec.Revision, "check": check, "tags": tags}), bulk.CallOptions())
+		"sha256": b.SHA256[:], "revision": rec.Revision, "check": check, "tags": tags, "features": features}), bulk.CallOptions())
 	if err != nil {
 		return nil, hostError(x, err)
 	}
