@@ -23,11 +23,13 @@ func pluginsDef(b *Builder) {
 		O("latest", String, "The newest commit seen on ref, when it differs from commit."),
 		O("checkedAt", Time, "When ref was last read."),
 		F("plugins", List(PluginId), "The plugins it holds at commit."),
-		O("problem", Failure, "Why it could not be read."))
+		O("problem", Failure, "Why it could not be read."),
+		O("keys", List(String), "The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it."))
 	addSource := b.Struct(131, "AddSource", "A source to add.",
 		F("kind", sourceKind, "folder or git."),
 		F("location", String, "The folder, or the repository's URL."),
-		O("ref", String, "The branch or tag to follow. The repository's default branch by default."))
+		O("ref", String, "The branch or tag to follow. The repository's default branch by default."),
+		O("keys", List(String), "The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it."))
 	sourceAdded := b.Struct(132, "SourceAdded", "A source being read.",
 		F("source", sourceId, "Its id."),
 		F("job", JobRef, "The job that reads it."))
@@ -78,9 +80,13 @@ func pluginsDef(b *Builder) {
 		F("permissions", List(String), "What its manifest lets it do."),
 		F("requires", Map(String, String), "The version ranges it needs: rookery for Rookery's plugin API, and other plugins by id."),
 		F("definition", pluginDefinition, "What it contributes."),
-		F("digest", Bytes, "The digest to accept it by, of its manifest and its definition."),
+		F("digest", Bytes, "The digest to accept it by, of its manifest, its definition and its files."),
+		O("signer", String, "The key whose signature of the digest its plugin.sig holds, as ed25519:<base64>, when that signature is good."),
 		O("installed", String, "The version installed now, for an upgrade."),
 		O("refused", String, "Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config."))
+	trust := b.Struct(145, "TrustKeys", "The keys a source trusts.",
+		F("source", sourceId, "The source."),
+		F("keys", List(String), "The public keys, as ed25519:<base64>. None: any plugin someone reviewed installs, signed or not."))
 	delivery := b.Struct(141, "Delivery", "One delivery of a webhook.",
 		F("at", Time, "When it came."),
 		F("status", Uint, "The HTTP status it was answered with."))
@@ -100,7 +106,8 @@ func pluginsDef(b *Builder) {
 		Method(1, "add", addSource, sourceAdded, "Adds a source and reads it, as a job.", manage, errs(invalid, exists)).
 		Method(2, "remove", sourceId, Unit, "Removes a source no installed plugin comes from.", manage, idem, errs(precondition)).
 		Method(3, "check", checkUpdates, JobRef, "Reads sources again for newer commits, as a job. Installs nothing.", manage).
-		Method(4, "accept", accept, JobRef, "Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate.", manage, errs(notFound, precondition, invalid))
+		Method(4, "accept", accept, JobRef, "Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate.", manage, errs(notFound, precondition, invalid)).
+		Method(5, "trust", trust, source, "Replaces the keys a source trusts. Installed plugins stay; the keys hold for every install and accept after.", manage, idem, errs(notFound, invalid, precondition))
 	b.Service(1, "Plugins", "Installed plugins.").
 		Method(10, "list", Unit, List(plugin), "The installed plugins.", idem).
 		Method(11, "get", PluginId, plugin, "One installed plugin.", idem, errs(notFound)).

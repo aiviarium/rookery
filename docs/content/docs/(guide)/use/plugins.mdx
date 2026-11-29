@@ -20,6 +20,8 @@ Rookery reads a source at one commit and keeps a snapshot of its plugins in its 
 rookery plugin source list
 rookery plugin source add git https://github.com/example/rookery-plugins --ref main
 rookery plugin source add folder /srv/rookery-plugins
+rookery plugin source add git https://github.com/example/signed --trust ed25519:...   # install only plugins this key signed
+rookery plugin source trust SOURCE KEY...     # change the keys; none to trust any reviewed plugin
 rookery plugin source check                   # look for newer commits; installs nothing
 rookery plugin source accept SOURCE COMMIT    # review it, move to it and update its plugins
 rookery plugin source remove SOURCE
@@ -41,6 +43,8 @@ rookery plugin uninstall my-plugin
 ```
 
 Installing starts with a review. Rookery evaluates each plugin's definition, its `plugin.ts`, in a sandbox and shows it with the manifest: the permissions the plugin asks for, the plugins and the version of Rookery it requires, and the features, collections and webhooks it brings. `plugin install` prints the review and asks before it goes on; `--yes` skips the question. It then installs, as a job, exactly what the review showed: a plugin that evaluates to anything else is refused.
+
+The review also says who signed the plugin. An author signs a plugin's digest, which covers its manifest, its definition and its files, into `plugin.sig` ([Sign it](/docs/extend#sign-it)). A source that trusts keys installs only plugins signed by one of them. Without keys, the review is what you trust.
 
 Rookery keeps one record of each installed plugin, with the definition it was accepted with. Its features show up in `rookery profile features`, and an apply copies its folder into the bundle. A plugin with a server half, a client half or data also runs in the plugin runtime on the server. Evaluating a definition needs Bun on the server, so installing does too.
 

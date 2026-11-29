@@ -146,8 +146,10 @@ func short(commit string) string {
 func runPluginSourceAdd(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin source add")
 	ref := fs.String("ref", "", "the branch or tag to follow (git)")
+	var trust multiFlag
+	fs.Var(&trust, "trust", "install only plugins signed by this public key, ed25519:<base64> (repeatable)")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
-	pos, err := leading(fs, args, 2, "plugin source add folder|git LOCATION [--ref REF]")
+	pos, err := leading(fs, args, 2, "plugin source add folder|git LOCATION [--ref REF] [--trust KEY]...")
 	if err != nil {
 		return err
 	}
@@ -159,6 +161,9 @@ func runPluginSourceAdd(ctx context.Context, e *Env, args []string) error {
 		f := map[string]any{"kind": t.Enum("SourceKind." + kind), "location": pos[1]}
 		if *ref != "" {
 			f["ref"] = *ref
+		}
+		if len(trust) > 0 {
+			f["keys"] = anys(trust)
 		}
 		return t.MustStruct("AddSource", f), nil
 	}, func(n *node.Node, t *sval.Types, res any) error {
@@ -237,6 +242,37 @@ func runPluginSourceAccept(ctx context.Context, e *Env, args []string) error {
 	return pluginsCall(ctx, e, "accept the commit", "Sources.accept", func(t *sval.Types) (any, error) {
 		return t.MustStruct("AcceptUpdate", map[string]any{"source": id, "commit": pos[1], "plugins": accepted}), nil
 	}, func(n *node.Node, t *sval.Types, res any) error { return startedJob(ctx, e, n, t, res, *noFollow) })
+}
+
+func runPluginSourceTrust(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "plugin source trust")
+	pos, err := leading(fs, args, 1, "plugin source trust SOURCE [KEY...]")
+	if err != nil {
+		return err
+	}
+	id, err := sourceArg(pos[0])
+	if err != nil {
+		return err
+	}
+	for _, k := range pos[1:] {
+		if _, err := plugindef.ParseKey(k); err != nil {
+			return usagef("%v", err)
+		}
+	}
+	return pluginsCall(ctx, e, "set the keys", "Sources.trust", func(t *sval.Types) (any, error) {
+		return t.MustStruct("TrustKeys", map[string]any{"source": id, "keys": anys(pos[1:])}), nil
+	}, func(_ *node.Node, t *sval.Types, res any) error {
+		keys := strs(anyList(plainOf(t, "PluginSource", res)["keys"]))
+		if len(keys) == 0 {
+			fmt.Fprintln(e.Stdout, "the source trusts no keys: any plugin someone reviewed installs from it")
+			return nil
+		}
+		fmt.Fprintln(e.Stdout, "the source installs only plugins signed by:")
+		for _, k := range keys {
+			fmt.Fprintf(e.Stdout, "  %s\n", k)
+		}
+		return nil
+	})
 }
 
 func runPluginSourceRemove(ctx context.Context, e *Env, args []string) error {

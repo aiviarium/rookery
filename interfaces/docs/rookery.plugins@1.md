@@ -6,7 +6,7 @@ Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, ins
 
 - Version: 1.1.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `0165e0de646d398bea6530c928a0d1a4445ce1730e07869036c8cfc71b4c5e8744`
+- Hash: `01018d746ac7a84ed5e2dc9b7d55bbf5954df6768c25cde6cc40b673bc058f5b5d`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -22,6 +22,7 @@ Plugin sources.
 | 2 | `remove` | [SourceId](#sourceid) | unit | manage | failed_precondition | Removes a source no installed plugin comes from. (idempotent) |
 | 3 | `check` | [CheckUpdates](#checkupdates) | [JobRef](#jobref) | manage |  | Reads sources again for newer commits, as a job. Installs nothing. |
 | 4 | `accept` | [AcceptUpdate](#acceptupdate) | [JobRef](#jobref) | manage | invalid_argument, not_found, failed_precondition | Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate. |
+| 5 | `trust` | [TrustKeys](#trustkeys) | [PluginSource](#pluginsource) | manage | invalid_argument, not_found, failed_precondition | Replaces the keys a source trusts. Installed plugins stay; the keys hold for every install and accept after. (idempotent) |
 
 ## Service 1: Plugins
 
@@ -224,6 +225,7 @@ struct 130. A place plugins are installed from, pinned to a commit.
 | 6 | `checkedAt` | timestamp, optional | When ref was last read. |
 | 7 | `plugins` | list<[PluginId](#pluginid)> | The plugins it holds at commit. |
 | 8 | `problem` | [Failure](#failure), optional | Why it could not be read. |
+| 9 | `keys` | list<string>, optional | The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. |
 
 ### AddSource
 
@@ -234,6 +236,7 @@ struct 131. A source to add.
 | 0 | `kind` | [SourceKind](#sourcekind) | folder or git. |
 | 1 | `location` | string | The folder, or the repository's URL. |
 | 2 | `ref` | string, optional | The branch or tag to follow. The repository's default branch by default. |
+| 3 | `keys` | list<string>, optional | The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. |
 
 ### SourceAdded
 
@@ -376,9 +379,19 @@ struct 144. What installing a plugin would accept: its manifest and its evaluate
 | 5 | `permissions` | list<string> | What its manifest lets it do. |
 | 6 | `requires` | map<string, string> | The version ranges it needs: rookery for Rookery's plugin API, and other plugins by id. |
 | 7 | `definition` | [PluginDefinition](#plugindefinition) | What it contributes. |
-| 8 | `digest` | bytes | The digest to accept it by, of its manifest and its definition. |
-| 9 | `installed` | string, optional | The version installed now, for an upgrade. |
-| 10 | `refused` | string, optional | Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config. |
+| 8 | `digest` | bytes | The digest to accept it by, of its manifest, its definition and its files. |
+| 9 | `signer` | string, optional | The key whose signature of the digest its plugin.sig holds, as ed25519:<base64>, when that signature is good. |
+| 10 | `installed` | string, optional | The version installed now, for an upgrade. |
+| 11 | `refused` | string, optional | Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config. |
+
+### TrustKeys
+
+struct 145. The keys a source trusts.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `source` | [SourceId](#sourceid) | The source. |
+| 1 | `keys` | list<string> | The public keys, as ed25519:<base64>. None: any plugin someone reviewed installs, signed or not. |
 
 ### HostType
 

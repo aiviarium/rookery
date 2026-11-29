@@ -71,7 +71,10 @@ type Source struct {
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
 	Plugins   []string   `json:"plugins"`
 	Problem   string     `json:"problem,omitempty"`
-	CreatedAt time.Time  `json:"createdAt"`
+	// Keys are the public keys it trusts; with any, only plugins one of
+	// them signed install from it.
+	Keys      []string  `json:"keys,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Store keeps sources and their snapshots in the platform's storage.
@@ -300,37 +303,9 @@ func split(files map[string][]byte) Snapshot {
 	return sn
 }
 
-// skippedDirs are never part of a plugin.
-var skippedDirs = map[string]bool{".git": true, "node_modules": true, "target": true}
-
-// collect reads every file below root.
+// collect reads every file of a plugin below root.
 func collect(fsys fs.FS, root string) (map[string][]byte, error) {
-	out := map[string][]byte{}
-	err := fs.WalkDir(fsys, root, func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if skippedDirs[d.Name()] && name != root {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		b, err := fs.ReadFile(fsys, name)
-		if err != nil {
-			return err
-		}
-		rel := name
-		if root != "." {
-			rel = strings.TrimPrefix(strings.TrimPrefix(name, root), "/")
-		}
-		out[rel] = b
-		return nil
-	})
-	return out, err
+	return plugindef.ReadFiles(fsys, root)
 }
 
 // contentCommit is a folder's commit: the SHA-256 of its files' names and
@@ -359,7 +334,7 @@ func readTree(dir string) (Snapshot, error) {
 			return err
 		}
 		if d.IsDir() {
-			if skippedDirs[d.Name()] || strings.Count(name, "/") >= 4 {
+			if plugindef.Skipped(d.Name()) || strings.Count(name, "/") >= 4 {
 				return fs.SkipDir
 			}
 			return nil
