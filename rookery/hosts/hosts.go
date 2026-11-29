@@ -145,14 +145,14 @@ func (h *hostsFacet) state(x api.Host) string {
 	return "pending"
 }
 
-func (h *hostsFacet) level(ctx context.Context, x api.Host, c facet.Caller) api.Level {
+func (h *hostsFacet) level(ctx context.Context, x api.Host, c api.Actor) api.Level {
 	return h.d.HostLevel(ctx, x.ID, c)
 }
 
 // Resource is a host's resource for grants: host://<32 hex digits>.
 func Resource(id [16]byte) string { return facet.HostResource(id) }
 
-func (h *hostsFacet) info(ctx context.Context, x api.Host, c facet.Caller) value.Struct {
+func (h *hostsFacet) info(ctx context.Context, x api.Host, c api.Actor) value.Struct {
 	labels := map[string]any{}
 	for k, v := range x.Labels {
 		labels[k] = v

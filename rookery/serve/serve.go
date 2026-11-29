@@ -133,20 +133,20 @@ func (s *Server) Controller() *hubctl.Controller { return s.controller() }
 func (s *Server) Ready() <-chan struct{} { return s.ready }
 
 // Caller says who a call on node rookery acts for, as the facets see it.
-func (s *Server) Caller(ctx context.Context, call *session.ServerCall) facet.Caller {
+func (s *Server) Caller(ctx context.Context, call *session.ServerCall) api.Actor {
 	return s.caller(ctx, call)
 }
 
 // caller says who a call acts for: the principal the hub named on node
 // rookery's hub session, and the local peer on any other session, which
 // is a local socket session (the only other kind there is).
-func (s *Server) caller(_ context.Context, call *session.ServerCall) facet.Caller {
+func (s *Server) caller(_ context.Context, call *session.ServerCall) api.Actor {
 	if c := s.controller(); c != nil && call.Session() == c.Session() {
 		p, _ := call.Principal()
 		g, _ := call.Groups()
-		return facet.Caller{Principal: p, Groups: g}
+		return api.Actor{Principal: p, Groups: g}
 	}
-	return facet.Caller{Principal: "local", Local: true}
+	return api.Actor{Principal: "local", Local: true}
 }
 
 // Deps are what this server's facets and their jobs use.

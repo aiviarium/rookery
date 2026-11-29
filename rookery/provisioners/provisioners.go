@@ -146,7 +146,7 @@ func (f *provisionersFacet) types(ctx context.Context, call *session.ServerCall)
 // Level is a caller's level on a provisioner or a resource: manage on the
 // local socket and for administrators, use for ops, else the grants on
 // the resource.
-func Level(ctx context.Context, d facet.Deps, c facet.Caller, uri string) api.Level {
+func Level(ctx context.Context, d facet.Deps, c api.Actor, uri string) api.Level {
 	if c.Local {
 		return api.LevelManage
 	}

@@ -120,7 +120,7 @@ func hostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id
 
 // privileged is whether the caller sees everything: the local socket,
 // administrators and ops.
-func privileged(cl facet.Caller) bool {
+func privileged(cl api.Actor) bool {
 	if cl.Local {
 		return true
 	}
@@ -133,7 +133,7 @@ func privileged(cl facet.Caller) bool {
 }
 
 // level is the caller's level on a host, as rookery.hosts gives it.
-func (c *consoleFacet) level(ctx context.Context, x api.Host, cl facet.Caller) api.Level {
+func (c *consoleFacet) level(ctx context.Context, x api.Host, cl api.Actor) api.Level {
 	if privileged(cl) {
 		return api.LevelManage
 	}
@@ -162,7 +162,7 @@ func (c *consoleFacet) jobRef(j api.Job) value.Struct {
 
 // jobs are the jobs in some states that the caller may see: every one
 // for the privileged, their own otherwise.
-func (c *consoleFacet) jobs(ctx context.Context, cl facet.Caller, q api.JobQuery, keep func(api.Job) bool) ([]any, error) {
+func (c *consoleFacet) jobs(ctx context.Context, cl api.Actor, q api.JobQuery, keep func(api.Job) bool) ([]any, error) {
 	if !privileged(cl) {
 		q.CreatedBy = cl.Principal
 	}

@@ -64,7 +64,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	})
 }
 
-func (f *resourcesFacet) level(ctx context.Context, c facet.Caller, r provisioners.Resource) api.Level {
+func (f *resourcesFacet) level(ctx context.Context, c api.Actor, r provisioners.Resource) api.Level {
 	l := provisioners.Level(ctx, f.d, c, provisioners.ResourceURI(r.ID))
 	if r.Host != nil {
 		// Whoever manages the host manages its machine.

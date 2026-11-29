@@ -12,7 +12,6 @@ import (
 	"syscall"
 
 	"github.com/aiviarium/sparrow/go/node"
-	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/facets"
@@ -38,10 +37,7 @@ func openPlatform(ctx context.Context, url, keyFile string, log *slog.Logger) (a
 // `rookery serve` names.
 func platformFacets(d facet.Deps) ([]*node.Facet, error) {
 	return facets.Build(facets.Deps{Platform: d.Platform, Log: d.Log,
-		Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-			c := d.Caller(ctx, call)
-			return api.Actor{Principal: c.Principal, Local: c.Local}
-		}})
+		Caller: d.Caller})
 }
 
 func main() {

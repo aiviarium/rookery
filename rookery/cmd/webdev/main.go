@@ -194,10 +194,7 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 		Web:                 &webmod.Publisher{Signer: signer, Dir: mods},
 		PlatformFacets: func(d facet.Deps) ([]*node.Facet, error) {
 			fs, err := facets.Build(facets.Deps{Platform: d.Platform, Log: d.Log,
-				Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-					c := d.Caller(ctx, call)
-					return api.Actor{Principal: c.Principal, Local: c.Local}
-				}})
+				Caller: d.Caller})
 			if err != nil {
 				return nil, err
 			}

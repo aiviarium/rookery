@@ -32,7 +32,7 @@ type Deps struct {
 	// watch reports them.
 	Nodes NodeStates
 	// Caller says who a call acts for.
-	Caller func(ctx context.Context, call *session.ServerCall) Caller
+	Caller func(ctx context.Context, call *session.ServerCall) api.Actor
 	// Mesh is the mesh's certificate authority, or nil before it is
 	// loaded (or on a server without a mesh).
 	Mesh func() *authority.Authority
@@ -106,19 +106,6 @@ type NodeStates interface {
 	// and when it was last connected; ok is false for a node the hub has
 	// not reported.
 	Node(id string) (state string, lastSeen time.Time, ok bool)
-}
-
-// Caller is who a call acts for.
-type Caller struct {
-	// Principal is the acting principal the hub named (user:…, node:…),
-	// or "local:<uid>" for the local socket.
-	Principal string
-	// Groups are the groups the hub holds for the principal, such as
-	// group:admin.
-	Groups []string
-	// Local is set for a call on the local socket, from root or the
-	// rookery account: break-glass, with every level.
-	Local bool
 }
 
 // Module is one facet.
@@ -201,7 +188,7 @@ func HostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id
 // for administrators and ops (whose groups the hub forwards), else the
 // grants on host://<hex>, and at least view for whoever reaches the
 // facet that asks.
-func (d Deps) HostLevel(ctx context.Context, id [16]byte, c Caller) api.Level {
+func (d Deps) HostLevel(ctx context.Context, id [16]byte, c api.Actor) api.Level {
 	if c.Local {
 		return api.LevelManage
 	}

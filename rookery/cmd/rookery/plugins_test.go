@@ -118,7 +118,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	}
 	e.rt, err = prt.New(ctx, prt.Options{
 		Platform: e.p,
-		PlatformFacets: func(caller exthost.Caller) ([]*node.Facet, error) {
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
 			return facets.Build(deps(facets.Deps{Platform: e.p, Log: log, Caller: caller}))
 		},
 		Parts:       parts,
@@ -128,11 +128,8 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		ModulesDir:  e.modules,
 		WebKeys:     true,
 		Builtin:     []string{filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture")},
-		Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-			c := e.srv.Caller(ctx, call)
-			return api.Actor{Principal: c.Principal, Local: c.Local}
-		},
-		Log: log,
+		Caller:      func(ctx context.Context, call *session.ServerCall) api.Actor { return e.srv.Caller(ctx, call) },
+		Log:         log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -145,10 +142,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 			Timeout: 3 * time.Second, Dynamic: e.rt},
 		PlatformFacets: func(d facet.Deps) ([]*node.Facet, error) {
 			return facets.Build(deps(facets.Deps{Platform: d.Platform, Log: d.Log,
-				Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-					c := d.Caller(ctx, call)
-					return api.Actor{Principal: c.Principal, Local: c.Local}
-				}}))
+				Caller: d.Caller}))
 		},
 		Leader:  []func(context.Context) error{e.rt.Run},
 		Version: "test",

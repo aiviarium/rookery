@@ -57,10 +57,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 	// The facets of node rookery, on the hub link and the local socket.
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
 		return facets.Build(parts.Deps(facets.Deps{Platform: d.Platform, Log: d.Log,
-			Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-				c := d.Caller(ctx, call)
-				return api.Actor{Principal: c.Principal, Local: c.Local}
-			}}))
+			Caller: d.Caller}))
 	}
 	o.Leader = append(o.Leader, parts.Leader()...)
 	o.Webhooks, o.StateDir = webhooks{parts.Hooks}, state
@@ -83,7 +80,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 		Platform: p,
 		// The same facets on the extension host's pipe, for plugins'
 		// host halves, with the caller their tokens name.
-		PlatformFacets: func(caller exthost.Caller) ([]*node.Facet, error) {
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
 			return facets.Build(parts.Deps(facets.Deps{Platform: p, Log: log, Caller: caller}))
 		},
 		ServeFacets: func() ([]*node.Facet, error) {
