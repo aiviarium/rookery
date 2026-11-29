@@ -93,6 +93,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 		Store:      pstore,
 		SealKey:    key,
 		Parts:      parts.Install(),
+		Alter:      parts.Alter,
 		Bun:        bun,
 		StateDir:   state,
 		ModulesDir: modules,

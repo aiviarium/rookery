@@ -6,7 +6,7 @@ Accounts at outside services in the global scope, a space or a person's own: typ
 
 - Version: 1.0.0
 - Implemented by: rookery.connections on node rookery
-- Hash: `01a7405df113c175f34356a1bf2528ad64b1523b79454fedaf4842edfa3c34ffb6`
+- Hash: `01b480abe68d818aae22857eb9ad47b81f8e4f1c4036ef652e1b400ccb3e7f68a0`
 - Vectors: [vectors/rookery.connections@1.json](../vectors/rookery.connections@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -117,7 +117,7 @@ struct 131. A type of connection.
 | 0 | `id` | string | Its id: registry, http, or <plugin>.<type>. |
 | 1 | `label` | string | Its name for people. |
 | 2 | `plugin` | [PluginId](#pluginid), optional | The plugin that declares it. Absent: Rookery's own. |
-| 3 | `config` | [Value](#value) | The JSON Schema of its plain config. |
+| 3 | `config` | bytes | Its plain config's type: a Sparrow facet document whose struct type Config it is, with rookery.ui.* annotations. |
 | 4 | `secrets` | list<[SecretField](#secretfield)> | The secrets it holds. |
 | 5 | `scopes` | list<[ConnectionScope](#connectionscope)> | The scopes it may be made in. Empty: all. |
 | 6 | `testable` | bool | Whether test can check it. |
