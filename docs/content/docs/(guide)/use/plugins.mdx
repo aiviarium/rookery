@@ -44,7 +44,7 @@ Installing starts with a review. Rookery evaluates each plugin's definition, its
 
 Rookery keeps one record of each installed plugin, with the definition it was accepted with. Its features show up in `rookery profile features`, and an apply copies its folder into the bundle. A plugin with a server half, a client half or data also runs in the plugin runtime on the server. Evaluating a definition needs Bun on the server, so installing does too.
 
-Accepting a newer commit reviews the installed plugins again. When a profile's values of a feature no longer fit the new version's config, Rookery refuses the upgrade unless the plugin brings a `migrate`, which carries the values over. A plugin can't be uninstalled while a profile lists one of its features. Uninstalling removes the grants the plugin had.
+Accepting a newer commit reviews the installed plugins again. When a profile's values of a feature no longer fit the new version's config, Rookery refuses the upgrade unless the plugin brings a `migrate`, which carries the values over. A plugin's `migrateData` moves its collections to the new version ([Upgrades](/docs/extend/data#upgrades)). A plugin can't be uninstalled while a profile lists one of its features. Uninstalling removes the grants the plugin had.
 
 With several Rookery servers, a plugin's halves run only on the one that installed it.
 
@@ -64,9 +64,9 @@ The built-in plugins are there without installing them, at the commit of this re
 
 See [Profiles and applying](/docs/use/profiles#the-built-in-features) for what each installs.
 
-## Host halves and Bun
+## Server halves and Bun
 
-Host halves run in the extension host, a child process of `rookery serve` on Bun. The install puts Bun at `/usr/lib/rookery/bun`. Without Bun, `rookery serve` runs without plugins' host halves and live documents, and logs a warning. Rookery publishes each plugin's methods at the hub as `rookery.p.<plugin>`, and checks the plugin's grants before it acts for it.
+Server halves run in the extension host, a child process of `rookery serve` on Bun. The install puts Bun at `/usr/lib/rookery/bun`. Without Bun, `rookery serve` runs without plugins' server halves and live documents, and logs a warning. Rookery publishes each plugin's methods at the hub as `rookery.p.<plugin>`. Each call from the plugin has a token for it, and Rookery answers a call outside the plugin's [permissions](/docs/extend#permissions) with `permission_denied`.
 
 ## Webhooks
 

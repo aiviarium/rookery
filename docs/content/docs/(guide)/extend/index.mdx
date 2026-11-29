@@ -1,21 +1,22 @@
 ---
 title: Writing plugins
-description: The parts and the layout of a plugin, its manifest and its definition, and installing one on a server.
+description: The layout of a plugin, its manifest and permissions, its definition in plugin.ts, and how Rookery reviews, installs, upgrades and removes it.
 icon: Puzzle
 ---
 
-A plugin is a folder with a `plugin.json`, its manifest, and a `plugin.ts`, its definition. The manifest says who the plugin is and what it may do. The definition says what it brings: host features, collections and webhooks. Everything else is optional:
+A plugin is a folder with a `plugin.json`, its manifest, and a `plugin.ts`, its definition. The manifest says who the plugin is, what it needs and what it may do. The definition is TypeScript that declares what the plugin brings, as Sparrow types. Everything else is optional:
 
 | Part | What it does | Page |
 | --- | --- | --- |
-| Host features and their tasks | Ansible tasks an apply runs on a host, the values a profile gives them, actions and a guide for agents | [Features and tasks](/docs/extend/features) |
-| Provisioners | Machine types a node offers after its feature is applied | [Features and tasks](/docs/extend/features#offering-provisioners) |
-| A server half | TypeScript that runs on the server in the extension host, with methods, jobs, data and services | [Host halves](/docs/extend/host-halves) |
-| A client half | A web module that draws views and commands in the console | [Client halves](/docs/extend/client-halves) |
+| Host features | What an apply installs on a host, the config a profile gives it, and its actions | [Features and tasks](/docs/extend/features) |
+| Provisioners | Machine types a node offers once a feature is applied | [Features and tasks](/docs/extend/features#provisioners) |
+| Data and settings | Collections of rows, settings, types of connection, schedules, kinds of space | [Data and settings](/docs/extend/data) |
+| A server half | TypeScript on the server, in the extension host: facets, jobs and calls to the platform | [Server halves](/docs/extend/host-halves) |
+| A client half | A web module that the console loads | [Client halves](/docs/extend/client-halves) |
 
 ## The layout
 
-The plugins that come with Rookery are in the repository under `rookery/plugins/<id>/`. A plugin of your own can use the same layout:
+The plugins that come with Rookery are in the repository under `rookery/plugins/<id>/`. A plugin of your own uses the same layout:
 
 <Files>
   <Folder name="my-plugin" defaultOpen>
@@ -30,9 +31,6 @@ The plugins that come with Rookery are in the repository under `rookery/plugins/
     </Folder>
     <File name="host.ts" />
     <File name="client.ts" />
-    <Folder name="migrations">
-      <File name="0002.json" />
-    </Folder>
   </Folder>
 </Files>
 
@@ -63,13 +61,39 @@ Rookery finds every `plugin.json` up to four levels below a source's root, so on
 | `requires.plugins` | Other plugins it needs, by id, with a version range each |
 | `entry.definition` | The definition, `plugin.ts` |
 | `entry.server`, `entry.client` | The server half and the client half, relative to the folder |
-| `permissions` | What it may do: `machines:apply`, `data`, `sql`, `sql:direct`, `storage`, `jobs`, `webhooks`, `secrets:read`, `hosts:view` |
+| `permissions` | What it may do, below |
 
-The JSON Schema is `platform/api/plugindef/plugin.schema.json` in the repository. A manifest with a field it doesn't name is refused.
+A manifest with a field Rookery doesn't know is refused. `platform/api/plugindef/plugin.schema.json` in the repository describes it for editors.
+
+## Permissions
+
+| Permission | Lets the plugin |
+| --- | --- |
+| `machines:apply` | Bring host features, which run as root on the hosts whose profiles list them |
+| `data` | Keep collections and kinds of space, and call `rookery.data`, `rookery.spaces`, `rookery.entities` and `rookery.documents` |
+| `sql`, `sql:direct` | Run SQL in its own schema, and hand out credentials for it |
+| `storage` | Keep values and files: `rookery.storage` and `rookery.blobs` |
+| `jobs` | Run jobs of its own kinds, keep schedules, and call `rookery.jobs` and `rookery.schedules` |
+| `webhooks` | Take webhook deliveries from outside |
+| `secrets:read` | Call `rookery.secrets` |
+| `hosts:view` | See the hosts and their state |
+
+Rookery checks them twice:
+
+- A review refuses a definition that brings something its permissions don't cover. Features need `machines:apply`. Collections and kinds of space need `data`, schedules `jobs` and webhooks `webhooks`.
+- Each call of the server half has a token Rookery gave it. Rookery answers `permission_denied` to a call of a facet the permissions don't grant.
+
+These facets keep the plugin's own values, or the people it serves, and don't need a permission:
+
+- `rookery.settings` and `rookery.connections`
+- `rookery.topics`, `rookery.events` and `rookery.notify`
+- `rookery.audit` and `rookery.users`
+
+Permissions bound a plugin that behaves. The review of its source, and the commit Rookery pins it to, guard against one that doesn't.
 
 ## The definition
 
-`plugin.ts` exports what the plugin brings, written with the SDK's builders:
+`plugin.ts` exports a definition by default, written with the SDK's builders:
 
 ```ts title="plugin.ts"
 import { definePlugin, feature, t, ui } from "@rookery/sdk"
@@ -88,21 +112,32 @@ export default definePlugin({
 })
 ```
 
-Rookery evaluates it in a sandbox when you review the plugin: a Bun worker with no network, no files, no processes and no environment, stopped after a few seconds. `plugin.ts` may import only `@rookery/sdk` and its own files. It declares; it does nothing.
+Every typed part of a definition is a Sparrow type, written with `t`. That covers feature config, action inputs, collection rows, settings and connection config. One vocabulary of annotations says how the console draws a field:
 
-What it evaluates to is stored with the plugin when you install it. Profiles, the console and every apply read that stored definition, never `plugin.ts` again.
+| `ui(type, { ... })` | Meaning |
+| --- | --- |
+| `label`, `help` | The field's name and what it is for |
+| `default` | The value when none is given. A field without one, and not optional, is required |
+| `choices` | The values a string can take, or the name of a method of the same feature that answers them |
+| `secret` | The value is sealed and never shown again |
+| `group` | Where the console puts it |
 
-## Check it
+Values are checked as Sparrow values of their type: a field of the wrong kind, a missing required field or a field the type doesn't have is refused.
+
+## Review and the sandbox
 
 ```bash
 rookery plugin check ./my-plugin
+rookery plugin review SOURCE hello
 ```
 
-`plugin check` checks the manifest against the schema, evaluates the definition in the sandbox and prints what the plugin contributes: its features with their config, actions and offers, its collections and its webhooks. It needs Bun on the machine.
+Rookery evaluates `plugin.ts` in a sandbox. The sandbox is a Bun worker that can't reach the network, files, processes or the environment. It is stopped after 10 seconds or at 512 MB. `plugin.ts` may import only `@rookery/sdk` and its own files. It declares what the plugin brings and does nothing else.
+
+`plugin check` does it on your machine, which needs Bun. `plugin review` does it on the server and shows the manifest's identity, requirements and permissions with what the definition brings, and a digest of both.
 
 ## Install it
 
-Put the plugin in a folder the `rookery` account on the server can read, add it as a source and install it:
+Put the plugin in a folder the `rookery` account on the server can read, add it as a source, and install it:
 
 ```bash
 rookery plugin source add folder /srv/plugins
@@ -111,21 +146,25 @@ rookery profile set dev-1 --keep --feature hello/cli
 rookery apply dev-1
 ```
 
-`plugin install` shows the review first: the manifest's permissions and requirements with what the definition contributes, and a digest of both. It installs only what it showed you. `rookery plugin review SOURCE PLUGIN` shows the same without installing.
+`plugin install` shows the review and installs exactly what it showed: it evaluates the definition again and refuses one whose digest differs. Rookery stores that definition with the plugin's version, source and commit. Profiles, the console and every apply read the stored definition, never `plugin.ts` again.
 
 ## Upgrade it
 
-After a change, `rookery plugin source check` sees the folder's new commit, and `rookery plugin source accept SOURCE COMMIT` reviews the plugins installed from the source at that commit and takes them. For a git source, push and do the same.
+After a change, `rookery plugin source check` sees the source's new commit, and `rookery plugin source accept SOURCE COMMIT` reviews the plugins installed from it at that commit and takes them. A git source is pinned to the commit it was read at.
 
-A new version may change a feature's config. When a profile's values don't fit the new config, Rookery refuses the upgrade, unless `plugin.ts` exports `migrate`:
+A new version may change a feature's config. Rookery checks every profile that lists a feature of the plugin against the new definition. Values that no longer fit go through `migrate`, if `plugin.ts` exports one; without it, the upgrade is refused:
 
 ```ts title="plugin.ts"
-export const migrate = (feature: string, from: string, config: Record<string, unknown>) =>
+import type { Migrate } from "@rookery/sdk"
+
+export const migrate: Migrate = (feature, from, config) =>
   feature === "cli" && from.startsWith("0.") ? { greeting: String(config.text ?? "Hello") } : config
 ```
 
-Rookery calls it in the sandbox for each profile that lists a feature of the plugin, and stores the new values as a new revision of the profile.
+Rookery calls it in the sandbox and stores the result as a new revision of each profile, by `plugin:<id>`.
 
-A plugin can't be uninstalled while a profile lists one of its features.
+A new version's collections may only grow. For anything else, `plugin.ts` exports `migrateData`, which an upgrade runs before it applies the new collections. [Data and settings](/docs/extend/data#upgrades) describes it.
 
-`migrations/NNNN.json` are applied in the order of their numbers when a plugin with a server half is installed or updated.
+## Uninstall it
+
+`rookery plugin uninstall` is refused while a profile lists one of the plugin's features. Uninstalling stops the server half and fails its waiting jobs. It removes the plugin's record and grants, and what its definition declared: webhooks, settings, types of connection and schedules. Its collections' rows and its settings' values stay, so installing it again brings them back.

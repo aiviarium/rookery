@@ -1,0 +1,97 @@
+---
+title: Data and settings
+description: Collections of rows, settings, types of connection, schedules and kinds of space, declared in plugin.ts as Sparrow struct types, and migrateData for upgrades.
+icon: Database
+---
+
+What a plugin keeps on the server is declared in its definition, beside its features. Rows, settings and a connection's config are values of Sparrow struct types, written with `t`, so Rookery checks every value against its type, and the console draws forms from it.
+
+```ts title="plugin.ts"
+import { collection, connection, data, definePlugin, schedule, scopes, t, ui } from "@rookery/sdk"
+
+export default definePlugin({
+  collections: [
+    collection("notes", t.struct({ title: data(t.string, { search: true }), done: t.bool }), {
+      scope: "space",
+      trash: true,
+      entity: { scheme: "notes.note", title: "title" },
+    }),
+  ],
+  settings: t.struct({
+    fontSize: ui(t.int, { label: "Font size", default: 14 }),
+    theme: scopes(ui(t.string, { label: "Theme", choices: ["light", "dark"] }), ["user"]),
+  }),
+  connections: [
+    connection("remote", {
+      label: "Remote notes",
+      config: t.struct({
+        host: ui(t.string, { label: "Host" }),
+        token: ui(t.string, { label: "Token", secret: true }),
+      }),
+    }),
+  ],
+  schedules: [schedule("sync", { job: "notes.sync", cron: "0 3 * * *" })],
+  spaceKinds: [{ id: "board", label: "Board" }],
+  webhooks: [{ name: "push", job: "notes.sync", verify: { scheme: "github" } }],
+})
+```
+
+## Collections
+
+A collection's rows are values of its struct. A field is text, a number, a boolean, a time or bytes, optional or not. `data` says how a field is kept:
+
+| `data(type, { ... })` | Meaning |
+| --- | --- |
+| `search` | It is in the collection's full-text search |
+| `index` | It has an index |
+| `unique` | No two rows share a value |
+
+| Option | Meaning |
+| --- | --- |
+| `scope` | Whom the rows belong to: `user`, the default, `space` or `global` |
+| `history` | Earlier versions of a row are kept |
+| `trash` | A deleted row goes to the trash first |
+| `entity` | The rows are entities, `<scheme>://<row id>`, which `rookery.entities` indexes. The scheme is the plugin's id, or the id, a dot and more. `title` names the field that titles a row |
+
+The collections live in Postgres, in the schema `p_<plugin>`. The server half reads and writes them as `ctx.data.<collection>` for the person a call serves, or `rk.data` as the plugin. Collections and kinds of space need the permission `data`.
+
+## Settings
+
+`settings` is one struct: each field is a setting, `<plugin>.<field>`. A string with `secret` is a secret, and one with `choices` takes one of them. Booleans and numbers are themselves. `scopes` says where a value may be set, `global`, `space` or `user`; without it, all three. A setting resolves for a person from their own value, then the space's, then the installation's, then the default. The server half reads them through `rookery.settings`.
+
+## Types of connection
+
+A type of connection is `<plugin>.<name>`, and its `config` is a struct. The fields marked `secret` are the connection's secrets, which are sent apart and sealed. The other fields are its plain config. `scopes` says who may make one, and `testable` that the server half tests it. People make connections in the console; the server half reads one with its secrets through `rookery.connections`, which answers only for the plugin that declares the type.
+
+## Schedules, webhooks and kinds of space
+
+Schedules start jobs of the plugin's own kinds, `<plugin>.<name>`, by `cron` (in `timezone`) or `everySecs`, with `params`. Each delivery to a webhook, at `/hooks/<plugin>/<name>`, enqueues its `job`. Both live in the definition, so they queue jobs while the server half is down, and the server half runs them once it [handles the kind](/docs/extend/host-halves#jobs). Schedules need `jobs`, webhooks `webhooks`.
+
+A kind of space is one more kind people can make spaces of.
+
+## Upgrades
+
+A new version may add collections, fields, indexes and enum values. Any other change to its collections needs `migrateData`, an export of `plugin.ts`. An upgrade runs it in the extension host before it applies the new collections, with the version it upgrades from:
+
+```ts title="plugin.ts"
+import type { MigrateData } from "@rookery/sdk"
+
+export const migrateData: MigrateData = async (tx, from) => {
+  if (from.startsWith("0.")) await tx.renameField("notes", "text", "title")
+  await tx.purgeTrash("notes")
+  for await (const row of tx.each("notes")) await tx.update("notes", row.id, { done: Boolean(row.done) })
+}
+```
+
+`tx` reads and writes the collections as the plugin: `each`, `insert`, `update` and `delete`. Its steps change them:
+
+| Step | Does |
+| --- | --- |
+| `renameField(collection, from, to)` | Renames a field |
+| `dropField(collection, field)` | Drops a field and its values |
+| `renameCollection(from, to)` | Renames a collection, with its history |
+| `dropCollection(collection)` | Drops a collection and its rows |
+| `purgeTrash(collection)` | Empties the trash, so the new version may turn it off |
+ Each step and each write commits by itself, and an upgrade that fails runs `migrateData` again, so write it to run twice. To change a field's type, add a field of the new type, copy the values, and drop the old field.
+
+A first install doesn't run `migrateData`: the definition describes the collections as they are. A collection the new version no longer declares needs a `dropCollection` step.
