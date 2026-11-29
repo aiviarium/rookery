@@ -304,6 +304,14 @@ Machines are the common case, so they are made cheap. **Proposal:** a pre-built 
 - **Client halves** become web modules in the plugin's `web.modules`, drawn with the UI kit. Rookery signs them with a namespace key per plugin, under a root key made at init (Web Profile 9.5).
 - **Other languages**: a plugin can instead be a Sparrow node of its own (`ext.<id>`), run by whatever runs it and registered by Rookery. That's the way for a provisioner written outside Rookery.
 
+**As built in phase 5b**, where it differs from the above or fills it in:
+
+- The extension host publishes `rookery.p.<plugin>` (the plugin's rpc and commands) and `rookery.p.<plugin>.<service>` for each service it provides. Rookery relays calls with `session.Relay` and hands the host an opaque token per call, so a worker can't act as another plugin or person. Workers share one process: tokens guard the API, not memory.
+- A client half's module id is `rookery.p.<plugin>.client`, signed by a publisher key per plugin certified for `rookery.p.<plugin>.` under the web root key, which is sealed in Postgres. `web.keys` goes into `ref.web` only when the hub has the Web Profile on. The module files go into the hub's modules directory (`hubserver.Config.ModulesDir`, by default `<DataDir>/modules`). The hub's `WebRoots` stay unset, since the root key lives in Postgres and the hub's config is static.
+- The host's bundle is embedded in the binary (`platform/exthost/bundle`, checked against its sources in CI). Bun is found at `$ROOKERY_BUN`, `/usr/lib/rookery/bun` or on the PATH. `rookery server install` doesn't install Bun yet. Without Bun, `rookery serve` runs without plugins and live documents.
+- The `/hooks` listener is on only when the server config's `hooks` names an address. A delivery enqueues the webhook's job, which the plugin's host half runs.
+- The `rookery.plugins` facet, with plugin sources, is phase 4's. Phase 5b installs plugins from folders through `platform/plugins.Manager`.
+
 **Provisioners** are facets implementing `rookery.provisioner@1`. Incus and Docker are written into Rookery in Go, on their official Go clients, and are the reference implementations.
 
 **Endpoints of resources** are reached as today: the node's rookeryd dials them, and the caller gets a byte stream through the hub. Machines that run Nebula themselves can also be reached directly at their overlay address.

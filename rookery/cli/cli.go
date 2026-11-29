@@ -17,6 +17,7 @@ import (
 
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -29,6 +30,10 @@ type Wiring struct {
 	NewSecretKey func() string
 	// PlatformFacets builds the platform's facets for `rookery serve`.
 	PlatformFacets serve.FacetsFunc
+	// ServeParts, if set, adds the platform's parts to `rookery serve`
+	// before it starts: the extension host and the plugins, and the
+	// parts' background work (phase 5b).
+	ServeParts func(ctx context.Context, p api.Platform, c *config.Server, hub *hubserver.Config, o *serve.Options) error
 }
 
 // Env is where a command runs.

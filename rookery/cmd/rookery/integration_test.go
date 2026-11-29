@@ -60,7 +60,7 @@ func TestIntegrationServe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	env := func() *cli.Env {
-		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate, PlatformFacets: platformFacets}}
+		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate, PlatformFacets: platformFacets, ServeParts: serveParts}}
 	}
 	hubDone := make(chan int, 1)
 	go func() { hubDone <- cli.Run(ctx, env(), []string{"hub", "--config", hubFile}) }()
@@ -147,6 +147,19 @@ func TestIntegrationServe(t *testing.T) {
 	}
 	if _, ok := ls.(value.Struct); !ok {
 		t.Fatalf("lease state %#v", ls)
+	}
+	// The parts of phase 5b are wired in: rookery.spaces answers too.
+	n, err = localsock.Dial(ctx, sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds, err := n.Call(ctx, "rookery.spaces", "Spaces.kinds", nil)
+	n.Close()
+	if err != nil {
+		t.Fatalf("rookery.spaces on the local socket: %v", err)
+	}
+	if _, ok := kinds.([]any); !ok {
+		t.Fatalf("space kinds %#v", kinds)
 	}
 
 	stopServe()

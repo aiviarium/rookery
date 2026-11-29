@@ -42,6 +42,10 @@ type Options struct {
 	BootstrapCredential string
 	// Facets are published by node rookery.
 	Facets []*node.Facet
+	// Dynamic, if set, are more facets of node rookery that come and go
+	// while it is dialed in (the plugins'), and document extensions that
+	// go with them (ref.web).
+	Dynamic Dynamic
 	// ConfirmWithin is the confirmWithinMs of every commit (default 10 s).
 	ConfirmWithin time.Duration
 	// MinInterval is the least time between two commits (default 1 s).
@@ -58,6 +62,18 @@ type Options struct {
 	Mutate func(*admin.Config)
 }
 
+// Dynamic are facets that change while node rookery is dialed in.
+type Dynamic interface {
+	// Facets are the facets now. One that did not change is the same
+	// *node.Facet as before.
+	Facets() []*node.Facet
+	// Changed is closed when Facets or Extensions change.
+	Changed() <-chan struct{}
+	// Extensions are document extensions to add to the computed
+	// document, such as ref.web; nil values are left out.
+	Extensions(ctx context.Context) (map[string][]byte, error)
+}
+
 // Controller runs the hub link of the leader.
 type Controller struct {
 	o    Options
@@ -72,6 +88,7 @@ type Controller struct {
 	commits  int
 	linked   bool
 	ready    chan struct{}
+	dynamic  []string // the dynamic facets the last dial published
 }
 
 type nodeState struct {
@@ -236,6 +253,9 @@ func (c *Controller) runLink(ctx context.Context) error {
 		}
 	}()
 	go c.watch(lctx, ac)
+	if c.o.Dynamic != nil {
+		go c.syncDynamic(lctx, n)
+	}
 	return c.loop(lctx, ac)
 }
 
@@ -246,6 +266,19 @@ func (c *Controller) dialNode(ctx context.Context, link api.HubLink) (*node.Node
 		if _, err := n.Add(ctx, f); err != nil {
 			return nil, err
 		}
+	}
+	if c.o.Dynamic != nil {
+		var added []string
+		for _, f := range c.o.Dynamic.Facets() {
+			if _, err := n.Add(ctx, f); err != nil {
+				c.log.Warn("cannot publish a facet", "facet", f.Def.Name, "err", err)
+				continue
+			}
+			added = append(added, f.Def.Name)
+		}
+		c.mu.Lock()
+		c.dynamic = added
+		c.mu.Unlock()
 	}
 	dctx, cancel := c.call(ctx)
 	defer cancel()
@@ -320,6 +353,17 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	want, err := Desired(ctx, c.o.Platform)
 	if err != nil {
 		return 0, err
+	}
+	if c.o.Dynamic != nil {
+		ext, err := c.o.Dynamic.Extensions(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("document extensions: %w", err)
+		}
+		for k, v := range ext {
+			if v != nil {
+				want.Extensions[k] = v
+			}
+		}
 	}
 	if c.o.Mutate != nil {
 		c.o.Mutate(want)
@@ -574,5 +618,57 @@ func (c *Controller) foreign(rev uint64, st admin.RevisionState) {
 	}
 	if !ours && st == admin.Pending {
 		c.Kick() // once it is decided
+	}
+}
+
+// syncDynamic keeps node rookery's dynamic facets equal to Dynamic's:
+// it adds new and changed ones, removes those gone, and reconciles the
+// document for their extensions.
+func (c *Controller) syncDynamic(ctx context.Context, n *node.Node) {
+	// What dialNode added is checked again: the facets may have changed
+	// since.
+	have := map[string]*node.Facet{}
+	c.mu.Lock()
+	for _, name := range c.dynamic {
+		have[name] = nil
+	}
+	c.mu.Unlock()
+	for {
+		changed := c.o.Dynamic.Changed()
+		want := map[string]*node.Facet{}
+		for _, f := range c.o.Dynamic.Facets() {
+			want[f.Def.Name] = f
+		}
+		for name, f := range want {
+			if have[name] == f {
+				continue
+			}
+			actx, cancel := c.call(ctx)
+			_, err := n.Add(actx, f)
+			cancel()
+			if err != nil {
+				c.log.Warn("cannot publish a facet", "facet", name, "err", err)
+				continue
+			}
+			have[name] = f
+		}
+		for name := range have {
+			if _, ok := want[name]; ok {
+				continue
+			}
+			actx, cancel := c.call(ctx)
+			err := n.Remove(actx, name)
+			cancel()
+			if err != nil {
+				c.log.Warn("cannot unpublish a facet", "facet", name, "err", err)
+			}
+			delete(have, name)
+		}
+		c.Kick()
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
+		}
 	}
 }

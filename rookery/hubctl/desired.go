@@ -36,6 +36,9 @@ var BuiltinGrants = []api.Grant{
 	{Principal: "group:ops", Facet: "rookery.*", Level: "use"},
 	{Principal: "group:ops", Facet: "host.*", Level: "manage"},
 	{Principal: "group:member", Facet: "rookery.hosts", Level: "view"},
+	// Plugins' facets (rookery.p.<plugin>) are for everyone signed in;
+	// their methods of level admin are marked manage.
+	{Principal: "group:member", Facet: "rookery.p.*", Level: "use"},
 	// Joining the mesh works before anyone signs in: the invite is the
 	// capability, and the facet lets an anonymous caller only join.
 	{Principal: "*", Facet: "rookery.mesh", Level: "use"},

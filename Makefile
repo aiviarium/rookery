@@ -20,7 +20,8 @@ PG_URL   ?= postgres://rookery:rookery-test@127.0.0.1:$(PG_PORT)/postgres?sslmod
 DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
-.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test
+.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test \
+	bun-check host-bundle host-bundle-check exthost-test
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -30,6 +31,9 @@ help:
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
 	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container: on the mesh and signed in"
 	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT))"
+	@echo "bun-check      biome, tsc and bun test for sdk/ and host/"
+	@echo "host-bundle    build the extension host into platform/exthost/bundle"
+	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
 
 go-check: build vet fmt-check lint test gen-check
 
@@ -51,7 +55,7 @@ lint:
 NEBULA_TESTS = ./rookery/mesh/... ./rookery/meshclient/... ./rookery/meshfacet/... ./rookery/hostd/...
 
 test:
-	$(GO) test -race -timeout $(TEST_TIMEOUT) $(DOMAIN) ./platform/seal/... ./platform/api/... ./platform/facets/... ./platform/internal/... ./platform/jobs/... ./platform/events/...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) $(DOMAIN) ./platform/seal/... ./platform/api/... ./platform/facets/... ./platform/internal/... ./platform/jobs/... ./platform/events/... ./platform/filter/...
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NEBULA_TESTS)
 
 gen-check:
@@ -86,3 +90,25 @@ pg-up:
 
 pg-down:
 	docker rm -f $(PG_NAME) >/dev/null 2>&1 || true
+
+# The plugin SDK and the extension host (TypeScript, on Bun). Sparrow's
+# TypeScript sources are read from ../sparrow/ts.
+BUN ?= bun
+
+bun-check:
+	$(BUN)x biome ci sdk host
+	$(BUN)x tsc -p sdk/tsconfig.json --noEmit
+	$(BUN)x tsc -p host/tsconfig.json --noEmit
+	$(BUN) test sdk/test host/test
+
+# rookery embeds the host's bundle; CI checks it matches the sources.
+host-bundle:
+	cd host && $(BUN) run build
+
+host-bundle-check: host-bundle
+	@out=$$(git status --porcelain -- platform/exthost/bundle); if [ -n "$$out" ]; then \
+	  echo "platform/exthost/bundle is out of date; run make host-bundle:"; echo "$$out"; exit 1; fi
+
+exthost-test:
+	$(GO) test -race -timeout $(TEST_TIMEOUT) ./platform/exthost/... ./platform/plugins/...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) -run TestFixturePluginThroughTheHub ./rookery/cmd/rookery/

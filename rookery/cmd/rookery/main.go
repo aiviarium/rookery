@@ -51,7 +51,7 @@ func main() {
 		args = append([]string{"box"}, args...) // box is a link to rookery on hosts
 	}
 	code := cli.Run(ctx, &cli.Env{Version: version, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate,
-		PlatformFacets: platformFacets}}, args)
+		PlatformFacets: platformFacets, ServeParts: serveParts}}, args)
 	stop()
 	os.Exit(code)
 }

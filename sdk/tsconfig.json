@@ -1,4 +1,11 @@
 {
   "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@aiviarium/sparrow": ["../../sparrow/ts/src/index.ts"],
+      "@aiviarium/sparrow/pipe": ["../../sparrow/ts/src/transport/pipe.ts"],
+      "@aiviarium/sparrow/mem": ["../../sparrow/ts/src/transport/mem.ts"]
+    }
+  },
   "include": ["src", "test"]
 }
