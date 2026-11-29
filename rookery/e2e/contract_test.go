@@ -133,30 +133,14 @@ func TestApplyContract(t *testing.T) {
 	}
 }
 
-// featurePackages are the packages the profile's features' manifests
+// featurePackages are the packages the profile's features' definitions
 // list.
 func featurePackages(t *testing.T, plugins map[string]*provision.Plugin, p provision.Profile) []string {
 	t.Helper()
 	var out []string
-	for _, u := range p.Features {
-		id, name, _ := strings.Cut(u.Feature, "/")
-		pl := plugins[id]
-		if pl == nil {
-			continue
-		}
-		var m struct {
-			Contributes struct {
-				HostFeatures []struct {
-					ID       string   `json:"id"`
-					Packages []string `json:"packages"`
-				} `json:"hostFeatures"`
-			} `json:"contributes"`
-		}
-		if err := json.Unmarshal(pl.Manifest, &m); err != nil {
-			t.Fatalf("%s's manifest: %v", id, err)
-		}
-		for _, f := range m.Contributes.HostFeatures {
-			if f.ID == name {
+	for _, f := range provision.NewCatalogue(plugins).Features {
+		for _, u := range p.Features {
+			if u.Feature == f.ID {
 				out = append(out, f.Packages...)
 			}
 		}

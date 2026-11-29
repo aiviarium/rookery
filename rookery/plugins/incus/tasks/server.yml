@@ -1,0 +1,165 @@
+---
+# Incus on a node, with the bridge its guests are on and a storage pool. The
+# node's rookeryd reaches Incus over its local socket, so no API listens on
+# the network. An Incus that is set up already is taken as it is: its pools,
+# networks, profiles and trust stay. A storage pool is never made on a disk,
+# which would erase it.
+- name: Take the Incus settings of the profile
+  ansible.builtin.set_fact:
+    rookery_incus:
+      virtual_machines: "{{ rookery_incus_virtual_machines | default(true) | bool }}"
+      pool: "{{ rookery_incus_pool | default('default') }}"
+      pool_driver: "{{ rookery_incus_pool_driver | default('dir') }}"
+      pool_source: "{{ rookery_incus_pool_source | default('') }}"
+      bridge: "{{ rookery_incus_bridge | default('incusbr0') }}"
+      bridge_address: "{{ rookery_incus_bridge_address | default('10.77.0.1/24') }}"
+
+- name: Check the Incus settings
+  ansible.builtin.assert:
+    that:
+      - rookery_incus.pool is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
+      - rookery_incus.pool_driver in ['dir', 'btrfs', 'zfs', 'lvm']
+      - rookery_incus.bridge is match('^[a-z][a-z0-9-]{0,14}$')
+      # A source on a device would be formatted.
+      - not rookery_incus.pool_source.startswith('/dev/')
+      - rookery_incus.pool_driver in ['dir', 'btrfs'] or rookery_incus.pool_source | length > 0
+    fail_msg: >-
+      rookery_incus_pool_driver is dir, btrfs, zfs or lvm, and rookery_incus_pool_source names
+      an existing directory, btrfs file system, ZFS pool or LVM volume group, never a disk:
+      making a pool on a disk erases it, so the feature does not. A zfs or lvm pool needs its
+      source. Create a pool on a disk yourself with incus storage create and name it in
+      rookery_incus_pool.
+
+# dnsmasq-base is only a recommendation of incus, but its bridges need it.
+- name: Install Incus
+  ansible.builtin.apt:
+    name: >-
+      {{ ['incus', 'dnsmasq-base']
+         + (['qemu-system-x86', 'ovmf'] if rookery_incus.virtual_machines | bool else [])
+         + (['btrfs-progs'] if rookery_incus.pool_driver == 'btrfs' else [])
+         + (['zfsutils-linux'] if rookery_incus.pool_driver == 'zfs' else [])
+         + (['lvm2'] if rookery_incus.pool_driver == 'lvm' else []) }}
+    state: present
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+# In a container Incus has only the ids the container's map gives it, and
+# the package's default range for root (1000000:1000000000) may not fit, so
+# no guest would start. Shrink the range to what the map holds.
+- name: Fit Incus's id range for guests into this container's ids
+  ansible.builtin.shell: |
+    set -eu
+    systemd-detect-virt --quiet --container || exit 0
+    changed=0
+    for kind in uid gid; do
+      top=$(awk '{ e = $1 + $3; if (e > m) m = e } END { print m + 0 }' /proc/self/${kind}_map)
+      file=/etc/sub$kind
+      have=$(awk -F: '$1 == "root" { print $2 + $3; exit }' "$file" 2>/dev/null || true)
+      [ -n "$have" ] && [ "$have" -le "$top" ] && continue
+      size=$((top - 1000000))
+      [ "$size" -ge 65536 ] || { echo "this container maps only $top ${kind}s, too few for Incus's guests" >&2; exit 1; }
+      touch "$file"
+      sed -i '/^root:/d' "$file"
+      echo "root:1000000:$size" >> "$file"
+      changed=1
+    done
+    [ "$changed" = 0 ] || echo changed
+  register: rookery_incus_ids
+  changed_when: "'changed' in rookery_incus_ids.stdout"
+
+- name: Restart Incus with its new id range
+  ansible.builtin.systemd_service:
+    name: incus.service
+    state: restarted
+  when: rookery_incus_ids is changed and rookery_start_services
+
+- name: Start Incus now and at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [incus.socket, incus.service]
+  when: rookery_start_services
+
+# Incus 6.0 lists pools and networks without --columns: the name is the
+# first field.
+- name: See what Incus has
+  ansible.builtin.command: "incus {{ item }} list --format csv"
+  loop: [storage, network]
+  register: rookery_incus_found
+  changed_when: false
+
+- name: Note what Incus has
+  ansible.builtin.set_fact:
+    rookery_incus_pools: "{{ rookery_incus_found.results[0].stdout_lines | map('regex_replace', ',.*$', '') | map('trim') | select | list }}"
+    rookery_incus_networks: "{{ rookery_incus_found.results[1].stdout_lines | map('regex_replace', ',.*$', '') | map('trim') | select | list }}"
+
+# Only an Incus with no storage pool is new: one that has a pool keeps its
+# set-up, so its guests are never touched.
+- name: Set a new Incus up with the guests' bridge, a storage pool and the default profile
+  ansible.builtin.command: incus admin init --preseed
+  args:
+    stdin: "{{ rookery_incus_preseed | to_nice_yaml }}"
+  when: rookery_incus_pools | length == 0
+  changed_when: true
+  vars:
+    rookery_incus_preseed:
+      networks: >-
+        {{ [] if rookery_incus.bridge in rookery_incus_networks else
+           [{'name': rookery_incus.bridge, 'type': 'bridge',
+             'config': {'ipv4.address': rookery_incus.bridge_address, 'ipv4.nat': 'true', 'ipv6.address': 'none'}}] }}
+      storage_pools:
+        - name: "{{ rookery_incus.pool }}"
+          driver: "{{ rookery_incus.pool_driver }}"
+          config: "{{ {'source': rookery_incus.pool_source} if rookery_incus.pool_source | length > 0 else {} }}"
+      profiles:
+        - name: default
+          # A container's systemd does not come up without it, and Docker in a guest needs it too.
+          config:
+            security.nesting: "true"
+          devices:
+            eth0: { name: eth0, network: "{{ rookery_incus.bridge }}", type: nic }
+            root: { path: /, pool: "{{ rookery_incus.pool }}", type: disk }
+
+- name: Say what an Incus set up before keeps
+  ansible.builtin.debug:
+    msg: >-
+      Incus was set up already, with the storage pools {{ rookery_incus_pools | join(', ') }}
+      and the networks {{ rookery_incus_networks | join(', ') or 'none' }}. They stay as they are.
+  when: rookery_incus_pools | length > 0
+
+# Docker sets the policy of iptables' FORWARD chain to drop, which cuts the
+# guests off from everything past the bridge. Its DOCKER-USER chain is
+# where it lets rules through; this unit puts the bridge's there whenever
+# Docker starts, and does nothing on a node without Docker.
+- name: Let the guests through Docker's firewall
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/rookery-incus-forward.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Let Incus guests on {{ rookery_incus.bridge }} through Docker's firewall
+      After=docker.service incus.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/sh -c 'iptables -n -L DOCKER-USER >/dev/null 2>&1 || exit 0; \
+        iptables -C DOCKER-USER -i {{ rookery_incus.bridge }} -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -i {{ rookery_incus.bridge }} -j ACCEPT; \
+        iptables -C DOCKER-USER -o {{ rookery_incus.bridge }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -o {{ rookery_incus.bridge }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
+      [Install]
+      WantedBy=multi-user.target docker.service
+  register: rookery_incus_forward
+
+- name: Put the guests' rules into Docker's firewall
+  ansible.builtin.systemd_service:
+    name: rookery-incus-forward.service
+    enabled: true
+    daemon_reload: "{{ rookery_incus_forward is changed }}"
+    state: "{{ 'restarted' if rookery_incus_forward is changed else 'started' }}"
+  when: rookery_start_services
+
+- name: Offer the provisioners
+  ansible.builtin.set_fact:
+    rookery_offer:
+      provisioners: "{{ ['vm', 'container'] if rookery_incus.virtual_machines | bool else ['container'] }}"

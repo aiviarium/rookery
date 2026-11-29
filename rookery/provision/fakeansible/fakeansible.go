@@ -7,23 +7,23 @@
 //
 // A feature whose arguments hold fail: true fails its task, as a feature
 // whose tasks fail does. A node's features offer every provisioner type
-// their manifest declares.
+// their definition declares.
 package fakeansible
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"testing/fstest"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/sparrow/go/schema"
 )
 
 // Play is the play's name, as apply.yml names it.
@@ -159,51 +159,21 @@ func list(v any) []string {
 }
 
 // offered is what the role reports at its end: on a node, every
-// provisioner type each feature's manifest declares.
+// provisioner type each feature's definition declares.
 func offered(vars map[string]any) []provision.Offer {
 	typ, _ := vars["rookery_type"].(string)
 	if typ != "node" {
 		return nil
 	}
-	dirs, _ := vars["rookery_plugin_dirs"].(map[string]any)
+	defs, _ := vars["rookery_feature_defs"].(map[string]any)
 	var out []provision.Offer
 	for _, f := range list(vars["rookery_features"]) {
-		id, name, _ := strings.Cut(f, "/")
-		dir, _ := dirs[id].(string)
-		if m := readFeature(vars, dir, name); len(m.Offers) > 0 {
-			out = append(out, provision.Offer{Feature: f, Provisioners: slices.Clone(m.Offers)})
+		def, _ := defs[f].(map[string]any)
+		if offers := list(def["offers"]); len(offers) > 0 {
+			out = append(out, provision.Offer{Feature: f, Provisioners: offers})
 		}
 	}
 	return out
-}
-
-// featureManifest is what a feature's manifest, the plugin's plugin.json
-// in the bundle, says it offers.
-type featureManifest struct {
-	ID     string
-	Offers []string
-}
-
-func readFeature(vars map[string]any, dir, feature string) featureManifest {
-	root, _ := vars["playbook_dir"].(string)
-	b, err := os.ReadFile(filepath.Join(root, dir, "plugin.json"))
-	if err != nil {
-		return featureManifest{}
-	}
-	var m struct {
-		Contributes struct {
-			HostFeatures []featureManifest `json:"hostFeatures"`
-		}
-	}
-	if json.Unmarshal(b, &m) != nil {
-		return featureManifest{}
-	}
-	for _, f := range m.Contributes.HostFeatures {
-		if f.ID == feature {
-			return f
-		}
-	}
-	return featureManifest{}
 }
 
 // Demo is a plugin for tests with two features for nodes and
@@ -211,14 +181,21 @@ func readFeature(vars map[string]any, dir, feature string) featureManifest {
 // demo/thing; with the argument fail it fails, in real Ansible as here.
 // demo/other only says so.
 func Demo() (*provision.Plugin, error) {
-	return provision.ReadPlugin(fstest.MapFS{
-		"plugin.json": {Data: []byte(`{"id":"demo","version":"1.0.0","name":"Demo",
-  "contributes":{
-    "hostFeatures":[{"id":"thing","label":"A thing","types":["node","workstation"],"offers":["thing"],"tasks":"tasks/thing.yml",
-      "arguments":[{"name":"fail","label":"Fail","kind":"boolean","default":false}]},
-      {"id":"other","label":"Another thing","types":["node","workstation"],"tasks":"tasks/other.yml"}],
-    "provisioners":[{"id":"thing","label":"Demo thing"}]}}
-`)},
+	m, err := plugindef.ParseManifest([]byte(`{"id":"demo","version":"1.0.0","name":"Demo","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`))
+	if err != nil {
+		return nil, err
+	}
+	both := []string{"node", "workstation"}
+	d := &plugindef.Definition{Features: []plugindef.Feature{
+		{ID: "thing", Label: "A thing", HostTypes: both, Tasks: "tasks/thing.yml", Offers: []plugindef.Offer{{Type: "thing", Label: "Demo thing"}},
+			Facet: plugindef.FeatureFacet("demo.thing", "1.0.0", plugindef.ConfigField("fail", schema.Named(schema.TypeBool), "Fail", false))},
+		{ID: "other", Label: "Another thing", HostTypes: both, Tasks: "tasks/other.yml", Facet: plugindef.FeatureFacet("demo.other", "1.0.0")},
+	}}
+	if _, err := d.Encode(); err != nil {
+		return nil, err
+	}
+	return provision.NewPlugin(m, d, fstest.MapFS{
+		"plugin.json":     {Data: m.Raw},
 		"tasks/other.yml": {Data: []byte("---\n- name: Say so\n  ansible.builtin.debug:\n    msg: another thing\n")},
 		"tasks/thing.yml": {Data: []byte(`---
 - name: Fail when the profile asks

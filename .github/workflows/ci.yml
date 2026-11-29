@@ -46,7 +46,6 @@ jobs:
           filters: |
             go:
               - 'rookery/**'
-              - 'plugins/rookery/**'
               - 'platform/**'
               - 'interfaces/**'
               - 'go.work'
@@ -90,15 +89,15 @@ jobs:
               - 'rookery/provisioners/**'
               - 'rookery/hostd/**'
               - 'rookery/e2e/**'
-              - 'rookery/provision/builtin/incus/**'
-              - 'rookery/provision/builtin/docker/**'
+              - 'rookery/plugins/incus/**'
+              - 'rookery/plugins/docker/**'
               - 'Makefile'
               - '.github/workflows/ci.yml'
             # What an apply runs: the role, the built-in plugins and their
             # tasks (the apply contract).
             apply:
               - 'rookery/provision/**'
-              - 'plugins/rookery/*/rookery/tasks/**'
+              - 'rookery/plugins/**'
               - 'rookery/machine/image/**'
               - 'rookery/e2e/contract_test.go'
               - 'rookery/e2e/boxes_test.go'

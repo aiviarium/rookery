@@ -1,0 +1,84 @@
+---
+# A host on its own hardware. In a virtual machine or a container nothing
+# here applies, and nothing changes: no firmware, no lid, no login screen.
+- name: Find out what the machine runs on
+  ansible.builtin.command: systemd-detect-virt
+  register: rookery_physical_virt
+  changed_when: false
+  failed_when: false
+- name: Say that a virtual machine or a container is left as it is
+  ansible.builtin.debug:
+    msg: This host runs on {{ rookery_physical_virt.stdout | trim }}, not on its own hardware, so host/physical changes nothing.
+  when: rookery_physical_virt.rc == 0
+- name: Set up the physical machine
+  when: rookery_physical_virt.rc != 0
+  block:
+    # Chassis types 8-10, 14 and 30-32 are portables, notebooks, laptops,
+    # sub-notebooks, tablets, convertibles and detachables (SMBIOS 3.x).
+    - name: Find out whether the machine is a laptop
+      ansible.builtin.shell: |
+        chassis=$(cat /sys/class/dmi/id/chassis_type 2>/dev/null || true)
+        case " 8 9 10 14 30 31 32 " in *" $chassis "*) echo yes; exit ;; esac
+        for supply in /sys/class/power_supply/*; do
+          [ "$(cat "$supply/type" 2>/dev/null)" = Battery ] && [ "$(cat "$supply/scope" 2>/dev/null)" != Device ] && { echo yes; exit; }
+        done
+        echo no
+      register: rookery_physical_found
+      changed_when: false
+    - name: Decide what to set up
+      ansible.builtin.set_fact:
+        rookery_physical_laptop: "{{ (rookery_physical_found.stdout | trim) == 'yes' if rookery_host_laptop | default('auto') == 'auto' else rookery_host_laptop == 'yes' }}"
+        rookery_physical_login: "{{ rookery_type == 'workstation' and rookery_host_login | default(true) | bool }}"
+    - name: Say what the machine is
+      ansible.builtin.debug:
+        msg: >-
+          A physical {{ 'laptop' if rookery_physical_laptop | bool else 'machine' }}
+          ({{ 'found from its chassis or battery' if rookery_host_laptop | default('auto') == 'auto' else 'as the profile says' }}){{
+          ', with a graphical login' if rookery_physical_login | bool else '' }}.
+    - name: Install firmware and the disk health tools
+      ansible.builtin.apt:
+        name: [linux-firmware, smartmontools, nvme-cli, fwupd]
+        state: present
+        lock_timeout: 300
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+    - name: Watch the disks' health
+      ansible.builtin.systemd_service:
+        name: smartmontools
+        enabled: true
+        state: started
+      when: rookery_start_services
+    - name: Set up the graphical login
+      when: rookery_physical_login | bool
+      block:
+        - name: Install the graphical login
+          ansible.builtin.apt:
+            name: [lightdm, lightdm-gtk-greeter, xfce4, xfce4-terminal]
+            state: present
+            lock_timeout: 300
+          environment:
+            DEBIAN_FRONTEND: noninteractive
+        - name: Make LightDM's settings folder
+          ansible.builtin.file:
+            path: /etc/lightdm/lightdm.conf.d
+            state: directory
+            mode: "0755"
+        - name: Log in to XFCE, without autologin
+          ansible.builtin.copy:
+            dest: /etc/lightdm/lightdm.conf.d/70-rookery.conf
+            mode: "0644"
+            content: "[Seat:*]\nuser-session=xfce\n"
+        - name: Start the login screen at boot
+          ansible.builtin.systemd_service:
+            name: lightdm
+            enabled: true
+          when: rookery_start_services
+        - name: Boot to the graphical target
+          ansible.builtin.file:
+            src: /usr/lib/systemd/system/graphical.target
+            dest: /etc/systemd/system/default.target
+            state: link
+            force: true
+    - name: Set up the laptop
+      ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/tasks/laptop.yml"
+      when: rookery_physical_laptop | bool

@@ -9,6 +9,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/aiviarium/rookery/rookery/provision"
+
+	builtinplugins "github.com/aiviarium/rookery/rookery/plugins"
 )
 
 // tasks lists every task in a list of tasks, with blocks opened.
@@ -32,7 +34,7 @@ func tasks(node any) []map[string]any {
 // same name, so a task's vars never take the name of a registered result.
 func TestNoTaskVarsTakeTheNameOfARegisteredResult(t *testing.T) {
 	var files int
-	for _, root := range []fs.FS{provision.Role(), provision.BuiltinFS()} {
+	for _, root := range []fs.FS{provision.Role(), builtinplugins.FS()} {
 		err := fs.WalkDir(root, ".", func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || path.Ext(p) != ".yml" || !strings.Contains(p, "tasks/") {
 				return err

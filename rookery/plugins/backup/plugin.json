@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../platform/api/plugindef/plugin.schema.json",
+  "id": "backup",
+  "name": "Backup",
+  "version": "0.3.0",
+  "description": "Snapshots of the agent's data with restic, sent anywhere rclone reaches.",
+  "license": "MIT OR Apache-2.0",
+  "requires": {
+    "rookery": "^1.0.0"
+  },
+  "entry": {
+    "definition": "plugin.ts"
+  },
+  "permissions": ["machines:apply"]
+}

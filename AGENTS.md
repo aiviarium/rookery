@@ -23,13 +23,13 @@ The design is `plans/sparrow-rewrite.md`. Its "As built" notes say where the cod
 | `rookery/zitadel/` | Setting Zitadel up through its APIs |
 | `rookery/e2e/` | The end-to-end tests on real machines, a module of its own (chromedp needs a newer Go) |
 | `rookery/cmd/webdev/` | A hub with fakes and a rookeryd serving Sparrow's desktop page, for the console |
-| `platform/` | Go module `github.com/aiviarium/rookery/platform`: store, data, documents, jobs, the facilities and the plugin runtime. `platform/api` is all the domain imports from it; `platform` never imports `rookery` |
+| `platform/` | Go module `github.com/aiviarium/rookery/platform`: store, data, documents, jobs, the facilities and the plugin runtime. `platform/api` (with `platform/api/plugindef`, what a plugin declares) is all the domain imports from it; `platform` never imports `rookery` |
 | `platform/exthost/bundle/` | The extension host's bundle, embedded and committed (`make host-bundle`) |
 | `interfaces/` | The Sparrow interface documents of Rookery's facets and their test vectors. Change them only through `go run ./cmd/gen` |
-| `sdk/` | `@rookery/sdk`: `definePlugin` for host halves, `defineClient` for client halves. `src/generated/` holds the wire types it names |
+| `sdk/` | `@rookery/sdk`: `definePlugin` and its builders for a plugin's definition (`plugin.ts`), `defineServer` for server halves, `defineClient` for client halves. `src/generated.ts` holds the wire types it names |
 | `host/` | `@rookery/host`, the extension host on Bun. `rookery serve` starts it and speaks Sparrow with it over a pipe |
 | `web/` | The console's web module (Solid on Sparrow's UI kit). Its bundle is `rookery/console/bundle`, embedded and committed (`make web-bundle`) |
-| `plugins/rookery/` | The plugins that come with Rookery (`backup`, `docker`, `github`, `incus`, `unity`): each `ID/rookery/` has `plugin.json`, its tasks and `guide.md`. `make builtin-plugins` copies them into `rookery/provision/builtin` |
+| `rookery/plugins/` | The plugins that come with Rookery (`backup`, `docker`, `github`, `host`, `incus`, `unity`, `workstation`), embedded: each `ID/` has `plugin.json`, `plugin.ts`, its tasks, scripts and `guide.md`. `definitions/` holds their evaluated definitions (`make plugin-definitions`) |
 | `recipes/` | `rescue-install`: Ubuntu from a provider's rescue system |
 | `install.sh`, `install.ps1` | Install the release's binary: the CLI, or `sh -s -- server` / `host INVITE` |
 | `docs/` | The documentation site (Fumadocs). `docs/AGENTS.md` says how it is built |
@@ -79,7 +79,7 @@ Budgets: `go test` of the workspace under 30 s warm, one end-to-end test under 2
 ## Changes that need a step more
 
 - A new interface or a change to one: edit `interfaces/`, then `cd interfaces && go run ./cmd/gen`. `gen -check` fails while the generated files are stale, and facets are held to their interface with `conform.AssertImplements`.
-- A built-in plugin: edit `plugins/rookery/ID/rookery/` or `rookery/provision/plugins/ID/`, raise its `version` in `plugin.json`, then `make builtin-plugins`.
+- A built-in plugin: edit `rookery/plugins/ID/`, raise its `version` in `plugin.json`, then `make plugin-definitions` when `plugin.ts` changed.
 - The extension host or the console: `make host-bundle` or `make web-bundle`, and commit the bundle.
 - A migration of the store is a new numbered file in `platform/store/migrations/`. A migration that ran is never edited.
 - Long work is a job: a method that starts it returns a job id, followed with `rookery.jobs.watch`.

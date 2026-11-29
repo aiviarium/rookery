@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../platform/api/plugindef/plugin.schema.json",
+  "id": "incus",
+  "name": "Incus",
+  "version": "0.5.0",
+  "description": "Incus on a node, and virtual machines and system containers on it that join as hosts.",
+  "license": "MIT OR Apache-2.0",
+  "requires": {
+    "rookery": "^1.0.0"
+  },
+  "entry": {
+    "definition": "plugin.ts"
+  },
+  "permissions": ["machines:apply"]
+}

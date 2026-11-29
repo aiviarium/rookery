@@ -4,26 +4,25 @@
 // profile can hold, the check of a profile, and the bundle Rookery builds
 // for one apply and streams to the host.
 //
-// The role is in ansible/ and the built-in plugins in builtin/ (made by
-// make builtin-plugins from plugins/rookery); both are embedded, so a
-// release carries what it applies.
+// The role is in ansible/, embedded, and the built-in plugins in
+// rookery/plugins, so a release carries what it applies.
 package provision
 
 import (
 	"embed"
-	"encoding/json"
 	"fmt"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"io/fs"
-	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/aiviarium/sparrow/go/schema"
+
+	builtin "github.com/aiviarium/rookery/rookery/plugins"
 )
 
 //go:embed all:ansible
 var role embed.FS
-
-//go:embed all:builtin
-var builtin embed.FS
 
 // Role is the Ansible playbook and role, rooted at the playbook.
 func Role() fs.FS {
@@ -114,7 +113,7 @@ func Var(name string) string {
 	return b.String()
 }
 
-// Feature is a host feature of a plugin.
+// Feature is a host feature of a plugin, as its definition declares it.
 type Feature struct {
 	// ID is plugin/feature.
 	ID          string
@@ -122,11 +121,19 @@ type Feature struct {
 	Name        string
 	Label       string
 	Description string
-	Arguments   []Argument
-	// Types are the host types it applies to (default workstation).
+	// Arguments are the fields of its Config, the values a profile gives
+	// it.
+	Arguments []Argument
+	// Types are the host types it applies to.
 	Types    []string
 	Requires []string
-	// Offers are the provisioner types it offers once applied on a node.
+	Packages []string
+	Tasks    string
+	Script   string
+	Units    []string
+	Guide    string
+	// Offers are the provisioner types it offers once applied on a node,
+	// without the plugin's id.
 	Offers []string
 }
 
@@ -140,7 +147,7 @@ func (f Feature) ForType(t string) bool {
 	return false
 }
 
-// Provisioner is a provisioner type a plugin declares.
+// Provisioner is a provisioner type a plugin's feature offers.
 type Provisioner struct {
 	// Type is plugin/id, such as incus/vm.
 	Type        string
@@ -149,8 +156,8 @@ type Provisioner struct {
 	Description string
 }
 
-// Plugin is a plugin's folder as an apply sees it: its manifest and its
-// files.
+// Plugin is a plugin as an apply sees it: its manifest, its definition
+// and its files.
 type Plugin struct {
 	ID           string
 	Version      string
@@ -158,104 +165,120 @@ type Plugin struct {
 	Description  string
 	Features     []Feature
 	Provisioners []Provisioner
-	// Halves says it has a host or a client half, or data, which only the
-	// plugin runtime (the extension host) installs.
-	Halves bool
 	// Files are the plugin's files, rooted at its plugin.json.
-	Files    fs.FS
-	Manifest []byte
+	Files      fs.FS
+	Manifest   *plugindef.Manifest
+	Definition *plugindef.Definition
 }
 
-var pluginID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-
-// ReadPlugin reads a plugin's folder.
-func ReadPlugin(files fs.FS) (*Plugin, error) {
-	b, err := fs.ReadFile(files, "plugin.json")
-	if err != nil {
-		return nil, fmt.Errorf("no plugin.json: %w", err)
-	}
-	var m struct {
-		ID, Version, Name, Description string
-		Host, Client                   string
-		Contributes                    struct {
-			HostFeatures []struct {
-				ID, Label, Description, Summary string
-				Arguments                       []Argument
-				Types, Requires, Offers         []string
-				Tasks                           string
-			} `json:"hostFeatures"`
-			Provisioners []struct{ ID, Label, Description string } `json:"provisioners"`
-			Collections  json.RawMessage                           `json:"collections"`
-		} `json:"contributes"`
-		Database json.RawMessage `json:"database"`
-	}
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, fmt.Errorf("plugin.json: %w", err)
-	}
-	if !pluginID.MatchString(m.ID) || m.ID == "rookery" {
-		return nil, fmt.Errorf("plugin.json: the id %q is not lowercase letters, digits and -, starting with a letter", m.ID)
-	}
-	if m.Version == "" {
-		return nil, fmt.Errorf("plugin %s: plugin.json has no version", m.ID)
-	}
-	p := &Plugin{ID: m.ID, Version: m.Version, Name: m.Name, Description: m.Description, Files: files, Manifest: b,
-		Halves: m.Host != "" || m.Client != "" || len(m.Contributes.Collections) > 0 || len(m.Database) > 0}
-	if p.Name == "" {
-		p.Name = m.ID
-	}
-	for _, f := range m.Contributes.HostFeatures {
-		if !regexp.MustCompile(`^[a-z][a-z0-9_-]*$`).MatchString(f.ID) {
-			return nil, fmt.Errorf("plugin %s: the feature id %q is not lowercase letters, digits, - and _", m.ID, f.ID)
+// NewPlugin is the plugin of a manifest, its definition and its files.
+func NewPlugin(m *plugindef.Manifest, d *plugindef.Definition, files fs.FS) (*Plugin, error) {
+	p := &Plugin{ID: m.ID, Version: m.Version, Name: m.Name, Description: m.Description, Files: files, Manifest: m, Definition: d}
+	seen := map[string]bool{}
+	for _, f := range d.Features {
+		args, err := Arguments(f.Facet)
+		if err != nil {
+			return nil, fmt.Errorf("plugin %s: feature %s: %w", m.ID, f.ID, err)
 		}
-		desc := f.Description
-		if desc == "" {
-			desc = f.Summary
+		ft := Feature{ID: m.ID + "/" + f.ID, Plugin: m.ID, Name: f.ID, Label: f.Label, Description: f.Description, Arguments: args,
+			Types: f.HostTypes, Requires: f.Requires, Packages: f.Packages, Tasks: f.Tasks, Script: f.Script, Units: f.Units, Guide: f.Guide}
+		for _, o := range f.Offers {
+			ft.Offers = append(ft.Offers, o.Type)
+			if !seen[o.Type] {
+				seen[o.Type] = true
+				p.Provisioners = append(p.Provisioners, Provisioner{Type: m.ID + "/" + o.Type, ID: o.Type, Label: o.Label, Description: o.Description})
+			}
 		}
-		types := f.Types
-		if len(types) == 0 {
-			types = []string{TypeWorkstation}
-		}
-		label := f.Label
-		if label == "" {
-			label = m.ID + "/" + f.ID
-		}
-		p.Features = append(p.Features, Feature{ID: m.ID + "/" + f.ID, Plugin: m.ID, Name: f.ID, Label: label, Description: desc,
-			Arguments: f.Arguments, Types: types, Requires: f.Requires, Offers: f.Offers})
-	}
-	for _, pr := range m.Contributes.Provisioners {
-		p.Provisioners = append(p.Provisioners, Provisioner{Type: m.ID + "/" + pr.ID, ID: pr.ID, Label: pr.Label, Description: pr.Description})
+		p.Features = append(p.Features, ft)
 	}
 	return p, nil
+}
+
+// Arguments are the fields of a feature's Config as arguments: a string
+// with rookery.ui.choices is a choice, with rookery.ui.secret a secret; a
+// field without a default and not optional is required.
+func Arguments(f *schema.Facet) ([]Argument, error) {
+	cfg := plugindef.ConfigType(f)
+	if cfg == nil {
+		return nil, fmt.Errorf("the facet has no Config")
+	}
+	var out []Argument
+	for _, fd := range cfg.Fields {
+		if fd.Removed() {
+			continue
+		}
+		t := fd.Type
+		opt := fd.Optional()
+		if t.Kind == schema.RefOptional {
+			t, opt = *t.Elem, true
+		}
+		a := Argument{Name: fd.Name, Label: plugindef.AnnotationText(fd.Annotations, "rookery.ui.label"),
+			Description: plugindef.AnnotationText(fd.Annotations, "rookery.ui.help")}
+		if a.Label == "" {
+			a.Label = fd.Name
+		}
+		if v, ok := plugindef.Annotation(fd.Annotations, "rookery.ui.default"); ok {
+			a.Default = v
+		}
+		a.Required = !opt && a.Default == nil
+		switch {
+		case t.Kind == schema.RefList && t.Elem.Kind == schema.RefNamed && t.Elem.ID == schema.TypeString:
+			a.Kind = "list"
+		case t.Kind != schema.RefNamed:
+			return nil, fmt.Errorf("config %s: a config field is a string, a number, a bool or a list of strings", fd.Name)
+		case t.ID == schema.TypeBool:
+			a.Kind = "boolean"
+		case t.ID == schema.TypeInt || t.ID == schema.TypeUint || t.ID == schema.TypeFloat64:
+			a.Kind = "number"
+		case t.ID == schema.TypeString:
+			a.Kind = "text"
+			if b, _ := plugindef.Annotation(fd.Annotations, "rookery.ui.secret"); b == true {
+				a.Kind = "secret"
+			}
+			if l, ok := plugindef.Annotation(fd.Annotations, "rookery.ui.choices"); ok {
+				if cs, ok := l.([]any); ok {
+					a.Kind, a.Choices = "choice", cs
+				}
+			}
+		default:
+			return nil, fmt.Errorf("config %s: a config field is a string, a number, a bool or a list of strings", fd.Name)
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
 
 // Builtin are the plugins that come with Rookery, by id.
 func Builtin() (map[string]*Plugin, error) {
 	out := map[string]*Plugin{}
-	ents, err := fs.ReadDir(builtin, "builtin")
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range ents {
-		sub, err := fs.Sub(builtin, "builtin/"+e.Name())
+	for _, id := range builtin.IDs() {
+		files, err := builtin.Files(id)
 		if err != nil {
 			return nil, err
 		}
-		p, err := ReadPlugin(sub)
+		raw, err := fs.ReadFile(files, "plugin.json")
 		if err != nil {
-			return nil, fmt.Errorf("built-in plugin %s: %w", e.Name(), err)
+			return nil, err
 		}
-		out[p.ID] = p
+		m, err := plugindef.ParseManifest(raw)
+		if err != nil {
+			return nil, fmt.Errorf("built-in plugin %s: %w", id, err)
+		}
+		b, err := builtin.Definition(id)
+		if err != nil {
+			return nil, fmt.Errorf("built-in plugin %s: %w", id, err)
+		}
+		d, err := plugindef.DecodeDefinition(b)
+		if err != nil {
+			return nil, fmt.Errorf("built-in plugin %s: %w", id, err)
+		}
+		p, err := NewPlugin(m, d, files)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = p
 	}
 	return out, nil
-}
-
-// BuiltinFS is the built-in plugins' folders, one per id.
-func BuiltinFS() fs.FS {
-	sub, err := fs.Sub(builtin, "builtin")
-	if err != nil {
-		panic(err)
-	}
-	return sub
 }
 
 // Catalogue is what a profile can hold.

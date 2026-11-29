@@ -28,7 +28,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-dev \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-dev \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
@@ -44,7 +44,7 @@ help:
 	@echo "host-bundle    build the extension host into platform/exthost/bundle"
 	@echo "bun-deps       bun install, for the tests that run plugins from the checkout"
 	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
-	@echo "builtin-plugins copy plugins/rookery into rookery/provision/builtin (gen-check checks it)"
+	@echo "plugin-definitions evaluate the built-in plugins' plugin.ts into rookery/plugins/definitions"
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
@@ -87,11 +87,11 @@ test:
 
 gen-check:
 	cd interfaces && $(GO) run ./cmd/gen -check
-	$(GO) run ./rookery/provision/internal/genbuiltin -check
 
-# The plugins an apply ships are a copy of plugins/rookery, embedded.
-builtin-plugins:
-	$(GO) run ./rookery/provision/internal/genbuiltin
+# The built-in plugins' definitions, evaluated by the sandbox, so a
+# machine without Bun has them; exthost-test says when they are stale.
+plugin-definitions: host-bundle
+	ROOKERY_UPDATE_DEFINITIONS=1 $(GO) test -count=1 -run TestBuiltinDefinitionsAreCurrent ./rookery/cmd/rookery/
 
 platform-test:
 	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -race -timeout $(TEST_TIMEOUT) $(PLATFORM)
@@ -152,9 +152,10 @@ bun-deps:
 	@test -e node_modules/@rookery/sdk/package.json || $(BUN) install --frozen-lockfile
 
 bun-check: bun-deps
-	$(BUN)x biome ci sdk host
+	$(BUN)x biome ci sdk host rookery/plugins platform/plugins/testdata
 	$(BUN)x tsc -p sdk/tsconfig.json --noEmit
 	$(BUN)x tsc -p host/tsconfig.json --noEmit
+	$(BUN)x tsc -p rookery/plugins/tsconfig.json --noEmit
 	$(BUN) test sdk/test host/test
 
 # rookery embeds the host's bundle; CI checks it matches the sources.
@@ -167,7 +168,7 @@ host-bundle-check: host-bundle
 
 exthost-test: bun-deps
 	$(GO) test -race -timeout $(TEST_TIMEOUT) ./platform/exthost/... ./platform/plugins/...
-	$(GO) test -race -timeout $(TEST_TIMEOUT) -run TestFixturePluginThroughTheHub ./rookery/cmd/rookery/
+	$(GO) test -race -timeout $(TEST_TIMEOUT) -run 'TestFixturePluginThroughTheHub|TestBuiltinDefinitionsAreCurrent' ./rookery/cmd/rookery/
 
 # The console's web module (web/, Solid on Sparrow's UI kit). It reads the
 # kit's sources from ../sparrow/client; SPARROW_DIR overrides.
@@ -236,7 +237,7 @@ sh-check:
 	@if command -v shellcheck >/dev/null; then shellcheck install.sh recipes/rescue-install/install.sh; fi
 
 vale:
-	vale --output=line --minAlertLevel=warning docs/AGENTS.md docs/content/docs plugins/rookery/*/rookery/guide.md
+	vale --output=line --minAlertLevel=warning docs/AGENTS.md docs/content/docs rookery/plugins/*/guide.md
 
 # The docs' command reference is the program's own: rookery help --markdown.
 CLI_REFERENCE = docs/content/docs/(guide)/reference/cli.mdx

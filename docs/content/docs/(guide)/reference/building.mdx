@@ -14,7 +14,7 @@ icon: Hammer
 | `sdk/` | `@rookery/sdk`, the plugin API in TypeScript |
 | `host/` | The extension host, on Bun. Its bundle is embedded in the program |
 | `web/` | The console, a Solid web module. Its bundle is embedded in the program |
-| `plugins/rookery/` | The built-in plugins. `make builtin-plugins` copies them into `rookery/provision/builtin` |
+| `rookery/plugins/` | The built-in plugins, embedded in the program with their evaluated definitions |
 | `rookery/provision/ansible/` | The Ansible role an apply runs on a host, embedded in the program |
 | `recipes/rescue-install/` | Installing Ubuntu from a provider's rescue system |
 | `docs/` | This site |
@@ -31,10 +31,10 @@ go build -o rookery ./rookery/cmd/rookery
 
 The program embeds the role, the built-in plugins, the extension host's bundle and the console's bundle, all of which are committed. A release sets the version with `-ldflags "-X main.version=v0.5.0"`. Without it, `rookery version` prints `dev`.
 
-After changing `plugins/rookery`, `host/` or `web/`, write the embedded copies again:
+After changing a built-in plugin's `plugin.ts`, `host/` or `web/`, write the generated copies again:
 
 ```bash
-make builtin-plugins
+make plugin-definitions
 make host-bundle
 make web-bundle
 ```

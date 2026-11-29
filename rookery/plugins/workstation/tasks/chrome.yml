@@ -1,0 +1,81 @@
+---
+# Chrome's package installs and keeps its own apt source, so ours is only
+# for the first install and goes again afterwards.
+- name: Check for Chrome's own apt source
+  ansible.builtin.stat:
+    path: /etc/apt/sources.list.d/google-chrome.sources
+  register: rookery_chrome_source
+- name: Install Chrome from a temporary apt source
+  when: not rookery_chrome_source.stat.exists
+  block:
+    - name: Install Google's signing key
+      ansible.builtin.get_url:
+        url: https://dl.google.com/linux/linux_signing_key.pub
+        dest: /usr/share/keyrings/rookery-google.asc
+        mode: "0644"
+    - name: Add the temporary Chrome source
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/rookery-google-chrome.list
+        content: "deb [arch=amd64 signed-by=/usr/share/keyrings/rookery-google.asc] https://dl.google.com/linux/chrome/deb/ stable main\n"
+        mode: "0644"
+    - name: Install Chrome
+      ansible.builtin.apt:
+        name: google-chrome-stable
+        state: present
+        update_cache: true
+        lock_timeout: 300
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+- name: Check that Chrome added its apt source
+  ansible.builtin.stat:
+    path: /etc/apt/sources.list.d/google-chrome.sources
+  register: rookery_chrome_source
+- name: Remove the temporary Chrome source
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/rookery-google-chrome.list
+    - /etc/apt/sources.list.d/google-chrome.list
+    - /etc/default/google-chrome
+    - /usr/share/keyrings/rookery-google.asc
+  when: rookery_chrome_source.stat.exists
+# Chrome otherwise opens with a default-browser and usage-statistics dialog
+# and a welcome tab that all wait for a click on the desktop.
+- name: Make Chrome's settings folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/opt/chrome/policies/managed
+    - /opt/google/chrome
+- name: Skip Chrome's first-run dialog
+  ansible.builtin.copy:
+    dest: /opt/google/chrome/initial_preferences
+    mode: "0644"
+    content: "{{ {'distribution': {'skip_first_run_ui': true, 'suppress_first_run_default_browser_prompt': true, 'make_chrome_default': false, 'make_chrome_default_for_user': false, 'import_bookmarks': false, 'import_history': false, 'import_search_engine': false, 'show_welcome_page': false}, 'browser': {'check_default_browser': false, 'has_seen_welcome_page': true}, 'sync_promo': {'show_on_first_run_allowed': false}} | to_nice_json }}\n"
+# A search engine set here keeps Chrome from asking for one on every start.
+- name: Turn off Chrome's other startup prompts
+  ansible.builtin.copy:
+    dest: /etc/opt/chrome/policies/managed/rookery.json
+    mode: "0644"
+    content: "{{ {'DefaultBrowserSettingEnabled': false, 'MetricsReportingEnabled': false, 'PromotionalTabsEnabled': false, 'PrivacySandboxPromptEnabled': false, 'DefaultSearchProviderEnabled': true, 'DefaultSearchProviderName': 'Google', 'DefaultSearchProviderSearchURL': 'https://www.google.com/search?q={searchTerms}', 'DefaultSearchProviderSuggestURL': 'https://www.google.com/complete/search?output=chrome&q={searchTerms}'} | to_nice_json }}\n"
+# The terms dialog has no setting. Chrome skips it, and the rest of its
+# first run, when these markers are in the profile folder.
+- name: Make the agent's Chrome profile folder
+  ansible.builtin.file:
+    path: "{{ rookery_toolchains_home }}/.config/google-chrome"
+    state: directory
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0700"
+- name: Mark Chrome's first run and terms as done for the agent
+  ansible.builtin.copy:
+    dest: "{{ rookery_toolchains_home }}/.config/google-chrome/{{ item }}"
+    content: ""
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0600"
+    force: false
+  loop: ["First Run", "EULA Accepted"]

@@ -51,6 +51,10 @@ func TestBuiltin(t *testing.T) {
 	if a := args["workstation/toolchains"].(map[string]any); a["jvm"] != false || a["web"] != true {
 		t.Fatalf("workstation/toolchains: %v", a)
 	}
+	defs := b.Vars["rookery_feature_defs"].(map[string]any)
+	if d := defs["host/cockpit"].(map[string]any); d["tasks"] != "tasks/cockpit.yml" || len(d["units"].([]any)) != 1 {
+		t.Fatalf("host/cockpit: %v", d)
+	}
 	if probs := provision.Check(provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "host/physical", Arguments: map[string]any{"laptop": "maybe"}}}}, c); len(probs) == 0 {
 		t.Fatal("laptop: maybe was taken")
 	}

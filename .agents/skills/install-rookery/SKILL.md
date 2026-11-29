@@ -32,7 +32,7 @@ units, the host daemon and the mesh. A set-up has these pieces:
 | `docs/content/docs/(guide)/deploy/usb.mdx` | The installer media |
 | `docs/content/docs/(guide)/use/break-glass.mdx` | Getting back in when the hub, Zitadel or the firewall is in the way |
 | `recipes/rescue-install/README.md` | Ubuntu from a provider's rescue system |
-| `plugins/rookery/incus/rookery/guide.md`, `plugins/rookery/docker/rookery/guide.md` | The features `incus/server` and `docker/engine`, and the machines' arguments |
+| `rookery/plugins/incus/guide.md`, `rookery/plugins/docker/guide.md` | The features `incus/server` and `docker/engine`, and the machines' arguments |
 | `rookery COMMAND --help` | Every flag, from the program itself |
 
 ## Choosing a set-up

@@ -40,7 +40,8 @@ const (
 var epoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // Vars are the variables of an apply: the profile with every default of
-// the role's settings and of the features' arguments filled in.
+// the role's settings and of the features' arguments filled in, and what
+// the plugins' definitions say of each feature it lists.
 func Vars(p Profile, revision uint64, c Catalogue) map[string]any {
 	settings := map[string]any{}
 	for _, a := range Settings() {
@@ -54,6 +55,7 @@ func Vars(p Profile, revision uint64, c Catalogue) map[string]any {
 		settings[a.Name] = v
 	}
 	args := map[string]any{}
+	defs := map[string]any{}
 	dirs := map[string]any{}
 	for _, u := range p.Features {
 		f, _ := c.Feature(u.Feature)
@@ -66,6 +68,8 @@ func Vars(p Profile, revision uint64, c Catalogue) map[string]any {
 			}
 		}
 		args[u.Feature] = m
+		defs[u.Feature] = map[string]any{"packages": toAny(f.Packages), "tasks": f.Tasks, "script": f.Script,
+			"units": toAny(f.Units), "guide": f.Guide, "offers": toAny(f.Offers)}
 		dirs[f.Plugin] = "plugins/" + f.Plugin
 	}
 	vars := map[string]any{
@@ -73,6 +77,7 @@ func Vars(p Profile, revision uint64, c Catalogue) map[string]any {
 		"rookery_revision":     revision,
 		"rookery_features":     toAny(p.FeatureIDs()),
 		"rookery_feature_args": args,
+		"rookery_feature_defs": defs,
 		"rookery_plugin_dirs":  dirs,
 		"rookery_settings":     settings,
 	}
