@@ -1,25 +1,13 @@
 name: Media
-# The installer media's QEMU boot test (phase 8, make boot-test): the USB
+# The installer media's QEMU boot test (make boot-test): the USB
 # image and the ISO, each booted with KVM on a blank disk, install Ubuntu
 # unattended, power off, boot from the disk and enrol with a server in the
 # test's process, until `rookery host list` shows them online. It runs
-# weekly and by hand, never on pull requests.
-#
-# What made the old boot workflow fail every day, and what this one does
-# instead:
-# - Its harness grew a dependency (createdb, for the e2e's Postgres) that
-#   the boot container never had, so every run died in its first second.
-#   This test needs only Go, QEMU, xorriso and OVMF, checks them before it
-#   starts, and runs the server in its own process.
-# - It printed repr(error) without a traceback. This test's failures name
-#   the step and end with the guest console's last lines, which are also
-#   uploaded.
-# - It built the Rust tree, applied the whole Ansible role over the
-#   network through an apt cache, and waited up to 90 minutes inside a
-#   60-minute job. The installer here runs offline from the ISO alone (about
-#   two minutes with KVM), and every wait has a deadline well inside the
-#   job's, plus a stall bound: a guest that writes nothing for 3 minutes
-#   fails at once.
+# weekly and by hand, never on pull requests. It needs only Go, QEMU,
+# xorriso and OVMF, which it checks before it starts. Every wait has a
+# deadline well inside the job's, and a guest that writes nothing for 3
+# minutes fails at once; a failure names the step and ends with the guest
+# console's last lines, which are also uploaded.
 on:
   schedule:
     - cron: '41 4 * * 1'
