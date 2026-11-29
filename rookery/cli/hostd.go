@@ -135,11 +135,13 @@ func runHostInvite(ctx context.Context, e *Env, args []string) error {
 	asJSON := fs.Bool("json", false, "print JSON")
 	var labels labelFlags
 	fs.Var(&labels, "label", "a label, key=value (repeatable)")
+	var features listFlag
+	fs.Var(&features, "feature", "a plugin feature for its profile, such as docker/engine (repeatable)")
 	name, err := hostArg(fs, args, "host invite")
 	if err != nil {
 		return err
 	}
-	inv, err := inviteHost(ctx, e, name, *typ, labels, *expires)
+	inv, err := inviteHost(ctx, e, name, *typ, features, labels, *expires)
 	if err != nil {
 		return err
 	}
@@ -173,7 +175,7 @@ type hostInvite struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-func inviteHost(ctx context.Context, e *Env, name, typ string, labels map[string]string, life time.Duration) (*hostInvite, error) {
+func inviteHost(ctx context.Context, e *Env, name, typ string, features []string, labels map[string]string, life time.Duration) (*hostInvite, error) {
 	n, err := connect(ctx, e, false)
 	if err != nil {
 		return nil, err
@@ -187,7 +189,11 @@ func inviteHost(ctx context.Context, e *Env, name, typ string, labels map[string
 	for k, v := range labels {
 		ls[k] = v
 	}
-	in, err := t.Struct("HostInviteRequest", map[string]any{"name": name, "type": t.Enum("HostType." + typ), "features": []any{},
+	fl := []any{}
+	for _, f := range features {
+		fl = append(fl, f)
+	}
+	in, err := t.Struct("HostInviteRequest", map[string]any{"name": name, "type": t.Enum("HostType." + typ), "features": fl,
 		"labels": ls, "expiresInMs": uint64(life.Milliseconds())})
 	if err != nil {
 		return nil, err
@@ -214,6 +220,8 @@ func runHostAdd(ctx context.Context, e *Env, args []string) error {
 	binary := fs.String("binary", "", "the rookery binary for the host (default: this one)")
 	var labels labelFlags
 	fs.Var(&labels, "label", "a label, key=value (repeatable)")
+	var features listFlag
+	fs.Var(&features, "feature", "a plugin feature for its profile, such as docker/engine (repeatable)")
 	if len(args) < 2 {
 		return usagef("rookery host add NAME [USER@]ADDRESS")
 	}
@@ -232,7 +240,7 @@ func runHostAdd(ctx context.Context, e *Env, args []string) error {
 	if user, _, ok := strings.Cut(target, "@"); ok && user != "root" && o.Agent == "" {
 		o.Agent = user
 	}
-	inv, err := inviteHost(ctx, e, name, *typ, labels, time.Hour)
+	inv, err := inviteHost(ctx, e, name, *typ, features, labels, time.Hour)
 	if err != nil {
 		return err
 	}
