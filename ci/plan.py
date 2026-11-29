@@ -33,8 +33,10 @@ sys.path.insert(0, str(ROOT / 'tests/e2e'))
 import run as e2e  # noqa: E402 (the shards of the end-to-end tests)
 
 # Read by no unit: the documentation site, the other workflows, what agents
-# read, and the files of the QEMU boots, which have a workflow of their own.
-NOWHERE = ['docs/', '.agents/', '.claude/', '.github/', 'ci/boot', 'tests/e2e/boot']
+# read, the files of the QEMU boots, which have a workflow of their own, and
+# the Go rewrite, which has its own (.github/workflows/go.yml).
+NOWHERE = ['docs/', '.agents/', '.claude/', '.github/', 'ci/boot', 'tests/e2e/boot',
+           'rookery/', 'platform/', 'interfaces/', 'go.work', 'go.work.sum', 'Makefile', '.golangci.yml']
 # Except these, which some unit does read.
 EVERYWHERE = ['.github/workflows/ci.yml']
 

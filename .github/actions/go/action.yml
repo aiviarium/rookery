@@ -1,0 +1,43 @@
+name: Go
+description: >-
+  Go at the workspace's version, Sparrow where go.work takes it from, and
+  Go's module, build and test caches, restored from the last run and saved
+  again, so unchanged packages are neither built nor tested again.
+inputs:
+  cache:
+    description: The name of the cache, one for each job
+    required: true
+  sparrow-ref:
+    description: The Sparrow branch go.work's replace points at
+    required: true
+  sparrow-token:
+    description: A token that can read aiviarium/sparrow, if it is private
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: go.work
+        cache: false
+    # go.work replaces Sparrow with ../sparrow/go until rookery-prereqs is
+    # merged and pushed; then this step and the replace go.
+    - uses: actions/checkout@v7
+      with:
+        repository: aiviarium/sparrow
+        ref: ${{ inputs.sparrow-ref }}
+        path: .sparrow
+        token: ${{ inputs.sparrow-token }}
+    - shell: bash
+      run: ln -sfn "$GITHUB_WORKSPACE/.sparrow" "$GITHUB_WORKSPACE/../sparrow"
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: go-${{ inputs.cache }}-${{ hashFiles('**/go.sum', 'go.work', 'go.work.sum') }}-${{ github.run_id }}
+        restore-keys: |
+          go-${{ inputs.cache }}-${{ hashFiles('**/go.sum', 'go.work', 'go.work.sum') }}-
+          go-${{ inputs.cache }}-
