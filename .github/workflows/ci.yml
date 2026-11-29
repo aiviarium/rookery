@@ -9,7 +9,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Nightly: the real-machines job, whatever changed.
+  # Nightly: the real-machines job, whatever changed, with the full e2e
+  # and the apply contract.
   schedule:
     - cron: '17 3 * * *'
 permissions:
@@ -35,6 +36,7 @@ jobs:
       exthost: ${{ steps.f.outputs.exthost }}
       web: ${{ steps.f.outputs.web }}
       machines: ${{ steps.f.outputs.machines }}
+      apply: ${{ steps.f.outputs.apply }}
       scripts: ${{ steps.f.outputs.scripts }}
     steps:
       - uses: actions/checkout@v7
@@ -92,6 +94,14 @@ jobs:
               - 'rookery/provision/builtin/docker/**'
               - 'Makefile'
               - '.github/workflows/ci.yml'
+            # What an apply runs: the role, the built-in plugins and their
+            # tasks (the apply contract).
+            apply:
+              - 'rookery/provision/**'
+              - 'plugins/rookery/*/rookery/tasks/**'
+              - 'rookery/machine/image/**'
+              - 'rookery/e2e/contract_test.go'
+              - 'rookery/e2e/boxes_test.go'
             scripts:
               - 'install.sh'
               - 'install.ps1'
@@ -120,7 +130,8 @@ jobs:
     if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
+    # The Postgres the other jobs that need one take by these anchors.
+    services: &postgres
       postgres:
         image: postgres:17-alpine
         env:
@@ -129,7 +140,7 @@ jobs:
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U rookery" --health-interval 2s --health-timeout 5s --health-retries 30
-    env:
+    env: &postgres-env
       ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
@@ -165,17 +176,8 @@ jobs:
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: rookery
-          POSTGRES_PASSWORD: rookery-test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U rookery" --health-interval 2s --health-timeout 5s --health-retries 30
-    env:
-      ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
+    services: *postgres
+    env: *postgres-env
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -193,17 +195,8 @@ jobs:
     if: needs.changes.outputs.integration == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: rookery
-          POSTGRES_PASSWORD: rookery-test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U rookery" --health-interval 2s --health-timeout 5s --health-retries 30
-    env:
-      ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
+    services: *postgres
+    env: *postgres-env
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -226,17 +219,8 @@ jobs:
     if: needs.changes.outputs.exthost == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: rookery
-          POSTGRES_PASSWORD: rookery-test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U rookery" --health-interval 2s --health-timeout 5s --health-retries 30
-    env:
-      ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
+    services: *postgres
+    env: *postgres-env
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -276,8 +260,18 @@ jobs:
           node-version: '22'
       - run: make web-check
       - run: make web-bundle-check
-      # The page the desktop app shows, with Sparrow's client in it.
+      # The page the desktop app shows, with Sparrow's client in it, built
+      # once for each Sparrow commit.
+      - name: Sparrow's commit
+        id: sparrow
+        run: echo "commit=$(git -C .sparrow rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: desktop
+        with:
+          path: .sparrow/desktop/frontend/dist
+          key: sparrow-desktop-${{ steps.sparrow.outputs.commit }}
       - name: Sparrow's desktop page
+        if: steps.desktop.outputs.cache-hit != 'true'
         working-directory: ../sparrow
         run: |
           (cd ts && npm ci && npm run build)
@@ -289,16 +283,24 @@ jobs:
       - run: make web-e2e
 
   # Real machines (plan section 4): the engine fakes' contract against
-  # Incus and Docker on the runner, and the e2e, whose node makes an Incus
-  # container, a Docker container and an Incus VM that join and are
-  # applied. It runs when provisioning code changes, and nightly. The
-  # machine images are cached by their recipe and the week, so they are
-  # rebuilt when the recipe changes and once a week for Ubuntu's updates.
+  # Incus and Docker on the runner, and an e2e. A pull request that touches
+  # provisioning runs the machines alone (make e2e-machines): a node in an
+  # Incus container, joined to a server in the test's process, makes an
+  # Incus container, a Docker container and an Incus VM that join and are
+  # applied. Nightly, on main and by hand the full e2e runs instead: the
+  # install over SSH, then hosts, applies and the same machines. The apply
+  # contract (the fake Ansible against ansible-playbook) runs when what an
+  # apply runs changes, and nightly. The machine images are cached by their
+  # recipe and the week, so they are rebuilt when the recipe changes and
+  # once a week for Ubuntu's updates.
   machines:
     needs: [changes, check]
-    if: needs.changes.outputs.machines == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: >-
+      needs.changes.outputs.machines == 'true' || needs.changes.outputs.apply == 'true' ||
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && needs.changes.outputs.go == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 70 }}
     env:
       MACHINE_IMAGE: rookery-machine
     steps:
@@ -336,13 +338,14 @@ jobs:
         with:
           path: ~/.cache/rookery-machine-images
           key: machine-images-${{ hashFiles('rookery/machine/image/**') }}-${{ steps.week.outputs.week }}
+      # Both variants, the machine and its apply variant, in one file.
       - name: Machine images
         run: |
           dir=~/.cache/rookery-machine-images
           mkdir -p "$dir"
           if [ -f "$dir/docker.tar" ]; then docker load -q -i "$dir/docker.tar"; fi
           sg incus-admin -c "make machine-images"
-          docker save -o "$dir/docker.tar" "$MACHINE_IMAGE:latest"
+          docker save -o "$dir/docker.tar" "$MACHINE_IMAGE:latest" "$MACHINE_IMAGE-apply:latest"
       - run: sg incus-admin -c "make engine-contract"
       - uses: actions/setup-node@v4
         with:
@@ -351,7 +354,15 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
-      - run: sg incus-admin -c "make e2e E2E_TIMEOUT=15m"
+      - name: The machines, from a server in the test's process
+        if: github.event_name == 'pull_request' && needs.changes.outputs.machines == 'true'
+        run: sg incus-admin -c "make e2e-machines E2E_TIMEOUT=15m"
+      - name: The whole e2e, from the install over SSH
+        if: github.event_name != 'pull_request'
+        run: sg incus-admin -c "make e2e E2E_TIMEOUT=20m"
+      - name: The apply contract
+        if: needs.changes.outputs.apply == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: sg incus-admin -c "make apply-contract"
 
   # One check for branch protection: it fails when a job that ran failed,
   # and passes when the paths skipped them.
