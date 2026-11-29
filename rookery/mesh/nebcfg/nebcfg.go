@@ -44,7 +44,7 @@ const (
 // Groups, by role, never by person.
 const (
 	GroupHost       = "host"
-	GroupNode       = "node"
+	GroupNest       = "nest"
 	GroupMachine    = "machine"
 	GroupUser       = "user"
 	GroupInvite     = "invite"
@@ -57,7 +57,7 @@ const (
 // OnlineGroups are what the online CA, held by Rookery, signs. The invite
 // group is a joining machine's first certificate, which reaches only the
 // hub.
-var OnlineGroups = []string{GroupHost, GroupNode, GroupMachine, GroupUser, GroupInvite}
+var OnlineGroups = []string{GroupHost, GroupNest, GroupMachine, GroupUser, GroupInvite}
 
 // OfflineGroups are what the offline CA, held by the owner, signs.
 var OfflineGroups = []string{GroupHub, GroupRookery, GroupLighthouse, GroupOps}
@@ -389,7 +389,7 @@ func Policy(role string, hubPort int) Firewall {
 	case "control":
 		return Firewall{
 			Inbound: []Rule{
-				{Port: hp, Proto: "any", Groups: []string{GroupHost, GroupNode, GroupMachine, GroupRookery, GroupUser, GroupOps, GroupInvite}},
+				{Port: hp, Proto: "any", Groups: []string{GroupHost, GroupNest, GroupMachine, GroupRookery, GroupUser, GroupOps, GroupInvite}},
 				{Port: "443", Proto: "tcp", Groups: []string{GroupUser, GroupOps}},
 				{Port: "22", Proto: "tcp", Groups: []string{GroupOps}},
 				{Port: "53", Proto: "udp"},

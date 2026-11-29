@@ -303,7 +303,7 @@ func (a *Authority) allocate(ctx context.Context, owner api.MeshOwner) (netip.Ad
 
 func hostGroups(h api.Host) []string {
 	if h.Type == api.HostNest {
-		return []string{nebcfg.GroupHost, nebcfg.GroupNode}
+		return []string{nebcfg.GroupHost, nebcfg.GroupNest}
 	}
 	return []string{nebcfg.GroupHost}
 }

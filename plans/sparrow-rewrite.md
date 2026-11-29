@@ -142,7 +142,7 @@ Nebula has no intermediate CAs, so every host trusts two roots:
 
 | CA | Key | Signs |
 | --- | --- | --- |
-| Online | Sealed in Postgres. The install makes it as a file; `rookery serve` imports it on first start and deletes the file | `host`, `node`, `machine`, `user` |
+| Online | Sealed in Postgres. The install makes it as a file; `rookery serve` imports it on first start and deletes the file | `host`, `nest`, `machine`, `user` |
 | Offline | The owner's machine or a hardware key | `hub`, `rookery`, `lighthouse`, `ops` |
 
 - The CAs are restricted by group, not network (Nebula compares prefix lengths, so both need the whole range). Firewall rules match both `group` and `ca_name`, so a `hub` certificate from the online CA matches nothing. A leaked online key gives host-level identities only; Sparrow's credentials, pins and grants still guard everything above the network.
@@ -161,10 +161,10 @@ Nebula has no intermediate CAs, so every host trusts two roots:
 
 | From | To | Port |
 | --- | --- | --- |
-| `host`, `node`, `machine`, `rookery`, `user`, `ops` | `hub` | The hub's port, UDP and TCP |
+| `host`, `nest`, `machine`, `rookery`, `user`, `ops` | `hub` | The hub's port, UDP and TCP |
 | `user`, `ops` | `hub` (Zitadel) | 443 |
 | `ops` | Every host | 22 |
-| `node` | Its own machines | What the provisioners need |
+| `nest` | Its own machines | What the provisioners need |
 | Everyone | `lighthouse` | Nebula, DNS |
 
 - Rookery pushes config with `Mesh.configure` and a revert window; rookeryd reverts unless `Mesh.confirm` comes in time, which it takes only after reaching the hub afresh over the new config (section 16).

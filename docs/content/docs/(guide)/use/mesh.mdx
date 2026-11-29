@@ -20,7 +20,7 @@ Rookery allocates every address and hands the names out with the mesh's config. 
 | Who | Group | Signed by | Lasts |
 | --- | --- | --- | --- |
 | The server | `hub`, `rookery`, `lighthouse` | The offline CA | A year |
-| A host | `host`, `node` or `machine` | The online CA in `rookery serve` | 7 days, renewed at half its life |
+| A host | `host`, `nest` or `machine` | The online CA in `rookery serve` | 7 days, renewed at half its life |
 | A person's machine | `user` | The online CA | 30 days |
 
 A machine makes its own key pair and sends only the public key. Rookery fills in the address and groups from its own records. A host that is offline past its certificate's end falls off the mesh. Enrol it again to bring it back.
