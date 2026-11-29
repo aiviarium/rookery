@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -289,8 +290,29 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if _, err := w.call(t, "Sources.remove", value.UUID(srcID)); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("removing a source in use: %v", err)
 	}
+	// What was granted on shelf goes with it; others' grants stay.
+	for _, g := range []api.Grant{{Principal: "user:ann", Facet: "rookery.p.shelf", Level: "use"}, {Principal: "user:ann", Facet: "rookery.p.shelf.books", Level: "use"},
+		{Principal: "user:ann", Facet: "rookery.p.shelves", Level: "use"}} {
+		if err := w.p.Grants().Put(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.p.Access().Grant(ctx, api.ResourceGrant{Resource: "plugin://shelf", Principal: "user:ann", Level: api.LevelManage, CreatedBy: "user:ada"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, id := range []string{"notes", "shelf"} {
 		w.succeeds(t, w.must(t, "Plugins.uninstall", id))
+	}
+	gs, _ := w.p.Grants().List(ctx)
+	var left []string
+	for _, g := range gs {
+		left = append(left, g.Facet)
+	}
+	if strings.Join(left, " ") != "rookery.p.shelves" {
+		t.Fatalf("grants after uninstalling shelf: %v", left)
+	}
+	if l, _ := w.p.Access().Level(ctx, "user:ann", "plugin://shelf"); l != api.LevelNone {
+		t.Fatalf("ann still holds %v on plugin://shelf", l)
 	}
 	if _, ok, _ := w.rt.State(ctx, "notes"); ok {
 		t.Fatal("notes is still in the runtime")

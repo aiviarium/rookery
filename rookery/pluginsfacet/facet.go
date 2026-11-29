@@ -919,6 +919,38 @@ func (f *pluginsFacet) uninstallJob(ctx context.Context, run api.JobRun) (api.Va
 	if err := f.s.RemoveInstalled(ctx, id); err != nil {
 		return nil, err
 	}
+	n, err := forgetGrants(ctx, f.d.Platform, id)
+	if err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		logf(ctx, run, api.LogInfo, "removed %d grants on %s's facets", n, id)
+	}
 	logf(ctx, run, api.LogInfo, "%s uninstalled", id)
 	return api.Values{"uninstalled": id}, nil
+}
+
+// forgetGrants removes what was granted on a plugin: the hub grants on
+// its facets (rookery.p.<id> and rookery.p.<id>.*) and the grants on
+// plugin://<id>. It answers how many hub grants went.
+func forgetGrants(ctx context.Context, p api.Platform, id string) (int, error) {
+	gs, err := p.Grants().List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	// platform/plugins.FacetPrefix, which the domain does not import.
+	facet := "rookery.p." + id
+	n := 0
+	for _, g := range gs {
+		if g.Facet == facet || strings.HasPrefix(g.Facet, facet+".") {
+			if err := p.Grants().Remove(ctx, g); err != nil && !errors.Is(err, api.ErrNotFound) {
+				return n, err
+			}
+			n++
+		}
+	}
+	if err := p.Access().Forget(ctx, "plugin://"+id); err != nil && !errors.Is(err, api.ErrNotFound) {
+		return n, err
+	}
+	return n, nil
 }
