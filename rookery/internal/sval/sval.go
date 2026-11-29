@@ -218,3 +218,39 @@ func StringMap(v any) map[string]string {
 	}
 	return out
 }
+
+// Union builds a value of union type typ in its variant.
+func (t *Types) Union(typ, variant string, v any) (value.Union, error) {
+	td := t.types[typ]
+	if td == nil || td.Kind != schema.KindUnion {
+		return value.Union{}, fmt.Errorf("sval: %s has no union %s", t.f.Name, typ)
+	}
+	f := field(td, variant)
+	if f == nil {
+		return value.Union{}, fmt.Errorf("sval: union %s has no variant %s", typ, variant)
+	}
+	return value.Union{Tag: f.Tag, Value: v}, nil
+}
+
+// MustUnion is Union for values a program builds itself.
+func (t *Types) MustUnion(typ, variant string, v any) value.Union {
+	u, err := t.Union(typ, variant, v)
+	if err != nil {
+		panic(err)
+	}
+	return u
+}
+
+// Variant reads a union value of type typ: its variant's name ("" for
+// one this side does not know) and its value.
+func (t *Types) Variant(typ string, v any) (string, any) {
+	td := t.types[typ]
+	u, ok := v.(value.Union)
+	if td == nil || !ok {
+		return "", nil
+	}
+	if f := td.Field(u.Tag); f != nil && !f.Removed() {
+		return f.Name, u.Value
+	}
+	return "", u.Value
+}

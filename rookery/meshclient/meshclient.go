@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubclient"
@@ -40,6 +41,8 @@ const (
 	CertFile  = "host.crt"
 	KeyFile   = "host.key"
 	TLSCAFile = "tls-ca.pem"
+	// BlocklistFile, on a host, holds the fingerprints the hub blocks.
+	BlocklistFile = "blocklist"
 	// unclaimedFile marks a machine that joined and has not renewed
 	// yet: its certificate is the person's only after that renewal.
 	unclaimedFile = "unclaimed"
@@ -70,6 +73,10 @@ type Joined struct {
 	Client  config.Client
 	Address string
 	Issuer  string
+	// Host and Credential are a host's id (32 hex digits) and its hub
+	// link credential, for a host invite.
+	Host       string
+	Credential []byte
 }
 
 // JoinOptions configure Join.
@@ -83,6 +90,10 @@ type JoinOptions struct {
 	Timers int
 	// HostsFile, for system Nebula, is where the mesh's names go.
 	HostsFile string
+	// Role is the profile's role: user (the default) for a person's
+	// machine, host for a host, whose firewall lets ops reach SSH and
+	// whose blocklist the hub pushes.
+	Role string
 }
 
 // Join redeems an invite: it gets onto the mesh with the invite's
@@ -167,8 +178,15 @@ func Join(ctx context.Context, token, dir string, o JoinOptions) (*Joined, error
 		}
 		lhs = append(lhs, lh)
 	}
-	prof := &nebcfg.Profile{Role: "user", CA: CAFile, Cert: CertFile, Key: KeyFile, Lighthouses: lhs, Names: sval.StringMap(j["names"]),
-		MTU: tok.MTU, Firewall: nebcfg.Policy("user", tok.HubPort), Listen: o.Listen, Timers: o.Timers, HostsFile: o.HostsFile}
+	role := o.Role
+	if role == "" {
+		role = "user"
+	}
+	prof := &nebcfg.Profile{Role: role, CA: CAFile, Cert: CertFile, Key: KeyFile, Lighthouses: lhs, Names: sval.StringMap(j["names"]),
+		MTU: tok.MTU, Firewall: nebcfg.Policy(role, tok.HubPort), Listen: o.Listen, Timers: o.Timers, HostsFile: o.HostsFile}
+	if role == "host" {
+		prof.Blocklist = BlocklistFile
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -188,6 +206,15 @@ func Join(ctx context.Context, token, dir string, o JoinOptions) (*Joined, error
 	pin, _ := hub["pin"].([]byte)
 	out := &Joined{Dir: dir, Address: sval.String(crt, "address"),
 		Client: config.Client{Hub: base, Pin: hex.EncodeToString(pin), CAFile: filepath.Join(dir, TLSCAFile), Mesh: dir}}
+	if h, ok := j["host"]; ok && h != nil {
+		hf, err := t.Fields("JoinedHost", h)
+		if err != nil {
+			return nil, err
+		}
+		id, _ := hf["id"].(value.UUID)
+		out.Host = hex.EncodeToString(id[:])
+		out.Credential, _ = hf["credential"].([]byte)
+	}
 	if id, ok := j["identity"]; ok && id != nil {
 		idf, _ := t.Fields("Identity", id)
 		out.Issuer = sval.String(idf, "issuer")
