@@ -48,11 +48,16 @@ func New(t testing.TB) *Mesh {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return With(t, online, offline)
+}
+
+// With starts the control host with given CAs; offline must hold its key.
+func With(t testing.TB, online, offline *pki.CA) *Mesh {
+	t.Helper()
 	m := &Mesh{T: t, Online: online, Offline: offline}
 	port := freeUDPPort(t)
 	m.LighthouseListen = fmt.Sprintf("127.0.0.1:%d", port)
-	kp, files := m.Identity(offline, "hub.mesh.internal", ControlAddr, []string{nebcfg.GroupHub, nebcfg.GroupRookery, nebcfg.GroupLighthouse})
-	_ = kp
+	_, files := m.Identity(offline, "hub.mesh.internal", ControlAddr, []string{nebcfg.GroupHub, nebcfg.GroupRookery, nebcfg.GroupLighthouse})
 	p := &nebcfg.Profile{Role: "control", CA: "ca.crt", Cert: "host.crt", Key: "host.key", Lighthouse: true, Listen: m.LighthouseListen,
 		Names: m.Names(), Firewall: nebcfg.Policy("control", HubPort), Timers: 1, Log: logLevel()}
 	m.ControlProfile, m.ControlFiles = p, files
