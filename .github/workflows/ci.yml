@@ -323,10 +323,11 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends incus qemu-system-x86 ovmf
           sudo usermod -aG incus-admin "$USER"
-          # With root's HOME: sudo keeps the runner's here, and the client
-          # would leave ~/.config/incus owned by root and unreadable to the
-          # incus commands that run as the runner.
-          sudo env HOME=/root incus admin init --minimal
+          sudo incus admin init --minimal
+          # The client run as root leaves the runner a ~/.config/incus owned
+          # by root, which every incus command the runner runs fails to read.
+          ls -la "$HOME/.config" "$HOME/.config/incus" 2>&1 || true
+          sudo rm -rf "$HOME/.config/incus"
           # Docker's FORWARD policy drops the bridges' traffic otherwise.
           sudo iptables -I DOCKER-USER -j ACCEPT
       - name: The week, for the image cache
