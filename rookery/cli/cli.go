@@ -80,6 +80,7 @@ func commands() []command {
 		{"machine stop", "NAME", "stop a machine", machinePower(false)},
 		{"machine exec", "NAME -- COMMAND...", "run a command in a machine through its engine", runMachineExec},
 		{"machine logs", "NAME [-n N] [--follow]", "a machine's console or log", runMachineLogs},
+		{"machine seed", "NAME --binary-url URL --sha256 HEX [--out FILE]", "a cloud-init seed that joins a machine made elsewhere", runMachineSeed},
 		{"job watch", "ID", "follow a job's log until it ends", runJobWatch},
 		{"plugin list", "[--json]", "the plugins, built in and installed, and whether they run", runPluginList},
 		{"plugin install", "SOURCE PLUGIN... [--no-follow]", "install plugins from a source at its commit", runPluginInstall},

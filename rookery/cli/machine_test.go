@@ -79,6 +79,10 @@ func TestMachineCommands(t *testing.T) {
 		_, out, _ := run(t, e, "machine", "list")
 		return strings.Contains(out, "No machines")
 	})
+	if code, _, errOut := run(t, e, "machine", "seed", "cloud-1", "--binary-url", "file:///rookery", "--sha256", strings.Repeat("0", 64)); code == 0 ||
+		!strings.Contains(errOut, "http or https") {
+		t.Fatalf("a seed with a file URL: %d %s", code, errOut)
+	}
 	if code, out, errOut := run(t, e, "provisioner", "remove", "forge-incus-container"); code != 0 || !strings.Contains(out, "Removed") {
 		t.Fatalf("provisioner remove: %d %q %s", code, out, errOut)
 	}

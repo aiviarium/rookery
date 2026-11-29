@@ -19,6 +19,7 @@ import (
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/machine"
+	"github.com/aiviarium/rookery/rookery/machine/seed"
 )
 
 // Registered provisioners (rookery.provisioners) and the machines they
@@ -830,5 +831,50 @@ func runMachineLogs(ctx context.Context, e *Env, args []string) error {
 	if err := cc.Wait(ctx); err != nil {
 		return callError("read the machine's log", err)
 	}
+	return nil
+}
+
+// SeedLife is how long a seed's invite works.
+const SeedLife = 24 * time.Hour
+
+func runMachineSeed(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "machine seed")
+	binURL := fs.String("binary-url", "", "where the machine downloads rookery, such as a release asset (https)")
+	sum := fs.String("sha256", "", "the binary's SHA-256, as hex")
+	typ := fs.String("type", "managed", "the host it becomes: managed, node or workstation")
+	agent := fs.String("agent", "", "the account sessions act as (default agent)")
+	out := fs.String("out", "", "write the user-data to this file (mode 0600) instead of standard output")
+	var features listFlag
+	fs.Var(&features, "feature", "a plugin feature for the host's profile (repeatable)")
+	var labels labelFlags
+	fs.Var(&labels, "label", "a label of the host, key=value (repeatable)")
+	pos, err := words(fs, args, 1, "machine seed NAME --binary-url URL --sha256 HEX [--type T] [--feature F] [--out FILE]")
+	if err != nil {
+		return err
+	}
+	if *binURL == "" || *sum == "" {
+		return usagef("a seed needs --binary-url and --sha256 of the rookery binary the machine downloads")
+	}
+	// Check what can be checked before a host is added.
+	if _, err := seed.UserData(seed.Options{BinaryURL: *binURL, SHA256: *sum, Invite: "x", Name: pos[0], Agent: *agent}); err != nil {
+		return usageError{err}
+	}
+	inv, err := inviteHost(ctx, e, pos[0], *typ, features, labels, SeedLife)
+	if err != nil {
+		return err
+	}
+	ud, err := seed.UserData(seed.Options{BinaryURL: *binURL, SHA256: *sum, Invite: inv.Token, Name: pos[0], Agent: *agent})
+	if err != nil {
+		return err
+	}
+	if *out == "" {
+		_, err = io.WriteString(e.Stdout, ud)
+		return err
+	}
+	if err := os.WriteFile(*out, []byte(ud), 0o600); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "Wrote the seed of %s to %s. It holds a one-time invite until %s: give it to the machine as its user-data.\n",
+		pos[0], *out, inv.ExpiresAt.Local().Format("2006-01-02 15:04"))
 	return nil
 }
