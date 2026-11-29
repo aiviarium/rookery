@@ -353,7 +353,7 @@ The remote install copies the binary over SSH and runs the local form there, so 
 
 Running the install again upgrades the binary and units. `curl -fsSL …/install.sh | sh -s -- server` checks the binary against `SHA256SUMS` and runs the install; `host INVITE` runs `host join` instead. `install.ps1` installs the CLI on Windows.
 
-An install runs preflight (every problem at once, each with its fix), shows a plan (`--plan` stops there), asks only what has no default (the lighthouse's public address, the first admin's email; `--yes` takes defaults), then runs steps that each check first, so a rerun resumes. Flags, `--yes` and `--plan` cover scripts; `--answers FILE` goes (**open**). There is no `--node`: a node is a host of its own, and the control host's `rookery-mesh` unit is the lighthouse, so joining it as a host would install a second Nebula.
+An install runs preflight (every problem at once, each with its fix), shows a plan (`--plan` stops there), asks only what has no default (the lighthouse's public address, the first admin's email; `--yes` takes defaults), then runs steps that each check first, so a rerun resumes. Flags, `--yes` and `--plan` cover scripts; there is no answers file. There is no `--node`: a node is a host of its own, and the control host's `rookery-mesh` unit is the lighthouse, so joining it as a host would install a second Nebula.
 
 | Step | Installs |
 | --- | --- |
@@ -367,7 +367,7 @@ Generated secrets are files in `/var/lib/rookery/secrets`. `--images FILE` loads
 
 ### Server config (open)
 
-One file, `server.json`, with the hub's settings as a `hub` section (today a separate `hub.json`). `Network`, `Socket` and `StateDir` go: one data directory. `client.json` goes (`LoadClient` derives from `endpoints.json` and `ca.pem`), as does `zitadel-state.json`. The online CA's key file is removed once imported, and its import fields leave the config. Files that stay because they must exist first: `endpoints.json`, the secrets directory, a host's `host.json`, credential and mesh files, and the media's seed files.
+One file, `server.json`, with the hub's settings as a `hub` section, and one data directory. `LoadClient` derives the client from `endpoints.json`, `ca.pem` and the socket. The online CA's key is staged in the serve directory and deleted once the authority loads it. Files that stay because they must exist first: `endpoints.json`, the secrets directory, a host's `host.json`, credential and mesh files, and the media's seed files.
 
 ### Installer media
 
@@ -451,7 +451,7 @@ Decided 2026-11-29. Sparrow's many-facets work comes first, since the plugin mod
 | Settings into `Storage`, one secrets table, structured values | 5 |
 | One `server.json` | 15 |
 | One module list, one `serve.Options` constructor, one `api.Actor`, one `sval`, one dialer, `hubctl.BuiltinGrants`, host status as a loop | 4 |
-| CLI addressing, one `K=V` parser, `--json` from the schema, no `--answers` | 14, 15 |
+| CLI addressing, one `K=V` parser, `--json` from the schema | 14, 15 |
 | Console forms, plugin views, `Hosts.watch`, streamed output | 14 |
 | In-process `hubserver` OIDC test | 17 |
 | `rookery serve` confirms a host's Nebula change over a new session, so the confirm proves the host is still reachable | 16 |

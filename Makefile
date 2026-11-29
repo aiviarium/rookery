@@ -12,7 +12,7 @@ TEST_TIMEOUT ?= 60s
 E2E_TIMEOUT  ?= 5m
 # The apply contract installs a desktop for real.
 CONTRACT_TIMEOUT ?= 15m
-# The machine images (plan section 8): the Docker and Incus container
+# The machine images: the Docker and Incus container
 # images $(MACHINE_IMAGE), their apply variant $(MACHINE_IMAGE)-apply (the
 # e2e's hosts) and the Incus VM image $(MACHINE_IMAGE)-vm. Incus from a shell older than the incus-admin group:
 # INCUS="sg incus-admin -c".
