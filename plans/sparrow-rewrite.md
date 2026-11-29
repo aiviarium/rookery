@@ -246,7 +246,7 @@ Every plugin in the repository is content for machines: Ansible features, script
 A plugin is a folder `<id>/` with `plugin.json`, `plugin.ts`, tasks, scripts and a guide.
 
 - **`plugin.json`:** `id`, `name`, `version`, `description`, `license`, `requires` (Rookery API range, other plugins), `entry` (`definition`, optionally `server`, `client`), `permissions`. Its JSON Schema is `platform/api/plugindef/plugin.schema.json`; `ParseManifest` checks it, refuses unknown fields and a `requires.rookery` this release is outside of.
-- **`permissions`:** `machines:apply`, `data`, `sql`, `sql:direct`, `storage`, `jobs`, `webhooks`, `secrets:read`, `hosts:view`, `people:view`, each with plain words the review prints. A definition is checked against them: features need `machines:apply`, collections `data`, webhooks `webhooks`; a webhook's job is `<plugin>.<name>`; a feature's `requires` names features of the plugin or of one in `requires.plugins`. Server code's calls are held to them at run time: each per-call token carries the plugin's permissions, and `platform/facets` answers a facet they don't grant with `permission_denied` (`data`, `sql`, `storage`, `jobs`, `secrets:read`, `people:view` for listing people, and `hosts:view` for the read-only `rookery.hosts` the pipe serves: list, get and watch; settings, connections, topics, events, notify, audit and `Users.me` are free). `ExtHost.handle` needs `jobs`.
+- **`permissions`:** `machines:apply`, `data`, `sql`, `sql:direct`, `storage`, `jobs`, `webhooks`, `secrets:read`, `hosts:view`, `people:view`, each with plain words the review prints. A definition is checked against them: features need `machines:apply`, collections `data`, webhooks `webhooks`; a webhook's job is `<plugin>.<name>`; a feature's `requires` names features of the plugin or of one in `requires.plugins`. Server code's calls are held to them at run time: each per-call token carries the plugin's permissions, and `platform/facets` answers a facet they don't grant with `permission_denied` (`data`, `sql`, `storage`, `jobs`, `secrets:read`, `people:view` for listing people, and `hosts:view` for the read-only `rookery.hosts` the pipe serves: list, get, getByName and watch, which the SDK offers as `rk.api.hosts` and `ctx.api.hosts` (`interfaces.PipeViews`); settings, connections, topics, events, notify, audit and `Users.me` are free). `ExtHost.handle` needs `jobs`.
 - **`plugin.ts`:** the SDK's `definePlugin`, `feature`, `action`, `collection`, `ui` and `data` builders over `t` emit rookery.plugin@1 `PluginDefinition` (`interfaces/libs.go`): features (label, host types, requires, packages, tasks, script, units, guide, offers with labels, and a Sparrow facet document per feature holding `Config` and the service `Actions`), collections (row types in one facet document, `rookery.data.*` annotations), webhooks, and whether it exports `migrate`. Fields carry `rookery.ui.label`, `help`, `default`, `secret`, `choices`, `group`; actions carry `rookery.ui.label`, `rookery.account`, `rookery.confirm`, `rookery.extends`. Settings (one struct, `rookery.settings.scopes`), connection types (a facet document per type with struct `Config`, `secret` fields as its secrets), schedules, space kinds and a collection's `entity` are in the definition too, installed by `SettingsPart`, `ConnectionsPart`, `SchedulesPart` and `DataPart` from the stored definition.
 - Shell lives in script files with subcommands (`scripts/docker.sh status`, `scripts/unity.sh login` and so on). Settings such as the backup repository, retention and paths, and Unity's editor version and modules, are config fields.
 - **Typed contributions:** feature config and action inputs are Sparrow types. A profile holds each feature's config as a value of its `Config` by field name, and the role's settings as a value of `provision.RoleFacet()`'s `Settings`; `Check` fills the `rookery.ui.default`s and encodes the value with its type (`plugindef.CheckStruct`), then checks `rookery.ui.choices` and `rookery.hostTypes`. `Profiles.catalogue` carries each feature's facet document and the role's. A plugin setting is a field of the definition's settings struct (key `<plugin>.<field>`), which the console draws with `SchemaForm`.
@@ -304,6 +304,8 @@ One facet per applied feature per host means 100 hosts with 100 features is 10,0
 1. A change recomputes only the viewers whose visible set changed, and sends them a delta.
 2. Definitions are sent and held once by hash; each instance is a name and facet ID.
 3. Sessions with the same view share decoded schemas and codecs.
+
+Facet references changed the wire form, so Sparrow speaks protocol version 2 and refuses a peer that offers only 1 with `GoAway(unsupported_version)`, saying which versions each side speaks. A bump fits the handshake's existing negotiation; speaking both versions would mean encoding every schema and delta twice.
 
 Budgets, checked by `make bench-hub` in Sparrow's repository, at 100 nodes × 100 feature facets (about 100 distinct definitions) with 20 see-everything sessions:
 
@@ -425,9 +427,9 @@ A PR over budget says why or brings it back. Go's test cache does the skipping. 
 
 | Item | Section |
 | --- | --- |
-| The signature over a plugin's manifest, definition and files (the review's digest stands in today) | 10 |
-| A hosts client in the TypeScript SDK for `hosts:view` | 10 |
-| Sparrow's format number: bump it, or negotiate, before peers older than facet references must interoperate | 13 |
+| Take Sparrow's protocol version 2 (branch `u-format`) once it is on `rookery-prereqs`: Go and the host and web bundles move together, since a version 1 peer is refused | 13 |
+
+Built: plugin signatures over the review's digest, with keys trusted per source (section 10); the SDK's read-only `rk.api.hosts` for `hosts:view` (section 10); Sparrow's protocol version 2 for facet references, with version 1 peers refused by `GoAway(unsupported_version)` (section 13).
 
 ### Build later
 
