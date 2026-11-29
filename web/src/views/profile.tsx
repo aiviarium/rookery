@@ -47,7 +47,7 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
   const [entries, setEntries] = createSignal<Entry[]>(
     p.profile.features.map((u) => {
       const key = next++
-      values.set(key, fromValueMap(u.arguments))
+      values.set(key, fromValueMap(u.config))
       return { key, feature: u.feature }
     }),
   )
@@ -62,7 +62,7 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
   const changed = () => setProblems(undefined)
   const draft = (): ProfileDraft => ({
     type: type(),
-    features: entries().map((e) => ({ feature: e.feature, arguments: toValueMap(values.get(e.key) ?? {}) })),
+    features: entries().map((e) => ({ feature: e.feature, config: toValueMap(values.get(e.key) ?? {}) })),
     settings: p.profile.settings,
   })
   const move = (i: number, by: number) => {
@@ -100,7 +100,7 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
       })
     })
   const general = () => (problems() ?? []).filter((x) => x.path[0] !== "features" || x.path.length < 2)
-  const at = (i: number) => problemsAt(problems() ?? [], ["features", String(i), "arguments"])
+  const at = (i: number) => problemsAt(problems() ?? [], ["features", String(i), "config"])
   const featureProblem = (i: number) =>
     (problems() ?? []).find((x) => x.path[0] === "features" && x.path[1] === String(i) && x.path[2] === "feature")?.message
   const manage = () => atLeast(p.level as never, "manage")

@@ -280,14 +280,14 @@ group("profile", () => {
     await until(() => text(d.el).includes("at least 10 GB"), "the check's problem at its field")
     expect(fake.called("Profiles.check")[0]?.input).toMatchObject({
       host: HOST_ID,
-      profile: { type: "node", features: [{ feature: "incus/server", arguments: { pool_size: { variant: "int", value: 5 } } }] },
+      profile: { type: "node", features: [{ feature: "incus/server", config: { pool_size: { variant: "int", value: 5 } } }] },
     })
     fill(d.el, "Pool size", "40")
     button(d.el, "Check").click()
     await until(() => text(d.el).includes("The profile is valid"), "valid")
     button(d.el, "Save").click()
     await until(() => text(d.el).includes("Revision 2"), "the new revision")
-    expect(fake.w.profiles.at(-1)?.features[0]?.arguments).toEqual({
+    expect(fake.w.profiles.at(-1)?.features[0]?.config).toEqual({
       driver: { variant: "text", value: "dir" },
       pool_size: { variant: "int", value: 40 },
     })
@@ -297,7 +297,7 @@ group("profile", () => {
     fake.w.profiles[0] = {
       ...fake.w.profiles[0]!,
       type: "node",
-      features: [{ feature: "incus/server", arguments: { pool_size: { variant: "int", value: 64 } } }],
+      features: [{ feature: "incus/server", config: { pool_size: { variant: "int", value: 64 } } }],
     }
     const d = keep(draw((c) => profileView(c), target, fake))
     await until(() => text(d.el).includes("Storage driver"), "the config")

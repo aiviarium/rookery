@@ -239,11 +239,11 @@ group("schema forms", () => {
   test("problems by field", () => {
     const p = problemsAt(
       [
-        { path: ["features", "0", "arguments", "pool_size"], message: "too small" },
-        { path: ["features", "1", "arguments", "x"], message: "other feature" },
-        { path: ["features", "0", "arguments"], message: "whole" },
+        { path: ["features", "0", "config", "pool_size"], message: "too small" },
+        { path: ["features", "1", "config", "x"], message: "other feature" },
+        { path: ["features", "0", "config"], message: "whole" },
       ],
-      ["features", "0", "arguments"],
+      ["features", "0", "config"],
     )
     expect(p).toEqual({ byField: { pool_size: "too small" }, other: ["whole"] })
   })

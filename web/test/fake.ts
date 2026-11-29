@@ -279,13 +279,13 @@ export function world(): World {
         { type: "node", label: "Node", description: "Applies a profile and hosts machines" },
         { type: "workstation", label: "Workstation", description: "The whole profile" },
       ],
-      settings: [],
+      role: new Uint8Array(),
       features: [
         {
           feature: "incus/server",
           plugin: "incus",
           label: "Incus server",
-          arguments: [],
+          facet: new Uint8Array(),
           types: ["node"],
           requires: [],
           offers: ["vm"],
@@ -621,7 +621,7 @@ export class FakeRpc implements Rpc {
     })
     this.on("rookery.profiles", "Profiles.catalogue", () => w.catalogue)
     // The fake's checks: features fit the type, and incus/server's pool is at least 10 GB.
-    const check = (d: { type: string; features: { feature: string; arguments: Record<string, { value?: unknown }> }[] }) => {
+    const check = (d: { type: string; features: { feature: string; config: Record<string, { value?: unknown }> }[] }) => {
       const out: Problem[] = []
       if (d.type === "managed" && d.features.length)
         out.push({ path: ["features"], message: "a managed host has no features", code: "invalid" })
@@ -630,9 +630,9 @@ export class FakeRpc implements Rpc {
         if (!f) out.push({ path: ["features", String(i), "feature"], message: `no feature ${u.feature}`, code: "not_found" })
         else if (!f.types.includes(d.type as never))
           out.push({ path: ["features", String(i), "feature"], message: `${u.feature} is not for a ${d.type}`, code: "invalid" })
-        const size = u.arguments.pool_size?.value
+        const size = u.config.pool_size?.value
         if (u.feature === "incus/server" && typeof size === "number" && size < 10)
-          out.push({ path: ["features", String(i), "arguments", "pool_size"], message: "at least 10 GB", code: "invalid" })
+          out.push({ path: ["features", String(i), "config", "pool_size"], message: "at least 10 GB", code: "invalid" })
       })
       return out
     }
