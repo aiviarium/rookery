@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -142,10 +141,11 @@ func runHostInvite(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	if *asJSON {
-		return json.NewEncoder(e.Stdout).Encode(inv)
+		return printJSON(e.Stdout, inv.v)
 	}
+	at, _ := inv.invite()["expiresAt"].(time.Time)
 	fmt.Fprintf(e.Stdout, "Invited %s until %s. On the host, as root:\n\n  rookery host join %s\n\nThe invite works once.\n",
-		name, inv.ExpiresAt.Local().Format("15:04"), inv.Token)
+		name, at.Local().Format("15:04"), inv.token())
 	return nil
 }
 
@@ -164,11 +164,14 @@ func (l *labelFlags) Set(s string) error {
 	return nil
 }
 
-type hostInvite struct {
-	Host      string    `json:"host"`
-	Facet     string    `json:"facet"`
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expiresAt"`
+// hostInvite is rookery.hosts HostInvited by field names.
+type hostInvite struct{ v map[string]any }
+
+func (i hostInvite) invite() map[string]any { m, _ := i.v["invite"].(map[string]any); return m }
+func (i hostInvite) token() string          { return str(i.invite()["token"]) }
+func (i hostInvite) facet() string {
+	m, _ := i.v["host"].(map[string]any)
+	return str(m["facet"])
 }
 
 func inviteHost(ctx context.Context, e *Env, name, typ string, features []string, labels map[string]string, life time.Duration) (*hostInvite, error) {
@@ -200,10 +203,7 @@ func inviteHost(ctx context.Context, e *Env, name, typ string, features []string
 	if err != nil {
 		return nil, callError("invite the host", err)
 	}
-	f, _ := t.Fields("HostInvited", res)
-	hf, _ := t.Fields("HostInfo", f["host"])
-	iv, _ := t.Fields("Invite", f["invite"])
-	return &hostInvite{Host: name, Facet: sval.String(hf, "facet"), Token: sval.String(iv, "token"), ExpiresAt: timeOf(iv["expiresAt"])}, nil
+	return &hostInvite{plainOf(t, "HostInvited", res)}, nil
 }
 
 func runHostAdd(ctx context.Context, e *Env, args []string) error {
@@ -240,10 +240,10 @@ func runHostAdd(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := hostadd.Add(ctx, inv.Token, o); err != nil {
+	if err := hostadd.Add(ctx, inv.token(), o); err != nil {
 		return fmt.Errorf("%w\nThe host %s stays pending; once SSH works, run `rookery host add` again with another name, or `rookery host join` on it with an invite from `rookery host invite`", err, name)
 	}
-	return waitOnline(ctx, e, name, inv.Facet)
+	return waitOnline(ctx, e, name, inv.facet())
 }
 
 // waitOnline waits until a host's rookeryd is at the hub.
@@ -296,7 +296,6 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool) error {
 	}
 	sf := h.fields("Stats", stats)
 	osf := h.fields("OsInfo", st["os"])
-	id, _ := st["id"].(value.UUID)
 	features := []string{}
 	for _, f := range sval.List(st, "features") {
 		features = append(features, fmt.Sprint(f))
@@ -307,13 +306,7 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool) error {
 		applied = map[string]any{"revision": a["revision"], "ok": a["ok"], "at": timeOf(a["at"])}
 	}
 	if asJSON {
-		out := map[string]any{"id": hex.EncodeToString(id[:]), "hostname": st["hostname"],
-			"version": st["version"], "type": h.t.EnumName(st["type"]), "features": features, "os": osf["name"].(string) + " " + osf["version"].(string),
-			"sessions": st["sessions"], "load": sf["load"], "cpus": sf["cpus"]}
-		if applied != nil {
-			out["applied"] = applied
-		}
-		return json.NewEncoder(e.Stdout).Encode(out)
+		return printJSON(e.Stdout, map[string]any{"status": plainOf(h.t, "HostStatus", res), "stats": plainOf(h.t, "Stats", stats)})
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
 	mem := h.fields("Memory", sf["memory"])

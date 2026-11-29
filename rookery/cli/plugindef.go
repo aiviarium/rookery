@@ -4,190 +4,192 @@ import (
 	"bufio"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // A plugin's review: its manifest and what its definition contributes,
 // as `rookery plugin check` prints them and install and accept show them
 // before they go ahead.
 
-// reviewJSON is a plugin's review as --json prints it.
-type reviewJSON struct {
-	Plugin      string            `json:"plugin"`
-	Name        string            `json:"name"`
-	Version     string            `json:"version"`
-	Description string            `json:"description,omitempty"`
-	License     string            `json:"license,omitempty"`
-	Permissions []string          `json:"permissions"`
-	Requires    map[string]string `json:"requires"`
-	Digest      string            `json:"digest,omitempty"`
-	Installed   string            `json:"installed,omitempty"`
-	Refused     string            `json:"refused,omitempty"`
-	Features    []featureJSON     `json:"features"`
-	Collections []string          `json:"collections"`
-	Webhooks    []string          `json:"webhooks"`
-	Migrates    bool              `json:"migrates"`
+// pluginReview is a plugin's review: rookery.plugins PluginReview by
+// field names, as --json prints it, and its definition.
+type pluginReview struct {
+	v   map[string]any
+	def *plugindef.Definition
 }
 
-type featureJSON struct {
-	ID        string               `json:"id"`
-	Label     string               `json:"label"`
-	HostTypes []string             `json:"hostTypes"`
-	Requires  []string             `json:"requires,omitempty"`
-	Packages  []string             `json:"packages,omitempty"`
-	Config    []provision.Argument `json:"config"`
-	Actions   []string             `json:"actions"`
-	Offers    []string             `json:"offers,omitempty"`
-}
+func (r pluginReview) MarshalJSON() ([]byte, error) { return json.Marshal(r.v) }
 
-func reviewOf(m *plugindef.Manifest, d *plugindef.Definition) (reviewJSON, error) {
-	r := reviewJSON{Plugin: m.ID, Name: m.Name, Version: m.Version, Description: m.Description, License: m.License,
-		Permissions: append([]string{}, m.Permissions...), Requires: map[string]string{}, Features: []featureJSON{},
-		Collections: []string{}, Webhooks: []string{}, Migrates: d.Migrates}
+// reviewOf is the review of a plugin evaluated here, as the server would
+// show it.
+func reviewOf(m *plugindef.Manifest, d *plugindef.Definition) (pluginReview, error) {
+	t := sval.New(conform.Facet(interfaces.Plugins, pluginsFacet))
+	def, err := d.Value()
+	if err != nil {
+		return pluginReview{}, err
+	}
+	req := map[string]any{}
 	if m.Requires.Rookery != "" {
-		r.Requires["rookery"] = m.Requires.Rookery
+		req["rookery"] = m.Requires.Rookery
 	}
 	for k, v := range m.Requires.Plugins {
-		r.Requires[k] = v
+		req[k] = v
 	}
-	for _, f := range d.Features {
-		args, err := provision.Arguments(f.Facet)
-		if err != nil {
-			return r, fmt.Errorf("feature %s: %w", f.ID, err)
+	in := map[string]any{"plugin": m.ID, "label": m.Name, "version": m.Version, "permissions": anys(m.Permissions), "requires": req,
+		"definition": def, "digest": plugindef.Digest(m.Raw, d.Encoded)}
+	for k, v := range map[string]string{"description": m.Description, "license": m.License} {
+		if v != "" {
+			in[k] = v
 		}
-		fj := featureJSON{ID: m.ID + "/" + f.ID, Label: f.Label, HostTypes: f.HostTypes, Requires: f.Requires, Packages: f.Packages,
-			Config: args, Actions: []string{}}
-		if fj.Config == nil {
-			fj.Config = []provision.Argument{}
-		}
-		for _, a := range f.Actions() {
-			fj.Actions = append(fj.Actions, a.Name)
-		}
-		for _, o := range f.Offers {
-			fj.Offers = append(fj.Offers, m.ID+"/"+o.Type)
-		}
-		r.Features = append(r.Features, fj)
 	}
-	for _, c := range d.Collections {
-		r.Collections = append(r.Collections, c.Name+" ("+c.Scope+")")
+	v, err := t.Struct("PluginReview", in)
+	if err != nil {
+		return pluginReview{}, err
 	}
-	for _, w := range d.Webhooks {
-		r.Webhooks = append(r.Webhooks, w.Name+" → "+w.Job)
-	}
-	return r, nil
+	return reviewIn(t, v)
 }
 
 // reviewIn reads a PluginReview.
-func reviewIn(t *sval.Types, v any) (reviewJSON, error) {
+func reviewIn(t *sval.Types, v any) (pluginReview, error) {
 	f, err := t.Fields("PluginReview", v)
 	if err != nil {
-		return reviewJSON{}, err
+		return pluginReview{}, err
 	}
 	d, err := plugindef.DefinitionOf(f["definition"])
 	if err != nil {
-		return reviewJSON{}, err
+		return pluginReview{}, err
 	}
-	m := &plugindef.Manifest{ID: sval.String(f, "plugin"), Name: sval.String(f, "label"), Version: sval.String(f, "version"),
-		Description: sval.String(f, "description"), License: sval.String(f, "license"), Permissions: strs(sval.List(f, "permissions"))}
-	r, err := reviewOf(m, d)
-	if err != nil {
-		return r, err
-	}
-	if req, ok := f["requires"].(map[any]any); ok {
-		for k, v := range req {
-			r.Requires[fmt.Sprint(k)] = fmt.Sprint(v)
-		}
-	} else if req, ok := f["requires"].(map[string]any); ok {
-		for k, v := range req {
-			r.Requires[k] = fmt.Sprint(v)
-		}
-	}
+	r := pluginReview{v: plainOf(t, "PluginReview", v), def: d}
 	b, _ := f["digest"].([]byte)
-	r.Digest, r.Installed, r.Refused = hex.EncodeToString(b), sval.String(f, "installed"), sval.String(f, "refused")
+	r.v["digest"] = hex.EncodeToString(b)
 	return r, nil
 }
 
-func printReview(w io.Writer, r reviewJSON) {
-	head := r.Plugin + " " + r.Version
-	if r.Installed != "" {
-		head += " (installed: " + r.Installed + ")"
+// typeText says what a config field takes, for people.
+func typeText(t schema.TypeRef) string {
+	switch t.Kind {
+	case schema.RefOptional:
+		return typeText(*t.Elem)
+	case schema.RefList:
+		return "list of " + typeText(*t.Elem)
+	case schema.RefNamed:
+		switch t.ID {
+		case schema.TypeBool:
+			return "boolean"
+		case schema.TypeString:
+			return "text"
+		case schema.TypeInt, schema.TypeUint, schema.TypeFloat32, schema.TypeFloat64:
+			return "number"
+		}
 	}
-	fmt.Fprintf(w, "%s: %s\n", head, r.Name)
-	if r.Description != "" {
-		fmt.Fprintf(w, "  %s\n", r.Description)
+	return "value"
+}
+
+func printReview(w io.Writer, r pluginReview) {
+	v := r.v
+	id := str(v["plugin"])
+	head := id + " " + str(v["version"])
+	if x := str(v["installed"]); x != "" {
+		head += " (installed: " + x + ")"
 	}
-	if r.License != "" {
-		fmt.Fprintf(w, "  license: %s\n", r.License)
+	fmt.Fprintf(w, "%s: %s\n", head, v["label"])
+	if x := str(v["description"]); x != "" {
+		fmt.Fprintf(w, "  %s\n", x)
+	}
+	if x := str(v["license"]); x != "" {
+		fmt.Fprintf(w, "  license: %s\n", x)
 	}
 	perms := "none"
-	if len(r.Permissions) > 0 {
-		var ps []string
-		for _, p := range r.Permissions {
-			ps = append(ps, p+" ("+plugindef.Permissions[p]+")")
+	if ps := strs(anyList(v["permissions"])); len(ps) > 0 {
+		for i, p := range ps {
+			ps[i] = p + " (" + plugindef.Permissions[p] + ")"
 		}
 		perms = strings.Join(ps, ", ")
 	}
 	fmt.Fprintf(w, "  permissions: %s\n", perms)
-	if len(r.Requires) > 0 {
-		keys := make([]string, 0, len(r.Requires))
-		for k := range r.Requires {
+	if req, _ := v["requires"].(map[string]any); len(req) > 0 {
+		keys := make([]string, 0, len(req))
+		for k := range req {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
 		var rs []string
 		for _, k := range keys {
-			rs = append(rs, k+" "+r.Requires[k])
+			rs = append(rs, k+" "+str(req[k]))
 		}
 		fmt.Fprintf(w, "  requires: %s\n", strings.Join(rs, ", "))
 	}
-	for _, f := range r.Features {
-		fmt.Fprintf(w, "  feature %s: %s, for %s\n", f.ID, f.Label, strings.Join(f.HostTypes, " and "))
+	for _, f := range r.def.Features {
+		fmt.Fprintf(w, "  feature %s/%s: %s, for %s\n", id, f.ID, f.Label, strings.Join(f.HostTypes, " and "))
 		if len(f.Requires) > 0 {
 			fmt.Fprintf(w, "    after: %s\n", strings.Join(f.Requires, ", "))
 		}
 		if len(f.Packages) > 0 {
 			fmt.Fprintf(w, "    packages: %s\n", strings.Join(f.Packages, " "))
 		}
-		for _, a := range f.Config {
-			d := ""
-			if a.Default != nil {
-				d = fmt.Sprintf(" = %v", a.Default)
-			} else if a.Required {
-				d = " (required)"
+		if cfg := plugindef.ConfigType(f.Facet); cfg != nil {
+			for _, fd := range cfg.Fields {
+				if fd.Removed() {
+					continue
+				}
+				d := ""
+				if x, ok := plugindef.Annotation(fd.Annotations, "rookery.ui.default"); ok {
+					d = fmt.Sprintf(" = %v", x)
+				} else if !fd.Optional() && fd.Type.Kind != schema.RefOptional {
+					d = " (required)"
+				}
+				fmt.Fprintf(w, "    config %s: %s%s\n", fd.Name, typeText(fd.Type), d)
 			}
-			fmt.Fprintf(w, "    config %s: %s%s\n", a.Name, a.Kind, d)
 		}
-		if len(f.Actions) > 0 {
-			fmt.Fprintf(w, "    actions: %s\n", strings.Join(f.Actions, ", "))
+		var actions []string
+		for _, a := range f.Actions() {
+			actions = append(actions, a.Name)
 		}
-		if len(f.Offers) > 0 {
-			fmt.Fprintf(w, "    offers: %s\n", strings.Join(f.Offers, ", "))
+		if len(actions) > 0 {
+			fmt.Fprintf(w, "    actions: %s\n", strings.Join(actions, ", "))
+		}
+		var offers []string
+		for _, o := range f.Offers {
+			offers = append(offers, id+"/"+o.Type)
+		}
+		if len(offers) > 0 {
+			fmt.Fprintf(w, "    offers: %s\n", strings.Join(offers, ", "))
 		}
 	}
-	if len(r.Collections) > 0 {
-		fmt.Fprintf(w, "  collections: %s\n", strings.Join(r.Collections, ", "))
+	var cs, ws []string
+	for _, c := range r.def.Collections {
+		cs = append(cs, c.Name+" ("+c.Scope+")")
 	}
-	if len(r.Webhooks) > 0 {
-		fmt.Fprintf(w, "  webhooks: %s\n", strings.Join(r.Webhooks, ", "))
+	for _, x := range r.def.Webhooks {
+		ws = append(ws, x.Name+" → "+x.Job)
 	}
-	if r.Migrates {
+	if len(cs) > 0 {
+		fmt.Fprintf(w, "  collections: %s\n", strings.Join(cs, ", "))
+	}
+	if len(ws) > 0 {
+		fmt.Fprintf(w, "  webhooks: %s\n", strings.Join(ws, ", "))
+	}
+	if r.def.Migrates {
 		fmt.Fprintln(w, "  migrates the config of earlier versions")
 	}
-	if r.Digest != "" {
-		fmt.Fprintf(w, "  digest: %s\n", r.Digest)
+	if x := str(v["digest"]); x != "" {
+		fmt.Fprintf(w, "  digest: %s\n", x)
 	}
-	if r.Refused != "" {
-		fmt.Fprintf(w, "  refused: %s\n", r.Refused)
+	if x := str(v["refused"]); x != "" {
+		fmt.Fprintf(w, "  refused: %s\n", x)
 	}
 }
 
@@ -209,7 +211,6 @@ func runPluginCheck(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", pos[0], err)
 	}
-	r.Digest = hex.EncodeToString(plugindef.Digest(m.Raw, d.Encoded))
 	if *asJSON {
 		return printJSON(e.Stdout, r)
 	}
@@ -219,8 +220,8 @@ func runPluginCheck(ctx context.Context, e *Env, args []string) error {
 
 // review asks the server for the reviews of plugins of a source at a
 // commit ("" for its own), with each as AcceptedPlugin.
-func review(ctx context.Context, e *Env, source value.UUID, commit string, ids []string) ([]reviewJSON, []any, error) {
-	var out []reviewJSON
+func review(ctx context.Context, e *Env, source value.UUID, commit string, ids []string) ([]pluginReview, []any, error) {
+	var out []pluginReview
 	var accepted []any
 	err := pluginsCall(ctx, e, "review", "Plugins.review", func(t *sval.Types) (any, error) {
 		in := map[string]any{"source": source, "plugins": anys(ids)}
@@ -237,7 +238,7 @@ func review(ctx context.Context, e *Env, source value.UUID, commit string, ids [
 			}
 			out = append(out, r)
 			f, _ := t.Fields("PluginReview", x)
-			accepted = append(accepted, t.MustStruct("AcceptedPlugin", map[string]any{"plugin": r.Plugin, "digest": f["digest"]}))
+			accepted = append(accepted, t.MustStruct("AcceptedPlugin", map[string]any{"plugin": f["plugin"], "digest": f["digest"]}))
 		}
 		return nil
 	})
@@ -253,11 +254,11 @@ func anys(ss []string) []any {
 }
 
 // confirmReviews prints reviews and asks whether to go ahead, unless yes.
-func confirmReviews(e *Env, rs []reviewJSON, what string, yes bool) error {
+func confirmReviews(e *Env, rs []pluginReview, what string, yes bool) error {
 	refused := false
 	for _, r := range rs {
 		printReview(e.Stdout, r)
-		refused = refused || r.Refused != ""
+		refused = refused || str(r.v["refused"]) != ""
 	}
 	if refused {
 		return fmt.Errorf("refused: %s cannot go ahead, as the review says", what)

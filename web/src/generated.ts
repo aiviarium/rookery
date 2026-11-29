@@ -1516,8 +1516,8 @@ export namespace profiles {
   export interface FeatureUse {
     /** The feature, as plugin/feature. */
     feature: string
-    /** The values of its arguments. */
-    arguments: ValueMap
+    /** Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. */
+    config: ValueMap
   }
 
   /** A host's profile at one revision. */
@@ -1530,7 +1530,7 @@ export namespace profiles {
     type: HostType
     /** The plugin features, in the order they apply. */
     features: FeatureUse[]
-    /** The values of the role's settings, as the catalogue declares them. */
+    /** The role's settings: a value of the catalogue's role Settings, by field name. */
     settings: ValueMap
     /** When this revision was made. */
     updatedAt: Date
@@ -1544,7 +1544,7 @@ export namespace profiles {
     type: HostType
     /** The plugin features. */
     features: FeatureUse[]
-    /** The role's settings. */
+    /** The role's settings, by field name. */
     settings: ValueMap
   }
 
@@ -1614,22 +1614,22 @@ export namespace profiles {
     label: string
     /** What it installs. */
     description?: string
-    /** What it takes. */
-    arguments: Argument[]
     /** The host types it applies to. */
     types: HostType[]
     /** Features it needs before it. */
     requires: string[]
     /** Provisioner types it offers once applied on a node. */
     offers: string[]
+    /** Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations. */
+    facet: Uint8Array
   }
 
   /** What a profile can hold. */
   export interface Catalogue {
     /** The host types. */
     types: TypeInfo[]
-    /** The role's settings. */
-    settings: Argument[]
+    /** The role's own settings: a Sparrow facet document whose struct Settings has a field for each, with rookery.ui.* annotations, and rookery.hostTypes on one only some host types take. */
+    role: Uint8Array
     /** The features of the installed plugins. */
     features: FeatureInfo[]
   }
@@ -5161,7 +5161,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.profiles": {
     name: "rookery.profiles",
     version: "1.0.0",
-    hash: "011247ab1a727727303f45ade5f2a7437fb6a06cdbdaf085bccb8ff6212d4d454e",
+    hash: "01b88ac7810da69ac029a23b416b151bff83d7dfe1d2c7fc06dfd1f0891b1c7323",
     methods: {
       "Profiles.get": { kind: "unary", level: "use", idempotent: true },
       "Profiles.getRevision": { kind: "unary", level: "use", idempotent: true },

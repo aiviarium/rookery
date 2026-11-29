@@ -1,10 +1,16 @@
 package provision
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/aiviarium/sparrow/go/schema"
+
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 )
 
 // Profile is what an apply makes of a host: rookery.profiles@1
@@ -15,10 +21,11 @@ type Profile struct {
 	Settings map[string]any `json:"settings"`
 }
 
-// FeatureUse is a plugin feature a profile applies, with its arguments.
+// FeatureUse is a plugin feature a profile applies, with its config: a
+// value of the feature's Config, by field name.
 type FeatureUse struct {
-	Feature   string         `json:"feature"`
-	Arguments map[string]any `json:"arguments,omitempty"`
+	Feature string         `json:"feature"`
+	Config  map[string]any `json:"config,omitempty"`
 }
 
 // FeatureIDs are the profile's features, in order.
@@ -59,18 +66,22 @@ func Check(p Profile, c Catalogue) []Problem {
 	if p.Type == TypeManaged && len(p.Features) > 0 {
 		out = append(out, problem("invalid", "a managed host has no features: nothing is applied to it; make it a node or a workstation", "features"))
 	}
-	for name, v := range p.Settings {
-		a, ok := setting(name)
-		if !ok {
-			out = append(out, problem("unknown", "the role has no setting "+name, "settings", name))
+	st := roleSettings()
+	for name := range p.Settings {
+		fd := field(st, name)
+		if fd == nil {
 			continue
 		}
-		if len(a.For) > 0 && p.Type != "" && !contains(a.For, p.Type) {
-			out = append(out, problem("invalid", fmt.Sprintf("%s is a setting of %s hosts", name, strings.Join(a.For, " and ")), "settings", name))
-			continue
+		if ts, ok := plugindef.Annotation(fd.Annotations, "rookery.hostTypes"); ok && p.Type != "" && !containsAny(ts, p.Type) {
+			out = append(out, problem("invalid", fmt.Sprintf("%s is a setting of %s hosts", name, joinAny(ts)), "settings", name))
 		}
-		if msg := checkValue(a, v); msg != "" {
-			out = append(out, problem("invalid", msg, "settings", name))
+	}
+	if len(out) == 0 {
+		out = append(out, checkConfig(RoleFacet(), st, "the role", p.Settings, []string{"settings"})...)
+	}
+	for _, name := range []string{"agent", "operator"} {
+		if v, ok := p.Settings[name].(string); ok && !account.MatchString(v) {
+			out = append(out, problem("invalid", name+" is an account name: lowercase letters, digits, _ and -", "settings", name))
 		}
 	}
 	seen := map[string]int{}
@@ -98,85 +109,94 @@ func Check(p Profile, c Catalogue) []Problem {
 				out = append(out, problem("requires", fmt.Sprintf("%s needs %s listed before it", u.Feature, r), append(at, "feature")...))
 			}
 		}
-		for name, v := range u.Arguments {
-			a, ok := argument(f.Arguments, name)
-			if !ok {
-				out = append(out, problem("unknown", u.Feature+" takes no argument "+name, append(at, "arguments", name)...))
-				continue
-			}
-			if msg := checkValue(a, v); msg != "" {
-				out = append(out, problem("invalid", msg, append(at, "arguments", name)...))
-			}
-		}
-		for _, a := range f.Arguments {
-			if _, given := u.Arguments[a.Name]; a.Required && !given && a.Default == nil {
-				out = append(out, problem("required", u.Feature+" needs "+a.Name, append(at, "arguments", a.Name)...))
-			}
-		}
+		out = append(out, checkConfig(f.Facet, plugindef.ConfigType(f.Facet), u.Feature, u.Config, append(at, "config"))...)
 	}
 	return out
 }
 
-func argument(as []Argument, name string) (Argument, bool) {
-	for _, a := range as {
-		if a.Name == name {
-			return a, true
-		}
-	}
-	return Argument{}, false
-}
-
 var account = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
-// checkValue says what is wrong with a value of an argument.
-func checkValue(a Argument, v any) string {
-	if v == nil {
-		return ""
+// checkConfig says what is wrong with values, by field name, of the
+// struct st of the facet document f: a field it does not have, one it
+// needs that has neither a value nor a default, a value Sparrow's
+// encoding of the type refuses, or one not among the field's
+// rookery.ui.choices.
+func checkConfig(f *schema.Facet, st *schema.TypeDef, what string, v map[string]any, at []string) []Problem {
+	var out []Problem
+	path := func(p ...string) []string { return append(append([]string(nil), at...), p...) }
+	names := make([]string, 0, len(v))
+	for k := range v {
+		names = append(names, k)
 	}
-	switch a.Kind {
-	case "boolean":
-		if _, ok := v.(bool); !ok {
-			return a.Name + " is true or false"
+	sort.Strings(names)
+	for _, k := range names {
+		if field(st, k) == nil {
+			out = append(out, problem("unknown", what+" takes no "+k, path(k)...))
 		}
-	case "number":
-		switch v.(type) {
-		case int64, float64, int, uint64:
-		default:
-			return a.Name + " is a number"
+	}
+	full := map[string]any{}
+	for _, fd := range st.Fields {
+		if fd.Removed() {
+			continue
 		}
-	case "list":
-		l, ok := v.([]any)
-		if !ok {
-			return a.Name + " is a list of text"
+		x, ok := v[fd.Name]
+		if !ok || x == nil {
+			x, ok = plugindef.Annotation(fd.Annotations, "rookery.ui.default")
 		}
-		for _, e := range l {
-			if s, ok := e.(string); !ok || s == "" {
-				return a.Name + " is a list of text"
+		if !ok || x == nil {
+			if !fd.Optional() && fd.Type.Kind != schema.RefOptional {
+				out = append(out, problem("required", what+" needs "+fd.Name, path(fd.Name)...))
 			}
+			continue
 		}
-	case "choice":
-		for _, c := range a.Choices {
-			if c == v {
-				return ""
-			}
-		}
-		return fmt.Sprintf("%s is one of %v", a.Name, a.Choices)
-	default:
-		if _, ok := v.(string); !ok {
-			return a.Name + " is text"
-		}
+		full[fd.Name] = x
 	}
-	if (a.Name == "agent" || a.Name == "operator") && !account.MatchString(v.(string)) {
-		return a.Name + " is an account name: lowercase letters, digits, _ and -"
+	if len(out) > 0 {
+		return out
 	}
-	return ""
+	if err := plugindef.CheckStruct(f, st.Name, full); err != nil {
+		var ve *plugindef.ValueError
+		if errors.As(err, &ve) {
+			return []Problem{problem("invalid", err.Error(), path(ve.Path...)...)}
+		}
+		return []Problem{problem("invalid", err.Error(), at...)}
+	}
+	for _, fd := range st.Fields {
+		cs, ok := plugindef.Annotation(fd.Annotations, "rookery.ui.choices")
+		x, given := full[fd.Name].(string)
+		if !ok || !given || containsAny(cs, x) {
+			continue
+		}
+		out = append(out, problem("invalid", fmt.Sprintf("%s is one of %s", fd.Name, joinAny(cs)), path(fd.Name)...))
+	}
+	return out
 }
 
-func contains(l []string, s string) bool {
-	for _, x := range l {
+// field is a struct's field by name, or nil.
+func field(st *schema.TypeDef, name string) *schema.Field {
+	for i := range st.Fields {
+		if st.Fields[i].Name == name && !st.Fields[i].Removed() {
+			return &st.Fields[i]
+		}
+	}
+	return nil
+}
+
+func containsAny(l any, s string) bool {
+	xs, _ := l.([]any)
+	for _, x := range xs {
 		if x == s {
 			return true
 		}
 	}
 	return false
+}
+
+func joinAny(l any) string {
+	xs, _ := l.([]any)
+	ss := make([]string, len(xs))
+	for i, x := range xs {
+		ss[i] = fmt.Sprint(x)
+	}
+	return strings.Join(ss, ", ")
 }

@@ -58,7 +58,10 @@ func TestPluginCommands(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "plugins.read") {
 		t.Fatalf("plugin source add: %d %q %s", code, out, errOut)
 	}
-	var srcs []sourceJSON
+	var srcs []struct {
+		ID      string
+		Plugins []string
+	}
 	eventually(t, "the source is read", func() bool {
 		_, out, _ := run(t, e, "plugin", "source", "list", "--json")
 		return json.Unmarshal([]byte(out), &srcs) == nil && len(srcs) == 2 && len(srcs[1].Plugins) == 1 && srcs[1].Plugins[0] == "shelf"

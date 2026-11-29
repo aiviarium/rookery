@@ -34,7 +34,7 @@ func TestStore(t *testing.T) {
 	if err != nil || cur.Revision != 0 || cur.Profile.Type != "node" {
 		t.Fatalf("before any profile: %+v %v", cur, err)
 	}
-	one := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine", Arguments: map[string]any{"sysbox": true}}}}
+	one := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{"sysbox": true}}}}
 	if r, err := s.Put(ctx, h, 0, one, "user:ada"); err != nil || r.Revision != 1 {
 		t.Fatalf("put 1: %+v %v", r, err)
 	}
@@ -49,7 +49,7 @@ func TestStore(t *testing.T) {
 		t.Fatalf("history: %+v %v", hist, err)
 	}
 	r1, err := s.Revision(ctx, h, 1)
-	if err != nil || r1.Profile.Features[0].Arguments["sysbox"] != true {
+	if err != nil || r1.Profile.Features[0].Config["sysbox"] != true {
 		t.Fatalf("revision 1: %+v %v", r1, err)
 	}
 	if _, err := s.Revision(ctx, h, 9); !errors.Is(err, api.ErrNotFound) {

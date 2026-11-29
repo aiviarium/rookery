@@ -146,14 +146,14 @@ func enrolHosts(t *testing.T, ready <-chan error, bin, key string) {
 		t.Log("\n" + errOut + out)
 	})
 	timed(t, "rookery host join (in the host's shell)", func() {
-		var inv struct{ Token string }
-		if err := json.Unmarshal([]byte(rkMust(t, ctx, "host", "invite", join.name, "--json")), &inv); err != nil || inv.Token == "" {
+		var inv struct{ Invite struct{ Token string } }
+		if err := json.Unmarshal([]byte(rkMust(t, ctx, "host", "invite", join.name, "--json")), &inv); err != nil || inv.Invite.Token == "" {
 			t.Fatalf("host invite: %v", err)
 		}
 		if _, err := run(t, time.Minute, nil, "incus", "file", "push", "--mode", "0755", bin, join.name+"/usr/local/bin/rookery"); err != nil {
 			t.Fatal(err)
 		}
-		o, err := run(t, 2*time.Minute, []byte(inv.Token+"\n"), "incus", "exec", join.name, "--", "/usr/local/bin/rookery", "host", "join", "-", "--agent", "agent", "--name", join.name)
+		o, err := run(t, 2*time.Minute, []byte(inv.Invite.Token+"\n"), "incus", "exec", join.name, "--", "/usr/local/bin/rookery", "host", "join", "-", "--agent", "agent", "--name", join.name)
 		if err != nil {
 			t.Fatalf("host join: %v\n%s", err, o)
 		}

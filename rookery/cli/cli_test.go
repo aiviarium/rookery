@@ -58,7 +58,7 @@ func TestHostList(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	var hosts []hostJSON
+	var hosts []struct{ ID, Level string }
 	if err := json.Unmarshal([]byte(out), &hosts); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

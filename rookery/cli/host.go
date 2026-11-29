@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -65,20 +64,6 @@ func facetTypes(n *node.Node, name string, local bool) (*sval.Types, error) {
 	return sval.New(f), nil
 }
 
-// hostJSON is a host in --json output.
-type hostJSON struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Facet      string            `json:"facet"`
-	Type       string            `json:"type"`
-	State      string            `json:"state"`
-	Labels     map[string]string `json:"labels"`
-	Address    string            `json:"address,omitempty"`
-	CreatedAt  time.Time         `json:"createdAt"`
-	LastSeenAt *time.Time        `json:"lastSeenAt,omitempty"`
-	Level      string            `json:"level"`
-}
-
 func runHostList(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "host list")
 	asJSON := fs.Bool("json", false, "print JSON")
@@ -97,9 +82,7 @@ func runHostList(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	if *asJSON {
-		enc := json.NewEncoder(e.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(hosts)
+		return printJSON(e.Stdout, hosts)
 	}
 	if len(hosts) == 0 {
 		fmt.Fprintln(e.Stdout, "No hosts yet.")
@@ -109,15 +92,16 @@ func runHostList(ctx context.Context, e *Env, args []string) error {
 	fmt.Fprintln(tw, "NAME\tTYPE\tSTATE\tLAST SEEN\tLABELS")
 	for _, h := range hosts {
 		seen := "-"
-		if h.LastSeenAt != nil {
-			seen = h.LastSeenAt.Local().Format("2006-01-02 15:04")
+		if at, ok := h["lastSeenAt"].(time.Time); ok {
+			seen = at.Local().Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", h.Name, h.Type, h.State, seen, labels(h.Labels))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", h["name"], h["type"], h["state"], seen, labels(h["labels"]))
 	}
 	return tw.Flush()
 }
 
-func labels(m map[string]string) string {
+func labels(v any) string {
+	m := sval.StringMap(v)
 	if len(m) == 0 {
 		return "-"
 	}
@@ -133,13 +117,14 @@ func labels(m map[string]string) string {
 	return strings.Join(out, ",")
 }
 
-// listHosts pages through rookery.hosts Hosts.list.
-func listHosts(ctx context.Context, n *node.Node, text string, local bool) ([]hostJSON, error) {
+// listHosts pages through rookery.hosts Hosts.list, each host by field
+// names.
+func listHosts(ctx context.Context, n *node.Node, text string, local bool) ([]map[string]any, error) {
 	t, err := facetTypes(n, "rookery.hosts", local)
 	if err != nil {
 		return nil, err
 	}
-	out := []hostJSON{}
+	out := []map[string]any{}
 	var after []byte
 	for {
 		q := map[string]any{"types": []any{}, "states": []any{}, "labels": map[string]any{}}
@@ -163,36 +148,13 @@ func listHosts(ctx context.Context, n *node.Node, text string, local bool) ([]ho
 		if err != nil {
 			return nil, err
 		}
-		for _, h := range sval.List(page, "hosts") {
-			f, err := t.Fields("HostInfo", h)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, hostFrom(t, f))
-		}
+		out = append(out, plainList(t, "HostInfo", page["hosts"])...)
 		next, _ := page["next"].([]byte)
 		if len(next) == 0 {
 			return out, nil
 		}
 		after = next
 	}
-}
-
-func hostFrom(t *sval.Types, f map[string]any) hostJSON {
-	h := hostJSON{Name: sval.String(f, "name"), Facet: sval.String(f, "facet"), Type: t.EnumName(f["type"]),
-		State: t.EnumName(f["state"]), Labels: sval.StringMap(f["labels"]), Address: sval.String(f, "address"), Level: t.EnumName(f["level"])}
-	if id, ok := f["id"].(value.UUID); ok {
-		h.ID = hex.EncodeToString(id[:])
-	}
-	h.CreatedAt = timeOf(f["createdAt"])
-	if v, ok := f["lastSeenAt"]; ok && v != nil {
-		at := timeOf(v)
-		h.LastSeenAt = &at
-	}
-	if h.State == "" {
-		h.State = "offline" // readers treat unknown states as offline
-	}
-	return h
 }
 
 func timeOf(v any) time.Time {

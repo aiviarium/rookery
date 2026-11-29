@@ -17,6 +17,21 @@ import (
 
 // parseKV reads NAME=VALUE words as a value of the struct st of facet f.
 func parseKV(f *schema.Facet, st *schema.TypeDef, words []string) (value.Struct, error) {
+	plain, err := parseFields(f, st, words)
+	if err != nil {
+		return nil, err
+	}
+	s, err := sval.StructFromPlain(f, st, plain, "")
+	if err != nil {
+		return nil, usageError{err}
+	}
+	return s, nil
+}
+
+// parseFields reads NAME=VALUE words as the fields they name of the
+// struct st, each as its field's type, by field name: a profile's config
+// or settings, which leave the other fields to their defaults.
+func parseFields(f *schema.Facet, st *schema.TypeDef, words []string) (map[string]any, error) {
 	plain := map[string]any{}
 	for _, w := range words {
 		k, v, ok := strings.Cut(w, "=")
@@ -33,11 +48,7 @@ func parseKV(f *schema.Facet, st *schema.TypeDef, words []string) (value.Struct,
 		}
 		plain[k] = sval.ToPlain(f, fd.Type, x)
 	}
-	s, err := sval.StructFromPlain(f, st, plain, "")
-	if err != nil {
-		return nil, usageError{err}
-	}
-	return s, nil
+	return plain, nil
 }
 
 // parseKVPlain is parseKV with the value by field name, as a ValueMap

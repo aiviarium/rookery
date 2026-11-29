@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
-	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
@@ -68,15 +67,7 @@ func (c *provConn) provisioners(ctx context.Context) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []map[string]any{}
-	t := schema.List(schema.Named(sval.TypeOf(c.pt.Facet(), "ProvisionerInfo").ID))
-	l, _ := sval.ToPlain(c.pt.Facet(), t, res).([]any)
-	for _, x := range l {
-		if m, ok := x.(map[string]any); ok {
-			out = append(out, m)
-		}
-	}
-	return out, nil
+	return plainList(c.pt, "ProvisionerInfo", res), nil
 }
 
 // provisioner finds one by its facet, or by its type when one node
@@ -212,7 +203,6 @@ func words(fs *flag.FlagSet, args []string, min int, usage string) ([]string, er
 // machines are the machines the caller may view, by field name.
 func (c *provConn) machines(ctx context.Context) ([]map[string]any, error) {
 	out := []map[string]any{}
-	mt := sval.TypeOf(c.mt.Facet(), "Machine")
 	var after []byte
 	for {
 		q := map[string]any{"limit": uint64(500)}
@@ -224,11 +214,7 @@ func (c *provConn) machines(ctx context.Context) ([]map[string]any, error) {
 			return nil, err
 		}
 		page, _ := c.mt.Fields("MachinePage", res)
-		for _, x := range sval.List(page, "machines") {
-			if m, ok := sval.ToPlain(c.mt.Facet(), schema.Named(mt.ID), x).(map[string]any); ok {
-				out = append(out, m)
-			}
-		}
+		out = append(out, plainList(c.mt, "Machine", page["machines"])...)
 		next, _ := page["next"].([]byte)
 		if len(next) == 0 {
 			break
@@ -548,7 +534,7 @@ func runMachineSeed(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	ud, err := seed.UserData(seed.Options{BinaryURL: *binURL, SHA256: *sum, Invite: inv.Token, Name: pos[0], Agent: *agent})
+	ud, err := seed.UserData(seed.Options{BinaryURL: *binURL, SHA256: *sum, Invite: inv.token(), Name: pos[0], Agent: *agent})
 	if err != nil {
 		return err
 	}
@@ -559,7 +545,8 @@ func runMachineSeed(ctx context.Context, e *Env, args []string) error {
 	if err := os.WriteFile(*out, []byte(ud), 0o600); err != nil {
 		return err
 	}
+	at, _ := inv.invite()["expiresAt"].(time.Time)
 	fmt.Fprintf(e.Stdout, "Wrote the seed of %s to %s. It holds a one-time invite until %s: give it to the machine as its user-data.\n",
-		pos[0], *out, inv.ExpiresAt.Local().Format("2006-01-02 15:04"))
+		pos[0], *out, at.Local().Format("2006-01-02 15:04"))
 	return nil
 }

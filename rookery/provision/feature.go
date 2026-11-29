@@ -57,9 +57,9 @@ func configRef(f *schema.Facet) (schema.TypeRef, *schema.TypeDef, error) {
 	return schema.Named(td.ID), td, nil
 }
 
-// EncodeConfig encodes a profile's arguments of a feature as a value of
+// EncodeConfig encodes a profile's config of a feature as a value of
 // its Config, with the defaults of the fields it leaves out.
-func EncodeConfig(f plugindef.Feature, args map[string]any) ([]byte, error) {
+func EncodeConfig(f plugindef.Feature, config map[string]any) ([]byte, error) {
 	ref, td, err := configRef(f.Facet)
 	if err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func EncodeConfig(f plugindef.Feature, args map[string]any) ([]byte, error) {
 		if fd.Removed() {
 			continue
 		}
-		x, ok := args[fd.Name]
+		x, ok := config[fd.Name]
 		if !ok || x == nil {
 			x, ok = plugindef.Annotation(fd.Annotations, "rookery.ui.default")
 		}

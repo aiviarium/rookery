@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
@@ -80,21 +81,31 @@ func sourceArg(s string) (value.UUID, error) {
 	return u, nil
 }
 
+// plainOf is v, a value of the type typ of t's facet, by field names:
+// what --json prints of it. Enums are their value names, UUIDs hex,
+// times RFC 3339.
+func plainOf(t *sval.Types, typ string, v any) map[string]any {
+	m, _ := sval.ToPlain(t.Facet(), schema.Named(sval.TypeOf(t.Facet(), typ).ID), v).(map[string]any)
+	if m == nil {
+		m = map[string]any{}
+	}
+	return m
+}
+
+// plainList is a list of values of the type typ, each by field names.
+func plainList(t *sval.Types, typ string, v any) []map[string]any {
+	l, _ := v.([]any)
+	out := make([]map[string]any, 0, len(l))
+	for _, x := range l {
+		out = append(out, plainOf(t, typ, x))
+	}
+	return out
+}
+
 func printJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
-}
-
-type sourceJSON struct {
-	ID       string   `json:"id"`
-	Kind     string   `json:"kind"`
-	Location string   `json:"location"`
-	Ref      string   `json:"ref,omitempty"`
-	Commit   string   `json:"commit"`
-	Latest   string   `json:"latest,omitempty"`
-	Plugins  []string `json:"plugins"`
-	Problem  string   `json:"problem,omitempty"`
 }
 
 func runPluginSourceList(ctx context.Context, e *Env, args []string) error {
@@ -104,35 +115,21 @@ func runPluginSourceList(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	return pluginsCall(ctx, e, "list the plugin sources", "Sources.list", nil, func(_ *node.Node, t *sval.Types, res any) error {
-		out := []sourceJSON{}
-		l, _ := res.([]any)
-		for _, x := range l {
-			f, _ := t.Fields("PluginSource", x)
-			id, _ := f["id"].(value.UUID)
-			s := sourceJSON{ID: hex.EncodeToString(id[:]), Kind: t.EnumName(f["kind"]), Location: sval.String(f, "location"),
-				Ref: sval.String(f, "ref"), Commit: sval.String(f, "commit"), Latest: sval.String(f, "latest"), Plugins: []string{}}
-			for _, p := range sval.List(f, "plugins") {
-				s.Plugins = append(s.Plugins, fmt.Sprint(p))
-			}
-			if pf, err := t.Fields("Failure", f["problem"]); err == nil {
-				s.Problem = sval.String(pf, "message")
-			}
-			out = append(out, s)
-		}
+		out := plainList(t, "PluginSource", res)
 		if *asJSON {
 			return printJSON(e.Stdout, out)
 		}
 		tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ID\tKIND\tLOCATION\tCOMMIT\tPLUGINS")
 		for _, s := range out {
-			c := short(s.Commit)
-			if s.Latest != "" {
-				c += " (newer: " + short(s.Latest) + ")"
+			c := short(str(s["commit"]))
+			if l := str(s["latest"]); l != "" {
+				c += " (newer: " + short(l) + ")"
 			}
-			if s.Problem != "" {
-				c += " (" + s.Problem + ")"
+			if p := problemOf(s); p != "" {
+				c += " (" + p + ")"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.ID, s.Kind, s.Location, c, strings.Join(s.Plugins, ", "))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s["id"], s["kind"], s["location"], c, strings.Join(strs(anyList(s["plugins"])), ", "))
 		}
 		return tw.Flush()
 	})
@@ -213,15 +210,15 @@ func runPluginSourceAccept(ctx context.Context, e *Env, args []string) error {
 	if err := pluginsCall(ctx, e, "list the plugins", "Plugins.list", nil, func(_ *node.Node, t *sval.Types, res any) error {
 		l, _ := res.([]any)
 		for _, x := range l {
-			if p := pluginOut(t, x); p.Source == hex.EncodeToString(id[:]) {
-				from = append(from, p.ID)
+			if p := plainOf(t, "PluginInfo", x); p["source"] == hex.EncodeToString(id[:]) {
+				from = append(from, str(p["id"]))
 			}
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	var rs []reviewJSON
+	var rs []pluginReview
 	var accepted []any
 	for _, p := range from {
 		r, a, err := review(ctx, e, id, pos[1], []string{p})
@@ -259,18 +256,6 @@ func runPluginSourceRemove(ctx context.Context, e *Env, args []string) error {
 		})
 }
 
-type pluginJSON struct {
-	ID          string   `json:"id"`
-	Version     string   `json:"version"`
-	Source      string   `json:"source"`
-	Commit      string   `json:"commit"`
-	State       string   `json:"state"`
-	Problem     string   `json:"problem,omitempty"`
-	Permissions []string `json:"permissions"`
-	Features    []string `json:"features"`
-	Facets      []string `json:"facets"`
-}
-
 func strs(l []any) []string {
 	out := []string{}
 	for _, x := range l {
@@ -279,21 +264,33 @@ func strs(l []any) []string {
 	return out
 }
 
-func pluginOut(t *sval.Types, v any) pluginJSON {
+// str is a plain value as text; "" for none.
+func str(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+func anyList(v any) []any { l, _ := v.([]any); return l }
+
+// problemOf is the message of a plain value's problem, a Failure or a
+// Precondition.
+func problemOf(m map[string]any) string {
+	p, _ := m["problem"].(map[string]any)
+	return str(p["message"])
+}
+
+// pluginFeatures are an installed plugin's features, as plugin/feature.
+func pluginFeatures(t *sval.Types, v any) []string {
 	f, _ := t.Fields("PluginInfo", v)
-	src, _ := f["source"].(value.UUID)
-	p := pluginJSON{ID: sval.String(f, "id"), Version: sval.String(f, "version"), Source: hex.EncodeToString(src[:]),
-		Commit: sval.String(f, "commit"), State: t.EnumName(f["state"]), Permissions: strs(sval.List(f, "permissions")),
-		Features: []string{}, Facets: strs(sval.List(f, "facets"))}
+	out := []string{}
 	if d, err := plugindef.DefinitionOf(f["definition"]); err == nil {
 		for _, x := range d.Features {
-			p.Features = append(p.Features, p.ID+"/"+x.ID)
+			out = append(out, sval.String(f, "id")+"/"+x.ID)
 		}
 	}
-	if pf, err := t.Fields("Failure", f["problem"]); err == nil {
-		p.Problem = sval.String(pf, "message")
-	}
-	return p
+	return out
 }
 
 func runPluginList(ctx context.Context, e *Env, args []string) error {
@@ -303,22 +300,18 @@ func runPluginList(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	return pluginsCall(ctx, e, "list the plugins", "Plugins.list", nil, func(_ *node.Node, t *sval.Types, res any) error {
-		out := []pluginJSON{}
-		l, _ := res.([]any)
-		for _, x := range l {
-			out = append(out, pluginOut(t, x))
-		}
 		if *asJSON {
-			return printJSON(e.Stdout, out)
+			return printJSON(e.Stdout, plainList(t, "PluginInfo", res))
 		}
 		tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "PLUGIN\tVERSION\tSTATE\tCOMMIT\tFEATURES")
-		for _, p := range out {
-			st := p.State
-			if p.Problem != "" {
-				st += ": " + p.Problem
+		for _, x := range anyList(res) {
+			p := plainOf(t, "PluginInfo", x)
+			st := str(p["state"])
+			if pr := problemOf(p); pr != "" {
+				st += ": " + pr
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", p.ID, p.Version, st, short(p.Commit), strings.Join(p.Features, ", "))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", p["id"], p["version"], st, short(str(p["commit"])), strings.Join(pluginFeatures(t, x), ", "))
 		}
 		return tw.Flush()
 	})
@@ -370,8 +363,8 @@ func pluginEnable(on bool) func(ctx context.Context, e *Env, args []string) erro
 		return pluginsCall(ctx, e, name+" "+pos[0], "Plugins.setEnabled", func(t *sval.Types) (any, error) {
 			return t.MustStruct("SetEnabled", map[string]any{"plugin": pos[0], "enabled": on}), nil
 		}, func(_ *node.Node, t *sval.Types, res any) error {
-			p := pluginOut(t, res)
-			fmt.Fprintf(e.Stdout, "%s: %s\n", p.ID, p.State)
+			p := plainOf(t, "PluginInfo", res)
+			fmt.Fprintf(e.Stdout, "%s: %s\n", p["id"], p["state"])
 			return nil
 		})
 	}

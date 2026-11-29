@@ -242,7 +242,7 @@ func (f *pluginsFacet) upgrade(ctx context.Context, ev *evaluated, from string) 
 			if plugin != p.ID {
 				continue
 			}
-			args := u.Arguments
+			args := u.Config
 			if args == nil {
 				args = map[string]any{}
 			}
@@ -251,7 +251,7 @@ func (f *pluginsFacet) upgrade(ctx context.Context, ev *evaluated, from string) 
 				refused = append(refused, fmt.Sprintf("%s: %v", h.Name, err))
 				return nil
 			}
-			np.Features[i] = provision.FeatureUse{Feature: u.Feature, Arguments: got}
+			np.Features[i] = provision.FeatureUse{Feature: u.Feature, Config: got}
 		}
 		if probs := ofPlugin(np, provision.Check(np, cat), p.ID); len(probs) > 0 {
 			refused = append(refused, fmt.Sprintf("%s: after migrate, %s", h.Name, probs[0].Message))

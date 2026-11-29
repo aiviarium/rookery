@@ -408,13 +408,13 @@ func TestMachines(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	timed(t, "join the node", func() {
-		var inv struct{ Token string }
+		var inv struct{ Invite struct{ Token string } }
 		out := rkMust(t, ctx, "host", "invite", box.name, "--type", "node", "--json")
-		if err := json.Unmarshal([]byte(out), &inv); err != nil || inv.Token == "" {
+		if err := json.Unmarshal([]byte(out), &inv); err != nil || inv.Invite.Token == "" {
 			t.Fatalf("host invite: %v %s", err, out)
 		}
 		incus(t, "file", "push", "--mode", "0755", bin, box.name+"/usr/local/bin/rookery")
-		if o, err := run(t, 2*time.Minute, []byte(inv.Token+"\n"), "incus", "exec", box.name, "--", "/usr/local/bin/rookery", "host", "join", "-",
+		if o, err := run(t, 2*time.Minute, []byte(inv.Invite.Token+"\n"), "incus", "exec", box.name, "--", "/usr/local/bin/rookery", "host", "join", "-",
 			"--agent", "agent", "--name", box.name); err != nil {
 			t.Fatalf("host join: %v\n%s", err, o)
 		}

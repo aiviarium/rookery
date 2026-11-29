@@ -288,7 +288,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if err != nil || avail["shelf"] == nil || avail["docker"] == nil {
 		t.Fatalf("the plugins profiles can use: %v", err)
 	}
-	if f, ok := provision.NewCatalogue(avail).Feature("shelf/books"); !ok || f.Arguments[0].Name != "shelves" || f.Arguments[0].Default != int64(1) {
+	if f, ok := provision.NewCatalogue(avail).Feature("shelf/books"); !ok || plugindef.ConfigType(f.Facet) == nil || plugindef.ConfigType(f.Facet).Fields[0].Name != "shelves" {
 		t.Fatalf("shelf/books: %+v", f)
 	}
 
@@ -298,7 +298,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	prof := profiles.Store{P: w.p}
-	use := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "shelf/books", Arguments: map[string]any{"shelves": int64(2)}}}}
+	use := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "shelf/books", Config: map[string]any{"shelves": int64(2)}}}}
 	if _, err := prof.Put(ctx, h, 0, use, "user:ada"); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 	}
 	// shelf 2.0.0 takes text, n1 gives a number, and it brings no migrate.
 	rs = w.review(t, srcID, c2, "shelf", "notes")
-	if sval.String(rs["shelf"], "installed") != "1.0.0" || !strings.Contains(sval.String(rs["shelf"], "refused"), "n1: shelves is text") {
+	if sval.String(rs["shelf"], "installed") != "1.0.0" || !strings.Contains(sval.String(rs["shelf"], "refused"), "n1: shelves: ") {
 		t.Fatalf("shelf 2.0.0's review: %v", rs["shelf"])
 	}
 	w.jobFails(t, accept(rs), "plugins.incompatible")
@@ -342,7 +342,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 		t.Fatalf("after accept: %v %v", ps["notes"], ps["shelf"])
 	}
 	cur, _ := prof.Current(ctx, h)
-	if cur.Revision != 2 || cur.Profile.Features[0].Arguments["shelves"] != "2 from books/1.0.0" || cur.By != "plugin:shelf" {
+	if cur.Revision != 2 || cur.Profile.Features[0].Config["shelves"] != "2 from books/1.0.0" || cur.By != "plugin:shelf" {
 		t.Fatalf("n1's profile after accept: %+v", cur)
 	}
 

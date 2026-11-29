@@ -115,7 +115,7 @@ func TestApply(t *testing.T) {
 	fake := &fakeansible.Ansible{}
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = fake; o.Provisioners = engines(t) })
 	node := provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "docker/engine"},
-		{Feature: "incus/server", Arguments: map[string]any{"virtual_machines": false}}}}
+		{Feature: "incus/server", Config: map[string]any{"virtual_machines": false}}}}
 	b := bundle(t, node, 3)
 
 	// A damaged bundle is refused before anything runs.
@@ -208,7 +208,7 @@ func TestApply(t *testing.T) {
 		h.e.Eventually("ada no longer sees "+f, func() bool { return !testenv.Sees(h.ada, f) })
 	}
 	h.e.Eventually("ada sees demo/thing", func() bool { return testenv.Sees(h.ada, hostd.FeatureFacet(h.name, "demo/thing")) })
-	b3 := bundle(t, provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "demo/thing", Arguments: map[string]any{"fail": true}}}}, 5)
+	b3 := bundle(t, provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{"fail": true}}}}, 5)
 	res, err = h.applyBundle(t, b3, b3.Data, 5, false)
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +267,7 @@ func TestFeatureActions(t *testing.T) {
 	}
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{}; o.Scripts = scripts })
 	b := bundle(t, provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "demo/thing",
-		Arguments: map[string]any{"token": "s3cret"}}}}, 2)
+		Config: map[string]any{"token": "s3cret"}}}}, 2)
 	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
 		t.Fatalf("apply: %v %v", res, err)
 	}
