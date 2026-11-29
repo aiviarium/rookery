@@ -13,7 +13,6 @@ import (
 	"github.com/slackhq/nebula/cert"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
@@ -30,11 +29,10 @@ type Component struct {
 
 // ServerStatus is what `rookery server status` shows.
 type ServerStatus struct {
-	Installed  bool                 `json:"installed"`
-	Components []Component          `json:"components"`
-	Hub        *hubserver.Config    `json:"-"`
-	Endpoints  *hubserver.Endpoints `json:"endpoints,omitempty"`
-	Serve      *localsock.Status    `json:"serve,omitempty"`
+	Installed  bool              `json:"installed"`
+	Components []Component       `json:"components"`
+	Endpoints  *config.Endpoints `json:"endpoints,omitempty"`
+	Serve      *localsock.Status `json:"serve,omitempty"`
 }
 
 // Healthy reports whether every component is fine.
@@ -56,12 +54,13 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	i := &Installer{sys: sys}
 	s := &ServerStatus{}
 	add := func(c Component) { s.Components = append(s.Components, c) }
-	hc, err := hubserver.LoadConfig(config.HubFile)
+	sc, err := config.ReadServer(config.ServerFile)
 	if err != nil {
 		add(Component{Name: "config", State: "missing", Detail: err.Error(), Fix: "run sudo rookery server install"})
 		return s
 	}
-	s.Installed, s.Hub = true, hc
+	s.Installed = true
+	oidc := sc.Hub.OIDC
 	units := []string{HubUnit, ServeUnit}
 	_, meshErr := os.Stat(meshProfile)
 	if meshErr == nil {
@@ -76,7 +75,7 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		add(c)
 	}
 	containers := []string{PostgresName}
-	if hc.OIDC != nil && hc.OIDC.CAFile == config.CAFile {
+	if oidc != nil && oidc.CAFile == config.CAFile {
 		containers = append(containers, ZitadelName, LoginName, ProxyName)
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
@@ -95,7 +94,7 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		}
 	}
 	// The hub, through its endpoints and /healthz.
-	if eps, err := hubserver.ReadEndpoints(hc.DataDir); err != nil {
+	if eps, err := config.ReadEndpoints(config.HubDir(sc.DataDir)); err != nil {
 		add(Component{Name: "hub", State: "unknown", Detail: err.Error(), Fix: "run this as root (sudo), or check journalctl -u " + HubUnit})
 	} else {
 		s.Endpoints = eps
@@ -127,11 +126,11 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	if meshErr == nil {
 		add(i.meshComponent(ctx))
 	}
-	if hc.OIDC != nil {
-		c := Component{Name: "identity", Detail: hc.OIDC.Issuer}
-		hcl, err := issuerClient(hc.OIDC.CAFile)
+	if oidc != nil {
+		c := Component{Name: "identity", Detail: oidc.Issuer}
+		hcl, err := issuerClient(oidc.CAFile)
 		if err == nil {
-			err = get(ctx, hcl, hc.OIDC.Issuer+"/.well-known/openid-configuration")
+			err = get(ctx, hcl, oidc.Issuer+"/.well-known/openid-configuration")
 		}
 		if err != nil {
 			c.State, c.Detail, c.Fix = "unreachable", err.Error(), "docker logs "+ProxyName+"; docker logs "+ZitadelName
@@ -180,7 +179,7 @@ func issuerClient(caFile string) (*http.Client, error) {
 	return &http.Client{Timeout: 10 * time.Second}, nil
 }
 
-func hubHealthy(ctx context.Context, eps *hubserver.Endpoints) error {
+func hubHealthy(ctx context.Context, eps *config.Endpoints) error {
 	pin, err := tlspin.Parse(eps.Pin)
 	if err != nil {
 		return err

@@ -38,7 +38,6 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/oidc"
@@ -233,7 +232,7 @@ func Dial(ctx context.Context, base string, pin []byte, n Net) (transport.Conn, 
 
 // DialEndpoints dials what a hub's endpoints.json lists: loopback first,
 // WebTransport before WebSocket.
-func DialEndpoints(ctx context.Context, e *hubserver.Endpoints, n Net) (transport.Conn, error) {
+func DialEndpoints(ctx context.Context, e *config.Endpoints, n Net) (transport.Conn, error) {
 	pin, err := tlspin.Parse(e.Pin)
 	if err != nil {
 		return nil, fmt.Errorf("the hub's pin: %w", err)
@@ -242,13 +241,13 @@ func DialEndpoints(ctx context.Context, e *hubserver.Endpoints, n Net) (transpor
 }
 
 // Local dials the hub on the same machine, by the endpoints file in its
-// data directory, read at each dial so a hub restarted on other ports is
+// directory, read at each dial so a hub restarted on other ports is
 // found. It is how rookery serve reaches its hub.
-func Local(dataDir string) func(ctx context.Context) (transport.Conn, error) {
+func Local(hubDir string) func(ctx context.Context) (transport.Conn, error) {
 	return func(ctx context.Context) (transport.Conn, error) {
-		e, err := hubserver.ReadEndpoints(dataDir)
+		e, err := config.ReadEndpoints(hubDir)
 		if err != nil {
-			return nil, fmt.Errorf("the hub's endpoints (%s): %w; is rookery-hub running?", dataDir, err)
+			return nil, fmt.Errorf("the hub's endpoints (%s): %w; is rookery-hub running?", hubDir, err)
 		}
 		return DialEndpoints(ctx, e, nil)
 	}

@@ -33,7 +33,7 @@ import (
 // facets, their background work on the leader, and the extension host
 // with the plugins. Without bun installed, everything but the plugins and
 // live documents runs.
-func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubserver.Config, o *serve.Options) error {
+func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.Options) error {
 	log := o.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
@@ -46,7 +46,8 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 	if err != nil {
 		return err
 	}
-	state := c.State()
+	state := config.ServeDir(c.DataDir)
+	modules := hubserver.ModulesDir(config.HubDir(c.DataDir))
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
@@ -66,7 +67,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 	if err != nil {
 		return err
 	}
-	o.Web = &webmod.Publisher{Signer: signer, Dir: hub.Modules()}
+	o.Web = &webmod.Publisher{Signer: signer, Dir: modules}
 
 	bun, err := exthost.FindBun()
 	if err != nil {
@@ -93,8 +94,8 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 		Parts:      parts.Install(),
 		Bun:        bun,
 		StateDir:   state,
-		ModulesDir: hub.Modules(),
-		WebKeys:    hub.OIDC != nil,
+		ModulesDir: modules,
+		WebKeys:    c.Hub.OIDC != nil,
 		// Plugin facets are published at the hub only, whose link names
 		// the caller.
 		Caller: func(_ context.Context, call *session.ServerCall) api.Actor {

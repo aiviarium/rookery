@@ -17,7 +17,6 @@ import (
 
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -31,7 +30,7 @@ type Wiring struct {
 	// ServeParts adds node rookery's facets to `rookery serve` before it
 	// starts, with the platform's parts: the extension host and the
 	// plugins, and the parts' background work.
-	ServeParts func(ctx context.Context, p api.Platform, c *config.Server, hub *hubserver.Config, o *serve.Options) error
+	ServeParts func(ctx context.Context, p api.Platform, c *config.Server, o *serve.Options) error
 }
 
 // Env is where a command runs.
@@ -115,7 +114,7 @@ func commands() []command {
 		{"media installer prepare", "", "in the installer: pick the disk to install on", runMediaPrepare},
 		{"media installer stage", "", "in the installer: put enrolment on the installed system", runMediaStage},
 		{"media enrol", "", "on the first boot: join with the media's invite or one typed in (the rookery-enrol unit runs this)", runMediaEnrol},
-		{"server install", "[root@ADDRESS] [--plan] [--yes] [--answers FILE] [...]", "install a Rookery server, here or over SSH", runServerInstall},
+		{"server install", "[root@ADDRESS] [--plan] [--yes] [...]", "install a Rookery server, here or over SSH", runServerInstall},
 		{"server firewall", "confirm|revert", "keep or remove the host firewall the install applied", runServerFirewall},
 		{"server status", "[--json]", "what runs on this server, and what is unhealthy", runServerStatus},
 		{"server doctor", "", "check this server and say how to fix each problem", runServerDoctor},

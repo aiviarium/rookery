@@ -17,7 +17,6 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server install")
 	plan := fs.Bool("plan", false, "print what would be done, and change nothing")
 	yes := fs.Bool("yes", false, "take the defaults and ask nothing")
-	answers := fs.String("answers", "", "a JSON file of answers (`--plan` prints one)")
 	var a install.Answers
 	fs.StringVar(&a.Address, "address", "", "this server's public address, where machines reach its lighthouse (default: the address of the default route)")
 	fs.StringVar(&a.AdminEmail, "admin-email", "", "the email address of the first admin, made in Zitadel")
@@ -62,21 +61,14 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 		return usagef("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
 	if target != "" {
-		if *plan || *answers != "" {
-			return usagef("--plan and --answers are for an install from the server's shell")
+		if *plan {
+			return usagef("--plan is for an install from the server's shell")
 		}
 		if !strings.Contains(target, "@") {
 			target = "root@" + target
 		}
 		ro.Target, ro.SSHOptions, ro.Answers = target, sshOpts, a
 		return serverInstallRemote(ctx, e, ro, j)
-	}
-	if *answers != "" {
-		f, err := install.ReadAnswers(*answers)
-		if err != nil {
-			return err
-		}
-		a.Merge(f)
 	}
 	interactive := false
 	if f, ok := e.Stdin.(*os.File); ok {

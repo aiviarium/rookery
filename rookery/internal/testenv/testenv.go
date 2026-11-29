@@ -90,7 +90,7 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 			{Token: NobodyToken, Principal: "user:nobody"},
 		},
 		// A client with no credential is user:anonymous, as the real hub
-		// makes it with hub.json's anonymous.
+		// makes it with server.json's hub.anonymous.
 		Authenticate: func(ctx context.Context, h *wire.Hello) (hub.Actor, error) {
 			if h.Auth == nil {
 				return hub.Actor{Principal: "user:anonymous"}, nil

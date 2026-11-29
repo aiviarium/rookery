@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -121,7 +122,8 @@ type Config struct {
 	Log         *slog.Logger
 }
 
-// ImportFiles are the CA files an install leaves.
+// ImportFiles are the CA files an install leaves. The online CA's key
+// file is removed once the platform holds the key.
 type ImportFiles struct {
 	OnlineCert, OnlineKey, OfflineCert string
 }
@@ -192,6 +194,7 @@ func Load(ctx context.Context, p api.Platform, cfg Config) (*Authority, error) {
 	if a.online.Key == nil {
 		return nil, errors.New("mesh: the online CA has no key")
 	}
+	a.dropImportedKey()
 	// The control host's address is the infrastructure range's first,
 	// which its offline certificate names.
 	ctl := a.infraRange().First
@@ -227,6 +230,20 @@ func (a *Authority) importCAs(ctx context.Context) error {
 	a.online, a.offline = on, off.Cert
 	a.log.Info("imported the mesh's CAs", "online", on.Fingerprint(), "offline", pki.Fingerprint(off.Cert))
 	return nil
+}
+
+// dropImportedKey removes the online CA's key file once the platform holds
+// the key, so it is not kept on disk beside the sealed copy.
+func (a *Authority) dropImportedKey() {
+	f := a.cfg.Import.OnlineKey
+	if f == "" {
+		return
+	}
+	if err := os.Remove(f); err == nil {
+		a.log.Info("removed the online CA's key file, which the database holds now", "file", f)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		a.log.Warn("cannot remove the online CA's key file, which the database holds", "file", f, "err", err)
+	}
 }
 
 func sortedCopy(s []string) []string { c := slices.Clone(s); slices.Sort(c); return c }
