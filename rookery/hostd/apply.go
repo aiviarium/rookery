@@ -23,6 +23,9 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/rookery/machine"
+	"github.com/aiviarium/rookery/rookery/machine/docker"
+	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
@@ -402,7 +405,7 @@ func (d *Daemon) offerFacets() map[string]string {
 }
 
 // publishOffers makes the node's provisioner facets match what it was
-// applied with. Each answers describe; the engines behind them come later.
+// applied with.
 func (d *Daemon) publishOffers(ctx context.Context) {
 	d.mu.Lock()
 	hub := d.hub
@@ -446,9 +449,18 @@ func (d *Daemon) publishOffers(ctx context.Context) {
 	d.apl.mu.Unlock()
 }
 
-// provisionerFacet is a node's facet for one provisioner type. Only
-// describe answers so far: the engines are another phase's.
+// provisionerFacet is a node's facet for one provisioner type: the
+// engine's provisioner when rookeryd has one for the type (Incus and
+// Docker, machine/), else one that only answers describe, from the
+// plugin's manifest.
 func (d *Daemon) provisionerFacet(name, typ string) (*node.Facet, error) {
+	if p := d.provisioner(typ); p != nil {
+		return machine.Facet(name, p, machine.NodeOnly(func() *node.Node {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			return d.hub
+		}))
+	}
 	t := sval.New(conform.Facet(interfaces.Provisioner, name))
 	label, desc := typ, ""
 	if p, err := provision.Builtin(); err == nil {
@@ -470,4 +482,22 @@ func (d *Daemon) provisionerFacet(name, typ string) (*node.Facet, error) {
 		return t.Struct("ProvisionerDescription", f)
 	})
 	return conform.Bind(interfaces.Provisioner, name, map[string]session.Handler{"Provisioner.describe": describe})
+}
+
+// provisioner is the engine behind a type, or nil.
+func (d *Daemon) provisioner(typ string) machine.Provisioner {
+	if d.o.Provisioners != nil {
+		return d.o.Provisioners[typ]
+	}
+	switch typ {
+	case incus.TypeContainer:
+		return &incus.Provisioner{Version: d.o.Version}
+	case incus.TypeVM:
+		p := incus.NewVMs()
+		p.Version = d.o.Version
+		return p
+	case docker.Type:
+		return &docker.Provisioner{Version: d.o.Version}
+	}
+	return nil
 }

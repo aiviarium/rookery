@@ -36,5 +36,5 @@ func TestRealIncus(t *testing.T) {
 
 func TestRealDocker(t *testing.T) {
 	real(t)
-	enginetest.Docker(t, docker.New(os.Getenv("ROOKERY_DOCKER_SOCKET")), "rk5a-contract", image()+":latest")
+	enginetest.Docker(t, docker.NewClient(os.Getenv("ROOKERY_DOCKER_SOCKET")), "rk5a-contract", image()+":latest")
 }

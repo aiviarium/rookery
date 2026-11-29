@@ -103,8 +103,8 @@ type Client struct {
 	long *http.Client
 }
 
-// New makes a client for the socket (default DefaultSocket).
-func New(sock string) *Client {
+// NewClient makes a client for the socket (default DefaultSocket).
+func NewClient(sock string) *Client {
 	if sock == "" {
 		sock = DefaultSocket
 	}

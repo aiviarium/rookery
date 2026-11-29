@@ -24,6 +24,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
+	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
@@ -55,6 +56,10 @@ type Options struct {
 	Now        func() time.Time
 	// Ansible, if set, replaces ansible-playbook (tests).
 	Ansible provision.Ansible
+	// Provisioners, if set, are the engines behind the provisioner types
+	// the node offers, by type (tests, with fake engines); else Incus and
+	// Docker on their local sockets.
+	Provisioners map[string]machine.Provisioner
 }
 
 // Daemon is a running rookeryd.
