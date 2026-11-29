@@ -134,18 +134,21 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		}
 	}
 	for _, a := range c.Listen {
-		pc, err := net.ListenPacket("udp", a)
-		if err != nil {
-			closeAll()
-			return fmt.Errorf("listen on UDP %s: %w (is another hub running? see `rookery server status`)", a, err)
-		}
-		pcs = append(pcs, pc)
 		ln, err := net.Listen("tcp", a)
 		if err != nil {
 			closeAll()
 			return fmt.Errorf("listen on TCP %s: %w (is another hub running? see `rookery server status`)", a, err)
 		}
 		lns = append(lns, ln)
+		// WebTransport takes the same port, also when the port is 0, so
+		// that a client that reached the hub at host:port can dial both.
+		ua := ln.Addr().String()
+		pc, err := net.ListenPacket("udp", ua)
+		if err != nil {
+			closeAll()
+			return fmt.Errorf("listen on UDP %s: %w (is another hub running? see `rookery server status`)", ua, err)
+		}
+		pcs = append(pcs, pc)
 		hp := advertised(hostPort(ln.Addr(), names), c.Names)
 		eps.WebSocket = append(eps.WebSocket, "wss://"+hp+"/sparrow/ws")
 		eps.WebTransport = append(eps.WebTransport, "https://"+advertised(hostPort(pc.LocalAddr(), names), c.Names)+"/sparrow/wt")
