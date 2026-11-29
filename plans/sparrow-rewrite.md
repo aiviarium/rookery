@@ -1,0 +1,454 @@
+# Rookery on Sparrow and Nebula
+
+Status: plan, 2026-11-29. Nothing here is built. It replaces `crow-merge.md` where they disagree. Where this plan is silent, that plan's decisions about the platform's behaviour still hold.
+
+Rookery is rewritten in Go. It speaks only Sparrow: it is a node of a Sparrow hub, and it administers that hub through `sparrow.hub.admin`. Nebula replaces Tailscale, and Rookery is its certificate authority. Hatchery leaves the system. Rookery ships no shell, only a web module that configures it inside whatever shell the Sparrow client runs. The platform (store, data, documents, jobs and the rest of what came from Crow) stays in Rookery, as a semi-detached module.
+
+| Mark | Meaning |
+| --- | --- |
+| **Decided** | The owner said so. Not reopened here |
+| **Proposal** | My choice, with the reason. It stands unless the owner objects |
+| (verify) | A fact about Nebula, Zitadel or Sparrow that a spike in phase 0 has to confirm |
+
+## Guidance for everyone working on this
+
+Whatever you build, keep it **extensible**, **fast** and **good to develop with**:
+
+- **Extensible:** new kinds of hosts, provisioners, plugins and callers fit in without changing what exists. Interfaces come before implementations, and nothing is hard-wired that a contract could describe.
+- **Fast:** at run time, and in builds, tests and CI. A slow path, a slow test or a slow build is a bug to fix, not something to live with.
+- **Good to develop with:** the code is easy to read, easy to run locally and easy to debug. Errors say what to do next, and a new contributor gets from clone to a passing test in minutes.
+
+When two of these pull against each other, say so in the PR and choose deliberately.
+
+## 1. Decisions
+
+1. **Go**, as the other Sparrow systems are. **Decided.**
+2. **Sparrow for every call and every transport.** There is no JSON-RPC, no `/ws`, no `/rpc`, and no HTTP API of rookeryd. **Decided.**
+3. **Rookery maintains a hub and administers it.** **Decided.**
+4. **Nebula, managed by the Rookery server**, replaces Tailscale and Headscale. **Decided.**
+5. **Hatchery goes.** **Decided.**
+6. **No shell.** Rookery publishes a web module that configures it. **Decided.**
+7. **API first, for any caller.** Every capability is a facet first. The Sparrow client and the web module are one consumer among many. Facets work for servers, nodes, service accounts and callers Rookery has never seen, with no UI and no Web Profile in between. Methods made only for a UI are a narrow exception, and they live apart (section 11). **Decided.**
+8. **Rookery stays the remote server system**: hosts, nodes, machines, provisioning, applying, sessions, and the services hosts offer, now as Sparrow facets. **Decided.**
+9. **The platform stays in Rookery, semi-detached.** Storage, data, documents, jobs, the plugin runtime and the other facilities are Rookery's, so Rookery's own parts and other applications such as Crow depend on Rookery's contracts, not on Crow's. It is a module of its own, so most of CI doesn't touch it. **Decided.**
+10. **Zitadel is the default identity provider**, deployed and configured by Rookery's install. The hub can be pointed at any other OIDC provider instead. **Decided.**
+11. **No migration.** There is no Rookery install to carry over, and the berth install is not migrated. The rewrite starts clean, with no compatibility layers. **Decided.**
+12. **Setting up is easy, and the CLI does it.** `rookery` installs a server, and enrols hosts, on another machine over SSH, or on the machine it runs on from a shell. It's one command with good defaults, and running it again is safe (section 15). **Decided.**
+
+## 2. What changes, in one table
+
+| Today | After |
+| --- | --- |
+| Rust, about 300,000 lines in 21 crates, plus `client/`, `sdk/` and `host/` in TypeScript | Go: a domain module and a platform module. TypeScript for the web module, the plugin SDK and the extension host |
+| `rookery serve` with JSON-RPC on `/ws`, a Unix socket, `POST /rpc` | `rookery serve` is a Sparrow node named `rookery`. It dials in to its hub and has no listening port, apart from a local socket for break-glass (section 9) |
+| `ssh HOST sudo -n rookeryd connect` and HTTP/1.1 over its pipes. The server opens every link | rookeryd is a Sparrow node named `host.<id>`. It dials in to the hub over Nebula. SSH is only for first contact, bootstrap and break-glass |
+| Tailscale or Headscale, an API key in `tailnet_api_key`, one-use join keys | Nebula. Rookery holds the online CA, allocates overlay addresses, signs short-lived certificates and writes the firewall groups |
+| Plugins as Hatchery eggs, `eggs.lock`, `hatchery.kdl` | Plugin sources: folders and git repositories pinned by commit (section 8) |
+| Plugin host halves in the Bun extension host over JSON-RPC on standard input and output | The same extension host, speaking Sparrow over the pipe binding. Client halves become signed web modules |
+| `rookery-auth`: local accounts, one-time links, OIDC, device sessions, the session cookie | People sign in at Zitadel or another provider. The hub checks the tokens, and Rookery keeps users, groups and grants (section 7) |
+| `rookery-store` and the facilities on JSON-RPC methods | The same data model on Postgres, behind Sparrow facets `rookery.data`, `rookery.storage` and so on (section 5) |
+
+## 3. The shape
+
+```text
+                         Nebula mesh (UDP, one gated port per machine)
+ ┌──────────────┐      ┌────────────────────────────────────────────────────┐
+ │ maintainer   │      │ control host                                       │
+ │ rookery CLI  │─────▶│ rookery hub ◀── dial-in ── rookery serve           │
+ │ desktop app  │      │ (overlay IP)                 domain + platform     │
+ └──────┬───────┘      │                              extension host (Bun)  │
+        │ OIDC sign-in │ Zitadel ── Postgres ── nebula, lighthouse          │
+        └─────────────▶│                                                    │
+                       └─────────────────────────▲──────────────────────────┘
+                                                 │ dial-in
+               ┌─────────────────────────────────┼────────────────────────┐
+               │ host / node                     │                        │
+               │ nebula ── rookeryd (node host.<id>) ◀─ box, services     │
+               │                       (pipe binding on a local socket)   │
+               └──────────────────────────────────────────────────────────┘
+```
+
+### Processes
+
+| Process | Runs | Sparrow role | Notes |
+| --- | --- | --- | --- |
+| `rookery hub` | On the control host, next to Rookery | Hub | Rookery deploys and upgrades it, as "whatever runs it" (core 10.9). It listens on its overlay IP. A public listener is off unless a web edge is wanted (section 10) |
+| `rookery serve` | On the control host | Node `rookery`, and the hub's controller | Dials in. Holds the domain and the platform in one process, on one Postgres. Holds the online CA and the hub's desired document |
+| The extension host | A child process of `rookery serve`, on Bun | Peer of `rookery serve` over the pipe binding | Runs plugins' TypeScript host halves, each in a worker. Rookery republishes their facets |
+| Zitadel and its login pages | On the control host, in containers | none | The default identity provider, with its own database in the same Postgres |
+| `rookeryd` | On every managed host, as root | Node `host.<id>` | Dials in. Publishes the host's facet and the facets of the services on the host |
+| `box` and host services | On the host | Clients of rookeryd over the pipe binding on a Unix socket | Never reach the hub themselves |
+| `rookery` | The maintainer's machine | Client | Signs in through OIDC and reaches the hub over the mesh |
+| `rookery mesh daemon` | Every machine | none | Nebula, with a TUN device. rookeryd writes its config and renews its certificate |
+
+**Proposal: one binary.** `rookery` contains the CLI, `rookery serve`, rookeryd, box, the hub (`rookery hub`, Sparrow's `hub` package) and Nebula (`rookery mesh daemon`, Nebula as a library with its TUN device). Each still runs as a process of its own, from its own systemd unit. Installing anything is copying one file, and the versions on a machine can't drift apart. The extension host is a Bun bundle embedded in the same binary, and Bun comes with the server install. Only Postgres and Zitadel are separate, as containers.
+
+**Proposal: the hub is a separate process, not a library inside `rookery serve`.** Both are Go, so embedding is tempting. But then a Rookery crash would take every host session and terminal with it, and Rookery could no longer be restarted or upgraded while the hub keeps routing. The spec's split between "the hub" and "whatever runs nodes" (10.10) also keeps the hub swappable.
+
+**Proposal: the platform runs in the same process as the domain.** The domain calls the platform through Go interfaces, with no extra hop and one transaction where it needs one. Everyone else calls the platform's facets through the hub. Since the facets are interfaces (section 11), a later version can move the platform into a node of its own without changing any caller outside Rookery.
+
+### Node and facet names
+
+Node IDs have to be stable and match `[a-z0-9-]+(\.[a-z0-9-]+)*` (core 10.2). Host names change; host ids don't.
+
+| Node | ID | Facets |
+| --- | --- | --- |
+| Rookery, domain | `rookery` | `rookery.hosts`, `rookery.provisioners`, `rookery.resources`, `rookery.profiles`, `rookery.mesh`, `rookery.plugins`, `rookery.access` |
+| Rookery, platform | `rookery` | `rookery.data`, `rookery.spaces`, `rookery.entities`, `rookery.documents`, `rookery.storage`, `rookery.settings`, `rookery.secrets`, `rookery.blobs`, `rookery.jobs`, `rookery.topics`, `rookery.events`, `rookery.notify`, `rookery.schedules`, `rookery.audit`, `rookery.users` |
+| A plugin's host half | `rookery` | `rookery.p.<plugin>` and below. Rookery publishes them for the extension host (section 8) |
+| A host | `host.<id>`, the 32 hex digits of the host id | `host.<id>` implementing `rookery.host@1`, and `host.<id>.svc.<plugin>-<name>` for each service |
+| An external provisioner or service | `ext.<id>` | Its own facets, such as one implementing `rookery.provisioner@1` |
+
+The hub sees host facet names with hex ids. The module and the CLI show names from `rookery.hosts`. They map names to facets by `implements` and a `rookery.host.id` annotation.
+
+### Where calls go
+
+- **Control** (apply, provision, change a profile, roll out): client → hub → `rookery`. Rookery then calls `host.<id>` through the hub, as `node:rookery` with the caller's context, so the hub checks both (core 10.4).
+- **Data paths** (terminals, files, logs, port forwards, service calls): client → hub → `host.<id>` directly. Rookery is not in the path, so a Rookery restart doesn't drop a terminal. Rookery decides who may do this through the grants it writes (section 7).
+- **Platform**: Crow, plugins and other applications call `rookery.data` and the other platform facets through the hub, with their own principal or the user's context.
+- **Services on a host**: rookeryd publishes each one as its own facet and relays calls to the service over its local pipe session. One link per host stays the rule, and services never need hub credentials.
+
+## 4. Repository and CI
+
+```text
+go.work
+rookery/            Go module github.com/aiviarium/rookery/rookery   (domain, CLI, rookeryd, box, cmd/)
+platform/           Go module github.com/aiviarium/rookery/platform
+  api/              the Go interfaces the domain uses, and nothing else
+  ...               store, data, documents' indexes, jobs, facilities, plugin runtime
+web/                the web module (Solid, Sparrow UI kit)
+sdk/, host/         the plugin SDK and the extension host (TypeScript)
+interfaces/         the Sparrow interface documents of section 11, and their test vectors
+provision/, plugins/, recipes/, docs/   as today
+```
+
+- **The dependency only goes one way.** `platform` never imports `rookery`. `rookery` imports only `platform/api`, and `cmd/rookery` wires the implementation in.
+- **The domain's tests run against fakes of `platform/api`**, so they need no Postgres and are fast.
+- **CI is chosen by paths**, with a plain path filter per job, not a planner of its own like `ci/plan.py`:
+
+| Changed | Runs |
+| --- | --- |
+| `rookery/` | Domain tests, vet, lint, the domain e2e tests |
+| `platform/` | Platform tests on Postgres, the data layer's conformance |
+| `platform/api/` or `interfaces/` | Both, plus the integration job |
+| `sdk/`, `host/` | Bun checks and the extension host tests |
+| `cmd/` | The integration job: the whole binary with the platform on Postgres |
+
+The integration job also runs on `main` after every merge, so a platform change that breaks the domain shows up even when the PR didn't touch `platform/api`.
+
+### Keeping CI fast
+
+CI time was the biggest headache last time. Today's CI takes 5 to 12 minutes, needs its own caching planner, applies the Ansible role in containers for every end-to-end shard, and has a boot workflow that has failed every day this week. Speed is a requirement from the first commit, not something to fix later.
+
+**Budgets.** Every PR shows its CI time. A change that pushes a budget over has to say why in the PR, or bring it back under.
+
+| What | Budget |
+| --- | --- |
+| A pull request, wall clock, from push to result | 5 minutes |
+| Build, vet, lint and unit tests, the first signal | 2 minutes |
+| `go test ./...` on a warm laptop | 30 seconds |
+| One end-to-end test | 20 seconds, apart from those that create real machines |
+
+**How it stays there:**
+
+- **Go's test cache does the skipping.** The build and test caches are kept between runs, so unchanged packages don't run again. There's no hashing planner and no markers.
+- **Most behaviour is tested in one process.** A test starts a hub, `rookery serve` and any number of fake hosts in memory, linked by Sparrow's in-memory binding, with fakes of `platform/api`, of the engines and of Ansible. That is where hosts, the mesh's logic, grants, the hub document, jobs and the CLI are tested. It needs no containers, no SSH and no network.
+- **Nebula is tested in user space.** The mesh tests run Nebula in-process without TUN. Only one end-to-end test uses real TUN devices.
+- **Postgres is shared.** One service container, and a database cloned from a template per test, as today. Only `platform/` and the integration job use it.
+- **Fakes are checked against reality.** The engine and Ansible fakes have contract tests that run the same cases against real Incus, Docker and Ansible. Those run when the fake, its provisioner or `provision/` changes, and every night.
+- **Ansible runs only when the role changes.** Its tests apply to the pre-built machine images, so they check the role's changes instead of installing packages. The images are rebuilt weekly and whenever their recipe changes.
+- **Real machines run in one job.** Incus containers and VMs and Docker on the runner (verify KVM on GitHub's Linux runners). It runs when provisioning code changes and every night. It's sharded only once it outgrows its budget.
+- **Nothing slow or flaky blocks a PR.** QEMU boots, installer media and long soak tests run on a schedule. A flaky test is quarantined the day it's seen, with an issue, and fixed or deleted.
+- **Fail fast.** Build, vet and unit tests start first, and the other jobs are cancelled when they fail.
+- **Everything runs locally the same way.** Each CI job is one `make` target or script that runs on a laptop in the same time.
+
+## 5. The platform
+
+The behaviour is what `crow-merge.md` and today's `rookery-store`, `rookery-data`, `rookery-jobs`, `rookery-facilities` and `rookery-documents` define. The rewrite ports it and changes the transport.
+
+| Part | In Go |
+| --- | --- |
+| Store | Postgres only, pgx, numbered migrations. The schema `rookery`, plugins' collections in `p_<plugin>`, sealed secrets under `ROOKERY_SECRET_KEY`, the leader lock |
+| Data | Collections, the structured filter (`FILTER.md` carries over with its tests), live queries and the change feed as Sparrow streams, entities, references, history, search, recents, pins, raw SQL for plugins, schedules, webhooks |
+| Jobs | Jobs, leases, durable topics, at-most-once events, notify. The domain's apply, provisioning and roll-outs are jobs of this system, as today |
+| Facilities | Settings, storage with revisions, secrets, blobs, connections, access grants, audit, users and groups |
+| Documents | See below |
+| Plugins | The plugin manifest, its collections and migrations, host halves in the extension host, client halves as web modules |
+
+**Proposal: documents' live replica runs in the extension host, not in Go.** Today it uses `yrs`, and Go has no Yjs implementation to rely on. Bun runs `yjs` itself. Go keeps the tables, versions, indexes and permissions. The extension host keeps the live replica, the sync stream, the Markdown and ProseMirror conversion and server-side edits, as a built-in host half. This is the one platform part that is not in Go.
+
+**What changes in the move:**
+
+- **Webhooks need a public HTTP listener**, and Rookery has none. They're served by a small `/hooks` listener on the control host, off by default. It's the one exception to "no public port", and it's documented as such.
+- **Live queries, the change feed and terminals** become Sparrow streams with credit, in place of the JSON-RPC binary channels.
+- **Permissions on records** (`access.*`, with inheritance) stay Rookery's. The hub only gates the facet. Rookery reads the acting principal from each call's context and checks the record itself (core 10.6).
+
+## 6. Nebula
+
+### Certificates and CAs
+
+**Proposal: two CAs, trusted side by side by every host.** Nebula has no intermediate CAs (verify), so a restricted second root takes the place of one.
+
+| CA | Where its key is | Signs | Restricted to (verify) |
+| --- | --- | --- | --- |
+| Online | `rookery serve`, sealed in Postgres | `host`, `node`, `machine`, `user` | The workload ranges and those groups |
+| Offline | The owner's machine or a hardware key, created by `rookery mesh ca init` | `hub`, `rookery`, `lighthouse`, `ops` | The infrastructure range |
+
+If the online key leaks, an attacker gets host-level identities only. Sparrow's link credentials, pins and grants still guard everything above the network. `rookery mesh ca init --single` puts both in one CA on the server, for a lab, and says what that gives up.
+
+- **Lifetimes:** host certificates last 7 days and are renewed at half-life. User certificates last 30 days. The online CA lasts a year and is rotated by adding the new CA, re-issuing, then dropping the old one, since hosts trust a set.
+- **Renewal:** rookeryd makes its own key pair and sends only the public key to `rookery.mesh.renew`. Rookery fills in the address and groups from its own records, never from the request, and limits the rate per host.
+- **Revocation:** short lifetimes first. For emergencies, a blocklist is pushed to every rookeryd, and Nebula reloads it on SIGHUP (verify).
+- **A host that stays offline past expiry** falls off the mesh. That fails safe. It is re-enrolled over SSH.
+
+### Addresses, names and groups
+
+- Rookery allocates overlay addresses from one range, `10.42.0.0/16` by default, set once at `rookery server install`. Infrastructure gets `10.42.0.0/24`. The allocation is a table in Postgres.
+- **Names:** the lighthouse serves DNS for the mesh (verify), so the hub and Zitadel have stable names such as `hub.mesh.internal` and `id.mesh.internal`.
+- **TLS on the mesh:** Rookery runs a small X.509 CA for mesh services. It is separate from the Nebula CAs. `rookery mesh join` installs it in the user's trust store, so Zitadel's pages and the OIDC issuer URL work in a browser without warnings. The hub keeps its self-signed certificate and pin for nodes.
+- Groups are by role, never by person. Rookery writes each host's inbound firewall from them:
+
+| From group | To | Port |
+| --- | --- | --- |
+| `host`, `node`, `machine`, `rookery`, `user`, `ops` | `hub` | The hub's QUIC port (UDP) and WebSocket port (TCP) |
+| `user`, `ops` | `hub` (Zitadel) | 443 |
+| `ops` | Every host | 22 |
+| `node` | Its own machines | What the provisioners need |
+| Everyone | `lighthouse` | Nebula, and DNS |
+
+Most groups need only the hub's port, because all traffic between the parts goes through the hub.
+
+### Lighthouses and relays
+
+The control host is the first lighthouse and relay. That role needs no CA key, but the same host runs the online CA in `rookery serve`. That's a structural risk, accepted for a single-box install and documented: the Nebula daemon is the only thing that listens publicly. A lighthouse can move to its own small host later, as a host feature `nebula/lighthouse`.
+
+### Containers and machines
+
+- **Incus**: a `rookery-nebula` profile adds `/dev/net/tun` to every instance Rookery makes. VMs and system containers run Nebula as a service, each with its own identity (verify TUN in unprivileged containers on the target kernel).
+- **Docker**: containers inside an Incus instance use the instance's Nebula. A container that needs its own identity gets a Compose sidecar. A per-host gateway with `unsafe_routes` is not built first.
+- **MTU**: Rookery writes `tun.mtu` 1300 and refuses anything below 1280, so QUIC's 1200-byte minimum still fits under the Incus and Docker bridges (verify with WebTransport).
+
+### Maintainers' machines
+
+`rookery mesh join` makes a key pair, asks for a `user` certificate, and installs the Nebula config and the mesh TLS CA. **Proposal:** the CLI and the Sparrow desktop app embed Nebula in user space (the `service` package on gVisor's netstack), so neither needs a TUN device, root or a daemon. That is what made Tailscale painful. A browser can't use embedded Nebula, so system Nebula is still installed for browser sign-in to Zitadel's console. If the spike finds user-space Nebula not ready, everything uses system Nebula, and nothing else in the plan changes (verify).
+
+Joining needs a first credential before the user can sign in, since sign-in goes over the mesh. `rookery mesh join` takes a one-time invite that an admin makes with `rookery mesh invite`. It's valid for a day, and it's what replaces today's one-time links.
+
+## 7. Identity and access
+
+### Sign-in
+
+- `rookery server install` deploys Zitadel and its login pages beside Postgres. It then does what `crow/deploy/setup.sh` does, in Go, against Zitadel's management API: it creates the organisation, an admin, a project with its roles, the PKCE application for the CLI, the desktop app and the module, an API application for the hub, and the action that writes roles as a flat `groups` claim. Running it again changes nothing.
+- The hub's static file gets the issuer, the client ID and the introspection settings. Sparrow's `OIDCAuthenticator` reads Zitadel's role claims already, and so does the desktop app's PKCE sign-in.
+- **Another provider:** `rookery server install --oidc-issuer URL --oidc-client ID` leaves Zitadel out. Nothing in Rookery is specific to Zitadel except the setup step.
+- **Automation:** service accounts and personal access tokens come from the provider (Zitadel has both). The hub checks opaque tokens through introspection. Rookery mints no tokens of its own for people.
+
+### Principals
+
+| Who | Principal | How it is authenticated |
+| --- | --- | --- |
+| A person | `user:<sub>` | An OIDC access token at the hub |
+| A service account | `user:<sub>` | The same, from the provider |
+| Rookery | `node:rookery` | `["link", credential]`, made at init |
+| A host | `node:host.<id>` | `["link", credential]`, made by Rookery at enrolment and handed over with the hub's overlay URL and pin |
+| The agent on a host | none at the hub | rookeryd knows it by the Unix socket's peer credentials, like today's host and agent levels |
+| A plugin's host half | `node:rookery`, with the user's context | It acts through Rookery, which checks the plugin's own grants first |
+
+Nebula decides who can reach whom, and Sparrow decides who is who and who may call what. Rookery doesn't map overlay addresses to principals, so there is one source of identity, not two.
+
+### Grants
+
+Rookery keeps a row for each user, keyed by issuer and subject and created at first sign-in, and the grants as today: `view`, `use`, `manage` on hosts, provisioners, resources and records, with inheritance. Two places enforce them:
+
+- **At the hub**, per facet: Rookery compiles grants on hosts into `ref.policy` entries, such as `[user:alice, host.<id>, use]` and `[group:ops, host.*, manage]`. Host methods carry `sparrow.level`, so `manage` gates root sessions and `use` the agent's.
+- **In Rookery**, per record: the platform checks record-level grants against the acting principal of the call.
+
+## 8. Applying, features and plugins
+
+**Proposal: Ansible stays, and runs on the host.** Rewriting the role would be a project of its own, with nothing to gain. What changes is who runs it:
+
+- Rookery builds the provisioning bundle for one apply: the role, the features the profile lists, the variables and the secrets it needs. It streams the bundle to `host.<id>.apply` as a byte stream.
+- rookeryd unpacks it into a private folder, runs `ansible-playbook -c local`, and streams the output back as the job's log.
+- After first contact, then, the server needs no SSH to the host, and the operator's machine needs no `ansible-playbook`.
+
+### What gets provisioned, in order
+
+| Priority | Target | First contact |
+| --- | --- | --- |
+| 1 | Incus containers and VMs, Docker containers | Through the engine's own API, with no SSH: Incus `exec` and file push, Docker `exec` and copy. The node's rookeryd, which reaches the engine locally, pushes the binary and runs `rookery host join` with an invite for this machine. Incus VMs can take the same through `cloud-init.user-data` |
+| 1 | Existing servers over SSH | `rookery host add` (section 15) |
+| 2 | Cloud machines with cloud-init | A seed that carries the binary's URL and checksum and an invite, which is valid for 24 hours, as the tailnet key is today |
+| 3 | The USB installer, the ISO and flashing | After the cut-over. Nothing before it may depend on them, and their QEMU boot tests stay out of the CI that gates pull requests |
+
+Machines are the common case, so they are made cheap. **Proposal:** a pre-built image per engine (an Incus image and a Docker image) has Ubuntu, Nebula's dependencies, Ansible and the `rookery` binary. Creating a machine is then a clone, a `host join` and a short apply, in seconds rather than minutes. A plain Ubuntu image still works, only slower.
+
+**Every route ends in the same `rookery host join`.** It installs Nebula with a certificate, and rookeryd with its link credential and the hub's URL and pin. Rookery then registers `host.<id>` in the hub's document. Only how the binary and the invite get onto the machine differs.
+
+**Plugin sources replace Hatchery.** A source is a folder or a git repository with the package layout of `plugins/rookery/ID/rookery/`: `plugin.json`, tasks, a guide, and optionally host and client halves. Rookery records a source by the commit it read, and installs a newer commit only when someone accepts it. The plugins that come with Rookery are a source built into the release. Hatchery's signatures and `--min-age` go with it. A git source can require signed commits later, if that's wanted.
+
+**The plugin runtime:**
+
+- **Host halves** run in the extension host on Bun, as today. The host speaks Sparrow over the pipe binding (the TypeScript package has it), and the SDK's `definePlugin` keeps its shape. Rookery publishes each plugin's facets as `rookery.p.<plugin>` and checks the plugin's grants before relaying a call to the platform for it.
+- **Client halves** become web modules in the plugin's `web.modules`, drawn with the UI kit. Rookery signs them with a namespace key per plugin, under a root key made at init (Web Profile 9.5).
+- **Other languages**: a plugin can instead be a Sparrow node of its own (`ext.<id>`), run by whatever runs it and registered by Rookery. That's the way for a provisioner written outside Rookery.
+
+**Provisioners** are facets implementing `rookery.provisioner@1`. Incus and Docker are written into Rookery in Go, on their official Go clients, and are the reference implementations.
+
+**Endpoints of resources** are reached as today: the node's rookeryd dials them, and the caller gets a byte stream through the hub. Machines that run Nebula themselves can also be reached directly at their overlay address.
+
+## 9. Break-glass
+
+Nothing in the normal path may be the only way in:
+
+| What fails | The way in |
+| --- | --- |
+| The hub | `rookery` on the control host talks to `rookery serve` over its local socket with the pipe binding. The hub's bootstrap admin credential is in a file there |
+| Zitadel | The local socket on the control host works without a token. The hub's bootstrap admin works without the provider |
+| Rookery | Hosts keep running, and terminals and files still work through the hub |
+| Nebula or its firewall | Public SSH, keys only, from `rookery_ssh_from`. It stays open until the owner closes it |
+| SSH as well | The provider's console, rescue boot, `incus console` |
+
+Changes to a host's Nebula firewall are applied with an automatic revert. rookeryd keeps the old config and undoes the change unless Rookery confirms it over a new session, the same pattern as the hub's commits.
+
+## 10. Clients
+
+- **`rookery`, the CLI**, keeps today's grammar where it still makes sense (`host add`, `apply`, `run HOST ACTION`, `provisioner`, `secret`), so the docs and today's e2e cases still describe it. It's a Sparrow client in Go with embedded Nebula and OIDC sign-in with PKCE, and it builds on Linux, macOS and Windows.
+- **The web module** is published in `web.modules` of the `rookery` facet, drawn with the UI kit (`spec/ui.md`). It has places for hosts, machines, provisioners, mesh, plugins, access and jobs, views for a host, a terminal panel, and commands. It draws in any shell, Crow's included.
+- **Browsers** reach the hub through the Sparrow desktop app, whose local hub federates with Rookery's hub over the mesh. **Proposal:** no public web edge at first. A public `/connect` edge can be switched on later as a hub listener, without changing Rookery.
+
+## 11. Contracts first
+
+Before any implementation, these interface documents are written, reviewed and published to the hub through `ref.interfaces`, with test vectors in `interfaces/`:
+
+| Interface | What it covers |
+| --- | --- |
+| `rookery.host@1` | Status, actions, sessions (byte streams, resize, attach to a running session), files, units and logs, secrets and registry logins, apply, mesh renewal, the list of services |
+| `rookery.provisioner@1` | Describe, plan, create, destroy, status, endpoints. Today's `provisioner.rs` contract, as typed methods |
+| The domain facets of `rookery` | Hosts, profiles, provisioners, resources, mesh, plugins, access |
+| The platform facets, `rookery.data@1` and the rest | One interface each, so Crow and plugins are written against them, and a later platform node can implement them |
+
+The starting inventory is today's `api/methods.json` and `rookery-proto`, without the `auth.*` methods, which the provider takes over.
+
+**Rules for every interface:**
+
+- **No assumed client.** A method works the same from the CLI, the module, another server, a node acting for a user, a service account, or a script. It never needs the Web Profile, a ticket, a web module or a person at a keyboard: no prompts, no redirects, no "open this link".
+- **Identity comes from the call**, never from a parameter: the session's principal, or the context's (core 10.6). A method that makes sense for unknown callers, such as describing the installation, says so with a `use` grant to `*` in the policy Rookery writes, and is safe to call that way.
+- **Long work is a job.** A method that starts work returns a job id, and progress is `rookery.jobs.watch`, so a caller without a UI can follow it, retry or give up.
+- **Errors are core codes with typed details**, never text meant only for a human.
+- **UI-only methods live in `rookery.console`**: aggregates a screen needs in one call, such as a host page with its jobs and grants. Nothing outside the module depends on it, and it may change with the module. Everything it returns can also be had from the other facets.
+- **The CLI uses no private surface.** Anything `rookery` can do, another program can do through the same facets.
+
+## 12. Phases
+
+Each phase ends with something that runs on Linux. Its behaviour is tested in one process, and its few end-to-end tests stay inside the CI budgets of section 4. Today's e2e cases are the checklist of what to cover. The Python harness and the Rust code it tests are not carried over.
+
+| Phase | Builds | Done when |
+| --- | --- | --- |
+| 0. Spikes and contracts | The spikes below. The interface documents of section 11. The Sparrow items of section 14 | Every (verify) in this plan is answered and the interfaces are reviewed |
+| 1. Skeleton | The repository layout and CI planning of section 4. The store core (migrations, leader lock, sealed secrets, settings). `rookery serve` as node `rookery`, hub bootstrap and the document reconciler. Zitadel setup. The CLI as a Sparrow client. The local socket. `rookery server install` on the local machine (section 15) | On a fresh Ubuntu, one `rookery server install` brings up the hub, Zitadel and Rookery, and `rookery host list` works over the hub after an OIDC sign-in |
+| 2a. Mesh | Both CAs, the signer, address allocation, groups and firewall, lighthouse and DNS, the mesh TLS CA, `rookery mesh invite` and `join`, renewal. `rookery server install` over SSH, with the offline CA made on the operator's machine | From a laptop, `rookery server install root@ADDRESS` ends with the laptop on the mesh and signed in. Renewal and revocation pass with fake hosts in one process. Real hosts renew once phase 3 is in |
+| 2b. Platform, part 1 | Jobs, leases, topics, events, notify, storage, access grants, audit, users | The domain's jobs run on it |
+| 3. rookeryd | rookeryd in Go as `host.<id>`: status, actions, sessions, files, units, logs, secrets. Box and services over the local socket. Enrolment over SSH (`rookery host add`) and from the host's own shell (`rookery host join`) | A managed host does everything a managed host does today, with no SSH after enrolment, enrolled either way |
+| 4. Apply | Bundles, local Ansible, profiles, plugin sources, roll-outs, nodes' reports of the provisioners they offer | A workstation and a node apply from a fresh Ubuntu |
+| 5a. Provisioners | Incus containers and VMs and Docker containers in Go, first contact through the engines' APIs, the machine images, resources, endpoints. Then cloud-init seeds | A node makes an Incus container, an Incus VM and a Docker container, and each is an applied host on the mesh with no SSH used. Today's e2e provisioning tests pass |
+| 5b. Platform, part 2 | Data and collections, the filter, live queries, entities, search, raw SQL, schedules, webhooks, the extension host on Sparrow, documents | The data layer's conformance tests pass, and a fixture plugin with host and client halves runs |
+| 6. Module | The web module on the UI kit, in the desktop app | The owner manages hosts, plugins and access in the desktop app without the CLI |
+| 7. Cut-over | `install.sh` and `install.ps1` for the new binary. The `rookery-server` recipe goes, since `rookery server install` replaces it. `rescue-install` stays as a recipe. The `install-rookery` skill and the docs are rewritten. The Rust crates, `client/`, Tailscale and Hatchery are removed | The repository has only the new system |
+| 8. Installer media | The USB installer, the ISO, flashing, and their QEMU boot tests, as a workflow that runs weekly and by hand | A laptop installs from USB and enrols itself |
+
+Phases marked a and b can be built side by side, and they touch disjoint modules. The Rust tree stays in the repository until phase 7 as the reference for behaviour, and gets a `rust-final` tag when it goes.
+
+### Spikes in phase 0
+
+1. User-space Nebula (`service` package, gVisor netstack) in a Go process: dial and listen, QUIC over it, and stability over a day.
+2. Nebula certificate v2: CA restrictions on groups and networks, two CAs trusted together, reloading the blocklist on SIGHUP, the lighthouse's DNS.
+3. TUN in an unprivileged Incus container on the target kernel and Incus version.
+4. WebTransport between hub and node over Nebula at MTU 1300, through an Incus bridge and a Docker bridge, compared with WebSocket.
+5. The hub with 300 dial-in nodes, each publishing a host facet and two service facets: the schema size per session, the time to reconcile a commit, and memory.
+6. Zitadel v4 on the mesh: the issuer at `id.mesh.internal` with the mesh TLS CA, PKCE from the CLI and the desktop app, and introspection from the hub.
+7. Yjs in the extension host: a documents replica serving a sync stream over Sparrow from Bun, with the Go side holding the tables.
+8. CI on GitHub's Linux runners: KVM for Incus VMs, Incus and Docker side by side, and the time from a pre-built image to an applied host.
+
+## 13. Hub bootstrap and ownership
+
+The hub has to know Rookery before Rookery can dial in, and Rookery is what configures the hub. The bootstrap administrator breaks the circle:
+
+1. `rookery server install` writes the hub's static file. It holds the overlay listen address, a self-signed certificate (its pin goes in the data directory), the data directory, the OIDC settings, and a bootstrap administrator whose credential file only the `rookery` account can read.
+2. Rookery connects as the bootstrap administrator over the local overlay address. It commits a document that registers node `rookery` with a dial-in credential and grants `node:rookery` `manage` on `sparrow.hub.admin`.
+3. It confirms that commit over a new session (hub-admin 2.3). Then it dials in as `node:rookery` and does everything else as that node.
+
+The bootstrap credential stays, for break-glass.
+
+**Rookery is the only writer of the hub's document.** Its Postgres state is the desired state, and the document is computed from it: nodes and their links, the `ref.policy` grants, `ref.interfaces` and `ref.web`.
+
+- **Commits roll back by themselves.** Rookery commits with `confirmWithinMs` and confirms over a new session, so a commit that cuts Rookery off is undone.
+- **It watches the hub.** Rookery runs `watch` all the time, shows each node's state in `rookery.hosts`, and overwrites a document anyone else committed.
+- **Commits are batched.** Grants change often and every commit replaces the whole document, so Rookery commits at most about once a second. The hub sends new schemas only to sessions whose view changed.
+
+**Two Rookery servers:** a node that dials in again replaces its old session (core 10.2), so a standby must never dial in while the leader runs. The Postgres advisory lock stays. Only the leader holds the hub link, and a standby connects only after it takes the lock.
+
+## 14. What Sparrow needs
+
+Little. Nebula gives ordinary IP addresses, so links, pins and credentials work unchanged, and the hub's OIDC support already covers Zitadel.
+
+| Need | Why | Size |
+| --- | --- | --- |
+| Introspection and role claims checked against a real Zitadel v4 | Spike 6. The code is there and tested against mocks | Test, maybe fixes |
+| A scale check | Spike 5 | Test only |
+| Bulk byte streams | Apply bundles and images are tens to hundreds of MB over 7.8 byte streams. Check throughput and credit over WebTransport and WebSocket | Test, maybe tuning |
+| A Go client for the pipe binding on a Unix socket, with peer credentials | rookeryd and box, `rookery serve` and the extension host, the local break-glass socket | Small, in the Go library |
+
+No spec change is needed for Nebula. The overlay-identity extension from the Ziti discussion is not needed.
+
+## 15. Installing and setting up
+
+The CLI installs Rookery. It does that on another machine over SSH, or on the machine it runs on. Both ways are one implementation: the remote form copies the binary over and runs the local form there, so they can't drift apart. Today's `rookery-server` recipe, Ansible on the operator's machine and the setup key all go.
+
+### Commands
+
+| Command | Runs on | Does |
+| --- | --- | --- |
+| `rookery server install root@ADDRESS` | The operator's machine | Installs a Rookery server there over SSH, then joins this machine to the mesh and signs it in |
+| `rookery server install` | The server itself | The same, from its own shell. It ends with an invite for the first person to join |
+| `rookery host add NAME root@ADDRESS` | Any machine signed in to Rookery | Enrols a host over SSH, with `--type` and `--feature` as today |
+| `rookery host join INVITE` | The host itself | Enrols the machine it runs on, with an invite from `rookery host invite` |
+| `rookery mesh join INVITE` | A person's machine | Joins the mesh and signs in (section 6) |
+| `rookery server status` and `doctor` | Anywhere | What runs, what is unhealthy, and the command that fixes each problem |
+| `rookery server upgrade` | Anywhere | Replaces the binary on the server and restarts its units one by one, the hub last |
+| `rookery server uninstall` | The server | Stops and removes Rookery's units. Data is kept unless `--purge` is given |
+
+From a shell on a machine that has nothing yet:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh -s -- server
+```
+
+The script checks the binary's SHA-256, puts it in place, and runs `rookery server install`. Given `host INVITE`, it runs `rookery host join INVITE` instead.
+
+### How an install runs
+
+1. **Preflight**: the system and its version, the architecture, memory and disk, free ports, a firewall or Tailscale that's already there, and a Rookery that's already installed. Every problem is listed at once, each with its fix.
+2. **Plan**: what will be installed and changed, shown before anything happens. `--plan` stops there.
+3. **Questions**: only what has no good default: the public address the lighthouse uses, and the first admin's email. `--yes` takes every default, and `--answers FILE` gives every answer, for scripts and CI.
+4. **Steps**: each one checks first and changes only what's missing, so a run that stops halfway is resumed by running it again. Progress is one line per step. A failure names the step, the log file and what to try.
+5. **Result**: the server's mesh address, that the hub and Zitadel answer, and the next command to run.
+
+| Step | Installs |
+| --- | --- |
+| System | Docker from Ubuntu's packages, for Postgres and Zitadel. A host firewall that allows only SSH and Nebula's UDP port, applied with an automatic revert |
+| Mesh | The CAs (below), certificates for the hub, Rookery and the lighthouse, and the `rookery mesh daemon` unit |
+| Data | Postgres in a container, or the database `--database-url` names |
+| Identity | Zitadel and its login pages, set up as in section 7, or the provider `--oidc-issuer` names |
+| Hub and Rookery | The `rookery hub` and `rookery serve` units, the hub's static file, and the bootstrap of section 13 |
+| Node | With `--node`, the server applies itself as a node with the features given, such as `incus/server`. One machine is then a complete set-up |
+
+### Where the offline CA is made
+
+- **Installing over SSH:** the offline CA is made on the operator's machine. It signs the infrastructure certificates there and sends only the certificates. The key never reaches the server. `rookery mesh ca export` writes it somewhere safe.
+- **Installing from the server's shell:** there is no other machine. The CLI asks whether to write the offline key to a path, such as a USB stick, and remove it from the server afterwards, or to use one CA (`--single`). It explains what each choice means.
+
+### Hosts
+
+`rookery host add` keeps today's first contact: its own SSH key, or a password or key used once to install it, with the host key recorded. Then the same binary is copied over, and `rookery host join` runs there with an invite the server made for this host. So both ways of enrolling end in the same code. The invite is valid for an hour, and a host can use it once.
+
+A machine Rookery can't reach over SSH, such as one behind NAT or a laptop, enrols from its own shell with `curl … | sh -s -- host INVITE`. It only needs outbound UDP to the lighthouse.
