@@ -3,9 +3,9 @@ package interfaces
 import . "github.com/aiviarium/rookery/interfaces/idl"
 
 // rookery.provisioners@1: the provisioner facets at the hub, those that
-// implement rookery.provisioner@1. It keeps nothing: a node offers a
+// implement rookery.provisioner@1. It keeps nothing: a nest offers a
 // provisioner once a feature that offers it is applied, and using one needs
-// use on its facet, which a grant on the node's host gives.
+// use on its facet, which a grant on the nest gives.
 func provisionersDef(b *Builder) {
 	provisioningLib(b)
 	info := b.Struct(128, "ProvisionerInfo", "A provisioner at the hub.",

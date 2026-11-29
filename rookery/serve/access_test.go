@@ -22,7 +22,7 @@ import (
 func TestAccessReachesTheHub(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
-	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNode})
+	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}

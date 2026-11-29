@@ -4,7 +4,7 @@ export default definePlugin({
   features: [
     feature("engine", {
       label: "Engine",
-      hostTypes: ["node"],
+      hostTypes: ["nest"],
       tasks: "tasks/engine.yml",
       script: "scripts/engine.sh",
       config: t.struct({ sysbox: ui(t.bool, { label: "Sysbox", default: false }) }),

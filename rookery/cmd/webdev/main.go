@@ -185,7 +185,7 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 	// would evaluate to.
 	recs := platformfake.NewPluginRecords()
 	rt := platformfake.NewPluginRuntime(recs)
-	rt.Define("caddy", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "server", Label: "Caddy", HostTypes: []string{"node", "workstation"},
+	rt.Define("caddy", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "server", Label: "Caddy", HostTypes: []string{"nest", "workstation"},
 		Packages: []string{"caddy"}, Facet: plugindef.FeatureFacet("caddy.server", "1.0.0")}}})
 	mesh, err := meshOptions(dir)
 	if err != nil {
@@ -323,7 +323,7 @@ func addPluginSource(ctx context.Context, sock, dir string) (string, error) {
 		return "", err
 	}
 	definition := `import { definePlugin, feature } from "@rookery/sdk"
-export default definePlugin({ features: [feature("server", { label: "Caddy", hostTypes: ["node", "workstation"], packages: ["caddy"] })] })
+export default definePlugin({ features: [feature("server", { label: "Caddy", hostTypes: ["nest", "workstation"], packages: ["caddy"] })] })
 `
 	if err := os.WriteFile(filepath.Join(src, "caddy", "plugin.ts"), []byte(definition), 0o644); err != nil {
 		return "", err

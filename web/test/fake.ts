@@ -200,7 +200,7 @@ export function world(): World {
             {
               id: "server",
               label: "Incus server",
-              hostTypes: ["node"],
+              hostTypes: ["nest"],
               requires: [],
               packages: ["incus"],
               units: ["incus.service"],
@@ -275,7 +275,7 @@ export function world(): World {
     catalogue: {
       types: [
         { type: "managed", label: "Managed", description: "Sessions, files, units and logs" },
-        { type: "node", label: "Node", description: "Applies a profile and hosts machines" },
+        { type: "nest", label: "Nest", description: "Applies a profile and hosts machines" },
         { type: "workstation", label: "Workstation", description: "The whole profile" },
       ],
       role: new Uint8Array(),
@@ -285,7 +285,7 @@ export function world(): World {
           plugin: "incus",
           label: "Incus server",
           facet: new Uint8Array(),
-          types: ["node"],
+          types: ["nest"],
           requires: [],
           offers: ["vm"],
         },

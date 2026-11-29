@@ -5,9 +5,9 @@
       - ansible_facts.distribution == 'Ubuntu'
       - ansible_facts.distribution_version is version('24.04', '>=')
       - ansible_facts.architecture in ['x86_64', 'aarch64']
-      - rookery_type in ['node', 'workstation']
+      - rookery_type in ['nest', 'workstation']
     fail_msg: >-
-      Rookery applies node and workstation profiles to Ubuntu 24.04 or later on x86_64 or
+      Rookery applies nest and workstation profiles to Ubuntu 24.04 or later on x86_64 or
       arm64. This is {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}
       on {{ ansible_facts.architecture }}, and the profile is a {{ rookery_type }}'s.
 - name: Check the workstation's accounts
@@ -27,12 +27,12 @@
   vars:
     rookery_reserved_names: [root, daemon, bin, sys, adm, tty, disk, lp, mail, news, uucp, man, proxy, kmem, dialout, fax, voice, cdrom, floppy, tape, sudo, audio, dip, www-data, backup, operator, list, irc, src, shadow, utmp, video, sasl, plugdev, staff, games, users, nogroup, admin, docker]
 # A workstation's desktop, agent and accounts would stay behind, unlooked after.
-- name: Refuse to apply a workstation as a node
+- name: Refuse to apply a workstation as a nest
   ansible.builtin.fail:
     msg: >-
-      This host was applied as a workstation. Applying it as a node would leave its accounts
+      This host was applied as a workstation. Applying it as a nest would leave its accounts
       and programs behind, so nothing was changed. Keep its profile a workstation's, or
-      install the machine again and apply it as a node.
+      install the machine again and apply it as a nest.
   when:
-    - rookery_type == 'node'
+    - rookery_type == 'nest'
     - rookery_applied_type == 'workstation'

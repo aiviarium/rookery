@@ -2784,7 +2784,7 @@ export namespace plugin {
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
-  export type HostType = "managed" | "node" | "workstation"
+  export type HostType = "managed" | "nest" | "workstation"
 
   /** What a plugin contributes, as its plugin.ts evaluates in the sandbox. */
   export interface PluginDefinition {
@@ -2832,7 +2832,7 @@ export namespace plugin {
     units: string[]
     /** A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. */
     guide?: string
-    /** The provisioner types a node offers once the feature is applied. */
+    /** The provisioner types a nest offers once the feature is applied. */
     offers: Offer[]
     /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
     facet: Uint8Array
@@ -3412,7 +3412,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugin": {
     name: "rookery.plugin",
     version: "1.0.0",
-    hash: "01cc83a8545e02c06e707a6dbefa629005f47764364b7f7a6f7ac0df71c00f738a",
+    hash: "01217756b8d1e9213b52eeaf571f76097fad73362856d5082251e06debb1a109ee",
     facet:
       "iQBucm9va2VyeS5wbHVnaW5lMS4wLjCYG4UDGEBpUHJpbmNpcGFsBqFjZG9jeGdXaG8gYWN0cyBvciBpcyBncmFudGVkOiB1" +
       "c2VyOjxzdWI+LCBncm91cDo8aWQ+IG9yIG5vZGU6PGlkPiwgYW5kICogZm9yIGV2ZXJ5b25lIGluIGEgZ3JhbnQgKGNvcmUg" +
@@ -3484,7 +3484,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "aGUgcGx1Z2luJ3MgZm9sZGVyLCB3aXRoIHRoZSBhY3Rpb24ncyBuYW1lIGFzIGl0cyBmaXJzdCBhcmd1bWVudC6FCGV1bml0" +
       "c4IABgChY2RvY3gaVGhlIHN5c3RlbWQgdW5pdHMgaXQgcnVucy6FCWVndWlkZQYBoWNkb2N4WUEgZ3VpZGUgZm9yIGFnZW50" +
       "cyB0aGUgYXBwbHkgaW5zdGFsbHMsIGEgZmlsZSBvciBhIEppbmphIHRlbXBsYXRlIGluIHRoZSBwbHVnaW4ncyBmb2xkZXIu" +
-      "hQpmb2ZmZXJzggAZAkIAoWNkb2N4QFRoZSBwcm92aXNpb25lciB0eXBlcyBhIG5vZGUgb2ZmZXJzIG9uY2UgdGhlIGZlYXR1" +
+      "hQpmb2ZmZXJzggAZAkIAoWNkb2N4QFRoZSBwcm92aXNpb25lciB0eXBlcyBhIG5lc3Qgb2ZmZXJzIG9uY2UgdGhlIGZlYXR1" +
       "cmUgaXMgYXBwbGllZC6FC2VmYWNldAcAoWNkb2N5AQhJdHMgU3BhcnJvdyBmYWNldCBkb2N1bWVudDogdGhlIHN0cnVjdCB0" +
       "eXBlIENvbmZpZywgd2hpY2ggYSBwcm9maWxlJ3MgdmFsdWUgb2YgdGhlIGZlYXR1cmUgaXMsIGFuZCBpdHMgYWN0aW9ucyBh" +
       "cyBtZXRob2RzIG9mIHRoZSBzZXJ2aWNlIEFjdGlvbnMuIEZpZWxkcyBjYXJyeSByb29rZXJ5LnVpLiogYW5ub3RhdGlvbnM7" +
@@ -3545,12 +3545,12 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "bnMsIHJlYWQgYW5kIHdyaXRlIGl0cyBkYXRhLoQYQmxMZXZlbC5tYW5hZ2UAoWNkb2N4NUNoYW5nZSBpdCwgYWN0IG9uIGl0" +
       "IGFzIHJvb3QsIGFuZCBncmFudCBsZXZlbHMgb24gaXQuhBkCMHBIb3N0VHlwZS5tYW5hZ2VkAKFjZG9jeERyb29rZXJ5ZCBh" +
       "bmQgYm94OiBzZXNzaW9ucywgZmlsZXMsIHVuaXRzLCBsb2dzLCBhY3Rpb25zIGFuZCBzZWNyZXRzLoQZAjFtSG9zdFR5cGUu" +
-      "bm9kZQChY2RvY3hRQWxzbyBhcHBseWluZywgcm9sbC1vdXRzIGFuZCBwbHVnaW4gZmVhdHVyZXMsIHN1Y2ggYXMgZW5naW5l" +
+      "bmVzdAChY2RvY3hRQWxzbyBhcHBseWluZywgcm9sbC1vdXRzIGFuZCBwbHVnaW4gZmVhdHVyZXMsIHN1Y2ggYXMgZW5naW5l" +
       "cyB0aGF0IGhvc3QgbWFjaGluZXMuhBkCMnRIb3N0VHlwZS53b3Jrc3RhdGlvbgChY2RvY3hCVGhlIHdob2xlIHByb2ZpbGU6" +
       "IGFjY291bnRzLCB0aGUgZGVza3RvcCBhbmQgd2hhdCBwbHVnaW5zIGluc3RhbGwuhBkCQHVDb2xsZWN0aW9uU2NvcGUuc3Bh" +
       "Y2UAoWNkb2NoQSBzcGFjZS6EGQJBdENvbGxlY3Rpb25TY29wZS51c2VyAKFjZG9jeBpUaGUgcGVyc29uIHdobyB3cm90ZSB0" +
       "aGVtLoQZAkJ2Q29sbGVjdGlvblNjb3BlLmdsb2JhbAChY2RvY3giRXZlcnlvbmUsIHdpdGggZ3JhbnRzIG9uIHRoZSByb3dz" +
-      "LlghAcyDqFReAsBucHptvvpikAX0d2Q2S396b3rA33HAD3OKgKA=",
+      "LlghASF3VrjR6SE7Uu6vVx92CX+tczYoVtUIIlHgbeuxoQnugKA=",
     methods: {
       "Sandbox.evaluate": { kind: "unary", level: "use", idempotent: false },
       "Sandbox.migrate": { kind: "unary", level: "use", idempotent: false },

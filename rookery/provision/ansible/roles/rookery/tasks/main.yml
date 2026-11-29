@@ -1,5 +1,5 @@
 ---
-# A node is a server with no desktop or people's accounts: the base system
+# A nest is a server with no desktop or people's accounts: the base system
 # and the plugin features its profile names, such as the engines that host
 # machines. A workstation also gets the agent's and the operator's
 # accounts and what they work with.

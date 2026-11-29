@@ -40,10 +40,10 @@ The role's own settings, given with `--setting NAME=VALUE`:
 | `workstation/desktop` | workstation | An XFCE session on display :1 for the agent, which people watch through VNC |
 | `workstation/toolchains` | workstation | Language toolchains for the agent, through mise and Ubuntu's packages |
 | `workstation/applications` | workstation | Office, graphics and document programs, Firefox, and Python tools for documents |
-| `host/physical` | node, workstation | Firmware and disk health tools, and on a laptop, power and the lid. It changes nothing in a VM or a container |
-| `host/cockpit` | node, workstation | The Cockpit web console on port 9090, for the operator |
-| `docker/engine` | node | The Docker engine. The node then offers the provisioner `docker/container` |
-| `incus/server` | node | Incus with a bridge and a storage pool. The node then offers `incus/container` and `incus/vm` |
+| `host/physical` | nest, workstation | Firmware and disk health tools, and on a laptop, power and the lid. It changes nothing in a VM or a container |
+| `host/cockpit` | nest, workstation | The Cockpit web console on port 9090, for the operator |
+| `docker/engine` | nest | The Docker engine. The nest then offers the provisioner `docker/container` |
+| `incus/server` | nest | Incus with a bridge and a storage pool. The nest then offers `incus/container` and `incus/vm` |
 | `github/cli` | workstation | `gh`, with git set up to use its sign-in |
 | `backup/restic` | workstation | Nightly restic snapshots of the home and `/srv/agent` |
 | `unity/cli`, `unity/editor` | workstation | The Unity CLI and an editor |
@@ -64,7 +64,7 @@ An apply is a job. Rookery builds a bundle for this one apply. It has the role a
 
 The server doesn't use SSH for this, and your machine doesn't need Ansible. The role checks the host first. It needs Ubuntu 24.04 or later, on amd64 or arm64.
 
-rookeryd keeps a record of each apply in `/var/lib/rookeryd/record.json`: the revision, the bundle's SHA-256 and whether it succeeded. An apply that succeeds also records the type and the features, and on a node the provisioners its features offer, which the role reports at its end. `rookery host status` shows it. A run that fails keeps the type and features of the one before.
+rookeryd keeps a record of each apply in `/var/lib/rookeryd/record.json`: the revision, the bundle's SHA-256 and whether it succeeded. An apply that succeeds also records the type and the features, and on a nest the provisioners its features offer, which the role reports at its end. `rookery host status` shows it. A run that fails keeps the type and features of the one before.
 
 A feature's argument `NAME` becomes the Ansible variable `rookery_<plugin>_<name>`, and a setting becomes `rookery_<setting in snake case>`.
 
@@ -72,7 +72,7 @@ A feature's argument `NAME` becomes the Ansible variable `rookery_<plugin>_<name
 
 ```bash
 rookery rollout                          # every host that is applied
-rookery rollout --type node --batch 4
+rookery rollout --type nest --batch 4
 rookery rollout --host dev-1 --host dev-2 --stop-on-failure
 ```
 

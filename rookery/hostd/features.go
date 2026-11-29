@@ -184,7 +184,7 @@ func (d *Daemon) appliedFeatures() []applied {
 }
 
 // publishFeatures makes the node's feature and provisioner facets match
-// the last good apply. A node offers a provisioner type a feature
+// the last good apply. A nest offers a provisioner type a feature
 // declares when rookeryd has its engine and the engine answers its
 // check.
 func (d *Daemon) publishFeatures(ctx context.Context) {
@@ -206,7 +206,7 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 			continue
 		}
 		want[name] = f
-		if r.Type != provision.TypeNode {
+		if r.Type != provision.TypeNest {
 			continue
 		}
 		for _, o := range a.f.Offers {

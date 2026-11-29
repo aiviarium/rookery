@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.3.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `017fcdb1e0fe4197ca134df4310fbc280b67ce419b0ea3704e32f8272faad3670f`
+- Hash: `01a658b9590f493b2011241f801140bef8932bec808e9d91c0206fcddf2e77af59`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -1012,7 +1012,7 @@ enum 560. What Rookery does with a host. Readers handle values they don't know.
 | Sigil | Value | |
 |---|---|---|
 | 560 | `managed` | rookeryd and box: sessions, files, units, logs, actions and secrets. |
-| 561 | `node` | Also applying, roll-outs and plugin features, such as engines that host machines. |
+| 561 | `nest` | Also applying, roll-outs and plugin features, such as engines that host machines. |
 | 562 | `workstation` | The whole profile: accounts, the desktop and what plugins install. |
 
 ### FeatureDefinition
@@ -1031,7 +1031,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 7 | `script` | string, optional | The script its actions run, a file in the plugin's folder, with the action's name as its first argument. |
 | 8 | `units` | list<string> | The systemd units it runs. |
 | 9 | `guide` | string, optional | A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. |
-| 10 | `offers` | list<[Offer](#offer)> | The provisioner types a node offers once the feature is applied. |
+| 10 | `offers` | list<[Offer](#offer)> | The provisioner types a nest offers once the feature is applied. |
 | 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
 
 ### Offer

@@ -1,5 +1,5 @@
 ---
-# A Docker engine on a node, for its machines. The node's rookeryd reaches
+# A Docker engine on a nest, for its machines. The nest's rookeryd reaches
 # it over its local socket. An engine that is installed already, from Ubuntu's packages or
 # Docker's own, is taken as it is, with its containers, volumes and settings.
 # Sysbox is installed beside it when the profile asks.

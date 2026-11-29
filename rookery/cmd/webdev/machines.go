@@ -21,13 +21,13 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
-// startNode adds forge-1, a node whose rookeryd offers Incus containers
+// startNode adds forge-1, a nest whose rookeryd offers Incus containers
 // and Docker containers from the engine fakes, so the console's machines
 // and provisioners have something to show. Its machines run nothing: a
 // command in one answers with what it would have run, and one made to
 // become a host fails to join, as nothing here is a mesh.
 func startNode(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (<-chan struct{}, error) {
-	x, err := p.Hosts().Create(ctx, api.Host{Name: "forge-1", Type: api.HostNode, Labels: map[string]string{"env": "dev"}})
+	x, err := p.Hosts().Create(ctx, api.Host{Name: "forge-1", Type: api.HostNest, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err != nil {
 		return nil, err
 	}
-	features, err := provision.Features(provision.Profile{Type: provision.TypeNode,
+	features, err := provision.Features(provision.Profile{Type: provision.TypeNest,
 		Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "incus/server"}}}, plugins)
 	if err != nil {
 		return nil, err
@@ -52,7 +52,7 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err != nil {
 		return nil, err
 	}
-	rec := hostd.Record{Type: provision.TypeNode, Applied: applied}
+	rec := hostd.Record{Type: provision.TypeNest, Applied: applied}
 	if err := hostd.WriteRecord(l, rec); err != nil {
 		return nil, err
 	}

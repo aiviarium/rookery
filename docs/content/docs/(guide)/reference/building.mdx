@@ -59,7 +59,7 @@ Unit tests have a 60 s budget and must not need Postgres, Incus or Docker.
 | Target | Needs | Runs |
 | --- | --- | --- |
 | `make e2e` | Incus, Docker and Chrome | `rookery server install root@ADDRESS` over SSH into an Incus container, ending on the mesh and signed in, then hosts, applies and machines |
-| `make e2e-machines` | Incus and Docker | A node in an Incus container, joined to a server in the test's process, makes machines that join and are applied |
+| `make e2e-machines` | Incus and Docker | A nest in an Incus container, joined to a server in the test's process, makes machines that join and are applied |
 | `make apply-contract` | Incus | The fake Ansible against `ansible-playbook` |
 | `make engine-contract` | Incus and Docker | The fakes of Incus and Docker against the real engines |
 | `make machine-images` | Incus and Docker | Builds the machine image `rookery-machine` for both, and its variant `rookery-machine-apply` that the e2e's hosts start from |

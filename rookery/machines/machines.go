@@ -2,8 +2,8 @@
 // rookery.machines@1): the machines provisioners made, such as the
 // machines of hosts. Rookery keeps the records (machines/store), each
 // with the provisioner facet that holds it, and runs the work as jobs
-// (jobs.go); the provisioner, on its node, does it. A machine for a host
-// is made, gets the node's own rookery binary and a one-time invite
+// (jobs.go); the provisioner, on its nest, does it. A machine for a host
+// is made, gets the nest's own rookery binary and a one-time invite
 // through the engine, joins the mesh with rookery host join, and is
 // applied with its profile: no SSH anywhere.
 package machines
@@ -269,9 +269,9 @@ func (f *machinesFacet) read(ctx context.Context, call *session.ServerCall) (*re
 			return nil, f.t.Invalid([]string{"host", "name"}, "a host's name is 1 to 63 letters, digits and -, starting with a letter or digit")
 		}
 		switch h.typ {
-		case api.HostManaged, api.HostNode, api.HostWorkstation:
+		case api.HostManaged, api.HostNest, api.HostWorkstation:
 		default:
-			return nil, f.t.Invalid([]string{"host", "type"}, "a host is managed, node or workstation")
+			return nil, f.t.Invalid([]string{"host", "type"}, "a host is managed, nest or workstation")
 		}
 		for _, v := range sval.List(hm, "features") {
 			if s, _ := v.(string); s != "" {
@@ -285,7 +285,7 @@ func (f *machinesFacet) read(ctx context.Context, call *session.ServerCall) (*re
 		return nil, err
 	}
 	if n.Session() == nil || n.Session().PeerFacet(r.facet) == nil {
-		return nil, f.precondition(status.Unavailable, "provisioner.unreachable", r.facet+" is not at the hub: its node is offline or no longer offers it", "")
+		return nil, f.precondition(status.Unavailable, "provisioner.unreachable", r.facet+" is not at the hub: its nest is offline or no longer offers it", "")
 	}
 	r.client = machine.NewClient(n, r.facet)
 	// The arguments are checked against the provisioner's types now, so a
@@ -468,7 +468,7 @@ func clientOf(d facet.Deps, r store.Machine) (*machine.Client, error) {
 		return nil, err
 	}
 	if n.Session() == nil || n.Session().PeerFacet(r.Provisioner) == nil {
-		return nil, api.Fail(14, "provisioner.unreachable", r.Provisioner+" is not at the hub: its node is offline or no longer offers it")
+		return nil, api.Fail(14, "provisioner.unreachable", r.Provisioner+" is not at the hub: its nest is offline or no longer offers it")
 	}
 	return machine.NewClient(n, r.Provisioner), nil
 }
@@ -619,7 +619,7 @@ func (f *machinesFacet) logs(ctx context.Context, call *session.ServerCall) (any
 }
 
 // connect relays a byte stream to one of the machine's endpoints,
-// dialed by the node of its provisioner (Network.dial).
+// dialed by the nest of its provisioner (Network.dial).
 func (f *machinesFacet) connect(ctx context.Context, call *session.ServerCall) (any, error) {
 	in, err := call.Input()
 	if err != nil {
@@ -654,7 +654,7 @@ func (f *machinesFacet) connect(ctx context.Context, call *session.ServerCall) (
 	}
 	node := provisioners.NodeOf(r.Provisioner)
 	if node == nil {
-		return nil, f.precondition(status.Unavailable, "machine.no_node", r.Provisioner+" is not a node's, so nothing dials its machines", "")
+		return nil, f.precondition(status.Unavailable, "machine.no_node", r.Provisioner+" is not a nest's, so nothing dials its machines", "")
 	}
 	n, err := f.d.HubNode()
 	if err != nil {

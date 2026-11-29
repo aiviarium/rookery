@@ -8,8 +8,8 @@ it in one of two ways:
 - **A Rookery server:** from your own machine, `rookery server install
   root@ADDRESS` once the server has booted from its disk.
 - **A host of a Rookery server you have,** such as a
-  [node](../../docs/content/docs/%28guide%29/use/machines.mdx) for Incus and
-  Docker machines: make an invite with `rookery host invite NAME --type node
+  [nest](../../docs/content/docs/%28guide%29/use/machines.mdx) for Incus and
+  Docker machines: make an invite with `rookery host invite NAME --type nest
   --expires 24h --json | jq -r .token > invite`, copy the file to the rescue
   system and pass `--invite invite`. On its first
   boot the server runs `install.sh host` with it, retrying until the network is

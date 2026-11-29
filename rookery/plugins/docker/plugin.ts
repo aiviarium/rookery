@@ -5,8 +5,8 @@ export default definePlugin({
     feature("engine", {
       label: "Docker engine",
       description:
-        "Install the Docker engine on a node for Rookery's machines, with Sysbox beside it when sysbox is on. An engine that is installed already is kept as it is. After the apply the node offers the provisioner docker/container, which its rookeryd serves over Docker's local socket.",
-      hostTypes: ["node"],
+        "Install the Docker engine on a nest for Rookery's machines, with Sysbox beside it when sysbox is on. An engine that is installed already is kept as it is. After the apply the nest offers the provisioner docker/container, which its rookeryd serves over Docker's local socket.",
+      hostTypes: ["nest"],
       tasks: "tasks/engine.yml",
       script: "scripts/docker.sh",
       units: ["docker"],
@@ -22,7 +22,7 @@ export default definePlugin({
           type: "container",
           label: "Docker container",
           description:
-            "An Ubuntu container with systemd on the node's Docker engine. It joins the mesh as a host and is applied with its profile.",
+            "An Ubuntu container with systemd on the nest's Docker engine. It joins the mesh as a host and is applied with its profile.",
         },
       ],
       actions: {

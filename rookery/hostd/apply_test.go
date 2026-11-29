@@ -114,7 +114,7 @@ func engines(t *testing.T) map[string]machine.Provisioner {
 func TestApply(t *testing.T) {
 	fake := &fakeansible.Ansible{}
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = fake; o.Provisioners = engines(t) })
-	node := provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "docker/engine"},
+	node := provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "docker/engine"},
 		{Feature: "incus/server", Config: map[string]any{"virtual_machines": false}}}}
 	b := bundle(t, node, 3)
 
@@ -153,7 +153,7 @@ func TestApply(t *testing.T) {
 	}
 	st = h.fields(t, "HostStatus", h.must(t, "Host.status", nil))
 	a := h.fields(t, "Applied", st["applied"])
-	if h.t.EnumName(st["type"]) != "node" || len(sval.List(st, "features")) != 2 || a["ok"] != true || a["revision"] != uint64(3) {
+	if h.t.EnumName(st["type"]) != "nest" || len(sval.List(st, "features")) != 2 || a["ok"] != true || a["revision"] != uint64(3) {
 		t.Fatalf("status after the apply: %v", st)
 	}
 	sum := sha256.Sum256(b.Data)
@@ -200,7 +200,7 @@ func TestApply(t *testing.T) {
 
 	// Applying a profile without them withdraws them; a failing feature
 	// fails the apply and keeps what the last good one recorded.
-	b2 := bundle(t, provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 4)
+	b2 := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 4)
 	if res, err = h.applyBundle(t, b2, b2.Data, 4, false); err != nil || res.result["ok"] != true {
 		t.Fatalf("apply 4: %v %v", res, err)
 	}
@@ -208,7 +208,7 @@ func TestApply(t *testing.T) {
 		h.e.Eventually("ada no longer sees "+f, func() bool { return !testenv.Sees(h.ada, f) })
 	}
 	h.e.Eventually("ada sees demo/thing", func() bool { return testenv.Sees(h.ada, hostd.FeatureFacet(h.name, "demo/thing")) })
-	b3 := bundle(t, provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{"fail": true}}}}, 5)
+	b3 := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{"fail": true}}}}, 5)
 	res, err = h.applyBundle(t, b3, b3.Data, 5, false)
 	if err != nil {
 		t.Fatal(err)
@@ -224,11 +224,11 @@ func TestApply(t *testing.T) {
 		t.Fatalf("status after a failed apply: %v", st)
 	}
 	rec, err := hostd.ReadRecord(hostd.SingleLayout(h.dir))
-	if err != nil || rec.Type != "node" || len(rec.Applied) != 1 || rec.Applied[0].Plugin != "demo" || rec.Last.Revision != 5 || rec.Good.Revision != 4 {
+	if err != nil || rec.Type != "nest" || len(rec.Applied) != 1 || rec.Applied[0].Plugin != "demo" || rec.Last.Revision != 5 || rec.Good.Revision != 4 {
 		t.Fatalf("the record: %+v %v", rec, err)
 	}
 
-	// A workstation's apply names the accounts the role made; a node's
+	// A workstation's apply names the accounts the role made; a nest's
 	// profile does not apply over it.
 	b6 := bundle(t, provision.Profile{Type: provision.TypeWorkstation, Settings: map[string]any{"agent": "bot", "operator": "ada"}}, 6)
 	if res, err = h.applyBundle(t, b6, b6.Data, 6, false); err != nil || res.result["ok"] != true {
@@ -238,14 +238,14 @@ func TestApply(t *testing.T) {
 		t.Fatalf("the record after a workstation: %+v", rec)
 	}
 	if res, err = h.applyBundle(t, b2, b2.Data, 7, false); err != nil || res.result["ok"] != false {
-		t.Fatalf("a node over a workstation: %v %v", res, err)
+		t.Fatalf("a nest over a workstation: %v %v", res, err)
 	}
 }
 
 func TestApplyOneAtATime(t *testing.T) {
 	fake := &fakeansible.Ansible{Delay: 300 * time.Millisecond}
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = fake })
-	b := bundle(t, provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 1)
+	b := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 1)
 	first := make(chan error, 1)
 	go func() {
 		_, err := h.applyBundle(t, b, b.Data, 1, false)
@@ -266,7 +266,7 @@ func TestFeatureActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{}; o.Scripts = scripts })
-	b := bundle(t, provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "demo/thing",
+	b := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing",
 		Config: map[string]any{"token": "s3cret"}}}}, 2)
 	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
 		t.Fatalf("apply: %v %v", res, err)

@@ -6,7 +6,7 @@ The machines provisioners made, each with the provisioner facet that holds it: c
 
 - Version: 1.0.0
 - Implemented by: rookery.machines on node rookery
-- Hash: `01491b2e218a13530934e6de392dcb8ece0d8c36df9cfd232bde49fab0cd75db96`
+- Hash: `01a78bb7f5d8b4f038f89cf0616705e3d0e7af0c89d4fe60070f972afc47ac6c04`
 - Vectors: [vectors/rookery.machines@1.json](../vectors/rookery.machines@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -386,6 +386,6 @@ enum 560. What Rookery does with a host. Readers handle values they don't know.
 | Sigil | Value | |
 |---|---|---|
 | 560 | `managed` | rookeryd and box: sessions, files, units, logs, actions and secrets. |
-| 561 | `node` | Also applying, roll-outs and plugin features, such as engines that host machines. |
+| 561 | `nest` | Also applying, roll-outs and plugin features, such as engines that host machines. |
 | 562 | `workstation` | The whole profile: accounts, the desktop and what plugins install. |
 

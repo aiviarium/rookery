@@ -70,7 +70,7 @@ func bootBox(t *testing.T, name, addr string, port int) error {
 		{"file", "push", "--mode", "0600", f, name + "/etc/netplan/10-lxc.yaml"},
 		{"config", "device", "add", name, "tun", "unix-char", "source=/dev/net/tun", "path=/dev/net/tun"},
 		{"start", name},
-		// On every address of the box: the machines in a node use it too.
+		// On every address of the box: the machines in a nest use it too.
 		{"config", "device", "add", name, "aptproxy", "proxy", "bind=container", "listen=tcp:0.0.0.0:3142", fmt.Sprintf("connect=tcp:127.0.0.1:%d", port)},
 	} {
 		if _, err := run(t, 2*time.Minute, nil, "incus", args...); err != nil {

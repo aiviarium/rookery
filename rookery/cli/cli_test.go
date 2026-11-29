@@ -32,7 +32,7 @@ func run(t *testing.T, e *Env, args ...string) (int, string, string) {
 func hubEnv(t *testing.T, token string) (*testenv.Env, *Env) {
 	te := testenv.New(t)
 	p := te.Backend.Open()
-	for _, h := range []api.Host{{Name: "forge", Type: api.HostNode, Labels: map[string]string{"site": "home"}}, {Name: "anvil", Type: api.HostManaged}} {
+	for _, h := range []api.Host{{Name: "forge", Type: api.HostNest, Labels: map[string]string{"site": "home"}}, {Name: "anvil", Type: api.HostManaged}} {
 		if _, err := p.Hosts().Create(te.Ctx, h); err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +91,7 @@ func TestHostListLocal(t *testing.T) {
 	o := te.ServeOptions()
 	o.SocketPath = sock
 	o.LocalUIDs = []uint32{uint32(os.Getuid())}
-	if _, err := o.Platform.Hosts().Create(te.Ctx, api.Host{Name: "forge", Type: api.HostNode}); err != nil {
+	if _, err := o.Platform.Hosts().Create(te.Ctx, api.Host{Name: "forge", Type: api.HostNest}); err != nil {
 		t.Fatal(err)
 	}
 	te.Serve(o, true)

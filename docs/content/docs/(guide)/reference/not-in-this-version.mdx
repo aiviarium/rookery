@@ -7,7 +7,7 @@ icon: CircleOff
 ## The server
 
 - **No `rookery server upgrade` or `uninstall`.** To upgrade, run `rookery server install` again with the new program. To remove Rookery, stop and disable its units and remove its containers by hand.
-- **No `rookery server install --node`.** The server doesn't apply itself as a node. Enrol a separate machine as the node.
+- **No `rookery server install --nest`.** The server doesn't apply itself as a nest. Enrol a separate machine as the nest.
 - **Ubuntu 24.04 only** for the server. Hosts take Ubuntu 24.04 or later.
 - **One lighthouse**, on the server. A lighthouse of its own on another host is not built.
 - **Renewing the server's certificate**, which the offline CA signs for a year, means running the install over SSH again from the machine with the offline CA.
@@ -29,7 +29,7 @@ icon: CircleOff
 ## Plugins
 
 - **The features' `actions` in `plugin.json` are not installed** on the host. A host has only its built-in operations, `rookery host update` and `rookery host reboot`.
-- **Provisioners only for Incus and Docker.** A node serves provisioner facets for the engines built into Rookery, and a plugin can't add another engine.
+- **Provisioners only for Incus and Docker.** A nest serves provisioner facets for the engines built into Rookery, and a plugin can't add another engine.
 - **Uninstalling a plugin keeps its grants.**
 - **With several Rookery servers**, a plugin's host and client halves run only on the server that installed it.
 - **`@rookery/sdk` is not on npm.** The extension host provides it at run time. Its types are in `sdk/` of the repository.

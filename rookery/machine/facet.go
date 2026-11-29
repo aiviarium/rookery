@@ -540,7 +540,7 @@ func (f *facet) bootstrap(ctx context.Context, call *session.ServerCall, in any)
 }
 
 // NodeOnly lets only node:rookery and the hub's administrators and ops
-// use a facet, whatever level the hub gave the caller on the node's
+// use a facet, whatever level the hub gave the caller on the nest's
 // facets: making machines goes through Rookery's records and grants.
 // describe and check are for anyone the hub lets through.
 func NodeOnly(n func() *node.Node) Authorize {
@@ -561,6 +561,6 @@ func NodeOnly(n func() *node.Node) Authorize {
 				return nil
 			}
 		}
-		return &session.Error{Code: status.PermissionDenied, Message: "a node's provisioner is used through rookery.machines"}
+		return &session.Error{Code: status.PermissionDenied, Message: "a nest's provisioner is used through rookery.machines"}
 	}
 }

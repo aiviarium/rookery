@@ -29,7 +29,7 @@ const labelToken = "rookery-token"
 
 // Provisioner makes Docker containers that become hosts: systemd as PID
 // 1, privileged, with a cgroup tree of its own, so the host runs Nebula
-// and rookeryd as services. It uses the node's own Docker.
+// and rookeryd as services. It uses the nest's own Docker.
 type Provisioner struct {
 	// Connect makes the engine; nil: the local socket.
 	Connect func() (Engine, error)
@@ -52,7 +52,7 @@ func (p *Provisioner) Arguments() []schema.Field {
 // About says what the provisioner is.
 func (p *Provisioner) About() machine.About {
 	return machine.About{Label: "Docker container", Version: p.Version,
-		Description: "Privileged containers with systemd on the node's Docker, which join as hosts with Nebula of their own and no SSH. Root in one is root on the node."}
+		Description: "Privileged containers with systemd on the nest's Docker, which join as hosts with Nebula of their own and no SSH. Root in one is root on the nest."}
 }
 
 func (p *Provisioner) engine() (Engine, error) {

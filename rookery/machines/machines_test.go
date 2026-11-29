@@ -173,11 +173,11 @@ func (w *world) start(t *testing.T, x api.Host, credential []byte, provs map[str
 	})
 }
 
-// forge is a node with Incus and Docker, applied, so it offers their
+// forge is a nest with Incus and Docker, applied, so it offers their
 // provisioners.
 func (w *world) forge(t *testing.T) api.Host {
 	t.Helper()
-	x, err := w.p.Hosts().Create(w.e.Ctx, api.Host{Name: "forge", Type: api.HostNode})
+	x, err := w.p.Hosts().Create(w.e.Ctx, api.Host{Name: "forge", Type: api.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func (w *world) forge(t *testing.T) api.Host {
 	w.e.Eventually("forge is at the hub", func() bool { return testenv.Sees(w.ada, hosts.NodeID(x.ID)) })
 	pt := w.types(t, "rookery.profiles")
 	if _, err := w.call(w.ada, "rookery.profiles", "Profiles.put", pt.MustStruct("PutProfile", map[string]any{"host": value.UUID(x.ID), "base": uint64(0),
-		"profile": draft(pt, "node", "docker/engine", "incus/server")})); err != nil {
+		"profile": draft(pt, "nest", "docker/engine", "incus/server")})); err != nil {
 		t.Fatal(err)
 	}
 	ht := w.types(t, hosts.Name)
@@ -330,7 +330,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dock, err := mk("dock", dc, map[string]any{}, "node")
+	dock, err := mk("dock", dc, map[string]any{}, "nest")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	// forge keeps the feature behind a provisioner that holds a machine.
 	prt := w.types(t, "rookery.profiles")
 	if _, err := w.call(w.ada, "rookery.profiles", "Profiles.put", prt.MustStruct("PutProfile", map[string]any{"host": value.UUID(forge.ID), "base": uint64(1),
-		"profile": draft(prt, "node", "docker/engine")})); err != nil {
+		"profile": draft(prt, "nest", "docker/engine")})); err != nil {
 		t.Fatal(err)
 	}
 	hst := w.types(t, hosts.Name)

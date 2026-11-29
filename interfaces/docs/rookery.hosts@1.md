@@ -6,7 +6,7 @@ The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an i
 
 - Version: 1.1.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `01a0406f0718178d358799f0488499279b67fa8fca04b139c4bf5eea97c9e5302c`
+- Hash: `010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -276,6 +276,6 @@ enum 560. What Rookery does with a host. Readers handle values they don't know.
 | Sigil | Value | |
 |---|---|---|
 | 560 | `managed` | rookeryd and box: sessions, files, units, logs, actions and secrets. |
-| 561 | `node` | Also applying, roll-outs and plugin features, such as engines that host machines. |
+| 561 | `nest` | Also applying, roll-outs and plugin features, such as engines that host machines. |
 | 562 | `workstation` | The whole profile: accounts, the desktop and what plugins install. |
 

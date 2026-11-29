@@ -99,7 +99,7 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 	}
 	typ, _ := vars["rookery_type"].(string)
 	was, _ := vars["rookery_applied_type"].(string)
-	ok := (typ == "node" || typ == "workstation") && (typ != "node" || was != "workstation")
+	ok := (typ == "nest" || typ == "workstation") && (typ != "nest" || was != "workstation")
 	if !task("Check the host before any changes", okUnless(!ok)) {
 		return -1, ctx.Err()
 	}
@@ -146,7 +146,7 @@ func okUnless(fail bool) string {
 	return "ok"
 }
 
-// Demo is a plugin for tests with two features for nodes and
+// Demo is a plugin for tests with two features for nests and
 // workstations. demo/thing declares the provisioner type demo/thing and
 // has the actions hello (input who) and boom, which exits with 3; with
 // the argument fail it fails, in real Ansible as here. demo/other only
@@ -156,7 +156,7 @@ func Demo() (*provision.Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
-	both := []string{"node", "workstation"}
+	both := []string{"nest", "workstation"}
 	d := &plugindef.Definition{Features: []plugindef.Feature{
 		{ID: "thing", Label: "A thing", HostTypes: both, Tasks: "tasks/thing.yml", Script: "scripts/thing.sh", Units: []string{"thing.service"},
 			Offers: []plugindef.Offer{{Type: "thing", Label: "Demo thing"}}, Facet: thingFacet()},

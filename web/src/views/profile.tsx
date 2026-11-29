@@ -32,7 +32,7 @@ interface Entry {
 
 const TYPES: { value: HostType; label: string }[] = [
   { value: "managed", label: "Managed" },
-  { value: "node", label: "Node" },
+  { value: "nest", label: "Nest" },
   { value: "workstation", label: "Workstation" },
 ]
 
@@ -126,7 +126,7 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
           </>
         }
       >
-        <Field label="Type" for="profile-type" help="Managed hosts take no features; nodes and workstations do.">
+        <Field label="Type" for="profile-type" help="Managed hosts take no features; nests and workstations do.">
           <Control
             id="profile-type"
             spec={typeSpec}

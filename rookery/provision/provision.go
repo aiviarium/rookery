@@ -38,7 +38,7 @@ func Role() fs.FS {
 // Host types an apply knows.
 const (
 	TypeManaged     = "managed"
-	TypeNode        = "node"
+	TypeNest        = "nest"
 	TypeWorkstation = "workstation"
 )
 
@@ -51,7 +51,7 @@ type TypeInfo struct {
 func Types() []TypeInfo {
 	return []TypeInfo{
 		{TypeManaged, "Managed", "rookeryd and box only: sessions, files, units, logs, actions and secrets. Nothing is applied."},
-		{TypeNode, "Node", "A server with no desktop or people's accounts: the base system and its plugin features, such as engines that host machines."},
+		{TypeNest, "Nest", "A server with no desktop or people's accounts: the base system and its plugin features, such as engines that host machines."},
 		{TypeWorkstation, "Workstation", "A machine people and an agent work on: their accounts, what they work with, and the plugin features."},
 	}
 }
@@ -147,7 +147,7 @@ type Feature struct {
 	Script   string
 	Units    []string
 	Guide    string
-	// Offers are the provisioner types it offers once applied on a node,
+	// Offers are the provisioner types it offers once applied on a nest,
 	// without the plugin's id.
 	Offers []string
 }

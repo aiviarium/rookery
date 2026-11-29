@@ -39,7 +39,7 @@ func (p Profile) FeatureIDs() []string {
 
 // Applies reports whether a profile of this type is applied at all: a
 // managed host only runs rookeryd.
-func (p Profile) Applies() bool { return p.Type == TypeNode || p.Type == TypeWorkstation }
+func (p Profile) Applies() bool { return p.Type == TypeNest || p.Type == TypeWorkstation }
 
 // Problem is one thing wrong with a profile.
 type Problem struct {
@@ -59,12 +59,12 @@ var featureName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}/[a-z][a-z0-9_-]*$`)
 func Check(p Profile, c Catalogue) []Problem {
 	var out []Problem
 	switch p.Type {
-	case TypeManaged, TypeNode, TypeWorkstation:
+	case TypeManaged, TypeNest, TypeWorkstation:
 	default:
-		out = append(out, problem("invalid", "the type is managed, node or workstation", "type"))
+		out = append(out, problem("invalid", "the type is managed, nest or workstation", "type"))
 	}
 	if p.Type == TypeManaged && len(p.Features) > 0 {
-		out = append(out, problem("invalid", "a managed host has no features: nothing is applied to it; make it a node or a workstation", "features"))
+		out = append(out, problem("invalid", "a managed host has no features: nothing is applied to it; make it a nest or a workstation", "features"))
 	}
 	st := roleSettings()
 	for name := range p.Settings {

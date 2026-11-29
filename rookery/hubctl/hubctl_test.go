@@ -224,7 +224,7 @@ func TestLeaderHandoff(t *testing.T) {
 func TestHostsFacet(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
-	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNode, Labels: map[string]string{"site": "home"}})
+	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNest, Labels: map[string]string{"site": "home"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestHostsFacet(t *testing.T) {
 		t.Fatalf("list: %+v", page)
 	}
 	info, _ := ty.Fields("HostInfo", hosts[0])
-	if info["name"] != "forge" || ty.EnumName(info["state"]) != "pending" || ty.EnumName(info["type"]) != "node" ||
+	if info["name"] != "forge" || ty.EnumName(info["state"]) != "pending" || ty.EnumName(info["type"]) != "nest" ||
 		sval.StringMap(info["labels"])["site"] != "home" || info["facet"] != "host."+hex.EncodeToString(h.ID[:]) {
 		t.Fatalf("host: %+v", info)
 	}

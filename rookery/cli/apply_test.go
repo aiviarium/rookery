@@ -10,7 +10,7 @@ import (
 func TestProfileCommands(t *testing.T) {
 	_, e := hubEnv(t, testenv.AdminToken)
 	code, out, errOut := run(t, e, "profile", "show", "forge")
-	if code != 0 || !strings.Contains(out, "forge: a node at revision 0") {
+	if code != 0 || !strings.Contains(out, "forge: a nest at revision 0") {
 		t.Fatalf("profile show: %d %q %s", code, out, errOut)
 	}
 	code, _, errOut = run(t, e, "profile", "set", "forge", "--feature", "docker/engine:sysbox=true", "--feature", "incus/server:pool=tank,virtual_machines=false",
@@ -43,7 +43,7 @@ func TestProfileCommands(t *testing.T) {
 	if code != 0 || !strings.HasPrefix(out, "job ") || !strings.Contains(out, "hosts.apply") {
 		t.Fatalf("apply: %d %q %s", code, out, errOut)
 	}
-	code, out, errOut = run(t, e, "rollout", "--type", "node", "--no-follow")
+	code, out, errOut = run(t, e, "rollout", "--type", "nest", "--no-follow")
 	if code != 0 || !strings.Contains(out, "hosts.rollout") {
 		t.Fatalf("rollout: %d %q %s", code, out, errOut)
 	}

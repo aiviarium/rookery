@@ -6,7 +6,7 @@ Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, ins
 
 - Version: 1.1.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `013a5e9a0bb9c1421d03cdcd477788fede78a7a4462635d0a2c9d97edeed8231c7`
+- Hash: `0165e0de646d398bea6530c928a0d1a4445ce1730e07869036c8cfc71b4c5e8744`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -387,7 +387,7 @@ enum 560. What Rookery does with a host. Readers handle values they don't know.
 | Sigil | Value | |
 |---|---|---|
 | 560 | `managed` | rookeryd and box: sessions, files, units, logs, actions and secrets. |
-| 561 | `node` | Also applying, roll-outs and plugin features, such as engines that host machines. |
+| 561 | `nest` | Also applying, roll-outs and plugin features, such as engines that host machines. |
 | 562 | `workstation` | The whole profile: accounts, the desktop and what plugins install. |
 
 ### PluginDefinition
@@ -423,7 +423,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 7 | `script` | string, optional | The script its actions run, a file in the plugin's folder, with the action's name as its first argument. |
 | 8 | `units` | list<string> | The systemd units it runs. |
 | 9 | `guide` | string, optional | A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. |
-| 10 | `offers` | list<[Offer](#offer)> | The provisioner types a node offers once the feature is applied. |
+| 10 | `offers` | list<[Offer](#offer)> | The provisioner types a nest offers once the feature is applied. |
 | 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
 
 ### Offer

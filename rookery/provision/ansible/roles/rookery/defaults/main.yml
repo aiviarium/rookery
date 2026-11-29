@@ -2,7 +2,7 @@
 # What vars.json does not say. Rookery writes every variable of the
 # role's settings into vars.json, so these are only for a playbook run by
 # hand.
-rookery_type: node
+rookery_type: nest
 rookery_revision: 0
 rookery_settings: {}
 # rookeryd's local.json: the features to apply, where its files are, and

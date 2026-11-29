@@ -25,12 +25,12 @@ import (
 // serve` with the platform's facets on the fake platform and the mesh's control host (the
 // lighthouse) in user space on 127.0.0.1, as the media's boot test runs
 // it. The containers cannot reach this machine (firewalld refuses the
-// bridge), so the node carries the lighthouse's UDP port on every
+// bridge), so the nest carries the lighthouse's UDP port on every
 // address of its own with an Incus proxy device, and the invite names
-// the lighthouse at the node's address: the node, the machines in it and
+// the lighthouse at the nest's address: the nest, the machines in it and
 // the VM on the bridge all reach it there.
 
-// lighthousePort is the port the node carries the lighthouse on.
+// lighthousePort is the port the nest carries the lighthouse on.
 const lighthousePort = 4300
 
 // fixture is the in-process server; the CLI reaches it as ada, an admin.

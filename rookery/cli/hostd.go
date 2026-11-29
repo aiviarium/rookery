@@ -125,7 +125,7 @@ func hostArg(fs interface{ Parse([]string) error }, args []string, what string) 
 
 func runHostInvite(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "host invite")
-	typ := fs.String("type", "managed", "managed, node or workstation")
+	typ := fs.String("type", "managed", "managed, nest or workstation")
 	expires := fs.Duration("expires", time.Hour, "how long the invite works (a day at most)")
 	asJSON := fs.Bool("json", false, "print JSON")
 	var labels labelFlags
@@ -208,7 +208,7 @@ func inviteHost(ctx context.Context, e *Env, name, typ string, features []string
 
 func runHostAdd(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "host add")
-	typ := fs.String("type", "managed", "managed, node or workstation")
+	typ := fs.String("type", "managed", "managed, nest or workstation")
 	port := fs.Int("port", 0, "SSH port (default 22)")
 	key := fs.String("key", "", "an SSH key to log in with the first time, besides Rookery's own and ssh-agent's")
 	pwStdin := fs.Bool("password-stdin", false, "read a password from standard input to log in with once; Rookery's key is installed with it")

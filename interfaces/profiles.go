@@ -54,7 +54,7 @@ func profilesDef(b *Builder) {
 		O("description", String, "What it installs."),
 		F("types", List(hostType), "The host types it applies to."),
 		F("requires", List(String), "Features it needs before it."),
-		F("offers", List(String), "Provisioner types it offers once applied on a node."),
+		F("offers", List(String), "Provisioner types it offers once applied on a nest."),
 		F("facet", Bytes, "Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations."))
 	catalogue := b.Struct(138, "Catalogue", "What a profile can hold.",
 		F("types", List(typeInfo), "The host types."),

@@ -1,6 +1,6 @@
 ---
 name: install-rookery
-description: "Use when installing or setting up Rookery: the rookery CLI, a Rookery server (over SSH or from the server's own shell), enrolling hosts and nodes for Incus and Docker machines, joining a person's machine to the mesh, installer media, and a server installed from a provider's rescue system. Covers the exact commands, what is destructive, and how to hand the server over to the user."
+description: "Use when installing or setting up Rookery: the rookery CLI, a Rookery server (over SSH or from the server's own shell), enrolling hosts and nests for Incus and Docker machines, joining a person's machine to the mesh, installer media, and a server installed from a provider's rescue system. Covers the exact commands, what is destructive, and how to hand the server over to the user."
 ---
 
 # Install Rookery
@@ -15,9 +15,9 @@ units, the host daemon and the mesh. A set-up has these pieces:
 | --- | --- |
 | `rookery` CLI | On the user's machine (Linux, macOS, Windows). It joins the mesh in user space and signs in through the browser |
 | Rookery server | Ubuntu 24.04 with the units `rookery-mesh` (Nebula, the lighthouse), `rookery-hub` (the Sparrow hub), `rookery-serve` (Rookery itself), and Postgres, Zitadel and its login pages in Docker containers |
-| Host | A machine running `rookeryd` (unit `rookeryd`) and Nebula (unit `rookery-mesh`), enrolled with `host add` or `host join`. Its type is `managed`, `workstation` or `node` |
-| Node | A host whose features `incus/server` or `docker/engine` install Incus or Docker. After its apply it offers the provisioners `NODE-incus-container`, `NODE-incus-vm` and `NODE-docker-container` |
-| Machine | A container or VM a node makes with `rookery machine create`. It joins as a host by itself, with no SSH |
+| Host | A machine running `rookeryd` (unit `rookeryd`) and Nebula (unit `rookery-mesh`), enrolled with `host add` or `host join`. Its type is `managed`, `workstation` or `nest` |
+| Nest | A host whose features `incus/server` or `docker/engine` install Incus or Docker. After its apply it offers the provisioners `NEST-incus-container`, `NEST-incus-vm` and `NEST-docker-container` |
+| Machine | A container or VM a nest makes with `rookery machine create`. It joins as a host by itself, with no SSH |
 
 ## Where to look things up
 
@@ -28,7 +28,7 @@ units, the host daemon and the mesh. A set-up has these pieces:
 | `docs/content/docs/(guide)/use/server.mdx` | The install's steps and flags, the firewall, `server status` and `server doctor` |
 | `docs/content/docs/(guide)/use/mesh.mdx` | Invites, `mesh join`, the offline CA |
 | `docs/content/docs/(guide)/use/hosts.mdx` | `host add`, `host invite`, `host join` |
-| `docs/content/docs/(guide)/use/machines.mdx` | Nodes, provisioners and machines |
+| `docs/content/docs/(guide)/use/machines.mdx` | Nests, provisioners and machines |
 | `docs/content/docs/(guide)/deploy/usb.mdx` | The installer media |
 | `docs/content/docs/(guide)/use/break-glass.mdx` | Getting back in when the hub, Zitadel or the firewall is in the way |
 | `recipes/rescue-install/README.md` | Ubuntu from a provider's rescue system |
@@ -43,11 +43,11 @@ units, the host daemon and the mesh. A set-up has these pieces:
 | A server, reachable over SSH from their machine | [A server over SSH](#a-server-over-ssh). This is the default: the offline CA stays on their machine |
 | A server they can only reach from its own shell or console | [A server from its own shell](#a-server-from-its-own-shell) |
 | A rented dedicated server whose installer fails | [`rescue-install`](#rescue-install) first |
-| A server for many machines | Enrol it as a [node](#hosts-and-nodes) of an existing server |
+| A server for many machines | Enrol it as a [nest](#hosts-and-nests) of an existing server |
 | A laptop or desktop to install from scratch | [Installer media](#installer-media) |
 
-The server and its nodes are separate machines for now: `server install` has
-no `--node` yet, so one machine can't be both the server and a node.
+The server and its nests are separate machines for now: `server install` has
+no `--nest` yet, so one machine can't be both the server and a nest.
 
 ## The CLI
 
@@ -132,13 +132,13 @@ Tell the user before running it, and get their go-ahead:
   machine's, too little disk, no Docker and no apt, no TUN device. It lists
   every problem with its fix; fix them, don't work around them.
 
-## Hosts and nodes
+## Hosts and nests
 
 From a machine signed in to the server:
 
 ```bash
 # Over SSH, once: Rookery installs itself there and the host joins the mesh.
-rookery host add big root@192.0.2.20 --type node --feature incus/server --feature docker/engine
+rookery host add big root@192.0.2.20 --type nest --feature incus/server --feature docker/engine
 rookery apply big
 ```
 
@@ -150,11 +150,11 @@ From the host's own shell, for a machine Rookery can't reach (behind NAT, a
 laptop):
 
 ```bash
-rookery host invite big --type node --feature incus/server    # on a signed-in machine; valid for an hour, once
+rookery host invite big --type nest --feature incus/server    # on a signed-in machine; valid for an hour, once
 curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- host INVITE
 ```
 
-Then `rookery apply big`. After a node's apply, `rookery provisioner list`
+Then `rookery apply big`. After a nest's apply, `rookery provisioner list`
 shows its provisioners, and machines come from them:
 
 ```bash
@@ -201,7 +201,7 @@ Find the disks with `lsblk` first. Then the user boots the server from its
 disk, and from their own machine runs `rookery server install root@ADDRESS`
 or `rookery host add NAME root@ADDRESS`. With `--invite FILE`, the server
 enrols itself as a host on its first boot; make the file with `rookery host
-invite NAME --type node --expires 24h --json | jq -r .token > FILE`.
+invite NAME --type nest --expires 24h --json | jq -r .token > FILE`.
 
 ## Installer media
 

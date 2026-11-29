@@ -12,13 +12,13 @@
 // only SSH and Nebula's port answer. Then two more containers become
 // managed hosts (hosts_test.go), one over SSH and one from its own shell,
 // and are used over the hub with SSH stopped. Last, two more join as a
-// node and a workstation and are applied with a roll-out (apply_test.go),
-// and the node makes machines that join and are applied
+// nest and a workstation and are applied with a roll-out (apply_test.go),
+// and the nest makes machines that join and are applied
 // (machines_test.go). It runs nightly and on main (make e2e).
 //
 // TestMachines is the last part alone, for pull requests (make
 // e2e-machines): the server is in this process (fixture_test.go), and only
-// the node and its machines are real.
+// the nest and its machines are real.
 //
 // They need Incus (run them as a member of incus-admin) with /dev/net/tun,
 // Docker, the machine images (make machine-images) and Go;

@@ -267,9 +267,9 @@ group("profile", () => {
     const fake = new FakeRpc()
     const d = keep(draw((c) => profileView(c), target, fake))
     await until(() => text(d.el).includes("Revision 1"), "the profile")
-    // A managed host takes no features: make it a node first.
-    const node = [...d.el.querySelectorAll("[role=radio]")].find((b) => text(b) === "Node") as HTMLElement
-    node.click()
+    // A managed host takes no features: make it a nest first.
+    const nest = [...d.el.querySelectorAll("[role=radio]")].find((b) => text(b) === "Nest") as HTMLElement
+    nest.click()
     flush()
     button(d.el, "Add a feature").click()
     await until(() => !!document.body.querySelector(".sp-dialog form"), "the add dialog")
@@ -280,7 +280,7 @@ group("profile", () => {
     await until(() => text(d.el).includes("at least 10 GB"), "the check's problem at its field")
     expect(fake.called("Profiles.check")[0]?.input).toMatchObject({
       host: HOST_ID,
-      profile: { type: "node", features: [{ feature: "incus/server", config: { pool_size: { variant: "int", value: 5 } } }] },
+      profile: { type: "nest", features: [{ feature: "incus/server", config: { pool_size: { variant: "int", value: 5 } } }] },
     })
     fill(d.el, "Pool size", "40")
     button(d.el, "Check").click()
@@ -296,7 +296,7 @@ group("profile", () => {
     const fake = new FakeRpc()
     fake.w.profiles[0] = {
       ...fake.w.profiles[0]!,
-      type: "node",
+      type: "nest",
       features: [{ feature: "incus/server", config: { pool_size: { variant: "int", value: 64 } } }],
     }
     const d = keep(draw((c) => profileView(c), target, fake))

@@ -6,7 +6,7 @@
 //     features: [
 //       feature("engine", {
 //         label: "Docker engine",
-//         hostTypes: ["node"],
+//         hostTypes: ["nest"],
 //         tasks: "tasks/engine.yml",
 //         script: "scripts/docker.sh",
 //         config: t.struct({ sysbox: ui(t.bool, { label: "Sysbox", default: false }) }),
