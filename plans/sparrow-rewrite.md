@@ -1,6 +1,6 @@
 # Rookery on Sparrow and Nebula
 
-Status: plan, 2026-11-29. Nothing here is built. It replaces `crow-merge.md` where they disagree. Where this plan is silent, that plan's decisions about the platform's behaviour still hold.
+Status: plan, 2026-11-29. Phase 0 is done: the interfaces are in `interfaces/`, and the spikes and their findings in `spikes/`. Every (verify) below is answered there and marked (confirmed) or rewritten. It replaces `crow-merge.md` where they disagree. Where this plan is silent, that plan's decisions about the platform's behaviour still hold.
 
 Rookery is rewritten in Go. It speaks only Sparrow: it is a node of a Sparrow hub, and it administers that hub through `sparrow.hub.admin`. Nebula replaces Tailscale, and Rookery is its certificate authority. Hatchery leaves the system. Rookery ships no shell, only a web module that configures it inside whatever shell the Sparrow client runs. The platform (store, data, documents, jobs and the rest of what came from Crow) stays in Rookery, as a semi-detached module.
 
@@ -157,7 +157,7 @@ CI time was the biggest headache last time. Today's CI takes 5 to 12 minutes, ne
 - **Postgres is shared.** One service container, and a database cloned from a template per test, as today. Only `platform/` and the integration job use it.
 - **Fakes are checked against reality.** The engine and Ansible fakes have contract tests that run the same cases against real Incus, Docker and Ansible. Those run when the fake, its provisioner or `provision/` changes, and every night.
 - **Ansible runs only when the role changes.** Its tests apply to the pre-built machine images, so they check the role's changes instead of installing packages. The images are rebuilt weekly and whenever their recipe changes.
-- **Real machines run in one job.** Incus containers and VMs and Docker on the runner (verify KVM on GitHub's Linux runners). It runs when provisioning code changes and every night. It's sharded only once it outgrows its budget.
+- **Real machines run in one job.** Incus containers and VMs and Docker on the runner (spike 8: a pre-built image becomes an applied host in 1.4 s with Docker and 2.0 s with an Incus container locally; KVM and Incus's install time on GitHub's runners are checked by the first run of `spikes/8-ci/workflow.yml` in phase 1). It runs when provisioning code changes and every night. It's sharded only once it outgrows its budget.
 - **Nothing slow or flaky blocks a PR.** QEMU boots, installer media and long soak tests run on a schedule. A flaky test is quarantined the day it's seen, with an issue, and fixed or deleted.
 - **Fail fast.** Build, vet and unit tests start first, and the other jobs are cancelled when they fail.
 - **Everything runs locally the same way.** Each CI job is one `make` target or script that runs on a laptop in the same time.
@@ -187,24 +187,26 @@ The behaviour is what `crow-merge.md` and today's `rookery-store`, `rookery-data
 
 ### Certificates and CAs
 
-**Proposal: two CAs, trusted side by side by every host.** Nebula has no intermediate CAs (verify), so a restricted second root takes the place of one.
+**Proposal: two CAs, trusted side by side by every host.** Nebula has no intermediate CAs (confirmed, spike 2), so a restricted second root takes the place of one.
 
-| CA | Where its key is | Signs | Restricted to (verify) |
+| CA | Where its key is | Signs | Restricted to |
 | --- | --- | --- | --- |
-| Online | `rookery serve`, sealed in Postgres | `host`, `node`, `machine`, `user` | The workload ranges and those groups |
-| Offline | The owner's machine or a hardware key, created by `rookery mesh ca init` | `hub`, `rookery`, `lighthouse`, `ops` | The infrastructure range |
+| Online | `rookery serve`, sealed in Postgres | `host`, `node`, `machine`, `user` | Those groups |
+| Offline | The owner's machine or a hardware key, created by `rookery mesh ca init` | `hub`, `rookery`, `lighthouse`, `ops` | Those groups |
+
+The CAs are restricted by groups, not networks: Nebula compares a network restriction's prefix length as well, so a certificate for one /32 inside a CA's /24 is refused, and both CAs need the whole range (spike 2). Infrastructure addresses are kept apart instead by allocation and by firewall rules that match both `group` and `ca_name`, so a forged `hub` certificate from the online CA matches nothing.
 
 If the online key leaks, an attacker gets host-level identities only. Sparrow's link credentials, pins and grants still guard everything above the network. `rookery mesh ca init --single` puts both in one CA on the server, for a lab, and says what that gives up.
 
 - **Lifetimes:** host certificates last 7 days and are renewed at half-life. User certificates last 30 days. The online CA lasts a year and is rotated by adding the new CA, re-issuing, then dropping the old one, since hosts trust a set.
 - **Renewal:** rookeryd makes its own key pair and sends only the public key to `rookery.mesh.renew`. Rookery fills in the address and groups from its own records, never from the request, and limits the rate per host.
-- **Revocation:** short lifetimes first. For emergencies, a blocklist is pushed to every rookeryd, and Nebula reloads it on SIGHUP (verify).
+- **Revocation:** short lifetimes first. For emergencies, a blocklist is pushed to every rookeryd, and Nebula reloads it on SIGHUP (confirmed, spike 2: the tunnel drops 1.2 to 2.5 s later).
 - **A host that stays offline past expiry** falls off the mesh. That fails safe. It is re-enrolled over SSH.
 
 ### Addresses, names and groups
 
 - Rookery allocates overlay addresses from one range, `10.42.0.0/16` by default, set once at `rookery server install`. Infrastructure gets `10.42.0.0/24`. The allocation is a table in Postgres.
-- **Names:** the lighthouse serves DNS for the mesh (verify), so the hub and Zitadel have stable names such as `hub.mesh.internal` and `id.mesh.internal`.
+- **Names:** the hub and Zitadel have stable names, `hub.mesh.internal` and `id.mesh.internal`. The lighthouse's DNS serves only one name per host, the certificate's (spike 2), so Rookery doesn't rely on it for these: it knows every name it allocates and hands them out with the mesh config. Embedded Nebula in the CLI and the desktop app resolves them itself; `rookery mesh join` with system Nebula, and rookeryd, write them to `/etc/hosts`. The lighthouse's DNS stays on for host names.
 - **TLS on the mesh:** Rookery runs a small X.509 CA for mesh services. It is separate from the Nebula CAs. `rookery mesh join` installs it in the user's trust store, so Zitadel's pages and the OIDC issuer URL work in a browser without warnings. The hub keeps its self-signed certificate and pin for nodes.
 - Groups are by role, never by person. Rookery writes each host's inbound firewall from them:
 
@@ -224,13 +226,13 @@ The control host is the first lighthouse and relay. That role needs no CA key, b
 
 ### Containers and machines
 
-- **Incus**: a `rookery-nebula` profile adds `/dev/net/tun` to every instance Rookery makes. VMs and system containers run Nebula as a service, each with its own identity (verify TUN in unprivileged containers on the target kernel).
+- **Incus**: a `rookery-nebula` profile adds `/dev/net/tun` to every instance Rookery makes. VMs and system containers run Nebula as a service, each with its own identity (confirmed in unprivileged containers and VMs, spike 3).
 - **Docker**: containers inside an Incus instance use the instance's Nebula. A container that needs its own identity gets a Compose sidecar. A per-host gateway with `unsafe_routes` is not built first.
-- **MTU**: Rookery writes `tun.mtu` 1300 and refuses anything below 1280, so QUIC's 1200-byte minimum still fits under the Incus and Docker bridges (verify with WebTransport).
+- **MTU**: Rookery writes `tun.mtu` 1300 and refuses anything below 1280. QUIC's first packets must fit: quic-go's default 1280-byte initial packet is dropped at 1300, so Sparrow's WebTransport now starts at 1252 (spike 4). Below a `tun.mtu` of 1228 WebTransport can't work at all.
 
 ### Maintainers' machines
 
-`rookery mesh join` makes a key pair, asks for a `user` certificate, and installs the Nebula config and the mesh TLS CA. **Proposal:** the CLI and the Sparrow desktop app embed Nebula in user space (the `service` package on gVisor's netstack), so neither needs a TUN device, root or a daemon. That is what made Tailscale painful. A browser can't use embedded Nebula, so system Nebula is still installed for browser sign-in to Zitadel's console. If the spike finds user-space Nebula not ready, everything uses system Nebula, and nothing else in the plan changes (verify).
+`rookery mesh join` makes a key pair, asks for a `user` certificate, and installs the Nebula config and the mesh TLS CA. **Proposal:** the CLI and the Sparrow desktop app embed Nebula in user space (the `service` package on gVisor's netstack), so neither needs a TUN device, root or a daemon. That is what made Tailscale painful. A browser can't use embedded Nebula, so system Nebula is still installed for browser sign-in to Zitadel's console. User-space Nebula is ready (spike 1: TCP, UDP, WebTransport and WebSocket over it, an hour's soak without errors or leaks). Upstream's `service` package can't listen on UDP, so Rookery carries a small fork with `ListenUDP` and sends it upstream.
 
 Joining needs a first credential before the user can sign in, since sign-in goes over the mesh. `rookery mesh join` takes a one-time invite that an admin makes with `rookery mesh invite`. It's valid for a day, and it's what replaces today's one-time links.
 
@@ -239,7 +241,7 @@ Joining needs a first credential before the user can sign in, since sign-in goes
 ### Sign-in
 
 - `rookery server install` deploys Zitadel and its login pages beside Postgres. It then does what `crow/deploy/setup.sh` does, in Go, against Zitadel's management API: it creates the organisation, an admin, a project with its roles, the PKCE application for the CLI, the desktop app and the module, an API application for the hub, and the action that writes roles as a flat `groups` claim. Running it again changes nothing.
-- The hub's static file gets the issuer, the client ID and the introspection settings. Sparrow's `OIDCAuthenticator` reads Zitadel's role claims already, and so does the desktop app's PKCE sign-in.
+- The hub's static file gets the issuer, the client ID, the Zitadel project ID as audience, and the introspection settings, with an API app's client secret (Zitadel's introspection doesn't accept a private-key JWT from it, spike 6). Sparrow's `OIDCAuthenticator` reads the roles of that project only, and the setup's groups action writes only that project's roles.
 - **Another provider:** `rookery server install --oidc-issuer URL --oidc-client ID` leaves Zitadel out. Nothing in Rookery is specific to Zitadel except the setup step.
 - **Automation:** service accounts and personal access tokens come from the provider (Zitadel has both). The hub checks opaque tokens through introspection. Rookery mints no tokens of its own for people.
 
@@ -393,10 +395,13 @@ Little. Nebula gives ordinary IP addresses, so links, pins and credentials work 
 
 | Need | Why | Size |
 | --- | --- | --- |
-| Introspection and role claims checked against a real Zitadel v4 | Spike 6. The code is there and tested against mocks | Test, maybe fixes |
-| A scale check | Spike 5 | Test only |
-| Bulk byte streams | Apply bundles and images are tens to hundreds of MB over 7.8 byte streams. Check throughput and credit over WebTransport and WebSocket | Test, maybe tuning |
-| A Go client for the pipe binding on a Unix socket, with peer credentials | rookeryd and box, `rookery serve` and the extension host, the local break-glass socket | Small, in the Go library |
+| Introspection and role claims checked against a real Zitadel v4 | Spike 6 | Done: roles are read from the hub's project, the login session survives refreshes, ID tokens are refused as access tokens. The hub's audience is the Zitadel project ID, and introspection uses a client secret |
+| A scale check | Spike 5 | Done: views no longer copy every facet under the hub's lock. 300 hosts connect in 5 s and a commit reaches every session in at most 3.5 s. Each see-everything session costs about 28 MiB, and every change recomposes every viewer's schema, so past about 300 hosts the hub needs delta refreshes and shared views |
+| Bulk byte streams | Apply bundles and images | Measured: on loopback WebTransport 584 MiB/s, WebSocket 261 MiB/s. Over a 10 ms round trip WebSocket is limited by the 64 KiB default credit to about 6 MiB/s. Rookery raises credit on its byte-stream calls now; credit growth (core 7.4) comes to Sparrow later |
+| A Go client for the pipe binding on a Unix socket, with peer credentials | rookeryd and box, `rookery serve` and the extension host, the local break-glass socket | Done: `pipe.Listen`, `pipe.DialUnix`, `Conn.Peer` |
+| Dialing over another network stack, and QUIC's first packet size | Embedded Nebula, `tun.mtu` 1300 | Done: `DialAddr` in the dial options, initial packets of 1252 bytes |
+
+Still open in Sparrow, none blocking phase 1: credit growth (7.4), delta schema refreshes for large hubs, a standard `sparrow.doc` annotation, error-detail types counted as reachable, a fuller `node.FacetBuilder` (type IDs, `implements`, starting from an interface), and a CBOR diagnostic-notation writer.
 
 No spec change is needed for Nebula. The overlay-identity extension from the Ziti discussion is not needed.
 
