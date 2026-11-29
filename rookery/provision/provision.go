@@ -56,22 +56,6 @@ func Types() []TypeInfo {
 	}
 }
 
-// Argument is a value a setting, a feature or a provisioner takes, as
-// rookery.profiles@1 Argument describes it.
-type Argument struct {
-	Name        string `json:"name"`
-	Label       string `json:"label"`
-	Description string `json:"description,omitempty"`
-	// Kind is text, longText, secret, number, boolean, choice, size, path
-	// or list.
-	Kind     string `json:"kind"`
-	Required bool   `json:"required,omitempty"`
-	Default  any    `json:"default,omitempty"`
-	Choices  []any  `json:"choices,omitempty"`
-	// For is the host types a role setting applies to; empty: every one.
-	For []string `json:"-"`
-}
-
 // RoleFacet is the facet document that holds the role's own settings,
 // the struct Settings: each field a setting, with rookery.ui.* annotations
 // like a feature's Config, and rookery.hostTypes for one that only some
@@ -124,34 +108,8 @@ func roleField(name string, t schema.TypeRef, label, help string, def any, hostT
 	return f
 }
 
-// Settings are the role's own settings, the fields of RoleFacet's
-// Settings. Each becomes the variable rookery_<name in snake case> of the
-// apply.
-func Settings() []Argument {
-	f := RoleFacet()
-	as, err := fieldArguments(&f.Types[0])
-	if err != nil {
-		panic(err)
-	}
-	for i, fd := range f.Types[0].Fields {
-		if v, ok := plugindef.Annotation(fd.Annotations, "rookery.hostTypes"); ok {
-			for _, t := range v.([]any) {
-				as[i].For = append(as[i].For, t.(string))
-			}
-		}
-	}
-	return as
-}
-
-// setting finds a role setting.
-func setting(name string) (Argument, bool) {
-	for _, a := range Settings() {
-		if a.Name == name {
-			return a, true
-		}
-	}
-	return Argument{}, false
-}
+// roleSettings is the role's struct Settings.
+func roleSettings() *schema.TypeDef { return &RoleFacet().Types[0] }
 
 // Var is the Ansible variable of a role setting: rookery_ and its name in
 // snake case.
@@ -178,9 +136,9 @@ type Feature struct {
 	Name        string
 	Label       string
 	Description string
-	// Arguments are the fields of its Config, the values a profile gives
-	// it.
-	Arguments []Argument
+	// Facet is its Sparrow facet document: its struct Config is what a
+	// profile's config of the feature is.
+	Facet *schema.Facet
 	// Types are the host types it applies to.
 	Types    []string
 	Requires []string
@@ -233,11 +191,10 @@ func NewPlugin(m *plugindef.Manifest, d *plugindef.Definition, files fs.FS) (*Pl
 	p := &Plugin{ID: m.ID, Version: m.Version, Name: m.Name, Description: m.Description, Files: files, Manifest: m, Definition: d}
 	seen := map[string]bool{}
 	for _, f := range d.Features {
-		args, err := Arguments(f.Facet)
-		if err != nil {
-			return nil, fmt.Errorf("plugin %s: feature %s: %w", m.ID, f.ID, err)
+		if plugindef.ConfigType(f.Facet) == nil {
+			return nil, fmt.Errorf("plugin %s: feature %s: its facet has no struct Config", m.ID, f.ID)
 		}
-		ft := Feature{ID: m.ID + "/" + f.ID, Plugin: m.ID, Name: f.ID, Label: f.Label, Description: f.Description, Arguments: args,
+		ft := Feature{ID: m.ID + "/" + f.ID, Plugin: m.ID, Name: f.ID, Label: f.Label, Description: f.Description, Facet: f.Facet,
 			Types: f.HostTypes, Requires: f.Requires, Packages: f.Packages, Tasks: f.Tasks, Script: f.Script, Units: f.Units, Guide: f.Guide}
 		for _, o := range f.Offers {
 			ft.Offers = append(ft.Offers, o.Type)
@@ -249,68 +206,6 @@ func NewPlugin(m *plugindef.Manifest, d *plugindef.Definition, files fs.FS) (*Pl
 		p.Features = append(p.Features, ft)
 	}
 	return p, nil
-}
-
-// Arguments are the fields of a feature's Config as arguments: a string
-// with rookery.ui.choices is a choice, with rookery.ui.secret a secret; a
-// field without a default and not optional is required.
-func Arguments(f *schema.Facet) ([]Argument, error) {
-	cfg := plugindef.ConfigType(f)
-	if cfg == nil {
-		return nil, fmt.Errorf("the facet has no Config")
-	}
-	return fieldArguments(cfg)
-}
-
-// fieldArguments are a struct's fields as arguments.
-func fieldArguments(cfg *schema.TypeDef) ([]Argument, error) {
-	var out []Argument
-	for _, fd := range cfg.Fields {
-		if fd.Removed() {
-			continue
-		}
-		t := fd.Type
-		opt := fd.Optional()
-		if t.Kind == schema.RefOptional {
-			t, opt = *t.Elem, true
-		}
-		a := Argument{Name: fd.Name, Label: plugindef.AnnotationText(fd.Annotations, "rookery.ui.label"),
-			Description: plugindef.AnnotationText(fd.Annotations, "rookery.ui.help")}
-		if a.Label == "" {
-			a.Label = fd.Name
-		}
-		if v, ok := plugindef.Annotation(fd.Annotations, "rookery.ui.default"); ok {
-			a.Default = v
-		}
-		a.Required = !opt && a.Default == nil
-		switch {
-		case t.Kind == schema.RefList && t.Elem.Kind == schema.RefNamed && t.Elem.ID == schema.TypeString:
-			a.Kind = "list"
-		case t.Kind != schema.RefNamed:
-			return nil, fmt.Errorf("config %s: a config field is a string, a number, a bool or a list of strings", fd.Name)
-		case t.ID == schema.TypeBool:
-			a.Kind = "boolean"
-		case t.ID == schema.TypeInt || t.ID == schema.TypeUint || t.ID == schema.TypeFloat64:
-			a.Kind = "number"
-		case t.ID == schema.TypeString:
-			a.Kind = "text"
-			if b, _ := plugindef.Annotation(fd.Annotations, "rookery.ui.multiline"); b == true {
-				a.Kind = "longText"
-			}
-			if b, _ := plugindef.Annotation(fd.Annotations, "rookery.ui.secret"); b == true {
-				a.Kind = "secret"
-			}
-			if l, ok := plugindef.Annotation(fd.Annotations, "rookery.ui.choices"); ok {
-				if cs, ok := l.([]any); ok {
-					a.Kind, a.Choices = "choice", cs
-				}
-			}
-		default:
-			return nil, fmt.Errorf("config %s: a config field is a string, a number, a bool or a list of strings", fd.Name)
-		}
-		out = append(out, a)
-	}
-	return out, nil
 }
 
 // Builtin are the plugins that come with Rookery, by id.
@@ -346,16 +241,16 @@ func Builtin() (map[string]*Plugin, error) {
 	return out, nil
 }
 
-// Catalogue is what a profile can hold.
+// Catalogue is what a profile can hold: the host types and the
+// features. The role's settings are RoleFacet's.
 type Catalogue struct {
 	Types    []TypeInfo
-	Settings []Argument
 	Features []Feature
 }
 
 // NewCatalogue lists the features of the plugins, by id.
 func NewCatalogue(plugins map[string]*Plugin) Catalogue {
-	c := Catalogue{Types: Types(), Settings: Settings()}
+	c := Catalogue{Types: Types()}
 	for _, p := range plugins {
 		c.Features = append(c.Features, p.Features...)
 	}

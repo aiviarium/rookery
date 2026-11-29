@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 )
 
 // Bundle is what one apply streams to a host: a gzipped tar of the
@@ -47,15 +49,12 @@ var epoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 // features' variables come from rookeryd (RoleFeatures).
 func Vars(p Profile, revision uint64) map[string]any {
 	settings := map[string]any{}
-	for _, a := range Settings() {
-		v, ok := p.Settings[a.Name]
+	for _, fd := range roleSettings().Fields {
+		v, ok := p.Settings[fd.Name]
 		if !ok || v == nil {
-			v = a.Default
+			v, _ = plugindef.Annotation(fd.Annotations, "rookery.ui.default")
 		}
-		if v == nil {
-			v = zero(a.Kind)
-		}
-		settings[a.Name] = v
+		settings[fd.Name] = v
 	}
 	vars := map[string]any{
 		"rookery_type":     p.Type,
@@ -81,25 +80,13 @@ func Features(p Profile, plugins map[string]*Plugin) ([]AppliedFeature, error) {
 		if !ok {
 			return nil, fmt.Errorf("the plugin %s has no feature %s", id, name)
 		}
-		cfg, err := EncodeConfig(f, u.Arguments)
+		cfg, err := EncodeConfig(f, u.Config)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", u.Feature, err)
 		}
 		out = append(out, AppliedFeature{Plugin: id, Version: pl.Version, Feature: f, Config: cfg})
 	}
 	return out, nil
-}
-
-func zero(kind string) any {
-	switch kind {
-	case "boolean":
-		return false
-	case "list":
-		return []any{}
-	case "number":
-		return int64(0)
-	}
-	return ""
 }
 
 func toAny(ss []string) []any {

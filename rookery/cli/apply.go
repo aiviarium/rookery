@@ -225,44 +225,15 @@ func runJobWatch(ctx context.Context, e *Env, args []string) error {
 
 // ---- profiles
 
-type profileJSON struct {
-	Host      string           `json:"host"`
-	Revision  uint64           `json:"revision"`
-	Type      string           `json:"type"`
-	Features  []featureUseJSON `json:"features"`
-	Settings  map[string]any   `json:"settings"`
-	UpdatedAt time.Time        `json:"updatedAt"`
-	UpdatedBy string           `json:"updatedBy"`
-}
-
-type featureUseJSON struct {
-	Feature   string         `json:"feature"`
-	Arguments map[string]any `json:"arguments,omitempty"`
-}
-
-func getProfile(ctx context.Context, n *node.Node, pt *sval.Types, name string, id value.UUID) (profileJSON, error) {
+// getProfile is a host's profile by field names, as --json prints it.
+func getProfile(ctx context.Context, n *node.Node, pt *sval.Types, name string, id value.UUID) (map[string]any, error) {
 	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
 	defer cancel()
 	res, err := n.Call(cctx, "rookery.profiles", "Profiles.get", id)
 	if err != nil {
-		return profileJSON{}, callError("read the profile of "+name, err)
+		return nil, callError("read the profile of "+name, err)
 	}
-	p, err := pt.Fields("Profile", res)
-	if err != nil {
-		return profileJSON{}, err
-	}
-	out := profileJSON{Host: name, Revision: sval.Uint(p, "revision"), Type: pt.EnumName(p["type"]), Features: []featureUseJSON{},
-		UpdatedAt: timeOf(p["updatedAt"]), UpdatedBy: sval.String(p, "updatedBy")}
-	out.Settings, _ = sval.ValuesIn(pt, p["settings"])
-	for _, u := range sval.List(p, "features") {
-		fu, _ := pt.Fields("FeatureUse", u)
-		args, _ := sval.ValuesIn(pt, fu["arguments"])
-		if len(args) == 0 {
-			args = nil
-		}
-		out.Features = append(out.Features, featureUseJSON{Feature: sval.String(fu, "feature"), Arguments: args})
-	}
-	return out, nil
+	return plainOf(pt, "Profile", res), nil
 }
 
 func runProfileShow(ctx context.Context, e *Env, args []string) error {
@@ -294,20 +265,22 @@ func runProfileShow(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	if *asJSON {
-		enc := json.NewEncoder(e.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(p)
+		return printJSON(e.Stdout, p)
 	}
-	fmt.Fprintf(e.Stdout, "%s: a %s at revision %d", name, p.Type, p.Revision)
-	if p.Revision > 0 {
-		fmt.Fprintf(e.Stdout, ", by %s at %s", p.UpdatedBy, p.UpdatedAt.Local().Format("2006-01-02 15:04"))
+	rev, _ := p["revision"].(uint64)
+	fmt.Fprintf(e.Stdout, "%s: a %s at revision %d", name, p["type"], rev)
+	if rev > 0 {
+		at, _ := p["updatedAt"].(time.Time)
+		fmt.Fprintf(e.Stdout, ", by %s at %s", p["updatedBy"], at.Local().Format("2006-01-02 15:04"))
 	}
 	fmt.Fprintln(e.Stdout)
-	for _, f := range p.Features {
-		fmt.Fprintf(e.Stdout, "  feature %s%s\n", f.Feature, kv(f.Arguments))
+	for _, x := range anyList(p["features"]) {
+		f, _ := x.(map[string]any)
+		cfg, _ := f["config"].(map[string]any)
+		fmt.Fprintf(e.Stdout, "  feature %s%s\n", f["feature"], kv(cfg))
 	}
-	if len(p.Settings) > 0 {
-		fmt.Fprintf(e.Stdout, "  settings%s\n", kv(p.Settings))
+	if st, _ := p["settings"].(map[string]any); len(st) > 0 {
+		fmt.Fprintf(e.Stdout, "  settings%s\n", kv(st))
 	}
 	return nil
 }
@@ -329,79 +302,86 @@ func kv(m map[string]any) string {
 	return b.String()
 }
 
-// argumentStruct makes a struct type of a catalogue's Argument list, so
-// a feature's and a setting's values are read by parseKV like any other.
-func argumentStruct(pt *sval.Types, name string, args []any) (*schema.Facet, *schema.TypeDef) {
-	td := schema.TypeDef{ID: 128, Name: name, Kind: schema.KindStruct}
-	for i, a := range args {
-		af, _ := pt.Fields("Argument", a)
-		t := schema.Named(schema.TypeString)
-		switch pt.EnumName(af["kind"]) {
-		case "number":
-			t = schema.Named(schema.TypeInt)
-		case "boolean":
-			t = schema.Named(schema.TypeBool)
-		case "list":
-			t = schema.List(schema.Named(schema.TypeString))
-		}
-		td.Fields = append(td.Fields, schema.Field{Tag: uint64(i + 1), Name: sval.String(af, "name"), Type: t, Flags: schema.FieldOptional})
-	}
-	f := &schema.Facet{Name: name, Types: []schema.TypeDef{td}}
-	return f, &f.Types[0]
+// catalogue is what a profile can hold: each feature's facet document,
+// whose struct Config its config is, and the role's, whose struct
+// Settings the settings are.
+type catalogue struct {
+	features map[string]*schema.Facet
+	role     *schema.Facet
+	plain    []map[string]any
 }
 
-// parseFeature reads plugin/feature[:name=value,...] against the
-// feature's arguments in the catalogue. A comma that is not followed by
-// name= belongs to the value before it (a list).
-func parseFeature(pt *sval.Types, features map[string][]any, s string) (featureUseJSON, error) {
-	id, rest, _ := strings.Cut(s, ":")
-	u := featureUseJSON{Feature: id, Arguments: map[string]any{}}
-	if !strings.Contains(id, "/") {
-		return u, usagef("a feature is plugin/feature, such as docker/engine, not %s", id)
-	}
-	args, ok := features[id]
-	if !ok {
-		return u, usagef("there is no feature %s; `rookery profile features` lists them", id)
-	}
-	if rest == "" {
-		return u, nil
-	}
-	var ws []string
-	for _, p := range strings.Split(rest, ",") {
-		if k, _, ok := strings.Cut(p, "="); (!ok || strings.ContainsAny(k, "[\"")) && len(ws) > 0 {
-			ws[len(ws)-1] += "," + p
-			continue
-		}
-		ws = append(ws, p)
-	}
-	f, st := argumentStruct(pt, id, args)
-	m, err := parseKVPlain(f, st, ws)
-	if err != nil {
-		return u, err
-	}
-	u.Arguments = m
-	return u, nil
-}
-
-// catalogueArguments reads the catalogue's settings and each feature's
-// arguments.
-func catalogueArguments(ctx context.Context, n *node.Node, pt *sval.Types) ([]any, map[string][]any, error) {
+func readCatalogue(ctx context.Context, n *node.Node, pt *sval.Types) (*catalogue, error) {
 	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
 	res, err := n.Call(cctx, "rookery.profiles", "Profiles.catalogue", nil)
 	cancel()
 	if err != nil {
-		return nil, nil, callError("read the catalogue", err)
+		return nil, callError("read the catalogue", err)
 	}
 	c, err := pt.Fields("Catalogue", res)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	features := map[string][]any{}
+	out := &catalogue{features: map[string]*schema.Facet{}}
+	b, _ := c["role"].([]byte)
+	if out.role, err = schema.DecodeFacet(b); err != nil {
+		return nil, fmt.Errorf("the catalogue's role settings: %w", err)
+	}
 	for _, x := range sval.List(c, "features") {
 		f, _ := pt.Fields("FeatureInfo", x)
-		features[sval.String(f, "feature")] = sval.List(f, "arguments")
+		b, _ := f["facet"].([]byte)
+		ff, err := schema.DecodeFacet(b)
+		if err != nil {
+			return nil, fmt.Errorf("the catalogue's %s: %w", sval.String(f, "feature"), err)
+		}
+		out.features[sval.String(f, "feature")] = ff
+		out.plain = append(out.plain, plainOf(pt, "FeatureInfo", x))
 	}
-	return sval.List(c, "settings"), features, nil
+	return out, nil
+}
+
+// structOf is the struct name of a facet document, or nil.
+func structOf(f *schema.Facet, name string) *schema.TypeDef {
+	td := sval.TypeOf(f, name)
+	if td == nil || td.Kind != schema.KindStruct {
+		return nil
+	}
+	return td
+}
+
+// parseFeature reads plugin/feature[:name=value,...] as a FeatureUse by
+// field names, its config read against the feature's Config. A comma
+// that is not followed by name= belongs to the value before it (a list).
+func parseFeature(c *catalogue, s string) (map[string]any, error) {
+	id, rest, _ := strings.Cut(s, ":")
+	if !strings.Contains(id, "/") {
+		return nil, usagef("a feature is plugin/feature, such as docker/engine, not %s", id)
+	}
+	f, ok := c.features[id]
+	if !ok {
+		return nil, usagef("there is no feature %s; `rookery profile features` lists them", id)
+	}
+	cfg := map[string]any{}
+	if rest != "" {
+		var ws []string
+		for _, p := range strings.Split(rest, ",") {
+			if k, _, ok := strings.Cut(p, "="); (!ok || strings.ContainsAny(k, "[\"")) && len(ws) > 0 {
+				ws[len(ws)-1] += "," + p
+				continue
+			}
+			ws = append(ws, p)
+		}
+		st := structOf(f, "Config")
+		if st == nil {
+			return nil, fmt.Errorf("%s's facet has no struct Config", id)
+		}
+		m, err := parseFields(f, st, ws)
+		if err != nil {
+			return nil, err
+		}
+		cfg = m
+	}
+	return map[string]any{"feature": id, "config": cfg}, nil
 }
 
 func runProfileSet(ctx context.Context, e *Env, args []string) error {
@@ -437,50 +417,63 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	next := profileJSON{Type: cur.Type, Features: []featureUseJSON{}, Settings: map[string]any{}}
+	nextType := str(cur["type"])
 	if *typ != "" {
-		next.Type = *typ
+		nextType = *typ
 	}
+	var nextFeatures []map[string]any
+	nextSettings := map[string]any{}
 	if *keep {
-		next.Features = append(next.Features, cur.Features...)
-		for k, v := range cur.Settings {
-			next.Settings[k] = v
+		for _, x := range anyList(cur["features"]) {
+			if f, ok := x.(map[string]any); ok {
+				nextFeatures = append(nextFeatures, f)
+			}
+		}
+		if st, ok := cur["settings"].(map[string]any); ok {
+			for k, v := range st {
+				nextSettings[k] = v
+			}
 		}
 	}
-	settingArgs, featureArgs, err := catalogueArguments(ctx, n, pt)
+	c, err := readCatalogue(ctx, n, pt)
 	if err != nil {
 		return err
 	}
 	for _, f := range features {
-		u, err := parseFeature(pt, featureArgs, f)
+		u, err := parseFeature(c, f)
 		if err != nil {
 			return err
 		}
-		next.Features = append(next.Features, u)
+		nextFeatures = append(nextFeatures, u)
 	}
 	if len(settings) > 0 {
-		f, st := argumentStruct(pt, "settings", settingArgs)
-		m, err := parseKVPlain(f, st, settings)
+		st := structOf(c.role, "Settings")
+		if st == nil {
+			return fmt.Errorf("the catalogue's role has no struct Settings")
+		}
+		m, err := parseFields(c.role, st, settings)
 		if err != nil {
 			return err
 		}
 		for k, v := range m {
-			next.Settings[k] = v
+			nextSettings[k] = v
 		}
 	}
-	switch next.Type {
+	switch nextType {
 	case "managed", "node", "workstation":
 	default:
-		return usagef("--type is managed, node or workstation, not %s", next.Type)
+		return usagef("--type is managed, node or workstation, not %s", nextType)
 	}
 	fl := []any{}
-	for _, u := range next.Features {
-		fl = append(fl, pt.MustStruct("FeatureUse", map[string]any{"feature": u.Feature, "arguments": sval.ValuesOut(pt, u.Arguments)}))
+	for _, u := range nextFeatures {
+		cfg, _ := u["config"].(map[string]any)
+		fl = append(fl, pt.MustStruct("FeatureUse", map[string]any{"feature": u["feature"], "config": sval.ValuesOut(pt, cfg)}))
 	}
-	draft := pt.MustStruct("ProfileDraft", map[string]any{"type": pt.Enum("HostType." + next.Type), "features": fl,
-		"settings": sval.ValuesOut(pt, next.Settings)})
+	draft := pt.MustStruct("ProfileDraft", map[string]any{"type": pt.Enum("HostType." + nextType), "features": fl,
+		"settings": sval.ValuesOut(pt, nextSettings)})
+	base, _ := cur["revision"].(uint64)
 	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
-	_, err = n.Call(cctx, "rookery.profiles", "Profiles.put", pt.MustStruct("PutProfile", map[string]any{"host": id, "base": cur.Revision, "profile": draft}))
+	_, err = n.Call(cctx, "rookery.profiles", "Profiles.put", pt.MustStruct("PutProfile", map[string]any{"host": id, "base": base, "profile": draft}))
 	cancel()
 	if err != nil {
 		if session.Code(err) == status.Aborted {
@@ -493,16 +486,15 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	if *asJSON {
-		enc := json.NewEncoder(e.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(stored)
+		return printJSON(e.Stdout, stored)
 	}
-	fmt.Fprintf(e.Stdout, "%s's profile is at revision %d; `rookery apply %s` applies it\n", name, stored.Revision, name)
+	fmt.Fprintf(e.Stdout, "%s's profile is at revision %v; `rookery apply %s` applies it\n", name, stored["revision"], name)
 	return nil
 }
 
 func runProfileFeatures(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "profile features")
+	asJSON := fs.Bool("json", false, "print JSON")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -515,32 +507,27 @@ func runProfileFeatures(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
-	res, err := n.Call(cctx, "rookery.profiles", "Profiles.catalogue", nil)
-	cancel()
-	if err != nil {
-		return callError("read the catalogue", err)
-	}
-	c, err := pt.Fields("Catalogue", res)
+	c, err := readCatalogue(ctx, n, pt)
 	if err != nil {
 		return err
 	}
+	if *asJSON {
+		return printJSON(e.Stdout, c.plain)
+	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "FEATURE\tFOR\tARGUMENTS\tOFFERS")
-	for _, x := range sval.List(c, "features") {
-		f, _ := pt.Fields("FeatureInfo", x)
-		var types, argNames, offers []string
-		for _, ty := range sval.List(f, "types") {
-			types = append(types, pt.EnumName(ty))
+	fmt.Fprintln(tw, "FEATURE\tFOR\tCONFIG\tOFFERS")
+	for _, f := range c.plain {
+		id := str(f["feature"])
+		var fields []string
+		if st := structOf(c.features[id], "Config"); st != nil {
+			for _, fd := range st.Fields {
+				if !fd.Removed() {
+					fields = append(fields, fd.Name)
+				}
+			}
 		}
-		for _, a := range sval.List(f, "arguments") {
-			af, _ := pt.Fields("Argument", a)
-			argNames = append(argNames, sval.String(af, "name"))
-		}
-		for _, o := range sval.List(f, "offers") {
-			offers = append(offers, fmt.Sprint(o))
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", sval.String(f, "feature"), strings.Join(types, ","), orDash(strings.Join(argNames, ",")), orDash(strings.Join(offers, ",")))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", id, strings.Join(strs(anyList(f["types"])), ","), orDash(strings.Join(fields, ",")),
+			orDash(strings.Join(strs(anyList(f["offers"])), ",")))
 	}
 	return tw.Flush()
 }

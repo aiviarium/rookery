@@ -211,7 +211,7 @@ func (w *world) forge(t *testing.T) api.Host {
 func draft(t *sval.Types, typ string, features ...string) value.Struct {
 	fs := []any{}
 	for _, f := range features {
-		fs = append(fs, t.MustStruct("FeatureUse", map[string]any{"feature": f, "arguments": map[string]any{}}))
+		fs = append(fs, t.MustStruct("FeatureUse", map[string]any{"feature": f, "config": map[string]any{}}))
 	}
 	return t.MustStruct("ProfileDraft", map[string]any{"type": t.Enum("HostType." + typ), "features": fs, "settings": map[string]any{}})
 }

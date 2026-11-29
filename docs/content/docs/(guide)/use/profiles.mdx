@@ -15,7 +15,7 @@ rookery profile set dev-1 --type workstation --feature workstation/desktop --fea
 rookery profile set dev-1 --keep --feature github/cli --setting timezone=Europe/Berlin
 ```
 
-`profile features` lists every feature the installed plugins offer, which host types it is for, its arguments and the provisioners it offers. A feature is `plugin/feature`, and its arguments follow a colon: `incus/server:pool_driver=btrfs,pool_source=/srv/incus`.
+`profile features` lists every feature the installed plugins offer, which host types it is for, its config fields and the provisioners it offers. A feature is `plugin/feature`, and the config fields it sets follow a colon: `incus/server:pool_driver=btrfs,pool_source=/srv/incus`.
 
 `profile set` stores a new revision. Without `--keep`, the features and settings you give replace the old ones. With it, they are added. Changing a profile changes nothing on the host until it is applied.
 
@@ -48,7 +48,7 @@ The role's own settings, given with `--setting NAME=VALUE`:
 | `backup/restic` | workstation | Nightly restic snapshots of the home and `/srv/agent` |
 | `unity/cli`, `unity/editor` | workstation | The Unity CLI and an editor |
 
-`rookery profile features` shows each feature's arguments, such as `workstation/desktop:software_rendering=true` or `host/physical:laptop=yes`.
+`rookery profile features` shows each feature's config fields, such as `workstation/desktop:software_rendering=true` or `host/physical:laptop=yes`.
 
 ## Applying
 

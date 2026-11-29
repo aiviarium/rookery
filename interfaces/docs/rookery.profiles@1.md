@@ -6,7 +6,7 @@ Hosts' profiles, with revisions: what an apply makes of a host. And the catalogu
 
 - Version: 1.0.0
 - Implemented by: rookery.profiles on node rookery
-- Hash: `011247ab1a727727303f45ade5f2a7437fb6a06cdbdaf085bccb8ff6212d4d454e`
+- Hash: `01b88ac7810da69ac029a23b416b151bff83d7dfe1d2c7fc06dfd1f0891b1c7323`
 - Vectors: [vectors/rookery.profiles@1.json](../vectors/rookery.profiles@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -71,36 +71,6 @@ struct 81. One thing wrong with an input.
 | 1 | `message` | string | What is wrong, and what to change. |
 | 2 | `code` | string, optional | A stable code for programs, such as required or too_long. |
 
-### Argument
-
-struct 93. One value a setting or a feature takes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of the arguments. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it means. |
-| 3 | `kind` | [ArgumentKind](#argumentkind) | What kind of value it takes. |
-| 4 | `required` | bool | Whether it must be given. |
-| 5 | `default` | [Value](#value), optional | Its value when it is not given. |
-| 6 | `choices` | list<[Value](#value)>, optional | The values it takes, when there is a fixed set. |
-
-### ArgumentKind
-
-enum 94. What kind of value an argument takes.
-
-| Sigil | Value | |
-|---|---|---|
-| 73 | `text` | One line of text. |
-| 74 | `longText` | Several lines of text. |
-| 75 | `secret` | Text that is never shown or logged. |
-| 76 | `number` | A number. |
-| 77 | `boolean` | Yes or no. |
-| 78 | `choice` | One of choices. |
-| 79 | `size` | A size with its unit, such as 8GiB. |
-| 80 | `path` | A path on the machine it runs on. |
-| 81 | `list` | A list of text values. |
-
 ### PluginId
 
 alias 98. A plugin's id, such as incus: lowercase letters, digits and -.
@@ -114,7 +84,7 @@ struct 128. A plugin feature a profile applies.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `feature` | string | The feature, as plugin/feature. |
-| 1 | `arguments` | [ValueMap](#valuemap) | The values of its arguments. |
+| 1 | `config` | [ValueMap](#valuemap) | Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. |
 
 ### Profile
 
@@ -126,7 +96,7 @@ struct 129. A host's profile at one revision.
 | 1 | `revision` | uint | Its revision. The first is 1. |
 | 2 | `type` | [HostType](#hosttype) | What Rookery does with the host. |
 | 3 | `features` | list<[FeatureUse](#featureuse)> | The plugin features, in the order they apply. |
-| 4 | `settings` | [ValueMap](#valuemap) | The values of the role's settings, as the catalogue declares them. |
+| 4 | `settings` | [ValueMap](#valuemap) | The role's settings: a value of the catalogue's role Settings, by field name. |
 | 5 | `updatedAt` | timestamp | When this revision was made. |
 | 6 | `updatedBy` | [Principal](#principal) | Who made it. |
 
@@ -138,7 +108,7 @@ struct 130. A profile to check or store.
 |---|---|---|---|
 | 0 | `type` | [HostType](#hosttype) | What Rookery does with the host. |
 | 1 | `features` | list<[FeatureUse](#featureuse)> | The plugin features. |
-| 2 | `settings` | [ValueMap](#valuemap) | The role's settings. |
+| 2 | `settings` | [ValueMap](#valuemap) | The role's settings, by field name. |
 
 ### PutProfile
 
@@ -208,10 +178,10 @@ struct 137. A plugin feature a profile can list.
 | 1 | `plugin` | [PluginId](#pluginid) | Its plugin. |
 | 2 | `label` | string | Its name for people. |
 | 3 | `description` | string, optional | What it installs. |
-| 4 | `arguments` | list<[Argument](#argument)> | What it takes. |
-| 5 | `types` | list<[HostType](#hosttype)> | The host types it applies to. |
-| 6 | `requires` | list<string> | Features it needs before it. |
-| 7 | `offers` | list<string> | Provisioner types it offers once applied on a node. |
+| 4 | `types` | list<[HostType](#hosttype)> | The host types it applies to. |
+| 5 | `requires` | list<string> | Features it needs before it. |
+| 6 | `offers` | list<string> | Provisioner types it offers once applied on a node. |
+| 7 | `facet` | bytes | Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations. |
 
 ### Catalogue
 
@@ -220,7 +190,7 @@ struct 138. What a profile can hold.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `types` | list<[TypeInfo](#typeinfo)> | The host types. |
-| 1 | `settings` | list<[Argument](#argument)> | The role's settings. |
+| 1 | `role` | bytes | The role's own settings: a Sparrow facet document whose struct Settings has a field for each, with rookery.ui.* annotations, and rookery.hostTypes on one only some host types take. |
 | 2 | `features` | list<[FeatureInfo](#featureinfo)> | The features of the installed plugins. |
 
 ### HostType

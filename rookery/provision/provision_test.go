@@ -38,8 +38,8 @@ func TestBuiltin(t *testing.T) {
 			t.Errorf("%s: %+v", id, f)
 		}
 	}
-	p := provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "workstation/desktop"}, {Feature: "workstation/toolchains", Arguments: map[string]any{"jvm": false}},
-		{Feature: "workstation/applications"}, {Feature: "host/physical", Arguments: map[string]any{"laptop": "yes"}}, {Feature: "host/cockpit"}}}
+	p := provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "workstation/desktop"}, {Feature: "workstation/toolchains", Config: map[string]any{"jvm": false}},
+		{Feature: "workstation/applications"}, {Feature: "host/physical", Config: map[string]any{"laptop": "yes"}}, {Feature: "host/cockpit"}}}
 	b, err := provision.Build(p, 1, builtin(t))
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestBuiltin(t *testing.T) {
 	if b.Features[4].ID() != "host/cockpit" || len(b.Features[4].Feature.Units) != 1 {
 		t.Fatalf("the bundle's features: %+v", b.Features)
 	}
-	if probs := provision.Check(provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "host/physical", Arguments: map[string]any{"laptop": "maybe"}}}}, c); len(probs) == 0 {
+	if probs := provision.Check(provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "host/physical", Config: map[string]any{"laptop": "maybe"}}}}, c); len(probs) == 0 {
 		t.Fatal("laptop: maybe was taken")
 	}
 }
@@ -84,8 +84,8 @@ func TestCheck(t *testing.T) {
 		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "Docker"}}}, "invalid"},
 		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "docker/engine"}}}, "duplicate"},
 		{provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "invalid"},
-		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine", Arguments: map[string]any{"color": "red"}}}}, "unknown"},
-		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Arguments: map[string]any{"pool_driver": "ntfs"}}}}, "invalid"},
+		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{"color": "red"}}}}, "unknown"},
+		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"pool_driver": "ntfs"}}}}, "invalid"},
 		{provision.Profile{Type: "node", Settings: map[string]any{"agent": "bot"}}, "invalid"},
 		{provision.Profile{Type: "workstation", Settings: map[string]any{"agent": "Bad Name"}}, "invalid"},
 		{provision.Profile{Type: "node", Settings: map[string]any{"securityUpdates": "yes"}}, "invalid"},
@@ -103,7 +103,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestBundle(t *testing.T) {
-	p := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Arguments: map[string]any{"pool": "tank"}}},
+	p := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"pool": "tank"}}},
 		Settings: map[string]any{"timezone": "Europe/Berlin"}}
 	a, err := provision.Build(p, 7, builtin(t))
 	if err != nil {

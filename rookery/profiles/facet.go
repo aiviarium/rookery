@@ -200,28 +200,28 @@ func (f *profilesFacet) catalogue(ctx context.Context, call *session.ServerCall)
 	for _, ti := range cat.Types {
 		types = append(types, f.t.MustStruct("TypeInfo", map[string]any{"type": f.t.Enum("HostType." + ti.Type), "label": ti.Label, "description": ti.Description}))
 	}
-	settings := []any{}
-	for _, a := range cat.Settings {
-		settings = append(settings, ArgumentOut(f.t, a))
+	role, err := provision.RoleFacet().Encode()
+	if err != nil {
+		return nil, err
 	}
 	features := []any{}
 	for _, ft := range cat.Features {
-		args := []any{}
-		for _, a := range ft.Arguments {
-			args = append(args, ArgumentOut(f.t, a))
+		fb, err := ft.Facet.Encode()
+		if err != nil {
+			return nil, err
 		}
 		ts := []any{}
 		for _, x := range ft.Types {
 			ts = append(ts, f.t.Enum("HostType."+x))
 		}
-		fi := map[string]any{"feature": ft.ID, "plugin": ft.Plugin, "label": ft.Label, "arguments": args, "types": ts,
-			"requires": strs(ft.Requires), "offers": strs(ft.Offers)}
+		fi := map[string]any{"feature": ft.ID, "plugin": ft.Plugin, "label": ft.Label, "types": ts,
+			"requires": strs(ft.Requires), "offers": strs(ft.Offers), "facet": fb}
 		if ft.Description != "" {
 			fi["description"] = ft.Description
 		}
 		features = append(features, f.t.MustStruct("FeatureInfo", fi))
 	}
-	return f.t.Struct("Catalogue", map[string]any{"types": types, "settings": settings, "features": features})
+	return f.t.Struct("Catalogue", map[string]any{"types": types, "role": role, "features": features})
 }
 
 func strs(l []string) []any {
@@ -230,32 +230,6 @@ func strs(l []string) []any {
 		out[i] = s
 	}
 	return out
-}
-
-// ArgumentOut is an Argument of a facet that defines it.
-func ArgumentOut(t *sval.Types, a provision.Argument) value.Struct {
-	kind := a.Kind
-	if kind == "" {
-		kind = "text"
-	}
-	m := map[string]any{"name": a.Name, "label": a.Label, "kind": t.Enum("ArgumentKind." + kind), "required": a.Required}
-	if m["label"] == "" {
-		m["label"] = a.Name
-	}
-	if a.Description != "" {
-		m["description"] = a.Description
-	}
-	if a.Default != nil {
-		m["default"] = sval.ValueOut(t, a.Default)
-	}
-	if len(a.Choices) > 0 {
-		cs := make([]any, len(a.Choices))
-		for i, c := range a.Choices {
-			cs[i] = sval.ValueOut(t, c)
-		}
-		m["choices"] = cs
-	}
-	return t.MustStruct("Argument", m)
 }
 
 // draftIn reads a ProfileDraft.
@@ -273,11 +247,11 @@ func (f *profilesFacet) draftIn(v any) (provision.Profile, error) {
 		if err != nil {
 			return p, err
 		}
-		args, err := sval.ValuesIn(f.t, fu["arguments"])
+		cfg, err := sval.ValuesIn(f.t, fu["config"])
 		if err != nil {
-			return p, f.t.Invalid([]string{"profile", "features", itoa(i), "arguments"}, err.Error())
+			return p, f.t.Invalid([]string{"profile", "features", itoa(i), "config"}, err.Error())
 		}
-		p.Features = append(p.Features, provision.FeatureUse{Feature: sval.String(fu, "feature"), Arguments: args})
+		p.Features = append(p.Features, provision.FeatureUse{Feature: sval.String(fu, "feature"), Config: cfg})
 	}
 	return p, nil
 }
@@ -293,7 +267,7 @@ func itoa(i int) string {
 func (f *profilesFacet) profileOut(h api.Host, r Record) (any, error) {
 	features := []any{}
 	for _, u := range r.Profile.Features {
-		features = append(features, f.t.MustStruct("FeatureUse", map[string]any{"feature": u.Feature, "arguments": sval.ValuesOut(f.t, u.Arguments)}))
+		features = append(features, f.t.MustStruct("FeatureUse", map[string]any{"feature": u.Feature, "config": sval.ValuesOut(f.t, u.Config)}))
 	}
 	by := r.By
 	if by == "" {

@@ -3,25 +3,28 @@ package interfaces
 import . "github.com/aiviarium/rookery/interfaces/idl"
 
 // rookery.profiles@1: a host's profile is what an apply makes of it: its
-// type, its plugin features and their arguments, and the role's settings.
+// type, its plugin features with their config, and the role's settings.
+// A feature's config is a value of the struct Config in its facet
+// document, and the settings a value of the role's struct Settings, both
+// by field name; the catalogue carries those documents.
 // Profiles have revisions, and a change names the revision it was read at.
 func profilesDef(b *Builder) {
 	hostTypesLib(b)
 	featureUse := b.Struct(128, "FeatureUse", "A plugin feature a profile applies.",
 		F("feature", String, "The feature, as plugin/feature."),
-		F("arguments", ValueMap, "The values of its arguments."))
+		F("config", ValueMap, "Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default."))
 	profile := b.Struct(129, "Profile", "A host's profile at one revision.",
 		F("host", HostId, "The host."),
 		F("revision", Uint, "Its revision. The first is 1."),
 		F("type", hostType, "What Rookery does with the host."),
 		F("features", List(featureUse), "The plugin features, in the order they apply."),
-		F("settings", ValueMap, "The values of the role's settings, as the catalogue declares them."),
+		F("settings", ValueMap, "The role's settings: a value of the catalogue's role Settings, by field name."),
 		F("updatedAt", Time, "When this revision was made."),
 		F("updatedBy", Principal, "Who made it."))
 	draft := b.Struct(130, "ProfileDraft", "A profile to check or store.",
 		F("type", hostType, "What Rookery does with the host."),
 		F("features", List(featureUse), "The plugin features."),
-		F("settings", ValueMap, "The role's settings."))
+		F("settings", ValueMap, "The role's settings, by field name."))
 	put := b.Struct(131, "PutProfile", "A new revision of a host's profile.",
 		F("host", HostId, "The host."),
 		F("base", Uint, "The revision the change was made from. A stale one fails with aborted."),
@@ -49,13 +52,13 @@ func profilesDef(b *Builder) {
 		F("plugin", PluginId, "Its plugin."),
 		F("label", String, "Its name for people."),
 		O("description", String, "What it installs."),
-		F("arguments", List(Argument), "What it takes."),
 		F("types", List(hostType), "The host types it applies to."),
 		F("requires", List(String), "Features it needs before it."),
-		F("offers", List(String), "Provisioner types it offers once applied on a node."))
+		F("offers", List(String), "Provisioner types it offers once applied on a node."),
+		F("facet", Bytes, "Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations."))
 	catalogue := b.Struct(138, "Catalogue", "What a profile can hold.",
 		F("types", List(typeInfo), "The host types."),
-		F("settings", List(Argument), "The role's settings."),
+		F("role", Bytes, "The role's own settings: a Sparrow facet document whose struct Settings has a field for each, with rookery.ui.* annotations, and rookery.hostTypes on one only some host types take."),
 		F("features", List(featureInfo), "The features of the installed plugins."))
 	b.Service(0, "Profiles", "Hosts' profiles and what they can hold.").
 		Method(0, "get", HostId, profile, "A host's current profile. Needs view on it.", idem, errs(notFound)).

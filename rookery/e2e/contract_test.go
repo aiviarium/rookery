@@ -56,8 +56,8 @@ func TestApplyContract(t *testing.T) {
 		{"node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "demo/other"}, {Feature: "demo/thing"}}}, "", ""},
 		// Incus in a container: no virtual machines, and set up by the
 		// apply itself.
-		{"node with Incus", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Arguments: map[string]any{"virtual_machines": false}}}}, "", ""},
-		{"failing node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing", Arguments: map[string]any{"fail": true}}}}, "", ""},
+		{"node with Incus", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"virtual_machines": false}}}}, "", ""},
+		{"failing node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{"fail": true}}}}, "", ""},
 		{"workstation", provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "demo/thing"}}, Settings: ws}, "", ""},
 		{"check of the node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, "", ""},
 		// The workstation role's parts from before the rewrite. The
@@ -69,13 +69,13 @@ func TestApplyContract(t *testing.T) {
 		// Node.js through mise only, and a few programs, to keep it short.
 		{"workstation with toolchains and applications", provision.Profile{Type: "workstation", Settings: ws,
 			Features: []provision.FeatureUse{
-				{Feature: "workstation/toolchains", Arguments: map[string]any{"web": false, "native": false, "jvm": false, "dotnet": false, "scripting": false, "scientific": false, "chrome": false, "node_versions": []any{"22"}}},
-				{Feature: "workstation/applications", Arguments: map[string]any{"programs": []any{"tree", "no-such-program-rk"}, "firefox": false, "playwright": false}}}},
+				{Feature: "workstation/toolchains", Config: map[string]any{"web": false, "native": false, "jvm": false, "dotnet": false, "scripting": false, "scientific": false, "chrome": false, "node_versions": []any{"22"}}},
+				{Feature: "workstation/applications", Config: map[string]any{"programs": []any{"tree", "no-such-program-rk"}, "firefox": false, "playwright": false}}}},
 			"runuser -u agent -- sh -c 'cd && ~/.local/share/mise/shims/node --version'; /opt/rookery-tools/venv/bin/python -c 'import docx, pypdf; print(\"tools\")'; command -v tree",
 			"tools"},
 		// physical changes nothing in a container; Cockpit runs there.
 		{"physical machine and Cockpit, in a container", provision.Profile{Type: "workstation", Settings: ws,
-			Features: []provision.FeatureUse{{Feature: "host/physical", Arguments: map[string]any{"laptop": "yes"}}, {Feature: "host/cockpit"}}},
+			Features: []provision.FeatureUse{{Feature: "host/physical", Config: map[string]any{"laptop": "yes"}}, {Feature: "host/cockpit"}}},
 			// The files only physical writes; packages may come from the cases before.
 			"test -e /etc/systemd/logind.conf.d/70-rookery.conf || test -e /etc/lightdm/lightdm.conf.d/70-rookery.conf || test -e /usr/local/sbin/rookery-lid || test -e /etc/systemd/system/rookery-lid.service || echo untouched; systemctl is-active cockpit.socket; curl -kfsS -o /dev/null -w 'cockpit %{http_code}' https://127.0.0.1:9090/",
 			"untouched\nactive\ncockpit 200"},

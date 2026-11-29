@@ -68,15 +68,15 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 			{node, []string{"--type", "node", "--feature", "docker/engine", "--feature", "incus/server"}},
 			{desk, []string{"--type", "workstation", "--feature", "github/cli"}},
 		} {
-			var inv struct{ Token string }
+			var inv struct{ Invite struct{ Token string } }
 			out := rkMust(t, ctx, append([]string{"host", "invite", h.box.name, "--json"}, h.args...)...)
-			if err := json.Unmarshal([]byte(out), &inv); err != nil || inv.Token == "" {
+			if err := json.Unmarshal([]byte(out), &inv); err != nil || inv.Invite.Token == "" {
 				t.Fatalf("host invite: %v %s", err, out)
 			}
 			if _, err := run(t, time.Minute, nil, "incus", "file", "push", "--mode", "0755", bin, h.box.name+"/usr/local/bin/rookery"); err != nil {
 				t.Fatal(err)
 			}
-			if o, err := run(t, 2*time.Minute, []byte(inv.Token+"\n"), "incus", "exec", h.box.name, "--", "/usr/local/bin/rookery", "host", "join", "-",
+			if o, err := run(t, 2*time.Minute, []byte(inv.Invite.Token+"\n"), "incus", "exec", h.box.name, "--", "/usr/local/bin/rookery", "host", "join", "-",
 				"--agent", "agent", "--name", h.box.name); err != nil {
 				t.Fatalf("host join %s: %v\n%s", h.box.name, err, o)
 			}
