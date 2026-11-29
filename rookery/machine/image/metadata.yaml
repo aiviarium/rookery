@@ -1,0 +1,6 @@
+architecture: x86_64
+creation_date: 0
+properties:
+  description: Rookery machine image (Ubuntu 24.04, systemd, ansible-core)
+  os: ubuntu
+  release: noble

@@ -1,0 +1,40 @@
+package enginetest_test
+
+import (
+	"os"
+	"testing"
+
+	"github.com/aiviarium/rookery/rookery/machine/docker"
+	"github.com/aiviarium/rookery/rookery/machine/enginetest"
+	"github.com/aiviarium/rookery/rookery/machine/incus"
+)
+
+// The real engines, with make engine-contract (ROOKERY_ENGINE_CONTRACT=1).
+// It needs the machine image (make machine-images).
+
+func real(t *testing.T) {
+	if os.Getenv("ROOKERY_ENGINE_CONTRACT") == "" {
+		t.Skip("the real engines run with make engine-contract")
+	}
+}
+
+func image() string {
+	if n := os.Getenv("ROOKERY_MACHINE_IMAGE"); n != "" {
+		return n
+	}
+	return "rk5a-machine"
+}
+
+func TestRealIncus(t *testing.T) {
+	real(t)
+	c, err := incus.New(incus.Options{Socket: os.Getenv("ROOKERY_INCUS_SOCKET")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enginetest.Incus(t, c, "rk5a-contract-incus", image())
+}
+
+func TestRealDocker(t *testing.T) {
+	real(t)
+	enginetest.Docker(t, docker.New(os.Getenv("ROOKERY_DOCKER_SOCKET")), "rk5a-contract", image()+":latest")
+}
