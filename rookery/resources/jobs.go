@@ -25,7 +25,7 @@ const (
 	// rookery in, joins it and applies it.
 	CreateKind = "resources.create"
 	// DestroyKind destroys a resource and forgets it, with its host.
-	DestroyKind = "resources.destroy"
+	DestroyKind = hosts.DestroyMachineKind
 	// PowerKind starts or stops a resource.
 	PowerKind = "resources.power"
 )

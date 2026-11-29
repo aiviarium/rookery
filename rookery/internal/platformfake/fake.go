@@ -206,6 +206,33 @@ func (x hosts) Create(_ context.Context, h api.Host) (api.Host, error) {
 	return h, nil
 }
 
+func (x hosts) Update(_ context.Context, h api.Host) (api.Host, error) {
+	unlock, err := x.b.lock()
+	if err != nil {
+		return h, err
+	}
+	defer unlock()
+	if h.Name == "" {
+		return h, fmt.Errorf("a host needs a name: %w", api.ErrInvalid)
+	}
+	o, ok := x.b.hosts[h.ID]
+	if !ok {
+		return h, fmt.Errorf("host: %w", api.ErrNotFound)
+	}
+	for id, other := range x.b.hosts {
+		if id != h.ID && other.Name == h.Name {
+			return h, fmt.Errorf("host %s: %w", h.Name, api.ErrExists)
+		}
+	}
+	o.Name, o.Labels = h.Name, h.Labels
+	if o.Labels == nil {
+		o.Labels = map[string]string{}
+	}
+	x.b.hosts[h.ID] = clone(o)
+	x.b.changed()
+	return clone(o), nil
+}
+
 func (x hosts) Remove(_ context.Context, id [16]byte) error {
 	unlock, err := x.b.lock()
 	if err != nil {

@@ -1,8 +1,8 @@
 // Package hosts is the facet rookery.hosts (interface rookery.hosts@1):
 // the hosts Rookery keeps, from the store, with each host's state as the
-// hub reports its node. It serves list, get, getByName, invite, and
-// apply and rollout, which run as jobs (apply.go); the rest of the
-// interface answers unimplemented until its phase.
+// hub reports its node. It serves list, get, getByName, invite, update,
+// watch and remove (manage.go), and apply and rollout, which run as jobs
+// (apply.go).
 package hosts
 
 import (
@@ -48,6 +48,9 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Hosts.get":       session.HandlerFunc(h.get),
 		"Hosts.getByName": session.HandlerFunc(h.getByName),
 		"Hosts.invite":    session.HandlerFunc(h.invite),
+		"Hosts.update":    session.HandlerFunc(h.update),
+		"Hosts.remove":    session.HandlerFunc(h.remove),
+		"Hosts.watch":     session.HandlerFunc(h.watch),
 		"Actions.apply":   session.HandlerFunc(h.applyHost),
 		"Actions.rollout": session.HandlerFunc(h.rollout),
 	})
@@ -153,6 +156,11 @@ func (h *hostsFacet) level(ctx context.Context, x api.Host, c facet.Caller) api.
 func Resource(id [16]byte) string { return facet.HostResource(id) }
 
 func (h *hostsFacet) info(ctx context.Context, x api.Host, c facet.Caller) value.Struct {
+	return h.t.MustStruct("HostInfo", h.infoFields(ctx, x, c))
+}
+
+// infoFields are a host's HostInfo, as fields.
+func (h *hostsFacet) infoFields(ctx context.Context, x api.Host, c facet.Caller) map[string]any {
 	labels := map[string]any{}
 	for k, v := range x.Labels {
 		labels[k] = v
@@ -188,7 +196,7 @@ func (h *hostsFacet) info(ctx context.Context, x api.Host, c facet.Caller) value
 	if a, err := ps.Applied(ctx, x.ID); err == nil && a != nil {
 		f["applied"] = h.t.MustStruct("AppliedInfo", map[string]any{"revision": a.Revision, "at": a.At, "ok": a.OK, "job": value.UUID(a.Job)})
 	}
-	return h.t.MustStruct("HostInfo", f)
+	return f
 }
 
 func contains(l []string, s string) bool {
