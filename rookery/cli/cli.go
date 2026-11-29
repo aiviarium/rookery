@@ -17,6 +17,7 @@ import (
 
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 // Wiring is what cmd/rookery gives the CLI: the platform's implementation,
@@ -26,6 +27,8 @@ type Wiring struct {
 	OpenPlatform func(ctx context.Context, databaseURL, keyFile string, log *slog.Logger) (api.Platform, error)
 	// NewSecretKey returns a new sealing key in its file format.
 	NewSecretKey func() string
+	// PlatformFacets builds the platform's facets for `rookery serve`.
+	PlatformFacets serve.FacetsFunc
 }
 
 // Env is where a command runs.

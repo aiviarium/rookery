@@ -53,6 +53,7 @@ jobs:
             integration:
               - 'rookery/cmd/**'
               - 'platform/api/**'
+              - 'platform/facets/**'
               - 'interfaces/**'
               - 'go.work'
               - 'go.work.sum'

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/api/apitest"
 )
 
 // Backend is the shared state, like one database.
@@ -28,6 +29,9 @@ type Backend struct {
 	leader   *lease
 	subs     map[chan struct{}]struct{}
 	mesh     *meshState
+	// Facilities hold jobs, topics, people and the rest, shared by the
+	// handles like the hosts; tests may tune its JobOptions.
+	Facilities *apitest.FakeBackend
 	// Fail, if set, is returned by every call that changes something.
 	Fail error
 }
@@ -35,14 +39,18 @@ type Backend struct {
 // New returns an empty backend.
 func New() *Backend {
 	return &Backend{hosts: map[[16]byte]api.Host{}, secrets: map[[2]string][]byte{}, settings: map[string][]byte{},
-		links: map[string]api.HubLink{}, grants: map[[2]string]string{}, subs: map[chan struct{}]struct{}{}}
+		links: map[string]api.HubLink{}, grants: map[[2]string]string{}, subs: map[chan struct{}]struct{}{},
+		Facilities: apitest.NewFake()}
 }
 
 // Open returns a handle, as a second process on the same database.
-func (b *Backend) Open() api.Platform { return &Platform{b: b} }
+func (b *Backend) Open() api.Platform { return &Platform{b: b, Fake: b.Facilities.Open()} }
 
 // Platform is one handle.
-type Platform struct{ b *Backend }
+type Platform struct {
+	b *Backend
+	*apitest.Fake
+}
 
 func (p *Platform) Hosts() api.Hosts       { return hosts{p.b} }
 func (p *Platform) Secrets() api.Secrets   { return secrets{p.b} }
@@ -210,6 +218,29 @@ func (x hosts) Remove(_ context.Context, id [16]byte) error {
 	delete(x.b.hosts, id)
 	x.b.changed()
 	return nil
+}
+
+func (x hosts) Seen(_ context.Context, seen map[[16]byte]time.Time) (int, error) {
+	unlock, err := x.b.lock()
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	n := 0
+	for id, at := range seen {
+		h, ok := x.b.hosts[id]
+		if !ok || h.LastSeenAt != nil && !h.LastSeenAt.Before(at) {
+			continue
+		}
+		at := at.UTC()
+		h.LastSeenAt = &at
+		x.b.hosts[id] = h
+		n++
+	}
+	if n > 0 {
+		x.b.changed()
+	}
+	return n, nil
 }
 
 func uuidV7() [16]byte {

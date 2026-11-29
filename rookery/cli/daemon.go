@@ -87,7 +87,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		socket = config.SocketPath
 	}
 	o := serve.Options{Platform: p, Dial: hubdial.FromDataDir(hc.DataDir), BootstrapCredential: cred,
-		SocketPath: socket, LocalUIDs: uids, Version: e.Version, Log: log}
+		SocketPath: socket, LocalUIDs: uids, Version: e.Version, PlatformFacets: e.Wiring.PlatformFacets, Log: log}
 	if c.Mesh != nil {
 		if o.Mesh, err = meshOptions(c.Mesh, hc); err != nil {
 			return err
