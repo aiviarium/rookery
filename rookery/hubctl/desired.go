@@ -38,6 +38,10 @@ var BuiltinGrants = []api.Grant{
 	// Members list and read hosts (Hosts.list and get are use methods);
 	// Rookery checks their level on each host.
 	{Principal: "group:member", Facet: "rookery.hosts", Level: "use"},
+	// Members make machines with the provisioners they were granted use
+	// on, and see only those and their own resources.
+	{Principal: "group:member", Facet: "rookery.provisioners", Level: "use"},
+	{Principal: "group:member", Facet: "rookery.resources", Level: "use"},
 	// Plugins' facets (rookery.p.<plugin>) are for everyone signed in;
 	// their methods of level admin are marked manage.
 	{Principal: "group:member", Facet: "rookery.p.*", Level: "use"},

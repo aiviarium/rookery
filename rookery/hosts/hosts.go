@@ -301,3 +301,34 @@ func validName(s string) bool {
 	}
 	return true
 }
+
+// Forget removes a host with everything Rookery keeps for it: its
+// certificates (revoked), its hub link, its grants and its profile. A
+// host not there is no error.
+func Forget(ctx context.Context, d facet.Deps, id [16]byte, by string) error {
+	x, err := d.Platform.Hosts().Get(ctx, id)
+	if errors.Is(err, api.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if d.Mesh != nil {
+		if m := d.Mesh(); m != nil {
+			if _, err := m.Revoke(ctx, authority.Target{Host: &id}, by, "the host is removed"); err != nil && authority.KindOf(err) != authority.NotFound {
+				return err
+			}
+		}
+	}
+	if err := d.Platform.HubLinks().Remove(ctx, NodeID(id)); err != nil && !errors.Is(err, api.ErrNotFound) {
+		return err
+	}
+	if err := (profiles.Store{P: d.Platform}).Forget(ctx, x); err != nil {
+		return err
+	}
+	_ = d.Platform.Access().Forget(ctx, Resource(id))
+	if err := d.Platform.Hosts().Remove(ctx, id); err != nil && !errors.Is(err, api.ErrNotFound) {
+		return err
+	}
+	return nil
+}
