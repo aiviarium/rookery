@@ -297,8 +297,13 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
   function HostFiles(p: Target) {
     const id = p.target.id
     const { h } = useHost(ctx, id)
-    const status = load(() => h.status())
     const [dir, setDir] = createSignal<string>()
+    // The first root opens by itself, as most hosts have one.
+    const status = load(async () => {
+      const s = await h.status()
+      if (!dir() && s.roots[0]) queueMicrotask(() => go(s.roots[0]!.path))
+      return s
+    })
     const [shown, setShown] = createSignal<{ info: FileInfo; text?: string }>()
     const act = useAction(ctx)
     const listing = load(async () => {

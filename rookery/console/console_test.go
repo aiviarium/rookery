@@ -52,7 +52,7 @@ func (s *rootSigner) Publish(m facet.WebModule) (cbor.Raw, error) {
 	hash := websign.FileHash(m.File)
 	wm := &websign.Module{ID: m.ID, Version: m.Version, Hash: hash, Fields: map[string]cbor.Raw{
 		"id": cbor.AppendText(nil, m.ID), "version": cbor.AppendText(nil, m.Version), "hash": cbor.AppendBytes(nil, hash),
-		"url": cbor.AppendText(nil, "module.js"), "deps": cbor.AppendArrayHead(nil, 0),
+		"url": cbor.AppendText(nil, web.FileName(hash, "js")), "deps": cbor.AppendArrayHead(nil, 0),
 		"hostApi": cbor.AppendText(nil, m.HostAPI), "load": cbor.AppendText(nil, "eager"),
 	}}
 	if err := websign.SignModule(wm, s.root); err != nil {

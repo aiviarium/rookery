@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/websign"
 
@@ -40,6 +41,10 @@ func TestPublishSignsWithTheRoot(t *testing.T) {
 	}
 	if e.ID() != console.ModuleID || e.Load != "eager" {
 		t.Fatalf("entry: %s %s", e.ID(), e.Load)
+	}
+	// The browser fetches url as it is, so it is the path the hub serves.
+	if url, _ := cbor.NewDecoder(e.Module.Fields["url"]).Text(); url != web.FileName(e.Module.Hash, "js") {
+		t.Fatalf("url %q", url)
 	}
 	v := &websign.Verifier{Roots: [][]byte{s.RootPublic()}, Now: time.Now().Unix()}
 	if r := v.Verify(e.Module); r != websign.ReasonOK {

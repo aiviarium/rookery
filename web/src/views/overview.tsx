@@ -48,7 +48,7 @@ export function overviewPlace(ctx: Ctx, places: { hosts: string; jobs: string })
                   items={o.hosts.map((h) => ({
                     id: h.id,
                     label: h.name,
-                    sub: h.state === "online" ? "online" : `last seen ${ago(h.lastSeenAt)}`,
+                    sub: h.state === "online" ? undefined : h.lastSeenAt ? `last seen ${ago(h.lastSeenAt)}` : "never connected",
                     end: <State tone={hostTone(h.state)}>{h.state}</State>,
                     onOpen: () => openHost(h),
                   }))}

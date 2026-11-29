@@ -23,6 +23,10 @@ export function load<T>(fetch: () => Promise<T>): Loaded<T> {
     const mine = ++seq
     setLoading(true)
     try {
+      // Solid 2 applies writes when it flushes, in a microtask: a signal the fetch reads, set just before
+      // this reload, has its new value only after that.
+      await Promise.resolve()
+      if (mine !== seq) return
       const v = await fetch()
       if (mine !== seq) return
       setValue(() => v)

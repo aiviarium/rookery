@@ -4,6 +4,7 @@ import { flush } from "solid-js"
 import { Api } from "../src/api"
 import { registerConsole } from "../src/app"
 import { accessPlace, GrantsEditor } from "../src/views/access"
+import { hostViews } from "../src/views/host"
 import { hostsPlace, hostsStore } from "../src/views/hosts"
 import { auditPlace, jobsPlace } from "../src/views/jobs"
 import { meshPlace } from "../src/views/mesh"
@@ -163,6 +164,13 @@ group("plugins", () => {
       key: "pool",
       value: { variant: "text", value: "fast" },
     })
+  })
+})
+
+group("host", () => {
+  test("files open the first root", async () => {
+    const d = keep(draw((c) => hostViews(c, places).HostFiles, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
+    await until(() => text(d.el).includes("README.txt"), "the root's files")
   })
 })
 

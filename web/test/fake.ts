@@ -437,5 +437,9 @@ export class FakeRpc implements Rpc {
     })
     this.on("host", "Sessions.resize", () => null)
     this.on("host", "Sessions.close", () => null)
+    this.on("host", "Files.list", (r: { path: string }) => ({
+      path: r.path,
+      entries: r.path === "/srv" ? [{ path: "/srv/README.txt", kind: "file", size: 6, mode: 0o644, modifiedAt: t0 }] : [],
+    }))
   }
 }

@@ -33,7 +33,7 @@ export function registerConsole(ui: Ui, api: Api, ns: string): void {
   const k = kinds(ns)
   const hosts = hostsStore(ctx)
 
-  ui.place({ id: ids.overview, label: "Overview", icon: "overview", group: GROUP, order: 0, view: overviewPlace(ctx, ids) })
+  ui.place({ id: ids.overview, label: "Rookery", icon: "home", group: GROUP, order: 0, view: overviewPlace(ctx, ids) })
   ui.place({
     id: ids.hosts,
     label: "Hosts",
