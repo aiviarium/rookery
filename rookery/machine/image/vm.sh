@@ -22,7 +22,9 @@ chmod 0755 "$work"
 echo "making incus image $NAME from $SRC"
 incus_cmd image export "$SRC" "$work/" --vm >/dev/null
 shopt -s nullglob
-metas=("$work"/meta-*.tar.xz) roots=("$work"/*.qcow2 "$work"/*.img)
+# A cached image exports as meta-<fingerprint>.tar.xz, one fetched from a
+# remote as incus.tar.xz.
+metas=("$work"/meta-*.tar.xz "$work"/incus.tar.xz) roots=("$work"/*.qcow2 "$work"/*.img)
 [ ${#metas[@]} = 1 ] && [ ${#roots[@]} = 1 ] || { echo "vm.sh: $SRC is not a split VM image" >&2; exit 1; }
 meta=${metas[0]} root=${roots[0]}
 mkdir "$work/m"
