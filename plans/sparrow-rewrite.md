@@ -454,6 +454,7 @@ Decided 2026-11-29. Sparrow's many-facets work comes first, since the plugin mod
 | CLI addressing, one `K=V` parser, `--json` from the schema, no `--answers` | 14, 15 |
 | Console forms, plugin views, `Hosts.watch`, streamed output | 14 |
 | In-process `hubserver` OIDC test | 17 |
+| `rookery serve` confirms a host's Nebula change over a new session, so the confirm proves the host is still reachable | 16 |
 | CI layout, one image recipe, Makefile, docs | 17 |
 
 ### Build later
@@ -462,7 +463,6 @@ Decided 2026-11-29. Sparrow's many-facets work comes first, since the plugin mod
 | --- | --- |
 | `ops` certificates | Needed for SSH over the mesh |
 | SSH limited to `rookery_ssh_from` | Break-glass hardening |
-| Nebula config confirmed over a new session | Today the confirm proves nothing |
 | A rekey command | The key id is ready for it |
 | Plugin folders written from the database at takeover | Today only the server that installed a plugin has its folder |
 | Blob storage a standby can share | Blobs are a local directory |
