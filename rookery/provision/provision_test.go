@@ -27,7 +27,7 @@ func TestBuiltin(t *testing.T) {
 	if f, ok := c.Feature("github/cli"); !ok || !f.ForType(provision.TypeWorkstation) {
 		t.Fatalf("github/cli: %+v", f)
 	}
-	// The workstation role's parts before the rewrite, as features.
+	// The workstation plugin's features.
 	for _, id := range []string{"workstation/desktop", "workstation/toolchains", "workstation/applications"} {
 		if f, ok := c.Feature(id); !ok || !f.ForType(provision.TypeWorkstation) || f.ForType(provision.TypeNode) {
 			t.Errorf("%s: %+v", id, f)

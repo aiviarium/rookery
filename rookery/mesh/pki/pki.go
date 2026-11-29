@@ -1,9 +1,9 @@
 // Package pki is Nebula's certificates as Rookery uses them: version 2
 // certificates on Curve25519, CAs restricted by groups and given the whole
-// overlay network (spike 2: a network restriction also compares prefix
-// lengths, so it cannot keep one CA out of a part of the range), key pairs
+// overlay network (a network restriction also compares prefix lengths, so
+// it cannot keep one CA out of a part of the range), key pairs
 // made where they are used, and certificates backdated a minute so a peer
-// whose clock is a little behind does not see one from the future (spike 3).
+// whose clock is a little behind does not see one from the future.
 package pki
 
 import (
