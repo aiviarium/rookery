@@ -22,10 +22,24 @@ import (
 // rk4-node; an Incus VM is made on this machine's Incus (KVM does not
 // nest into a container), through its socket proxied into rk4-node, on
 // the e2e's bridge. ROOKERY_E2E_VM=0 leaves the VM out, for a machine
-// whose Incus cannot boot VMs.
+// whose Incus cannot boot VMs; so does a machine without a /dev/kvm this
+// user can open.
 
 // withVM says whether the e2e makes the Incus VM.
-func withVM() bool { return os.Getenv("ROOKERY_E2E_VM") != "0" }
+func withVM() bool { return noVM() == "" }
+
+// noVM says why the e2e makes no Incus VM, or "".
+func noVM() string {
+	if os.Getenv("ROOKERY_E2E_VM") == "0" {
+		return "ROOKERY_E2E_VM=0"
+	}
+	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Sprintf("no KVM here (%v)", err)
+	}
+	_ = f.Close()
+	return ""
+}
 
 // machineImage is the machine image (make machine-images), by the name
 // the Makefile gave it.
@@ -156,7 +170,7 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 			rkMust(t, ctx, "apply", node)
 		})
 	} else {
-		t.Log("ROOKERY_E2E_VM=0: no Incus VM")
+		t.Logf("%s: no Incus VM; the containers are made all the same", noVM())
 	}
 	timed(t, "the machine images into rk4-node", func() {
 		var f machineFiles

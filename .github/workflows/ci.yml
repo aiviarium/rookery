@@ -323,14 +323,12 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends incus qemu-system-x86 ovmf
           sudo usermod -aG incus-admin "$USER"
-          sudo incus admin init --minimal
+          # With root's HOME: sudo keeps the runner's here, and the client
+          # would leave ~/.config/incus owned by root and unreadable to the
+          # incus commands that run as the runner.
+          sudo env HOME=/root incus admin init --minimal
           # Docker's FORWARD policy drops the bridges' traffic otherwise.
           sudo iptables -I DOCKER-USER -j ACCEPT
-      - name: Incus state
-        run: |
-          ls -l /dev/kvm /var/lib/incus/unix.socket* || true
-          id; getent group incus-admin
-          sg incus-admin -c "id; command -v incus; incus version; incus list; incus storage list; incus network list; incus profile show default" || true
       - name: The week, for the image cache
         id: week
         run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"

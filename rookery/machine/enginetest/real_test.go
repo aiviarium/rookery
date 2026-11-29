@@ -1,8 +1,11 @@
 package enginetest_test
 
 import (
+	"context"
 	"os"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/aiviarium/rookery/rookery/machine/docker"
 	"github.com/aiviarium/rookery/rookery/machine/enginetest"
@@ -30,6 +33,15 @@ func TestRealIncus(t *testing.T) {
 	c, err := incus.New(incus.Options{Socket: os.Getenv("ROOKERY_INCUS_SOCKET")})
 	if err != nil {
 		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	imgs, err := c.Images(ctx)
+	if err != nil {
+		t.Fatalf("this Incus does not answer: %v", err)
+	}
+	if !slices.ContainsFunc(imgs, func(i incus.Image) bool { return slices.Contains(i.Aliases, image()) }) {
+		t.Fatalf("this Incus has no image %s; make machine-images makes it", image())
 	}
 	enginetest.Incus(t, c, "rk5a-contract-incus", image())
 }
