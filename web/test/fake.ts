@@ -306,7 +306,7 @@ export class FakeRpc implements Rpc {
     }))
     this.on("rookery.console", "Console.hostPage", (id: string) => {
       const h = host(id)
-      return { host: { id: h.id, name: h.name, state: h.state }, jobs: [], messages: 0, actions: [], level: "manage" }
+      return { host: { id: h.id, name: h.name, state: h.state }, jobs: [], level: "manage" }
     })
     this.on("rookery.hosts", "Hosts.list", () => ({ hosts: w.hosts }))
     this.on("rookery.hosts", "Hosts.get", (id: string) => host(id))
@@ -526,7 +526,7 @@ export class FakeRpc implements Rpc {
       bootedAt: t0,
       type: "managed",
       features: [],
-      roots: [{ path: "/srv", writable: true, checkouts: false }],
+      roots: [{ path: "/srv", writable: true }],
       sessions: w.sessions.length,
     }))
     this.on("host", "Host.stats", () => ({
@@ -540,7 +540,23 @@ export class FakeRpc implements Rpc {
       units: { active: 10, failed: 0, inactive: 2 },
       uptimeMs: 3600_000,
     }))
-    this.on("host", "Actions.list", () => [])
+    this.on("host", "Host.update", () => {
+      const s: Session = {
+        id: `sess-${w.sessions.length + 1}`,
+        kind: "process",
+        title: "Update the system",
+        command: ["update"],
+        account: "root",
+        owner: "user:ada",
+        action: "Host.update",
+        state: "running",
+        startedAt: t0,
+        outputBytes: 0,
+      }
+      w.sessions.push(s)
+      return s
+    })
+    this.on("host", "Host.power", () => null)
     this.on("host", "Sessions.list", () => w.sessions)
     this.on("host", "Sessions.listAll", () => w.sessions)
     this.on("host", "Sessions.open", () => {

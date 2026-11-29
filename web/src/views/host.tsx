@@ -8,9 +8,6 @@ import type { ActionInfo, FileInfo, HostInfo, JournalEntry, Session, SystemUnit,
 import {
   actionBlocked,
   ago,
-  argumentDefaults,
-  argumentFields,
-  argumentValues,
   atLeast,
   bytes,
   duration,
@@ -150,64 +147,74 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     )
   }
 
-  function RunAction(p: { host: string; action: ActionInfo; onClose: () => void; manage: boolean }) {
-    const h = ctx.api.host(p.host)
-    const run = async (v: Record<string, unknown>) => {
-      const privileged = p.action.level === "manage" || (p.manage && p.action.level !== "use")
-      const s = await h.run(p.action.name, argumentValues(p.action.arguments, v), privileged, { cols: 120, rows: 32 })
+  // The host's own operations, typed methods of rookery.host@1. A feature's actions come with its facet.
+  type Builtin = ActionInfo & { run: (h: ReturnType<typeof ctx.api.host>) => Promise<Session | undefined> }
+  const builtins: Builtin[] = [
+    {
+      name: "update",
+      label: "Update the system",
+      description: "Upgrades the system's packages with apt, as root, in a session you can watch.",
+      arguments: [],
+      level: "manage",
+      changes: true,
+      run: (h) => h.update(),
+    },
+    {
+      name: "reboot",
+      label: "Reboot",
+      description: "Restarts the host.",
+      arguments: [],
+      level: "manage",
+      changes: true,
+      confirm: "Reboot the host? Its sessions end.",
+      run: async (h) => {
+        await h.power("reboot", false)
+        return undefined
+      },
+    },
+  ]
+
+  function RunAction(p: { host: string; action: Builtin; onClose: () => void }) {
+    const run = async () => {
+      const s = await p.action.run(ctx.api.host(p.host))
       p.onClose()
-      openSession(p.host, s)
+      if (s) openSession(p.host, s)
     }
     return (
       <Dialog open onClose={p.onClose} title={p.action.label} description={p.action.description}>
         <Show when={p.action.confirm}>{(q) => <Callout tone="warn">{q()}</Callout>}</Show>
-        <Form
-          fields={argumentFields(p.action.arguments)}
-          value={argumentDefaults(p.action.arguments)}
-          submit="Run"
-          onSubmit={run}
-        />
+        <Form fields={[]} value={{}} submit="Run" onSubmit={run} />
       </Dialog>
     )
   }
 
   function HostActions(p: Target) {
     const id = p.target.id
-    const { host, h } = useHost(ctx, id)
-    const actions = load(() => h.actions())
-    const [running, setRunning] = createSignal<ActionInfo>()
+    const { host } = useHost(ctx, id)
+    const [running, setRunning] = createSignal<Builtin>()
     const level = () => host.value()?.level
     return (
       <WhenReachable ctx={ctx} id={id}>
         {() => (
           <Page label="Host actions">
-            <Section title="Actions" sub="What rookeryd offers on this host. Each runs as a session you can watch.">
-              <Loading data={actions} what="the actions">
-                {(list) => (
-                  <Rows
-                    items={list.map((a) => {
-                      const blocked = actionBlocked(a, level())
-                      return {
-                        id: a.name,
-                        label: a.label,
-                        sub: blocked ? `${a.description ?? ""} (${blocked})` : (a.description ?? ""),
-                        end: (
-                          <Button size="sm" disabled={!!blocked} onClick={() => setRunning(a)}>
-                            Run
-                          </Button>
-                        ),
-                      }
-                    })}
-                    empty={<Empty title="No actions">This host offers none.</Empty>}
-                  />
-                )}
-              </Loading>
+            <Section title="Actions" sub="What rookeryd does on this host.">
+              <Rows
+                items={builtins.map((a) => {
+                  const blocked = actionBlocked(a, level())
+                  return {
+                    id: a.name,
+                    label: a.label,
+                    sub: blocked ? `${a.description ?? ""} (${blocked})` : (a.description ?? ""),
+                    end: (
+                      <Button size="sm" disabled={!!blocked} onClick={() => setRunning(a)}>
+                        Run
+                      </Button>
+                    ),
+                  }
+                })}
+              />
             </Section>
-            <Show when={running()}>
-              {(a) => (
-                <RunAction host={id} action={a()} manage={atLeast(level(), "manage")} onClose={() => setRunning(undefined)} />
-              )}
-            </Show>
+            <Show when={running()}>{(a) => <RunAction host={id} action={a()} onClose={() => setRunning(undefined)} />}</Show>
           </Page>
         )}
       </WhenReachable>

@@ -42,8 +42,6 @@ export interface HostPage {
   host: HostSummary
   resource?: string
   jobs: JobRef[]
-  messages: number
-  actions: ActionInfo[]
   level: Level
 }
 
@@ -117,7 +115,7 @@ export interface HostStatus {
   bootedAt: Date
   type: HostType
   features: string[]
-  roots: { path: string; writable: boolean; checkouts: boolean }[]
+  roots: { path: string; writable: boolean }[]
   sessions: number
 }
 export interface Memory {
@@ -510,7 +508,6 @@ export class Api {
       this.c<HostInfo>("rookery.hosts", "Hosts.update", { id, ...u }),
     remove: (id: string) => this.c<JobRef>("rookery.hosts", "Hosts.remove", { id, destroyMachine: false }),
     watch: (): Call => this.rpc.open("rookery.hosts", "Hosts.watch", { ids: [] }),
-    actions: (id: string) => this.c<ActionInfo[]>("rookery.hosts", "Actions.actions", id),
     apply: (id: string, check = false) => this.c<JobRef>("rookery.hosts", "Actions.apply", { host: id, check, tags: [] }),
   }
 
@@ -522,13 +519,8 @@ export class Api {
       reachable: () => this.rpc.has(f),
       status: () => this.c<HostStatus>(f, "Host.status", null),
       stats: () => this.c<Stats>(f, "Host.stats", null),
-      actions: () => this.c<ActionInfo[]>(f, "Actions.list", null),
-      run: (name: string, args: Record<string, unknown>, privileged: boolean, terminal?: TermSize) =>
-        this.c<Session>(f, privileged ? "Actions.runPrivileged" : "Actions.run", {
-          name,
-          arguments: toValueMap(args),
-          terminal,
-        }),
+      update: () => this.c<Session>(f, "Host.update", null),
+      power: (verb: "reboot" | "poweroff" | "suspend", force: boolean) => this.c<null>(f, "Host.power", { verb, force }),
       sessions: (all: boolean) => this.c<Session[]>(f, all ? "Sessions.listAll" : "Sessions.list", null),
       open: (o: { kind: "terminal" | "process"; command?: string[]; size?: TermSize; title?: string }) =>
         this.c<Session>(f, "Sessions.open", { kind: o.kind, command: o.command ?? [], env: {}, size: o.size, title: o.title }),

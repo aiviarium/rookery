@@ -210,6 +210,15 @@ group("host", () => {
     const d = keep(draw((c) => hostViews(c, places).HostFiles, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
     await until(() => text(d.el).includes("README.txt"), "the root's files")
   })
+  test("actions are the host's own: update runs as a session", async () => {
+    const d = keep(draw((c) => hostViews(c, places).HostActions, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
+    await until(() => text(d.el).includes("Update the system") && text(d.el).includes("Reboot"), "the built-in actions")
+    await until(() => ![...d.el.querySelectorAll("button")].some((b) => b.disabled), "the actions enabled for a manager")
+    ;[...d.el.querySelectorAll("button")].find((b) => text(b) === "Run")?.click()
+    flush()
+    submit(document.body)
+    await until(() => d.fake.called("Host.update").length === 1, "Host.update called")
+  })
 })
 
 group("terminal", () => {
