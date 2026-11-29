@@ -23,7 +23,7 @@ The reference of every interface, generated from the definitions. See [../README
 | [rookery.settings@1](rookery.settings@1.md) | 1.0.0 | rookery.settings on node rookery | Settings that plugins and Rookery declare, resolving from the person, the space, the installation and the default. |
 | [rookery.secrets@1](rookery.secrets@1.md) | 1.0.0 | rookery.secrets on node rookery | Secrets sealed at rest, globally for a namespace or for one person. |
 | [rookery.blobs@1](rookery.blobs@1.md) | 1.0.0 | rookery.blobs on node rookery | Files kept by id and hash, sent and read as byte streams. |
-| [rookery.jobs@1](rookery.jobs@1.md) | 1.0.0 | rookery.jobs on node rookery | Jobs and how to follow them, the workers that run them, and leases with fences. |
+| [rookery.jobs@1](rookery.jobs@1.md) | 1.0.0 | rookery.jobs on node rookery | Jobs and how to follow them, and leases with fences. |
 | [rookery.connections@1](rookery.connections@1.md) | 1.0.0 | rookery.connections on node rookery | Accounts at outside services in the global scope, a space or a person's own: types, config, named secrets that go in and never come back out, testing, and resolving a credential for the plugin that declares a type, for the person the call serves. |
 | [rookery.topics@1](rookery.topics@1.md) | 1.0.0 | rookery.topics on node rookery | Durable topics with subscriptions, acknowledgements in a bidirectional stream, and dead letters. |
 | [rookery.events@1](rookery.events@1.md) | 1.0.0 | rookery.events on node rookery | Events delivered at most once to whoever listens now. |

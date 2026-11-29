@@ -1,0 +1,57 @@
+// Typed clients of the platform's facets, from the generated descriptors. rk.api.storage.get(key)
+// calls Storage.get on rookery.storage with the codec's representation of the generated types; a
+// method that streams its output is an AsyncIterable of its items. Methods whose input streams
+// (client streams and bidirectional calls) are not offered to server halves.
+import { descriptors, type Interfaces, type MethodKind } from "./generated"
+
+/** Options of one call. */
+export interface CallOptions {
+  /** Ends the call. */
+  signal?: AbortSignal
+  /** How long it may take. */
+  timeoutMs?: number
+}
+
+type Bare<K> = K extends `${string}.${infer M}` ? M : never
+
+type ClientOf<M> = {
+  [K in keyof M as M[K] extends { kind: "unary" | "serverStream" } ? Bare<K> : never]: M[K] extends {
+    input: infer I
+    output: infer O
+    kind: infer Kind
+  }
+    ? Kind extends "unary"
+      ? (input: I, opts?: CallOptions) => Promise<O>
+      : (input: I, opts?: CallOptions) => AsyncIterable<O>
+    : never
+}
+
+type Published = Exclude<keyof Interfaces, "rookery.ext" | "rookery.exthost">
+type Short<N> = N extends `rookery.${infer R}` ? R : never
+
+/** A client of every platform facet, by the interface's name without "rookery.". */
+export type Api = { [N in Published as Short<N>]: ClientOf<Interfaces[N]> }
+
+/** What carries a call: the facet, "Service.method", its input, and how it is called. */
+export interface Caller {
+  unary(facet: string, method: string, input: unknown, opts?: CallOptions): Promise<unknown>
+  stream(facet: string, method: string, input: unknown, opts?: CallOptions): AsyncIterable<unknown>
+}
+
+/** The Api over a Caller. */
+export function makeApi(caller: Caller): Api {
+  const api: Record<string, Record<string, unknown>> = {}
+  for (const d of Object.values(descriptors)) {
+    if (d.facet) continue
+    const client: Record<string, unknown> = {}
+    for (const [full, m] of Object.entries(d.methods) as [string, { kind: MethodKind }][]) {
+      const bare = full.slice(full.indexOf(".") + 1)
+      if (m.kind === "unary")
+        client[bare] = (input: unknown, opts?: CallOptions) => caller.unary(d.name, full, input, opts)
+      else if (m.kind === "serverStream")
+        client[bare] = (input: unknown, opts?: CallOptions) => caller.stream(d.name, full, input, opts)
+    }
+    api[d.name.slice("rookery.".length)] = Object.freeze(client)
+  }
+  return Object.freeze(api) as unknown as Api
+}

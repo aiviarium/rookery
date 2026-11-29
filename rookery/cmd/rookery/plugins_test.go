@@ -15,6 +15,7 @@ import (
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
@@ -34,6 +35,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
@@ -204,8 +206,9 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// open starts a call by facet and method name with a Value input.
-func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, *exthost.Codec, error) {
+// open starts a call by facet and method name: in holds the input
+// struct's fields, a field of type Value as an api value.
+func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, func(any) (api.Value, error), error) {
 	f := s.PeerFacet(facet)
 	if f == nil {
 		return nil, nil, session.Errorf(status.Unimplemented, "no facet %s", facet)
@@ -214,13 +217,21 @@ func open(ctx context.Context, s *session.Session, facet, method string, in map[
 	if err != nil {
 		return nil, nil, err
 	}
-	c := exthost.NewCodec(f)
-	cc, err := s.Call(ctx, f.ID, m.ID, c.Out(in), &session.CallOptions{})
-	return cc, c, err
+	t := sval.New(f)
+	input, err := typedIn(t, m.Input, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := m.Output
+	if out.Kind == schema.RefStream {
+		out = *out.Elem
+	}
+	cc, err := s.Call(ctx, f.ID, m.ID, input, &session.CallOptions{})
+	return cc, func(v any) (api.Value, error) { return typedOut(t, out, v) }, err
 }
 
 func unary(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (api.Value, error) {
-	cc, c, err := open(ctx, s, facet, method, in)
+	cc, decode, err := open(ctx, s, facet, method, in)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +239,51 @@ func unary(ctx context.Context, s *session.Session, facet, method string, in map
 	if err != nil {
 		return nil, err
 	}
-	return c.In(out)
+	return decode(out)
+}
+
+func isValue(r schema.TypeRef) bool { return r.Kind == schema.RefNamed && r.ID == 79 }
+
+func typedIn(t *sval.Types, r schema.TypeRef, in map[string]any) (any, error) {
+	td := t.Facet().Type(r.ID)
+	if r.Kind != schema.RefNamed || td == nil {
+		return nil, nil
+	}
+	fields := map[string]any{}
+	for k, v := range in {
+		for _, fd := range td.Fields {
+			if fd.Name == k && isValue(fd.Type) {
+				v = sval.ValueOut(t, v)
+			}
+		}
+		fields[k] = v
+	}
+	return t.Struct(td.Name, fields)
+}
+
+// typedOut is a struct's fields as api.Values, a Value as an api value,
+// and anything else as it decoded.
+func typedOut(t *sval.Types, r schema.TypeRef, v any) (api.Value, error) {
+	if isValue(r) {
+		return sval.ValueIn(t, v)
+	}
+	td := t.Facet().Type(r.ID)
+	if r.Kind != schema.RefNamed || td == nil || td.Kind != schema.KindStruct {
+		return v, nil
+	}
+	m, err := t.Fields(td.Name, v)
+	if err != nil {
+		return nil, err
+	}
+	out := api.Values{}
+	for _, fd := range td.Fields {
+		if x, ok := m[fd.Name]; ok {
+			if out[fd.Name], err = typedOut(t, fd.Type, x); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // The fixture plugin, both halves, in one process: its host half runs in
@@ -265,8 +320,8 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 		t.Fatalf("the stored value: %v, %v", entry, err)
 	}
 
-	// A stream of a provided service.
-	cc, ty, err := open(ctx, ada, "rookery.p.fixture.ticker", "count", map[string]any{"to": 3})
+	// A stream of a facet of its own name.
+	cc, decode, err := open(ctx, ada, "rookery.p.fixture.ticker", "count", map[string]any{"to": int64(3)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +334,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		v, _ := ty.In(item)
+		v, _ := decode(item)
 		got = append(got, v)
 	}
 	if len(got) != 3 || got[0] != int64(1) || got[2] != int64(3) {

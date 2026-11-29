@@ -1,44 +1,60 @@
-// Messages between the host's main thread and a plugin's worker (postMessage). What the host and the
-// server say to each other is described in rust-final:crates/rookery-plugins/src/exthost.rs.
-import type { ErrorBody } from "@rookery/sdk/generated"
-import type { Invoke, LogLevel, Registration } from "@rookery/sdk/runtime/host"
+// Messages between the host's main thread and a plugin's worker, or a transform step's (postMessage,
+// so Dates, Uint8Arrays and bigints cross as they are). What the host and rookery serve say to each
+// other is rookery.ext and rookery.exthost in interfaces/exthost.go.
+import type { schema } from "@aiviarium/sparrow"
+import type { ErrorBody } from "@rookery/sdk/errors"
+import type { Invocation, JobAttempt } from "@rookery/sdk/runtime/host"
 
+export type LogLevel = "debug" | "info" | "warn" | "error"
+
+/** What the main thread sends a worker. */
 export type ToWorker =
   | { type: "activate"; id: number }
-  | { type: "invoke"; id: number; invoke: Invoke }
+  | { type: "invoke"; id: number; invocation: Invocation; stream: boolean }
+  | { type: "job"; id: number; job: JobAttempt }
   | { type: "cancel"; callId: string; reason?: string }
-  | { type: "notify"; method: string; params: unknown }
   | { type: "deactivate"; id: number }
+  // Answers to the worker's calls.
   | { type: "result"; id: number; result?: unknown; error?: ErrorBody }
+  | { type: "item"; id: number; item: unknown }
+  | { type: "end"; id: number; error?: ErrorBody }
 
+/** A call a worker makes, as the plugin (as absent) or for the relayed call or job as names. */
+export type WorkerCall =
+  | {
+      type: "call"
+      id: number
+      op: "unary" | "stream"
+      as?: string
+      facet: string
+      method: string
+      input: unknown
+      timeoutMs?: number
+    }
+  /** An item of the stream a relayed call answers; the result comes once it is sent. */
+  | { type: "call"; id: number; op: "emit"; callId: string; item: unknown }
+
+/** What a worker sends the main thread. */
 export type FromWorker =
-  | { type: "activated"; id: number; registrations: Registration[] }
-  | { type: "failed"; id: number; error: ErrorBody }
-  | { type: "invoked"; id: number; result?: unknown; error?: ErrorBody }
-  | { type: "call"; id: number; method: string; params: Record<string, unknown> }
-  | { type: "registered"; registration: Registration }
-  | { type: "unregistered"; kind: Registration["kind"]; key: string }
+  | { type: "activated"; id: number; facets: schema.Facet[] }
+  | { type: "done"; id: number; result?: unknown; error?: ErrorBody }
+  | WorkerCall
+  /** Ends a call or stream the worker made. */
+  | { type: "close"; id: number }
+  | { type: "facets"; facets: schema.Facet[] }
   | { type: "log"; level: LogLevel; message: string }
-  | { type: "deactivated"; id: number }
 
-/** What a worker is started with. */
+/** What a plugin's worker is started with. */
 export interface WorkerData {
   plugin: string
   dir: string
-  manifest: any
+  manifest: Record<string, any>
 }
 
-/** `plugins.transform`: a transform step of a plugin's migration. */
+/** Ext.transform: a transform step of a plugin's migration. */
 export interface TransformData {
   plugin: string
   dir: string
   name: string
   migration: string
 }
-
-/** From a transform step's worker to the main thread. */
-export type TransformMessage =
-  | { type: "call"; id: number; method: string; params: Record<string, unknown> }
-  | { type: "log"; level: LogLevel; message: string }
-  | { type: "done" }
-  | { type: "failed"; error: ErrorBody }

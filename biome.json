@@ -8,7 +8,7 @@
     "includes": [
       "sdk/**",
       "host/**",
-      "!sdk/src/generated/**",
+      "!sdk/src/generated.ts",
       "!**/dist/**",
       "!**/node_modules/**",
       "!**/*.md"
