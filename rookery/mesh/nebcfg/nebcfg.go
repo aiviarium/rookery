@@ -121,6 +121,9 @@ type Profile struct {
 	Log string `json:"log,omitempty"`
 	// Timers, for tests, shortens Nebula's timers (seconds).
 	Timers int `json:"timers,omitempty"`
+	// HostsFile, for the daemon, is where it keeps Names for the system's
+	// resolver, such as /etc/hosts; "" leaves the system alone.
+	HostsFile string `json:"hostsFile,omitempty"`
 }
 
 // FileName is the profile's file name in its directory.
