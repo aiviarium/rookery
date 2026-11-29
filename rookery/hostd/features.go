@@ -185,8 +185,8 @@ func (d *Daemon) appliedFeatures() []applied {
 
 // publishFeatures makes the node's feature and provisioner facets match
 // the last good apply. A node offers a provisioner type a feature
-// declares when rookeryd has its engine and the engine's check finds it
-// usable.
+// declares when rookeryd has its engine and the engine answers its
+// check.
 func (d *Daemon) publishFeatures(ctx context.Context) {
 	d.mu.Lock()
 	hub := d.hub
@@ -220,8 +220,11 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 			cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			h := p.Check(cctx, machine.Config{})
 			cancel()
-			if h.State == machine.Unreachable || h.State == machine.Misconfigured {
-				d.log.Warn("a provisioner is not offered: its engine's check fails", "type", typ, "state", h.State, "message", h.Message)
+			// An engine that answers is offered, even degraded or set up
+			// for less than the type needs here: a provisioner registered
+			// with other settings (another socket) may still use it.
+			if h.State == machine.Unreachable {
+				d.log.Warn("a provisioner is not offered: its engine does not answer", "type", typ, "message", h.Message)
 				continue
 			}
 			pf, err := machine.Facet(name, p, machine.NodeOnly(func() *node.Node {
