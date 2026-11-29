@@ -6,12 +6,12 @@ package profiles
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
@@ -38,36 +38,20 @@ type Applied struct {
 // Store reads and writes profiles.
 type Store struct{ P api.Platform }
 
-func key(kind string, id [16]byte) api.StorageKey {
-	return api.StorageKey{Namespace: Namespace, Scope: api.StorageGlobal, Key: kind + "/" + hex.EncodeToString(id[:])}
+func (s Store) records() stored.Records {
+	return stored.Records{Storage: s.P.Storage(), Namespace: Namespace}
 }
 
-func revKey(id [16]byte, rev uint64) api.StorageKey {
-	k := key("rev", id)
-	k.Key += fmt.Sprintf("/%016x", rev)
-	return k
+func key(kind string, id [16]byte) string { return kind + "/" + hex.EncodeToString(id[:]) }
+
+func revKey(id [16]byte, rev uint64) string { return key("rev", id) + fmt.Sprintf("/%016x", rev) }
+
+func (s Store) read(ctx context.Context, k string, v any) (*api.Entry, error) {
+	return s.records().Get(ctx, k, v)
 }
 
-func (s Store) read(ctx context.Context, k api.StorageKey, v any) (*api.Entry, error) {
-	e, err := s.P.Storage().Get(ctx, k)
-	if err != nil || e == nil {
-		return e, err
-	}
-	m, _ := e.Value.(map[string]any)
-	txt, _ := m["json"].(string)
-	if err := json.Unmarshal([]byte(txt), v); err != nil {
-		return nil, fmt.Errorf("%s: %w", k.Key, err)
-	}
-	return e, nil
-}
-
-func (s Store) write(ctx context.Context, k api.StorageKey, v any, ifRevision *uint64) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	_, err = s.P.Storage().Set(ctx, k, api.Values{"json": string(b)}, ifRevision)
-	return err
+func (s Store) write(ctx context.Context, k string, v any, ifRevision *uint64) error {
+	return s.records().Put(ctx, k, v, ifRevision)
 }
 
 // Current is a host's current profile. A host whose profile was never
@@ -178,12 +162,12 @@ func (s Store) Forget(ctx context.Context, h api.Host) error {
 		return err
 	}
 	for rev := uint64(1); rev <= cur.Revision; rev++ {
-		if _, err := s.P.Storage().Delete(ctx, revKey(h.ID, rev), nil); err != nil {
+		if err := s.records().Delete(ctx, revKey(h.ID, rev)); err != nil {
 			return err
 		}
 	}
 	for _, k := range []string{"current", "applied"} {
-		if _, err := s.P.Storage().Delete(ctx, key(k, h.ID), nil); err != nil {
+		if err := s.records().Delete(ctx, key(k, h.ID)); err != nil {
 			return err
 		}
 	}

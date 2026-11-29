@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"math"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -294,7 +293,7 @@ func itoa(i int) string {
 func (f *profilesFacet) profileOut(h api.Host, r Record) (any, error) {
 	features := []any{}
 	for _, u := range r.Profile.Features {
-		features = append(features, f.t.MustStruct("FeatureUse", map[string]any{"feature": u.Feature, "arguments": sval.ValuesOut(f.t, Normalize(u.Arguments))}))
+		features = append(features, f.t.MustStruct("FeatureUse", map[string]any{"feature": u.Feature, "arguments": sval.ValuesOut(f.t, u.Arguments)}))
 	}
 	by := r.By
 	if by == "" {
@@ -305,32 +304,5 @@ func (f *profilesFacet) profileOut(h api.Host, r Record) (any, error) {
 		typ = string(h.Type)
 	}
 	return f.t.Struct("Profile", map[string]any{"host": value.UUID(h.ID), "revision": r.Revision, "type": f.t.Enum("HostType." + typ),
-		"features": features, "settings": sval.ValuesOut(f.t, Normalize(r.Profile.Settings)), "updatedAt": r.At, "updatedBy": by})
-}
-
-// Normalize turns the whole numbers JSON gave back as float64 into int64.
-func Normalize(m map[string]any) map[string]any {
-	out := make(map[string]any, len(m))
-	for k, v := range m {
-		out[k] = normalize(v)
-	}
-	return out
-}
-
-func normalize(v any) any {
-	switch x := v.(type) {
-	case float64:
-		if x == math.Trunc(x) && math.Abs(x) < 1<<53 {
-			return int64(x)
-		}
-	case []any:
-		l := make([]any, len(x))
-		for i, e := range x {
-			l[i] = normalize(e)
-		}
-		return l
-	case map[string]any:
-		return Normalize(x)
-	}
-	return v
+		"features": features, "settings": sval.ValuesOut(f.t, r.Profile.Settings), "updatedAt": r.At, "updatedBy": by})
 }

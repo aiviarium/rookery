@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
@@ -85,44 +86,13 @@ func skey(k string) api.StorageKey {
 	return api.StorageKey{Namespace: Namespace, Scope: api.StorageGlobal, Key: k}
 }
 
+func (s Store) records() stored.Records {
+	return stored.Records{Storage: s.P.Storage(), Namespace: Namespace}
+}
+
 func (s Store) get(ctx context.Context, k string, v any) (bool, error) {
-	e, err := s.P.Storage().Get(ctx, skey(k))
-	if err != nil || e == nil {
-		return false, err
-	}
-	m, _ := e.Value.(map[string]any)
-	txt, _ := m["json"].(string)
-	return true, json.Unmarshal([]byte(txt), v)
-}
-
-func (s Store) put(ctx context.Context, k string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	_, err = s.P.Storage().Set(ctx, skey(k), api.Values{"json": string(b)}, nil)
-	return err
-}
-
-func (s Store) list(ctx context.Context, prefix string, each func(v []byte) error) error {
-	after := ""
-	for {
-		es, next, err := s.P.Storage().List(ctx, api.StorageList{Namespace: Namespace, Scope: api.StorageGlobal, Prefix: prefix, After: after, Limit: 1000})
-		if err != nil {
-			return err
-		}
-		for _, e := range es {
-			m, _ := e.Value.(map[string]any)
-			txt, _ := m["json"].(string)
-			if err := each([]byte(txt)); err != nil {
-				return err
-			}
-		}
-		if next == "" {
-			return nil
-		}
-		after = next
-	}
+	e, err := s.records().Get(ctx, k, v)
+	return e != nil, err
 }
 
 func hexID(id [16]byte) string { return hex.EncodeToString(id[:]) }
@@ -153,15 +123,8 @@ func (s Store) Sources(ctx context.Context) ([]Source, error) {
 		return nil, err
 	}
 	out := []Source{b}
-	err = s.list(ctx, "source/", func(v []byte) error {
-		var src Source
-		if err := json.Unmarshal(v, &src); err != nil {
-			return err
-		}
-		out = append(out, src)
-		return nil
-	})
-	return out, err
+	srcs, err := stored.List[Source](ctx, s.records(), "source/")
+	return append(out, srcs...), err
 }
 
 // Source finds a source; api.ErrNotFound when there is none.
@@ -182,12 +145,12 @@ func (s Store) PutSource(ctx context.Context, src Source) error {
 	if src.Kind == KindBuiltin {
 		return fmt.Errorf("%w: the built-in source is not stored", api.ErrInvalid)
 	}
-	return s.put(ctx, "source/"+hexID(src.ID), src)
+	return s.records().Put(ctx, "source/"+hexID(src.ID), src, nil)
 }
 
 // RemoveSource forgets a source and its snapshots.
 func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
-	if _, err := s.P.Storage().Delete(ctx, skey("source/"+hexID(id)), nil); err != nil {
+	if err := s.records().Delete(ctx, "source/"+hexID(id)); err != nil {
 		return err
 	}
 	es, _, err := s.P.Storage().List(ctx, api.StorageList{Namespace: Namespace, Scope: api.StorageGlobal, Prefix: "snapshot/" + hexID(id) + "/", Limit: 1000})
@@ -195,7 +158,7 @@ func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
 		return err
 	}
 	for _, e := range es {
-		if _, err := s.P.Storage().Delete(ctx, skey(e.Key), nil); err != nil {
+		if err := s.records().Delete(ctx, e.Key); err != nil {
 			return err
 		}
 	}
@@ -204,27 +167,17 @@ func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
 
 // Installed lists the installed plugins, without the built-in ones.
 func (s Store) Installed(ctx context.Context) ([]Installed, error) {
-	var out []Installed
-	err := s.list(ctx, "installed/", func(v []byte) error {
-		var in Installed
-		if err := json.Unmarshal(v, &in); err != nil {
-			return err
-		}
-		out = append(out, in)
-		return nil
-	})
-	return out, err
+	return stored.List[Installed](ctx, s.records(), "installed/")
 }
 
 // PutInstalled records an install.
 func (s Store) PutInstalled(ctx context.Context, in Installed) error {
-	return s.put(ctx, "installed/"+in.ID, in)
+	return s.records().Put(ctx, "installed/"+in.ID, in, nil)
 }
 
 // RemoveInstalled forgets an install.
 func (s Store) RemoveInstalled(ctx context.Context, id string) error {
-	_, err := s.P.Storage().Delete(ctx, skey("installed/"+id), nil)
-	return err
+	return s.records().Delete(ctx, "installed/"+id)
 }
 
 // ---- snapshots
