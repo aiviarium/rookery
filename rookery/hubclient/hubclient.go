@@ -1,4 +1,6 @@
-// Package hubclient connects the CLI to a hub as a person: it learns the
+// Package hubclient is how everything reaches a hub (Dial, DialEndpoints,
+// Local: rookery serve, rookeryd, the CLI), and how the CLI connects to
+// it as a person: it learns the
 // hub's identity provider from GET /sparrow/auth, signs in there (package
 // oidc), trades the access token for a ticket at /sparrow/connect (Web
 // Profile 9.1), and opens a session with the ticket over WebSocket. The
@@ -19,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -35,6 +38,7 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/oidc"
@@ -50,7 +54,7 @@ type Net interface {
 	DialQUIC(ctx context.Context, addr string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error)
 }
 
-// TryTimeout bounds the WebTransport try before the WebSocket one.
+// TryTimeout bounds one try of one endpoint.
 const TryTimeout = 5 * time.Second
 
 // Hub is one hub as the CLI reaches it.
@@ -217,36 +221,108 @@ func (h *Hub) AccessToken(ctx context.Context) (string, error) {
 	return t.AccessToken, nil
 }
 
-// Dial opens a connection to the hub at base (https://host:port):
-// WebTransport first, then WebSocket, over n if it is set.
+// Dial opens a connection to the hub at base (https://host:port), over n
+// if it is set: WebTransport first, then WebSocket.
 func Dial(ctx context.Context, base string, pin []byte, n Net) (transport.Conn, error) {
 	u, err := url.Parse(base)
 	if err != nil {
 		return nil, err
 	}
-	wt := "https://" + u.Host + "/sparrow/wt"
-	o := &webtransport.DialOptions{TLSConfig: tlspin.Config(pin)}
-	if n != nil {
-		o.DialAddr = n.DialQUIC
-	}
-	tctx, cancel := context.WithTimeout(ctx, TryTimeout)
-	conn, wtErr := webtransport.Dial(tctx, wt, o)
-	cancel()
-	if wtErr == nil {
-		return conn, nil
-	}
-	ws := "wss://" + u.Host + "/sparrow/ws"
-	t := &http.Transport{TLSClientConfig: tlspin.Config(pin), TLSHandshakeTimeout: 10 * time.Second}
-	if n != nil {
-		t.DialContext = n.DialContext
-	}
-	// The WebSocket library takes its deadline from ctx and refuses a
-	// client with a Timeout of its own.
-	wsc, err := websocket.Dial(ctx, ws, &websocket.DialOptions{HTTPClient: &http.Client{Transport: t}})
+	return dial(ctx, []string{"https://" + u.Host + "/sparrow/wt"}, []string{"wss://" + u.Host + "/sparrow/ws"}, pin, n)
+}
+
+// DialEndpoints dials what a hub's endpoints.json lists: loopback first,
+// WebTransport before WebSocket.
+func DialEndpoints(ctx context.Context, e *hubserver.Endpoints, n Net) (transport.Conn, error) {
+	pin, err := tlspin.Parse(e.Pin)
 	if err != nil {
-		return nil, fmt.Errorf("cannot open a session at %s (%v) or %s: %w", wt, wtErr, ws, err)
+		return nil, fmt.Errorf("the hub's pin: %w", err)
 	}
-	return wsc, nil
+	return dial(ctx, loopbackFirst(e.WebTransport), loopbackFirst(e.WebSocket), pin, n)
+}
+
+// Local dials the hub on the same machine, by the endpoints file in its
+// data directory, read at each dial so a hub restarted on other ports is
+// found. It is how rookery serve reaches its hub.
+func Local(dataDir string) func(ctx context.Context) (transport.Conn, error) {
+	return func(ctx context.Context) (transport.Conn, error) {
+		e, err := hubserver.ReadEndpoints(dataDir)
+		if err != nil {
+			return nil, fmt.Errorf("the hub's endpoints (%s): %w; is rookery-hub running?", dataDir, err)
+		}
+		return DialEndpoints(ctx, e, nil)
+	}
+}
+
+// dial tries each WebTransport URL, then each WebSocket one. Each try
+// gets TryTimeout, or its share of what is left of ctx, so a blocked UDP
+// path leaves time for the WebSocket.
+func dial(ctx context.Context, wts, wss []string, pin []byte, n Net) (transport.Conn, error) {
+	type try struct {
+		url  string
+		dial func(ctx context.Context, u string) (transport.Conn, error)
+	}
+	var tries []try
+	for _, u := range wts {
+		tries = append(tries, try{u, func(ctx context.Context, u string) (transport.Conn, error) {
+			o := &webtransport.DialOptions{TLSConfig: tlspin.Config(pin)}
+			if n != nil {
+				o.DialAddr = n.DialQUIC
+			}
+			return webtransport.Dial(ctx, u, o)
+		}})
+	}
+	for _, u := range wss {
+		tries = append(tries, try{u, func(ctx context.Context, u string) (transport.Conn, error) {
+			t := &http.Transport{TLSClientConfig: tlspin.Config(pin), TLSHandshakeTimeout: TryTimeout}
+			if n != nil {
+				t.DialContext = n.DialContext
+			}
+			// The WebSocket library takes its deadline from ctx and
+			// refuses a client with a Timeout of its own.
+			return websocket.Dial(ctx, u, &websocket.DialOptions{HTTPClient: &http.Client{Transport: t}})
+		}})
+	}
+	var errs []error
+	for i, t := range tries {
+		d := TryTimeout
+		if dl, ok := ctx.Deadline(); ok {
+			if share := time.Until(dl) / time.Duration(len(tries)-i); share < d {
+				d = share
+			}
+		}
+		tctx, cancel := context.WithTimeout(ctx, d)
+		c, err := t.dial(tctx, t.url)
+		cancel()
+		if err == nil {
+			return c, nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", t.url, err))
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, fmt.Errorf("cannot reach the hub: %w", errors.Join(errs...))
+}
+
+// loopbackFirst puts loopback URLs first, keeping the rest in order.
+func loopbackFirst(urls []string) []string {
+	out := append([]string(nil), urls...)
+	sort.SliceStable(out, func(i, j int) bool { return loopback(out[i]) && !loopback(out[j]) })
+	return out
+}
+
+func loopback(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	h := u.Hostname()
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Connect opens a session at the hub as the signed-in person.

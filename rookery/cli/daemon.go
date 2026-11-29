@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubdial"
+	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -86,7 +86,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if socket == "" {
 		socket = config.SocketPath
 	}
-	o := serve.Options{Platform: p, Dial: hubdial.FromDataDir(hc.DataDir), BootstrapCredential: cred,
+	o := serve.Options{Platform: p, Dial: hubclient.Local(hc.DataDir), BootstrapCredential: cred,
 		SocketPath: socket, LocalUIDs: uids, Version: e.Version, Log: log}
 	if c.Mesh != nil {
 		if o.Mesh, err = meshOptions(c.Mesh, hc); err != nil {

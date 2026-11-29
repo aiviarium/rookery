@@ -1,4 +1,4 @@
-package hubdial_test
+package hubserver_test
 
 import (
 	"context"
@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/transport"
+
+	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/hubdial"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -52,12 +54,12 @@ func TestServeOverRealTransports(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("hub not ready")
 			}
-			dial := hubdial.FromDataDir(cfg.DataDir)
+			dial := hubclient.Local(cfg.DataDir)
 			if tc.breakIt != nil {
 				tc.breakIt(&eps)
-				dial = hubdial.New(func() (*hubserver.Endpoints, error) { return &eps, nil })
+				dial = func(ctx context.Context) (transport.Conn, error) { return hubclient.DialEndpoints(ctx, &eps, nil) }
 			}
-			s := serve.New(serve.Options{Platform: platformfake.New().Open(), Dial: dial, BootstrapCredential: "bootstrap-secret",
+			s := serve.New(serve.Options{Platform: platformfake.New().Open(), Modules: serve.Modules(), Dial: dial, BootstrapCredential: "bootstrap-secret",
 				Hub: hubctl.Options{ConfirmWithin: 3 * time.Second, MinInterval: 50 * time.Millisecond, Timeout: 5 * time.Second}, Log: testenv.Logger(t)})
 			sctx, scancel := context.WithCancel(ctx)
 			serveDone := make(chan error, 1)
