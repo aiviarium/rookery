@@ -21,6 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	_ "github.com/aiviarium/rookery/rookery/facet/all" // every facet of node rookery
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 )
 
@@ -150,6 +151,9 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	}()
 	ho := s.o.Hub
 	ho.Platform, ho.Dial, ho.BootstrapCredential, ho.Facets, ho.Log = s.o.Platform, s.o.Dial, s.o.BootstrapCredential, facets, s.log
+	if ho.Session == nil {
+		ho.Session = bulk.Configure // byte streams through node rookery
+	}
 	ctrl := hubctl.New(ho)
 	go s.distribute(lctx)
 	s.mu.Lock()

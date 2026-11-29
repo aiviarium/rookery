@@ -35,6 +35,7 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/oidc"
 )
@@ -279,7 +280,7 @@ func (h *Hub) Connect(ctx context.Context) (*node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, cr.Ticket)}})
+	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, cr.Ticket)}, Session: bulk.Configure})
 	if err := n.Connect(ctx, conn, false); err != nil {
 		_ = conn.Close(status.Cancelled, "handshake failed")
 		if session.Code(err) == status.Unauthenticated {
