@@ -1,0 +1,280 @@
+// The console end to end: Sparrow's desktop page in headless Chromium, against rookery/cmd/webdev (a hub,
+// rookery serve on the in-memory platform with the mesh and a fake rookery.plugins, and a rookeryd as host
+// web-1), signed in as the owner. It checks that the hull accepts the module under the web root and refuses it
+// under another key, then manages hosts, a terminal, files, access, the mesh, plugins, jobs and audit from the
+// page alone.
+//
+// bun e2e/console.ts [--keep]   (from web/; make web-e2e). WEBDEV=path runs a built webdev instead of building.
+
+import { spawn } from "node:child_process"
+import { mkdirSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { type Browser, chromium, type Page } from "playwright-core"
+import { sparrowDir, webDir } from "../tools/solid"
+
+const repo = resolve(webDir, "..")
+const out = join(webDir, "e2e", "out")
+mkdirSync(out, { recursive: true })
+const STEP_MS = 15_000
+
+interface Info {
+  url: string
+  owner: string
+  member: string
+  rootKey: string
+  host: string
+  root: string
+}
+
+const log = (s: string) => console.log(s)
+const t0 = Date.now()
+const since = (t: number) => `${((Date.now() - t) / 1000).toFixed(1)} s`
+
+async function build(): Promise<string> {
+  if (process.env.WEBDEV) return process.env.WEBDEV
+  const bin = join(out, "webdev")
+  const t = Date.now()
+  const p = Bun.spawn(["go", "build", "-o", bin, "./rookery/cmd/webdev"], { cwd: repo, stderr: "inherit", stdout: "inherit" })
+  if ((await p.exited) !== 0) throw new Error("go build ./rookery/cmd/webdev failed")
+  log(`built webdev in ${since(t)}`)
+  return bin
+}
+
+async function start(bin: string): Promise<{ info: Info; stop: () => Promise<void>; stderr: () => string }> {
+  const child = spawn(bin, [], { env: { ...process.env, SPARROW_DIR: sparrowDir() }, stdio: ["ignore", "pipe", "pipe"] })
+  let err = ""
+  child.stderr.on("data", (b) => {
+    err += String(b)
+  })
+  const info = await new Promise<Info>((ok, fail) => {
+    let buf = ""
+    const timer = setTimeout(() => fail(new Error(`webdev did not start within 30 s:\n${err}`)), 30_000)
+    child.stdout.on("data", (b) => {
+      buf += String(b)
+      const nl = buf.indexOf("\n")
+      if (nl >= 0) {
+        clearTimeout(timer)
+        ok(JSON.parse(buf.slice(0, nl)))
+      }
+    })
+    child.on("exit", (c) => fail(new Error(`webdev exited (${c}):\n${err}`)))
+  })
+  // webdev removes its state directory once everything in it has stopped: wait for that, up to 10 s.
+  const stop = () =>
+    new Promise<void>((ok) => {
+      if (child.exitCode !== null) return ok()
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL")
+        ok()
+      }, 10_000)
+      child.on("exit", () => {
+        clearTimeout(timer)
+        ok()
+      })
+      child.kill("SIGTERM")
+    })
+  return { info, stop, stderr: () => err }
+}
+
+/** Waits until the page's text has all of these. */
+async function sees(page: Page, scope: string, ...texts: string[]) {
+  const end = Date.now() + STEP_MS
+  for (;;) {
+    const text = await page
+      .locator(scope)
+      .first()
+      .innerText()
+      .catch(() => "")
+    const missing = texts.filter((t) => !text.includes(t))
+    if (missing.length === 0) return
+    if (Date.now() > end) throw new Error(`"${missing.join('", "')}" not shown in ${scope}; it shows:\n${text.slice(0, 1500)}`)
+    await page.waitForTimeout(100)
+  }
+}
+
+const results: { name: string; ms: number; ok: boolean; error?: string }[] = []
+
+async function step(page: Page, name: string, f: () => Promise<void>) {
+  const t = Date.now()
+  try {
+    await f()
+    results.push({ name, ms: Date.now() - t, ok: true })
+    if (process.argv.includes("--shots")) await page.screenshot({ path: join(out, `ok-${results.length}.png`) })
+    log(`ok   ${name} (${since(t)})`)
+  } catch (e) {
+    const file = join(out, `${name.replace(/\W+/g, "-")}.png`)
+    await page.screenshot({ path: file, fullPage: true }).catch(() => {})
+    results.push({ name, ms: Date.now() - t, ok: false, error: String(e) })
+    log(`FAIL ${name} (${since(t)}): ${e}\n     screenshot: ${file}`)
+    throw e
+  }
+}
+
+async function place(page: Page, label: string) {
+  await page.locator("[data-apps-list]").getByRole("button", { name: label, exact: false }).first().click()
+}
+
+const area = "main, body"
+
+/** Picks an item from the menu of the table row with a cell of exactly this text. */
+async function rowMenu(page: Page, row: string, item: string) {
+  const cell = page.getByRole("cell", { name: row, exact: true })
+  await page.locator("tr", { has: cell }).first().getByRole("button", { name: "Row actions" }).click()
+  await page.getByRole("menuitem", { name: item }).click()
+}
+
+async function run(browser: Browser, info: Info) {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
+  const page = await ctx.newPage()
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  page.setDefaultTimeout(STEP_MS)
+
+  await step(page, "the module loads, signed by the web root", async () => {
+    await page.goto(info.url)
+    await page.locator("[data-apps-list]").getByText("Hosts").waitFor()
+    const loaded = await page.evaluate(() => (window as any).__sparrowHull.loadedModules().map((m: { id: string }) => m.id))
+    if (!loaded.includes("rookery.console.web")) throw new Error(`loaded: ${loaded}`)
+    for (const p of ["Rookery", "Plugins", "Access", "Mesh", "Jobs", "Audit"])
+      await page.locator("[data-apps-list]").getByText(p).first().waitFor()
+  })
+
+  await step(page, "the overview counts web-1 online", async () => {
+    await place(page, "Rookery")
+    await sees(page, area, "Online", "web-1")
+  })
+
+  await step(page, "hosts lists web-1 online", async () => {
+    await place(page, "Hosts")
+    await sees(page, area, "web-1", "online", "env=dev")
+  })
+
+  await step(page, "a terminal on web-1 runs a command", async () => {
+    await page.getByRole("cell", { name: "web-1" }).first().click()
+    await page.getByRole("tab", { name: "Sessions" }).click()
+    await page.getByRole("button", { name: "New terminal" }).click()
+    const term = page.locator("[data-terminal]").first()
+    await term.waitFor()
+    // The shell's prompt, whatever it is: the screen has more than "Connecting…".
+    await page.waitForFunction(() => {
+      const t = document.querySelector("[data-terminal]")?.textContent ?? ""
+      return t.trim().length > 0 && !t.includes("Connecting")
+    })
+    await term.click()
+    await page.keyboard.type("echo rk6-$((6*7))")
+    await page.keyboard.press("Enter")
+    await sees(page, "[data-terminal]", "rk6-42")
+  })
+
+  await step(page, "files on web-1", async () => {
+    await place(page, "Hosts")
+    await page.getByRole("cell", { name: "web-1" }).first().click()
+    await page.getByRole("tab", { name: "Files" }).click()
+    await sees(page, area, "README.txt")
+    await page.getByText("README.txt").first().click()
+    await sees(page, area, "a host of rookery webdev")
+  })
+
+  await step(page, "a grant on web-1", async () => {
+    await page.getByRole("tab", { name: "Access" }).click()
+    await page.getByRole("button", { name: "Grant", exact: true }).click()
+    const dlg = page.getByRole("dialog")
+    await dlg.getByLabel("Who").fill("mo")
+    await dlg.getByRole("button", { name: "Grant", exact: true }).click()
+    await sees(page, area, "mo", "use")
+  })
+
+  await step(page, "add a host: the invite and its join command", async () => {
+    await place(page, "Hosts")
+    await page.getByRole("button", { name: "Add host" }).click()
+    const dlg = page.getByRole("dialog")
+    await dlg.getByLabel("Name").fill("db-2")
+    await dlg
+      .getByRole("button", { name: /Make the invite|Add|Invite/ })
+      .last()
+      .click()
+    await sees(page, "[role=dialog]", "rookery host join")
+    await page.keyboard.press("Escape")
+    await sees(page, area, "db-2", "pending")
+  })
+
+  await step(page, "access: people and groups", async () => {
+    await place(page, "Access")
+    await sees(page, area, "People", "ada", "Groups")
+  })
+
+  await step(page, "the mesh: a person's invite", async () => {
+    await place(page, "Mesh")
+    await sees(page, area, "10.42.0.0/16", "Certificate authorities")
+    await page.getByRole("button", { name: "Invite a machine" }).click()
+    const dlg = page.getByRole("dialog")
+    await dlg.getByLabel("Who it is for").fill("Mo's laptop")
+    await dlg.getByRole("button", { name: "Make the invite" }).click()
+    await sees(page, "[role=dialog]", "The invite is made")
+    await page.keyboard.press("Escape")
+    await sees(page, area, "Mo's laptop")
+  })
+
+  await step(page, "plugins: sources, install and disable", async () => {
+    await place(page, "Plugins")
+    await sees(page, area, "git.example.invalid", "Incus", "active")
+    await page.getByRole("button", { name: "Add a source" }).click()
+    const dlg = page.getByRole("dialog")
+    await dlg.getByLabel("Where").fill("/srv/rk6-plugins")
+    await dlg.getByRole("button", { name: "Add", exact: true }).click()
+    await sees(page, area, "/srv/rk6-plugins")
+    // Install caddy from the git source, then turn Incus off.
+    await rowMenu(page, "https://git.example.invalid/rookery-plugins.git", "Install plugins")
+    await page.getByRole("dialog").getByRole("button", { name: "Install", exact: true }).click()
+    await sees(page, area, "caddy")
+    await rowMenu(page, "Incus", "Disable")
+    await sees(page, area, "disabled")
+  })
+
+  await step(page, "jobs show what the plugins did", async () => {
+    await place(page, "Jobs")
+    await sees(page, area, "plugins.source")
+  })
+
+  await step(page, "audit records the changes", async () => {
+    await place(page, "Audit")
+    await sees(page, area, "rookery.")
+  })
+
+  if (errors.length) throw new Error(`errors on the page:\n${errors.join("\n")}`)
+  await ctx.close()
+}
+
+/** The same page told to trust another root: the hull refuses the module and no place appears. */
+async function wrongRoot(browser: Browser, info: Info) {
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  await step(page, "under another root key the module is refused", async () => {
+    await page.goto(`${info.url}?rootKey=${"ab".repeat(32)}`)
+    // Connected: the hub's own overview lists rookery.console with its web.modules, and no module of it runs.
+    await sees(page, "body", "rookery.console", "web.modules", "no signed web modules for the trusted root keys")
+    const loaded = await page.evaluate(() => (window as any).__sparrowHull.loadedModules().length)
+    if (loaded !== 0) throw new Error(`${loaded} modules loaded under a wrong root`)
+    if ((await page.locator("[data-apps-list]").getByText("Hosts").count()) !== 0)
+      throw new Error("the console's places are there")
+  })
+  await ctx.close()
+}
+
+const bin = await build()
+const server = await start(bin)
+let code = 0
+const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined })
+const tb = Date.now()
+try {
+  await run(browser, server.info)
+  await wrongRoot(browser, server.info)
+  log(`\nall ${results.length} steps passed; the browser part took ${since(tb)}, everything ${since(t0)}`)
+} catch {
+  code = 1
+  log(`\nwebdev's log:\n${server.stderr().slice(-3000)}`)
+} finally {
+  await browser.close()
+  if (!process.argv.includes("--keep")) await server.stop()
+}
+process.exit(code)

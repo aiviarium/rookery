@@ -1,0 +1,5 @@
+node_modules/
+# The UI kit copied from Sparrow for tests and the type check (tools/solid.ts).
+.kit/
+# What the e2e leaves when it fails.
+e2e/out/

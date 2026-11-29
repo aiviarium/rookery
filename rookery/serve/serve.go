@@ -64,7 +64,10 @@ type Options struct {
 	PluginRuntime facet.PluginRuntime
 	Webhooks      facet.Webhooks
 	StateDir      string
-	Log           *slog.Logger
+	// Web publishes the web modules of Rookery's own facets (the
+	// console's); nil ships none.
+	Web facet.WebModules
+	Log *slog.Logger
 }
 
 // FacetsFunc builds facets for a published node.
@@ -153,7 +156,7 @@ func (s *Server) Deps() facet.Deps {
 		plugins = pluginsfacet.Available(s.o.Platform)
 	}
 	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
-		Runtime: s.o.PluginRuntime, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir,
+		Runtime: s.o.PluginRuntime, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir, Web: s.o.Web,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()

@@ -1,0 +1,85 @@
+// What the console adds to the hub's UI: its places, the views of its refs, and commands. Every id is under the
+// module's namespace, its facet's name (spec/ui.md 1.2).
+
+import type { Ui } from "@aiviarium/sparrow-client/ui"
+import type { Api } from "./api"
+import { accessPlace, groupView } from "./views/access"
+import { type Ctx, kinds } from "./views/common"
+import { hostViews } from "./views/host"
+import { hostsPlace, hostsStore } from "./views/hosts"
+import { auditPlace, jobsPlace, jobView } from "./views/jobs"
+import { meshPlace } from "./views/mesh"
+import { overviewPlace } from "./views/overview"
+import { pluginsPlace, pluginView } from "./views/plugins"
+import { sessionView } from "./views/session"
+
+/** The ids of the console's places under a namespace. */
+export const placeIds = (ns: string) => ({
+  overview: `${ns}.overview`,
+  hosts: `${ns}.hosts`,
+  plugins: `${ns}.plugins`,
+  access: `${ns}.access`,
+  mesh: `${ns}.mesh`,
+  jobs: `${ns}.jobs`,
+  audit: `${ns}.audit`,
+})
+
+export const GROUP = "Rookery"
+
+/** Registers the console on a UI handle. Everything goes when the handle is disposed. */
+export function registerConsole(ui: Ui, api: Api, ns: string): void {
+  const ctx: Ctx = { api, ui, ns }
+  const ids = placeIds(ns)
+  const k = kinds(ns)
+  const hosts = hostsStore(ctx)
+
+  ui.place({ id: ids.overview, label: "Rookery", icon: "home", group: GROUP, order: 0, view: overviewPlace(ctx, ids) })
+  ui.place({
+    id: ids.hosts,
+    label: "Hosts",
+    icon: "nodes",
+    group: GROUP,
+    order: 1,
+    view: hostsPlace(ctx, hosts),
+    count: () => hosts.value()?.length,
+    records: () =>
+      (hosts.value() ?? []).map((h) => ({
+        id: h.id,
+        label: h.name,
+        icon: "nodes",
+        tone: h.state === "online" ? "ok" : h.state === "pending" ? "neutral" : "danger",
+        meta: h.state,
+        ref: { kind: k.host, id: h.id, label: h.name },
+      })),
+  })
+  ui.place({ id: ids.plugins, label: "Plugins", icon: "sliders", group: GROUP, order: 2, view: pluginsPlace(ctx) })
+  ui.place({ id: ids.access, label: "Access", icon: "key", group: GROUP, order: 3, view: accessPlace(ctx) })
+  ui.place({ id: ids.mesh, label: "Mesh", icon: "link", group: GROUP, order: 4, view: meshPlace(ctx) })
+  ui.place({ id: ids.jobs, label: "Jobs", icon: "refresh", group: GROUP, order: 5, view: jobsPlace(ctx) })
+  ui.place({ id: ids.audit, label: "Audit", icon: "shield", group: GROUP, order: 6, view: auditPlace(ctx) })
+
+  const hv = hostViews(ctx, ids)
+  const host = [
+    ["overview", "Overview", "overview", hv.HostOverview],
+    ["actions", "Actions", "check", hv.HostActions],
+    ["sessions", "Sessions", "external", hv.HostSessions],
+    ["files", "Files", "copy", hv.HostFiles],
+    ["units", "Units", "sliders", hv.HostUnits],
+    ["logs", "Logs", "info", hv.HostLogs],
+    ["access", "Access", "key", hv.HostAccess],
+  ] as const
+  host.forEach(([id, label, icon, render], order) => {
+    ui.view({ id: `${ns}.host.${id}`, for: k.host, label, icon, order, render })
+  })
+  ui.view({ id: `${ns}.session.terminal`, for: k.session, label: "Session", render: sessionView(ctx) })
+  ui.view({ id: `${ns}.job.detail`, for: k.job, label: "Job", render: jobView(ctx) })
+  ui.view({ id: `${ns}.group.members`, for: k.group, label: "Members", render: groupView(ctx) })
+  ui.view({ id: `${ns}.plugin.detail`, for: k.plugin, label: "Plugin", render: pluginView(ctx) })
+
+  ui.command({ id: `${ns}.go.hosts`, label: "Rookery: hosts", group: GROUP, run: () => ui.nav.go(ids.hosts) })
+  ui.command({ id: `${ns}.go.access`, label: "Rookery: access", group: GROUP, run: () => ui.nav.go(ids.access) })
+  ui.command({ id: `${ns}.go.plugins`, label: "Rookery: plugins", group: GROUP, run: () => ui.nav.go(ids.plugins) })
+
+  // The hosts list feeds the place's count and records even before the place is opened.
+  if (api.has("rookery.hosts")) void hosts.reload()
+}

@@ -1,0 +1,30 @@
+{
+  "name": "@rookery/web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "description": "Rookery's web module, rookery.console.web: the console the Sparrow client draws with its UI kit",
+  "scripts": {
+    "test": "bun --conditions=browser test",
+    "typecheck": "bun tools/kit.ts && tsc --noEmit -p .",
+    "lint": "biome ci .",
+    "build": "bun tools/bundle.ts",
+    "e2e": "bun e2e/console.ts"
+  },
+  "dependencies": {
+    "@solidjs/web": "2.0.3",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/solid": "0.1.0-beta.13",
+    "solid-js": "2.0.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.12",
+    "@happy-dom/global-registrator": "21.0.4",
+    "@solidjs/compiler": "2.0.2",
+    "@types/bun": "1.3.14",
+    "happy-dom": "21.0.4",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3"
+  }
+}

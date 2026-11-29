@@ -30,6 +30,7 @@ jobs:
       platform: ${{ steps.f.outputs.platform }}
       integration: ${{ steps.f.outputs.integration }}
       exthost: ${{ steps.f.outputs.exthost }}
+      web: ${{ steps.f.outputs.web }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
@@ -63,6 +64,17 @@ jobs:
               - 'bun.lock'
               - 'tsconfig.base.json'
               - 'biome.json'
+              - 'Makefile'
+              - '.github/workflows/go.yml'
+            web:
+              - 'web/**'
+              - 'rookery/console/**'
+              - 'rookery/cmd/webdev/**'
+              - 'rookery/cmd/internal/webmod/**'
+              - 'platform/plugins/**'
+              - 'interfaces/**'
+              - 'go.work'
+              - 'go.work.sum'
               - 'Makefile'
               - '.github/workflows/go.yml'
             integration:
@@ -182,3 +194,39 @@ jobs:
       - run: make bun-check
       - run: make host-bundle-check
       - run: make exthost-test
+
+  # The console's web module: biome, tsc and bun test in web/, the bundle
+  # rookery embeds against its sources, and the end-to-end test, which
+  # drives Sparrow's desktop page in headless Chromium against webdev (a
+  # hub, rookery serve with fakes and a rookeryd).
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/go
+        with:
+          sparrow-ref: ${{ env.SPARROW_REF }}
+          cache: web
+          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: make web-check
+      - run: make web-bundle-check
+      # The page the desktop app shows, with Sparrow's client in it.
+      - name: Sparrow's desktop page
+        working-directory: ../sparrow
+        run: |
+          (cd ts && npm ci && npm run build)
+          (cd client && npm ci && npm run build)
+          (cd desktop/frontend && node build.mjs)
+      - name: Chromium
+        working-directory: web
+        run: bunx playwright-core install --with-deps --only-shell chromium
+      - run: make web-e2e

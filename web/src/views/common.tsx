@@ -1,0 +1,139 @@
+// What every screen of the console shares: the context it runs in, sections, and loaded data with its states.
+
+import type { Ui } from "@aiviarium/sparrow-client/ui"
+import { Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
+import type { JSX } from "@solidjs/web"
+import { createSignal, Show } from "solid-js"
+import type { Api } from "../api"
+import type { Loaded } from "../load"
+import { describe } from "../rpc"
+
+/** What the console's screens work with. */
+export interface Ctx {
+  api: Api
+  ui: Ui
+  /** The namespace of every id the console registers: its facet's name. */
+  ns: string
+}
+
+/** Kinds of the refs the console opens (spec/ui.md 5.1). */
+export const kinds = (ns: string) => ({
+  host: `${ns}.host`,
+  session: `${ns}.session`,
+  job: `${ns}.job`,
+  group: `${ns}.group`,
+  plugin: `${ns}.plugin`,
+  file: `${ns}.file`,
+})
+
+export function Section(p: { title: JSX.Element; sub?: JSX.Element; end?: JSX.Element; children?: JSX.Element }) {
+  return (
+    <section class="sp-section">
+      <div class="sp-section__head">
+        <div>
+          <div class="sp-section__title">{p.title}</div>
+          <Show when={p.sub}>
+            <div class="sp-section__sub">{p.sub}</div>
+          </Show>
+        </div>
+        <Show when={p.end}>
+          <div class="sp-section__end">{p.end}</div>
+        </Show>
+      </div>
+      {p.children}
+    </section>
+  )
+}
+
+/** A screen's frame: padding and a column of sections. */
+export function Page(p: { children?: JSX.Element; label?: string }) {
+  return (
+    <section class="sp-pad" style={{ display: "flex", "flex-direction": "column", gap: "16px" }} aria-label={p.label}>
+      {p.children}
+    </section>
+  )
+}
+
+/** Draws loaded data: a spinner while loading the first time, the error with a retry, or the content. */
+export function Loading<T>(p: { data: Loaded<T>; children: (v: T) => JSX.Element; what?: string }) {
+  return (
+    <Show
+      when={p.data.value() !== undefined}
+      fallback={
+        <Show
+          when={p.data.error()}
+          fallback={
+            <div class="sp-muted sp-pad" role="status">
+              Loading{p.what ? ` ${p.what}` : ""}…
+            </div>
+          }
+        >
+          {(err) => (
+            <Callout
+              tone="danger"
+              title={`Could not load${p.what ? ` ${p.what}` : ""}`}
+              actions={<IconButton icon="refresh" label="Try again" size="sm" onClick={() => void p.data.reload()} />}
+            >
+              {err()}
+            </Callout>
+          )}
+        </Show>
+      }
+    >
+      <Show when={p.data.error()}>{(err) => <Callout tone="warn">{err()}</Callout>}</Show>
+      {p.children(p.data.value() as T)}
+    </Show>
+  )
+}
+
+/** What to draw when the server has no such facet: what is missing, and that it is not the person's fault. */
+export function Missing(p: { facet: string; what: string }) {
+  return (
+    <Empty icon="info" title={`${p.what} are not available`}>
+      This server does not offer {p.facet} to you. It comes with a later version of Rookery, or you lack access to it.
+    </Empty>
+  )
+}
+
+/** A button's action: runs it, shows a toast for its error, and is busy while it runs. */
+export function useAction(ctx: Ctx) {
+  const [busy, setBusy] = createSignal(false)
+  const run = async (what: string, f: () => Promise<unknown>, done?: string) => {
+    if (busy()) return
+    setBusy(true)
+    try {
+      await f()
+      if (done) ctx.ui.toast({ title: done, tone: "ok" })
+    } catch (e) {
+      ctx.ui.toast({ title: `${what} failed`, description: describe(e), tone: "danger", duration: 10_000 })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, run }
+}
+
+/** Copies text to the clipboard and says so. */
+export async function copy(ctx: Ctx, text: string, what = "Copied") {
+  try {
+    await navigator.clipboard.writeText(text)
+    ctx.ui.toast({ title: what, tone: "ok", duration: 2000 })
+  } catch {
+    ctx.ui.toast({ title: "Copy it by hand", description: text, tone: "warn" })
+  }
+}
+
+/** A block of text to copy, such as a command. */
+export function CopyBlock(p: { ctx: Ctx; text: string; label?: string }) {
+  return (
+    <figure style={{ display: "flex", gap: "8px", "align-items": "flex-start", margin: "0" }} aria-label={p.label}>
+      <pre
+        class="sp-mono sp-card"
+        style={{ flex: "1", margin: "0", padding: "8px", "white-space": "pre-wrap", "word-break": "break-all" }}
+      >
+        {p.text}
+      </pre>
+      <IconButton icon="copy" label={`Copy ${p.label ?? "it"}`} onClick={() => void copy(p.ctx, p.text)} />
+    </figure>
+  )
+}

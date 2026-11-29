@@ -1,0 +1,379 @@
+// Command webdev runs the console the way Sparrow's desktop app shows it,
+// in one process on loopback, for development and for web/e2e: a hub with
+// the Web Profile, `rookery serve` on the in-memory platform with the mesh
+// and a fake rookery.plugins, a rookeryd in single mode as host web-1, and
+// the desktop's page (desktop/frontend/dist) with its Go bindings stubbed
+// so that it connects to this hub as the owner.
+//
+// Tokens are made at start and printed, with the page's address, as one
+// line of JSON on stdout. Nothing is kept: the state is a temporary
+// directory, removed on exit.
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/admin"
+	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/transport"
+	"github.com/aiviarium/sparrow/go/transport/mem"
+	"github.com/aiviarium/sparrow/go/web"
+	"github.com/aiviarium/sparrow/go/wire"
+
+	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/facets"
+	"github.com/aiviarium/rookery/platform/plugins"
+	"github.com/aiviarium/rookery/platform/seal"
+	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
+	"github.com/aiviarium/rookery/rookery/facet"
+	_ "github.com/aiviarium/rookery/rookery/facet/all"
+	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
+	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/serve"
+)
+
+// Info is the line webdev prints when it is ready.
+type Info struct {
+	URL     string `json:"url"`     // the desktop page, signed in as the owner
+	Owner   string `json:"owner"`   // the owner's bearer token: user:ada in group:admin
+	Member  string `json:"member"`  // a member's: user:mo in group:member
+	RootKey string `json:"rootKey"` // the web root's public key, hex
+	Host    string `json:"host"`    // web-1's id, 32 hex digits
+	Root    string `json:"root"`    // web-1's files root
+}
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:0", "address of the page and the hub (loopback only)")
+	frontend := flag.String("frontend", "", "Sparrow's desktop/frontend/dist (default: $SPARROW_DIR or ../sparrow)")
+	verbose := flag.Bool("v", false, "log to stderr")
+	flag.Parse()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, *listen, *frontend, *verbose); err != nil {
+		fmt.Fprintln(os.Stderr, "webdev:", err)
+		os.Exit(1)
+	}
+}
+
+func token() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func findFrontend(dir string) (string, error) {
+	var tries []string
+	if dir != "" {
+		tries = append(tries, dir)
+	}
+	if s := os.Getenv("SPARROW_DIR"); s != "" {
+		tries = append(tries, filepath.Join(s, "desktop", "frontend", "dist"))
+	}
+	tries = append(tries, filepath.Join("..", "sparrow", "desktop", "frontend", "dist"),
+		filepath.Join("..", "..", "sparrow", "desktop", "frontend", "dist"))
+	for _, d := range tries {
+		if _, err := os.Stat(filepath.Join(d, "vendor", "sparrow-client", "ui", "hub-ui.js")); err == nil {
+			return filepath.Abs(d)
+		}
+	}
+	return "", fmt.Errorf("no built desktop page in %s; build Sparrow's ts, client and desktop/frontend", strings.Join(tries, ", "))
+}
+
+func run(ctx context.Context, listen, frontend string, verbose bool) error {
+	dist, err := findFrontend(frontend)
+	if err != nil {
+		return err
+	}
+	log := slog.New(slog.DiscardHandler)
+	if verbose {
+		log = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	}
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return err
+	}
+	if ip, err := netip.ParseAddr(host); err != nil || !ip.IsLoopback() {
+		return errors.New("webdev listens on loopback only: its tokens are in the page")
+	}
+	dir, err := os.MkdirTemp("", "rookery-webdev-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	origin := "http://" + ln.Addr().String()
+	wsURL := "ws://" + ln.Addr().String() + "/sparrow/ws"
+
+	owner, member, bootstrap := token(), token(), token()
+	_, tk, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	tickets := &web.Tickets{Key: tk, Audience: wsURL}
+	store, err := admin.OpenStore(filepath.Join(dir, "hub"))
+	if err != nil {
+		return err
+	}
+	h, err := hub.New(hub.Options{
+		Store:          store,
+		Bootstrap:      []hub.Credential{{Token: bootstrap, Principal: "user:bootstrap"}},
+		Authenticate:   ticketAuth(tickets),
+		Web:            true,
+		ConnectTimeout: 3 * time.Second,
+		Logger:         log,
+	})
+	if err != nil {
+		return err
+	}
+	defer h.Close(2 * time.Second)
+	// The hub serves a connection for as long as webdev runs, not as long
+	// as the dial's context.
+	dial := func(context.Context) (transport.Conn, error) {
+		c, s := mem.Pipe(mem.Options{})
+		go h.ServeConn(ctx, s)
+		return c, nil
+	}
+
+	// The web root signs the console's module, as `rookery serve` does.
+	key, err := seal.ParseKey(seal.Generate())
+	if err != nil {
+		return err
+	}
+	signer, err := plugins.NewSigner(ctx, plugins.NewMemoryStore(), key)
+	if err != nil {
+		return err
+	}
+	mods := filepath.Join(dir, "modules")
+	if err := os.MkdirAll(mods, 0o755); err != nil {
+		return err
+	}
+
+	p := platformfake.New().Open()
+	mesh, err := meshOptions(dir)
+	if err != nil {
+		return err
+	}
+	fp := newFakePlugins(p)
+	s := serve.New(serve.Options{
+		Platform:            p,
+		Dial:                dial,
+		BootstrapCredential: bootstrap,
+		Hub:                 hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second, Timeout: 3 * time.Second},
+		Mesh:                mesh,
+		Web:                 &webmod.Publisher{Signer: signer, Dir: mods},
+		PlatformFacets: func(d facet.Deps) ([]*node.Facet, error) {
+			fs, err := facets.Build(facets.Deps{Platform: d.Platform, Log: d.Log,
+				Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
+					c := d.Caller(ctx, call)
+					return api.Actor{Principal: c.Principal, Local: c.Local}
+				}})
+			if err != nil {
+				return nil, err
+			}
+			pf, err := fp.facet()
+			if err != nil {
+				return nil, err
+			}
+			return append(fs, pf), nil
+		},
+		Version: "webdev",
+		Log:     log,
+	})
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	served, servedDone := make(chan error, 1), make(chan struct{})
+	go func() {
+		served <- s.Run(sctx)
+		close(servedDone)
+	}()
+	select {
+	case <-s.Ready():
+	case err := <-served:
+		return fmt.Errorf("rookery serve: %w", err)
+	case <-time.After(20 * time.Second):
+		return errors.New("rookery serve did not lead within 20 s")
+	}
+
+	hostID, root, hostDone, err := startHost(sctx, p, dir, dial, log)
+	if err != nil {
+		return err
+	}
+	// Everything stops before the state directory goes.
+	defer func() {
+		cancel()
+		for _, c := range []<-chan struct{}{servedDone, hostDone} {
+			select {
+			case <-c:
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}()
+	// Ready once web-1 is online, so the page starts with it there.
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if st, _, ok := s.Node("host." + hostID); ok && st == "connected" {
+			break
+		}
+		if time.Now().After(end) {
+			return errors.New("web-1's rookeryd did not connect within 15 s")
+		}
+	}
+
+	ws, err := web.NewServer(web.ServerOptions{Tickets: tickets, Host: h, Logger: log,
+		Endpoints: web.Endpoints{WebSocket: wsURL},
+		Auth: &web.StaticTokens{Tokens: []web.StaticToken{
+			{Token: owner, Principal: "user:ada", Groups: []string{"group:admin"}},
+			{Token: member, Principal: "user:mo", Groups: []string{"group:member"}},
+		}},
+		Modules: &web.ModuleDir{Dir: mods}})
+	if err != nil {
+		return err
+	}
+	cfg := desktopConfig(origin, owner, hex.EncodeToString(signer.RootPublic()))
+	mux := http.NewServeMux()
+	mux.Handle("/sparrow/ws", h.WebSocketHandler(func(*http.Request) bool { return true }))
+	ws.Mount(mux)
+	mux.Handle("/", page(dist, cfg))
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	defer func() {
+		c, done := context.WithTimeout(context.Background(), 2*time.Second)
+		defer done()
+		_ = srv.Shutdown(c)
+	}()
+
+	line, _ := json.Marshal(Info{URL: origin + "/", Owner: owner, Member: member,
+		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root})
+	fmt.Println(string(line))
+	select {
+	case <-ctx.Done():
+	case err := <-served:
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return fmt.Errorf("rookery serve: %w", err)
+		}
+	}
+	return nil
+}
+
+// ticketAuth accepts a Web Profile ticket in Hello as ["bearer", ticket],
+// as the hub of `rookery server` does with OIDC.
+func ticketAuth(t *web.Tickets) func(context.Context, *wire.Hello) (hub.Actor, error) {
+	return func(_ context.Context, h *wire.Hello) (hub.Actor, error) {
+		if h.Auth == nil || h.Auth.Scheme != "bearer" {
+			return hub.Actor{}, &session.Error{Code: status.Unauthenticated, Message: "sign in first"}
+		}
+		tok, err := cbor.NewDecoder(h.Auth.Credentials).Text()
+		if err != nil {
+			return hub.Actor{}, &session.Error{Code: status.Unauthenticated, Message: "a ticket is a text string"}
+		}
+		c, err := t.Verify(tok)
+		if err != nil {
+			return hub.Actor{}, &session.Error{Code: status.Unauthenticated, Message: err.Error()}
+		}
+		return hub.Actor{Principal: c.Subject, Groups: c.Groups, LoginSession: c.LoginSession, Expires: c.SessionExpiresAt()}, nil
+	}
+}
+
+// meshOptions are a mesh with fresh CAs. Nothing runs Nebula: the
+// authority signs and revokes, which is what the console shows.
+func meshOptions(dir string) (*serve.MeshOptions, error) {
+	network := netip.MustParsePrefix("10.42.0.0/16")
+	online, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, []netip.Prefix{network}, 24*time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	offline, err := pki.NewCA("rookery-offline", nebcfg.OfflineGroups, []netip.Prefix{network}, 24*time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{"online.crt": online.CertPEM(), "online.key": online.KeyPEM(), "offline.crt": offline.CertPEM()}
+	for name, b := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	return &serve.MeshOptions{
+		Config: authority.Config{Network: network, HubPort: 7443,
+			Lighthouses: []nebcfg.Lighthouse{{Overlay: "10.42.0.1", Public: []string{"127.0.0.1:4242"}}},
+			Hub: func() (authority.HubAccess, error) {
+				return authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: make([]byte, 32)}, nil
+			},
+			TLSCA:    []byte("webdev"),
+			Identity: &authority.Identity{Issuer: "https://id.invalid", ClientID: "rookery"},
+			Import: authority.ImportFiles{OnlineCert: filepath.Join(dir, "online.crt"), OnlineKey: filepath.Join(dir, "online.key"),
+				OfflineCert: filepath.Join(dir, "offline.crt")}},
+		BlocklistFile: filepath.Join(dir, "blocklist"),
+		Poll:          time.Second,
+	}, nil
+}
+
+// startHost adds web-1 and runs its rookeryd in single mode, as the user
+// running webdev, with a files root in the state directory.
+func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (id, root string, done <-chan struct{}, err error) {
+	x, err := p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged, Labels: map[string]string{"env": "dev"}})
+	if err != nil {
+		return "", "", nil, err
+	}
+	nodeID := authority.HostNode(x.ID)
+	link, err := hubctl.EnsureLink(ctx, p, nodeID)
+	if err != nil {
+		return "", "", nil, err
+	}
+	hdir := filepath.Join(dir, "web-1")
+	root = filepath.Join(hdir, "work")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", "", nil, err
+	}
+	if err := os.WriteFile(filepath.Join(root, "README.txt"), []byte("Files on web-1, a host of rookery webdev.\n"), 0o644); err != nil {
+		return "", "", nil, err
+	}
+	l := hostd.SingleLayout(hdir)
+	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
+		return "", "", nil, err
+	}
+	settings, _ := json.Marshal(map[string]any{"roots": []string{root}})
+	if err := os.WriteFile(l.Settings, settings, 0o644); err != nil {
+		return "", "", nil, err
+	}
+	id = strings.TrimPrefix(nodeID, "host.")
+	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
+		Identity: &hostd.Identity{ID: id, Name: "web-1", Type: "managed"}})
+	if err != nil {
+		return "", "", nil, err
+	}
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = d.Run(ctx)
+	}()
+	return id, root, stopped, nil
+}
