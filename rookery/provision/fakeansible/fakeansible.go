@@ -7,7 +7,8 @@
 // written where host.json says, unless the run only checks.
 //
 // A feature whose arguments hold fail: true fails its task, as a feature
-// whose tasks fail does.
+// whose tasks fail does. The record of the apply holds the units each
+// feature's manifest names (units), as the role's tasks report them.
 package fakeansible
 
 import (
@@ -162,7 +163,8 @@ func list(v any) []string {
 }
 
 // record writes provision.Applied as the role does. A node's features
-// offer every provisioner type their manifest declares.
+// offer every provisioner type their manifest declares; every feature
+// reports the units its manifest names.
 func record(vars map[string]any) error {
 	path, _ := vars["rookery_applied_file"].(string)
 	if path == "" {
@@ -173,14 +175,19 @@ func record(vars map[string]any) error {
 	sum, _ := vars["rookery_bundle_sha256"].(string)
 	a := provision.Applied{Revision: uint64(rev), SHA256: sum, Type: typ, Features: list(vars["rookery_features"]),
 		Offers: []provision.Offer{}, Units: []string{}}
-	if typ == "node" {
-		dirs, _ := vars["rookery_plugin_dirs"].(map[string]any)
-		for _, f := range a.Features {
-			id, name, _ := strings.Cut(f, "/")
-			dir, _ := dirs[id].(string)
-			offers := manifestOffers(vars, dir, name)
-			if len(offers) > 0 {
-				a.Offers = append(a.Offers, provision.Offer{Feature: f, Provisioners: offers})
+	dirs, _ := vars["rookery_plugin_dirs"].(map[string]any)
+	seen := map[string]bool{}
+	for _, f := range a.Features {
+		id, name, _ := strings.Cut(f, "/")
+		dir, _ := dirs[id].(string)
+		m := readFeature(vars, dir, name)
+		if typ == "node" && len(m.Offers) > 0 {
+			a.Offers = append(a.Offers, provision.Offer{Feature: f, Provisioners: m.Offers})
+		}
+		for _, u := range m.Units {
+			if !seen[u] {
+				seen[u] = true
+				a.Units = append(a.Units, u)
 			}
 		}
 	}
@@ -194,31 +201,34 @@ func record(vars map[string]any) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
-// manifestOffers reads what a feature offers from the plugin's
-// plugin.json in the bundle.
-func manifestOffers(vars map[string]any, dir, feature string) []string {
+// featureManifest is what a feature's manifest, the plugin's plugin.json
+// in the bundle, says it offers and reports.
+type featureManifest struct {
+	ID     string
+	Offers []string
+	Units  []string
+}
+
+func readFeature(vars map[string]any, dir, feature string) featureManifest {
 	root, _ := vars["playbook_dir"].(string)
 	b, err := os.ReadFile(filepath.Join(root, dir, "plugin.json"))
 	if err != nil {
-		return nil
+		return featureManifest{}
 	}
 	var m struct {
 		Contributes struct {
-			HostFeatures []struct {
-				ID     string
-				Offers []string
-			} `json:"hostFeatures"`
+			HostFeatures []featureManifest `json:"hostFeatures"`
 		}
 	}
 	if json.Unmarshal(b, &m) != nil {
-		return nil
+		return featureManifest{}
 	}
 	for _, f := range m.Contributes.HostFeatures {
 		if f.ID == feature {
-			return f.Offers
+			return f
 		}
 	}
-	return nil
+	return featureManifest{}
 }
 
 // Demo is a plugin for tests with two features for nodes and

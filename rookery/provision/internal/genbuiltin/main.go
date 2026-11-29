@@ -2,8 +2,10 @@
 // rookery/provision/builtin, which the binary embeds as the built-in
 // plugin source: each plugins/rookery/<id>/rookery folder, with its id and
 // version from package.kdl and its features' arguments from
-// provision/builtin.json put into plugin.json. Run it from the repository's
-// root (make builtin-plugins); -check fails when the copy is out of date.
+// provision/builtin.json put into plugin.json, and each folder of
+// rookery/provision/plugins, the built-in plugins the Rust tree does not
+// ship, the same way. Run it from the repository's root (make
+// builtin-plugins); -check fails when the copy is out of date.
 package main
 
 import (
@@ -21,6 +23,7 @@ import (
 
 const (
 	src     = "plugins/rookery"
+	own     = "rookery/provision/plugins"
 	dst     = "rookery/provision/builtin"
 	overlay = "rookery/provision/builtin.json"
 )
@@ -104,12 +107,19 @@ func build() (map[string][]byte, error) {
 		extra[k] = v
 	}
 	out := map[string][]byte{}
-	ids, err := os.ReadDir(src)
-	if err != nil {
-		return nil, err
+	type folder struct{ dir, sub string }
+	var dirs []folder
+	for _, s := range []folder{{src, "rookery"}, {own, ""}} {
+		ids, err := os.ReadDir(s.dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range ids {
+			dirs = append(dirs, folder{filepath.Join(s.dir, e.Name()), s.sub})
+		}
 	}
-	for _, e := range ids {
-		dir := filepath.Join(src, e.Name())
+	for _, f := range dirs {
+		dir := f.dir
 		pkg, err := os.ReadFile(filepath.Join(dir, "package.kdl"))
 		if err != nil {
 			continue
@@ -124,13 +134,16 @@ func build() (map[string][]byte, error) {
 		if id == "" || meta["version"] == "" {
 			return nil, fmt.Errorf("%s/package.kdl names no id or version", dir)
 		}
-		root := filepath.Join(dir, "rookery")
+		if _, dup := out[filepath.Join(dst, id, "plugin.json")]; dup {
+			return nil, fmt.Errorf("two built-in plugins are named %s", id)
+		}
+		root := filepath.Join(dir, f.sub)
 		err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			rel, _ := filepath.Rel(root, p)
-			if skipped[strings.Split(rel, string(filepath.Separator))[0]] {
+			if skipped[strings.Split(rel, string(filepath.Separator))[0]] || rel == "package.kdl" {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}

@@ -27,6 +27,33 @@ func TestBuiltin(t *testing.T) {
 	if f, ok := c.Feature("github/cli"); !ok || !f.ForType(provision.TypeWorkstation) {
 		t.Fatalf("github/cli: %+v", f)
 	}
+	// The workstation role's parts before the rewrite, as features.
+	for _, id := range []string{"workstation/desktop", "workstation/toolchains", "workstation/applications"} {
+		if f, ok := c.Feature(id); !ok || !f.ForType(provision.TypeWorkstation) || f.ForType(provision.TypeNode) {
+			t.Errorf("%s: %+v", id, f)
+		}
+	}
+	for _, id := range []string{"host/physical", "host/cockpit"} {
+		if f, ok := c.Feature(id); !ok || !f.ForType(provision.TypeWorkstation) || !f.ForType(provision.TypeNode) {
+			t.Errorf("%s: %+v", id, f)
+		}
+	}
+	p := provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "workstation/desktop"}, {Feature: "workstation/toolchains", Arguments: map[string]any{"jvm": false}},
+		{Feature: "workstation/applications"}, {Feature: "host/physical", Arguments: map[string]any{"laptop": "yes"}}, {Feature: "host/cockpit"}}}
+	b, err := provision.Build(p, 1, builtin(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := b.Vars["rookery_feature_args"].(map[string]any)
+	if a := args["host/physical"].(map[string]any); a["laptop"] != "yes" || a["lid_suspends_on_battery"] != false || a["login"] != true {
+		t.Fatalf("host/physical: %v", a)
+	}
+	if a := args["workstation/toolchains"].(map[string]any); a["jvm"] != false || a["web"] != true {
+		t.Fatalf("workstation/toolchains: %v", a)
+	}
+	if probs := provision.Check(provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "host/physical", Arguments: map[string]any{"laptop": "maybe"}}}}, c); len(probs) == 0 {
+		t.Fatal("laptop: maybe was taken")
+	}
 }
 
 func TestCheck(t *testing.T) {

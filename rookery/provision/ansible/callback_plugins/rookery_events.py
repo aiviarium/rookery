@@ -93,5 +93,7 @@ class CallbackModule(CallbackBase):
     def v2_playbook_on_stats(self, stats):
         s = stats.summarize("localhost")
         failed = s.get("failures", 0) + s.get("unreachable", 0)
+        # A task a block's rescue took care of is a failed task event but
+        # no failure of the apply, so the end counts what Ansible does.
         self._emit({"end": True, "ok": failed == 0, "changed": self._counts["changed"],
-                    "failed": self._counts["failed"], "skipped": self._counts["skipped"]})
+                    "failed": failed, "skipped": self._counts["skipped"]})

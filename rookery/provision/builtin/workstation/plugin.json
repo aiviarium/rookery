@@ -1,0 +1,241 @@
+{
+  "apiVersion": "1",
+  "contributes": {
+    "hostFeatures": [
+      {
+        "arguments": [
+          {
+            "default": true,
+            "description": "Render the desktop's graphics on the CPU (Mesa llvmpipe and lavapipe). Off, it uses the host's GPU when it has one.",
+            "kind": "boolean",
+            "label": "CPU rendering",
+            "name": "software_rendering"
+          },
+          {
+            "default": "1600x900",
+            "description": "The desktop's size, as WIDTHxHEIGHT.",
+            "kind": "text",
+            "label": "Size",
+            "name": "geometry"
+          }
+        ],
+        "commands": [
+          "xdotool",
+          "wmctrl",
+          "Xvfb",
+          "glxinfo",
+          "vulkaninfo"
+        ],
+        "description": "One XFCE session on display :1 runs as the agent, in TigerVNC, with noVNC beside it on 127.0.0.1:6080. Programs it starts get the display, the D-Bus session and an unlocked keyring, so none waits on a dialog nobody sees. Graphics run on the CPU unless software_rendering is off and the host has a GPU.",
+        "group": "Desktop",
+        "guide": "templates/desktop.md.j2",
+        "id": "desktop",
+        "label": "Shared desktop",
+        "packages": [
+          "dbus-user-session",
+          "dbus-x11",
+          "xfce4",
+          "xfce4-terminal",
+          "tigervnc-standalone-server",
+          "tigervnc-tools",
+          "novnc",
+          "websockify",
+          "xauth",
+          "x11-utils",
+          "x11-xserver-utils",
+          "xdotool",
+          "wmctrl",
+          "xclip",
+          "scrot",
+          "xdg-utils",
+          "xdg-user-dirs",
+          "xdg-desktop-portal-gtk",
+          "gnome-keyring",
+          "libsecret-tools",
+          "libgl1-mesa-dri",
+          "libgl1",
+          "libglu1-mesa",
+          "libegl1",
+          "libgbm1",
+          "libvulkan1",
+          "mesa-vulkan-drivers",
+          "mesa-utils",
+          "vulkan-tools",
+          "xvfb",
+          "imagemagick",
+          "fonts-dejavu"
+        ],
+        "summary": "An XFCE session on display :1 for the agent, which people watch through VNC.",
+        "tasks": "tasks/desktop.yml",
+        "types": [
+          "workstation"
+        ]
+      },
+      {
+        "arguments": [
+          {
+            "default": true,
+            "description": "Bun, Deno and pnpm.",
+            "kind": "boolean",
+            "label": "Web",
+            "name": "web"
+          },
+          {
+            "default": true,
+            "description": "Rust, Clang and Go.",
+            "kind": "boolean",
+            "label": "Native",
+            "name": "native"
+          },
+          {
+            "default": true,
+            "description": "OpenJDK 21, Maven, Gradle, Kotlin, Scala and sbt.",
+            "kind": "boolean",
+            "label": "JVM",
+            "name": "jvm"
+          },
+          {
+            "default": true,
+            "description": "The .NET SDK.",
+            "kind": "boolean",
+            "label": ".NET",
+            "name": "dotnet"
+          },
+          {
+            "default": true,
+            "description": "Ruby, PHP, Erlang and Elixir.",
+            "kind": "boolean",
+            "label": "Scripting",
+            "name": "scripting"
+          },
+          {
+            "default": true,
+            "description": "R.",
+            "kind": "boolean",
+            "label": "Scientific",
+            "name": "scientific"
+          },
+          {
+            "default": true,
+            "description": "Google Chrome.",
+            "kind": "boolean",
+            "label": "Chrome",
+            "name": "chrome"
+          },
+          {
+            "default": [
+              "24.18.0",
+              "22"
+            ],
+            "description": "The Node.js versions mise installs; the first is the default.",
+            "kind": "list",
+            "label": "Node.js versions",
+            "name": "node_versions"
+          }
+        ],
+        "description": "Node.js and the toolchains of the chosen categories, for the agent: through mise, pinned by checksum, and Ubuntu's packages. What mise resolved is in /var/lib/rookery/toolchains.json. Chrome comes from Google's apt source, which its package then keeps itself, and starts without its first-run dialogs.",
+        "group": "Development Tools",
+        "id": "toolchains",
+        "label": "Toolchains",
+        "summary": "Language toolchains for the agent, through mise and Ubuntu's packages.",
+        "tasks": "tasks/toolchains.yml",
+        "types": [
+          "workstation"
+        ]
+      },
+      {
+        "arguments": [
+          {
+            "default": true,
+            "description": "Firefox from Mozilla's apt source.",
+            "kind": "boolean",
+            "label": "Firefox",
+            "name": "firefox"
+          },
+          {
+            "default": true,
+            "description": "Playwright and its Chromium, for the agent.",
+            "kind": "boolean",
+            "label": "Playwright",
+            "name": "playwright"
+          },
+          {
+            "default": [
+              "mousepad",
+              "thunar-archive-plugin",
+              "xarchiver",
+              "xsel",
+              "at-spi2-core",
+              "libreoffice-writer",
+              "libreoffice-calc",
+              "libreoffice-impress",
+              "libreoffice-draw",
+              "evince",
+              "gimp",
+              "inkscape",
+              "ristretto",
+              "ffmpeg",
+              "poppler-utils",
+              "tesseract-ocr",
+              "tesseract-ocr-eng",
+              "tesseract-ocr-deu",
+              "ocrmypdf",
+              "pandoc",
+              "fonts-liberation",
+              "fonts-noto-core",
+              "fonts-noto-cjk",
+              "fonts-noto-color-emoji",
+              "bash-completion",
+              "tmux",
+              "git-lfs",
+              "fzf",
+              "tree",
+              "less",
+              "file",
+              "7zip",
+              "cmake",
+              "ninja-build",
+              "python3-tk",
+              "pipx",
+              "htop",
+              "ncdu",
+              "lsof",
+              "strace",
+              "pciutils",
+              "usbutils",
+              "dnsutils",
+              "yq",
+              "restic",
+              "libssl-dev",
+              "nodejs",
+              "npm"
+            ],
+            "description": "The programs to install, which replace the default list.",
+            "kind": "list",
+            "label": "Programs",
+            "name": "programs"
+          }
+        ],
+        "commands": [
+          "firefox",
+          "pandoc",
+          "ffmpeg",
+          "tesseract"
+        ],
+        "description": "LibreOffice, GIMP, Inkscape, Evince, OCR, Pandoc and the command line programs the agent works with; Firefox from Mozilla's apt source; and Python tools for documents and desktop automation in /opt/rookery-tools/venv, with Playwright's Chromium when playwright is on. A program that cannot be installed is named and tried again at the next apply.",
+        "group": "Applications",
+        "id": "applications",
+        "label": "Applications",
+        "summary": "Office, graphics and document programs, Firefox, and Python tools for documents and automation.",
+        "tasks": "tasks/applications.yml",
+        "types": [
+          "workstation"
+        ]
+      }
+    ]
+  },
+  "description": "The shared desktop, the toolchains and the applications of a rookery workstation, from the workstation role before it.",
+  "id": "workstation",
+  "name": "Workstation",
+  "version": "0.1.0"
+}

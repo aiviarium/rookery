@@ -1,0 +1,80 @@
+{
+  "apiVersion": "1",
+  "contributes": {
+    "hostFeatures": [
+      {
+        "arguments": [
+          {
+            "choices": [
+              "auto",
+              "yes",
+              "no"
+            ],
+            "default": "auto",
+            "description": "Whether the machine is a laptop: auto finds out from the chassis type or a battery.",
+            "kind": "choice",
+            "label": "Laptop",
+            "name": "laptop"
+          },
+          {
+            "default": false,
+            "description": "A laptop on battery suspends when its lid closes. Off, it keeps running with the lid closed.",
+            "kind": "boolean",
+            "label": "Suspend on battery",
+            "name": "lid_suspends_on_battery"
+          },
+          {
+            "default": true,
+            "description": "A workstation's operator logs in on the machine's own screen, with LightDM and XFCE.",
+            "kind": "boolean",
+            "label": "Graphical login",
+            "name": "login"
+          }
+        ],
+        "description": "For a host on its own hardware: firmware, smartmontools and nvme-cli. On a laptop, found from the chassis type or a battery, or as laptop says, the lid keeps the machine running and only switches the panel off, NetworkManager runs Wi-Fi, and XFCE gets power defaults. A workstation also gets a graphical login for its operator (LightDM and XFCE, no autologin). In a virtual machine or a container it changes nothing.",
+        "group": "Machine",
+        "id": "physical",
+        "label": "Physical machine",
+        "summary": "Firmware, disk health and, on a laptop, power and the lid.",
+        "tasks": "tasks/physical.yml",
+        "types": [
+          "node",
+          "workstation"
+        ]
+      },
+      {
+        "arguments": [
+          {
+            "default": [
+              "cockpit",
+              "cockpit-storaged",
+              "cockpit-packagekit",
+              "cockpit-files"
+            ],
+            "description": "Cockpit's packages. One that this Ubuntu does not have is named and skipped.",
+            "kind": "list",
+            "label": "Packages",
+            "name": "packages"
+          }
+        ],
+        "description": "Cockpit, the web console for the machine's services, storage, packages and files, on port 9090 over the mesh. The operator logs in with a password set on the host.",
+        "group": "Machine",
+        "id": "cockpit",
+        "label": "Cockpit",
+        "summary": "The Cockpit web console on port 9090, for the operator.",
+        "tasks": "tasks/cockpit.yml",
+        "types": [
+          "node",
+          "workstation"
+        ],
+        "units": [
+          "cockpit.socket"
+        ]
+      }
+    ]
+  },
+  "description": "What a host needs of the machine under it: firmware, disk health and a laptop's power and lid on a physical machine, and the Cockpit web console.",
+  "id": "host",
+  "name": "Host",
+  "version": "0.1.0"
+}

@@ -1,0 +1,79 @@
+---
+# A laptop: Wi-Fi, and the lid. By default it keeps running with the lid
+# closed and only the panel goes dark; lid_suspends_on_battery makes it
+# suspend on battery instead. Settings a person changed in XFCE win.
+- name: Install Wi-Fi and power management
+  ansible.builtin.apt:
+    name: "{{ ['network-manager'] + (['network-manager-gnome', 'xfce4-power-manager', 'xfce4-screensaver'] if rookery_physical_login | bool else []) }}"
+    state: present
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+- name: Make the power settings' folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop: [/etc/systemd/logind.conf.d, /etc/xdg/xfce4/xfconf/xfce-perchannel-xml]
+- name: Say what the lid does
+  ansible.builtin.copy:
+    dest: /etc/systemd/logind.conf.d/70-rookery.conf
+    mode: '0644'
+    content: |
+      [Login]
+      HandleLidSwitch={{ 'suspend' if rookery_host_lid_suspends_on_battery | default(false) | bool else 'ignore' }}
+      HandleLidSwitchExternalPower=ignore
+      HandleLidSwitchDocked=ignore
+      IdleAction=ignore
+  register: rookery_laptop_logind
+# logind reads its settings again on SIGHUP; a restart would end sessions.
+- name: Apply the lid's settings
+  ansible.builtin.command: systemctl kill -s HUP systemd-logind
+  changed_when: true
+  when: rookery_laptop_logind.changed and rookery_start_services
+# With the lid ignored nothing else switches the panel off.
+- name: Install the lid's display switch
+  ansible.builtin.copy:
+    src: "{{ rookery_plugin_dir }}/files/lid.sh"
+    dest: /usr/local/sbin/rookery-lid
+    mode: '0755'
+  register: rookery_laptop_script
+- name: Install the lid's display service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/rookery-lid.service
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Switch the built-in display off while the lid is closed
+      [Service]
+      ExecStart=/usr/local/sbin/rookery-lid
+      Restart=always
+      RestartSec=5
+      [Install]
+      WantedBy=multi-user.target
+  register: rookery_laptop_unit
+- name: Run the lid's display service
+  ansible.builtin.systemd_service:
+    name: rookery-lid.service
+    enabled: true
+    daemon_reload: "{{ rookery_laptop_unit.changed }}"
+    state: "{{ 'restarted' if rookery_laptop_script.changed or rookery_laptop_unit.changed else 'started' }}"
+  when: rookery_start_services
+- name: Report the lid's service
+  ansible.builtin.set_fact:
+    rookery_node_units: "{{ rookery_node_units + ['rookery-lid'] }}"
+- name: Give new XFCE sessions the laptop's power defaults
+  ansible.builtin.copy:
+    dest: /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml
+    mode: '0644'
+    content: |
+      <?xml version="1.0" encoding="UTF-8"?>
+      <channel name="xfce4-power-manager" version="1.0">
+        <property name="xfce4-power-manager" type="empty">
+          <property name="lid-action-on-ac" type="uint" value="0"/>
+          <property name="lid-action-on-battery" type="uint" value="{{ 1 if rookery_host_lid_suspends_on_battery | default(false) | bool else 0 }}"/>
+          <property name="inactivity-on-ac" type="uint" value="14"/>
+          <property name="critical-power-action" type="uint" value="4"/>
+        </property>
+      </channel>
+  when: rookery_physical_login | bool

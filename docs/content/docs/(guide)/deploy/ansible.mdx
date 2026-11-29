@@ -67,6 +67,8 @@ Remote runs also leave the current SSH source address open in the firewall when 
 | `cloud` | Cloud instances, virtual machines and tests. Set a bootstrap SSH CIDR to limit SSH, such as `10.0.2.2/32` for a QEMU guest |
 | `container` | The container image |
 
+In the rewrite the `laptop` target becomes the feature `host/physical`: a host on its own hardware gets firmware, disk health tools and, on a workstation, the graphical login, and on a laptop (found from its chassis type or a battery, or set with `laptop=yes`) Wi-Fi and the lid settings. In a virtual machine or a container it changes nothing.
+
 Cloud networking and disks are left as they are on every target. The agent's username and home are configurable, and its UID is discovered rather than assumed.
 
 ## Settings

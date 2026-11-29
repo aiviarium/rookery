@@ -39,7 +39,7 @@ Settings of the Ansible role go under `ansible_vars`, and how Rookery reaches an
 <TypeTable
   type={{
     hostname: { type: 'string', description: 'Hostname of the installed machine: lower-case letters, digits and hyphens, starting with a letter. A cloud seed or a created machine without one takes the name of the host.' },
-    target: { type: '"laptop" | "cloud"', default: '"laptop"', description: 'What the host is installed on, with its provisioning defaults. Only laptop adds a physical login and power settings. A created machine is always cloud. A profile that still says qemu is read as cloud with the recovery SSH CIDR 10.0.2.2/32.' },
+    target: { type: '"laptop" | "cloud"', default: '"laptop"', description: 'What the host is installed on, with its provisioning defaults. Only laptop adds a physical login and power settings. A created machine is always cloud. A profile that still says qemu is read as cloud with the recovery SSH CIDR 10.0.2.2/32. In the rewrite the feature host/physical takes the place of laptop.' },
     keyboard: { type: 'string', description: 'Keyboard layout of the installer, such as de or us.' },
     release_url: { type: 'string', description: 'HTTPS address of the release archive, for cloud seeds.' },
     release_store: { type: 'string', description: 'A registry or repository Rookery uploads the release archive to when it makes the seed.' },
