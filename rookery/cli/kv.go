@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/schema"
@@ -79,12 +78,6 @@ func structLabel(st *schema.TypeDef) string {
 		return "it"
 	}
 	return st.Name
-}
-
-// printPlain prints a value of type t of facet f as JSON by field name:
-// what --json prints, derived from the schema.
-func printPlain(w io.Writer, f *schema.Facet, t schema.TypeRef, v any) error {
-	return printJSON(w, sval.ToPlain(f, t, v))
 }
 
 // methodOf finds a method of a facet by "Service.method" or by its name.

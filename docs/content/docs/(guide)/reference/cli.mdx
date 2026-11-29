@@ -132,6 +132,19 @@ rookery host reboot HOST [--force]
 | --- | --- |
 | `--force` | reboot although sessions run |
 
+### `rookery host remove`
+
+Remove a host, and with --destroy-machine the machine it runs on.
+
+```text
+rookery host remove HOST [--destroy-machine]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--destroy-machine` | also destroy the machine a provisioner made for it |
+| `--no-follow` | print the job and return without following it |
+
 ## Profiles and applying
 
 ### `rookery apply`
@@ -216,21 +229,9 @@ rookery profile features
 
 ## Provisioners and machines
 
-### `rookery provisioner types`
-
-The provisioner types Rookery can reach, such as those nodes offer.
-
-```text
-rookery provisioner types [--json]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--json` | print JSON |
-
 ### `rookery provisioner list`
 
-The registered provisioners and their health.
+The provisioners nodes offer, and how many machines each holds.
 
 ```text
 rookery provisioner list [--json]
@@ -240,57 +241,12 @@ rookery provisioner list [--json]
 | --- | --- |
 | `--json` | print JSON |
 
-### `rookery provisioner show`
-
-One provisioner with its settings.
-
-```text
-rookery provisioner show NAME [--json]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--json` | print JSON |
-
-### `rookery provisioner add`
-
-Register a provisioner with settings and secrets.
-
-```text
-rookery provisioner add NAME --facet F [K=V...] [--secret K=FILE]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--facet VALUE` | the implementation's facet, as `rookery provisioner types` lists it |
-| `--secret VALUE` | NAME=FILE: a secret read from a file, such as client_key=key.pem (repeatable) |
-
-### `rookery provisioner set`
-
-Change a provisioner's settings or name.
-
-```text
-rookery provisioner set NAME [K=V...] [--name NEW]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--name VALUE` | a new name |
-
 ### `rookery provisioner check`
 
 Ask the engine whether the provisioner can be used.
 
 ```text
-rookery provisioner check NAME
-```
-
-### `rookery provisioner remove`
-
-Forget a provisioner that holds no machines.
-
-```text
-rookery provisioner remove NAME
+rookery provisioner check PROVISIONER
 ```
 
 ### `rookery machine list`
@@ -298,12 +254,11 @@ rookery provisioner remove NAME
 The machines provisioners made.
 
 ```text
-rookery machine list [--all] [--json]
+rookery machine list [--json]
 ```
 
 | Flag | Meaning |
 | --- | --- |
-| `--all` | every resource, not only machines |
 | `--json` | print JSON |
 
 ### `rookery machine create`
@@ -320,7 +275,7 @@ rookery machine create NAME --provisioner P [K=V...] [--type T] [--feature F]
 | `--label VALUE` | a label of the host, key=value (repeatable) |
 | `--no-follow` | print the job and return without following it |
 | `--no-host` | make the machine only, without a host that joins |
-| `--provisioner VALUE` | the provisioner, as `rookery provisioner list` names it |
+| `--provisioner VALUE` | the provisioner: its facet, or its type when one node offers it (`rookery provisioner list`) |
 | `--type VALUE` | the host it becomes: managed, node or workstation (default "managed") |
 
 ### `rookery machine delete`
@@ -561,6 +516,18 @@ Set a webhook's secret from standard input.
 ```text
 rookery webhook secret PLUGIN NAME < SECRET
 ```
+
+### `rookery run`
+
+Call an action of a feature on a host.
+
+```text
+rookery run HOST PLUGIN/FEATURE.ACTION [K=V...] [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print the output as JSON |
 
 ## On a host, through the hub
 

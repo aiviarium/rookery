@@ -12,7 +12,7 @@ import { meshPlace } from "../src/views/mesh"
 import { overviewPlace } from "../src/views/overview"
 import { pluginsPlace, pluginView } from "../src/views/plugins"
 import { Terminal } from "../src/views/session"
-import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
+import { FakeRpc, HOST_HEX, HOST_ID, PROV_FACET } from "./fake"
 import { button, type Drawn, draw, fakeHost, fill, NS, testUi, text, until } from "./render"
 
 let drawn: Drawn[] = []
@@ -140,7 +140,7 @@ group("machines", () => {
     const fake = new FakeRpc()
     const d = keep(draw((c) => machinesPlace(c), {}, fake))
     await until(
-      () => text(d.el).includes("ct-1") && text(d.el).includes("forge-1-incus-container"),
+      () => text(d.el).includes("ct-1") && text(d.el).includes("Incus containers (incus/container)"),
       "the machine and its provisioner",
     )
     expect(text(d.el)).toContain("10.77.0.5")
@@ -149,24 +149,22 @@ group("machines", () => {
     const dlg = document.body.querySelector(".sp-dialog") as Element
     fill(dlg, "Name", "ct-2")
     submit(dlg, "Image")
-    await until(() => fake.w.resources.length === 2, "the machine made")
-    expect(fake.called("Resources.create")[0]?.input).toMatchObject({
+    await until(() => fake.w.machines.length === 2, "the machine made")
+    expect(fake.called("Machines.create")[0]?.input).toMatchObject({
       name: "ct-2",
-      kind: "machine",
-      provisioner: "p-1",
+      provisioner: PROV_FACET,
       arguments: { image: { variant: "text", value: "rookery-machine" } },
       host: { name: "ct-2", type: "managed" },
     })
   })
-  test("provisioners and the engines to add one from", async () => {
+  test("the provisioners nodes offer", async () => {
     const fake = new FakeRpc()
     const d = keep(draw((c) => provisionersPlace(c), {}, fake))
-    await until(() => text(d.el).includes("forge-1-incus-container") && text(d.el).includes("Incus containers"), "both lists")
-    expect(text(d.el)).toContain("ready")
+    await until(() => text(d.el).includes(PROV_FACET) && text(d.el).includes("Incus containers"), "the provisioner")
   })
-  test("without rookery.resources it says so", () => {
+  test("without rookery.machines it says so", () => {
     const d = keep(draw((c) => machinesPlace(c), {}, new FakeRpc(undefined, ["rookery.hosts"])))
-    expect(text(d.el)).toContain("rookery.resources")
+    expect(text(d.el)).toContain("rookery.machines")
   })
 })
 

@@ -147,7 +147,7 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 	var offered []struct{ Type, Facet, Node string }
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		if err := json.Unmarshal([]byte(rkMust(t, ctx, "provisioner", "types", "--json")), &offered); err != nil {
+		if err := json.Unmarshal([]byte(rkMust(t, ctx, "provisioner", "list", "--json")), &offered); err != nil {
 			t.Fatal(err)
 		}
 		if len(offered) >= 2 || time.Now().After(deadline) {

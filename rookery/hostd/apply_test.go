@@ -148,7 +148,7 @@ func TestApply(t *testing.T) {
 			t.Fatal(err)
 		}
 		pt := sval.New(h.ada.Session().PeerFacet(f))
-		if d, _ := pt.Fields("ProvisionerDescription", out); d["type"] != typ {
+		if d, _ := pt.Fields("About", out); sval.String(d, "label") == "" {
 			t.Fatalf("describe of %s: %v", f, d)
 		}
 	}

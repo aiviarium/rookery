@@ -45,12 +45,14 @@ Set one with `--feature incus/server:pool_driver=btrfs,pool_source=/srv/incus`.
 
 ## Provisioners and machines
 
-After the apply, Rookery registers the node's offers by themselves as
-`NODE-incus-container` and `NODE-incus-vm`. `rookery provisioner list` shows
-them. Make a machine that joins as a host and is applied with its profile:
+After the apply, the node publishes a provisioner facet for each type,
+`host.ID.prov.incus.container` and `host.ID.prov.incus.vm`, and
+`rookery provisioner list` shows them. Give `--provisioner` the facet, or the
+type when one node offers it. Make a machine that joins as a host and is
+applied with its profile:
 
-    rookery machine create box1 --provisioner NODE-incus-container --type workstation
-    rookery machine create vm1 --provisioner NODE-incus-vm cpus=4 memory=8GiB
+    rookery machine create box1 --provisioner incus/container --type workstation
+    rookery machine create vm1 --provisioner incus/vm cpus=4 memory=8GiB
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
@@ -71,12 +73,9 @@ file API, and runs `rookery host join` there.
 `rookery machine start|stop|exec|logs|delete NAME` act on the machine through
 the node. Deleting a machine removes its host.
 
-## An Incus server elsewhere
+## Virtual machines from another Incus
 
-A provisioner can also call an Incus API over HTTPS that you set up:
-
-    rookery provisioner add lab-incus --facet host.ID.prov.incus-container \
-      server=https://192.0.2.10:8443 --secret client_cert=cert.pem --secret client_key=key.pem
-
-The node's rookeryd still makes the calls, so the node has to reach that
-address.
+A node in a container cannot boot VMs. Set `ROOKERY_INCUS_VM_SOCKET` in the
+rookeryd unit's environment to an Incus socket that can (a socket proxied in
+from the machine it runs on, say), and the node's `incus/vm` provisioner
+makes its VMs there.

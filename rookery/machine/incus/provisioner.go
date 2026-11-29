@@ -39,8 +39,10 @@ const (
 // own Incus, in its default project.
 type Provisioner struct {
 	vm bool
-	// Connect makes the engine; nil: the local socket.
+	// Connect makes the engine; nil: Socket.
 	Connect func() (Engine, error)
+	// Socket is the Incus socket; empty: the local one.
+	Socket string
 	// Version is the provisioner's version.
 	Version string
 }
@@ -48,8 +50,13 @@ type Provisioner struct {
 // NewContainers is the incus/container provisioner.
 func NewContainers() *Provisioner { return &Provisioner{} }
 
+// VMSocketEnv names the Incus socket the incus/vm provisioner uses when
+// it is not the node's own: a node in a container cannot boot VMs, so its
+// unit can point this at an Incus that can (the e2e does).
+const VMSocketEnv = "ROOKERY_INCUS_VM_SOCKET"
+
 // NewVMs is the incus/vm provisioner.
-func NewVMs() *Provisioner { return &Provisioner{vm: true} }
+func NewVMs() *Provisioner { return &Provisioner{vm: true, Socket: os.Getenv(VMSocketEnv)} }
 
 func (p *Provisioner) itype() string {
 	if p.vm {
@@ -95,7 +102,7 @@ func (p *Provisioner) engine() (Engine, error) {
 	if p.Connect != nil {
 		return p.Connect()
 	}
-	return New(Options{Project: "default"})
+	return New(Options{Socket: p.Socket, Project: "default"})
 }
 
 func unavailable(err error) error {
