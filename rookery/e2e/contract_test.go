@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -42,26 +43,51 @@ func TestApplyContract(t *testing.T) {
 	if plugins["demo"], err = fakeansible.Demo(); err != nil {
 		t.Fatal(err)
 	}
+	ws := map[string]any{"agent": "agent", "operator": "ops", "agentPrivileges": "limited"}
 	cases := []struct {
 		name string
 		p    provision.Profile
+		// after runs in the box once real Ansible applied it, and must
+		// print want.
+		after, want string
 	}{
 		// Features of two plugins, as one feature's facts must not leak
 		// into the next.
-		{"node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "demo/other"}, {Feature: "demo/thing"}}}},
+		{"node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "demo/other"}, {Feature: "demo/thing"}}}, "", ""},
 		// Incus in a container: no virtual machines, and set up by the
 		// apply itself.
-		{"node with Incus", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Arguments: map[string]any{"virtual_machines": false}}}}},
-		{"failing node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing", Arguments: map[string]any{"fail": true}}}}},
-		{"workstation", provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "demo/thing"}},
-			Settings: map[string]any{"agent": "agent", "operator": "ops", "agentPrivileges": "limited"}}},
-		{"check of the node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing"}}}},
+		{"node with Incus", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Arguments: map[string]any{"virtual_machines": false}}}}, "", ""},
+		{"failing node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing", Arguments: map[string]any{"fail": true}}}}, "", ""},
+		{"workstation", provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "demo/thing"}}, Settings: ws}, "", ""},
+		{"check of the node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, "", ""},
+		// The workstation role's parts from before the rewrite. The
+		// desktop runs as the agent's user services, in the container too.
+		{"workstation with the desktop", provision.Profile{Type: "workstation", Settings: ws,
+			Features: []provision.FeatureUse{{Feature: "workstation/desktop"}}},
+			"sleep 3; systemctl --user -M agent@ is-active rookery-desktop.service rookery-novnc.service; DISPLAY=:1 XAUTHORITY=/home/agent/.config/rookery.Xauthority runuser -u agent -- xdpyinfo | grep -m1 dimensions",
+			"1600x900"},
+		// Node.js through mise only, and a few programs, to keep it short.
+		{"workstation with toolchains and applications", provision.Profile{Type: "workstation", Settings: ws,
+			Features: []provision.FeatureUse{
+				{Feature: "workstation/toolchains", Arguments: map[string]any{"web": false, "native": false, "jvm": false, "dotnet": false, "scripting": false, "scientific": false, "chrome": false, "node_versions": []any{"22"}}},
+				{Feature: "workstation/applications", Arguments: map[string]any{"programs": []any{"tree", "no-such-program-rk5a"}, "firefox": false, "playwright": false}}}},
+			"runuser -u agent -- sh -c 'cd && ~/.local/share/mise/shims/node --version'; /opt/rookery-tools/venv/bin/python -c 'import docx, pypdf; print(\"tools\")'; command -v tree",
+			"tools"},
+		// physical changes nothing in a container; Cockpit runs there.
+		{"physical machine and Cockpit, in a container", provision.Profile{Type: "workstation", Settings: ws,
+			Features: []provision.FeatureUse{{Feature: "host/physical", Arguments: map[string]any{"laptop": "yes"}}, {Feature: "host/cockpit"}}},
+			// The files only physical writes; packages may come from the cases before.
+			"test -e /etc/systemd/logind.conf.d/70-rookery.conf || test -e /etc/lightdm/lightdm.conf.d/70-rookery.conf || test -e /usr/local/sbin/rookery-lid || test -e /etc/systemd/system/rookery-lid.service || echo untouched; systemctl is-active cockpit.socket; curl -kfsS -o /dev/null -w 'cockpit %{http_code}' https://127.0.0.1:9090/",
+			"untouched\nactive\ncockpit 200"},
 	}
 	for i, c := range cases {
 		check := strings.HasPrefix(c.name, "check")
 		b, err := provision.Build(c.p, uint64(i+1), plugins)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if pk := featurePackages(t, plugins, c.p); len(pk) > 0 {
+			timed(t, "install the packages first: "+c.name, func() { installPackages(t, box, pk) })
 		}
 		var real, fake runResult
 		timed(t, "ansible-playbook: "+c.name, func() { real = realApply(t, box, b, check) })
@@ -103,10 +129,68 @@ func TestApplyContract(t *testing.T) {
 				t.Errorf("%s: real Ansible offers %v, which the fake does not", c.name, extra)
 			}
 		}
+		if c.after != "" && real.exit == 0 {
+			o, _ := run(t, 30*time.Second, nil, "incus", "exec", box, "--", "sh", "-c", c.after)
+			if !strings.Contains(o, c.want) {
+				t.Errorf("%s: after the apply, %s printed %q, not %q", c.name, c.after, o, c.want)
+			}
+		}
 		if t.Failed() {
 			t.Log("\n" + real.log)
 			return
 		}
+	}
+}
+
+// featurePackages are the packages the profile's features' manifests
+// list.
+func featurePackages(t *testing.T, plugins map[string]*provision.Plugin, p provision.Profile) []string {
+	t.Helper()
+	var out []string
+	for _, u := range p.Features {
+		id, name, _ := strings.Cut(u.Feature, "/")
+		pl := plugins[id]
+		if pl == nil {
+			continue
+		}
+		var m struct {
+			Contributes struct {
+				HostFeatures []struct {
+					ID       string   `json:"id"`
+					Packages []string `json:"packages"`
+				} `json:"hostFeatures"`
+			} `json:"contributes"`
+		}
+		if err := json.Unmarshal(pl.Manifest, &m); err != nil {
+			t.Fatalf("%s's manifest: %v", id, err)
+		}
+		for _, f := range m.Contributes.HostFeatures {
+			if f.ID == name {
+				out = append(out, f.Packages...)
+			}
+		}
+	}
+	return out
+}
+
+// installPackages installs a feature's packages ahead of its apply, so a
+// large one (the desktop's are hundreds of megabytes, and slow to unpack
+// in a container) fits the apply's 2 min. The contract is about the
+// role's tasks, which then find them installed. apt keeps what it
+// fetched and dpkg finishes what it began, so each bounded try goes on
+// from the last.
+func installPackages(t *testing.T, box string, pk []string) {
+	t.Helper()
+	script := "export DEBIAN_FRONTEND=noninteractive; timeout 60 dpkg --configure -a; apt-get update -qq >/dev/null 2>&1; timeout 60 apt-get -f install -y -qq -o DPkg::Lock::Timeout=30 >/dev/null 2>&1; timeout 110 apt-get install -y -qq -o DPkg::Lock::Timeout=60 " + strings.Join(pk, " ")
+	for try := 1; ; try++ {
+		o, err := run(t, 2*time.Minute, nil, "incus", "exec", box, "--", "sh", "-c", script)
+		if err == nil {
+			return
+		}
+		if try == 6 {
+			t.Fatalf("installing %v: %v\n%s", pk, err, o)
+		}
+		t.Logf("installing the packages, try %d: %v", try, err)
 	}
 }
 
@@ -118,9 +202,11 @@ type runResult struct {
 	log     string
 }
 
-// summary is a record of an apply, without its offers.
+// summary is a record of an apply, without its offers; the units in order.
 func summary(a *provision.Applied) string {
-	return fmt.Sprintf("revision %d, %s, %s, features %v", a.Revision, a.SHA256, a.Type, a.Features)
+	units := append([]string(nil), a.Units...)
+	sort.Strings(units)
+	return fmt.Sprintf("revision %d, %s, %s, features %v, units %v", a.Revision, a.SHA256, a.Type, a.Features, units)
 }
 
 // moreOffers are the offers of real that fake does not make.
@@ -162,7 +248,7 @@ func realApply(t *testing.T, box string, b *provision.Bundle, check bool) runRes
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	var out bytes.Buffer
-	cmd := execIn(ctx, box, dir, "rm -f events.jsonl; ROOKERY_EVENTS_FILE=events.jsonl ANSIBLE_CONFIG=ansible.cfg ANSIBLE_NOCOLOR=1 ansible-playbook "+args)
+	cmd := execIn(ctx, box, dir, "rm -f events.jsonl; https_proxy=http://127.0.0.1:3142 ROOKERY_EVENTS_FILE=events.jsonl ANSIBLE_CONFIG=ansible.cfg ANSIBLE_NOCOLOR=1 ansible-playbook "+args)
 	cmd.Stdout, cmd.Stderr = &out, &out
 	exit := 0
 	if err := cmd.Run(); err != nil {

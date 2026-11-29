@@ -10,6 +10,8 @@ LINT_VERSION ?= v2.14.0
 # Unit tests are bounded: nothing may stall.
 TEST_TIMEOUT ?= 60s
 E2E_TIMEOUT  ?= 5m
+# The apply contract installs a desktop for real.
+CONTRACT_TIMEOUT ?= 15m
 # The machine images (plan section 8): the Docker image $(MACHINE_IMAGE),
 # the Incus container image $(MACHINE_IMAGE) and the Incus VM image
 # $(MACHINE_IMAGE)-vm. Incus from a shell older than the incus-admin group:
@@ -104,7 +106,7 @@ apply-image:
 	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout 15m -count=1 -v -run TestApplyImage ./
 
 apply-contract: apply-image
-	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v -run TestApplyContract ./
+	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(CONTRACT_TIMEOUT) -count=1 -v -run TestApplyContract ./
 
 # One recipe, rookery/machine/image; the script does nothing while the
 # images are current. The VM image is Ubuntu's cloud image, copied once.

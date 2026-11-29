@@ -102,7 +102,11 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		t.Fatalf("the node's first profile:\n%s", out)
 	}
 	rkMust(t, ctx, "profile", "set", node.name, "--feature", "docker/engine", "--feature", "incus/server:virtual_machines=false", "--setting", "timezone=Europe/Berlin")
-	rkMust(t, ctx, "profile", "set", desk.name, "--keep", "--setting", "agentPrivileges=limited")
+	// What of the workstation runs in a container, kept light: Node.js
+	// through mise, the Python tools and one program.
+	rkMust(t, ctx, "profile", "set", desk.name, "--keep", "--setting", "agentPrivileges=limited",
+		"--feature", `workstation/toolchains:web=false,native=false,jvm=false,dotnet=false,scripting=false,scientific=false,chrome=false,node_versions=["22"]`,
+		"--feature", `workstation/applications:firefox=false,playwright=false,programs=["tree"]`)
 
 	var applied time.Duration
 	timed(t, "rookery rollout (both hosts)", func() {
@@ -166,6 +170,8 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		{node.name, "readlink /etc/localtime", "Europe/Berlin"},
 		{desk.name, "id -nG ops; cat /etc/sudoers.d/99-rookery-operator", "sudo"},
 		{desk.name, "cat /etc/rookery/applied.json", `"workstation"`},
+		{desk.name, "/opt/rookery-tools/venv/bin/python -c 'import docx, pypdf; print(\"tools\")'; command -v tree", "tools\n/usr/bin/tree"},
+		{desk.name, "runuser -u agent -- sh -c 'cd && ~/.local/share/mise/shims/node --version'", "v22."},
 	}
 	for _, c := range checks {
 		o, err := run(t, 30*time.Second, nil, "incus", "exec", c.box, "--", "sh", "-c", c.script)

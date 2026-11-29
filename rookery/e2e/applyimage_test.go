@@ -92,6 +92,10 @@ func ensureBridge(t *testing.T) {
 // startBox starts a container on the bridge at addr, with a TUN device
 // and apt through the host's proxy, from the apply image when fromApply
 // (with nesting, for Docker and Incus in it), and waits for it to boot.
+// proxyEnv is the environment of the boxes' applies: HTTPS through the
+// test proxy (the bridge has no NAT), for the features that download.
+const proxyEnv = "Environment=https_proxy=http://127.0.0.1:3142 no_proxy=localhost,127.0.0.1,.mesh.internal,10.42.0.0/16"
+
 func startBox(t *testing.T, name, addr string, port int, fromApply bool) {
 	t.Helper()
 	if err := bootBox(t, name, addr, port, fromApply); err != nil {
@@ -116,7 +120,9 @@ func bootBox(t *testing.T, name, addr string, port int, fromApply bool) error {
 		{"file", "push", "--mode", "0600", f, name + "/etc/netplan/10-lxc.yaml"},
 		{"config", "device", "add", name, "tun", "unix-char", "source=/dev/net/tun", "path=/dev/net/tun"},
 		{"start", name},
-		{"config", "device", "add", name, "aptproxy", "proxy", "bind=container", "listen=tcp:127.0.0.1:3142", fmt.Sprintf("connect=tcp:127.0.0.1:%d", port)},
+		// On every address of the box: phase 5a's machines in a node use
+		// it too.
+		{"config", "device", "add", name, "aptproxy", "proxy", "bind=container", "listen=tcp:0.0.0.0:3142", fmt.Sprintf("connect=tcp:127.0.0.1:%d", port)},
 	} {
 		if _, err := run(t, 2*time.Minute, nil, "incus", args...); err != nil {
 			return err
@@ -134,7 +140,9 @@ func bootBox(t *testing.T, name, addr string, port int, fromApply bool) error {
 		time.Sleep(time.Second)
 	}
 	if o, err := run(t, 30*time.Second, nil, "incus", "exec", name, "--", "sh", "-c",
-		`echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk-proxy; id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent`); err != nil {
+		`echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk-proxy; id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent
+mkdir -p /etc/systemd/system/rookeryd.service.d
+printf '[Service]\n%s\n' "`+proxyEnv+`" > /etc/systemd/system/rookeryd.service.d/rk-proxy.conf`); err != nil {
 		return fmt.Errorf("%s: %v %s", name, err, o)
 	}
 	return nil

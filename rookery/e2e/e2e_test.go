@@ -103,7 +103,8 @@ func inside(t *testing.T, timeout time.Duration, script string) (string, error) 
 	return run(t, timeout, nil, "incus", "exec", container, "--", "sh", "-c", script)
 }
 
-// aptProxy is an HTTP forward proxy on the host, for apt in the container.
+// aptProxy is an HTTP forward proxy on the host, for apt in the container,
+// and a CONNECT tunnel to port 443 for the apply boxes' HTTPS downloads.
 func aptProxy(t *testing.T) int {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -111,8 +112,12 @@ func aptProxy(t *testing.T) int {
 	}
 	tr := &http.Transport{ResponseHeaderTimeout: 30 * time.Second}
 	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodConnect || r.URL.Host == "" {
-			http.Error(w, "plain HTTP only", http.StatusBadRequest)
+		if r.Method == http.MethodConnect {
+			tunnel(w, r)
+			return
+		}
+		if r.URL.Host == "" {
+			http.Error(w, "a proxy request names its host", http.StatusBadRequest)
 			return
 		}
 		r.RequestURI = ""
@@ -131,6 +136,36 @@ func aptProxy(t *testing.T) int {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { srv.Close() })
 	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// tunnel relays a CONNECT to port 443, for the HTTPS downloads of a
+// workstation's features (mise, Node.js, PyPI).
+func tunnel(w http.ResponseWriter, r *http.Request) {
+	if _, port, err := net.SplitHostPort(r.Host); err != nil || port != "443" {
+		http.Error(w, "CONNECT to port 443 only", http.StatusForbidden)
+		return
+	}
+	up, err := net.DialTimeout("tcp", r.Host, 30*time.Second)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer up.Close()
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		http.Error(w, "no hijacking", http.StatusInternalServerError)
+		return
+	}
+	down, buf, err := hj.Hijack()
+	if err != nil {
+		return
+	}
+	defer down.Close()
+	_, _ = down.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n"))
+	done := make(chan struct{}, 2)
+	go func() { _, _ = io.Copy(up, buf); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(down, up); done <- struct{}{} }()
+	<-done
 }
 
 func cacheDir(t *testing.T) string {
@@ -322,6 +357,7 @@ func TestInstallOverSSH(t *testing.T) {
 	timed(t, "openssh-server and a key", func() { key, knownHosts = sshInto(t) })
 	ready := prepareHosts(t, key)
 	ready4 := prepareApplyHosts(t)
+	images5 := exportMachineImages(t)
 
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
@@ -518,6 +554,9 @@ func TestInstallOverSSH(t *testing.T) {
 	hostsTook := time.Since(hostsAt)
 	applyAt := time.Now()
 	applyHosts(t, ready4, bin)
-	t.Logf("to the sign-in page: %.1f s; the hosts: %.1f s; the applies: %.1f s; end to end: %.1f s", installed.Seconds(), hostsTook.Seconds(),
-		time.Since(applyAt).Seconds(), time.Since(start).Seconds())
+	appliesTook := time.Since(applyAt)
+	machinesAt := time.Now()
+	provisionMachines(t, images5)
+	t.Logf("to the sign-in page: %.1f s; the hosts: %.1f s; the applies: %.1f s; the machines: %.1f s; end to end: %.1f s", installed.Seconds(),
+		hostsTook.Seconds(), appliesTook.Seconds(), time.Since(machinesAt).Seconds(), time.Since(start).Seconds())
 }
