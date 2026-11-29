@@ -336,6 +336,21 @@ export interface PluginSource {
   plugins: string[]
   problem?: Failure
 }
+/** What a plugin contributes, as its plugin.ts evaluated in the sandbox (rookery.plugins PluginDefinition). */
+export interface PluginDefinition {
+  features: {
+    id: string
+    label: string
+    description?: string
+    hostTypes: string[]
+    requires: string[]
+    packages: string[]
+    offers: { type: string; label: string; description?: string }[]
+  }[]
+  collections: { name: string; row: string; scope: string }[]
+  webhooks: { name: string; job: string }[]
+  migrates: boolean
+}
 export interface PluginInfo {
   id: string
   label: string
@@ -345,11 +360,29 @@ export interface PluginInfo {
   commit: string
   state: "active" | "disabled" | "failed" | "installing"
   problem?: Failure
-  features: string[]
-  provisioners: string[]
+  permissions: string[]
+  definition: PluginDefinition
   facets: string[]
   installedAt: Date
   updatedAt: Date
+}
+/** What installing a plugin would accept: its manifest and its definition, with the digest to accept them by. */
+export interface PluginReview {
+  plugin: string
+  label: string
+  description?: string
+  version: string
+  license?: string
+  permissions: string[]
+  requires: Record<string, string>
+  definition: PluginDefinition
+  digest: Uint8Array
+  installed?: string
+  refused?: string
+}
+export interface AcceptedPlugin {
+  plugin: string
+  digest: Uint8Array
 }
 export interface Webhook {
   plugin: string
@@ -628,9 +661,13 @@ export class Api {
       this.c<{ source: string; job: JobRef }>("rookery.plugins", "Sources.add", { kind, location, ref: ref || none }),
     removeSource: (id: string) => this.c<null>("rookery.plugins", "Sources.remove", id),
     check: (source?: string) => this.c<JobRef>("rookery.plugins", "Sources.check", { source }),
-    accept: (source: string, commit: string) => this.c<JobRef>("rookery.plugins", "Sources.accept", { source, commit }),
+    accept: (source: string, commit: string, plugins: AcceptedPlugin[]) =>
+      this.c<JobRef>("rookery.plugins", "Sources.accept", { source, commit, plugins }),
     list: () => this.c<PluginInfo[]>("rookery.plugins", "Plugins.list", null),
-    install: (source: string, plugins: string[]) => this.c<JobRef>("rookery.plugins", "Plugins.install", { source, plugins }),
+    review: (source: string, plugins: string[], commit?: string) =>
+      this.c<PluginReview[]>("rookery.plugins", "Plugins.review", { source, plugins, commit: commit || none }),
+    install: (source: string, plugins: AcceptedPlugin[]) =>
+      this.c<JobRef>("rookery.plugins", "Plugins.install", { source, plugins }),
     uninstall: (id: string) => this.c<JobRef>("rookery.plugins", "Plugins.uninstall", id),
     setEnabled: (plugin: string, enabled: boolean) =>
       this.c<PluginInfo>("rookery.plugins", "Plugins.setEnabled", { plugin, enabled }),

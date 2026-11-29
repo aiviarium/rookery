@@ -1,65 +1,71 @@
 ---
 title: Features and tasks
-description: Host features in plugin.json, the Ansible tasks an apply runs for them, their arguments, guides and the provisioners they offer.
+description: Host features in plugin.ts, the Ansible tasks an apply runs for them, their config, actions, guides and the provisioners they offer.
 icon: Layers
 ---
 
-Host features are what a plugin installs on a host, each named `plugin/feature`. Profiles list them in the order they apply, and on each apply the role on the host runs them one after another.
+Host features are what a plugin installs on a host, each named `plugin/feature`. Profiles list them in the order they apply, and on each apply the role on the host runs them one after another. A plugin with features needs the permission `machines:apply`.
 
 ## Declaring a feature
 
-```json title="plugin.json"
-{
-  "contributes": {
-    "hostFeatures": [
-      {
-        "id": "engine",
-        "group": "Servers",
-        "label": "Docker engine",
-        "description": "Install Docker on a node, for Rookery's machines.",
-        "summary": "The Docker engine (`docker`) runs containers here.",
-        "types": ["node"],
-        "offers": ["container"],
-        "units": ["docker"],
-        "packages": ["docker.io"],
-        "tasks": "tasks/engine.yml",
-        "guide": "guide.md",
-        "arguments": [
-          { "name": "sysbox", "label": "Sysbox", "kind": "boolean", "default": false,
-            "description": "Install Sysbox beside Docker." }
-        ]
-      }
-    ]
-  }
-}
+```ts title="plugin.ts"
+import { action, definePlugin, feature, t, ui } from "@rookery/sdk"
+
+export default definePlugin({
+  features: [
+    feature("engine", {
+      label: "Docker engine",
+      description: "Install Docker on a node, for Rookery's machines.",
+      hostTypes: ["node"],
+      packages: ["docker.io"],
+      tasks: "tasks/engine.yml",
+      script: "scripts/docker.sh",
+      units: ["docker"],
+      guide: "guide.md",
+      config: t.struct({
+        sysbox: ui(t.bool, { label: "Sysbox", help: "Install Sysbox beside Docker.", default: false }),
+      }),
+      offers: [{ type: "container", label: "Docker container" }],
+      actions: {
+        status: action({ label: "Docker", account: "root", extends: ["status"] }),
+      },
+    }),
+  ],
+})
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `id` | Lowercase letters, digits, `-` and `_`, starting with a letter |
-| `label`, `group`, `description`, `summary` | What `rookery profile features` and the console show |
-| `types` | The host types it is for: `node`, `workstation` or both. The default is `workstation` |
-| `requires` | Other features it needs |
+| `label`, `description` | What `rookery profile features` and the console show |
+| `hostTypes` | The host types it is for: `node`, `workstation` or both. The default is `workstation` |
+| `requires` | Other features it needs before it, as `plugin/feature` of this plugin or one it requires |
 | `packages` | Ubuntu packages the role installs before the tasks |
 | `tasks` | An Ansible tasks file in the plugin, run after the packages |
+| `script` | A script in the plugin that the feature's actions run |
 | `guide` | A Markdown file, installed for agents as `/etc/rookery/guides/<plugin>-<feature>.md` |
-| `arguments` | Values a profile gives the feature |
+| `config` | The values a profile gives the feature, a struct of Sparrow types |
 | `offers` | Provisioner types it can offer on a node |
 | `units` | The systemd units whose state rookeryd reports once it is applied |
+| `actions` | What people can run on a host with the feature |
 
-## Arguments
+## Config
 
-Each argument has a `name`, a `label`, a `description` and a `kind`. `default` and `required` are optional.
+`config` is a `t.struct` whose fields are `t.string`, `t.bool`, `t.int`, `t.float64` or `t.list(t.string)`, each optional or not. `ui` says how the console draws a field:
 
-| Kind | Value |
+| Key | Meaning |
 | --- | --- |
-| `text`, `longText` | A line, or several |
-| `boolean`, `number` | `true` or `false`, or a number |
-| `choice` | One of its `choices` |
-| `size` | A size such as `4GiB` |
-| `path`, `list` | A path, or a list of values |
+| `label`, `help` | The field's name and what it is for |
+| `default` | The value a profile gets when it gives none. A field without one, and not optional, is required |
+| `choices` | The values a string can take |
+| `secret` | The value is a secret |
+| `group` | Where the console puts it |
 
-A profile sets them as `docker/engine:sysbox=true`. The tasks read them as `rookery_<plugin>_<name>`, here `rookery_docker_sysbox`, with `-` in the plugin's id written as `_`.
+A profile sets them as `docker/engine:sysbox=true`. The tasks read them as `rookery_<plugin>_<name>`, here `rookery_docker_sysbox`, with `-` in the plugin's id written as `_`. Every field has a value: the profile's or its default.
+
+## Actions
+
+Each action is a method of the feature. It runs the feature's script with the action's name as its first argument, as the agent account or, with `account: "root"`, as root. `confirm` asks a question before it runs, `input` takes a struct, `terminal: true` gives it a terminal, and `extends` adds it to the host's own operations, such as `status`. The role installs the script as `/usr/local/lib/rookery/features/<plugin>-<feature>`.
 
 ## Tasks
 
@@ -71,7 +77,7 @@ Variables the tasks can use:
 | --- | --- |
 | `rookery_type` | The host's type |
 | `rookery_plugin_dir` | The plugin's folder inside the bundle, for files and templates |
-| `rookery_<plugin>_<argument>` | The feature's arguments |
+| `rookery_<plugin>_<field>` | The feature's config |
 | `rookery_agent`, `rookery_operator` | The accounts, on a workstation |
 | `rookery_etc` | `/etc/rookery` |
 
@@ -79,7 +85,7 @@ The log of every task goes back to Rookery as the apply's log. `rookery apply HO
 
 ## Offering provisioners
 
-A node's feature can make machines. List the provisioner types in `contributes.provisioners` and the feature's `offers`. When the tasks are sure the engine works, they set `rookery_offer`:
+A node's feature can make machines. List the provisioner types in the feature's `offers`. When the tasks are sure the engine works, they set `rookery_offer`:
 
 ```yaml
 - name: Offer the provisioners
@@ -94,4 +100,4 @@ This version serves those facets only for the engines built into Rookery, Incus 
 
 ## Guides for agents
 
-A feature's guide is installed for agents on the host. Write it for an agent that has never seen the machine. Say what is installed and which commands to use. It is an Ansible template, so it can use the feature's arguments.
+A feature's guide is installed for agents on the host. Write it for an agent that has never seen the machine. Say what is installed and which commands to use. It is an Ansible template, so it can use the feature's config.

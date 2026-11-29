@@ -6,10 +6,14 @@
 // repository. Reading one takes a snapshot of its plugins at a commit (a
 // git commit, or the SHA-256 of a folder's files) into the platform's
 // storage, so every server builds bundles from the same files, and a
-// newer commit is only seen by check until someone accepts it. A plugin
-// with a host or client half is also installed into the plugin runtime
-// (platform/plugins.Manager) from a folder under rookery serve's state
-// directory; its host features are what profiles use, through Available.
+// newer commit is only seen by check until someone accepts it.
+//
+// Installing a plugin is reviewed first: review evaluates it in the
+// sandbox and shows its manifest and its definition together, with their
+// digest; install and accept take the digest, and the plugin runtime
+// (platform/plugins.Manager) keeps one record of it with the definition
+// as accepted. Profiles use its features through Available, from that
+// record.
 package pluginsfacet
 
 import (
@@ -30,15 +34,20 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing/fstest"
 	"time"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/provision"
+
+	builtin "github.com/aiviarium/rookery/rookery/plugins"
 )
 
-// Namespace is the storage namespace of sources, snapshots and installs.
+// Namespace is the storage namespace of sources and snapshots.
 const Namespace = "rookery.plugins"
 
 // Source kinds.
@@ -65,21 +74,7 @@ type Source struct {
 	CreatedAt time.Time  `json:"createdAt"`
 }
 
-// Installed is a plugin installed from a source.
-type Installed struct {
-	ID          string    `json:"id"`
-	Source      [16]byte  `json:"source"`
-	Commit      string    `json:"commit"`
-	Version     string    `json:"version"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	Halves      bool      `json:"halves"`
-	Enabled     bool      `json:"enabled"`
-	InstalledAt time.Time `json:"installedAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
-}
-
-// Store keeps sources and installs in the platform's storage.
+// Store keeps sources and their snapshots in the platform's storage.
 type Store struct{ P api.Platform }
 
 func skey(k string) api.StorageKey {
@@ -100,19 +95,11 @@ func hexID(id [16]byte) string { return hex.EncodeToString(id[:]) }
 // Builtin is the built-in source, at the commit of this release's
 // plugins.
 func Builtin() (Source, error) {
-	p, err := provision.Builtin()
+	files, err := collect(builtin.FS(), ".")
 	if err != nil {
 		return Source{}, err
 	}
-	files, err := collect(provision.BuiltinFS(), ".")
-	if err != nil {
-		return Source{}, err
-	}
-	ids := make([]string, 0, len(p))
-	for id := range p {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := builtin.IDs()
 	return Source{ID: BuiltinSource, Kind: KindBuiltin, Location: "rookery", Commit: contentCommit(files), Plugins: ids}, nil
 }
 
@@ -165,45 +152,35 @@ func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
 	return nil
 }
 
-// Installed lists the installed plugins, without the built-in ones.
-func (s Store) Installed(ctx context.Context) ([]Installed, error) {
-	return stored.List[Installed](ctx, s.records(), "installed/")
-}
-
-// PutInstalled records an install.
-func (s Store) PutInstalled(ctx context.Context, in Installed) error {
-	return s.records().Put(ctx, "installed/"+in.ID, in, nil)
-}
-
-// RemoveInstalled forgets an install.
-func (s Store) RemoveInstalled(ctx context.Context, id string) error {
-	return s.records().Delete(ctx, "installed/"+id)
-}
-
 // ---- snapshots
 
 // Snapshot is a source's plugins at a commit: files by plugin id, then
 // path inside the plugin.
 type Snapshot map[string]map[string][]byte
 
-// Plugins reads the snapshot's plugins.
-func (sn Snapshot) Plugins() (map[string]*provision.Plugin, error) {
-	out := map[string]*provision.Plugin{}
+// Manifests reads the snapshot's manifests.
+func (sn Snapshot) Manifests() (map[string]*plugindef.Manifest, error) {
+	out := map[string]*plugindef.Manifest{}
 	for id, files := range sn {
-		m := fstest.MapFS{}
-		for name, b := range files {
-			m[name] = &fstest.MapFile{Data: b, Mode: 0o644}
-		}
-		p, err := provision.ReadPlugin(m)
+		m, err := plugindef.ParseManifest(files["plugin.json"])
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("plugin %s: %w", id, err)
 		}
-		if p.ID != id {
-			return nil, fmt.Errorf("the folder of plugin %s says its id is %s", id, p.ID)
+		if m.ID != id {
+			return nil, fmt.Errorf("the folder of plugin %s says its id is %s", id, m.ID)
 		}
-		out[id] = p
+		out[id] = m
 	}
 	return out, nil
+}
+
+// FS is a plugin's files as a file system.
+func (sn Snapshot) FS(id string) fs.FS {
+	m := fstest.MapFS{}
+	for name, b := range sn[id] {
+		m[name] = &fstest.MapFile{Data: b, Mode: 0o644}
+	}
+	return m
 }
 
 // MaxSnapshot bounds a source's plugins.
@@ -300,7 +277,7 @@ func (s Store) Snapshot(ctx context.Context, src [16]byte, commit string) (Snaps
 }
 
 func builtinSnapshot() (Snapshot, error) {
-	files, err := collect(provision.BuiltinFS(), ".")
+	files, err := collect(builtin.FS(), ".")
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +388,7 @@ func readTree(dir string) (Snapshot, error) {
 	if len(sn) == 0 {
 		return nil, fmt.Errorf("%w: no plugin.json in %s or below it", api.ErrInvalid, dir)
 	}
-	if _, err := sn.Plugins(); err != nil {
+	if _, err := sn.Manifests(); err != nil {
 		return nil, fmt.Errorf("%w: %v", api.ErrInvalid, err)
 	}
 	return sn, nil
@@ -529,32 +506,87 @@ func extract(dir string, files map[string][]byte) error {
 
 // Available are the plugins profiles can use: the built-in ones, and
 // those installed from sources over them, without those turned off.
-func Available(p api.Platform) func(ctx context.Context) (map[string]*provision.Plugin, error) {
+// Each is read from its record, with the definition it was accepted
+// with; its files are read from its snapshot when a bundle needs them.
+func Available(p api.Platform, recs facet.PluginRecords) func(ctx context.Context) (map[string]*provision.Plugin, error) {
 	return func(ctx context.Context) (map[string]*provision.Plugin, error) {
 		out, err := provision.Builtin()
 		if err != nil {
 			return nil, err
 		}
-		s := Store{P: p}
-		ins, err := s.Installed(ctx)
+		if recs == nil {
+			return out, nil
+		}
+		rs, err := recs.List(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for _, in := range ins {
-			if !in.Enabled {
-				delete(out, in.ID)
+		s := Store{P: p}
+		for _, r := range rs {
+			if !r.Enabled {
+				delete(out, r.ID)
 				continue
 			}
-			sn, err := s.Snapshot(ctx, in.Source, in.Commit)
+			pl, err := recordPlugin(ctx, s, r)
 			if err != nil {
-				return nil, fmt.Errorf("plugin %s: %w", in.ID, err)
+				return nil, fmt.Errorf("plugin %s: %w", r.ID, err)
 			}
-			ps, err := Snapshot{in.ID: sn[in.ID]}.Plugins()
-			if err != nil {
-				return nil, fmt.Errorf("plugin %s: %w", in.ID, err)
-			}
-			out[in.ID] = ps[in.ID]
+			out[r.ID] = pl
 		}
 		return out, nil
 	}
+}
+
+// recordPlugin is the plugin of a record, its files read from its
+// snapshot on first use.
+func recordPlugin(ctx context.Context, s Store, r facet.PluginRecord) (*provision.Plugin, error) {
+	m, err := plugindef.ParseManifest(r.Manifest)
+	if err != nil {
+		return nil, err
+	}
+	d, err := plugindef.DecodeDefinition(r.Definition)
+	if err != nil {
+		return nil, err
+	}
+	src, err := parseID(r.Source)
+	if err != nil {
+		return nil, err
+	}
+	files := &lazyFS{load: func() (fs.FS, error) {
+		sn, err := s.Snapshot(context.WithoutCancel(ctx), src, r.Commit)
+		if err != nil {
+			return nil, err
+		}
+		if sn[r.ID] == nil {
+			return nil, fmt.Errorf("%w: the snapshot at %s has no %s", api.ErrNotFound, r.Commit, r.ID)
+		}
+		return sn.FS(r.ID), nil
+	}}
+	return provision.NewPlugin(m, d, files)
+}
+
+func parseID(s string) ([16]byte, error) {
+	var id [16]byte
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 16 {
+		return id, fmt.Errorf("%w: %q is not a source id", api.ErrInvalid, s)
+	}
+	copy(id[:], b)
+	return id, nil
+}
+
+// lazyFS reads its files when first opened.
+type lazyFS struct {
+	once sync.Once
+	load func() (fs.FS, error)
+	fs   fs.FS
+	err  error
+}
+
+func (l *lazyFS) Open(name string) (fs.File, error) {
+	l.once.Do(func() { l.fs, l.err = l.load() })
+	if l.err != nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: l.err}
+	}
+	return l.fs.Open(name)
 }

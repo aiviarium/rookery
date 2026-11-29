@@ -1,0 +1,332 @@
+package pluginsfacet
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/profiles"
+	"github.com/aiviarium/rookery/rookery/provision"
+)
+
+// evaluated is a plugin of a snapshot as the sandbox evaluated it, in a
+// folder of its own.
+type evaluated struct {
+	dir    string
+	plugin *provision.Plugin
+	digest []byte
+}
+
+// evaluate writes a plugin of a snapshot into dir and evaluates it.
+func (f *pluginsFacet) evaluate(ctx context.Context, sn Snapshot, id, dir string) (*evaluated, error) {
+	if f.d.Runtime == nil {
+		return nil, fmt.Errorf("%w: evaluating a plugin needs the plugin runtime, which is off on this server: install Bun (rookery server install does)", api.ErrPrecondition)
+	}
+	files, ok := sn[id]
+	if !ok {
+		return nil, fmt.Errorf("%w: the source has no plugin %s", api.ErrNotFound, id)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return nil, err
+	}
+	if err := extract(dir, files); err != nil {
+		return nil, err
+	}
+	m, d, err := f.d.Runtime.Evaluate(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	if m.ID != id {
+		return nil, fmt.Errorf("%w: the folder of plugin %s says its id is %s", api.ErrInvalid, id, m.ID)
+	}
+	p, err := provision.NewPlugin(m, d, sn.FS(id))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", api.ErrInvalid, err)
+	}
+	return &evaluated{dir: dir, plugin: p, digest: plugindef.Digest(m.Raw, d.Encoded)}, nil
+}
+
+// scratch is a folder for evaluating plugins, removed by the func it
+// returns.
+func (f *pluginsFacet) scratch() (string, func(), error) {
+	base := ""
+	if f.d.StateDir != "" {
+		base = filepath.Join(f.d.StateDir, "review")
+		if err := os.MkdirAll(base, 0o700); err != nil {
+			return "", nil, err
+		}
+	}
+	dir, err := os.MkdirTemp(base, "plugin-")
+	if err != nil {
+		return "", nil, err
+	}
+	return dir, func() { _ = os.RemoveAll(dir) }, nil
+}
+
+func (f *pluginsFacet) review(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	r, err := f.t.Fields("ReviewPlugins", in)
+	if err != nil {
+		return nil, err
+	}
+	src, err := f.source(ctx, r["source"])
+	if err != nil {
+		return nil, err
+	}
+	commit := sval.String(r, "commit")
+	if commit == "" {
+		commit = src.Commit
+	}
+	if commit == "" || (commit != src.Commit && commit != src.Latest) {
+		return nil, f.precondition(status.FailedPrecondition, "plugins.not_checked", "the source is not at "+commit+" and check found no such commit",
+			"rookery plugin source check")
+	}
+	sn, err := f.s.Snapshot(ctx, src.ID, commit)
+	if errors.Is(err, api.ErrNotFound) {
+		return nil, f.precondition(status.FailedPrecondition, "plugins.not_checked", "no snapshot of the source at "+commit, "rookery plugin source check")
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := []any{}
+	for _, v := range sval.List(r, "plugins") {
+		id, _ := v.(string)
+		if _, ok := sn[id]; !ok {
+			return nil, f.t.NotFound("plugin in the source", id)
+		}
+		rv, err := f.reviewOne(ctx, sn, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rv)
+	}
+	return out, nil
+}
+
+func (f *pluginsFacet) reviewOne(ctx context.Context, sn Snapshot, id string) (value.Struct, error) {
+	dir, done, err := f.scratch()
+	if err != nil {
+		return value.Struct{}, err
+	}
+	defer done()
+	ev, err := f.evaluate(ctx, sn, id, dir)
+	switch {
+	case errors.Is(err, api.ErrPrecondition):
+		return value.Struct{}, f.precondition(status.FailedPrecondition, "plugins.no_runtime", err.Error(), "")
+	case errors.Is(err, api.ErrInvalid), errors.Is(err, api.ErrNotFound):
+		return value.Struct{}, f.t.Invalid([]string{"plugins"}, err.Error())
+	case err != nil:
+		return value.Struct{}, err
+	}
+	m := ev.plugin.Manifest
+	def, err := ev.plugin.Definition.Value()
+	if err != nil {
+		return value.Struct{}, err
+	}
+	requires := map[string]any{}
+	if m.Requires.Rookery != "" {
+		requires["rookery"] = m.Requires.Rookery
+	}
+	for k, v := range m.Requires.Plugins {
+		requires[k] = v
+	}
+	fields := map[string]any{"plugin": id, "label": m.Name, "version": m.Version, "permissions": anyStrings(m.Permissions),
+		"requires": requires, "definition": def, "digest": ev.digest}
+	if m.Description != "" {
+		fields["description"] = m.Description
+	}
+	if m.License != "" {
+		fields["license"] = m.License
+	}
+	old, err := f.installed(ctx, id)
+	if err != nil {
+		return value.Struct{}, err
+	}
+	refused := f.requiresProblem(ctx, m)
+	if old != nil {
+		fields["installed"] = old.Version
+		if refused == "" {
+			if _, why, err := f.upgrade(ctx, ev, old.Version); err != nil {
+				return value.Struct{}, err
+			} else {
+				refused = why
+			}
+		}
+	}
+	if refused != "" {
+		fields["refused"] = refused
+	}
+	return f.t.Struct("PluginReview", fields)
+}
+
+// requiresProblem says which plugin a manifest requires is missing or
+// at a version out of its range.
+func (f *pluginsFacet) requiresProblem(ctx context.Context, m *plugindef.Manifest) string {
+	if len(m.Requires.Plugins) == 0 {
+		return ""
+	}
+	avail, err := f.d.AvailablePlugins(ctx)
+	if err != nil {
+		return err.Error()
+	}
+	var out []string
+	for id, rng := range m.Requires.Plugins {
+		p := avail[id]
+		if p == nil {
+			out = append(out, fmt.Sprintf("it needs the plugin %s %s, which is not installed", id, rng))
+			continue
+		}
+		if ok, err := plugindef.InRange(p.Version, rng); err != nil || !ok {
+			out = append(out, fmt.Sprintf("it needs the plugin %s %s, and %s is installed", id, rng, p.Version))
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// profileChange is a profile migrate rewrote for a new version of a
+// plugin.
+type profileChange struct {
+	host    api.Host
+	base    uint64
+	profile provision.Profile
+}
+
+// upgrade checks the profiles that list a feature of the plugin against
+// its new version. Values that no longer fit the new config are carried
+// over by the plugin's migrate, when it has one, into the changes to
+// store once the plugin is updated; without one, or when migrate's
+// values do not fit either, refused says why.
+func (f *pluginsFacet) upgrade(ctx context.Context, ev *evaluated, from string) ([]profileChange, string, error) {
+	p := ev.plugin
+	avail, err := f.d.AvailablePlugins(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	next := map[string]*provision.Plugin{}
+	for id, x := range avail {
+		next[id] = x
+	}
+	next[p.ID] = p
+	cat := provision.NewCatalogue(next)
+	var changes []profileChange
+	var refused []string
+	err = f.eachProfile(ctx, func(h api.Host, r profiles.Record) error {
+		if !lists(r.Profile, p.ID) {
+			return nil
+		}
+		probs := ofPlugin(r.Profile, provision.Check(r.Profile, cat), p.ID)
+		if len(probs) == 0 {
+			return nil
+		}
+		if !p.Definition.Migrates {
+			refused = append(refused, fmt.Sprintf("%s: %s; %s %s brings no migrate", h.Name, probs[0].Message, p.ID, p.Version))
+			return nil
+		}
+		np := r.Profile
+		np.Features = append([]provision.FeatureUse(nil), r.Profile.Features...)
+		for i, u := range np.Features {
+			plugin, feature, _ := strings.Cut(u.Feature, "/")
+			if plugin != p.ID {
+				continue
+			}
+			args := u.Arguments
+			if args == nil {
+				args = map[string]any{}
+			}
+			got, err := f.d.Runtime.Migrate(ctx, ev.dir, p.Manifest, feature, from, args)
+			if err != nil {
+				refused = append(refused, fmt.Sprintf("%s: %v", h.Name, err))
+				return nil
+			}
+			np.Features[i] = provision.FeatureUse{Feature: u.Feature, Arguments: got}
+		}
+		if probs := ofPlugin(np, provision.Check(np, cat), p.ID); len(probs) > 0 {
+			refused = append(refused, fmt.Sprintf("%s: after migrate, %s", h.Name, probs[0].Message))
+			return nil
+		}
+		changes = append(changes, profileChange{host: h, base: r.Revision, profile: np})
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return changes, strings.Join(refused, "; "), nil
+}
+
+// lists says a profile lists a feature of a plugin.
+func lists(p provision.Profile, plugin string) bool {
+	for _, u := range p.Features {
+		if id, _, _ := strings.Cut(u.Feature, "/"); id == plugin {
+			return true
+		}
+	}
+	return false
+}
+
+// ofPlugin are the problems with a profile's features of a plugin.
+func ofPlugin(p provision.Profile, probs []provision.Problem, plugin string) []provision.Problem {
+	var out []provision.Problem
+	for _, pr := range probs {
+		if len(pr.Path) < 2 || pr.Path[0] != "features" {
+			continue
+		}
+		var i int
+		if _, err := fmt.Sscan(pr.Path[1], &i); err != nil || i >= len(p.Features) {
+			continue
+		}
+		if id, _, _ := strings.Cut(p.Features[i].Feature, "/"); id == plugin {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// eachProfile calls fn with every host's current profile.
+func (f *pluginsFacet) eachProfile(ctx context.Context, fn func(h api.Host, r profiles.Record) error) error {
+	ps := profiles.Store{P: f.d.Platform}
+	after := ""
+	for {
+		page, err := f.d.Platform.Hosts().List(ctx, api.HostQuery{Limit: 500, After: after})
+		if err != nil {
+			return err
+		}
+		for _, h := range page.Hosts {
+			r, err := ps.Current(ctx, h)
+			if err != nil {
+				return err
+			}
+			if err := fn(h, r); err != nil {
+				return err
+			}
+		}
+		if page.Next == "" {
+			return nil
+		}
+		after = page.Next
+	}
+}
+
+// uses are the hosts whose profiles list a feature of a plugin.
+func (f *pluginsFacet) uses(ctx context.Context, plugin string) ([]string, error) {
+	var out []string
+	err := f.eachProfile(ctx, func(h api.Host, r profiles.Record) error {
+		if lists(r.Profile, plugin) {
+			out = append(out, h.Name)
+		}
+		return nil
+	})
+	return out, err
+}

@@ -1,30 +1,33 @@
 ---
 title: Writing plugins
-description: The parts and the layout of a plugin, its manifest, and trying one on a server.
+description: The parts and the layout of a plugin, its manifest and its definition, and installing one on a server.
 icon: Puzzle
 ---
 
-A plugin is a folder with a `plugin.json`. Everything else in it is optional:
+A plugin is a folder with a `plugin.json`, its manifest, and a `plugin.ts`, its definition. The manifest says who the plugin is and what it may do. The definition says what it brings: host features, collections and webhooks. Everything else is optional:
 
 | Part | What it does | Page |
 | --- | --- | --- |
-| Host features and their tasks | Ansible tasks an apply runs on a host, with a guide for agents | [Features and tasks](/docs/extend/features) |
+| Host features and their tasks | Ansible tasks an apply runs on a host, the values a profile gives them, actions and a guide for agents | [Features and tasks](/docs/extend/features) |
 | Provisioners | Machine types a node offers after its feature is applied | [Features and tasks](/docs/extend/features#offering-provisioners) |
-| A host half | TypeScript that runs on the server in the extension host, with methods, jobs, data and services | [Host halves](/docs/extend/host-halves) |
+| A server half | TypeScript that runs on the server in the extension host, with methods, jobs, data and services | [Host halves](/docs/extend/host-halves) |
 | A client half | A web module that draws views and commands in the console | [Client halves](/docs/extend/client-halves) |
 
 ## The layout
 
-The plugins that come with Rookery are in the repository under `plugins/rookery/<id>/rookery/`. A plugin of your own can use the same layout:
+The plugins that come with Rookery are in the repository under `rookery/plugins/<id>/`. A plugin of your own can use the same layout:
 
 <Files>
-  <Folder name="my-plugin/rookery" defaultOpen>
+  <Folder name="my-plugin" defaultOpen>
     <File name="plugin.json" />
+    <File name="plugin.ts" />
     <File name="guide.md" />
     <Folder name="tasks" defaultOpen>
       <File name="cli.yml" />
     </Folder>
-    <Folder name="files" />
+    <Folder name="scripts">
+      <File name="hello.sh" />
+    </Folder>
     <File name="host.ts" />
     <File name="client.ts" />
     <Folder name="migrations">
@@ -42,45 +45,62 @@ Rookery finds every `plugin.json` up to four levels below a source's root, so on
   "id": "hello",
   "name": "Hello",
   "version": "0.1.0",
-  "apiVersion": "1",
   "description": "A greeting on every workstation.",
-  "contributes": {
-    "hostFeatures": [
-      {
-        "id": "cli",
-        "label": "Hello CLI",
-        "summary": "The `hello` command.",
-        "types": ["workstation"],
-        "packages": ["hello"]
-      }
-    ]
-  }
+  "license": "MIT",
+  "requires": { "rookery": "^1.0.0" },
+  "entry": { "definition": "plugin.ts" },
+  "permissions": ["machines:apply"]
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `id` | Lowercase letters, digits and `-`, starting with a letter, at most 40 long. `rookery` is taken |
-| `version` | A semantic version, such as `1.2.0` |
-| `apiVersion` | `"1"` |
 | `name`, `description` | What people see |
-| `host`, `client` | The entries of the host half and the client half, relative to the folder |
-| `provides.services` | Services the host half provides, each published as `rookery.p.<id>.<service>` |
-| `contributes.hostFeatures` | Host features ([Features and tasks](/docs/extend/features)) |
-| `contributes.provisioners` | Provisioner types its features offer |
-| `contributes.jobs` | Jobs the host half runs. Each id is `<plugin>.<name>` |
-| `contributes.webhooks` | Webhooks, each starting one of the plugin's jobs |
-| `contributes.schedules` | Jobs that run on a schedule |
-| `contributes.collections` | Data collections, with their fields |
-| `contributes.settings` | Settings people change, with types and defaults |
-| `contributes.connectionTypes` | Kinds of credentials for outside services, named `<plugin>.<type>` |
-| `database` | Raw SQL in the plugin's own schema, `p_<plugin>` |
+| `version` | A semantic version, such as `1.2.0` |
+| `license` | An SPDX expression |
+| `requires.rookery` | The versions of Rookery's plugin API it works with, such as `^1.0.0` |
+| `requires.plugins` | Other plugins it needs, by id, with a version range each |
+| `entry.definition` | The definition, `plugin.ts` |
+| `entry.server`, `entry.client` | The server half and the client half, relative to the folder |
+| `permissions` | What it may do: `machines:apply`, `data`, `sql`, `sql:direct`, `storage`, `jobs`, `webhooks`, `secrets:read`, `hosts:view` |
 
-A plugin with only host features and provisioners needs nothing on the server. Rookery copies it into the bundle of each apply. A host half, a client half, collections or a database make Rookery install the plugin into the plugin runtime on the server, which needs Bun.
+The JSON Schema is `platform/api/plugindef/plugin.schema.json` in the repository. A manifest with a field it doesn't name is refused.
 
-`migrations/NNNN.json` are applied in the order of their numbers when the plugin is installed or updated.
+## The definition
 
-## Try it
+`plugin.ts` exports what the plugin brings, written with the SDK's builders:
+
+```ts title="plugin.ts"
+import { definePlugin, feature, t, ui } from "@rookery/sdk"
+
+export default definePlugin({
+  features: [
+    feature("cli", {
+      label: "Hello CLI",
+      description: "The hello command.",
+      packages: ["hello"],
+      config: t.struct({
+        greeting: ui(t.string, { label: "Greeting", default: "Hello" }),
+      }),
+    }),
+  ],
+})
+```
+
+Rookery evaluates it in a sandbox when you review the plugin: a Bun worker with no network, no files, no processes and no environment, stopped after a few seconds. `plugin.ts` may import only `@rookery/sdk` and its own files. It declares; it does nothing.
+
+What it evaluates to is stored with the plugin when you install it. Profiles, the console and every apply read that stored definition, never `plugin.ts` again.
+
+## Check it
+
+```bash
+rookery plugin check ./my-plugin
+```
+
+`plugin check` checks the manifest against the schema, evaluates the definition in the sandbox and prints what the plugin contributes: its features with their config, actions and offers, its collections and its webhooks. It needs Bun on the machine.
+
+## Install it
 
 Put the plugin in a folder the `rookery` account on the server can read, add it as a source and install it:
 
@@ -91,4 +111,21 @@ rookery profile set dev-1 --keep --feature hello/cli
 rookery apply dev-1
 ```
 
-After a change, `rookery plugin source check` sees the folder's new commit, and `rookery plugin source accept SOURCE COMMIT` takes it. For a git source, push and do the same.
+`plugin install` shows the review first: the manifest's permissions and requirements with what the definition contributes, and a digest of both. It installs only what it showed you. `rookery plugin review SOURCE PLUGIN` shows the same without installing.
+
+## Upgrade it
+
+After a change, `rookery plugin source check` sees the folder's new commit, and `rookery plugin source accept SOURCE COMMIT` reviews the plugins installed from the source at that commit and takes them. For a git source, push and do the same.
+
+A new version may change a feature's config. When a profile's values don't fit the new config, Rookery refuses the upgrade, unless `plugin.ts` exports `migrate`:
+
+```ts title="plugin.ts"
+export const migrate = (feature: string, from: string, config: Record<string, unknown>) =>
+  feature === "cli" && from.startsWith("0.") ? { greeting: String(config.text ?? "Hello") } : config
+```
+
+Rookery calls it in the sandbox for each profile that lists a feature of the plugin, and stores the new values as a new revision of the profile.
+
+A plugin can't be uninstalled while a profile lists one of its features.
+
+`migrations/NNNN.json` are applied in the order of their numbers when a plugin with a server half is installed or updated.

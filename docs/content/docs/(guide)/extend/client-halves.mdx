@@ -6,7 +6,7 @@ icon: PanelsTopLeft
 
 A plugin's client half runs in the Sparrow desktop app, beside Rookery's console. Rookery turns it into a web module, `rookery.p.<plugin>.client`, which the hub sends to people signed in.
 
-Name the entry in `plugin.json` as `"client": "client.ts"`. When the plugin is installed, Rookery builds a TypeScript entry with Bun into one ES module. Then it signs the module with a publisher key of the plugin, certified for the namespace `rookery.p.<plugin>.` under the server's web root key. The app accepts the module because it checks the signatures up to that root. A plugin can't sign modules in another plugin's namespace.
+Name the entry in `plugin.json` as `"entry": { "definition": "plugin.ts", "client": "client.ts" }`. When the plugin is installed, Rookery builds a TypeScript entry with Bun into one ES module. Then it signs the module with a publisher key of the plugin, certified for the namespace `rookery.p.<plugin>.` under the server's web root key. The app accepts the module because it checks the signatures up to that root. A plugin can't sign modules in another plugin's namespace.
 
 ## A client half
 

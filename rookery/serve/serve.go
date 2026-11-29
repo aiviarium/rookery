@@ -66,9 +66,11 @@ type Options struct {
 	// Plugins are the plugins profiles can use (facet.Deps.Plugins); nil:
 	// the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
-	// PluginRuntime, Webhooks and StateDir are facet.Deps' (rookery
-	// .plugins), which rookery/cmd wires in; nil leaves them off.
+	// PluginRuntime, PluginRecords, Webhooks and StateDir are
+	// facet.Deps' (rookery.plugins), which rookery/cmd wires in; nil
+	// leaves them off.
 	PluginRuntime facet.PluginRuntime
+	PluginRecords facet.PluginRecords
 	Webhooks      facet.Webhooks
 	StateDir      string
 	// Web publishes the web modules of Rookery's own facets (the
@@ -170,10 +172,10 @@ func (s *Server) caller(_ context.Context, call *session.ServerCall) api.Actor {
 func (s *Server) Deps() facet.Deps {
 	plugins := s.o.Plugins
 	if plugins == nil {
-		plugins = pluginsfacet.Available(s.o.Platform)
+		plugins = pluginsfacet.Available(s.o.Platform, s.o.PluginRecords)
 	}
 	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
-		Runtime: s.o.PluginRuntime, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir, Web: s.o.Web,
+		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir, Web: s.o.Web,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()

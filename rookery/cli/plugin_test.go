@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,13 +9,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
+
+	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 )
 
 func TestPluginCommands(t *testing.T) {
-	_, e := hubEnv(t, testenv.AdminToken)
+	te := testenv.New(t)
+	recs := platformfake.NewPluginRecords()
+	rt := platformfake.NewPluginRuntime(recs)
+	rt.Define("shelf", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "books", Label: "Books", HostTypes: []string{"node"},
+		Tasks: "tasks/books.yml", Facet: plugindef.FeatureFacet("shelf.books", "1.0.0", plugindef.ConfigField("shelves", schema.Named(schema.TypeInt), "Shelves", int64(1)))}}})
+	o := te.ServeOptions()
+	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
+	te.Serve(o, true)
+	probe := te.Client(testenv.AdminToken)
+	te.Eventually("the hub lists rookery.plugins", func() bool { return testenv.Sees(probe, "rookery.plugins") })
+	e := &Env{Version: "test", Hub: connector(func(context.Context) (*node.Node, error) { return te.Client(testenv.AdminToken), nil }),
+		Wiring: Wiring{EvaluatePlugin: rt.Evaluate}}
+
 	code, out, errOut := run(t, e, "plugin", "list")
-	if code != 0 || !strings.Contains(out, "docker") || !strings.Contains(out, "active") {
+	if code != 0 || !strings.Contains(out, "docker") || !strings.Contains(out, "active") || !strings.Contains(out, "docker/engine") {
 		t.Fatalf("plugin list: %d %q %s", code, out, errOut)
 	}
 	dir := t.TempDir()
@@ -22,12 +40,18 @@ func TestPluginCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{
-		"shelf/plugin.json":     `{"id":"shelf","version":"1.0.0","contributes":{"hostFeatures":[{"id":"books","label":"Books","types":["node"],"tasks":"tasks/books.yml"}]}}`,
+		"shelf/plugin.json":     `{"id":"shelf","name":"Shelf","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`,
+		"shelf/plugin.ts":       "// evaluated by the test's runtime\n",
 		"shelf/tasks/books.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	code, out, errOut = run(t, e, "plugin", "check", filepath.Join(dir, "shelf"))
+	if code != 0 || !strings.Contains(out, "feature shelf/books: Books, for node") || !strings.Contains(out, "config shelves: number = 1") ||
+		!strings.Contains(out, "permissions: machines:apply") {
+		t.Fatalf("plugin check: %d %q %s", code, out, errOut)
 	}
 	// This hub has no rookery.jobs to follow jobs with; the test polls.
 	code, out, errOut = run(t, e, "plugin", "source", "add", "folder", dir, "--no-follow")
@@ -39,7 +63,13 @@ func TestPluginCommands(t *testing.T) {
 		_, out, _ := run(t, e, "plugin", "source", "list", "--json")
 		return json.Unmarshal([]byte(out), &srcs) == nil && len(srcs) == 2 && len(srcs[1].Plugins) == 1 && srcs[1].Plugins[0] == "shelf"
 	})
-	if code, out, errOut = run(t, e, "plugin", "install", srcs[1].ID, "shelf", "--no-follow"); code != 0 {
+	if code, out, _ = run(t, e, "plugin", "review", srcs[1].ID, "shelf"); code != 0 || !strings.Contains(out, "digest: ") {
+		t.Fatalf("plugin review: %q", out)
+	}
+	if code, out, errOut = run(t, e, "plugin", "install", srcs[1].ID, "shelf", "--no-follow"); code == 0 || !strings.Contains(errOut, "not confirmed") {
+		t.Fatalf("plugin install, not confirmed: %d %q %s", code, out, errOut)
+	}
+	if code, out, errOut = run(t, e, "plugin", "install", srcs[1].ID, "shelf", "--yes", "--no-follow"); code != 0 || !strings.Contains(out, "feature shelf/books") {
 		t.Fatalf("plugin install: %d %q %s", code, out, errOut)
 	}
 	eventually(t, "shelf is installed", func() bool {

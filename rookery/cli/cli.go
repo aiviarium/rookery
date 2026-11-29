@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
@@ -31,6 +32,9 @@ type Wiring struct {
 	// starts, with the platform's parts: the extension host and the
 	// plugins, and the parts' background work.
 	ServeParts func(ctx context.Context, p api.Platform, c *config.Server, o *serve.Options) error
+	// EvaluatePlugin reads the plugin in a folder and evaluates its
+	// definition in the sandbox, for `rookery plugin check`.
+	EvaluatePlugin func(ctx context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error)
 }
 
 // Env is where a command runs.
@@ -85,14 +89,16 @@ func commands() []command {
 		{"machine seed", "NAME --binary-url URL --sha256 HEX [--out FILE]", "a cloud-init seed that joins a machine made elsewhere", runMachineSeed},
 		{"job watch", "ID", "follow a job's log until it ends", runJobWatch},
 		{"plugin list", "[--json]", "the plugins, built in and installed, and whether they run", runPluginList},
-		{"plugin install", "SOURCE PLUGIN... [--no-follow]", "install plugins from a source at its commit", runPluginInstall},
+		{"plugin check", "DIR [--json]", "check a plugin's manifest, evaluate its definition and print what it contributes", runPluginCheck},
+		{"plugin review", "SOURCE PLUGIN... [--commit C] [--json]", "what installing plugins of a source would accept", runPluginReview},
+		{"plugin install", "SOURCE PLUGIN... [--yes] [--no-follow]", "review plugins of a source and install them at its commit", runPluginInstall},
 		{"plugin uninstall", "PLUGIN [--no-follow]", "remove a plugin", runPluginUninstall},
 		{"plugin enable", "PLUGIN", "turn a plugin on", pluginEnable(true)},
 		{"plugin disable", "PLUGIN", "turn a plugin off", pluginEnable(false)},
 		{"plugin source list", "[--json]", "the plugin sources and the commits they are pinned to", runPluginSourceList},
 		{"plugin source add", "folder|git LOCATION [--ref REF]", "add a plugin source and read it", runPluginSourceAdd},
 		{"plugin source check", "[SOURCE]", "look for newer commits; installs nothing", runPluginSourceCheck},
-		{"plugin source accept", "SOURCE COMMIT", "move a source to a newer commit and update its plugins", runPluginSourceAccept},
+		{"plugin source accept", "SOURCE COMMIT [--yes]", "review a newer commit, move the source to it and update its plugins", runPluginSourceAccept},
 		{"plugin source remove", "SOURCE", "remove a source no plugin is installed from", runPluginSourceRemove},
 		{"webhook list", "", "the plugins' webhooks and whether they take deliveries", runWebhookList},
 		{"webhook secret", "PLUGIN NAME < SECRET", "set a webhook's secret from standard input", runWebhookSecret},

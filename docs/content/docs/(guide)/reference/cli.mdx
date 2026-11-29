@@ -422,17 +422,43 @@ rookery plugin list [--json]
 | --- | --- |
 | `--json` | print JSON |
 
-### `rookery plugin install`
+### `rookery plugin check`
 
-Install plugins from a source at its commit.
+Check a plugin's manifest, evaluate its definition and print what it contributes.
 
 ```text
-rookery plugin install SOURCE PLUGIN... [--no-follow]
+rookery plugin check DIR [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery plugin review`
+
+What installing plugins of a source would accept.
+
+```text
+rookery plugin review SOURCE PLUGIN... [--commit C] [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--commit VALUE` | review at this commit, which check found, instead of the source's |
+| `--json` | print JSON |
+
+### `rookery plugin install`
+
+Review plugins of a source and install them at its commit.
+
+```text
+rookery plugin install SOURCE PLUGIN... [--yes] [--no-follow]
 ```
 
 | Flag | Meaning |
 | --- | --- |
 | `--no-follow` | print the job and return without following it |
+| `--yes` | install without asking, after printing the review |
 
 ### `rookery plugin uninstall`
 
@@ -501,15 +527,16 @@ rookery plugin source check [SOURCE]
 
 ### `rookery plugin source accept`
 
-Move a source to a newer commit and update its plugins.
+Review a newer commit, move the source to it and update its plugins.
 
 ```text
-rookery plugin source accept SOURCE COMMIT
+rookery plugin source accept SOURCE COMMIT [--yes]
 ```
 
 | Flag | Meaning |
 | --- | --- |
 | `--no-follow` | print the job and return without following it |
+| `--yes` | accept without asking, after printing the reviews |
 
 ### `rookery plugin source remove`
 

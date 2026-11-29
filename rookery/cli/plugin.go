@@ -14,6 +14,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 )
 
 // Plugin sources, the plugins installed from them, and their webhooks:
@@ -196,8 +197,9 @@ func runPluginSourceCheck(ctx context.Context, e *Env, args []string) error {
 
 func runPluginSourceAccept(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin source accept")
+	yes := fs.Bool("yes", false, "accept without asking, after printing the reviews")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
-	pos, err := leading(fs, args, 2, "plugin source accept SOURCE COMMIT")
+	pos, err := leading(fs, args, 2, "plugin source accept SOURCE COMMIT [--yes]")
 	if err != nil {
 		return err
 	}
@@ -205,8 +207,38 @@ func runPluginSourceAccept(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The plugins installed from the source that the commit holds, each
+	// reviewed there.
+	var from []string
+	if err := pluginsCall(ctx, e, "list the plugins", "Plugins.list", nil, func(_ *node.Node, t *sval.Types, res any) error {
+		l, _ := res.([]any)
+		for _, x := range l {
+			if p := pluginOut(t, x); p.Source == hex.EncodeToString(id[:]) {
+				from = append(from, p.ID)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	var rs []reviewJSON
+	var accepted []any
+	for _, p := range from {
+		r, a, err := review(ctx, e, id, pos[1], []string{p})
+		if err != nil {
+			if strings.Contains(err.Error(), "not found") {
+				fmt.Fprintf(e.Stderr, "%s is not in the source at %s; it stays as it is\n", p, short(pos[1]))
+				continue
+			}
+			return err
+		}
+		rs, accepted = append(rs, r...), append(accepted, a...)
+	}
+	if err := confirmReviews(e, rs, "accept the commit", *yes); err != nil {
+		return err
+	}
 	return pluginsCall(ctx, e, "accept the commit", "Sources.accept", func(t *sval.Types) (any, error) {
-		return t.MustStruct("AcceptUpdate", map[string]any{"source": id, "commit": pos[1]}), nil
+		return t.MustStruct("AcceptUpdate", map[string]any{"source": id, "commit": pos[1], "plugins": accepted}), nil
 	}, func(n *node.Node, t *sval.Types, res any) error { return startedJob(ctx, e, n, t, res, *noFollow) })
 }
 
@@ -228,15 +260,15 @@ func runPluginSourceRemove(ctx context.Context, e *Env, args []string) error {
 }
 
 type pluginJSON struct {
-	ID           string   `json:"id"`
-	Version      string   `json:"version"`
-	Source       string   `json:"source"`
-	Commit       string   `json:"commit"`
-	State        string   `json:"state"`
-	Problem      string   `json:"problem,omitempty"`
-	Features     []string `json:"features"`
-	Provisioners []string `json:"provisioners"`
-	Facets       []string `json:"facets"`
+	ID          string   `json:"id"`
+	Version     string   `json:"version"`
+	Source      string   `json:"source"`
+	Commit      string   `json:"commit"`
+	State       string   `json:"state"`
+	Problem     string   `json:"problem,omitempty"`
+	Permissions []string `json:"permissions"`
+	Features    []string `json:"features"`
+	Facets      []string `json:"facets"`
 }
 
 func strs(l []any) []string {
@@ -251,8 +283,13 @@ func pluginOut(t *sval.Types, v any) pluginJSON {
 	f, _ := t.Fields("PluginInfo", v)
 	src, _ := f["source"].(value.UUID)
 	p := pluginJSON{ID: sval.String(f, "id"), Version: sval.String(f, "version"), Source: hex.EncodeToString(src[:]),
-		Commit: sval.String(f, "commit"), State: t.EnumName(f["state"]), Features: strs(sval.List(f, "features")),
-		Provisioners: strs(sval.List(f, "provisioners")), Facets: strs(sval.List(f, "facets"))}
+		Commit: sval.String(f, "commit"), State: t.EnumName(f["state"]), Permissions: strs(sval.List(f, "permissions")),
+		Features: []string{}, Facets: strs(sval.List(f, "facets"))}
+	if d, err := plugindef.DefinitionOf(f["definition"]); err == nil {
+		for _, x := range d.Features {
+			p.Features = append(p.Features, p.ID+"/"+x.ID)
+		}
+	}
 	if pf, err := t.Fields("Failure", f["problem"]); err == nil {
 		p.Problem = sval.String(pf, "message")
 	}
@@ -289,8 +326,9 @@ func runPluginList(ctx context.Context, e *Env, args []string) error {
 
 func runPluginInstall(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin install")
+	yes := fs.Bool("yes", false, "install without asking, after printing the review")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
-	pos, err := leading(fs, args, 2, "plugin install SOURCE PLUGIN...")
+	pos, err := leading(fs, args, 2, "plugin install SOURCE PLUGIN... [--yes]")
 	if err != nil {
 		return err
 	}
@@ -298,12 +336,15 @@ func runPluginInstall(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	ps := []any{}
-	for _, p := range pos[1:] {
-		ps = append(ps, p)
+	rs, accepted, err := review(ctx, e, id, "", pos[1:])
+	if err != nil {
+		return err
+	}
+	if err := confirmReviews(e, rs, "install", *yes); err != nil {
+		return err
 	}
 	return pluginsCall(ctx, e, "install", "Plugins.install", func(t *sval.Types) (any, error) {
-		return t.MustStruct("InstallPlugins", map[string]any{"source": id, "plugins": ps}), nil
+		return t.MustStruct("InstallPlugins", map[string]any{"source": id, "plugins": accepted}), nil
 	}, func(n *node.Node, t *sval.Types, res any) error { return startedJob(ctx, e, n, t, res, *noFollow) })
 }
 

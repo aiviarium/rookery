@@ -125,8 +125,22 @@ export function world(): World {
         source: "s-1",
         commit: "",
         state: "active",
-        features: [],
-        provisioners: ["incus"],
+        permissions: ["machines:apply"],
+        definition: {
+          features: [
+            {
+              id: "server",
+              label: "Incus server",
+              hostTypes: ["node"],
+              requires: [],
+              packages: [],
+              offers: [{ type: "vm", label: "Incus VM" }],
+            },
+          ],
+          collections: [],
+          webhooks: [],
+          migrates: false,
+        },
         facets: ["incus"],
         installedAt: t0,
         updatedAt: t0,
@@ -435,6 +449,17 @@ export class FakeRpc implements Rpc {
     this.on("rookery.plugins", "Sources.check", () => ({ id: "j-check", kind: "plugins.check" }))
     this.on("rookery.plugins", "Sources.accept", () => ({ id: "j-accept", kind: "plugins.update" }))
     this.on("rookery.plugins", "Plugins.list", () => w.plugins)
+    this.on("rookery.plugins", "Plugins.review", (r: { plugins: string[] }) =>
+      r.plugins.map((id) => ({
+        plugin: id,
+        label: id,
+        version: "1.0.0",
+        permissions: ["machines:apply"],
+        requires: { rookery: "^1.0.0" },
+        definition: { features: [], collections: [], webhooks: [], migrates: false },
+        digest: new Uint8Array(32),
+      })),
+    )
     this.on("rookery.plugins", "Plugins.install", () => ({ id: "j-install", kind: "plugins.install" }))
     this.on("rookery.plugins", "Plugins.uninstall", () => ({ id: "j-uninstall", kind: "plugins.uninstall" }))
     this.on("rookery.plugins", "Plugins.setEnabled", (r: { plugin: string; enabled: boolean }) => {

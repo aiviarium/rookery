@@ -14,6 +14,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -41,8 +42,12 @@ type Deps struct {
 	// Web publishes the web modules Rookery's facets ship (the console's),
 	// or is nil on a server that serves none.
 	Web WebModules
-	// Runtime runs plugins' host and client halves; nil when it is off.
+	// Runtime evaluates plugins and runs their halves; nil when it is
+	// off.
 	Runtime PluginRuntime
+	// PluginRecords are the installed plugins' records; nil: none can be
+	// installed.
+	PluginRecords PluginRecords
 	// Webhooks are the plugins' webhooks; nil without the platform's
 	// parts.
 	Webhooks Webhooks
@@ -140,17 +145,59 @@ func (d Deps) HostLevel(ctx context.Context, id [16]byte, c api.Actor) api.Level
 	return max(l, api.LevelView)
 }
 
-// PluginRuntime runs plugins' host and client halves: the extension host
-// and its plugin manager. It is nil when the runtime is off (no Bun).
+// PluginRecords keep the one record Rookery holds of each installed
+// plugin (platform/plugins.Store): where it came from, and the manifest
+// and definition it was accepted with. A built-in plugin has a record
+// only while it is turned off.
+type PluginRecords interface {
+	List(ctx context.Context) ([]PluginRecord, error)
+	// Get finds a record; api.ErrNotFound when there is none.
+	Get(ctx context.Context, id string) (PluginRecord, error)
+	Put(ctx context.Context, r PluginRecord) error
+	Delete(ctx context.Context, id string) error
+}
+
+// PluginRecord is an installed plugin's record.
+type PluginRecord struct {
+	ID string
+	// Source is the source's id in hex, and Commit its commit.
+	Source, Commit, Version string
+	// Manifest is plugin.json and Definition the encoded definition.
+	Manifest, Definition []byte
+	// Dir is the folder its halves run from, or "".
+	Dir         string
+	Enabled     bool
+	Problem     string
+	InstalledAt time.Time
+	UpdatedAt   time.Time
+}
+
+// PluginRuntime evaluates plugins in the sandbox and runs their server
+// and client halves: the extension host and its plugin manager. It is
+// nil when the runtime is off (no Bun).
 type PluginRuntime interface {
-	// Install installs or updates the plugin in dir, from a source at a
-	// commit, and starts it.
-	Install(ctx context.Context, dir, source, commit string) error
+	// Evaluate reads the plugin in dir: its manifest, and its definition
+	// as the sandbox evaluates it.
+	Evaluate(ctx context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error)
+	// Migrate calls the migrate of the plugin in dir on a feature's
+	// config, written for version from.
+	Migrate(ctx context.Context, dir string, m *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error)
+	// Install installs or updates a plugin as it was reviewed, writes
+	// its record and starts it.
+	Install(ctx context.Context, in PluginInstall) error
 	Uninstall(ctx context.Context, id string) error
 	SetEnabled(ctx context.Context, id string, on bool) error
 	// State is a plugin's state in the runtime; ok is false for one it
 	// does not hold.
 	State(ctx context.Context, id string) (st RuntimePlugin, ok bool, err error)
+}
+
+// PluginInstall is a plugin to install as reviewed: its folder, its
+// source (in hex) and commit, its manifest and its definition.
+type PluginInstall struct {
+	Dir, Source, Commit string
+	Manifest            *plugindef.Manifest
+	Definition          *plugindef.Definition
 }
 
 // RuntimePlugin is a plugin as the runtime runs it.

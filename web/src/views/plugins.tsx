@@ -4,8 +4,8 @@
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
 import { Badge, Button, Callout, Dialog, Empty, Form, Props, Table } from "@aiviarium/sparrow-client/ui"
-import { createSignal, Show } from "solid-js"
-import type { JobRef, PluginInfo, PluginSource, Setting, Webhook } from "../api"
+import { createSignal, For, Show } from "solid-js"
+import type { JobRef, PluginDefinition, PluginInfo, PluginReview, PluginSource, Setting, Webhook } from "../api"
 import { ago, argumentFields, when } from "../format"
 import { load } from "../load"
 import { fromValue, show, toValue } from "../value"
@@ -13,6 +13,54 @@ import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./c
 
 const stateTone = (s: PluginInfo["state"]) =>
   s === "active" ? "ok" : s === "failed" ? "danger" : s === "installing" ? "info" : "neutral"
+
+/** What a definition provides: its features and the provisioner types they offer, as plugin/name. */
+const provides = (id: string, d: PluginDefinition) => [
+  ...d.features.map((f) => `${id}/${f.id}`),
+  ...d.features.flatMap((f) => f.offers.map((o) => `${id}/${o.type}`)),
+]
+
+/** A plugin's review: its manifest's identity and permissions with what its definition contributes. */
+function Review(p: { r: PluginReview }) {
+  const r = p.r
+  const d = r.definition
+  return (
+    <div class="sp-stack">
+      <strong>
+        {r.label} {r.version}
+        {r.installed ? ` (installed: ${r.installed})` : ""}
+      </strong>
+      <Show when={r.description}>
+        <p>{r.description}</p>
+      </Show>
+      <Show when={r.refused}>{(why) => <Callout tone="danger">{why()}</Callout>}</Show>
+      <Props
+        items={[
+          { label: "Permissions", value: r.permissions.join(", ") || "none" },
+          {
+            label: "Requires",
+            value:
+              Object.entries(r.requires)
+                .map(([k, v]) => `${k} ${v}`)
+                .join(", ") || "nothing",
+          },
+          { label: "License", value: r.license ?? "not given" },
+          {
+            label: "Features",
+            value:
+              d.features.map((f) => `${r.plugin}/${f.id} (${f.label}, for ${f.hostTypes.join(" and ")})`).join("; ") || "none",
+          },
+          {
+            label: "Provisioners",
+            value: d.features.flatMap((f) => f.offers.map((o) => `${r.plugin}/${o.type}`)).join(", ") || "none",
+          },
+          { label: "Collections", value: d.collections.map((c) => `${c.name} (${c.scope})`).join(", ") || "none" },
+          { label: "Webhooks", value: d.webhooks.map((w) => w.name).join(", ") || "none" },
+        ]}
+      />
+    </div>
+  )
+}
 
 export function pluginsPlace(ctx: Ctx) {
   const k = kinds(ctx.ns)
@@ -23,6 +71,8 @@ export function pluginsPlace(ctx: Ctx) {
     const act = useAction(ctx)
     const [adding, setAdding] = createSignal(false)
     const [installing, setInstalling] = createSignal<PluginSource>()
+    // The reviews shown before an install, or before accepting a newer commit.
+    const [reviewing, setReviewing] = createSignal<{ source: PluginSource; commit?: string; reviews: PluginReview[] }>()
     const started = (what: string, j: JobRef) =>
       ctx.ui.toast({
         title: what,
@@ -50,7 +100,7 @@ export function pluginsPlace(ctx: Ctx) {
     const uninstall = async (p: PluginInfo) => {
       const ok = await ctx.ui.confirm({
         title: `Uninstall ${p.label}?`,
-        body: "Its facets and provisioners go away. What it made on hosts stays.",
+        body: "Its facets and provisioners go away. What it made on hosts stays. Rookery refuses while a profile lists one of its features.",
         confirm: "Uninstall",
         danger: true,
       })
@@ -116,9 +166,10 @@ export function pluginsPlace(ctx: Ctx) {
                     label: "Accept the newer commit",
                     disabled: !s.latest || s.latest === s.commit,
                     run: () =>
-                      void act.run("Accepting", async () => {
-                        started(`Updating to ${s.latest?.slice(0, 12)}`, await ctx.api.plugins.accept(s.id, s.latest ?? ""))
-                        await reload()
+                      void act.run("Reviewing", async () => {
+                        const from = (plugins.value() ?? []).filter((p) => p.source === s.id).map((p) => p.id)
+                        const reviews = from.length ? await ctx.api.plugins.review(s.id, from, s.latest) : []
+                        setReviewing({ source: s, commit: s.latest, reviews })
                       }),
                   },
                   { label: "Remove", danger: true, disabled: s.kind === "builtin", run: () => void removeSource(s) },
@@ -140,9 +191,9 @@ export function pluginsPlace(ctx: Ctx) {
                   { key: "version", title: "Version" },
                   { key: "state", title: "State", render: (p: PluginInfo) => <Badge tone={stateTone(p.state)}>{p.state}</Badge> },
                   {
-                    key: "provisioners",
+                    key: "provides",
                     title: "Provides",
-                    value: (p: PluginInfo) => [...p.provisioners, ...p.features].join(", "),
+                    value: (p: PluginInfo) => provides(p.id, p.definition).join(", "),
                   },
                   { key: "updatedAt", title: "Updated", value: (p: PluginInfo) => ago(p.updatedAt) },
                 ]}
@@ -222,14 +273,53 @@ export function pluginsPlace(ctx: Ctx) {
                   },
                 ]}
                 value={{ plugins: s().plugins }}
-                submit="Install"
+                submit="Review"
                 onSubmit={async (v) => {
                   const chosen = Array.isArray(v.plugins) ? (v.plugins as string[]) : [String(v.plugins)]
-                  started(`Installing ${chosen.join(", ")}`, await ctx.api.plugins.install(s().id, chosen))
+                  const reviews = await ctx.api.plugins.review(s().id, chosen)
                   setInstalling(undefined)
-                  await plugins.reload()
+                  setReviewing({ source: s(), reviews })
                 }}
               />
+            )}
+          </Show>
+        </Dialog>
+        <Dialog
+          open={!!reviewing()}
+          onClose={() => setReviewing(undefined)}
+          title={reviewing()?.commit ? "Accept the newer commit" : "Install plugins"}
+          description="What Rookery accepts: each plugin's permissions and what its definition contributes"
+        >
+          <Show when={reviewing()}>
+            {(rv) => (
+              <div class="sp-stack">
+                <For each={rv().reviews}>{(r) => <Review r={r} />}</For>
+                <Show when={!rv().reviews.length}>
+                  <div class="sp-muted">No plugin is installed from this source; the source moves on its own.</div>
+                </Show>
+                <Button
+                  variant="primary"
+                  busy={act.busy()}
+                  disabled={rv().reviews.some((r) => r.refused)}
+                  onClick={() =>
+                    void act.run(rv().commit ? "Accepting" : "Installing", async () => {
+                      const { source, commit, reviews } = rv()
+                      const accepted = reviews.map((r) => ({ plugin: r.plugin, digest: r.digest }))
+                      if (commit)
+                        started(`Updating to ${commit.slice(0, 12)}`, await ctx.api.plugins.accept(source.id, commit, accepted))
+                      else
+                        started(
+                          `Installing ${reviews.map((r) => r.plugin).join(", ")}`,
+                          await ctx.api.plugins.install(source.id, accepted),
+                        )
+                      setReviewing(undefined)
+                      await reload()
+                    })
+                  }
+                >
+                  {rv().commit ? "Accept" : "Install"}
+                </Button>
+              </div>
             )}
           </Show>
         </Dialog>
@@ -268,8 +358,16 @@ export function pluginView(ctx: Ctx) {
                       { label: "Id", value: x().id, mono: true },
                       { label: "Version", value: x().version },
                       { label: "Commit", value: x().commit.slice(0, 12), mono: true },
+                      { label: "Permissions", value: x().permissions.join(", ") || "none" },
+                      { label: "Provides", value: provides(x().id, x().definition).join(", ") || "nothing" },
+                      {
+                        label: "Collections",
+                        value:
+                          x()
+                            .definition.collections.map((c) => c.name)
+                            .join(", ") || "none",
+                      },
                       { label: "Facets", value: x().facets.join(", ") || "none" },
-                      { label: "Provisioners", value: x().provisioners.join(", ") || "none" },
                       { label: "Installed", value: when(x().installedAt) },
                     ]}
                   />

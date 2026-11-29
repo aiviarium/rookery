@@ -2,15 +2,16 @@ package pluginsfacet_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -19,10 +20,13 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
+	"github.com/aiviarium/rookery/rookery/profiles"
+	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 func TestImplementsPluginsInterface(t *testing.T) {
@@ -33,68 +37,13 @@ func TestImplementsPluginsInterface(t *testing.T) {
 	conform.AssertImplements(t, f, interfaces.Plugins)
 }
 
-// runtime is a plugin runtime that holds what it was given.
-type runtime struct {
-	mu      sync.Mutex
-	plugins map[string]*facet.RuntimePlugin
-	commits map[string]string
-	dirs    map[string]string
-}
-
-func newRuntime() *runtime {
-	return &runtime{plugins: map[string]*facet.RuntimePlugin{}, commits: map[string]string{}, dirs: map[string]string{}}
-}
-
-func (r *runtime) Install(_ context.Context, dir, _ string, commit string) error {
-	if _, err := os.Stat(filepath.Join(dir, "plugin.json")); err != nil {
-		return err
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
-	if err != nil {
-		return err
-	}
-	id := filepath.Base(dir)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.plugins[id] == nil {
-		r.plugins[id] = &facet.RuntimePlugin{Enabled: true}
-	}
-	r.plugins[id].Active = r.plugins[id].Enabled
-	r.plugins[id].Facets = []string{"rookery.p." + id + ".notes"}
-	r.commits[id], r.dirs[id] = commit, string(b)
-	return nil
-}
-
-func (r *runtime) Uninstall(_ context.Context, id string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.plugins, id)
-	return nil
-}
-
-func (r *runtime) SetEnabled(_ context.Context, id string, on bool) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.plugins[id].Enabled, r.plugins[id].Active = on, on
-	return nil
-}
-
-func (r *runtime) State(_ context.Context, id string) (facet.RuntimePlugin, bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	p, ok := r.plugins[id]
-	if !ok {
-		return facet.RuntimePlugin{}, false, nil
-	}
-	return *p, true, nil
-}
-
 type world struct {
-	e   *testenv.Env
-	p   api.Platform
-	ada *node.Node
-	t   *sval.Types
-	rt  *runtime
+	e    *testenv.Env
+	p    api.Platform
+	ada  *node.Node
+	t    *sval.Types
+	rt   *platformfake.PluginRuntime
+	recs facet.PluginRecords
 }
 
 func newWorld(t *testing.T) *world {
@@ -102,11 +51,12 @@ func newWorld(t *testing.T) *world {
 	t.Parallel()
 	e := testenv.New(t)
 	o := e.ServeOptions()
-	rt := newRuntime()
-	o.PluginRuntime, o.StateDir = rt, t.TempDir()
+	recs := platformfake.NewPluginRecords()
+	rt := platformfake.NewPluginRuntime(recs)
+	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
 	e.Serve(o, true)
 	ada := e.Client(testenv.AdminToken)
-	return &world{e: e, p: o.Platform, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt}
+	return &world{e: e, p: o.Platform, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt, recs: o.PluginRecords}
 }
 
 func (w *world) call(t *testing.T, method string, in any) (any, error) {
@@ -176,18 +126,21 @@ func (w *world) source(t *testing.T, id [16]byte) map[string]any {
 	return nil
 }
 
-const notesV1 = `{"id":"notes","version":"1.0.0","name":"Notes","host":"host.ts",
-  "contributes":{"rookery.host.views":[{"id":"board","title":"Board"}]}}`
+const (
+	notesV1 = `{"id":"notes","version":"1.0.0","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["data"]}`
+	notesV2 = `{"id":"notes","version":"1.1.0","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["data"]}`
+	shelfV1 = `{"id":"shelf","version":"1.0.0","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
+	shelfV2 = `{"id":"shelf","version":"2.0.0","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
+)
 
-const shelfManifest = `{"id":"shelf","version":"1.0.0","name":"Shelf",
-  "contributes":{"hostFeatures":[{"id":"books","label":"Books","types":["node"],"tasks":"tasks/books.yml"}]}}`
-
-func writePlugins(t *testing.T, dir, notes string) {
+func writePlugins(t *testing.T, dir, notes, shelf string) {
 	t.Helper()
 	for name, data := range map[string]string{
 		"notes/plugin.json":          notes,
+		"notes/plugin.ts":            "// evaluated by the test's runtime\n",
 		"notes/host.ts":              "export default {}\n",
-		"more/shelf/plugin.json":     shelfManifest,
+		"more/shelf/plugin.json":     shelf,
+		"more/shelf/plugin.ts":       "// evaluated by the test's runtime\n",
 		"more/shelf/tasks/books.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
 	} {
 		p := filepath.Join(dir, name)
@@ -200,22 +153,86 @@ func writePlugins(t *testing.T, dir, notes string) {
 	}
 }
 
+// books is shelf's feature at a version: shelves is a number at 1.0.0
+// and text at 2.0.0.
+func books(version string, shelves schema.TypeRef, def any) *plugindef.Definition {
+	return &plugindef.Definition{Features: []plugindef.Feature{{ID: "books", Label: "Books", HostTypes: []string{"node"}, Tasks: "tasks/books.yml",
+		Facet: plugindef.FeatureFacet("shelf.books", version, plugindef.ConfigField("shelves", shelves, "Shelves", def))}}}
+}
+
+func (w *world) define() {
+	w.rt.Define("notes", "1.0.0", &plugindef.Definition{})
+	w.rt.Define("notes", "1.1.0", &plugindef.Definition{})
+	w.rt.Define("shelf", "1.0.0", books("1.0.0", schema.Named(schema.TypeInt), int64(1)))
+	w.rt.Define("shelf", "2.0.0", books("2.0.0", schema.Named(schema.TypeString), "one"))
+}
+
+// review reviews plugins of a source at a commit ("" for its own) and
+// answers their reviews by id.
+func (w *world) review(t *testing.T, src [16]byte, commit string, ids ...string) map[string]map[string]any {
+	t.Helper()
+	in := map[string]any{"source": value.UUID(src), "plugins": anyList(ids)}
+	if commit != "" {
+		in["commit"] = commit
+	}
+	out := map[string]map[string]any{}
+	for _, v := range w.must(t, "Plugins.review", w.t.MustStruct("ReviewPlugins", in)).([]any) {
+		f, err := w.t.Fields("PluginReview", v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[sval.String(f, "plugin")] = f
+	}
+	return out
+}
+
+// accepted are the reviews as AcceptedPlugin values.
+func (w *world) accepted(rs map[string]map[string]any) []any {
+	var out []any
+	for id, r := range rs {
+		out = append(out, w.t.MustStruct("AcceptedPlugin", map[string]any{"plugin": id, "digest": r["digest"]}))
+	}
+	return out
+}
+
+func anyList(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
+}
+
+// jobFails waits for a job and checks it failed for reason.
+func (w *world) jobFails(t *testing.T, ref any, reason string) {
+	t.Helper()
+	j := w.job(t, ref)
+	if j.State != api.JobFailed || j.Failure == nil || j.Failure.Reason != reason {
+		t.Fatalf("the job %s: %s %+v, not failed for %s", j.Kind, j.State, j.Failure, reason)
+	}
+}
+
 func TestSourcesAndPlugins(t *testing.T) {
 	w := newWorld(t)
+	w.define()
 	ctx := w.e.Ctx
 
-	// The built-in plugins are there from the start.
+	// The built-in plugins are there from the start, with their stored
+	// definitions.
 	ps := w.plugins(t)
-	if ps["docker"] == nil || w.t.EnumName(ps["docker"]["state"]) != "active" || len(sval.List(ps["docker"], "features")) == 0 {
+	if ps["docker"] == nil || w.t.EnumName(ps["docker"]["state"]) != "active" || len(sval.List(ps["docker"], "permissions")) == 0 {
 		t.Fatalf("the built-in plugins: %v", ps["docker"])
 	}
-	if b := w.source(t, pluginsfacet.BuiltinSource); w.t.EnumName(b["kind"]) != "builtin" || len(sval.List(b, "plugins")) == 0 {
+	if def, _ := w.t.Fields("PluginDefinition", ps["docker"]["definition"]); len(sval.List(def, "features")) != 1 {
+		t.Fatalf("docker's definition: %v", def)
+	}
+	if b := w.source(t, pluginsfacet.BuiltinSource); w.t.EnumName(b["kind"]) != "builtin" || len(sval.List(b, "plugins")) != 7 {
 		t.Fatalf("the built-in source: %v", b)
 	}
 
 	// A folder: read as a job, pinned to the hash of its files.
 	dir := t.TempDir()
-	writePlugins(t, dir, notesV1)
+	writePlugins(t, dir, notesV1, shelfV1)
 	if _, err := w.call(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{"kind": w.t.Enum("SourceKind.folder"), "location": "plugins"})); session.Code(err) != status.InvalidArgument {
 		t.Fatalf("a relative folder: %v", err)
 	}
@@ -232,12 +249,26 @@ func TestSourcesAndPlugins(t *testing.T) {
 		t.Fatalf("the folder's source: %v", src)
 	}
 
-	// Installing: shelf has host features only, notes a host half.
-	if _, err := w.call(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID), "plugins": []any{"nope"}})); session.Code(err) != status.NotFound {
+	// Review shows the manifest and the definition together; install
+	// takes what was reviewed, by its digest.
+	rs := w.review(t, srcID, "", "shelf", "notes")
+	if r := rs["shelf"]; sval.String(r, "version") != "1.0.0" || len(sval.List(r, "permissions")) != 1 || len(r["digest"].([]byte)) != 32 || r["installed"] != nil {
+		t.Fatalf("shelf's review: %v", r)
+	}
+	if _, err := w.call(t, "Plugins.review", w.t.MustStruct("ReviewPlugins", map[string]any{"source": value.UUID(srcID), "plugins": []any{"nope"}})); session.Code(err) != status.NotFound {
+		t.Fatalf("reviewing a plugin the source does not hold: %v", err)
+	}
+	install := func(rs map[string]map[string]any) any {
+		return w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID), "plugins": w.accepted(rs)}))
+	}
+	bad := map[string]map[string]any{"shelf": {"digest": make([]byte, 32)}}
+	w.jobFails(t, install(bad), "plugins.changed")
+	if _, err := w.call(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID),
+		"plugins": []any{w.t.MustStruct("AcceptedPlugin", map[string]any{"plugin": "nope", "digest": []byte{1}})}})); session.Code(err) != status.NotFound {
 		t.Fatalf("a plugin the source does not hold: %v", err)
 	}
-	w.succeeds(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID), "plugins": []any{"shelf", "notes"}})))
-	if _, err := w.call(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID), "plugins": []any{"shelf"}})); session.Code(err) != status.AlreadyExists {
+	w.succeeds(t, install(rs))
+	if _, err := w.call(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{"shelf": rs["shelf"]})})); session.Code(err) != status.AlreadyExists {
 		t.Fatalf("installing again: %v", err)
 	}
 	ps = w.plugins(t)
@@ -247,46 +278,95 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if n := ps["notes"]; n == nil || w.t.EnumName(n["state"]) != "active" || len(sval.List(n, "facets")) != 1 {
 		t.Fatalf("notes: %v", n)
 	}
-	if w.rt.commits["notes"] != c1 {
-		t.Fatalf("the runtime installed notes at %q", w.rt.commits["notes"])
+	if w.rt.Commit("notes") != c1 {
+		t.Fatalf("the runtime installed notes at %q", w.rt.Commit("notes"))
 	}
-	avail, err := pluginsfacet.Available(w.p)(ctx)
+	if recs, _ := w.recs.List(ctx); len(recs) != 2 {
+		t.Fatalf("records: %v", recs)
+	}
+	avail, err := pluginsfacet.Available(w.p, w.recs)(ctx)
 	if err != nil || avail["shelf"] == nil || avail["docker"] == nil {
 		t.Fatalf("the plugins profiles can use: %v", err)
 	}
-	cs := w.must(t, "Plugins.contributions", w.t.MustStruct("ContributionQuery", map[string]any{"point": "rookery.host.views"})).([]any)
-	if len(cs) != 1 {
-		t.Fatalf("contributions: %v", cs)
+	if f, ok := provision.NewCatalogue(avail).Feature("shelf/books"); !ok || f.Arguments[0].Name != "shelves" || f.Arguments[0].Default != int64(1) {
+		t.Fatalf("shelf/books: %+v", f)
 	}
 
-	// A change to the folder is seen by check, and taken only on accept.
-	writePlugins(t, dir, `{"id":"notes","version":"1.1.0","name":"Notes","host":"host.ts"}`)
+	// A node lists shelf/books.
+	h, err := w.p.Hosts().Create(ctx, api.Host{Name: "n1", Type: api.HostType("node")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof := profiles.Store{P: w.p}
+	use := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "shelf/books", Arguments: map[string]any{"shelves": int64(2)}}}}
+	if _, err := prof.Put(ctx, h, 0, use, "user:ada"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A change to the folder is seen by check, and taken only on accept,
+	// of plugins reviewed at the new commit.
+	writePlugins(t, dir, notesV2, shelfV2)
 	w.succeeds(t, w.must(t, "Sources.check", w.t.MustStruct("CheckUpdates", map[string]any{"source": value.UUID(srcID)})))
 	src = w.source(t, srcID)
 	c2 := sval.String(src, "latest")
 	if sval.String(src, "commit") != c1 || c2 == "" || c2 == c1 {
 		t.Fatalf("after check: %v", src)
 	}
-	if _, err := w.call(t, "Sources.accept", w.t.MustStruct("AcceptUpdate", map[string]any{"source": value.UUID(srcID), "commit": "sha256:0"})); session.Code(err) != status.FailedPrecondition {
+	accept := func(rs map[string]map[string]any) any {
+		return w.must(t, "Sources.accept", w.t.MustStruct("AcceptUpdate", map[string]any{"source": value.UUID(srcID), "commit": c2, "plugins": w.accepted(rs)}))
+	}
+	if _, err := w.call(t, "Sources.accept", w.t.MustStruct("AcceptUpdate", map[string]any{"source": value.UUID(srcID), "commit": "sha256:0", "plugins": []any{}})); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("accepting a commit check did not find: %v", err)
 	}
-	w.succeeds(t, w.must(t, "Sources.accept", w.t.MustStruct("AcceptUpdate", map[string]any{"source": value.UUID(srcID), "commit": c2})))
+	// shelf 2.0.0 takes text, n1 gives a number, and it brings no migrate.
+	rs = w.review(t, srcID, c2, "shelf", "notes")
+	if sval.String(rs["shelf"], "installed") != "1.0.0" || !strings.Contains(sval.String(rs["shelf"], "refused"), "n1: shelves is text") {
+		t.Fatalf("shelf 2.0.0's review: %v", rs["shelf"])
+	}
+	w.jobFails(t, accept(rs), "plugins.incompatible")
+	w.jobFails(t, accept(map[string]map[string]any{"shelf": rs["shelf"]}), "plugins.not_reviewed")
+	// With a migrate, n1's value is carried over.
+	migrated := books("2.0.0", schema.Named(schema.TypeString), "one")
+	migrated.Migrates = true
+	w.rt.Define("shelf", "2.0.0", migrated)
+	w.rt.Migrates = func(feature, from string, c map[string]any) map[string]any {
+		return map[string]any{"shelves": fmt.Sprintf("%v from %s/%s", c["shelves"], feature, from)}
+	}
+	rs = w.review(t, srcID, c2, "shelf", "notes")
+	if r := rs["shelf"]["refused"]; r != nil {
+		t.Fatalf("shelf 2.0.0 with migrate is refused: %v", r)
+	}
+	w.succeeds(t, accept(rs))
 	ps = w.plugins(t)
-	if sval.String(ps["notes"], "version") != "1.1.0" || sval.String(ps["notes"], "commit") != c2 || w.rt.commits["notes"] != c2 {
-		t.Fatalf("notes after accept: %v", ps["notes"])
+	if sval.String(ps["notes"], "version") != "1.1.0" || sval.String(ps["notes"], "commit") != c2 || w.rt.Commit("notes") != c2 || sval.String(ps["shelf"], "version") != "2.0.0" {
+		t.Fatalf("after accept: %v %v", ps["notes"], ps["shelf"])
+	}
+	cur, _ := prof.Current(ctx, h)
+	if cur.Revision != 2 || cur.Profile.Features[0].Arguments["shelves"] != "2 from books/1.0.0" || cur.By != "plugin:shelf" {
+		t.Fatalf("n1's profile after accept: %+v", cur)
 	}
 
-	// Off and on.
+	// Off and on, and a built-in one too.
 	off := w.must(t, "Plugins.setEnabled", w.t.MustStruct("SetEnabled", map[string]any{"plugin": "notes", "enabled": false}))
 	if f, _ := w.t.Fields("PluginInfo", off); w.t.EnumName(f["state"]) != "disabled" {
 		t.Fatalf("notes turned off: %v", f)
 	}
-	w.must(t, "Plugins.setEnabled", w.t.MustStruct("SetEnabled", map[string]any{"plugin": "shelf", "enabled": false}))
-	if avail, _ := pluginsfacet.Available(w.p)(ctx); avail["shelf"] != nil {
+	w.must(t, "Plugins.setEnabled", w.t.MustStruct("SetEnabled", map[string]any{"plugin": "docker", "enabled": false}))
+	if avail, _ := pluginsfacet.Available(w.p, w.recs)(ctx); avail["docker"] != nil {
 		t.Fatal("a plugin turned off is still available to profiles")
 	}
+	w.must(t, "Plugins.setEnabled", w.t.MustStruct("SetEnabled", map[string]any{"plugin": "docker", "enabled": true}))
+	if _, err := w.recs.Get(ctx, "docker"); err == nil {
+		t.Fatal("docker, on again, still has a record")
+	}
 
-	// A source in use stays; once its plugins are gone, it goes.
+	// A plugin a profile uses stays; so does a source in use.
+	if _, err := w.call(t, "Plugins.uninstall", "shelf"); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("uninstalling a plugin in use: %v", err)
+	}
+	if _, err := prof.Put(ctx, h, 2, provision.Profile{Type: "node"}, "user:ada"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := w.call(t, "Sources.remove", value.UUID(srcID)); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("removing a source in use: %v", err)
 	}
@@ -337,7 +417,8 @@ func TestAGitSource(t *testing.T) {
 	}
 	w := newWorld(t)
 	repo := t.TempDir()
-	writePlugins(t, repo, notesV1)
+	w.define()
+	writePlugins(t, repo, notesV1, shelfV1)
 	git := func(args ...string) {
 		t.Helper()
 		cmd := execGit(repo, args...)
@@ -356,7 +437,8 @@ func TestAGitSource(t *testing.T) {
 	if len(sval.String(src, "commit")) != 40 || len(sval.List(src, "plugins")) != 2 {
 		t.Fatalf("the repository's source: %v", src)
 	}
-	w.succeeds(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID), "plugins": []any{"shelf"}})))
+	rs := w.review(t, srcID, "", "shelf")
+	w.succeeds(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID), "plugins": w.accepted(rs)})))
 	if ps := w.plugins(t); sval.String(ps["shelf"], "commit") != sval.String(src, "commit") {
 		t.Fatalf("shelf: %v", ps["shelf"])
 	}

@@ -21,7 +21,7 @@ rookery plugin source list
 rookery plugin source add git https://github.com/example/rookery-plugins --ref main
 rookery plugin source add folder /srv/rookery-plugins
 rookery plugin source check                   # look for newer commits; installs nothing
-rookery plugin source accept SOURCE COMMIT    # move to it and update its plugins
+rookery plugin source accept SOURCE COMMIT    # review it, move to it and update its plugins
 rookery plugin source remove SOURCE
 ```
 
@@ -33,15 +33,20 @@ A folder source is read by `rookery serve`, which runs as the `rookery` account 
 
 ```bash
 rookery plugin list
+rookery plugin review SOURCE my-plugin         # what installing it would accept
 rookery plugin install SOURCE my-plugin other-plugin
 rookery plugin disable my-plugin
 rookery plugin enable my-plugin
 rookery plugin uninstall my-plugin
 ```
 
-Installing runs as a job. A plugin with only host features needs no more than its record: its features show up in `rookery profile features`, and an apply copies it into the bundle. A plugin with a host half, a client half or data is also extracted on the server and loaded into the plugin runtime.
+Installing starts with a review. Rookery evaluates each plugin's definition, its `plugin.ts`, in a sandbox and shows it with the manifest: the permissions the plugin asks for, the plugins and the version of Rookery it requires, and the features, collections and webhooks it brings. `plugin install` prints the review and asks before it goes on; `--yes` skips the question. It then installs, as a job, exactly what the review showed: a plugin that evaluates to anything else is refused.
 
-With several Rookery servers, a plugin's halves run only on the one that installed it. Uninstalling doesn't yet remove the grants the plugin had.
+Rookery keeps one record of each installed plugin, with the definition it was accepted with. Its features show up in `rookery profile features`, and an apply copies its folder into the bundle. A plugin with a server half, a client half or data also runs in the plugin runtime on the server. Evaluating a definition needs Bun on the server, so installing does too.
+
+Accepting a newer commit reviews the installed plugins again. When a profile's values of a feature no longer fit the new version's config, Rookery refuses the upgrade unless the plugin brings a `migrate`, which carries the values over. A plugin can't be uninstalled while a profile lists one of its features. Uninstalling removes the grants the plugin had.
+
+With several Rookery servers, a plugin's halves run only on the one that installed it.
 
 ## The built-in plugins
 
