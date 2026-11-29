@@ -63,11 +63,7 @@ func TypeOf(facetName string) string {
 	}
 	plugin, typ, ok := strings.Cut(rest, ".")
 	if !ok {
-		// rookeryd names its facets <plugin>-<type> until it publishes
-		// them with dots.
-		if plugin, typ, ok = strings.Cut(rest, "-"); !ok {
-			return ""
-		}
+		return ""
 	}
 	return plugin + "/" + typ
 }

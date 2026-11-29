@@ -62,9 +62,9 @@ func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
 	// Fake engines, so a node's features find theirs working.
 	in, dk := fakeincus.New(filepath.Join(dir, "incus")), fakedocker.New(filepath.Join(dir, "docker"))
 	ic, iv, dp := incus.NewContainers(), incus.NewVMs(), docker.New()
-	ic.Connect = func(machine.Config) (incus.Engine, error) { return in, nil }
+	ic.Connect = func() (incus.Engine, error) { return in, nil }
 	iv.Connect = ic.Connect
-	dp.Connect = func(machine.Config) (docker.Engine, error) { return dk, nil }
+	dp.Connect = func() (docker.Engine, error) { return dk, nil }
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: w.e.Log, Identity: id, Credential: link.Credential, Dial: w.e.Dial, Ansible: w.fake,
 		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, incus.TypeVM: iv, docker.Type: dp}})
 	if err != nil {

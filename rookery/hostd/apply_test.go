@@ -105,9 +105,9 @@ func engines(t *testing.T) map[string]machine.Provisioner {
 	dir := t.TempDir()
 	in, dk := fakeincus.New(filepath.Join(dir, "incus")), fakedocker.New(filepath.Join(dir, "docker"))
 	ic := incus.NewContainers()
-	ic.Connect = func(machine.Config) (incus.Engine, error) { return in, nil }
+	ic.Connect = func() (incus.Engine, error) { return in, nil }
 	dp := docker.New()
-	dp.Connect = func(machine.Config) (docker.Engine, error) { return dk, nil }
+	dp.Connect = func() (docker.Engine, error) { return dk, nil }
 	return map[string]machine.Provisioner{incus.TypeContainer: ic, docker.Type: dp}
 }
 

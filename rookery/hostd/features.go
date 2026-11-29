@@ -218,7 +218,7 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 				continue
 			}
 			cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			h := p.Check(cctx, machine.Config{})
+			h := p.Check(cctx)
 			cancel()
 			// An engine that answers is offered, even degraded or set up
 			// for less than the type needs here: a provisioner registered
