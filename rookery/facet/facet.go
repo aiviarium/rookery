@@ -7,6 +7,7 @@ package facet
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // Deps is what a facet may use. New fields are added as facets need them;
@@ -33,6 +35,40 @@ type Deps struct {
 	// Mesh is the mesh's certificate authority, or nil before it is
 	// loaded (or on a server without a mesh).
 	Mesh func() *authority.Authority
+	// Hub is node rookery at the hub while this server leads, for calls
+	// to hosts' facets; nil otherwise.
+	Hub func() *node.Node
+	// Plugins are the plugins profiles can use, by id: the built-in ones
+	// and those installed from sources. Nil: the built-in ones.
+	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
+}
+
+// AvailablePlugins are the plugins profiles can use.
+func (d Deps) AvailablePlugins(ctx context.Context) (map[string]*provision.Plugin, error) {
+	if d.Plugins != nil {
+		return d.Plugins(ctx)
+	}
+	return provision.Builtin()
+}
+
+// Catalogue is what profiles can hold now.
+func (d Deps) Catalogue(ctx context.Context) (provision.Catalogue, map[string]*provision.Plugin, error) {
+	p, err := d.AvailablePlugins(ctx)
+	if err != nil {
+		return provision.Catalogue{}, nil, err
+	}
+	return provision.NewCatalogue(p), p, nil
+}
+
+// HubNode is node rookery at the hub, or an unavailable error while this
+// server does not lead.
+func (d Deps) HubNode() (*node.Node, error) {
+	if d.Hub != nil {
+		if n := d.Hub(); n != nil {
+			return n, nil
+		}
+	}
+	return nil, api.Fail(14, "rookery.not_leading", "this server does not hold the hub link; try again")
 }
 
 // NodeStates reports nodes' states at the hub.
@@ -63,6 +99,16 @@ type Module struct {
 	// Build makes the facet. It is called once per published node (the
 	// hub link and the local socket), so it must not start anything.
 	Build func(d Deps) (*node.Facet, error)
+	// Jobs are the job kinds the facet's work runs as, registered once
+	// per server; nil: none.
+	Jobs func(d Deps) []Job
+}
+
+// Job is a job kind and its handler.
+type Job struct {
+	Kind    string
+	Handler api.JobHandler
+	Options api.HandlerOptions
 }
 
 var (
@@ -92,6 +138,17 @@ func Modules() []Module {
 	return out
 }
 
+// Jobs are the job kinds of every registered facet.
+func Jobs(d Deps) []Job {
+	var out []Job
+	for _, m := range Modules() {
+		if m.Jobs != nil {
+			out = append(out, m.Jobs(d)...)
+		}
+	}
+	return out
+}
+
 // Build builds every registered facet.
 func Build(d Deps) ([]*node.Facet, error) {
 	var out []*node.Facet
@@ -106,4 +163,27 @@ func Build(d Deps) ([]*node.Facet, error) {
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// HostResource is a host's resource for grants: host://<32 hex digits>.
+func HostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id[:]) }
+
+// HostLevel is a caller's level on a host: manage on the local socket and
+// for administrators and ops (whose groups the hub forwards), else the
+// grants on host://<hex>, and at least view for whoever reaches the
+// facet that asks.
+func (d Deps) HostLevel(ctx context.Context, id [16]byte, c Caller) api.Level {
+	if c.Local {
+		return api.LevelManage
+	}
+	for _, g := range c.Groups {
+		if g == "group:admin" || g == "group:ops" {
+			return api.LevelManage
+		}
+	}
+	l, err := d.Platform.Access().Level(ctx, c.Principal, HostResource(id))
+	if err != nil || l < api.LevelView {
+		return api.LevelView
+	}
+	return l
 }

@@ -1,7 +1,8 @@
 // Package hosts is the facet rookery.hosts (interface rookery.hosts@1):
 // the hosts Rookery keeps, from the store, with each host's state as the
-// hub reports its node. It serves list, get, getByName and invite; the
-// rest of the interface answers unimplemented until its phase.
+// hub reports its node. It serves list, get, getByName, invite, and
+// apply and rollout, which run as jobs (apply.go); the rest of the
+// interface answers unimplemented until its phase.
 package hosts
 
 import (
@@ -22,12 +23,14 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/profiles"
+	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // Name is the facet's name.
 const Name = "rookery.hosts"
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build}) }
+func init() { facet.Register(facet.Module{Name: Name, Build: Build, Jobs: Jobs}) }
 
 // NodeID is the hub node of a host: host. and the 32 hex digits of its id.
 func NodeID(id [16]byte) string { return "host." + hex.EncodeToString(id[:]) }
@@ -45,6 +48,8 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Hosts.get":       session.HandlerFunc(h.get),
 		"Hosts.getByName": session.HandlerFunc(h.getByName),
 		"Hosts.invite":    session.HandlerFunc(h.invite),
+		"Actions.apply":   session.HandlerFunc(h.applyHost),
+		"Actions.rollout": session.HandlerFunc(h.rollout),
 	})
 }
 
@@ -140,28 +145,12 @@ func (h *hostsFacet) state(x api.Host) string {
 	return "pending"
 }
 
-// level is the caller's level on a host: manage on the local socket and
-// for administrators and ops (whose groups the hub forwards), else the
-// grants on host://<hex>, and at least view for whoever reaches the
-// facet.
 func (h *hostsFacet) level(ctx context.Context, x api.Host, c facet.Caller) api.Level {
-	if c.Local {
-		return api.LevelManage
-	}
-	for _, g := range c.Groups {
-		if g == "group:admin" || g == "group:ops" {
-			return api.LevelManage
-		}
-	}
-	l, err := h.d.Platform.Access().Level(ctx, c.Principal, Resource(x.ID))
-	if err != nil || l < api.LevelView {
-		return api.LevelView
-	}
-	return l
+	return h.d.HostLevel(ctx, x.ID, c)
 }
 
 // Resource is a host's resource for grants: host://<32 hex digits>.
-func Resource(id [16]byte) string { return "host://" + hex.EncodeToString(id[:]) }
+func Resource(id [16]byte) string { return facet.HostResource(id) }
 
 func (h *hostsFacet) info(ctx context.Context, x api.Host, c facet.Caller) value.Struct {
 	labels := map[string]any{}
@@ -169,15 +158,20 @@ func (h *hostsFacet) info(ctx context.Context, x api.Host, c facet.Caller) value
 		labels[k] = v
 	}
 	level := "Level." + h.level(ctx, x, c).String()
+	ps := profiles.Store{P: h.d.Platform}
+	typ, rev := string(x.Type), x.ProfileRevision
+	if rec, err := ps.Current(ctx, x); err == nil && rec.Revision > 0 {
+		typ, rev = rec.Profile.Type, rec.Revision
+	}
 	f := map[string]any{
 		"id":              value.UUID(x.ID),
 		"name":            x.Name,
 		"facet":           NodeID(x.ID),
-		"type":            h.t.Enum("HostType." + string(x.Type)),
+		"type":            h.t.Enum("HostType." + typ),
 		"state":           h.t.Enum("HostState." + h.state(x)),
 		"labels":          labels,
 		"behind":          false,
-		"profileRevision": x.ProfileRevision,
+		"profileRevision": rev,
 		"sessions":        uint64(0),
 		"createdAt":       x.CreatedAt,
 		"level":           h.t.Enum(level),
@@ -190,6 +184,9 @@ func (h *hostsFacet) info(ctx context.Context, x api.Host, c facet.Caller) value
 	}
 	if seen != nil {
 		f["lastSeenAt"] = *seen
+	}
+	if a, err := ps.Applied(ctx, x.ID); err == nil && a != nil {
+		f["applied"] = h.t.MustStruct("AppliedInfo", map[string]any{"revision": a.Revision, "at": a.At, "ok": a.OK, "job": value.UUID(a.Job)})
 	}
 	return h.t.MustStruct("HostInfo", f)
 }
@@ -248,6 +245,22 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if _, err := h.d.Platform.Hosts().GetByName(ctx, name); err == nil {
 		return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + name + " exists"}
 	}
+	var features []provision.FeatureUse
+	for _, v := range sval.List(r, "features") {
+		if f, _ := v.(string); f != "" {
+			features = append(features, provision.FeatureUse{Feature: f})
+		}
+	}
+	draft := provision.Profile{Type: string(typ), Features: features}
+	if len(features) > 0 {
+		cat, _, err := h.d.Catalogue(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if probs := provision.Check(draft, cat); len(probs) > 0 {
+			return nil, h.t.Invalid(probs[0].Path, probs[0].Message)
+		}
+	}
 	x, err := h.d.Platform.Hosts().Create(ctx, api.Host{Name: name, Type: typ, Labels: sval.StringMap(r["labels"])})
 	if errors.Is(err, api.ErrExists) {
 		return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + name + " exists"}
@@ -256,6 +269,12 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 		return nil, err
 	}
 	c := h.d.Caller(ctx, call)
+	if len(features) > 0 {
+		if _, err := (profiles.Store{P: h.d.Platform}).Put(ctx, x, 0, draft, c.Principal); err != nil {
+			_ = h.d.Platform.Hosts().Remove(ctx, x.ID)
+			return nil, err
+		}
+	}
 	id := x.ID
 	inv, err := mesh.NewInvite(ctx, authority.InviteRequest{Kind: "host", Label: name, Host: &id, Life: life, By: c.Principal})
 	if err != nil {

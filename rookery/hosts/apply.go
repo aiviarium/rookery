@@ -1,0 +1,431 @@
+package hosts
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/internal/bulk"
+	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/rookery/profiles"
+	"github.com/aiviarium/rookery/rookery/provision"
+)
+
+// Job kinds of applies.
+const (
+	// ApplyKind builds a host's bundle from its current profile, streams
+	// it to the host's rookeryd and follows the run. It runs once: an
+	// apply a stopped server left running fails as interrupted.
+	ApplyKind = "hosts.apply"
+	// RolloutKind applies many hosts, a batch at a time, each as an apply
+	// job of its own under it.
+	RolloutKind = "hosts.rollout"
+)
+
+// ApplyTimeout bounds one host's apply.
+const ApplyTimeout = time.Hour
+
+// Jobs are the facet's job kinds.
+func Jobs(d facet.Deps) []facet.Job {
+	a := &applier{d: d, s: profiles.Store{P: d.Platform}}
+	return []facet.Job{
+		{Kind: ApplyKind, Handler: api.JobHandlerFunc(a.apply), Options: api.HandlerOptions{Once: true}},
+		{Kind: RolloutKind, Handler: api.JobHandlerFunc(a.rollout), Options: api.HandlerOptions{Once: true}},
+	}
+}
+
+func (h *hostsFacet) jobRef(j api.Job) value.Struct {
+	f := map[string]any{"id": value.UUID(j.ID), "kind": j.Kind}
+	if j.Subject != "" {
+		f["subject"] = j.Subject
+	}
+	return h.t.MustStruct("JobRef", f)
+}
+
+// applyHost is Actions.apply: an apply job for one host.
+func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	r, err := h.t.Fields("ApplyRequest", in)
+	if err != nil {
+		return nil, err
+	}
+	id, ok := r["host"].(value.UUID)
+	if !ok {
+		return nil, h.t.Invalid([]string{"host"}, "a host id is a UUID")
+	}
+	x, err := h.d.Platform.Hosts().Get(ctx, id)
+	if errors.Is(err, api.ErrNotFound) {
+		return nil, h.t.NotFound("host", hex.EncodeToString(id[:]))
+	}
+	if err != nil {
+		return nil, err
+	}
+	c := h.d.Caller(ctx, call)
+	if h.level(ctx, x, c) < api.LevelManage {
+		return nil, &session.Error{Code: status.PermissionDenied, Message: "applying " + x.Name + " needs manage on it"}
+	}
+	rec, err := profiles.Store{P: h.d.Platform}.Current(ctx, x)
+	if err != nil {
+		return nil, err
+	}
+	if !rec.Profile.Applies() {
+		return nil, h.notApplied(x, rec.Profile.Type)
+	}
+	tags := []any{}
+	for _, t := range sval.List(r, "tags") {
+		tags = append(tags, t)
+	}
+	check, _ := r["check"].(bool)
+	j, err := h.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: c.Principal, MaxAttempts: 1,
+		Params: api.Values{"host": hex.EncodeToString(x.ID[:]), "check": check, "tags": tags}})
+	if err != nil {
+		return nil, err
+	}
+	return h.jobRef(j), nil
+}
+
+func (h *hostsFacet) notApplied(x api.Host, typ string) error {
+	msg := x.Name + " is a " + typ + " host, which is not applied: rookeryd only"
+	return h.t.Error(status.FailedPrecondition, msg, "precondition", "Precondition", map[string]any{"reason": "hosts.not_applied",
+		"message": msg, "fix": "make it a node or a workstation with rookery.profiles first"})
+}
+
+// rollout is Actions.rollout: one job that applies many hosts.
+func (h *hostsFacet) rollout(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	r, err := h.t.Fields("RolloutRequest", in)
+	if err != nil {
+		return nil, err
+	}
+	ids := []any{}
+	for _, v := range sval.List(r, "hosts") {
+		id, ok := v.(value.UUID)
+		if !ok {
+			return nil, h.t.Invalid([]string{"hosts"}, "a host id is a UUID")
+		}
+		if _, err := h.d.Platform.Hosts().Get(ctx, id); errors.Is(err, api.ErrNotFound) {
+			return nil, h.t.Invalid([]string{"hosts"}, "no host has the id "+hex.EncodeToString(id[:]))
+		} else if err != nil {
+			return nil, err
+		}
+		ids = append(ids, hex.EncodeToString(id[:]))
+	}
+	types := []any{}
+	for _, t := range sval.List(r, "types") {
+		types = append(types, h.t.EnumName(t))
+	}
+	batch := sval.Uint(r, "batch")
+	if batch == 0 {
+		batch = 1
+	}
+	if batch > 4 {
+		return nil, h.t.Invalid([]string{"batch"}, "a roll-out applies 4 hosts at a time at most")
+	}
+	stop, _ := r["stopOnFailure"].(bool)
+	c := h.d.Caller(ctx, call)
+	j, err := h.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: RolloutKind, CreatedBy: c.Principal, MaxAttempts: 1,
+		Params: api.Values{"hosts": ids, "types": types, "batch": int64(batch), "stopOnFailure": stop}})
+	if err != nil {
+		return nil, err
+	}
+	return h.jobRef(j), nil
+}
+
+type applier struct {
+	d facet.Deps
+	s profiles.Store
+}
+
+func hostParam(p api.Values) ([16]byte, error) {
+	var id [16]byte
+	s, _ := p["host"].(string)
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 16 {
+		return id, api.Fail(3, "hosts.params", "the job names no host")
+	}
+	copy(id[:], b)
+	return id, nil
+}
+
+// apply is the apply job.
+func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) {
+	job := run.Job()
+	id, err := hostParam(job.Params)
+	if err != nil {
+		return nil, err
+	}
+	check, _ := job.Params["check"].(bool)
+	x, err := a.d.Platform.Hosts().Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := a.s.Current(ctx, x)
+	if err != nil {
+		return nil, err
+	}
+	if !rec.Profile.Applies() {
+		return nil, api.Fail(9, "hosts.not_applied", x.Name+" is a "+rec.Profile.Type+" host, which is not applied")
+	}
+	_, plugins, err := a.d.Catalogue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b, err := provision.Build(rec.Profile, rec.Revision, plugins)
+	if err != nil {
+		return nil, api.Fail(9, "hosts.profile", err.Error())
+	}
+	n, err := a.d.HubNode()
+	if err != nil {
+		return nil, err
+	}
+	what := "applying"
+	if check {
+		what = "checking"
+	}
+	logf(ctx, run, api.LogInfo, "%s %s at profile revision %d: %s with %s (%d KiB, sha256 %x)", what, x.Name, rec.Revision,
+		rec.Profile.Type, featureList(rec.Profile), len(b.Data)>>10, b.SHA256[:6])
+	node := NodeID(x.ID)
+	ht := sval.New(conform.Facet(interfaces.Host, node))
+	tags := []any{}
+	if l, ok := job.Params["tags"].([]any); ok {
+		tags = l
+	}
+	cctx, cancel := context.WithTimeout(ctx, ApplyTimeout)
+	defer cancel()
+	cc, err := n.Open(cctx, node, "Apply.apply", ht.MustStruct("ApplyRequest", map[string]any{"bundle": value.Token(1),
+		"sha256": b.SHA256[:], "revision": rec.Revision, "check": check, "tags": tags}), bulk.CallOptions())
+	if err != nil {
+		return nil, hostError(x, err)
+	}
+	sent := make(chan error, 1)
+	go func() { sent <- cc.Writer(cctx, 1).WriteAll(b.Data) }()
+	var result map[string]any
+	var tasks uint64
+	for {
+		v, err := cc.Recv(cctx)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, hostError(x, err)
+		}
+		name, ev := ht.Variant("ApplyEvent", v)
+		switch name {
+		case "log":
+			li, _ := ht.Fields("LogItem", ev)
+			_ = run.Log(ctx, api.LogLine{Level: ht.EnumName(li["level"]), Text: sval.String(li, "text")})
+		case "task":
+			te, _ := ht.Fields("TaskEvent", ev)
+			st := ht.EnumName(te["status"])
+			tasks++
+			level := api.LogInfo
+			if st == "failed" {
+				level = api.LogError
+			}
+			_ = run.Log(ctx, api.LogLine{Level: level, Text: st + ": " + sval.String(te, "task"),
+				Fields: api.Values{"task": sval.String(te, "task"), "status": st, "ms": int64(sval.Uint(te, "durationMs"))}})
+			_ = run.Progress(ctx, api.Progress{Done: tasks, Note: sval.String(te, "task")})
+		case "result":
+			result, _ = ht.Fields("ApplyResult", ev)
+		}
+	}
+	if err := cc.Wait(cctx); err != nil {
+		return nil, hostError(x, err)
+	}
+	if err := <-sent; err != nil {
+		return nil, hostError(x, err)
+	}
+	if result == nil {
+		return nil, api.Fail(13, "hosts.apply_ended", x.Name+"'s rookeryd ended the apply without a result")
+	}
+	ok, _ := result["ok"].(bool)
+	sum := fmt.Sprintf("%x", b.SHA256[:])
+	if !check {
+		if err := a.s.SetApplied(ctx, x.ID, profiles.Applied{Revision: rec.Revision, At: time.Now().UTC().Truncate(time.Millisecond),
+			OK: ok, Job: job.ID, SHA256: sum}); err != nil {
+			return nil, err
+		}
+	}
+	out := api.Values{"host": x.Name, "ok": ok, "check": check, "revision": int64(rec.Revision), "sha256": sum,
+		"changed": int64(sval.Uint(result, "changed")), "failed": int64(sval.Uint(result, "failed")), "skipped": int64(sval.Uint(result, "skipped"))}
+	if !ok {
+		msg := x.Name + ": the apply failed"
+		if fv, okf := result["failure"]; okf && fv != nil {
+			if ff, err := ht.Fields("Failure", fv); err == nil {
+				msg = x.Name + ": " + sval.String(ff, "message")
+			}
+		}
+		_ = run.Log(ctx, api.LogLine{Level: api.LogError, Text: msg})
+		return nil, api.Fail(9, "hosts.apply_failed", msg)
+	}
+	logf(ctx, run, api.LogInfo, "%s %s: %d changed, %d skipped", x.Name, map[bool]string{true: "would change", false: "applied"}[check],
+		out["changed"], out["skipped"])
+	return out, nil
+}
+
+func logf(ctx context.Context, run api.JobRun, level, format string, args ...any) {
+	_ = run.Log(ctx, api.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
+}
+
+func featureList(p provision.Profile) string {
+	if len(p.Features) == 0 {
+		return "no features"
+	}
+	return strings.Join(p.FeatureIDs(), ", ")
+}
+
+// hostError says what went wrong talking to a host, keeping its code.
+func hostError(x api.Host, err error) error {
+	var se *session.Error
+	if errors.As(err, &se) {
+		switch se.Code {
+		case status.NotFound, status.Unavailable:
+			return api.Fail(14, "hosts.offline", x.Name+"'s rookeryd is not connected: "+se.Message)
+		case status.Cancelled:
+			return err
+		}
+		return api.Fail(uint64(se.Code), "", x.Name+": "+se.Message)
+	}
+	return err
+}
+
+// rollout is the roll-out job.
+func (a *applier) rollout(ctx context.Context, run api.JobRun) (api.Value, error) {
+	job := run.Job()
+	var types []string
+	if l, ok := job.Params["types"].([]any); ok {
+		for _, t := range l {
+			if s, ok := t.(string); ok {
+				types = append(types, s)
+			}
+		}
+	}
+	var hosts []api.Host
+	if l, ok := job.Params["hosts"].([]any); ok && len(l) > 0 {
+		for _, v := range l {
+			id, err := hostParam(api.Values{"host": v})
+			if err != nil {
+				return nil, err
+			}
+			x, err := a.d.Platform.Hosts().Get(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			hosts = append(hosts, x)
+		}
+	} else {
+		q := api.HostQuery{Limit: 1000}
+		for {
+			page, err := a.d.Platform.Hosts().List(ctx, q)
+			if err != nil {
+				return nil, err
+			}
+			hosts = append(hosts, page.Hosts...)
+			if page.Next == "" {
+				break
+			}
+			q.After = page.Next
+		}
+	}
+	var todo []api.Host
+	for _, x := range hosts {
+		rec, err := a.s.Current(ctx, x)
+		if err != nil {
+			return nil, err
+		}
+		if !rec.Profile.Applies() || len(types) > 0 && !contains(types, rec.Profile.Type) {
+			logf(ctx, run, api.LogInfo, "%s: skipped, a %s host", x.Name, rec.Profile.Type)
+			continue
+		}
+		todo = append(todo, x)
+	}
+	batch := 1
+	if b, ok := job.Params["batch"].(int64); ok && b > 0 {
+		batch = int(b)
+	}
+	stop, _ := job.Params["stopOnFailure"].(bool)
+	logf(ctx, run, api.LogInfo, "applying %d hosts, %d at a time", len(todo), batch)
+	var okN, failedN int64
+	var failed []string
+	for i := 0; i < len(todo); i += batch {
+		end := min(i+batch, len(todo))
+		var children []api.Job
+		for _, x := range todo[i:end] {
+			parent := job.ID
+			c, err := a.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: job.CreatedBy,
+				MaxAttempts: 1, Parent: &parent, Params: api.Values{"host": hex.EncodeToString(x.ID[:]), "check": false, "tags": []any{}}})
+			if err != nil {
+				return nil, err
+			}
+			children = append(children, c)
+		}
+		for k, c := range children {
+			x := todo[i+k]
+			done, err := a.wait(ctx, c.ID)
+			if err != nil {
+				return nil, err
+			}
+			if done.State == api.JobSucceeded {
+				okN++
+				logf(ctx, run, api.LogInfo, "%s: applied", x.Name)
+			} else {
+				failedN++
+				failed = append(failed, x.Name)
+				why := string(done.State)
+				if done.Failure != nil {
+					why = done.Failure.Message
+				}
+				logf(ctx, run, api.LogError, "%s: %s", x.Name, why)
+			}
+		}
+		_ = run.Progress(ctx, api.Progress{Done: uint64(end), Total: uint64(len(todo))})
+		if stop && failedN > 0 {
+			logf(ctx, run, api.LogWarn, "stopping: %d hosts are not applied", len(todo)-end)
+			break
+		}
+	}
+	if failedN > 0 {
+		return nil, api.Fail(9, "hosts.rollout_failed", fmt.Sprintf("%d of %d hosts failed: %s", failedN, len(todo), strings.Join(failed, ", ")))
+	}
+	return api.Values{"hosts": int64(len(todo)), "ok": okN, "failed": failedN}, nil
+}
+
+// wait waits for a job to end.
+func (a *applier) wait(ctx context.Context, id [16]byte) (api.Job, error) {
+	ctx, cancel := context.WithTimeout(ctx, ApplyTimeout+time.Minute)
+	defer cancel()
+	changed := a.d.Platform.Jobs().Changed(ctx, id)
+	for {
+		j, err := a.d.Platform.Jobs().Get(ctx, id)
+		if err != nil {
+			return j, err
+		}
+		if j.State.Done() {
+			return j, nil
+		}
+		select {
+		case <-ctx.Done():
+			return j, ctx.Err()
+		case <-changed:
+		case <-time.After(5 * time.Second):
+		}
+	}
+}

@@ -1,0 +1,258 @@
+package hosts_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hosts"
+	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+)
+
+// world is a rookery serve with hosts whose rookeryd runs in this
+// process, in single mode, with the fake Ansible.
+type world struct {
+	e    *testenv.Env
+	p    api.Platform
+	ada  *node.Node
+	fake *fakeansible.Ansible
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	t.Parallel()
+	e := testenv.New(t)
+	o := e.ServeOptions()
+	e.Serve(o, true)
+	return &world{e: e, p: o.Platform, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}
+}
+
+// host adds a host and starts its rookeryd.
+func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
+	t.Helper()
+	h, err := w.p.Hosts().Create(w.e.Ctx, api.Host{Name: name, Type: typ})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeID := hosts.NodeID(h.ID)
+	link, err := hubctl.EnsureLink(w.e.Ctx, w.p, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	l := hostd.SingleLayout(dir)
+	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.Settings, []byte(`{"roots":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: name, Type: string(typ)}
+	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: w.e.Log, Identity: id, Credential: link.Credential, Dial: w.e.Dial, Ansible: w.fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(w.e.Ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); _ = d.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("rookeryd did not stop within 10 s")
+		}
+	})
+	w.e.Eventually(name+" is at the hub", func() bool { return testenv.Sees(w.ada, nodeID) })
+	return h
+}
+
+func (w *world) call(n *node.Node, facetName, method string, in func(t *sval.Types) any) (any, error) {
+	ctx, cancel := context.WithTimeout(w.e.Ctx, 15*time.Second)
+	defer cancel()
+	var v any
+	if in != nil {
+		pf := n.Session().PeerFacet(facetName)
+		if pf == nil {
+			return nil, &session.Error{Code: status.NotFound, Message: "no facet " + facetName}
+		}
+		v = in(sval.New(pf))
+	}
+	return n.Call(ctx, facetName, method, v)
+}
+
+func draft(t *sval.Types, typ string, features ...string) value.Struct {
+	fs := []any{}
+	for _, f := range features {
+		fs = append(fs, t.MustStruct("FeatureUse", map[string]any{"feature": f, "arguments": map[string]any{}}))
+	}
+	return t.MustStruct("ProfileDraft", map[string]any{"type": t.Enum("HostType." + typ), "features": fs, "settings": map[string]any{}})
+}
+
+// waitJob waits for a job to end.
+func (w *world) waitJob(t *testing.T, id [16]byte) api.Job {
+	t.Helper()
+	var j api.Job
+	w.e.Eventually("the job ends", func() bool {
+		var err error
+		j, err = w.p.Jobs().Get(w.e.Ctx, id)
+		return err == nil && j.State.Done()
+	})
+	return j
+}
+
+func jobID(t *testing.T, ts *sval.Types, v any) [16]byte {
+	t.Helper()
+	r, err := ts.Fields("JobRef", v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r["id"].(value.UUID)
+}
+
+func TestApplyThroughTheHub(t *testing.T) {
+	w := newWorld(t)
+	forge := w.host(t, "forge", api.HostNode)
+	desk := w.host(t, "desk", api.HostWorkstation)
+	ht := sval.New(w.ada.Session().PeerFacet(hosts.Name))
+	pt := sval.New(w.ada.Session().PeerFacet("rookery.profiles"))
+
+	// A managed host is not applied.
+	spare, err := w.p.Hosts().Create(w.e.Ctx, api.Host{Name: "spare", Type: api.HostManaged})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.call(w.ada, hosts.Name, "Actions.apply", func(t *sval.Types) any {
+		return t.MustStruct("ApplyRequest", map[string]any{"host": value.UUID(spare.ID), "check": false, "tags": []any{}})
+	}); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("applying a managed host: %v", err)
+	}
+
+	// Profiles: a node with Docker and Incus, a workstation with GitHub's CLI.
+	put := func(h api.Host, base uint64, d func(t *sval.Types) value.Struct) (any, error) {
+		return w.call(w.ada, "rookery.profiles", "Profiles.put", func(t *sval.Types) any {
+			return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(h.ID), "base": base, "profile": d(t)})
+		})
+	}
+	if _, err := put(forge, 0, func(t *sval.Types) value.Struct { return draft(t, "node", "docker/engine", "incus/server") }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := put(forge, 0, func(t *sval.Types) value.Struct { return draft(t, "node") }); session.Code(err) != status.Aborted {
+		t.Fatalf("a stale base: %v", err)
+	}
+	if _, err := put(desk, 0, func(t *sval.Types) value.Struct { return draft(t, "workstation", "docker/engine") }); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a node feature on a workstation: %v", err)
+	}
+	if _, err := put(desk, 0, func(t *sval.Types) value.Struct { return draft(t, "workstation", "github/cli") }); err != nil {
+		t.Fatal(err)
+	}
+	mo := w.e.Client(testenv.MemberToken)
+	if _, err := w.call(mo, "rookery.profiles", "Profiles.get", func(*sval.Types) any { return value.UUID(forge.ID) }); err == nil {
+		t.Fatal("a member read a profile")
+	}
+
+	// Apply forge alone, then roll out to every host.
+	v, err := w.call(w.ada, hosts.Name, "Actions.apply", func(t *sval.Types) any {
+		return t.MustStruct("ApplyRequest", map[string]any{"host": value.UUID(forge.ID), "check": false, "tags": []any{}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := w.waitJob(t, jobID(t, ht, v))
+	if j.State != api.JobSucceeded {
+		t.Fatalf("the apply: %s %+v", j.State, j.Failure)
+	}
+	res := j.Result.(map[string]any)
+	if res["ok"] != true || res["revision"] != int64(1) || res["changed"] != int64(3) {
+		t.Fatalf("the apply's result: %v", res)
+	}
+	logs, _ := w.p.Jobs().Log(w.e.Ctx, j.ID, 0, 0)
+	var text []string
+	for _, l := range logs {
+		text = append(text, l.Text)
+	}
+	if !strings.Contains(strings.Join(text, "\n"), "changed: Run the feature's tasks incus/server") {
+		t.Fatalf("the apply's log:\n%s", strings.Join(text, "\n"))
+	}
+
+	v, err = w.call(w.ada, hosts.Name, "Actions.rollout", func(t *sval.Types) any {
+		return t.MustStruct("RolloutRequest", map[string]any{"hosts": []any{}, "types": []any{}, "batch": uint64(2), "stopOnFailure": true})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j = w.waitJob(t, jobID(t, ht, v))
+	if j.State != api.JobSucceeded || j.Result.(map[string]any)["ok"] != int64(2) {
+		t.Fatalf("the roll-out: %s %+v %v", j.State, j.Failure, j.Result)
+	}
+	parent := j.ID
+	kids, _ := w.p.Jobs().List(w.e.Ctx, api.JobQuery{Parent: &parent})
+	if len(kids.Jobs) != 2 {
+		t.Fatalf("%d child jobs", len(kids.Jobs))
+	}
+
+	// Rookery and the hosts agree on what was applied.
+	for _, h := range []api.Host{forge, desk} {
+		out, err := w.call(w.ada, hosts.Name, "Hosts.get", func(*sval.Types) any { return value.UUID(h.ID) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, _ := ht.Fields("HostInfo", out)
+		a, _ := ht.Fields("AppliedInfo", info["applied"])
+		if a["ok"] != true || a["revision"] != uint64(1) || info["profileRevision"] != uint64(1) {
+			t.Fatalf("%s: %v", h.Name, info)
+		}
+		st, err := w.call(w.ada, hosts.NodeID(h.ID), "Host.status", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hs := sval.New(w.ada.Session().PeerFacet(hosts.NodeID(h.ID)))
+		sf, _ := hs.Fields("HostStatus", st)
+		if hs.EnumName(sf["type"]) != map[string]string{"forge": "node", "desk": "workstation"}[h.Name] {
+			t.Fatalf("%s's rookeryd says it is a %s", h.Name, hs.EnumName(sf["type"]))
+		}
+	}
+	pv, err := w.call(w.ada, "rookery.profiles", "Profiles.get", func(*sval.Types) any { return value.UUID(forge.ID) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := pt.Fields("Profile", pv); len(sval.List(p, "features")) != 2 {
+		t.Fatalf("forge's profile: %v", p)
+	}
+
+	// forge offers its provisioners; desk none.
+	var types []any
+	w.e.Eventually("three provisioner types", func() bool {
+		out, err := w.call(w.ada, "rookery.provisioners", "Provisioners.types", nil)
+		types, _ = out.([]any)
+		return err == nil && len(types) == 3
+	})
+	prt := sval.New(w.ada.Session().PeerFacet("rookery.provisioners"))
+	got := map[string]bool{}
+	for _, x := range types {
+		f, _ := prt.Fields("ProvisionerType", x)
+		if f["node"] != value.UUID(forge.ID) {
+			t.Fatalf("a type not on forge: %v", f)
+		}
+		got[sval.String(f, "type")] = true
+	}
+	if !got["docker/container"] || !got["incus/vm"] || !got["incus/container"] {
+		t.Fatalf("types: %v", got)
+	}
+	if n := len(w.fake.Runs()); n != 3 {
+		t.Fatalf("%d runs of Ansible", n)
+	}
+}

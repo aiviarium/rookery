@@ -23,6 +23,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // Options configure a Server.
@@ -54,7 +55,10 @@ type Options struct {
 	// jobs: the platform parts' background work and the extension host
 	// with the plugins (phase 5b). Their errors are logged.
 	Leader []func(ctx context.Context) error
-	Log    *slog.Logger
+	// Plugins are the plugins profiles can use (facet.Deps.Plugins); nil:
+	// the built-in ones.
+	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
+	Log     *slog.Logger
 }
 
 // FacetsFunc builds facets for a published node.
@@ -136,12 +140,26 @@ func (s *Server) caller(_ context.Context, call *session.ServerCall) facet.Calle
 	return facet.Caller{Principal: "local", Local: true}
 }
 
+// Deps are what this server's facets and their jobs use.
+func (s *Server) Deps() facet.Deps {
+	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: s.o.Plugins,
+		Hub: func() *node.Node {
+			if c := s.controller(); c != nil {
+				return c.NodeHandle()
+			}
+			return nil
+		}}
+}
+
 // Run serves until ctx ends.
 func (s *Server) Run(ctx context.Context) error {
 	if err := s.loadMesh(ctx); err != nil {
 		return fmt.Errorf("the mesh: %w", err)
 	}
-	deps := facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh}
+	deps := s.Deps()
+	for _, j := range facet.Jobs(deps) {
+		s.o.Platform.Jobs().Handle(j.Kind, j.Handler, j.Options)
+	}
 	facets, err := s.facets(deps)
 	if err != nil {
 		return err
