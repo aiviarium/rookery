@@ -27,6 +27,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -144,21 +145,14 @@ func (f *provisionersFacet) types(ctx context.Context, call *session.ServerCall)
 }
 
 // Level is a caller's level on a provisioner or a resource: manage on the
-// local socket and for administrators, use for ops, else the grants on
-// the resource.
+// local socket, what the caller's groups give on rookery.provisioners
+// (hubctl.RoleLevel: manage for administrators, use for ops), else the
+// grants on the resource.
 func Level(ctx context.Context, d facet.Deps, c api.Actor, uri string) api.Level {
 	if c.Local {
 		return api.LevelManage
 	}
-	l := api.LevelNone
-	for _, g := range c.Groups {
-		switch g {
-		case "group:admin":
-			return api.LevelManage
-		case "group:ops":
-			l = api.LevelUse
-		}
-	}
+	l := hubctl.RoleLevel(c.Groups, "rookery.provisioners")
 	if g, err := d.Platform.Access().Level(ctx, c.Principal, uri); err == nil && g > l {
 		l = g
 	}

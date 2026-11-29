@@ -19,6 +19,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
@@ -184,24 +185,19 @@ func Build(d Deps) ([]*node.Facet, error) {
 // HostResource is a host's resource for grants: host://<32 hex digits>.
 func HostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id[:]) }
 
-// HostLevel is a caller's level on a host: manage on the local socket and
-// for administrators and ops (whose groups the hub forwards), else the
-// grants on host://<hex>, and at least view for whoever reaches the
+// HostLevel is a caller's level on a host: manage on the local socket,
+// what the caller's groups give on host facets (hubctl.RoleLevel), else
+// the grants on host://<hex>, and at least view for whoever reaches the
 // facet that asks.
 func (d Deps) HostLevel(ctx context.Context, id [16]byte, c api.Actor) api.Level {
 	if c.Local {
 		return api.LevelManage
 	}
-	for _, g := range c.Groups {
-		if g == "group:admin" || g == "group:ops" {
-			return api.LevelManage
-		}
+	l := hubctl.RoleLevel(c.Groups, "host."+hex.EncodeToString(id[:]))
+	if g, err := d.Platform.Access().Level(ctx, c.Principal, HostResource(id)); err == nil && g > l {
+		l = g
 	}
-	l, err := d.Platform.Access().Level(ctx, c.Principal, HostResource(id))
-	if err != nil || l < api.LevelView {
-		return api.LevelView
-	}
-	return l
+	return max(l, api.LevelView)
 }
 
 // PluginRuntime runs plugins' host and client halves: the extension host

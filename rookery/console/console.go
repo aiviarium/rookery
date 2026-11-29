@@ -26,6 +26,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 )
 
 // Name is the facet's name.
@@ -115,33 +116,17 @@ func (c *consoleFacet) lastSeen(x api.Host) *time.Time {
 	return x.LastSeenAt
 }
 
-func nodeID(id [16]byte) string       { return "host." + hex.EncodeToString(id[:]) }
-func hostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id[:]) }
+func nodeID(id [16]byte) string { return "host." + hex.EncodeToString(id[:]) }
 
 // privileged is whether the caller sees everything: the local socket,
-// administrators and ops.
+// and the roles that manage every host (administrators and ops).
 func privileged(cl api.Actor) bool {
-	if cl.Local {
-		return true
-	}
-	for _, g := range cl.Groups {
-		if g == "group:admin" || g == "group:ops" {
-			return true
-		}
-	}
-	return false
+	return cl.Local || hubctl.RoleLevel(cl.Groups, "host.*") >= api.LevelManage
 }
 
 // level is the caller's level on a host, as rookery.hosts gives it.
 func (c *consoleFacet) level(ctx context.Context, x api.Host, cl api.Actor) api.Level {
-	if privileged(cl) {
-		return api.LevelManage
-	}
-	l, err := c.d.Platform.Access().Level(ctx, cl.Principal, hostResource(x.ID))
-	if err != nil || l < api.LevelView {
-		return api.LevelView
-	}
-	return l
+	return c.d.HostLevel(ctx, x.ID, cl)
 }
 
 func (c *consoleFacet) summary(x api.Host) value.Struct {
@@ -268,7 +253,7 @@ func (c *consoleFacet) hostPage(ctx context.Context, call *session.ServerCall) (
 		return nil, err
 	}
 	cl := c.d.Caller(ctx, call)
-	jobs, err := c.jobs(ctx, cl, api.JobQuery{Subject: hostResource(x.ID), States: []api.JobState{api.JobQueued, api.JobRunning}}, nil)
+	jobs, err := c.jobs(ctx, cl, api.JobQuery{Subject: facet.HostResource(x.ID), States: []api.JobState{api.JobQueued, api.JobRunning}}, nil)
 	if err != nil {
 		return nil, err
 	}
