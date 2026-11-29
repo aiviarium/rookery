@@ -214,6 +214,19 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                 })}
               />
             </Section>
+            <For each={ctx.api.host(id).features()}>
+              {(f) => (
+                <Section title={f.feature} sub={f.facet}>
+                  <Rows
+                    items={f.methods.map((m) => ({
+                      id: m.name,
+                      label: m.label ?? m.name,
+                      sub: m.help ? `${m.name}: ${m.help}` : m.name,
+                    }))}
+                  />
+                </Section>
+              )}
+            </For>
             <Show when={running()}>{(a) => <RunAction host={id} action={a()} onClose={() => setRunning(undefined)} />}</Show>
           </Page>
         )}

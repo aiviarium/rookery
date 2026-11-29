@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards and endpoint dialing. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `0181b584d8ff6c7386d07d416e8d8b784be290e7167daa12ddf45f388743c00675`
+- Hash: `017fcdb1e0fe4197ca134df4310fbc280b67ce419b0ea3704e32f8272faad3670f`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -850,6 +850,7 @@ struct 187. A provisioning bundle to apply.
 | 2 | `revision` | uint | The profile revision it was built from. |
 | 3 | `check` | bool | Only report what would change. |
 | 4 | `tags` | list<string> | Only the tasks with these tags. Empty: all. |
+| 5 | `features` | list<[AppliedFeature](#appliedfeature)> | The features the profile lists, in its order, each with its definition and its config. rookeryd hands them to the role and, once the apply succeeds, publishes a facet for each. |
 
 ### TaskStatus
 
@@ -993,6 +994,17 @@ struct 201. A TCP connection to an address on one of the host's networks.
 | 1 | `port` | uint | A port, from 1 to 65535. |
 | 2 | `data` | bytes stream | What the caller sends, until it ends the call. |
 
+### AppliedFeature
+
+struct 202. A feature an apply applies.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `plugin` | string | The plugin's id. |
+| 1 | `version` | string | The plugin's version. |
+| 2 | `definition` | [FeatureDefinition](#featuredefinition) | The feature, as the plugin's stored definition has it. |
+| 3 | `config` | bytes | The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets. |
+
 ### HostType
 
 enum 560. What Rookery does with a host. Readers handle values they don't know.
@@ -1002,4 +1014,33 @@ enum 560. What Rookery does with a host. Readers handle values they don't know.
 | 560 | `managed` | rookeryd and box: sessions, files, units, logs, actions and secrets. |
 | 561 | `node` | Also applying, roll-outs and plugin features, such as engines that host machines. |
 | 562 | `workstation` | The whole profile: accounts, the desktop and what plugins install. |
+
+### FeatureDefinition
+
+struct 577. A host feature: what an apply installs and runs on a host that lists it, and the actions it brings.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | string | Its id within the plugin, such as engine: lowercase letters, digits, - and _. |
+| 1 | `label` | string | Its name for people. |
+| 2 | `description` | string, optional | What it does. |
+| 3 | `hostTypes` | list<[HostType](#hosttype)> | The host types a profile may list it on. |
+| 4 | `requires` | list<string> | Features a profile lists before it, as plugin/feature. |
+| 5 | `packages` | list<string> | Ubuntu packages the apply installs. |
+| 6 | `tasks` | string, optional | The Ansible tasks the apply runs, a file in the plugin's folder. |
+| 7 | `script` | string, optional | The script its actions run, a file in the plugin's folder, with the action's name as its first argument. |
+| 8 | `units` | list<string> | The systemd units it runs. |
+| 9 | `guide` | string, optional | A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. |
+| 10 | `offers` | list<[Offer](#offer)> | The provisioner types a node offers once the feature is applied. |
+| 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
+
+### Offer
+
+struct 578. A provisioner type a feature offers.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `type` | string | Its name within the plugin, such as vm: the provisioner type is plugin/type. |
+| 1 | `label` | string | Its name for people. |
+| 2 | `description` | string, optional | What it makes. |
 

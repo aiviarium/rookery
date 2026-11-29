@@ -1,15 +1,13 @@
 ---
 # What vars.json does not say. Rookery writes every variable of the
-# catalogue's role settings into vars.json, so these are only for a
-# playbook run by hand.
+# role's settings into vars.json, so these are only for a playbook run by
+# hand.
 rookery_type: node
 rookery_revision: 0
-rookery_features: []
-rookery_plugin_dirs: {}
-rookery_feature_args: {}
 rookery_settings: {}
-# rookeryd's local.json: where its files are, and the type the host was
-# last applied as.
+# rookeryd's local.json: the features to apply, where its files are, and
+# the type the host was last applied as.
+rookery_features: []
 rookery_etc: /etc/rookery
 rookery_applied_type: ""
 # Services start; an image build turns it off.

@@ -85,8 +85,3 @@
         enabled: true
         state: started
       when: rookery_start_services
-
-- name: Offer the provisioner of this engine
-  ansible.builtin.set_fact:
-    rookery_offer:
-      provisioners: [container]

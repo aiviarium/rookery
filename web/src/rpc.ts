@@ -39,9 +39,20 @@ export interface Rpc {
   has(facet: string): boolean
   /** The facets the session sees, without the peer prefix. */
   facets(): string[]
+  /** The methods of a facet the session sees, as Service.method with their label and help. */
+  methods(facet: string): FacetMethod[]
   /** Calls cb when the facets change or the connection comes back. */
   onChange(cb: () => void): () => void
 }
+
+/** A method of a facet, from the schema the hub sends. */
+export interface FacetMethod {
+  name: string
+  label?: string
+  help?: string
+}
+
+const text = (v: unknown) => (typeof v === "string" ? v : undefined)
 
 /** An error as the console shows it: a status code and what to tell the person. */
 export class RpcError extends Error {
@@ -125,6 +136,17 @@ export function hostRpc(host: ModuleHost): Rpc {
         .map((f) => f.name)
         .filter((n) => n.startsWith(prefix))
         .map((n) => n.slice(prefix.length))
+    },
+    methods(facet) {
+      const f = host.facet(prefix + facet)
+      if (!f) return []
+      return f.services.flatMap((s) =>
+        s.methods.map((m) => ({
+          name: `${s.name}.${m.name}`,
+          label: text(m.annotations["rookery.ui.label"]),
+          help: text(m.annotations.doc),
+        })),
+      )
     },
     onChange(cb) {
       const a = host.onSchemaChange(() => cb())

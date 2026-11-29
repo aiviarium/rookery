@@ -854,6 +854,8 @@ export namespace host {
     check: boolean
     /** Only the tasks with these tags. Empty: all. */
     tags: string[]
+    /** The features the profile lists, in its order, each with its definition and its config. rookeryd hands them to the role and, once the apply succeeds, publishes a facet for each. */
+    features: AppliedFeature[]
   }
 
   /** How a task of an apply went. */
@@ -997,8 +999,58 @@ export namespace host {
     data: ByteToken
   }
 
+  /** A feature an apply applies. */
+  export interface AppliedFeature {
+    /** The plugin's id. */
+    plugin: string
+    /** The plugin's version. */
+    version: string
+    /** The feature, as the plugin's stored definition has it. */
+    definition: FeatureDefinition
+    /** The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets. */
+    config: Uint8Array
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "node" | "workstation"
+
+  /** A host feature: what an apply installs and runs on a host that lists it, and the actions it brings. */
+  export interface FeatureDefinition {
+    /** Its id within the plugin, such as engine: lowercase letters, digits, - and _. */
+    id: string
+    /** Its name for people. */
+    label: string
+    /** What it does. */
+    description?: string
+    /** The host types a profile may list it on. */
+    hostTypes: HostType[]
+    /** Features a profile lists before it, as plugin/feature. */
+    requires: string[]
+    /** Ubuntu packages the apply installs. */
+    packages: string[]
+    /** The Ansible tasks the apply runs, a file in the plugin's folder. */
+    tasks?: string
+    /** The script its actions run, a file in the plugin's folder, with the action's name as its first argument. */
+    script?: string
+    /** The systemd units it runs. */
+    units: string[]
+    /** A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. */
+    guide?: string
+    /** The provisioner types a node offers once the feature is applied. */
+    offers: Offer[]
+    /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
+    facet: Uint8Array
+  }
+
+  /** A provisioner type a feature offers. */
+  export interface Offer {
+    /** Its name within the plugin, such as vm: the provisioner type is plugin/type. */
+    type: string
+    /** Its name for people. */
+    label: string
+    /** What it makes. */
+    description?: string
+  }
 
   /** Every method, by Service.method. */
   export interface Methods {
@@ -1488,6 +1540,41 @@ export namespace provisioner {
     "Provisioner.act": { input: ActRequest; output: ActEvent; kind: "serverStream" }
     /** The items of the provisioner's collections, such as its pools. */
     "Provisioner.collections": { input: CollectionsRequest; output: CollectionItems[]; kind: "unary" }
+  }
+}
+
+// ---- rookery.feature@1
+
+/** An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal. */
+export namespace feature {
+  /** The apply that last applied the feature. */
+  export interface FeatureApply {
+    /** The profile revision it applied. */
+    revision: number
+    /** When it ended. */
+    at: Date
+  }
+
+  /** What the host's last apply that succeeded made of the feature. */
+  export interface FeatureState {
+    /** The plugin's id. */
+    plugin: string
+    /** The feature's id within the plugin. */
+    feature: string
+    /** The plugin's version. */
+    version: string
+    /** The config it was applied with, by field, with every default filled in. Fields marked rookery.ui.secret are left out. */
+    config: ValueMap
+    /** The systemd units it runs. */
+    units: string[]
+    /** The apply. */
+    applied: FeatureApply
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** What the host's last apply made of the feature. */
+    "Feature.state": { input: null; output: FeatureState; kind: "unary" }
   }
 }
 
@@ -5463,6 +5550,7 @@ export namespace local {
 export interface Interfaces {
   "rookery.host": host.Methods
   "rookery.provisioner": provisioner.Methods
+  "rookery.feature": feature.Methods
   "rookery.hosts": hosts.Methods
   "rookery.profiles": profiles.Methods
   "rookery.provisioners": provisioners.Methods
@@ -5508,8 +5596,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.2.0",
-    hash: "0181b584d8ff6c7386d07d416e8d8b784be290e7167daa12ddf45f388743c00675",
+    version: "1.3.0",
+    hash: "017fcdb1e0fe4197ca134df4310fbc280b67ce419b0ea3704e32f8272faad3670f",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5572,6 +5660,14 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Provisioner.bootstrap": { kind: "serverStream", level: "use", idempotent: false },
       "Provisioner.act": { kind: "serverStream", level: "use", idempotent: false },
       "Provisioner.collections": { kind: "unary", level: "use", idempotent: true },
+    },
+  },
+  "rookery.feature": {
+    name: "rookery.feature",
+    version: "1.0.0",
+    hash: "017c682a814cdbebd0033a4716713ba046b540357f8460dcefb07cb589915dc515",
+    methods: {
+      "Feature.state": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.hosts": {

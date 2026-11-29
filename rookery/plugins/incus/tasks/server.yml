@@ -158,8 +158,3 @@
     daemon_reload: "{{ rookery_incus_forward is changed }}"
     state: "{{ 'restarted' if rookery_incus_forward is changed else 'started' }}"
   when: rookery_start_services
-
-- name: Offer the provisioners
-  ansible.builtin.set_fact:
-    rookery_offer:
-      provisioners: "{{ ['vm', 'container'] if rookery_incus.virtual_machines | bool else ['container'] }}"

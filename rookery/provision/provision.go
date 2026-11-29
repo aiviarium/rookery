@@ -14,8 +14,10 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/schema"
 
 	builtin "github.com/aiviarium/rookery/rookery/plugins"
@@ -70,20 +72,75 @@ type Argument struct {
 	For []string `json:"-"`
 }
 
-// Settings are the role's own settings. Each becomes the variable
-// rookery_<name in snake case> of the apply.
-func Settings() []Argument {
-	ws := []string{TypeWorkstation}
-	return []Argument{
-		{Name: "timezone", Label: "Time zone", Description: "The host's time zone, such as Europe/Berlin.", Kind: "text", Default: "Etc/UTC"},
-		{Name: "securityUpdates", Label: "Security updates", Description: "Install Ubuntu's security updates every day, without rebooting.", Kind: "boolean", Default: true},
-		{Name: "packages", Label: "Packages", Description: "More Ubuntu packages to install.", Kind: "list"},
-		{Name: "agent", Label: "Agent account", Description: "The account the agent and sessions run as.", Kind: "text", Default: "agent", For: ws},
-		{Name: "operator", Label: "Operator account", Description: "The account people log in as, with sudo.", Kind: "text", Default: "ops", For: ws},
-		{Name: "agentPrivileges", Label: "Agent's privileges", Description: "What the agent may do as root: everything, install packages, or nothing.",
-			Kind: "choice", Default: "full", Choices: []any{"full", "limited", "none"}, For: ws},
-		{Name: "operatorKeys", Label: "Operator's SSH keys", Description: "SSH public keys the operator logs in with, one a line.", Kind: "longText", For: ws},
+// RoleFacet is the facet document that holds the role's own settings,
+// the struct Settings: each field a setting, with rookery.ui.* annotations
+// like a feature's Config, and rookery.hostTypes for one that only some
+// host types take.
+func RoleFacet() *schema.Facet {
+	roleOnce.Do(func() {
+		ws := []any{TypeWorkstation}
+		str, boolean := schema.Named(schema.TypeString), schema.Named(schema.TypeBool)
+		fields := []schema.Field{
+			roleField("timezone", str, "Time zone", "The host's time zone, such as Europe/Berlin.", "Etc/UTC", nil),
+			roleField("securityUpdates", boolean, "Security updates", "Install Ubuntu's security updates every day, without rebooting.", true, nil),
+			roleField("packages", schema.List(str), "Packages", "More Ubuntu packages to install.", []any{}, nil),
+			roleField("agent", str, "Agent account", "The account the agent and sessions run as.", "agent", ws),
+			roleField("operator", str, "Operator account", "The account people log in as, with sudo.", "ops", ws),
+			roleField("agentPrivileges", str, "Agent's privileges", "What the agent may do as root: everything, install packages, or nothing.", "full", ws,
+				"rookery.ui.choices", []any{"full", "limited", "none"}),
+			roleField("operatorKeys", str, "Operator's SSH keys", "SSH public keys the operator logs in with, one a line.", "", ws,
+				"rookery.ui.multiline", true),
+		}
+		for i := range fields {
+			fields[i].Tag = uint64(i)
+		}
+		roleFacet = &schema.Facet{Name: "rookery.role", Version: "1.0.0",
+			Types: []schema.TypeDef{{ID: 128, Kind: schema.KindStruct, Name: "Settings", Fields: fields, Annotations: schema.Annotations{}}}}
+	})
+	return roleFacet
+}
+
+var (
+	roleOnce  sync.Once
+	roleFacet *schema.Facet
+)
+
+func roleField(name string, t schema.TypeRef, label, help string, def any, hostTypes []any, more ...any) schema.Field {
+	f := plugindef.ConfigField(name, t, label, def)
+	add := func(k string, v any) {
+		b, err := cbor.AppendValue(nil, v)
+		if err != nil {
+			panic(err)
+		}
+		f.Annotations[k] = b
 	}
+	add("rookery.ui.help", help)
+	if hostTypes != nil {
+		add("rookery.hostTypes", hostTypes)
+	}
+	for i := 0; i+1 < len(more); i += 2 {
+		add(more[i].(string), more[i+1])
+	}
+	return f
+}
+
+// Settings are the role's own settings, the fields of RoleFacet's
+// Settings. Each becomes the variable rookery_<name in snake case> of the
+// apply.
+func Settings() []Argument {
+	f := RoleFacet()
+	as, err := fieldArguments(&f.Types[0])
+	if err != nil {
+		panic(err)
+	}
+	for i, fd := range f.Types[0].Fields {
+		if v, ok := plugindef.Annotation(fd.Annotations, "rookery.hostTypes"); ok {
+			for _, t := range v.([]any) {
+				as[i].For = append(as[i].For, t.(string))
+			}
+		}
+	}
+	return as
 }
 
 // setting finds a role setting.
@@ -202,6 +259,11 @@ func Arguments(f *schema.Facet) ([]Argument, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("the facet has no Config")
 	}
+	return fieldArguments(cfg)
+}
+
+// fieldArguments are a struct's fields as arguments.
+func fieldArguments(cfg *schema.TypeDef) ([]Argument, error) {
 	var out []Argument
 	for _, fd := range cfg.Fields {
 		if fd.Removed() {
@@ -232,6 +294,9 @@ func Arguments(f *schema.Facet) ([]Argument, error) {
 			a.Kind = "number"
 		case t.ID == schema.TypeString:
 			a.Kind = "text"
+			if b, _ := plugindef.Annotation(fd.Annotations, "rookery.ui.multiline"); b == true {
+				a.Kind = "longText"
+			}
 			if b, _ := plugindef.Annotation(fd.Annotations, "rookery.ui.secret"); b == true {
 				a.Kind = "secret"
 			}

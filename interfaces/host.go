@@ -12,7 +12,7 @@ import . "github.com/aiviarium/rookery/interfaces/idl"
 // Session ownership is rookeryd's: the per-session methods work on the
 // sessions the caller opened or adopted, by the principal of the call.
 func hostDef(b *Builder) {
-	hostTypesLib(b)
+	pluginDefinitionLib(b)
 	// Host
 	termSize := b.Struct(128, "TermSize", "A terminal's size.",
 		F("cols", Uint, "Columns."),
@@ -324,7 +324,13 @@ func hostDef(b *Builder) {
 		F("sha256", Bytes, "The bundle's SHA-256. A bundle that does not match is refused."),
 		F("revision", Uint, "The profile revision it was built from."),
 		F("check", Bool, "Only report what would change."),
-		F("tags", List(String), "Only the tasks with these tags. Empty: all."))
+		F("tags", List(String), "Only the tasks with these tags. Empty: all."),
+		F("features", List(Named(202)), "The features the profile lists, in its order, each with its definition and its config. rookeryd hands them to the role and, once the apply succeeds, publishes a facet for each."))
+	b.Struct(202, "AppliedFeature", "A feature an apply applies.",
+		F("plugin", String, "The plugin's id."),
+		F("version", String, "The plugin's version."),
+		F("definition", Named(577), "The feature, as the plugin's stored definition has it."),
+		F("config", Bytes, "The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets."))
 	taskStatus := b.Enum(188, "TaskStatus", "How a task of an apply went.",
 		E(159, "ok", "It changed nothing."),
 		E(160, "changed", "It changed something."),

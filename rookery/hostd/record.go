@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // RecordFile is rookeryd's own record in its state directory.
@@ -24,11 +22,23 @@ type Record struct {
 	Operator string `json:"operator,omitempty"`
 	// Last is the last apply, failed or not.
 	Last *LastApply `json:"last,omitempty"`
-	// Type, Features and Offers are what the last apply that succeeded
-	// applied, and what its features offer on a node.
-	Type     string            `json:"type,omitempty"`
-	Features []string          `json:"features,omitempty"`
-	Offers   []provision.Offer `json:"offers,omitempty"`
+	// Good is the last apply that succeeded; Type and Applied are what
+	// it applied. The host publishes a facet for each feature of Applied.
+	Good    *LastApply      `json:"good,omitempty"`
+	Type    string          `json:"type,omitempty"`
+	Applied []FeatureRecord `json:"applied,omitempty"`
+}
+
+// FeatureRecord is a feature the last good apply applied.
+type FeatureRecord struct {
+	Plugin  string `json:"plugin"`
+	Version string `json:"version"`
+	// Definition is the feature as rookery.plugin's FeatureDefinition,
+	// encoded (plugindef.EncodeFeature).
+	Definition []byte `json:"definition"`
+	// Config is its Config, encoded, without the fields marked
+	// rookery.ui.secret.
+	Config []byte `json:"config"`
 }
 
 // LastApply is one apply as the record keeps it.

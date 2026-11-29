@@ -1,27 +1,18 @@
 ---
-# One feature of a plugin, named PLUGIN/FEATURE. The bundle holds the
-# plugin's folder at the commit its source is pinned to, as
-# rookery_plugin_dirs names it, and rookery_feature_defs holds what the
-# plugin's stored definition says of the feature.
+# One feature, as rookeryd hands it to the role in rookery_features: its
+# id (plugin/feature), what the plugin's definition says to install and
+# run, and its config as variables rookery_<plugin>_<field>. The bundle
+# holds the plugin's folder in plugins/<plugin>.
 # Facts outrank a task's vars, so these have names of their own: the
 # facts of the feature before would win otherwise.
-- name: Find the feature {{ rookery_plugin_feature }}
-  vars:
-    rookery_this_id: "{{ rookery_plugin_feature.split('/')[0] }}"
+- name: Find the feature {{ rookery_feature.id }}
   ansible.builtin.set_fact:
-    rookery_plugin_id: "{{ rookery_this_id }}"
-    rookery_plugin_dir: "{{ playbook_dir ~ '/' ~ rookery_plugin_dirs[rookery_this_id] }}"
-    rookery_feature: "{{ rookery_feature_defs[rookery_plugin_feature] | default({}) }}"
-    # Its tasks set this to the provisioners they found, once they are sure of them.
-    rookery_offer: {}
-- name: Require the feature's definition
-  ansible.builtin.assert:
-    that: rookery_feature | length > 0
-    fail_msg: "the bundle has no definition of the feature {{ rookery_plugin_feature }}"
-- name: Take the feature's arguments
+    rookery_plugin_id: "{{ rookery_feature.plugin }}"
+    rookery_plugin_dir: "{{ playbook_dir ~ '/plugins/' ~ rookery_feature.plugin }}"
+- name: Take the feature's config
   ansible.builtin.set_fact:
-    "{{ 'rookery_' ~ rookery_plugin_id | replace('-', '_') ~ '_' ~ item.key }}": "{{ item.value }}"
-  loop: "{{ (rookery_feature_args[rookery_plugin_feature] | default({})) | dict2items }}"
+    "{{ item.key }}": "{{ item.value }}"
+  loop: "{{ rookery_feature.vars | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
 - name: Install the feature's packages
@@ -31,26 +22,19 @@
     lock_timeout: 300
   environment:
     DEBIAN_FRONTEND: noninteractive
-  when: rookery_feature.packages | default([]) | length > 0
+  when: rookery_feature.packages | length > 0
 - name: Run the feature's tasks
   ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/{{ rookery_feature.tasks }}"
-  when: rookery_feature.tasks | default('') | length > 0
-- name: Record the provisioners the feature offers
-  ansible.builtin.set_fact:
-    rookery_plugin_offers: >-
-      {{ rookery_plugin_offers + [{
-           'feature': rookery_plugin_feature,
-           'provisioners': rookery_offer.provisioners | default(rookery_feature.offers) | intersect(rookery_feature.offers)}] }}
-  when: rookery_type == 'node' and rookery_feature.offers | default([]) | length > 0 and rookery_offer | length > 0
+  when: rookery_feature.tasks | length > 0
 - name: Install the feature's script, which its actions run
   ansible.builtin.copy:
     src: "{{ rookery_plugin_dir }}/{{ rookery_feature.script }}"
-    dest: "/usr/local/lib/rookery/features/{{ rookery_plugin_feature | replace('/', '-') }}"
+    dest: "/usr/local/lib/rookery/features/{{ rookery_feature.id | replace('/', '-') }}"
     mode: '0755'
-  when: rookery_feature.script | default('') | length > 0
+  when: rookery_feature.script | length > 0
 - name: Install the feature's guide for agents
   ansible.builtin.template:
     src: "{{ rookery_plugin_dir }}/{{ rookery_feature.guide }}"
-    dest: "{{ rookery_etc }}/guides/{{ rookery_plugin_feature | replace('/', '-') }}.md"
+    dest: "{{ rookery_etc }}/guides/{{ rookery_feature.id | replace('/', '-') }}.md"
     mode: '0644'
-  when: rookery_feature.guide | default('') | length > 0
+  when: rookery_feature.guide | length > 0

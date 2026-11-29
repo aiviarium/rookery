@@ -29,7 +29,7 @@ type Invocation struct {
 }
 
 // Event is one line of the rookery_events callback: a task that ended,
-// or with End the run's totals and what the features offer.
+// or with End the run's totals.
 type Event struct {
 	Play   string `json:"play,omitempty"`
 	Task   string `json:"task,omitempty"`
@@ -42,16 +42,6 @@ type Event struct {
 	Changed uint64 `json:"changed,omitempty"`
 	Failed  uint64 `json:"failed,omitempty"`
 	Skipped uint64 `json:"skipped,omitempty"`
-	// Offers are the provisioner types the features found working, on a
-	// node, as the role reports them at its end.
-	Offers []Offer `json:"offers,omitempty"`
-}
-
-// Offer is what a node's feature offers once applied: provisioner types
-// of its plugin.
-type Offer struct {
-	Feature      string   `json:"feature"`
-	Provisioners []string `json:"provisioners"`
 }
 
 // ParseEvent reads one line of the callback.

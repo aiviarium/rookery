@@ -20,7 +20,7 @@ import type {
   User,
   Webhook,
 } from "../src/api"
-import type { Call, CallOptions, Rpc } from "../src/rpc"
+import type { Call, CallOptions, FacetMethod, Rpc } from "../src/rpc"
 import { Code, RpcError } from "../src/rpc"
 
 export const HOST_ID = "0f7c2a9e-1b3d-4c5e-8f60-123456789abc"
@@ -258,7 +258,12 @@ export class FakeRpc implements Rpc {
       "rookery.provisioners",
       "rookery.resources",
       `host.${HOST_HEX}`,
+      `host.${HOST_HEX}.f.docker.engine`,
     ]
+    this.facetMethods.set(`host.${HOST_HEX}.f.docker.engine`, [
+      { name: "Feature.state", help: "What the host's last apply made of the feature." },
+      { name: "Actions.status", label: "Docker", help: "The version of the Docker engine." },
+    ])
     this.install()
   }
 
@@ -294,6 +299,13 @@ export class FakeRpc implements Rpc {
 
   facets(): string[] {
     return [...this.facetNames]
+  }
+
+  /** The methods of the facets the world gives some, such as a host's feature facets. */
+  facetMethods = new Map<string, FacetMethod[]>()
+
+  methods(facet: string): FacetMethod[] {
+    return this.facetMethods.get(facet) ?? []
   }
 
   onChange(cb: () => void): () => void {

@@ -36,7 +36,7 @@ export interface Ui {
   default?: unknown
   /** The value is a secret: it is delivered with the apply and never shown again. */
   secret?: boolean
-  /** The values to pick from, or the name of a method of the same feature that answers them. */
+  /** The values to pick from, or the name of an action of the same feature whose output lines are the values, offered once the feature is applied. */
   choices?: readonly string[] | string
   group?: string
 }
