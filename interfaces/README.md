@@ -1,0 +1,94 @@
+# Rookery interfaces
+
+The Sparrow interface documents Rookery's facets implement: the host
+controller, provisioners, the domain facets of node `rookery`, the platform
+facets, and a sketch of the console's. Each is a Go definition on top of
+Sparrow's schema package. Everything else here is generated from those
+definitions.
+
+The reference of every interface is in [docs/](docs/README.md).
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `idl/` | The builder the definitions use, and the core library: types and sigils every interface shares, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`. |
+| `*.go` | One file per interface, such as `host.go` for `rookery.host@1`. `all.go` lists them in order. `libs.go` holds definitions a few interfaces share. `common.go` holds short names the definitions use. |
+| `conform/` | Helpers for implementers: `Facet` derives a facet from an interface, `Bind` attaches handlers by method name, `AssertImplements` checks a facet in one line. |
+| `internal/gen/`, `cmd/gen/` | The generator. |
+| `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list the hub takes as `ref.interfaces`. |
+| `docs/` | Generated. One reference page per interface. |
+
+Run `go test ./...` here to check the definitions, the conformance helpers
+and that the generated files are up to date.
+
+## IDs
+
+IDs are part of the wire format, so every ID is written down.
+
+- Types and sigils 64 to 127 are the core library. They have the same IDs in
+  every interface, and an interface carries only those it reaches.
+- An interface's own types and sigils use 128 to 511.
+- Libraries shared by a few interfaces use 512 and up.
+- Methods are numbered in blocks per service, so a service can grow without
+  renumbering.
+
+## Adding or changing a method
+
+1. Edit the interface's file. Give the method an unused ID in its service's
+   block, a one-line description, its level (`manage` if it needs it), and
+   the core codes it answers with (`errs(...)`).
+2. Put new types in the same file, with IDs from 128. Use a core type when
+   one fits rather than defining another.
+3. Raise the minor version in `all.go` (1.0.0 to 1.1.0).
+4. Run `go run ./cmd/gen`, then `go test ./...`.
+5. Commit the definitions and the generated files together.
+
+The generator refuses a breaking change to an interface that is already in
+`vectors/`. While the interfaces are unpublished, `-allow-breaking` lets a
+change through. After publication a breaking change means a new major
+version, which is a new interface (`rookery.host@2`) beside the old one.
+
+## Evolution rules
+
+Inside a major version an interface only grows (core 6.7). You may add
+types, services, methods, sigils, enum values and union variants, add
+optional fields with new tags, rename anything, change descriptions, move a
+method to another service, and remove an optional field or a variant, which
+stays as a tombstone. You may not change a method's input or output or its
+flags 0x2, 0x8 and 0x10, change a field's type or kind, make a field
+required or a required field optional, reuse a tag, or remove an enum value
+or a required field. Readers handle enum values and variants they don't
+know. When a change is not allowed, add a new definition instead, or start
+a new major version.
+
+## Rules for every interface
+
+From section 11 of the plan. Check each one before a change is merged.
+
+- [ ] **No assumed client.** The method works the same from the CLI, the
+  module, another server, a node acting for a person, a service account or
+  a script. It needs no prompts, redirects, links to open, tickets or web
+  modules.
+- [ ] **Identity comes from the call.** No parameter says who the caller
+  is. A method for unknown callers says so with a `use` grant to `*`, and
+  is safe to call that way.
+- [ ] **Long work is a job.** A method that starts work returns a `JobRef`,
+  and the caller follows it with `rookery.jobs` `Jobs.watch`.
+- [ ] **Errors are core codes with typed details.** The method lists the
+  codes it uses. Details are a core `ErrorDetail`, never text meant only
+  for a person.
+- [ ] **UI-only methods live in `rookery.console`.** Nothing outside the
+  module depends on it, and everything it returns can also be had from the
+  other facets.
+- [ ] **The CLI uses no private surface.** Anything `rookery` can do,
+  another program can do through the same facets.
+
+And from how these are written:
+
+- [ ] Shared types are defined once, in the core library or `libs.go`.
+- [ ] Data that flows uses a stream, and bytes use a byte stream.
+- [ ] New fields are optional. Choices that may grow are unions or enums.
+- [ ] Names follow the neighbouring methods: `list`, `get`, `create`,
+  `update`, `watch`. `remove` takes away something registered or
+  configured; `delete` destroys content, such as rows, documents or blobs.
