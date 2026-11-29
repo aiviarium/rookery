@@ -1,9 +1,10 @@
 // The end-to-end test of `rookery server install`, in its own module: it
-// drives Zitadel's login pages with chromedp, which needs Go 1.25, while
-// the workspace targets Go 1.24. Run it with `make e2e` (GOWORK=off).
+// drives Zitadel's login pages with chromedp. It follows the rookery
+// module's Go version (1.27.3, which Nebula v1.12 needs). Run it with
+// `make e2e` (GOWORK=off).
 module github.com/aiviarium/rookery/rookery/e2e
 
-go 1.25
+go 1.27.3
 
 require (
 	github.com/aiviarium/rookery/rookery v0.0.0
