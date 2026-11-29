@@ -1,5 +1,5 @@
 // Messages between the host's main thread and a plugin's worker (postMessage). What the host and the
-// server say to each other is described in rust-final:crates/rookery-plugins/src/exthost.rs.
+// server say to each other is in platform/exthost.
 import type { ErrorBody } from "@rookery/sdk/generated"
 import type { Invoke, LogLevel, Registration } from "@rookery/sdk/runtime/host"
 

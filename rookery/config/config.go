@@ -11,7 +11,7 @@
 //	/run/rookery/rookery.sock  the local socket
 //
 // The addresses are kept apart from what listens on them, so the mesh
-// (phase 2a) puts the overlay address and the names hub.mesh.internal and
+// puts the overlay address and the names hub.mesh.internal and
 // id.mesh.internal in Network without changing anything else.
 package config
 
@@ -46,8 +46,8 @@ const (
 // 0640 (group rookery), in a directory only root and rookery enter.
 func SecretsDir(data string) string { return filepath.Join(data, "secrets") }
 
-// Network is where the server's services are reached. Phase 1 has no
-// mesh: the hub and the identity provider listen on loopback and on the
+// Network is where the server's services are reached. Without the mesh
+// the hub and the identity provider listen on loopback and on the
 // server's own address, and are named by that address.
 type Network struct {
 	// Address is the server's own address, which clients use, such as
@@ -57,7 +57,7 @@ type Network struct {
 	// Address.
 	Listen []string `json:"listen"`
 	// HubName and IdentityName name the hub and the identity provider in
-	// URLs and certificates. Phase 1 uses Address for both; the mesh uses
+	// URLs and certificates: Address for both without the mesh; the mesh uses
 	// hub.mesh.internal and id.mesh.internal.
 	HubName      string `json:"hubName"`
 	IdentityName string `json:"identityName"`
@@ -114,7 +114,7 @@ type Server struct {
 	// Socket is the local socket.
 	Socket  string  `json:"socket"`
 	Network Network `json:"network"`
-	// Mesh runs the mesh's certificate authority (phase 2a).
+	// Mesh runs the mesh's certificate authority.
 	Mesh *ServerMesh `json:"mesh,omitempty"`
 	// Hooks is the address of the /hooks listener for plugins' webhooks,
 	// such as ":8444". Empty leaves it off: it is the one public port
