@@ -17,11 +17,16 @@
 //   })
 //
 // A feature's config and its actions' inputs are Sparrow types (the t DSL); the definition carries
-// them as the feature's Sparrow facet document. plugin.ts runs with no network, files, processes or
-// environment: it declares, it does nothing.
+// them as the feature's Sparrow facet document. Collections' rows, the plugin's settings and its
+// types of connection are struct types too, carried in the definition's own facet document.
+// plugin.ts runs with no network, files, processes or environment: it declares, it does nothing.
+// Its optional exports migrate (feature config values) and migrateData (collections) are code that
+// runs at an upgrade.
 import { Codec, schema } from "@aiviarium/sparrow"
 import { annotate, compileFacet, type Desc, type MethodDesc, type StructOf, type Type, t } from "./facet"
 import { descriptors, type plugin } from "./generated"
+import type { MigrationTx } from "./migration"
+import { toValueMap } from "./value"
 
 /** What the console draws a field with: rookery.ui.* annotations. */
 export interface Ui {
@@ -109,23 +114,67 @@ export function feature<C extends Struct>(id: string, spec: FeatureSpec<C>): Fea
   return { id, ...spec }
 }
 
-/** A collection of rows, each a value of row. */
-export interface Collection {
-  readonly name: string
-  readonly row: Struct
+/** Where a setting's value may be set: rookery.settings.scopes. Without it, all three. */
+export function scopes<X extends Type<unknown>>(type: X, s: readonly ("global" | "space" | "user")[]): X {
+  return annotate(type, { "rookery.settings.scopes": [...s] })
+}
+
+/** How a collection's rows are entities: a URI <scheme>://<row id>, titled by one of its fields. */
+export type Entity = plugin.EntityDefinition
+
+export interface CollectionOptions {
   scope?: plugin.CollectionScope
   history?: boolean
   trash?: boolean
+  entity?: Entity
+}
+
+/** A collection of rows, each a value of row. */
+export interface Collection extends CollectionOptions {
+  readonly name: string
+  readonly row: Struct
 }
 
 /** Declares a collection. */
-export function collection<F extends Struct>(
-  name: string,
-  row: F,
-  opts: { scope?: plugin.CollectionScope; history?: boolean; trash?: boolean } = {},
-): Collection {
+export function collection<F extends Struct>(name: string, row: F, opts: CollectionOptions = {}): Collection {
   return { name, row, ...opts }
 }
+
+/** A type of connection, <plugin>.<name>: its config is a struct, whose rookery.ui.secret fields are its secrets. */
+export interface Connection {
+  readonly name: string
+  label: string
+  config: Struct
+  /** Where a connection may be made; all when absent. */
+  scopes?: readonly ("global" | "space" | "user")[]
+  /** The server half tests a connection. */
+  testable?: boolean
+}
+
+/** Declares a type of connection. */
+export function connection(name: string, c: Omit<Connection, "name">): Connection {
+  return { name, ...c }
+}
+
+/** A schedule that starts a job of the plugin, by cron or every so many seconds. */
+export interface Schedule {
+  readonly name: string
+  job: string
+  cron?: string
+  everySecs?: number
+  timezone?: string
+  missed?: "skip" | "once"
+  params?: Record<string, unknown>
+  enabled?: boolean
+}
+
+/** Declares a schedule. */
+export function schedule(name: string, s: Omit<Schedule, "name">): Schedule {
+  return { name, ...s }
+}
+
+/** A kind of space. */
+export type SpaceKind = plugin.SpaceKindDefinition
 
 /** A webhook: each delivery enqueues a job of kind job. */
 export type Webhook = plugin.WebhookDefinition
@@ -134,6 +183,11 @@ export interface PluginSpec {
   features?: readonly Feature[]
   collections?: readonly Collection[]
   webhooks?: readonly Webhook[]
+  /** The plugin's settings: each field is one, <plugin>.<field>, with rookery.ui.* annotations. */
+  settings?: Struct
+  connections?: readonly Connection[]
+  schedules?: readonly Schedule[]
+  spaceKinds?: readonly SpaceKind[]
 }
 
 /** A plugin's definition, the default export of plugin.ts. */
@@ -157,6 +211,13 @@ export type Migrate = (
   from: string,
   config: Record<string, unknown>,
 ) => Record<string, unknown>
+
+/**
+ * plugin.ts's optional migrateData: an upgrade from version from runs it before it applies the new
+ * collections, which may only grow. Its steps (renameField, dropField and the rest) make the other
+ * changes. A failed upgrade runs it again, so it is written to run twice.
+ */
+export type MigrateData = (tx: MigrationTx, from: string) => Promise<void> | void
 
 const named = (d: Desc, name: string): Desc => (d.kind === "struct" ? { ...d, name } : d)
 
@@ -194,25 +255,45 @@ const pascal = (s: string) =>
     .map((w) => w[0]!.toUpperCase() + w.slice(1))
     .join("")
 
+/** What plugin.ts exports beside its definition. */
+export interface Exports {
+  migrate: boolean
+  migrateData: boolean
+}
+
 /** The definition as rookery.plugin's PluginDefinition. */
 export function toDefinition(
   pluginId: string,
   version: string,
   def: PluginDefinition,
-  migrates: boolean,
+  exports: Exports,
 ): plugin.PluginDefinition {
-  const rows: Record<string, Desc> = {}
-  const collections = (def.collections ?? []).map((c) => {
-    const row = c.row.desc.kind === "struct" && c.row.desc.name ? c.row.desc.name : pascal(c.name)
-    rows[row] = named(c.row.desc, row)
-    return {
-      name: c.name,
-      row,
-      scope: c.scope ?? "user",
-      history: c.history ?? false,
-      trash: c.trash ?? false,
-    }
-  })
+  const types: Record<string, Desc> = {}
+  const typeOf = (d: Struct, fallback: string): string => {
+    const name = d.desc.kind === "struct" && d.desc.name ? d.desc.name : fallback
+    types[name] = named(d.desc, name)
+    return name
+  }
+  const collections = (def.collections ?? []).map((c) => ({
+    name: c.name,
+    row: typeOf(c.row, pascal(c.name)),
+    scope: c.scope ?? "user",
+    history: c.history ?? false,
+    trash: c.trash ?? false,
+    ...(c.entity ? { entity: c.entity } : {}),
+  }))
+  const connections = (def.connections ?? []).map((c) => ({
+    name: c.name,
+    label: c.label,
+    config: typeOf(c.config, `${pascal(c.name)}Connection`),
+    scopes: [...(c.scopes ?? [])],
+    testable: c.testable ?? false,
+  }))
+  const settings = def.settings ? typeOf(def.settings, "Settings") : undefined
+  const schedules = (def.schedules ?? []).map(({ params, ...s }) => ({
+    ...s,
+    params: toValueMap(params ?? {}),
+  }))
   const out: plugin.PluginDefinition = {
     features: (def.features ?? []).map((f) => ({
       id: f.id,
@@ -230,9 +311,15 @@ export function toDefinition(
     })),
     collections,
     webhooks: [...(def.webhooks ?? [])],
-    migrates,
+    migrates: exports.migrate,
+    ...(settings ? { settings } : {}),
+    connections,
+    schedules,
+    spaceKinds: [...(def.spaceKinds ?? [])],
+    migratesData: exports.migrateData,
   }
-  if (collections.length) out.types = schema.encodeFacet(compileFacet(pluginId, version, "", [], rows))
+  if (Object.keys(types).length)
+    out.types = schema.encodeFacet(compileFacet(pluginId, version, "", [], types))
   return out
 }
 

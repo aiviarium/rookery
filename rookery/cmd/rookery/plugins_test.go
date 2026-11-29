@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -26,6 +28,7 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/connections"
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/pgtest"
 	"github.com/aiviarium/rookery/platform/plugins"
@@ -53,6 +56,7 @@ type pluginEnv struct {
 	hub     *hub.Hub
 	p       api.Platform
 	rt      *prt.Runtime
+	parts   *prt.Parts
 	modules string
 	srv     *serve.Server
 }
@@ -108,7 +112,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e.p, parts = st, ps.Install()
+		e.p, parts, e.parts = st, ps.Install(), ps
 	} else {
 		e.p = platformfake.New().Open()
 	}
@@ -121,7 +125,13 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
 			return wiring.PlatformFacets(e.p, ps, log, caller)
 		},
-		Parts:       parts,
+		Parts: parts,
+		Alter: func(ctx context.Context, plugin string, a exthost.Alter) error {
+			if ps == nil {
+				return errors.New("no collections without Postgres")
+			}
+			return ps.Alter(ctx, plugin, a)
+		},
 		SealKey:     key,
 		Bun:         bun,
 		HostCommand: exthost.SourceCommand(bun, filepath.Join(repoRoot(), "host", "src", "main.ts")),
@@ -457,5 +467,53 @@ func TestIntegrationFixturePluginData(t *testing.T) {
 	err = e.p.(*pstore.Store).Pool().QueryRow(ctx, "SELECT created_by FROM p_fixture.notes").Scan(&who)
 	if err != nil || who != "user:ada" {
 		t.Fatalf("the row was made by %q (%v), not the person the call served", who, err)
+	}
+
+	// What the definition declares besides: settings, a type of
+	// connection whose secret is not config, a schedule, a kind of space.
+	ds, err := e.parts.Settings.Declarations(ctx, "fixture")
+	if err != nil || len(ds) != 2 || ds[0].Key != "fixture.greeting" || ds[0].Default != "Hello" || len(ds[0].Scopes) != 2 || ds[1].Type != "boolean" {
+		t.Fatalf("settings: %+v %v", ds, err)
+	}
+	ct, err := e.parts.Connections.Type(ctx, "fixture.remote")
+	if err != nil || len(ct.Secrets) != 1 || ct.Secrets[0].Name != "token" || !ct.Secrets[0].Required {
+		t.Fatalf("the type of connection: %+v %v", ct, err)
+	}
+	if _, err := e.parts.Connections.Create(ctx, connections.New{Type: "fixture.remote", Name: "x", Scope: connections.ScopeGlobal,
+		Config: api.Values{"host": int64(1)}, Secrets: map[string][]byte{"token": []byte("t")}}); !errors.Is(err, api.ErrInvalid) {
+		t.Fatalf("a config of the wrong type: %v", err)
+	}
+	ss, err := e.parts.Schedules.List(ctx, "fixture")
+	if err != nil || len(ss) != 1 || ss[0].Name != "nightly" || ss[0].Job.Kind != "fixture.double" {
+		t.Fatalf("schedules: %+v %v", ss, err)
+	}
+	if kinds, err := e.parts.Data.SpaceKinds(ctx); err != nil || len(kinds) != 1 || kinds[0].Kind != "board" {
+		t.Fatalf("kinds of space: %+v %v", kinds, err)
+	}
+
+	// An upgrade runs migrateData from the version before, which purges
+	// the trash through ExtHost.alter and rewrites the rows.
+	// Inside the checkout, so its imports of @rookery/sdk resolve.
+	dir, err := os.MkdirTemp(filepath.Join(repoRoot(), "platform", "plugins", "testdata"), "upgrade-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture"))); err != nil {
+		t.Fatal(err)
+	}
+	man, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), bytes.Replace(man, []byte(`"1.2.0"`), []byte(`"1.3.0"`), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.rt.Plugins.InstallDir(ctx, dir, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	var text string
+	if err := e.p.(*pstore.Store).Pool().QueryRow(ctx, "SELECT text FROM p_fixture.notes").Scan(&text); err != nil || text != "milk! (from 1.2.0)" {
+		t.Fatalf("after migrateData: %q %v", text, err)
 	}
 }

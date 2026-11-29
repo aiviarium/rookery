@@ -6,7 +6,7 @@ Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, ins
 
 - Version: 1.1.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `019715dba3e84ae9ac6b1c1a6c8b84353d2379911ab391c7b8ff599208eabc57b1`
+- Hash: `013a5e9a0bb9c1421d03cdcd477788fede78a7a4462635d0a2c9d97edeed8231c7`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -84,6 +84,29 @@ struct 78. A job that a method started. Follow it with rookery.jobs Jobs.watch.
 | 0 | `id` | [JobId](#jobid) | The job's id. |
 | 1 | `kind` | string | What the job does, such as apply or resource.create. |
 | 2 | `subject` | [Uri](#uri), optional | What the job works on, such as host://<hex>. |
+
+### Value
+
+union 79. A value whose type is known only at run time, like JSON with bytes, times and ids.
+
+| Tag | Variant | Type | |
+|---|---|---|---|
+| 0 | `null` | unit | No value. |
+| 1 | `bool` | bool | true or false. |
+| 2 | `int` | int | A signed 64-bit integer. |
+| 3 | `float` | float64 | A 64-bit float. |
+| 4 | `text` | string | A text string. |
+| 5 | `bytes` | bytes | A byte string. |
+| 6 | `time` | timestamp | A point in time. |
+| 7 | `uuid` | uuid | A UUID. |
+| 8 | `list` | list<[Value](#value)> | A list of values. |
+| 9 | `map` | [ValueMap](#valuemap) | Values by name. |
+
+### ValueMap
+
+alias 80. Values by name.
+
+Encoded as map<string, [Value](#value)>.
 
 ### Problem
 
@@ -378,6 +401,11 @@ struct 576. What a plugin contributes, as its plugin.ts evaluates in the sandbox
 | 2 | `webhooks` | list<[WebhookDefinition](#webhookdefinition)> | The webhooks it takes deliveries on. |
 | 3 | `types` | bytes, optional | Its own types, such as its collections' rows: a Sparrow facet document holding them. |
 | 4 | `migrates` | bool | Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. |
+| 5 | `settings` | string, optional | The struct type in types whose fields are its settings. Fields carry rookery.ui.* annotations, and rookery.settings.scopes (global, space, user) where a value may be set; without it, all three. |
+| 6 | `connections` | list<[ConnectionTypeDefinition](#connectiontypedefinition)> | The types of connection it brings. |
+| 7 | `schedules` | list<[ScheduleDefinition](#scheduledefinition)> | The schedules it starts jobs on. |
+| 8 | `spaceKinds` | list<[SpaceKindDefinition](#spacekinddefinition)> | The kinds of space it brings. |
+| 9 | `migratesData` | bool | Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. |
 
 ### FeatureDefinition
 
@@ -419,6 +447,7 @@ struct 579. A collection of rows a plugin keeps.
 | 2 | `scope` | [CollectionScope](#collectionscope) | Whom its rows belong to. |
 | 3 | `history` | bool | Whether earlier versions of a row are kept. |
 | 4 | `trash` | bool | Whether a deleted row goes to the trash first. |
+| 5 | `entity` | [EntityDefinition](#entitydefinition), optional | Its rows are entities, which rookery.entities indexes. |
 
 ### CollectionScope
 
@@ -455,4 +484,53 @@ struct 582. How a webhook checks a delivery.
 | 5 | `timestampHeader` | string, optional | hmac: a header with a unix timestamp, signed with the body. |
 | 6 | `deliveryHeader` | string, optional | A header with the delivery's id, told to the job. |
 | 7 | `toleranceSecs` | uint, optional | How old a timestamp may be, in seconds. |
+
+### ConnectionTypeDefinition
+
+struct 583. A type of connection, <plugin>.<name>.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name within the plugin. |
+| 1 | `label` | string | Its name for people. |
+| 2 | `config` | string | The struct type in types a connection's config is. Fields with rookery.ui.secret are its secrets: they are sent apart, sealed, and reach only the plugin. |
+| 3 | `scopes` | list<string> | Where a connection may be made: global, space or user. Empty: all. |
+| 4 | `testable` | bool | Whether the plugin's server half tests a connection. |
+
+### ScheduleDefinition
+
+struct 584. A schedule that starts a job of the plugin.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name within the plugin. |
+| 1 | `job` | string | The kind of job it starts, <plugin>.<name>. |
+| 2 | `cron` | string, optional | A cron expression; this or everySecs. |
+| 3 | `everySecs` | uint, optional | Every so many seconds. |
+| 4 | `timezone` | string, optional | The time zone cron is read in. UTC when absent. |
+| 5 | `missed` | string, optional | What to do about runs missed while the server was down: skip (the default) or once. |
+| 6 | `params` | [ValueMap](#valuemap) | The job's parameters. |
+| 7 | `enabled` | bool, optional | Whether it starts out on. True when absent. |
+
+### SpaceKindDefinition
+
+struct 585. A kind of space.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | string | Its id within the plugin. |
+| 1 | `label` | string | Its name for people. |
+| 2 | `description` | string, optional | What it is for. |
+
+### EntityDefinition
+
+struct 586. How a collection's rows are entities: a URI <scheme>://<row id> and the fields that describe it.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `scheme` | string | The URI scheme, <plugin> or <plugin>.<name>. |
+| 1 | `title` | string | The field that is its title. |
+| 2 | `subtitle` | string, optional | The field that is its subtitle. |
+| 3 | `icon` | string, optional | An icon name. |
+| 4 | `parent` | string, optional | The field that holds its parent's URI. |
 

@@ -1,6 +1,6 @@
 ---
 title: Client halves
-description: A plugin's views and commands in the console, as a web module that Rookery builds and signs.
+description: A plugin's part of the console, as a web module that Rookery builds and signs.
 icon: PanelsTopLeft
 ---
 
@@ -13,33 +13,12 @@ Name the entry in `plugin.json` as `"entry": { "definition": "plugin.ts", "clien
 ```ts title="client.ts"
 import { defineClient } from "@rookery/sdk/client"
 
-export default defineClient((rookery) => {
-  rookery.commands.register("hello.greet", {
-    title: "Say hello",
-    run: async () => {
-      const r = await rookery.rpc.call<{ greeting: string }>("greet", { name: "console" })
-      rookery.workbench.toast(r.greeting)
-    },
-  })
+export default defineClient((rk) => {
+  rk.signal.addEventListener("abort", () => console.info(`${rk.id} unloaded`))
 })
 ```
 
-`defineClient` takes a function that runs when the module loads. It gets `rookery`, the client half's API. Views are Solid components.
-
-## What `rookery` offers
-
-| Member | For |
-| --- | --- |
-| `views`, `blocks`, `widgets` | Views of the plugin's own, blocks in documents, and widgets |
-| `nav`, `chrome`, `workbench` | Entries in the navigation, parts of the window, opening views and toasts |
-| `commands` | Commands people run |
-| `rpc` | Calls to the plugin's host half |
-| `data`, `entities`, `spaces`, `documents`, `search` | The plugin's collections, live, and the platform's data |
-| `jobs`, `streams`, `terminals`, `host` | Following jobs, byte streams and terminals |
-| `settings`, `storage`, `connections`, `blobs` | The plugin's settings, state, credentials and files |
-| `notify`, `notifications`, `events` | The person's notifications, and events |
-
-Everything a client half reads, it reads as the person signed in, so it sees only what they may see.
+`defineClient` takes a function that runs when the module loads. It gets `rk`: the plugin's id and a `signal` that is aborted when the console unloads the plugin. The module calls the plugin's facets and the platform's through the console's session, as the person signed in, so it sees only what they may see. `@rookery/sdk/client` exports the generated types of every interface for those calls.
 
 ## Signing and keys
 
