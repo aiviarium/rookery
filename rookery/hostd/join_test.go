@@ -12,6 +12,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubclient"
+	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
@@ -26,6 +27,7 @@ import (
 // mesh configuration Rookery pushes, and renews its certificate as
 // itself. rookery.hosts reports it online.
 func TestJoin(t *testing.T) {
+	race.SkipNebula(t)
 	t.Parallel()
 	e := testenv.New(t)
 	m := meshtest.New(t)

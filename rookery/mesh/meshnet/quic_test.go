@@ -17,6 +17,7 @@ import (
 
 	"github.com/quic-go/quic-go"
 
+	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
@@ -54,6 +55,7 @@ func selfSigned(t *testing.T) tls.Certificate {
 // At quic-go's default of 1280 the server's packets are dropped and the
 // handshake never completes.
 func TestQUICInitialPacketsFit(t *testing.T) {
+	race.SkipNebula(t)
 	m := meshtest.New(t)
 	pc, err := m.Control.ListenUDP(meshtest.HubPort)
 	if err != nil {

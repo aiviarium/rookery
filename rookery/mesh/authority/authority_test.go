@@ -12,6 +12,7 @@ import (
 
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/meshnet"
 	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
@@ -137,6 +138,7 @@ func (e *env) pushBlocklist() {
 var hub = fmt.Sprintf("%s:%d", nebcfg.HubName, meshtest.HubPort)
 
 func TestPersonJoinsRenewsAndIsRevoked(t *testing.T) {
+	race.SkipNebula(t)
 	e := newEnv(t)
 	inv, err := e.a.NewInvite(e.ctx, authority.InviteRequest{Kind: "person", Label: "Ada's laptop", By: "user:ada"})
 	if err != nil {
@@ -242,6 +244,7 @@ func TestPersonJoinsRenewsAndIsRevoked(t *testing.T) {
 }
 
 func TestHostJoinsAndRenews(t *testing.T) {
+	race.SkipNebula(t)
 	e := newEnv(t)
 	h, err := e.p.Hosts().Create(e.ctx, api.Host{Name: "web-1", Type: api.HostNode})
 	if err != nil {
@@ -304,6 +307,7 @@ func TestHostJoinsAndRenews(t *testing.T) {
 }
 
 func TestInvites(t *testing.T) {
+	race.SkipNebula(t)
 	e := newEnv(t)
 	if _, err := e.a.NewInvite(e.ctx, authority.InviteRequest{Kind: "person", Life: 25 * time.Hour}); authority.KindOf(err) != authority.Invalid {
 		t.Fatalf("an invite for more than a day: %v", err)

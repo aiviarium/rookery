@@ -46,8 +46,13 @@ lint:
 	@if command -v $(LINT) >/dev/null 2>&1; then L=$(LINT); else L="$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(LINT_VERSION)"; fi; \
 	$$L run ./rookery/... ./platform/... ./interfaces/...
 
+# The tests of embedded Nebula skip themselves under -race (a data race in
+# Nebula 1.12.0, see rookery/internal/race), so they run again without it.
+NEBULA_TESTS = ./rookery/mesh/... ./rookery/meshclient/... ./rookery/meshfacet/... ./rookery/hostd/...
+
 test:
 	$(GO) test -race -timeout $(TEST_TIMEOUT) $(DOMAIN) ./platform/seal/... ./platform/api/... ./platform/facets/... ./platform/internal/... ./platform/jobs/... ./platform/events/...
+	$(GO) test -timeout $(TEST_TIMEOUT) $(NEBULA_TESTS)
 
 gen-check:
 	cd interfaces && $(GO) run ./cmd/gen -check

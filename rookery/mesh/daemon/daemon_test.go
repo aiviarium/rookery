@@ -14,6 +14,7 @@ import (
 	"github.com/slackhq/nebula"
 	"github.com/slackhq/nebula/overlay"
 
+	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/mesh/daemon"
 	"github.com/aiviarium/rookery/rookery/mesh/meshnet"
 	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
@@ -23,6 +24,7 @@ import (
 )
 
 func TestReloadsTheBlocklist(t *testing.T) {
+	race.SkipNebula(t)
 	m := meshtest.New(t)
 	dir := t.TempDir()
 	_, files := m.Identity(m.Online, "web.mesh.internal", meshtest.ControlAddr.Next().Next(), []string{nebcfg.GroupHost})

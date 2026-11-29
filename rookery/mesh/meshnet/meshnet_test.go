@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/mesh/meshnet"
 	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
@@ -56,6 +57,7 @@ func reach(from *meshnet.Net, addr string, limit time.Duration) error {
 }
 
 func TestFirewallAndRevocation(t *testing.T) {
+	race.SkipNebula(t)
 	m := meshtest.New(t)
 	echo(t, m.Control, meshtest.HubPort)
 	echo(t, m.Control, 22)

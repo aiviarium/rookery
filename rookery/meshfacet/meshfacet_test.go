@@ -20,6 +20,7 @@ import (
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -151,6 +152,7 @@ func reach(n *meshnet.Net, addr string) error {
 // mesh, a person's machine and a fake host in one process, with Nebula in
 // user space between the machines and the control host.
 func TestJoinRenewRevokeThroughTheHub(t *testing.T) {
+	race.SkipNebula(t)
 	e := testenv.New(t)
 	m := meshtest.New(t)
 	echo(t, m.Control, meshtest.HubPort)

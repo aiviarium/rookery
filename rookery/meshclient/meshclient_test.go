@@ -13,6 +13,7 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/hubclient"
+	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -40,6 +41,7 @@ func (s sizes) WriteTo(b []byte, a net.Addr) (int, error) {
 // and reaches the hub over WebTransport through Nebula in user space, as
 // the CLI does, then renews, which claims the machine.
 func TestJoinAndRenewOverTheMesh(t *testing.T) {
+	race.SkipNebula(t)
 	e := testenv.New(t)
 	m := meshtest.New(t)
 	ln, err := m.Control.Listen(meshtest.HubPort)
