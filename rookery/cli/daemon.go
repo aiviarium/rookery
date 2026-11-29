@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"os"
 	"strings"
 
@@ -12,6 +14,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubdial"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
+	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -82,7 +86,54 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if socket == "" {
 		socket = config.SocketPath
 	}
-	s := serve.New(serve.Options{Platform: p, Dial: hubdial.FromDataDir(hc.DataDir), BootstrapCredential: cred,
-		SocketPath: socket, LocalUIDs: uids, Version: e.Version, Log: log})
-	return s.Run(ctx)
+	o := serve.Options{Platform: p, Dial: hubdial.FromDataDir(hc.DataDir), BootstrapCredential: cred,
+		SocketPath: socket, LocalUIDs: uids, Version: e.Version, Log: log}
+	if c.Mesh != nil {
+		if o.Mesh, err = meshOptions(c.Mesh, hc); err != nil {
+			return err
+		}
+	}
+	return serve.New(o).Run(ctx)
+}
+
+// meshOptions turn server.json's mesh into the authority's configuration.
+func meshOptions(m *config.ServerMesh, hc *hubserver.Config) (*serve.MeshOptions, error) {
+	network, err := netip.ParsePrefix(m.Network)
+	if err != nil {
+		return nil, fmt.Errorf("server.json mesh.network: %w", err)
+	}
+	var lhs []nebcfg.Lighthouse
+	for _, l := range m.Lighthouses {
+		lhs = append(lhs, nebcfg.Lighthouse{Overlay: l.Overlay, Public: l.Public})
+	}
+	var tlsCA []byte
+	if m.TLSCAFile != "" {
+		if tlsCA, err = os.ReadFile(m.TLSCAFile); err != nil {
+			return nil, fmt.Errorf("the mesh's TLS CA: %w", err)
+		}
+	}
+	cfg := authority.Config{Network: network, Lighthouses: lhs, HubPort: m.HubPort, MTU: m.MTU, TLSCA: tlsCA,
+		Import: authority.ImportFiles{OnlineCert: m.OnlineCert, OnlineKey: m.OnlineKey, OfflineCert: m.OfflineCert},
+		Hub: func() (authority.HubAccess, error) {
+			eps, err := hubserver.ReadEndpoints(hc.DataDir)
+			if err != nil {
+				return authority.HubAccess{}, err
+			}
+			pin, err := hex.DecodeString(eps.Pin)
+			if err != nil {
+				return authority.HubAccess{}, err
+			}
+			a := authority.HubAccess{Pin: pin}
+			if len(eps.WebTransport) > 0 {
+				a.URL = eps.WebTransport[0]
+			}
+			if len(eps.WebSocket) > 0 {
+				a.WebSocketURL = eps.WebSocket[0]
+			}
+			return a, nil
+		}}
+	if hc.OIDC != nil {
+		cfg.Identity = &authority.Identity{Issuer: hc.OIDC.Issuer, ClientID: hc.OIDC.ClientID}
+	}
+	return &serve.MeshOptions{Config: cfg, BlocklistFile: m.BlocklistFile}, nil
 }

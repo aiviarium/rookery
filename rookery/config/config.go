@@ -33,6 +33,13 @@ const (
 	ClientFile = EtcDir + "/client.json"
 	CAFile     = EtcDir + "/ca.pem"
 	Account    = "rookery"
+	// MeshDir is the control host's (or a host's) mesh: the profile
+	// (mesh.json), the CAs, the certificate and its key, all root's.
+	MeshDir = EtcDir + "/mesh"
+	// MeshStateDir is the rookery account's part of the mesh: the
+	// blocklist rookery serve writes and the daemon reloads.
+	MeshStateDir  = DataDir + "/mesh"
+	BlocklistFile = MeshStateDir + "/blocklist"
 )
 
 // SecretsDir is where generated secrets live, one file each, mode 0600 or
@@ -56,6 +63,9 @@ type Network struct {
 	IdentityName string `json:"identityName"`
 	HubPort      int    `json:"hubPort"`
 	IdentityPort int    `json:"identityPort"`
+	// Public is the server's own address, where the lighthouse is
+	// reached from outside the mesh, once Address is the overlay's.
+	Public string `json:"public,omitempty"`
 }
 
 // HubListen returns host:port for every listen address of the hub.
@@ -101,7 +111,32 @@ type Server struct {
 	// Socket is the local socket.
 	Socket  string  `json:"socket"`
 	Network Network `json:"network"`
-	Log     string  `json:"log,omitempty"`
+	// Mesh runs the mesh's certificate authority (phase 2a).
+	Mesh *ServerMesh `json:"mesh,omitempty"`
+	Log  string      `json:"log,omitempty"`
+}
+
+// ServerMesh is what rookery serve needs of the mesh.
+type ServerMesh struct {
+	// Network is the overlay, such as 10.42.0.0/16.
+	Network     string           `json:"network"`
+	Lighthouses []MeshLighthouse `json:"lighthouses"`
+	HubPort     int              `json:"hubPort"`
+	MTU         int              `json:"mtu,omitempty"`
+	// The CA files the first start imports into the database.
+	OnlineCert  string `json:"onlineCert"`
+	OnlineKey   string `json:"onlineKey"`
+	OfflineCert string `json:"offlineCert"`
+	// BlocklistFile is the control host's blocklist, which serve writes.
+	BlocklistFile string `json:"blocklistFile"`
+	// TLSCAFile is the CA of TLS on the mesh, handed to joining machines.
+	TLSCAFile string `json:"tlsCaFile"`
+}
+
+// MeshLighthouse is a lighthouse.
+type MeshLighthouse struct {
+	Overlay string   `json:"overlay"`
+	Public  []string `json:"public"`
 }
 
 // Client is client.json and the CLI's own config file: which hub to reach

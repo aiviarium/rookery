@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/aiviarium/rookery/rookery/mesh/daemon"
+	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
 // MinFreeBytes is the space the images and databases need.
@@ -49,18 +52,32 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 			add(fmt.Sprintf("the images file %s: %v", i.a.Images, err), "pass --images with a file made by docker save, or leave it out to pull")
 		}
 	}
-	// Ports, unless Rookery's own services hold them (a second run).
+	if err := daemon.CheckTUN(); err != nil {
+		add(err.Error(), "load the tun module (modprobe tun), or give the container /dev/net/tun")
+	}
+	// Ports, unless Rookery's own services hold them (a second run). The
+	// overlay address is not there before the mesh is, so only loopback
+	// is checked for the hub and the sign-in pages.
 	ours := i.running(ctx)
 	n := i.a.Network()
+	if !ours[MeshUnit] {
+		p = append(p, portFree("udp", net.JoinHostPort("0.0.0.0", strconv.Itoa(nebcfg.Port)), "nothing (Nebula's port is fixed)")...)
+	}
+	present := func(h string) bool { return h == "127.0.0.1" || localAddress(h) }
 	if !ours[HubUnit] {
-		for _, a := range n.HubListen() {
-			p = append(p, portFree("tcp", a, "--hub-port")...)
-			p = append(p, portFree("udp", a, "--hub-port")...)
+		for _, h := range n.Listen {
+			if present(h) {
+				a := net.JoinHostPort(h, strconv.Itoa(n.HubPort))
+				p = append(p, portFree("tcp", a, "--hub-port")...)
+				p = append(p, portFree("udp", a, "--hub-port")...)
+			}
 		}
 	}
 	if i.a.Zitadel() && !ours[ProxyName] {
 		for _, h := range n.Listen {
-			p = append(p, portFree("tcp", net.JoinHostPort(h, strconv.Itoa(i.a.IdentityPort)), "--identity-port")...)
+			if present(h) {
+				p = append(p, portFree("tcp", net.JoinHostPort(h, strconv.Itoa(i.a.IdentityPort)), "--identity-port")...)
+			}
 		}
 	}
 	if !ours[PostgresName] {
@@ -72,7 +89,7 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 // running says which of Rookery's units and containers run now.
 func (i *Installer) running(ctx context.Context) map[string]bool {
 	m := map[string]bool{}
-	for _, u := range []string{HubUnit, ServeUnit} {
+	for _, u := range []string{HubUnit, ServeUnit, MeshUnit} {
 		if out, err := i.run(ctx, "systemctl", "is-active", u); err == nil && out == "active" {
 			m[u] = true
 		}

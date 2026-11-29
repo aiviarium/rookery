@@ -1,0 +1,405 @@
+package install
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/slackhq/nebula/cert"
+
+	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
+	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
+	"github.com/aiviarium/rookery/rookery/mesh/pki"
+)
+
+// The mesh on the control host (plan section 6).
+const (
+	MeshUnit          = "rookery-mesh.service"
+	DefaultOverlay    = "10.42.0.0/16"
+	OnlineCALife      = 365 * 24 * time.Hour
+	OfflineCALife     = 10 * 365 * 24 * time.Hour
+	InfraCertLife     = 365 * 24 * time.Hour
+	dockerDropIn      = "/etc/systemd/system/docker.service.d/10-rookery-mesh.conf"
+	meshOnlineKeyFile = "mesh-online-ca.key"
+	// meshOfflineKeyFile holds the offline CA's key with --single only.
+	meshOfflineKeyFile = "mesh-offline-ca.key"
+)
+
+// Files in the mesh's directory.
+var (
+	meshCADir        = filepath.Join(config.MeshDir, "ca")
+	meshOnlineCert   = filepath.Join(meshCADir, "online.crt")
+	meshOfflineCert  = filepath.Join(meshCADir, "offline.crt")
+	meshBundle       = filepath.Join(config.MeshDir, "ca.crt")
+	meshHostCert     = filepath.Join(config.MeshDir, "host.crt")
+	meshHostKey      = filepath.Join(config.MeshDir, "host.key")
+	meshProfile      = filepath.Join(config.MeshDir, nebcfg.FileName)
+	meshControlNames = []string{nebcfg.GroupHub, nebcfg.GroupRookery, nebcfg.GroupLighthouse}
+)
+
+// Overlay is the overlay network.
+func (a *Answers) overlay() netip.Prefix {
+	p, err := netip.ParsePrefix(a.Overlay)
+	if err != nil {
+		return netip.MustParsePrefix(DefaultOverlay)
+	}
+	return p.Masked()
+}
+
+// ControlAddress is the control host's overlay address: the overlay's
+// first.
+func (a *Answers) ControlAddress() netip.Addr { return a.overlay().Addr().Next() }
+
+// ControlRequest is the control host's certificate for its key.
+func ControlRequest(overlay netip.Prefix, pub []byte) pki.Request {
+	return pki.Request{Name: nebcfg.HubName, Network: netip.PrefixFrom(overlay.Masked().Addr().Next(), overlay.Bits()),
+		Groups: meshControlNames, PublicKey: pub, Life: InfraCertLife}
+}
+
+// NewOfflineCA makes the offline CA for an overlay.
+func NewOfflineCA(overlay netip.Prefix) (*pki.CA, error) {
+	return pki.NewCA("rookery-offline", nebcfg.OfflineGroups, []netip.Prefix{overlay.Masked()}, OfflineCALife)
+}
+
+// EnsureHostKey keeps the control host's Nebula key, making it once, and
+// returns its public key as PEM. `rookery mesh keygen` runs it on the
+// server for an install from another machine.
+func EnsureHostKey(path string) ([]byte, bool, error) {
+	if b, err := os.ReadFile(path); err == nil {
+		kp, err := pki.ParsePrivateKey(b)
+		if err != nil {
+			return nil, false, fmt.Errorf("%s: %w", path, err)
+		}
+		return kp.PublicPEM(), false, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, false, err
+	}
+	kp, err := pki.NewKeyPair()
+	if err != nil {
+		return nil, false, err
+	}
+	if err := config.WriteFile(path, kp.PrivatePEM(), 0o600); err != nil {
+		return nil, false, err
+	}
+	return kp.PublicPEM(), true, nil
+}
+
+// HostKeyPath is the control host's Nebula key.
+func HostKeyPath() string { return meshHostKey }
+
+func writeIfChanged(path string, b []byte, mode os.FileMode) (bool, error) {
+	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, b) {
+		return false, os.Chmod(path, mode)
+	}
+	return true, config.WriteFile(path, b, mode)
+}
+
+// offlineKey is the offline CA's key when this install holds it: with
+// --single, or with --offline-ca-out on its first run.
+func (i *Installer) offlineKey(ca cert.Certificate) (*pki.CA, error) {
+	var path string
+	switch {
+	case i.a.Single:
+		path = secretPath(meshOfflineKeyFile)
+	case i.a.OfflineCAOut != "":
+		path = i.a.OfflineCAOut + ".key"
+	default:
+		return nil, nil
+	}
+	k, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return pki.ParseCA(pki.MustPEM(ca), k)
+}
+
+func (i *Installer) meshStep(ctx context.Context) (string, error) {
+	overlay := i.a.overlay()
+	ctl := i.a.ControlAddress()
+	uid, gid, err := i.ids()
+	if err != nil {
+		return "", err
+	}
+	var did []string
+	if _, err := ensureDir(config.MeshDir, 0o755, 0, 0); err != nil {
+		return "", err
+	}
+	if _, err := ensureDir(meshCADir, 0o755, 0, 0); err != nil {
+		return "", err
+	}
+	if _, err := ensureDir(config.MeshStateDir, 0o755, uid, gid); err != nil {
+		return "", err
+	}
+
+	// The online CA: Rookery's, its key readable by the rookery account.
+	if _, err := os.Stat(meshOnlineCert); errors.Is(err, os.ErrNotExist) {
+		ca, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, []netip.Prefix{overlay}, OnlineCALife)
+		if err != nil {
+			return "", err
+		}
+		if err := config.WriteFile(secretPath(meshOnlineKeyFile), ca.KeyPEM(), 0o600); err != nil {
+			return "", err
+		}
+		if err := config.WriteFile(meshOnlineCert, ca.CertPEM(), 0o644); err != nil {
+			return "", err
+		}
+		did = append(did, "the online CA")
+	}
+	if err := os.Chown(secretPath(meshOnlineKeyFile), uid, gid); err != nil {
+		return "", err
+	}
+
+	// The offline CA's certificate. Its key is the owner's.
+	if _, err := os.Stat(meshOfflineCert); errors.Is(err, os.ErrNotExist) {
+		var pemBytes []byte
+		switch {
+		case i.a.OfflineCA != "":
+			if pemBytes, err = os.ReadFile(i.a.OfflineCA); err != nil {
+				return "", fmt.Errorf("--offline-ca: %w", err)
+			}
+			if _, err := pki.ParseCA(pemBytes, nil); err != nil {
+				return "", fmt.Errorf("--offline-ca: %w", err)
+			}
+		case i.a.Single || i.a.OfflineCAOut != "":
+			ca, err := NewOfflineCA(overlay)
+			if err != nil {
+				return "", err
+			}
+			keyPath := secretPath(meshOfflineKeyFile)
+			if !i.a.Single {
+				keyPath = i.a.OfflineCAOut + ".key"
+				if err := config.WriteFile(i.a.OfflineCAOut+".crt", ca.CertPEM(), 0o644); err != nil {
+					return "", err
+				}
+			}
+			if err := config.WriteFile(keyPath, ca.KeyPEM(), 0o600); err != nil {
+				return "", err
+			}
+			pemBytes = ca.CertPEM()
+		default:
+			return "", errors.New("there is no offline CA; pass --single, --offline-ca-out PATH, or install from your own machine with `rookery server install root@ADDRESS`")
+		}
+		if err := config.WriteFile(meshOfflineCert, pemBytes, 0o644); err != nil {
+			return "", err
+		}
+		did = append(did, "the offline CA's certificate")
+	} else if i.a.OfflineCA != "" {
+		have, _ := os.ReadFile(meshOfflineCert)
+		got, err := os.ReadFile(i.a.OfflineCA)
+		if err != nil {
+			return "", fmt.Errorf("--offline-ca: %w", err)
+		}
+		if !bytes.Equal(bytes.TrimSpace(have), bytes.TrimSpace(got)) {
+			return "", fmt.Errorf("this server trusts another offline CA (%s); remove %s to start the mesh over", meshOfflineCert, config.MeshDir)
+		}
+	}
+	online, err := pki.LoadCA(meshOnlineCert, "")
+	if err != nil {
+		return "", err
+	}
+	offline, err := pki.LoadCA(meshOfflineCert, "")
+	if err != nil {
+		return "", err
+	}
+	bundle := pki.Bundle(online.Cert, offline.Cert)
+	if ch, err := writeIfChanged(meshBundle, bundle, 0o644); err != nil {
+		return "", err
+	} else if ch {
+		i.meshChanged = true
+	}
+
+	// The control host's key and certificate, from the offline CA.
+	pubPEM, madeKey, err := EnsureHostKey(meshHostKey)
+	if err != nil {
+		return "", err
+	}
+	if madeKey {
+		did = append(did, "the control host's key")
+	}
+	pub, _ := pki.ParsePublicKey(pubPEM)
+	if !controlCertOK(meshHostCert, pub, offline.Cert, ctl) {
+		var crt []byte
+		switch {
+		case i.a.ControlCert != "":
+			if crt, err = os.ReadFile(i.a.ControlCert); err != nil {
+				return "", fmt.Errorf("--control-cert: %w", err)
+			}
+			if err := config.WriteFile(meshHostCert+".new", crt, 0o644); err != nil {
+				return "", err
+			}
+			if !controlCertOK(meshHostCert+".new", pub, offline.Cert, ctl) {
+				_ = os.Remove(meshHostCert + ".new")
+				return "", fmt.Errorf("--control-cert is not the control host's: it must be for %s's key, at %s, from the offline CA", meshHostKey, ctl)
+			}
+			_ = os.Remove(meshHostCert + ".new")
+		default:
+			ca, err := i.offlineKey(offline.Cert)
+			if err != nil {
+				return "", err
+			}
+			if ca == nil {
+				return "", errors.New("the control host's certificate is missing or ends within 30 days, and the offline CA's key is not here; run `rookery server install root@ADDRESS` from the machine that holds it")
+			}
+			c, err := ca.Sign(ControlRequest(overlay, pub))
+			if err != nil {
+				return "", err
+			}
+			crt = pki.MustPEM(c)
+		}
+		if err := config.WriteFile(meshHostCert, crt, 0o644); err != nil {
+			return "", err
+		}
+		i.meshChanged = true
+		did = append(did, "the control host's certificate")
+	}
+
+	// The profile and the unit.
+	p := i.controlProfile()
+	b, _ := jsonIndent(p)
+	if ch, err := writeIfChanged(meshProfile, b, 0o644); err != nil {
+		return "", err
+	} else if ch {
+		i.meshChanged = true
+	}
+	unitChanged, err := writeIfChanged(filepath.Join(UnitDir, MeshUnit), []byte(meshUnit()), 0o644)
+	if err != nil {
+		return "", err
+	}
+	dropChanged, err := i.dockerDropIn()
+	if err != nil {
+		return "", err
+	}
+	if unitChanged || dropChanged {
+		if _, err := i.run(ctx, "systemctl", "daemon-reload"); err != nil {
+			return "", err
+		}
+	}
+	if _, err := i.run(ctx, "systemctl", "enable", MeshUnit); err != nil {
+		return "", err
+	}
+	verb := "start"
+	if unitChanged || i.binaryChanged || i.meshChanged {
+		verb = "restart"
+	}
+	if _, err := i.run(ctx, "systemctl", verb, MeshUnit); err != nil {
+		return "", fmt.Errorf("%w; see journalctl -u %s", err, MeshUnit)
+	}
+	if err := poll(ctx, "the overlay address "+ctl.String(), ReadyTimeout, 200*time.Millisecond, func(context.Context) error {
+		if !localAddress(ctl.String()) {
+			return errors.New("not on an interface yet")
+		}
+		return nil
+	}); err != nil {
+		return "", fmt.Errorf("%w; see journalctl -u %s", err, MeshUnit)
+	}
+	// The daemon keeps /etc/hosts too; this run needs the names now.
+	if _, err := hostsfile.Update(hostsfile.Path, p.Names); err != nil {
+		return "", err
+	}
+	if len(did) == 0 {
+		return fmt.Sprintf("up at %s", ctl), nil
+	}
+	return fmt.Sprintf("made %s; up at %s", joinAnd(did), ctl), nil
+}
+
+func joinAnd(s []string) string {
+	switch len(s) {
+	case 0:
+		return ""
+	case 1:
+		return s[0]
+	}
+	out := ""
+	for i, x := range s {
+		switch {
+		case i == 0:
+			out = x
+		case i == len(s)-1:
+			out += " and " + x
+		default:
+			out += ", " + x
+		}
+	}
+	return out
+}
+
+func controlCertOK(path string, pub []byte, offline cert.Certificate, ctl netip.Addr) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	c, err := pki.ParseCertificate(b)
+	if err != nil {
+		return false
+	}
+	if err := pki.Verify(c, []cert.Certificate{offline}, nil, time.Now()); err != nil {
+		return false
+	}
+	if !bytes.Equal(c.PublicKey(), pub) || len(c.Networks()) != 1 || c.Networks()[0].Addr() != ctl {
+		return false
+	}
+	return time.Until(c.NotAfter()) > 30*24*time.Hour
+}
+
+// controlProfile is the control host's mesh.json: the lighthouse and
+// relay, with the lighthouse's DNS on the overlay address.
+func (i *Installer) controlProfile() *nebcfg.Profile {
+	ctl := i.a.ControlAddress().String()
+	return &nebcfg.Profile{Role: "control", CA: "ca.crt", Cert: "host.crt", Key: "host.key", Blocklist: config.BlocklistFile,
+		Lighthouse: true, DNS: net.JoinHostPort(ctl, "53"), Listen: "0.0.0.0:" + strconv.Itoa(nebcfg.Port),
+		Names: map[string]string{nebcfg.HubName: ctl, nebcfg.IdentityName: ctl}, Firewall: nebcfg.Policy("control", i.a.HubPort),
+		HostsFile: hostsfile.Path}
+}
+
+func meshUnit() string {
+	return `[Unit]
+Description=Rookery mesh (Nebula)
+After=network-online.target
+Wants=network-online.target
+Before=docker.service ` + HubUnit + `
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=` + BinaryPath + ` mesh daemon --config ` + meshProfile + `
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=2
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+// dockerDropIn starts Docker after the mesh, so a container published on
+// the overlay address finds it.
+func (i *Installer) dockerDropIn() (bool, error) {
+	if err := os.MkdirAll(filepath.Dir(dockerDropIn), 0o755); err != nil {
+		return false, err
+	}
+	return writeIfChanged(dockerDropIn, []byte("[Unit]\nAfter="+MeshUnit+"\nWants="+MeshUnit+"\n"), 0o644)
+}
+
+// serverMesh is server.json's mesh.
+func (i *Installer) serverMesh() *config.ServerMesh {
+	n := i.a.Network()
+	return &config.ServerMesh{Network: i.a.overlay().String(),
+		Lighthouses: []config.MeshLighthouse{{Overlay: i.a.ControlAddress().String(), Public: []string{net.JoinHostPort(n.Public, strconv.Itoa(nebcfg.Port))}}},
+		HubPort:     i.a.HubPort, OnlineCert: meshOnlineCert, OnlineKey: secretPath(meshOnlineKeyFile), OfflineCert: meshOfflineCert,
+		BlocklistFile: config.BlocklistFile, TLSCAFile: config.CAFile}
+}

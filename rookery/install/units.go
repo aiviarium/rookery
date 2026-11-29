@@ -12,8 +12,8 @@ import (
 func hubUnit() string {
 	return `[Unit]
 Description=Rookery hub (Sparrow)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target ` + MeshUnit + `
+Wants=network-online.target ` + MeshUnit + `
 
 [Service]
 User=` + config.Account + `
@@ -50,6 +50,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+ReadWritePaths=` + config.MeshStateDir + `
 
 [Install]
 WantedBy=multi-user.target

@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -66,7 +67,8 @@ func (i *Installer) steps() []step {
 		{"account", "the system account " + config.Account + ", which runs the hub and rookery serve", i.account},
 		{"directories", config.EtcDir + ", " + config.DataDir + " and its secrets directory", i.directories},
 		{"binary", "this binary as " + BinaryPath, i.binary},
-		{"docker", "Docker from Ubuntu's packages (docker.io), when missing", i.docker},
+		{"mesh", "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", i.meshStep},
+		{"docker", "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", i.docker},
 		{"images", "load --images, or pull the images that are missing", i.images},
 		{"secrets", "generate the keys and passwords, into files only root or rookery can read", i.secrets},
 		{"docker network", "the Docker network " + Network, i.network},
@@ -88,8 +90,11 @@ func (i *Installer) steps() []step {
 		step{"systemd units", HubUnit + " and " + ServeUnit + ", enabled and started", i.units},
 		step{"hub and serve", "wait until rookery serve is linked to the hub", i.waitLinked},
 		step{"client config", config.ClientFile + ", for the CLI on this server", i.clientConfig},
-		step{"firewall", "nothing in phase 1 (the mesh's firewall comes in phase 2a)", i.firewall},
+		step{"firewall", "nftables: only SSH and UDP 4242 from outside, reverting by itself unless confirmed", i.firewall},
 	)
+	if !i.a.NoInvite {
+		s = append(s, step{"invite", "a one-time invite for your own machine, valid for a day", i.inviteStep})
+	}
 	return s
 }
 
@@ -730,7 +735,9 @@ func (i *Installer) hubConfig(ctx context.Context) (string, error) {
 	c := hubserver.Config{
 		DataDir:   filepath.Join(config.DataDir, hubDataDir),
 		Listen:    n.HubListen(),
-		Names:     []string{n.HubName, "127.0.0.1", "localhost"},
+		Names:     []string{n.HubName, n.Address, "127.0.0.1", "localhost"},
+		Advertise: n.HubName,
+		Anonymous: true,
 		Bootstrap: hubserver.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
 	}
 	if i.a.Zitadel() {
@@ -756,7 +763,7 @@ func (i *Installer) hubConfig(ctx context.Context) (string, error) {
 
 func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	c := config.Server{DataDir: config.DataDir, DatabaseURLFile: secretPath(databaseURLFile), SecretKeyFile: secretPath(sealKeyFile),
-		HubConfig: config.HubFile, Socket: config.SocketPath, Network: i.a.Network()}
+		HubConfig: config.HubFile, Socket: config.SocketPath, Network: i.a.Network(), Mesh: i.serverMesh()}
 	changed, err := writeConfig(config.ServerFile, c, 0o644)
 	if err != nil {
 		return "", err
@@ -811,6 +818,18 @@ func (i *Installer) clientConfig(ctx context.Context) (string, error) {
 	return "up to date", nil
 }
 
-func (i *Installer) firewall(ctx context.Context) (string, error) {
-	return "skipped", nil
+func jsonIndent(v any) ([]byte, error) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	return append(b, '\n'), err
+}
+
+// inviteStep makes an invite for the owner's own machine, over the local
+// socket, so the install ends with something to join with.
+func (i *Installer) inviteStep(ctx context.Context) (string, error) {
+	inv, err := localsock.NewInvite(ctx, config.SocketPath, "the owner's machine")
+	if err != nil {
+		return "", err
+	}
+	i.invite, i.inviteUntil = inv.Token, inv.ExpiresAt
+	return "one use, valid until " + inv.ExpiresAt.Local().Format("15:04 on Jan 2"), nil
 }

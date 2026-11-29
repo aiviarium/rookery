@@ -3,10 +3,10 @@
 // has no default, and then runs idempotent steps, one line each, so a
 // second run changes nothing and a failed run can be run again.
 //
-// Phase 1 has no mesh: the hub and Zitadel listen on loopback and on the
-// server's own address, and are named by that address. The addresses live
-// in config.Network, which phase 2a points at the overlay address and the
-// names hub.mesh.internal and id.mesh.internal.
+// The hub and Zitadel listen on loopback and on the control host's overlay
+// address, and are named hub.mesh.internal and id.mesh.internal (plan
+// section 6). From outside, only SSH and Nebula's UDP port are open; the
+// server's own address (--address) is where the lighthouse is reached.
 package install
 
 import (
@@ -15,10 +15,13 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
 // Images Rookery runs in Docker.
@@ -66,6 +69,23 @@ type Answers struct {
 	// Images is a file of `docker save` output to load, for machines
 	// that cannot pull.
 	Images string `json:"images,omitempty"`
+	// Overlay is the mesh's network (default 10.42.0.0/16).
+	Overlay string `json:"overlay,omitempty"`
+	// Where the offline CA comes from, the first time: Single keeps its
+	// key on this server (one machine, nothing to lose but this one);
+	// OfflineCAOut writes it to OfflineCAOut.key (and .crt) for the owner
+	// to take away; OfflineCA is its certificate, made elsewhere, with
+	// ControlCert the control host's certificate it signed (an install
+	// from another machine).
+	Single       bool   `json:"single,omitempty"`
+	OfflineCAOut string `json:"offlineCaOut,omitempty"`
+	OfflineCA    string `json:"offlineCa,omitempty"`
+	ControlCert  string `json:"controlCert,omitempty"`
+	// NoFirewallConfirm leaves the firewall to revert unless `rookery
+	// server firewall confirm` comes from a new connection.
+	NoFirewallConfirm bool `json:"noFirewallConfirm,omitempty"`
+	// NoInvite makes no invite at the end.
+	NoInvite bool `json:"noInvite,omitempty"`
 }
 
 // ReadAnswers reads an answers file (JSON).
@@ -101,6 +121,13 @@ func (a *Answers) Merge(b *Answers) {
 	set(&a.OIDCClient, b.OIDCClient)
 	set(&a.OIDCAudience, b.OIDCAudience)
 	set(&a.Images, b.Images)
+	set(&a.Overlay, b.Overlay)
+	set(&a.OfflineCAOut, b.OfflineCAOut)
+	set(&a.OfflineCA, b.OfflineCA)
+	set(&a.ControlCert, b.ControlCert)
+	a.Single = a.Single || b.Single
+	a.NoFirewallConfirm = a.NoFirewallConfirm || b.NoFirewallConfirm
+	a.NoInvite = a.NoInvite || b.NoInvite
 }
 
 // Zitadel reports whether the install sets Zitadel up.
@@ -115,21 +142,22 @@ func (a *Answers) Defaults() {
 		a.HubPort = 7443
 	}
 	if a.IdentityPort == 0 {
-		a.IdentityPort = 8443
+		a.IdentityPort = 443
+	}
+	if a.Overlay == "" {
+		a.Overlay = DefaultOverlay
 	}
 	if a.PostgresPort == 0 {
 		a.PostgresPort = 5433
 	}
 }
 
-// Network is where the services listen and how they are named.
+// Network is where the services listen and how they are named: loopback
+// and the overlay address, by the mesh's names.
 func (a *Answers) Network() config.Network {
-	listen := []string{"127.0.0.1"}
-	if a.Address != "" && a.Address != "127.0.0.1" {
-		listen = append(listen, a.Address)
-	}
-	return config.Network{Address: a.Address, Listen: listen, HubName: a.Address, IdentityName: a.Address,
-		HubPort: a.HubPort, IdentityPort: a.IdentityPort}
+	ctl := a.ControlAddress().String()
+	return config.Network{Address: ctl, Listen: []string{"127.0.0.1", ctl}, HubName: nebcfg.HubName, IdentityName: nebcfg.IdentityName,
+		HubPort: a.HubPort, IdentityPort: a.IdentityPort, Public: a.Address}
 }
 
 // Issuer is the identity provider's issuer.
@@ -191,8 +219,11 @@ type Installer struct {
 	binaryChanged bool
 	certChanged   bool
 	unitsChanged  bool
+	meshChanged   bool
 	pin           string
 	zitadel       *zitadelResult
+	invite        string
+	inviteUntil   time.Time
 }
 
 type zitadelResult struct {
@@ -286,7 +317,17 @@ func (i *Installer) ask() error {
 		probs = append(probs, Problem{fmt.Sprintf("%q is not an email address", i.a.AdminEmail), "pass --admin-email NAME@DOMAIN"})
 	}
 	if net.ParseIP(i.a.Address) == nil {
-		probs = append(probs, Problem{fmt.Sprintf("the address %q is not an IP address", i.a.Address), "pass --address with this server's IP address (phase 1 names the hub by its address)"})
+		probs = append(probs, Problem{fmt.Sprintf("the address %q is not an IP address", i.a.Address), "pass --address with this server's public IP address, where the mesh's lighthouse is reached"})
+	}
+	if p, err := netip.ParsePrefix(i.a.Overlay); err != nil || !p.Addr().Is4() || p.Bits() > 22 {
+		probs = append(probs, Problem{fmt.Sprintf("the overlay %q is not an IPv4 network of at least a /22", i.a.Overlay), "pass --overlay such as " + DefaultOverlay})
+	}
+	if _, err := os.Stat(meshOfflineCert); err != nil && !i.a.Single && i.a.OfflineCAOut == "" && i.a.OfflineCA == "" {
+		probs = append(probs, Problem{"there is no offline CA for the mesh yet",
+			"install from your own machine with `rookery server install root@ADDRESS` (the offline CA stays there), or pass --offline-ca-out PATH and move PATH.key off this server, or --single for a server whose CA may live on it"})
+	}
+	if i.a.OfflineCA != "" && i.a.ControlCert == "" {
+		probs = append(probs, Problem{"--offline-ca needs --control-cert", "sign the control host's certificate with the offline CA; `rookery server install root@ADDRESS` does it"})
 	}
 	if len(probs) > 0 {
 		return probs
@@ -303,7 +344,8 @@ func (i *Installer) AnswersJSON() string {
 func (i *Installer) printPlan(steps []step) {
 	n := i.a.Network()
 	fmt.Fprintf(i.out, "Rookery %s would be installed with:\n\n", i.o.Version)
-	fmt.Fprintf(i.out, "  address          %s\n", i.a.Address)
+	fmt.Fprintf(i.out, "  address          %s (the lighthouse, UDP %d)\n", i.a.Address, nebcfg.Port)
+	fmt.Fprintf(i.out, "  mesh             %s, this server at %s\n", i.a.Overlay, n.Address)
 	fmt.Fprintf(i.out, "  hub              %s (listening on %s)\n", n.HubWeb(), strings.Join(n.HubListen(), ", "))
 	if i.a.Zitadel() {
 		fmt.Fprintf(i.out, "  identity         Zitadel at %s, first admin %s\n", i.a.Issuer(), i.a.AdminEmail)
@@ -323,20 +365,22 @@ func (i *Installer) printPlan(steps []step) {
 func (i *Installer) printResult(took time.Duration) {
 	n := i.a.Network()
 	fmt.Fprintf(i.out, "\nRookery is installed (%s).\n\n", round(took))
+	fmt.Fprintf(i.out, "  mesh       %s, lighthouse %s:%d\n", i.a.Overlay, i.a.Address, nebcfg.Port)
 	fmt.Fprintf(i.out, "  hub        %s\n", n.HubWeb())
 	fmt.Fprintf(i.out, "  pin        %s\n", i.pin)
 	fmt.Fprintf(i.out, "  identity   %s\n", i.a.Issuer())
 	if i.zitadel != nil {
 		fmt.Fprintf(i.out, "  admin      %s; the password is in %s (readable by root only)\n", i.zitadel.AdminLoginName, secretPath(adminPasswordFile))
 	}
-	fmt.Fprintf(i.out, "  status     rookery server status\n\n")
-	fmt.Fprintln(i.out, "Next, sign in and list the hosts, on this server:")
-	fmt.Fprintln(i.out, "  rookery login --device    (or rookery login, with a browser)")
-	fmt.Fprintln(i.out, "  rookery host list")
-	fmt.Fprintln(i.out, "or from another machine, with a copy of "+config.CAFile+":")
-	ca := ""
-	if i.a.Zitadel() {
-		ca = " --ca ca.pem"
+	if i.a.OfflineCAOut != "" {
+		fmt.Fprintf(i.out, "  offline CA %s.key: move it off this server; it signs the hub's certificate when it renews\n", i.a.OfflineCAOut)
 	}
-	fmt.Fprintf(i.out, "  rookery login --hub %s --pin %s%s\n", n.HubWeb(), i.pin, ca)
+	fmt.Fprintf(i.out, "  status     rookery server status\n\n")
+	fmt.Fprintln(i.out, "On this server: rookery login --device, then rookery host list.")
+	if i.invite != "" {
+		fmt.Fprintf(i.out, "\nTo put your own machine on the mesh and sign in (the invite works once, until %s):\n", i.inviteUntil.Local().Format("2006-01-02 15:04"))
+		fmt.Fprintf(i.out, "  rookery mesh join %s\n", i.invite)
+	} else if !i.a.NoInvite {
+		fmt.Fprintln(i.out, "\nTo put a machine on the mesh: rookery mesh invite --local, then rookery mesh join TOKEN there.")
+	}
 }
