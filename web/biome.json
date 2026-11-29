@@ -7,7 +7,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "test/**", "tools/**", "e2e/**", "*.json", "!.kit", "!node_modules"]
+    "includes": ["src/**", "test/**", "tools/**", "e2e/**", "*.json", "!src/generated.ts", "!.kit", "!node_modules"]
   },
   "formatter": {
     "enabled": true,

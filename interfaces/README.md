@@ -13,11 +13,12 @@ The reference of every interface is in [docs/](docs/README.md).
 | Path | What it is |
 | --- | --- |
 | `idl/` | The builder the definitions use, and the core library: types and sigils every interface shares, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`. |
-| `*.go` | One file per interface, such as `host.go` for `rookery.host@1`. `all.go` lists them in order. `libs.go` holds definitions a few interfaces share. `common.go` holds short names the definitions use. |
+| `*.go` | One file per interface, such as `host.go` for `rookery.host@1`. `all.go` lists them in order. `exthost.go` holds the internal interfaces of the extension host's pipe, `rookery.ext@1` and `rookery.exthost@1`, which ship with Rookery and get no vectors or reference page. `libs.go` holds definitions a few interfaces share. `common.go` holds short names the definitions use. |
 | `conform/` | Helpers for implementers: `Facet` derives a facet from an interface, `Bind` attaches handlers by method name, `AssertImplements` checks a facet in one line. |
 | `internal/gen/`, `cmd/gen/` | The generator. |
 | `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list the hub takes as `ref.interfaces`. |
 | `docs/` | Generated. One reference page per interface. |
+| `../sdk/src/generated.ts`, `../web/src/generated.ts` | Generated. The TypeScript types and method descriptors of the SDK (the platform's interfaces and the internal ones) and of the console (every published interface). |
 
 Run `go test ./...` here to check the definitions, the conformance helpers
 and that the generated files are up to date.
