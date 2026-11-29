@@ -321,17 +321,34 @@ Decided on 2026-11-29 from a review of what plugins do. Every plugin in the repo
 
 - `plugin.json`, the manifest, has a fixed schema shipped with the SDK as a JSON Schema: `id`, `name`, `version`, `description`, `license`, `requires` (the Rookery API range and other plugins; replaces `apiVersion`), `entry` (`definition`, and optionally `server` and `client`) and `permissions`. Features, arguments, actions, scripts, jobs and collections never go in it.
 - `permissions` are named capabilities, shown in plain words at install and enforced by Rookery: `machines:apply` (its features run as root on the hosts they're applied to), and for a server half `data`, `jobs`, `webhooks`, `secrets:read`, `hosts:view` and so on, one per platform area.
-- `plugin.ts`, the definition, exports the contributions through the SDK's typed builders: features (arguments, packages, tasks, units, offers, actions), webhooks, schedules, collections, entity types, settings and commands. Shell scripts are `sh` templates or script files, not strings in JSON. Ansible tasks stay YAML.
+- `plugin.ts`, the definition, exports the contributions through the SDK's typed builders, which emit Sparrow definitions where a contribution has types: features (config type, packages, tasks, units, offers, actions), webhooks, schedules, collections, entity types, settings and commands. Shell scripts are `sh` templates or script files, not strings in JSON. Ansible tasks stay YAML.
 - The signature covers the manifest, the definition and every file.
 
 **Install.** The review reads the manifest alone, so a person sees who the plugin is and what it may do before any of its code runs. Once they accept, Rookery evaluates `plugin.ts` in Bun with no platform access, no network and a short time limit, validates the result, also against the permissions, and stores it in Postgres with the version and source commit. From then on the stored definition is what the console shows, what the profile editor's forms come from and what an apply bundles. An upgrade replaces it; what the new version drops is retired, and a retired collection keeps its data until uninstall.
 
-**Machine content.**
+**Machine content speaks Sparrow.** The builders produce Sparrow definitions, so features have no type or argument system of their own:
 
-- Features and provisioner offers keep their meaning, written with the builders.
-- Actions travel with the apply: `Apply.apply`'s input carries the applied features' actions, rookeryd keeps them in its own state with the record of the apply and serves them as `host.<id>` `Actions.list` and `Actions.run` beside the built-in status, update and reboot. Who may run one is the host's grants; running as root needs manage.
+- A feature's arguments are a Sparrow struct type. Labels, help, defaults, secrets and dynamic choices are field annotations (`rookery.ui.*`).
+- A feature applied on a host is a facet of that host's node, `host.<id>.f.<plugin>.<feature>`, published by rookeryd after the apply, like provisioner offers.
+- Its actions are methods of that facet:
+  - the input is a struct;
+  - the output is a stream of lines, or a byte stream for a terminal;
+  - confirmations, the account it runs as and `extends` are annotations;
+  - running as root carries `sparrow.level: manage`.
+
+  A dynamic choice names another method of the same facet. Every feature facet has a `state` method (applied configuration, units, last apply).
+- Provisioner offers stay separate facets implementing `rookery.provisioner@1`.
+- A profile is a list of feature instances, each with a value of its feature's config type, checked as Sparrow values. The profile editor and action dialogs are drawn from the types by one schema form in the UI kit.
+- Access is the host's grants on its facets, with the method's level annotation deciding use or manage.
+- Upgrades follow Sparrow's evolution rules: a plugin keeps its config type compatible or bumps the facet's major version with a migration.
+- `Apply.apply`'s input carries the applied features' definitions. rookeryd decodes each typed config into the role's Ansible variables, publishes the feature facets and runs their methods' scripts.
 - rookeryd keeps as files only what it needs before it can reach anyone: `host.json`, its credential and the mesh files. `rookeryd.json` and `applied.json` become its own state.
-- Removed: host services (`rookery/hostd/services.go`, `services.json`, `Services.list`, `HostService`), which nothing used, and `actions.json`. Code on hosts gets designed when a real case arrives, behind rookeryd.
+- Removed:
+  - host services (`rookery/hostd/services.go`, `services.json`, `Services.list`, `HostService`), which nothing used;
+  - `actions.json`;
+  - the hand-built `Actions.list` and `Actions.run`.
+
+  Built-in status, update and reboot stay on `host.<id>`. Code on hosts gets designed when a real case arrives, behind rookeryd.
 
 **Server code.**
 
