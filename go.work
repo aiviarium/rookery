@@ -1,0 +1,12 @@
+go 1.25.0
+
+use (
+	./interfaces
+	./platform
+	./rookery
+)
+
+// Sparrow's rookery-prereqs branch: the unix-socket pipe binding with
+// Conn.Peer, DialAddr, the OIDC fixes and the hub view fix. This goes once
+// rookery-prereqs is merged and pushed, and the modules require that commit.
+replace github.com/aiviarium/sparrow/go => ../sparrow/go
