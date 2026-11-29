@@ -41,6 +41,14 @@ type Deps struct {
 	// Plugins are the plugins profiles can use, by id: the built-in ones
 	// and those installed from sources. Nil: the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
+	// Runtime runs plugins' host and client halves; nil when it is off.
+	Runtime PluginRuntime
+	// Webhooks are the plugins' webhooks; nil without the platform's
+	// parts.
+	Webhooks Webhooks
+	// StateDir is where rookery serve keeps files, such as the plugins'
+	// folders the runtime runs; "" keeps none.
+	StateDir string
 }
 
 // AvailablePlugins are the plugins profiles can use.
@@ -186,4 +194,46 @@ func (d Deps) HostLevel(ctx context.Context, id [16]byte, c Caller) api.Level {
 		return api.LevelView
 	}
 	return l
+}
+
+// PluginRuntime runs plugins' host and client halves: the extension host
+// and its plugin manager. It is nil when the runtime is off (no Bun).
+type PluginRuntime interface {
+	// Install installs or updates the plugin in dir, from a source at a
+	// commit, and starts it.
+	Install(ctx context.Context, dir, source, commit string) error
+	Uninstall(ctx context.Context, id string) error
+	SetEnabled(ctx context.Context, id string, on bool) error
+	// State is a plugin's state in the runtime; ok is false for one it
+	// does not hold.
+	State(ctx context.Context, id string) (st RuntimePlugin, ok bool, err error)
+}
+
+// RuntimePlugin is a plugin as the runtime runs it.
+type RuntimePlugin struct {
+	Enabled bool
+	Active  bool
+	Problem string
+	Facets  []string
+}
+
+// Webhooks are the webhooks plugins declare, served on /hooks.
+type Webhooks interface {
+	List(ctx context.Context) ([]Webhook, error)
+	// SetSecret sets a webhook's secret; api.ErrNotFound for one not
+	// declared.
+	SetSecret(ctx context.Context, plugin, name string, secret []byte) error
+}
+
+// Webhook is one webhook.
+type Webhook struct {
+	Plugin, Name, Path string
+	Ready, HasSecret   bool
+	Deliveries         []WebhookDelivery
+}
+
+// WebhookDelivery is one delivery of a webhook.
+type WebhookDelivery struct {
+	At     time.Time
+	Status int
 }

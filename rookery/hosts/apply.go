@@ -86,10 +86,7 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 	if !rec.Profile.Applies() {
 		return nil, h.notApplied(x, rec.Profile.Type)
 	}
-	tags := []any{}
-	for _, t := range sval.List(r, "tags") {
-		tags = append(tags, t)
-	}
+	tags := append([]any{}, sval.List(r, "tags")...)
 	check, _ := r["check"].(bool)
 	j, err := h.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: c.Principal, MaxAttempts: 1,
 		Params: api.Values{"host": hex.EncodeToString(x.ID[:]), "check": check, "tags": tags}})

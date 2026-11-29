@@ -23,6 +23,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
@@ -58,7 +59,12 @@ type Options struct {
 	// Plugins are the plugins profiles can use (facet.Deps.Plugins); nil:
 	// the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
-	Log     *slog.Logger
+	// PluginRuntime, Webhooks and StateDir are facet.Deps' (rookery
+	// .plugins), which rookery/cmd wires in; nil leaves them off.
+	PluginRuntime facet.PluginRuntime
+	Webhooks      facet.Webhooks
+	StateDir      string
+	Log           *slog.Logger
 }
 
 // FacetsFunc builds facets for a published node.
@@ -142,7 +148,12 @@ func (s *Server) caller(_ context.Context, call *session.ServerCall) facet.Calle
 
 // Deps are what this server's facets and their jobs use.
 func (s *Server) Deps() facet.Deps {
-	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: s.o.Plugins,
+	plugins := s.o.Plugins
+	if plugins == nil {
+		plugins = pluginsfacet.Available(s.o.Platform)
+	}
+	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
+		Runtime: s.o.PluginRuntime, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()
