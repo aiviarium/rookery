@@ -1,0 +1,578 @@
+// Package hubctl is Rookery as the hub's controller (plan section 13): it
+// bootstraps the hub as its bootstrap administrator, then dials in as
+// node rookery and keeps the hub's document equal to the one computed
+// from the platform's state.
+//
+// Every commit is made with confirmWithinMs and confirmed only after the
+// link it was made on still works and a new session reaches the hub, so a
+// commit that cuts Rookery off rolls back by itself. Commits are batched to
+// at most one per MinInterval, and a watch on the hub brings back the
+// computed document whenever someone else commits.
+package hubctl
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/admin"
+	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/transport"
+	"github.com/aiviarium/sparrow/go/wire"
+
+	"github.com/aiviarium/rookery/platform/api"
+)
+
+// Dial opens a connection to the hub.
+type Dial func(ctx context.Context) (transport.Conn, error)
+
+// Options configure a Controller.
+type Options struct {
+	Platform api.Platform
+	Dial     Dial
+	// BootstrapCredential is the bootstrap administrator's bearer
+	// credential.
+	BootstrapCredential string
+	// Facets are published by node rookery.
+	Facets []*node.Facet
+	// ConfirmWithin is the confirmWithinMs of every commit (default 10 s).
+	ConfirmWithin time.Duration
+	// MinInterval is the least time between two commits (default 1 s).
+	MinInterval time.Duration
+	// Resync is how often the document is checked with nothing changed
+	// (default 30 s).
+	Resync time.Duration
+	// Timeout bounds one dial, handshake or admin call (default 10 s).
+	Timeout time.Duration
+	// Session adjusts the configuration of the controller's sessions.
+	Session func(*session.Config)
+	Log     *slog.Logger
+	// Mutate, for tests, changes the computed document before a commit.
+	Mutate func(*admin.Config)
+}
+
+// Controller runs the hub link of the leader.
+type Controller struct {
+	o    Options
+	log  *slog.Logger
+	kick chan struct{}
+
+	mu       sync.Mutex
+	node     *node.Node
+	nodes    map[string]nodeState
+	ours     map[uint64]bool // revisions this controller committed
+	revision uint64          // the hub's last confirmed revision
+	commits  int
+	linked   bool
+	ready    chan struct{}
+}
+
+type nodeState struct {
+	state    string
+	lastSeen time.Time
+}
+
+// New makes a controller. Run starts it.
+func New(o Options) *Controller {
+	if o.ConfirmWithin <= 0 {
+		o.ConfirmWithin = 10 * time.Second
+	}
+	if o.MinInterval <= 0 {
+		o.MinInterval = time.Second
+	}
+	if o.Resync <= 0 {
+		o.Resync = 30 * time.Second
+	}
+	if o.Timeout <= 0 {
+		o.Timeout = 10 * time.Second
+	}
+	log := o.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Controller{o: o, log: log, kick: make(chan struct{}, 1), nodes: map[string]nodeState{}, ours: map[uint64]bool{}, ready: make(chan struct{})}
+}
+
+// Kick asks for a reconcile soon (batched).
+func (c *Controller) Kick() {
+	select {
+	case c.kick <- struct{}{}:
+	default:
+	}
+}
+
+// Node returns a node's state as the hub last reported it.
+func (c *Controller) Node(id string) (string, time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, ok := c.nodes[id]
+	return s.state, s.lastSeen, ok
+}
+
+// Status is what `rookery server status` shows of the hub link.
+type Status struct {
+	Linked   bool   // node rookery is dialed in
+	Revision uint64 // the hub's last confirmed revision
+	Commits  int    // commits this controller made
+}
+
+// Status reports the link.
+func (c *Controller) Status() Status {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return Status{Linked: c.linked, Revision: c.revision, Commits: c.commits}
+}
+
+// Ready is closed once node rookery is dialed in and the first reconcile
+// is done.
+func (c *Controller) Ready() <-chan struct{} { return c.ready }
+
+// Session returns the hub session of node rookery, or nil.
+func (c *Controller) Session() *session.Session {
+	c.mu.Lock()
+	n := c.node
+	c.mu.Unlock()
+	if n == nil {
+		return nil
+	}
+	return n.Session()
+}
+
+// NodeHandle returns node rookery, once Run made it.
+func (c *Controller) NodeHandle() *node.Node {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.node
+}
+
+func (c *Controller) call(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, c.o.Timeout)
+}
+
+// Run holds the hub link until ctx ends: it bootstraps when it must,
+// dials in as node rookery, reconciles, and dials again when the link
+// breaks. Call it only while holding the leader lock, and end ctx when
+// the lock is lost.
+func (c *Controller) Run(ctx context.Context) error {
+	backoff := 200 * time.Millisecond
+	for ctx.Err() == nil {
+		err := c.runLink(ctx)
+		c.mu.Lock()
+		c.linked = false
+		c.mu.Unlock()
+		if ctx.Err() != nil {
+			break
+		}
+		c.log.Warn("the hub link ended; dialing again", "err", err, "in", backoff)
+		select {
+		case <-ctx.Done():
+		case <-time.After(backoff):
+		}
+		if backoff *= 2; backoff > 5*time.Second {
+			backoff = 5 * time.Second
+		}
+	}
+	if n := c.NodeHandle(); n != nil {
+		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		n.Shutdown(sctx)
+		cancel()
+	}
+	return ctx.Err()
+}
+
+func isUnauthenticated(err error) bool {
+	return session.Code(err) == status.Unauthenticated
+}
+
+// runLink makes one hub link and serves it until it ends.
+func (c *Controller) runLink(ctx context.Context) error {
+	link, err := EnsureLink(ctx, c.o.Platform, RookeryNode)
+	if err != nil {
+		return fmt.Errorf("the hub link of node rookery: %w", err)
+	}
+	n, err := c.dialNode(ctx, link)
+	if isUnauthenticated(err) {
+		c.log.Info("the hub does not know node rookery yet; bootstrapping as its bootstrap administrator")
+		if err := c.Bootstrap(ctx); err != nil {
+			return fmt.Errorf("bootstrap: %w", err)
+		}
+		n, err = c.dialNode(ctx, link)
+	}
+	if err != nil {
+		return fmt.Errorf("dial in as node rookery: %w", err)
+	}
+	sess := n.Session()
+	ac, err := admin.NewClient(sess, "")
+	if err != nil {
+		// Node rookery is known but cannot administer the hub: someone
+		// committed a document without its grant. Put the computed one
+		// back as the bootstrap administrator, then dial again.
+		c.log.Warn("node rookery cannot reach sparrow.hub.admin; restoring the document as the bootstrap administrator")
+		n.Close()
+		if err := c.Bootstrap(ctx); err != nil {
+			return fmt.Errorf("restore: %w", err)
+		}
+		return errors.New("restored the document; dialing in again")
+	}
+	c.mu.Lock()
+	c.linked = true
+	c.mu.Unlock()
+	c.log.Info("dialed in to the hub as node rookery")
+
+	lctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-sess.Done():
+			cancel()
+		case <-lctx.Done():
+		}
+	}()
+	go c.watch(lctx, ac)
+	return c.loop(lctx, ac)
+}
+
+func (c *Controller) dialNode(ctx context.Context, link api.HubLink) (*node.Node, error) {
+	n := node.New(node.Options{ID: RookeryNode, Auth: &wire.Auth{Scheme: "link", Credentials: cbor.AppendText(nil, string(link.Credential))},
+		Session: c.o.Session, Logger: c.log})
+	for _, f := range c.o.Facets {
+		if _, err := n.Add(ctx, f); err != nil {
+			return nil, err
+		}
+	}
+	dctx, cancel := c.call(ctx)
+	defer cancel()
+	conn, err := c.o.Dial(dctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := n.Connect(dctx, conn, true); err != nil {
+		_ = conn.Close(status.Cancelled, "handshake failed")
+		return nil, err
+	}
+	c.mu.Lock()
+	c.node = n
+	c.mu.Unlock()
+	return n, nil
+}
+
+// adminSession opens a new session as the bootstrap administrator.
+func (c *Controller) adminSession(ctx context.Context) (*node.Node, *admin.Client, error) {
+	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, c.o.BootstrapCredential)},
+		Session: c.o.Session, Logger: c.log})
+	dctx, cancel := c.call(ctx)
+	defer cancel()
+	conn, err := c.o.Dial(dctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := n.Connect(dctx, conn, false); err != nil {
+		_ = conn.Close(status.Cancelled, "handshake failed")
+		if isUnauthenticated(err) {
+			return nil, nil, fmt.Errorf("the hub refuses the bootstrap credential; check that rookery serve and rookery hub read the same credential file: %w", err)
+		}
+		return nil, nil, err
+	}
+	ac, err := admin.NewClient(n.Session(), "")
+	if err != nil {
+		n.Close()
+		return nil, nil, err
+	}
+	return n, ac, nil
+}
+
+// Bootstrap commits the computed document as the bootstrap administrator
+// and confirms it over a second, new session (plan section 13). It is
+// also how a document that locked node rookery out is put right.
+func (c *Controller) Bootstrap(ctx context.Context) error {
+	n, ac, err := c.adminSession(ctx)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	_, err = c.commit(ctx, ac, func(ctx context.Context, rev uint64) error {
+		n2, ac2, err := c.adminSession(ctx)
+		if err != nil {
+			return err
+		}
+		defer n2.Close()
+		cctx, cancel := c.call(ctx)
+		defer cancel()
+		return ac2.Confirm(cctx, rev)
+	})
+	return err
+}
+
+// errPending means the hub holds a pending commit; try again soon.
+var errPending = errors.New("the hub has a pending commit")
+
+// commit makes the hub's document the computed one, if it is not, and
+// confirms it with confirm. It returns the revision, or 0 when nothing
+// changed.
+func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(context.Context, uint64) error) (uint64, error) {
+	want, err := Desired(ctx, c.o.Platform)
+	if err != nil {
+		return 0, err
+	}
+	if c.o.Mutate != nil {
+		c.o.Mutate(want)
+	}
+	cctx, cancel := c.call(ctx)
+	defer cancel()
+	snap, err := ac.Get(cctx)
+	if err != nil {
+		return 0, fmt.Errorf("get: %w", err)
+	}
+	if snap.State == admin.Pending {
+		return 0, errPending
+	}
+	if snap.Config.Equal(want) {
+		c.setRevision(snap.Revision)
+		c.cleanSecrets(ctx, ac, want)
+		return 0, nil
+	}
+	if err := c.ensureSecrets(ctx, ac); err != nil {
+		return 0, err
+	}
+	rev, err := ac.Commit(cctx, snap.Revision, want, uint64(c.o.ConfirmWithin/time.Millisecond))
+	if err != nil {
+		if ps := admin.ProblemsOf(err); len(ps) > 0 {
+			return 0, fmt.Errorf("the hub refuses the document: %v", ps)
+		}
+		if session.Code(err) == status.Aborted {
+			return 0, errPending
+		}
+		return 0, fmt.Errorf("commit: %w", err)
+	}
+	c.mu.Lock()
+	c.ours[rev] = true
+	c.commits++
+	c.mu.Unlock()
+	if err := confirm(ctx, rev); err != nil {
+		return rev, fmt.Errorf("revision %d was not confirmed and rolls back: %w", rev, err)
+	}
+	c.setRevision(rev)
+	c.log.Info("committed the hub's document", "revision", rev, "nodes", len(want.Nodes))
+	c.cleanSecrets(ctx, ac, want)
+	return rev, nil
+}
+
+func (c *Controller) setRevision(rev uint64) {
+	c.mu.Lock()
+	c.revision = rev
+	c.mu.Unlock()
+}
+
+// ensureSecrets stores at the hub every link credential it lacks.
+func (c *Controller) ensureSecrets(ctx context.Context, ac *admin.Client) error {
+	links, err := c.o.Platform.HubLinks().List(ctx)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := c.call(ctx)
+	defer cancel()
+	have, err := ac.ListSecrets(cctx)
+	if err != nil {
+		return fmt.Errorf("list secrets: %w", err)
+	}
+	known := map[string]bool{}
+	for _, s := range have {
+		known[s] = true
+	}
+	for _, l := range links {
+		if known[l.SecretName] {
+			continue
+		}
+		if err := ac.SetSecret(cctx, l.SecretName, l.Credential); err != nil && session.Code(err) != status.AlreadyExists {
+			return fmt.Errorf("store the credential of %s: %w", l.Node, err)
+		}
+	}
+	return nil
+}
+
+// cleanSecrets removes Rookery's hub secrets that the document no longer
+// refers to. The hub refuses to delete one still referred to, which is
+// fine: it goes on a later pass.
+func (c *Controller) cleanSecrets(ctx context.Context, ac *admin.Client, doc *admin.Config) {
+	used := admin.References(doc)
+	cctx, cancel := c.call(ctx)
+	defer cancel()
+	have, err := ac.ListSecrets(cctx)
+	if err != nil {
+		return
+	}
+	for _, s := range have {
+		if strings.HasPrefix(s, SecretPrefix) && !used[s] {
+			if err := ac.DeleteSecret(cctx, s); err == nil {
+				c.log.Info("removed a hub secret no document refers to", "secret", s)
+			}
+		}
+	}
+}
+
+// confirmLinked confirms a commit made on node rookery's own session: the
+// session must still reach the admin facet (the commit did not cut
+// Rookery off), and a new session must reach the hub (new connections
+// still work, hub-admin 2.3). The new session is the bootstrap
+// administrator's, whom no document can lock out, so it tests the hub
+// and not the document.
+func (c *Controller) confirmLinked(ac *admin.Client) func(context.Context, uint64) error {
+	return func(ctx context.Context, rev uint64) error {
+		cctx, cancel := c.call(ctx)
+		defer cancel()
+		snap, err := ac.Get(cctx)
+		if err != nil {
+			return fmt.Errorf("node rookery lost the admin facet: %w", err)
+		}
+		if snap.Revision != rev {
+			return fmt.Errorf("revision %d is no longer current (%d is)", rev, snap.Revision)
+		}
+		n, ac2, err := c.adminSession(ctx)
+		if err != nil {
+			return fmt.Errorf("a new session: %w", err)
+		}
+		defer n.Close()
+		return ac2.Confirm(cctx, rev)
+	}
+}
+
+// loop reconciles on every kick, platform change and watch event, at most
+// once per MinInterval, and every Resync.
+func (c *Controller) loop(ctx context.Context, ac *admin.Client) error {
+	changes := c.o.Platform.Changes().Subscribe(ctx)
+	resync := time.NewTicker(c.o.Resync)
+	defer resync.Stop()
+	var last time.Time
+	retry := time.Duration(0)
+	first := true
+	for {
+		if !first {
+			var wait <-chan time.Time
+			if retry > 0 {
+				wait = time.After(retry)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-c.kick:
+			case <-changes:
+			case <-resync.C:
+			case <-wait:
+			}
+			// Batch: everything that arrives until MinInterval after the
+			// last commit goes into one.
+			if d := time.Until(last.Add(c.o.MinInterval)); d > 0 {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(d):
+				}
+			}
+			drain(c.kick)
+			drain(changes)
+		}
+		rev, err := c.commit(ctx, ac, c.confirmLinked(ac))
+		if rev != 0 {
+			last = time.Now()
+		}
+		retry = 0
+		switch {
+		case errors.Is(err, errPending):
+			retry = 250 * time.Millisecond
+		case err != nil:
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			c.log.Warn("reconcile failed", "err", err)
+			retry = 2 * time.Second
+		}
+		first = false
+		if err == nil {
+			c.markReady()
+		}
+	}
+}
+
+func (c *Controller) markReady() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	select {
+	case <-c.ready:
+	default:
+		close(c.ready)
+	}
+}
+
+func drain(ch <-chan struct{}) {
+	for {
+		select {
+		case <-ch:
+		default:
+			return
+		}
+	}
+}
+
+// watch follows the hub: node states for rookery.hosts, and a kick when a
+// revision Rookery did not commit is confirmed, so the computed document
+// replaces it.
+func (c *Controller) watch(ctx context.Context, ac *admin.Client) {
+	w, err := ac.Watch(ctx)
+	if err != nil {
+		c.log.Warn("cannot watch the hub", "err", err)
+		return
+	}
+	defer w.Close()
+	for {
+		e, err := w.Next(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				c.log.Warn("the hub's watch ended", "err", err)
+				c.Kick()
+			}
+			return
+		}
+		switch {
+		case e.Snapshot != nil:
+			c.foreign(e.Snapshot.Revision, e.Snapshot.State)
+		case e.Revision != nil:
+			c.foreign(e.Revision.Revision, e.Revision.State)
+			if e.Revision.State == admin.RolledBack {
+				c.log.Warn("the hub rolled a revision back", "revision", e.Revision.Revision)
+			}
+		case e.Node != nil:
+			c.mu.Lock()
+			s := c.nodes[e.Node.Node]
+			s.state = e.Node.State.String()
+			if e.Node.State == admin.Connected {
+				s.lastSeen = time.Now()
+			}
+			if e.Node.State == admin.Removed {
+				delete(c.nodes, e.Node.Node)
+			} else {
+				c.nodes[e.Node.Node] = s
+			}
+			c.mu.Unlock()
+		}
+	}
+}
+
+func (c *Controller) foreign(rev uint64, st admin.RevisionState) {
+	c.mu.Lock()
+	ours := c.ours[rev]
+	c.mu.Unlock()
+	if !ours && st == admin.Confirmed {
+		c.log.Info("someone else committed the hub's document; Rookery's comes back", "revision", rev)
+		c.Kick()
+	}
+	if !ours && st == admin.Pending {
+		c.Kick() // once it is decided
+	}
+}

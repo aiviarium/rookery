@@ -1,0 +1,140 @@
+package hubctl
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+
+	"github.com/aiviarium/sparrow/go/admin"
+	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/hub"
+
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/platform/api"
+)
+
+// RookeryNode is the node ID of `rookery serve`.
+const RookeryNode = "rookery"
+
+// SecretPrefix starts the name of every hub secret Rookery stores, so it
+// can tell its own (and remove those no document refers to) from others.
+const SecretPrefix = "rk-"
+
+// BuiltinGrants are the grants every document carries, besides those in
+// the store. node:rookery administers the hub; the roles of the identity
+// provider's Rookery project become groups (group:admin, group:ops,
+// group:member) at the hub.
+var BuiltinGrants = []api.Grant{
+	{Principal: "node:rookery", Facet: "sparrow.hub.admin", Level: "manage"},
+	{Principal: "node:rookery", Facet: "host.*", Level: "manage"},
+	{Principal: "group:admin", Facet: "rookery.*", Level: "manage"},
+	{Principal: "group:admin", Facet: "host.*", Level: "manage"},
+	{Principal: "group:ops", Facet: "rookery.*", Level: "use"},
+	{Principal: "group:ops", Facet: "host.*", Level: "manage"},
+	{Principal: "group:member", Facet: "rookery.hosts", Level: "view"},
+}
+
+// Desired computes the hub's document from the platform's state: a node
+// for every hub link, the grants, and the interfaces Rookery's facets
+// implement. It is a pure function of the state, so the same state always
+// gives the same document, and an unchanged document is never committed.
+func Desired(ctx context.Context, p api.Platform) (*admin.Config, error) {
+	links, err := p.HubLinks().List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("hub links: %w", err)
+	}
+	stored, err := p.Grants().List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("grants: %w", err)
+	}
+	cfg := admin.EmptyConfig()
+	for _, l := range links {
+		cfg.Nodes[l.Node] = &admin.NodeConfig{Link: admin.DialIn(l.SecretName)}
+	}
+	if _, ok := cfg.Nodes[RookeryNode]; !ok {
+		return nil, errors.New("there is no hub link for node rookery")
+	}
+	gs, err := grants(append(append([]api.Grant{}, BuiltinGrants...), stored...))
+	if err != nil {
+		return nil, err
+	}
+	cfg.Extensions = map[string][]byte{
+		hub.PolicyExtension:     hub.EncodeGrants(gs),
+		hub.InterfacesExtension: InterfaceList(),
+	}
+	return cfg, nil
+}
+
+// grants merges grants to the highest level per principal and facet, in
+// a stable order.
+func grants(in []api.Grant) ([]hub.Grant, error) {
+	best := map[[2]string]hub.Level{}
+	for _, g := range in {
+		l, err := hub.ParseLevel(g.Level)
+		if err != nil {
+			return nil, fmt.Errorf("grant of %s on %s: %w", g.Principal, g.Facet, err)
+		}
+		k := [2]string{g.Principal, g.Facet}
+		if l > best[k] {
+			best[k] = l
+		}
+	}
+	out := make([]hub.Grant, 0, len(best))
+	for k, l := range best {
+		out = append(out, hub.Grant{Principal: k[0], Facet: k[1], Level: l})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Principal != out[j].Principal {
+			return out[i].Principal < out[j].Principal
+		}
+		return out[i].Facet < out[j].Facet
+	})
+	return out, nil
+}
+
+// InterfaceList is the value of ref.interfaces: every interface document
+// in interfaces/, so the hub checks the implements claims of Rookery's
+// facets and of hosts' (core 10.3).
+func InterfaceList() []byte {
+	all := interfaces.All()
+	b := cbor.AppendArrayHead(nil, len(all))
+	for _, d := range all {
+		enc, err := d.Interface().CanonicalBytes()
+		if err != nil {
+			panic(fmt.Sprintf("interface %s: %v", d.ID(), err))
+		}
+		b = cbor.AppendBytes(b, enc)
+	}
+	return b
+}
+
+// EnsureLink returns a node's hub link, making one with a new credential
+// when there is none.
+func EnsureLink(ctx context.Context, p api.Platform, nodeID string) (api.HubLink, error) {
+	l, err := p.HubLinks().Get(ctx, nodeID)
+	if err == nil {
+		return l, nil
+	}
+	if !errors.Is(err, api.ErrNotFound) {
+		return l, err
+	}
+	l = NewLink(nodeID)
+	if err := p.HubLinks().Put(ctx, l); err != nil {
+		return l, err
+	}
+	return l, nil
+}
+
+// NewLink makes a link with a new random credential and secret name.
+func NewLink(nodeID string) api.HubLink {
+	cred := make([]byte, 32)
+	name := make([]byte, 6)
+	if _, err := rand.Read(cred); err != nil {
+		panic(err)
+	}
+	_, _ = rand.Read(name)
+	return api.HubLink{Node: nodeID, SecretName: SecretPrefix + hex.EncodeToString(name), Credential: []byte(hex.EncodeToString(cred))}
+}

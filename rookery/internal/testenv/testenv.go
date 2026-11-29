@@ -1,0 +1,179 @@
+// Package testenv runs a hub, `rookery serve` on a fake platform, and
+// clients in one process, linked by Sparrow's in-memory binding: no
+// network, no containers, no Postgres. Most of Rookery's behaviour is
+// tested on it (plan section 4).
+package testenv
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/admin"
+	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/transport"
+	"github.com/aiviarium/sparrow/go/transport/mem"
+	"github.com/aiviarium/sparrow/go/wire"
+
+	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/serve"
+)
+
+// The test environment's credentials.
+const (
+	BootstrapCredential = "bootstrap-credential"
+	BootstrapPrincipal  = "user:bootstrap"
+	// AdminToken signs in as user:ada in group:admin, MemberToken as
+	// user:mo in group:member, NobodyToken as user:nobody in no group.
+	AdminToken  = "ada-token"
+	MemberToken = "mo-token"
+	NobodyToken = "nobody-token"
+)
+
+// Env is one environment.
+type Env struct {
+	T       testing.TB
+	Hub     *hub.Hub
+	Backend *platformfake.Backend
+	Ctx     context.Context
+	Log     *slog.Logger
+}
+
+// Logger logs to the test when ROOKERY_TEST_LOG is set.
+func Logger(t testing.TB) *slog.Logger {
+	if os.Getenv("ROOKERY_TEST_LOG") == "" {
+		return slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+// New starts a hub with its data in a temporary directory.
+func New(t testing.TB) *Env {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	t.Cleanup(cancel)
+	store, err := admin.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := Logger(t)
+	h, err := hub.New(hub.Options{
+		Store:     store,
+		Bootstrap: []hub.Credential{{Token: BootstrapCredential, Principal: BootstrapPrincipal}},
+		Tokens: []hub.Credential{
+			{Token: AdminToken, Principal: "user:ada", Groups: []string{"group:admin"}},
+			{Token: MemberToken, Principal: "user:mo", Groups: []string{"group:member"}},
+			{Token: NobodyToken, Principal: "user:nobody"},
+		},
+		ConnectTimeout: 2 * time.Second,
+		Logger:         log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close(2 * time.Second) })
+	return &Env{T: t, Hub: h, Backend: platformfake.New(), Ctx: ctx, Log: log}
+}
+
+// Dial connects to the hub in memory.
+func (e *Env) Dial(ctx context.Context) (transport.Conn, error) {
+	c, s := mem.Pipe(mem.Options{})
+	go e.Hub.ServeConn(e.Ctx, s)
+	return c, nil
+}
+
+// ServeOptions are the options of a `rookery serve` in this environment,
+// with short intervals for tests.
+func (e *Env) ServeOptions() serve.Options {
+	return serve.Options{
+		Platform:            e.Backend.Open(),
+		Dial:                e.Dial,
+		BootstrapCredential: BootstrapCredential,
+		Hub: hubctl.Options{
+			ConfirmWithin: 2 * time.Second,
+			MinInterval:   50 * time.Millisecond,
+			Resync:        time.Second,
+			Timeout:       3 * time.Second,
+		},
+		Version: "test",
+		Log:     e.Log,
+	}
+}
+
+// Serve starts a `rookery serve` and waits until it leads and has
+// reconciled, unless wait is false. It stops when the test ends or stop
+// is called.
+func (e *Env) Serve(o serve.Options, wait bool) (s *serve.Server, stop func()) {
+	e.T.Helper()
+	s = serve.New(o)
+	ctx, cancel := context.WithCancel(e.Ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = s.Run(ctx)
+	}()
+	stop = func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			e.T.Error("rookery serve did not stop within 5 s")
+		}
+	}
+	e.T.Cleanup(stop)
+	if wait {
+		select {
+		case <-s.Ready():
+		case <-time.After(10 * time.Second):
+			e.T.Fatal("rookery serve did not lead and reconcile within 10 s")
+		}
+	}
+	return s, stop
+}
+
+// Client connects a client with a static token.
+func (e *Env) Client(token string) *node.Node {
+	e.T.Helper()
+	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, token)}, Logger: e.Log})
+	conn, _ := e.Dial(e.Ctx)
+	if err := n.Connect(e.Ctx, conn, false); err != nil {
+		e.T.Fatal(err)
+	}
+	e.T.Cleanup(n.Close)
+	return n
+}
+
+// Admin opens a session as the bootstrap administrator.
+func (e *Env) Admin() *admin.Client {
+	e.T.Helper()
+	n := e.Client(BootstrapCredential)
+	ac, err := admin.NewClient(n.Session(), "")
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	return ac
+}
+
+// Eventually polls cond every 10 ms until it holds or 10 s pass.
+func (e *Env) Eventually(what string, cond func() bool) {
+	e.T.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			e.T.Fatalf("not within 10 s: %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Sees reports whether a client session lists a facet.
+func Sees(n *node.Node, facet string) bool {
+	s := n.Session()
+	return s != nil && s.PeerFacet(facet) != nil
+}

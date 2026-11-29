@@ -1,0 +1,241 @@
+// Package serve is `rookery serve`: node rookery of the hub. It waits for
+// the leader lock, then holds the hub link through hubctl and publishes
+// every registered facet there. It also serves the local socket, for
+// break-glass and local administration, to root and the rookery account
+// only, whether or not it leads.
+package serve
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/transport/pipe"
+
+	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/facet"
+	_ "github.com/aiviarium/rookery/rookery/facet/all" // every facet of node rookery
+	"github.com/aiviarium/rookery/rookery/hubctl"
+)
+
+// Options configure a Server.
+type Options struct {
+	Platform api.Platform
+	// Dial opens a connection to the hub.
+	Dial hubctl.Dial
+	// BootstrapCredential is the hub's bootstrap administrator credential.
+	BootstrapCredential string
+	// SocketPath is the local socket; "" serves none.
+	SocketPath string
+	// LocalUIDs may use the local socket besides root.
+	LocalUIDs []uint32
+	// Hub tunes the controller (intervals, timeouts); its Platform, Dial,
+	// BootstrapCredential, Facets and Log are filled in.
+	Hub hubctl.Options
+	// Version is reported by the local status.
+	Version string
+	Log     *slog.Logger
+}
+
+// Server is a running `rookery serve`.
+type Server struct {
+	o   Options
+	log *slog.Logger
+
+	mu     sync.Mutex
+	ctrl   *hubctl.Controller
+	leader bool
+	since  time.Time
+	ready  chan struct{}
+}
+
+// New makes a server.
+func New(o Options) *Server {
+	log := o.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Server{o: o, log: log, ready: make(chan struct{})}
+}
+
+// Node implements facet.NodeStates through the current controller.
+func (s *Server) Node(id string) (string, time.Time, bool) {
+	if c := s.controller(); c != nil {
+		return c.Node(id)
+	}
+	return "", time.Time{}, false
+}
+
+func (s *Server) controller() *hubctl.Controller {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ctrl
+}
+
+// Controller returns the hub controller while leading, else nil.
+func (s *Server) Controller() *hubctl.Controller { return s.controller() }
+
+// Ready is closed once this server leads and its first reconcile is done.
+func (s *Server) Ready() <-chan struct{} { return s.ready }
+
+// caller says who a call acts for: the principal the hub named on node
+// rookery's hub session, and the local peer on any other session, which
+// is a local socket session (the only other kind there is).
+func (s *Server) caller(_ context.Context, call *session.ServerCall) facet.Caller {
+	if c := s.controller(); c != nil && call.Session() == c.Session() {
+		p, _ := call.Principal()
+		return facet.Caller{Principal: p}
+	}
+	return facet.Caller{Principal: "local", Local: true}
+}
+
+// Run serves until ctx ends.
+func (s *Server) Run(ctx context.Context) error {
+	deps := facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller}
+	facets, err := facet.Build(deps)
+	if err != nil {
+		return err
+	}
+	if s.o.SocketPath != "" {
+		local, err := facet.Build(deps)
+		if err != nil {
+			return err
+		}
+		ln, err := s.listenLocal()
+		if err != nil {
+			return fmt.Errorf("the local socket %s: %w", s.o.SocketPath, err)
+		}
+		defer ln.Close()
+		go s.serveLocal(ctx, ln, local)
+	}
+	for ctx.Err() == nil {
+		s.log.Info("waiting for the leader lock")
+		lease, err := s.o.Platform.Leader().Acquire(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				break
+			}
+			return fmt.Errorf("the leader lock: %w", err)
+		}
+		s.log.Info("leading")
+		s.lead(ctx, lease, facets)
+		lease.Release()
+	}
+	return nil
+}
+
+// lead holds the hub link while the lease lasts.
+func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet) {
+	lctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-lease.Lost():
+			s.log.Warn("lost the leader lock; dropping the hub link")
+			cancel()
+		case <-lctx.Done():
+		}
+	}()
+	ho := s.o.Hub
+	ho.Platform, ho.Dial, ho.BootstrapCredential, ho.Facets, ho.Log = s.o.Platform, s.o.Dial, s.o.BootstrapCredential, facets, s.log
+	ctrl := hubctl.New(ho)
+	s.mu.Lock()
+	s.ctrl, s.leader, s.since = ctrl, true, time.Now()
+	s.mu.Unlock()
+	go func() {
+		select {
+		case <-ctrl.Ready():
+			s.mu.Lock()
+			select {
+			case <-s.ready:
+			default:
+				close(s.ready)
+			}
+			s.mu.Unlock()
+		case <-lctx.Done():
+		}
+	}()
+	_ = ctrl.Run(lctx)
+	s.mu.Lock()
+	s.ctrl, s.leader = nil, false
+	s.mu.Unlock()
+}
+
+// LocalStatus is what the local socket's status method answers.
+type LocalStatus struct {
+	Leader   bool
+	Linked   bool
+	Revision uint64
+	Commits  int
+	Since    time.Time
+}
+
+// Status reports this server's state.
+func (s *Server) Status() LocalStatus {
+	s.mu.Lock()
+	st := LocalStatus{Leader: s.leader, Since: s.since}
+	c := s.ctrl
+	s.mu.Unlock()
+	if c != nil {
+		cs := c.Status()
+		st.Linked, st.Revision, st.Commits = cs.Linked, cs.Revision, cs.Commits
+	}
+	return st
+}
+
+func (s *Server) listenLocal() (*pipe.Listener, error) {
+	// The socket's directory is the rookery account's own; root and the
+	// rookery account are let in by their peer credentials, checked on
+	// every connection.
+	return pipe.Listen(s.o.SocketPath, &pipe.ListenOptions{Mode: 0o660})
+}
+
+// allowed reports whether a local peer may use the socket.
+func (s *Server) allowed(uid uint32) bool {
+	if uid == 0 {
+		return true
+	}
+	for _, u := range s.o.LocalUIDs {
+		if u == uid {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) serveLocal(ctx context.Context, ln *pipe.Listener, facets []*node.Facet) {
+	n := node.New(node.Options{ID: hubctl.RookeryNode, SchemaName: "rookery-local", Logger: s.log})
+	for _, f := range append(facets, s.localFacet()) {
+		if _, err := n.Add(ctx, f); err != nil {
+			s.log.Error("the local socket cannot publish a facet", "facet", f.Def.Name, "err", err)
+			return
+		}
+	}
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() == nil {
+				s.log.Warn("the local socket stopped", "err", err)
+			}
+			return
+		}
+		cred, ok := conn.Peer()
+		if !ok || !s.allowed(cred.UID) {
+			s.log.Warn("refused a local connection", "uid", cred.UID, "pid", cred.PID)
+			_ = conn.Close(status.PermissionDenied, "only root and the rookery account may use this socket")
+			continue
+		}
+		go func() {
+			hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			if err := n.Serve(hctx, conn, nil); err != nil {
+				s.log.Debug("a local handshake failed", "err", err)
+			}
+		}()
+	}
+}

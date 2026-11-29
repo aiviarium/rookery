@@ -1,0 +1,256 @@
+package hubctl_test
+
+import (
+	"context"
+	"encoding/hex"
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/admin"
+	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/internal/sval"
+	"github.com/aiviarium/rookery/rookery/internal/testenv"
+)
+
+func snapshot(t *testing.T, ac *admin.Client) *admin.Snapshot {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := ac.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func grantsOf(t *testing.T, cfg *admin.Config) []hub.Grant {
+	gs, err := hub.ParseGrants(cfg.Extensions[hub.PolicyExtension])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gs
+}
+
+func hasGrant(gs []hub.Grant, p, f string) bool {
+	for _, g := range gs {
+		if g.Principal == p && g.Facet == f {
+			return true
+		}
+	}
+	return false
+}
+
+func desired(t *testing.T, e *testenv.Env) *admin.Config {
+	d, err := hubctl.Desired(context.Background(), e.Backend.Open())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// A fresh hub knows only its bootstrap administrator. Rookery commits the
+// document as that administrator, confirms it, dials in as node rookery,
+// and its facets are there for people with a grant.
+func TestBootstrap(t *testing.T) {
+	e := testenv.New(t)
+	s, stop := e.Serve(e.ServeOptions(), true)
+	ac := e.Admin()
+	snap := snapshot(t, ac)
+	if snap.State != admin.Confirmed || snap.Config.Nodes[hubctl.RookeryNode] == nil {
+		t.Fatalf("the hub's document after bootstrap: %+v", snap)
+	}
+	if !hasGrant(grantsOf(t, snap.Config), "node:rookery", "sparrow.hub.admin") {
+		t.Fatal("node rookery has no grant on sparrow.hub.admin")
+	}
+	if !snap.Config.Equal(desired(t, e)) {
+		t.Fatal("the hub's document is not the computed one")
+	}
+	if st := s.Status(); !st.Linked || !st.Leader || st.Commits != 1 {
+		t.Fatalf("status after bootstrap: %+v", st)
+	}
+	ada := e.Client(testenv.AdminToken)
+	e.Eventually("an admin sees rookery.hosts", func() bool { return testenv.Sees(ada, "rookery.hosts") })
+	if testenv.Sees(e.Client(testenv.NobodyToken), "rookery.hosts") {
+		t.Fatal("someone with no grant sees rookery.hosts")
+	}
+	// A second start dials straight in and commits nothing.
+	stop()
+	s2, _ := e.Serve(e.ServeOptions(), true)
+	if st := s2.Status(); st.Commits != 0 || !st.Linked {
+		t.Fatalf("status after a restart: %+v", st)
+	}
+	if snapshot(t, ac).Revision != snap.Revision {
+		t.Fatal("a restart committed a new revision")
+	}
+	e.Eventually("an admin sees rookery.hosts again", func() bool { return testenv.Sees(ada, "rookery.hosts") })
+}
+
+// A commit that cuts node rookery off the admin facet is never confirmed,
+// and the hub rolls it back by itself.
+func TestCommitThatCutsRookeryOffRollsBack(t *testing.T) {
+	e := testenv.New(t)
+	var cut atomic.Bool
+	o := e.ServeOptions()
+	o.Hub.Mutate = func(c *admin.Config) {
+		if !cut.Load() {
+			return
+		}
+		gs, _ := hub.ParseGrants(c.Extensions[hub.PolicyExtension])
+		var keep []hub.Grant
+		for _, g := range gs {
+			if g.Facet != "sparrow.hub.admin" {
+				keep = append(keep, g)
+			}
+		}
+		c.Extensions[hub.PolicyExtension] = hub.EncodeGrants(keep)
+	}
+	s, _ := e.Serve(o, true)
+	ac := e.Admin()
+	good := snapshot(t, ac)
+	w, err := ac.Watch(e.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	cut.Store(true)
+	s.Controller().Kick()
+	rolledBack := false
+	for !rolledBack {
+		ev, err := w.Next(e.Ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Revision != nil && ev.Revision.State == admin.RolledBack {
+			rolledBack = true
+		}
+		if ev.Revision != nil && ev.Revision.State == admin.Confirmed && ev.Revision.Revision > good.Revision {
+			if c := snapshot(t, ac).Config; !hasGrant(grantsOf(t, c), "node:rookery", "sparrow.hub.admin") {
+				t.Fatal("a document without node rookery's admin grant was confirmed")
+			}
+		}
+	}
+	cut.Store(false)
+	e.Eventually("the hub holds the computed document again", func() bool {
+		sn := snapshot(t, ac)
+		return sn.State == admin.Confirmed && sn.Config.Equal(desired(t, e))
+	})
+	e.Eventually("node rookery is linked", func() bool { return s.Status().Linked })
+}
+
+// A document someone else commits is replaced by the computed one.
+func TestForeignCommitIsOverwritten(t *testing.T) {
+	e := testenv.New(t)
+	e.Serve(e.ServeOptions(), true)
+	ac := e.Admin()
+	snap := snapshot(t, ac)
+	foreign := snap.Config.Clone()
+	foreign.Extensions[hub.PolicyExtension] = hub.EncodeGrants(append(grantsOf(t, foreign),
+		hub.Grant{Principal: "user:mallory", Facet: "*", Level: hub.LevelManage}))
+	rev, err := ac.Commit(e.Ctx, snap.Revision, foreign, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Eventually("the foreign document is replaced", func() bool {
+		sn := snapshot(t, ac)
+		return sn.Revision > rev && sn.State == admin.Confirmed && !hasGrant(grantsOf(t, sn.Config), "user:mallory", "*")
+	})
+}
+
+// Changes that arrive together go into one commit.
+func TestCommitsAreBatched(t *testing.T) {
+	e := testenv.New(t)
+	o := e.ServeOptions()
+	o.Hub.MinInterval = 500 * time.Millisecond
+	s, _ := e.Serve(o, true)
+	before := s.Status().Commits
+	p := e.Backend.Open()
+	for i := 0; i < 50; i++ {
+		if err := p.Grants().Put(e.Ctx, api.Grant{Principal: fmt.Sprintf("user:u%d", i), Facet: "rookery.hosts", Level: "view"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ac := e.Admin()
+	e.Eventually("every grant is at the hub", func() bool {
+		return hasGrant(grantsOf(t, snapshot(t, ac).Config), "user:u49", "rookery.hosts")
+	})
+	if n := s.Status().Commits - before; n > 2 {
+		t.Fatalf("50 changes took %d commits, want at most 2", n)
+	}
+}
+
+// Only the leader dials in; a standby takes over once the leader goes.
+func TestLeaderHandoff(t *testing.T) {
+	e := testenv.New(t)
+	a, stopA := e.Serve(e.ServeOptions(), true)
+	b, _ := e.Serve(e.ServeOptions(), false)
+	time.Sleep(200 * time.Millisecond)
+	if st := b.Status(); st.Leader || st.Linked {
+		t.Fatalf("a standby leads or holds the hub link: %+v", st)
+	}
+	if !a.Status().Linked {
+		t.Fatal("the leader holds no hub link")
+	}
+	ada := e.Client(testenv.AdminToken)
+	stopA()
+	select {
+	case <-b.Ready():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the standby did not take over within 10 s")
+	}
+	if st := b.Status(); !st.Leader || !st.Linked {
+		t.Fatalf("the new leader: %+v", st)
+	}
+	e.Eventually("rookery.hosts is back", func() bool { return testenv.Sees(ada, "rookery.hosts") })
+	// A leader whose lock breaks drops the link at once, and takes the
+	// lock again as the only server left.
+	e.Backend.Depose()
+	e.Eventually("the deposed leader drops the link", func() bool { return !b.Status().Linked })
+	e.Eventually("and leads again", func() bool { return b.Status().Linked })
+}
+
+// rookery.hosts lists the store's hosts, with their states from the hub.
+func TestHostsFacet(t *testing.T) {
+	e := testenv.New(t)
+	p := e.Backend.Open()
+	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNode, Labels: map[string]string{"site": "home"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Serve(e.ServeOptions(), true)
+	ada := e.Client(testenv.AdminToken)
+	e.Eventually("an admin sees rookery.hosts", func() bool { return testenv.Sees(ada, "rookery.hosts") })
+	ty := sval.New(conform.Facet(interfaces.Hosts, "rookery.hosts"))
+	q := ty.MustStruct("HostQuery", map[string]any{"types": []any{}, "states": []any{}, "labels": map[string]any{}})
+	out, err := ada.Call(e.Ctx, "rookery.hosts", "Hosts.list", q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := ty.Fields("HostPage", out)
+	hosts := sval.List(page, "hosts")
+	if len(hosts) != 1 {
+		t.Fatalf("list: %+v", page)
+	}
+	info, _ := ty.Fields("HostInfo", hosts[0])
+	if info["name"] != "forge" || ty.EnumName(info["state"]) != "pending" || ty.EnumName(info["type"]) != "node" ||
+		sval.StringMap(info["labels"])["site"] != "home" || info["facet"] != "host."+hex.EncodeToString(h.ID[:]) {
+		t.Fatalf("host: %+v", info)
+	}
+	got, err := ada.Call(e.Ctx, "rookery.hosts", "Hosts.get", value.UUID(h.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, _ := ty.Fields("HostInfo", got); f["name"] != "forge" {
+		t.Fatalf("get: %v", f)
+	}
+	if _, err := ada.Call(e.Ctx, "rookery.hosts", "Hosts.getByName", "nope"); err == nil {
+		t.Fatal("getByName of a missing host succeeds")
+	}
+}
