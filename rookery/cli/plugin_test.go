@@ -53,8 +53,27 @@ func TestPluginCommands(t *testing.T) {
 		!strings.Contains(out, "permissions: machines:apply") {
 		t.Fatalf("plugin check: %d %q %s", code, out, errOut)
 	}
+	if !strings.Contains(out, "not signed") {
+		t.Fatalf("plugin check of an unsigned plugin: %q", out)
+	}
+	// A key, and shelf signed with it.
+	keyFile := filepath.Join(t.TempDir(), "plugins.key")
+	code, out, errOut = run(t, e, "plugin", "key", "new", keyFile)
+	pub := strings.TrimSpace(out)
+	if fi, err := os.Stat(keyFile); code != 0 || !strings.HasPrefix(pub, "ed25519:") || err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("plugin key new: %d %q %s", code, out, errOut)
+	}
+	if code, _, _ = run(t, e, "plugin", "key", "new", keyFile); code == 0 {
+		t.Fatal("plugin key new wrote over a key")
+	}
+	if code, out, errOut = run(t, e, "plugin", "sign", filepath.Join(dir, "shelf"), "--key", keyFile); code != 0 || !strings.Contains(out, "signed by "+pub) {
+		t.Fatalf("plugin sign: %d %q %s", code, out, errOut)
+	}
+	if code, out, _ = run(t, e, "plugin", "check", filepath.Join(dir, "shelf")); code != 0 || !strings.Contains(out, "signed by: "+pub) {
+		t.Fatalf("plugin check of a signed plugin: %q", out)
+	}
 	// This hub has no rookery.jobs to follow jobs with; the test polls.
-	code, out, errOut = run(t, e, "plugin", "source", "add", "folder", dir, "--no-follow")
+	code, out, errOut = run(t, e, "plugin", "source", "add", "folder", dir, "--trust", pub, "--no-follow")
 	if code != 0 || !strings.Contains(out, "plugins.read") {
 		t.Fatalf("plugin source add: %d %q %s", code, out, errOut)
 	}
@@ -66,8 +85,18 @@ func TestPluginCommands(t *testing.T) {
 		_, out, _ := run(t, e, "plugin", "source", "list", "--json")
 		return json.Unmarshal([]byte(out), &srcs) == nil && len(srcs) == 2 && len(srcs[1].Plugins) == 1 && srcs[1].Plugins[0] == "shelf"
 	})
-	if code, out, _ = run(t, e, "plugin", "review", srcs[1].ID, "shelf"); code != 0 || !strings.Contains(out, "digest: ") {
+	if code, out, _ = run(t, e, "plugin", "review", srcs[1].ID, "shelf"); code != 0 || !strings.Contains(out, "digest: ") || !strings.Contains(out, "signed by: "+pub) {
 		t.Fatalf("plugin review: %q", out)
+	}
+	_, other, _ := plugindef.NewKey()
+	if code, out, errOut = run(t, e, "plugin", "source", "trust", srcs[1].ID, other); code != 0 || !strings.Contains(out, other) {
+		t.Fatalf("plugin source trust: %d %q %s", code, out, errOut)
+	}
+	if code, _, errOut = run(t, e, "plugin", "install", srcs[1].ID, "shelf", "--yes", "--no-follow"); code == 0 || !strings.Contains(errOut, "refused") {
+		t.Fatalf("plugin install signed by a key the source does not trust: %d %s", code, errOut)
+	}
+	if code, out, _ = run(t, e, "plugin", "source", "trust", srcs[1].ID); code != 0 || !strings.Contains(out, "trusts no keys") {
+		t.Fatalf("plugin source trust with no keys: %q", out)
 	}
 	if code, out, errOut = run(t, e, "plugin", "install", srcs[1].ID, "shelf", "--no-follow"); code == 0 || !strings.Contains(errOut, "not confirmed") {
 		t.Fatalf("plugin install, not confirmed: %d %q %s", code, out, errOut)

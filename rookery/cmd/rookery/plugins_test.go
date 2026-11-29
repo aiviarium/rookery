@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -318,6 +319,15 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	entry, err := e.p.Storage().Get(ctx, api.StorageKey{Namespace: "fixture", Scope: api.StorageGlobal, Key: "last"})
 	if err != nil || entry == nil || entry.Value != "x" {
 		t.Fatalf("the stored value: %v, %v", entry, err)
+	}
+
+	// The read-only rookery.hosts, through the SDK's hosts client, as
+	// the person: the fixture asks for hosts:view.
+	if _, err := e.p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := unary(ctx, ada, "rookery.p.fixture", "hosts", map[string]any{}); err != nil || fmt.Sprint(out.(api.Values)["names"]) != "[web-1]" || out.(api.Values)["first"] != "web-1" {
+		t.Fatalf("hosts: %v, %v", out, err)
 	}
 
 	// A stream of a facet of its own name.

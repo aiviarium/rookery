@@ -76,7 +76,7 @@ A manifest with a field Rookery doesn't know is refused. `platform/api/plugindef
 | `jobs` | Run jobs of its own kinds, keep schedules, and call `rookery.jobs` and `rookery.schedules` |
 | `webhooks` | Take webhook deliveries from outside |
 | `secrets:read` | Call `rookery.secrets` |
-| `hosts:view` | See the hosts and their state |
+| `hosts:view` | See the hosts and their state: `list`, `get`, `getByName` and `watch` of `rookery.hosts` ([Hosts](/docs/extend/host-halves#hosts)) |
 | `people:view` | See the installation's people and groups |
 
 Rookery checks them twice:
@@ -134,7 +134,7 @@ rookery plugin review SOURCE hello
 
 Rookery evaluates `plugin.ts` in a sandbox. The sandbox is a Bun worker that can't reach the network, files, processes or the environment. It is stopped after 10 seconds or at 512 MB. `plugin.ts` may import only `@rookery/sdk` and its own files. It declares what the plugin brings and does nothing else.
 
-`plugin check` does it on your machine, which needs Bun. `plugin review` does it on the server and shows the manifest's identity, requirements and permissions with what the definition brings, and a digest of both.
+`plugin check` does it on your machine, which needs Bun. `plugin review` does it on the server and shows the manifest's identity, requirements and permissions with what the definition brings, and a digest of the manifest, the definition and every file in the plugin's folder.
 
 ## Install it
 
@@ -148,6 +148,19 @@ rookery apply dev-1
 ```
 
 `plugin install` shows the review and installs exactly what it showed: it evaluates the definition again and refuses one whose digest differs. Rookery stores that definition with the plugin's version, source and commit. Profiles, the console and every apply read the stored definition, never `plugin.ts` again.
+
+## Sign it
+
+A signature says the plugin is the one its author released. Make a key once, keep its file private, and sign the plugin after each change:
+
+```bash
+rookery plugin key new ~/.config/rookery/plugins.key    # prints the public key, ed25519:...
+rookery plugin sign ./my-plugin --key ~/.config/rookery/plugins.key
+```
+
+`plugin sign` evaluates the plugin as `plugin check` does and writes `plugin.sig` into its folder: the public key and an Ed25519 signature of the digest. Commit `plugin.sig` with the plugin. The digest covers the evaluated definition, so sign with the same release of Rookery the servers run, and again after an upgrade that changes it.
+
+Publish the public key where the people who install your plugins can check it. They add the source with `--trust KEY`, or set its keys later with `rookery plugin source trust SOURCE KEY...`. A source that trusts keys installs only plugins one of them signed; review says why it refuses any other, and the install checks again. A source with no keys installs any plugin someone reviewed, signed or not. The built-in plugins come with Rookery and aren't signed.
 
 ## Upgrade it
 

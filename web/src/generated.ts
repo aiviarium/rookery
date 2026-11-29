@@ -2150,6 +2150,8 @@ export namespace plugins {
     plugins: PluginId[]
     /** Why it could not be read. */
     problem?: Failure
+    /** The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. */
+    keys?: string[]
   }
 
   /** A source to add. */
@@ -2160,6 +2162,8 @@ export namespace plugins {
     location: string
     /** The branch or tag to follow. The repository's default branch by default. */
     ref?: string
+    /** The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. */
+    keys?: string[]
   }
 
   /** A source being read. */
@@ -2305,12 +2309,22 @@ export namespace plugins {
     requires: Record<string, string>
     /** What it contributes. */
     definition: PluginDefinition
-    /** The digest to accept it by, of its manifest and its definition. */
+    /** The digest to accept it by, of its manifest, its definition and its files. */
     digest: Uint8Array
+    /** The key whose signature of the digest its plugin.sig holds, as ed25519:<base64>, when that signature is good. */
+    signer?: string
     /** The version installed now, for an upgrade. */
     installed?: string
     /** Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config. */
     refused?: string
+  }
+
+  /** The keys a source trusts. */
+  export interface TrustKeys {
+    /** The source. */
+    source: SourceId
+    /** The public keys, as ed25519:<base64>. None: any plugin someone reviewed installs, signed or not. */
+    keys: string[]
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
@@ -2499,6 +2513,8 @@ export namespace plugins {
     "Sources.check": { input: CheckUpdates; output: JobRef; kind: "unary" }
     /** Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate. */
     "Sources.accept": { input: AcceptUpdate; output: JobRef; kind: "unary" }
+    /** Replaces the keys a source trusts. Installed plugins stay; the keys hold for every install and accept after. */
+    "Sources.trust": { input: TrustKeys; output: PluginSource; kind: "unary" }
     /** The installed plugins. */
     "Plugins.list": { input: null; output: PluginInfo[]; kind: "unary" }
     /** One installed plugin. */
@@ -5192,13 +5208,14 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "1.1.0",
-    hash: "0165e0de646d398bea6530c928a0d1a4445ce1730e07869036c8cfc71b4c5e8744",
+    hash: "01018d746ac7a84ed5e2dc9b7d55bbf5954df6768c25cde6cc40b673bc058f5b5d",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
       "Sources.remove": { kind: "unary", level: "manage", idempotent: true },
       "Sources.check": { kind: "unary", level: "manage", idempotent: false },
       "Sources.accept": { kind: "unary", level: "manage", idempotent: false },
+      "Sources.trust": { kind: "unary", level: "manage", idempotent: true },
       "Plugins.list": { kind: "unary", level: "use", idempotent: true },
       "Plugins.get": { kind: "unary", level: "use", idempotent: true },
       "Plugins.install": { kind: "unary", level: "manage", idempotent: false },

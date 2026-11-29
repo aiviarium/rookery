@@ -25,10 +25,15 @@ type evaluated struct {
 	dir    string
 	plugin *provision.Plugin
 	digest []byte
+	// signer is the key whose good signature plugin.sig holds, or "".
+	signer string
+	// untrusted says why the source does not install it, or "".
+	untrusted string
 }
 
-// evaluate writes a plugin of a snapshot into dir and evaluates it.
-func (f *pluginsFacet) evaluate(ctx context.Context, sn Snapshot, id, dir string) (*evaluated, error) {
+// evaluate writes a plugin of a snapshot of src into dir, evaluates it
+// and checks its signature against the keys src trusts.
+func (f *pluginsFacet) evaluate(ctx context.Context, src Source, sn Snapshot, id, dir string) (*evaluated, error) {
 	if f.d.Runtime == nil {
 		return nil, fmt.Errorf("%w: evaluating a plugin needs the plugin runtime, which is off on this server: install Bun (rookery server install does)", api.ErrPrecondition)
 	}
@@ -53,7 +58,9 @@ func (f *pluginsFacet) evaluate(ctx context.Context, sn Snapshot, id, dir string
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", api.ErrInvalid, err)
 	}
-	return &evaluated{dir: dir, plugin: p, digest: plugindef.Digest(m.Raw, d.Encoded)}, nil
+	ev := &evaluated{dir: dir, plugin: p, digest: plugindef.Digest(m.Raw, d.Encoded, files)}
+	ev.signer, ev.untrusted = plugindef.Trusted(src.Keys, files, ev.digest)
+	return ev, nil
 }
 
 // scratch is a folder for evaluating plugins, removed by the func it
@@ -107,7 +114,7 @@ func (f *pluginsFacet) review(ctx context.Context, call *session.ServerCall) (an
 		if _, ok := sn[id]; !ok {
 			return nil, f.t.NotFound("plugin in the source", id)
 		}
-		rv, err := f.reviewOne(ctx, sn, id)
+		rv, err := f.reviewOne(ctx, src, sn, id)
 		if err != nil {
 			return nil, err
 		}
@@ -116,13 +123,13 @@ func (f *pluginsFacet) review(ctx context.Context, call *session.ServerCall) (an
 	return out, nil
 }
 
-func (f *pluginsFacet) reviewOne(ctx context.Context, sn Snapshot, id string) (value.Struct, error) {
+func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, id string) (value.Struct, error) {
 	dir, done, err := f.scratch()
 	if err != nil {
 		return value.Struct{}, err
 	}
 	defer done()
-	ev, err := f.evaluate(ctx, sn, id, dir)
+	ev, err := f.evaluate(ctx, src, sn, id, dir)
 	switch {
 	case errors.Is(err, api.ErrPrecondition):
 		return value.Struct{}, f.precondition(status.FailedPrecondition, "plugins.no_runtime", err.Error(), "")
@@ -151,11 +158,17 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, sn Snapshot, id string) (v
 	if m.License != "" {
 		fields["license"] = m.License
 	}
+	if ev.signer != "" {
+		fields["signer"] = ev.signer
+	}
 	old, err := f.installed(ctx, id)
 	if err != nil {
 		return value.Struct{}, err
 	}
-	refused := f.requiresProblem(ctx, m)
+	refused := ev.untrusted
+	if refused == "" {
+		refused = f.requiresProblem(ctx, m)
+	}
 	if old != nil {
 		fields["installed"] = old.Version
 		if refused == "" {

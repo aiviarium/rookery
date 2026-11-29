@@ -393,6 +393,26 @@ rookery plugin check DIR [--json]
 | --- | --- |
 | `--json` | print JSON |
 
+### `rookery plugin key new`
+
+Make a key to sign plugins with, and print its public key.
+
+```text
+rookery plugin key new FILE
+```
+
+### `rookery plugin sign`
+
+Evaluate a plugin and sign its digest into DIR/plugin.sig.
+
+```text
+rookery plugin sign DIR --key FILE
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--key VALUE` | the signing key, made by rookery plugin key new |
+
 ### `rookery plugin review`
 
 What installing plugins of a source would accept.
@@ -464,13 +484,22 @@ rookery plugin source list [--json]
 Add a plugin source and read it.
 
 ```text
-rookery plugin source add folder|git LOCATION [--ref REF]
+rookery plugin source add folder|git LOCATION [--ref REF] [--trust KEY]...
 ```
 
 | Flag | Meaning |
 | --- | --- |
 | `--no-follow` | print the job and return without following it |
 | `--ref VALUE` | the branch or tag to follow (git) |
+| `--trust VALUE` | install only plugins signed by this public key, ed25519:&lt;base64> (repeatable) |
+
+### `rookery plugin source trust`
+
+Set the keys a source's plugins must be signed by; none to trust any reviewed plugin.
+
+```text
+rookery plugin source trust SOURCE [KEY...]
+```
 
 ### `rookery plugin source check`
 

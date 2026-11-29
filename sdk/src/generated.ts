@@ -52,6 +52,12 @@ export type Uri = string
 /** An opaque position in a list or a stream. Pass it back as it is. */
 export type Cursor = Uint8Array
 
+/** Free key-value labels. */
+export type Labels = Record<string, string>
+
+/** A host's id, a UUIDv7. Its 32 hex digits name the host's node, host.<hex>. */
+export type HostId = string
+
 /** A job's id, a UUIDv7. */
 export type JobId = string
 
@@ -60,6 +66,9 @@ export type UserId = string
 
 /** A space's id, a UUIDv7. */
 export type SpaceId = string
+
+/** The id of a machine a provisioner made, a UUIDv7. */
+export type MachineId = string
 
 /** A row's id in a collection, a UUIDv7. */
 export type RecordId = string
@@ -2601,6 +2610,204 @@ export namespace users {
   }
 }
 
+// ---- rookery.hosts@1
+
+/** The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying and roll-outs. */
+export namespace hosts {
+  /** Whether a host is there. Readers treat values they don't know as offline. */
+  export type HostState = "pending" | "online" | "offline"
+
+  /** The last apply of a host. */
+  export interface AppliedInfo {
+    /** The profile revision applied. */
+    revision: number
+    /** When it ended. */
+    at: Date
+    /** Whether it succeeded. */
+    ok: boolean
+    /** Its job. */
+    job?: JobId
+  }
+
+  /** A host as Rookery knows it. */
+  export interface HostInfo {
+    /** Its id. */
+    id: HostId
+    /** Its name, unique in the installation. It can change; the id cannot. */
+    name: string
+    /** Its facet, host.<32 hex digits>. */
+    facet: string
+    /** What Rookery does with it. */
+    type: HostType
+    /** Whether it is there. */
+    state: HostState
+    /** Its labels. */
+    labels: Labels
+    /** Its overlay address. */
+    address?: string
+    /** The version of its rookeryd. */
+    version?: string
+    /** Whether its rookeryd is older than Rookery. */
+    behind: boolean
+    /** Its profile's current revision. */
+    profileRevision: number
+    /** Its last apply. */
+    applied?: AppliedInfo
+    /** The machine it is, when a provisioner made it. */
+    machine?: MachineId
+    /** How many sessions run on it, by anyone. */
+    sessions: number
+    /** When it was last connected. */
+    lastSeenAt?: Date
+    /** When it was added. */
+    createdAt: Date
+    /** The caller's level on it. */
+    level: Level
+    /** What is wrong with it, with what to do. */
+    problem?: Precondition
+  }
+
+  /** Which hosts. */
+  export interface HostQuery {
+    /** Only those whose name contains this. */
+    text?: string
+    /** Only these types. Empty: all. */
+    types: HostType[]
+    /** Only these states. Empty: all. */
+    states: HostState[]
+    /** Only those with all these labels. */
+    labels: Labels
+    /** At most this many items. The callee may give fewer, and caps it. */
+    limit?: number
+    /** Go on after this position, from next of the previous page. */
+    after?: Cursor
+  }
+
+  /** A page of hosts, by name. */
+  export interface HostPage {
+    /** The hosts the caller may view. */
+    hosts: HostInfo[]
+    /** Where the next page starts. Absent on the last page. */
+    next?: Cursor
+  }
+
+  /** Changes to a host's record. Absent fields stay. */
+  export interface HostUpdate {
+    /** The host. */
+    id: HostId
+    /** A new name. */
+    name?: string
+    /** New labels, replacing the old. */
+    labels?: Labels
+  }
+
+  /** A host to remove. */
+  export interface RemoveHost {
+    /** The host. */
+    id: HostId
+    /** Also destroy its machine, when a provisioner made it. */
+    destroyMachine: boolean
+  }
+
+  /** A host to add, which joins with an invite. */
+  export interface HostInviteRequest {
+    /** Its name. */
+    name: string
+    /** What Rookery does with it. */
+    type: HostType
+    /** Plugin features for its profile, as plugin/feature. */
+    features: string[]
+    /** Its labels. */
+    labels: Labels
+    /** How long the invite works. An hour by default, a day at most. */
+    expiresInMs?: number
+  }
+
+  /** A host added, waiting to join. */
+  export interface HostInvited {
+    /** The host, pending. */
+    host: HostInfo
+    /** The invite for rookery host join. */
+    invite: Invite
+  }
+
+  /** Which hosts to watch. */
+  export interface WatchHosts {
+    /** These hosts. Empty: every host the caller may view. */
+    ids: HostId[]
+  }
+
+  /** A change to a host. */
+  export type HostEvent =
+    | { variant: "changed"; value: HostInfo }
+    | { variant: "removed"; value: HostId }
+    | { variant: "synced"; value: null }
+
+  /** An apply of a host's profile. */
+  export interface ApplyRequest {
+    /** The host. */
+    host: HostId
+    /** Only report what would change. */
+    check: boolean
+    /** Only these tags. Empty: all. */
+    tags: string[]
+  }
+
+  /** Applying many hosts. */
+  export interface RolloutRequest {
+    /** These hosts. Empty: every host that can be applied. */
+    hosts: HostId[]
+    /** Only hosts of these types. Empty: all. */
+    types: HostType[]
+    /** How many hosts at a time. 0: one. */
+    batch: number
+    /** Stop at the first host that fails. */
+    stopOnFailure: boolean
+  }
+
+  /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
+  export interface Invite {
+    /** Its id, to revoke it by. */
+    id: string
+    /** Who it is for. */
+    kind: InviteKind
+    /** The invite itself, for rookery mesh join or rookery host join. A secret. */
+    token: string
+    /** When it stops working. */
+    expiresAt: Date
+    /** How many times it can still be used. */
+    uses: number
+  }
+
+  /** Who an invite is for. */
+  export type InviteKind = "person" | "host"
+
+  /** What Rookery does with a host. Readers handle values they don't know. */
+  export type HostType = "managed" | "nest" | "workstation"
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** The hosts the caller may view, by name. */
+    "Hosts.list": { input: HostQuery; output: HostPage; kind: "unary" }
+    /** One host. */
+    "Hosts.get": { input: HostId; output: HostInfo; kind: "unary" }
+    /** One host by its name. */
+    "Hosts.getByName": { input: string; output: HostInfo; kind: "unary" }
+    /** Renames a host or changes its labels. Needs manage on it. */
+    "Hosts.update": { input: HostUpdate; output: HostInfo; kind: "unary" }
+    /** Removes a host with its grants, its certificate and its hub link, as a job. Needs manage on it. */
+    "Hosts.remove": { input: RemoveHost; output: JobRef; kind: "unary" }
+    /** Adds a host, pending, with a one-time invite it joins with. */
+    "Hosts.invite": { input: HostInviteRequest; output: HostInvited; kind: "unary" }
+    /** The hosts as they are, then every change, until the caller ends the call. */
+    "Hosts.watch": { input: WatchHosts; output: HostEvent; kind: "serverStream" }
+    /** Builds the host's bundle and applies it on the host, as a job. Needs manage on it. */
+    "Actions.apply": { input: ApplyRequest; output: JobRef; kind: "unary" }
+    /** Applies many hosts, a batch at a time, as one job. */
+    "Actions.rollout": { input: RolloutRequest; output: JobRef; kind: "unary" }
+  }
+}
+
 // ---- rookery.ext@1
 
 /** Starting and stopping plugins' server halves, running one attempt of a job, and an upgrade's migrateData. */
@@ -2985,6 +3192,7 @@ export interface Interfaces {
   "rookery.storage": storage.Methods
   "rookery.topics": topics.Methods
   "rookery.users": users.Methods
+  "rookery.hosts": hosts.Methods
   "rookery.ext": ext.Methods
   "rookery.exthost": exthost.Methods
   "rookery.plugin": plugin.Methods
@@ -3245,6 +3453,22 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Groups.addMember": { kind: "unary", level: "manage", idempotent: true },
       "Groups.removeMember": { kind: "unary", level: "manage", idempotent: true },
       "Groups.members": { kind: "unary", level: "use", idempotent: true },
+    },
+  },
+  "rookery.hosts": {
+    name: "rookery.hosts",
+    version: "1.1.0",
+    hash: "010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55",
+    methods: {
+      "Hosts.list": { kind: "unary", level: "use", idempotent: true },
+      "Hosts.get": { kind: "unary", level: "use", idempotent: true },
+      "Hosts.getByName": { kind: "unary", level: "use", idempotent: true },
+      "Hosts.update": { kind: "unary", level: "use", idempotent: false },
+      "Hosts.remove": { kind: "unary", level: "use", idempotent: false },
+      "Hosts.invite": { kind: "unary", level: "manage", idempotent: false },
+      "Hosts.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Actions.apply": { kind: "unary", level: "use", idempotent: false },
+      "Actions.rollout": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.ext": {

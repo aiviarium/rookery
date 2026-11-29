@@ -46,6 +46,7 @@ function Review(p: { r: PluginReview }) {
                 .join(", ") || "nothing",
           },
           { label: "License", value: r.license ?? "not given" },
+          { label: "Signed by", value: r.signer ?? "not signed" },
         ]}
       />
       <div class="sp-section__title">What it may do</div>

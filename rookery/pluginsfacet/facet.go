@@ -70,6 +70,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Sources.remove":     session.HandlerFunc(f.removeSource),
 		"Sources.check":      session.HandlerFunc(f.check),
 		"Sources.accept":     session.HandlerFunc(f.accept),
+		"Sources.trust":      session.HandlerFunc(f.trust),
 		"Plugins.list":       session.HandlerFunc(f.listPlugins),
 		"Plugins.get":        session.HandlerFunc(f.getPlugin),
 		"Plugins.install":    session.HandlerFunc(f.install),
@@ -155,6 +156,9 @@ func (f *pluginsFacet) sourceOut(src Source) value.Struct {
 	if src.Problem != "" {
 		fields["problem"] = f.failure(14, src.Problem)
 	}
+	if len(src.Keys) > 0 {
+		fields["keys"] = anyStrings(src.Keys)
+	}
 	return f.t.MustStruct("PluginSource", fields)
 }
 
@@ -231,7 +235,11 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 			return nil, f.exists("the source", hexID(s.ID))
 		}
 	}
-	src := Source{ID: newID(), Kind: kind, Location: loc, Ref: ref, Plugins: []string{}, CreatedAt: time.Now().UTC()}
+	keys, err := f.keys(sval.List(a, "keys"))
+	if err != nil {
+		return nil, err
+	}
+	src := Source{ID: newID(), Kind: kind, Location: loc, Ref: ref, Plugins: []string{}, Keys: keys, CreatedAt: time.Now().UTC()}
 	if err := f.s.PutSource(ctx, src); err != nil {
 		return nil, err
 	}
@@ -240,6 +248,47 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 		return nil, err
 	}
 	return f.t.MustStruct("SourceAdded", map[string]any{"source": value.UUID(src.ID), "job": job}), nil
+}
+
+// keys reads public keys, each once.
+func (f *pluginsFacet) keys(l []any) ([]string, error) {
+	var out []string
+	for _, v := range l {
+		s, _ := v.(string)
+		k, err := plugindef.ParseKey(s)
+		if err != nil {
+			return nil, f.t.Invalid([]string{"keys"}, err.Error())
+		}
+		if t := plugindef.KeyText(k); !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (f *pluginsFacet) trust(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	a, err := f.t.Fields("TrustKeys", in)
+	if err != nil {
+		return nil, err
+	}
+	src, err := f.source(ctx, a["source"])
+	if err != nil {
+		return nil, err
+	}
+	if src.Kind == KindBuiltin {
+		return nil, f.precondition(status.FailedPrecondition, "plugins.builtin_source", "the built-in plugins come with Rookery and are not signed", "")
+	}
+	if src.Keys, err = f.keys(sval.List(a, "keys")); err != nil {
+		return nil, err
+	}
+	if err := f.s.PutSource(ctx, src); err != nil {
+		return nil, err
+	}
+	return f.sourceOut(src), nil
 }
 
 func (f *pluginsFacet) removeSource(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -870,7 +919,7 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run api.JobRun) (api.Value
 			logf(ctx, run, api.LogWarn, "%s is not in the source at %s; it stays at %s", r.ID, commit, r.Commit)
 			continue
 		}
-		ev, err := f.evaluateAccepted(ctx, sn, r.ID, digests)
+		ev, err := f.evaluateAccepted(ctx, src, sn, r.ID, digests)
 		if err != nil {
 			return nil, err
 		}
@@ -910,8 +959,9 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run api.JobRun) (api.Value
 }
 
 // evaluateAccepted evaluates a plugin into its folder under the state
-// directory and checks it is what was reviewed.
-func (f *pluginsFacet) evaluateAccepted(ctx context.Context, sn Snapshot, id string, digests map[string]any) (*evaluated, error) {
+// directory and checks it is what was reviewed, signed by a key the
+// source trusts when it trusts any.
+func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snapshot, id string, digests map[string]any) (*evaluated, error) {
 	want, _ := digests[id].(string)
 	if want == "" {
 		return nil, api.Fail(9, "plugins.not_reviewed", id+" was not reviewed at this commit; review it and accept again")
@@ -919,7 +969,7 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, sn Snapshot, id str
 	if f.d.StateDir == "" {
 		return nil, api.Fail(9, "plugins.no_runtime", "this server keeps no plugin folders")
 	}
-	ev, err := f.evaluate(ctx, sn, id, filepath.Join(f.d.StateDir, "plugins", id))
+	ev, err := f.evaluate(ctx, src, sn, id, filepath.Join(f.d.StateDir, "plugins", id))
 	switch {
 	case errors.Is(err, api.ErrPrecondition):
 		return nil, api.Fail(9, "plugins.no_runtime", err.Error())
@@ -928,6 +978,9 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, sn Snapshot, id str
 	}
 	if hex.EncodeToString(ev.digest) != want {
 		return nil, api.Fail(3, "plugins.changed", id+" evaluates to something other than what was reviewed; review it again")
+	}
+	if ev.untrusted != "" {
+		return nil, api.Fail(7, "plugins.untrusted", id+": "+ev.untrusted)
 	}
 	if why := f.requiresProblem(ctx, ev.plugin.Manifest); why != "" {
 		return nil, api.Fail(9, "plugins.requires", id+": "+why)
@@ -953,7 +1006,7 @@ func (f *pluginsFacet) installJob(ctx context.Context, run api.JobRun) (api.Valu
 	}
 	done := []any{}
 	for _, v := range sliceParam(job.Params["plugins"]) {
-		ev, err := f.evaluateAccepted(ctx, sn, v, digests)
+		ev, err := f.evaluateAccepted(ctx, src, sn, v, digests)
 		if err != nil {
 			return nil, err
 		}

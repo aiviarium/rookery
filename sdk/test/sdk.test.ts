@@ -121,6 +121,32 @@ describe("the platform's API", () => {
     expect((api as any).ext).toBeUndefined()
   })
 
+  test("hosts is the read-only view of rookery.hosts", async () => {
+    const seen: unknown[] = []
+    const api = makeApi({
+      unary: async (facet, method, input) => {
+        seen.push([facet, method, input])
+        return { hosts: [{ name: "web-1" }] }
+      },
+      stream: async function* (facet, method, input) {
+        seen.push([facet, method, input])
+        yield { variant: "synced", value: null }
+      },
+    })
+    const page = await api.hosts.list({ types: ["managed"], states: [], labels: {} })
+    expect(page.hosts[0]?.name).toBe("web-1")
+    await api.hosts.getByName("web-1")
+    for await (const ev of api.hosts.watch({ ids: [] })) expect(ev.variant).toBe("synced")
+    expect(seen).toEqual([
+      ["rookery.hosts", "Hosts.list", { types: ["managed"], states: [], labels: {} }],
+      ["rookery.hosts", "Hosts.getByName", "web-1"],
+      ["rookery.hosts", "Hosts.watch", { ids: [] }],
+    ])
+    expect(Object.keys(api.hosts).sort()).toEqual(["get", "getByName", "list", "watch"])
+    // @ts-expect-error the view has no remove
+    expect(api.hosts.remove).toBeUndefined()
+  })
+
   test("a filter and a row as rookery.data has them", () => {
     expect(whereOf({ text: "x" })).toEqual({
       variant: "field",

@@ -65,9 +65,25 @@ A call back into the platform from a handler acts for the person the call serves
 | `rk.storage` | Values in the plugin's own namespace |
 | `rk.data` | The plugin's collections, as the plugin |
 | `rk.api` | Every platform facet the plugin's permissions grant, typed: `rk.api.settings`, `rk.api.connections`, `rk.api.notify` and the rest |
+| `rk.api.hosts` | The hosts and their state, read-only: `list`, `get`, `getByName` and `watch`. It needs `hosts:view` |
 | `rk.log`, `rk.id`, `rk.manifest`, `rk.onDispose` | The plugin's log, its id and manifest, and clean-up |
 
 Calls through `rk` act as the plugin itself. Each one has a token Rookery issued for the plugin, and a call of a facet its [permissions](/docs/extend#permissions) don't grant is answered with `permission_denied`.
+
+## Hosts
+
+With `hosts:view` in the manifest, `rk.api.hosts` and `ctx.api.hosts` read `rookery.hosts`. They offer only its read methods; renaming, removing and applying hosts stay with people.
+
+```ts
+const page = await ctx.api.hosts.list({ types: ["managed"], states: ["online"], labels: {} })
+for (const h of page.hosts) rk.log.info(h.name, h.address)
+
+for await (const ev of rk.api.hosts.watch({ ids: [] })) {
+  if (ev.variant === "changed") rk.log.info(`${ev.value.name} is ${ev.value.state}`)
+}
+```
+
+`list` answers a page of `HostInfo`, by name; pass its `next` as `after` for the next page. `watch` sends every host, then `synced`, then each change until the call ends. Each `HostInfo` carries `level`, the caller's level on the host: the person's through `ctx.api`, the plugin's through `rk.api`. The types are in the SDK as `hosts.HostInfo`, `hosts.HostQuery` and the rest.
 
 ## Jobs
 

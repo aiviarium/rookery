@@ -1,6 +1,7 @@
 package pluginsfacet_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -449,4 +450,89 @@ func execGit(dir string, args ...string) *exec.Cmd {
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	return cmd
+}
+
+func TestSignedPlugins(t *testing.T) {
+	w := newWorld(t)
+	w.define()
+	addFolder := func(dir string, keys ...string) [16]byte {
+		t.Helper()
+		in := map[string]any{"kind": w.t.Enum("SourceKind.folder"), "location": dir}
+		if len(keys) > 0 {
+			in["keys"] = anyList(keys)
+		}
+		added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", in)))
+		w.succeeds(t, added["job"])
+		return [16]byte(added["source"].(value.UUID))
+	}
+	priv, pub, err := plugindef.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := plugindef.ParsePrivateKey(priv)
+	_, other, _ := plugindef.NewKey()
+
+	// What an author signs: the digest a review shows.
+	plain := t.TempDir()
+	writePlugins(t, plain, notesV1, shelfV1)
+	r := w.review(t, addFolder(plain), "", "notes")["notes"]
+	digest := r["digest"].([]byte)
+	if r["signer"] != nil || r["refused"] != nil {
+		t.Fatalf("an unsigned plugin from a source that trusts no keys: %v", r)
+	}
+
+	if _, err := w.call(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{"kind": w.t.Enum("SourceKind.folder"),
+		"location": t.TempDir(), "keys": []any{"ed25519:nope"}})); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a key that is not one: %v", err)
+	}
+
+	// The same files with notes signed, from a source that trusts the key.
+	dir := t.TempDir()
+	writePlugins(t, dir, notesV1, shelfV1)
+	if err := os.WriteFile(filepath.Join(dir, "notes", plugindef.SignatureFile), plugindef.Sign(key, digest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := addFolder(dir, pub, pub)
+	if keys := sval.List(w.source(t, src), "keys"); len(keys) != 1 || keys[0] != pub {
+		t.Fatalf("the source's keys: %v", keys)
+	}
+	rs := w.review(t, src, "", "notes", "shelf")
+	if n := rs["notes"]; n["signer"] != pub || n["refused"] != nil || !bytes.Equal(n["digest"].([]byte), digest) {
+		t.Fatalf("signed notes: %v", n)
+	}
+	if why, _ := rs["shelf"]["refused"].(string); !strings.Contains(why, "not signed") {
+		t.Fatalf("unsigned shelf from a source that trusts a key: %v", rs["shelf"])
+	}
+	installs := func(rs map[string]map[string]any) any {
+		return w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(src), "plugins": w.accepted(rs)}))
+	}
+	w.jobFails(t, installs(map[string]map[string]any{"shelf": rs["shelf"]}), "plugins.untrusted")
+
+	// Another key: the signature no longer counts, and the install job
+	// checks it again.
+	if _, err := w.call(t, "Sources.trust", w.t.MustStruct("TrustKeys", map[string]any{"source": value.UUID(src), "keys": []any{other}})); err != nil {
+		t.Fatal(err)
+	}
+	if why, _ := w.review(t, src, "", "notes")["notes"]["refused"].(string); !strings.Contains(why, "is not one") {
+		t.Fatalf("notes signed by a key the source does not trust: %q", why)
+	}
+	w.jobFails(t, installs(map[string]map[string]any{"notes": rs["notes"]}), "plugins.untrusted")
+	w.must(t, "Sources.trust", w.t.MustStruct("TrustKeys", map[string]any{"source": value.UUID(src), "keys": []any{pub}}))
+	w.succeeds(t, installs(map[string]map[string]any{"notes": rs["notes"]}))
+	if w.plugins(t)["notes"] == nil {
+		t.Fatal("signed notes did not install")
+	}
+
+	// A file changed after signing breaks the signature.
+	bent := t.TempDir()
+	writePlugins(t, bent, notesV1, shelfV1)
+	_ = os.WriteFile(filepath.Join(bent, "notes", plugindef.SignatureFile), plugindef.Sign(key, digest), 0o644)
+	_ = os.WriteFile(filepath.Join(bent, "notes", "host.ts"), []byte("export default {changed: true}\n"), 0o644)
+	if r := w.review(t, addFolder(bent, pub), "", "notes")["notes"]; !strings.Contains(fmt.Sprint(r["refused"]), "does not match") || r["signer"] != nil {
+		t.Fatalf("notes changed after signing: %v", r)
+	}
+
+	if _, err := w.call(t, "Sources.trust", w.t.MustStruct("TrustKeys", map[string]any{"source": value.UUID(pluginsfacet.BuiltinSource), "keys": []any{pub}})); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("keys for the built-in source: %v", err)
+	}
 }

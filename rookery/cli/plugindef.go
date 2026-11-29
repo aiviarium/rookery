@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -33,9 +36,9 @@ type pluginReview struct {
 
 func (r pluginReview) MarshalJSON() ([]byte, error) { return json.Marshal(r.v) }
 
-// reviewOf is the review of a plugin evaluated here, as the server would
-// show it.
-func reviewOf(m *plugindef.Manifest, d *plugindef.Definition) (pluginReview, error) {
+// reviewOf is the review of a plugin evaluated here, with its files, as
+// the server would show it.
+func reviewOf(m *plugindef.Manifest, d *plugindef.Definition, files map[string][]byte) (pluginReview, error) {
 	t := sval.New(conform.Facet(interfaces.Plugins, pluginsFacet))
 	def, err := d.Value()
 	if err != nil {
@@ -49,7 +52,12 @@ func reviewOf(m *plugindef.Manifest, d *plugindef.Definition) (pluginReview, err
 		req[k] = v
 	}
 	in := map[string]any{"plugin": m.ID, "label": m.Name, "version": m.Version, "permissions": anys(m.Permissions), "requires": req,
-		"definition": def, "digest": plugindef.Digest(m.Raw, d.Encoded)}
+		"definition": def, "digest": plugindef.Digest(m.Raw, d.Encoded, files)}
+	if signer, err := plugindef.Signer(files, in["digest"].([]byte)); err == nil {
+		in["signer"] = signer
+	} else if !errors.Is(err, plugindef.ErrUnsigned) {
+		in["refused"] = err.Error()
+	}
 	for k, v := range map[string]string{"description": m.Description, "license": m.License} {
 		if v != "" {
 			in[k] = v
@@ -188,6 +196,11 @@ func printReview(w io.Writer, r pluginReview) {
 	if x := str(v["digest"]); x != "" {
 		fmt.Fprintf(w, "  digest: %s\n", x)
 	}
+	if x := str(v["signer"]); x != "" {
+		fmt.Fprintf(w, "  signed by: %s\n", x)
+	} else {
+		fmt.Fprintln(w, "  not signed")
+	}
 	if x := str(v["refused"]); x != "" {
 		fmt.Fprintf(w, "  refused: %s\n", x)
 	}
@@ -200,21 +213,96 @@ func runPluginCheck(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if e.Wiring.EvaluatePlugin == nil {
-		return fmt.Errorf("this build of rookery cannot evaluate plugins")
-	}
-	m, d, err := e.Wiring.EvaluatePlugin(ctx, pos[0])
+	r, _, err := checkPlugin(ctx, e, pos[0])
 	if err != nil {
-		return fmt.Errorf("%s: %w", pos[0], err)
-	}
-	r, err := reviewOf(m, d)
-	if err != nil {
-		return fmt.Errorf("%s: %w", pos[0], err)
+		return err
 	}
 	if *asJSON {
 		return printJSON(e.Stdout, r)
 	}
 	printReview(e.Stdout, r)
+	return nil
+}
+
+// checkPlugin evaluates the plugin in dir here and reviews it, with its
+// files.
+func checkPlugin(ctx context.Context, e *Env, dir string) (pluginReview, map[string][]byte, error) {
+	if e.Wiring.EvaluatePlugin == nil {
+		return pluginReview{}, nil, fmt.Errorf("this build of rookery cannot evaluate plugins")
+	}
+	// The files are read before the sandbox runs, as the server reads
+	// them from its snapshot.
+	files, err := plugindef.ReadFiles(os.DirFS(dir), ".")
+	if err != nil {
+		return pluginReview{}, nil, err
+	}
+	m, d, err := e.Wiring.EvaluatePlugin(ctx, dir)
+	if err != nil {
+		return pluginReview{}, nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	r, err := reviewOf(m, d, files)
+	if err != nil {
+		return pluginReview{}, nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	return r, files, nil
+}
+
+func runPluginKeyNew(_ context.Context, e *Env, args []string) error {
+	fs := flags(e, "plugin key new")
+	pos, err := leading(fs, args, 1, "plugin key new FILE")
+	if err != nil {
+		return err
+	}
+	priv, pub, err := plugindef.NewKey()
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(pos[0], os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(priv); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	fmt.Fprintln(e.Stdout, pub)
+	return nil
+}
+
+func runPluginSign(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "plugin sign")
+	keyFile := fs.String("key", "", "the signing key, made by rookery plugin key new")
+	pos, err := leading(fs, args, 1, "plugin sign DIR --key FILE")
+	if err != nil {
+		return err
+	}
+	if *keyFile == "" {
+		return usagef("usage: rookery plugin sign DIR --key FILE")
+	}
+	b, err := os.ReadFile(*keyFile)
+	if err != nil {
+		return err
+	}
+	key, err := plugindef.ParsePrivateKey(b)
+	if err != nil {
+		return fmt.Errorf("%s: %w", *keyFile, err)
+	}
+	r, _, err := checkPlugin(ctx, e, pos[0])
+	if err != nil {
+		return err
+	}
+	digest, err := hex.DecodeString(str(r.v["digest"]))
+	if err != nil {
+		return err
+	}
+	sig := plugindef.Sign(key, digest)
+	if err := os.WriteFile(filepath.Join(pos[0], plugindef.SignatureFile), sig, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "%s %s: digest %s signed by %s\n", r.v["plugin"], r.v["version"], r.v["digest"], strings.Fields(string(sig))[0])
 	return nil
 }
 

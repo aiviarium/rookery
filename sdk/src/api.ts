@@ -1,7 +1,8 @@
 // Typed clients of the platform's facets, from the generated descriptors. rk.api.storage.get(key)
 // calls Storage.get on rookery.storage with the codec's representation of the generated types; a
 // method that streams its output is an AsyncIterable of its items. Methods whose input streams
-// (client streams and bidirectional calls) are not offered to server halves.
+// (client streams and bidirectional calls) are not offered to server halves. Of a facet the pipe
+// serves only a view of, such as rookery.hosts, the client has only the view's methods.
 import { descriptors, type Interfaces, type MethodKind } from "./generated"
 
 /** Options of one call. */
@@ -29,8 +30,24 @@ type ClientOf<M> = {
 type Published = Exclude<keyof Interfaces, "rookery.ext" | "rookery.exthost">
 type Short<N> = N extends `rookery.${infer R}` ? R : never
 
-/** A client of every platform facet, by the interface's name without "rookery.". */
-export type Api = { [N in Published as Short<N>]: ClientOf<Interfaces[N]> }
+/**
+ * The facets the pipe serves a read-only view of, with the methods of the view: rookery.hosts for
+ * plugins whose manifest asks for hosts:view (interfaces.PipeViews).
+ */
+const views = {
+  "rookery.hosts": ["Hosts.list", "Hosts.get", "Hosts.getByName", "Hosts.watch"],
+} as const satisfies { [N in Published]?: readonly (keyof Interfaces[N])[] }
+type Views = typeof views
+
+type Served<N extends Published> = N extends keyof Views
+  ? Pick<Interfaces[N], Views[N][number]>
+  : Interfaces[N]
+
+/**
+ * A client of every platform facet, by the interface's name without "rookery.". hosts is the
+ * read-only view of rookery.hosts: list, get, getByName and watch, which need hosts:view.
+ */
+export type Api = { [N in Published as Short<N>]: ClientOf<Served<N>> }
 
 /** What carries a call: the facet, "Service.method", its input, and how it is called. */
 export interface Caller {
@@ -44,7 +61,9 @@ export function makeApi(caller: Caller): Api {
   for (const d of Object.values(descriptors)) {
     if (d.facet) continue
     const client: Record<string, unknown> = {}
+    const view: readonly string[] | undefined = (views as Record<string, readonly string[]>)[d.name]
     for (const [full, m] of Object.entries(d.methods) as [string, { kind: MethodKind }][]) {
+      if (view && !view.includes(full)) continue
       const bare = full.slice(full.indexOf(".") + 1)
       if (m.kind === "unary")
         client[bare] = (input: unknown, opts?: CallOptions) => caller.unary(d.name, full, input, opts)
