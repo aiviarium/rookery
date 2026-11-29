@@ -9,6 +9,7 @@ provision/config/*.json
 /config/
 /ansible/
 secrets/
+!/platform/secrets/
 *.qcow2
 *.iso
 
