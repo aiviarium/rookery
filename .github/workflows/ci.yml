@@ -112,13 +112,25 @@ jobs:
               - 'go.work.sum'
               - '.github/workflows/ci.yml'
 
-  # Build, vet, lint, gofmt, the generated documents and the unit tests,
-  # which need no Postgres (the domain runs against fakes of platform/api).
+  # Build, vet, lint, gofmt, the generated documents and the unit tests.
+  # The domain runs against fakes of platform/api, but some of the tests
+  # it runs (platform/facets, rookery/cmd/rookery) use Postgres.
   check:
     needs: changes
     if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rookery
+          POSTGRES_PASSWORD: rookery-test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rookery" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -214,6 +226,17 @@ jobs:
     if: needs.changes.outputs.exthost == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rookery
+          POSTGRES_PASSWORD: rookery-test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rookery" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
