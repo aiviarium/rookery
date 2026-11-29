@@ -440,24 +440,13 @@ Decided and **open**:
 
 ### Build now
 
-Decided 2026-11-29. Sparrow's many-facets work comes first, since the plugin model ships after it.
+The unification decided on 2026-11-29 is built: Sparrow's many-facets work within the `make bench-hub` budgets, the plugin model, every contribution a Sparrow type, features and provisioners as facets, `rookery.machines`, one `server.json` and one way to wire the server, the CLI's one `K=V` parser and schema `--json`, the console's one form path, the Nebula confirm over a new session, and the CI and docs layout. What is left of it:
 
 | Item | Section |
 | --- | --- |
-| Many facets in Sparrow, within the `make bench-hub` budgets | 13 |
-| Plugin model: manifest, `plugin.ts` builders, tested sandbox, review of evaluated contributions, permissions, upgrades, uninstall rules, one stored record, built-ins in one folder | 10 |
-| Every contribution a Sparrow type, with `rookery.ui.*` and `rookery.data.*` | 10 |
-| Server code on `rk.facet` and `rk.jobs.handle`; `Workers` goes | 10 |
-| Generated TypeScript types; internal interfaces in `interfaces/`; unimplemented SDK APIs go | 4, 10 |
-| Provisioners on Sparrow, `prov.<plugin>.<type>`, no registry, `rookery.machines` | 11 |
-| `Host.update`; built-in `Actions` go; rookeryd's own state; host services, `Secrets`, `Registries`, `Channel`, `Host.screenshot` go | 8 |
-| `Hosts.remove`, `update`, `watch`; dead `rookery.hosts@1` methods go; the handler check | 4, 8 |
-| One `server.json` | 15 |
-| One module list, one `serve.Options` constructor, one `api.Actor`, one `sval`, one dialer, `hubctl.BuiltinGrants`, host status as a loop | 4 |
-| CLI addressing, one `K=V` parser, `--json` from the schema | 14, 15 |
-| Console forms, plugin views, `Hosts.watch`, streamed output | 14 |
-| In-process `hubserver` OIDC test | 17 |
-| CI layout, one image recipe, Makefile, docs | 17 |
+| The signature over a plugin's manifest, definition and files (the review's digest stands in today) | 10 |
+| A hosts client in the TypeScript SDK for `hosts:view` | 10 |
+| Sparrow's format number: bump it, or negotiate, before peers older than facet references must interoperate | 13 |
 
 ### Build later
 
