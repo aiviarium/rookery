@@ -57,15 +57,23 @@ export default definePlugin({
 | --- | --- |
 | `label`, `help` | The field's name and what it is for |
 | `default` | The value a profile gets when it gives none. A field without one, and not optional, is required |
-| `choices` | The values a string can take |
+| `choices` | The values a string can take. A string instead names an action of the same feature whose output lines are the choices, offered once the feature is applied; before that the field is free text |
 | `secret` | The value is a secret |
 | `group` | Where the console puts it |
 
 A profile sets them as `docker/engine:sysbox=true`. The tasks read them as `rookery_<plugin>_<name>`, here `rookery_docker_sysbox`, with `-` in the plugin's id written as `_`. Every field has a value: the profile's or its default.
 
-## Actions
+## The feature's facet and actions
 
-Each action is a method of the feature. It runs the feature's script with the action's name as its first argument, as the agent account or, with `account: "root"`, as root. `confirm` asks a question before it runs, `input` takes a struct, `terminal: true` gives it a terminal, and `extends` adds it to the host's own operations, such as `status`. The role installs the script as `/usr/local/lib/rookery/features/<plugin>-<feature>`.
+Once an apply that lists the feature succeeds, the host publishes the facet `host.<id>.f.<plugin>.<feature>`, such as `host.<id>.f.docker.engine`. It implements `rookery.feature@1`, whose `Feature.state` answers the config the feature was applied with (without its secrets), its units, the plugin's version and the apply. The facet's other methods are the feature's actions, in the service `Actions`; they are those of the host's last good apply, and come back when rookeryd restarts. The facet's definition holds nothing of the host, so every host with the same version of the feature shares it.
+
+Each action runs the feature's script as the agent account or, with `account: "root"`, as root; a root action needs manage on the host. The arguments are the action's name, then the fields of its `input` in their order: text as it is, a bool as `true` or `false`, a number in decimal, a list as its items one a line, an absent optional field as an empty argument. The script's output, stdout and stderr, streams back as lines; with `terminal: true` it runs on a terminal and its bytes stream back. A script that exits with anything but 0 fails the call after its output. `confirm` asks a question before it runs, and `extends` adds it to the host's own operations, such as `status`. The role installs the script as `/usr/local/lib/rookery/features/<plugin>-<feature>`.
+
+```sh title="scripts/backup.sh"
+case $1 in
+  restore) id=$2; restic restore "$id" --target / ;;
+esac
+```
 
 ## Tasks
 
@@ -85,18 +93,9 @@ The log of every task goes back to Rookery as the apply's log. `rookery apply HO
 
 ## Offering provisioners
 
-A node's feature can make machines. List the provisioner types in the feature's `offers`. When the tasks are sure the engine works, they set `rookery_offer`:
+A node's feature can make machines. List the provisioner types in the feature's `offers`, each with its label. After an apply that succeeds, rookeryd checks the engine of each type it has, and publishes a facet `host.<id>.prov.<plugin>-<type>` for those that answer. Rookery registers each as a provisioner named `<host>-<plugin>-<type>`.
 
-```yaml
-- name: Offer the provisioners
-  ansible.builtin.set_fact:
-    rookery_offer:
-      provisioners: ["container"]
-```
-
-The role reports the offers at the end of the apply, and rookeryd keeps them in its record. It then publishes a facet `host.<id>.prov.<plugin>-<type>` for each, and Rookery registers it as a provisioner named `<host>-<plugin>-<type>`.
-
-This version serves those facets only for the engines built into Rookery, Incus and Docker. A provisioner for another engine is a Sparrow node of its own, `ext.<id>`, with a facet of the interface `rookery.provisioner@1`.
+This version has engines only for Incus and Docker, the ones built into Rookery. A provisioner for another engine is a Sparrow node of its own, `ext.<id>`, with a facet of the interface `rookery.provisioner@1`.
 
 ## Guides for agents
 
