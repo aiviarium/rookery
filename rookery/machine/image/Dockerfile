@@ -16,7 +16,11 @@ RUN apt-get update \
  && systemctl mask systemd-udevd.service systemd-udev-trigger.service getty.target console-getty.service \
       systemd-modules-load.service systemd-networkd-wait-online.service \
  && rm -f /etc/machine-id /var/lib/dbus/machine-id && touch /etc/machine-id \
- && useradd -m -s /bin/bash agent
+ && useradd -m -s /bin/bash agent \
+ && systemctl enable systemd-networkd.service
+# Incus gives a container eth0 and no address; Docker sets eth0 up itself,
+# so the match leaves it alone there.
+COPY 10-rookery-eth0.network /etc/systemd/network/
 # systemd stops cleanly on this signal, not on SIGTERM.
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

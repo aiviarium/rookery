@@ -11,13 +11,13 @@ import (
 func TestFakeIncus(t *testing.T) {
 	t.Parallel()
 	f := fakeincus.New(t.TempDir())
-	f.Aliases = []string{"rk5a-machine"}
-	enginetest.Incus(t, f, "rk5a-contract-incus", "rk5a-machine")
+	f.Aliases = []string{"rookery-machine"}
+	enginetest.Incus(t, f, "rk5a-contract-incus", "rookery-machine")
 }
 
 func TestFakeDocker(t *testing.T) {
 	t.Parallel()
 	f := fakedocker.New(t.TempDir())
-	f.Images = []string{"rk5a-machine:latest"}
-	enginetest.Docker(t, f, "rk5a-contract", "rk5a-machine:latest")
+	f.Images = []string{"rookery-machine:latest"}
+	enginetest.Docker(t, f, "rk5a-contract", "rookery-machine:latest")
 }

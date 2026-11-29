@@ -1,0 +1,7 @@
+# An Incus container's network: DHCP on eth0. Docker configures its own.
+[Match]
+Name=eth0
+Virtualization=lxc
+
+[Network]
+DHCP=ipv4

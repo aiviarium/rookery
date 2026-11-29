@@ -22,7 +22,7 @@ func image() string {
 	if n := os.Getenv("ROOKERY_MACHINE_IMAGE"); n != "" {
 		return n
 	}
-	return "rk5a-machine"
+	return "rookery-machine"
 }
 
 func TestRealIncus(t *testing.T) {

@@ -10,6 +10,11 @@ LINT_VERSION ?= v2.14.0
 # Unit tests are bounded: nothing may stall.
 TEST_TIMEOUT ?= 60s
 E2E_TIMEOUT  ?= 5m
+# The machine images (plan section 8): the Docker image $(MACHINE_IMAGE),
+# the Incus container image $(MACHINE_IMAGE) and the Incus VM image
+# $(MACHINE_IMAGE)-vm. Incus from a shell older than the incus-admin group:
+# INCUS="sg incus-admin -c".
+MACHINE_IMAGE ?= rookery-machine
 
 # The Postgres the platform's tests clone their databases from.
 PG_NAME  ?= rookery-go-pg
@@ -21,7 +26,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-image apply-contract web-check web-bundle web-bundle-check web-e2e web-dev
+	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-image apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-dev
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -38,6 +43,8 @@ help:
 	@echo "builtin-plugins copy plugins/rookery into rookery/provision/builtin (gen-check checks it)"
 	@echo "apply-image    the Incus image phase 4's e2e hosts start from (made once)"
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
+	@echo "machine-images the machine images for Docker and Incus, rebuilt when the recipe changes or weekly"
+	@echo "engine-contract the Incus and Docker fakes against the real engines here"
 	@echo "web-check      biome, tsc and bun test for web/, the console's module"
 	@echo "web-bundle     build the console's module into rookery/console/bundle"
 	@echo "web-e2e        the console in Sparrow's desktop page, in headless Chromium, against an in-process hub"
@@ -89,8 +96,8 @@ go-test:
 # the mesh (phase 2a), which covers phase 1's too.
 e2e-mesh: e2e
 
-e2e: apply-image
-	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v -run TestInstallOverSSH ./
+e2e: apply-image machine-images
+	cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v -run TestInstallOverSSH ./
 
 # The image phase 4's hosts start from (rk4-ubuntu-2404-apply), made once.
 apply-image:
@@ -98,6 +105,20 @@ apply-image:
 
 apply-contract: apply-image
 	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v -run TestApplyContract ./
+
+# One recipe, rookery/machine/image; the script does nothing while the
+# images are current. The VM image is Ubuntu's cloud image, copied once.
+machine-images:
+	NAME=$(MACHINE_IMAGE) rookery/machine/image/build.sh
+	@if [ -n "$$INCUS" ]; then I="$$INCUS"; else I="sh -c"; fi; \
+	if $$I "incus list" >/dev/null 2>&1 && ! $$I "incus image show $(MACHINE_IMAGE)-vm" >/dev/null 2>&1; then \
+	  echo "copying images:ubuntu/24.04/cloud (VM) as $(MACHINE_IMAGE)-vm"; \
+	  timeout 900 $$I "incus image copy images:ubuntu/24.04/cloud local: --vm --alias $(MACHINE_IMAGE)-vm"; fi
+
+# The fakes' contract against this machine's Incus and Docker, with the
+# machine image (make machine-images).
+engine-contract: machine-images
+	ROOKERY_ENGINE_CONTRACT=1 ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) $(GO) test -timeout $(TEST_TIMEOUT) -count=1 -run 'TestReal' ./rookery/machine/enginetest/
 
 pg-up:
 	@if ! docker inspect $(PG_NAME) >/dev/null 2>&1; then \

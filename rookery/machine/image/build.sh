@@ -9,15 +9,15 @@
 # updates come in; otherwise this does nothing. FORCE=1 rebuilds.
 #
 #   rookery/machine/image/build.sh            (make machine-images)
-#   NAME=rookery-machine build.sh              another name
+#   NAME=rk5a-machine build.sh               another name (the e2e's here)
 #   INCUS="sg incus-admin -c" build.sh         Incus from a shell older than the group
 #
 # Needs Docker, and Incus for the Incus image (skipped without it).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-NAME=${NAME:-rk5a-machine}
+NAME=${NAME:-rookery-machine}
 MAX_AGE=${MAX_AGE:-604800}
-recipe=$(cd "$HERE" && cat Dockerfile metadata.yaml | sha256sum | cut -c1-16)
+recipe=$(cd "$HERE" && cat Dockerfile metadata.yaml 10-rookery-eth0.network | sha256sum | cut -c1-16)
 now=$(date +%s)
 
 incus_cmd() {

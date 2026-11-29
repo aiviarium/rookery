@@ -9,6 +9,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Nightly: the real-machines job, whatever changed.
+  schedule:
+    - cron: '17 3 * * *'
 permissions:
   contents: read
 concurrency:
@@ -31,6 +34,7 @@ jobs:
       integration: ${{ steps.f.outputs.integration }}
       exthost: ${{ steps.f.outputs.exthost }}
       web: ${{ steps.f.outputs.web }}
+      machines: ${{ steps.f.outputs.machines }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
@@ -75,6 +79,16 @@ jobs:
               - 'interfaces/**'
               - 'go.work'
               - 'go.work.sum'
+              - 'Makefile'
+              - '.github/workflows/go.yml'
+            machines:
+              - 'rookery/machine/**'
+              - 'rookery/resources/**'
+              - 'rookery/provisioners/**'
+              - 'rookery/hostd/**'
+              - 'rookery/e2e/**'
+              - 'rookery/provision/builtin/incus/**'
+              - 'rookery/provision/builtin/docker/**'
               - 'Makefile'
               - '.github/workflows/go.yml'
             integration:
@@ -230,3 +244,65 @@ jobs:
         working-directory: web
         run: bunx playwright-core install --with-deps --only-shell chromium
       - run: make web-e2e
+
+  # Real machines (plan section 4): the engine fakes' contract against
+  # Incus and Docker on the runner, and the e2e, whose node makes an Incus
+  # container, a Docker container and an Incus VM that join and are
+  # applied. It runs when provisioning code changes, and nightly. The
+  # machine images are cached by their recipe and the week, so they are
+  # rebuilt when the recipe changes and once a week for Ubuntu's updates.
+  machines:
+    needs: [changes, check]
+    if: needs.changes.outputs.machines == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      MACHINE_IMAGE: rookery-machine
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/go
+        with:
+          sparrow-ref: ${{ env.SPARROW_REF }}
+          cache: machines
+          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
+      - name: KVM for the runner's user
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Incus
+        run: |
+          sudo mkdir -p /etc/apt/keyrings
+          sudo curl -fsSL https://pkgs.zabbly.com/key.asc -o /etc/apt/keyrings/zabbly.asc
+          . /etc/os-release
+          printf 'Enabled: yes\nTypes: deb\nURIs: https://pkgs.zabbly.com/incus/stable\nSuites: %s\nComponents: main\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/zabbly.asc\n' "$VERSION_CODENAME" |
+            sudo tee /etc/apt/sources.list.d/zabbly-incus-stable.sources
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends incus qemu-system-x86 ovmf
+          sudo usermod -aG incus-admin "$USER"
+          sudo incus admin init --minimal
+          # Docker's FORWARD policy drops the bridges' traffic otherwise.
+          sudo iptables -I DOCKER-USER -j ACCEPT
+      - name: The week, for the image cache
+        id: week
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/rookery-machine-images
+          key: machine-images-${{ hashFiles('rookery/machine/image/**') }}-${{ steps.week.outputs.week }}
+      - name: Machine images
+        run: |
+          dir=~/.cache/rookery-machine-images
+          mkdir -p "$dir"
+          if [ -f "$dir/docker.tar" ]; then docker load -q -i "$dir/docker.tar"; fi
+          sg incus-admin -c "make machine-images"
+          docker save -o "$dir/docker.tar" "$MACHINE_IMAGE:latest"
+      - run: sg incus-admin -c "make engine-contract"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: sg incus-admin -c "make e2e E2E_TIMEOUT=15m"
