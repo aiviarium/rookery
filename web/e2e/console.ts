@@ -135,7 +135,7 @@ async function run(browser: Browser, info: Info) {
     await page.locator("[data-apps-list]").getByText("Hosts").waitFor()
     const loaded = await page.evaluate(() => (window as any).__sparrowHull.loadedModules().map((m: { id: string }) => m.id))
     if (!loaded.includes("rookery.console.web")) throw new Error(`loaded: ${loaded}`)
-    for (const p of ["Rookery", "Plugins", "Access", "Mesh", "Jobs", "Audit"])
+    for (const p of ["Rookery", "Machines", "Provisioners", "Plugins", "Access", "Mesh", "Jobs", "Audit"])
       await page.locator("[data-apps-list]").getByText(p).first().waitFor()
   })
 
@@ -229,6 +229,22 @@ async function run(browser: Browser, info: Info) {
     await sees(page, area, "caddy")
     await rowMenu(page, "Incus", "Disable")
     await sees(page, area, "disabled")
+  })
+
+  await step(page, "machines: forge-1's provisioners make one, and delete it", async () => {
+    await place(page, "Provisioners")
+    await sees(page, area, "forge-1-docker-container", "forge-1-incus-container")
+    await place(page, "Machines")
+    await sees(page, area, "No machines yet")
+    await page.getByRole("button", { name: "Make a machine" }).click()
+    const dlg = page.getByRole("dialog")
+    await dlg.getByLabel("Name").fill("box-1")
+    await dlg.getByRole("radio", { name: "None" }).click()
+    await dlg.getByRole("button", { name: "Make it" }).click()
+    await sees(page, area, "box-1", "running")
+    await rowMenu(page, "box-1", "Delete")
+    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click()
+    await sees(page, area, "No machines yet")
   })
 
   await step(page, "jobs show what the plugins did", async () => {

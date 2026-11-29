@@ -8,6 +8,7 @@ import { type Ctx, kinds } from "./views/common"
 import { hostViews } from "./views/host"
 import { hostsPlace, hostsStore } from "./views/hosts"
 import { auditPlace, jobsPlace, jobView } from "./views/jobs"
+import { machinesPlace, provisionersPlace } from "./views/machines"
 import { meshPlace } from "./views/mesh"
 import { overviewPlace } from "./views/overview"
 import { pluginsPlace, pluginView } from "./views/plugins"
@@ -17,6 +18,8 @@ import { sessionView } from "./views/session"
 export const placeIds = (ns: string) => ({
   overview: `${ns}.overview`,
   hosts: `${ns}.hosts`,
+  machines: `${ns}.machines`,
+  provisioners: `${ns}.provisioners`,
   plugins: `${ns}.plugins`,
   access: `${ns}.access`,
   mesh: `${ns}.mesh`,
@@ -52,6 +55,15 @@ export function registerConsole(ui: Ui, api: Api, ns: string): void {
         ref: { kind: k.host, id: h.id, label: h.name },
       })),
   })
+  ui.place({ id: ids.machines, label: "Machines", icon: "overview", group: GROUP, order: 1.5, view: machinesPlace(ctx) })
+  ui.place({
+    id: ids.provisioners,
+    label: "Provisioners",
+    icon: "chevrons",
+    group: GROUP,
+    order: 1.6,
+    view: provisionersPlace(ctx),
+  })
   ui.place({ id: ids.plugins, label: "Plugins", icon: "sliders", group: GROUP, order: 2, view: pluginsPlace(ctx) })
   ui.place({ id: ids.access, label: "Access", icon: "key", group: GROUP, order: 3, view: accessPlace(ctx) })
   ui.place({ id: ids.mesh, label: "Mesh", icon: "link", group: GROUP, order: 4, view: meshPlace(ctx) })
@@ -78,6 +90,7 @@ export function registerConsole(ui: Ui, api: Api, ns: string): void {
 
   ui.command({ id: `${ns}.go.hosts`, label: "Rookery: hosts", group: GROUP, run: () => ui.nav.go(ids.hosts) })
   ui.command({ id: `${ns}.go.access`, label: "Rookery: access", group: GROUP, run: () => ui.nav.go(ids.access) })
+  ui.command({ id: `${ns}.go.machines`, label: "Rookery: machines", group: GROUP, run: () => ui.nav.go(ids.machines) })
   ui.command({ id: `${ns}.go.plugins`, label: "Rookery: plugins", group: GROUP, run: () => ui.nav.go(ids.plugins) })
 
   // The hosts list feeds the place's count and records even before the place is opened.

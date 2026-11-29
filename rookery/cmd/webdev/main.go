@@ -1,7 +1,8 @@
 // Command webdev runs the console the way Sparrow's desktop app shows it,
 // in one process on loopback, for development and for web/e2e: a hub with
 // the Web Profile, `rookery serve` on the in-memory platform with the mesh
-// and a fake rookery.plugins, a rookeryd in single mode as host web-1, and
+// and a fake rookery.plugins, a rookeryd in single mode as host web-1, a
+// node forge-1 whose provisioners are the Incus and Docker fakes, and
 // the desktop's page (desktop/frontend/dist) with its Go bindings stubbed
 // so that it connects to this hub as the owner.
 //
@@ -228,10 +229,14 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 	if err != nil {
 		return err
 	}
+	nodeDone, err := startNode(sctx, p, dir, dial, log)
+	if err != nil {
+		return err
+	}
 	// Everything stops before the state directory goes.
 	defer func() {
 		cancel()
-		for _, c := range []<-chan struct{}{servedDone, hostDone} {
+		for _, c := range []<-chan struct{}{servedDone, hostDone, nodeDone} {
 			select {
 			case <-c:
 			case <-time.After(5 * time.Second):

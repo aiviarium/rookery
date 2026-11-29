@@ -7,6 +7,7 @@ import { accessPlace, GrantsEditor } from "../src/views/access"
 import { hostViews } from "../src/views/host"
 import { hostsPlace, hostsStore } from "../src/views/hosts"
 import { auditPlace, jobsPlace } from "../src/views/jobs"
+import { machinesPlace, provisionersPlace } from "../src/views/machines"
 import { meshPlace } from "../src/views/mesh"
 import { overviewPlace } from "../src/views/overview"
 import { pluginsPlace, pluginView } from "../src/views/plugins"
@@ -41,7 +42,9 @@ group("registration", () => {
     registerConsole(ui, new Api(new FakeRpc()), NS)
     const placeIds = root.contributions.places.list().map((p) => p.id)
     expect(placeIds).toEqual(
-      expect.arrayContaining(["overview", "hosts", "plugins", "access", "mesh", "jobs", "audit"].map((x) => `${NS}.${x}`)),
+      expect.arrayContaining(
+        ["overview", "hosts", "machines", "provisioners", "plugins", "access", "mesh", "jobs", "audit"].map((x) => `${NS}.${x}`),
+      ),
     )
     const viewIds = root.contributions.views.list().map((v) => v.id)
     expect(viewIds).toContain(`${NS}.host.sessions`)
@@ -129,6 +132,41 @@ group("jobs and audit", () => {
   test("the audit record", async () => {
     const d = keep(draw((c) => auditPlace(c)))
     await until(() => text(d.el).includes("rookery.hosts.invite"), "the entry")
+  })
+})
+
+group("machines", () => {
+  test("the machines, and making one with a provisioner's arguments", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => machinesPlace(c), {}, fake))
+    await until(
+      () => text(d.el).includes("ct-1") && text(d.el).includes("forge-1-incus-container"),
+      "the machine and its provisioner",
+    )
+    expect(text(d.el)).toContain("10.77.0.5")
+    button(d.el, "Make a machine").click()
+    await until(() => text(document.body).includes("Image"), "the kind's arguments")
+    const dlg = document.body.querySelector(".sp-dialog") as Element
+    fill(dlg, "Name", "ct-2")
+    submit(dlg, "Image")
+    await until(() => fake.w.resources.length === 2, "the machine made")
+    expect(fake.called("Resources.create")[0]?.input).toMatchObject({
+      name: "ct-2",
+      kind: "machine",
+      provisioner: "p-1",
+      arguments: { image: { variant: "text", value: "rookery-machine" } },
+      host: { name: "ct-2", type: "managed" },
+    })
+  })
+  test("provisioners and the engines to add one from", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => provisionersPlace(c), {}, fake))
+    await until(() => text(d.el).includes("forge-1-incus-container") && text(d.el).includes("Incus containers"), "both lists")
+    expect(text(d.el)).toContain("ready")
+  })
+  test("without rookery.resources it says so", () => {
+    const d = keep(draw((c) => machinesPlace(c), {}, new FakeRpc(undefined, ["rookery.hosts"])))
+    expect(text(d.el)).toContain("rookery.resources")
   })
 })
 

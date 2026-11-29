@@ -11,6 +11,9 @@ import type {
   Job,
   PluginInfo,
   PluginSource,
+  ProvisionerInfo,
+  ProvisionerType,
+  Resource,
   Screen,
   Session,
   Setting,
@@ -41,6 +44,9 @@ export interface World {
   webhooks: Webhook[]
   settings: Setting[]
   sessions: Session[]
+  provisioners: ProvisionerInfo[]
+  provisionerTypes: ProvisionerType[]
+  resources: Resource[]
   screen: Screen
   typed: Uint8Array[]
 }
@@ -137,6 +143,67 @@ export function world(): World {
       },
     ],
     sessions: [],
+    provisioners: [
+      {
+        id: "p-1",
+        name: "forge-1-incus-container",
+        type: "incus/container",
+        facet: "host.ff.prov.incus-container",
+        node: HOST_ID,
+        settings: {},
+        secrets: [],
+        health: { state: "ready", details: [{ label: "Incus", value: "6.0.0" }], choices: {} },
+        resources: 1,
+        createdAt: t0,
+        level: "manage",
+      },
+    ],
+    provisionerTypes: [
+      {
+        type: "incus/container",
+        facet: "host.ff.prov.incus-container",
+        node: HOST_ID,
+        description: {
+          type: "incus/container",
+          label: "Incus containers",
+          settings: [{ name: "socket", label: "Socket", kind: "path", required: false }],
+          secrets: [],
+          kinds: [
+            {
+              kind: "machine",
+              label: "Container",
+              arguments: [
+                {
+                  name: "image",
+                  label: "Image",
+                  kind: "text",
+                  required: false,
+                  default: { variant: "text", value: "rookery-machine" },
+                },
+              ],
+              capabilities: ["bootstrap", "power", "exec"],
+              actions: [],
+            },
+          ],
+        },
+      },
+    ],
+    resources: [
+      {
+        id: "r-1",
+        name: "ct-1",
+        kind: "machine",
+        provisioner: "p-1",
+        host: HOST_ID,
+        externalId: "ct-1",
+        state: "running",
+        address: "10.77.0.5",
+        endpoints: [],
+        arguments: {},
+        createdAt: t0,
+        level: "manage",
+      },
+    ],
     screen: { lines: ["$ "], cursorRow: 0, cursorCol: 2, size: { cols: 80, rows: 24 }, offset: 0 },
     typed: [],
   }
@@ -174,6 +241,8 @@ export class FakeRpc implements Rpc {
       "rookery.audit",
       "rookery.plugins",
       "rookery.settings",
+      "rookery.provisioners",
+      "rookery.resources",
       `host.${HOST_HEX}`,
     ]
     this.install()
@@ -380,6 +449,67 @@ export class FakeRpc implements Rpc {
       h.ready = true
       return null
     })
+    this.on("rookery.provisioners", "Provisioners.list", () => w.provisioners)
+    this.on("rookery.provisioners", "Provisioners.types", () => w.provisionerTypes)
+    this.on("rookery.provisioners", "Provisioners.check", (r: { id: string }) => {
+      const p = w.provisioners.find((x) => x.id === r.id)!
+      return p.health
+    })
+    this.on("rookery.provisioners", "Provisioners.register", (r: { name: string; facet: string }) => {
+      const t = w.provisionerTypes.find((x) => x.facet === r.facet)!
+      const p: ProvisionerInfo = {
+        id: `p-${w.provisioners.length + 1}`,
+        name: r.name,
+        type: t.type,
+        facet: r.facet,
+        settings: {},
+        secrets: [],
+        resources: 0,
+        createdAt: t0,
+        level: "manage",
+      }
+      w.provisioners.push(p)
+      return p
+    })
+    this.on("rookery.provisioners", "Provisioners.remove", (id: string) => {
+      w.provisioners = w.provisioners.filter((x) => x.id !== id)
+      return null
+    })
+    this.on("rookery.resources", "Resources.list", () => ({ resources: w.resources }))
+    this.on("rookery.resources", "Resources.create", (r: { name: string; kind: string; provisioner: string; host?: unknown }) => {
+      const x: Resource = {
+        id: `r-${w.resources.length + 1}`,
+        name: r.name,
+        kind: r.kind,
+        provisioner: r.provisioner,
+        state: "pending",
+        endpoints: [],
+        arguments: {},
+        createdAt: t0,
+        level: "manage",
+      }
+      w.resources.push(x)
+      return { resource: x.id, job: { id: "j-make", kind: "resources.create" } }
+    })
+    this.on("rookery.resources", "Resources.destroy", (id: string) => {
+      w.resources = w.resources.filter((x) => x.id !== id)
+      return { id: "j-destroy", kind: "resources.destroy" }
+    })
+    this.on("rookery.resources", "Resources.setPower", (r: { id: string; state: "running" | "stopped" }) => {
+      w.resources.find((x) => x.id === r.id)!.state = r.state
+      return { id: "j-power", kind: "resources.power" }
+    })
+    this.on("rookery.resources", "Resources.act", () => ({
+      variant: "value",
+      value: {
+        variant: "map",
+        value: {
+          exit: { variant: "int", value: 0 },
+          stdout: { variant: "text", value: "ct-1\n" },
+          stderr: { variant: "text", value: "" },
+        },
+      },
+    }))
     this.on("rookery.settings", "Settings.list", (r: { namespace: string }) =>
       w.settings.filter((s) => s.namespace === r.namespace),
     )

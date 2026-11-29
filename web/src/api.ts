@@ -370,6 +370,92 @@ export interface Setting {
 }
 
 /** The host facet of a host, by its id: host. and the 32 hex digits. */
+// ---- rookery.provisioners and rookery.resources
+
+export interface Detail {
+  label: string
+  value: string
+}
+export type ProvisionerState = "ready" | "degraded" | "unreachable" | "misconfigured"
+export interface Health {
+  state: ProvisionerState
+  message?: string
+  details: Detail[]
+  choices: Record<string, Value[]>
+}
+export interface KindInfo {
+  kind: string
+  label: string
+  description?: string
+  arguments: Argument[]
+  capabilities: string[]
+  actions: ActionInfo[]
+}
+export interface ProvisionerDescription {
+  type: string
+  label: string
+  description?: string
+  version?: string
+  settings: Argument[]
+  secrets: { name: string; label: string; description?: string; required: boolean }[]
+  kinds: KindInfo[]
+}
+export interface ProvisionerType {
+  type: string
+  facet: string
+  node?: string
+  description: ProvisionerDescription
+}
+export interface ProvisionerInfo {
+  id: string
+  name: string
+  type: string
+  facet: string
+  node?: string
+  settings: Record<string, Value>
+  secrets: { name: string; set: boolean }[]
+  health?: Health
+  resources: number
+  createdAt: Date
+  level: Level
+}
+export type ResourceState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
+export interface Endpoint {
+  name: string
+  address: string
+  port: number
+  protocol: "tcp" | "udp"
+  hint?: string
+}
+export interface Resource {
+  id: string
+  name: string
+  kind: string
+  provisioner: string
+  host?: string
+  externalId?: string
+  state: ResourceState
+  address?: string
+  endpoints: Endpoint[]
+  arguments: Record<string, Value>
+  createdAt: Date
+  checkedAt?: Date
+  problem?: Failure
+  level: Level
+}
+export interface NewHost {
+  name: string
+  type: HostType
+  features: string[]
+  labels: Record<string, string>
+}
+export interface Created {
+  resource: string
+  host?: string
+  job: JobRef
+}
+export type ActionResult = { variant: "job"; value: JobRef } | { variant: "value"; value: Value }
+
 export const hostFacet = (id: string) => `host.${id.replace(/-/g, "")}`
 /** A host's resource for grants. */
 export const hostResource = (id: string) => `host://${id.replace(/-/g, "")}`
@@ -559,6 +645,55 @@ export class Api {
     webhooks: () => this.c<Webhook[]>("rookery.plugins", "Webhooks.list", null),
     setWebhookSecret: (plugin: string, name: string, secret: Uint8Array) =>
       this.c<null>("rookery.plugins", "Webhooks.setSecret", { plugin, name, secret }),
+  }
+
+  readonly provisioners = {
+    types: () => this.c<ProvisionerType[]>("rookery.provisioners", "Provisioners.types", null),
+    list: () => this.c<ProvisionerInfo[]>("rookery.provisioners", "Provisioners.list", null),
+    register: (name: string, facet: string, settings: Record<string, unknown>, secrets: Record<string, Uint8Array> = {}) =>
+      this.c<ProvisionerInfo>("rookery.provisioners", "Provisioners.register", {
+        name,
+        facet,
+        settings: toValueMap(settings),
+        secrets,
+      }),
+    rename: (id: string, name: string) => this.c<ProvisionerInfo>("rookery.provisioners", "Provisioners.update", { id, name }),
+    remove: (id: string) => this.c<null>("rookery.provisioners", "Provisioners.remove", id),
+    check: (id: string) => this.c<Health>("rookery.provisioners", "Provisioners.check", { id, settings: {} }),
+  }
+
+  readonly resources = {
+    list: async (q: { provisioner?: string; host?: string } = {}) => {
+      const out: Resource[] = []
+      let after: Uint8Array | undefined
+      for (;;) {
+        const page = await this.c<{ resources: Resource[]; next?: Uint8Array }>("rookery.resources", "Resources.list", {
+          provisioner: q.provisioner || none,
+          host: q.host || none,
+          limit: 200,
+          after,
+        })
+        out.push(...page.resources)
+        if (!page.next || page.resources.length === 0) return out
+        after = page.next
+      }
+    },
+    get: (id: string) => this.c<Resource>("rookery.resources", "Resources.get", id),
+    create: (r: { name: string; kind: string; provisioner: string; arguments: Record<string, unknown>; host?: NewHost }) =>
+      this.c<Created>("rookery.resources", "Resources.create", {
+        name: r.name,
+        kind: r.kind,
+        provisioner: r.provisioner,
+        arguments: toValueMap(r.arguments),
+        secrets: [],
+        host: r.host,
+      }),
+    destroy: (id: string) => this.c<JobRef>("rookery.resources", "Resources.destroy", id),
+    setPower: (id: string, state: "running" | "stopped") =>
+      this.c<JobRef>("rookery.resources", "Resources.setPower", { id, state }),
+    refresh: (id: string) => this.c<Resource>("rookery.resources", "Resources.refresh", id),
+    exec: (id: string, command: string) =>
+      this.c<ActionResult>("rookery.resources", "Resources.act", { id, action: "exec", arguments: toValueMap({ command }) }),
   }
 
   readonly settings = {
