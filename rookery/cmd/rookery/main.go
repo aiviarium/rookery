@@ -46,7 +46,7 @@ func platformFacets(d facet.Deps) ([]*node.Facet, error) {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := cli.Run(ctx, &cli.Env{Version: version, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate,
-		PlatformFacets: platformFacets}}, os.Args[1:])
+		PlatformFacets: platformFacets, ServeParts: serveParts}}, os.Args[1:])
 	stop()
 	os.Exit(code)
 }

@@ -93,6 +93,11 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 			return err
 		}
 	}
+	if e.Wiring.ServeParts != nil {
+		if err := e.Wiring.ServeParts(ctx, p, &c, hc, &o); err != nil {
+			return err
+		}
+	}
 	return serve.New(o).Run(ctx)
 }
 

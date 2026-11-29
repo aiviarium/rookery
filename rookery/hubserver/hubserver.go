@@ -74,6 +74,18 @@ type Config struct {
 	Anonymous bool `json:"anonymous,omitempty"`
 	// Log is debug, info, warn or error.
 	Log string `json:"log,omitempty"`
+	// ModulesDir holds the web modules the hub serves at /sparrow/mods/
+	// (plugins' client halves, which rookery serve writes there, named by
+	// their hash). Default: modules in DataDir.
+	ModulesDir string `json:"modulesDir,omitempty"`
+}
+
+// Modules is the directory of the web modules the hub serves.
+func (c *Config) Modules() string {
+	if c.ModulesDir != "" {
+		return c.ModulesDir
+	}
+	return filepath.Join(c.DataDir, "modules")
 }
 
 // AnonymousPrincipal is who a client with no credential is.
@@ -320,7 +332,7 @@ func Run(ctx context.Context, c *Config, log *slog.Logger, ready func(Endpoints)
 		}
 		webSrv, err = web.NewServer(web.ServerOptions{Tickets: tickets, Host: h, Logger: log,
 			Endpoints:  web.Endpoints{WebTransport: eps.WebTransport[primary], WebSocket: eps.WebSocket[primary]},
-			CertHashes: [][]byte{certHash[:]}, Auth: auth, AuthInfo: info})
+			CertHashes: [][]byte{certHash[:]}, Auth: auth, AuthInfo: info, Modules: &web.ModuleDir{Dir: c.Modules()}})
 		if err != nil {
 			h.Close(time.Second)
 			closeAll()

@@ -113,7 +113,11 @@ type Server struct {
 	Network Network `json:"network"`
 	// Mesh runs the mesh's certificate authority (phase 2a).
 	Mesh *ServerMesh `json:"mesh,omitempty"`
-	Log  string      `json:"log,omitempty"`
+	// Hooks is the address of the /hooks listener for plugins' webhooks,
+	// such as ":8444". Empty leaves it off: it is the one public port
+	// beside Nebula's, so it is on only when asked for.
+	Hooks string `json:"hooks,omitempty"`
+	Log   string `json:"log,omitempty"`
 }
 
 // ServerMesh is what rookery serve needs of the mesh.

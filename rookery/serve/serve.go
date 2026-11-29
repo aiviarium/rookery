@@ -50,7 +50,11 @@ type Options struct {
 	// HostStatusEvery is how often the host status job runs (default
 	// DefaultHostStatusEvery).
 	HostStatusEvery time.Duration
-	Log             *slog.Logger
+	// Leader runs while this server leads, beside the hub link and the
+	// jobs: the platform parts' background work and the extension host
+	// with the plugins (phase 5b). Their errors are logged.
+	Leader []func(ctx context.Context) error
+	Log    *slog.Logger
 }
 
 // FacetsFunc builds facets for a published node.
@@ -114,6 +118,11 @@ func (s *Server) Controller() *hubctl.Controller { return s.controller() }
 
 // Ready is closed once this server leads and its first reconcile is done.
 func (s *Server) Ready() <-chan struct{} { return s.ready }
+
+// Caller says who a call on node rookery acts for, as the facets see it.
+func (s *Server) Caller(ctx context.Context, call *session.ServerCall) facet.Caller {
+	return s.caller(ctx, call)
+}
 
 // caller says who a call acts for: the principal the hub named on node
 // rookery's hub session, and the local peer on any other session, which
@@ -200,6 +209,15 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 		defer work.Done()
 		s.scheduleHostStatus(lctx)
 	}()
+	for _, run := range s.o.Leader {
+		work.Add(1)
+		go func() {
+			defer work.Done()
+			if err := run(lctx); err != nil && lctx.Err() == nil {
+				s.log.Error("a part of the leader stopped", "err", err)
+			}
+		}()
+	}
 	go func() {
 		select {
 		case <-ctrl.Ready():
