@@ -1,148 +1,80 @@
 ---
 title: Laptop from a USB stick
-description: Build an unattended installer for a blank machine, write it to a USB drive, and boot it.
+description: Build an unattended installer for a blank machine, write it to a USB stick, and boot it. The machine enrols itself.
 icon: Usb
 ---
 
-The USB installer is the Ubuntu Server 26.04 ISO with the host's profile built in. It installs Ubuntu without questions and powers off. The rest of the host is set up on first boot.
+The installer is Ubuntu Server's ISO with the `rookery` binary and an unattended install built in. A machine booted from it erases one disk, installs Ubuntu from the stick alone, and powers off. On its first boot from the disk it runs `rookery host join`, with an invite baked into the media or typed at its console, and shows up in `rookery host list`.
 
-<Callout type="error" title="Booting the installer erases the selected disk">
-  The installer chooses the target disk on the machine itself. It skips mounted, removable, USB and read-only disks and stops when the choice is ambiguous, but whatever disk it selects is wiped. Test the disk policy in [QEMU](/docs/deploy/qemu) before booting real hardware.
+The same image is the ISO and the USB image: boot it as a virtual CD, or write it to a stick.
+
+<Callout type="error" title="Booting the installer erases a disk without asking">
+  The installer picks the disk on the machine itself. It never picks a removable, USB, read-only or mounted disk, the stick among them, and it stops before touching anything unless exactly one disk is left. Whatever it picks is wiped. Try the media in QEMU first (`make boot-test`).
 </Callout>
 
 ## What you need
 
-- `python3` and `xorriso` on your machine
-- A USB drive large enough for the image
-- An official Ubuntu 26.04 Server amd64 ISO, or let Rookery download it
+- `rookery` and `xorriso` on your machine
+- Ubuntu Server's live ISO for amd64: `rookery media fetch --dir ~/Downloads` downloads it and checks it against Ubuntu's `SHA256SUMS`
+- A USB stick of 4 GB or more
 
-## Build and write
+## Build it
 
 <Steps>
 <Step>
 
-### Create the host
+### Make an invite
 
 ```bash
-rookery host create garage-laptop --method iso
+rookery host invite garage-laptop --type workstation --expires 24h --json | jq -r .token > invite
 ```
 
-`hostname` is the name the machine gets, and `target` stays `laptop`.
+The invite works once, for at most a day. Leave this step out to type an invite at the machine's console instead, which suits one stick for many machines.
 
 </Step>
 <Step>
 
-### Optionally, join the tailnet
+### Build the image
 
-Tailscale is asked about with the way it is installed, too. With it on, Rookery makes a one-use key through the control server's API each time it builds the installer, from the secret `tailnet_api_key` ([joining the tailnet](/docs/use/access#joining-the-tailnet)). Tailnets that require tags take them from `rookery config set tailnet_tags tag:rookery`. For a Headscale server, see [Headscale](/docs/use/access#headscale).
+```bash
+rookery media build --source ubuntu-26.04.1-live-server-amd64.iso --out garage-laptop.iso \
+  --invite-file invite --hostname garage-laptop --ssh-key ~/.ssh/id_ed25519.pub
+```
 
-The key lasts 24 hours. When Rookery builds the image, it says until when the image can join the tailnet. A machine installed later is set up without the tailnet, and the next apply from Rookery joins it.
+| Flag | Does |
+| --- | --- |
+| `--invite-file F` | Bakes the invite in; `-` reads it from standard input |
+| `--disk P` | The disk to erase: `auto` (the only eligible one, the default), `largest`, `smallest`, `serial:ID`, `model:GLOB` or `path:/dev/X`. `--disk-kind ssd` or `hdd` narrows it |
+| `--user NAME` | The account the installer makes (default `ops`); Rookery's sessions act as it |
+| `--password-hash-file F` | Its password, as `mkpasswd -m sha-512` prints it. Without one it has no password and uses `sudo` without one |
+| `--ssh-key F` | Public keys for it; installs the SSH server, keys only. Without any, there is no SSH server |
+| `--wifi-ssid NAME`, `--wifi-password-file F` | Also joins a Wi-Fi network, besides wired DHCP. The installer finds the wireless interface |
+| `--console ttyS0` | Adds a serial console, for servers and virtual machines |
 
-</Step>
-<Step>
+A serial for `serial:ID` comes from `udevadm info --query=property --name=/dev/nvme0n1` (`ID_SERIAL`).
 
-### Set up the accounts
-
-Give the operator an SSH key and a password: `rookery host set garage-laptop operator_ssh_public_keys=ssh-ed25519…` and `--generate-passwords`, or the hash of a password you choose.
-
-</Step>
-<Step>
-
-### Choose the disk
-
-`target_disk_mode` chooses the disk: `rookery host set garage-laptop target_disk_mode=serial target_disk_serial=…`. `auto`, the default, takes the only eligible internal disk. The other modes are in the table [below](#disk-selection).
-
-</Step>
-<Step>
-
-### Set up the network
-
-Wired DHCP is always configured. To add Wi-Fi, set `wifi_enabled=on` and give `wifi_ssid` and `wifi_password`. Leave the interface out: the installer finds the wireless interface on the target and falls back to wired networking when there is none.
+The image holds the invite and the Wi-Fi password, if given, and is written readable only by you. Keep it private.
 
 </Step>
 <Step>
 
-### Choose the ISO
+### Write it to the stick
 
-`iso` is the Ubuntu Server ISO to build from, a path on the machine the server runs on. Left empty, the build downloads the current one and checks it against Ubuntu's `SHA256SUMS`. For a file you already have, give the SHA-256 from Ubuntu's signed `SHA256SUMS` as `iso_sha` for the build to check it against.
+```bash
+sudo rookery media flash garage-laptop.iso --device /dev/sdb
+```
 
-</Step>
-<Step>
-
-### Build and write
-
-`rookery host iso studio --write /dev/sdb` saves the profile and builds the installer, writing it to the drive you name. It asks for your `sudo` password for writing it, or reads it with `--password-stdin`. Leave `--write` out to build the ISO alone. The build and the writing run as a job, whose output follows as it comes.
-
-The installer is built on the machine the server runs on, which writes one of its own drives. Rookery on your machine does it with the server inside Rookery, or with a `rookery serve` of yours there. From another machine it is refused, with that reason.
+It writes only to a whole USB or removable disk with nothing mounted, never to an internal disk, and asks you to type the device's path first. It reads the stick back to check it.
 
 </Step>
 </Steps>
 
-`rookery host iso garage-laptop` downloads the ISO when none is set, and `--write /dev/sdX` writes it, after asking for your password.
-
-The image is `~/.local/share/rookery/build/HOSTNAME-autoinstall.iso`. To write it by hand, use the script from the provisioning source. It accepts only a whole USB disk that is large enough and has no system mount on it, and unmounts anything else first:
-
-```bash
-sudo provision/bin/write-usb.sh HOSTNAME-autoinstall.iso /dev/sdX
-```
-
 ## Boot it
 
-1. Boot the target from the USB drive. The installer runs without input and powers off.
-2. Remove the drive and power on. The first-boot service installs the desktop and applications and retries failures that pass. It needs network access.
-3. Follow progress over SSH, or on the console:
+1. Boot the machine from the stick. The installer runs without input, takes a few minutes, and powers off.
+2. Take the stick out and power the machine on. It joins the mesh and starts `rookeryd`. Without a baked invite, or when the invite no longer works, its console asks for one; an empty line skips, and it asks again on the next boot.
+3. `rookery host list` shows it online. Apply its profile with `rookery apply garage-laptop`.
 
-```bash title="On the host"
-sudo journalctl -u rookery-provision -f
-cat /var/lib/rookery/provision-state
-sudo systemctl start rookery-provision.service     # start it again after a failure
-```
+The install runs from the stick alone, with no downloads. The installed system has Ubuntu's archive in its sources, and gets its updates once it is on the network. The invite is removed from the disk once it is used.
 
-`configured` means the role finished. The `ready` marker means Ansible converged, not that every acceptance test passed. If a dependency fails, the state is `failed` and a timer retries. The success marker is only written after a successful run.
-
-<Callout type="warn" title="Without a tailnet or recovery CIDR">
-  The installed machine accepts SSH only from the tailnet, unless you set a recovery SSH CIDR with `bootstrap_ssh_cidr`. Keep Tailscale on with the secret `tailnet_api_key` set, set the CIDR, or be ready to use the console.
-</Callout>
-
-## Disk selection
-
-`target_disk_mode` sets how the installer picks the disk:
-
-| Mode | Selects |
-| --- | --- |
-| `auto` | The only eligible disk. The default for new profiles |
-| `serial` | The disk whose udev `ID_SERIAL` is exactly `target_disk_serial` |
-| `model` | `target_disk_model` matched against udev `ID_MODEL`, with globs such as `Samsung*` |
-| `path` | `target_disk_path`, with globs; exact `/dev/disk/by-id` links are resolved |
-| `largest` / `smallest` | By capacity among eligible disks |
-| `ssd` / `hdd` | The only eligible non-rotating or rotating disk |
-
-For `auto`, `model`, `path`, `largest` and `smallest`, `target_disk_ssd` narrows the candidates to `any`, `ssd` or `hdd`. Each mode needs exactly one final candidate, including when capacities tie. The set-up asks for the fields of the chosen mode.
-
-```json title="In the host profile"
-{
-  "target_disk_mode": "auto",
-  "target_disk_ssd": "ssd"
-}
-```
-
-A serial comes from `udevadm info --query=property --name=/dev/nvme0n1`. The disk is selected during the installer's early commands and the storage configuration is then pinned to its path. Disk selection applies only to the USB installer. Cloud seeds and installs over SSH keep the existing disk layout.
-
-## Image contents
-
-The ISO keeps the source image's boot configuration through `xorriso` replay and patches GRUB to install automatically. It embeds the seed and the release archive. The bootstrap checks the archive against the digest in the seed.
-
-The USB drive and its seed can still hold credentials after the installed copies have been used. The enrollment key Rookery puts in it works once and for 24 hours. Secure Boot with the remastered image has not been qualified.
-
-## Without Rookery
-
-From a source checkout, copy `provision/config/example.json` to `provision/config/local.json` (ignored by git), fill it in, and run the builder directly:
-
-```bash
-python3 provision/bin/rookery.py render --config provision/config/local.json
-python3 provision/bin/rookery.py iso --config provision/config/local.json \
-  --iso /path/to/ubuntu-26.04-live-server-amd64.iso \
-  --sha256 THE_VERIFIED_SHA256        # optional: fail if the ISO differs
-```
-
-The output is `build/HOSTNAME-autoinstall.iso`. The builder refuses to replace an existing image without `--overwrite`. Rookery always rebuilds it. Password hashes for a hand-written profile come from `mkpasswd -m sha-512`. In JSON, Wi-Fi is `wifi_enabled: true` and a `wifi` object with `ssid`, `password` and optionally `interface`.
+To enrol later by hand: `sudo rookery host join INVITE`. The first-boot service is `rookery-enrol`; `journalctl -u rookery-enrol` shows what it did.

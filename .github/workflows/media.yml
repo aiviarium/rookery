@@ -1,0 +1,97 @@
+name: Media
+# The installer media's QEMU boot test (phase 8, make boot-test): the USB
+# image and the ISO, each booted with KVM on a blank disk, install Ubuntu
+# unattended, power off, boot from the disk and enrol with a server in the
+# test's process, until `rookery host list` shows them online. It runs
+# weekly and by hand, never on pull requests.
+#
+# What made the old boot workflow fail every day, and what this one does
+# instead:
+# - Its harness grew a dependency (createdb, for the e2e's Postgres) that
+#   the boot container never had, so every run died in its first second.
+#   This test needs only Go, QEMU, xorriso and OVMF, checks them before it
+#   starts, and runs the server in its own process.
+# - It printed repr(error) without a traceback. This test's failures name
+#   the step and end with the guest console's last lines, which are also
+#   uploaded.
+# - It built the Rust tree, applied the whole Ansible role over the
+#   network through an apt cache, and waited up to 90 minutes inside a
+#   60-minute job. The installer here runs offline from the ISO alone (about
+#   two minutes with KVM), and every wait has a deadline well inside the
+#   job's, plus a stall bound: a guest that writes nothing for 3 minutes
+#   fails at once.
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      kinds:
+        description: What to boot
+        type: choice
+        options: [usb, iso, 'usb,iso']
+        default: 'usb,iso'
+permissions:
+  contents: read
+concurrency:
+  group: media-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SPARROW_REF: rookery-prereqs
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ROOKERY_BOOT_KINDS: ${{ inputs.kinds || 'usb,iso' }}
+      ROOKERY_BOOT_CACHE: /mnt/rookery-boot/cache
+      ROOKERY_BOOT_WORK: /mnt/rookery-boot/work
+      # The runner has 4 vCPUs and 16 GiB for two guests.
+      ROOKERY_BOOT_CPUS: '2'
+      ROOKERY_BOOT_MEMORY: '3072'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/go
+        with:
+          sparrow-ref: ${{ env.SPARROW_REF }}
+          cache: media
+          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
+      - name: Let the runner's user open /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: QEMU, xorriso and OVMF
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils xorriso ovmf
+      # The ISO, two images and two guest disks take about 15 GB; /mnt has
+      # room for them.
+      - name: Room on /mnt
+        run: |
+          sudo mkdir -p /mnt/rookery-boot
+          sudo chown "$(id -u):$(id -g)" /mnt/rookery-boot
+          df -h / /mnt
+      # Ubuntu's server sometimes stalls; a download resumes where it
+      # stopped.
+      - name: Ubuntu Server's ISO
+        run: |
+          for try in 1 2 3; do
+            make media-iso BOOT_CACHE="$ROOKERY_BOOT_CACHE" && exit 0
+            echo "Download $try failed; resuming" >&2
+          done
+          exit 1
+      - name: Boot test
+        run: make boot-test
+      - name: Disk
+        if: always()
+        run: df -h / /mnt
+      - name: Upload the guests' consoles
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: media-consoles
+          path: /mnt/rookery-boot/work/**/*.log
+          if-no-files-found: ignore
+          retention-days: 14
