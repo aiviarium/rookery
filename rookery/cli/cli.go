@@ -123,7 +123,7 @@ func commands() []command {
 		{"server doctor", "", "check this server and say how to fix each problem", runServerDoctor},
 		{"hub", "--config FILE", "run the hub (the rookery-hub unit runs this)", runHub},
 		{"serve", "--config FILE", "run rookery serve, node rookery (the rookery-serve unit runs this)", runServe},
-		{"version", "", "print the version", func(_ context.Context, e *Env, _ []string) error {
+		{"version", "", "print the version (also rookery --version)", func(_ context.Context, e *Env, _ []string) error {
 			fmt.Fprintln(e.Stdout, "rookery", e.Version)
 			return nil
 		}},

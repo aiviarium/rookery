@@ -1,7 +1,7 @@
 import type { NearestQuery } from "./NearestQuery";
 
 /**
- * A structured query (the filter is in `crates/rookery-filter/FILTER.md`).
+ * A structured query (the filter is in `platform/filter/FILTER.md`).
  */
 export type DataQuery = { where?: Record<string, unknown>, 
 /**

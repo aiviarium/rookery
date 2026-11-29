@@ -1,6 +1,6 @@
 # Rookery on Sparrow and Nebula
 
-Status: plan, 2026-11-29. Phase 0 is done: the interfaces are in `interfaces/`, and the spikes and their findings in `spikes/`. Every (verify) below is answered there and marked (confirmed) or rewritten. It replaces `crow-merge.md` where they disagree. Where this plan is silent, that plan's decisions about the platform's behaviour still hold.
+Status: built, 2026-11-29. Every phase, 0 to 8, is built, and the repository holds only the new system; the Rust tree is at the local tag `rust-final`. The interfaces are in `interfaces/`, and the spikes and their findings in `spikes/`. Every (verify) below is answered there and marked (confirmed) or rewritten. The "As built" notes say where the code differs from this text. It replaces `crow-merge.md` where they disagree. Where this plan is silent, that plan's decisions about the platform's behaviour still hold.
 
 Rookery is rewritten in Go. It speaks only Sparrow: it is a node of a Sparrow hub, and it administers that hub through `sparrow.hub.admin`. Nebula replaces Tailscale, and Rookery is its certificate authority. Hatchery leaves the system. Rookery ships no shell, only a web module that configures it inside whatever shell the Sparrow client runs. The platform (store, data, documents, jobs and the rest of what came from Crow) stays in Rookery, as a semi-detached module.
 
@@ -406,6 +406,14 @@ Each phase ends with something that runs on Linux. Its behaviour is tested in on
 | 8. Installer media | The USB installer, the ISO, flashing, and their QEMU boot tests, as a workflow that runs weekly and by hand | A laptop installs from USB and enrols itself |
 
 Phases marked a and b can be built side by side, and they touch disjoint modules. The Rust tree stays in the repository until phase 7 as the reference for behaviour, and gets a `rust-final` tag when it goes.
+
+**As built in phase 7**, the cut-over:
+
+- `rust-final` is a local tag on the last commit with the Rust tree. The crates, `client/`, the Python e2e harness and `tests/`, `ci/`, `container/`, `api/`, `schemas/`, the old `provision/` (with `provision/bin`), the `rookery-server` recipe, Tailscale and Hatchery are gone. Plugins keep their id and version in `plugin.json`; the eggs, `package.kdl` and the registry's `index.json` went, and so did the old provisioners' scripts and `contributes.provisioners`' collections. The Incus feature no longer opens Incus's API on the network, since the node's rookeryd uses the socket. `tests/test_task_names.py` is a Go test in `rookery/provision`.
+- The release is `make dist`: `rookery-linux-amd64`, `-linux-arm64`, `-darwin-amd64`, `-darwin-arm64` and `-windows-amd64.exe`, static, cross-compiled on one runner, with `SHA256SUMS`. The CLI now builds for macOS and Windows (`make cross` in CI): the host-side commands (`hostd`, `host join`, `box`, `media enrol`) are Linux only and say so elsewhere. `rookery --version` works. `install.sh` installs the CLI, or with `server`/`host INVITE` installs to `/usr/local/bin` and runs `rookery server install`/`rookery host join`; `ROOKERY_DOWNLOAD_URL` points it at other files. `install.ps1` installs the CLI on Windows.
+- `.github/workflows/ci.yml` is the Go workflow, renamed, with a `scripts` job (`make sh-check`) and a `ci` job that sums up the path-chosen jobs for branch protection. Vale runs in the Docs workflow (`make vale`). `spike-8-ci.yml` went; its copy stays in `spikes/8-ci/`. `spikes/` stays as the record of phase 0.
+- `recipes/rescue-install` installs Ubuntu 24.04 by default, and with `--invite FILE` enrols the server as a host on its first boot through `install.sh host`.
+- Not built: `rookery server upgrade` and `uninstall` (running the install again upgrades the binary and units), and `server install --node`. A node is a host of its own, since the control host's `rookery-mesh` unit is the lighthouse and a host join would install a second one.
 
 ### Spikes in phase 0
 

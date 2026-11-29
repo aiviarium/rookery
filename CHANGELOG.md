@@ -12,8 +12,7 @@ the earlier releases: install a new server and enrol the hosts again.
 - Every call goes through a Sparrow hub. The JSON-RPC API, `/ws`, `/rpc` and
   rookeryd's HTTP API are gone.
 - Rookery runs its own Nebula mesh and is its certificate authority, with an
-  offline CA for the infrastructure. Tailscale and Headscale are no longer
-  used.
+  offline CA for the infrastructure. No other VPN is needed.
 - People sign in at Zitadel, which the server install sets up, or another
   OpenID provider. Local accounts and one-time links are gone; `rookery mesh
   invite` makes the first credential of a machine.
@@ -24,7 +23,7 @@ the earlier releases: install a new server and enrol the hosts again.
   streams to them. Incus and Docker provisioners are built in, and machines
   join as hosts through the engines' APIs.
 - Plugin sources are folders and git repositories pinned by commit, which
-  replace Hatchery's eggs and registries. Client halves are signed web
+  replace the packaged plugins and their registries. Client halves are signed web
   modules; the console opens in the Sparrow desktop app.
 - `rookery media` builds installer media that install Ubuntu unattended and
   enrol on first boot. The release assets are `rookery-<os>-<arch>` with
