@@ -1,5 +1,5 @@
 // Plugins: the sources Rookery takes them from, the installed plugins, their settings and their webhooks.
-// rookery.plugins is phase 4's facet; the screens are written against interfaces/rookery.plugins.sparrow and
+// The screens are written against interfaces/rookery.plugins.sparrow and
 // say so when a server does not offer it yet.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"

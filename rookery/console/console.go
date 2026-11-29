@@ -259,7 +259,7 @@ func (c *consoleFacet) hostPage(ctx context.Context, call *session.ServerCall) (
 		return nil, err
 	}
 	// Units and actions are the host's own, which the module reads from
-	// host.<id>.
+	// host.<id>; Rookery lists no actions or messages of a host here.
 	return c.t.Struct("HostPage", map[string]any{
 		"host": c.summary(x), "units": []any{}, "jobs": jobs, "messages": uint64(0), "actions": []any{},
 		"level": c.t.Enum("Level." + c.level(ctx, x, cl).String()),

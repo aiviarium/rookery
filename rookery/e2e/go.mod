@@ -7,7 +7,9 @@ module github.com/aiviarium/rookery/rookery/e2e
 go 1.27.3
 
 require (
+	github.com/aiviarium/rookery/platform v0.0.0
 	github.com/aiviarium/rookery/rookery v0.0.0
+	github.com/aiviarium/sparrow/go v0.0.0-20261129004916-ea01e96866d8
 	github.com/chromedp/chromedp v0.24.0
 )
 
@@ -18,8 +20,6 @@ require (
 	github.com/DefinedNet/netlink v1.3.2-dn.1 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/aiviarium/rookery/interfaces v0.0.0 // indirect
-	github.com/aiviarium/rookery/platform v0.0.0 // indirect
-	github.com/aiviarium/sparrow/go v0.0.0-20261129004916-ea01e96866d8 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -33,6 +33,10 @@ require (
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/hinshun/vt10x v0.0.0-20220301184237-5011da428d02 // indirect
+	github.com/jackc/pgpassfile v1.0.0 // indirect
+	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
+	github.com/jackc/pgx/v5 v5.8.0 // indirect
+	github.com/jackc/puddle/v2 v2.2.2 // indirect
 	github.com/miekg/dns v1.1.73 // indirect
 	github.com/miekg/pkcs11 v1.1.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect

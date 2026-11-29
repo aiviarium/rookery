@@ -1,150 +1,40 @@
-// @rookery/sdk: the host half's plugin API and shared types.
+// @rookery/sdk: a plugin's server half.
 //
-//   import { definePlugin, z } from "@rookery/sdk"
-//   export default definePlugin((rookery) => {
-//     rookery.commands.register("hello.greet", {
-//       params: z.object({ name: z.string() }),
-//       run: (ctx, { name }) => `Hello, ${name}`,
-//     })
+//   import { definePlugin, t } from "@rookery/sdk"
+//   export default definePlugin((rk) => {
+//     rk.facet("", (f) =>
+//       f.method("greet", { input: t.struct({ name: t.string }), output: t.string }, (ctx, { name }) => `Hello, ${name}`),
+//     )
 //   })
 import type { HostPlugin, Rookery } from "./host/types"
 
-export { z } from "zod"
-export type {
-  AggregateQuery,
-  BatchOp,
-  BatchOptions,
-  Collection,
-  CollectionsOf,
-  Condition,
-  FieldOps,
-  ImportOptions,
-  ImportResult,
-  Insert,
-  LogCollection,
-  Measure,
-  MigrationTx,
-  OrderKey,
-  Page,
-  Patch,
-  Query,
-  Refs,
-  RichText,
-  RichTextNode,
-  Row,
-  ScanQuery,
-  SystemFields,
-  TailOptions,
-  Where,
-} from "./data"
-export { binaryRow, collectionsProxy, createCollection, createRefs, mentions, plainText } from "./data"
-export { codeForNumber, ERROR_NUMBERS, type ErrorCode, isErrorCode, RookeryError } from "./errors"
-export type { Filter, FilterCollection, FilterField, OrderBy } from "./filter"
-export {
-  columnKind,
-  compareCodePoints,
-  compareRows,
-  normalizeRef,
-  parseDate,
-  parseDatetime,
-  parseFilter,
-} from "./filter"
+export type { Api, CallOptions } from "./api"
+export type { Collection, Condition, Data, Page, Query, Row, SystemFields, Where } from "./data"
+export { type ErrorBody, type ErrorDetail, isStatus, RookeryError, type Status } from "./errors"
+export { type Infer, type Level, type Optional, type Type, t } from "./facet"
 export type * from "./generated"
 export type {
-  Access,
-  AppServices,
-  Audit,
-  BlobOptions,
-  Blobs,
-  ChangeEvent,
-  Changes,
-  Commands,
-  Connections,
-  ConnectionTestInfo,
   Ctx,
-  EnqueueOptions,
-  Entities,
-  EntityTextHandler,
-  Events,
-  Extensions,
-  HostCommandDef,
-  HostEnv,
+  FacetBuilder,
+  FacetOptions,
   HostPlugin,
-  JobDef,
-  JobHandle,
+  Job,
+  JobOptions,
+  JobRun,
   Jobs,
-  Lease,
-  LeaseOptions,
-  Leases,
   Logger,
-  Notice,
-  NoticeKind,
-  Notify,
+  LogLevel,
+  MethodSpec,
   Rookery,
-  RookeryStream,
-  Rpc,
-  RpcHandlerDef,
-  RpcLevel,
-  Schedules,
-  SecretOptions,
-  Secrets,
-  ServiceData,
-  Services,
-  Settings,
-  Spaces,
   Storage,
   StorageOptions,
-  Streams,
-  SubscribeOptions,
-  Terminals,
-  Topics,
 } from "./host/types"
 export { isHostPlugin } from "./host/types"
-export type {
-  Interface,
-  InterfaceDecl,
-  MethodDecl,
-  MethodDecls,
-  MethodImpl,
-  NoExtraMethods,
-  Schema,
-  ServiceDecl,
-  ServiceImpl,
-} from "./interface"
-export { defineInterface, isInterface } from "./interface"
-export type {
-  Collections,
-  CommandId,
-  Disposable,
-  OptionalServices,
-  SettingKey,
-  TopicPayloads,
-  ViewId,
-} from "./types"
-export { disposable } from "./types"
-export type {
-  NOT_ON_SERVER,
-  NotificationMethod,
-  NotificationParams,
-  ServerEventName,
-  ServerEvents,
-  WireCall,
-  WireMethod,
-  WireNotifications,
-  WireParams,
-  WireResult,
-  WireTransport,
-} from "./wire"
-export { WIRE, wireCall } from "./wire"
+export type { MigrationTx } from "./migration"
+export { type Disposable, disposable } from "./types"
+export { fromValue, fromValueMap, toValue, toValueMap } from "./value"
 
-/**
- * Types generated from the plugin's manifest. rookery-env.d.ts in a plugin folder augments this interface
- * with the plugin's settings, commands, views, collections, topics and dependency services.
- */
-// biome-ignore lint/suspicious/noEmptyInterface: augmented by rookery-env.d.ts
-export interface RookeryEnv {}
-
-/** Declares a plugin's host half. The function runs when the plugin activates; it may return a cleanup function. */
-export function definePlugin(activate: (rookery: Rookery) => unknown): HostPlugin {
+/** Declares a plugin's server half. The function runs when the plugin starts; it may return a cleanup function. */
+export function definePlugin(activate: (rk: Rookery) => unknown): HostPlugin {
   return Object.freeze({ __rookery: "host" as const, activate })
 }

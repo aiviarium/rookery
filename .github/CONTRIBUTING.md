@@ -108,7 +108,8 @@ cover most of it; `make help` lists the targets:
 make go-check       # build, vet, lint, gofmt and the unit tests
 make pg-up && make platform-test integration   # the platform on Postgres
 make bun-check exthost-test web-check          # the TypeScript parts
-make e2e            # the install and real machines in Incus (needs Incus and Docker)
+make e2e-machines   # real machines in Incus and Docker, from a server in the test's process
+make e2e            # the install and real machines in Incus (needs Incus, Docker and Chrome)
 ```
 
 The [building reference](../docs/content/docs/%28guide%29/reference/building.mdx)

@@ -2,7 +2,7 @@
 // the hosts Rookery keeps, from the store, with each host's state as the
 // hub reports its node. It serves list, get, getByName, invite, and
 // apply and rollout, which run as jobs (apply.go); the rest of the
-// interface answers unimplemented until its phase.
+// interface answers unimplemented.
 package hosts
 
 import (

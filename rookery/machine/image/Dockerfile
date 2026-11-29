@@ -5,7 +5,12 @@
 # built from it, and the Incus container image is its root file system
 # (make machine-images). The rookery binary is not in it: the node pushes
 # its own when the machine joins, so the image never holds a stale one.
-FROM ubuntu:24.04
+#
+# The target apply is the same machine with what an apply installs
+# already there (Docker, Incus and the workstation's build tools), for the
+# e2e's hosts and the apply contract: their applies then check more than
+# they install. build.sh makes it as $NAME-apply.
+FROM ubuntu:24.04 AS machine
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 container=docker
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -24,3 +29,11 @@ COPY 10-rookery-eth0.network /etc/systemd/network/
 # systemd stops cleanly on this signal, not on SIGTERM.
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
+
+FROM machine AS apply
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      openssh-client ripgrep fd-find zip wget python3-venv python3-pip build-essential pkg-config \
+      docker.io docker-buildx docker-compose-v2 incus \
+ && apt-get clean && rm -rf /var/lib/apt/lists/* \
+ && systemctl disable docker.service docker.socket

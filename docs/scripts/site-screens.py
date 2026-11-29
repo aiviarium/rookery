@@ -2,8 +2,7 @@
 
 Serves out/ on a local port and saves the landing page and one docs page in
 dark and light, at desktop and phone width, to the folder given, by default
-screens/, which git ignores. The terminal screenshots the docs show are made
-by scripts/screens.py and kept in public/screens/.
+screens/, which git ignores.
 
     npm run build
     python3 scripts/site-screens.py [FOLDER]

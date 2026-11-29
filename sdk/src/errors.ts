@@ -1,78 +1,103 @@
-// The fixed error set. The code survives every hop: a handler throws RookeryError("NOT_FOUND", ...),
-// the server passes it on, and clients receive the same code.
-import type { ErrorBody, ErrorCode, RpcError } from "./generated"
+// Errors are Sparrow statuses (core 8) by name, with the core library's typed ErrorDetail. A handler
+// throws new RookeryError("not_found", ...); the caller receives the same status and detail, on
+// the pipe and through the hub alike.
+import type { ErrorDetail, Status } from "./generated"
 
-export type { ErrorCode }
+export type { ErrorDetail, Status }
 
-export const ERROR_NUMBERS: Record<ErrorCode, number> = {
-  INVALID: -32602,
-  FORBIDDEN: -32001,
-  NOT_FOUND: -32002,
-  CONFLICT: -32003,
-  UNAVAILABLE: -32004,
-  TIMEOUT: -32005,
-  INTERNAL: -32603,
-  UNAUTHENTICATED: -32000,
+const STATUSES = new Set<string>([
+  "ok",
+  "cancelled",
+  "unknown",
+  "invalid_argument",
+  "deadline_exceeded",
+  "not_found",
+  "already_exists",
+  "permission_denied",
+  "resource_exhausted",
+  "failed_precondition",
+  "aborted",
+  "out_of_range",
+  "unimplemented",
+  "internal",
+  "unavailable",
+  "data_loss",
+  "unauthenticated",
+  "protocol_error",
+  "schema_mismatch",
+  "unsupported_version",
+  "not_ready",
+  "going_away",
+  "message_too_large",
+] satisfies Status[])
+
+/** The core type ID of ErrorDetail, which Error.details carries as the dynamic value [82, detail]. */
+export const ERROR_DETAIL_TYPE = 82
+
+export function isStatus(v: unknown): v is Status {
+  return typeof v === "string" && STATUSES.has(v)
 }
 
-const CODES = new Set(Object.keys(ERROR_NUMBERS))
-
-export function isErrorCode(v: unknown): v is ErrorCode {
-  return typeof v === "string" && CODES.has(v)
+/** An error as it crosses a worker's message port. */
+export interface ErrorBody {
+  code: Status
+  message: string
+  detail?: ErrorDetail
 }
 
-/** An error with a code from the fixed set. Throw it from handlers; catch it from calls. */
+/** A failed call: its status, message and typed detail. */
 export class RookeryError extends Error {
-  readonly code: ErrorCode
-  readonly details?: unknown
+  readonly code: Status
+  readonly detail?: ErrorDetail
 
-  constructor(code: ErrorCode, message: string, details?: unknown) {
+  constructor(code: Status, message: string, detail?: ErrorDetail) {
     super(message)
     this.name = "RookeryError"
     this.code = code
-    this.details = details
-  }
-
-  /** The JSON-RPC error object for this error. */
-  toRpc(): RpcError {
-    const data: { code: ErrorCode; details?: any } = { code: this.code }
-    if (this.details !== undefined) data.details = this.details
-    return { code: ERROR_NUMBERS[this.code], message: this.message, data }
+    if (detail !== undefined) this.detail = detail
   }
 
   toBody(): ErrorBody {
-    const b: ErrorBody = { code: this.code, message: this.message }
-    if (this.details !== undefined) b.details = this.details as ErrorBody["details"]
-    return b
+    return this.detail === undefined
+      ? { code: this.code, message: this.message }
+      : { code: this.code, message: this.message, detail: this.detail }
   }
 
-  /** Reads a JSON-RPC error object as it arrives from the server. */
-  static fromRpc(e: {
-    code?: number
-    message?: string
-    data?: { code?: string; details?: unknown }
-  }): RookeryError {
-    const code = isErrorCode(e.data?.code) ? e.data.code : codeForNumber(e.code)
-    return new RookeryError(code, e.message ?? code, e.data?.details)
-  }
-
-  /** Anything thrown, as a RookeryError. Unknown errors become INTERNAL. */
+  /**
+   * Anything thrown, as a RookeryError: a SparrowError keeps its status and an ErrorDetail in its
+   * details, an abort is cancelled or deadline_exceeded, anything else is internal.
+   */
   static from(e: unknown): RookeryError {
     if (e instanceof RookeryError) return e
     if (e && typeof e === "object") {
-      const o = e as { code?: unknown; message?: unknown; details?: unknown; name?: string }
-      const message = typeof o.message === "string" ? o.message : String(e)
-      if (isErrorCode(o.code)) return new RookeryError(o.code, message, o.details)
-      if (o.name === "AbortError" || o.name === "TimeoutError") return new RookeryError("TIMEOUT", message)
-      return new RookeryError("INTERNAL", message)
+      const o = e as {
+        code?: unknown
+        message?: unknown
+        rawMessage?: unknown
+        details?: unknown
+        detail?: unknown
+        name?: unknown
+      }
+      const message =
+        typeof o.rawMessage === "string"
+          ? o.rawMessage
+          : typeof o.message === "string"
+            ? o.message
+            : String(e)
+      if (isStatus(o.code)) return new RookeryError(o.code, message, detailOf(o.detail ?? o.details))
+      if (o.name === "TimeoutError") return new RookeryError("deadline_exceeded", message)
+      if (o.name === "AbortError") return new RookeryError("cancelled", message)
+      return new RookeryError("internal", message)
     }
-    return new RookeryError("INTERNAL", String(e))
+    return new RookeryError("internal", String(e))
   }
 }
 
-export function codeForNumber(n: number | undefined): ErrorCode {
-  for (const [code, num] of Object.entries(ERROR_NUMBERS)) if (num === n) return code as ErrorCode
-  if (n === -32700 || n === -32600) return "INVALID"
-  if (n === -32601) return "NOT_FOUND"
-  return "INTERNAL"
+/** An ErrorDetail from what a SparrowError's details hold: { type: 82, value } or the detail itself. */
+function detailOf(d: unknown): ErrorDetail | undefined {
+  if (!d || typeof d !== "object") return undefined
+  const o = d as { type?: unknown; typeName?: unknown; value?: unknown; variant?: unknown }
+  if (o.type === ERROR_DETAIL_TYPE || o.typeName === "ErrorDetail") return detailOf(o.value)
+  if (typeof o.variant === "string") return d as ErrorDetail
+  return undefined
 }
