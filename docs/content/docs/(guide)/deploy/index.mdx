@@ -10,7 +10,7 @@ The install methods all run the same Ansible role with the settings of the host'
 
 | Method | For | Command |
 | --- | --- | --- |
-| USB installer | A blank laptop or PC; erases a disk and installs Ubuntu | `rookery host iso HOST` |
+| USB installer | A blank laptop or PC; erases a disk, installs Ubuntu and enrols itself | `rookery media build` |
 | Cloud-init seed | A fresh cloud machine at a provider that takes cloud-init | `rookery host seed HOST` |
 | Create a machine | A container or virtual machine that a plugin creates, such as on Docker or Incus | `rookery host create HOST --provisioner PROVISIONER` |
 | Existing host over SSH | An Ubuntu 26.04 machine you can log in to | `rookery host create HOST --method ssh` |

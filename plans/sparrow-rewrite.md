@@ -322,6 +322,13 @@ Machines are the common case, so they are made cheap. **Proposal:** a pre-built 
 - The e2e builds its hosts from the Incus image `rk4-ubuntu-2404-apply` (`make apply-image`), which has the role's packages, Docker and Incus. `make apply-contract` checks the fake Ansible (`provision/fakeansible`) against ansible-playbook. The fake offers every type a feature's manifest declares, while the role may offer fewer.
 - Not ported yet from the old workstation role: desktop, toolchains, applications, laptop, parrot and cockpit.
 
+**As built in phase 8**, the installer media:
+
+- One image is both the ISO and the USB image: Ubuntu Server's live ISO remastered with xorriso (`rookery/media`, `rookery media build`). It carries the `rookery` binary, a NoCloud autoinstall, the disk policy and, optionally, an invite. `rookery media flash IMAGE --device DEV` writes it only to a whole USB or removable disk with nothing mounted (or a file, or a loop device), after the person types the device's path; `--yes` skips that for tests. `rookery media fetch` downloads the ISO against Ubuntu's `SHA256SUMS`.
+- In the installer, `rookery media installer prepare` picks the disk by the policy (never the stick) before anything is partitioned, and `rookery media installer stage` puts the binary, the invite and the `rookery-enrol` unit on the installed system. The install points apt at an address nothing answers, so it runs offline from the ISO in about two minutes with KVM; stage restores Ubuntu's archive. The installer powers off, so a machine that would boot the stick again does not install again.
+- On the first boot, `rookery media enrol` runs `rookery host join` with the baked invite, retrying while the network comes up, or asks for an invite on the console. The used invite is removed.
+- `make boot-test` (`rookery/media/boottest`, build tag `boot`) boots the USB image and the ISO side by side in QEMU with KVM, against a hub, `rookery serve` and the mesh's lighthouse in the test's process (the guest reaches 127.0.0.1 as 10.0.2.2), and checks that each shows online in `rookery host list`. `.github/workflows/media.yml` runs it weekly and by hand; it replaces the old `boot.yml`.
+
 **Provisioners** are facets implementing `rookery.provisioner@1`. Incus and Docker are written into Rookery in Go, on their official Go clients, and are the reference implementations.
 
 **Endpoints of resources** are reached as today: the node's rookeryd dials them, and the caller gets a byte stream through the hub. Machines that run Nebula themselves can also be reached directly at their overlay address.
