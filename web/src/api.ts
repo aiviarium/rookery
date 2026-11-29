@@ -25,7 +25,6 @@ import type { Call, Rpc } from "./rpc"
 import { toValueMap } from "./value"
 
 export type {
-  Argument,
   Endpoint,
   Failure,
   Grant,
