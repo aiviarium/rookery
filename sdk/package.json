@@ -12,6 +12,7 @@
     "./runtime/host": "./src/host/runtime.ts",
     "./errors": "./src/errors.ts",
     "./facet": "./src/facet.ts",
+    "./plugin": "./src/plugin.ts",
     "./api": "./src/api.ts",
     "./data": "./src/data.ts",
     "./generated": "./src/generated.ts",

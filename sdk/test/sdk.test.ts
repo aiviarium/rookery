@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { SparrowError, schema } from "@aiviarium/sparrow"
-import { definePlugin, disposable, RookeryError, t } from "@rookery/sdk"
+import { defineServer, disposable, RookeryError, t } from "@rookery/sdk"
 import { makeApi } from "../src/api"
 import { rowOf, whereOf } from "../src/data"
 import { compileFacet, fromWire, toWire } from "../src/facet"
@@ -181,7 +181,7 @@ function fakeHost(opts: { refuse?: string } = {}) {
 }
 
 describe("the host runtime", () => {
-  const plugin = definePlugin((rk) => {
+  const plugin = defineServer((rk) => {
     rk.facet("", (f) =>
       f.method(
         "add",
@@ -244,7 +244,7 @@ describe("the host runtime", () => {
   test("a facet declared later is published at once, and goes when disposed", async () => {
     const { published, transport } = fakeHost()
     const rt = new HostRuntime("demo", {}, transport)
-    await rt.activate({ default: definePlugin(() => {}) })
+    await rt.activate({ default: defineServer(() => {}) })
     const d = rt.rk.facet("extra", (f) => f.method("ping", { input: t.unit, output: t.string }, () => "pong"))
     d.dispose()
     expect(published).toEqual([["rookery.p.demo", "rookery.p.demo.extra"], ["rookery.p.demo"]])
@@ -255,10 +255,10 @@ describe("the host runtime", () => {
     await expect(refused.activate({ default: plugin })).rejects.toThrow(/no/)
     const other = new HostRuntime("demo", {}, fakeHost().transport)
     await expect(
-      other.activate({ default: definePlugin((rk) => void rk.jobs.handle("other.x", () => null)) }),
+      other.activate({ default: defineServer((rk) => void rk.jobs.handle("other.x", () => null)) }),
     ).rejects.toThrow(/demo.<name>/)
     await expect(new HostRuntime("demo", {}, fakeHost().transport).activate({ default: {} })).rejects.toThrow(
-      /definePlugin/,
+      /defineServer/,
     )
   })
 })

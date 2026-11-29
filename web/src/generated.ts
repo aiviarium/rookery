@@ -2578,7 +2578,7 @@ export namespace mesh {
 
 // ---- rookery.plugins@1
 
-/** Plugin sources pinned by commit, accepting a newer commit, the installed plugins, their contributions to extension points, and the webhooks they declare. */
+/** Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, the installed plugins with their stored definitions, and the webhooks they declare. */
 export namespace plugins {
   /** A plugin source's id, a UUIDv7. */
   export type SourceId = string
@@ -2632,18 +2632,20 @@ export namespace plugins {
     source?: SourceId
   }
 
-  /** A commit to move a source to. */
+  /** A commit to move a source to, with its installed plugins as reviewed there. */
   export interface AcceptUpdate {
     /** The source. */
     source: SourceId
     /** The commit, which check found. */
     commit: string
+    /** Every plugin installed from the source that the commit holds, each with the digest of its review at the commit. */
+    plugins: AcceptedPlugin[]
   }
 
   /** Whether a plugin runs. */
   export type PluginState = "active" | "disabled" | "failed" | "installing"
 
-  /** An installed plugin. */
+  /** An installed plugin: its manifest's identity and permissions, and the definition stored when it was accepted. */
   export interface PluginInfo {
     /** Its id. */
     id: PluginId
@@ -2661,11 +2663,11 @@ export namespace plugins {
     state: PluginState
     /** Why it does not. */
     problem?: Failure
-    /** The host features it brings. */
-    features: string[]
-    /** The provisioner types it brings. */
-    provisioners: string[]
-    /** The facets its host half publishes. */
+    /** What its manifest lets it do, such as machines:apply. */
+    permissions: string[]
+    /** What it contributes, as evaluated and accepted at install. */
+    definition: PluginDefinition
+    /** The facets its server half publishes. */
     facets: string[]
     /** When it was installed. */
     installedAt: Date
@@ -2673,12 +2675,12 @@ export namespace plugins {
     updatedAt: Date
   }
 
-  /** Plugins to install from a source. */
+  /** Plugins to install from a source, as reviewed. */
   export interface InstallPlugins {
     /** The source. */
     source: SourceId
-    /** The plugins, by id. */
-    plugins: PluginId[]
+    /** The plugins, each with the digest of its review. */
+    plugins: AcceptedPlugin[]
   }
 
   /** Turning a plugin on or off. */
@@ -2689,20 +2691,22 @@ export namespace plugins {
     enabled: boolean
   }
 
-  /** An extension point. */
-  export interface ContributionQuery {
-    /** The extension point, such as rookery.host.views. */
-    point: string
-  }
-
-  /** What a plugin contributes to an extension point. */
-  export interface Contribution {
+  /** A plugin as someone reviewed it. */
+  export interface AcceptedPlugin {
     /** The plugin. */
     plugin: PluginId
-    /** The contribution's id within the plugin. */
-    id: string
-    /** What it declares, as the point's schema says. */
-    value: Value
+    /** The digest its review showed. The install fails when the plugin evaluates to anything else. */
+    digest: Uint8Array
+  }
+
+  /** Plugins of a source to evaluate, before installing or upgrading them. */
+  export interface ReviewPlugins {
+    /** The source. */
+    source: SourceId
+    /** The commit to evaluate them at: the source's, or the newer one check found. */
+    commit?: string
+    /** The plugins, by id. */
+    plugins: PluginId[]
   }
 
   /** One delivery of a webhook. */
@@ -2739,6 +2743,136 @@ export namespace plugins {
     secret: Uint8Array
   }
 
+  /** What installing a plugin would accept: its manifest and its evaluated contributions together. */
+  export interface PluginReview {
+    /** The plugin. */
+    plugin: PluginId
+    /** Its name for people. */
+    label: string
+    /** What it does. */
+    description?: string
+    /** Its version. */
+    version: string
+    /** Its license, as an SPDX expression. */
+    license?: string
+    /** What its manifest lets it do. */
+    permissions: string[]
+    /** The version ranges it needs: rookery for Rookery's plugin API, and other plugins by id. */
+    requires: Record<string, string>
+    /** What it contributes. */
+    definition: PluginDefinition
+    /** The digest to accept it by, of its manifest and its definition. */
+    digest: Uint8Array
+    /** The version installed now, for an upgrade. */
+    installed?: string
+    /** Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config. */
+    refused?: string
+  }
+
+  /** What Rookery does with a host. Readers handle values they don't know. */
+  export type HostType = "managed" | "node" | "workstation"
+
+  /** What a plugin contributes, as its plugin.ts evaluates in the sandbox. */
+  export interface PluginDefinition {
+    /** The host features it brings. */
+    features: FeatureDefinition[]
+    /** The collections of rows it keeps. */
+    collections: CollectionDefinition[]
+    /** The webhooks it takes deliveries on. */
+    webhooks: WebhookDefinition[]
+    /** Its own types, such as its collections' rows: a Sparrow facet document holding them. */
+    types?: Uint8Array
+    /** Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. */
+    migrates: boolean
+  }
+
+  /** A host feature: what an apply installs and runs on a host that lists it, and the actions it brings. */
+  export interface FeatureDefinition {
+    /** Its id within the plugin, such as engine: lowercase letters, digits, - and _. */
+    id: string
+    /** Its name for people. */
+    label: string
+    /** What it does. */
+    description?: string
+    /** The host types a profile may list it on. */
+    hostTypes: HostType[]
+    /** Features a profile lists before it, as plugin/feature. */
+    requires: string[]
+    /** Ubuntu packages the apply installs. */
+    packages: string[]
+    /** The Ansible tasks the apply runs, a file in the plugin's folder. */
+    tasks?: string
+    /** The script its actions run, a file in the plugin's folder, with the action's name as its first argument. */
+    script?: string
+    /** The systemd units it runs. */
+    units: string[]
+    /** A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. */
+    guide?: string
+    /** The provisioner types a node offers once the feature is applied. */
+    offers: Offer[]
+    /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
+    facet: Uint8Array
+  }
+
+  /** A provisioner type a feature offers. */
+  export interface Offer {
+    /** Its name within the plugin, such as vm: the provisioner type is plugin/type. */
+    type: string
+    /** Its name for people. */
+    label: string
+    /** What it makes. */
+    description?: string
+  }
+
+  /** A collection of rows a plugin keeps. */
+  export interface CollectionDefinition {
+    /** Its name within the plugin. */
+    name: string
+    /** The struct type in types its rows are values of. Fields' rookery.data.* annotations (search, index, unique) say how they are kept. */
+    row: string
+    /** Whom its rows belong to. */
+    scope: CollectionScope
+    /** Whether earlier versions of a row are kept. */
+    history: boolean
+    /** Whether a deleted row goes to the trash first. */
+    trash: boolean
+  }
+
+  /** Whom a collection's rows belong to. */
+  export type CollectionScope = "space" | "user" | "global"
+
+  /** A webhook: each delivery enqueues a job of the plugin. */
+  export interface WebhookDefinition {
+    /** Its name within the plugin; it is served at /hooks/<plugin>/<name>. */
+    name: string
+    /** The kind of job each delivery enqueues, <plugin>.<name>. */
+    job: string
+    /** How a delivery is checked. */
+    verify: WebhookVerify
+    /** The largest body it takes. */
+    maxBytes?: number
+  }
+
+  /** How a webhook checks a delivery. */
+  export interface WebhookVerify {
+    /** none, github, stripe, slack, standard or hmac. */
+    scheme: string
+    /** hmac: sha256 (the default), sha1 or sha512. */
+    algorithm?: string
+    /** The header with the signature or the token. */
+    header?: string
+    /** hmac: text before the signature, such as sha256=. */
+    prefix?: string
+    /** hmac: hex (the default) or base64. */
+    encoding?: string
+    /** hmac: a header with a unix timestamp, signed with the body. */
+    timestampHeader?: string
+    /** A header with the delivery's id, told to the job. */
+    deliveryHeader?: string
+    /** How old a timestamp may be, in seconds. */
+    toleranceSecs?: number
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** The plugin sources, with the commit each is pinned to and any newer one seen. */
@@ -2749,20 +2883,20 @@ export namespace plugins {
     "Sources.remove": { input: SourceId; output: null; kind: "unary" }
     /** Reads sources again for newer commits, as a job. Installs nothing. */
     "Sources.check": { input: CheckUpdates; output: JobRef; kind: "unary" }
-    /** Moves a source to a newer commit and updates its installed plugins, as a job. */
+    /** Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate. */
     "Sources.accept": { input: AcceptUpdate; output: JobRef; kind: "unary" }
     /** The installed plugins. */
     "Plugins.list": { input: null; output: PluginInfo[]; kind: "unary" }
     /** One installed plugin. */
     "Plugins.get": { input: PluginId; output: PluginInfo; kind: "unary" }
-    /** Installs plugins from a source at its commit, as a job. */
+    /** Installs reviewed plugins from a source at its commit, as a job. */
     "Plugins.install": { input: InstallPlugins; output: JobRef; kind: "unary" }
-    /** Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. */
+    /** Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. Refused while a profile lists one of its features. */
     "Plugins.uninstall": { input: PluginId; output: JobRef; kind: "unary" }
     /** Turns a plugin on or off. */
     "Plugins.setEnabled": { input: SetEnabled; output: PluginInfo; kind: "unary" }
-    /** What the active plugins contribute to an extension point. */
-    "Plugins.contributions": { input: ContributionQuery; output: Contribution[]; kind: "unary" }
+    /** Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing. */
+    "Plugins.review": { input: ReviewPlugins; output: PluginReview[]; kind: "unary" }
     /** The webhooks, whether each is ready, and their last deliveries. */
     "Webhooks.list": { input: null; output: Webhook[]; kind: "unary" }
     /** Sets the secret a webhook checks its deliveries with. */
@@ -5453,8 +5587,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "1.0.0",
-    hash: "0188cf743984710735982b6b501f8b67a23bc010808e2256be5cd95021610119dc",
+    version: "1.1.0",
+    hash: "019715dba3e84ae9ac6b1c1a6c8b84353d2379911ab391c7b8ff599208eabc57b1",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -5466,7 +5600,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Plugins.install": { kind: "unary", level: "manage", idempotent: false },
       "Plugins.uninstall": { kind: "unary", level: "manage", idempotent: false },
       "Plugins.setEnabled": { kind: "unary", level: "manage", idempotent: true },
-      "Plugins.contributions": { kind: "unary", level: "use", idempotent: true },
+      "Plugins.review": { kind: "unary", level: "manage", idempotent: false },
       "Webhooks.list": { kind: "unary", level: "manage", idempotent: true },
       "Webhooks.setSecret": { kind: "unary", level: "manage", idempotent: true },
     },

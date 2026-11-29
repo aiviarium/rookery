@@ -8,6 +8,7 @@ import . "github.com/aiviarium/rookery/interfaces/idl"
 // Plugins' own methods are not here: a plugin's host half publishes its
 // facets as rookery.p.<plugin>, and callers call those directly.
 func pluginsDef(b *Builder) {
+	pluginDefinitionLib(b)
 	sourceId := b.Alias(128, "SourceId", "A plugin source's id, a UUIDv7.", UUID)
 	sourceKind := b.Enum(129, "SourceKind", "Where a source's plugins come from.",
 		E(128, "builtin", "Built into this release of Rookery."),
@@ -32,15 +33,16 @@ func pluginsDef(b *Builder) {
 		F("job", JobRef, "The job that reads it."))
 	checkUpdates := b.Struct(133, "CheckUpdates", "Which sources to read again.",
 		O("source", sourceId, "Only this one. Absent: every source."))
-	accept := b.Struct(134, "AcceptUpdate", "A commit to move a source to.",
+	accept := b.Struct(134, "AcceptUpdate", "A commit to move a source to, with its installed plugins as reviewed there.",
 		F("source", sourceId, "The source."),
-		F("commit", String, "The commit, which check found."))
+		F("commit", String, "The commit, which check found."),
+		F("plugins", List(Named(139)), "Every plugin installed from the source that the commit holds, each with the digest of its review at the commit."))
 	state := b.Enum(135, "PluginState", "Whether a plugin runs.",
 		E(131, "active", "Installed and running."),
 		E(132, "disabled", "Installed and turned off."),
 		E(133, "failed", "Installed, but it could not start; see problem."),
 		E(134, "installing", "Being installed or updated."))
-	plugin := b.Struct(136, "PluginInfo", "An installed plugin.",
+	plugin := b.Struct(136, "PluginInfo", "An installed plugin: its manifest's identity and permissions, and the definition stored when it was accepted.",
 		F("id", PluginId, "Its id."),
 		F("label", String, "Its name for people."),
 		O("description", String, "What it does."),
@@ -49,23 +51,36 @@ func pluginsDef(b *Builder) {
 		F("commit", String, "The source's commit it was installed from."),
 		F("state", state, "Whether it runs."),
 		O("problem", Failure, "Why it does not."),
-		F("features", List(String), "The host features it brings."),
-		F("provisioners", List(String), "The provisioner types it brings."),
-		F("facets", List(String), "The facets its host half publishes."),
+		F("permissions", List(String), "What its manifest lets it do, such as machines:apply."),
+		F("definition", pluginDefinition, "What it contributes, as evaluated and accepted at install."),
+		F("facets", List(String), "The facets its server half publishes."),
 		F("installedAt", Time, "When it was installed."),
 		F("updatedAt", Time, "When it last changed."))
-	install := b.Struct(137, "InstallPlugins", "Plugins to install from a source.",
+	accepted := b.Struct(139, "AcceptedPlugin", "A plugin as someone reviewed it.",
+		F("plugin", PluginId, "The plugin."),
+		F("digest", Bytes, "The digest its review showed. The install fails when the plugin evaluates to anything else."))
+	install := b.Struct(137, "InstallPlugins", "Plugins to install from a source, as reviewed.",
 		F("source", sourceId, "The source."),
-		F("plugins", List(PluginId), "The plugins, by id."))
+		F("plugins", List(accepted), "The plugins, each with the digest of its review."))
 	setEnabled := b.Struct(138, "SetEnabled", "Turning a plugin on or off.",
 		F("plugin", PluginId, "The plugin."),
 		F("enabled", Bool, "On or off."))
-	contribQuery := b.Struct(139, "ContributionQuery", "An extension point.",
-		F("point", String, "The extension point, such as rookery.host.views."))
-	contribution := b.Struct(140, "Contribution", "What a plugin contributes to an extension point.",
+	reviewIn := b.Struct(140, "ReviewPlugins", "Plugins of a source to evaluate, before installing or upgrading them.",
+		F("source", sourceId, "The source."),
+		O("commit", String, "The commit to evaluate them at: the source's, or the newer one check found."),
+		F("plugins", List(PluginId), "The plugins, by id."))
+	review := b.Struct(144, "PluginReview", "What installing a plugin would accept: its manifest and its evaluated contributions together.",
 		F("plugin", PluginId, "The plugin."),
-		F("id", String, "The contribution's id within the plugin."),
-		F("value", ValueT, "What it declares, as the point's schema says."))
+		F("label", String, "Its name for people."),
+		O("description", String, "What it does."),
+		F("version", String, "Its version."),
+		O("license", String, "Its license, as an SPDX expression."),
+		F("permissions", List(String), "What its manifest lets it do."),
+		F("requires", Map(String, String), "The version ranges it needs: rookery for Rookery's plugin API, and other plugins by id."),
+		F("definition", pluginDefinition, "What it contributes."),
+		F("digest", Bytes, "The digest to accept it by, of its manifest and its definition."),
+		O("installed", String, "The version installed now, for an upgrade."),
+		O("refused", String, "Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config."))
 	delivery := b.Struct(141, "Delivery", "One delivery of a webhook.",
 		F("at", Time, "When it came."),
 		F("status", Uint, "The HTTP status it was answered with."))
@@ -85,14 +100,14 @@ func pluginsDef(b *Builder) {
 		Method(1, "add", addSource, sourceAdded, "Adds a source and reads it, as a job.", manage, errs(invalid, exists)).
 		Method(2, "remove", sourceId, Unit, "Removes a source no installed plugin comes from.", manage, idem, errs(precondition)).
 		Method(3, "check", checkUpdates, JobRef, "Reads sources again for newer commits, as a job. Installs nothing.", manage).
-		Method(4, "accept", accept, JobRef, "Moves a source to a newer commit and updates its installed plugins, as a job.", manage, errs(notFound, precondition))
+		Method(4, "accept", accept, JobRef, "Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate.", manage, errs(notFound, precondition, invalid))
 	b.Service(1, "Plugins", "Installed plugins.").
 		Method(10, "list", Unit, List(plugin), "The installed plugins.", idem).
 		Method(11, "get", PluginId, plugin, "One installed plugin.", idem, errs(notFound)).
-		Method(12, "install", install, JobRef, "Installs plugins from a source at its commit, as a job.", manage, errs(notFound, exists, invalid)).
-		Method(13, "uninstall", PluginId, JobRef, "Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data.", manage, errs(notFound)).
+		Method(12, "install", install, JobRef, "Installs reviewed plugins from a source at its commit, as a job.", manage, errs(notFound, exists, invalid)).
+		Method(13, "uninstall", PluginId, JobRef, "Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. Refused while a profile lists one of its features.", manage, errs(notFound, precondition)).
 		Method(14, "setEnabled", setEnabled, plugin, "Turns a plugin on or off.", manage, idem, errs(notFound)).
-		Method(15, "contributions", contribQuery, List(contribution), "What the active plugins contribute to an extension point.", idem)
+		Method(15, "review", reviewIn, List(review), "Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing.", manage, errs(notFound, invalid))
 	b.Service(2, "Webhooks", "Webhooks plugins declare.").
 		Method(20, "list", Unit, List(webhook), "The webhooks, whether each is ready, and their last deliveries.", manage, idem).
 		Method(21, "setSecret", webhookSecret, Unit, "Sets the secret a webhook checks its deliveries with.", manage, idem, errs(notFound))

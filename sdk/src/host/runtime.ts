@@ -317,7 +317,7 @@ export class HostRuntime {
     if (!isHostPlugin(plugin))
       throw new RookeryError(
         "invalid_argument",
-        `the host module of ${this.plugin} must \`export default definePlugin((rk) => { ... })\``,
+        `the host module of ${this.plugin} must \`export default defineServer((rk) => { ... })\``,
       )
     const cleanup = await plugin.activate(this.rk)
     if (typeof cleanup === "function") this.disposers.push(cleanup as () => unknown)

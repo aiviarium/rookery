@@ -1,6 +1,6 @@
-import { definePlugin, RookeryError, t } from "@rookery/sdk"
+import { defineServer, RookeryError, t } from "@rookery/sdk"
 
-export default definePlugin((rk) => {
+export default defineServer((rk) => {
   rk.facet("", (f) => {
     f.method(
       "greet",

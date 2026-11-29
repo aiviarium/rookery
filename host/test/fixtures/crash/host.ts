@@ -1,5 +1,5 @@
-import { definePlugin } from "@rookery/sdk"
+import { defineServer } from "@rookery/sdk"
 
-export default definePlugin(() => {
+export default defineServer(() => {
   setTimeout(() => process.exit(7), 10)
 })

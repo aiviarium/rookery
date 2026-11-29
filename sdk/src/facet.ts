@@ -12,13 +12,17 @@ import { schema } from "@aiviarium/sparrow"
 import { descriptors } from "./generated"
 import { fromValue, toValue } from "./value"
 
+/** Sparrow annotations by key, such as rookery.ui.label: on a struct field, they go on the field. */
+export type Annotations = Record<string, unknown>
+
 /** A type's description, as the compiler and the value conversion read it. */
-export type Desc =
+export type Desc = (
   | { kind: "unit" | "bool" | "int" | "uint" | "float" | "string" | "bytes" | "time" | "uuid" | "value" }
   | { kind: "list" | "map" | "optional"; of: Desc }
   | { kind: "struct"; name?: string; doc?: string; fields: Record<string, Desc> }
   | { kind: "enum"; name?: string; doc?: string; values: string[] }
   | { kind: "union"; name?: string; doc?: string; variants: Record<string, Desc> }
+) & { ann?: Annotations }
 
 /** A type of a plugin's facet; T is how JavaScript holds its values. */
 export interface Type<T> {
@@ -92,6 +96,11 @@ export const t = {
   }),
 }
 
+/** The type with annotations added, which a struct field of it carries. */
+export function annotate<X extends Type<unknown>>(type: X, ann: Annotations): X {
+  return { ...type, desc: { ...type.desc, ann: { ...type.desc.ann, ...ann } } }
+}
+
 /** Who may call a method: those who use the plugin, or only those who manage rookery.*. */
 export type Level = "use" | "manage"
 
@@ -101,9 +110,12 @@ export interface MethodDesc {
   input: Desc
   output: Desc
   stream: boolean
+  /** The output is a byte stream, such as a terminal's; output is then unit. */
+  bytes?: boolean
   level: Level
   doc?: string
   idempotent?: boolean
+  annotations?: Annotations
 }
 
 const VALUE = 79
@@ -155,6 +167,8 @@ export function compileFacet(
   version: string,
   service: string,
   methods: MethodDesc[],
+  /** Named types the facet holds besides those its methods reach, such as a feature's Config. */
+  extra: Record<string, Desc> = {},
 ): schema.Facet {
   const { types: coreTypes, sigils: coreSigils } = coreDefs()
   const types: schema.TypeDef[] = coreTypes.map(schema.cloneTypeDef)
@@ -218,7 +232,7 @@ export function compileFacet(
             name: fname,
             type: ref(opt ? fd.of : fd, `${tn}${pascal(fname)}`),
             flags: opt ? schema.FieldFlags.optional : 0,
-            annotations: {},
+            annotations: { ...(opt ? fd.of.ann : undefined), ...fd.ann },
           }
         })
         types.push({ kind: "struct", id, name: tn, fields, flags: 0, annotations: ann(d.doc) })
@@ -255,6 +269,7 @@ export function compileFacet(
     }
   }
 
+  for (const [hint, d] of Object.entries(extra)) ref(d, hint)
   const ms: schema.Method[] = []
   const seen = new Set<string>()
   for (const [i, m] of methods.entries()) {
@@ -265,12 +280,12 @@ export function compileFacet(
     const base = pascal(m.name)
     const input = ref(m.input, `${base}Input`)
     const output = ref(m.output, `${base}Output`)
-    const annotations: schema.Annotations = { "sparrow.level": m.level, ...ann(m.doc) }
+    const annotations: schema.Annotations = { "sparrow.level": m.level, ...ann(m.doc), ...m.annotations }
     ms.push({
       id: i,
       name: m.name,
       input,
-      output: m.stream ? [3, output] : output,
+      output: m.bytes ? schema.byteStream() : m.stream ? [3, output] : output,
       errors: [],
       flags: m.idempotent ? schema.MethodFlags.idempotent : 0,
       annotations,

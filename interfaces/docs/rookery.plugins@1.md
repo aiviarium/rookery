@@ -2,11 +2,11 @@
 
 # rookery.plugins@1
 
-Plugin sources pinned by commit, accepting a newer commit, the installed plugins, their contributions to extension points, and the webhooks they declare.
+Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, the installed plugins with their stored definitions, and the webhooks they declare.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `0188cf743984710735982b6b501f8b67a23bc010808e2256be5cd95021610119dc`
+- Hash: `019715dba3e84ae9ac6b1c1a6c8b84353d2379911ab391c7b8ff599208eabc57b1`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -21,7 +21,7 @@ Plugin sources.
 | 1 | `add` | [AddSource](#addsource) | [SourceAdded](#sourceadded) | manage | invalid_argument, already_exists | Adds a source and reads it, as a job. |
 | 2 | `remove` | [SourceId](#sourceid) | unit | manage | failed_precondition | Removes a source no installed plugin comes from. (idempotent) |
 | 3 | `check` | [CheckUpdates](#checkupdates) | [JobRef](#jobref) | manage |  | Reads sources again for newer commits, as a job. Installs nothing. |
-| 4 | `accept` | [AcceptUpdate](#acceptupdate) | [JobRef](#jobref) | manage | not_found, failed_precondition | Moves a source to a newer commit and updates its installed plugins, as a job. |
+| 4 | `accept` | [AcceptUpdate](#acceptupdate) | [JobRef](#jobref) | manage | invalid_argument, not_found, failed_precondition | Moves a source to a newer commit and updates its installed plugins as reviewed, as a job. Refused while a profile's values of a changed feature no longer fit and the plugin brings no migrate. |
 
 ## Service 1: Plugins
 
@@ -31,10 +31,10 @@ Installed plugins.
 |---|---|---|---|---|---|---|
 | 10 | `list` | unit | list<[PluginInfo](#plugininfo)> | use |  | The installed plugins. (idempotent) |
 | 11 | `get` | [PluginId](#pluginid) | [PluginInfo](#plugininfo) | use | not_found | One installed plugin. (idempotent) |
-| 12 | `install` | [InstallPlugins](#installplugins) | [JobRef](#jobref) | manage | invalid_argument, not_found, already_exists | Installs plugins from a source at its commit, as a job. |
-| 13 | `uninstall` | [PluginId](#pluginid) | [JobRef](#jobref) | manage | not_found | Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. |
+| 12 | `install` | [InstallPlugins](#installplugins) | [JobRef](#jobref) | manage | invalid_argument, not_found, already_exists | Installs reviewed plugins from a source at its commit, as a job. |
+| 13 | `uninstall` | [PluginId](#pluginid) | [JobRef](#jobref) | manage | not_found, failed_precondition | Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. Refused while a profile lists one of its features. |
 | 14 | `setEnabled` | [SetEnabled](#setenabled) | [PluginInfo](#plugininfo) | manage | not_found | Turns a plugin on or off. (idempotent) |
-| 15 | `contributions` | [ContributionQuery](#contributionquery) | list<[Contribution](#contribution)> | use |  | What the active plugins contribute to an extension point. (idempotent) |
+| 15 | `review` | [ReviewPlugins](#reviewplugins) | list<[PluginReview](#pluginreview)> | manage | invalid_argument, not_found | Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing. |
 
 ## Service 2: Webhooks
 
@@ -84,29 +84,6 @@ struct 78. A job that a method started. Follow it with rookery.jobs Jobs.watch.
 | 0 | `id` | [JobId](#jobid) | The job's id. |
 | 1 | `kind` | string | What the job does, such as apply or resource.create. |
 | 2 | `subject` | [Uri](#uri), optional | What the job works on, such as host://<hex>. |
-
-### Value
-
-union 79. A value whose type is known only at run time, like JSON with bytes, times and ids.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `null` | unit | No value. |
-| 1 | `bool` | bool | true or false. |
-| 2 | `int` | int | A signed 64-bit integer. |
-| 3 | `float` | float64 | A 64-bit float. |
-| 4 | `text` | string | A text string. |
-| 5 | `bytes` | bytes | A byte string. |
-| 6 | `time` | timestamp | A point in time. |
-| 7 | `uuid` | uuid | A UUID. |
-| 8 | `list` | list<[Value](#value)> | A list of values. |
-| 9 | `map` | [ValueMap](#valuemap) | Values by name. |
-
-### ValueMap
-
-alias 80. Values by name.
-
-Encoded as map<string, [Value](#value)>.
 
 ### Problem
 
@@ -254,12 +231,13 @@ struct 133. Which sources to read again.
 
 ### AcceptUpdate
 
-struct 134. A commit to move a source to.
+struct 134. A commit to move a source to, with its installed plugins as reviewed there.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `source` | [SourceId](#sourceid) | The source. |
 | 1 | `commit` | string | The commit, which check found. |
+| 2 | `plugins` | list<[AcceptedPlugin](#acceptedplugin)> | Every plugin installed from the source that the commit holds, each with the digest of its review at the commit. |
 
 ### PluginState
 
@@ -274,7 +252,7 @@ enum 135. Whether a plugin runs.
 
 ### PluginInfo
 
-struct 136. An installed plugin.
+struct 136. An installed plugin: its manifest's identity and permissions, and the definition stored when it was accepted.
 
 | Tag | Field | Type | |
 |---|---|---|---|
@@ -286,20 +264,20 @@ struct 136. An installed plugin.
 | 5 | `commit` | string | The source's commit it was installed from. |
 | 6 | `state` | [PluginState](#pluginstate) | Whether it runs. |
 | 7 | `problem` | [Failure](#failure), optional | Why it does not. |
-| 8 | `features` | list<string> | The host features it brings. |
-| 9 | `provisioners` | list<string> | The provisioner types it brings. |
-| 10 | `facets` | list<string> | The facets its host half publishes. |
+| 8 | `permissions` | list<string> | What its manifest lets it do, such as machines:apply. |
+| 9 | `definition` | [PluginDefinition](#plugindefinition) | What it contributes, as evaluated and accepted at install. |
+| 10 | `facets` | list<string> | The facets its server half publishes. |
 | 11 | `installedAt` | timestamp | When it was installed. |
 | 12 | `updatedAt` | timestamp | When it last changed. |
 
 ### InstallPlugins
 
-struct 137. Plugins to install from a source.
+struct 137. Plugins to install from a source, as reviewed.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `source` | [SourceId](#sourceid) | The source. |
-| 1 | `plugins` | list<[PluginId](#pluginid)> | The plugins, by id. |
+| 1 | `plugins` | list<[AcceptedPlugin](#acceptedplugin)> | The plugins, each with the digest of its review. |
 
 ### SetEnabled
 
@@ -310,23 +288,24 @@ struct 138. Turning a plugin on or off.
 | 0 | `plugin` | [PluginId](#pluginid) | The plugin. |
 | 1 | `enabled` | bool | On or off. |
 
-### ContributionQuery
+### AcceptedPlugin
 
-struct 139. An extension point.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `point` | string | The extension point, such as rookery.host.views. |
-
-### Contribution
-
-struct 140. What a plugin contributes to an extension point.
+struct 139. A plugin as someone reviewed it.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `plugin` | [PluginId](#pluginid) | The plugin. |
-| 1 | `id` | string | The contribution's id within the plugin. |
-| 2 | `value` | [Value](#value) | What it declares, as the point's schema says. |
+| 1 | `digest` | bytes | The digest its review showed. The install fails when the plugin evaluates to anything else. |
+
+### ReviewPlugins
+
+struct 140. Plugins of a source to evaluate, before installing or upgrading them.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `source` | [SourceId](#sourceid) | The source. |
+| 1 | `commit` | string, optional | The commit to evaluate them at: the source's, or the newer one check found. |
+| 2 | `plugins` | list<[PluginId](#pluginid)> | The plugins, by id. |
 
 ### Delivery
 
@@ -359,4 +338,121 @@ struct 143. The secret a webhook checks deliveries with.
 | 0 | `plugin` | [PluginId](#pluginid) | The plugin. |
 | 1 | `name` | string | The webhook. |
 | 2 | `secret` | bytes | The secret. |
+
+### PluginReview
+
+struct 144. What installing a plugin would accept: its manifest and its evaluated contributions together.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `plugin` | [PluginId](#pluginid) | The plugin. |
+| 1 | `label` | string | Its name for people. |
+| 2 | `description` | string, optional | What it does. |
+| 3 | `version` | string | Its version. |
+| 4 | `license` | string, optional | Its license, as an SPDX expression. |
+| 5 | `permissions` | list<string> | What its manifest lets it do. |
+| 6 | `requires` | map<string, string> | The version ranges it needs: rookery for Rookery's plugin API, and other plugins by id. |
+| 7 | `definition` | [PluginDefinition](#plugindefinition) | What it contributes. |
+| 8 | `digest` | bytes | The digest to accept it by, of its manifest and its definition. |
+| 9 | `installed` | string, optional | The version installed now, for an upgrade. |
+| 10 | `refused` | string, optional | Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config. |
+
+### HostType
+
+enum 560. What Rookery does with a host. Readers handle values they don't know.
+
+| Sigil | Value | |
+|---|---|---|
+| 560 | `managed` | rookeryd and box: sessions, files, units, logs, actions and secrets. |
+| 561 | `node` | Also applying, roll-outs and plugin features, such as engines that host machines. |
+| 562 | `workstation` | The whole profile: accounts, the desktop and what plugins install. |
+
+### PluginDefinition
+
+struct 576. What a plugin contributes, as its plugin.ts evaluates in the sandbox.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `features` | list<[FeatureDefinition](#featuredefinition)> | The host features it brings. |
+| 1 | `collections` | list<[CollectionDefinition](#collectiondefinition)> | The collections of rows it keeps. |
+| 2 | `webhooks` | list<[WebhookDefinition](#webhookdefinition)> | The webhooks it takes deliveries on. |
+| 3 | `types` | bytes, optional | Its own types, such as its collections' rows: a Sparrow facet document holding them. |
+| 4 | `migrates` | bool | Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. |
+
+### FeatureDefinition
+
+struct 577. A host feature: what an apply installs and runs on a host that lists it, and the actions it brings.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | string | Its id within the plugin, such as engine: lowercase letters, digits, - and _. |
+| 1 | `label` | string | Its name for people. |
+| 2 | `description` | string, optional | What it does. |
+| 3 | `hostTypes` | list<[HostType](#hosttype)> | The host types a profile may list it on. |
+| 4 | `requires` | list<string> | Features a profile lists before it, as plugin/feature. |
+| 5 | `packages` | list<string> | Ubuntu packages the apply installs. |
+| 6 | `tasks` | string, optional | The Ansible tasks the apply runs, a file in the plugin's folder. |
+| 7 | `script` | string, optional | The script its actions run, a file in the plugin's folder, with the action's name as its first argument. |
+| 8 | `units` | list<string> | The systemd units it runs. |
+| 9 | `guide` | string, optional | A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. |
+| 10 | `offers` | list<[Offer](#offer)> | The provisioner types a node offers once the feature is applied. |
+| 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
+
+### Offer
+
+struct 578. A provisioner type a feature offers.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `type` | string | Its name within the plugin, such as vm: the provisioner type is plugin/type. |
+| 1 | `label` | string | Its name for people. |
+| 2 | `description` | string, optional | What it makes. |
+
+### CollectionDefinition
+
+struct 579. A collection of rows a plugin keeps.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name within the plugin. |
+| 1 | `row` | string | The struct type in types its rows are values of. Fields' rookery.data.* annotations (search, index, unique) say how they are kept. |
+| 2 | `scope` | [CollectionScope](#collectionscope) | Whom its rows belong to. |
+| 3 | `history` | bool | Whether earlier versions of a row are kept. |
+| 4 | `trash` | bool | Whether a deleted row goes to the trash first. |
+
+### CollectionScope
+
+enum 580. Whom a collection's rows belong to.
+
+| Sigil | Value | |
+|---|---|---|
+| 576 | `space` | A space. |
+| 577 | `user` | The person who wrote them. |
+| 578 | `global` | Everyone, with grants on the rows. |
+
+### WebhookDefinition
+
+struct 581. A webhook: each delivery enqueues a job of the plugin.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name within the plugin; it is served at /hooks/<plugin>/<name>. |
+| 1 | `job` | string | The kind of job each delivery enqueues, <plugin>.<name>. |
+| 2 | `verify` | [WebhookVerify](#webhookverify) | How a delivery is checked. |
+| 3 | `maxBytes` | uint, optional | The largest body it takes. |
+
+### WebhookVerify
+
+struct 582. How a webhook checks a delivery.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `scheme` | string | none, github, stripe, slack, standard or hmac. |
+| 1 | `algorithm` | string, optional | hmac: sha256 (the default), sha1 or sha512. |
+| 2 | `header` | string, optional | The header with the signature or the token. |
+| 3 | `prefix` | string, optional | hmac: text before the signature, such as sha256=. |
+| 4 | `encoding` | string, optional | hmac: hex (the default) or base64. |
+| 5 | `timestampHeader` | string, optional | hmac: a header with a unix timestamp, signed with the body. |
+| 6 | `deliveryHeader` | string, optional | A header with the delivery's id, told to the job. |
+| 7 | `toleranceSecs` | uint, optional | How old a timestamp may be, in seconds. |
 

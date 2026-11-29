@@ -74,3 +74,29 @@ func extHostDef(b *Builder) {
 		Method(4, "handle", kind, Unit, "Runs the jobs of a kind in the server half of the token's plugin, from now until it stops. The kind is under the plugin's own id.", errs(invalid, denied)).
 		Method(5, "unhandle", String, Unit, "Stops running the jobs of a kind the token's plugin handles. Its queued jobs wait.", idem, errs(denied))
 }
+
+// Plugin is the sandbox that evaluates a plugin's plugin.ts: a Bun worker
+// with no network, files, processes or environment, run once per call by
+// platform/plugins (one method per run: its name in argv, the encoded
+// input on stdin, the encoded output on stdout).
+var Plugin = defineInternal("rookery.plugin", "1.0.0", "the plugin sandbox, one run of bun per call",
+	"Evaluating a plugin's definition, and carrying a feature's config values from an earlier version with the plugin's migrate.",
+	pluginDef)
+
+func pluginDef(b *Builder) {
+	pluginDefinitionLib(b)
+	evaluate := b.Struct(128, "Evaluate", "A plugin's definition to evaluate.",
+		F("plugin", PluginId, "The plugin's id, which names its features' facets."),
+		F("version", String, "Its version, the version of its features' facets."),
+		F("dir", String, "The plugin's folder."),
+		F("entry", String, "Its definition, relative to the folder: entry.definition of plugin.json."))
+	migrate := b.Struct(129, "Migrate", "A feature's config value to carry to this version.",
+		F("dir", String, "The plugin's folder, at the new version."),
+		F("entry", String, "Its definition."),
+		F("feature", String, "The feature's id within the plugin."),
+		F("from", String, "The plugin's version the value was written for."),
+		F("config", ValueMap, "The value."))
+	b.Service(0, "Sandbox", "The plugin sandbox.").
+		Method(0, "evaluate", evaluate, pluginDefinition, "Evaluates plugin.ts and answers its definition.", errs(invalid)).
+		Method(1, "migrate", migrate, ValueMap, "Calls plugin.ts's migrate on a feature's config value and answers the new value.", errs(invalid, precondition))
+}

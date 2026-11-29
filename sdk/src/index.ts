@@ -1,7 +1,7 @@
-// @rookery/sdk: a plugin's server half.
+// @rookery/sdk: a plugin's definition (plugin.ts, see ./plugin) and its server half.
 //
-//   import { definePlugin, t } from "@rookery/sdk"
-//   export default definePlugin((rk) => {
+//   import { defineServer, t } from "@rookery/sdk"
+//   export default defineServer((rk) => {
 //     rk.facet("", (f) =>
 //       f.method("greet", { input: t.struct({ name: t.string }), output: t.string }, (ctx, { name }) => `Hello, ${name}`),
 //     )
@@ -11,7 +11,7 @@ import type { HostPlugin, Rookery } from "./host/types"
 export type { Api, CallOptions } from "./api"
 export type { Collection, Condition, Data, Page, Query, Row, SystemFields, Where } from "./data"
 export { type ErrorBody, type ErrorDetail, isStatus, RookeryError, type Status } from "./errors"
-export { type Infer, type Level, type Optional, type Type, t } from "./facet"
+export { type Annotations, annotate, type Infer, type Level, type Optional, type Type, t } from "./facet"
 export type * from "./generated"
 export type {
   Ctx,
@@ -31,10 +31,28 @@ export type {
 } from "./host/types"
 export { isHostPlugin } from "./host/types"
 export type { MigrationTx } from "./migration"
+export {
+  type Action,
+  action,
+  type Collection as CollectionSpec,
+  collection,
+  data,
+  definePlugin,
+  type Feature,
+  type FeatureSpec,
+  feature,
+  type Migrate,
+  type Offer,
+  type PluginDefinition,
+  type PluginSpec,
+  type Ui,
+  ui,
+  type Webhook,
+} from "./plugin"
 export { type Disposable, disposable } from "./types"
 export { fromValue, fromValueMap, toValue, toValueMap } from "./value"
 
 /** Declares a plugin's server half. The function runs when the plugin starts; it may return a cleanup function. */
-export function definePlugin(activate: (rk: Rookery) => unknown): HostPlugin {
+export function defineServer(activate: (rk: Rookery) => unknown): HostPlugin {
   return Object.freeze({ __rookery: "host" as const, activate })
 }

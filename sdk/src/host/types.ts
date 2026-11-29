@@ -1,4 +1,4 @@
-// What a plugin's server half sees: rk, given to definePlugin's function, and ctx, given to each
+// What a plugin's server half sees: rk, given to defineServer's function, and ctx, given to each
 // call of its facets' methods.
 import type { Api, CallOptions } from "../api"
 import type { Data } from "../data"
