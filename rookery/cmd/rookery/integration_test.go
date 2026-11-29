@@ -52,7 +52,11 @@ func TestIntegrationServe(t *testing.T) {
 	keyFile := write("seal.key", seal.Generate()+"\n")
 	sock := filepath.Join(dir, "rookery.sock")
 	serverFile := filepath.Join(dir, "server.json")
-	if err := config.Write(serverFile, config.Server{DataDir: dir, DatabaseURLFile: write("database-url", dbURL), SecretKeyFile: keyFile,
+	// rookery serve writes only beneath its state directory, and starts
+	// and links without Bun, with plugins off.
+	state := filepath.Join(dir, "serve")
+	t.Setenv("ROOKERY_BUN", filepath.Join(dir, "no-bun"))
+	if err := config.Write(serverFile, config.Server{DataDir: dir, StateDir: state, DatabaseURLFile: write("database-url", dbURL), SecretKeyFile: keyFile,
 		HubConfig: hubFile, Socket: sock}, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +164,13 @@ func TestIntegrationServe(t *testing.T) {
 	}
 	if _, ok := kinds.([]any); !ok {
 		t.Fatalf("space kinds %#v", kinds)
+	}
+
+	if _, err := os.Stat(filepath.Join(state, "blobs")); err != nil {
+		t.Fatalf("blobs are not in rookery serve's state directory: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "blobs")); err == nil {
+		t.Fatal("blobs went into the data directory")
 	}
 
 	stopServe()

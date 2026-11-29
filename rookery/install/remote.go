@@ -258,6 +258,20 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		done(map[bool]string{true: "copied", false: "up to date"}[changed])
 	}
 
+	if a.Bun != "" {
+		done = step("bun")
+		remote := RemoteDir + "/" + filepath.Base(a.Bun)
+		if !strings.HasSuffix(remote, ".zip") {
+			remote = RemoteDir + "/bun"
+		}
+		changed, err := o.upload(ctx, a.Bun, remote, 0o755)
+		if err != nil {
+			return nil, err
+		}
+		a.Bun = remote
+		done(map[bool]string{true: "copied", false: "up to date"}[changed])
+	}
+
 	done = step("control host's certificate")
 	pub, err := o.ssh(ctx, sshTimeout, nil, nil, remoteBin+" mesh keygen")
 	if err != nil {
@@ -292,7 +306,7 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 			args = append(args, f.flag, fmt.Sprint(f.v))
 		}
 	}
-	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--images", a.Images}} {
+	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--images", a.Images}, {"--bun", a.Bun}} {
 		if f.v != "" {
 			args = append(args, f.flag, f.v)
 		}

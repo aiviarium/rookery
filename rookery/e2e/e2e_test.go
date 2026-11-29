@@ -246,6 +246,31 @@ func sshInto(t *testing.T) (key, knownHosts string) {
 	return key, knownHosts
 }
 
+// journal returns the last lines of the server's units' journals, for a
+// step that failed on the server.
+func journal(t *testing.T, name string) string {
+	t.Helper()
+	o, err := run(t, 30*time.Second, nil, "incus", "exec", name, "--", "sh", "-c",
+		"for u in rookery-serve rookery-hub; do echo \"--- journalctl -u $u\"; journalctl -n 60 --no-pager -o short-monotonic -u $u; done")
+	if err != nil {
+		return fmt.Sprintf("(no journal: %v)", err)
+	}
+	return o
+}
+
+// bunBinary is the Bun the server gets: $ROOKERY_BUN or bun on the PATH,
+// which has to be Bun 1.4.3. The container cannot download it.
+func bunBinary(t *testing.T) string {
+	p := os.Getenv("ROOKERY_BUN")
+	if p == "" {
+		var err error
+		if p, err = exec.LookPath("bun"); err != nil {
+			t.Fatal("the e2e test needs Bun 1.4.3 here, to install on the server: set ROOKERY_BUN or put bun on the PATH")
+		}
+	}
+	return p
+}
+
 func keep() bool { return os.Getenv("ROOKERY_E2E_KEEP") == "1" }
 
 // spki returns the base64 SHA-256 of a PEM certificate's public key, the
@@ -307,16 +332,16 @@ func TestInstallOverSSH(t *testing.T) {
 	go func() {
 		code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, []string{"server", "install", "root@" + address,
 			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin, "--images", imgs,
-			"--admin-email", adminMail, "--no-browser"})
+			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t)})
 	}()
 	var url string
 	timed(t, "rookery server install root@ADDRESS", func() {
 		select {
 		case url = <-stderr.found:
 		case c := <-code:
-			t.Fatalf("server install exited %d before the sign-in:\n%s", c, stderr.String())
+			t.Fatalf("server install exited %d before the sign-in:\n%s\n%s", c, stderr.String(), journal(t, container))
 		case <-ctx.Done():
-			t.Fatalf("server install printed no sign-in URL:\n%s", stderr.String())
+			t.Fatalf("server install printed no sign-in URL:\n%s\n%s", stderr.String(), journal(t, container))
 		}
 		installed = time.Since(start)
 	})
@@ -384,6 +409,11 @@ func TestInstallOverSSH(t *testing.T) {
 	body := strings.Split(strings.TrimSpace(string(offline)), "\n")[1]
 	if o, err := run(t, 30*time.Second, []byte(body+"\n"), "incus", "exec", container, "--", "sh", "-c", "grep -rlF -f /dev/stdin /etc /var/lib/rookery /root || true"); err != nil || strings.TrimSpace(o) != "" {
 		t.Fatalf("the offline CA's key is on the server: %v %q", err, o)
+	}
+
+	// Bun came with the install, and rookery serve runs the plugins.
+	if o, err := inside(t, 10*time.Second, "/usr/lib/rookery/bun --version; journalctl -u rookery-serve --no-pager | grep -E 'plugins and live documents are off|raw SQL for plugins is off' || true"); err != nil || strings.TrimSpace(o) != "1.4.3" {
+		t.Fatalf("Bun and the plugins on the server: %v\n%s", err, o)
 	}
 
 	timed(t, "rookery host list over the mesh", func() {

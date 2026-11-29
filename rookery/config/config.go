@@ -100,6 +100,9 @@ func joinHostPort(h string, p int) string { return fmt.Sprintf("%s:%d", hostOnly
 // Server is server.json, read by `rookery serve`.
 type Server struct {
 	DataDir string `json:"dataDir"`
+	// StateDir is rookery serve's own writable directory: blobs and the
+	// extension host's state. The default is DataDir/serve.
+	StateDir string `json:"stateDir,omitempty"`
 	// DatabaseURLFile holds the database URL with its password.
 	DatabaseURLFile string `json:"databaseUrlFile"`
 	// SecretKeyFile holds the key that seals secrets in the database.
@@ -119,6 +122,17 @@ type Server struct {
 	Hooks string `json:"hooks,omitempty"`
 	Log   string `json:"log,omitempty"`
 }
+
+// State is rookery serve's writable directory.
+func (c *Server) State() string {
+	if c.StateDir != "" {
+		return c.StateDir
+	}
+	return filepath.Join(c.DataDir, ServeStateDir)
+}
+
+// ServeStateDir is the name of rookery serve's directory in DataDir.
+const ServeStateDir = "serve"
 
 // ServerMesh is what rookery serve needs of the mesh.
 type ServerMesh struct {

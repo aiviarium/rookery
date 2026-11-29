@@ -41,11 +41,12 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(c.DataDir, 0o750); err != nil {
-		return err
+	state := c.State()
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
 	parts, err := runtime.OpenParts(ctx, runtime.PartsOptions{Pool: st.Pool(), Platform: p, Key: key, Signals: st,
-		DataDir: c.DataDir, HooksAddr: c.Hooks, Log: log})
+		DataDir: state, HooksAddr: c.Hooks, Log: log})
 	if err != nil {
 		return err
 	}
@@ -61,7 +62,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 
 	bun, err := exthost.FindBun()
 	if err != nil {
-		log.Warn("plugins and live documents are off", "err", err)
+		log.Warn("plugins and live documents are off: "+err.Error(), "err", err)
 		return nil
 	}
 	rt, err := runtime.New(ctx, runtime.Options{
@@ -82,7 +83,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 		SealKey:    key,
 		Parts:      parts.Install(),
 		Bun:        bun,
-		StateDir:   c.DataDir,
+		StateDir:   state,
 		ModulesDir: hub.Modules(),
 		WebKeys:    hub.OIDC != nil,
 		// Plugin facets are published at the hub only, whose link names
@@ -94,7 +95,8 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 		Log: log,
 	})
 	if err != nil {
-		return err
+		log.Warn("plugins and live documents are off: the extension host: "+err.Error(), "err", err)
+		return nil
 	}
 	parts.Documents.SetLink(rt.Link())
 	o.Hub.Dynamic = rt

@@ -69,6 +69,9 @@ type Answers struct {
 	// Images is a file of `docker save` output to load, for machines
 	// that cannot pull.
 	Images string `json:"images,omitempty"`
+	// Bun is Bun's release archive (bun-linux-ARCH.zip) or a bun binary,
+	// for machines that cannot download it.
+	Bun string `json:"bun,omitempty"`
 	// Overlay is the mesh's network (default 10.42.0.0/16).
 	Overlay string `json:"overlay,omitempty"`
 	// Where the offline CA comes from, the first time: Single keeps its
@@ -121,6 +124,7 @@ func (a *Answers) Merge(b *Answers) {
 	set(&a.OIDCClient, b.OIDCClient)
 	set(&a.OIDCAudience, b.OIDCAudience)
 	set(&a.Images, b.Images)
+	set(&a.Bun, b.Bun)
 	set(&a.Overlay, b.Overlay)
 	set(&a.OfflineCAOut, b.OfflineCAOut)
 	set(&a.OfflineCA, b.OfflineCA)

@@ -50,7 +50,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.MeshStateDir + `
+ReadWritePaths=` + config.MeshStateDir + ` ` + filepath.Join(config.DataDir, config.ServeStateDir) + ` ` + filepath.Join(config.DataDir, hubDataDir, "modules") + `
 
 [Install]
 WantedBy=multi-user.target

@@ -64,6 +64,9 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	if err != nil {
 		t.Skip(err)
 	}
+	if err := exthost.CheckCheckout(repoRoot()); err != nil {
+		t.Skip(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	t.Cleanup(cancel)
 	store, err := admin.OpenStore(t.TempDir())
