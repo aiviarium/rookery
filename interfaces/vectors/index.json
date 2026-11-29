@@ -206,13 +206,13 @@
   {
     "interface": "rookery.jobs@1",
     "version": "1.0.0",
-    "hash": "01c3ac89e240214ea66c2d0528b660c47e60392bcd9530320a678d7e50b05ffaee",
+    "hash": "01c84a693601606cc8091ecb2c8f22cc06d64c0a9a2d81e066c3a5e1a17ff75ee7",
     "implementers": "rookery.jobs on node rookery",
     "vectors": "vectors/rookery.jobs@1.json",
     "docs": "docs/rookery.jobs@1.md",
-    "types": 39,
-    "services": 3,
-    "methods": 13,
+    "types": 33,
+    "services": 2,
+    "methods": 11,
     "sigils": 12
   },
   {
@@ -310,5 +310,17 @@
     "services": 1,
     "methods": 2,
     "sigils": 7
+  },
+  {
+    "interface": "rookery.local@1",
+    "version": "1.0.0",
+    "hash": "014a99f1119ce5f785ee4f2c46908e3215b19d2b0886e708e93614980fb290477d",
+    "implementers": "rookery.local on rookery serve's local socket",
+    "vectors": "vectors/rookery.local@1.json",
+    "docs": "docs/rookery.local@1.md",
+    "types": 1,
+    "services": 1,
+    "methods": 1,
+    "sigils": 0
   }
 ]

@@ -2,21 +2,22 @@
 // where they live. `rookery server install` writes them; `rookery hub`,
 // `rookery serve` and the CLI read them.
 //
-//	/etc/rookery/server.json   rookery serve (Server)
-//	/etc/rookery/hub.json      rookery hub (hubserver.Config)
-//	/etc/rookery/client.json   the CLI on the server itself (Client); no secrets
+//	/etc/rookery/server.json   rookery hub (its hub section) and rookery serve
 //	/etc/rookery/ca.pem        the CA of the identity provider's certificate
-//	/var/lib/rookery/          the data directory; secrets/ holds every
-//	                           generated secret, readable by rookery only
+//	/etc/rookery/mesh/         the control host's mesh, root's
+//	/var/lib/rookery/          the data directory:
+//	  hub/                     the hub's state, endpoints.json and web modules
+//	  serve/                   rookery serve's files
+//	  secrets/                 every generated secret, readable by rookery only
 //	/run/rookery/rookery.sock  the local socket
 //
-// The addresses are kept apart from what listens on them, so the mesh
-// (phase 2a) puts the overlay address and the names hub.mesh.internal and
-// id.mesh.internal in Network without changing anything else.
+// The CLI on the server needs no file of its own: it reads the hub's
+// endpoints.json and ca.pem (LoadClient).
 package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,110 +30,151 @@ const (
 	DataDir    = "/var/lib/rookery"
 	SocketPath = "/run/rookery/rookery.sock"
 	ServerFile = EtcDir + "/server.json"
-	HubFile    = EtcDir + "/hub.json"
-	ClientFile = EtcDir + "/client.json"
 	CAFile     = EtcDir + "/ca.pem"
 	Account    = "rookery"
 	// MeshDir is the control host's (or a host's) mesh: the profile
 	// (mesh.json), the CAs, the certificate and its key, all root's.
 	MeshDir = EtcDir + "/mesh"
+	// MeshOnlineCert and MeshOfflineCert are the mesh's CA certificates,
+	// which rookery serve imports into the database the first time.
+	MeshOnlineCert  = MeshDir + "/ca/online.crt"
+	MeshOfflineCert = MeshDir + "/ca/offline.crt"
 	// MeshStateDir is the rookery account's part of the mesh: the
 	// blocklist rookery serve writes and the daemon reloads.
 	MeshStateDir  = DataDir + "/mesh"
 	BlocklistFile = MeshStateDir + "/blocklist"
 )
 
+// The data directory's parts.
+const (
+	hubDir   = "hub"
+	serveDir = "serve"
+	// MeshOnlineKeyFile, in rookery serve's directory, is the online CA's
+	// key as the install leaves it. rookery serve imports it into the
+	// database, sealed, and removes the file.
+	MeshOnlineKeyFile = "mesh-online-ca.key"
+)
+
 // SecretsDir is where generated secrets live, one file each, mode 0600 or
 // 0640 (group rookery), in a directory only root and rookery enter.
 func SecretsDir(data string) string { return filepath.Join(data, "secrets") }
 
-// Network is where the server's services are reached. Phase 1 has no
-// mesh: the hub and the identity provider listen on loopback and on the
-// server's own address, and are named by that address.
-type Network struct {
-	// Address is the server's own address, which clients use, such as
-	// 10.0.0.5. The mesh replaces it with the overlay address.
-	Address string `json:"address"`
-	// Listen are the addresses services bind, such as 127.0.0.1 and
-	// Address.
-	Listen []string `json:"listen"`
-	// HubName and IdentityName name the hub and the identity provider in
-	// URLs and certificates. Phase 1 uses Address for both; the mesh uses
-	// hub.mesh.internal and id.mesh.internal.
-	HubName      string `json:"hubName"`
-	IdentityName string `json:"identityName"`
-	HubPort      int    `json:"hubPort"`
-	IdentityPort int    `json:"identityPort"`
-	// Public is the server's own address, where the lighthouse is
-	// reached from outside the mesh, once Address is the overlay's.
-	Public string `json:"public,omitempty"`
-}
+// HubDir is the hub's directory in a data directory.
+func HubDir(data string) string { return filepath.Join(data, hubDir) }
 
-// HubListen returns host:port for every listen address of the hub.
-func (n Network) HubListen() []string {
-	var out []string
-	for _, a := range n.Listen {
-		out = append(out, joinHostPort(a, n.HubPort))
-	}
-	return out
-}
+// ServeDir is rookery serve's directory in a data directory: blobs, the
+// extension host's state, the plugins' folders.
+func ServeDir(data string) string { return filepath.Join(data, serveDir) }
 
-// HubWeb is the hub's base URL, for /sparrow/connect.
-func (n Network) HubWeb() string { return "https://" + joinHostPort(n.HubName, n.HubPort) }
-
-// Issuer is the identity provider's issuer URL.
-func (n Network) Issuer() string {
-	if n.IdentityPort == 443 {
-		return "https://" + hostOnly(n.IdentityName)
-	}
-	return "https://" + joinHostPort(n.IdentityName, n.IdentityPort)
-}
-
-func hostOnly(h string) string {
-	if strings.Contains(h, ":") {
-		return "[" + h + "]"
-	}
-	return h
-}
-
-func joinHostPort(h string, p int) string { return fmt.Sprintf("%s:%d", hostOnly(h), p) }
-
-// Server is server.json, read by `rookery serve`.
+// Server is server.json.
 type Server struct {
+	// DataDir is the data directory; HubDir, ServeDir and SecretsDir are
+	// in it.
 	DataDir string `json:"dataDir"`
-	// StateDir is rookery serve's own writable directory: blobs and the
-	// extension host's state. The default is DataDir/serve.
-	StateDir string `json:"stateDir,omitempty"`
 	// DatabaseURLFile holds the database URL with its password.
 	DatabaseURLFile string `json:"databaseUrlFile"`
 	// SecretKeyFile holds the key that seals secrets in the database.
 	SecretKeyFile string `json:"secretKeyFile"`
-	// HubConfig is the hub's static file: the bootstrap credential file
-	// and the hub's data directory, whose endpoints.json says where to
-	// dial.
-	HubConfig string `json:"hubConfig"`
-	// Socket is the local socket.
-	Socket  string  `json:"socket"`
-	Network Network `json:"network"`
-	// Mesh runs the mesh's certificate authority (phase 2a).
+	// Hub is `rookery hub`'s part.
+	Hub Hub `json:"hub"`
+	// Mesh runs the mesh's certificate authority.
 	Mesh *ServerMesh `json:"mesh,omitempty"`
 	// Hooks is the address of the /hooks listener for plugins' webhooks,
 	// such as ":8444". Empty leaves it off: it is the one public port
 	// beside Nebula's, so it is on only when asked for.
 	Hooks string `json:"hooks,omitempty"`
-	Log   string `json:"log,omitempty"`
+	// Log is debug, info, warn or error, for the hub and rookery serve.
+	Log string `json:"log,omitempty"`
 }
 
-// State is rookery serve's writable directory.
-func (c *Server) State() string {
-	if c.StateDir != "" {
-		return c.StateDir
+// Socket is rookery serve's local socket: SocketPath for the installed
+// server's data directory, else rookery.sock in the data directory, for a
+// server run by hand or in a test.
+func (c *Server) Socket() string {
+	if filepath.Clean(c.DataDir) == DataDir {
+		return SocketPath
 	}
-	return filepath.Join(c.DataDir, ServeStateDir)
+	return filepath.Join(c.DataDir, "rookery.sock")
 }
 
-// ServeStateDir is the name of rookery serve's directory in DataDir.
-const ServeStateDir = "serve"
+// Hub is what the hub needs that cannot come through sparrow.hub.admin:
+// its listeners, its certificate's names, sign-in and the bootstrap
+// administrator. Everything else is the document Rookery commits.
+type Hub struct {
+	// Listen are the addresses the hub listens on, each as host:port on
+	// TCP (WebSocket over TLS, and the Web Profile) and UDP
+	// (WebTransport): loopback and the overlay address.
+	Listen []string `json:"listen"`
+	// Names are the certificate's names and addresses. The first names
+	// the hub in the URLs of every listen address that is not loopback,
+	// such as hub.mesh.internal for the overlay address.
+	Names []string `json:"names,omitempty"`
+	// Bootstrap is the administrator who can always reach
+	// sparrow.hub.admin.
+	Bootstrap Bootstrap `json:"bootstrap"`
+	// OIDC is how people sign in; nil turns sign-in off.
+	OIDC *OIDC `json:"oidc,omitempty"`
+	// Anonymous lets a client with no credential in: it is user:anonymous,
+	// which the grants let only join the mesh (rookery.mesh Join.join).
+	// The hub listens only on loopback and the overlay, where the invite's
+	// certificate is what got the machine this far.
+	Anonymous bool `json:"anonymous,omitempty"`
+}
+
+// Bootstrap is the bootstrap administrator.
+type Bootstrap struct {
+	Principal string `json:"principal"`
+	// CredentialFile holds the bearer credential. Only the rookery
+	// account may read it.
+	CredentialFile string `json:"credentialFile"`
+}
+
+// OIDC configures sign-in through an OpenID provider.
+type OIDC struct {
+	Issuer   string `json:"issuer"`
+	ClientID string `json:"clientId"`
+	// Audience is what access tokens must carry; for Zitadel the
+	// project's ID.
+	Audience string   `json:"audience,omitempty"`
+	Scopes   []string `json:"scopes,omitempty"`
+	// Introspection checks opaque tokens (personal access tokens).
+	IntrospectionURL              string `json:"introspectionUrl,omitempty"`
+	IntrospectionClientID         string `json:"introspectionClientId,omitempty"`
+	IntrospectionClientSecretFile string `json:"introspectionClientSecretFile,omitempty"`
+	// CAFile is the CA that signs the provider's certificate, when it is
+	// not in the system's trust store.
+	CAFile string `json:"caFile,omitempty"`
+}
+
+// ReadServer reads and checks server.json.
+func ReadServer(path string) (*Server, error) {
+	var c Server
+	if err := Read(path, &c); err != nil {
+		return nil, err
+	}
+	switch {
+	case c.DataDir == "":
+		return nil, fmt.Errorf("%s: dataDir is required", path)
+	case len(c.Hub.Listen) == 0:
+		return nil, fmt.Errorf("%s: hub.listen needs at least one address", path)
+	case c.Hub.Bootstrap.Principal == "" || c.Hub.Bootstrap.CredentialFile == "":
+		return nil, fmt.Errorf("%s: hub.bootstrap needs a principal and a credentialFile", path)
+	}
+	return &c, nil
+}
+
+// ReadSecret reads a secret file, trimmed.
+func ReadSecret(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(string(b))
+	if v == "" {
+		return "", fmt.Errorf("%s is empty", path)
+	}
+	return v, nil
+}
 
 // ServerMesh is what rookery serve needs of the mesh.
 type ServerMesh struct {
@@ -141,10 +183,6 @@ type ServerMesh struct {
 	Lighthouses []MeshLighthouse `json:"lighthouses"`
 	HubPort     int              `json:"hubPort"`
 	MTU         int              `json:"mtu,omitempty"`
-	// The CA files the first start imports into the database.
-	OnlineCert  string `json:"onlineCert"`
-	OnlineKey   string `json:"onlineKey"`
-	OfflineCert string `json:"offlineCert"`
 	// BlocklistFile is the control host's blocklist, which serve writes.
 	BlocklistFile string `json:"blocklistFile"`
 	// TLSCAFile is the CA of TLS on the mesh, handed to joining machines.
@@ -157,8 +195,8 @@ type MeshLighthouse struct {
 	Public  []string `json:"public"`
 }
 
-// Client is client.json and the CLI's own config file: which hub to reach
-// and how to trust it.
+// Client is the CLI's own config file: which hub to reach and how to
+// trust it. On the server, LoadClient derives it from the hub's files.
 type Client struct {
 	// Hub is the hub's base URL (https://host:port).
 	Hub string `json:"hub"`
@@ -228,7 +266,8 @@ func UserDir() (string, error) {
 }
 
 // LoadClient finds the CLI's config: the user's own, written by
-// `rookery login --hub`, else the server's client.json.
+// `rookery login --hub` or `rookery mesh join`, else, on the server, what
+// the hub's endpoints.json and ca.pem say.
 func LoadClient() (*Client, string, error) {
 	var tried []string
 	if d, err := UserDir(); err == nil {
@@ -241,12 +280,61 @@ func LoadClient() (*Client, string, error) {
 		}
 		tried = append(tried, p)
 	}
-	var c Client
-	if err := Read(ClientFile, &c); err == nil {
-		return &c, ClientFile, nil
-	} else if !os.IsNotExist(err) {
-		return nil, ClientFile, err
+	eps := filepath.Join(HubDir(DataDir), EndpointsFile)
+	c, err := ServerClient(DataDir)
+	if err == nil {
+		return c, eps, nil
 	}
-	tried = append(tried, ClientFile)
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, eps, err
+	}
+	tried = append(tried, eps)
 	return nil, "", fmt.Errorf("no hub configured (looked in %s); run `rookery login --hub https://HOST:PORT --pin PIN`", strings.Join(tried, " and "))
+}
+
+// ServerClient is the CLI's config on the server whose data directory is
+// data: the hub's advertised address and pin from its endpoints.json, the
+// identity provider's CA when there is ca.pem, and the local socket.
+func ServerClient(data string) (*Client, error) {
+	e, err := ReadEndpoints(HubDir(data))
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{Hub: e.Web[0], Pin: e.Pin, Socket: SocketPath}
+	if _, err := os.Stat(CAFile); err == nil {
+		c.CAFile = CAFile
+	}
+	return c, nil
+}
+
+// Endpoints is what the hub writes to endpoints.json once it listens, for
+// Rookery and the CLI: where to reach it and the pin of its certificate.
+// The advertised endpoint is first in each list.
+type Endpoints struct {
+	WebSocket    []string `json:"websocket"`
+	WebTransport []string `json:"webtransport"`
+	// Web is the base URL of /sparrow/connect and /sparrow/auth.
+	Web []string `json:"web"`
+	// Pin is the hex SHA-256 of the certificate's SubjectPublicKeyInfo. It
+	// stays the same across restarts.
+	Pin string `json:"pin"`
+}
+
+// EndpointsFile is the name of the endpoints file in the hub's directory.
+const EndpointsFile = "endpoints.json"
+
+// ReadEndpoints reads the endpoints file of a hub's directory.
+func ReadEndpoints(hubDir string) (*Endpoints, error) {
+	b, err := os.ReadFile(filepath.Join(hubDir, EndpointsFile))
+	if err != nil {
+		return nil, err
+	}
+	var e Endpoints
+	if err := json.Unmarshal(b, &e); err != nil {
+		return nil, fmt.Errorf("%s: %w", EndpointsFile, err)
+	}
+	if len(e.WebSocket) == 0 || len(e.Web) == 0 || e.Pin == "" {
+		return nil, fmt.Errorf("%s lists no endpoint", EndpointsFile)
+	}
+	return &e, nil
 }

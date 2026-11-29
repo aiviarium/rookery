@@ -21,7 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
 
-// Installing from the owner's machine over SSH (plan section 8): the
+// Installing from the owner's machine over SSH: the
 // offline CA is made and kept here, it signs the control host's
 // certificate here, and only certificates go to the server. The server
 // runs the same install as from its own shell, then this machine joins

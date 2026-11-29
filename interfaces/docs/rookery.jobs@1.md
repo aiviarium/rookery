@@ -2,11 +2,11 @@
 
 # rookery.jobs@1
 
-Jobs and how to follow them, the workers that run them, and leases with fences.
+Jobs and how to follow them, and leases with fences.
 
 - Version: 1.0.0
 - Implemented by: rookery.jobs on node rookery
-- Hash: `01c3ac89e240214ea66c2d0528b660c47e60392bcd9530320a678d7e50b05ffaee`
+- Hash: `01c84a693601606cc8091ecb2c8f22cc06d64c0a9a2d81e066c3a5e1a17ff75ee7`
 - Vectors: [vectors/rookery.jobs@1.json](../vectors/rookery.jobs@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -23,16 +23,7 @@ Jobs and how to follow them.
 | 3 | `log` | [LogRequest](#logrequest) | [LogPage](#logpage) | use | not_found | A part of a job's log after a seq. (idempotent) |
 | 4 | `cancel` | [JobId](#jobid) | [Job](#job) | use | not_found, permission_denied | Cancels a job: a queued one at once, a running one at its next check. (idempotent) |
 | 5 | `retry` | [JobId](#jobid) | [JobRef](#jobref) | use | not_found, permission_denied, failed_precondition | Runs a failed or cancelled job again with the same parameters, as a new job. |
-| 6 | `enqueue` | [Enqueue](#enqueue) | [JobRef](#jobref) | use | invalid_argument, permission_denied | Starts a job of a kind a worker takes. |
-
-## Service 1: Workers
-
-Running jobs of one's own kinds, as a plugin's or an application's worker.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 20 | `take` | [TakeRequest](#takerequest) | [Claimed](#claimed)? | use |  | Takes a queued job of the worker's kinds, waiting a little when there is none. |
-| 21 | `report` | [JobReport](#jobreport) | [Reported](#reported) | use | not_found, aborted | Writes log lines and progress for a job the worker holds, renews its lease, or ends it. |
+| 6 | `enqueue` | [Enqueue](#enqueue) | [JobRef](#jobref) | use | invalid_argument, permission_denied | Starts a job of a kind. |
 
 ## Service 2: Leases
 
@@ -331,73 +322,12 @@ struct 136. A job to start.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `kind` | string | Its kind, one that a worker the caller may start for takes. |
+| 0 | `kind` | string | Its kind. |
 | 1 | `params` | [ValueMap](#valuemap) | Its parameters. |
 | 2 | `subject` | [Uri](#uri), optional | What it works on. |
 | 3 | `idempotencyKey` | string, optional | Enqueueing again with the same key gives the first job. |
 | 4 | `runAt` | timestamp, optional | Not before this time. |
 | 5 | `maxAttempts` | uint, optional | How many attempts it gets. 1 by default. |
-
-### TakeRequest
-
-struct 137. Asking for work.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `kinds` | list<string> | The kinds the worker runs, which must be the caller's own. |
-| 1 | `worker` | string | The worker's name, for the record. |
-| 2 | `leaseMs` | uint | How long the worker holds the job without reporting. |
-| 3 | `waitMs` | uint, optional | Wait this long for a job when none is queued. |
-
-### Claimed
-
-struct 138. A job a worker took.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `job` | [Job](#job) | The job. |
-| 1 | `fence` | uint | Its fence. Every report names it. |
-| 2 | `leaseUntil` | timestamp | When the lease lapses without a report. |
-
-### LogLine
-
-struct 139. A log line a worker writes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `level` | [LogLevel](#loglevel) | How much it matters. |
-| 1 | `text` | string | The line. |
-| 2 | `fields` | [ValueMap](#valuemap), optional | Structured data. |
-
-### JobOutcome
-
-union 140. How a worker's attempt ended.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `succeeded` | [Value](#value) | It succeeded with this result. |
-| 1 | `failed` | [Failure](#failure) | It failed. The job is tried again while it has attempts left. |
-
-### JobReport
-
-struct 141. What a worker says about a job it holds.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [JobId](#jobid) | The job. |
-| 1 | `fence` | uint | The fence it was taken with. |
-| 2 | `log` | list<[LogLine](#logline)> | Log lines, in order. |
-| 3 | `progress` | [Progress](#progress), optional | How far it is. |
-| 4 | `outcome` | [JobOutcome](#joboutcome), optional | How it ended. Absent: it goes on, and the lease is renewed. |
-
-### Reported
-
-struct 142. What a worker learns from a report.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `leaseUntil` | timestamp | When its lease now lapses. |
-| 1 | `cancelRequested` | bool | Whether it should stop. |
 
 ### LeaseRequest
 

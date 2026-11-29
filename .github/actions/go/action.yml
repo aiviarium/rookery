@@ -1,8 +1,8 @@
 name: Go
 description: >-
   Go at the workspace's version, Sparrow where go.work takes it from, and
-  Go's module, build and test caches, restored from the last run and saved
-  again, so unchanged packages are neither built nor tested again.
+  Go's module, build and test caches, restored from the newest run on
+  main, so unchanged packages are neither built nor tested again.
 inputs:
   cache:
     description: The name of the cache, one for each job
@@ -31,13 +31,34 @@ runs:
         token: ${{ inputs.sparrow-token }}
     - shell: bash
       run: ln -sfn "$GITHUB_WORKSPACE/.sparrow" "$GITHUB_WORKSPACE/../sparrow"
-    - uses: actions/cache@v4
+    # One cache for each job and state of the sources: the go.sum files
+    # and the Go files, Sparrow's included. Pull requests only restore the
+    # newest one; the other runs (main, nightly) save theirs when the
+    # sources changed.
+    - id: key
+      shell: bash
+      run: |
+        echo "sums=go-${{ inputs.cache }}-${{ hashFiles('**/go.sum', 'go.work', 'go.work.sum') }}" >> "$GITHUB_OUTPUT"
+        echo "sources=${{ hashFiles('**/*.go') }}" >> "$GITHUB_OUTPUT"
+    - if: github.event_name == 'pull_request'
+      uses: actions/cache/restore@v4
       with:
         path: |
           ~/go/pkg/mod
           ~/.cache/go-build
           ~/.cache/golangci-lint
-        key: go-${{ inputs.cache }}-${{ hashFiles('**/go.sum', 'go.work', 'go.work.sum') }}-${{ github.run_id }}
+        key: ${{ steps.key.outputs.sums }}-${{ steps.key.outputs.sources }}
         restore-keys: |
-          go-${{ inputs.cache }}-${{ hashFiles('**/go.sum', 'go.work', 'go.work.sum') }}-
+          ${{ steps.key.outputs.sums }}-
+          go-${{ inputs.cache }}-
+    - if: github.event_name != 'pull_request'
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: ${{ steps.key.outputs.sums }}-${{ steps.key.outputs.sources }}
+        restore-keys: |
+          ${{ steps.key.outputs.sums }}-
           go-${{ inputs.cache }}-

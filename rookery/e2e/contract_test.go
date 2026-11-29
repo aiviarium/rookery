@@ -27,13 +27,13 @@ import (
 func TestApplyContract(t *testing.T) {
 	ensureApplyImage(t)
 	ensureBridge(t)
-	const box = "rk4-contract"
+	box := prefix + "-contract"
 	_, _ = run(t, time.Minute, nil, "incus", "delete", "--force", box)
 	if !keep() {
 		t.Cleanup(func() { _, _ = run(t, time.Minute, nil, "incus", "delete", "--force", box) })
 	}
 	port := aptProxy(t)
-	timed(t, "the contract's container", func() { startBox(t, box, subnet+".41", port, true) })
+	timed(t, "the contract's container", func() { startBox(t, box, subnet+".41", port) })
 
 	plugins, err := provision.Builtin()
 	if err != nil {
@@ -69,7 +69,7 @@ func TestApplyContract(t *testing.T) {
 		{"workstation with toolchains and applications", provision.Profile{Type: "workstation", Settings: ws,
 			Features: []provision.FeatureUse{
 				{Feature: "workstation/toolchains", Arguments: map[string]any{"web": false, "native": false, "jvm": false, "dotnet": false, "scripting": false, "scientific": false, "chrome": false, "node_versions": []any{"22"}}},
-				{Feature: "workstation/applications", Arguments: map[string]any{"programs": []any{"tree", "no-such-program-rk5a"}, "firefox": false, "playwright": false}}}},
+				{Feature: "workstation/applications", Arguments: map[string]any{"programs": []any{"tree", "no-such-program-rk"}, "firefox": false, "playwright": false}}}},
 			"runuser -u agent -- sh -c 'cd && ~/.local/share/mise/shims/node --version'; /opt/rookery-tools/venv/bin/python -c 'import docx, pypdf; print(\"tools\")'; command -v tree",
 			"tools"},
 		// physical changes nothing in a container; Cockpit runs there.
@@ -221,7 +221,7 @@ func localJSON(etc string) []byte {
 // rookeryd would.
 func realApply(t *testing.T, box string, b *provision.Bundle, check bool) runResult {
 	t.Helper()
-	dir := "/root/rk4-apply"
+	dir := "/root/rk-apply"
 	script := fmt.Sprintf("rm -rf %[1]s && mkdir -p %[1]s && cd %[1]s && tar -xzf - && cat > %[3]s <<'EOF'\n%[2]s\nEOF\n", dir, localJSON("/etc/rookery"), provision.LocalVarsFile)
 	if o, err := run(t, time.Minute, b.Data, "incus", "exec", box, "--", "sh", "-c", script); err != nil {
 		t.Fatalf("unpacking the bundle: %v %s", err, o)

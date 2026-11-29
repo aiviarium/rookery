@@ -16,20 +16,19 @@ import (
 	"github.com/aiviarium/rookery/rookery/cli"
 )
 
-// Phase 3: two more containers become managed hosts, rk3-add with
-// `rookery host add` over SSH and rk3-join with `rookery host join` in
-// its own shell; then everything a managed host does goes over the hub,
+// Two more containers become managed hosts, one with `rookery host add`
+// over SSH and one with `rookery host join` in its own shell; then everything a managed host does goes over the hub,
 // with SSH stopped.
 
 type hostBox struct {
 	name, addr string
 }
 
-var hostBoxes = []hostBox{{"rk3-add", subnet + ".21"}, {"rk3-join", subnet + ".22"}}
+var hostBoxes = []hostBox{{prefix + "-add", subnet + ".21"}, {prefix + "-join", subnet + ".22"}}
 
 // prepareHosts makes the containers in the background, while the server
 // installs: Ubuntu 24.04 with a TUN device and an agent account, and on
-// rk3-add an SSH server that lets the test's key in as root. It runs no
+// the first an SSH server that lets the test's key in as root. It runs no
 // t.Fatal: the error comes back on the channel.
 func prepareHosts(t *testing.T, key string) <-chan error {
 	done := make(chan error, 1)
@@ -77,7 +76,7 @@ func prepareHosts(t *testing.T, key string) <-chan error {
 					time.Sleep(time.Second)
 				}
 				if o, err := run(t, 30*time.Second, nil, "incus", "exec", h.name, "--", "sh", "-c",
-					`useradd -m -s /bin/bash agent && echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk3-proxy`); err != nil {
+					`useradd -m -s /bin/bash agent && echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk-proxy`); err != nil {
 					return fmt.Errorf("%s: %v %s", h.name, err, o)
 				}
 			}
@@ -99,11 +98,15 @@ func prepareHosts(t *testing.T, key string) <-chan error {
 	return done
 }
 
+// hub, if set, is how the CLI reaches the server (TestMachines's
+// fixture); else it is signed in as the person.
+var hub cli.Connector
+
 // rk runs the CLI in this process, as the person signed in.
 func rk(t *testing.T, ctx context.Context, stdin []byte, args ...string) (string, string, int) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	e := &cli.Env{Version: "e2e", Stdout: &out, Stderr: &errb}
+	e := &cli.Env{Version: "e2e", Stdout: &out, Stderr: &errb, Hub: hub}
 	if stdin != nil {
 		e.Stdin = bytes.NewReader(stdin)
 	}
@@ -157,7 +160,7 @@ func enrolHosts(t *testing.T, ready <-chan error, bin, key string) {
 		t.Log("\n" + o)
 	})
 
-	// No SSH from here on: rk3-add's server stops, rk3-join never had one.
+	// No SSH from here on: the first host's server stops, the second never had one.
 	if o, err := run(t, 30*time.Second, nil, "incus", "exec", add.name, "--", "sh", "-c", "systemctl stop ssh.socket ssh.service; ! systemctl is-active -q ssh"); err != nil {
 		t.Fatalf("stop sshd: %v %s", err, o)
 	}
@@ -188,9 +191,9 @@ func enrolHosts(t *testing.T, ready <-chan error, bin, key string) {
 
 			// A terminal session: type into it and read its screen.
 			id := strings.TrimSpace(rkMust(t, ctx, "session", "open", h.name, "--terminal", "--", "/bin/bash"))
-			rkMust(t, ctx, "session", "write", h.name, id, "echo rk3-$((6*7)) $(whoami)\n")
+			rkMust(t, ctx, "session", "write", h.name, id, "echo rk-$((6*7)) $(whoami)\n")
 			for end := time.Now().Add(20 * time.Second); ; {
-				if out := rkMust(t, ctx, "session", "screen", h.name, id); strings.Contains(out, "rk3-42 agent") {
+				if out := rkMust(t, ctx, "session", "screen", h.name, id); strings.Contains(out, "rk-42 agent") {
 					break
 				}
 				if time.Now().After(end) {

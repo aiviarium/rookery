@@ -1,6 +1,6 @@
 //go:build boot
 
-// Package boottest is the media's QEMU boot test (phase 8): a machine
+// Package boottest is the media's QEMU boot test: a machine
 // boots Rookery's installer, installs Ubuntu unattended on a blank disk,
 // powers off, boots from its disk with the installer taken out, and
 // enrols itself; then it shows in `rookery host list` as online.

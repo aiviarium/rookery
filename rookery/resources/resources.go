@@ -23,11 +23,11 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -37,7 +37,8 @@ import (
 // Name is the facet's name.
 const Name = "rookery.resources"
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build, Jobs: Jobs}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build, Jobs: Jobs}
 
 type resourcesFacet struct {
 	d facet.Deps
@@ -64,7 +65,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	})
 }
 
-func (f *resourcesFacet) level(ctx context.Context, c facet.Caller, r provisioners.Resource) api.Level {
+func (f *resourcesFacet) level(ctx context.Context, c api.Actor, r provisioners.Resource) api.Level {
 	l := provisioners.Level(ctx, f.d, c, provisioners.ResourceURI(r.ID))
 	if r.Host != nil {
 		// Whoever manages the host manages its machine.

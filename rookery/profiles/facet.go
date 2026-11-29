@@ -14,16 +14,17 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // Name is the facet's name.
 const Name = "rookery.profiles"
 
-func init() { facet.Register(facet.Module{Name: Name, Build: Build}) }
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build}
 
 type profilesFacet struct {
 	d facet.Deps

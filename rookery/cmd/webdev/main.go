@@ -1,7 +1,7 @@
 // Command webdev runs the console the way Sparrow's desktop app shows it,
 // in one process on loopback, for development and for web/e2e: a hub with
 // the Web Profile, `rookery serve` on the in-memory platform with the mesh
-// and a fake rookery.plugins, a rookeryd in single mode as host web-1, a
+// and a folder of plugins as a source, a rookeryd in single mode as host web-1, a
 // node forge-1 whose provisioners are the Incus and Docker fakes, and
 // the desktop's page (desktop/frontend/dist) with its Go bindings stubbed
 // so that it connects to this hub as the owner.
@@ -34,7 +34,6 @@ import (
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
-	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
@@ -42,16 +41,16 @@ import (
 	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
-	"github.com/aiviarium/rookery/platform/facets"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
-	"github.com/aiviarium/rookery/rookery/facet"
-	_ "github.com/aiviarium/rookery/rookery/facet/all"
+	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
@@ -66,6 +65,7 @@ type Info struct {
 	RootKey string `json:"rootKey"` // the web root's public key, hex
 	Host    string `json:"host"`    // web-1's id, 32 hex digits
 	Root    string `json:"root"`    // web-1's files root
+	Plugins string `json:"plugins"` // the folder source, which holds the plugin caddy
 }
 
 func main() {
@@ -184,32 +184,19 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 	if err != nil {
 		return err
 	}
-	fp := newFakePlugins(p)
-	s := serve.New(serve.Options{
+	sock := filepath.Join(dir, "rookery.sock")
+	s := serve.New(wiring.ServeOptions(serve.Options{
 		Platform:            p,
 		Dial:                dial,
 		BootstrapCredential: bootstrap,
 		Hub:                 hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second, Timeout: 3 * time.Second},
 		Mesh:                mesh,
 		Web:                 &webmod.Publisher{Signer: signer, Dir: mods},
-		PlatformFacets: func(d facet.Deps) ([]*node.Facet, error) {
-			fs, err := facets.Build(facets.Deps{Platform: d.Platform, Log: d.Log,
-				Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-					c := d.Caller(ctx, call)
-					return api.Actor{Principal: c.Principal, Local: c.Local}
-				}})
-			if err != nil {
-				return nil, err
-			}
-			pf, err := fp.facet()
-			if err != nil {
-				return nil, err
-			}
-			return append(fs, pf), nil
-		},
-		Version: "webdev",
-		Log:     log,
-	})
+		SocketPath:          sock,
+		LocalUIDs:           []uint32{uint32(os.Getuid())},
+		Version:             "webdev",
+		Log:                 log,
+	}, nil))
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	served, servedDone := make(chan error, 1), make(chan struct{})
@@ -225,6 +212,10 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 		return errors.New("rookery serve did not lead within 20 s")
 	}
 
+	pluginsDir, err := addPluginSource(sctx, sock, dir)
+	if err != nil {
+		return err
+	}
 	hostID, root, hostDone, err := startHost(sctx, p, dir, dial, log)
 	if err != nil {
 		return err
@@ -277,7 +268,7 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 	}()
 
 	line, _ := json.Marshal(Info{URL: origin + "/", Owner: owner, Member: member,
-		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root})
+		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root, Plugins: pluginsDir})
 	fmt.Println(string(line))
 	select {
 	case <-ctx.Done():
@@ -306,6 +297,40 @@ func ticketAuth(t *web.Tickets) func(context.Context, *wire.Hello) (hub.Actor, e
 		}
 		return hub.Actor{Principal: c.Subject, Groups: c.Groups, LoginSession: c.LoginSession, Expires: c.SessionExpiresAt()}, nil
 	}
+}
+
+// addPluginSource writes a folder with the plugin caddy and adds it as a
+// source through rookery.plugins on the local socket, as an administrator
+// would.
+func addPluginSource(ctx context.Context, sock, dir string) (string, error) {
+	src := filepath.Join(dir, "plugins")
+	if err := os.MkdirAll(filepath.Join(src, "caddy"), 0o755); err != nil {
+		return "", err
+	}
+	manifest := `{"id":"caddy","version":"1.0.0","name":"Caddy","description":"A web server, for trying out sources."}` + "\n"
+	if err := os.WriteFile(filepath.Join(src, "caddy", "plugin.json"), []byte(manifest), 0o644); err != nil {
+		return "", err
+	}
+	n, err := localsock.Dial(ctx, sock)
+	if err != nil {
+		return "", err
+	}
+	defer n.Close()
+	f := n.Session().PeerFacet("rookery.plugins")
+	if f == nil {
+		return "", errors.New("the local socket has no rookery.plugins")
+	}
+	t := sval.New(f)
+	in, err := t.Struct("AddSource", map[string]any{"kind": t.Enum("SourceKind.folder"), "location": src})
+	if err != nil {
+		return "", err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := n.Call(cctx, "rookery.plugins", "Sources.add", in); err != nil {
+		return "", fmt.Errorf("adding the plugin source: %w", err)
+	}
+	return src, nil
 }
 
 // meshOptions are a mesh with fresh CAs. Nothing runs Nebula: the

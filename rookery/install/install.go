@@ -1,4 +1,4 @@
-// Package install is `rookery server install` (plan section 15): it checks
+// Package install is `rookery server install`: it checks
 // the machine first and lists every problem with its fix, asks only what
 // has no default, and then runs idempotent steps, one line each, so a
 // second run changes nothing and a failed run can be run again.
@@ -11,12 +11,12 @@ package install
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,90 +48,47 @@ const (
 	BootstrapAccount = "user:rookery-bootstrap"
 )
 
-// Answers are what the install needs to know. Everything has a default
-// but the admin's email address, which is asked for (or comes from
-// --admin-email or --answers).
+// Answers are what the install needs to know: the flags of `rookery
+// server install`. Everything has a default but the admin's email
+// address, which is asked for (or comes from --admin-email).
 type Answers struct {
 	// Address is the server's address clients use; the default is the
 	// address of the interface with the default route.
-	Address    string `json:"address,omitempty"`
-	AdminEmail string `json:"adminEmail,omitempty"`
-	HubPort    int    `json:"hubPort,omitempty"`
+	Address    string
+	AdminEmail string
+	HubPort    int
 	// IdentityPort is Zitadel's HTTPS port.
-	IdentityPort int `json:"identityPort,omitempty"`
+	IdentityPort int
 	// PostgresPort is Postgres's port on loopback.
-	PostgresPort int `json:"postgresPort,omitempty"`
+	PostgresPort int
 	// OIDCIssuer and OIDCClient use an identity provider that exists
 	// already, instead of installing Zitadel.
-	OIDCIssuer   string `json:"oidcIssuer,omitempty"`
-	OIDCClient   string `json:"oidcClient,omitempty"`
-	OIDCAudience string `json:"oidcAudience,omitempty"`
+	OIDCIssuer   string
+	OIDCClient   string
+	OIDCAudience string
 	// Images is a file of `docker save` output to load, for machines
 	// that cannot pull.
-	Images string `json:"images,omitempty"`
+	Images string
 	// Bun is Bun's release archive (bun-linux-ARCH.zip) or a bun binary,
 	// for machines that cannot download it.
-	Bun string `json:"bun,omitempty"`
+	Bun string
 	// Overlay is the mesh's network (default 10.42.0.0/16).
-	Overlay string `json:"overlay,omitempty"`
+	Overlay string
 	// Where the offline CA comes from, the first time: Single keeps its
 	// key on this server (one machine, nothing to lose but this one);
 	// OfflineCAOut writes it to OfflineCAOut.key (and .crt) for the owner
 	// to take away; OfflineCA is its certificate, made elsewhere, with
 	// ControlCert the control host's certificate it signed (an install
 	// from another machine).
-	Single       bool   `json:"single,omitempty"`
-	OfflineCAOut string `json:"offlineCaOut,omitempty"`
-	OfflineCA    string `json:"offlineCa,omitempty"`
-	ControlCert  string `json:"controlCert,omitempty"`
+	Single       bool
+	OfflineCAOut string
+	OfflineCA    string
+	ControlCert  string
 	// NoFirewallConfirm leaves the firewall to revert unless `rookery
 	// server firewall confirm` comes from a new connection.
-	NoFirewallConfirm bool `json:"noFirewallConfirm,omitempty"`
+	NoFirewallConfirm bool
 	// NoInvite makes no invite at the end.
-	NoInvite bool `json:"noInvite,omitempty"`
-}
-
-// ReadAnswers reads an answers file (JSON).
-func ReadAnswers(path string) (*Answers, error) {
-	var a Answers
-	if err := config.Read(path, &a); err != nil {
-		return nil, fmt.Errorf("the answers file: %w", err)
-	}
-	return &a, nil
-}
-
-// Merge fills in a's empty fields from b.
-func (a *Answers) Merge(b *Answers) {
-	if b == nil {
-		return
-	}
-	set := func(dst *string, v string) {
-		if *dst == "" {
-			*dst = v
-		}
-	}
-	seti := func(dst *int, v int) {
-		if *dst == 0 {
-			*dst = v
-		}
-	}
-	set(&a.Address, b.Address)
-	set(&a.AdminEmail, b.AdminEmail)
-	seti(&a.HubPort, b.HubPort)
-	seti(&a.IdentityPort, b.IdentityPort)
-	seti(&a.PostgresPort, b.PostgresPort)
-	set(&a.OIDCIssuer, b.OIDCIssuer)
-	set(&a.OIDCClient, b.OIDCClient)
-	set(&a.OIDCAudience, b.OIDCAudience)
-	set(&a.Images, b.Images)
-	set(&a.Bun, b.Bun)
-	set(&a.Overlay, b.Overlay)
-	set(&a.OfflineCAOut, b.OfflineCAOut)
-	set(&a.OfflineCA, b.OfflineCA)
-	set(&a.ControlCert, b.ControlCert)
-	a.Single = a.Single || b.Single
-	a.NoFirewallConfirm = a.NoFirewallConfirm || b.NoFirewallConfirm
-	a.NoInvite = a.NoInvite || b.NoInvite
+	NoInvite bool
 }
 
 // Zitadel reports whether the install sets Zitadel up.
@@ -156,12 +113,49 @@ func (a *Answers) Defaults() {
 	}
 }
 
+// network is where the services listen and how they are named.
+type network struct {
+	// Address is the control host's overlay address, which clients use.
+	Address string
+	// Listen are the addresses services bind: 127.0.0.1 and Address.
+	Listen []string
+	// HubName and IdentityName name the hub and the identity provider in
+	// URLs and certificates: hub.mesh.internal and id.mesh.internal.
+	HubName, IdentityName string
+	HubPort, IdentityPort int
+	// Public is the server's own address, where the lighthouse is
+	// reached from outside the mesh.
+	Public string
+}
+
 // Network is where the services listen and how they are named: loopback
 // and the overlay address, by the mesh's names.
-func (a *Answers) Network() config.Network {
+func (a *Answers) Network() network {
 	ctl := a.ControlAddress().String()
-	return config.Network{Address: ctl, Listen: []string{"127.0.0.1", ctl}, HubName: nebcfg.HubName, IdentityName: nebcfg.IdentityName,
+	return network{Address: ctl, Listen: []string{"127.0.0.1", ctl}, HubName: nebcfg.HubName, IdentityName: nebcfg.IdentityName,
 		HubPort: a.HubPort, IdentityPort: a.IdentityPort, Public: a.Address}
+}
+
+// HubListen returns host:port for every listen address of the hub.
+func (n network) HubListen() []string {
+	var out []string
+	for _, a := range n.Listen {
+		out = append(out, net.JoinHostPort(a, strconv.Itoa(n.HubPort)))
+	}
+	return out
+}
+
+// HubWeb is the hub's base URL, for /sparrow/connect.
+func (n network) HubWeb() string {
+	return "https://" + net.JoinHostPort(n.HubName, strconv.Itoa(n.HubPort))
+}
+
+// Issuer is the identity provider's issuer URL.
+func (n network) Issuer() string {
+	if n.IdentityPort == 443 {
+		return "https://" + n.IdentityName
+	}
+	return "https://" + net.JoinHostPort(n.IdentityName, strconv.Itoa(n.IdentityPort))
 }
 
 // Issuer is the identity provider's issuer.
@@ -307,7 +301,7 @@ func (i *Installer) ask() error {
 	if i.a.Zitadel() && i.a.AdminEmail == "" {
 		switch {
 		case i.o.Yes || !i.o.Interactive:
-			probs = append(probs, Problem{"the admin's email address is not given", "add --admin-email ADDRESS (or adminEmail in --answers FILE)"})
+			probs = append(probs, Problem{"the admin's email address is not given", "add --admin-email ADDRESS"})
 		default:
 			fmt.Fprint(i.out, "Email address of Rookery's first admin: ")
 			var line string
@@ -339,12 +333,6 @@ func (i *Installer) ask() error {
 	return nil
 }
 
-// AnswersJSON is the answers as an answers file would hold them.
-func (i *Installer) AnswersJSON() string {
-	b, _ := json.MarshalIndent(i.a, "", "  ")
-	return string(b)
-}
-
 func (i *Installer) printPlan(steps []step) {
 	n := i.a.Network()
 	fmt.Fprintf(i.out, "Rookery %s would be installed with:\n\n", i.o.Version)
@@ -362,8 +350,6 @@ func (i *Installer) printPlan(steps []step) {
 	for n, s := range steps {
 		fmt.Fprintf(i.out, "  %2d. %-22s %s\n", n+1, s.name, s.plan)
 	}
-	fmt.Fprintln(i.out, "\nAs an answers file (--answers FILE):")
-	fmt.Fprintln(i.out, i.AnswersJSON())
 }
 
 func (i *Installer) printResult(took time.Duration) {

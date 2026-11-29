@@ -24,6 +24,7 @@ interface Info {
   rootKey: string
   host: string
   root: string
+  plugins: string
 }
 
 const log = (s: string) => console.log(s)
@@ -217,14 +218,14 @@ async function run(browser: Browser, info: Info) {
 
   await step(page, "plugins: sources, install and disable", async () => {
     await place(page, "Plugins")
-    await sees(page, area, "git.example.invalid", "Incus", "active")
+    await sees(page, area, info.plugins, "Incus", "active")
     await page.getByRole("button", { name: "Add a source" }).click()
     const dlg = page.getByRole("dialog")
     await dlg.getByLabel("Where").fill("/srv/rk6-plugins")
     await dlg.getByRole("button", { name: "Add", exact: true }).click()
     await sees(page, area, "/srv/rk6-plugins")
-    // Install caddy from the git source, then turn Incus off.
-    await rowMenu(page, "https://git.example.invalid/rookery-plugins.git", "Install plugins")
+    // Install caddy from its folder source, then turn Incus off.
+    await rowMenu(page, info.plugins, "Install plugins")
     await page.getByRole("dialog").getByRole("button", { name: "Install", exact: true }).click()
     await sees(page, area, "caddy")
     await rowMenu(page, "Incus", "Disable")
@@ -249,7 +250,7 @@ async function run(browser: Browser, info: Info) {
 
   await step(page, "jobs show what the plugins did", async () => {
     await place(page, "Jobs")
-    await sees(page, area, "plugins.source")
+    await sees(page, area, "plugins.read")
   })
 
   await step(page, "audit records the changes", async () => {

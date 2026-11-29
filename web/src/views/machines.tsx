@@ -1,4 +1,4 @@
-// Machines and the provisioners that make them: rookery.resources and rookery.provisioners (phase 5a). A machine
+// Machines and the provisioners that make them: rookery.resources and rookery.provisioners. A machine
 // made with a host joins the mesh by itself, through the engine, and is applied; no SSH is involved.
 
 import { Badge, Button, Callout, Dialog, Empty, Form, State, Table } from "@aiviarium/sparrow-client/ui"

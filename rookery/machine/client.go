@@ -14,8 +14,8 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
-	"github.com/aiviarium/rookery/rookery/internal/sval"
 )
 
 // CallTimeout bounds the calls of a provisioner that answer at once.

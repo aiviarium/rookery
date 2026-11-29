@@ -1,6 +1,8 @@
 //go:build e2e
 
-// Package e2e proves phases 1, 2a, 3 and 4 end to end: from this machine, one
+// Package e2e runs Rookery end to end on real machines, in two tests.
+//
+// TestInstallOverSSH is the whole of it: from this machine, one
 // `rookery server install root@ADDRESS` over SSH installs a fresh Ubuntu
 // 24.04 in an Incus container with the hub, Zitadel and Rookery on the
 // mesh, keeps the offline CA here, and ends with this machine on the mesh
@@ -10,18 +12,22 @@
 // only SSH and Nebula's port answer. Then two more containers become
 // managed hosts (hosts_test.go), one over SSH and one from its own shell,
 // and are used over the hub with SSH stopped. Last, two more join as a
-// node and a workstation and are applied with a roll-out (apply_test.go,
-// phase 4).
+// node and a workstation and are applied with a roll-out (apply_test.go),
+// and the node makes machines that join and are applied
+// (machines_test.go). It runs nightly and on main (make e2e).
 //
-// It needs Incus (run it as a member of incus-admin) with /dev/net/tun,
-// Docker with the images saved (it saves them), Chrome, ssh and Go.
-// Everything it makes is named rk2a-* (the server), rk3-* (the managed
-// hosts) or rk4-* (the applied hosts, and the image they start from,
-// which stays; make apply-image makes it). ROOKERY_E2E_KEEP=1 leaves the
-// containers running.
+// TestMachines is the last part alone, for pull requests (make
+// e2e-machines): the server is in this process (fixture_test.go), and only
+// the node and its machines are real.
 //
-// The container has no internet here (firewalld refuses the bridge, spike
-// 3): it gets a static address, the images come in as a docker save file,
+// They need Incus (run them as a member of incus-admin) with /dev/net/tun,
+// Docker, the machine images (make machine-images) and Go;
+// TestInstallOverSSH also Chrome and ssh, and saves the server's images.
+// Everything they make is named $ROOKERY_E2E_PREFIX-* (default rk-e2e-*).
+// ROOKERY_E2E_KEEP=1 leaves the containers running.
+//
+// The containers have no internet here (firewalld refuses the bridge): each
+// gets a static address, the images come in as a docker save file,
 // and apt reaches the archive through a proxy on the host, carried by an
 // Incus proxy device. The installer itself knows nothing of this.
 package e2e
@@ -51,13 +57,28 @@ import (
 )
 
 const (
-	container = "rk2a-e2e"
-	bridge    = "rk2abr0"
+	// image is Ubuntu 24.04 from images:, copied once and kept.
 	image     = "rkp1-ubuntu-2404"
-	subnet    = "10.77.32"
-	address   = subnet + ".10"
 	adminMail = "admin@rookery.test"
 )
+
+// The names of what the e2e makes, and its bridge's /24:
+// ROOKERY_E2E_PREFIX (at most 12 characters) and ROOKERY_E2E_SUBNET
+// change them, for two checkouts on one machine.
+var (
+	prefix    = envOr("ROOKERY_E2E_PREFIX", "rk-e2e")
+	subnet    = envOr("ROOKERY_E2E_SUBNET", "10.77.32")
+	container = prefix + "-server"
+	bridge    = prefix + "br0"
+	address   = subnet + ".10"
+)
+
+func envOr(name, def string) string {
+	if s := os.Getenv(name); s != "" {
+		return s
+	}
+	return def
+}
 
 var images = []string{"postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.20.1", "ghcr.io/zitadel/zitadel-login:v4.20.1", "caddy:2.11.8-alpine"}
 
@@ -264,7 +285,7 @@ func fresh(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	if _, err := inside(t, 10*time.Second, `echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk2a-proxy`); err != nil {
+	if _, err := inside(t, 10*time.Second, `echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk-proxy`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -274,7 +295,7 @@ func fresh(t *testing.T) {
 func sshInto(t *testing.T) (key, knownHosts string) {
 	d := t.TempDir()
 	key, knownHosts = filepath.Join(d, "id_ed25519"), filepath.Join(d, "known_hosts")
-	must(t, 30*time.Second, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "rk2a-e2e", "-f", key)
+	must(t, 30*time.Second, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "rookery-e2e", "-f", key)
 	if o, err := inside(t, 3*time.Minute, "command -v sshd >/dev/null || (apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server) >/root/ssh-install.log 2>&1 || { tail -20 /root/ssh-install.log; exit 1; }"); err != nil {
 		t.Fatalf("openssh-server: %v\n%s", err, o)
 	}
@@ -402,15 +423,10 @@ func TestInstallOverSSH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stateJSON, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/zitadel-state.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var state struct {
-		AdminLoginName string `json:"adminLoginName"`
-	}
-	if err := json.Unmarshal([]byte(stateJSON), &state); err != nil {
-		t.Fatal(err)
+	// The install names the admin's login.
+	admin := regexp.MustCompile(`admin\s+(\S+); the password is in`).FindStringSubmatch(stderr.String())
+	if admin == nil {
+		t.Fatalf("the install named no admin:\n%s", stderr.String())
 	}
 	pw, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/zitadel-admin-password")
 	if err != nil {
@@ -426,7 +442,7 @@ func TestInstallOverSSH(t *testing.T) {
 			}
 			close(redirected)
 		}()
-		if err := signIn(ctx, url, spki(t, leaf), state.AdminLoginName, pw, redirected); err != nil {
+		if err := signIn(ctx, url, spki(t, leaf), admin[1], pw, redirected); err != nil {
 			t.Fatalf("%v\n%s", err, stderr.String())
 		}
 		select {
@@ -542,7 +558,7 @@ func TestInstallOverSSH(t *testing.T) {
 			close(finished)
 		}()
 		userCode := regexp.MustCompile(`user_code=(\S+)`).FindStringSubmatch(url)[1]
-		if err := deviceSignIn(ctx, url, userCode, spki(t, leaf), state.AdminLoginName, pw, finished); err != nil {
+		if err := deviceSignIn(ctx, url, userCode, spki(t, leaf), admin[1], pw, finished); err != nil {
 			t.Fatal(err)
 		}
 		if c := <-code; c != 0 {
@@ -556,7 +572,7 @@ func TestInstallOverSSH(t *testing.T) {
 	applyHosts(t, ready4, bin)
 	appliesTook := time.Since(applyAt)
 	machinesAt := time.Now()
-	provisionMachines(t, images5)
+	provisionMachines(t, images5, true)
 	t.Logf("to the sign-in page: %.1f s; the hosts: %.1f s; the applies: %.1f s; the machines: %.1f s; end to end: %.1f s", installed.Seconds(),
 		hostsTook.Seconds(), appliesTook.Seconds(), time.Since(machinesAt).Seconds(), time.Since(start).Seconds())
 }

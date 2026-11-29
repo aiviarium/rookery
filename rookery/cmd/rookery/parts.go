@@ -13,7 +13,6 @@ import (
 
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/facets"
 	"github.com/aiviarium/rookery/platform/hooks"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/platform/runtime"
@@ -21,18 +20,20 @@ import (
 	"github.com/aiviarium/rookery/platform/store"
 
 	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
+	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
-// serveParts adds the platform's parts of phase 5b to `rookery serve`:
-// data, raw SQL, entities, schedules, webhooks, settings, secrets,
-// connections, blobs and documents behind their facets, their background
-// work on the leader, and the extension host with the plugins. Without
-// bun installed, everything but the plugins and live documents runs.
-func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubserver.Config, o *serve.Options) error {
+// serveParts adds node rookery's facets to `rookery serve`, with the
+// platform's parts: data, raw SQL, entities, schedules, webhooks,
+// settings, secrets, connections, blobs and documents behind their
+// facets, their background work on the leader, and the extension host
+// with the plugins. Without bun installed, everything but the plugins and
+// live documents runs.
+func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.Options) error {
 	log := o.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
@@ -45,7 +46,8 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 	if err != nil {
 		return err
 	}
-	state := c.State()
+	state := config.ServeDir(c.DataDir)
+	modules := hubserver.ModulesDir(config.HubDir(c.DataDir))
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
@@ -55,13 +57,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 		return err
 	}
 	// The facets of node rookery, on the hub link and the local socket.
-	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return facets.Build(parts.Deps(facets.Deps{Platform: d.Platform, Log: d.Log,
-			Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-				c := d.Caller(ctx, call)
-				return api.Actor{Principal: c.Principal, Local: c.Local}
-			}}))
-	}
+	*o = wiring.ServeOptions(*o, parts)
 	o.Leader = append(o.Leader, parts.Leader()...)
 	o.Webhooks, o.StateDir = webhooks{parts.Hooks}, state
 
@@ -71,7 +67,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 	if err != nil {
 		return err
 	}
-	o.Web = &webmod.Publisher{Signer: signer, Dir: hub.Modules()}
+	o.Web = &webmod.Publisher{Signer: signer, Dir: modules}
 
 	bun, err := exthost.FindBun()
 	if err != nil {
@@ -83,8 +79,8 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 		Platform: p,
 		// The same facets on the extension host's pipe, for plugins'
 		// host halves, with the caller their tokens name.
-		PlatformFacets: func(caller exthost.Caller) ([]*node.Facet, error) {
-			return facets.Build(parts.Deps(facets.Deps{Platform: p, Log: log, Caller: caller}))
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
+			return wiring.PlatformFacets(p, parts, log, caller)
 		},
 		ServeFacets: func() ([]*node.Facet, error) {
 			f, err := parts.Documents.TableFacet()
@@ -98,8 +94,8 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, hub *hubs
 		Parts:      parts.Install(),
 		Bun:        bun,
 		StateDir:   state,
-		ModulesDir: hub.Modules(),
-		WebKeys:    hub.OIDC != nil,
+		ModulesDir: modules,
+		WebKeys:    c.Hub.OIDC != nil,
 		// Plugin facets are published at the hub only, whose link names
 		// the caller.
 		Caller: func(_ context.Context, call *session.ServerCall) api.Actor {

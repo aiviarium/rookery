@@ -9,7 +9,7 @@ A Rookery server is one Ubuntu 24.04 machine with systemd. `rookery server insta
 ## Install steps
 
 1. **Preflight.** It checks the system, root, systemd, the TUN device, free disk space, free ports and the address. It lists the problems it finds at once, each with its fix.
-2. **Plan.** It prints what it will install and change. `--plan` stops here, and prints the answers as JSON for `--answers FILE`.
+2. **Plan.** It prints what it will install and change. `--plan` stops here.
 3. **Questions.** It asks only for the first admin's email when `--admin-email` is missing. `--yes` asks nothing.
 4. **Steps.** Each step checks first and changes only what is missing, so a run that stopped halfway is resumed by running it again.
 5. **Result.** The hub's address and pin, the identity provider, where the admin's password is, and an invite for your own machine.
@@ -23,9 +23,8 @@ A Rookery server is one Ubuntu 24.04 machine with systemd. `rookery server insta
 | secrets | Keys and passwords, one file each, readable by root or the `rookery` account only |
 | postgres, databases | `rookery-postgres` on `127.0.0.1:5433`, with the databases `rookery` and `zitadel` |
 | certificates, zitadel, login pages, proxy, zitadel setup | Zitadel at `https://id.mesh.internal`, with Rookery's project, its roles, the apps and the first admin |
-| hub config, server config, systemd units | `/etc/rookery/hub.json`, `/etc/rookery/server.json`, and the units `rookery-hub` and `rookery-serve` |
+| server config, systemd units | `/etc/rookery/server.json`, and the units `rookery-hub` and `rookery-serve` |
 | hub and serve | Waits until `rookery serve` is linked to the hub |
-| client config | `/etc/rookery/client.json`, for `rookery` on the server itself |
 | firewall | nftables: from outside, only SSH on port 22 and Nebula on UDP 4242 |
 | invite | A one-time mesh invite for your own machine, valid for a day |
 
@@ -47,7 +46,7 @@ A Rookery server is one Ubuntu 24.04 machine with systemd. `rookery server insta
 | `--bun FILE` | download | Install Bun from a file instead of its GitHub release |
 | `--no-invite` | | Don't make an invite at the end |
 | `--no-firewall-confirm` | | Leave the firewall to revert unless you confirm it, below |
-| `--plan`, `--yes`, `--answers FILE` | | Print the plan only; take every default; read every answer from a file |
+| `--plan`, `--yes` | | Print the plan only; take every default |
 
 Over SSH, these apply as well: `--binary FILE` gives the Linux program for the server, which you need when your own machine is not Linux on the same architecture. `--ssh-key`, `--ssh-option`, `--device`, `--no-browser` and `--no-login` change how it logs in and signs you in.
 
@@ -87,7 +86,7 @@ sudo rookery server doctor
 | Unit | Runs |
 | --- | --- |
 | `rookery-mesh.service` | `rookery mesh daemon`, which is Nebula with its TUN device and the lighthouse |
-| `rookery-hub.service` | `rookery hub --config /etc/rookery/hub.json`, as `rookery` |
+| `rookery-hub.service` | `rookery hub --config /etc/rookery/server.json`, as `rookery` |
 | `rookery-serve.service` | `rookery serve --config /etc/rookery/server.json`, as `rookery`, with the extension host as its child |
 | `rookery-firewall.service` | Loads the firewall at boot |
 

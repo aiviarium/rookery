@@ -1,6 +1,6 @@
 // Package serve is `rookery serve`: node rookery of the hub. It waits for
 // the leader lock, then holds the hub link through hubctl and publishes
-// every registered facet there. It also serves the local socket, for
+// node rookery's facets there. It also serves the local socket, for
 // break-glass and local administration, to root and the rookery account
 // only, whether or not it leads.
 package serve
@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -18,13 +19,18 @@ import (
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
-	_ "github.com/aiviarium/rookery/rookery/facet/all" // every facet of node rookery
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/meshfacet"
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
+	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/resources"
 )
 
 // Options configure a Server.
@@ -45,16 +51,17 @@ type Options struct {
 	Mesh *MeshOptions
 	// Version is reported by the local status.
 	Version string
+	// Modules are Rookery's own facets of node rookery, usually Modules().
+	Modules []facet.Module
 	// PlatformFacets builds the platform's facets (rookery.jobs and the
-	// rest), which rookery/cmd wires in; nil publishes none. Like a
-	// registered facet, it is built once per published node.
+	// rest), which rookery/cmd wires in; nil publishes none.
 	PlatformFacets FacetsFunc
-	// HostStatusEvery is how often the host status job runs (default
-	// DefaultHostStatusEvery).
+	// HostStatusEvery is how often the leader records when hosts were
+	// last connected (default DefaultHostStatusEvery).
 	HostStatusEvery time.Duration
 	// Leader runs while this server leads, beside the hub link and the
 	// jobs: the platform parts' background work and the extension host
-	// with the plugins (phase 5b). Their errors are logged.
+	// with the plugins. Their errors are logged.
 	Leader []func(ctx context.Context) error
 	// Plugins are the plugins profiles can use (facet.Deps.Plugins); nil:
 	// the built-in ones.
@@ -75,9 +82,8 @@ type FacetsFunc func(d facet.Deps) ([]*node.Facet, error)
 
 // Server is a running `rookery serve`.
 type Server struct {
-	o        Options
-	log      *slog.Logger
-	instance string // names this server as a lease holder
+	o   Options
+	log *slog.Logger
 
 	mu     sync.Mutex
 	mesh   *authority.Authority
@@ -93,23 +99,34 @@ func New(o Options) *Server {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	s := &Server{o: o, log: log, ready: make(chan struct{}), instance: newInstance()}
-	o.Platform.Jobs().Handle(HostStatusKind, api.JobHandlerFunc(s.hostStatus), api.HandlerOptions{MaxAttempts: 3})
-	return s
+	return &Server{o: o, log: log, ready: make(chan struct{})}
 }
 
-// facets builds every facet of node rookery: the registered ones and the
+// Modules are Rookery's own facets of node rookery.
+func Modules() []facet.Module {
+	return []facet.Module{console.Module, hosts.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module,
+		provisioners.Module, resources.Module}
+}
+
+// facets builds every facet of node rookery: the modules' and the
 // platform's.
 func (s *Server) facets(d facet.Deps) ([]*node.Facet, error) {
-	fs, err := facet.Build(d)
-	if err != nil || s.o.PlatformFacets == nil {
-		return fs, err
+	var out []*node.Facet
+	for _, m := range s.o.Modules {
+		f, err := m.Build(d)
+		if err != nil {
+			return nil, fmt.Errorf("facet %s: %w", m.Name, err)
+		}
+		out = append(out, f)
+	}
+	if s.o.PlatformFacets == nil {
+		return out, nil
 	}
 	more, err := s.o.PlatformFacets(d)
 	if err != nil {
 		return nil, fmt.Errorf("the platform's facets: %w", err)
 	}
-	return append(fs, more...), nil
+	return append(out, more...), nil
 }
 
 // Node implements facet.NodeStates through the current controller.
@@ -133,20 +150,20 @@ func (s *Server) Controller() *hubctl.Controller { return s.controller() }
 func (s *Server) Ready() <-chan struct{} { return s.ready }
 
 // Caller says who a call on node rookery acts for, as the facets see it.
-func (s *Server) Caller(ctx context.Context, call *session.ServerCall) facet.Caller {
+func (s *Server) Caller(ctx context.Context, call *session.ServerCall) api.Actor {
 	return s.caller(ctx, call)
 }
 
 // caller says who a call acts for: the principal the hub named on node
 // rookery's hub session, and the local peer on any other session, which
 // is a local socket session (the only other kind there is).
-func (s *Server) caller(_ context.Context, call *session.ServerCall) facet.Caller {
+func (s *Server) caller(_ context.Context, call *session.ServerCall) api.Actor {
 	if c := s.controller(); c != nil && call.Session() == c.Session() {
 		p, _ := call.Principal()
 		g, _ := call.Groups()
-		return facet.Caller{Principal: p, Groups: g}
+		return api.Actor{Principal: p, Groups: g}
 	}
-	return facet.Caller{Principal: "local", Local: true}
+	return api.Actor{Principal: "local", Local: true}
 }
 
 // Deps are what this server's facets and their jobs use.
@@ -171,15 +188,20 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("the mesh: %w", err)
 	}
 	deps := s.Deps()
-	for _, j := range facet.Jobs(deps) {
-		s.o.Platform.Jobs().Handle(j.Kind, j.Handler, j.Options)
+	for _, m := range s.o.Modules {
+		if m.Jobs == nil {
+			continue
+		}
+		for _, j := range m.Jobs(deps) {
+			s.o.Platform.Jobs().Handle(j.Kind, j.Handler, j.Options)
+		}
 	}
 	facets, err := s.facets(deps)
 	if err != nil {
 		return err
 	}
 	if s.o.SocketPath != "" {
-		local, err := s.facets(deps)
+		lf, err := s.localFacet()
 		if err != nil {
 			return err
 		}
@@ -188,7 +210,7 @@ func (s *Server) Run(ctx context.Context) error {
 			return fmt.Errorf("the local socket %s: %w", s.o.SocketPath, err)
 		}
 		defer ln.Close()
-		go s.serveLocal(ctx, ln, local)
+		go s.serveLocal(ctx, ln, append(slices.Clip(facets), lf))
 	}
 	for ctx.Err() == nil {
 		s.log.Info("waiting for the leader lock")
@@ -240,7 +262,7 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	}()
 	go func() {
 		defer work.Done()
-		s.scheduleHostStatus(lctx)
+		s.recordHostStatus(lctx, ctrl)
 	}()
 	for _, run := range s.o.Leader {
 		work.Add(1)
@@ -316,7 +338,7 @@ func (s *Server) allowed(uid uint32) bool {
 
 func (s *Server) serveLocal(ctx context.Context, ln *pipe.Listener, facets []*node.Facet) {
 	n := node.New(node.Options{ID: hubctl.RookeryNode, SchemaName: "rookery-local", Logger: s.log})
-	for _, f := range append(facets, s.localFacet()) {
+	for _, f := range facets {
 		if _, err := n.Add(ctx, f); err != nil {
 			s.log.Error("the local socket cannot publish a facet", "facet", f.Def.Name, "err", err)
 			return

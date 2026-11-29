@@ -12,9 +12,9 @@ TEST_TIMEOUT ?= 60s
 E2E_TIMEOUT  ?= 5m
 # The apply contract installs a desktop for real.
 CONTRACT_TIMEOUT ?= 15m
-# The machine images (plan section 8): the Docker image $(MACHINE_IMAGE),
-# the Incus container image $(MACHINE_IMAGE) and the Incus VM image
-# $(MACHINE_IMAGE)-vm. Incus from a shell older than the incus-admin group:
+# The machine images: the Docker and Incus container
+# images $(MACHINE_IMAGE), their apply variant $(MACHINE_IMAGE)-apply (the
+# e2e's hosts) and the Incus VM image $(MACHINE_IMAGE)-vm. Incus from a shell older than the incus-admin group:
 # INCUS="sg incus-admin -c".
 MACHINE_IMAGE ?= rookery-machine
 
@@ -27,9 +27,9 @@ PG_URL   ?= postgres://rookery:rookery-test@127.0.0.1:$(PG_PORT)/postgres?sslmod
 DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
-.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-image apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-dev \
-	media-iso boot-test cross dist sh-check vale
+.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-dev \
+	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -37,16 +37,16 @@ help:
 	@echo "platform-test  the platform's tests on Postgres (make pg-up first)"
 	@echo "integration    the whole binary with the platform on Postgres"
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
-	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container: on the mesh and signed in"
+	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container, then hosts, applies and machines"
+	@echo "e2e-machines   a node in an Incus container makes machines, from a server in the test's process"
 	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT))"
 	@echo "bun-check      biome, tsc and bun test for sdk/ and host/"
 	@echo "host-bundle    build the extension host into platform/exthost/bundle"
 	@echo "bun-deps       bun install, for the tests that run plugins from the checkout"
 	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
 	@echo "builtin-plugins copy plugins/rookery into rookery/provision/builtin (gen-check checks it)"
-	@echo "apply-image    the Incus image phase 4's e2e hosts start from (made once)"
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
-	@echo "machine-images the machine images for Docker and Incus, rebuilt when the recipe changes or weekly"
+	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
 	@echo "web-check      biome, tsc and bun test for web/, the console's module"
 	@echo "web-bundle     build the console's module into rookery/console/bundle"
@@ -58,6 +58,8 @@ help:
 	@echo "dist           the release's files in $(DIST): rookery for each system and SHA256SUMS"
 	@echo "sh-check       the shell syntax of install.sh and the recipes"
 	@echo "vale           Vale on the docs and the plugins' guides"
+	@echo "cli-reference  write the docs' command reference from rookery help --markdown"
+	@echo "cli-reference-check  the command reference matches the program"
 
 go-check: build vet fmt-check lint test gen-check
 
@@ -100,24 +102,23 @@ integration:
 go-test:
 	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -timeout $(TEST_TIMEOUT) $(DOMAIN) $(PLATFORM)
 
-# Its own module (chromedp needs Go 1.25), outside the workspace. Needs
-# Incus (a member of incus-admin), Docker and Chrome.
-# e2e-mesh is e2e: the one end-to-end test is the install over SSH onto
-# the mesh (phase 2a), which covers phase 1's too.
-e2e-mesh: e2e
+# rookery/e2e is its own module (chromedp), outside the workspace. It needs
+# Incus (a member of incus-admin) and Docker; e2e also Chrome. e2e is the
+# whole of it, from the install over SSH; e2e-machines only the machines,
+# from a server in the test's process (pull requests run it).
+E2E = cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) GOWORK=off $(GO) test -tags e2e -count=1 -v
 
-e2e: apply-image machine-images
-	cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v -run TestInstallOverSSH ./
+e2e: machine-images
+	$(E2E) -timeout $(E2E_TIMEOUT) -run TestInstallOverSSH ./
 
-# The image phase 4's hosts start from (rk4-ubuntu-2404-apply), made once.
-apply-image:
-	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout 15m -count=1 -v -run TestApplyImage ./
+e2e-machines: machine-images
+	$(E2E) -timeout $(E2E_TIMEOUT) -run TestMachines ./
 
-apply-contract: apply-image
-	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(CONTRACT_TIMEOUT) -count=1 -v -run TestApplyContract ./
+apply-contract: machine-images
+	$(E2E) -timeout $(CONTRACT_TIMEOUT) -run TestApplyContract ./
 
-# One recipe, rookery/machine/image; the script does nothing while the
-# images are current. The VM image is Ubuntu's cloud image, copied once.
+# One recipe, rookery/machine/image, in two variants; the script does
+# nothing while the images are current. The VM image is Ubuntu's cloud image, copied once.
 machine-images:
 	NAME=$(MACHINE_IMAGE) rookery/machine/image/build.sh
 	@if [ -n "$$INCUS" ]; then I="$$INCUS"; else I="sh -c"; fi; \
@@ -194,7 +195,7 @@ web-e2e: web-bundle
 web-dev: web-bundle
 	$(GO) run ./rookery/cmd/webdev
 
-# The installer media (phase 8). The boot test builds the USB image and the
+# The installer media. The boot test builds the USB image and the
 # ISO from Ubuntu's ISO, boots each in QEMU on a blank disk, and waits until
 # the installed machine shows online in `rookery host list` of a server in
 # the test's process. It needs KVM, qemu-system-x86_64, qemu-img, xorriso
@@ -236,3 +237,13 @@ sh-check:
 
 vale:
 	vale --output=line --minAlertLevel=warning docs/AGENTS.md docs/content/docs plugins/rookery/*/rookery/guide.md
+
+# The docs' command reference is the program's own: rookery help --markdown.
+CLI_REFERENCE = docs/content/docs/(guide)/reference/cli.mdx
+
+cli-reference:
+	$(GO) run ./rookery/cmd/rookery help --markdown > '$(CLI_REFERENCE)'
+
+cli-reference-check:
+	@$(GO) run ./rookery/cmd/rookery help --markdown | diff -u '$(CLI_REFERENCE)' - || { \
+	  echo "$(CLI_REFERENCE) is out of date; run make cli-reference"; exit 1; }

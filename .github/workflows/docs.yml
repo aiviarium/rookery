@@ -1,14 +1,30 @@
 name: Docs
+# The docs site: Vale, the command reference against the program, the
+# site's checks and its build, deployed to Pages from main. It runs when
+# the docs, the plugins' guides, Vale's rules or the CLI change.
 on:
   push:
     branches: [main]
+    paths: &paths
+      - 'docs/**'
+      - 'plugins/rookery/*/rookery/guide.md'
+      - '.vale.ini'
+      - '.vale/**'
+      - 'rookery/cli/**'
+      - 'Makefile'
+      - '.github/workflows/docs.yml'
+      - '.github/actions/go/**'
   pull_request:
+    paths: *paths
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: docs-${{ github.ref }}
   cancel-in-progress: true
+env:
+  # As in ci.yml: go.work takes Sparrow from ../sparrow/go.
+  SPARROW_REF: rookery-prereqs
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,6 +53,13 @@ jobs:
           curl -fsSL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
             | tar -xz -C "$RUNNER_TEMP" vale
           PATH="$RUNNER_TEMP:$PATH" make vale
+      # The command reference is `rookery help --markdown`.
+      - uses: ./.github/actions/go
+        with:
+          sparrow-ref: ${{ env.SPARROW_REF }}
+          cache: docs
+          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
+      - run: make cli-reference-check
       # The checks of the docs base.
       - name: Install and check
         working-directory: docs

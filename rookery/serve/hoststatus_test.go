@@ -12,12 +12,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/serve"
 )
 
-// The leader runs hosts.status as a platform job, under its lease, and a
-// host whose node is connected gets a last-seen time in the store.
-func TestHostStatusJob(t *testing.T) {
+// The leader records the hosts' last-seen times: a host whose node is
+// connected gets one in the store, a host never connected none.
+func TestHostStatus(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
 	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNode})
@@ -54,20 +53,5 @@ func TestHostStatusJob(t *testing.T) {
 	})
 	if got, _ := p.Hosts().Get(e.Ctx, idle.ID); got.LastSeenAt != nil {
 		t.Fatalf("a host never connected was seen at %v", got.LastSeenAt)
-	}
-	page, err := p.Jobs().List(e.Ctx, api.JobQuery{Kinds: []string{serve.HostStatusKind}, States: []api.JobState{api.JobSucceeded}})
-	if err != nil || len(page.Jobs) == 0 {
-		t.Fatalf("no host status job succeeded: %v", err)
-	}
-	j := page.Jobs[0]
-	if j.CreatedBy != api.System.Principal || j.Result == nil {
-		t.Fatalf("the job: %+v", j)
-	}
-	// One job per interval, however often it is enqueued.
-	if len(page.Jobs) > 1 && page.Jobs[0].CreatedAt.Sub(page.Jobs[1].CreatedAt) < 50*time.Millisecond {
-		t.Fatalf("two jobs in one interval: %v and %v", page.Jobs[0].CreatedAt, page.Jobs[1].CreatedAt)
-	}
-	if l, err := p.Leases().Inspect(e.Ctx, serve.HostStatusKind); err != nil || l != nil && l.ExpiresAt.Before(time.Now()) {
-		t.Fatalf("the lease: %+v %v", l, err)
 	}
 }

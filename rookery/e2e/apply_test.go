@@ -11,19 +11,19 @@ import (
 	"time"
 )
 
-// Phase 4: two fresh containers from the apply image join as a node and a
+// Two fresh containers from the apply image join as a node and a
 // workstation, get their profiles, and one roll-out applies both, with
 // ansible-playbook on each host from the bundle rookery serve streams.
 // The results are read over the hub: the hosts' status, Rookery's record
 // of the applies and the provisioner types the node offers.
 
-var applyBoxes = []hostBox{{"rk4-node", subnet + ".31"}, {"rk4-desk", subnet + ".32"}}
+var applyBoxes = []hostBox{{prefix + "-node", subnet + ".31"}, {prefix + "-desk", subnet + ".32"}}
 
 // prepareApplyHosts starts the containers in the background.
 func prepareApplyHosts(t *testing.T) <-chan error {
 	done := make(chan error, 1)
 	if !hasApplyImage(t) {
-		done <- fmt.Errorf("the Incus image %s is missing: run `make apply-image` first", applyImage)
+		done <- fmt.Errorf("the Incus image %s is missing: run `make machine-images` first", applyImage())
 		return done
 	}
 	port := aptProxy(t)
@@ -38,7 +38,7 @@ func prepareApplyHosts(t *testing.T) <-chan error {
 		done <- func() error {
 			for _, h := range applyBoxes {
 				_, _ = run(t, time.Minute, nil, "incus", "delete", "--force", h.name)
-				if err := bootBox(t, h.name, h.addr, port, true); err != nil {
+				if err := bootBox(t, h.name, h.addr, port); err != nil {
 					return err
 				}
 			}

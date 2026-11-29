@@ -15,6 +15,7 @@ import (
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
@@ -23,15 +24,15 @@ import (
 	"github.com/aiviarium/sparrow/go/websign"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/facets"
 	"github.com/aiviarium/rookery/platform/pgtest"
 	"github.com/aiviarium/rookery/platform/plugins"
 	prt "github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
 	pstore "github.com/aiviarium/rookery/platform/store"
-	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -57,7 +58,7 @@ type pluginEnv struct {
 }
 
 // startPlugins starts the environment: on the fake platform, or with
-// pg on Postgres with every part of phase 5b, as rookery serve wires them.
+// pg on Postgres with every platform part, as rookery serve wires them.
 func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	t.Helper()
 	bun, err := exthost.FindBun()
@@ -94,7 +95,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := func(d facets.Deps) facets.Deps { return d }
+	var ps *prt.Parts
 	var parts []plugins.Part
 	if pg {
 		st, err := pstore.Open(ctx, pstore.Options{URL: pgtest.URL(t), Key: key, Logger: log})
@@ -102,12 +103,12 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 			t.Fatal(err)
 		}
 		t.Cleanup(st.Close)
-		ps, err := prt.OpenParts(ctx, prt.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st,
+		ps, err = prt.OpenParts(ctx, prt.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st,
 			DataDir: t.TempDir(), Log: log})
 		if err != nil {
 			t.Fatal(err)
 		}
-		e.p, deps, parts = st, ps.Deps, ps.Install()
+		e.p, parts = st, ps.Install()
 	} else {
 		e.p = platformfake.New().Open()
 	}
@@ -117,8 +118,8 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	}
 	e.rt, err = prt.New(ctx, prt.Options{
 		Platform: e.p,
-		PlatformFacets: func(caller exthost.Caller) ([]*node.Facet, error) {
-			return facets.Build(deps(facets.Deps{Platform: e.p, Log: log, Caller: caller}))
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
+			return wiring.PlatformFacets(e.p, ps, log, caller)
 		},
 		Parts:       parts,
 		SealKey:     key,
@@ -127,11 +128,8 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		ModulesDir:  e.modules,
 		WebKeys:     true,
 		Builtin:     []string{filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture")},
-		Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-			c := e.srv.Caller(ctx, call)
-			return api.Actor{Principal: c.Principal, Local: c.Local}
-		},
-		Log: log,
+		Caller:      func(ctx context.Context, call *session.ServerCall) api.Actor { return e.srv.Caller(ctx, call) },
+		Log:         log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -142,18 +140,11 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		BootstrapCredential: testenv.BootstrapCredential,
 		Hub: hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second,
 			Timeout: 3 * time.Second, Dynamic: e.rt},
-		PlatformFacets: func(d facet.Deps) ([]*node.Facet, error) {
-			return facets.Build(deps(facets.Deps{Platform: d.Platform, Log: d.Log,
-				Caller: func(ctx context.Context, call *session.ServerCall) api.Actor {
-					c := d.Caller(ctx, call)
-					return api.Actor{Principal: c.Principal, Local: c.Local}
-				}}))
-		},
 		Leader:  []func(context.Context) error{e.rt.Run},
 		Version: "test",
 		Log:     log,
 	}
-	e.srv = serve.New(o)
+	e.srv = serve.New(wiring.ServeOptions(o, ps))
 	sctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -204,8 +195,9 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// open starts a call by facet and method name with a Value input.
-func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, *exthost.Codec, error) {
+// open starts a call by facet and method name: in holds the input
+// struct's fields, a field of type Value as an api value.
+func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, func(any) (api.Value, error), error) {
 	f := s.PeerFacet(facet)
 	if f == nil {
 		return nil, nil, session.Errorf(status.Unimplemented, "no facet %s", facet)
@@ -214,13 +206,21 @@ func open(ctx context.Context, s *session.Session, facet, method string, in map[
 	if err != nil {
 		return nil, nil, err
 	}
-	c := exthost.NewCodec(f)
-	cc, err := s.Call(ctx, f.ID, m.ID, c.Out(in), &session.CallOptions{})
-	return cc, c, err
+	t := sval.New(f)
+	input, err := typedIn(t, m.Input, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := m.Output
+	if out.Kind == schema.RefStream {
+		out = *out.Elem
+	}
+	cc, err := s.Call(ctx, f.ID, m.ID, input, &session.CallOptions{})
+	return cc, func(v any) (api.Value, error) { return typedOut(t, out, v) }, err
 }
 
 func unary(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (api.Value, error) {
-	cc, c, err := open(ctx, s, facet, method, in)
+	cc, decode, err := open(ctx, s, facet, method, in)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +228,51 @@ func unary(ctx context.Context, s *session.Session, facet, method string, in map
 	if err != nil {
 		return nil, err
 	}
-	return c.In(out)
+	return decode(out)
+}
+
+func isValue(r schema.TypeRef) bool { return r.Kind == schema.RefNamed && r.ID == 79 }
+
+func typedIn(t *sval.Types, r schema.TypeRef, in map[string]any) (any, error) {
+	td := t.Facet().Type(r.ID)
+	if r.Kind != schema.RefNamed || td == nil {
+		return nil, nil
+	}
+	fields := map[string]any{}
+	for k, v := range in {
+		for _, fd := range td.Fields {
+			if fd.Name == k && isValue(fd.Type) {
+				v = sval.ValueOut(t, v)
+			}
+		}
+		fields[k] = v
+	}
+	return t.Struct(td.Name, fields)
+}
+
+// typedOut is a struct's fields as api.Values, a Value as an api value,
+// and anything else as it decoded.
+func typedOut(t *sval.Types, r schema.TypeRef, v any) (api.Value, error) {
+	if isValue(r) {
+		return sval.ValueIn(t, v)
+	}
+	td := t.Facet().Type(r.ID)
+	if r.Kind != schema.RefNamed || td == nil || td.Kind != schema.KindStruct {
+		return v, nil
+	}
+	m, err := t.Fields(td.Name, v)
+	if err != nil {
+		return nil, err
+	}
+	out := api.Values{}
+	for _, fd := range td.Fields {
+		if x, ok := m[fd.Name]; ok {
+			if out[fd.Name], err = typedOut(t, fd.Type, x); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // The fixture plugin, both halves, in one process: its host half runs in
@@ -265,8 +309,8 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 		t.Fatalf("the stored value: %v, %v", entry, err)
 	}
 
-	// A stream of a provided service.
-	cc, ty, err := open(ctx, ada, "rookery.p.fixture.ticker", "count", map[string]any{"to": 3})
+	// A stream of a facet of its own name.
+	cc, decode, err := open(ctx, ada, "rookery.p.fixture.ticker", "count", map[string]any{"to": int64(3)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +323,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		v, _ := ty.In(item)
+		v, _ := decode(item)
 		got = append(got, v)
 	}
 	if len(got) != 3 || got[0] != int64(1) || got[2] != int64(3) {

@@ -30,7 +30,7 @@ func TestPublishSignsWithTheRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	m := console.Module()
+	m := console.WebModule()
 	raw, err := (&webmod.Publisher{Signer: s, Dir: dir}).Publish(m)
 	if err != nil {
 		t.Fatal(err)

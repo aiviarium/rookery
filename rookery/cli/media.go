@@ -12,7 +12,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/media"
 )
 
-// The installer media (phase 8): building the image, flashing it, and the
+// The installer media: building the image, flashing it, and the
 // commands the installer and the installed system run from it.
 
 func runMediaBuild(ctx context.Context, e *Env, args []string) error {

@@ -1,7 +1,7 @@
 // Package testenv runs a hub, `rookery serve` on a fake platform, and
 // clients in one process, linked by Sparrow's in-memory binding: no
 // network, no containers, no Postgres. Most of Rookery's behaviour is
-// tested on it (plan section 4).
+// tested on it.
 package testenv
 
 import (
@@ -90,7 +90,7 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 			{Token: NobodyToken, Principal: "user:nobody"},
 		},
 		// A client with no credential is user:anonymous, as the real hub
-		// makes it with hub.json's anonymous.
+		// makes it with server.json's hub.anonymous.
 		Authenticate: func(ctx context.Context, h *wire.Hello) (hub.Actor, error) {
 			if h.Auth == nil {
 				return hub.Actor{Principal: "user:anonymous"}, nil
@@ -119,6 +119,7 @@ func (e *Env) Dial(ctx context.Context) (transport.Conn, error) {
 func (e *Env) ServeOptions() serve.Options {
 	return serve.Options{
 		Platform:            e.Backend.Open(),
+		Modules:             serve.Modules(),
 		Dial:                e.Dial,
 		BootstrapCredential: BootstrapCredential,
 		Hub: hubctl.Options{

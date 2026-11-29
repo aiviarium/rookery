@@ -1,442 +1,280 @@
-// The collection API shared by host and client halves. Rows are typed from the manifest by
-// rookery-env.d.ts (`RookeryEnv.collections`).
-import { RookeryError } from "./errors"
-import type {
-  Backlink,
-  BacklinkList,
-  DataAggregateResult,
-  DataBatchResult,
-  DataCount,
-  DataImportResult,
-  DataPage,
-  DataRow,
-  DataTailResult,
-  GroupBucket,
-  HistoryEntry,
-  HistoryList,
-  ImportFailure,
-  Reference,
-  ReferenceList,
-  BatchOp as WireBatchOp,
-} from "./generated"
-import type { Collections } from "./types"
+// A plugin's collections over rookery.data, with plain values: a row is its system fields and its
+// values as one object, and a filter is an object of fields and operators (FILTER.md).
+//
+//   const row = await rk.data.notes.insert({ text: "hi" })
+//   const page = await ctx.data.notes.find({ where: { text: { ne: "" } }, orderBy: ["-createdAt"] })
+import type { Api, CallOptions } from "./api"
+import type { data } from "./generated"
+import { fromValueMap, toValue, toValueMap } from "./value"
 
-/** A ProseMirror document, as `richtext` fields store it. */
-export interface RichText {
-  type: "doc"
-  content?: RichTextNode[]
-}
-
-export interface RichTextNode {
-  type: string
-  text?: string
-  attrs?: Record<string, unknown>
-  content?: RichTextNode[]
-  marks?: Array<{ type: string; attrs?: Record<string, unknown> }>
-}
-
-/** The fields every row has. */
+/** The fields every row has, beside its own. */
 export interface SystemFields {
   id: string
-  createdAt: string
-  updatedAt: string
-  createdBy: string | null
-  updatedBy: string | null
   rev: number
-  _distance?: number
+  space?: string
+  user?: string
+  seq?: number
+  createdAt: Date
+  createdBy: string
+  updatedAt?: Date
+  updatedBy?: string
+  deletedAt?: Date
 }
 
 export type Row = SystemFields & Record<string, unknown>
 
-export type Where<T = Row> = {
-  [K in keyof T]?: T[K] | Condition<T[K]>
-} & { and?: Where<T>[]; or?: Where<T>[]; not?: Where<T> }
-
-export interface Condition<V> {
-  eq?: V | null
-  ne?: V | null
-  in?: Array<V | null>
-  nin?: Array<V | null>
-  lt?: V
-  lte?: V
-  gt?: V
-  gte?: V
-  contains?: string | string[]
+/** Operators on a field's value; several are combined with AND. */
+export interface Condition {
+  eq?: unknown
+  ne?: unknown
+  in?: unknown[]
+  nin?: unknown[]
+  lt?: unknown
+  lte?: unknown
+  gt?: unknown
+  gte?: unknown
+  contains?: unknown[]
 }
 
-export type OrderKey<T> = (keyof T & string) | [keyof T & string, "asc" | "desc"]
+/**
+ * A filter: each field equals a value, or meets a Condition; and, or and not combine filters. A
+ * field that is a plain object is a Condition.
+ */
+export type Where = { and?: Where[]; or?: Where[]; not?: Where } & {
+  [field: string]: unknown
+}
 
-export interface Query<T = Row> {
-  where?: Where<T>
-  orderBy?: OrderKey<T>[]
-  limit?: number
-  after?: string
+export interface Query {
+  where?: Where
   search?: string
-  spaces?: string[]
-  trashed?: boolean
-  select?: Array<keyof T & string>
-  nearest?: { field: keyof T & string; to: Float32Array | number[]; maxDistance?: number }
-  include?: Array<keyof T & string>
-}
-
-export interface Page<T> {
-  rows: T[]
-  next: string | null
-  included?: Record<string, Row>
-}
-
-export interface ScanQuery<T = Row> {
-  where?: Where<T>
-  select?: Array<keyof T & string>
+  /** Fields to order by, "-field" for descending. */
+  orderBy?: string[]
+  select?: string[]
+  include?: string[]
   spaces?: string[]
   trashed?: boolean
   limit?: number
-  after?: string
+  /** The next of the page before. */
+  after?: Uint8Array
 }
 
-export type Measure<T = Row> =
-  | { count: true }
-  | { countDistinct: keyof T & string }
-  | { sum: keyof T & string }
-  | { avg: keyof T & string }
-  | { min: keyof T & string }
-  | { max: keyof T & string }
-
-export interface AggregateQuery<T = Row> {
-  where?: Where<T>
-  groupBy?: Array<(keyof T & string) | { field: keyof T & string; by: GroupBucket }>
-  measures: Record<string, Measure<T>>
-  orderBy?: Array<string | [string, "asc" | "desc"]>
-  limit?: number
-  spaces?: string[]
+export interface Page {
+  rows: Row[]
+  /** The rows include fields point at, by collection: namespace/name. */
+  included: Array<{ collection: string; row: Row }>
+  /** Where the next page starts, when there is one. */
+  next?: Uint8Array
 }
 
-export interface ImportResult {
-  inserted: number
-  updated: number
-  failed: ImportFailure[]
+export interface Collection {
+  find(query?: Query, opts?: CallOptions): Promise<Page>
+  /** Every row that matches, page after page. */
+  scan(query?: Omit<Query, "after">, opts?: CallOptions): AsyncIterable<Row>
+  count(query?: Pick<Query, "where" | "search" | "spaces" | "trashed">, opts?: CallOptions): Promise<number>
+  get(id: string, opts?: { trashed?: boolean } & CallOptions): Promise<Row | null>
+  insert(
+    values: Record<string, unknown>,
+    opts?: { space?: string; idempotencyKey?: string } & CallOptions,
+  ): Promise<Row>
+  update(
+    id: string,
+    patch: Record<string, unknown>,
+    opts?: { ifRev?: number; idempotencyKey?: string } & CallOptions,
+  ): Promise<Row>
+  upsert(values: Record<string, unknown>, on: string[], opts?: { space?: string } & CallOptions): Promise<Row>
+  /** To the trash when the collection has one; for good with purge. */
+  delete(id: string, opts?: { ifRev?: number; purge?: boolean } & CallOptions): Promise<Row>
+  restore(id: string, opts?: CallOptions): Promise<Row>
 }
 
-export interface ImportOptions {
-  mode?: "insert" | "upsert"
-  on?: string[]
+/** Collections by name, in a namespace: rk.data.notes, or rk.data.collection("notes"). */
+export type Data = { collection(name: string, namespace?: string): Collection } & {
+  readonly [name: string]: Collection
 }
 
-export interface TailOptions<T = Row> {
-  where?: Where<T>
-  limit?: number
-  select?: Array<keyof T & string>
-  spaces?: string[]
+/** A row as plain values. */
+export function rowOf(r: data.Row): Row {
+  const out: Record<string, unknown> = { ...fromValueMap(r.values) }
+  for (const k of [
+    "id",
+    "rev",
+    "space",
+    "user",
+    "seq",
+    "createdAt",
+    "createdBy",
+    "updatedAt",
+    "updatedBy",
+    "deletedAt",
+  ] as const)
+    if (r[k] !== undefined) out[k] = r[k]
+  return out as Row
 }
 
-export const IMPORT_CHUNK = 500
-
-export type Insert<T> = Partial<Omit<T, keyof SystemFields | "spaceId" | "userId" | "deletedAt" | "seq">>
-export type Patch<T> = Insert<T>
-
-export type FieldOps = Record<string, { inc: number } | { add: string[] } | { remove: string[] }>
-
-export interface BatchOptions {
-  if?: { lease: { key: string; token: number } }
-}
-
-export type BatchOp =
-  | { op: "insert"; collection?: string; values: Record<string, unknown> }
-  | {
-      op: "update"
-      collection?: string
-      id: string
-      patch: Record<string, unknown>
-      rev?: number
-      ops?: FieldOps
-    }
-  | { op: "upsert"; collection?: string; values: Record<string, unknown>; on: string[] }
-  | { op: "publish"; topic: string; payload: unknown }
-  | { op: "enqueue"; job: string; params: Record<string, unknown> }
-  | { op: "delete"; collection?: string; id: string }
-  | { op: "restore"; collection?: string; id: string }
-
-export interface Collection<T = Row> {
-  find(query?: Query<T>): Promise<Page<T>>
-  scan(query?: ScanQuery<T>): AsyncGenerator<T, void, undefined>
-  scanPages(query?: ScanQuery<T>): AsyncGenerator<Page<T>, void, undefined>
-  aggregate(query: AggregateQuery<T>): Promise<Array<Record<string, unknown>>>
-  import(rows: Iterable<Insert<T>> | AsyncIterable<Insert<T>>, opts?: ImportOptions): Promise<ImportResult>
-  get(id: string, opts?: { trashed?: boolean }): Promise<T | null>
-  count(query?: Pick<Query<T>, "where" | "search" | "spaces" | "trashed">): Promise<number>
-  search(text: string, opts?: { where?: Where<T>; limit?: number }): Promise<Page<T>>
-  insert(values: Insert<T>): Promise<T>
-  update(id: string, patch: Patch<T>, opts?: { rev?: number; ops?: FieldOps }): Promise<T>
-  upsert(values: Insert<T>, opts: { on: string[] }): Promise<T>
-  delete(id: string): Promise<T | null>
-  restore(id: string): Promise<T>
-  purge(id: string): Promise<void>
-  batch(ops: BatchOp[], opts?: BatchOptions): Promise<Array<Row | null>>
-  history(id: string, opts?: { limit?: number }): Promise<HistoryEntry[]>
-}
-
-export interface LogCollection<T = Row> {
-  find(query?: Omit<Query<T>, "trashed" | "search">): Promise<Page<T>>
-  scan(query?: Omit<ScanQuery<T>, "trashed">): AsyncGenerator<T, void, undefined>
-  scanPages(query?: Omit<ScanQuery<T>, "trashed">): AsyncGenerator<Page<T>, void, undefined>
-  aggregate(query: AggregateQuery<T>): Promise<Array<Record<string, unknown>>>
-  import(rows: Iterable<Insert<T>> | AsyncIterable<Insert<T>>): Promise<ImportResult>
-  get(id: string): Promise<T | null>
-  count(query?: Pick<Query<T>, "where" | "spaces">): Promise<number>
-  insert(values: Insert<T>): Promise<T>
-  tail(fromSeq: number, opts?: TailOptions<T>): Promise<{ rows: T[]; seq: number }>
-}
-
-export interface Refs {
-  to(uri: string): Promise<Backlink[]>
-  from(uri: string): Promise<Reference[]>
-}
-
-export type CollectionsOf<C> = {
-  readonly [K in keyof C]: C[K] extends { rev: number } ? Collection<C[K]> : LogCollection<C[K]>
-}
-
-export type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>
-
-export const RESERVED = new Set(["refs", "changes", "batch", "space", "then"])
-
-export function createCollection<T>(
-  transport: Call,
-  name: string,
-  definition?: (name: string) => BinaryCollection | undefined,
-): Collection<T> & LogCollection<T> {
-  const call: Call = async (method, params) => {
-    const wire = { ...params }
-    const def = definition?.(name)
-    if (wire.values) wire.values = binaryRow(wire.values, def, true)
-    if (wire.patch) wire.patch = binaryRow(wire.patch, def, true)
-    const batchOps = wire.ops as Array<Record<string, unknown>> | undefined
-    if (method === "data.batch" && batchOps) {
-      wire.ops = batchOps.map((op) => {
-        const opDef = definition?.(op.collection as string)
-        return {
-          ...op,
-          ...(op.values ? { values: binaryRow(op.values, opDef, true) } : {}),
-          ...(op.patch ? { patch: binaryRow(op.patch, opDef, true) } : {}),
-        }
-      })
-    }
-    if (method === "data.import" && Array.isArray(wire.rows))
-      wire.rows = wire.rows.map((row) => binaryRow(row, def, true))
-    const nearest = (wire.query as Query | undefined)?.nearest
-    if (nearest?.to instanceof Float32Array)
-      wire.query = { ...(wire.query as object), nearest: { ...nearest, to: Array.from(nearest.to) } }
-    rejectNativeArrays(wire)
-    const result = (await transport(method, wire)) as any
-    if (method === "data.aggregate" || method === "data.import") return result
-    if (result?.row) return { ...result, row: binaryRow(result.row, def, false) }
-    if (result?.rows)
-      return {
-        ...result,
-        rows: result.rows.map((row: unknown, i: number) =>
-          binaryRow(
-            row,
-            method === "data.batch" ? definition?.(batchOps?.[i]?.collection as string) : def,
-            false,
-          ),
-        ),
-      }
-    return result
-  }
-  const c = { collection: name }
-  async function* scanPages(query?: ScanQuery<any>): AsyncGenerator<Page<any>, void, undefined> {
-    let after = query?.after
-    for (;;) {
-      const page = (await call("data.scan", { ...c, query: { ...query, after } })) as DataPage
-      yield page as Page<any>
-      if (!page.next) return
-      after = page.next
+/** A filter as rookery.data's Where. */
+export function whereOf(w: Where): data.Where {
+  const all: data.Where[] = []
+  for (const [k, v] of Object.entries(w)) {
+    if (v === undefined) continue
+    if (k === "and" || k === "or") {
+      all.push({ variant: k, value: (v as Where[]).map(whereOf) })
+    } else if (k === "not") {
+      all.push({ variant: "not", value: whereOf(v as Where) })
+    } else {
+      all.push({ variant: "field", value: { field: k, condition: conditionOf(v) } })
     }
   }
-  async function* scan(query?: ScanQuery<any>): AsyncGenerator<any, void, undefined> {
-    for await (const page of scanPages(query)) yield* page.rows
-  }
-  const importRows = async (
-    rows: Iterable<Record<string, unknown>> | AsyncIterable<Record<string, unknown>>,
-    opts?: ImportOptions,
-  ): Promise<ImportResult> => {
-    const total: ImportResult = { inserted: 0, updated: 0, failed: [] }
-    let done = 0
-    let chunk: Array<Record<string, unknown>> = []
-    const flush = async () => {
-      if (!chunk.length) return
-      try {
-        const r = (await call("data.import", {
-          ...c,
-          rows: chunk,
-          mode: opts?.mode ?? "insert",
-          on: opts?.on,
-        })) as DataImportResult
-        total.inserted += r.inserted
-        total.updated += r.updated
-        for (const f of r.failed) total.failed.push({ ...f, index: f.index + done })
-      } catch (e) {
-        if (e instanceof RookeryError)
-          throw new RookeryError(e.code, e.message, {
-            ...(e.details as object),
-            imported: { ...total, rowsDone: done },
-          })
-        throw e
-      }
-      done += chunk.length
-      chunk = []
-    }
-    for await (const row of rows) {
-      chunk.push(row)
-      if (chunk.length === IMPORT_CHUNK) await flush()
-    }
-    await flush()
-    return total
-  }
-  const collection: Collection<any> & Pick<LogCollection<any>, "tail"> = {
-    find: async (query) => (await call("data.find", { ...c, query: query ?? {} })) as DataPage as any,
-    scan,
-    scanPages,
-    aggregate: async (query) =>
-      ((await call("data.aggregate", { ...c, ...query })) as DataAggregateResult).rows,
-    import: importRows as any,
-    tail: async (fromSeq, opts) => {
-      const r = (await call("data.tail", { ...c, fromSeq, ...opts })) as DataTailResult
-      return { rows: r.rows, seq: r.seq }
-    },
-    get: async (id, opts) =>
-      ((await call("data.get", { ...c, id, trashed: !!opts?.trashed })) as DataRow).row as any,
-    count: async (query) => ((await call("data.count", { ...c, query: query ?? {} })) as DataCount).count,
-    search: async (text, opts) =>
-      (await call("data.search", { ...c, text, where: opts?.where, limit: opts?.limit })) as DataPage as any,
-    insert: async (values) => ((await call("data.insert", { ...c, values })) as DataRow).row as any,
-    update: async (id, patch, opts) =>
-      ((await call("data.update", { ...c, id, patch, rev: opts?.rev, ops: opts?.ops })) as DataRow)
-        .row as any,
-    upsert: async (values, opts) =>
-      ((await call("data.upsert", { ...c, values, on: opts.on })) as DataRow).row as any,
-    delete: async (id) => ((await call("data.delete", { ...c, id })) as DataRow).row as any,
-    restore: async (id) => ((await call("data.restore", { ...c, id })) as DataRow).row as any,
-    purge: async (id) => {
-      await call("data.purge", { ...c, id })
-    },
-    batch: async (ops, opts) => {
-      const wire = ops.map((o) =>
-        "topic" in o || "job" in o ? o : { ...o, collection: o.collection ?? name },
-      ) as WireBatchOp[]
-      return (
-        (await call("data.batch", {
-          ops: wire,
-          if: opts?.if ? { lease: { key: opts.if.lease.key, token: opts.if.lease.token } } : undefined,
-        })) as DataBatchResult
-      ).rows as any
-    },
-    history: async (id, opts) =>
-      ((await call("data.history", { ...c, id, limit: opts?.limit })) as HistoryList).entries,
-  }
-  return collection as unknown as Collection<T> & LogCollection<T>
+  return all.length === 1 ? all[0]! : { variant: "and", value: all }
 }
 
-export function createRefs(call: Call): Refs {
-  return {
-    to: async (uri) => ((await call("data.refsTo", { uri })) as BacklinkList).backlinks,
-    from: async (uri) => ((await call("data.refsFrom", { uri })) as ReferenceList).references,
+function conditionOf(v: unknown): data.Condition {
+  const plain =
+    v !== null &&
+    typeof v === "object" &&
+    !Array.isArray(v) &&
+    !(v instanceof Date) &&
+    !(v instanceof Uint8Array)
+  if (!plain) return { eq: toValue(v) }
+  const c: data.Condition = {}
+  for (const [op, x] of Object.entries(v as Condition)) {
+    if (x === undefined) continue
+    switch (op) {
+      case "in":
+      case "nin":
+      case "contains":
+        c[op] = (x as unknown[]).map(toValue)
+        break
+      case "eq":
+      case "ne":
+      case "lt":
+      case "lte":
+      case "gt":
+      case "gte":
+        c[op] = toValue(x)
+        break
+      default:
+        throw new TypeError(`${op} is not a filter operator`)
+    }
   }
+  return c
 }
 
-export function collectionsProxy<X extends object, C = Collections>(
-  make: (name: string) => unknown,
-  extra: X,
-): CollectionsOf<C> & X {
-  const cache = new Map<string, unknown>()
-  return new Proxy(extra as CollectionsOf<C> & X, {
-    get: (target, name) => {
-      if (typeof name !== "string") return undefined
-      if (name in target) return (target as any)[name]
-      if (RESERVED.has(name)) return undefined
-      if (!cache.has(name)) cache.set(name, make(name))
-      return cache.get(name)
-    },
+const orderOf = (s: string): data.Order =>
+  s.startsWith("-") ? { field: s.slice(1), descending: true } : { field: s, descending: false }
+
+/** The collections of a namespace through api.data. */
+export function makeData(api: Api, namespace: string): Data {
+  const cache = new Map<string, Collection>()
+  const collection = (name: string, ns = namespace): Collection => {
+    const key = `${ns}/${name}`
+    let c = cache.get(key)
+    if (!c) {
+      c = makeCollection(api, { namespace: ns, name })
+      cache.set(key, c)
+    }
+    return c
+  }
+  return new Proxy({ collection } as Data, {
+    get: (target, p) =>
+      p === "collection" ? target.collection : typeof p === "string" ? collection(p) : undefined,
   })
 }
 
-export function plainText(doc: RichText | null | undefined): string {
-  const out: string[] = []
-  const walk = (n: RichTextNode) => {
-    if (n.type === "text" && n.text) out.push(n.text)
-    else if (n.type === "mention") out.push(`@${String(n.attrs?.label ?? n.attrs?.uri ?? "")}`)
-    else if (n.type === "hardBreak") out.push("\n")
-    for (const c of n.content ?? []) walk(c)
-    if (n.type === "paragraph") out.push("\n")
-  }
-  if (doc) walk(doc as RichTextNode)
-  return out.join("").replace(/\n$/, "")
-}
-
-export function mentions(doc: RichText | null | undefined): string[] {
-  const out: string[] = []
-  const walk = (n: RichTextNode) => {
-    if (n.type === "mention" && typeof n.attrs?.uri === "string" && !out.includes(n.attrs.uri))
-      out.push(n.attrs.uri)
-    for (const c of n.content ?? []) walk(c)
-  }
-  if (doc) walk(doc as RichTextNode)
-  return out
-}
-
-export interface MigrationTx {
-  rows(collection: string, opts?: { after?: string; limit?: number }): Promise<Array<Record<string, any>>>
-  each(collection: string): AsyncGenerator<Record<string, any>>
-  legacy(table: string): AsyncGenerator<Record<string, any>>
-  insert(
-    collection: string,
-    values: Record<string, unknown>,
-    scope?: { space?: string; user?: string },
-  ): Promise<Record<string, any>>
-  update(collection: string, id: string, patch: Record<string, unknown>): Promise<Record<string, any>>
-  delete(collection: string, id: string): Promise<void>
-  log(...args: unknown[]): void
-}
-
-interface BinaryCollection {
-  fields: Array<{ name: string; type: string }>
-}
-
-/** Convert only declared binary fields; nested JSON values keep the JSON data model. */
-export function binaryRow(row: unknown, def: BinaryCollection | undefined, encode: boolean): unknown {
-  if (!row || typeof row !== "object") return row
-  if (!def) {
-    if (encode) rejectNativeArrays(row)
-    return row
-  }
-  const out = { ...row } as Record<string, unknown>
-  for (const field of def.fields) {
-    const value = out[field.name]
-    if (value == null) continue
-    if (field.type === "bytes") {
-      if (encode && value instanceof Uint8Array) {
-        let s = ""
-        for (let start = 0; start < value.length; start += 8192)
-          s += String.fromCharCode(...value.subarray(start, start + 8192))
-        out[field.name] = btoa(s)
-      } else if (!encode && typeof value === "string") {
-        out[field.name] = Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+function makeCollection(api: Api, ref: data.CollectionRef): Collection {
+  const query = (q: Query = {}): data.Query => ({
+    collection: ref,
+    spaces: q.spaces ?? [],
+    ...(q.where ? { where: whereOf(q.where) } : {}),
+    ...(q.search ? { search: q.search } : {}),
+    orderBy: (q.orderBy ?? []).map(orderOf),
+    select: q.select ?? [],
+    include: q.include ?? [],
+    trashed: q.trashed ?? false,
+    ...(q.limit !== undefined ? { limit: q.limit } : {}),
+    ...(q.after !== undefined ? { after: q.after } : {}),
+  })
+  const c: Collection = {
+    async find(q, opts) {
+      const p = await api.data.find(query(q), opts)
+      return {
+        rows: p.rows.map(rowOf),
+        included: p.included.map((i) => ({
+          collection: `${i.collection.namespace}/${i.collection.name}`,
+          row: rowOf(i.row),
+        })),
+        ...(p.next !== undefined ? { next: p.next } : {}),
       }
-    } else if (field.type === "vector") {
-      if (encode && value instanceof Float32Array) out[field.name] = Array.from(value)
-      else if (!encode && Array.isArray(value)) out[field.name] = new Float32Array(value)
-    }
+    },
+    async *scan(q, opts) {
+      let after: Uint8Array | undefined
+      for (;;) {
+        const p = await c.find({ ...q, ...(after !== undefined ? { after } : {}) }, opts)
+        yield* p.rows
+        if (p.next === undefined || p.rows.length === 0) return
+        after = p.next
+      }
+    },
+    count: (q = {}, opts) =>
+      api.data.count(
+        {
+          collection: ref,
+          spaces: q.spaces ?? [],
+          ...(q.where ? { where: whereOf(q.where) } : {}),
+          ...(q.search ? { search: q.search } : {}),
+          trashed: q.trashed ?? false,
+        },
+        opts,
+      ),
+    async get(id, opts) {
+      const rows = await api.data.get({ collection: ref, ids: [id], trashed: opts?.trashed ?? false }, opts)
+      return rows[0] ? rowOf(rows[0]) : null
+    },
+    insert: async (values, opts) =>
+      rowOf(
+        await api.data.insert(
+          {
+            collection: ref,
+            values: toValueMap(values),
+            ...(opts?.space ? { space: opts.space } : {}),
+            ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+          },
+          opts,
+        ),
+      ),
+    update: async (id, patch, opts) =>
+      rowOf(
+        await api.data.update(
+          {
+            collection: ref,
+            id,
+            patch: toValueMap(patch),
+            ops: [],
+            ...(opts?.ifRev !== undefined ? { ifRev: opts.ifRev } : {}),
+            ...(opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+          },
+          opts,
+        ),
+      ),
+    upsert: async (values, on, opts) =>
+      rowOf(
+        await api.data.upsert(
+          { collection: ref, on, values: toValueMap(values), ...(opts?.space ? { space: opts.space } : {}) },
+          opts,
+        ),
+      ),
+    delete: async (id, opts) =>
+      rowOf(
+        await api.data.delete(
+          {
+            collection: ref,
+            id,
+            purge: opts?.purge ?? false,
+            ...(opts?.ifRev !== undefined ? { ifRev: opts.ifRev } : {}),
+          },
+          opts,
+        ),
+      ),
+    restore: async (id, opts) => rowOf(await api.data.restore({ collection: ref, id }, opts)),
   }
-  if (encode) rejectNativeArrays(out)
-  return out
-}
-
-function rejectNativeArrays(value: unknown, seen = new WeakSet<object>()): void {
-  if (!value || typeof value !== "object") return
-  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer)
-    throw new RookeryError("INVALID", "native binary is only allowed in declared bytes/vector fields")
-  if (seen.has(value)) throw new RookeryError("INVALID", "stored data cannot contain cycles")
-  seen.add(value)
-  for (const child of Object.values(value)) rejectNativeArrays(child, seen)
-  seen.delete(value)
+  return c
 }

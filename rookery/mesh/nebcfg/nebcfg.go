@@ -33,7 +33,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
 
-// The mesh's stable names (plan section 6). The lighthouse's DNS serves one
+// The mesh's stable names. The lighthouse's DNS serves one
 // name per host, so Rookery hands these out itself.
 const (
 	Domain       = "mesh.internal"
@@ -62,7 +62,7 @@ var OnlineGroups = []string{GroupHost, GroupNode, GroupMachine, GroupUser, Group
 // OfflineGroups are what the offline CA, held by the owner, signs.
 var OfflineGroups = []string{GroupHub, GroupRookery, GroupLighthouse, GroupOps}
 
-// MinMTU is the least tun.mtu Rookery accepts (plan section 6).
+// MinMTU is the least tun.mtu Rookery accepts.
 const (
 	MinMTU     = 1280
 	DefaultMTU = 1300
@@ -379,7 +379,7 @@ func rules(rs []Rule, cas []cert.Certificate) ([]m, error) {
 	return out, nil
 }
 
-// Policy is the firewall Rookery writes for a role (plan section 6): most
+// Policy is the firewall Rookery writes for a role: most
 // groups reach only the hub, since all traffic between the parts goes
 // through it.
 func Policy(role string, hubPort int) Firewall {

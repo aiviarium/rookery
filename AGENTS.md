@@ -12,7 +12,7 @@ The design is `plans/sparrow-rewrite.md`. Its "As built" notes say where the cod
 | `rookery/cmd/rookery/` | `main`: wires the platform into the CLI. `-X main.version` sets the version |
 | `rookery/cli/` | The command line. `cli.go` has the table of commands. The commands that run on a host itself (rookeryd, `host join`, box's socket, the media's first boot) are in `hostside_linux.go`, with stubs elsewhere |
 | `rookery/install/` | `rookery server install`, here (`install.go`, `steps.go`) and over SSH (`remote.go`), `server status` and `doctor` (`status.go`), the host firewall, and the units |
-| `rookery/serve/`, `rookery/hubctl/`, `rookery/hubdial/`, `rookery/hubserver/` | `rookery serve`, Rookery as the hub's controller and only writer of its document, how serve dials in, and `rookery hub` |
+| `rookery/serve/`, `rookery/hubctl/`, `rookery/hubclient/`, `rookery/hubserver/` | `rookery serve`, Rookery as the hub's controller and only writer of its document, how everything dials the hub, and `rookery hub` |
 | `rookery/hosts/`, `profiles/`, `provisioners/`, `resources/`, `meshfacet/`, `pluginsfacet/`, `console/` | The facets of node `rookery`: `rookery.hosts`, `.profiles`, `.provisioners`, `.resources`, `.mesh`, `.plugins` and `.console`. `facet/all` registers them |
 | `rookery/hostd/`, `rookery/hostadd/` | rookeryd, and enrolling a host over SSH |
 | `rookery/mesh/` | Nebula: the CAs and signer (`authority`), certificates (`pki`), config files (`nebcfg`), the TUN daemon, Nebula in user space (`meshnet`, `usnet`), and an in-process mesh for tests (`meshtest`) |
@@ -21,7 +21,7 @@ The design is `plans/sparrow-rewrite.md`. Its "As built" notes say where the cod
 | `rookery/provision/` | Applying: the Ansible role (`ansible/`, embedded), bundles, the built-in plugins (`builtin/`, a generated copy), Rookery's own plugins (`plugins/`) and a fake Ansible |
 | `rookery/media/` | The installer media and their QEMU boot test |
 | `rookery/zitadel/` | Setting Zitadel up through its APIs |
-| `rookery/e2e/` | The install's end-to-end test, a module of its own (chromedp needs a newer Go) |
+| `rookery/e2e/` | The end-to-end tests on real machines, a module of its own (chromedp needs a newer Go) |
 | `rookery/cmd/webdev/` | A hub with fakes and a rookeryd serving Sparrow's desktop page, for the console |
 | `platform/` | Go module `github.com/aiviarium/rookery/platform`: store, data, documents, jobs, the facilities and the plugin runtime. `platform/api` is all the domain imports from it; `platform` never imports `rookery` |
 | `platform/exthost/bundle/` | The extension host's bundle, embedded and committed (`make host-bundle`) |
@@ -65,11 +65,12 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make pg-up`, `make platform-test`, `make integration` | A local Postgres, the platform's tests on it, and the whole binary on it |
 | `make bun-check`, `make host-bundle-check`, `make exthost-test` | biome, tsc and bun test for `sdk/` and `host/`, the embedded bundle against its sources, and the real Bun host from Go |
 | `make web-check`, `make web-bundle-check`, `make web-e2e` | The console: checks, its bundle, and the end-to-end test in headless Chromium |
-| `make e2e` | `rookery server install root@ADDRESS` into a fresh Incus container, then hosts, a node and its machines. `ROOKERY_E2E_VM=0` leaves the Incus VM out. Needs Incus (`incus-admin`), Docker and Chrome |
+| `make e2e` | `rookery server install root@ADDRESS` into a fresh Incus container, then hosts, a node and its machines. `make e2e-machines` is the node and its machines alone, from a server in the test's process. `ROOKERY_E2E_VM=0` leaves the Incus VM out. Needs Incus (`incus-admin`), Docker and Chrome |
 | `make engine-contract`, `make apply-contract` | The Incus and Docker fakes against the real engines, and the fake Ansible against `ansible-playbook` |
 | `make boot-test` | The installer media in QEMU (needs KVM). Weekly in `.github/workflows/media.yml` |
 | `make dist` | The release's files: `rookery-<os>-<arch>` for each system and `SHA256SUMS` |
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the docs and the plugins' guides |
+| `make cli-reference` | Writes the docs' command reference from `rookery help --markdown`; `make cli-reference-check` checks it |
 
 Until Sparrow's `rookery-prereqs` branch is pushed, `go.work` takes Sparrow from `../sparrow/go`, and `web/` reads the UI kit from `../sparrow/client`.
 
