@@ -343,7 +343,8 @@ export function pluginView(ctx: Ctx) {
     const [secretFor, setSecretFor] = createSignal<Webhook>()
     const current = (list: Setting[]) => {
       const out: Record<string, unknown> = {}
-      for (const s of list) if (s.value) out[s.key] = fromValue(s.value)
+      // A plugin's setting is <plugin>.<field> of its definition's settings struct.
+      for (const s of list) if (s.value) out[s.key.startsWith(`${id}.`) ? s.key.slice(id.length + 1) : s.key] = fromValue(s.value)
       return out
     }
     return (
@@ -392,8 +393,8 @@ export function pluginView(ctx: Ctx) {
                       for (const f of form().fields) {
                         const x = v[f.key]
                         if (show(x) === show(was[f.key])) continue
-                        if (x === undefined || x === "") await ctx.api.settings.reset(id, f.key)
-                        else await ctx.api.settings.set(id, f.key, toValue(x))
+                        if (x === undefined || x === "") await ctx.api.settings.reset(id, `${id}.${f.key}`)
+                        else await ctx.api.settings.set(id, `${id}.${f.key}`, toValue(x))
                       }
                       ctx.ui.toast({ title: "Saved", tone: "ok" })
                       await settings.reload()

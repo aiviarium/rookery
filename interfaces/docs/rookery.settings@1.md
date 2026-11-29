@@ -6,7 +6,7 @@ Settings that plugins and Rookery declare, resolving from the person, the space,
 
 - Version: 1.0.0
 - Implemented by: rookery.settings on node rookery
-- Hash: `01f9be3c791ed758c29633ff9482ce53906b05bf1d31317f4c9bed69afe014c744`
+- Hash: `01f996c841d213b8c72b151e1826dfd05f5384301588ba0a8b8db3ac7c2cc22783`
 - Vectors: [vectors/rookery.settings@1.json](../vectors/rookery.settings@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -53,36 +53,6 @@ alias 80. Values by name.
 
 Encoded as map<string, [Value](#value)>.
 
-### Argument
-
-struct 93. One value a setting or a feature takes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of the arguments. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it means. |
-| 3 | `kind` | [ArgumentKind](#argumentkind) | What kind of value it takes. |
-| 4 | `required` | bool | Whether it must be given. |
-| 5 | `default` | [Value](#value), optional | Its value when it is not given. |
-| 6 | `choices` | list<[Value](#value)>, optional | The values it takes, when there is a fixed set. |
-
-### ArgumentKind
-
-enum 94. What kind of value an argument takes.
-
-| Sigil | Value | |
-|---|---|---|
-| 73 | `text` | One line of text. |
-| 74 | `longText` | Several lines of text. |
-| 75 | `secret` | Text that is never shown or logged. |
-| 76 | `number` | A number. |
-| 77 | `boolean` | Yes or no. |
-| 78 | `choice` | One of choices. |
-| 79 | `size` | A size with its unit, such as 8GiB. |
-| 80 | `path` | A path on the machine it runs on. |
-| 81 | `list` | A list of text values. |
-
 ### Scope
 
 enum 128. Where a setting's value is set.
@@ -101,7 +71,7 @@ struct 129. A setting.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `namespace` | string | The plugin, or rookery. |
-| 1 | `key` | string | The setting. |
+| 1 | `key` | string | The setting: <plugin>.<field> for a plugin's. |
 | 2 | `space` | [SpaceId](#spaceid), optional | Resolve it for this space. |
 
 ### Setting
@@ -114,7 +84,6 @@ struct 130. A setting as it resolves for the caller.
 | 1 | `key` | string | Its key. |
 | 2 | `value` | [Value](#value), optional | Its value. Absent: none, or a secret one. |
 | 3 | `from` | [Scope](#scope), optional | Where the value comes from. |
-| 4 | `declaration` | [Argument](#argument) | What it is, as declared. |
 
 ### SettingsQuery
 

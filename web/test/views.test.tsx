@@ -200,7 +200,7 @@ group("plugins", () => {
     await until(() => fake.called("Settings.set").length === 1, "the setting saved")
     expect(fake.called("Settings.set")[0]?.input).toMatchObject({
       namespace: "incus",
-      key: "pool",
+      key: "incus.pool",
       value: { variant: "text", value: "fast" },
     })
   })

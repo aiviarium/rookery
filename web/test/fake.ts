@@ -227,10 +227,9 @@ export function world(): World {
     settings: [
       {
         namespace: "incus",
-        key: "pool",
+        key: "incus.pool",
         value: { variant: "text", value: "default" },
         from: "global",
-        declaration: { name: "pool", label: "Storage pool", kind: "text", required: false },
       },
     ],
     sessions: [],

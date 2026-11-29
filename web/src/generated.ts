@@ -224,27 +224,6 @@ export interface Endpoint {
 /** A transport protocol. */
 export type Protocol = "tcp" | "udp"
 
-/** One value a setting or a feature takes. */
-export interface Argument {
-  /** Its name, as a key of the arguments. */
-  name: string
-  /** Its name for people. */
-  label: string
-  /** What it means. */
-  description?: string
-  /** What kind of value it takes. */
-  kind: ArgumentKind
-  /** Whether it must be given. */
-  required: boolean
-  /** Its value when it is not given. */
-  default?: Value
-  /** The values it takes, when there is a fixed set. */
-  choices?: Value[]
-}
-
-/** What kind of value an argument takes. */
-export type ArgumentKind = "text" | "longText" | "secret" | "number" | "boolean" | "choice" | "size" | "path" | "list"
-
 /** How far some work is. */
 export interface Progress {
   /** Units done. */
@@ -3731,7 +3710,7 @@ export namespace settings {
   export interface SettingKey {
     /** The plugin, or rookery. */
     namespace: string
-    /** The setting. */
+    /** The setting: <plugin>.<field> for a plugin's. */
     key: string
     /** Resolve it for this space. */
     space?: SpaceId
@@ -3747,8 +3726,6 @@ export namespace settings {
     value?: Value
     /** Where the value comes from. */
     from?: Scope
-    /** What it is, as declared. */
-    declaration: Argument
   }
 
   /** A namespace's settings. */
@@ -5332,7 +5309,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.settings": {
     name: "rookery.settings",
     version: "1.0.0",
-    hash: "01f9be3c791ed758c29633ff9482ce53906b05bf1d31317f4c9bed69afe014c744",
+    hash: "01f996c841d213b8c72b151e1826dfd05f5384301588ba0a8b8db3ac7c2cc22783",
     methods: {
       "Settings.get": { kind: "unary", level: "use", idempotent: true },
       "Settings.list": { kind: "unary", level: "use", idempotent: true },
