@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -67,6 +69,9 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 		return err
 	}
 	o.Web = &webmod.Publisher{Signer: signer, Dir: modules}
+	if err := os.WriteFile(filepath.Join(state, config.WebRootFile), []byte(hex.EncodeToString(signer.RootPublic())+"\n"), 0o644); err != nil {
+		return fmt.Errorf("the web root's public key: %w", err)
+	}
 
 	// The plugins' records, read without the runtime too.
 	pstore := &plugins.PGStore{Pool: st.Pool()}

@@ -67,7 +67,7 @@ func Options(c *config.Hub, store *admin.Store, log *slog.Logger) (hub.Options, 
 // there, named by their hash).
 func ModulesDir(dir string) string { return filepath.Join(dir, "modules") }
 
-const selfSignedKeyFile = "selfsigned.key"
+const selfSignedKeyFile = config.HubKeyFile
 
 // certKey keeps the certificate's key in the data directory: the
 // certificate is made anew at every start, its pin stays.
@@ -93,6 +93,30 @@ func certKey(store *admin.Store) (*ecdsa.PrivateKey, error) {
 	return key, store.Write(selfSignedKeyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}))
 }
 
+// caCert is the certificate in file when it is for key and current.
+func caCert(file string, key *ecdsa.PrivateKey, log *slog.Logger) (tls.Certificate, bool) {
+	if file == "" {
+		return tls.Certificate{}, false
+	}
+	b, err := os.ReadFile(file)
+	if err == nil {
+		blk, _ := pem.Decode(b)
+		if blk == nil {
+			err = errors.New("no PEM block")
+		} else if leaf, perr := x509.ParseCertificate(blk.Bytes); perr != nil {
+			err = perr
+		} else if pk, ok := leaf.PublicKey.(*ecdsa.PublicKey); !ok || !pk.Equal(&key.PublicKey) {
+			err = errors.New("it is not for the hub's key")
+		} else if now := time.Now(); now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
+			err = errors.New("it is not valid now")
+		} else {
+			return tls.Certificate{Certificate: [][]byte{leaf.Raw}, PrivateKey: key, Leaf: leaf}, true
+		}
+	}
+	log.Warn("the hub's certificate is not used; the hub signs its own", "file", file, "err", err)
+	return tls.Certificate{}, false
+}
+
 // Run serves the hub whose directory is dir until ctx ends, then shuts
 // down: GoAway to every session, then the listeners close. ready, if set,
 // is called once it listens.
@@ -112,15 +136,23 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 	if err != nil {
 		return err
 	}
-	cert, _, err := webtransport.SelfSignedWithKey(key, names...)
-	if err != nil {
-		return err
+	cert, signed := caCert(c.CertFile, key, log)
+	if !signed {
+		if cert, _, err = webtransport.SelfSignedWithKey(key, names...); err != nil {
+			return err
+		}
 	}
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
 	if err != nil {
 		return err
 	}
-	certHash := sha256.Sum256(cert.Certificate[0])
+	// Browsers take a certificate's hash only for one that lasts at most
+	// two weeks, the self-signed one; a CA's they verify.
+	var certHashes [][]byte
+	if !signed {
+		h := sha256.Sum256(cert.Certificate[0])
+		certHashes = [][]byte{h[:]}
+	}
 	eps := config.Endpoints{Pin: hex.EncodeToString(tlspin.Of(leaf))}
 
 	var pcs []net.PacketConn
@@ -199,7 +231,7 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		}
 		webSrv, err = web.NewServer(web.ServerOptions{Tickets: tickets, Host: h, Logger: log,
 			Endpoints:  web.Endpoints{WebTransport: eps.WebTransport[primary], WebSocket: eps.WebSocket[primary]},
-			CertHashes: [][]byte{certHash[:]}, Auth: auth, AuthInfo: info, Modules: &web.ModuleDir{Dir: ModulesDir(dir)}})
+			CertHashes: certHashes, Auth: auth, AuthInfo: info, Modules: &web.ModuleDir{Dir: ModulesDir(dir)}})
 		if err != nil {
 			h.Close(time.Second)
 			closeAll()

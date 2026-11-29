@@ -106,6 +106,10 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		}
 		add(c)
 	}
+	// The web root's key, for clients such as the desktop app.
+	if b, err := os.ReadFile(filepath.Join(config.ServeDir(config.DataDir), config.WebRootFile)); err == nil {
+		add(Component{Name: "web root", State: "key", Detail: strings.TrimSpace(string(b)), OK: true})
+	}
 	// rookery serve, on the local socket.
 	if st, err := localsock.GetStatus(ctx, config.SocketPath); err != nil {
 		add(Component{Name: "rookery serve", State: "unknown", Detail: err.Error(), Fix: "run this as root (sudo), or check journalctl -u " + ServeUnit})

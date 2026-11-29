@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
@@ -190,4 +191,73 @@ func newLeafAt(name string, caKey *ecdsa.PrivateKey, ca *x509.Certificate, certF
 		return err
 	}
 	return config.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+}
+
+// hubCertFile is the hub's certificate from Rookery's CA, in the hub's
+// directory, for its key there.
+func hubCertFile() string { return filepath.Join(config.HubDir(config.DataDir), "hub.pem") }
+
+// ensureHubCert keeps a certificate for the hub's key, signed by
+// Rookery's CA, for name, so that a browser or the desktop app that
+// trusts the CA reaches the hub. The key stays, and with it the pin.
+// changed is true when the hub must restart to serve it.
+func ensureHubCert(name string, uid, gid int) (detail string, changed bool, err error) {
+	caKey, ca, err := loadCA()
+	if err != nil {
+		return "", false, err
+	}
+	keyFile := filepath.Join(config.HubDir(config.DataDir), config.HubKeyFile)
+	key, err := hubKey(keyFile, uid, gid)
+	if err != nil {
+		return "", false, err
+	}
+	if b, err := readPEM(hubCertFile()); err == nil {
+		if c, err := x509.ParseCertificate(b); err == nil && time.Until(c.NotAfter) > 30*24*time.Hour {
+			pool := x509.NewCertPool()
+			pool.AddCert(ca)
+			pk, ok := c.PublicKey.(*ecdsa.PublicKey)
+			if _, err := c.Verify(x509.VerifyOptions{Roots: pool, DNSName: name}); err == nil && ok && pk.Equal(&key.PublicKey) {
+				return "the hub's is valid", false, nil
+			}
+		}
+	}
+	now := time.Now()
+	t := &x509.Certificate{
+		SerialNumber: serial(),
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.AddDate(1, 0, 0),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{name},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, t, ca, &key.PublicKey, caKey)
+	if err != nil {
+		return "", false, err
+	}
+	if err := config.WriteFile(hubCertFile(), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+		return "", false, err
+	}
+	return "made the hub's for " + name, true, nil
+}
+
+// hubKey reads the hub's key, or makes it as the hub would, owned by the
+// hub's account.
+func hubKey(path string, uid, gid int) (*ecdsa.PrivateKey, error) {
+	if b, err := readPEM(path); err == nil {
+		return x509.ParseECPrivateKey(b)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	der, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return nil, err
+	}
+	if err := config.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		return nil, err
+	}
+	return key, os.Chown(path, uid, gid)
 }

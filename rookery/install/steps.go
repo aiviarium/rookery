@@ -77,7 +77,7 @@ func (i *Installer) steps() []step {
 	}
 	if i.a.Zitadel() {
 		s = append(s,
-			step{"certificates", "a CA of Rookery's own (" + config.CAFile + ") and the identity provider's certificate", i.certificates},
+			step{"certificates", "a CA of Rookery's own (" + config.CAFile + "), and the identity provider's and the hub's certificates", i.certificates},
 			step{"zitadel", ZitadelImage + " as " + ZitadelName, i.zitadelContainer},
 			step{"login pages", LoginImage + " as " + LoginName, i.loginContainer},
 			step{"proxy", ProxyImage + " as " + ProxyName + ", serving " + i.a.Issuer(), i.proxy},
@@ -532,8 +532,20 @@ func (i *Installer) sealAdvisoryLocks(ctx context.Context) (bool, error) {
 
 func (i *Installer) certificates(ctx context.Context) (string, error) {
 	d, err := ensureCA(i.a.Network().IdentityName)
-	i.certChanged = err == nil && d != "valid"
-	return d, err
+	if err != nil {
+		return "", err
+	}
+	i.certChanged = d != "valid"
+	uid, gid, err := i.ids()
+	if err != nil {
+		return "", err
+	}
+	hd, changed, err := ensureHubCert(i.a.Network().HubName, uid, gid)
+	if err != nil {
+		return "", err
+	}
+	i.unitsChanged = i.unitsChanged || changed
+	return d + "; " + hd, nil
 }
 
 func yamlString(s string) string { return strconv.Quote(s) }
@@ -812,6 +824,7 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
 	}
 	if i.a.Zitadel() {
+		h.CertFile = hubCertFile()
 		if i.zitadel == nil {
 			return "", errors.New("the Zitadel setup did not run")
 		}

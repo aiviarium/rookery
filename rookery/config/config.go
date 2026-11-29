@@ -59,6 +59,14 @@ const (
 // 0640 (group rookery), in a directory only root and rookery enter.
 func SecretsDir(data string) string { return filepath.Join(data, "secrets") }
 
+// WebRootFile is the web root's public key in hex, in rookery serve's
+// directory: clients that embed it accept Rookery's web modules.
+const WebRootFile = "web-root.pub"
+
+// HubKeyFile is the hub's TLS key in its directory. Its public key is
+// the pin, so it stays across certificates.
+const HubKeyFile = "selfsigned.key"
+
 // HubDir is the hub's directory in a data directory.
 func HubDir(data string) string { return filepath.Join(data, hubDir) }
 
@@ -109,6 +117,11 @@ type Hub struct {
 	// the hub in the URLs of every listen address that is not loopback,
 	// such as hub.mesh.internal for the overlay address.
 	Names []string `json:"names,omitempty"`
+	// CertFile is a certificate for the hub's key (HubKeyFile in its
+	// directory) signed by Rookery's CA, which browsers and the desktop
+	// app can trust. Without it, or when it does not match the key or has
+	// ended, the hub signs its own; clients that pin it work either way.
+	CertFile string `json:"certFile,omitempty"`
 	// Bootstrap is the administrator who can always reach
 	// sparrow.hub.admin.
 	Bootstrap Bootstrap `json:"bootstrap"`

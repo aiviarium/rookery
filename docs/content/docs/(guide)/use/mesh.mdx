@@ -64,7 +64,7 @@ rookery mesh proxy            # socks5://127.0.0.1:1080 until interrupted
 chromium --proxy-server=socks5://127.0.0.1:1080 https://id.mesh.internal
 ```
 
-The sign-in pages use a certificate from Rookery's own CA for the mesh, which browsers don't know. Its file is `tls-ca.pem` in the mesh directory. Import it into the browser to open the pages without a warning.
+The sign-in pages and the hub use certificates from Rookery's own CA for the mesh, which browsers and the system don't know. Its file is `tls-ca.pem` in the mesh directory. Import it into the browser, or the system's trust store for the Sparrow desktop app, to reach them without a warning.
 
 ## Status
 
