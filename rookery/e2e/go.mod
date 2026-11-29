@@ -1,0 +1,36 @@
+// The end-to-end test of `rookery server install`, in its own module: it
+// drives Zitadel's login pages with chromedp, which needs Go 1.25, while
+// the workspace targets Go 1.24. Run it with `make e2e` (GOWORK=off).
+module github.com/aiviarium/rookery/rookery/e2e
+
+go 1.25
+
+require (
+	github.com/aiviarium/rookery/rookery v0.0.0
+	github.com/chromedp/chromedp v0.24.0
+)
+
+require (
+	github.com/aiviarium/rookery/interfaces v0.0.0 // indirect
+	github.com/aiviarium/rookery/platform v0.0.0 // indirect
+	github.com/aiviarium/sparrow/go v0.0.0-20261129004916-ea01e96866d8 // indirect
+	github.com/chromedp/cdproto v0.160.1 // indirect
+	github.com/coder/websocket v1.8.14 // indirect
+	github.com/dunglas/httpsfv v1.1.0 // indirect
+	github.com/go-json-experiment/json v0.0.0-20260213210345-44df1a37e875 // indirect
+	github.com/quic-go/qpack v0.6.0 // indirect
+	github.com/quic-go/quic-go v0.59.0 // indirect
+	github.com/quic-go/webtransport-go v0.10.0 // indirect
+	golang.org/x/crypto v0.41.0 // indirect
+	golang.org/x/net v0.43.0 // indirect
+	golang.org/x/sys v0.35.0 // indirect
+	golang.org/x/text v0.29.0 // indirect
+)
+
+replace (
+	github.com/aiviarium/rookery/interfaces => ../../interfaces
+	github.com/aiviarium/rookery/platform => ../../platform
+	github.com/aiviarium/rookery/rookery => ..
+	// Goes once Sparrow's rookery-prereqs branch is merged and pushed.
+	github.com/aiviarium/sparrow/go => ../../../sparrow/go
+)

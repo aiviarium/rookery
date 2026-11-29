@@ -61,8 +61,10 @@ integration:
 go-test:
 	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -timeout $(TEST_TIMEOUT) $(DOMAIN) $(PLATFORM)
 
+# Its own module (chromedp needs Go 1.25), outside the workspace. Needs
+# Incus (a member of incus-admin), Docker and Chrome.
 e2e:
-	$(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v ./rookery/e2e/
+	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v ./
 
 pg-up:
 	@if ! docker inspect $(PG_NAME) >/dev/null 2>&1; then \
