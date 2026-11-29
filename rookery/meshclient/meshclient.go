@@ -1,4 +1,4 @@
-// Package meshclient is a person's machine on the mesh (plan section 6):
+// Package meshclient is a person's machine on the mesh:
 // joining with an invite, the files that keeps, Nebula in user space for
 // the CLI, and renewal at half-life with a key pair made here.
 //

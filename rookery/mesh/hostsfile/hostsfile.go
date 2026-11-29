@@ -1,7 +1,7 @@
 // Package hostsfile keeps the mesh's stable names in /etc/hosts, in a
 // block of its own, for programs that resolve through the system: the
 // hub's clients on the control host, rookeryd on hosts, and a person's
-// machine that runs system Nebula (plan section 6). The rest of the file
+// machine that runs system Nebula. The rest of the file
 // is left as it is.
 package hostsfile
 

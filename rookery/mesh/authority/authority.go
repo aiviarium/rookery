@@ -32,7 +32,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
 
-// Lifetimes (plan section 6). Certificates are short-lived and renewed at
+// Lifetimes. Certificates are short-lived and renewed at
 // half-life, so a lost machine drops off within days even if no one
 // revokes it.
 const (

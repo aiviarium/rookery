@@ -21,7 +21,7 @@ import (
 )
 
 // Wiring is what cmd/rookery gives the CLI: the platform's implementation,
-// which the domain does not import (plan section 4).
+// which the domain does not import.
 type Wiring struct {
 	// OpenPlatform opens the platform for `rookery serve`.
 	OpenPlatform func(ctx context.Context, databaseURL, keyFile string, log *slog.Logger) (api.Platform, error)

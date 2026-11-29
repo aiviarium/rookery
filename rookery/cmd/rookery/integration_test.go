@@ -125,7 +125,7 @@ func TestIntegrationServe(t *testing.T) {
 		t.Fatalf("rookery.jobs on the local socket: %v", err)
 	}
 	n.Close()
-	// The parts of phase 5b are wired in: rookery.spaces answers too.
+	// The platform's parts are wired in: rookery.spaces answers too.
 	n, err = localsock.Dial(ctx, sock)
 	if err != nil {
 		t.Fatal(err)

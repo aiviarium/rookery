@@ -1,6 +1,6 @@
 // Command rookery is the Rookery CLI, server installer, hub and server
 // (package cli). This is the one place the domain meets the platform's
-// implementation (plan section 4).
+// implementation.
 package main
 
 import (

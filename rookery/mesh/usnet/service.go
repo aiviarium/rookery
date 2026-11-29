@@ -1,7 +1,7 @@
 // Package usnet is a fork of nebula v1.12.0's service package
 // (github.com/slackhq/nebula/service, MIT, Slack Technologies; LICENSE in
 // this directory): Nebula on gVisor's netstack, in user space, with no TUN
-// device and no root (plan section 6, spike 1). It differs from upstream
+// device and no root. It differs from upstream
 // in two places, both marked "Rookery:":
 //
 //   - ListenUDP, an unconnected UDP socket on the overlay. Upstream listens

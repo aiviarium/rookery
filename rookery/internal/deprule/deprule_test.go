@@ -1,4 +1,4 @@
-// Package deprule checks the one dependency rule of plan section 4: the
+// Package deprule checks the one dependency rule: the
 // platform never imports the domain, and the domain imports only the
 // platform's interfaces (platform/api and below); only rookery/cmd wires
 // the implementation in.

@@ -1,6 +1,5 @@
-// Package meshtest runs a Nebula mesh in one test process, in user space
-// (plan section 4: the mesh's logic is tested in one process, without
-// TUN): the two CAs, a control host that is the lighthouse, and members
+// Package meshtest runs a Nebula mesh in one test process, in user space,
+// without TUN: the two CAs, a control host that is the lighthouse, and members
 // signed by either CA, all on 127.0.0.1.
 package meshtest
 

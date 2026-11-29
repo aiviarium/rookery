@@ -1,7 +1,7 @@
 // Package testenv runs a hub, `rookery serve` on a fake platform, and
 // clients in one process, linked by Sparrow's in-memory binding: no
 // network, no containers, no Postgres. Most of Rookery's behaviour is
-// tested on it (plan section 4).
+// tested on it.
 package testenv
 
 import (

@@ -1,8 +1,8 @@
-// Package meshnet runs Nebula in user space inside a process (plan section
-// 6, spike 1): the CLI reaches the hub and the identity provider over the
-// mesh with no TUN device, no root and no daemon. It resolves the mesh's
-// stable names (hub.mesh.internal, id.mesh.internal) itself, from the
-// profile, and dials TCP and QUIC through gVisor's netstack.
+// Package meshnet runs Nebula in user space inside a process: the CLI
+// reaches the hub and the identity provider over the mesh with no TUN
+// device, no root and no daemon. It resolves the mesh's stable names
+// (hub.mesh.internal, id.mesh.internal) itself, from the profile, and dials
+// TCP and QUIC through gVisor's netstack.
 package meshnet
 
 import (

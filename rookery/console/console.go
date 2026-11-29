@@ -1,8 +1,8 @@
 // Package console is the facet rookery.console (interface
-// rookery.console@1): views a screen of the console needs in one call,
-// and the console's web module, which the facet ships in web.modules
-// (plan sections 10 and 11). Nothing outside the module depends on it;
-// everything it answers can also be had from the other facets.
+// rookery.console@1): views a screen of the console needs in one call, and
+// the console's web module, which the facet ships in web.modules. Nothing
+// outside the module depends on it; everything it answers can also be had
+// from the other facets.
 package console
 
 import (
@@ -259,8 +259,7 @@ func (c *consoleFacet) hostPage(ctx context.Context, call *session.ServerCall) (
 		return nil, err
 	}
 	// Units and actions are the host's own, which the module reads from
-	// host.<id>; Rookery's actions of a host and its messages come with
-	// later phases.
+	// host.<id>.
 	return c.t.Struct("HostPage", map[string]any{
 		"host": c.summary(x), "units": []any{}, "jobs": jobs, "messages": uint64(0), "actions": []any{},
 		"level": c.t.Enum("Level." + c.level(ctx, x, cl).String()),

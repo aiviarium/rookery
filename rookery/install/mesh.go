@@ -21,7 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
 
-// The mesh on the control host (plan section 6).
+// The mesh on the control host.
 const (
 	MeshUnit       = "rookery-mesh.service"
 	DefaultOverlay = "10.42.0.0/16"

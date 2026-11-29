@@ -61,7 +61,7 @@ type Options struct {
 	HostStatusEvery time.Duration
 	// Leader runs while this server leads, beside the hub link and the
 	// jobs: the platform parts' background work and the extension host
-	// with the plugins (phase 5b). Their errors are logged.
+	// with the plugins. Their errors are logged.
 	Leader []func(ctx context.Context) error
 	// Plugins are the plugins profiles can use (facet.Deps.Plugins); nil:
 	// the built-in ones.

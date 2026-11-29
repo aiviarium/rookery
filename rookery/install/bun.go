@@ -18,8 +18,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 )
 
-// Bun runs the extension host, plugins' host halves and live documents
-// (plan section 8). The install puts it where rookery serve looks first.
+// Bun runs the extension host, plugins' host halves and live documents.
+// The install puts it where rookery serve looks first.
 const (
 	BunVersion = "1.4.3"
 	BunPath    = "/usr/lib/rookery/bun"

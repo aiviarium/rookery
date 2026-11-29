@@ -1,4 +1,4 @@
-// Package install is `rookery server install` (plan section 15): it checks
+// Package install is `rookery server install`: it checks
 // the machine first and lists every problem with its fix, asks only what
 // has no default, and then runs idempotent steps, one line each, so a
 // second run changes nothing and a failed run can be run again.
