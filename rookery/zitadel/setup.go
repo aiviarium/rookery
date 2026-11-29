@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Names in Zitadel.
@@ -180,9 +181,22 @@ func (s *setup) org(ctx context.Context) error {
 // ensureAdminPassword finds the admin, and sets a new password when the
 // password file is gone (Zitadel shows no password back).
 func (s *setup) ensureAdminPassword(ctx context.Context) error {
-	u, err := s.findUser(ctx, AdminUser)
-	if err != nil {
-		return err
+	// Zitadel's search reads a projection, which can lag a moment behind a
+	// user it has just created.
+	var u obj
+	for end := time.Now().Add(15 * time.Second); ; {
+		var err error
+		if u, err = s.findUser(ctx, AdminUser); err != nil {
+			return err
+		}
+		if u != nil || time.Now().After(end) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
 	}
 	if u == nil {
 		return fmt.Errorf("the organisation %s has no user %s; remove the organisation in Zitadel's console or add the user", OrgName, AdminUser)
