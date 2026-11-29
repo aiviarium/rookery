@@ -2,16 +2,18 @@
 # One feature of a plugin, named PLUGIN/FEATURE. The bundle holds the
 # plugin's folder at the commit its source is pinned to, as
 # rookery_plugin_dirs names it.
+# Facts outrank a task's vars, so these have names of their own: the
+# facts of the feature before would win otherwise.
 - name: Find the feature {{ rookery_plugin_feature }}
   vars:
-    rookery_plugin_id: "{{ rookery_plugin_feature.split('/')[0] }}"
-    rookery_plugin_dir: "{{ playbook_dir ~ '/' ~ rookery_plugin_dirs[rookery_plugin_feature.split('/')[0]] }}"
-    rookery_manifest: "{{ lookup('ansible.builtin.file', rookery_plugin_dir ~ '/plugin.json') | from_json }}"
+    rookery_this_id: "{{ rookery_plugin_feature.split('/')[0] }}"
+    rookery_this_dir: "{{ playbook_dir ~ '/' ~ rookery_plugin_dirs[rookery_plugin_feature.split('/')[0]] }}"
+    rookery_this_manifest: "{{ lookup('ansible.builtin.file', rookery_this_dir ~ '/plugin.json') | from_json }}"
   ansible.builtin.set_fact:
-    rookery_plugin_id: "{{ rookery_plugin_id }}"
-    rookery_plugin_dir: "{{ rookery_plugin_dir }}"
+    rookery_plugin_id: "{{ rookery_this_id }}"
+    rookery_plugin_dir: "{{ rookery_this_dir }}"
     rookery_feature: >-
-      {{ (rookery_manifest.contributes.hostFeatures | default([])
+      {{ (rookery_this_manifest.contributes.hostFeatures | default([])
           | selectattr('id', 'equalto', rookery_plugin_feature.split('/')[1]) | list
           + [{}]) | first }}
     # Its tasks set this to the provisioners they found, once they are sure of them.

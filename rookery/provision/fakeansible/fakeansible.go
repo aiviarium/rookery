@@ -217,17 +217,20 @@ func manifestOffers(vars map[string]any, dir, feature string) []string {
 	return nil
 }
 
-// Demo is a plugin for tests whose one feature, demo/thing, applies to
-// nodes and workstations. On a node it offers the provisioner type
+// Demo is a plugin for tests with two features for nodes and
+// workstations. On a node demo/thing offers the provisioner type
 // demo/thing; with the argument fail it fails, in real Ansible as here.
+// demo/other only says so.
 func Demo() (*provision.Plugin, error) {
 	return provision.ReadPlugin(fstest.MapFS{
 		"plugin.json": {Data: []byte(`{"id":"demo","version":"1.0.0","name":"Demo",
   "contributes":{
     "hostFeatures":[{"id":"thing","label":"A thing","types":["node","workstation"],"offers":["thing"],"tasks":"tasks/thing.yml",
-      "arguments":[{"name":"fail","label":"Fail","kind":"boolean","default":false}]}],
+      "arguments":[{"name":"fail","label":"Fail","kind":"boolean","default":false}]},
+      {"id":"other","label":"Another thing","types":["node","workstation"],"tasks":"tasks/other.yml"}],
     "provisioners":[{"id":"thing","label":"Demo thing"}]}}
 `)},
+		"tasks/other.yml": {Data: []byte("---\n- name: Say so\n  ansible.builtin.debug:\n    msg: another thing\n")},
 		"tasks/thing.yml": {Data: []byte(`---
 - name: Fail when the profile asks
   ansible.builtin.fail:

@@ -47,7 +47,9 @@ func TestApplyContract(t *testing.T) {
 		name string
 		p    provision.Profile
 	}{
-		{"node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing"}}}},
+		// Features of two plugins, as one feature's facts must not leak
+		// into the next.
+		{"node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "demo/other"}, {Feature: "demo/thing"}}}},
 		{"failing node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing", Arguments: map[string]any{"fail": true}}}}},
 		{"workstation", provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "demo/thing"}},
 			Settings: map[string]any{"agent": "agent", "operator": "ops", "agentPrivileges": "limited"}}},
