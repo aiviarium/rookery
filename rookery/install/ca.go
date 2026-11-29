@@ -1,0 +1,193 @@
+package install
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"time"
+
+	"github.com/aiviarium/rookery/rookery/config"
+)
+
+// ensureCA keeps Rookery's CA (plan section 6, "TLS on the mesh") and the
+// identity provider's certificate for name. The CA is constrained to
+// mesh.internal and to the one address phase 1 names services by, so its
+// key cannot mint a certificate a browser would take for anything else.
+// The leaf is made again when its name changes or it nears its end.
+func ensureCA(name string) (string, error) {
+	var detail string
+	caKey, ca, err := loadCA()
+	if errors.Is(err, os.ErrNotExist) {
+		if caKey, ca, err = newCA(name); err != nil {
+			return "", err
+		}
+		detail = "made the CA"
+	} else if err != nil {
+		return "", err
+	}
+	if leafOK(name, ca) {
+		if detail == "" {
+			return "valid", nil
+		}
+		return detail, nil
+	}
+	if err := newLeaf(name, caKey, ca); err != nil {
+		return "", err
+	}
+	if detail != "" {
+		return detail + " and the certificate for " + name, nil
+	}
+	return "made the certificate for " + name, nil
+}
+
+func readPEM(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	blk, _ := pem.Decode(b)
+	if blk == nil {
+		return nil, fmt.Errorf("%s holds no PEM block", path)
+	}
+	return blk.Bytes, nil
+}
+
+func loadCA() (*ecdsa.PrivateKey, *x509.Certificate, error) {
+	kb, err := readPEM(secretPath(caKeyFile))
+	if err != nil {
+		return nil, nil, err
+	}
+	cb, err := readPEM(config.CAFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	k, err := x509.ParseECPrivateKey(kb)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := x509.ParseCertificate(cb)
+	return k, c, err
+}
+
+func serial() *big.Int {
+	n, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+	return n
+}
+
+func newCA(name string) (*ecdsa.PrivateKey, *x509.Certificate, error) {
+	return newCAAt(name, config.CAFile, secretPath(caKeyFile))
+}
+
+func newCAAt(name, certFile, keyFile string) (*ecdsa.PrivateKey, *x509.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := time.Now()
+	t := &x509.Certificate{
+		SerialNumber:                serial(),
+		Subject:                     pkix.Name{CommonName: "Rookery services CA"},
+		NotBefore:                   now.Add(-time.Hour),
+		NotAfter:                    now.AddDate(10, 0, 0),
+		IsCA:                        true,
+		BasicConstraintsValid:       true,
+		MaxPathLenZero:              true,
+		KeyUsage:                    x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         []string{".mesh.internal", "mesh.internal"},
+	}
+	if ip := net.ParseIP(name); ip != nil {
+		bits := 32
+		if ip.To4() == nil {
+			bits = 128
+		}
+		t.PermittedIPRanges = []*net.IPNet{{IP: ip, Mask: net.CIDRMask(bits, bits)}}
+	} else {
+		t.PermittedDNSDomains = append(t.PermittedDNSDomains, name)
+	}
+	der, err := x509.CreateCertificate(rand.Reader, t, t, &key.PublicKey, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	kder, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := config.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kder}), 0o600); err != nil {
+		return nil, nil, err
+	}
+	if err := config.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+		return nil, nil, err
+	}
+	c, err := x509.ParseCertificate(der)
+	return key, c, err
+}
+
+func leafOK(name string, ca *x509.Certificate) bool {
+	return leafOKAt(name, ca, secretPath(identityCertFile), secretPath(identityKeyFile))
+}
+
+func leafOKAt(name string, ca *x509.Certificate, certFile, keyFile string) bool {
+	b, err := readPEM(certFile)
+	if err != nil {
+		return false
+	}
+	if _, err := os.Stat(keyFile); err != nil {
+		return false
+	}
+	c, err := x509.ParseCertificate(b)
+	if err != nil || time.Until(c.NotAfter) < 30*24*time.Hour || c.Subject.CommonName != "" {
+		return false
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(ca)
+	_, err = c.Verify(x509.VerifyOptions{Roots: pool, DNSName: name})
+	return err == nil
+}
+
+func newLeaf(name string, caKey *ecdsa.PrivateKey, ca *x509.Certificate) error {
+	return newLeafAt(name, caKey, ca, secretPath(identityCertFile), secretPath(identityKeyFile))
+}
+
+func newLeafAt(name string, caKey *ecdsa.PrivateKey, ca *x509.Certificate, certFile, keyFile string) error {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	// No common name: OpenSSL checks a common name that looks like a host
+	// name against the CA's DNS constraints, and an address is not under
+	// mesh.internal. The names are in the SAN only.
+	t := &x509.Certificate{
+		SerialNumber: serial(),
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.AddDate(1, 0, 0),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	if ip := net.ParseIP(name); ip != nil {
+		t.IPAddresses = []net.IP{ip}
+	} else {
+		t.DNSNames = []string{name}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, t, ca, &key.PublicKey, caKey)
+	if err != nil {
+		return err
+	}
+	kder, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return err
+	}
+	if err := config.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kder}), 0o600); err != nil {
+		return err
+	}
+	return config.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+}
