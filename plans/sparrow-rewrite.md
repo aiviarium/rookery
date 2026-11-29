@@ -146,7 +146,7 @@ CI time was the biggest headache last time. Today's CI takes 5 to 12 minutes, ne
 | --- | --- |
 | A pull request, wall clock, from push to result | 5 minutes |
 | Build, vet, lint and unit tests, the first signal | 2 minutes |
-| `go test ./...` on a warm laptop | 30 seconds |
+| `go test ./...` on a warm laptop (`make go-test`: a workspace has no root module, so the three modules are named) | 30 seconds |
 | One end-to-end test | 20 seconds, apart from those that create real machines |
 
 **How it stays there:**
@@ -161,6 +161,7 @@ CI time was the biggest headache last time. Today's CI takes 5 to 12 minutes, ne
 - **Nothing slow or flaky blocks a PR.** QEMU boots, installer media and long soak tests run on a schedule. A flaky test is quarantined the day it's seen, with an issue, and fixed or deleted.
 - **Fail fast.** Build, vet and unit tests start first, and the other jobs are cancelled when they fail.
 - **Everything runs locally the same way.** Each CI job is one `make` target or script that runs on a laptop in the same time.
+- **The install's end-to-end test is its own module** (`rookery/e2e`, `make e2e`): it drives Zitadel's login pages with chromedp, which needs a newer Go than the workspace targets. It runs a fresh Ubuntu in Incus and is not part of pull requests.
 
 ## 5. The platform
 
@@ -242,6 +243,7 @@ Joining needs a first credential before the user can sign in, since sign-in goes
 
 - `rookery server install` deploys Zitadel and its login pages beside Postgres. It then does what `crow/deploy/setup.sh` does, in Go, against Zitadel's management API: it creates the organisation, an admin, a project with its roles, the PKCE application for the CLI, the desktop app and the module, an API application for the hub, and the action that writes roles as a flat `groups` claim. Running it again changes nothing.
 - The hub's static file gets the issuer, the client ID, the Zitadel project ID as audience, and the introspection settings, with an API app's client secret (Zitadel's introspection doesn't accept a private-key JWT from it, spike 6). Sparrow's `OIDCAuthenticator` reads the roles of that project only, and the setup's groups action writes only that project's roles.
+- **Without a browser:** `rookery login --device` uses the device authorization grant. Zitadel's `/device` page is still its v1 login, which works beside the v2 pages.
 - **Another provider:** `rookery server install --oidc-issuer URL --oidc-client ID` leaves Zitadel out. Nothing in Rookery is specific to Zitadel except the setup step.
 - **Automation:** service accounts and personal access tokens come from the provider (Zitadel has both). The hub checks opaque tokens through introspection. Rookery mints no tokens of its own for people.
 
@@ -379,6 +381,8 @@ The hub has to know Rookery before Rookery can dial in, and Rookery is what conf
 2. Rookery connects as the bootstrap administrator over the local overlay address. It commits a document that registers node `rookery` with a dial-in credential and grants `node:rookery` `manage` on `sparrow.hub.admin`.
 3. It confirms that commit over a new session (hub-admin 2.3). Then it dials in as `node:rookery` and does everything else as that node.
 
+Every later commit is made as `node:rookery`. Rookery confirms it only once its own session still reaches `sparrow.hub.admin` at the new revision, and it confirms over a new bootstrap-administrator session, which no document can lock out. In phase 1, before the mesh, the hub listens on loopback and the server's address, and Rookery dials the loopback endpoint: WebTransport, then WebSocket.
+
 The bootstrap credential stays, for break-glass.
 
 **Rookery is the only writer of the hub's document.** Its Postgres state is the desired state, and the document is computed from it: nodes and their links, the `ref.policy` grants, `ref.interfaces` and `ref.web`.
@@ -446,6 +450,10 @@ The script checks the binary's SHA-256, puts it in place, and runs `rookery serv
 | Identity | Zitadel and its login pages, set up as in section 7, or the provider `--oidc-issuer` names |
 | Hub and Rookery | The `rookery hub` and `rookery serve` units, the hub's static file, and the bootstrap of section 13 |
 | Node | With `--node`, the server applies itself as a node with the features given, such as `incus/server`. One machine is then a complete set-up |
+
+### Phase 1, before the mesh
+
+The local install is built without the mesh. The hub (port 7443) and Zitadel (8443, behind a proxy) listen on loopback and on the server's address, and are named by that address, which `--address` sets (the default is the address of the default route). Rookery's own CA signs Zitadel's certificate; it is constrained to `mesh.internal` and to that one address, and the CLI on another machine trusts it with `--ca`. The hub's certificate is self-signed and checked by its pin. The names live in one place in the server's config, so phase 2a swaps in the overlay address and `hub.mesh.internal` and `id.mesh.internal`. Generated secrets are files in `/var/lib/rookery/secrets`, readable by root, or by the `rookery` account for what it runs with. `--images FILE` loads the container images from `docker save` output instead of pulling them. The firewall step does nothing yet.
 
 ### Where the offline CA is made
 

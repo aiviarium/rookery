@@ -97,6 +97,10 @@ The tests of `rookery-hosts` also start `target/debug/rookeryd --single`, which 
 
 The tests of a facility call its methods on a kernel of their own (`rookery_kernel::testing`, feature `testing`), with no server in between. A test that hangs is ended after two minutes (`.config/nextest.toml`).
 
+### The Go rewrite
+
+`rookery/`, `platform/` and `interfaces/` are Go modules in one workspace (`go.work`, plans/sparrow-rewrite.md). Each CI job of `.github/workflows/go.yml` is a `make` target: `make go-check` (build, vet, lint, gofmt, the unit tests), `make platform-test` and `make integration` (on Postgres: `make pg-up` starts one), `make go-test` for every test, and `make e2e` for `rookery server install` in an Incus container. Until Sparrow's `rookery-prereqs` branch is pushed, `go.work` takes Sparrow from `../sparrow/go`. The Rust units skip changes to the Go paths.
+
 Development and test builds embed quick builds of rookeryd and box (the `host-dev` profile). Only `--release` embeds the release builds. The Python tests skip their YAML checks without PyYAML, so install `provision/requirements.txt` in a virtual environment to run them all.
 
 ### Fast local loop
