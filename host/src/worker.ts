@@ -2,10 +2,22 @@
 // host runtime, whose calls of the server go to the main thread and from there to the server.
 import { join } from "node:path"
 import { parentPort, workerData } from "node:worker_threads"
+import * as sdk from "@rookery/sdk"
 import { isInterface } from "@rookery/sdk"
 import { RookeryError } from "@rookery/sdk/errors"
 import { activate, createHost, format, type HostTransport } from "@rookery/sdk/runtime/host"
 import type { FromWorker, ToWorker, WorkerData } from "./protocol"
+
+// From the bundle, a plugin's `import ... from "@rookery/sdk"` gets this host's own SDK: a release
+// carries no node_modules. From source, the workspace's package is the same module.
+if (!import.meta.url.endsWith(".ts")) {
+  Bun.plugin({
+    name: "rookery-sdk",
+    setup(build) {
+      build.module("@rookery/sdk", () => ({ exports: sdk as Record<string, unknown>, loader: "object" }))
+    },
+  })
+}
 
 const port = parentPort!
 const data = workerData as WorkerData

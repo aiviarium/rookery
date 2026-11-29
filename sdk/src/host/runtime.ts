@@ -680,13 +680,8 @@ function createApi(rt: HostRuntime): Rookery {
           },
         })
       },
-      enqueue: (name, params = {}) => {
-        const declared = rt.manifest.contributes?.jobs?.some((job) => job.id === name)
-        const ownPrefix = `${plugin}.`
-        const kind =
-          declared && name.startsWith(ownPrefix) ? `${plugin}/${name.slice(ownPrefix.length)}` : name
-        return rt.call("jobs.enqueue", { kind, params })
-      },
+      // A job's kind is its id, `<plugin>.<name>`: the plugin's own namespace on rookery.jobs.
+      enqueue: (name, params = {}) => rt.call("jobs.enqueue", { kind: name, params }),
       get: (id) => rt.call("jobs.get", { id }) as Promise<any>,
       cancel: async (id) => {
         await rt.call("jobs.cancel", { id })

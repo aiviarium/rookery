@@ -17,7 +17,8 @@
     "./filter": "./src/filter.ts",
     "./interface": "./src/interface.ts",
     "./generated": "./src/generated.ts",
-    "./wire": "./src/wire.ts"
+    "./wire": "./src/wire.ts",
+    "./value": "./src/value.ts"
   },
   "dependencies": {
     "zod": "^4.1.0"
