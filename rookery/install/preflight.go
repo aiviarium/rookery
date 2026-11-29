@@ -25,8 +25,8 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 	if os.Geteuid() != 0 {
 		add("the install runs as root: it makes a system account, systemd units and containers", "run it with sudo: sudo rookery server install …")
 	}
-	if id, ver := osRelease(); id != "ubuntu" || ver != "24.04" {
-		add(fmt.Sprintf("this is %s %s; the install supports Ubuntu 24.04", id, ver), "install on Ubuntu 24.04")
+	if id, ver := osRelease(); id != "ubuntu" || (ver != "24.04" && ver != "26.04") {
+		add(fmt.Sprintf("this is %s %s; the install supports Ubuntu 24.04 and 26.04", id, ver), "install on Ubuntu 24.04 or 26.04")
 	}
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
 		add("systemd is not running", "install on a machine (or container) booted with systemd")
