@@ -304,6 +304,19 @@ Machines are the common case, so they are made cheap. **Proposal:** a pre-built 
 - **Client halves** become web modules in the plugin's `web.modules`, drawn with the UI kit. Rookery signs them with a namespace key per plugin, under a root key made at init (Web Profile 9.5).
 - **Other languages**: a plugin can instead be a Sparrow node of its own (`ext.<id>`), run by whatever runs it and registered by Rookery. That's the way for a provisioner written outside Rookery.
 
+### Plugin model, revised after phase 8
+
+Rookery is RPC first: a plugin extends it with code that calls facets, not with config data that Rookery interprets. Config is only one client of the same RPCs, never a second path. This replaces the relays and the service plumbing that phases 3 and 5b built.
+
+- **A plugin process is a Sparrow node.** Each running part of a plugin is its own node with its own hub link: the server half as `plugin.<id>`, a program on a host as `plugin.<id>.<host hex>`. Its features are facets on that node. One node per process, never per feature. Each plugin's server half runs in its own Bun process, so the hub sees one principal per plugin and the per-call tokens go.
+- **The hub does the rest:** forwarding (10.5), the last known facets while a plugin is down (10.7), compatibility across upgrades (10.3), grants on its facets (10.4), and calls further on a person's behalf through the call context (10.6), which the relays never supported. Where a facet comes from is its node, shown by the hub's node listing.
+- **Registration is RPC.** At start a plugin declares its jobs, webhooks, settings schemas and host actions by calling the platform's and the host's facets (`Jobs.declare`, `Webhooks.declare`, `Actions.declare` and so on). The platform stores them, so a webhook still enqueues a job while the plugin is down. What a plugin may declare is what `node:plugin.<id>` is granted; Rookery sets those grants at install from the admin's approval.
+- **The manifest keeps only what must be known before anything runs:** id, name, version, API version, entry points and the signature. `provides.services` and `contributes` go.
+- **Host actions are RPC too.** `host.<id>` gets `Actions.declare` and `Actions.remove`; a feature's Ansible role calls them through `rookery host action set`, a thin client of the same methods. `actions.json` goes. The built-in actions (status, update, reboot) stay built in.
+- **Programs on a host reach the hub through rookeryd:** its local socket offers a byte tunnel over its mesh connection, plain transport with no knowledge of facets. A program gets its link credential from Rookery through rookeryd at start.
+- **Removed:** `rookery/hostd/services.go`, `services.json`, `platform/plugins/relay.go`, the extension host's relaying and per-call tokens, `Services.list` and the `HostService` type.
+- **Nothing in Sparrow changes.** Every piece above is a primitive Sparrow already has.
+
 **As built in phase 5b**, where it differs from the above or fills it in:
 
 - The extension host publishes `rookery.p.<plugin>` (the plugin's rpc and commands) and `rookery.p.<plugin>.<service>` for each service it provides. Rookery relays calls with `session.Relay` and hands the host an opaque token per call, so a worker can't act as another plugin or person. Workers share one process: tokens guard the API, not memory.
