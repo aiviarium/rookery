@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +49,9 @@ func TestApplyContract(t *testing.T) {
 		// Features of two plugins, as one feature's facts must not leak
 		// into the next.
 		{"node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "demo/other"}, {Feature: "demo/thing"}}}},
+		// Incus in a container: no virtual machines, and set up by the
+		// apply itself.
+		{"node with Incus", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Arguments: map[string]any{"virtual_machines": false}}}}},
 		{"failing node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing", Arguments: map[string]any{"fail": true}}}}},
 		{"workstation", provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "demo/thing"}},
 			Settings: map[string]any{"agent": "agent", "operator": "ops", "agentPrivileges": "limited"}}},
@@ -91,8 +93,14 @@ func TestApplyContract(t *testing.T) {
 			t.Fatalf("%s: a record of the apply from real Ansible: %v, from the fake: %v", c.name, real.applied != nil, fake.applied != nil)
 		}
 		if real.applied != nil {
+			// The fake offers every type a feature's manifest declares; the
+			// role may offer fewer for its arguments (incus/server without
+			// virtual machines offers no incus/vm), never others.
 			if a, f := summary(real.applied), summary(fake.applied); a != f {
 				t.Errorf("%s: real Ansible recorded %s, the fake %s", c.name, a, f)
+			}
+			if extra := moreOffers(real.applied, fake.applied); len(extra) > 0 {
+				t.Errorf("%s: real Ansible offers %v, which the fake does not", c.name, extra)
 			}
 		}
 		if t.Failed() {
@@ -110,14 +118,28 @@ type runResult struct {
 	log     string
 }
 
+// summary is a record of an apply, without its offers.
 func summary(a *provision.Applied) string {
-	var offers []string
-	for _, o := range a.Offers {
-		p := append([]string{}, o.Provisioners...)
-		sort.Strings(p)
-		offers = append(offers, o.Feature+"="+strings.Join(p, ","))
+	return fmt.Sprintf("revision %d, %s, %s, features %v", a.Revision, a.SHA256, a.Type, a.Features)
+}
+
+// moreOffers are the offers of real that fake does not make.
+func moreOffers(real, fake *provision.Applied) []string {
+	has := map[string]bool{}
+	for _, o := range fake.Offers {
+		for _, p := range o.Provisioners {
+			has[o.Feature+"="+p] = true
+		}
 	}
-	return fmt.Sprintf("revision %d, %s, %s, features %v, offers %v", a.Revision, a.SHA256, a.Type, a.Features, offers)
+	var extra []string
+	for _, o := range real.Offers {
+		for _, p := range o.Provisioners {
+			if !has[o.Feature+"="+p] {
+				extra = append(extra, o.Feature+"="+p)
+			}
+		}
+	}
+	return extra
 }
 
 func hostJSON(etc, sum string) []byte {

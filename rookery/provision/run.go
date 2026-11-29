@@ -32,10 +32,12 @@ type Invocation struct {
 // Event is one line of the rookery_events callback: a task that ended,
 // or with End the run's totals.
 type Event struct {
-	Play    string `json:"play,omitempty"`
-	Task    string `json:"task,omitempty"`
-	Status  string `json:"status,omitempty"` // ok, changed, failed, skipped
-	Ms      uint64 `json:"ms,omitempty"`
+	Play   string `json:"play,omitempty"`
+	Task   string `json:"task,omitempty"`
+	Status string `json:"status,omitempty"` // ok, changed, failed, skipped
+	Ms     uint64 `json:"ms,omitempty"`
+	// Message is what a failed task said.
+	Message string `json:"message,omitempty"`
 	End     bool   `json:"end,omitempty"`
 	OK      bool   `json:"ok,omitempty"`
 	Changed uint64 `json:"changed,omitempty"`

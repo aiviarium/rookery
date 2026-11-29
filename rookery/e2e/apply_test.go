@@ -162,7 +162,7 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 	// On the hosts themselves, what the apply did.
 	checks := []struct{ box, script, want string }{
 		{node.name, "docker info --format '{{.ServerVersion}}' >/dev/null && echo docker-up", "docker-up"},
-		{node.name, "incus storage list --format csv --columns n; incus network list --format csv --columns n", "incusbr0"},
+		{node.name, "incus storage list --format csv; incus network list --format csv", "incusbr0"},
 		{node.name, "readlink /etc/localtime", "Europe/Berlin"},
 		{desk.name, "id -nG ops; cat /etc/sudoers.d/99-rookery-operator", "sudo"},
 		{desk.name, "cat /etc/rookery/applied.json", `"workstation"`},

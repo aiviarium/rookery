@@ -320,6 +320,9 @@ func (e *applyEvents) task(ev provision.Event) {
 	case "failed":
 		e.failed++
 		e.lastFailed = ev.Task
+		if ev.Message != "" {
+			e.lastFailed += ": " + ev.Message
+		}
 	case "skipped":
 		e.skipped++
 	}

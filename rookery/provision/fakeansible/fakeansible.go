@@ -88,7 +88,11 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 			skipped++
 		}
 		fmt.Fprintf(out, "\nTASK [rookery : %s] ***\n%s: [localhost]\n", name, status)
-		events(provision.Event{Play: Play, Task: name, Status: status, Ms: uint64(a.Delay.Milliseconds())})
+		e := provision.Event{Play: Play, Task: name, Status: status, Ms: uint64(a.Delay.Milliseconds())}
+		if status == "failed" {
+			e.Message = "the profile asked for a failure"
+		}
+		events(e)
 		return true
 	}
 	typ, _ := vars["rookery_type"].(string)

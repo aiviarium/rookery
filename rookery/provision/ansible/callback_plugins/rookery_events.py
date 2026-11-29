@@ -4,7 +4,7 @@
 # the default callback's output stays the apply's log.
 #
 # A line is {"play": str, "task": str, "status": "ok|changed|failed|skipped",
-# "ms": int}, and the last one {"end": true, "ok": bool, "changed": int,
+# "ms": int}, with "message": str for a failed task, and the last one {"end": true, "ok": bool, "changed": int,
 # "failed": int, "skipped": int}.
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class CallbackModule(CallbackBase):
     def v2_playbook_on_task_start(self, task, is_conditional):
         self._started[task._uuid] = time.monotonic()
 
-    def _task(self, result, status):
+    def _task(self, result, status, message=""):
         task = result._task
         start = self._started.get(task._uuid, time.monotonic())
         if status in self._counts:
@@ -60,20 +60,35 @@ class CallbackModule(CallbackBase):
         # A role's tasks are named "role : task"; the events name the task.
         if getattr(task, "_role", None) is not None and " : " in name:
             name = name.split(" : ", 1)[1]
-        self._emit({"play": self._play, "task": name, "status": status,
-                    "ms": int((time.monotonic() - start) * 1000)})
+        line = {"play": self._play, "task": name, "status": status,
+                "ms": int((time.monotonic() - start) * 1000)}
+        if message:
+            line["message"] = message
+        self._emit(line)
+
+    @staticmethod
+    def _why(result):
+        # What a failed task says: its error output, else its message, cut
+        # to a line a job's log can show.
+        r = result._result
+        why = (r.get("stderr") or r.get("msg") or "").strip()
+        why = " ".join(why.split())
+        return why[:400]
 
     def v2_runner_on_ok(self, result):
         self._task(result, "changed" if result._result.get("changed") else "ok")
 
     def v2_runner_on_failed(self, result, ignore_errors=False):
-        self._task(result, "ok" if ignore_errors else "failed")
+        if ignore_errors:
+            self._task(result, "ok")
+        else:
+            self._task(result, "failed", self._why(result))
 
     def v2_runner_on_skipped(self, result):
         self._task(result, "skipped")
 
     def v2_runner_on_unreachable(self, result):
-        self._task(result, "failed")
+        self._task(result, "failed", self._why(result))
 
     def v2_playbook_on_stats(self, stats):
         s = stats.summarize("localhost")

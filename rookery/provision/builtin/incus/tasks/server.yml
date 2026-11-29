@@ -34,10 +34,11 @@
       source. Create a pool on a disk yourself with incus storage create and name it in
       rookery_incus_pool.
 
+# dnsmasq-base is only a recommendation of incus, but its bridges need it.
 - name: Install Incus
   ansible.builtin.apt:
     name: >-
-      {{ ['incus']
+      {{ ['incus', 'dnsmasq-base']
          + (['qemu-system-x86', 'ovmf'] if rookery_incus.virtual_machines | bool else [])
          + (['btrfs-progs'] if rookery_incus.pool_driver == 'btrfs' else [])
          + (['zfsutils-linux'] if rookery_incus.pool_driver == 'zfs' else [])
@@ -55,16 +56,18 @@
   loop: [incus.socket, incus.service]
   when: rookery_start_services
 
+# Incus 6.0 lists pools and networks without --columns: the name is the
+# first field.
 - name: See what Incus has
-  ansible.builtin.command: "incus {{ item }} list --format csv --columns n"
+  ansible.builtin.command: "incus {{ item }} list --format csv"
   loop: [storage, network]
   register: rookery_incus_found
   changed_when: false
 
 - name: Note what Incus has
   ansible.builtin.set_fact:
-    rookery_incus_pools: "{{ rookery_incus_found.results[0].stdout_lines | map('trim') | select | list }}"
-    rookery_incus_networks: "{{ rookery_incus_found.results[1].stdout_lines | map('trim') | select | list }}"
+    rookery_incus_pools: "{{ rookery_incus_found.results[0].stdout_lines | map('regex_replace', ',.*$', '') | map('trim') | select | list }}"
+    rookery_incus_networks: "{{ rookery_incus_found.results[1].stdout_lines | map('regex_replace', ',.*$', '') | map('trim') | select | list }}"
 
 # Only an Incus with no storage pool is new: one that has a pool keeps its
 # set-up, so its guests are never touched.

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -167,6 +168,9 @@ func TestApply(t *testing.T) {
 	}
 	if res.result["ok"] != false || res.result["failed"] != uint64(1) || res.result["failure"] == nil {
 		t.Fatalf("a failing apply: %v", res.result)
+	}
+	if ff := h.fields(t, "Failure", res.result["failure"]); !strings.Contains(sval.String(ff, "message"), "demo/thing: the profile asked for a failure") {
+		t.Fatalf("the failure says %q", sval.String(ff, "message"))
 	}
 	st = h.fields(t, "HostStatus", h.must(t, "Host.status", nil))
 	if a := h.fields(t, "Applied", st["applied"]); a["ok"] != false || a["revision"] != uint64(5) || len(sval.List(st, "features")) != 1 {
