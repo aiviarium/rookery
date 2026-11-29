@@ -1,0 +1,132 @@
+# Spike 8: what GitHub's hosted Linux runners give us for the "real machines" job
+# (plan section 4). Copy to .github/workflows/spike-8-ci.yml to run it; it is kept
+# here because the spike may not touch .github/. Run it by hand (workflow_dispatch).
+#
+# It answers, on the runner itself:
+#   1. Is /dev/kvm there and usable (Incus VMs)?
+#   2. Do Incus containers, Incus VMs and Docker containers run side by side, each
+#      with network, despite Docker's FORWARD policy?
+#   3. How long from a pre-built image to an applied host, per engine
+#      (spikes/8-ci/time.sh), and how long an Incus VM takes to boot.
+#   4. Does Nebula's TUN work in an unprivileged Incus container and a VM there
+#      (spikes/3-incus-tun/run.sh)?
+# Each step writes its numbers to the job summary.
+name: spike-8-ci
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label
+        default: ubuntu-24.04
+      incus_source:
+        description: "ubuntu (the archive's incus, 6.0 LTS) or zabbly (current stable)"
+        default: zabbly
+
+jobs:
+  machines:
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The runner
+        run: |
+          {
+            echo "## Runner"
+            echo '```'
+            uname -a
+            nproc; free -g | head -2; df -h / | tail -1
+            grep -m1 -o -w -E 'vmx|svm' /proc/cpuinfo || echo "no vmx/svm flag"
+            ls -l /dev/kvm || echo "no /dev/kvm"
+            ls -l /dev/net/tun || echo "no /dev/net/tun"
+            docker version --format 'docker {{.Server.Version}}'
+            sudo iptables -S FORWARD | head -3
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: KVM for everyone
+        run: |
+          # The runner's user is not in the kvm group; this is GitHub's documented way.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -w /dev/kvm && echo "KVM: usable" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Incus
+        run: |
+          t0=$(date +%s.%N)
+          if [ "${{ inputs.incus_source || 'zabbly' }}" = zabbly ]; then
+            sudo mkdir -p /etc/apt/keyrings
+            sudo curl -fsSL https://pkgs.zabbly.com/key.asc -o /etc/apt/keyrings/zabbly.asc
+            . /etc/os-release
+            printf 'Enabled: yes\nTypes: deb\nURIs: https://pkgs.zabbly.com/incus/stable\nSuites: %s\nComponents: main\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/zabbly.asc\n' "$VERSION_CODENAME" |
+              sudo tee /etc/apt/sources.list.d/zabbly-incus-stable.sources
+          fi
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends incus qemu-system-x86 ovmf
+          sudo usermod -aG incus-admin "$USER"
+          sudo incus admin init --minimal
+          # Docker's FORWARD policy is DROP: let Incus's bridges through (plan section 4 needs both).
+          sudo iptables -I DOCKER-USER -i rkspike0 -j ACCEPT
+          sudo iptables -I DOCKER-USER -o rkspike0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+          sudo iptables -I DOCKER-USER -i incusbr0 -j ACCEPT
+          sudo iptables -I DOCKER-USER -o incusbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+          echo "Incus $(sudo incus version | awk '/Server/ {print $3}') installed in $(awk -v a="$t0" -v b="$(date +%s.%N)" 'BEGIN {printf "%.0f", b - a}') s" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Bridge and profile
+        run: |
+          sg incus-admin -c 'incus network create rkspike0 ipv4.address=10.77.0.1/24 ipv4.nat=true ipv6.address=none
+            incus profile create rkspike
+            incus profile device add rkspike root disk path=/ pool=default
+            incus profile device add rkspike eth0 nic network=rkspike0 name=eth0
+            incus profile device add rkspike tun unix-char source=/dev/net/tun path=/dev/net/tun'
+
+      - name: Incus container, Incus VM and Docker side by side
+        run: |
+          sg incus-admin -c '
+            set -e
+            incus image copy images:ubuntu/24.04 local: --alias rkspike-ubuntu-24.04 -q
+            incus image copy images:ubuntu/24.04 local: --vm --alias rkspike-ubuntu-24.04-vm -q
+            t0=$(date +%s.%N)
+            incus launch rkspike-ubuntu-24.04 rkspike8-c -p rkspike -q
+            t1=$(date +%s.%N)
+            incus launch rkspike-ubuntu-24.04-vm rkspike8-v --vm -p rkspike -c limits.cpu=2 -c limits.memory=2GiB -q
+            for _ in $(seq 1 300); do incus exec rkspike8-v -- true 2>/dev/null && break; sleep 0.5; done
+            t2=$(date +%s.%N)
+            docker run -d --name rk8-d ubuntu:24.04 sleep infinity >/dev/null
+            # Here DHCP works (no firewalld); wait for both instances to get an address.
+            for i in rkspike8-c rkspike8-v; do
+              for _ in $(seq 1 60); do incus list "^$i\$" -c 4 -f csv | grep -q 10.77 && break; sleep 1; done
+            done
+            incus list rkspike8 -c nts4
+            ok() { if "$@" >/dev/null 2>&1; then echo "PASS"; else echo "FAIL"; fi; }
+            {
+              echo "## Side by side"
+              echo "- Incus container launch: $(awk -v a=$t0 -v b=$t1 "BEGIN {printf \"%.1f\", b - a}") s"
+              echo "- Incus VM launch to agent: $(awk -v a=$t1 -v b=$t2 "BEGIN {printf \"%.1f\", b - a}") s"
+              echo "- container reaches the internet: $(ok incus exec rkspike8-c -- curl -fsS -m 10 -o /dev/null https://archive.ubuntu.com)"
+              echo "- VM reaches the internet: $(ok incus exec rkspike8-v -- curl -fsS -m 10 -o /dev/null https://archive.ubuntu.com)"
+              echo "- Docker container reaches the internet: $(ok docker exec rk8-d sh -c "apt-get update -qq")"
+              echo "- container to VM on the bridge: $(ok incus exec rkspike8-c -- ping -c2 -W2 "$(incus list "^rkspike8-v\$" -c 4 -f csv | cut -d" " -f1)")"
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            incus delete -f rkspike8-c rkspike8-v
+            docker rm -f rk8-d >/dev/null
+          '
+
+      - name: Nebula TUN in an unprivileged container and a VM (spike 3)
+        run: |
+          { echo "## Spike 3 on the runner"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          sg incus-admin -c spikes/3-incus-tun/run.sh 2>&1 | grep -v '^Running as unit' | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Pre-built image to an applied host (Docker and Incus)
+        run: |
+          { echo "## Image to host"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          sg incus-admin -c 'ENGINES="docker incus" N=5 spikes/8-ci/time.sh' 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

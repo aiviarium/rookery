@@ -1,0 +1,12 @@
+# A trivial apply: what is timed is Ansible's start-up and fact gathering on
+# the image, not the role.
+- hosts: localhost
+  gather_facts: true
+  tasks:
+    - name: Write a marker
+      ansible.builtin.copy:
+        dest: /var/lib/rookery-applied
+        content: "{{ ansible_distribution }} {{ ansible_distribution_version }}\n"
+    - name: Check the stub binary
+      ansible.builtin.command: /usr/local/bin/rookery version
+      changed_when: false

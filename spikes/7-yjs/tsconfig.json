@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "paths": {
+      "@aiviarium/sparrow": ["../../../sparrow/ts/src/index.ts"],
+      "@aiviarium/sparrow/pipe": ["../../../sparrow/ts/src/transport/pipe.ts"]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+# The provider's origin at https://id.mesh.internal: TLS from the spike's own
+# mesh CA, the login pages to zitadel-login, everything else to zitadel (h2c).
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+https://id.mesh.internal:443 {
+	tls /certs/id.mesh.internal.pem /certs/id.mesh.internal-key.pem
+
+	@login path /ui/v2/login /ui/v2/login/*
+	handle @login {
+		reverse_proxy zitadel-login:3000
+	}
+	handle {
+		reverse_proxy h2c://zitadel:8080
+	}
+}
