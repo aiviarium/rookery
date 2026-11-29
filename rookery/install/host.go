@@ -1,0 +1,61 @@
+package install
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// HostdUnit runs rookeryd on an enrolled host; BoxPath is box, a link to
+// the rookery binary.
+const (
+	HostdUnit = "rookeryd.service"
+	BoxPath   = "/usr/local/bin/box"
+)
+
+func hostdUnit() string {
+	return `[Unit]
+Description=Rookery host daemon (rookeryd)
+After=network-online.target ` + MeshUnit + `
+Wants=network-online.target ` + MeshUnit + `
+
+[Service]
+ExecStart=` + BinaryPath + ` hostd
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=2
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+// StartHost runs Nebula and rookeryd on a host that just joined: the
+// rookery-mesh unit with the binary in place, then rookeryd.
+func StartHost(ctx context.Context, sys System) error {
+	if sys == nil {
+		sys = Exec{}
+	}
+	if err := StartMeshUnit(ctx, sys); err != nil {
+		return err
+	}
+	// box is rookery under another name, for programs on the host.
+	if _, err := os.Lstat(BoxPath); os.IsNotExist(err) {
+		if err := os.Symlink(BinaryPath, BoxPath); err != nil {
+			return err
+		}
+	}
+	i := &Installer{sys: sys}
+	if _, err := writeIfChanged(filepath.Join(UnitDir, HostdUnit), []byte(hostdUnit()), 0o644); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", HostdUnit}, {"restart", HostdUnit}} {
+		if _, err := i.run(ctx, "systemctl", args...); err != nil {
+			return fmt.Errorf("systemctl %s: %w (journalctl -u %s)", args[0], err, HostdUnit)
+		}
+	}
+	return nil
+}

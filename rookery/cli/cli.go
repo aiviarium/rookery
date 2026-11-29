@@ -51,6 +51,19 @@ func commands() []command {
 		{"login", "[--hub URL --pin PIN [--ca FILE]] [--device]", "sign in to the hub through its identity provider", runLogin},
 		{"logout", "", "forget this machine's sign-in", runLogout},
 		{"host list", "[--json] [--local]", "list the hosts", runHostList},
+		{"host invite", "NAME [--type T] [--label K=V]", "add a host that joins with a one-time invite", runHostInvite},
+		{"host add", "NAME [USER@]ADDRESS [--key F] [--password-stdin]", "enrol a host over SSH, once", runHostAdd},
+		{"host join", "INVITE|- [--agent NAME]", "enrol this host with an invite (as root on the host)", runHostJoin},
+		{"host status", "HOST [--json]", "who a host is and how it is doing", runHostStatus},
+		{"action list", "HOST", "a host's actions", runActionList},
+		{"run", "HOST ACTION [NAME=VALUE...]", "run an action on a host and show its output", runRun},
+		{"exec", "HOST [--as ACCOUNT] -- COMMAND...", "run a command on a host to its end", runExec},
+		{"session", "list|open|attach|screen|write|output|close HOST ...", "terminals and processes on a host", runSession},
+		{"file", "put|get|ls|rm HOST ...", "files on a host", runFile},
+		{"unit", "list|show|start|stop|restart|... HOST [UNIT]", "a host's systemd units", runUnit},
+		{"logs", "HOST [--unit U] [-n N] [--follow]", "a host's journal", runLogs},
+		{"hostd", "[--single DIR]", "run rookeryd, the host's node (the rookeryd unit runs this)", runHostd},
+		{"box", "status|actions|run|exec|publish|listen|services", "on a host: reach rookeryd over its socket", runBox},
 		{"mesh join", "TOKEN [--system] [--no-login] [--device]", "join the mesh with an invite, and sign in", runMeshJoin},
 		{"mesh invite", "--name NAME [--uses N] [--expires D] [--local] [--json]", "make a one-time invite to the mesh", runMeshInvite},
 		{"mesh status", "[--json]", "this machine's place on the mesh", runMeshStatus},
@@ -96,6 +109,10 @@ func Run(ctx context.Context, e *Env, args []string) int {
 			err := c.run(ctx, e, args[n:])
 			if errors.Is(err, flag.ErrHelp) {
 				return 0
+			}
+			var ec exitCode
+			if errors.As(err, &ec) {
+				return int(ec)
 			}
 			if err != nil {
 				fmt.Fprintln(e.Stderr, "rookery:", err)

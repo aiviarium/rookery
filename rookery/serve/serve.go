@@ -121,7 +121,8 @@ func (s *Server) Ready() <-chan struct{} { return s.ready }
 func (s *Server) caller(_ context.Context, call *session.ServerCall) facet.Caller {
 	if c := s.controller(); c != nil && call.Session() == c.Session() {
 		p, _ := call.Principal()
-		return facet.Caller{Principal: p}
+		g, _ := call.Groups()
+		return facet.Caller{Principal: p, Groups: g}
 	}
 	return facet.Caller{Principal: "local", Local: true}
 }

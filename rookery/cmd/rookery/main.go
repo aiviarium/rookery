@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -45,8 +46,12 @@ func platformFacets(d facet.Deps) ([]*node.Facet, error) {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	args := os.Args[1:]
+	if filepath.Base(os.Args[0]) == "box" {
+		args = append([]string{"box"}, args...) // box is a link to rookery on hosts
+	}
 	code := cli.Run(ctx, &cli.Env{Version: version, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate,
-		PlatformFacets: platformFacets}}, os.Args[1:])
+		PlatformFacets: platformFacets}}, args)
 	stop()
 	os.Exit(code)
 }

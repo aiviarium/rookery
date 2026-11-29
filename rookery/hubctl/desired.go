@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
@@ -60,7 +61,11 @@ func Desired(ctx context.Context, p api.Platform) (*admin.Config, error) {
 	if _, ok := cfg.Nodes[RookeryNode]; !ok {
 		return nil, errors.New("there is no hub link for node rookery")
 	}
-	gs, err := grants(append(append([]api.Grant{}, BuiltinGrants...), stored...))
+	hostGrants, err := HostGrants(ctx, p, links)
+	if err != nil {
+		return nil, err
+	}
+	gs, err := grants(append(append(append([]api.Grant{}, BuiltinGrants...), stored...), hostGrants...))
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +74,40 @@ func Desired(ctx context.Context, p api.Platform) (*admin.Config, error) {
 		hub.InterfacesExtension: InterfaceList(),
 	}
 	return cfg, nil
+}
+
+// HostGrants are the hub grants of each host's node, from the grants on
+// host://<hex>: the host's facet and its services' facets
+// (host.<hex>.svc.…), at the level granted, and manage for its owner.
+func HostGrants(ctx context.Context, p api.Platform, links []api.HubLink) ([]api.Grant, error) {
+	var out []api.Grant
+	for _, l := range links {
+		hexID, ok := strings.CutPrefix(l.Node, "host.")
+		if !ok {
+			continue
+		}
+		rg, err := p.Access().Grants(ctx, "host://"+hexID)
+		if errors.Is(err, api.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("grants of %s: %w", l.Node, err)
+		}
+		add := func(principal string, level api.Level) {
+			if principal == "" || level == api.LevelNone {
+				return
+			}
+			out = append(out, api.Grant{Principal: principal, Facet: l.Node, Level: level.String()},
+				api.Grant{Principal: principal, Facet: l.Node + ".*", Level: level.String()})
+		}
+		if rg.Owner != "" {
+			add(rg.Owner, api.LevelManage)
+		}
+		for _, g := range append(append([]api.ResourceGrant{}, rg.Grants...), rg.Inherited...) {
+			add(g.Principal, g.Level)
+		}
+	}
+	return out, nil
 }
 
 // grants merges grants to the highest level per principal and facet, in

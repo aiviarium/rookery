@@ -62,7 +62,7 @@ func TestHostList(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &hosts); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if len(hosts) != 2 || hosts[0].Level != "view" || hosts[0].ID == "" {
+	if len(hosts) != 2 || hosts[0].Level != "manage" || hosts[0].ID == "" { // an admin, by the groups the hub forwards
 		t.Fatalf("hosts %+v", hosts)
 	}
 

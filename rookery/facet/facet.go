@@ -48,6 +48,9 @@ type Caller struct {
 	// Principal is the acting principal the hub named (user:…, node:…),
 	// or "local:<uid>" for the local socket.
 	Principal string
+	// Groups are the groups the hub holds for the principal, such as
+	// group:admin.
+	Groups []string
 	// Local is set for a call on the local socket, from root or the
 	// rookery account: break-glass, with every level.
 	Local bool

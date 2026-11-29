@@ -258,3 +258,39 @@ func TestHostsFacet(t *testing.T) {
 		t.Fatal("getByName of a missing host succeeds")
 	}
 }
+
+// A grant on host://<hex> becomes hub grants on the host's facet and its
+// services' facets; the owner manages them.
+func TestHostGrants(t *testing.T) {
+	e := testenv.New(t)
+	p := e.Backend.Open()
+	ctx := context.Background()
+	if err := p.HubLinks().Put(ctx, hubctl.NewLink(hubctl.RookeryNode)); err != nil {
+		t.Fatal(err)
+	}
+	h, err := p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hx := hex.EncodeToString(h.ID[:])
+	if err := p.HubLinks().Put(ctx, hubctl.NewLink("host."+hx)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Access().Grant(ctx, api.ResourceGrant{Resource: "host://" + hx, Principal: "user:mo", Level: api.LevelUse}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Access().SetOwner(ctx, "host://"+hx, "user:ola"); err != nil {
+		t.Fatal(err)
+	}
+	gs := grantsOf(t, desired(t, e))
+	for _, w := range []struct{ p, f string }{{"user:mo", "host." + hx}, {"user:mo", "host." + hx + ".*"}, {"user:ola", "host." + hx}} {
+		if !hasGrant(gs, w.p, w.f) {
+			t.Fatalf("no grant of %s on %s in %v", w.p, w.f, gs)
+		}
+	}
+	for _, g := range gs {
+		if g.Principal == "user:ola" && g.Facet == "host."+hx && g.Level != hub.LevelManage {
+			t.Fatalf("the owner holds %v", g.Level)
+		}
+	}
+}
