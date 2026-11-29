@@ -83,7 +83,11 @@ func TestUpdateRemoveAndWatch(t *testing.T) {
 	if _, err := up(map[string]any{"name": "-bad"}); session.Code(err) != status.InvalidArgument {
 		t.Fatalf("a bad name: %v", err)
 	}
-	if e := next(); e.kind != "changed" || e.host["name"] != "web-2" {
+	e := next()
+	for e.kind == "changed" && e.host["name"] != "web-2" {
+		e = next() // another host's status
+	}
+	if e.kind != "changed" {
 		t.Fatalf("the watch after a rename: %+v", e)
 	}
 	mo := w.e.Client(testenv.MemberToken)
@@ -119,7 +123,12 @@ func TestUpdateRemoveAndWatch(t *testing.T) {
 	if r, err := ps.GetResource(w.e.Ctx, res.ID); err != nil || r.Host != nil {
 		t.Fatalf("the machine after its host went: %+v %v", r, err)
 	}
-	if e := next(); e.kind != "removed" || e.id != value.UUID(other.ID) {
+	// Another host's status may change first; the removal follows.
+	e = next()
+	for e.kind == "changed" {
+		e = next()
+	}
+	if e.kind != "removed" || e.id != value.UUID(other.ID) {
 		t.Fatalf("the watch after a removal: %+v", e)
 	}
 
