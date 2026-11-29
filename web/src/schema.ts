@@ -13,7 +13,11 @@ export function decodeFacet(b: Uint8Array): Facet {
 }
 
 /** A form's field: the kit's FieldSpec and the group it is drawn under. */
-export type SchemaField = FieldSpec & { group?: string }
+export type SchemaField = FieldSpec & {
+  group?: string
+  /** A method of the same facet whose output lines are the field's choices, once the feature is applied. */
+  choicesFrom?: string
+}
 
 /** What a form needs from a struct type. */
 export interface FormSchema {
@@ -65,13 +69,24 @@ export function formOf(f: Facet, type: string | number): FormSchema {
     if (Array.isArray(choices) && choices.length) {
       spec.kind = "enum"
       spec.options = choices.map((c) => ({ value: String(c) }))
-    }
+    } else if (typeof choices === "string" && choices) spec.choicesFrom = choices
     const g = a[`${PREFIX}group`]
     if (typeof g === "string" && g) spec.group = g
     // A field with a default needs nothing typed: the default is there to start from.
     if (d !== undefined && spec.kind === "secret") spec.required = false
   }
   return { fields, defaults }
+}
+
+/** The form with these fields' choices filled in, as enums: by field name, the values to pick from. */
+export function withChoices(s: FormSchema, choices: Record<string, string[]>): FormSchema {
+  return {
+    ...s,
+    fields: s.fields.map((f) => {
+      const c = choices[f.key]
+      return c?.length ? { ...f, kind: "enum", options: c.map((value) => ({ value })) } : f
+    }),
+  }
 }
 
 /** The fields by group, ungrouped first, each group in the order its first field comes. */
@@ -126,4 +141,17 @@ export function problemsAt(
     else if (at) other.push(p.message)
   }
   return { byField, other }
+}
+
+/** The method a provisioner facet makes machines with; its input's arguments field is the kind's own struct. */
+export const CREATE_METHOD = "createMachine"
+
+/** The form of a provisioner facet's create arguments, or undefined when it makes no machines. */
+export function createForm(f: Facet | undefined): FormSchema | undefined {
+  if (!f) return undefined
+  const m = f.services.flatMap((s) => s.methods).find((x) => x.name === CREATE_METHOD)
+  const input = m && typeof m.input === "number" ? structOf(f, m.input) : undefined
+  const field = input?.fields.find((x) => x.name === "arguments")
+  if (!field || typeof field.type !== "number" || !structOf(f, field.type)) return undefined
+  return formOf(f, field.type)
 }

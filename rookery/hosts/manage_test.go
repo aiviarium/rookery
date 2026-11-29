@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/machines/store"
 )
 
 func TestUpdateRemoveAndWatch(t *testing.T) {
@@ -83,7 +83,11 @@ func TestUpdateRemoveAndWatch(t *testing.T) {
 	if _, err := up(map[string]any{"name": "-bad"}); session.Code(err) != status.InvalidArgument {
 		t.Fatalf("a bad name: %v", err)
 	}
-	if e := next(); e.kind != "changed" || e.host["name"] != "web-2" {
+	e := next()
+	for e.kind == "changed" && e.host["name"] != "web-2" {
+		e = next() // another host's status
+	}
+	if e.kind != "changed" {
 		t.Fatalf("the watch after a rename: %+v", e)
 	}
 	mo := w.e.Client(testenv.MemberToken)
@@ -94,10 +98,10 @@ func TestUpdateRemoveAndWatch(t *testing.T) {
 	}
 
 	// A machine's host goes on its own: the machine stays, without it.
-	ps := provisioners.Store{P: w.p}
-	res := provisioners.Resource{ID: provisioners.NewID(), Name: "db-1", Kind: "container", Host: &other.ID, State: "running",
+	ps := store.Store{P: w.p}
+	res := store.Machine{ID: store.NewID(), Name: "db-1", Provisioner: "host.x.prov.incus.container", Host: &other.ID, State: "running",
 		Arguments: map[string]any{}, CreatedAt: time.Now()}
-	if err := ps.PutResource(w.e.Ctx, res); err != nil {
+	if err := ps.Put(w.e.Ctx, res); err != nil {
 		t.Fatal(err)
 	}
 	rm := func(id [16]byte) [16]byte {
@@ -116,10 +120,15 @@ func TestUpdateRemoveAndWatch(t *testing.T) {
 	if _, err := w.p.Hosts().Get(w.e.Ctx, other.ID); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("db-1 is still there: %v", err)
 	}
-	if r, err := ps.GetResource(w.e.Ctx, res.ID); err != nil || r.Host != nil {
+	if r, err := ps.Get(w.e.Ctx, res.ID); err != nil || r.Host != nil {
 		t.Fatalf("the machine after its host went: %+v %v", r, err)
 	}
-	if e := next(); e.kind != "removed" || e.id != value.UUID(other.ID) {
+	// Another host's status may change first; the removal follows.
+	e = next()
+	for e.kind == "changed" {
+		e = next()
+	}
+	if e.kind != "removed" || e.id != value.UUID(other.ID) {
 		t.Fatalf("the watch after a removal: %+v", e)
 	}
 

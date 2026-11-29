@@ -10,19 +10,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/interfaces"
-	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/docker"
 	"github.com/aiviarium/rookery/rookery/machine/incus"
@@ -30,18 +27,21 @@ import (
 )
 
 // An apply unpacks the bundle Rookery streams into the state directory,
-// writes local.json beside its vars.json with what this host adds, and
-// runs ansible-playbook -c local on it. Only one runs at a time.
-// rookeryd's record (record.go) keeps the last apply, failed or not; an
-// apply that succeeds also sets the host's type, features, accounts and
-// offers from the bundle's variables and the run's last event.
+// writes local.json beside its vars.json with what this host adds (the
+// features as the role reads them, from the request's definitions and
+// configs, and where things are), and runs ansible-playbook -c local on
+// it. Only one runs at a time. rookeryd's record (record.go) keeps the
+// last apply, failed or not; an apply that succeeds also sets the host's
+// type, features and accounts, and publishes the features' facets and the
+// provisioners they offer (features.go).
 
 // applyState is what rookeryd knows of applies.
 type applyState struct {
-	run     sync.Mutex // held while an apply runs
-	mu      sync.Mutex
-	rec     Record
-	offered []string // the provisioner facets published
+	run       sync.Mutex // held while an apply runs
+	mu        sync.Mutex
+	rec       Record
+	pub       sync.Mutex // held while the facets are published
+	published []string   // the feature and provisioner facets published
 }
 
 // record is rookeryd's record as it is now.
@@ -55,10 +55,14 @@ func (d *Daemon) record() Record {
 // before its first apply.
 func (d *Daemon) hostType() (string, []string) {
 	r := d.record()
-	if r.Type != "" {
-		return r.Type, append([]string{}, r.Features...)
+	if r.Type == "" {
+		return provision.TypeManaged, []string{}
 	}
-	return provision.TypeManaged, []string{}
+	ids := []string{}
+	for _, a := range d.appliedFeatures() {
+		ids = append(ids, a.id())
+	}
+	return r.Type, ids
 }
 
 func (d *Daemon) lastApplied() value.Struct {
@@ -98,6 +102,10 @@ func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller)
 			tags = append(tags, s)
 		}
 	}
+	features, err := d.requestFeatures(f)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errInvalid, err)
+	}
 	if !d.apl.run.TryLock() {
 		return nil, fmt.Errorf("%w: an apply is running on this host; wait for it to end", errAborted)
 	}
@@ -134,8 +142,12 @@ func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errInvalid, err)
 	}
+	roleFeatures, err := provision.RoleFeatures(features)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errInvalid, err)
+	}
 	local := map[string]any{"rookery_etc": filepath.Dir(d.layout.Identity), "rookery_applied_type": d.record().Type,
-		"rookery_start_services": d.systemd(), "rookery_single": d.layout.Single}
+		"rookery_start_services": d.systemd(), "rookery_single": d.layout.Single, provision.FeaturesVar: roleFeatures}
 	if d.layout.Single {
 		local["rookery_home"] = d.layout.Home
 	}
@@ -177,9 +189,9 @@ func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller)
 		res["failure"] = d.t.MustStruct("Failure", map[string]any{"status": uint64(2), "message": msg})
 	}
 	ok = res["ok"].(bool)
-	d.recordApply(rev, sum, ok, check, vars, end.Offers)
+	d.recordApply(rev, sum, ok, check, vars, features)
 	if ok && !check {
-		d.publishOffers(ctx)
+		d.publishFeatures(context.WithoutCancel(ctx))
 	}
 	d.log.Info("an apply ended", "revision", rev, "ok", ok, "exit", exit)
 	return nil, ev.send(ctx, "result", d.t.MustStruct("ApplyResult", res))
@@ -247,10 +259,32 @@ func bundleVars(dir string) (map[string]any, error) {
 	return v, nil
 }
 
+// requestFeatures reads the features of an ApplyRequest.
+func (d *Daemon) requestFeatures(f map[string]any) ([]provision.AppliedFeature, error) {
+	var out []provision.AppliedFeature
+	for _, x := range sval.List(f, "features") {
+		m, err := d.t.Fields("AppliedFeature", x)
+		if err != nil {
+			return nil, err
+		}
+		feat, err := plugindef.FeatureIn(d.t, m["definition"])
+		if err != nil {
+			return nil, err
+		}
+		cfg, _ := m["config"].([]byte)
+		a := provision.AppliedFeature{Plugin: sval.String(m, "plugin"), Version: sval.String(m, "version"), Feature: feat, Config: cfg}
+		if err := plugindef.ValidID(a.Plugin); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
 // recordApply keeps an apply in the record. One that succeeded also sets
-// what the host is now: its type, features and offers, and on a
-// workstation the agent's and the operator's accounts the role made.
-func (d *Daemon) recordApply(rev uint64, sum []byte, ok, check bool, vars map[string]any, offers []provision.Offer) {
+// what the host is now: its type and features, and on a workstation the
+// agent's and the operator's accounts the role made.
+func (d *Daemon) recordApply(rev uint64, sum []byte, ok, check bool, vars map[string]any, features []provision.AppliedFeature) {
 	if check {
 		return
 	}
@@ -258,16 +292,9 @@ func (d *Daemon) recordApply(rev uint64, sum []byte, ok, check bool, vars map[st
 	r := d.apl.rec
 	r.Last = &LastApply{Revision: rev, SHA256: hex.EncodeToString(sum), At: time.Now().UTC().Truncate(time.Millisecond), OK: ok}
 	if ok {
+		r.Good = r.Last
 		r.Type, _ = vars["rookery_type"].(string)
-		r.Features = []string{}
-		if l, _ := vars["rookery_features"].([]any); l != nil {
-			for _, f := range l {
-				if s, ok := f.(string); ok {
-					r.Features = append(r.Features, s)
-				}
-			}
-		}
-		r.Offers = offers
+		r.Applied = d.featureRecords(features)
 		if r.Type == provision.TypeWorkstation {
 			if a, _ := vars["rookery_agent"].(string); a != "" {
 				r.Agent = a
@@ -280,6 +307,39 @@ func (d *Daemon) recordApply(rev uint64, sum []byte, ok, check bool, vars map[st
 	if err := WriteRecord(d.layout, r); err != nil {
 		d.log.Warn("the record of the apply cannot be written", "err", err)
 	}
+}
+
+// FeatureRecords are features as the record keeps them.
+func FeatureRecords(features []provision.AppliedFeature) ([]FeatureRecord, error) {
+	out := []FeatureRecord{}
+	for _, a := range features {
+		def, err := plugindef.EncodeFeature(a.Feature)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", a.ID(), err)
+		}
+		cfg, err := provision.DecodeConfig(a.Feature, a.Config, false)
+		if err != nil {
+			return nil, err
+		}
+		if a.Config, err = provision.EncodeConfig(a.Feature, cfg); err != nil {
+			return nil, err
+		}
+		out = append(out, FeatureRecord{Plugin: a.Plugin, Version: a.Version, Definition: def, Config: a.Config})
+	}
+	return out, nil
+}
+
+func (d *Daemon) featureRecords(features []provision.AppliedFeature) []FeatureRecord {
+	out := []FeatureRecord{}
+	for _, a := range features {
+		r, err := FeatureRecords([]provision.AppliedFeature{a})
+		if err != nil {
+			d.log.Warn("a feature cannot be recorded", "feature", a.ID(), "err", err)
+			continue
+		}
+		out = append(out, r...)
+	}
+	return out
 }
 
 // applyEvents sends an apply's events in order.
@@ -377,110 +437,9 @@ func (w *lineWriter) Flush() {
 // ---- Provisioners a node offers
 
 // ProvisionerFacet is the facet of a provisioner type a node offers:
-// host.<id>.prov.<plugin>-<type>.
+// host.<id>.prov.<plugin>.<type>.
 func ProvisionerFacet(node, typ string) string {
-	return node + ".prov." + strings.ReplaceAll(typ, "/", "-")
-}
-
-// offerFacets are the provisioner facets the applied features offer, by
-// name, each with the type it implements.
-func (d *Daemon) offerFacets() map[string]string {
-	r := d.record()
-	out := map[string]string{}
-	if r.Type != provision.TypeNode {
-		return out
-	}
-	for _, o := range r.Offers {
-		plugin, _, _ := strings.Cut(o.Feature, "/")
-		for _, p := range o.Provisioners {
-			typ := p
-			if !strings.Contains(p, "/") {
-				typ = plugin + "/" + p
-			}
-			out[ProvisionerFacet(d.Node(), typ)] = typ
-		}
-	}
-	return out
-}
-
-// publishOffers makes the node's provisioner facets match what it was
-// applied with.
-func (d *Daemon) publishOffers(ctx context.Context) {
-	d.mu.Lock()
-	hub := d.hub
-	d.mu.Unlock()
-	if hub == nil {
-		return
-	}
-	want := d.offerFacets()
-	d.apl.mu.Lock()
-	had := d.apl.offered
-	d.apl.mu.Unlock()
-	for _, name := range had {
-		if _, keep := want[name]; !keep {
-			_ = hub.Remove(ctx, name)
-			d.log.Info("a provisioner is withdrawn", "facet", name)
-		}
-	}
-	have := map[string]bool{}
-	for _, n := range had {
-		have[n] = true
-	}
-	names := make([]string, 0, len(want))
-	for name, typ := range want {
-		names = append(names, name)
-		if have[name] {
-			continue
-		}
-		f, err := d.provisionerFacet(name, typ)
-		if err == nil {
-			_, err = hub.Add(ctx, f)
-		}
-		if err != nil {
-			d.log.Warn("a provisioner cannot be published", "facet", name, "err", err)
-			continue
-		}
-		d.log.Info("a provisioner is offered", "facet", name)
-	}
-	sort.Strings(names)
-	d.apl.mu.Lock()
-	d.apl.offered = names
-	d.apl.mu.Unlock()
-}
-
-// provisionerFacet is a node's facet for one provisioner type: the
-// engine's provisioner when rookeryd has one for the type (Incus and
-// Docker, machine/), else one that only answers describe, from the
-// plugin's manifest.
-func (d *Daemon) provisionerFacet(name, typ string) (*node.Facet, error) {
-	if p := d.provisioner(typ); p != nil {
-		return machine.Facet(name, p, machine.NodeOnly(func() *node.Node {
-			d.mu.Lock()
-			defer d.mu.Unlock()
-			return d.hub
-		}))
-	}
-	t := sval.New(conform.Facet(interfaces.Provisioner, name))
-	label, desc := typ, ""
-	if p, err := provision.Builtin(); err == nil {
-		plugin, id, _ := strings.Cut(typ, "/")
-		if pl := p[plugin]; pl != nil {
-			for _, pr := range pl.Provisioners {
-				if pr.ID == id {
-					label, desc = pr.Label, pr.Description
-				}
-			}
-		}
-	}
-	describe := session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
-		f := map[string]any{"type": typ, "label": label, "version": d.o.Version, "settings": []any{}, "secrets": []any{},
-			"kinds": []any{}, "actions": []any{}, "collections": []any{}}
-		if desc != "" {
-			f["description"] = desc
-		}
-		return t.Struct("ProvisionerDescription", f)
-	})
-	return conform.Bind(interfaces.Provisioner, name, map[string]session.Handler{"Provisioner.describe": describe})
+	return node + ".prov." + strings.Replace(typ, "/", ".", 1)
 }
 
 // provisioner is the engine behind a type, or nil.

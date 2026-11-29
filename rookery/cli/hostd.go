@@ -17,6 +17,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -338,6 +339,28 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool) error {
 		fmt.Fprintf(tw, "Disk\t%s: %s of %s used\n", fsf["mount"], size(sval.Uint(fsf, "used")), size(sval.Uint(fsf, "total")))
 	}
 	fmt.Fprintf(tw, "Sessions\t%d running\n", sval.Uint(st, "sessions"))
+	// Each feature's facet, host.<id>.f.<plugin>.<feature>, with its
+	// actions, when this session sees it.
+	for _, f := range features {
+		name := h.facet + ".f." + strings.ReplaceAll(f, "/", ".")
+		var pf *schema.Facet
+		if s := h.n.Session(); s != nil {
+			pf = s.PeerFacet(name)
+		}
+		if pf == nil {
+			continue
+		}
+		var methods []string
+		for _, svc := range pf.Services {
+			if svc.Name != "Actions" {
+				continue
+			}
+			for _, m := range svc.Methods {
+				methods = append(methods, m.Name)
+			}
+		}
+		fmt.Fprintf(tw, "%s\t%s, actions: %s\n", f, name, strings.Join(methods, ", "))
+	}
 	return tw.Flush()
 }
 

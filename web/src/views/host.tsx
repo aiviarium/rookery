@@ -4,7 +4,7 @@
 import type { Ref } from "@aiviarium/sparrow-client/ui"
 import { Badge, Button, Callout, Dialog, Empty, Form, Props, Rows, Stat, State, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, Show } from "solid-js"
-import type { ActionInfo, FileInfo, HostInfo, JournalEntry, Session, SystemUnit, UnitVerb } from "../api"
+import type { FileInfo, HostInfo, JournalEntry, Level, Session, SystemUnit, UnitVerb } from "../api"
 import {
   actionBlocked,
   ago,
@@ -22,6 +22,7 @@ import { load } from "../load"
 import { GrantsEditor } from "./access"
 import { type Ctx, kinds, Loading, Page, Section, useAction } from "./common"
 import { HostRecord } from "./hosts"
+import { FacetMethods } from "./methods"
 
 type Target = { target: Ref }
 
@@ -148,24 +149,27 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
   }
 
   // The host's own operations, typed methods of rookery.host@1. A feature's actions come with its facet.
-  type Builtin = ActionInfo & { run: (h: ReturnType<typeof ctx.api.host>) => Promise<Session | undefined> }
+  type Builtin = {
+    name: string
+    label: string
+    description?: string
+    level: Level
+    confirm?: string
+    run: (h: ReturnType<typeof ctx.api.host>) => Promise<Session | undefined>
+  }
   const builtins: Builtin[] = [
     {
       name: "update",
       label: "Update the system",
       description: "Upgrades the system's packages with apt, as root, in a session you can watch.",
-      arguments: [],
       level: "manage",
-      changes: true,
       run: (h) => h.update(),
     },
     {
       name: "reboot",
       label: "Reboot",
       description: "Restarts the host.",
-      arguments: [],
       level: "manage",
-      changes: true,
       confirm: "Reboot the host? Its sessions end.",
       run: async (h) => {
         await h.power("reboot", false)
@@ -214,6 +218,13 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                 })}
               />
             </Section>
+            <For each={ctx.api.host(id).features()}>
+              {(f) => (
+                <Section title={f.feature} sub={f.facet}>
+                  <FacetMethods ctx={ctx} facet={f.facet} level={level()} />
+                </Section>
+              )}
+            </For>
             <Show when={running()}>{(a) => <RunAction host={id} action={a()} onClose={() => setRunning(undefined)} />}</Show>
           </Page>
         )}

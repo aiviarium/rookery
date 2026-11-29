@@ -19,12 +19,15 @@ import (
 // playbook and role, the folders of the plugins whose features the
 // profile lists, and vars.json. The same profile and plugins always give
 // the same bytes, so its SHA-256 says whether a host has what Rookery
-// would apply now.
+// would apply now. Features travel beside it, in Apply.apply's request,
+// each with its definition and config.
 type Bundle struct {
 	Data   []byte
 	SHA256 [32]byte
 	// Vars are vars.json's.
 	Vars map[string]any
+	// Features are the features the profile lists, in its order.
+	Features []AppliedFeature
 }
 
 // Bundle limits.
@@ -39,10 +42,10 @@ const (
 // epoch is every entry's time, so a bundle depends on its contents only.
 var epoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// Vars are the variables of an apply: the profile with every default of
-// the role's settings and of the features' arguments filled in, and what
-// the plugins' definitions say of each feature it lists.
-func Vars(p Profile, revision uint64, c Catalogue) map[string]any {
+// Vars are the variables of an apply's bundle: the host type, the
+// revision and the role's settings with every default filled in. The
+// features' variables come from rookeryd (RoleFeatures).
+func Vars(p Profile, revision uint64) map[string]any {
 	settings := map[string]any{}
 	for _, a := range Settings() {
 		v, ok := p.Settings[a.Name]
@@ -54,37 +57,37 @@ func Vars(p Profile, revision uint64, c Catalogue) map[string]any {
 		}
 		settings[a.Name] = v
 	}
-	args := map[string]any{}
-	defs := map[string]any{}
-	dirs := map[string]any{}
-	for _, u := range p.Features {
-		f, _ := c.Feature(u.Feature)
-		m := map[string]any{}
-		for _, a := range f.Arguments {
-			if v, ok := u.Arguments[a.Name]; ok && v != nil {
-				m[a.Name] = v
-			} else if a.Default != nil {
-				m[a.Name] = a.Default
-			}
-		}
-		args[u.Feature] = m
-		defs[u.Feature] = map[string]any{"packages": toAny(f.Packages), "tasks": f.Tasks, "script": f.Script,
-			"units": toAny(f.Units), "guide": f.Guide, "offers": toAny(f.Offers)}
-		dirs[f.Plugin] = "plugins/" + f.Plugin
-	}
 	vars := map[string]any{
-		"rookery_type":         p.Type,
-		"rookery_revision":     revision,
-		"rookery_features":     toAny(p.FeatureIDs()),
-		"rookery_feature_args": args,
-		"rookery_feature_defs": defs,
-		"rookery_plugin_dirs":  dirs,
-		"rookery_settings":     settings,
+		"rookery_type":     p.Type,
+		"rookery_revision": revision,
+		"rookery_settings": settings,
 	}
 	for k, v := range settings {
 		vars[Var(k)] = v
 	}
 	return vars
+}
+
+// Features are the features of a profile as an apply carries them.
+func Features(p Profile, plugins map[string]*Plugin) ([]AppliedFeature, error) {
+	out := make([]AppliedFeature, 0, len(p.Features))
+	for _, u := range p.Features {
+		id, name, _ := strings.Cut(u.Feature, "/")
+		pl := plugins[id]
+		if pl == nil || pl.Definition == nil {
+			return nil, fmt.Errorf("the plugin %s is not installed", id)
+		}
+		f, ok := pl.Definition.Feature(name)
+		if !ok {
+			return nil, fmt.Errorf("the plugin %s has no feature %s", id, name)
+		}
+		cfg, err := EncodeConfig(f, u.Arguments)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", u.Feature, err)
+		}
+		out = append(out, AppliedFeature{Plugin: id, Version: pl.Version, Feature: f, Config: cfg})
+	}
+	return out, nil
 }
 
 func zero(kind string) any {
@@ -117,7 +120,11 @@ func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, err
 	if !p.Applies() {
 		return nil, fmt.Errorf("a %s host is not applied", p.Type)
 	}
-	vars := Vars(p, revision, c)
+	vars := Vars(p, revision)
+	features, err := Features(p, plugins)
+	if err != nil {
+		return nil, err
+	}
 	files := map[string][]byte{}
 	add := func(prefix string, fsys fs.FS) error {
 		return fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
@@ -162,7 +169,7 @@ func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, err
 	if len(data) > MaxBundle {
 		return nil, fmt.Errorf("the bundle is %d bytes, more than a host takes (%d)", len(data), MaxBundle)
 	}
-	return &Bundle{Data: data, SHA256: sha256.Sum256(data), Vars: vars}, nil
+	return &Bundle{Data: data, SHA256: sha256.Sum256(data), Vars: vars, Features: features}, nil
 }
 
 func pack(files map[string][]byte) ([]byte, error) {

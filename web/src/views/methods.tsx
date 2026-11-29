@@ -4,10 +4,10 @@
 
 import { schema } from "@aiviarium/sparrow"
 import { Button, Callout, Dialog, Empty, Rows } from "@aiviarium/sparrow-client/ui"
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, For, Show, untrack } from "solid-js"
 import { atLeast } from "../format"
 import { describe } from "../rpc"
-import { type Facet, type FormSchema, formOf } from "../schema"
+import { type Facet, type FormSchema, formOf, withChoices } from "../schema"
 import { show } from "../value"
 import type { Ctx } from "./common"
 import { SchemaForm } from "./schemaform"
@@ -57,8 +57,36 @@ export function methodsOf(f: Facet): MethodInfo[] {
   )
 }
 
+/** A method's output as lines, for choices: its items, or its result. */
+async function collect(ctx: Ctx, facet: string, m: MethodInfo): Promise<string[]> {
+  const call = ctx.api.rpc.open(facet, m.name, m.unit ? null : {}, { timeoutMs: 20_000 })
+  const text: string[] = []
+  if (m.output === "items") for await (const item of call) text.push(typeof item === "string" ? item : show(item))
+  else text.push(show(await call.result()))
+  return text
+    .join("\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+}
+
 /** One run of a method: its input form, then its output as it comes. */
-function RunMethod(p: { ctx: Ctx; facet: string; method: MethodInfo; onClose: () => void }) {
+function RunMethod(p: { ctx: Ctx; facet: string; method: MethodInfo; all: MethodInfo[]; onClose: () => void }) {
+  const [form, setForm] = createSignal(untrack(() => p.method.form))
+  // A field whose choices name a method of the same facet offers that method's output lines.
+  for (const field of untrack(() => p.method.form?.fields ?? [])) {
+    const from = untrack(() => p.all.find((m) => m.name.endsWith(`.${field.choicesFrom}`)))
+    if (!field.choicesFrom || !from) continue
+    void (async () => {
+      try {
+        const lines = await collect(p.ctx, p.facet, from)
+        const f = form()
+        if (f) setForm(withChoices(f, { [field.key]: lines }))
+      } catch {
+        // Without its choices the field stays free text.
+      }
+    })()
+  }
   const [out, setOut] = createSignal<string>()
   const [error, setError] = createSignal<string>()
   const [running, setRunning] = createSignal(false)
@@ -91,7 +119,7 @@ function RunMethod(p: { ctx: Ctx; facet: string; method: MethodInfo; onClose: ()
   return (
     <Dialog open onClose={close} title={p.method.label} description={p.method.help} size="lg">
       <Show when={p.method.confirm}>{(q) => <Callout tone="warn">{q()}</Callout>}</Show>
-      <Show when={p.method.form} fallback={<Callout tone="warn">Its input is not a struct; the console cannot draw it.</Callout>}>
+      <Show when={form()} fallback={<Callout tone="warn">Its input is not a struct; the console cannot draw it.</Callout>}>
         {(f) => <SchemaForm schema={f()} submit={running() ? "Running…" : "Run"} onSubmit={run} />}
       </Show>
       <Show when={error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
@@ -112,7 +140,7 @@ function RunMethod(p: { ctx: Ctx; facet: string; method: MethodInfo; onClose: ()
 /** The methods of a facet the hub offers, each with a Run button that opens its form. */
 export function FacetMethods(p: { ctx: Ctx; facet: string; level?: "view" | "use" | "manage" }) {
   const [running, setRunning] = createSignal<MethodInfo>()
-  const f = () => p.ctx.api.rpc.facet(p.facet)
+  const f = () => p.ctx.api.rpc.schema(p.facet)
   return (
     <Show when={f()} fallback={<Empty title="Not offered">The hub does not offer {p.facet} to you.</Empty>}>
       {(facet) => (
@@ -133,7 +161,9 @@ export function FacetMethods(p: { ctx: Ctx; facet: string; level?: "view" | "use
             })}
           />
           <For each={running() ? [running()!] : []}>
-            {(m) => <RunMethod ctx={p.ctx} facet={p.facet} method={m} onClose={() => setRunning(undefined)} />}
+            {(m) => (
+              <RunMethod ctx={p.ctx} facet={p.facet} method={m} all={methodsOf(f()!)} onClose={() => setRunning(undefined)} />
+            )}
           </For>
         </>
       )}

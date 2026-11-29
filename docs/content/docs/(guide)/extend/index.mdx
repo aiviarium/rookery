@@ -9,7 +9,7 @@ A plugin is a folder with a `plugin.json`, its manifest, and a `plugin.ts`, its 
 | Part | What it does | Page |
 | --- | --- | --- |
 | Host features | What an apply installs on a host, the config a profile gives it, and its actions | [Features and tasks](/docs/extend/features) |
-| Provisioners | Machine types a node offers once a feature is applied | [Features and tasks](/docs/extend/features#provisioners) |
+| Provisioners | Machine types a node offers once a feature is applied | [Features and tasks](/docs/extend/features#offering-provisioners) |
 | Data and settings | Collections of rows, settings, types of connection, schedules, kinds of space | [Data and settings](/docs/extend/data) |
 | A server half | TypeScript on the server, in the extension host: facets, jobs and calls to the platform | [Server halves](/docs/extend/host-halves) |
 | A client half | A web module that the console loads | [Client halves](/docs/extend/client-halves) |
@@ -77,6 +77,7 @@ A manifest with a field Rookery doesn't know is refused. `platform/api/plugindef
 | `webhooks` | Take webhook deliveries from outside |
 | `secrets:read` | Call `rookery.secrets` |
 | `hosts:view` | See the hosts and their state |
+| `people:view` | See the installation's people and groups |
 
 Rookery checks them twice:
 

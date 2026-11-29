@@ -1,19 +1,6 @@
 // How the console shows things: sizes, times, states and their tones, and the commands it hands people.
 
-import type { FieldSpec } from "@aiviarium/sparrow-client/ui"
-import type {
-  ActionInfo,
-  Argument,
-  ConsoleHostState,
-  HostInfo,
-  HostState,
-  Invite,
-  JobState,
-  Level,
-  SystemUnit,
-  Tone,
-} from "./api"
-import { fromValue, type Value } from "./value"
+import type { ConsoleHostState, HostInfo, HostState, Invite, JobState, Level, SystemUnit, Tone } from "./api"
 
 /** What each permission a plugin's manifest asks for lets it do, as platform/api/plugindef.Permissions says. */
 export const PERMISSIONS: Record<string, string> = {
@@ -26,6 +13,7 @@ export const PERMISSIONS: Record<string, string> = {
   webhooks: "take webhook deliveries from outside",
   "secrets:read": "read the secrets it is given",
   "hosts:view": "see the hosts and their state",
+  "people:view": "see the installation's people and groups",
 }
 
 /** A permission in plain words. */
@@ -180,63 +168,11 @@ export function parsePrincipal(s: string): string {
   return `user:${t}`
 }
 
-/**
- * The fields of a form for a provisioner's Argument list. Only machine create and provisioner registration use it
- * still, until provisioners are typed as facets; every other form is a SchemaForm over a struct type.
- */
-export function argumentFields(args: readonly Argument[]): FieldSpec[] {
-  return args.map((a) => {
-    const f: FieldSpec = { key: a.name, kind: "text", title: a.label || a.name, help: a.description, required: a.required }
-    switch (a.kind) {
-      case "longText":
-        f.kind = "longtext"
-        break
-      case "secret":
-        f.kind = "secret"
-        break
-      case "number":
-        f.kind = "number"
-        break
-      case "boolean":
-        f.kind = "boolean"
-        f.required = false
-        break
-      case "list":
-        f.kind = "tags"
-        break
-      case "path":
-      case "size":
-        f.mono = true
-        break
-    }
-    if (a.choices?.length) {
-      f.kind = "enum"
-      f.options = a.choices.map((c) => ({ value: String(fromValue(c)) }))
-    }
-    return f
-  })
-}
-
-/** The starting values of an action's form: each argument's default. */
-export function argumentDefaults(args: readonly Argument[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const a of args) if (a.default) out[a.name] = fromValue(a.default as Value)
-  return out
-}
-
-/** The arguments to send from a form's values: empty optional ones left out, numbers as numbers. */
-export function argumentValues(args: readonly Argument[], v: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const a of args) {
-    const x = v[a.name]
-    if (x === undefined || x === "" || (Array.isArray(x) && x.length === 0 && !a.required)) continue
-    out[a.name] = a.kind === "number" && typeof x === "string" ? Number(x) : x
-  }
-  return out
-}
-
 /** Why an action cannot run now for this caller, or undefined when it can. */
-export function actionBlocked(a: Pick<ActionInfo, "level" | "unavailable">, level: Level | undefined): string | undefined {
+export function actionBlocked(
+  a: { level: Level; unavailable?: { message: string } },
+  level: Level | undefined,
+): string | undefined {
   if (a.unavailable) return a.unavailable.message
   if (!atLeast(level, a.level)) return `needs ${a.level} on this host`
   return undefined

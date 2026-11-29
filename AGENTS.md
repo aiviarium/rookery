@@ -13,7 +13,7 @@ The design is `plans/sparrow-rewrite.md`. Its "As built" notes say where the cod
 | `rookery/cli/` | The command line. `cli.go` has the table of commands. The commands that run on a host itself (rookeryd, `host join`, box's socket, the media's first boot) are in `hostside_linux.go`, with stubs elsewhere |
 | `rookery/install/` | `rookery server install`, here (`install.go`, `steps.go`) and over SSH (`remote.go`), `server status` and `doctor` (`status.go`), the host firewall, and the units |
 | `rookery/serve/`, `rookery/hubctl/`, `rookery/hubclient/`, `rookery/hubserver/` | `rookery serve`, Rookery as the hub's controller and only writer of its document, how everything dials the hub, and `rookery hub` |
-| `rookery/hosts/`, `profiles/`, `provisioners/`, `resources/`, `meshfacet/`, `pluginsfacet/`, `console/` | The facets of node `rookery`: `rookery.hosts`, `.profiles`, `.provisioners`, `.resources`, `.mesh`, `.plugins` and `.console`. `facet/all` registers them |
+| `rookery/hosts/`, `profiles/`, `provisioners/`, `machines/`, `meshfacet/`, `pluginsfacet/`, `console/` | The facets of node `rookery`: `rookery.hosts`, `.profiles`, `.provisioners`, `.machines`, `.mesh`, `.plugins` and `.console`. `facet/all` registers them |
 | `rookery/hostd/`, `rookery/hostadd/` | rookeryd, and enrolling a host over SSH |
 | `rookery/mesh/` | Nebula: the CAs and signer (`authority`), certificates (`pki`), config files (`nebcfg`), the TUN daemon, Nebula in user space (`meshnet`, `usnet`), and an in-process mesh for tests (`meshtest`) |
 | `rookery/meshclient/`, `rookery/oidc/`, `rookery/hubclient/` | A person's machine on the mesh, signing in, and the CLI's hub connection |

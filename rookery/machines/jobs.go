@@ -1,4 +1,4 @@
-package resources
+package machines
 
 import (
 	"context"
@@ -13,26 +13,26 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/machine"
+	"github.com/aiviarium/rookery/rookery/machines/store"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/profiles"
-	"github.com/aiviarium/rookery/rookery/provisioners"
 )
 
 // Job kinds. Each runs once: a job a stopped server left running fails
-// as interrupted, and the resource keeps the problem.
+// as interrupted, and the machine keeps the problem.
 const (
-	// CreateKind makes a resource; for a host's machine it also puts
+	// CreateKind makes a machine; for a host's machine it also puts
 	// rookery in, joins it and applies it.
-	CreateKind = "resources.create"
-	// DestroyKind destroys a resource and forgets it, with its host.
+	CreateKind = "machines.create"
+	// DestroyKind destroys a machine and forgets it, with its host.
 	DestroyKind = hosts.DestroyMachineKind
-	// PowerKind starts or stops a resource.
-	PowerKind = "resources.power"
+	// PowerKind starts or stops a machine.
+	PowerKind = "machines.power"
 )
 
 // Bounds of the work.
 const (
-	// CreateTimeout bounds making one resource, which may download an
+	// CreateTimeout bounds making one machine, which may download an
 	// image first.
 	CreateTimeout = 20 * time.Minute
 	// OnlineTimeout bounds waiting for a joined machine's rookeryd at
@@ -44,7 +44,7 @@ const (
 
 // Jobs are the facet's job kinds.
 func Jobs(d facet.Deps) []facet.Job {
-	w := &worker{d: d, s: provisioners.Store{P: d.Platform}}
+	w := &worker{d: d, s: store.Store{P: d.Platform}}
 	once := api.HandlerOptions{Once: true}
 	return []facet.Job{
 		{Kind: CreateKind, Handler: api.JobHandlerFunc(w.create), Options: once},
@@ -55,18 +55,18 @@ func Jobs(d facet.Deps) []facet.Job {
 
 type worker struct {
 	d facet.Deps
-	s provisioners.Store
+	s store.Store
 }
 
-func (w *worker) load(ctx context.Context, run api.JobRun) (provisioners.Resource, error) {
-	s, _ := run.Job().Params["resource"].(string)
+func (w *worker) load(ctx context.Context, run api.JobRun) (store.Machine, error) {
+	s, _ := run.Job().Params["machine"].(string)
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != 16 {
-		return provisioners.Resource{}, api.Fail(3, "resources.params", "the job names no resource")
+		return store.Machine{}, api.Fail(3, "machines.params", "the job names no machine")
 	}
 	var id [16]byte
 	copy(id[:], b)
-	return w.s.GetResource(ctx, id)
+	return w.s.Get(ctx, id)
 }
 
 // events logs a provisioner's events to the job.
@@ -90,12 +90,12 @@ func logf(ctx context.Context, run api.JobRun, level, format string, args ...any
 	_ = run.Log(ctx, api.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
 }
 
-// settle stores where a resource stands after a job: the problem, if the
+// settle stores where a machine stands after a job: the problem, if the
 // job failed.
-func (w *worker) settle(ctx context.Context, r provisioners.Resource, err error) error {
+func (w *worker) settle(ctx context.Context, r store.Machine, err error) error {
 	r.Problem = nil
 	if err != nil {
-		p := &provisioners.Problem{Status: 13, Message: err.Error()}
+		p := &store.Problem{Status: 13, Message: err.Error()}
 		var fe *api.FailureError
 		var se *session.Error
 		switch {
@@ -106,7 +106,7 @@ func (w *worker) settle(ctx context.Context, r provisioners.Resource, err error)
 		}
 		r.Problem = p
 	}
-	if perr := w.s.PutResource(context.WithoutCancel(ctx), r); perr != nil && err == nil {
+	if perr := w.s.Put(context.WithoutCancel(ctx), r); perr != nil && err == nil {
 		return perr
 	}
 	return err
@@ -123,17 +123,13 @@ func (w *worker) create(ctx context.Context, run api.JobRun) (api.Value, error) 
 	return out, w.settle(ctx, r, err)
 }
 
-func (w *worker) make(ctx context.Context, run api.JobRun, r *provisioners.Resource) (api.Value, error) {
+func (w *worker) make(ctx context.Context, run api.JobRun, r *store.Machine) (api.Value, error) {
 	job := run.Job()
-	c, p, err := clientOf(ctx, w.d, *r)
+	c, err := clientOf(w.d, *r)
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := w.s.Config(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	labels := map[string]string{machine.LabelResource: hex.EncodeToString(r.ID[:])}
+	labels := map[string]string{machine.LabelMachine: hex.EncodeToString(r.ID[:])}
 	var host *api.Host
 	if r.Host != nil {
 		x, err := w.d.Platform.Hosts().Get(ctx, *r.Host)
@@ -143,26 +139,17 @@ func (w *worker) make(ctx context.Context, run api.JobRun, r *provisioners.Resou
 		host = &x
 		labels[machine.LabelHost] = hex.EncodeToString(x.ID[:])
 	}
-	env := map[string][]byte{}
-	for _, b := range r.Secrets {
-		v, err := w.d.Platform.Secrets().Get(ctx, api.SecretKey{Namespace: api.RookeryNamespace, Name: b.Secret})
-		if err != nil {
-			return nil, api.Fail(9, "resources.secret", "the secret "+b.Secret+" for "+r.Name+": "+err.Error())
-		}
-		env[b.Variable] = v
-	}
 	ev := events{ctx: ctx, run: run}
-	logf(ctx, run, api.LogInfo, "making %s %s with %s", r.Kind, r.Name, p.Name)
-	made, err := c.Create(ctx, machine.CreateRequest{Config: cfg, Token: r.ID, Kind: r.Kind, Name: r.Name, Labels: labels,
-		Arguments: r.Arguments, Spec: r.Spec, Environment: env}, ev)
+	logf(ctx, run, api.LogInfo, "making the machine %s with %s", r.Name, r.Provisioner)
+	made, err := c.Create(ctx, machine.CreateRequest{Token: r.ID, Name: r.Name, Labels: labels, Arguments: r.Arguments}, ev)
 	if err != nil {
 		return nil, err
 	}
 	r.ExternalID, r.State, r.Address, r.Endpoints = made.ID, made.State, made.Address, made.Endpoints
-	if err := w.s.PutResource(ctx, *r); err != nil {
+	if err := w.s.Put(ctx, *r); err != nil {
 		return nil, err
 	}
-	out := api.Values{"resource": r.Name, "externalId": r.ExternalID}
+	out := api.Values{"machine": r.Name, "externalId": r.ExternalID}
 	if host == nil {
 		logf(ctx, run, api.LogInfo, "%s is made", r.Name)
 		return out, nil
@@ -177,13 +164,13 @@ func (w *worker) make(ctx context.Context, run api.JobRun, r *provisioners.Resou
 		return nil, err
 	}
 	logf(ctx, run, api.LogInfo, "putting rookery into %s and joining it as %s", r.Name, host.Name)
-	t := machine.Target{Config: cfg, Kind: r.Kind, ID: r.ExternalID}
+	t := machine.Target{ID: r.ExternalID}
 	if _, err := c.Bootstrap(ctx, machine.BootstrapRequest{Target: t, Invite: inv.Token, Join: []string{"--name", host.Name}}, nil, ev); err != nil {
 		_ = mesh().RevokeInvite(context.WithoutCancel(ctx), inv.ID, job.CreatedBy)
 		return nil, err
 	}
 	if err := w.online(ctx, host.ID); err != nil {
-		return nil, api.Fail(14, "resources.not_online", host.Name+" joined but its rookeryd is not at the hub after "+OnlineTimeout.String())
+		return nil, api.Fail(14, "machines.not_online", host.Name+" joined but its rookeryd is not at the hub after "+OnlineTimeout.String())
 	}
 	logf(ctx, run, api.LogInfo, "%s is at the hub", host.Name)
 	out["host"] = host.Name
@@ -210,7 +197,7 @@ func (w *worker) make(ctx context.Context, run api.JobRun, r *provisioners.Resou
 		if done.Failure != nil {
 			why = done.Failure.Message
 		}
-		return nil, api.Fail(9, "resources.apply_failed", host.Name+" is made and joined, but its apply failed: "+why)
+		return nil, api.Fail(9, "machines.apply_failed", host.Name+" is made and joined, but its apply failed: "+why)
 	}
 	out["applied"] = true
 	logf(ctx, run, api.LogInfo, "%s is made, joined and applied", host.Name)
@@ -261,16 +248,12 @@ func (w *worker) destroy(ctx context.Context, run api.JobRun) (api.Value, error)
 	ctx, cancel := context.WithTimeout(ctx, CreateTimeout)
 	defer cancel()
 	if r.ExternalID != "" {
-		c, p, err := clientOf(ctx, w.d, r)
+		c, err := clientOf(w.d, r)
 		if err != nil {
 			return nil, w.settle(ctx, r, err)
 		}
-		t, err := target(ctx, w.d, r, p)
-		if err != nil {
-			return nil, w.settle(ctx, r, err)
-		}
-		logf(ctx, run, api.LogInfo, "destroying %s %s", r.Kind, r.Name)
-		if _, err := c.Destroy(ctx, t, events{ctx: ctx, run: run}); err != nil && !isGone(err) {
+		logf(ctx, run, api.LogInfo, "destroying the machine %s", r.Name)
+		if _, err := c.Destroy(ctx, machine.Target{ID: r.ExternalID}, events{ctx: ctx, run: run}); err != nil && !isGone(err) {
 			return nil, w.settle(ctx, r, err)
 		}
 	}
@@ -280,12 +263,12 @@ func (w *worker) destroy(ctx context.Context, run api.JobRun) (api.Value, error)
 		}
 		logf(ctx, run, api.LogInfo, "the host of %s is removed", r.Name)
 	}
-	if err := w.s.DeleteResource(ctx, r.ID); err != nil {
+	if err := w.s.Delete(ctx, r.ID); err != nil {
 		return nil, err
 	}
-	_ = w.d.Platform.Access().Forget(ctx, provisioners.ResourceURI(r.ID))
+	_ = w.d.Platform.Access().Forget(ctx, store.URI(r.ID))
 	logf(ctx, run, api.LogInfo, "%s is destroyed", r.Name)
-	return api.Values{"resource": r.Name}, nil
+	return api.Values{"machine": r.Name}, nil
 }
 
 func isGone(err error) bool {
@@ -301,16 +284,12 @@ func (w *worker) power(ctx context.Context, run api.JobRun) (api.Value, error) {
 	running, _ := run.Job().Params["running"].(bool)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	c, p, err := clientOf(ctx, w.d, r)
-	if err != nil {
-		return nil, w.settle(ctx, r, err)
-	}
-	t, err := target(ctx, w.d, r, p)
+	c, err := clientOf(w.d, r)
 	if err != nil {
 		return nil, w.settle(ctx, r, err)
 	}
 	logf(ctx, run, api.LogInfo, "%s %s", map[bool]string{true: "starting", false: "stopping"}[running], r.Name)
-	got, err := c.SetPower(ctx, t, running, events{ctx: ctx, run: run})
+	got, err := c.SetPower(ctx, machine.Target{ID: r.ExternalID}, running, events{ctx: ctx, run: run})
 	if err != nil {
 		return nil, w.settle(ctx, r, err)
 	}
@@ -318,5 +297,5 @@ func (w *worker) power(ctx context.Context, run api.JobRun) (api.Value, error) {
 	if got.Address != "" {
 		r.Address = got.Address
 	}
-	return api.Values{"resource": r.Name, "state": r.State}, w.settle(ctx, r, nil)
+	return api.Values{"machine": r.Name, "state": r.State}, w.settle(ctx, r, nil)
 }

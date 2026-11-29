@@ -1,6 +1,7 @@
 // A fake of Rookery's facets for the console's tests: a small world (a host, people, groups, grants, the mesh,
 // jobs, plugins) that the handlers read and change, and a record of every call.
 
+import type { TypeRef } from "@aiviarium/sparrow"
 import type {
   AuditEntry,
   Catalogue,
@@ -13,6 +14,7 @@ import type {
   In,
   InviteInfo,
   Job,
+  Machine,
   MethodOf,
   Out,
   PluginInfo,
@@ -20,8 +22,6 @@ import type {
   Problem,
   Profile,
   ProvisionerInfo,
-  ProvisionerType,
-  Resource,
   Screen,
   Session,
   Setting,
@@ -30,10 +30,60 @@ import type {
 } from "../src/api"
 import type { Call, CallOptions, Rpc } from "../src/rpc"
 import { Code, RpcError } from "../src/rpc"
-import { type Facet, facetBytes, incusServer, incusTypes } from "./facets"
+import { dockerEngine, type Facet, facetBytes, incusServer, incusTypes } from "./facets"
 
 export const HOST_ID = "0f7c2a9e-1b3d-4c5e-8f60-123456789abc"
 export const HOST_HEX = HOST_ID.replace(/-/g, "")
+export const PROV_FACET = `host.${HOST_HEX}.prov.incus.container`
+
+/** A provisioner facet's schema, the part the console reads: createMachine and its arguments struct. */
+function provisionerSchema(): Facet {
+  const field = (tag: number, name: string, type: TypeRef, flags: number, annotations = {}) => ({
+    tag,
+    name,
+    type,
+    flags,
+    annotations,
+  })
+  return {
+    id: 0,
+    name: PROV_FACET,
+    version: "1.0.0",
+    types: [
+      {
+        kind: "struct",
+        id: 1024,
+        name: "Arguments",
+        flags: 0,
+        annotations: {},
+        fields: [
+          field(0, "image", [2, 6], 1, { "rookery.ui.label": "Image", "rookery.ui.default": "rookery-machine" }),
+          field(1, "nesting", [2, 1], 1, { "rookery.ui.label": "Nesting" }),
+        ],
+      },
+      {
+        kind: "struct",
+        id: 1025,
+        name: "CreateMachine",
+        flags: 0,
+        annotations: {},
+        fields: [field(0, "token", 9, 0), field(1, "name", 6, 0), field(2, "arguments", 1024, 0)],
+      },
+    ],
+    services: [
+      {
+        id: 0,
+        name: "Provisioner",
+        annotations: {},
+        methods: [{ id: 100, name: "createMachine", input: 1025, output: [3, 131], errors: [], flags: 0x10, annotations: {} }],
+      },
+    ],
+    sigils: [],
+    implements: null,
+    retired: [],
+    annotations: {},
+  } as Facet
+}
 const t0 = new Date("2026-11-01T10:00:00Z")
 
 type Handler = (input: any) => unknown | Promise<unknown>
@@ -55,8 +105,9 @@ export interface World {
   settings: Setting[]
   sessions: Session[]
   provisioners: ProvisionerInfo[]
-  provisionerTypes: ProvisionerType[]
-  resources: Resource[]
+  /** The provisioner facets' schemas, by name. */
+  schemas: Record<string, Facet>
+  machines: Machine[]
   screen: Screen
   typed: Uint8Array[]
   profiles: Profile[]
@@ -185,64 +236,26 @@ export function world(): World {
     sessions: [],
     provisioners: [
       {
-        id: "p-1",
-        name: "forge-1-incus-container",
+        facet: PROV_FACET,
         type: "incus/container",
-        facet: "host.ff.prov.incus-container",
         node: HOST_ID,
-        settings: {},
-        secrets: [],
-        health: { state: "ready", details: [{ label: "Incus", value: "6.0.0" }], choices: {} },
-        resources: 1,
-        createdAt: t0,
+        label: "Incus containers",
+        machines: 1,
         level: "manage",
       },
     ],
-    provisionerTypes: [
-      {
-        type: "incus/container",
-        facet: "host.ff.prov.incus-container",
-        node: HOST_ID,
-        description: {
-          type: "incus/container",
-          label: "Incus containers",
-          settings: [{ name: "socket", label: "Socket", kind: "path", required: false }],
-          secrets: [],
-          kinds: [
-            {
-              kind: "machine",
-              label: "Container",
-              arguments: [
-                {
-                  name: "image",
-                  label: "Image",
-                  kind: "text",
-                  required: false,
-                  default: { variant: "text", value: "rookery-machine" },
-                },
-              ],
-              capabilities: ["bootstrap", "power", "exec"],
-              actions: [],
-            },
-          ],
-          actions: [],
-          collections: [],
-        },
-      },
-    ],
-    resources: [
+    schemas: { [PROV_FACET]: provisionerSchema() },
+    machines: [
       {
         id: "r-1",
         name: "ct-1",
-        kind: "machine",
-        provisioner: "p-1",
+        provisioner: PROV_FACET,
         host: HOST_ID,
         externalId: "ct-1",
         state: "running",
         address: "10.77.0.5",
         endpoints: [],
         arguments: {},
-        secrets: [],
         createdAt: t0,
         level: "manage",
       },
@@ -346,10 +359,13 @@ export class FakeRpc implements Rpc {
       "rookery.plugins",
       "rookery.settings",
       "rookery.provisioners",
-      "rookery.resources",
+      "rookery.machines",
       "rookery.profiles",
       `host.${HOST_HEX}`,
+      `host.${HOST_HEX}.f.docker.engine`,
+      PROV_FACET,
     ]
+    this.w.schemas[`host.${HOST_HEX}.f.docker.engine`] = dockerEngine
     this.install()
   }
 
@@ -406,20 +422,16 @@ export class FakeRpc implements Rpc {
         },
       }
     }
-    if (this.w.liveFacets.some((f) => f.name === facet)) {
+    if (facet.includes(".f.") || this.w.liveFacets.some((f) => f.name === facet)) {
       // A live facet's stream method: two lines that name its input.
       this.calls.push({ facet, method, input })
-      return doneCall(Promise.resolve(null), [`ran ${method}`, JSON.stringify(input)])
+      return doneCall(Promise.resolve(`ran ${method}`), [`ran ${method}`, JSON.stringify(input)])
     }
     return doneCall(this.call(facet, method, input, opts))
   }
 
   has(facet: string): boolean {
     return this.facetNames.includes(facet) || this.w.liveFacets.some((f) => f.name === facet)
-  }
-
-  facet(name: string): Facet | undefined {
-    return this.w.liveFacets.find((f) => f.name === name)
   }
 
   /** Tells the views that the facets changed. */
@@ -429,6 +441,11 @@ export class FakeRpc implements Rpc {
 
   facets(): string[] {
     return [...this.facetNames]
+  }
+
+  schema(facet: string): Facet | undefined {
+    if (!this.has(facet)) return undefined
+    return this.w.schemas[facet] ?? this.w.liveFacets.find((f) => f.name === facet)
   }
 
   onChange(cb: () => void): () => void {
@@ -664,66 +681,37 @@ export class FakeRpc implements Rpc {
       return null
     })
     this.on("rookery.provisioners", "Provisioners.list", () => w.provisioners)
-    this.on("rookery.provisioners", "Provisioners.types", () => w.provisionerTypes)
-    this.on("rookery.provisioners", "Provisioners.check", (r: { id: string }) => {
-      const p = w.provisioners.find((x) => x.id === r.id)!
-      return p.health!
-    })
-    this.on("rookery.provisioners", "Provisioners.register", (r: { name: string; facet: string }) => {
-      const t = w.provisionerTypes.find((x) => x.facet === r.facet)!
-      const p: ProvisionerInfo = {
-        id: `p-${w.provisioners.length + 1}`,
+    this.on("rookery.provisioners", "Provisioners.check", () => ({
+      state: "ready" as const,
+      details: [{ label: "Incus", value: "6.0.0" }],
+    }))
+    this.on("rookery.machines", "Machines.list", () => ({ machines: w.machines }))
+    this.on("rookery.machines", "Machines.create", (r: { name: string; provisioner: string; host?: unknown }) => {
+      const x: Machine = {
+        id: `r-${w.machines.length + 1}`,
         name: r.name,
-        type: t.type,
-        facet: r.facet,
-        settings: {},
-        secrets: [],
-        resources: 0,
-        createdAt: t0,
-        level: "manage",
-      }
-      w.provisioners.push(p)
-      return p
-    })
-    this.on("rookery.provisioners", "Provisioners.remove", (id: string) => {
-      w.provisioners = w.provisioners.filter((x) => x.id !== id)
-      return null
-    })
-    this.on("rookery.resources", "Resources.list", () => ({ resources: w.resources }))
-    this.on("rookery.resources", "Resources.create", (r: { name: string; kind: string; provisioner: string; host?: unknown }) => {
-      const x: Resource = {
-        id: `r-${w.resources.length + 1}`,
-        name: r.name,
-        kind: r.kind,
         provisioner: r.provisioner,
         state: "pending",
         endpoints: [],
         arguments: {},
-        secrets: [],
         createdAt: t0,
         level: "manage",
       }
-      w.resources.push(x)
-      return { resource: x.id, job: { id: "j-make", kind: "resources.create" } }
+      w.machines.push(x)
+      return { machine: x.id, job: { id: "j-make", kind: "machines.create" } }
     })
-    this.on("rookery.resources", "Resources.destroy", (id: string) => {
-      w.resources = w.resources.filter((x) => x.id !== id)
-      return { id: "j-destroy", kind: "resources.destroy" }
+    this.on("rookery.machines", "Machines.destroy", (id: string) => {
+      w.machines = w.machines.filter((x) => x.id !== id)
+      return { id: "j-destroy", kind: "machines.destroy" }
     })
-    this.on("rookery.resources", "Resources.setPower", (r: { id: string; state: "running" | "stopped" }) => {
-      w.resources.find((x) => x.id === r.id)!.state = r.state
-      return { id: "j-power", kind: "resources.power" }
+    this.on("rookery.machines", "Machines.setPower", (r: { id: string; state: "running" | "stopped" }) => {
+      w.machines.find((x) => x.id === r.id)!.state = r.state
+      return { id: "j-power", kind: "machines.power" }
     })
-    this.on("rookery.resources", "Resources.act", () => ({
-      variant: "value" as const,
-      value: {
-        variant: "map" as const,
-        value: {
-          exit: { variant: "int" as const, value: 0 },
-          stdout: { variant: "text" as const, value: "ct-1\n" },
-          stderr: { variant: "text" as const, value: "" },
-        },
-      },
+    this.on("rookery.machines", "Machines.exec", () => ({
+      exit: 0,
+      stdout: new TextEncoder().encode("ct-1\n"),
+      stderr: new Uint8Array(),
     }))
     this.on("rookery.settings", "Settings.list", (r: { namespace: string }) =>
       w.settings.filter((s) => s.namespace === r.namespace),

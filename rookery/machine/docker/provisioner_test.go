@@ -16,11 +16,11 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 	f := fakedocker.New(t.TempDir())
 	f.Images = []string{docker.DefaultImage}
 	p := docker.New()
-	p.Connect = func(machine.Config) (docker.Engine, error) { return f, nil }
+	p.Connect = func() (docker.Engine, error) { return f, nil }
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	req := machine.CreateRequest{Config: machine.Config{Settings: api.Values{}}, Token: [16]byte{1}, Kind: machine.KindMachine, Name: "dock",
-		Labels: map[string]string{machine.LabelResource: "01"}, Arguments: api.Values{"memory": "512MiB"}}
+	req := machine.CreateRequest{Token: [16]byte{1}, Name: "dock",
+		Labels: map[string]string{machine.LabelMachine: "01"}, Arguments: api.Values{"memory": "512MiB"}}
 	got, err := p.Create(ctx, req, machine.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 		t.Fatalf("made %+v", got)
 	}
 	n := f.Made["dock"]
-	if !n.Privileged || !n.CgroupnsPrivate || n.StopSignal != "SIGRTMIN+3" || n.Memory != 512<<20 || n.Labels[machine.LabelResource] != "01" || n.Hostname != "dock" {
+	if !n.Privileged || !n.CgroupnsPrivate || n.StopSignal != "SIGRTMIN+3" || n.Memory != 512<<20 || n.Labels[machine.LabelMachine] != "01" || n.Hostname != "dock" {
 		t.Fatalf("asked for %+v", n)
 	}
 	if again, err := p.Create(ctx, req, machine.Discard); err != nil || again.ID != got.ID {
@@ -44,10 +44,10 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 	if _, err := p.Create(ctx, req, machine.Discard); !errors.As(err, &me) || me.Reason != "machine.no_image" {
 		t.Fatalf("a missing image: %v", err)
 	}
-	if _, err := p.Destroy(ctx, machine.Target{Kind: machine.KindMachine, ID: got.ID}, machine.Discard); err != nil {
+	if _, err := p.Destroy(ctx, machine.Target{ID: got.ID}, machine.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if l, _ := p.List(ctx, req.Config, map[string]string{machine.LabelResource: "01"}); len(l) != 0 {
+	if l, _ := p.List(ctx, map[string]string{machine.LabelMachine: "01"}); len(l) != 0 {
 		t.Fatalf("left %v", l)
 	}
 }

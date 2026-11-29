@@ -39,8 +39,20 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	hdir := filepath.Join(dir, "forge-1")
 	l := hostd.SingleLayout(hdir)
 	// As if an apply with docker/engine and incus/server had run.
-	rec := hostd.Record{Type: provision.TypeNode, Features: []string{"docker/engine", "incus/server"},
-		Offers: []provision.Offer{{Feature: "incus/server", Provisioners: []string{"container"}}, {Feature: "docker/engine", Provisioners: []string{"container"}}}}
+	plugins, err := provision.Builtin()
+	if err != nil {
+		return nil, err
+	}
+	features, err := provision.Features(provision.Profile{Type: provision.TypeNode,
+		Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "incus/server"}}}, plugins)
+	if err != nil {
+		return nil, err
+	}
+	applied, err := hostd.FeatureRecords(features)
+	if err != nil {
+		return nil, err
+	}
+	rec := hostd.Record{Type: provision.TypeNode, Applied: applied}
 	if err := hostd.WriteRecord(l, rec); err != nil {
 		return nil, err
 	}
@@ -48,9 +60,9 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	in.Hook, dk.Hook = fakeRun, fakeRun
 	machine.Self = func() ([]byte, error) { return []byte("#!/bin/sh\necho webdev\n"), nil }
 	ic := incus.NewContainers()
-	ic.Connect = func(machine.Config) (incus.Engine, error) { return in, nil }
+	ic.Connect = func() (incus.Engine, error) { return in, nil }
 	dp := docker.New()
-	dp.Connect = func(machine.Config) (docker.Engine, error) { return dk, nil }
+	dp.Connect = func() (docker.Engine, error) { return dk, nil }
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
 		Identity:     &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "forge-1"},
 		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, docker.Type: dp}})

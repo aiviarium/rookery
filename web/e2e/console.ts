@@ -254,12 +254,12 @@ async function run(browser: Browser, info: Info) {
 
   await step(page, "machines: forge-1's provisioners make one, and delete it", async () => {
     await place(page, "Provisioners")
-    await sees(page, area, "forge-1-docker-container", "forge-1-incus-container")
+    await sees(page, area, "Docker container", "Incus container", ".prov.docker.container")
     await place(page, "Machines")
     await sees(page, area, "No machines yet")
     await page.getByRole("button", { name: "Make a machine" }).click()
     const dlg = page.getByRole("dialog")
-    await dlg.getByLabel("Name").fill("box-1")
+    await dlg.getByLabel(/^Name/).fill("box-1")
     await dlg.getByRole("radio", { name: "None" }).click()
     await dlg.getByRole("button", { name: "Make it" }).click()
     await sees(page, area, "box-1", "running")

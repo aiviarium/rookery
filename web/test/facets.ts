@@ -84,7 +84,13 @@ export const incusServer = facetOf(
         ann: { "rookery.ui.label": "Cluster token", "rookery.ui.secret": true, "rookery.ui.group": "Cluster" },
       },
     ],
-    Restore: [{ name: "snapshot", type: T.string, ann: { "rookery.ui.label": "Snapshot", "rookery.ui.default": "latest" } }],
+    Restore: [
+      {
+        name: "snapshot",
+        type: T.string,
+        ann: { "rookery.ui.label": "Snapshot", "rookery.ui.default": "latest", "rookery.ui.choices": "ids" },
+      },
+    ],
   },
   [
     {
@@ -94,6 +100,7 @@ export const incusServer = facetOf(
       ann: { "rookery.ui.label": "Restore a snapshot", "sparrow.level": "manage" },
     },
     { name: "status", input: "unit", ann: { "rookery.ui.label": "Status" } },
+    { name: "ids", input: "unit", stream: true, ann: { "rookery.ui.label": "Snapshot ids" } },
   ],
 )
 
@@ -101,3 +108,12 @@ export const incusServer = facetOf(
 export const incusTypes = facetOf("incus", {
   Settings: [{ name: "pool", type: T.string, optional: true, ann: { "rookery.ui.label": "Storage pool" } }],
 })
+
+/** docker/engine's facet as a host publishes it once applied: one action. */
+export const dockerEngine = facetOf("docker.engine", { Config: [] }, [
+  {
+    name: "status",
+    input: "unit",
+    ann: { "rookery.ui.label": "Docker", "rookery.ui.help": "The version of the Docker engine." },
+  },
+])

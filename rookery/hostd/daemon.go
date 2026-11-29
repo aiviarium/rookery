@@ -63,6 +63,9 @@ type Options struct {
 	// Update, if set, is the script Host.update runs (tests); else apt's
 	// upgrade.
 	Update string
+	// Scripts, if set, is where the features' scripts are (tests); else
+	// where the role installs them, provision.ScriptPath.
+	Scripts string
 }
 
 // Daemon is a running rookeryd.
@@ -151,7 +154,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Lock()
 	d.hub = hub
 	d.mu.Unlock()
-	d.publishOffers(ctx)
+	// Before the link: a facet added while the node connects can miss
+	// the session's schema.
+	d.publishFeatures(ctx)
 	if d.layout.Socket != "" {
 		ln, err := d.listenLocal()
 		if err != nil {

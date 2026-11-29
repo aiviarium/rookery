@@ -15,7 +15,7 @@ import { overviewPlace } from "../src/views/overview"
 import { pluginsPlace, pluginView } from "../src/views/plugins"
 import { profileView } from "../src/views/profile"
 import { ProcessOutput, Terminal } from "../src/views/session"
-import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
+import { FakeRpc, HOST_HEX, HOST_ID, PROV_FACET } from "./fake"
 import { button, type Drawn, draw, fakeHost, fill, NS, testUi, text, until } from "./render"
 
 let drawn: Drawn[] = []
@@ -143,7 +143,7 @@ group("machines", () => {
     const fake = new FakeRpc()
     const d = keep(draw((c) => machinesPlace(c), {}, fake))
     await until(
-      () => text(d.el).includes("ct-1") && text(d.el).includes("forge-1-incus-container"),
+      () => text(d.el).includes("ct-1") && text(d.el).includes("Incus containers (incus/container)"),
       "the machine and its provisioner",
     )
     expect(text(d.el)).toContain("10.77.0.5")
@@ -151,25 +151,23 @@ group("machines", () => {
     await until(() => text(document.body).includes("Image"), "the kind's arguments")
     const dlg = document.body.querySelector(".sp-dialog") as Element
     fill(dlg, "Name", "ct-2")
-    submit(dlg, "Image")
-    await until(() => fake.w.resources.length === 2, "the machine made")
-    expect(fake.called("Resources.create")[0]?.input).toMatchObject({
+    submit(dlg, "Name")
+    await until(() => fake.w.machines.length === 2, "the machine made")
+    expect(fake.called("Machines.create")[0]?.input).toMatchObject({
       name: "ct-2",
-      kind: "machine",
-      provisioner: "p-1",
+      provisioner: PROV_FACET,
       arguments: { image: { variant: "text", value: "rookery-machine" } },
       host: { name: "ct-2", type: "managed" },
     })
   })
-  test("provisioners and the engines to add one from", async () => {
+  test("the provisioners nodes offer", async () => {
     const fake = new FakeRpc()
     const d = keep(draw((c) => provisionersPlace(c), {}, fake))
-    await until(() => text(d.el).includes("forge-1-incus-container") && text(d.el).includes("Incus containers"), "both lists")
-    expect(text(d.el)).toContain("ready")
+    await until(() => text(d.el).includes(PROV_FACET) && text(d.el).includes("Incus containers"), "the provisioner")
   })
-  test("without rookery.resources it says so", () => {
+  test("without rookery.machines it says so", () => {
     const d = keep(draw((c) => machinesPlace(c), {}, new FakeRpc(undefined, ["rookery.hosts"])))
-    expect(text(d.el)).toContain("rookery.resources")
+    expect(text(d.el)).toContain("rookery.machines")
   })
 })
 
@@ -221,6 +219,19 @@ group("host", () => {
     flush()
     submit(document.body)
     await until(() => d.fake.called("Host.update").length === 1, "Host.update called")
+  })
+  test("actions list the host's features and their methods", async () => {
+    const d = keep(draw((c) => hostViews(c, places).HostActions, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
+    await until(
+      () => text(d.el).includes("docker/engine") && text(d.el).includes("The version of the Docker engine"),
+      "the methods",
+    )
+    const runs = [...d.el.querySelectorAll("button")].filter((b) => text(b) === "Run")
+    runs.at(-1)?.click()
+    await until(() => !!document.body.querySelector(".sp-dialog form"), "its run dialog")
+    submit(document.body.querySelector(".sp-dialog") as Element)
+    await until(() => text(document.body).includes("ran Actions.status"), "its output")
+    expect(d.fake.calls.at(-1)).toMatchObject({ facet: `host.${HOST_HEX}.f.docker.engine`, input: null })
   })
 })
 
@@ -365,6 +376,8 @@ group("streams", () => {
     expect(text(d.el)).toContain("Restore a snapshot")
     ;[...d.el.querySelectorAll("button")].find((b) => text(b) === "Run")?.click()
     await until(() => text(document.body).includes("Snapshot"), "the method's form")
+    // The snapshot's choices come from the facet's ids method.
+    await until(() => fake.calls.some((c) => c.method === "Actions.ids"), "the choices asked for")
     submit(document.body.querySelector(".sp-dialog") as Element)
     await until(() => text(document.body).includes("ran Actions.restore"), "the output")
     expect(fake.calls.at(-1)).toMatchObject({ facet: "incus.server", method: "Actions.restore", input: { snapshot: "latest" } })

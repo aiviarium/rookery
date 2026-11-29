@@ -3,11 +3,11 @@ package machine
 import (
 	"context"
 	"errors"
-	"io"
-	"strings"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -16,36 +16,128 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
-	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // Authorize decides whether a call may use the facet; nil lets every
 // caller the hub lets through.
 type Authorize func(ctx context.Context, call *session.ServerCall) error
 
-// Facet publishes a provisioner as a facet implementing
-// rookery.provisioner@1.
-func Facet(name string, p Provisioner, auth Authorize) (*node.Facet, error) {
-	f := &facet{p: p, t: sval.New(conform.Facet(interfaces.Provisioner, name)), auth: auth}
-	hs := map[string]session.Handler{
-		"Provisioner.describe":  f.h(f.describe),
-		"Provisioner.check":     f.h(f.check),
-		"Provisioner.plan":      f.h(f.plan),
-		"Provisioner.create":    f.h(f.create),
-		"Provisioner.destroy":   f.h(f.destroy),
-		"Provisioner.setPower":  f.h(f.setPower),
-		"Provisioner.status":    f.h(f.status),
-		"Provisioner.endpoints": f.h(f.endpoints),
-		"Provisioner.list":      f.h(f.list),
-		"Provisioner.logs":      f.h(f.logs),
-		"Provisioner.exec":      f.h(f.exec),
-		"Provisioner.bootstrap": f.h(f.bootstrap),
+// IDs of what Definition adds to rookery.provisioner@1.
+const (
+	argumentsType = 1024
+	createType    = 1025
+	createID      = 100
+)
+
+// Definition is the facet definition of a provisioner: rookery.provisioner@1
+// with createMachine, whose input is CreateMachine {token, name, labels,
+// arguments} and whose arguments are the struct Arguments of fields.
+func Definition(name string, fields []schema.Field) *schema.Facet {
+	def := conform.Facet(interfaces.Provisioner, name)
+	fs := make([]schema.Field, len(fields))
+	for i, f := range fields {
+		f.Tag = uint64(i)
+		if f.Annotations == nil {
+			f.Annotations = schema.Annotations{}
+		}
+		fs[i] = f
 	}
-	return conform.Bind(interfaces.Provisioner, name, hs)
+	event := sval.TypeOf(def, "ProvisionEvent")
+	labels := sval.TypeOf(def, "Labels")
+	def.Types = append(def.Types,
+		schema.TypeDef{ID: argumentsType, Kind: schema.KindStruct, Name: "Arguments", Fields: fs, Annotations: schema.Annotations{}},
+		schema.TypeDef{ID: createType, Kind: schema.KindStruct, Name: "CreateMachine", Annotations: schema.Annotations{}, Fields: []schema.Field{
+			{Tag: 0, Name: "token", Type: schema.Named(schema.TypeUUID), Annotations: schema.Annotations{}},
+			{Tag: 1, Name: "name", Type: schema.Named(schema.TypeString), Annotations: schema.Annotations{}},
+			{Tag: 2, Name: "labels", Type: schema.Named(labels.ID), Annotations: schema.Annotations{}},
+			{Tag: 3, Name: ArgumentsField, Type: schema.Named(argumentsType), Annotations: schema.Annotations{}},
+		}})
+	for i := range def.Services {
+		if def.Services[i].Name == "Provisioner" {
+			def.Services[i].Methods = append(def.Services[i].Methods, schema.Method{ID: createID, Name: CreateMethod,
+				Input: schema.Named(createType), Output: schema.Stream(schema.Named(event.ID)), Flags: schema.MethodOutputEnd, Errors: []uint64{uint64(status.InvalidArgument),
+					uint64(status.FailedPrecondition), uint64(status.ResourceExhausted), uint64(status.Aborted)}, Annotations: schema.Annotations{}})
+		}
+	}
+	return def.Canonical()
+}
+
+// ArgumentsOf is the arguments struct of a provisioner facet's
+// createMachine, or nil when the facet makes no machines.
+func ArgumentsOf(f *schema.Facet) *schema.TypeDef {
+	for _, s := range f.Services {
+		for _, m := range s.Methods {
+			if m.Name != CreateMethod || m.Input.Kind != schema.RefNamed {
+				continue
+			}
+			in := typeOf(f, m.Input.ID)
+			if in == nil || in.Kind != schema.KindStruct {
+				return nil
+			}
+			for _, fd := range in.Fields {
+				if fd.Name == ArgumentsField && fd.Type.Kind == schema.RefNamed {
+					if t := typeOf(f, fd.Type.ID); t != nil && t.Kind == schema.KindStruct {
+						return t
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func typeOf(f *schema.Facet, id uint64) *schema.TypeDef {
+	for i := range f.Types {
+		if f.Types[i].ID == id {
+			return &f.Types[i]
+		}
+	}
+	return nil
+}
+
+// Defaults fills the fields of args that are absent with their
+// rookery.ui.default, and answers them by name.
+func Defaults(fields []schema.Field, args api.Values) api.Values {
+	out := api.Values{}
+	for k, v := range args {
+		out[k] = v
+	}
+	for _, fd := range fields {
+		if _, ok := out[fd.Name]; ok {
+			continue
+		}
+		if raw, ok := fd.Annotations["rookery.ui.default"]; ok {
+			if v, err := cbor.Decode(raw, cbor.Options{}); err == nil {
+				out[fd.Name] = v
+			}
+		}
+	}
+	return out
+}
+
+// Facet publishes a provisioner as a facet implementing
+// rookery.provisioner@1, with createMachine.
+func Facet(name string, p Provisioner, auth Authorize) (*node.Facet, error) {
+	def := Definition(name, p.Arguments())
+	f := &facet{p: p, def: def, t: sval.New(def), auth: auth}
+	hs := map[string]session.Handler{
+		"Provisioner.describe":        f.h(f.describe),
+		"Provisioner.check":           f.h(f.check),
+		"Provisioner." + CreateMethod: f.h(f.create),
+		"Provisioner.destroy":         f.h(f.destroy),
+		"Provisioner.setPower":        f.h(f.setPower),
+		"Provisioner.status":          f.h(f.status),
+		"Provisioner.list":            f.h(f.list),
+		"Provisioner.logs":            f.h(f.logs),
+		"Provisioner.exec":            f.h(f.exec),
+		"Provisioner.bootstrap":       f.h(f.bootstrap),
+	}
+	return conform.BindDef(interfaces.Provisioner, def, hs)
 }
 
 type facet struct {
 	p    Provisioner
+	def  *schema.Facet
 	t    *sval.Types
 	auth Authorize
 }
@@ -84,7 +176,7 @@ func (f *facet) wire(err error) error {
 			}
 			return f.t.Invalid(nil, me.Message)
 		case 5:
-			return f.t.Error(status.NotFound, me.Message, "missing", "Missing", map[string]any{"kind": "resource", "id": me.Message})
+			return f.t.Error(status.NotFound, me.Message, "missing", "Missing", map[string]any{"kind": "machine", "id": me.Message})
 		case 9, 14, 15:
 			fields := map[string]any{"reason": me.Reason, "message": me.Message}
 			if fields["reason"] == "" {
@@ -97,9 +189,6 @@ func (f *facet) wire(err error) error {
 		}
 		return &session.Error{Code: status.Code(me.Code), Message: me.Message}
 	}
-	if errors.Is(err, ErrUnsupported) {
-		return &session.Error{Code: status.Unimplemented, Message: err.Error()}
-	}
 	if errors.Is(err, context.Canceled) {
 		return &session.Error{Code: status.Cancelled, Message: "cancelled"}
 	}
@@ -110,204 +199,19 @@ func (f *facet) wire(err error) error {
 }
 
 func (f *facet) describe(ctx context.Context, call *session.ServerCall, _ any) (any, error) {
-	return DescriptionOut(f.t, f.p.Describe())
+	return AboutOut(f.t, f.p.About()), nil
 }
 
-// ArgumentOut is an Argument of a facet that defines it.
-func ArgumentOut(t *sval.Types, a provision.Argument) value.Struct {
-	kind := a.Kind
-	if kind == "" {
-		kind = "text"
-	}
-	m := map[string]any{"name": a.Name, "label": a.Label, "kind": t.Enum("ArgumentKind." + kind), "required": a.Required}
-	if m["label"] == "" {
-		m["label"] = a.Name
-	}
+// AboutOut is an About value.
+func AboutOut(t *sval.Types, a About) value.Struct {
+	m := map[string]any{"label": a.Label}
 	if a.Description != "" {
 		m["description"] = a.Description
 	}
-	if a.Default != nil {
-		m["default"] = sval.ValueOut(t, a.Default)
+	if a.Version != "" {
+		m["version"] = a.Version
 	}
-	if len(a.Choices) > 0 {
-		cs := make([]any, len(a.Choices))
-		for i, c := range a.Choices {
-			cs[i] = sval.ValueOut(t, c)
-		}
-		m["choices"] = cs
-	}
-	return t.MustStruct("Argument", m)
-}
-
-func argsOut(t *sval.Types, as []provision.Argument) []any {
-	out := make([]any, 0, len(as))
-	for _, a := range as {
-		out = append(out, ArgumentOut(t, a))
-	}
-	return out
-}
-
-// DescriptionOut is a Description as the ProvisionerDescription of a
-// facet that defines it (rookery.provisioner or rookery.provisioners).
-func DescriptionOut(t *sval.Types, d Description) (value.Struct, error) {
-	kinds := []any{}
-	for _, k := range d.Kinds {
-		caps := []any{}
-		for _, c := range k.Capabilities {
-			caps = append(caps, t.Enum("Capability."+c))
-		}
-		km := map[string]any{"kind": k.Kind, "label": k.Label, "arguments": argsOut(t, k.Arguments), "capabilities": caps, "actions": []any{}}
-		if k.Description != "" {
-			km["description"] = k.Description
-		}
-		if k.Spec != nil {
-			sm := map[string]any{"format": k.Spec.Format, "label": k.Spec.Label}
-			if k.Spec.Example != "" {
-				sm["example"] = k.Spec.Example
-			}
-			km["spec"] = t.MustStruct("SpecInfo", sm)
-		}
-		kinds = append(kinds, t.MustStruct("KindInfo", km))
-	}
-	secrets := []any{}
-	for _, s := range d.Secrets {
-		sm := map[string]any{"name": s.Name, "label": s.Label, "required": s.Required}
-		if s.Description != "" {
-			sm["description"] = s.Description
-		}
-		secrets = append(secrets, t.MustStruct("SecretDecl", sm))
-	}
-	m := map[string]any{"type": d.Type, "label": d.Label, "settings": argsOut(t, d.Settings), "secrets": secrets, "kinds": kinds,
-		"actions": []any{}, "collections": []any{}}
-	if d.Description != "" {
-		m["description"] = d.Description
-	}
-	if d.Version != "" {
-		m["version"] = d.Version
-	}
-	return t.Struct("ProvisionerDescription", m)
-}
-
-// DescriptionIn reads a ProvisionerDescription.
-func DescriptionIn(t *sval.Types, v any) (Description, error) {
-	m, err := t.Fields("ProvisionerDescription", v)
-	if err != nil {
-		return Description{}, err
-	}
-	d := Description{Type: sval.String(m, "type"), Label: sval.String(m, "label"), Description: sval.String(m, "description"), Version: sval.String(m, "version")}
-	if d.Settings, err = argsIn(t, sval.List(m, "settings")); err != nil {
-		return d, err
-	}
-	for _, s := range sval.List(m, "secrets") {
-		sm, err := t.Fields("SecretDecl", s)
-		if err != nil {
-			return d, err
-		}
-		req, _ := sm["required"].(bool)
-		d.Secrets = append(d.Secrets, SecretDecl{Name: sval.String(sm, "name"), Label: sval.String(sm, "label"), Description: sval.String(sm, "description"), Required: req})
-	}
-	for _, kv := range sval.List(m, "kinds") {
-		km, err := t.Fields("KindInfo", kv)
-		if err != nil {
-			return d, err
-		}
-		k := Kind{Kind: sval.String(km, "kind"), Label: sval.String(km, "label"), Description: sval.String(km, "description")}
-		if k.Arguments, err = argsIn(t, sval.List(km, "arguments")); err != nil {
-			return d, err
-		}
-		for _, c := range sval.List(km, "capabilities") {
-			if n := t.EnumName(c); n != "" {
-				k.Capabilities = append(k.Capabilities, n)
-			}
-		}
-		if sv, ok := km["spec"]; ok && sv != nil {
-			if sm, err := t.Fields("SpecInfo", sv); err == nil {
-				k.Spec = &Spec{Format: sval.String(sm, "format"), Label: sval.String(sm, "label"), Example: sval.String(sm, "example")}
-			}
-		}
-		d.Kinds = append(d.Kinds, k)
-	}
-	return d, nil
-}
-
-func argsIn(t *sval.Types, l []any) ([]provision.Argument, error) {
-	var out []provision.Argument
-	for _, av := range l {
-		am, err := t.Fields("Argument", av)
-		if err != nil {
-			return nil, err
-		}
-		req, _ := am["required"].(bool)
-		a := provision.Argument{Name: sval.String(am, "name"), Label: sval.String(am, "label"), Description: sval.String(am, "description"),
-			Kind: t.EnumName(am["kind"]), Required: req}
-		if dv, ok := am["default"]; ok && dv != nil {
-			if a.Default, err = sval.ValueIn(t, dv); err != nil {
-				return nil, err
-			}
-		}
-		for _, c := range sval.List(am, "choices") {
-			cv, err := sval.ValueIn(t, c)
-			if err != nil {
-				return nil, err
-			}
-			a.Choices = append(a.Choices, cv)
-		}
-		out = append(out, a)
-	}
-	return out, nil
-}
-
-func (f *facet) config(v any) (Config, error) {
-	m, err := f.t.Fields("Config", v)
-	if err != nil {
-		return Config{}, err
-	}
-	return ConfigIn(f.t, m)
-}
-
-// ConfigIn reads a Config's fields.
-func ConfigIn(t *sval.Types, m map[string]any) (Config, error) {
-	s, err := sval.ValuesIn(t, m["settings"])
-	if err != nil {
-		return Config{}, err
-	}
-	c := Config{Settings: s, Secrets: map[string][]byte{}}
-	for k, v := range bytesMap(m["secrets"]) {
-		c.Secrets[k] = v
-	}
-	return c, nil
-}
-
-// ConfigOut is a Config as the Config of rookery.provisioner.
-func ConfigOut(t *sval.Types, c Config) value.Struct {
-	sec := map[string]any{}
-	for k, v := range c.Secrets {
-		sec[k] = v
-	}
-	settings := sval.ValuesOut(t, c.Settings)
-	if settings == nil {
-		settings = map[string]any{}
-	}
-	return t.MustStruct("Config", map[string]any{"settings": settings, "secrets": sec})
-}
-
-func bytesMap(v any) map[string][]byte {
-	out := map[string][]byte{}
-	switch m := v.(type) {
-	case map[string]any:
-		for k, x := range m {
-			if b, ok := x.([]byte); ok {
-				out[k] = b
-			}
-		}
-	default:
-		for k, x := range sval.AnyMap(v) {
-			if b, ok := x.([]byte); ok {
-				out[k] = b
-			}
-		}
-	}
-	return out
+	return t.MustStruct("About", m)
 }
 
 func (f *facet) target(v any) (Target, error) {
@@ -315,36 +219,20 @@ func (f *facet) target(v any) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
-	cm, err := f.t.Fields("Config", m["config"])
-	if err != nil {
-		return Target{}, err
+	id := sval.String(m, "id")
+	if id == "" {
+		return Target{}, f.t.Invalid([]string{"id"}, "a target names the engine's id")
 	}
-	c, err := ConfigIn(f.t, cm)
-	if err != nil {
-		return Target{}, err
-	}
-	return Target{Config: c, Kind: sval.String(m, "kind"), ID: sval.String(m, "id")}, nil
+	return Target{ID: id}, nil
 }
 
-func (f *facet) check(ctx context.Context, call *session.ServerCall, in any) (any, error) {
-	c, err := f.config(in)
-	if err != nil {
-		return nil, err
-	}
-	return HealthOut(f.t, f.p.Check(ctx, c)), nil
+func (f *facet) check(ctx context.Context, call *session.ServerCall, _ any) (any, error) {
+	return HealthOut(f.t, f.p.Check(ctx)), nil
 }
 
 // HealthOut is a Health value.
 func HealthOut(t *sval.Types, h Health) value.Struct {
-	choices := map[string]any{}
-	for k, vs := range h.Choices {
-		l := make([]any, len(vs))
-		for i, x := range vs {
-			l[i] = sval.ValueOut(t, x)
-		}
-		choices[k] = l
-	}
-	m := map[string]any{"state": t.Enum("ProvisionerState." + h.State), "details": detailsOut(t, h.Details), "choices": choices}
+	m := map[string]any{"state": t.Enum("ProvisionerState." + h.State), "details": detailsOut(t, h.Details)}
 	if h.Message != "" {
 		m["message"] = h.Message
 	}
@@ -357,16 +245,7 @@ func HealthIn(t *sval.Types, v any) (Health, error) {
 	if err != nil {
 		return Health{}, err
 	}
-	h := Health{State: t.EnumName(m["state"]), Message: sval.String(m, "message"), Details: detailsIn(t, sval.List(m, "details")), Choices: map[string][]any{}}
-	for k, l := range sval.AnyMap(m["choices"]) {
-		xs, _ := l.([]any)
-		for _, x := range xs {
-			if y, err := sval.ValueIn(t, x); err == nil {
-				h.Choices[k] = append(h.Choices[k], y)
-			}
-		}
-	}
-	return h, nil
+	return Health{State: t.EnumName(m["state"]), Message: sval.String(m, "message"), Details: detailsIn(t, sval.List(m, "details"))}, nil
 }
 
 func detailsOut(t *sval.Types, ds []Detail) []any {
@@ -385,77 +264,6 @@ func detailsIn(t *sval.Types, l []any) []Detail {
 		}
 	}
 	return out
-}
-
-func (f *facet) plan(ctx context.Context, call *session.ServerCall, in any) (any, error) {
-	m, err := f.t.Fields("PlanRequest", in)
-	if err != nil {
-		return nil, err
-	}
-	c, err := f.config(m["config"])
-	if err != nil {
-		return nil, err
-	}
-	args, err := sval.ValuesIn(f.t, m["arguments"])
-	if err != nil {
-		return nil, f.t.Invalid([]string{"arguments"}, err.Error())
-	}
-	pl, err := f.p.Plan(ctx, PlanRequest{Config: c, Kind: sval.String(m, "kind"), Name: sval.String(m, "name"), Arguments: args,
-		Spec: sval.String(m, "spec"), ID: sval.String(m, "id")})
-	if err != nil {
-		return nil, err
-	}
-	return PlanOut(f.t, pl), nil
-}
-
-// PlanOut is a Plan value.
-func PlanOut(t *sval.Types, p Plan) value.Struct {
-	probs, steps := []any{}, []any{}
-	for _, pr := range p.Problems {
-		pm := map[string]any{"path": strsAny(pr.Path), "message": pr.Message}
-		if pr.Code != "" {
-			pm["code"] = pr.Code
-		}
-		probs = append(probs, t.MustStruct("Problem", pm))
-	}
-	for _, s := range p.Steps {
-		sm := map[string]any{"action": t.Enum("PlanAction." + s.Action), "what": s.What}
-		if s.Detail != "" {
-			sm["detail"] = s.Detail
-		}
-		steps = append(steps, t.MustStruct("PlanStep", sm))
-	}
-	return t.MustStruct("Plan", map[string]any{"ready": p.Ready, "problems": probs, "steps": steps})
-}
-
-// PlanIn reads a Plan value.
-func PlanIn(t *sval.Types, v any) (Plan, error) {
-	m, err := t.Fields("Plan", v)
-	if err != nil {
-		return Plan{}, err
-	}
-	ready, _ := m["ready"].(bool)
-	p := Plan{Ready: ready}
-	for _, pv := range sval.List(m, "problems") {
-		pm, err := t.Fields("Problem", pv)
-		if err != nil {
-			continue
-		}
-		var path []string
-		for _, x := range sval.List(pm, "path") {
-			s, _ := x.(string)
-			path = append(path, s)
-		}
-		p.Problems = append(p.Problems, Problem{Path: path, Message: sval.String(pm, "message"), Code: sval.String(pm, "code")})
-	}
-	for _, sv := range sval.List(m, "steps") {
-		sm, err := t.Fields("PlanStep", sv)
-		if err != nil {
-			continue
-		}
-		p.Steps = append(p.Steps, PlanStep{Action: t.EnumName(sm["action"]), What: sval.String(sm, "what"), Detail: sval.String(sm, "detail")})
-	}
-	return p, nil
 }
 
 func strsAny(l []string) []any {
@@ -503,7 +311,7 @@ func (f *facet) done(ctx context.Context, call *session.ServerCall, p Provisione
 
 // ProvisionedOut is a Provisioned value.
 func ProvisionedOut(t *sval.Types, p Provisioned) value.Struct {
-	m := map[string]any{"id": p.ID, "state": t.Enum("ResourceState." + orUnknown(p.State))}
+	m := map[string]any{"id": p.ID, "state": t.Enum("MachineState." + orUnknown(p.State))}
 	if p.Address != "" {
 		m["address"] = p.Address
 	}
@@ -514,10 +322,11 @@ func ProvisionedOut(t *sval.Types, p Provisioned) value.Struct {
 }
 
 func orUnknown(s string) string {
-	if s == "" {
-		return StateUnknown
+	switch s {
+	case StatePending, StateRunning, StateStopped, StateFailed, StateGone:
+		return s
 	}
-	return s
+	return StateUnknown
 }
 
 // EndpointsOut is a list of Endpoint values.
@@ -552,30 +361,20 @@ func EndpointsIn(t *sval.Types, l []any) []Endpoint {
 }
 
 func (f *facet) create(ctx context.Context, call *session.ServerCall, in any) (any, error) {
-	m, err := f.t.Fields("CreateRequest", in)
+	m, err := f.t.Fields("CreateMachine", in)
 	if err != nil {
 		return nil, err
 	}
-	c, err := f.config(m["config"])
-	if err != nil {
-		return nil, err
-	}
-	args, err := sval.ValuesIn(f.t, m["arguments"])
-	if err != nil {
-		return nil, f.t.Invalid([]string{"arguments"}, err.Error())
-	}
-	r := CreateRequest{Config: c, Kind: sval.String(m, "kind"), Name: sval.String(m, "name"), Labels: sval.StringMap(m["labels"]),
-		Arguments: args, Spec: sval.String(m, "spec"), Environment: bytesMap(m["environment"])}
+	st := sval.TypeOf(f.def, "Arguments")
+	plain, _ := sval.ToPlain(f.def, schema.Named(st.ID), m[ArgumentsField]).(map[string]any)
+	r := CreateRequest{Name: sval.String(m, "name"), Labels: sval.StringMap(m["labels"]), Arguments: Defaults(st.Fields, plain)}
 	if tok, ok := m["token"].(value.UUID); ok {
 		r.Token = tok
 	}
-	if sv, ok := m["seed"]; ok && sv != nil {
-		if sm, err := f.t.Fields("Seed", sv); err == nil {
-			r.Seed = &Seed{UserData: sval.String(sm, "userData"), MetaData: sval.String(sm, "metaData")}
-		}
+	if r.Name == "" {
+		return nil, f.t.Invalid([]string{"name"}, "a machine needs a name")
 	}
-	ev := &events{t: f.t, call: call}
-	p, err := f.p.Create(ctx, r, ev)
+	p, err := f.p.Create(ctx, r, &events{t: f.t, call: call})
 	if err != nil {
 		return nil, err
 	}
@@ -619,29 +418,14 @@ func (f *facet) status(ctx context.Context, call *session.ServerCall, in any) (a
 	if err != nil {
 		return nil, err
 	}
-	m := map[string]any{"id": s.ID, "state": f.t.Enum("ResourceState." + orUnknown(s.State)), "details": detailsOut(f.t, s.Details)}
+	m := map[string]any{"id": s.ID, "state": f.t.Enum("MachineState." + orUnknown(s.State)), "details": detailsOut(f.t, s.Details)}
 	if s.Address != "" {
 		m["address"] = s.Address
 	}
 	if s.Endpoints != nil {
 		m["endpoints"] = EndpointsOut(f.t, s.Endpoints)
 	}
-	return f.t.Struct("ResourceStatus", m)
-}
-
-func (f *facet) endpoints(ctx context.Context, call *session.ServerCall, in any) (any, error) {
-	t, err := f.target(in)
-	if err != nil {
-		return nil, err
-	}
-	s, err := f.p.Status(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	if s.State == StateGone {
-		return nil, NotFound(t.ID)
-	}
-	return EndpointsOut(f.t, s.Endpoints), nil
+	return f.t.Struct("MachineStatus", m)
 }
 
 func (f *facet) list(ctx context.Context, call *session.ServerCall, in any) (any, error) {
@@ -649,11 +433,7 @@ func (f *facet) list(ctx context.Context, call *session.ServerCall, in any) (any
 	if err != nil {
 		return nil, err
 	}
-	c, err := f.config(m["config"])
-	if err != nil {
-		return nil, err
-	}
-	ls, err := f.p.List(ctx, c, sval.StringMap(m["labels"]))
+	ls, err := f.p.List(ctx, sval.StringMap(m["labels"]))
 	if err != nil {
 		return nil, err
 	}
@@ -663,8 +443,8 @@ func (f *facet) list(ctx context.Context, call *session.ServerCall, in any) (any
 		for k, v := range l.Labels {
 			labels[k] = v
 		}
-		out = append(out, f.t.MustStruct("Listed", map[string]any{"id": l.ID, "kind": l.Kind, "name": l.Name,
-			"state": f.t.Enum("ResourceState." + orUnknown(l.State)), "labels": labels}))
+		out = append(out, f.t.MustStruct("Listed", map[string]any{"id": l.ID, "name": l.Name,
+			"state": f.t.Enum("MachineState." + orUnknown(l.State)), "labels": labels}))
 	}
 	return out, nil
 }
@@ -762,6 +542,7 @@ func (f *facet) bootstrap(ctx context.Context, call *session.ServerCall, in any)
 // NodeOnly lets only node:rookery and the hub's administrators and ops
 // use a facet, whatever level the hub gave the caller on the node's
 // facets: making machines goes through Rookery's records and grants.
+// describe and check are for anyone the hub lets through.
 func NodeOnly(n func() *node.Node) Authorize {
 	return func(ctx context.Context, call *session.ServerCall) error {
 		hn := n()
@@ -772,7 +553,7 @@ func NodeOnly(n func() *node.Node) Authorize {
 		if p == "node:rookery" {
 			return nil
 		}
-		if m := call.Method(); m != nil && m.Name == "describe" { // for anyone the hub lets through
+		if m := call.Method(); m != nil && (m.Name == "describe" || m.Name == "check") {
 			return nil
 		}
 		for _, g := range hn.Groups(call) {
@@ -780,25 +561,6 @@ func NodeOnly(n func() *node.Node) Authorize {
 				return nil
 			}
 		}
-		return &session.Error{Code: status.PermissionDenied, Message: "a node's provisioner is used through rookery.resources"}
+		return &session.Error{Code: status.PermissionDenied, Message: "a node's provisioner is used through rookery.machines"}
 	}
 }
-
-// ValuesOf are api.Values from text pairs, for callers that read
-// key=value arguments.
-func ValuesOf(pairs map[string]string) api.Values {
-	out := api.Values{}
-	for k, v := range pairs {
-		switch strings.ToLower(v) {
-		case "true", "yes", "on":
-			out[k] = true
-		case "false", "no", "off":
-			out[k] = false
-		default:
-			out[k] = v
-		}
-	}
-	return out
-}
-
-var _ = io.EOF

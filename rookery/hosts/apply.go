@@ -102,23 +102,19 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 }
 
 // strands refuses a profile that drops the feature behind a provisioner
-// of the node that still holds resources.
+// of the node that still holds machines.
 func (h *hostsFacet) strands(ctx context.Context, x api.Host, p provision.Profile) error {
 	dropped, err := provisioners.Dropped(ctx, h.d, x.ID, p)
 	if err != nil || len(dropped) == 0 {
 		return err
 	}
 	msg := strandsMessage(x, dropped)
-	return h.t.Error(status.FailedPrecondition, msg, "precondition", "Precondition", map[string]any{"reason": "hosts.strands_resources",
+	return h.t.Error(status.FailedPrecondition, msg, "precondition", "Precondition", map[string]any{"reason": "hosts.strands_machines",
 		"message": msg, "fix": "destroy its machines first (rookery machine list), or keep the feature"})
 }
 
-func strandsMessage(x api.Host, dropped []provisioners.Record) string {
-	var names []string
-	for _, r := range dropped {
-		names = append(names, r.Name)
-	}
-	return x.Name + "'s profile no longer offers " + strings.Join(names, ", ") + ", which still holds machines"
+func strandsMessage(x api.Host, dropped []string) string {
+	return x.Name + "'s profile no longer offers " + strings.Join(dropped, ", ") + ", which still holds machines"
 }
 
 func (h *hostsFacet) notApplied(x api.Host, typ string) error {
@@ -209,7 +205,7 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 	if dropped, err := provisioners.Dropped(ctx, a.d, x.ID, rec.Profile); err != nil {
 		return nil, err
 	} else if len(dropped) > 0 && !check {
-		return nil, api.Fail(9, "hosts.strands_resources", strandsMessage(x, dropped))
+		return nil, api.Fail(9, "hosts.strands_machines", strandsMessage(x, dropped))
 	}
 	_, plugins, err := a.d.Catalogue(ctx)
 	if err != nil {
@@ -237,8 +233,12 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 	}
 	cctx, cancel := context.WithTimeout(ctx, ApplyTimeout)
 	defer cancel()
+	features, err := provision.Values(ht, b.Features)
+	if err != nil {
+		return nil, err
+	}
 	cc, err := n.Open(cctx, node, "Apply.apply", ht.MustStruct("ApplyRequest", map[string]any{"bundle": value.Token(1),
-		"sha256": b.SHA256[:], "revision": rec.Revision, "check": check, "tags": tags}), bulk.CallOptions())
+		"sha256": b.SHA256[:], "revision": rec.Revision, "check": check, "tags": tags, "features": features}), bulk.CallOptions())
 	if err != nil {
 		return nil, hostError(x, err)
 	}

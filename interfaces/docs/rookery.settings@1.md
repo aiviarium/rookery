@@ -6,7 +6,7 @@ Settings that plugins and Rookery declare, resolving from the person, the space,
 
 - Version: 1.0.0
 - Implemented by: rookery.settings on node rookery
-- Hash: `018ea93eb93b6b847e5f796b74f1f5422c4f58cf55654b22485c469aec86f859e9`
+- Hash: `01f9be3c791ed758c29633ff9482ce53906b05bf1d31317f4c9bed69afe014c744`
 - Vectors: [vectors/rookery.settings@1.json](../vectors/rookery.settings@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -55,7 +55,7 @@ Encoded as map<string, [Value](#value)>.
 
 ### Argument
 
-struct 93. One value an action or a provisioner takes.
+struct 93. One value a setting or a feature takes.
 
 | Tag | Field | Type | |
 |---|---|---|---|

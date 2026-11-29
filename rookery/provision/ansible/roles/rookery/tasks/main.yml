@@ -12,6 +12,3 @@
   when: rookery_type == 'workstation'
 - name: Apply the plugin features
   ansible.builtin.import_tasks: features.yml
-# Last: rookeryd records what an apply left only when it succeeded.
-- name: Report what the features offer
-  ansible.builtin.import_tasks: offers.yml

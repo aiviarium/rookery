@@ -6,8 +6,6 @@ import { Api } from "../src/api"
 import {
   actionBlocked,
   ago,
-  argumentFields,
-  argumentValues,
   atLeast,
   byProblems,
   bytes,
@@ -77,17 +75,8 @@ group("format", () => {
     const h = (name: string, state: HostInfo["state"]) => ({ name, state }) as HostInfo
     expect(byProblems([h("a", "online"), h("b", "offline"), h("c", "pending")]).map((x) => x.name)[0]).toBe("b")
   })
-  test("action arguments", () => {
-    const args = [
-      { name: "count", label: "Count", kind: "number" as const, required: true },
-      { name: "mode", label: "Mode", kind: "choice" as const, required: false, choices: [toValue("a"), toValue("b")] },
-      { name: "note", label: "Note", kind: "text" as const, required: false },
-    ]
-    const f = argumentFields(args)
-    expect(f.map((x) => x.kind)).toEqual(["number", "enum", "text"])
-    expect(f[1]?.options?.map((o) => o.value)).toEqual(["a", "b"])
-    expect(argumentValues(args, { count: "3", mode: "a", note: "" })).toEqual({ count: 3, mode: "a" })
-    const a = { name: "x", label: "X", arguments: [], level: "manage" as const, changes: true }
+  test("actions blocked by level", () => {
+    const a = { level: "manage" as const }
     expect(actionBlocked(a, "use")).toBeDefined()
     expect(actionBlocked(a, "manage")).toBeUndefined()
   })
@@ -263,7 +252,9 @@ group("schema forms", () => {
     expect(m.map((x) => [x.name, x.label, x.level, x.output, x.unit])).toEqual([
       ["Actions.restore", "Restore a snapshot", "manage", "items", false],
       ["Actions.status", "Status", "use", "value", true],
+      ["Actions.ids", "Snapshot ids", "use", "items", true],
     ])
+    expect(m[0]?.form?.fields[0]?.choicesFrom).toBe("ids")
     expect(m[0]?.form?.defaults).toEqual({ snapshot: "latest" })
   })
 })
@@ -273,7 +264,9 @@ group("the fake", () => {
   // an interface's, and every method it answers is one of that interface's.
   const ifaceOf = (facet: string) => (facet === "host" || facet.startsWith("host.") ? "rookery.host" : facet)
   test("offers only facets of interfaces", () => {
-    for (const f of new FakeRpc().facetNames) expect(Object.keys(descriptors)).toContain(ifaceOf(f))
+    // A feature's or a provisioner's facet implements rookery.feature or rookery.provisioner under its own name.
+    for (const f of new FakeRpc().facetNames.filter((n) => !/^host\.[0-9a-f]+\.(f|prov)\./.test(n)))
+      expect(Object.keys(descriptors)).toContain(ifaceOf(f))
   })
   test("answers only methods of the interfaces", () => {
     const fake = new FakeRpc()

@@ -12,11 +12,11 @@ import type {
   Interfaces,
   jobs,
   Level,
+  machines,
   mesh,
   plugins,
   profiles,
   provisioners,
-  resources,
   settings,
   users,
   Value,
@@ -25,8 +25,6 @@ import type { Call, Rpc } from "./rpc"
 import { toValueMap } from "./value"
 
 export type {
-  ActionInfo,
-  ActionResult,
   Argument,
   Endpoint,
   Failure,
@@ -101,14 +99,12 @@ export type Catalogue = profiles.Catalogue
 export type Detail = provisioners.Detail
 export type ProvisionerState = provisioners.ProvisionerState
 export type Health = provisioners.Health
-export type KindInfo = provisioners.KindInfo
-export type ProvisionerDescription = provisioners.ProvisionerDescription
-export type ProvisionerType = provisioners.ProvisionerType
 export type ProvisionerInfo = provisioners.ProvisionerInfo
-export type ResourceState = resources.ResourceState
-export type Resource = resources.Resource
-export type NewHost = resources.NewHost
-export type Created = resources.Created
+export type MachineState = machines.MachineState
+export type Machine = machines.Machine
+export type NewHost = machines.NewHost
+export type Created = machines.Created
+export type ExecResult = machines.ExecResult
 
 /** An interface's name, as generated.ts has it. */
 export type Iface = keyof Interfaces
@@ -204,6 +200,13 @@ export class Api {
     return {
       facet: f,
       reachable: () => this.rpc.has(f),
+      /** The host's applied features: its facets host.<id>.f.<plugin>.<feature>. */
+      features: () =>
+        this.rpc
+          .facets()
+          .filter((n) => n.startsWith(`${f}.f.`))
+          .sort()
+          .map((n) => ({ facet: n, feature: n.slice(f.length + 3).replace(".", "/") })),
       status: () => c("Host.status", null),
       stats: () => c("Host.stats", null),
       update: () => c("Host.update", null),
@@ -328,51 +331,40 @@ export class Api {
   }
 
   readonly provisioners = {
-    types: () => this.call("rookery.provisioners", "Provisioners.types", null),
     list: () => this.call("rookery.provisioners", "Provisioners.list", null),
-    register: (name: string, facet: string, settings: Record<string, unknown>, secrets: Record<string, Uint8Array> = {}) =>
-      this.call("rookery.provisioners", "Provisioners.register", {
-        name,
-        facet,
-        settings: toValueMap(settings),
-        secrets,
-      }),
-    rename: (id: string, name: string) => this.call("rookery.provisioners", "Provisioners.update", { id, name }),
-    remove: (id: string) => this.call("rookery.provisioners", "Provisioners.remove", id),
-    check: (id: string) => this.call("rookery.provisioners", "Provisioners.check", { id, settings: {} }),
+    check: (facet: string) => this.call("rookery.provisioners", "Provisioners.check", facet),
+    /** A provisioner facet's schema, as the hub gave it to this session. */
+    schema: (facet: string) => this.rpc.schema(facet),
   }
 
-  readonly resources = {
+  readonly machines = {
     list: async (q: { provisioner?: string; host?: string } = {}) => {
-      const out: Resource[] = []
+      const out: Machine[] = []
       let after: Uint8Array | undefined
       for (;;) {
-        const page = await this.call("rookery.resources", "Resources.list", {
+        const page = await this.call("rookery.machines", "Machines.list", {
           provisioner: q.provisioner || none,
           host: q.host || none,
           limit: 200,
           after,
         })
-        out.push(...page.resources)
-        if (!page.next || page.resources.length === 0) return out
+        out.push(...page.machines)
+        if (!page.next || page.machines.length === 0) return out
         after = page.next
       }
     },
-    get: (id: string) => this.call("rookery.resources", "Resources.get", id),
-    create: (r: { name: string; kind: string; provisioner: string; arguments: Record<string, unknown>; host?: NewHost }) =>
-      this.call("rookery.resources", "Resources.create", {
+    get: (id: string) => this.call("rookery.machines", "Machines.get", id),
+    create: (r: { name: string; provisioner: string; arguments: Record<string, unknown>; host?: NewHost }) =>
+      this.call("rookery.machines", "Machines.create", {
         name: r.name,
-        kind: r.kind,
         provisioner: r.provisioner,
         arguments: toValueMap(r.arguments),
-        secrets: [],
         host: r.host,
       }),
-    destroy: (id: string) => this.call("rookery.resources", "Resources.destroy", id),
-    setPower: (id: string, state: "running" | "stopped") => this.call("rookery.resources", "Resources.setPower", { id, state }),
-    refresh: (id: string) => this.call("rookery.resources", "Resources.refresh", id),
-    exec: (id: string, command: string) =>
-      this.call("rookery.resources", "Resources.act", { id, action: "exec", arguments: toValueMap({ command }) }),
+    destroy: (id: string) => this.call("rookery.machines", "Machines.destroy", id),
+    setPower: (id: string, state: "running" | "stopped") => this.call("rookery.machines", "Machines.setPower", { id, state }),
+    refresh: (id: string) => this.call("rookery.machines", "Machines.refresh", id),
+    exec: (id: string, command: string[]) => this.call("rookery.machines", "Machines.exec", { id, command }),
   }
 
   readonly settings = {

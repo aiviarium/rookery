@@ -6,7 +6,7 @@ A sketch: views composed from several facets for the console's pages, one call e
 
 - Version: 1.1.0
 - Implemented by: rookery.console on node rookery
-- Hash: `017810f44a14d75a10cabc1ca7ab62b0f1bdfee54e39e55caf58da4ef19b9014ac`
+- Hash: `013522cfcbf6042d5b6645278515d64bb09a5181e43164a68c28869f0516c6d553`
 - Vectors: [vectors/rookery.console@1.json](../vectors/rookery.console@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -40,9 +40,9 @@ alias 69. A job's id, a UUIDv7.
 
 Encoded as uuid.
 
-### ResourceId
+### MachineId
 
-alias 72. The id of something a provisioner made, a UUIDv7.
+alias 72. The id of a machine a provisioner made, a UUIDv7.
 
 Encoded as uuid.
 
@@ -105,7 +105,7 @@ struct 131. What a host's page shows.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `host` | [HostSummary](#hostsummary) | The host. |
-| 1 | `resource` | [ResourceId](#resourceid), optional | The resource it runs on, when a provisioner made it. |
+| 1 | `machine` | [MachineId](#machineid), optional | The machine it runs on, when a provisioner made it. |
 | 2 | `units` | list<[UnitSummary](#unitsummary)> | Its units with problems first, as far as known. |
 | 3 | `jobs` | list<[JobRef](#jobref)> | Jobs running on it now. |
 | 4 | `level` | [Level](#level) | The caller's level on it. |

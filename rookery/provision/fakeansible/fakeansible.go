@@ -3,11 +3,11 @@
 // changing the machine. It keeps the contract rookeryd relies on, which
 // contract_test.go checks against real Ansible: the same events for the
 // role's start and end, a task per feature, the same totals and exit
-// codes, and the same offers in the last event.
+// codes.
 //
-// A feature whose arguments hold fail: true fails its task, as a feature
-// whose tasks fail does. A node's features offer every provisioner type
-// their definition declares.
+// It reads the features from rookery_features, as rookeryd writes them
+// in local.json. A feature whose config holds fail: true fails its task,
+// as a feature whose tasks fail does.
 package fakeansible
 
 import (
@@ -23,6 +23,7 @@ import (
 
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/schema"
 )
 
@@ -111,14 +112,17 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 		if typ == "workstation" {
 			task("Create the agent's account", write)
 		}
-		args, _ := vars["rookery_feature_args"].(map[string]any)
-		for _, f := range list(vars["rookery_features"]) {
-			fa, _ := args[f].(map[string]any)
+		features, _ := vars[provision.FeaturesVar].([]any)
+		for _, x := range features {
+			fm, _ := x.(map[string]any)
+			id, _ := fm["id"].(string)
+			plugin, _ := fm["plugin"].(string)
+			fv, _ := fm["vars"].(map[string]any)
 			status := write
-			if fail, _ := fa["fail"].(bool); fail {
+			if fail, _ := fv["rookery_"+plugin+"_fail"].(bool); fail {
 				status = "failed"
 			}
-			if !task("Run the feature's tasks "+f, status) {
+			if !task("Run the feature's tasks "+id, status) {
 				return -1, ctx.Err()
 			}
 			if status == "failed" {
@@ -127,12 +131,7 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 			}
 		}
 	}
-	var offers []provision.Offer
-	if ok {
-		task("Report what the features offer", "ok")
-		offers = offered(vars)
-	}
-	events(provision.Event{End: true, OK: ok, Changed: changed, Failed: failed, Skipped: skipped, Offers: offers})
+	events(provision.Event{End: true, OK: ok, Changed: changed, Failed: failed, Skipped: skipped})
 	fmt.Fprintf(out, "\nPLAY RECAP ***\nlocalhost : changed=%d failed=%d skipped=%d\n", changed, failed, skipped)
 	if !ok {
 		return 2, nil
@@ -147,39 +146,11 @@ func okUnless(fail bool) string {
 	return "ok"
 }
 
-func list(v any) []string {
-	l, _ := v.([]any)
-	out := make([]string, 0, len(l))
-	for _, e := range l {
-		if s, ok := e.(string); ok {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// offered is what the role reports at its end: on a node, every
-// provisioner type each feature's definition declares.
-func offered(vars map[string]any) []provision.Offer {
-	typ, _ := vars["rookery_type"].(string)
-	if typ != "node" {
-		return nil
-	}
-	defs, _ := vars["rookery_feature_defs"].(map[string]any)
-	var out []provision.Offer
-	for _, f := range list(vars["rookery_features"]) {
-		def, _ := defs[f].(map[string]any)
-		if offers := list(def["offers"]); len(offers) > 0 {
-			out = append(out, provision.Offer{Feature: f, Provisioners: offers})
-		}
-	}
-	return out
-}
-
 // Demo is a plugin for tests with two features for nodes and
-// workstations. On a node demo/thing offers the provisioner type
-// demo/thing; with the argument fail it fails, in real Ansible as here.
-// demo/other only says so.
+// workstations. demo/thing declares the provisioner type demo/thing and
+// has the actions hello (input who) and boom, which exits with 3; with
+// the argument fail it fails, in real Ansible as here. demo/other only
+// says so.
 func Demo() (*provision.Plugin, error) {
 	m, err := plugindef.ParseManifest([]byte(`{"id":"demo","version":"1.0.0","name":"Demo","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`))
 	if err != nil {
@@ -187,8 +158,8 @@ func Demo() (*provision.Plugin, error) {
 	}
 	both := []string{"node", "workstation"}
 	d := &plugindef.Definition{Features: []plugindef.Feature{
-		{ID: "thing", Label: "A thing", HostTypes: both, Tasks: "tasks/thing.yml", Offers: []plugindef.Offer{{Type: "thing", Label: "Demo thing"}},
-			Facet: plugindef.FeatureFacet("demo.thing", "1.0.0", plugindef.ConfigField("fail", schema.Named(schema.TypeBool), "Fail", false))},
+		{ID: "thing", Label: "A thing", HostTypes: both, Tasks: "tasks/thing.yml", Script: "scripts/thing.sh", Units: []string{"thing.service"},
+			Offers: []plugindef.Offer{{Type: "thing", Label: "Demo thing"}}, Facet: thingFacet()},
 		{ID: "other", Label: "Another thing", HostTypes: both, Tasks: "tasks/other.yml", Facet: plugindef.FeatureFacet("demo.other", "1.0.0")},
 	}}
 	if _, err := d.Encode(); err != nil {
@@ -202,10 +173,37 @@ func Demo() (*provision.Plugin, error) {
   ansible.builtin.fail:
     msg: the profile asked demo/thing to fail
   when: rookery_demo_fail | bool
-- name: Offer the thing
-  ansible.builtin.set_fact:
-    rookery_offer:
-      provisioners: [thing]
 `)},
+		"scripts/thing.sh": {Data: []byte(DemoScript)},
 	})
+}
+
+// DemoScript is demo/thing's script.
+const DemoScript = `#!/bin/sh
+case $1 in
+  hello) echo "hello, $2"; echo "from $ROOKERY_FEATURE" ;;
+  boom) echo "going"; exit 3 ;;
+  *) echo "usage: thing.sh hello WHO | boom" >&2; exit 2 ;;
+esac
+`
+
+// thingFacet is demo/thing's facet: Config with fail and a secret token,
+// and the actions hello and boom.
+func thingFacet() *schema.Facet {
+	f := plugindef.FeatureFacet("demo.thing", "1.0.0", plugindef.ConfigField("fail", schema.Named(schema.TypeBool), "Fail", false),
+		plugindef.ConfigField("token", schema.Named(schema.TypeString), "Token", ""))
+	f.Types[0].Fields[1].Annotations["rookery.ui.secret"] = cbor.AppendBool(nil, true)
+	str := schema.Named(schema.TypeString)
+	f.Types = append(f.Types, schema.TypeDef{ID: 129, Kind: schema.KindStruct, Name: "HelloInput", Annotations: schema.Annotations{},
+		Fields: []schema.Field{{Tag: 0, Name: "who", Type: str, Annotations: schema.Annotations{}}}},
+		schema.TypeDef{ID: 130, Kind: schema.KindStruct, Name: "BoomInput", Fields: []schema.Field{}, Annotations: schema.Annotations{}})
+	ann := func(label, account string) schema.Annotations {
+		return schema.Annotations{"rookery.ui.label": cbor.AppendText(nil, label), "rookery.account": cbor.AppendText(nil, account),
+			"sparrow.level": cbor.AppendText(nil, map[string]string{"agent": "use", "root": "manage"}[account])}
+	}
+	f.Services = []schema.Service{{ID: 0, Name: "Actions", Annotations: schema.Annotations{}, Methods: []schema.Method{
+		{ID: 0, Name: "hello", Input: schema.Named(129), Output: schema.Stream(str), Flags: schema.MethodOutputEnd, Errors: []uint64{}, Annotations: ann("Say hello", "agent")},
+		{ID: 1, Name: "boom", Input: schema.Named(130), Output: schema.Stream(str), Flags: schema.MethodOutputEnd, Errors: []uint64{}, Annotations: ann("Fail", "root")},
+	}}}
+	return f
 }

@@ -67,11 +67,8 @@ export type UserId = string
 /** A space's id, a UUIDv7. */
 export type SpaceId = string
 
-/** The id of something a provisioner made, a UUIDv7. */
-export type ResourceId = string
-
-/** A registered provisioner's id, a UUIDv7. */
-export type ProvisionerId = string
+/** The id of a machine a provisioner made, a UUIDv7. */
+export type MachineId = string
 
 /** A row's id in a collection, a UUIDv7. */
 export type RecordId = string
@@ -227,7 +224,7 @@ export interface Endpoint {
 /** A transport protocol. */
 export type Protocol = "tcp" | "udp"
 
-/** One value an action or a provisioner takes. */
+/** One value a setting or a feature takes. */
 export interface Argument {
   /** Its name, as a key of the arguments. */
   name: string
@@ -247,31 +244,6 @@ export interface Argument {
 
 /** What kind of value an argument takes. */
 export type ArgumentKind = "text" | "longText" | "secret" | "number" | "boolean" | "choice" | "size" | "path" | "list"
-
-/** Something that can be done to a host, a provisioner or a resource. */
-export interface ActionInfo {
-  /** Its name, to run it by. */
-  name: string
-  /** Its name for people. */
-  label: string
-  /** What it does. */
-  description?: string
-  /** What it takes. */
-  arguments: Argument[]
-  /** The level it needs. */
-  level: Level
-  /** Whether it changes something. One that does runs as a job. */
-  changes: boolean
-  /** A question to ask a person before running it. */
-  confirm?: string
-  /** Why it cannot run now. Absent when it can. */
-  unavailable?: Precondition
-}
-
-/** What running an action gave. */
-export type ActionResult =
-  | { variant: "job"; value: JobRef }
-  | { variant: "value"; value: Value }
 
 /** How far some work is. */
 export interface Progress {
@@ -854,6 +826,8 @@ export namespace host {
     check: boolean
     /** Only the tasks with these tags. Empty: all. */
     tags: string[]
+    /** The features the profile lists, in its order, each with its definition and its config. rookeryd hands them to the role and, once the apply succeeds, publishes a facet for each. */
+    features: AppliedFeature[]
   }
 
   /** How a task of an apply went. */
@@ -997,8 +971,58 @@ export namespace host {
     data: ByteToken
   }
 
+  /** A feature an apply applies. */
+  export interface AppliedFeature {
+    /** The plugin's id. */
+    plugin: string
+    /** The plugin's version. */
+    version: string
+    /** The feature, as the plugin's stored definition has it. */
+    definition: FeatureDefinition
+    /** The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets. */
+    config: Uint8Array
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "node" | "workstation"
+
+  /** A host feature: what an apply installs and runs on a host that lists it, and the actions it brings. */
+  export interface FeatureDefinition {
+    /** Its id within the plugin, such as engine: lowercase letters, digits, - and _. */
+    id: string
+    /** Its name for people. */
+    label: string
+    /** What it does. */
+    description?: string
+    /** The host types a profile may list it on. */
+    hostTypes: HostType[]
+    /** Features a profile lists before it, as plugin/feature. */
+    requires: string[]
+    /** Ubuntu packages the apply installs. */
+    packages: string[]
+    /** The Ansible tasks the apply runs, a file in the plugin's folder. */
+    tasks?: string
+    /** The script its actions run, a file in the plugin's folder, with the action's name as its first argument. */
+    script?: string
+    /** The systemd units it runs. */
+    units: string[]
+    /** A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. */
+    guide?: string
+    /** The provisioner types a node offers once the feature is applied. */
+    offers: Offer[]
+    /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
+    facet: Uint8Array
+  }
+
+  /** A provisioner type a feature offers. */
+  export interface Offer {
+    /** Its name within the plugin, such as vm: the provisioner type is plugin/type. */
+    type: string
+    /** Its name for people. */
+    label: string
+    /** What it makes. */
+    description?: string
+  }
 
   /** Every method, by Service.method. */
   export interface Methods {
@@ -1085,63 +1109,31 @@ export namespace host {
 
 // ---- rookery.provisioner@1
 
-/** An engine adapter: describe, check, plan, create, destroy, change, power, status, endpoints, list, logs, exec, first contact through the engine, and actions. Every call carries the settings and secrets of the registered provisioner it is for, so one facet serves them all. Work that takes time streams its progress; Rookery runs it inside its own jobs. */
+/** An engine adapter on the node's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs. */
 export namespace provisioner {
-  /** The settings and secrets of the registered provisioner a call is for. */
-  export interface Config {
-    /** The values of its settings, as describe declares them. */
-    settings: ValueMap
-    /** The values of its secrets, by name. */
-    secrets: Record<string, Uint8Array>
+  /** What a provisioner is. */
+  export interface About {
+    /** Its name for people. */
+    label: string
+    /** What it makes. */
+    description?: string
+    /** Its version. */
+    version?: string
   }
 
-  /** One resource the provisioner made. */
+  /** One machine the provisioner made. */
   export interface Target {
-    /** The registered provisioner. */
-    config: Config
-    /** Its kind. */
-    kind: string
-    /** The engine's id of it, as create answered. */
+    /** The engine's id of it, as createMachine answered. */
     id: string
   }
 
-  /** A cloud-init seed for a machine. */
-  export interface Seed {
-    /** The user data. */
-    userData: string
-    /** The meta data. */
-    metaData: string
-  }
-
-  /** A resource to make. */
-  export interface CreateRequest {
-    /** The registered provisioner. */
-    config: Config
-    /** Rookery's id of the resource. Calling create again with the same token gives the same resource. */
-    token: string
-    /** Its kind, such as machine. */
-    kind: string
-    /** Its name. A machine's is its host's name. */
-    name: string
-    /** Labels to put on it, which list gives back, such as rookery-resource. */
-    labels: Labels
-    /** The values of the kind's arguments. */
-    arguments: ValueMap
-    /** The specification, for a kind that takes one. */
-    spec?: string
-    /** Secret values for the program in it, by variable. Never log them. */
-    environment: Record<string, Uint8Array>
-    /** A cloud-init seed, for a kind with the capability seed. */
-    seed?: Seed
-  }
-
-  /** Where a resource stands after some work. */
+  /** Where a machine stands after some work. */
   export interface Provisioned {
     /** The engine's id of it. */
     id: string
     /** What it is doing. */
-    state: ResourceState
-    /** Where it is reached, such as a machine's address. */
+    state: MachineState
+    /** Where it is reached. */
     address?: string
     /** Its endpoints. Absent: unchanged. Present: replaces the list. */
     endpoints?: Endpoint[]
@@ -1153,37 +1145,23 @@ export namespace provisioner {
     | { variant: "progress"; value: Progress }
     | { variant: "done"; value: Provisioned }
 
-  /** New arguments or a new specification for a resource. */
-  export interface ChangeRequest {
-    /** The resource. */
-    target: Target
-    /** Every argument's value, new and old. */
-    arguments: ValueMap
-    /** The arguments whose value is new. */
-    changed: string[]
-    /** The specification, new or as it was. */
-    spec?: string
-    /** Secret values for the program in it. */
-    environment: Record<string, Uint8Array>
-  }
-
-  /** Whether a resource should run. */
+  /** Whether a machine should run. */
   export type PowerState = "running" | "stopped"
 
-  /** Starting or stopping a resource. */
+  /** Starting or stopping a machine. */
   export interface PowerRequest {
-    /** The resource. */
+    /** The machine. */
     target: Target
     /** What it should be. */
     state: PowerState
   }
 
-  /** What a resource is doing, as the engine says. */
-  export interface ResourceStatus {
+  /** What a machine is doing, as the engine says. */
+  export interface MachineStatus {
     /** The engine's id of it. */
     id: string
     /** What it is doing. gone when the engine no longer has it. */
-    state: ResourceState
+    state: MachineState
     /** Where it is reached. */
     address?: string
     /** Its endpoints. Absent: unchanged. */
@@ -1192,31 +1170,27 @@ export namespace provisioner {
     details: Detail[]
   }
 
-  /** Which resources to list. */
+  /** Which machines to list. */
   export interface ListRequest {
-    /** The registered provisioner. */
-    config: Config
     /** Only those with all these labels. */
     labels: Labels
   }
 
-  /** A resource the engine holds. */
+  /** A machine the engine holds. */
   export interface Listed {
     /** The engine's id of it. */
     id: string
-    /** Its kind. */
-    kind: string
     /** Its name. */
     name: string
     /** What it is doing. */
-    state: ResourceState
+    state: MachineState
     /** Its labels. */
     labels: Labels
   }
 
-  /** A resource's log. */
+  /** A machine's log. */
   export interface LogsRequest {
-    /** The resource. */
+    /** The machine. */
     target: Target
     /** Start with this many of the last lines. */
     tail: number
@@ -1224,9 +1198,9 @@ export namespace provisioner {
     follow: boolean
   }
 
-  /** A command to run in a resource. */
+  /** A command to run in a machine. */
   export interface ExecRequest {
-    /** The resource. */
+    /** The machine. */
     target: Target
     /** The program and its arguments, never one line for a shell. */
     command: string[]
@@ -1244,7 +1218,7 @@ export namespace provisioner {
   export interface BootstrapRequest {
     /** The machine. */
     target: Target
-    /** The rookery binary to push into it. Absent when its image has it. */
+    /** The rookery binary to push into it. Absent: the node pushes its own. */
     binary?: ByteToken
     /** The binary's SHA-256, which the machine checks. */
     sha256: Uint8Array
@@ -1254,167 +1228,11 @@ export namespace provisioner {
     join: string[]
   }
 
-  /** An action of the provisioner, or of one of its resources. */
-  export interface ActRequest {
-    /** The registered provisioner. */
-    config: Config
-    /** The action's name. */
-    action: string
-    /** The resource, for an action of a kind. */
-    target?: Target
-    /** Its arguments. */
-    arguments: ValueMap
-  }
-
-  /** How an action ended. */
-  export interface ActDone {
-    /** What it says. */
-    message?: string
-    /** Rows to show as they are. */
-    details: Detail[]
-    /** A value for programs. */
-    value?: Value
-  }
-
-  /** One event of an action. */
-  export type ActEvent =
-    | { variant: "log"; value: LogItem }
-    | { variant: "progress"; value: Progress }
-    | { variant: "done"; value: ActDone }
-
-  /** What making or changing a resource would do. */
-  export interface PlanRequest {
-    /** The registered provisioner. */
-    config: Config
-    /** Its kind. */
-    kind: string
-    /** Its name. */
-    name: string
-    /** The values of its arguments. */
-    arguments: ValueMap
-    /** The specification. */
-    spec?: string
-    /** The engine's id, to plan a change of a resource that exists. */
-    id?: string
-  }
-
-  /** Which collections to list. */
-  export interface CollectionsRequest {
-    /** The registered provisioner. */
-    config: Config
-    /** Only this one. */
-    collection?: string
-  }
-
-  /** What a provisioner is and what it makes: its settings, its secrets, its kinds and its actions. */
-  export interface ProvisionerDescription {
-    /** The engine, such as incus or docker. */
-    type: string
-    /** Its name for people. */
-    label: string
-    /** What it does. */
-    description?: string
-    /** The version of the provisioner. */
-    version?: string
-    /** Its own settings, such as the server to reach. Every call carries their values. */
-    settings: Argument[]
-    /** The secrets it needs, such as an API token. */
-    secrets: SecretDecl[]
-    /** What it makes, such as machine or compose-project. */
-    kinds: KindInfo[]
-    /** Its own actions, such as listing images. */
-    actions: ActionInfo[]
-    /** Lists of things it holds, such as storage pools, whose items have actions. */
-    collections: CollectionDecl[]
-  }
-
-  /** One kind of thing a provisioner makes. */
-  export interface KindInfo {
-    /** Its name. machine is a host's machine; any other name is the provisioner's own. */
-    kind: string
-    /** Its name for people. */
-    label: string
-    /** What it is. */
-    description?: string
-    /** What making one takes, such as cpus or image. */
-    arguments: Argument[]
-    /** What it supports beyond create, status and destroy. */
-    capabilities: Capability[]
-    /** The specification it takes as text, when it takes one. */
-    spec?: SpecInfo
-    /** Actions on one resource of this kind. */
-    actions: ActionInfo[]
-  }
-
-  /** Something a kind supports beyond create, status and destroy. Readers ignore values they don't know. */
-  export type Capability = "power" | "change" | "exec" | "logs" | "endpoints" | "bootstrap" | "seed"
-
-  /** The specification a kind takes as text. */
-  export interface SpecInfo {
-    /** Its format, such as compose or yaml. */
-    format: string
-    /** Its name for people. */
-    label: string
-    /** An example to start from. */
-    example?: string
-  }
-
-  /** A secret a provisioner needs. */
-  export interface SecretDecl {
-    /** Its name, as a key of Config.secrets. */
-    name: string
-    /** Its name for people. */
-    label: string
-    /** What it is and where to get it. */
-    description?: string
-    /** Whether the provisioner works without it. */
-    required: boolean
-  }
-
-  /** A list of things a provisioner holds, such as its storage pools. */
-  export interface CollectionDecl {
-    /** Its id. */
-    id: string
-    /** Its name for people. */
-    label: string
-    /** The arguments that name one item, such as [pool, volume]. */
-    key: string[]
-    /** The columns its items have. */
-    columns: string[]
-    /** Names of the provisioner's actions that act on one item. The item's key fills their arguments. */
-    actions: string[]
-    /** The collection whose items hold these, such as pools for volumes. */
-    within?: string
-  }
-
-  /** What making or changing a resource would do, without doing it. */
-  export interface Plan {
-    /** Whether it can be done as asked. */
-    ready: boolean
-    /** What stops it, by argument. */
-    problems: Problem[]
-    /** What would happen, in order. */
-    steps: PlanStep[]
-  }
-
-  /** One step of a plan. */
-  export interface PlanStep {
-    /** What happens. */
-    action: PlanAction
-    /** To what, such as instance studio-2 or volume data. */
-    what: string
-    /** More about it, such as the image. */
-    detail?: string
-  }
-
-  /** What a step of a plan does. */
-  export type PlanAction = "create" | "change" | "replace" | "destroy" | "keep"
-
-  /** What a resource is doing. Readers treat values they don't know as unknown. */
-  export type ResourceState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
+  /** What a machine is doing. Readers treat values they don't know as unknown. */
+  export type MachineState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
 
   /** Whether a provisioner can be used now. */
-  export type ProvisionerState = "ready" | "degraded" | "unreachable" | "misconfigured"
+  export type ProvisionerState = "ready" | "degraded" | "unreachable"
 
   /** A labelled value for people, such as a pool and how full it is. */
   export interface Detail {
@@ -1424,7 +1242,7 @@ export namespace provisioner {
     value: string
   }
 
-  /** Whether a provisioner can be used now, and the values its arguments take there. */
+  /** Whether a provisioner can be used now. */
   export interface Health {
     /** Whether it can be used. */
     state: ProvisionerState
@@ -1432,62 +1250,63 @@ export namespace provisioner {
     message?: string
     /** What it says of its engine. */
     details: Detail[]
-    /** The values each argument takes on this engine, such as the images there. */
-    choices: Record<string, Value[]>
-  }
-
-  /** The items of one collection. */
-  export interface CollectionItems {
-    /** The collection's id. */
-    collection: string
-    /** Its items. */
-    items: CollectionItem[]
-  }
-
-  /** One item of a collection. */
-  export interface CollectionItem {
-    /** Its name. */
-    name: string
-    /** The value of each part of the collection's key. */
-    key: Record<string, string>
-    /** Its values, by column. */
-    columns: ValueMap
-    /** Actions that cannot run on it, each with why not. */
-    unavailable: Record<string, string>
   }
 
   /** Every method, by Service.method. */
   export interface Methods {
-    /** What the provisioner is: its settings, secrets, kinds, capabilities and actions. */
-    "Provisioner.describe": { input: null; output: ProvisionerDescription; kind: "unary" }
-    /** Whether the engine answers with these settings, and the values its arguments take there. */
-    "Provisioner.check": { input: Config; output: Health; kind: "unary" }
-    /** What making or changing a resource would do, changing nothing. */
-    "Provisioner.plan": { input: PlanRequest; output: Plan; kind: "unary" }
-    /** Makes a resource and streams the work until it runs, or fails. */
-    "Provisioner.create": { input: CreateRequest; output: ProvisionEvent; kind: "serverStream" }
-    /** Destroys a resource. One that is gone already is a success. */
+    /** What the provisioner is. */
+    "Provisioner.describe": { input: null; output: About; kind: "unary" }
+    /** Whether the engine answers and can make machines. */
+    "Provisioner.check": { input: null; output: Health; kind: "unary" }
+    /** Destroys a machine. One that is gone already is a success. */
     "Provisioner.destroy": { input: Target; output: ProvisionEvent; kind: "serverStream" }
-    /** Applies new arguments or a new specification to a resource in place. */
-    "Provisioner.change": { input: ChangeRequest; output: ProvisionEvent; kind: "serverStream" }
-    /** Starts or stops a resource. */
+    /** Starts or stops a machine. */
     "Provisioner.setPower": { input: PowerRequest; output: ProvisionEvent; kind: "serverStream" }
-    /** What a resource is doing now, with its address and endpoints. */
-    "Provisioner.status": { input: Target; output: ResourceStatus; kind: "unary" }
-    /** Where a resource is reached, as the machine that dials sees it. */
-    "Provisioner.endpoints": { input: Target; output: Endpoint[]; kind: "unary" }
-    /** Every resource the engine holds with these labels, of every kind. */
+    /** What a machine is doing now, with its address and endpoints. */
+    "Provisioner.status": { input: Target; output: MachineStatus; kind: "unary" }
+    /** Every machine the engine holds with these labels. */
     "Provisioner.list": { input: ListRequest; output: Listed[]; kind: "unary" }
-    /** A resource's console or log: its last lines, then what follows. */
+    /** A machine's console or log: its last lines, then what follows. */
     "Provisioner.logs": { input: LogsRequest; output: LogItem; kind: "serverStream" }
-    /** Runs a command in a resource and streams its output. */
+    /** Runs a command in a machine and streams its output. */
     "Provisioner.exec": { input: ExecRequest; output: ExecEvent; kind: "serverStream" }
     /** Pushes the rookery binary into a new machine through the engine and runs rookery host join. */
     "Provisioner.bootstrap": { input: BootstrapRequest; output: ProvisionEvent; kind: "serverStream" }
-    /** Runs an action of the provisioner or of a resource's kind. */
-    "Provisioner.act": { input: ActRequest; output: ActEvent; kind: "serverStream" }
-    /** The items of the provisioner's collections, such as its pools. */
-    "Provisioner.collections": { input: CollectionsRequest; output: CollectionItems[]; kind: "unary" }
+  }
+}
+
+// ---- rookery.feature@1
+
+/** An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal. */
+export namespace feature {
+  /** The apply that last applied the feature. */
+  export interface FeatureApply {
+    /** The profile revision it applied. */
+    revision: number
+    /** When it ended. */
+    at: Date
+  }
+
+  /** What the host's last apply that succeeded made of the feature. */
+  export interface FeatureState {
+    /** The plugin's id. */
+    plugin: string
+    /** The feature's id within the plugin. */
+    feature: string
+    /** The plugin's version. */
+    version: string
+    /** The config it was applied with, by field, with every default filled in. Fields marked rookery.ui.secret are left out. */
+    config: ValueMap
+    /** The systemd units it runs. */
+    units: string[]
+    /** The apply. */
+    applied: FeatureApply
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** What the host's last apply made of the feature. */
+    "Feature.state": { input: null; output: FeatureState; kind: "unary" }
   }
 }
 
@@ -1534,8 +1353,8 @@ export namespace hosts {
     profileRevision: number
     /** Its last apply. */
     applied?: AppliedInfo
-    /** The resource whose machine it is, when a provisioner made it. */
-    resource?: ResourceId
+    /** The machine it is, when a provisioner made it. */
+    machine?: MachineId
     /** How many sessions run on it, by anyone. */
     sessions: number
     /** When it was last connected. */
@@ -1837,189 +1656,28 @@ export namespace profiles {
 
 // ---- rookery.provisioners@1
 
-/** The provisioners registered in Rookery, each a name with settings and secrets for one implementation of rookery.provisioner@1, and the implementations Rookery can reach. */
+/** The provisioner facets at the hub, with the caller's level on each and a check of its engine. Rookery stores no provisioners. */
 export namespace provisioners {
-  /** Whether a provisioner's secret has a value. */
-  export interface SecretSet {
-    /** The secret. */
-    name: string
-    /** Whether a value is stored. */
-    set: boolean
-  }
-
-  /** A registered provisioner. */
+  /** A provisioner at the hub. */
   export interface ProvisionerInfo {
-    /** Its id. */
-    id: ProvisionerId
-    /** Its name, unique in the installation. */
-    name: string
-    /** Its engine, such as incus. */
-    type: string
-    /** The facet that implements it. */
+    /** Its facet, host.<id>.prov.<plugin>.<type>. */
     facet: string
-    /** The node it is on, when a node offers it. */
+    /** Its type, plugin/type, such as incus/vm. */
+    type: string
+    /** The host whose node offers it. */
     node?: HostId
-    /** The values of its settings. */
-    settings: ValueMap
-    /** Its secrets, without values. */
-    secrets: SecretSet[]
-    /** What its last check said. */
-    health?: Health
-    /** How many resources it holds. */
-    resources: number
-    /** When it was registered. */
-    createdAt: Date
+    /** Its name for people, as it describes itself. */
+    label: string
+    /** What it makes. */
+    description?: string
+    /** How many machines Rookery holds that it made. */
+    machines: number
     /** The caller's level on it. */
     level: Level
   }
 
-  /** An implementation of rookery.provisioner@1 that Rookery can reach. */
-  export interface ProvisionerType {
-    /** Its engine. */
-    type: string
-    /** Its facet. */
-    facet: string
-    /** The node that offers it. */
-    node?: HostId
-    /** What it says of itself. */
-    description: ProvisionerDescription
-  }
-
-  /** A provisioner to register. */
-  export interface Register {
-    /** Its name. */
-    name: string
-    /** The facet of the implementation, as types gives it. */
-    facet: string
-    /** The values of its settings. */
-    settings: ValueMap
-    /** The values of its secrets. */
-    secrets: Record<string, Uint8Array>
-  }
-
-  /** Changes to a provisioner. Absent fields stay. */
-  export interface UpdateProvisioner {
-    /** The provisioner. */
-    id: ProvisionerId
-    /** A new name. */
-    name?: string
-    /** Settings to change; a null value takes one back to its default. */
-    settings?: ValueMap
-    /** Secrets to change; a null value removes one. */
-    secrets?: Record<string, Uint8Array | null>
-    /** Make it the provisioner a node offers, for one registered by hand. */
-    node?: HostId
-  }
-
-  /** A check of a provisioner. */
-  export interface CheckRequest {
-    /** The provisioner. */
-    id: ProvisionerId
-    /** Settings to try for this once, over the stored ones. */
-    settings: ValueMap
-  }
-
-  /** An action of a provisioner. */
-  export interface ActRequest {
-    /** The provisioner. */
-    id: ProvisionerId
-    /** The action. */
-    action: string
-    /** Its arguments. */
-    arguments: ValueMap
-  }
-
-  /** Which collections of a provisioner. */
-  export interface CollectionsRequest {
-    /** The provisioner. */
-    id: ProvisionerId
-    /** Only this one. */
-    collection?: string
-  }
-
-  /** What a provisioner is and what it makes: its settings, its secrets, its kinds and its actions. */
-  export interface ProvisionerDescription {
-    /** The engine, such as incus or docker. */
-    type: string
-    /** Its name for people. */
-    label: string
-    /** What it does. */
-    description?: string
-    /** The version of the provisioner. */
-    version?: string
-    /** Its own settings, such as the server to reach. Every call carries their values. */
-    settings: Argument[]
-    /** The secrets it needs, such as an API token. */
-    secrets: SecretDecl[]
-    /** What it makes, such as machine or compose-project. */
-    kinds: KindInfo[]
-    /** Its own actions, such as listing images. */
-    actions: ActionInfo[]
-    /** Lists of things it holds, such as storage pools, whose items have actions. */
-    collections: CollectionDecl[]
-  }
-
-  /** One kind of thing a provisioner makes. */
-  export interface KindInfo {
-    /** Its name. machine is a host's machine; any other name is the provisioner's own. */
-    kind: string
-    /** Its name for people. */
-    label: string
-    /** What it is. */
-    description?: string
-    /** What making one takes, such as cpus or image. */
-    arguments: Argument[]
-    /** What it supports beyond create, status and destroy. */
-    capabilities: Capability[]
-    /** The specification it takes as text, when it takes one. */
-    spec?: SpecInfo
-    /** Actions on one resource of this kind. */
-    actions: ActionInfo[]
-  }
-
-  /** Something a kind supports beyond create, status and destroy. Readers ignore values they don't know. */
-  export type Capability = "power" | "change" | "exec" | "logs" | "endpoints" | "bootstrap" | "seed"
-
-  /** The specification a kind takes as text. */
-  export interface SpecInfo {
-    /** Its format, such as compose or yaml. */
-    format: string
-    /** Its name for people. */
-    label: string
-    /** An example to start from. */
-    example?: string
-  }
-
-  /** A secret a provisioner needs. */
-  export interface SecretDecl {
-    /** Its name, as a key of Config.secrets. */
-    name: string
-    /** Its name for people. */
-    label: string
-    /** What it is and where to get it. */
-    description?: string
-    /** Whether the provisioner works without it. */
-    required: boolean
-  }
-
-  /** A list of things a provisioner holds, such as its storage pools. */
-  export interface CollectionDecl {
-    /** Its id. */
-    id: string
-    /** Its name for people. */
-    label: string
-    /** The arguments that name one item, such as [pool, volume]. */
-    key: string[]
-    /** The columns its items have. */
-    columns: string[]
-    /** Names of the provisioner's actions that act on one item. The item's key fills their arguments. */
-    actions: string[]
-    /** The collection whose items hold these, such as pools for volumes. */
-    within?: string
-  }
-
   /** Whether a provisioner can be used now. */
-  export type ProvisionerState = "ready" | "degraded" | "unreachable" | "misconfigured"
+  export type ProvisionerState = "ready" | "degraded" | "unreachable"
 
   /** A labelled value for people, such as a pool and how full it is. */
   export interface Detail {
@@ -2029,7 +1687,7 @@ export namespace provisioners {
     value: string
   }
 
-  /** Whether a provisioner can be used now, and the values its arguments take there. */
+  /** Whether a provisioner can be used now. */
   export interface Health {
     /** Whether it can be used. */
     state: ProvisionerState
@@ -2037,93 +1695,41 @@ export namespace provisioners {
     message?: string
     /** What it says of its engine. */
     details: Detail[]
-    /** The values each argument takes on this engine, such as the images there. */
-    choices: Record<string, Value[]>
-  }
-
-  /** The items of one collection. */
-  export interface CollectionItems {
-    /** The collection's id. */
-    collection: string
-    /** Its items. */
-    items: CollectionItem[]
-  }
-
-  /** One item of a collection. */
-  export interface CollectionItem {
-    /** Its name. */
-    name: string
-    /** The value of each part of the collection's key. */
-    key: Record<string, string>
-    /** Its values, by column. */
-    columns: ValueMap
-    /** Actions that cannot run on it, each with why not. */
-    unavailable: Record<string, string>
   }
 
   /** Every method, by Service.method. */
   export interface Methods {
-    /** The implementations Rookery can reach: its own, those nodes offer and external ones. */
-    "Provisioners.types": { input: null; output: ProvisionerType[]; kind: "unary" }
-    /** The registered provisioners the caller may view. */
+    /** The provisioner facets at the hub the caller may view. */
     "Provisioners.list": { input: null; output: ProvisionerInfo[]; kind: "unary" }
-    /** One registered provisioner. */
-    "Provisioners.get": { input: ProvisionerId; output: ProvisionerInfo; kind: "unary" }
-    /** Registers a provisioner under a name of its own. */
-    "Provisioners.register": { input: Register; output: ProvisionerInfo; kind: "unary" }
-    /** Renames a provisioner or changes its settings, secrets or node. */
-    "Provisioners.update": { input: UpdateProvisioner; output: ProvisionerInfo; kind: "unary" }
-    /** Forgets a provisioner that holds no resources. */
-    "Provisioners.remove": { input: ProvisionerId; output: null; kind: "unary" }
-    /** Asks the engine now whether the provisioner can be used. */
-    "Provisioners.check": { input: CheckRequest; output: Health; kind: "unary" }
-    /** The provisioner's actions, each with its level and whether it can run now. */
-    "Provisioners.actions": { input: ProvisionerId; output: ActionInfo[]; kind: "unary" }
-    /** Runs an action of a provisioner: one that changes something as a job. */
-    "Provisioners.act": { input: ActRequest; output: ActionResult; kind: "unary" }
-    /** The items of a provisioner's collections, such as its pools. */
-    "Provisioners.collections": { input: CollectionsRequest; output: CollectionItems[]; kind: "unary" }
+    /** Asks a provisioner, by facet, whether its engine can be used now. */
+    "Provisioners.check": { input: string; output: Health; kind: "unary" }
   }
 }
 
-// ---- rookery.resources@1
+// ---- rookery.machines@1
 
-/** What provisioners made, such as hosts' machines: plan, create, change, destroy and power as jobs, actions, logs, and byte streams to their endpoints. */
-export namespace resources {
-  /** A secret a resource is given, as a variable of its program. */
-  export interface SecretBinding {
-    /** The secret's name in rookery.secrets, namespace rookery. */
-    secret: string
-    /** The variable it becomes. */
-    variable: string
-  }
-
-  /** Something a provisioner made. */
-  export interface Resource {
+/** The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints. */
+export namespace machines {
+  /** A machine a provisioner made. */
+  export interface Machine {
     /** Its id. */
-    id: ResourceId
+    id: MachineId
     /** Its name. */
     name: string
-    /** Its kind, such as machine. */
-    kind: string
-    /** Its provisioner. */
-    provisioner: ProvisionerId
+    /** The provisioner facet that holds it. */
+    provisioner: string
     /** The host it is the machine of. */
     host?: HostId
     /** The engine's id of it. */
     externalId?: string
     /** What it was doing when last checked. */
-    state: ResourceState
+    state: MachineState
     /** Where it is reached. */
     address?: string
     /** Its endpoints, which connect dials. */
     endpoints: Endpoint[]
-    /** The values of its arguments. */
+    /** The values of its provisioner's createMachine arguments, by field name. */
     arguments: ValueMap
-    /** Its specification. */
-    spec?: string
-    /** The secrets it is given. */
-    secrets: SecretBinding[]
     /** When it was made. */
     createdAt: Date
     /** When its state was last asked. */
@@ -2134,24 +1740,22 @@ export namespace resources {
     level: Level
   }
 
-  /** Which resources. */
-  export interface ResourceQuery {
-    /** Only this provisioner's. */
-    provisioner?: ProvisionerId
+  /** Which machines. */
+  export interface MachineQuery {
+    /** Only this provisioner facet's. */
+    provisioner?: string
     /** Only this host's machine. */
     host?: HostId
-    /** Only this kind. */
-    kind?: string
     /** At most this many items. The callee may give fewer, and caps it. */
     limit?: number
     /** Go on after this position, from next of the previous page. */
     after?: Cursor
   }
 
-  /** A page of resources, by name. */
-  export interface ResourcePage {
-    /** The resources the caller may view. */
-    resources: Resource[]
+  /** A page of machines, by name. */
+  export interface MachinePage {
+    /** The machines the caller may view. */
+    machines: Machine[]
     /** Where the next page starts. Absent on the last page. */
     next?: Cursor
   }
@@ -2168,142 +1772,103 @@ export namespace resources {
     labels: Labels
   }
 
-  /** A resource to make. */
-  export interface CreateResource {
+  /** A machine to make. */
+  export interface CreateMachine {
     /** Its name. */
     name: string
-    /** Its kind. */
-    kind: string
-    /** The provisioner. */
-    provisioner: ProvisionerId
-    /** The values of the kind's arguments. */
+    /** The provisioner facet. */
+    provisioner: string
+    /** Values of the fields of its createMachine arguments struct, by name; the hub converts each to the field's type. */
     arguments: ValueMap
-    /** Its specification. */
-    spec?: string
-    /** Secrets to give it. */
-    secrets: SecretBinding[]
-    /** For a machine: the host it becomes, which joins and is applied when it runs. */
+    /** The host it becomes, which joins and is applied when it runs. */
     host?: NewHost
   }
 
-  /** A resource being made. */
+  /** A machine being made. */
   export interface Created {
     /** Its id. */
-    resource: ResourceId
+    machine: MachineId
     /** The host it becomes. */
     host?: HostId
     /** The job that makes it. */
     job: JobRef
   }
 
-  /** Changes to a resource. Absent fields stay. */
-  export interface ChangeResource {
-    /** The resource. */
-    id: ResourceId
-    /** Arguments to change. */
-    arguments?: ValueMap
-    /** A new specification. */
-    spec?: string
-    /** New secrets, replacing the old. */
-    secrets?: SecretBinding[]
-  }
-
-  /** Whether a resource should run. */
+  /** Whether a machine should run. */
   export type PowerState = "running" | "stopped"
 
-  /** Starting or stopping a resource. */
+  /** Starting or stopping a machine. */
   export interface SetPower {
-    /** The resource. */
-    id: ResourceId
+    /** The machine. */
+    id: MachineId
     /** What it should be. */
     state: PowerState
   }
 
-  /** An action of a resource. */
-  export interface ActRequest {
-    /** The resource. */
-    id: ResourceId
-    /** The action. */
-    action: string
-    /** Its arguments. */
-    arguments: ValueMap
-  }
-
-  /** A resource's log. */
+  /** A machine's log. */
   export interface LogsRequest {
-    /** The resource. */
-    id: ResourceId
+    /** The machine. */
+    id: MachineId
     /** Start with this many of the last lines. */
     tail: number
     /** Go on with what follows. */
     follow: boolean
   }
 
-  /** A connection to a resource's endpoint. */
+  /** A connection to a machine's endpoint. */
   export interface ConnectRequest {
-    /** The resource. */
-    id: ResourceId
+    /** The machine. */
+    id: MachineId
     /** The endpoint's name, or its port. */
     endpoint: string
     /** What the caller sends, until it ends the call. */
     data: ByteToken
   }
 
-  /** What making or changing a resource would do, without doing it. */
-  export interface Plan {
-    /** Whether it can be done as asked. */
-    ready: boolean
-    /** What stops it, by argument. */
-    problems: Problem[]
-    /** What would happen, in order. */
-    steps: PlanStep[]
+  /** A command to run in a machine, through its engine. */
+  export interface ExecRequest {
+    /** The machine. */
+    id: MachineId
+    /** The program and its arguments. */
+    command: string[]
   }
 
-  /** One step of a plan. */
-  export interface PlanStep {
-    /** What happens. */
-    action: PlanAction
-    /** To what, such as instance studio-2 or volume data. */
-    what: string
-    /** More about it, such as the image. */
-    detail?: string
+  /** How a command ended. */
+  export interface ExecResult {
+    /** Its exit status. */
+    exit: number
+    /** Its standard output, at most 1 MiB. */
+    stdout: Uint8Array
+    /** Its standard error, at most 1 MiB. */
+    stderr: Uint8Array
   }
 
-  /** What a step of a plan does. */
-  export type PlanAction = "create" | "change" | "replace" | "destroy" | "keep"
-
-  /** What a resource is doing. Readers treat values they don't know as unknown. */
-  export type ResourceState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
+  /** What a machine is doing. Readers treat values they don't know as unknown. */
+  export type MachineState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
 
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "node" | "workstation"
 
   /** Every method, by Service.method. */
   export interface Methods {
-    /** The resources the caller may view. */
-    "Resources.list": { input: ResourceQuery; output: ResourcePage; kind: "unary" }
-    /** One resource. */
-    "Resources.get": { input: ResourceId; output: Resource; kind: "unary" }
-    /** What making a resource would do, changing nothing. */
-    "Resources.plan": { input: CreateResource; output: Plan; kind: "unary" }
-    /** Makes a resource with a provisioner, as a job. Needs use on the provisioner. */
-    "Resources.create": { input: CreateResource; output: Created; kind: "unary" }
-    /** Changes a resource's arguments, specification or secrets, as a job. Needs manage on it. */
-    "Resources.change": { input: ChangeResource; output: JobRef; kind: "unary" }
-    /** Destroys a resource and forgets it, as a job. Needs manage on it. */
-    "Resources.destroy": { input: ResourceId; output: JobRef; kind: "unary" }
-    /** Starts or stops a resource, as a job. Needs use on it. */
-    "Resources.setPower": { input: SetPower; output: JobRef; kind: "unary" }
-    /** Asks the provisioner now what the resource is doing, and stores it. */
-    "Resources.refresh": { input: ResourceId; output: Resource; kind: "unary" }
-    /** What can be done to a resource. */
-    "Resources.actions": { input: ResourceId; output: ActionInfo[]; kind: "unary" }
-    /** Runs an action of a resource's kind, such as exec. */
-    "Resources.act": { input: ActRequest; output: ActionResult; kind: "unary" }
-    /** A resource's console or log: its last lines, then what follows. */
-    "Resources.logs": { input: LogsRequest; output: LogItem; kind: "serverStream" }
-    /** A byte stream to one of a resource's endpoints, dialed from its node. Needs use on it. */
-    "Resources.connect": { input: ConnectRequest; output: ByteToken; kind: "unary" }
+    /** The machines the caller may view. */
+    "Machines.list": { input: MachineQuery; output: MachinePage; kind: "unary" }
+    /** One machine. */
+    "Machines.get": { input: MachineId; output: Machine; kind: "unary" }
+    /** Makes a machine with a provisioner, as a job. Needs use on the provisioner's facet. */
+    "Machines.create": { input: CreateMachine; output: Created; kind: "unary" }
+    /** Destroys a machine and forgets it, with its host, as a job. Needs manage on it. */
+    "Machines.destroy": { input: MachineId; output: JobRef; kind: "unary" }
+    /** Starts or stops a machine, as a job. Needs use on it. */
+    "Machines.setPower": { input: SetPower; output: JobRef; kind: "unary" }
+    /** Asks the provisioner now what the machine is doing, and stores it. */
+    "Machines.refresh": { input: MachineId; output: Machine; kind: "unary" }
+    /** Runs a command in a machine as root through its engine, for at most two minutes. Needs manage on it. */
+    "Machines.exec": { input: ExecRequest; output: ExecResult; kind: "unary" }
+    /** A machine's console or log: its last lines, then what follows. */
+    "Machines.logs": { input: LogsRequest; output: LogItem; kind: "serverStream" }
+    /** A byte stream to one of a machine's endpoints, dialed from its node. Needs use on it. */
+    "Machines.connect": { input: ConnectRequest; output: ByteToken; kind: "unary" }
   }
 }
 
@@ -5399,8 +4964,8 @@ export namespace console {
   export interface HostPage {
     /** The host. */
     host: HostSummary
-    /** The resource it runs on, when a provisioner made it. */
-    resource?: ResourceId
+    /** The machine it runs on, when a provisioner made it. */
+    machine?: MachineId
     /** Its units with problems first, as far as known. */
     units: UnitSummary[]
     /** Jobs running on it now. */
@@ -5463,10 +5028,11 @@ export namespace local {
 export interface Interfaces {
   "rookery.host": host.Methods
   "rookery.provisioner": provisioner.Methods
+  "rookery.feature": feature.Methods
   "rookery.hosts": hosts.Methods
   "rookery.profiles": profiles.Methods
   "rookery.provisioners": provisioners.Methods
-  "rookery.resources": resources.Methods
+  "rookery.machines": machines.Methods
   "rookery.mesh": mesh.Methods
   "rookery.plugins": plugins.Methods
   "rookery.access": access.Methods
@@ -5508,8 +5074,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.2.0",
-    hash: "0181b584d8ff6c7386d07d416e8d8b784be290e7167daa12ddf45f388743c00675",
+    version: "1.3.0",
+    hash: "017fcdb1e0fe4197ca134df4310fbc280b67ce419b0ea3704e32f8272faad3670f",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5555,29 +5121,31 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.provisioner": {
     name: "rookery.provisioner",
     version: "1.0.0",
-    hash: "0191cb6466ed6d08f67df4dbdc9cf7e3d8c447502936dfd93daee95bc4ad0d19ae",
+    hash: "01ea4f265f358c744f6075224a00dfc5f68d35b374b4cb2d4f02ab5606d1db84f7",
     methods: {
       "Provisioner.describe": { kind: "unary", level: "use", idempotent: true },
       "Provisioner.check": { kind: "unary", level: "use", idempotent: true },
-      "Provisioner.plan": { kind: "unary", level: "use", idempotent: true },
-      "Provisioner.create": { kind: "serverStream", level: "use", idempotent: false },
       "Provisioner.destroy": { kind: "serverStream", level: "use", idempotent: true },
-      "Provisioner.change": { kind: "serverStream", level: "use", idempotent: false },
       "Provisioner.setPower": { kind: "serverStream", level: "use", idempotent: true },
       "Provisioner.status": { kind: "unary", level: "use", idempotent: true },
-      "Provisioner.endpoints": { kind: "unary", level: "use", idempotent: true },
       "Provisioner.list": { kind: "unary", level: "use", idempotent: true },
       "Provisioner.logs": { kind: "serverStream", level: "use", idempotent: false },
       "Provisioner.exec": { kind: "serverStream", level: "use", idempotent: false },
       "Provisioner.bootstrap": { kind: "serverStream", level: "use", idempotent: false },
-      "Provisioner.act": { kind: "serverStream", level: "use", idempotent: false },
-      "Provisioner.collections": { kind: "unary", level: "use", idempotent: true },
+    },
+  },
+  "rookery.feature": {
+    name: "rookery.feature",
+    version: "1.0.0",
+    hash: "017c682a814cdbebd0033a4716713ba046b540357f8460dcefb07cb589915dc515",
+    methods: {
+      "Feature.state": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.hosts": {
     name: "rookery.hosts",
     version: "1.1.0",
-    hash: "012ddff371088bb01fe9b03fcf5e057c273c69e4b0b1090bf2d3d87446985bb7d5",
+    hash: "01a0406f0718178d358799f0488499279b67fa8fca04b139c4bf5eea97c9e5302c",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -5593,7 +5161,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.profiles": {
     name: "rookery.profiles",
     version: "1.0.0",
-    hash: "0191a7b2a1536d9e00f67bca0a45eff38b988815e0a9b7efd3deb633cfcf596d46",
+    hash: "011247ab1a727727303f45ade5f2a7437fb6a06cdbdaf085bccb8ff6212d4d454e",
     methods: {
       "Profiles.get": { kind: "unary", level: "use", idempotent: true },
       "Profiles.getRevision": { kind: "unary", level: "use", idempotent: true },
@@ -5606,37 +5174,26 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.provisioners": {
     name: "rookery.provisioners",
     version: "1.0.0",
-    hash: "01d8b1289491129a6d972494b9bbc1999981a570d1f445bf920aef759d0e7b50b9",
+    hash: "014fd8ce2df88b4020955db03c6a94ba490c4e1283d93dd11e230415e86a79bd9d",
     methods: {
-      "Provisioners.types": { kind: "unary", level: "use", idempotent: true },
       "Provisioners.list": { kind: "unary", level: "use", idempotent: true },
-      "Provisioners.get": { kind: "unary", level: "use", idempotent: true },
-      "Provisioners.register": { kind: "unary", level: "manage", idempotent: false },
-      "Provisioners.update": { kind: "unary", level: "manage", idempotent: false },
-      "Provisioners.remove": { kind: "unary", level: "manage", idempotent: true },
       "Provisioners.check": { kind: "unary", level: "use", idempotent: true },
-      "Provisioners.actions": { kind: "unary", level: "use", idempotent: true },
-      "Provisioners.act": { kind: "unary", level: "use", idempotent: false },
-      "Provisioners.collections": { kind: "unary", level: "use", idempotent: true },
     },
   },
-  "rookery.resources": {
-    name: "rookery.resources",
+  "rookery.machines": {
+    name: "rookery.machines",
     version: "1.0.0",
-    hash: "010ad30cd7ceb4254084af11b60d946aede9aaadd24d6099120dd362b75e6461ff",
+    hash: "01491b2e218a13530934e6de392dcb8ece0d8c36df9cfd232bde49fab0cd75db96",
     methods: {
-      "Resources.list": { kind: "unary", level: "use", idempotent: true },
-      "Resources.get": { kind: "unary", level: "use", idempotent: true },
-      "Resources.plan": { kind: "unary", level: "use", idempotent: true },
-      "Resources.create": { kind: "unary", level: "use", idempotent: false },
-      "Resources.change": { kind: "unary", level: "use", idempotent: false },
-      "Resources.destroy": { kind: "unary", level: "use", idempotent: false },
-      "Resources.setPower": { kind: "unary", level: "use", idempotent: false },
-      "Resources.refresh": { kind: "unary", level: "use", idempotent: false },
-      "Resources.actions": { kind: "unary", level: "use", idempotent: true },
-      "Resources.act": { kind: "unary", level: "use", idempotent: false },
-      "Resources.logs": { kind: "serverStream", level: "use", idempotent: false },
-      "Resources.connect": { kind: "unary", level: "use", idempotent: false },
+      "Machines.list": { kind: "unary", level: "use", idempotent: true },
+      "Machines.get": { kind: "unary", level: "use", idempotent: true },
+      "Machines.create": { kind: "unary", level: "use", idempotent: false },
+      "Machines.destroy": { kind: "unary", level: "use", idempotent: false },
+      "Machines.setPower": { kind: "unary", level: "use", idempotent: false },
+      "Machines.refresh": { kind: "unary", level: "use", idempotent: false },
+      "Machines.exec": { kind: "unary", level: "use", idempotent: false },
+      "Machines.logs": { kind: "serverStream", level: "use", idempotent: false },
+      "Machines.connect": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.mesh": {
@@ -5775,7 +5332,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.settings": {
     name: "rookery.settings",
     version: "1.0.0",
-    hash: "018ea93eb93b6b847e5f796b74f1f5422c4f58cf55654b22485c469aec86f859e9",
+    hash: "01f9be3c791ed758c29633ff9482ce53906b05bf1d31317f4c9bed69afe014c744",
     methods: {
       "Settings.get": { kind: "unary", level: "use", idempotent: true },
       "Settings.list": { kind: "unary", level: "use", idempotent: true },
@@ -5919,7 +5476,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.console": {
     name: "rookery.console",
     version: "1.1.0",
-    hash: "017810f44a14d75a10cabc1ca7ab62b0f1bdfee54e39e55caf58da4ef19b9014ac",
+    hash: "013522cfcbf6042d5b6645278515d64bb09a5181e43164a68c28869f0516c6d553",
     methods: {
       "Console.hostPage": { kind: "unary", level: "use", idempotent: true },
       "Console.overview": { kind: "unary", level: "use", idempotent: true },

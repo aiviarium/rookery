@@ -32,6 +32,8 @@ type host struct {
 	name string // its node
 	ada  *node.Node
 	t    *sval.Types
+	// restart stops rookeryd and starts it again on the same state.
+	restart func()
 }
 
 func start(t *testing.T) *host {
@@ -67,24 +69,35 @@ func startWith(t *testing.T, mod func(*hostd.Options)) *host {
 	if mod != nil {
 		mod(&ho)
 	}
-	d, err := hostd.New(ho)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(e.Ctx)
-	done := make(chan struct{})
-	go func() { defer close(done); _ = d.Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			t.Error("rookeryd did not stop within 10 s")
+	var stop func()
+	run := func() *hostd.Daemon {
+		d, err := hostd.New(ho)
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		ctx, cancel := context.WithCancel(e.Ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); _ = d.Run(ctx) }()
+		stop = func() {
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Error("rookeryd did not stop within 10 s")
+			}
+		}
+		return d
+	}
+	d := run()
+	t.Cleanup(func() { stop() })
 	ada := e.Client(testenv.AdminToken)
 	e.Eventually("ada sees the host", func() bool { return testenv.Sees(ada, nodeID) })
-	return &host{e: e, d: d, dir: dir, root: root, name: nodeID, ada: ada, t: sval.New(ada.Session().PeerFacet(nodeID))}
+	hh := &host{e: e, d: d, dir: dir, root: root, name: nodeID, ada: ada, t: sval.New(ada.Session().PeerFacet(nodeID))}
+	hh.restart = func() {
+		stop()
+		hh.d = run()
+	}
+	return hh
 }
 
 func (h *host) call(method string, in any) (any, error) {

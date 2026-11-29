@@ -24,13 +24,13 @@ import (
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
+	"github.com/aiviarium/rookery/rookery/machines"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/meshfacet"
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
-	"github.com/aiviarium/rookery/rookery/resources"
 )
 
 // Options configure a Server.
@@ -107,7 +107,7 @@ func New(o Options) *Server {
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
 	return []facet.Module{console.Module, hosts.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module,
-		provisioners.Module, resources.Module}
+		provisioners.Module, machines.Module}
 }
 
 // facets builds every facet of node rookery: the modules' and the

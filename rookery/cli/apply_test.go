@@ -23,8 +23,14 @@ func TestProfileCommands(t *testing.T) {
 		!strings.Contains(out, `timezone="Europe/Berlin"`) {
 		t.Fatalf("profile show after set:\n%s", out)
 	}
-	if code, _, errOut = run(t, e, "profile", "set", "forge", "--feature", "nope/thing"); code != 1 || !strings.Contains(errOut, "nope/thing") {
+	if code, _, errOut = run(t, e, "profile", "set", "forge", "--feature", "nope/thing"); code != 2 || !strings.Contains(errOut, "nope/thing") {
 		t.Fatalf("an unknown feature: %d %s", code, errOut)
+	}
+	if code, _, errOut = run(t, e, "profile", "set", "forge", "--feature", "incus/server:virtual_machines=perhaps"); code != 2 || !strings.Contains(errOut, "virtual_machines") {
+		t.Fatalf("a word where a boolean goes: %d %s", code, errOut)
+	}
+	if code, _, errOut = run(t, e, "profile", "set", "forge", "--feature", "incus/server:colour=red"); code != 2 || !strings.Contains(errOut, "takes no colour") {
+		t.Fatalf("an argument the feature does not take: %d %s", code, errOut)
 	}
 	if code, _, errOut = run(t, e, "profile", "set", "anvil", "--type", "workstation", "--feature", "github/cli", "--setting", "agent=bot"); code != 0 {
 		t.Fatalf("anvil as a workstation: %s", errOut)
@@ -41,8 +47,8 @@ func TestProfileCommands(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "hosts.rollout") {
 		t.Fatalf("rollout: %d %q %s", code, out, errOut)
 	}
-	code, out, _ = run(t, e, "provisioner", "types")
-	if code != 0 || !strings.Contains(out, "No provisioner types") {
-		t.Fatalf("provisioner types: %d %q", code, out)
+	code, out, _ = run(t, e, "provisioner", "list")
+	if code != 0 || !strings.Contains(out, "No provisioners") {
+		t.Fatalf("provisioner list: %d %q", code, out)
 	}
 }

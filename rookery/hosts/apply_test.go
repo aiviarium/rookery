@@ -2,6 +2,7 @@ package hosts_test
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/machine"
+	"github.com/aiviarium/rookery/rookery/machine/docker"
+	"github.com/aiviarium/rookery/rookery/machine/docker/fakedocker"
+	"github.com/aiviarium/rookery/rookery/machine/incus"
+	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 )
 
@@ -53,7 +59,14 @@ func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
 	dir := t.TempDir()
 	l := hostd.SingleLayout(dir)
 	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: name}
-	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: w.e.Log, Identity: id, Credential: link.Credential, Dial: w.e.Dial, Ansible: w.fake})
+	// Fake engines, so a node's features find theirs working.
+	in, dk := fakeincus.New(filepath.Join(dir, "incus")), fakedocker.New(filepath.Join(dir, "docker"))
+	ic, iv, dp := incus.NewContainers(), incus.NewVMs(), docker.New()
+	ic.Connect = func() (incus.Engine, error) { return in, nil }
+	iv.Connect = ic.Connect
+	dp.Connect = func() (docker.Engine, error) { return dk, nil }
+	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: w.e.Log, Identity: id, Credential: link.Credential, Dial: w.e.Dial, Ansible: w.fake,
+		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, incus.TypeVM: iv, docker.Type: dp}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,14 +241,14 @@ func TestApplyThroughTheHub(t *testing.T) {
 	// forge offers its provisioners; desk none.
 	var types []any
 	w.e.Eventually("three provisioner types", func() bool {
-		out, err := w.call(w.ada, "rookery.provisioners", "Provisioners.types", nil)
+		out, err := w.call(w.ada, "rookery.provisioners", "Provisioners.list", nil)
 		types, _ = out.([]any)
 		return err == nil && len(types) == 3
 	})
 	prt := sval.New(w.ada.Session().PeerFacet("rookery.provisioners"))
 	got := map[string]bool{}
 	for _, x := range types {
-		f, _ := prt.Fields("ProvisionerType", x)
+		f, _ := prt.Fields("ProvisionerInfo", x)
 		if f["node"] != value.UUID(forge.ID) {
 			t.Fatalf("a type not on forge: %v", f)
 		}

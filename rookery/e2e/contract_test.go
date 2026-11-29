@@ -22,8 +22,9 @@ import (
 // TestApplyContract checks the fake Ansible that the one-process tests
 // apply with against ansible-playbook and the role, in a container from
 // the apply image: for the same bundles, the same exit codes and totals,
-// the same role tasks with the same outcome where the fake names them,
-// and the same offers at the end (make apply-contract).
+// and the same role tasks with the same outcome where the fake names them
+// (make apply-contract). Both read the features from local.json, as
+// rookeryd writes it from the request's definitions and configs.
 func TestApplyContract(t *testing.T) {
 	ensureApplyImage(t)
 	ensureBridge(t)
@@ -114,12 +115,6 @@ func TestApplyContract(t *testing.T) {
 				t.Errorf("%s: the task %q was %s, the fake says %s", c.name, e.Task, st, e.Status)
 			}
 		}
-		// The fake offers every type a feature's manifest declares; the
-		// role may offer fewer for its arguments (incus/server without
-		// virtual machines offers no incus/vm), never others.
-		if extra := moreOffers(real.end.Offers, fake.end.Offers); len(extra) > 0 {
-			t.Errorf("%s: real Ansible offers %v, which the fake does not", c.name, extra)
-		}
 		if c.after != "" && real.exit == 0 {
 			o, _ := run(t, 30*time.Second, nil, "incus", "exec", box, "--", "sh", "-c", c.after)
 			if !strings.Contains(o, c.want) {
@@ -176,29 +171,15 @@ type runResult struct {
 	log   string
 }
 
-// moreOffers are the offers of real that fake does not make.
-func moreOffers(real, fake []provision.Offer) []string {
-	has := map[string]bool{}
-	for _, o := range fake {
-		for _, p := range o.Provisioners {
-			has[o.Feature+"="+p] = true
-		}
-	}
-	var extra []string
-	for _, o := range real {
-		for _, p := range o.Provisioners {
-			if !has[o.Feature+"="+p] {
-				extra = append(extra, o.Feature+"="+p)
-			}
-		}
-	}
-	return extra
-}
-
 // localJSON is what rookeryd writes beside vars.json.
-func localJSON(etc string) []byte {
-	b, _ := json.Marshal(map[string]any{"rookery_etc": etc, "rookery_applied_type": "", "rookery_start_services": true})
-	return b
+func localJSON(t *testing.T, etc string, b *provision.Bundle) []byte {
+	t.Helper()
+	features, err := provision.RoleFeatures(b.Features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, _ := json.Marshal(map[string]any{"rookery_etc": etc, "rookery_applied_type": "", "rookery_start_services": true, provision.FeaturesVar: features})
+	return j
 }
 
 // realApply runs the bundle with ansible-playbook in the container, as
@@ -206,7 +187,7 @@ func localJSON(etc string) []byte {
 func realApply(t *testing.T, box string, b *provision.Bundle, check bool) runResult {
 	t.Helper()
 	dir := "/root/rk-apply"
-	script := fmt.Sprintf("rm -rf %[1]s && mkdir -p %[1]s && cd %[1]s && tar -xzf - && cat > %[3]s <<'EOF'\n%[2]s\nEOF\n", dir, localJSON("/etc/rookery"), provision.LocalVarsFile)
+	script := fmt.Sprintf("rm -rf %[1]s && mkdir -p %[1]s && cd %[1]s && tar -xzf - && cat > %[3]s <<'EOF'\n%[2]s\nEOF\n", dir, localJSON(t, "/etc/rookery", b), provision.LocalVarsFile)
 	if o, err := run(t, time.Minute, b.Data, "incus", "exec", box, "--", "sh", "-c", script); err != nil {
 		t.Fatalf("unpacking the bundle: %v %s", err, o)
 	}
@@ -254,7 +235,7 @@ func fakeApply(t *testing.T, b *provision.Bundle, check bool) runResult {
 		t.Fatal(err)
 	}
 	etc := filepath.Join(dir, "etc")
-	if err := os.WriteFile(filepath.Join(dir, provision.LocalVarsFile), localJSON(etc), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, provision.LocalVarsFile), localJSON(t, etc, b), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
