@@ -43,6 +43,7 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
@@ -180,6 +181,12 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 	}
 
 	p := platformfake.New().Open()
+	// Plugins are evaluated by a fake runtime: caddy is what its plugin.ts
+	// would evaluate to.
+	recs := platformfake.NewPluginRecords()
+	rt := platformfake.NewPluginRuntime(recs)
+	rt.Define("caddy", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "server", Label: "Caddy", HostTypes: []string{"node", "workstation"},
+		Packages: []string{"caddy"}, Facet: plugindef.FeatureFacet("caddy.server", "1.0.0")}}})
 	mesh, err := meshOptions(dir)
 	if err != nil {
 		return err
@@ -194,6 +201,9 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 		Web:                 &webmod.Publisher{Signer: signer, Dir: mods},
 		SocketPath:          sock,
 		LocalUIDs:           []uint32{uint32(os.Getuid())},
+		PluginRuntime:       rt,
+		PluginRecords:       recs,
+		StateDir:            filepath.Join(dir, "serve"),
 		Version:             "webdev",
 		Log:                 log,
 	}, nil))
@@ -307,8 +317,15 @@ func addPluginSource(ctx context.Context, sock, dir string) (string, error) {
 	if err := os.MkdirAll(filepath.Join(src, "caddy"), 0o755); err != nil {
 		return "", err
 	}
-	manifest := `{"id":"caddy","version":"1.0.0","name":"Caddy","description":"A web server, for trying out sources."}` + "\n"
+	manifest := `{"id":"caddy","version":"1.0.0","name":"Caddy","description":"A web server, for trying out sources.",` +
+		`"entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}` + "\n"
 	if err := os.WriteFile(filepath.Join(src, "caddy", "plugin.json"), []byte(manifest), 0o644); err != nil {
+		return "", err
+	}
+	definition := `import { definePlugin, feature } from "@rookery/sdk"
+export default definePlugin({ features: [feature("server", { label: "Caddy", hostTypes: ["node", "workstation"], packages: ["caddy"] })] })
+`
+	if err := os.WriteFile(filepath.Join(src, "caddy", "plugin.ts"), []byte(definition), 0o644); err != nil {
 		return "", err
 	}
 	n, err := localsock.Dial(ctx, sock)

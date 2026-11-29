@@ -226,6 +226,8 @@ async function run(browser: Browser, info: Info) {
     await sees(page, area, "/srv/rk6-plugins")
     // Install caddy from its folder source, then turn Incus off.
     await rowMenu(page, info.plugins, "Install plugins")
+    await page.getByRole("dialog").getByRole("button", { name: "Review", exact: true }).click()
+    await sees(page, ".sp-dialog", "machines:apply")
     await page.getByRole("dialog").getByRole("button", { name: "Install", exact: true }).click()
     await sees(page, area, "caddy")
     await rowMenu(page, "Incus", "Disable")
