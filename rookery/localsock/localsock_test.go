@@ -61,3 +61,18 @@ func TestNoSocket(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestStatus(t *testing.T) {
+	te := testenv.New(t)
+	o := te.ServeOptions()
+	o.SocketPath = filepath.Join(socketDir(t), "rookery.sock")
+	o.LocalUIDs = []uint32{uint32(os.Getuid())}
+	te.Serve(o, true)
+	st, err := localsock.GetStatus(context.Background(), o.SocketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Leader || !st.Linked || st.Revision == 0 || st.Version != "test" || st.LeaderSince == nil {
+		t.Fatalf("status %+v", st)
+	}
+}

@@ -14,11 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/internal/sval"
 )
 
 // Timeout bounds the dial and the handshake.
@@ -63,4 +65,49 @@ func Dial(ctx context.Context, path string) (*node.Node, error) {
 		return nil, fmt.Errorf("the local socket %s ended the handshake (%v); only root and the rookery account may use it, so try sudo", path, err)
 	}
 	return n, nil
+}
+
+// Status is what rookery serve says about itself on the local socket.
+type Status struct {
+	Leader      bool       `json:"leader"`
+	Linked      bool       `json:"linked"`
+	Revision    uint64     `json:"revision"`
+	Commits     uint64     `json:"commits"`
+	Version     string     `json:"version"`
+	LeaderSince *time.Time `json:"leaderSince,omitempty"`
+}
+
+// GetStatus asks rookery serve on the local socket for its status.
+func GetStatus(ctx context.Context, path string) (*Status, error) {
+	n, err := Dial(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer n.Close()
+	f := n.Session().PeerFacet("rookery.local")
+	if f == nil {
+		return nil, fmt.Errorf("rookery serve on %s publishes no rookery.local", path)
+	}
+	t := sval.New(f)
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	out, err := n.Call(ctx, "rookery.local", "Local.status", nil)
+	if err != nil {
+		return nil, fmt.Errorf("rookery serve's status: %w", err)
+	}
+	m, err := t.Fields("Status", out)
+	if err != nil {
+		return nil, err
+	}
+	s := &Status{Version: sval.String(m, "version"), Revision: sval.Uint(m, "revision"), Commits: sval.Uint(m, "commits")}
+	s.Leader, _ = m["leader"].(bool)
+	s.Linked, _ = m["linked"].(bool)
+	switch v := m["leaderSince"].(type) {
+	case cbor.Time:
+		at := v.Time()
+		s.LeaderSince = &at
+	case time.Time:
+		s.LeaderSince = &v
+	}
+	return s, nil
 }

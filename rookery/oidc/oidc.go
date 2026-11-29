@@ -133,6 +133,7 @@ func RedirectURI(port int) string { return fmt.Sprintf("http://127.0.0.1:%d/call
 // the provider's page (and prints its URL), and trades the code for
 // tokens. It fails after SignInTimeout.
 func (c *Client) AuthCode(ctx context.Context) (*Tokens, error) {
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, SignInTimeout)
 	defer cancel()
 	p, err := c.Discover(ctx)
@@ -184,6 +185,9 @@ func (c *Client) AuthCode(ctx context.Context) (*Tokens, error) {
 	select {
 	case q = <-got:
 	case <-ctx.Done():
+		if parent.Err() != nil {
+			return nil, errors.New("sign-in cancelled")
+		}
 		return nil, fmt.Errorf("sign-in did not finish within %v; run `rookery login` again, or `rookery login --device` without a browser", SignInTimeout)
 	}
 	if e := q.Get("error"); e != "" {
@@ -199,6 +203,7 @@ func (c *Client) AuthCode(ctx context.Context) (*Tokens, error) {
 // Device signs in with the device authorization grant: it prints a URL
 // and a code for the person to enter on any device, then polls.
 func (c *Client) Device(ctx context.Context) (*Tokens, error) {
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, SignInTimeout)
 	defer cancel()
 	p, err := c.Discover(ctx)
@@ -234,6 +239,9 @@ func (c *Client) Device(ctx context.Context) (*Tokens, error) {
 	for {
 		select {
 		case <-ctx.Done():
+			if parent.Err() != nil {
+				return nil, errors.New("sign-in cancelled")
+			}
 			return nil, fmt.Errorf("the device sign-in was not finished within %v; run `rookery login --device` again", SignInTimeout)
 		case <-time.After(interval):
 		}
