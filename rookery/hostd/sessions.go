@@ -295,9 +295,7 @@ func (ss *sessions) start(sp spec) (*hsession, error) {
 			_ = s.stdin.Close()
 		}
 		s.end(code, ss.d.o.Now())
-		ss.d.channel.publishAs("rookery", "rookery/session/exited", map[string]any{"id": uuidString(s.id), "exitCode": int64(code)}, false)
 	}()
-	ss.d.channel.publishAs("rookery", "rookery/session/started", map[string]any{"id": uuidString(s.id), "title": s.title}, false)
 	return s, nil
 }
 

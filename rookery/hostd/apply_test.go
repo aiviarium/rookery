@@ -89,7 +89,7 @@ func (h *host) applyBundle(t *testing.T, data []byte, sum []byte, rev uint64, ch
 
 func TestApply(t *testing.T) {
 	fake := &fakeansible.Ansible{}
-	h := startWith(t, nil, func(o *hostd.Options) { o.Ansible = fake })
+	h := startWith(t, func(o *hostd.Options) { o.Ansible = fake })
 	node := provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "docker/engine"},
 		{Feature: "incus/server", Arguments: map[string]any{"virtual_machines": false}}}}
 	b := bundle(t, node, 3)
@@ -124,7 +124,7 @@ func TestApply(t *testing.T) {
 	if res.result["ok"] != true || res.result["revision"] != uint64(3) || len(res.tasks) != 5 || len(res.logs) == 0 {
 		t.Fatalf("apply: %v, %d tasks, logs %q", res.result, len(res.tasks), res.logs)
 	}
-	if h.t.EnumName(res.tasks[2]["status"]) != "changed" || res.result["changed"] != uint64(3) {
+	if h.t.EnumName(res.tasks[2]["status"]) != "changed" || res.result["changed"] != uint64(2) {
 		t.Fatalf("tasks: %v, result %v", res.tasks, res.result)
 	}
 	st = h.fields(t, "HostStatus", h.must(t, "Host.status", nil))
@@ -176,11 +176,28 @@ func TestApply(t *testing.T) {
 	if a := h.fields(t, "Applied", st["applied"]); a["ok"] != false || a["revision"] != uint64(5) || len(sval.List(st, "features")) != 1 {
 		t.Fatalf("status after a failed apply: %v", st)
 	}
+	rec, err := hostd.ReadRecord(hostd.SingleLayout(h.dir))
+	if err != nil || rec.Type != "node" || len(rec.Offers) != 1 || rec.Offers[0].Feature != "demo/thing" || rec.Last.Revision != 5 {
+		t.Fatalf("the record: %+v %v", rec, err)
+	}
+
+	// A workstation's apply names the accounts the role made; a node's
+	// profile does not apply over it.
+	b6 := bundle(t, provision.Profile{Type: provision.TypeWorkstation, Settings: map[string]any{"agent": "bot", "operator": "ada"}}, 6)
+	if res, err = h.applyBundle(t, b6.Data, b6.SHA256[:], 6, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply 6: %v %v", res, err)
+	}
+	if rec, _ = hostd.ReadRecord(hostd.SingleLayout(h.dir)); rec.Agent != "bot" || rec.Operator != "ada" || rec.Type != "workstation" || len(rec.Offers) != 0 {
+		t.Fatalf("the record after a workstation: %+v", rec)
+	}
+	if res, err = h.applyBundle(t, b2.Data, b2.SHA256[:], 7, false); err != nil || res.result["ok"] != false {
+		t.Fatalf("a node over a workstation: %v %v", res, err)
+	}
 }
 
 func TestApplyOneAtATime(t *testing.T) {
 	fake := &fakeansible.Ansible{Delay: 300 * time.Millisecond}
-	h := startWith(t, nil, func(o *hostd.Options) { o.Ansible = fake })
+	h := startWith(t, func(o *hostd.Options) { o.Ansible = fake })
 	b := bundle(t, provision.Profile{Type: provision.TypeNode, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 1)
 	first := make(chan error, 1)
 	go func() {

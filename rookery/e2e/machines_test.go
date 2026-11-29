@@ -301,8 +301,8 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 		}
 	})
 	for _, m := range machines {
-		if out := rkMust(t, ctx, "exec", m.name, "--", "cat", "/etc/rookery/applied.json"); !strings.Contains(out, `"node"`) {
-			t.Fatalf("%s's applied.json: %s", m.name, out)
+		if out := rkMust(t, ctx, "exec", m.name, "--", "cat", "/var/lib/rookeryd/record.json"); !strings.Contains(out, `"node"`) {
+			t.Fatalf("%s's record.json: %s", m.name, out)
 		}
 	}
 

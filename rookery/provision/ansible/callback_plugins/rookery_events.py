@@ -5,7 +5,8 @@
 #
 # A line is {"play": str, "task": str, "status": "ok|changed|failed|skipped",
 # "ms": int}, with "message": str for a failed task, and the last one {"end": true, "ok": bool, "changed": int,
-# "failed": int, "skipped": int}.
+# "failed": int, "skipped": int, "offers": [...]}, where offers are what the
+# role reported with set_stats as rookery_offers.
 from __future__ import annotations
 
 import json
@@ -95,5 +96,9 @@ class CallbackModule(CallbackBase):
         failed = s.get("failures", 0) + s.get("unreachable", 0)
         # A task a block's rescue took care of is a failed task event but
         # no failure of the apply, so the end counts what Ansible does.
-        self._emit({"end": True, "ok": failed == 0, "changed": self._counts["changed"],
-                    "failed": failed, "skipped": self._counts["skipped"]})
+        end = {"end": True, "ok": failed == 0, "changed": self._counts["changed"],
+               "failed": failed, "skipped": self._counts["skipped"]}
+        offers = (getattr(stats, "custom", None) or {}).get("_run", {}).get("rookery_offers")
+        if offers:
+            end["offers"] = offers
+        self._emit(end)

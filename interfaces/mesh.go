@@ -119,7 +119,6 @@ func meshDef(b *Builder) {
 		Method(11, "renew", renewReq, certificate, "Signs a new certificate for the calling host or person, whose address and groups Rookery knows.", errs(denied, invalid, exhausted))
 	b.Service(2, "Ca", "The certificate authority.").
 		Method(20, "status", Unit, caStatus, "The CAs, the overlay network and how many certificates are valid.", idem).
-		Method(21, "rotate", Unit, JobRef, "Rotates the online CA: adds a new one, re-issues every certificate, then drops the old one, as a job.", manage, errs(precondition)).
 		Method(22, "certificates", certQuery, certPage, "The certificates Rookery signed.", manage, idem).
 		Method(23, "revoke", revokeReq, List(revocation), "Puts certificates on the blocklist, which goes to every host at once.", manage, errs(notFound)).
 		Method(24, "revocations", Unit, List(revocation), "The blocklist.", manage, idem)

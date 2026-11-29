@@ -161,6 +161,5 @@
 
 - name: Offer the provisioners
   ansible.builtin.set_fact:
-    rookery_node_units: "{{ rookery_node_units + ['incus'] }}"
     rookery_offer:
       provisioners: "{{ ['vm', 'container'] if rookery_incus.virtual_machines | bool else ['container'] }}"

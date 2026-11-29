@@ -60,6 +60,9 @@ type Options struct {
 	// the node offers, by type (tests, with fake engines); else Incus and
 	// Docker on their local sockets.
 	Provisioners map[string]machine.Provisioner
+	// Update, if set, is the script Host.update runs (tests); else apt's
+	// upgrade.
+	Update string
 }
 
 // Daemon is a running rookeryd.
@@ -71,14 +74,10 @@ type Daemon struct {
 	t      *sval.Types
 	manage map[uint64]bool // method IDs that need manage
 
-	smu      sync.Mutex // secrets.json and registries.json
 	mu       sync.Mutex
-	set      Settings
 	hub      *node.Node
 	started  time.Time
 	sessions *sessions
-	channel  *channel
-	services *services
 	mesh     *meshState
 	cpu      cpuSample
 	apl      applyState
@@ -113,52 +112,21 @@ func New(o Options) (*Daemon, error) {
 			}
 		}
 	}
-	if err := d.Reload(); err != nil {
-		return nil, err
-	}
 	if err := os.MkdirAll(d.layout.State, 0o700); err != nil {
 		return nil, err
 	}
-	d.sessions = newSessions(d)
-	var err error
-	if d.channel, err = d.openChannel(); err != nil {
+	rec, err := ReadRecord(d.layout)
+	if err != nil {
 		return nil, err
 	}
-	d.services = newServices(d)
+	d.apl.rec = rec
+	d.sessions = newSessions(d)
 	d.mesh = newMeshState(d)
-	d.loadApplied()
 	return d, nil
 }
 
-// Reload reads rookeryd.json again (SIGHUP).
-func (d *Daemon) Reload() error {
-	s, err := LoadSettings(d.layout.Settings)
-	if err != nil {
-		return err
-	}
-	if d.layout.Single && s.Systemd == nil {
-		off := false
-		s.Systemd = &off
-	}
-	d.mu.Lock()
-	d.set = s
-	d.mu.Unlock()
-	return nil
-}
-
-func (d *Daemon) settings() Settings {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.set
-}
-
-// systemd reports whether systemd is there to ask.
-func (d *Daemon) systemd() bool {
-	if s := d.settings().Systemd; s != nil {
-		return *s
-	}
-	return !d.layout.Single
-}
+// systemd reports whether systemd is there to ask: not in single mode.
+func (d *Daemon) systemd() bool { return !d.layout.Single }
 
 // Node is the host's node at the hub.
 func (d *Daemon) Node() string { return d.id.Node() }
@@ -202,11 +170,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 func (d *Daemon) auth() (*wire.Auth, error) {
 	cred := d.o.Credential
 	if cred == nil {
-		path := d.id.CredentialFile
-		if path == "" {
-			path = d.layout.Credential
-		}
-		b, err := os.ReadFile(path)
+		b, err := os.ReadFile(d.layout.Credential)
 		if err != nil {
 			return nil, fmt.Errorf("the hub credential: %w; enrol again with `rookery host join`", err)
 		}
@@ -325,15 +289,10 @@ func (d *Daemon) wrap(h handler, who func(*session.ServerCall) (*caller, error))
 // handlers are the methods rookeryd serves, by "Service.method".
 func (d *Daemon) handlers() map[string]handler {
 	return map[string]handler{
-		"Host.status":     d.status,
-		"Host.stats":      d.stats,
-		"Host.power":      d.power,
-		"Host.screenshot": d.screenshot,
-
-		"Actions.list":          d.listActions,
-		"Actions.run":           d.runAction(false),
-		"Actions.runPrivileged": d.runAction(true),
-		"Actions.choices":       d.actionChoices,
+		"Host.status": d.status,
+		"Host.stats":  d.stats,
+		"Host.power":  d.power,
+		"Host.update": d.update,
 
 		"Sessions.list":           d.listSessions(false),
 		"Sessions.listAll":        d.listSessions(true),
@@ -367,13 +326,6 @@ func (d *Daemon) handlers() map[string]handler {
 		"Processes.list":   d.listProcesses,
 		"Processes.signal": d.signalProcess,
 
-		"Secrets.put":       d.putSecrets,
-		"Secrets.list":      d.listSecrets,
-		"Secrets.remove":    d.removeSecrets,
-		"Registries.put":    d.putRegistries,
-		"Registries.list":   d.listRegistries,
-		"Registries.remove": d.removeRegistries,
-
 		"Apply.apply": d.apply,
 
 		"Mesh.status":    d.meshStatus,
@@ -381,15 +333,9 @@ func (d *Daemon) handlers() map[string]handler {
 		"Mesh.confirm":   d.meshConfirm,
 		"Mesh.renew":     d.meshRenew,
 
-		"Services.list": d.listServices,
-
 		"Network.listeners": d.listeners,
 		"Network.connect":   d.connectPort,
 		"Network.dial":      d.dialEndpoint,
-
-		"Channel.read":    d.readChannel,
-		"Channel.listen":  d.listenChannel,
-		"Channel.publish": d.publishChannel,
 	}
 }
 
@@ -422,7 +368,7 @@ func (d *Daemon) wire(err error) error {
 	var na *errNoAccount
 	switch {
 	case errors.As(err, &na):
-		return d.precondition("host.no_account", na.Error(), "apply the host's profile, or name the account in "+d.layout.Settings)
+		return d.precondition("host.no_account", na.Error(), "apply the host's profile, which makes its accounts")
 	case errors.Is(err, errInvalid):
 		return d.t.Invalid(nil, message(err, errInvalid))
 	case errors.Is(err, errNotFound):

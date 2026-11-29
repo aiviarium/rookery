@@ -33,11 +33,12 @@ type JoinOptions struct {
 // Join enrols this host with a host invite, the end of both ways in
 // (rookery host add over SSH, and rookery host join in the host's shell):
 // it joins the mesh with a key pair made here, keeps the certificate in
-// the mesh directory, and writes host.json, the hub credential and
-// rookeryd.json. Starting Nebula and rookeryd is the caller's.
+// the mesh directory, and writes host.json, the hub credential and, when
+// it names the agent, rookeryd's record. Starting Nebula and rookeryd is
+// the caller's.
 func Join(ctx context.Context, token string, o JoinOptions) (*Identity, error) {
 	l := o.Layout
-	for _, d := range []string{l.Mesh, filepath.Dir(l.Identity), filepath.Dir(l.Credential), filepath.Dir(l.Settings)} {
+	for _, d := range []string{l.Mesh, filepath.Dir(l.Identity), filepath.Dir(l.Credential)} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, err
 		}
@@ -61,16 +62,16 @@ func Join(ctx context.Context, token string, o JoinOptions) (*Identity, error) {
 	if name == "" {
 		name, _ = os.Hostname()
 	}
-	id := &Identity{ID: j.Host, Name: name, Type: "managed", Hub: j.Client.Hub, Pin: j.Client.Pin, CredentialFile: l.Credential}
-	s, err := LoadSettings(l.Settings)
-	if err != nil {
-		return nil, err
-	}
+	id := &Identity{ID: j.Host, Name: name, Hub: j.Client.Hub, Pin: j.Client.Pin}
 	if o.Agent != "" {
-		s.Agent = o.Agent
-	}
-	if err := config.Write(l.Settings, s, 0o644); err != nil {
-		return nil, err
+		r, err := ReadRecord(l)
+		if err != nil {
+			return nil, err
+		}
+		r.Agent = o.Agent
+		if err := WriteRecord(l, r); err != nil {
+			return nil, err
+		}
 	}
 	// host.json last: its presence says the host is enrolled.
 	if err := config.Write(l.Identity, id, 0o644); err != nil {

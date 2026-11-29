@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -50,10 +49,8 @@ func (d *Daemon) status(ctx context.Context, call *session.ServerCall, c *caller
 		features = append(features, f)
 	}
 	roots := []any{}
-	ws := d.settings().Workspaces
 	for _, r := range d.roots() {
-		roots = append(roots, d.t.MustStruct("FileRoot", map[string]any{"path": r.path, "writable": r.writable,
-			"checkouts": ws != "" && within(ws, r.path)}))
+		roots = append(roots, d.t.MustStruct("FileRoot", map[string]any{"path": r.path, "writable": r.writable}))
 	}
 	f := map[string]any{"id": id, "hostname": hostname(), "version": d.o.Version, "os": d.osInfo(), "bootedAt": bootedAt(),
 		"type": d.t.Enum("HostType." + typ), "features": features, "roots": roots, "sessions": uint64(d.sessions.running())}
@@ -335,8 +332,32 @@ func (d *Daemon) power(ctx context.Context, call *session.ServerCall, c *caller)
 	return nil, nil
 }
 
-func (d *Daemon) screenshot(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-	return nil, d.precondition("host.no_desktop", "this host shares no desktop", "screenshots come with workstations")
+// UpdateScript is what Host.update runs as root.
+const UpdateScript = `export DEBIAN_FRONTEND=noninteractive
+apt-get update -q && apt-get -y -q -o Dpkg::Options::=--force-confold upgrade`
+
+// update upgrades the system's packages in a session the caller owns,
+// which goes on when the caller leaves.
+func (d *Daemon) update(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+	script := d.o.Update
+	if script == "" {
+		script = UpdateScript
+	}
+	root, err := d.resolve("root")
+	if err != nil {
+		return nil, err
+	}
+	sh := "/bin/sh"
+	if fileExists("/bin/bash") {
+		sh = "/bin/bash"
+	}
+	s, err := d.sessions.start(spec{kind: "process", title: "Update the system", command: []string{"update"}, owner: c.Principal,
+		action: "Host.update", rows: defaultRows, cols: defaultCols, closeIn: true,
+		steps: []step{{name: "update", account: root, role: "root", argv: []string{sh, "-c", script}}}})
+	if err != nil {
+		return nil, err
+	}
+	return d.sessionValue(s), nil
 }
 
 // ---- Processes
@@ -469,31 +490,7 @@ func (d *Daemon) units(ctx context.Context) ([]unitRow, error) {
 	if err := json.Unmarshal(b, &rows); err != nil {
 		return nil, fmt.Errorf("systemctl list-units: %w", err)
 	}
-	want := d.settings().Units
-	if len(want) == 0 {
-		return rows, nil
-	}
-	var out []unitRow
-	for _, r := range rows {
-		if d.shows(r.Unit) {
-			out = append(out, r)
-		}
-	}
-	return out, nil
-}
-
-// shows reports whether rookeryd.json lets callers see a unit.
-func (d *Daemon) shows(unit string) bool {
-	want := d.settings().Units
-	if len(want) == 0 {
-		return true
-	}
-	for _, p := range want {
-		if ok, _ := path.Match(p, unit); ok || p == unit || p+".service" == unit {
-			return true
-		}
-	}
-	return false
+	return rows, nil
 }
 
 func (d *Daemon) unitValue(r unitRow, enabled string) value.Struct {
@@ -522,7 +519,8 @@ func unitName(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if !topicRune(r) && !strings.ContainsRune(":@\\", r) {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_.:@\\", r)
+		if !ok {
 			return false
 		}
 	}
@@ -536,9 +534,6 @@ func (d *Daemon) unitArg(call *session.ServerCall, v any) (string, error) {
 	}
 	if !strings.Contains(u, ".") {
 		u += ".service"
-	}
-	if !d.shows(u) {
-		return "", fmt.Errorf("%w: no unit %s", errNotFound, u)
 	}
 	return u, nil
 }

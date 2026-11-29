@@ -2,11 +2,11 @@
 
 # rookery.hosts@1
 
-The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, actions, applying, roll-outs, the messages hosts kept, and the registries hosts get logins for.
+The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying and roll-outs.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `01f0b6d761448a98d8b84ef26e0b92a34fb048ced86c884694902193fa64f5d9d8`
+- Hash: `012ddff371088bb01fe9b03fcf5e057c273c69e4b0b1090bf2d3d87446985bb7d5`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -24,38 +24,15 @@ The hosts and their records.
 | 4 | `remove` | [RemoveHost](#removehost) | [JobRef](#jobref) | use | not_found, permission_denied | Removes a host with its grants, its certificate and its hub link, as a job. Needs manage on it. |
 | 5 | `invite` | [HostInviteRequest](#hostinviterequest) | [HostInvited](#hostinvited) | manage | invalid_argument, already_exists | Adds a host, pending, with a one-time invite it joins with. |
 | 6 | `watch` | [WatchHosts](#watchhosts) | stream<[HostEvent](#hostevent)> | use |  | The hosts as they are, then every change, until the caller ends the call. |
-| 7 | `credentials` | [HostId](#hostid) | list<[Credential](#credential)> | use | not_found, permission_denied | The passwords Rookery made for a host's accounts. Needs manage on it. (idempotent) |
 
 ## Service 1: Actions
 
-What can be done to a host, and applying it.
+Applying hosts.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
-| 20 | `actions` | [HostId](#hostid) | list<[ActionInfo](#actioninfo)> | use | not_found | Rookery's actions of a host and its controller's, each with its level and whether it can run now. (idempotent) |
-| 21 | `act` | [ActRequest](#actrequest) | [ActionResult](#actionresult) | use | invalid_argument, not_found, permission_denied, failed_precondition | Runs an action of a host: one that changes something as a job, one that only reads at once. |
 | 22 | `apply` | [ApplyRequest](#applyrequest) | [JobRef](#jobref) | use | not_found, permission_denied, failed_precondition | Builds the host's bundle and applies it on the host, as a job. Needs manage on it. |
 | 23 | `rollout` | [RolloutRequest](#rolloutrequest) | [JobRef](#jobref) | manage | invalid_argument | Applies many hosts, a batch at a time, as one job. |
-
-## Service 2: Messages
-
-What hosts kept on their channels.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 30 | `list` | [MessageQuery](#messagequery) | [MessagePage](#messagepage) | use |  | Messages of the hosts the caller may view, newest first. (idempotent) |
-| 31 | `setDone` | [MessageDone](#messagedone) | unit | use | not_found, permission_denied | Marks a message done, or open again. Needs manage on its host. (idempotent) |
-
-## Service 3: Registries
-
-Registries whose logins Rookery sends to hosts.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 40 | `list` | unit | list<[Registry](#registry)> | use |  | The registries, without passwords. (idempotent) |
-| 41 | `save` | [SaveRegistry](#saveregistry) | [Registry](#registry) | manage | invalid_argument | Adds a registry or changes one. Hosts get it with their next secrets action or apply. |
-| 42 | `remove` | string | unit | manage |  | Removes a registry with its login. (idempotent) |
-| 43 | `check` | string | [RegistryChecked](#registrychecked) | manage | not_found | Whether a registry answers and takes its login. |
 
 ## Types
 
@@ -115,29 +92,6 @@ struct 78. A job that a method started. Follow it with rookery.jobs Jobs.watch.
 | 1 | `kind` | string | What the job does, such as apply or resource.create. |
 | 2 | `subject` | [Uri](#uri), optional | What the job works on, such as host://<hex>. |
 
-### Value
-
-union 79. A value whose type is known only at run time, like JSON with bytes, times and ids.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `null` | unit | No value. |
-| 1 | `bool` | bool | true or false. |
-| 2 | `int` | int | A signed 64-bit integer. |
-| 3 | `float` | float64 | A 64-bit float. |
-| 4 | `text` | string | A text string. |
-| 5 | `bytes` | bytes | A byte string. |
-| 6 | `time` | timestamp | A point in time. |
-| 7 | `uuid` | uuid | A UUID. |
-| 8 | `list` | list<[Value](#value)> | A list of values. |
-| 9 | `map` | [ValueMap](#valuemap) | Values by name. |
-
-### ValueMap
-
-alias 80. Values by name.
-
-Encoded as map<string, [Value](#value)>.
-
 ### Precondition
 
 struct 83. A state that a call needs and that is not there.
@@ -147,60 +101,6 @@ struct 83. A state that a call needs and that is not there.
 | 0 | `reason` | string | A stable dotted code, such as host.offline or provisioner.holds_resources. |
 | 1 | `message` | string | What is wrong, for a person. |
 | 2 | `fix` | string, optional | What to do next: a command, or the method to call. |
-
-### Argument
-
-struct 93. One value an action or a provisioner takes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of the arguments. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it means. |
-| 3 | `kind` | [ArgumentKind](#argumentkind) | What kind of value it takes. |
-| 4 | `required` | bool | Whether it must be given. |
-| 5 | `default` | [Value](#value), optional | Its value when it is not given. |
-| 6 | `choices` | list<[Value](#value)>, optional | The values it takes, when there is a fixed set. |
-
-### ArgumentKind
-
-enum 94. What kind of value an argument takes.
-
-| Sigil | Value | |
-|---|---|---|
-| 73 | `text` | One line of text. |
-| 74 | `longText` | Several lines of text. |
-| 75 | `secret` | Text that is never shown or logged. |
-| 76 | `number` | A number. |
-| 77 | `boolean` | Yes or no. |
-| 78 | `choice` | One of choices. |
-| 79 | `size` | A size with its unit, such as 8GiB. |
-| 80 | `path` | A path on the machine it runs on. |
-| 81 | `list` | A list of text values. |
-
-### ActionInfo
-
-struct 95. Something that can be done to a host, a provisioner or a resource.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, to run it by. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it does. |
-| 3 | `arguments` | list<[Argument](#argument)> | What it takes. |
-| 4 | `level` | [Level](#level) | The level it needs. |
-| 5 | `changes` | bool | Whether it changes something. One that does runs as a job. |
-| 6 | `confirm` | string, optional | A question to ask a person before running it. |
-| 7 | `unavailable` | [Precondition](#precondition), optional | Why it cannot run now. Absent when it can. |
-
-### ActionResult
-
-union 96. What running an action gave.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `job` | [JobRef](#jobref) | The job of an action that changes something. |
-| 1 | `value` | [Value](#value) | The answer of an action that only reads. |
 
 ### HostState
 
@@ -327,25 +227,6 @@ union 138. A change to a host.
 | 1 | `removed` | [HostId](#hostid) | A host was removed, or the caller may no longer view it. |
 | 2 | `synced` | unit | Every host as it was when the call started has been sent. |
 
-### Credential
-
-struct 139. A password Rookery made for an account on a host.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `account` | string | The account. |
-| 1 | `password` | string | The password. |
-
-### ActRequest
-
-struct 140. An action to run on a host.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `host` | [HostId](#hostid) | The host. |
-| 1 | `action` | string | The action, as actions gives it. |
-| 2 | `arguments` | [ValueMap](#valuemap) | Its arguments. |
-
 ### ApplyRequest
 
 struct 141. An apply of a host's profile.
@@ -366,95 +247,6 @@ struct 142. Applying many hosts.
 | 1 | `types` | list<[HostType](#hosttype)> | Only hosts of these types. Empty: all. |
 | 2 | `batch` | uint | How many hosts at a time. 0: one. |
 | 3 | `stopOnFailure` | bool | Stop at the first host that fails. |
-
-### HostMessage
-
-struct 143. A message a host kept on its channel, as Rookery holds it.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | uuid | Its id. |
-| 1 | `host` | [HostId](#hostid) | The host. |
-| 2 | `topic` | string | Its topic. |
-| 3 | `at` | timestamp | When it was published. |
-| 4 | `payload` | [Value](#value) | What it says. |
-| 5 | `done` | bool | Whether someone marked it done. |
-
-### MessageQuery
-
-struct 144. Which messages, newest first.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `host` | [HostId](#hostid), optional | Only this host's. |
-| 1 | `topic` | string, optional | Only topics that start with this. |
-| 2 | `done` | bool, optional | Only done, or only open ones. |
-| 3 | `limit` | uint, optional | At most this many items. The callee may give fewer, and caps it. |
-| 4 | `after` | [Cursor](#cursor), optional | Go on after this position, from next of the previous page. |
-
-### MessagePage
-
-struct 145. A page of messages, newest first.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `messages` | list<[HostMessage](#hostmessage)> | The messages of hosts the caller may view. |
-| 1 | `next` | [Cursor](#cursor), optional | Where the next page starts. Absent on the last page. |
-
-### MessageDone
-
-struct 146. Marking a message.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | uuid | The message. |
-| 1 | `done` | bool | Done, or open again. |
-
-### RegistryKind
-
-enum 147. What a registry serves.
-
-| Sigil | Value | |
-|---|---|---|
-| 131 | `docker` | Container images. |
-| 132 | `npm` | npm packages. |
-| 133 | `pypi` | Python packages. |
-| 134 | `maven` | Maven artifacts. |
-
-### Registry
-
-struct 148. A registry that hosts get a login for, and a mirror of.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name. |
-| 1 | `kind` | [RegistryKind](#registrykind) | What it serves. |
-| 2 | `url` | string | Its address. |
-| 3 | `username` | string, optional | The user name of its login. |
-| 4 | `hasPassword` | bool | Whether a password is stored. |
-| 5 | `mirror` | bool | Whether hosts use it as the mirror of its kind's public registry. |
-
-### SaveRegistry
-
-struct 149. A registry to add or change.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name. |
-| 1 | `kind` | [RegistryKind](#registrykind) | What it serves. |
-| 2 | `url` | string | Its address. |
-| 3 | `username` | string, optional | The user name. |
-| 4 | `password` | bytes, optional | The password or token. Absent: keep the stored one. |
-| 5 | `mirror` | bool | Use it as a mirror. |
-
-### RegistryChecked
-
-struct 150. Whether a registry takes its login.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `ok` | bool | Whether it does. |
-| 1 | `message` | string | What it answered. |
 
 ### Invite
 

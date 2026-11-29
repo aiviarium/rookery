@@ -354,24 +354,18 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		return "", "", nil, err
 	}
 	hdir := filepath.Join(dir, "web-1")
-	root = filepath.Join(hdir, "work")
+	l := hostd.SingleLayout(hdir)
+	// The agent's home is where the file methods go.
+	root = l.Home
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", "", nil, err
 	}
 	if err := os.WriteFile(filepath.Join(root, "README.txt"), []byte("Files on web-1, a host of rookery webdev.\n"), 0o644); err != nil {
 		return "", "", nil, err
 	}
-	l := hostd.SingleLayout(hdir)
-	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
-		return "", "", nil, err
-	}
-	settings, _ := json.Marshal(map[string]any{"roots": []string{root}})
-	if err := os.WriteFile(l.Settings, settings, 0o644); err != nil {
-		return "", "", nil, err
-	}
 	id = strings.TrimPrefix(nodeID, "host.")
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
-		Identity: &hostd.Identity{ID: id, Name: "web-1", Type: "managed"}})
+		Identity: &hostd.Identity{ID: id, Name: "web-1"}})
 	if err != nil {
 		return "", "", nil, err
 	}

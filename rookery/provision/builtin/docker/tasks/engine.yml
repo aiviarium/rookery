@@ -88,6 +88,5 @@
 
 - name: Offer the provisioner of this engine
   ansible.builtin.set_fact:
-    rookery_node_units: "{{ rookery_node_units + ['docker'] }}"
     rookery_offer:
       provisioners: [container]

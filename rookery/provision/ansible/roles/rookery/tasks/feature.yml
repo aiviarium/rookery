@@ -44,10 +44,7 @@
     rookery_plugin_offers: >-
       {{ rookery_plugin_offers + [{
            'feature': rookery_plugin_feature,
-           'provisioners': rookery_offer.provisioners | default(rookery_feature.offers) | intersect(rookery_feature.offers),
-           'settings': rookery_offer.settings | default({}),
-           'aliases': rookery_offer.aliases | default({}),
-           'fingerprint': rookery_offer.fingerprint | default('')}] }}
+           'provisioners': rookery_offer.provisioners | default(rookery_feature.offers) | intersect(rookery_feature.offers)}] }}
   when: rookery_type == 'node' and rookery_feature.offers | default([]) | length > 0 and rookery_offer | length > 0
 - name: Install the feature's guide for agents
   ansible.builtin.template:

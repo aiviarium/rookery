@@ -2,11 +2,11 @@
 
 # rookery.mesh@1
 
-Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs and their rotation, issued certificates and revocation.
+Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.mesh on node rookery
-- Hash: `0166a6542c395218129665614bd00474c6fff46b9d64a6561825ce372f7bb284af`
+- Hash: `01ea83a113ce729a41a2ceb10012b50b967157372e10e7ec2cd1fd6b2944745f97`
 - Vectors: [vectors/rookery.mesh@1.json](../vectors/rookery.mesh@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -37,7 +37,6 @@ The certificate authority.
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
 | 20 | `status` | unit | [CaStatus](#castatus) | use |  | The CAs, the overlay network and how many certificates are valid. (idempotent) |
-| 21 | `rotate` | unit | [JobRef](#jobref) | manage | failed_precondition | Rotates the online CA: adds a new one, re-issues every certificate, then drops the old one, as a job. |
 | 22 | `certificates` | [CertificateQuery](#certificatequery) | [CertificatePage](#certificatepage) | manage |  | The certificates Rookery signed. (idempotent) |
 | 23 | `revoke` | [RevokeRequest](#revokerequest) | list<[Revocation](#revocation)> | manage | not_found | Puts certificates on the blocklist, which goes to every host at once. |
 | 24 | `revocations` | unit | list<[Revocation](#revocation)> | manage |  | The blocklist. (idempotent) |
@@ -47,12 +46,6 @@ The certificate authority.
 ### Principal
 
 alias 64. Who acts or is granted: user:<sub>, group:<id> or node:<id>, and * for everyone in a grant (core 10.4).
-
-Encoded as string.
-
-### Uri
-
-alias 65. A resource or an entity, as scheme://id, such as host://<32 hex digits> or notes.note://<id>.
 
 Encoded as string.
 
@@ -67,22 +60,6 @@ Encoded as bytes.
 alias 68. A host's id, a UUIDv7. Its 32 hex digits name the host's node, host.<hex>.
 
 Encoded as uuid.
-
-### JobId
-
-alias 69. A job's id, a UUIDv7.
-
-Encoded as uuid.
-
-### JobRef
-
-struct 78. A job that a method started. Follow it with rookery.jobs Jobs.watch.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [JobId](#jobid) | The job's id. |
-| 1 | `kind` | string | What the job does, such as apply or resource.create. |
-| 2 | `subject` | [Uri](#uri), optional | What the job works on, such as host://<hex>. |
 
 ### PersonInvite
 

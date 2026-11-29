@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +23,7 @@ import (
 // apply with against ansible-playbook and the role, in a container from
 // the apply image: for the same bundles, the same exit codes and totals,
 // the same role tasks with the same outcome where the fake names them,
-// and the same record of the apply (make apply-contract).
+// and the same offers at the end (make apply-contract).
 func TestApplyContract(t *testing.T) {
 	ensureApplyImage(t)
 	ensureBridge(t)
@@ -115,19 +114,11 @@ func TestApplyContract(t *testing.T) {
 				t.Errorf("%s: the task %q was %s, the fake says %s", c.name, e.Task, st, e.Status)
 			}
 		}
-		if (real.applied == nil) != (fake.applied == nil) {
-			t.Fatalf("%s: a record of the apply from real Ansible: %v, from the fake: %v", c.name, real.applied != nil, fake.applied != nil)
-		}
-		if real.applied != nil {
-			// The fake offers every type a feature's manifest declares; the
-			// role may offer fewer for its arguments (incus/server without
-			// virtual machines offers no incus/vm), never others.
-			if a, f := summary(real.applied), summary(fake.applied); a != f {
-				t.Errorf("%s: real Ansible recorded %s, the fake %s", c.name, a, f)
-			}
-			if extra := moreOffers(real.applied, fake.applied); len(extra) > 0 {
-				t.Errorf("%s: real Ansible offers %v, which the fake does not", c.name, extra)
-			}
+		// The fake offers every type a feature's manifest declares; the
+		// role may offer fewer for its arguments (incus/server without
+		// virtual machines offers no incus/vm), never others.
+		if extra := moreOffers(real.end.Offers, fake.end.Offers); len(extra) > 0 {
+			t.Errorf("%s: real Ansible offers %v, which the fake does not", c.name, extra)
 		}
 		if c.after != "" && real.exit == 0 {
 			o, _ := run(t, 30*time.Second, nil, "incus", "exec", box, "--", "sh", "-c", c.after)
@@ -195,30 +186,22 @@ func installPackages(t *testing.T, box string, pk []string) {
 }
 
 type runResult struct {
-	exit    int
-	end     provision.Event
-	tasks   []provision.Event
-	applied *provision.Applied
-	log     string
-}
-
-// summary is a record of an apply, without its offers; the units in order.
-func summary(a *provision.Applied) string {
-	units := append([]string(nil), a.Units...)
-	sort.Strings(units)
-	return fmt.Sprintf("revision %d, %s, %s, features %v, units %v", a.Revision, a.SHA256, a.Type, a.Features, units)
+	exit  int
+	end   provision.Event
+	tasks []provision.Event
+	log   string
 }
 
 // moreOffers are the offers of real that fake does not make.
-func moreOffers(real, fake *provision.Applied) []string {
+func moreOffers(real, fake []provision.Offer) []string {
 	has := map[string]bool{}
-	for _, o := range fake.Offers {
+	for _, o := range fake {
 		for _, p := range o.Provisioners {
 			has[o.Feature+"="+p] = true
 		}
 	}
 	var extra []string
-	for _, o := range real.Offers {
+	for _, o := range real {
 		for _, p := range o.Provisioners {
 			if !has[o.Feature+"="+p] {
 				extra = append(extra, o.Feature+"="+p)
@@ -228,9 +211,9 @@ func moreOffers(real, fake *provision.Applied) []string {
 	return extra
 }
 
-func hostJSON(etc, sum string) []byte {
-	b, _ := json.Marshal(map[string]any{"rookery_etc": etc, "rookery_applied_file": etc + "/applied.json", "rookery_bundle_sha256": sum,
-		"rookery_start_services": true})
+// localJSON is what rookeryd writes beside vars.json.
+func localJSON(etc string) []byte {
+	b, _ := json.Marshal(map[string]any{"rookery_etc": etc, "rookery_applied_type": "", "rookery_start_services": true})
 	return b
 }
 
@@ -238,9 +221,8 @@ func hostJSON(etc, sum string) []byte {
 // rookeryd would.
 func realApply(t *testing.T, box string, b *provision.Bundle, check bool) runResult {
 	t.Helper()
-	sum := fmt.Sprintf("%x", b.SHA256[:])
 	dir := "/root/rk4-apply"
-	script := fmt.Sprintf("rm -rf %[1]s && mkdir -p %[1]s && cd %[1]s && tar -xzf - && cat > host.json <<'EOF'\n%[2]s\nEOF\n", dir, hostJSON("/etc/rookery", sum))
+	script := fmt.Sprintf("rm -rf %[1]s && mkdir -p %[1]s && cd %[1]s && tar -xzf - && cat > %[3]s <<'EOF'\n%[2]s\nEOF\n", dir, localJSON("/etc/rookery"), provision.LocalVarsFile)
 	if o, err := run(t, time.Minute, b.Data, "incus", "exec", box, "--", "sh", "-c", script); err != nil {
 		t.Fatalf("unpacking the bundle: %v %s", err, o)
 	}
@@ -266,13 +248,6 @@ func realApply(t *testing.T, box string, b *provision.Bundle, check bool) runRes
 			r.tasks = append(r.tasks, e)
 		}
 	})
-	if a, err := run(t, 30*time.Second, nil, "incus", "exec", box, "--", "sh", "-c", "cat /etc/rookery/applied.json 2>/dev/null; rm -f /etc/rookery/applied.json"); err == nil && strings.TrimSpace(a) != "" && !check && exit == 0 {
-		var ap provision.Applied
-		if err := json.Unmarshal([]byte(a), &ap); err != nil {
-			t.Fatalf("applied.json: %v\n%s", err, a)
-		}
-		r.applied = &ap
-	}
 	return r
 }
 
@@ -295,7 +270,7 @@ func fakeApply(t *testing.T, b *provision.Bundle, check bool) runResult {
 		t.Fatal(err)
 	}
 	etc := filepath.Join(dir, "etc")
-	if err := os.WriteFile(filepath.Join(dir, provision.HostVarsFile), hostJSON(etc, fmt.Sprintf("%x", b.SHA256[:])), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, provision.LocalVarsFile), localJSON(etc), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -311,9 +286,6 @@ func fakeApply(t *testing.T, b *provision.Bundle, check bool) runResult {
 		t.Fatal(err)
 	}
 	r.log = out.String()
-	if a, err := provision.ReadApplied(filepath.Join(etc, "applied.json")); err == nil && a != nil {
-		r.applied = a
-	}
 	return r
 }
 

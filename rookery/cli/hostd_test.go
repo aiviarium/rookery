@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,15 +31,9 @@ func hostEnv(t *testing.T) (*Env, string) {
 	if err := os.MkdirAll(filepath.Join(dir, "home", "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := json.Marshal(map[string]any{"roots": []string{filepath.Join(dir, "home")}})
-	if err := os.WriteFile(l.Settings, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	id := &hostd.Identity{ID: strings.TrimPrefix(authority.HostNode(h.ID), "host."), Name: "anvil", Type: "managed"}
-	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: te.Log, Identity: id, Credential: link.Credential, Dial: te.Dial})
+	id := &hostd.Identity{ID: strings.TrimPrefix(authority.HostNode(h.ID), "host."), Name: "anvil"}
+	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: te.Log, Identity: id, Credential: link.Credential, Dial: te.Dial,
+		Update: `echo "Upgraded 0 packages"`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,9 +52,9 @@ func TestHostCommands(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Type      managed") && !strings.Contains(out, "managed") {
 		t.Fatalf("host status: %d %s %s", code, out, errOut)
 	}
-	code, out, errOut = run(t, e, "run", "anvil", "status")
-	if code != 0 || !strings.Contains(out, "Host        ") || !strings.Contains(out, "Disk        ") {
-		t.Fatalf("run status: %d %q %s", code, out, errOut)
+	code, out, errOut = run(t, e, "host", "update", "anvil")
+	if code != 0 || out != "Upgraded 0 packages\n" {
+		t.Fatalf("host update: %d %q %s", code, out, errOut)
 	}
 	code, out, _ = run(t, e, "exec", "anvil", "--", "sh", "-c", "echo hi; exit 3")
 	if code != 3 || out != "hi\n" {
@@ -127,8 +120,8 @@ func TestHostCommands(t *testing.T) {
 	if code, out, errOut := run(t, &Env{}, "box", "exec", "--", "echo", "from box"); code != 0 || out != "from box\n" {
 		t.Fatalf("box exec: %d %q %s", code, out, errOut)
 	}
-	if code, out, errOut := run(t, &Env{}, "box", "actions"); code != 0 || !strings.Contains(out, "status") {
-		t.Fatalf("box actions: %d %s %s", code, out, errOut)
+	if code, out, errOut := run(t, &Env{}, "box", "status"); code != 0 || !strings.Contains(out, "managed") {
+		t.Fatalf("box status: %d %s %s", code, out, errOut)
 	}
 }
 

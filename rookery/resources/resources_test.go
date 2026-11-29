@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -153,16 +152,8 @@ func (w *world) join(t *testing.T, token, name string) error {
 func (w *world) start(t *testing.T, x api.Host, credential []byte, provs map[string]machine.Provisioner) {
 	dir := t.TempDir()
 	l := hostd.SingleLayout(dir)
-	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
-		t.Error(err)
-		return
-	}
-	if err := os.WriteFile(l.Settings, []byte(`{"roots":[]}`), 0o644); err != nil {
-		t.Error(err)
-		return
-	}
 	nodeID := hosts.NodeID(x.ID)
-	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: x.Name, Type: string(x.Type)}
+	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: x.Name}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: w.e.Log, Identity: id, Credential: credential, Dial: w.e.Dial,
 		Ansible: w.fake, Provisioners: provs})
 	if err != nil {

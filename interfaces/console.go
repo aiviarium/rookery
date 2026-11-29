@@ -26,8 +26,6 @@ func consoleDef(b *Builder) {
 		O("resource", ResourceId, "The resource it runs on, when a provisioner made it."),
 		F("units", List(unit), "Its units with problems first, as far as known."),
 		F("jobs", List(JobRef), "Jobs running on it now."),
-		F("messages", Uint, "Messages it kept that are not done."),
-		F("actions", List(ActionInfo), "Actions the caller may run on it."),
 		F("level", LevelT, "The caller's level on it."))
 	overview := b.Struct(132, "Overview", "What the console's start page shows.",
 		F("hosts", List(summary), "Hosts with problems first, at most 50."),

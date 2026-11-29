@@ -10,9 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/install"
@@ -112,16 +110,6 @@ func runHostd(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
-	defer signal.Stop(hup)
-	go func() {
-		for range hup {
-			if err := d.Reload(); err != nil {
-				log.Error("reload rookeryd.json", "err", err)
-			}
-		}
-	}()
 	log.Info("rookeryd starts", "node", d.Node(), "version", e.Version)
 	return d.Run(ctx)
 }

@@ -1,15 +1,15 @@
 [
   {
     "interface": "rookery.host@1",
-    "version": "1.1.0",
-    "hash": "0135e48c82e56724b412d4d38d98fabe9e151ae5292a73ff9567b8a4eabcdbd976",
+    "version": "1.2.0",
+    "hash": "0181b584d8ff6c7386d07d416e8d8b784be290e7167daa12ddf45f388743c00675",
     "implementers": "host.<id>, published by rookeryd on every managed host",
     "vectors": "vectors/rookery.host@1.json",
     "docs": "docs/rookery.host@1.md",
-    "types": 100,
-    "services": 14,
-    "methods": 53,
-    "sigils": 56
+    "types": 83,
+    "services": 9,
+    "methods": 39,
+    "sigils": 43
   },
   {
     "interface": "rookery.provisioner@1",
@@ -25,15 +25,15 @@
   },
   {
     "interface": "rookery.hosts@1",
-    "version": "1.0.0",
-    "hash": "01f0b6d761448a98d8b84ef26e0b92a34fb048ced86c884694902193fa64f5d9d8",
+    "version": "1.1.0",
+    "hash": "012ddff371088bb01fe9b03fcf5e057c273c69e4b0b1090bf2d3d87446985bb7d5",
     "implementers": "rookery.hosts on node rookery",
     "vectors": "vectors/rookery.hosts@1.json",
     "docs": "docs/rookery.hosts@1.md",
-    "types": 41,
-    "services": 4,
-    "methods": 18,
-    "sigils": 24
+    "types": 25,
+    "services": 2,
+    "methods": 9,
+    "sigils": 11
   },
   {
     "interface": "rookery.profiles@1",
@@ -73,14 +73,14 @@
   },
   {
     "interface": "rookery.mesh@1",
-    "version": "1.1.0",
-    "hash": "0166a6542c395218129665614bd00474c6fff46b9d64a6561825ce372f7bb284af",
+    "version": "1.2.0",
+    "hash": "01ea83a113ce729a41a2ceb10012b50b967157372e10e7ec2cd1fd6b2944745f97",
     "implementers": "rookery.mesh on node rookery",
     "vectors": "vectors/rookery.mesh@1.json",
     "docs": "docs/rookery.mesh@1.md",
-    "types": 27,
+    "types": 24,
     "services": 3,
-    "methods": 10,
+    "methods": 9,
     "sigils": 4
   },
   {
@@ -301,14 +301,14 @@
   },
   {
     "interface": "rookery.console@1",
-    "version": "1.0.0",
-    "hash": "0182de47e2de8b595663554f751367cc78939ce0b4f64ba2eb7c36bb93c8d7c988",
+    "version": "1.1.0",
+    "hash": "017810f44a14d75a10cabc1ca7ab62b0f1bdfee54e39e55caf58da4ef19b9014ac",
     "implementers": "rookery.console on node rookery",
     "vectors": "vectors/rookery.console@1.json",
     "docs": "docs/rookery.console@1.md",
-    "types": 17,
+    "types": 11,
     "services": 1,
     "methods": 2,
-    "sigils": 16
+    "sigils": 7
   }
 ]

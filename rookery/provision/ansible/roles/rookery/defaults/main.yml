@@ -8,10 +8,10 @@ rookery_features: []
 rookery_plugin_dirs: {}
 rookery_feature_args: {}
 rookery_settings: {}
-# rookeryd's host.json: where the record of the apply goes.
+# rookeryd's local.json: where its files are, and the type the host was
+# last applied as.
 rookery_etc: /etc/rookery
-rookery_applied_file: "{{ rookery_etc }}/applied.json"
-rookery_bundle_sha256: ""
+rookery_applied_type: ""
 # Services start; an image build turns it off.
 rookery_start_services: true
 # The role's settings, as the catalogue declares them.

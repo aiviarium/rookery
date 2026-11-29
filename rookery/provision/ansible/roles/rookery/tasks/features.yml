@@ -1,11 +1,9 @@
 ---
 - name: Start without what features add
   ansible.builtin.set_fact:
-    # The provisioners each feature offers once applied on a node, the
-    # units whose state rookeryd reports, and the firewall rules they ask
-    # for; the record of the apply keeps them.
+    # The provisioners each feature offers once applied on a node, which
+    # the apply reports at its end, and the firewall rules they ask for.
     rookery_plugin_offers: []
-    rookery_node_units: []
     rookery_firewall_rules: []
     # The features' own names for these.
     rookery_user: "{{ rookery_agent if rookery_type == 'workstation' else 'root' }}"

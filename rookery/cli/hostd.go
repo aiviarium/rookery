@@ -354,9 +354,9 @@ func size(b uint64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(b)/float64(div), "KMGTPE"[exp])
 }
 
-func runActionList(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "action list")
-	name, err := hostArg(fs, args, "action list")
+func runHostUpdate(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "host update")
+	name, err := hostArg(fs, args, "host update")
 	if err != nil {
 		return err
 	}
@@ -365,65 +365,34 @@ func runActionList(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer h.n.Close()
-	return h.listActions(ctx, e)
-}
-
-func (h *hostConn) listActions(ctx context.Context, e *Env) error {
-	res, err := h.call(ctx, "Actions.list", nil)
+	res, err := h.call(ctx, "Host.update", nil)
 	if err != nil {
 		return err
 	}
-	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "ACTION\tLEVEL\tDESCRIPTION")
-	l, _ := res.([]any)
-	for _, a := range l {
-		f := h.fields("ActionInfo", a)
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", f["name"], h.t.EnumName(f["level"]), sval.String(f, "description"))
-	}
-	return tw.Flush()
+	return h.follow(ctx, e, h.fields("Session", res)["id"])
 }
 
-func runRun(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "run")
-	privileged := fs.Bool("privileged", false, "run an action whose level is manage (Actions.runPrivileged)")
-	if len(args) < 2 {
-		return usagef("rookery run HOST ACTION [NAME=VALUE...]")
-	}
-	name, action := args[0], args[1]
-	if err := fs.Parse(args[2:]); err != nil {
-		return usageError{err}
+func runHostReboot(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "host reboot")
+	force := fs.Bool("force", false, "reboot although sessions run")
+	name, err := hostArg(fs, args, "host reboot")
+	if err != nil {
+		return err
 	}
 	h, err := openHost(ctx, e, name)
 	if err != nil {
 		return err
 	}
 	defer h.n.Close()
-	return h.runAction(ctx, e, action, fs.Args(), *privileged)
-}
-
-func (h *hostConn) runAction(ctx context.Context, e *Env, action string, kv []string, privileged bool) error {
-	argm := map[string]any{}
-	for _, a := range kv {
-		k, v, ok := strings.Cut(a, "=")
-		if !ok {
-			return usagef("an argument is NAME=VALUE, not %q", a)
-		}
-		argm[k] = h.t.MustUnion("Value", "text", v)
-	}
-	in, err := h.t.Struct("RunAction", map[string]any{"name": action, "arguments": argm})
+	in, err := h.t.Struct("PowerRequest", map[string]any{"verb": h.t.Enum("PowerVerb.reboot"), "force": *force})
 	if err != nil {
 		return err
 	}
-	method := "Actions.run"
-	if privileged {
-		method = "Actions.runPrivileged"
-	}
-	res, err := h.call(ctx, method, in)
-	if err != nil {
+	if _, err := h.call(ctx, "Host.power", in); err != nil {
 		return err
 	}
-	s := h.fields("Session", res)
-	return h.follow(ctx, e, s["id"])
+	fmt.Fprintf(e.Stdout, "%s reboots.\n", name)
+	return nil
 }
 
 // follow writes a session's output from its start until its program

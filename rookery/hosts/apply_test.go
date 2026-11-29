@@ -2,8 +2,6 @@ package hosts_test
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,13 +52,7 @@ func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
 	}
 	dir := t.TempDir()
 	l := hostd.SingleLayout(dir)
-	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(l.Settings, []byte(`{"roots":[]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: name, Type: string(typ)}
+	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: name}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: w.e.Log, Identity: id, Credential: link.Credential, Dial: w.e.Dial, Ansible: w.fake})
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +168,7 @@ func TestApplyThroughTheHub(t *testing.T) {
 		t.Fatalf("the apply: %s %+v", j.State, j.Failure)
 	}
 	res := j.Result.(map[string]any)
-	if res["ok"] != true || res["revision"] != int64(1) || res["changed"] != int64(3) {
+	if res["ok"] != true || res["revision"] != int64(1) || res["changed"] != int64(2) {
 		t.Fatalf("the apply's result: %v", res)
 	}
 	logs, _ := w.p.Jobs().Log(w.e.Ctx, j.ID, 0, 0)

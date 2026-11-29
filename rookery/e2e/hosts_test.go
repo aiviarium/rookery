@@ -179,9 +179,6 @@ func enrolHosts(t *testing.T, ready <-chan error, bin, key string) {
 				}
 				time.Sleep(time.Second)
 			}
-			if out := rkMust(t, ctx, "run", h.name, "status"); !strings.Contains(out, "Host        "+h.name) || !strings.Contains(out, "Disk        ") {
-				t.Fatalf("the status action:\n%s", out)
-			}
 			if out := rkMust(t, ctx, "exec", h.name, "--", "id", "-un"); strings.TrimSpace(out) != "agent" {
 				t.Fatalf("exec runs as %q, not the agent", out)
 			}

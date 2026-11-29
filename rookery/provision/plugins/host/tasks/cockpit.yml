@@ -42,7 +42,6 @@
     enabled: true
     state: started
   when: rookery_start_services
-- name: Report Cockpit and let the mesh reach it
+- name: Let the mesh reach Cockpit
   ansible.builtin.set_fact:
-    rookery_node_units: "{{ rookery_node_units + ['cockpit.socket'] }}"
     rookery_firewall_rules: "{{ rookery_firewall_rules + ['allow in on nebula1 to any port 9090 proto tcp'] }}"

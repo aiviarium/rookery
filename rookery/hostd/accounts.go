@@ -25,7 +25,7 @@ type errNoAccount struct{ name, role string }
 
 func (e *errNoAccount) Error() string {
 	if e.role != "" && e.role != e.name {
-		return fmt.Sprintf("this host has no %s account (%s); apply its profile, or set %s in rookeryd.json", e.role, e.name, e.role)
+		return fmt.Sprintf("this host has no %s account (%s); apply a workstation's profile, which makes it", e.role, e.name)
 	}
 	return fmt.Sprintf("this host has no account %s", e.name)
 }
@@ -87,16 +87,17 @@ func self() *Account {
 // resolve maps an account as callers name it (agent, operator, root, or
 // the name of the agent or the operator) to a system account.
 func (d *Daemon) resolve(name string) (*Account, error) {
-	s := d.settings()
+	r := d.record()
+	agent := r.agent()
 	role := name
 	switch name {
-	case "", "agent", s.Agent:
-		name, role = s.Agent, "agent"
-	case "operator", s.Operator:
-		if s.Operator == "" {
+	case "", "agent", agent:
+		name, role = agent, "agent"
+	case "operator", r.Operator:
+		if r.Operator == "" {
 			return nil, &errNoAccount{name: "operator", role: "operator"}
 		}
-		name, role = s.Operator, "operator"
+		name, role = r.Operator, "operator"
 	case "root":
 	default:
 		return nil, fmt.Errorf("%w: an account is agent, operator or root, not %q", errInvalid, name)
@@ -127,10 +128,8 @@ func (d *Daemon) command(a *Account, role string, argv []string, cwd string, env
 		argv = []string{a.Shell, "-l"}
 	}
 	if role == "agent" && !d.layout.Single {
-		if w := d.settings().AgentEnv; w != "" {
-			if _, err := os.Stat(w); err == nil {
-				argv = append([]string{w}, argv...)
-			}
+		if _, err := os.Stat(AgentEnv); err == nil {
+			argv = append([]string{AgentEnv}, argv...)
 		}
 	}
 	c := exec.Command(argv[0], argv[1:]...)

@@ -30,73 +30,39 @@ import (
 )
 
 // An apply unpacks the bundle Rookery streams into the state directory,
-// writes host.json beside its vars.json with where things go on this
-// host, and runs ansible-playbook -c local on it. Only one runs at a
-// time. What the role records (applied.json, in the identity's folder)
-// is the host's type, features and offers from then on; the last apply,
-// failed or not, is in the state directory.
-
-// lastApply is the state directory's record of the last apply.
-type lastApply struct {
-	Revision uint64    `json:"revision"`
-	SHA256   string    `json:"sha256"`
-	At       time.Time `json:"at"`
-	OK       bool      `json:"ok"`
-}
+// writes local.json beside its vars.json with what this host adds, and
+// runs ansible-playbook -c local on it. Only one runs at a time.
+// rookeryd's record (record.go) keeps the last apply, failed or not; an
+// apply that succeeds also sets the host's type, features, accounts and
+// offers from the bundle's variables and the run's last event.
 
 // applyState is what rookeryd knows of applies.
 type applyState struct {
 	run     sync.Mutex // held while an apply runs
 	mu      sync.Mutex
-	applied *provision.Applied
-	last    *lastApply
+	rec     Record
 	offered []string // the provisioner facets published
 }
 
-func (d *Daemon) appliedFile() string {
-	return filepath.Join(filepath.Dir(d.layout.Identity), "applied.json")
-}
-
-func (d *Daemon) lastApplyFile() string { return filepath.Join(d.layout.State, "apply", "last.json") }
-
-// loadApplied reads what earlier applies left.
-func (d *Daemon) loadApplied() {
-	a, err := provision.ReadApplied(d.appliedFile())
-	if err != nil {
-		d.log.Warn("the record of the last apply cannot be read", "err", err)
-	}
-	var last *lastApply
-	if b, err := os.ReadFile(d.lastApplyFile()); err == nil {
-		var l lastApply
-		if json.Unmarshal(b, &l) == nil {
-			last = &l
-		}
-	}
+// record is rookeryd's record as it is now.
+func (d *Daemon) record() Record {
 	d.apl.mu.Lock()
-	d.apl.applied, d.apl.last = a, last
-	d.apl.mu.Unlock()
+	defer d.apl.mu.Unlock()
+	return d.apl.rec
 }
 
-// hostType is the type and features the host was applied as, or those it
-// enrolled with before its first apply.
+// hostType is the type and features the host was applied as; managed
+// before its first apply.
 func (d *Daemon) hostType() (string, []string) {
-	d.apl.mu.Lock()
-	a := d.apl.applied
-	d.apl.mu.Unlock()
-	if a != nil && a.Type != "" {
-		return a.Type, append([]string{}, a.Features...)
+	r := d.record()
+	if r.Type != "" {
+		return r.Type, append([]string{}, r.Features...)
 	}
-	typ := d.id.Type
-	if typ == "" {
-		typ = provision.TypeManaged
-	}
-	return typ, append([]string{}, d.id.Features...)
+	return provision.TypeManaged, []string{}
 }
 
 func (d *Daemon) lastApplied() value.Struct {
-	d.apl.mu.Lock()
-	l := d.apl.last
-	d.apl.mu.Unlock()
+	l := d.record().Last
 	if l == nil {
 		return nil
 	}
@@ -164,14 +130,17 @@ func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller)
 		}
 		return nil, &session.Error{Code: status.DataLoss, Message: err.Error()}
 	}
-	etc := filepath.Dir(d.layout.Identity)
-	host := map[string]any{"rookery_etc": etc, "rookery_applied_file": d.appliedFile(), "rookery_bundle_sha256": hex.EncodeToString(sum),
+	vars, err := bundleVars(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errInvalid, err)
+	}
+	local := map[string]any{"rookery_etc": filepath.Dir(d.layout.Identity), "rookery_applied_type": d.record().Type,
 		"rookery_start_services": d.systemd(), "rookery_single": d.layout.Single}
 	if d.layout.Single {
-		host["rookery_home"] = d.layout.Home
+		local["rookery_home"] = d.layout.Home
 	}
-	hb, _ := json.MarshalIndent(host, "", "  ")
-	if err := os.WriteFile(filepath.Join(dir, provision.HostVarsFile), hb, 0o600); err != nil {
+	lb, _ := json.MarshalIndent(local, "", "  ")
+	if err := os.WriteFile(filepath.Join(dir, provision.LocalVarsFile), lb, 0o600); err != nil {
 		return nil, err
 	}
 	a := d.ansible()
@@ -195,7 +164,7 @@ func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller)
 	})
 	out.Flush()
 	if runErr != nil && ctx.Err() != nil {
-		d.recordApply(rev, sum, false, check)
+		d.recordApply(rev, sum, false, check, vars, nil)
 		return nil, ctx.Err()
 	}
 	res := map[string]any{"ok": runErr == nil && exit == 0 && (end.OK || !end.End), "revision": rev,
@@ -208,9 +177,8 @@ func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller)
 		res["failure"] = d.t.MustStruct("Failure", map[string]any{"status": uint64(2), "message": msg})
 	}
 	ok = res["ok"].(bool)
-	d.recordApply(rev, sum, ok, check)
+	d.recordApply(rev, sum, ok, check, vars, end.Offers)
 	if ok && !check {
-		d.loadApplied()
 		d.publishOffers(ctx)
 	}
 	d.log.Info("an apply ended", "revision", rev, "ok", ok, "exit", exit)
@@ -266,17 +234,50 @@ func (d *Daemon) ensureAnsible(ctx context.Context, a provision.Ansible, ev *app
 	return nil
 }
 
-func (d *Daemon) recordApply(rev uint64, sum []byte, ok, check bool) {
+// bundleVars reads the variables of an unpacked bundle.
+func bundleVars(dir string) (map[string]any, error) {
+	b, err := os.ReadFile(filepath.Join(dir, provision.VarsFile))
+	if err != nil {
+		return nil, fmt.Errorf("the bundle has no %s", provision.VarsFile)
+	}
+	var v map[string]any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, fmt.Errorf("the bundle's %s: %v", provision.VarsFile, err)
+	}
+	return v, nil
+}
+
+// recordApply keeps an apply in the record. One that succeeded also sets
+// what the host is now: its type, features and offers, and on a
+// workstation the agent's and the operator's accounts the role made.
+func (d *Daemon) recordApply(rev uint64, sum []byte, ok, check bool, vars map[string]any, offers []provision.Offer) {
 	if check {
 		return
 	}
-	l := &lastApply{Revision: rev, SHA256: hex.EncodeToString(sum), At: time.Now().UTC().Truncate(time.Millisecond), OK: ok}
 	d.apl.mu.Lock()
-	d.apl.last = l
+	r := d.apl.rec
+	r.Last = &LastApply{Revision: rev, SHA256: hex.EncodeToString(sum), At: time.Now().UTC().Truncate(time.Millisecond), OK: ok}
+	if ok {
+		r.Type, _ = vars["rookery_type"].(string)
+		r.Features = []string{}
+		if l, _ := vars["rookery_features"].([]any); l != nil {
+			for _, f := range l {
+				if s, ok := f.(string); ok {
+					r.Features = append(r.Features, s)
+				}
+			}
+		}
+		r.Offers = offers
+		if r.Type == provision.TypeWorkstation {
+			if a, _ := vars["rookery_agent"].(string); a != "" {
+				r.Agent = a
+			}
+			r.Operator, _ = vars["rookery_operator"].(string)
+		}
+	}
+	d.apl.rec = r
 	d.apl.mu.Unlock()
-	b, _ := json.MarshalIndent(l, "", "  ")
-	_ = os.MkdirAll(filepath.Dir(d.lastApplyFile()), 0o700)
-	if err := writeAtomic(d.lastApplyFile(), b, 0o600); err != nil {
+	if err := WriteRecord(d.layout, r); err != nil {
 		d.log.Warn("the record of the apply cannot be written", "err", err)
 	}
 }
@@ -384,14 +385,12 @@ func ProvisionerFacet(node, typ string) string {
 // offerFacets are the provisioner facets the applied features offer, by
 // name, each with the type it implements.
 func (d *Daemon) offerFacets() map[string]string {
-	d.apl.mu.Lock()
-	a := d.apl.applied
-	d.apl.mu.Unlock()
+	r := d.record()
 	out := map[string]string{}
-	if a == nil || a.Type != provision.TypeNode {
+	if r.Type != provision.TypeNode {
 		return out
 	}
-	for _, o := range a.Offers {
+	for _, o := range r.Offers {
 		plugin, _, _ := strings.Cut(o.Feature, "/")
 		for _, p := range o.Provisioners {
 			typ := p

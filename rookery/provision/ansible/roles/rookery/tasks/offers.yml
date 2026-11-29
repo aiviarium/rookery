@@ -1,0 +1,10 @@
+---
+# What the features offer, for rookeryd: the events callback puts it in
+# the apply's last event, and rookeryd keeps it with its record of the
+# apply, so a node publishes the provisioners its features found working.
+- name: Report what the features offer
+  ansible.builtin.set_stats:
+    data:
+      rookery_offers: "{{ rookery_plugin_offers }}"
+    per_host: false
+    aggregate: false

@@ -3,12 +3,11 @@
 // changing the machine. It keeps the contract rookeryd relies on, which
 // contract_test.go checks against real Ansible: the same events for the
 // role's start and end, a task per feature, the same totals and exit
-// codes, and the same record of a successful apply (provision.Applied),
-// written where host.json says, unless the run only checks.
+// codes, and the same offers in the last event.
 //
 // A feature whose arguments hold fail: true fails its task, as a feature
-// whose tasks fail does. The record of the apply holds the units each
-// feature's manifest names (units), as the role's tasks report them.
+// whose tasks fail does. A node's features offer every provisioner type
+// their manifest declares.
 package fakeansible
 
 import (
@@ -18,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing/fstest"
@@ -51,7 +51,7 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 	a.runs = append(a.runs, inv)
 	a.mu.Unlock()
 	vars := map[string]any{}
-	for _, f := range []string{provision.VarsFile, provision.HostVarsFile} {
+	for _, f := range []string{provision.VarsFile, provision.LocalVarsFile} {
 		b, err := os.ReadFile(filepath.Join(inv.Dir, f))
 		if err != nil {
 			fmt.Fprintf(out, "ERROR! the file %s could not be read: %v\n", f, err)
@@ -97,10 +97,11 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 		return true
 	}
 	typ, _ := vars["rookery_type"].(string)
-	if !task("Check the host before any changes", okUnless(typ != "node" && typ != "workstation")) {
+	was, _ := vars["rookery_applied_type"].(string)
+	ok := (typ == "node" || typ == "workstation") && (typ != "node" || was != "workstation")
+	if !task("Check the host before any changes", okUnless(!ok)) {
 		return -1, ctx.Err()
 	}
-	ok := typ == "node" || typ == "workstation"
 	write := "changed"
 	if inv.Check {
 		write = "ok"
@@ -126,17 +127,12 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 			}
 		}
 	}
+	var offers []provision.Offer
 	if ok {
-		task("Record what this apply came from", write)
-		if !inv.Check {
-			if err := record(vars); err != nil {
-				fmt.Fprintf(out, "fatal: [localhost]: FAILED! => %v\n", err)
-				failed++
-				ok = false
-			}
-		}
+		task("Report what the features offer", "ok")
+		offers = offered(vars)
 	}
-	events(provision.Event{End: true, OK: ok, Changed: changed, Failed: failed, Skipped: skipped})
+	events(provision.Event{End: true, OK: ok, Changed: changed, Failed: failed, Skipped: skipped, Offers: offers})
 	fmt.Fprintf(out, "\nPLAY RECAP ***\nlocalhost : changed=%d failed=%d skipped=%d\n", changed, failed, skipped)
 	if !ok {
 		return 2, nil
@@ -162,51 +158,30 @@ func list(v any) []string {
 	return out
 }
 
-// record writes provision.Applied as the role does. A node's features
-// offer every provisioner type their manifest declares; every feature
-// reports the units its manifest names.
-func record(vars map[string]any) error {
-	path, _ := vars["rookery_applied_file"].(string)
-	if path == "" {
-		return fmt.Errorf("host.json names no rookery_applied_file")
-	}
-	rev, _ := vars["rookery_revision"].(float64)
+// offered is what the role reports at its end: on a node, every
+// provisioner type each feature's manifest declares.
+func offered(vars map[string]any) []provision.Offer {
 	typ, _ := vars["rookery_type"].(string)
-	sum, _ := vars["rookery_bundle_sha256"].(string)
-	a := provision.Applied{Revision: uint64(rev), SHA256: sum, Type: typ, Features: list(vars["rookery_features"]),
-		Offers: []provision.Offer{}, Units: []string{}}
+	if typ != "node" {
+		return nil
+	}
 	dirs, _ := vars["rookery_plugin_dirs"].(map[string]any)
-	seen := map[string]bool{}
-	for _, f := range a.Features {
+	var out []provision.Offer
+	for _, f := range list(vars["rookery_features"]) {
 		id, name, _ := strings.Cut(f, "/")
 		dir, _ := dirs[id].(string)
-		m := readFeature(vars, dir, name)
-		if typ == "node" && len(m.Offers) > 0 {
-			a.Offers = append(a.Offers, provision.Offer{Feature: f, Provisioners: m.Offers})
-		}
-		for _, u := range m.Units {
-			if !seen[u] {
-				seen[u] = true
-				a.Units = append(a.Units, u)
-			}
+		if m := readFeature(vars, dir, name); len(m.Offers) > 0 {
+			out = append(out, provision.Offer{Feature: f, Provisioners: slices.Clone(m.Offers)})
 		}
 	}
-	b, err := json.MarshalIndent(a, "", "    ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o644)
+	return out
 }
 
 // featureManifest is what a feature's manifest, the plugin's plugin.json
-// in the bundle, says it offers and reports.
+// in the bundle, says it offers.
 type featureManifest struct {
 	ID     string
 	Offers []string
-	Units  []string
 }
 
 func readFeature(vars map[string]any, dir, feature string) featureManifest {

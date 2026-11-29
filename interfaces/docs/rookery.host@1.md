@@ -2,11 +2,11 @@
 
 # rookery.host@1
 
-The host controller: status, actions, sessions as byte streams, files, units, logs, processes, secrets and registry logins, applying a bundle, the host's mesh configuration, its services, port forwards and endpoint dialing. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
+The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards and endpoint dialing. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `0135e48c82e56724b412d4d38d98fabe9e151ae5292a73ff9567b8a4eabcdbd976`
+- Hash: `0181b584d8ff6c7386d07d416e8d8b784be290e7167daa12ddf45f388743c00675`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -20,18 +20,7 @@ The host itself.
 | 0 | `status` | unit | [HostStatus](#hoststatus) | use |  | Who the host is, what runs on it and what was applied, without measuring anything. (idempotent) |
 | 1 | `stats` | unit | [Stats](#stats) | use |  | Load, CPU, memory, filesystems, network, GPUs and unit states, read now. (idempotent) |
 | 2 | `power` | [PowerRequest](#powerrequest) | unit | manage | failed_precondition | Reboots the host, powers it off or suspends it. Refused while sessions run, unless forced. |
-| 3 | `screenshot` | unit | bytes stream | use | failed_precondition | The shared desktop as a PNG, on a workstation. (idempotent) |
-
-## Service 1: Actions
-
-The host's own actions, such as status, update or secrets, which run as sessions.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 10 | `list` | unit | list<[ActionInfo](#actioninfo)> | use |  | The actions of the host, each with the level it needs and whether it can run now. (idempotent) |
-| 11 | `run` | [RunAction](#runaction) | [Session](#session) | use | invalid_argument, not_found, permission_denied, failed_precondition | Runs an action whose level is use, as a session the caller owns. |
-| 12 | `runPrivileged` | [RunAction](#runaction) | [Session](#session) | manage | invalid_argument, not_found, failed_precondition | Runs any action, including those whose level is manage. |
-| 13 | `choices` | [ChoicesRequest](#choicesrequest) | list<[Value](#value)> | use | not_found | The values to offer for an argument of an action. (idempotent) |
+| 4 | `update` | unit | [Session](#session) | manage | resource_exhausted, failed_precondition | Upgrades the system's packages with apt, as root, in a session the caller owns. It goes on if the caller leaves. |
 
 ## Service 2: Sessions
 
@@ -69,7 +58,7 @@ Files inside the host's roots, as the agent account.
 
 ## Service 4: Units
 
-The host's systemd units that rookeryd is configured to show.
+The host's systemd units.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
@@ -95,26 +84,6 @@ The host's processes.
 | 60 | `list` | unit | list<[Process](#process)> | use |  | The processes, from /proc. (idempotent) |
 | 61 | `signal` | [ProcessSignal](#processsignal) | unit | manage | not_found | Sends a signal to a process. |
 
-## Service 7: Secrets
-
-Secrets Rookery sends to the host for its features.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 65 | `put` | [SecretPut](#secretput) | unit | manage | invalid_argument | Stores secrets, replacing those of the same names. |
-| 66 | `list` | unit | list<[SecretState](#secretstate)> | manage |  | The secrets the host holds, without their values. (idempotent) |
-| 67 | `remove` | list<string> | unit | manage |  | Removes secrets by name. A name not there is no error. (idempotent) |
-
-## Service 8: Registries
-
-Registry logins Rookery sends to the host.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 70 | `put` | [RegistryPut](#registryput) | unit | manage | invalid_argument | Stores registry logins and writes them for the host's tools. |
-| 71 | `list` | unit | list<[RegistryState](#registrystate)> | manage |  | The registry logins the host holds, without passwords. (idempotent) |
-| 72 | `remove` | list<string> | unit | manage |  | Removes registry logins by name. (idempotent) |
-
 ## Service 9: Apply
 
 Applying the host's profile with Ansible, locally.
@@ -134,14 +103,6 @@ The host's Nebula: its certificate, its CAs, its blocklist and its firewall.
 | 82 | `confirm` | uint | unit | manage | not_found | Confirms a pending configuration, from a new session, so it stays. (idempotent) |
 | 83 | `renew` | unit | [Renewed](#renewed) | manage | unavailable | Makes a new key pair now and gets a certificate for it from rookery.mesh. |
 
-## Service 11: Services
-
-The services plugins run on the host.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 85 | `list` | unit | list<[HostService](#hostservice)> | use |  | The services on the host and whether each is up. Call them at their own facets. (idempotent) |
-
 ## Service 12: Network
 
 Port forwards and endpoint dialing, as byte streams.
@@ -151,16 +112,6 @@ Port forwards and endpoint dialing, as byte streams.
 | 90 | `listeners` | unit | list<[Listener](#listener)> | use |  | The sockets listening on the host, to forward ports to. (idempotent) |
 | 91 | `connect` | [PortConnect](#portconnect) | bytes stream | use | invalid_argument, unavailable | A TCP connection to a port on the host's loopback. The port is dialed before the first byte. |
 | 92 | `dial` | [EndpointDial](#endpointdial) | bytes stream | manage | invalid_argument, permission_denied, unavailable | A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources. |
-
-## Service 13: Channel
-
-The host's message channel: what box and plugins on the host tell the world.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 100 | `read` | [ChannelQuery](#channelquery) | list<[ChannelMessage](#channelmessage)> | use |  | Kept messages after a position. (idempotent) |
-| 101 | `listen` | [ChannelQuery](#channelquery) | stream<[ChannelMessage](#channelmessage)> | use |  | Kept messages after a position, then each one as it is published. |
-| 102 | `publish` | [ChannelPublish](#channelpublish) | [ChannelMessage](#channelmessage) | use | invalid_argument | Publishes a message on the host's channel. |
 
 ## Types
 
@@ -332,57 +283,6 @@ enum 92. A transport protocol.
 | 71 | `tcp` | TCP. |
 | 72 | `udp` | UDP. |
 
-### Argument
-
-struct 93. One value an action or a provisioner takes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of the arguments. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it means. |
-| 3 | `kind` | [ArgumentKind](#argumentkind) | What kind of value it takes. |
-| 4 | `required` | bool | Whether it must be given. |
-| 5 | `default` | [Value](#value), optional | Its value when it is not given. |
-| 6 | `choices` | list<[Value](#value)>, optional | The values it takes, when there is a fixed set. |
-
-### ArgumentKind
-
-enum 94. What kind of value an argument takes.
-
-| Sigil | Value | |
-|---|---|---|
-| 73 | `text` | One line of text. |
-| 74 | `longText` | Several lines of text. |
-| 75 | `secret` | Text that is never shown or logged. |
-| 76 | `number` | A number. |
-| 77 | `boolean` | Yes or no. |
-| 78 | `choice` | One of choices. |
-| 79 | `size` | A size with its unit, such as 8GiB. |
-| 80 | `path` | A path on the machine it runs on. |
-| 81 | `list` | A list of text values. |
-
-### ActionInfo
-
-struct 95. Something that can be done to a host, a provisioner or a resource.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, to run it by. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it does. |
-| 3 | `arguments` | list<[Argument](#argument)> | What it takes. |
-| 4 | `level` | [Level](#level) | The level it needs. |
-| 5 | `changes` | bool | Whether it changes something. One that does runs as a job. |
-| 6 | `confirm` | string, optional | A question to ask a person before running it. |
-| 7 | `unavailable` | [Precondition](#precondition), optional | Why it cannot run now. Absent when it can. |
-
-### PluginId
-
-alias 98. A plugin's id, such as incus: lowercase letters, digits and -.
-
-Encoded as string.
-
 ### TermSize
 
 struct 128. A terminal's size.
@@ -422,7 +322,6 @@ struct 131. A folder the file methods may reach.
 |---|---|---|---|
 | 0 | `path` | string | Its absolute path. |
 | 1 | `writable` | bool | Whether files in it can be written. |
-| 2 | `checkouts` | bool | Whether git checkouts go here. |
 
 ### HostStatus
 
@@ -532,26 +431,6 @@ struct 140. A power change.
 | 0 | `verb` | [PowerVerb](#powerverb) | What to do. |
 | 1 | `force` | bool | Do it although sessions run. |
 
-### RunAction
-
-struct 141. An action to run, with its arguments.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | The action's name, as Actions.list gives it. |
-| 1 | `arguments` | [ValueMap](#valuemap) | Its arguments. |
-| 2 | `terminal` | [TermSize](#termsize), optional | A terminal of this size, for an action that needs one. |
-
-### ChoicesRequest
-
-struct 142. An argument whose values to offer.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `action` | string | The action. |
-| 1 | `argument` | string | The argument. |
-| 2 | `arguments` | [ValueMap](#valuemap) | The values given so far, which the choices may depend on. |
-
 ### SessionId
 
 alias 143. A session's id on its host.
@@ -590,7 +469,7 @@ struct 146. A terminal or a process on the host.
 | 5 | `account` | string | The account it runs as. |
 | 6 | `owner` | [Principal](#principal) | Who opened it. |
 | 7 | `participants` | list<[Principal](#principal)> | Who may use it: its owner and those who adopted it. |
-| 8 | `action` | string, optional | The action it runs, for an action's session. |
+| 8 | `action` | string, optional | The method that started it, such as Host.update. |
 | 9 | `state` | [SessionState](#sessionstate) | Whether it runs. |
 | 10 | `exitCode` | int, optional | How its program ended, once it has. |
 | 11 | `startedAt` | timestamp | When it started. |
@@ -960,79 +839,6 @@ struct 179. A signal for a process.
 | 0 | `pid` | uint | The process. |
 | 1 | `signal` | [Signal](#signal) | The signal. |
 
-### HostSecret
-
-struct 180. A secret for the host's features, such as a token a plugin's feature writes to a file.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as the features know it. |
-| 1 | `value` | bytes | Its value. |
-
-### SecretPut
-
-struct 181. Secrets to store on the host.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `secrets` | list<[HostSecret](#hostsecret)> | The secrets. |
-| 1 | `replace` | bool | Remove every secret not in the list. |
-
-### SecretState
-
-struct 182. A secret the host holds, without its value.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name. |
-| 1 | `sha256` | bytes | The SHA-256 of its value, to compare with. |
-| 2 | `updatedAt` | timestamp | When it was stored. |
-
-### RegistryKind
-
-enum 183. What a registry serves. Readers ignore logins of kinds they don't know.
-
-| Sigil | Value | |
-|---|---|---|
-| 155 | `docker` | Container images. |
-| 156 | `npm` | npm packages. |
-| 157 | `pypi` | Python packages. |
-| 158 | `maven` | Maven artifacts. |
-
-### RegistryLogin
-
-struct 184. A login for a registry, which the host writes where its tools look for it.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | The registry's name. |
-| 1 | `kind` | [RegistryKind](#registrykind) | What it serves. |
-| 2 | `url` | string | Its address. |
-| 3 | `username` | string, optional | The user name. |
-| 4 | `password` | bytes, optional | The password or token. |
-| 5 | `mirror` | bool | Use it as the mirror of its kind's public registry. |
-
-### RegistryPut
-
-struct 185. Registry logins to store on the host.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `logins` | list<[RegistryLogin](#registrylogin)> | The logins. |
-| 1 | `replace` | bool | Remove every login not in the list. |
-
-### RegistryState
-
-struct 186. A registry login the host holds, without its password.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | The registry's name. |
-| 1 | `kind` | [RegistryKind](#registrykind) | What it serves. |
-| 2 | `url` | string | Its address. |
-| 3 | `username` | string, optional | The user name. |
-| 4 | `updatedAt` | timestamp | When it was stored. |
-
 ### ApplyRequest
 
 struct 187. A provisioning bundle to apply.
@@ -1157,19 +963,6 @@ struct 197. A certificate the host just got.
 | 0 | `fingerprint` | bytes | Its fingerprint. |
 | 1 | `expiresAt` | timestamp | When it expires. |
 
-### HostService
-
-struct 198. A service a plugin runs on the host, published as a facet of its own.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `plugin` | [PluginId](#pluginid) | The plugin. |
-| 1 | `name` | string | The service's name within the plugin. |
-| 2 | `facet` | string | Its facet, host.<id>.svc.<plugin>-<name>. |
-| 3 | `description` | string, optional | What it does. |
-| 4 | `up` | bool | Whether the program that answers it is connected. |
-| 5 | `since` | timestamp, optional | Since when it is up or down. |
-
 ### Listener
 
 struct 199. A socket listening on the host.
@@ -1199,39 +992,6 @@ struct 201. A TCP connection to an address on one of the host's networks.
 | 0 | `address` | string | An IP address or a DNS name on a network of the host's own interfaces. |
 | 1 | `port` | uint | A port, from 1 to 65535. |
 | 2 | `data` | bytes stream | What the caller sends, until it ends the call. |
-
-### ChannelMessage
-
-struct 202. A message on the host's channel, from box or a plugin on the host.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | uint | Its position on the channel. |
-| 1 | `topic` | string | Its topic, such as plugin/what. |
-| 2 | `at` | timestamp | When it was published. |
-| 3 | `from` | string | The account or the service that published it. |
-| 4 | `payload` | [Value](#value) | What it says. |
-| 5 | `keep` | bool | Whether the host keeps it until it is read. |
-
-### ChannelQuery
-
-struct 203. Which messages.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `topic` | string, optional | Only topics that start with this. |
-| 1 | `after` | uint, optional | Messages after this id. Absent: only each topic's last kept message. |
-| 2 | `limit` | uint, optional | At most this many, for read. |
-
-### ChannelPublish
-
-struct 204. A message to publish.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `topic` | string | Its topic. |
-| 1 | `payload` | [Value](#value) | What it says. |
-| 2 | `keep` | bool | Keep it until it is read. |
 
 ### HostType
 

@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-// HostVarsFile is the file rookeryd writes beside vars.json: where things
-// go on this host, which the bundle does not know.
-const HostVarsFile = "host.json"
+// LocalVarsFile is the file rookeryd writes beside vars.json: what this
+// host adds that the bundle does not know, such as where things go.
+const LocalVarsFile = "local.json"
 
 // Invocation is one run of the playbook in an unpacked bundle.
 type Invocation struct {
@@ -29,7 +29,7 @@ type Invocation struct {
 }
 
 // Event is one line of the rookery_events callback: a task that ended,
-// or with End the run's totals.
+// or with End the run's totals and what the features offer.
 type Event struct {
 	Play   string `json:"play,omitempty"`
 	Task   string `json:"task,omitempty"`
@@ -42,6 +42,16 @@ type Event struct {
 	Changed uint64 `json:"changed,omitempty"`
 	Failed  uint64 `json:"failed,omitempty"`
 	Skipped uint64 `json:"skipped,omitempty"`
+	// Offers are the provisioner types the features found working, on a
+	// node, as the role reports them at its end.
+	Offers []Offer `json:"offers,omitempty"`
+}
+
+// Offer is what a node's feature offers once applied: provisioner types
+// of its plugin.
+type Offer struct {
+	Feature      string   `json:"feature"`
+	Provisioners []string `json:"provisioners"`
 }
 
 // ParseEvent reads one line of the callback.
@@ -77,7 +87,7 @@ type Playbook struct {
 // Args are the arguments of an apply: local, on localhost only, with the
 // bundle's variables and the host's.
 func Args(inv Invocation) []string {
-	args := []string{"-c", "local", "-i", "localhost,", "-e", "@" + VarsFile, "-e", "@" + HostVarsFile}
+	args := []string{"-c", "local", "-i", "localhost,", "-e", "@" + VarsFile, "-e", "@" + LocalVarsFile}
 	if inv.Check {
 		args = append(args, "--check", "--diff")
 	}
@@ -158,41 +168,4 @@ func ReadEvents(r io.Reader, events func(Event)) {
 			events(e)
 		}
 	}
-}
-
-// Applied is what an apply that succeeded records on the host
-// (rookery_applied_file), as the role's applied.yml writes it.
-type Applied struct {
-	Revision uint64   `json:"revision"`
-	SHA256   string   `json:"sha256"`
-	Type     string   `json:"type"`
-	Features []string `json:"features"`
-	Offers   []Offer  `json:"offers"`
-	Units    []string `json:"units"`
-}
-
-// Offer is what a node's feature offers once applied: provisioner types
-// of its plugin, with the settings they are reached with.
-type Offer struct {
-	Feature      string         `json:"feature"`
-	Provisioners []string       `json:"provisioners"`
-	Settings     map[string]any `json:"settings,omitempty"`
-	Aliases      map[string]any `json:"aliases,omitempty"`
-	Fingerprint  string         `json:"fingerprint,omitempty"`
-}
-
-// ReadApplied reads the record; nil without one.
-func ReadApplied(path string) (*Applied, error) {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var a Applied
-	if err := json.Unmarshal(b, &a); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return &a, nil
 }

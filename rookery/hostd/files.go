@@ -37,28 +37,13 @@ type root struct {
 	writable bool
 }
 
-// roots are the file roots of rookeryd.json, the agent's home by default.
+// roots are the folders the file methods reach: the agent's home.
 func (d *Daemon) roots() []root {
-	s := d.settings()
-	paths := s.Roots
-	if len(paths) == 0 {
-		if a, err := d.resolve("agent"); err == nil {
-			paths = []string{a.Home}
-		}
+	a, err := d.resolve("agent")
+	if err != nil || !filepath.IsAbs(a.Home) {
+		return nil
 	}
-	ro := map[string]bool{}
-	for _, p := range s.ReadOnly {
-		ro[filepath.Clean(p)] = true
-	}
-	var out []root
-	for _, p := range paths {
-		if !filepath.IsAbs(p) {
-			continue
-		}
-		p = filepath.Clean(p)
-		out = append(out, root{path: p, writable: !ro[p]})
-	}
-	return out
+	return []root{{path: filepath.Clean(a.Home), writable: true}}
 }
 
 func within(p, dir string) bool {

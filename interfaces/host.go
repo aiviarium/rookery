@@ -29,8 +29,7 @@ func hostDef(b *Builder) {
 		F("ok", Bool, "Whether it succeeded."))
 	fileRoot := b.Struct(131, "FileRoot", "A folder the file methods may reach.",
 		F("path", String, "Its absolute path."),
-		F("writable", Bool, "Whether files in it can be written."),
-		F("checkouts", Bool, "Whether git checkouts go here."))
+		F("writable", Bool, "Whether files in it can be written."))
 	b.Struct(132, "HostStatus", "Who the host is and what it runs, read cheaply.",
 		F("id", HostId, "The host's id."),
 		F("hostname", String, "Its hostname."),
@@ -89,17 +88,7 @@ func hostDef(b *Builder) {
 		Method(0, "status", Unit, Named(132), "Who the host is, what runs on it and what was applied, without measuring anything.", idem).
 		Method(1, "stats", Unit, stats, "Load, CPU, memory, filesystems, network, GPUs and unit states, read now.", idem).
 		Method(2, "power", power, Unit, "Reboots the host, powers it off or suspends it. Refused while sessions run, unless forced.", manage, errs(precondition)).
-		Method(3, "screenshot", Unit, ByteStream(), "The shared desktop as a PNG, on a workstation.", idem, errs(precondition))
-
-	// Actions
-	runAction := b.Struct(141, "RunAction", "An action to run, with its arguments.",
-		F("name", String, "The action's name, as Actions.list gives it."),
-		F("arguments", ValueMap, "Its arguments."),
-		O("terminal", termSize, "A terminal of this size, for an action that needs one."))
-	choicesReq := b.Struct(142, "ChoicesRequest", "An argument whose values to offer.",
-		F("action", String, "The action."),
-		F("argument", String, "The argument."),
-		F("arguments", ValueMap, "The values given so far, which the choices may depend on."))
+		Method(4, "update", Unit, Named(146), "Upgrades the system's packages with apt, as root, in a session the caller owns. It goes on if the caller leaves.", manage, errs(precondition, exhausted))
 
 	// Sessions
 	sessionId := b.Alias(143, "SessionId", "A session's id on its host.", UUID)
@@ -118,7 +107,7 @@ func hostDef(b *Builder) {
 		F("account", String, "The account it runs as."),
 		F("owner", Principal, "Who opened it."),
 		F("participants", List(Principal), "Who may use it: its owner and those who adopted it."),
-		O("action", String, "The action it runs, for an action's session."),
+		O("action", String, "The method that started it, such as Host.update."),
 		F("state", sessionState, "Whether it runs."),
 		O("exitCode", Int, "How its program ended, once it has."),
 		F("startedAt", Time, "When it started."),
@@ -204,12 +193,6 @@ func hostDef(b *Builder) {
 		F("truncated", Bool, "Whether output was cut."),
 		F("timedOut", Bool, "Whether its timeout ended it."))
 
-	b.Service(1, "Actions", "The host's own actions, such as status, update or secrets, which run as sessions.").
-		Method(10, "list", Unit, List(ActionInfo), "The actions of the host, each with the level it needs and whether it can run now.", idem).
-		Method(11, "run", runAction, session, "Runs an action whose level is use, as a session the caller owns.", errs(notFound, invalid, precondition, denied)).
-		Method(12, "runPrivileged", runAction, session, "Runs any action, including those whose level is manage.", manage, errs(notFound, invalid, precondition)).
-		Method(13, "choices", choicesReq, List(ValueT), "The values to offer for an argument of an action.", idem, errs(notFound))
-
 	b.Service(2, "Sessions", "Terminals and processes. The per-session methods work on sessions the caller opened or adopted.").
 		Method(20, "list", Unit, List(session), "The sessions the caller opened or adopted, running and ended.", idem).
 		Method(21, "listAll", Unit, List(session), "Every session on the host.", manage, idem).
@@ -292,7 +275,7 @@ func hostDef(b *Builder) {
 	unitAction := b.Struct(174, "UnitAction", "An action on a unit.",
 		F("unit", String, "The unit."),
 		F("verb", unitVerb, "What to do."))
-	b.Service(4, "Units", "The host's systemd units that rookeryd is configured to show.").
+	b.Service(4, "Units", "The host's systemd units.").
 		Method(50, "list", Unit, List(sysUnit), "The units and their state.", idem).
 		Method(51, "get", String, unitDetail, "One unit with its properties.", idem, errs(notFound)).
 		Method(52, "act", unitAction, Unit, "Starts, stops, restarts, reloads, enables or disables a unit.", manage, errs(notFound, precondition))
@@ -334,47 +317,6 @@ func hostDef(b *Builder) {
 	b.Service(6, "Processes", "The host's processes.").
 		Method(60, "list", Unit, List(process), "The processes, from /proc.", idem).
 		Method(61, "signal", procSignal, Unit, "Sends a signal to a process.", manage, errs(notFound))
-
-	// Secrets and registries
-	hostSecret := b.Struct(180, "HostSecret", "A secret for the host's features, such as a token a plugin's feature writes to a file.",
-		F("name", String, "Its name, as the features know it."),
-		F("value", Bytes, "Its value."))
-	secretPut := b.Struct(181, "SecretPut", "Secrets to store on the host.",
-		F("secrets", List(hostSecret), "The secrets."),
-		F("replace", Bool, "Remove every secret not in the list."))
-	secretState := b.Struct(182, "SecretState", "A secret the host holds, without its value.",
-		F("name", String, "Its name."),
-		F("sha256", Bytes, "The SHA-256 of its value, to compare with."),
-		F("updatedAt", Time, "When it was stored."))
-	registryKind := b.Enum(183, "RegistryKind", "What a registry serves. Readers ignore logins of kinds they don't know.",
-		E(155, "docker", "Container images."),
-		E(156, "npm", "npm packages."),
-		E(157, "pypi", "Python packages."),
-		E(158, "maven", "Maven artifacts."))
-	registryLogin := b.Struct(184, "RegistryLogin", "A login for a registry, which the host writes where its tools look for it.",
-		F("name", String, "The registry's name."),
-		F("kind", registryKind, "What it serves."),
-		F("url", String, "Its address."),
-		O("username", String, "The user name."),
-		O("password", Bytes, "The password or token."),
-		F("mirror", Bool, "Use it as the mirror of its kind's public registry."))
-	registryPut := b.Struct(185, "RegistryPut", "Registry logins to store on the host.",
-		F("logins", List(registryLogin), "The logins."),
-		F("replace", Bool, "Remove every login not in the list."))
-	registryState := b.Struct(186, "RegistryState", "A registry login the host holds, without its password.",
-		F("name", String, "The registry's name."),
-		F("kind", registryKind, "What it serves."),
-		F("url", String, "Its address."),
-		O("username", String, "The user name."),
-		F("updatedAt", Time, "When it was stored."))
-	b.Service(7, "Secrets", "Secrets Rookery sends to the host for its features.").
-		Method(65, "put", secretPut, Unit, "Stores secrets, replacing those of the same names.", manage, errs(invalid)).
-		Method(66, "list", Unit, List(secretState), "The secrets the host holds, without their values.", manage, idem).
-		Method(67, "remove", List(String), Unit, "Removes secrets by name. A name not there is no error.", manage, idem)
-	b.Service(8, "Registries", "Registry logins Rookery sends to the host.").
-		Method(70, "put", registryPut, Unit, "Stores registry logins and writes them for the host's tools.", manage, errs(invalid)).
-		Method(71, "list", Unit, List(registryState), "The registry logins the host holds, without passwords.", manage, idem).
-		Method(72, "remove", List(String), Unit, "Removes registry logins by name.", manage, idem)
 
 	// Apply
 	applyReq := b.Struct(187, "ApplyRequest", "A provisioning bundle to apply.",
@@ -445,17 +387,7 @@ func hostDef(b *Builder) {
 		Method(82, "confirm", Uint, Unit, "Confirms a pending configuration, from a new session, so it stays.", manage, idem, errs(notFound)).
 		Method(83, "renew", Unit, renewed, "Makes a new key pair now and gets a certificate for it from rookery.mesh.", manage, errs(unavailable))
 
-	// Services, ports and endpoints
-	hostService := b.Struct(198, "HostService", "A service a plugin runs on the host, published as a facet of its own.",
-		F("plugin", PluginId, "The plugin."),
-		F("name", String, "The service's name within the plugin."),
-		F("facet", String, "Its facet, host.<id>.svc.<plugin>-<name>."),
-		O("description", String, "What it does."),
-		F("up", Bool, "Whether the program that answers it is connected."),
-		O("since", Time, "Since when it is up or down."))
-	b.Service(11, "Services", "The services plugins run on the host.").
-		Method(85, "list", Unit, List(hostService), "The services on the host and whether each is up. Call them at their own facets.", idem)
-
+	// Ports and endpoints
 	listener := b.Struct(199, "Listener", "A socket listening on the host.",
 		F("address", String, "The address it listens on."),
 		F("port", Uint, "Its port."),
@@ -472,25 +404,4 @@ func hostDef(b *Builder) {
 		Method(90, "listeners", Unit, List(listener), "The sockets listening on the host, to forward ports to.", idem).
 		Method(91, "connect", portConnect, ByteStream(), "A TCP connection to a port on the host's loopback. The port is dialed before the first byte.", errs(invalid, unavailable)).
 		Method(92, "dial", endpointDial, ByteStream(), "A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources.", manage, errs(invalid, denied, unavailable))
-
-	// Channel
-	channelMsg := b.Struct(202, "ChannelMessage", "A message on the host's channel, from box or a plugin on the host.",
-		F("id", Uint, "Its position on the channel."),
-		F("topic", String, "Its topic, such as plugin/what."),
-		F("at", Time, "When it was published."),
-		F("from", String, "The account or the service that published it."),
-		F("payload", ValueT, "What it says."),
-		F("keep", Bool, "Whether the host keeps it until it is read."))
-	channelQuery := b.Struct(203, "ChannelQuery", "Which messages.",
-		O("topic", String, "Only topics that start with this."),
-		O("after", Uint, "Messages after this id. Absent: only each topic's last kept message."),
-		O("limit", Uint, "At most this many, for read."))
-	channelPublish := b.Struct(204, "ChannelPublish", "A message to publish.",
-		F("topic", String, "Its topic."),
-		F("payload", ValueT, "What it says."),
-		F("keep", Bool, "Keep it until it is read."))
-	b.Service(13, "Channel", "The host's message channel: what box and plugins on the host tell the world.").
-		Method(100, "read", channelQuery, List(channelMsg), "Kept messages after a position.", idem).
-		Method(101, "listen", channelQuery, Stream(channelMsg), "Kept messages after a position, then each one as it is published.").
-		Method(102, "publish", channelPublish, channelMsg, "Publishes a message on the host's channel.", errs(invalid))
 }

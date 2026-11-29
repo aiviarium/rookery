@@ -3,7 +3,6 @@ package hostd_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -35,13 +34,13 @@ type host struct {
 	t    *sval.Types
 }
 
-func start(t *testing.T, settings map[string]any) *host {
+func start(t *testing.T) *host {
 	t.Helper()
-	return startWith(t, settings, nil)
+	return startWith(t, nil)
 }
 
 // startWith starts a host whose options mod changes.
-func startWith(t *testing.T, settings map[string]any, mod func(*hostd.Options)) *host {
+func startWith(t *testing.T, mod func(*hostd.Options)) *host {
 	t.Helper()
 	t.Parallel()
 	e := testenv.New(t)
@@ -57,22 +56,13 @@ func startWith(t *testing.T, settings map[string]any, mod func(*hostd.Options)) 
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	root := filepath.Join(dir, "home", "work")
+	l := hostd.SingleLayout(dir)
+	// The agent's home is the root of the file methods.
+	root := l.Home
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	l := hostd.SingleLayout(dir)
-	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if settings == nil {
-		settings = map[string]any{}
-	}
-	if settings["roots"] == nil {
-		settings["roots"] = []string{root}
-	}
-	writeJSON(t, l.Settings, settings)
-	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "web-1", Type: "managed"}
+	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "web-1"}
 	ho := hostd.Options{Layout: l, Version: "test", Log: e.Log, Identity: id, Credential: link.Credential, Dial: e.Dial}
 	if mod != nil {
 		mod(&ho)
@@ -95,14 +85,6 @@ func startWith(t *testing.T, settings map[string]any, mod func(*hostd.Options)) 
 	ada := e.Client(testenv.AdminToken)
 	e.Eventually("ada sees the host", func() bool { return testenv.Sees(ada, nodeID) })
 	return &host{e: e, d: d, dir: dir, root: root, name: nodeID, ada: ada, t: sval.New(ada.Session().PeerFacet(nodeID))}
-}
-
-func writeJSON(t *testing.T, path string, v any) {
-	t.Helper()
-	b, _ := json.Marshal(v)
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func (h *host) call(method string, in any) (any, error) {
@@ -149,56 +131,30 @@ func (h *host) output(t *testing.T, id any) (string, map[string]any) {
 	return string(o["data"].([]byte)), s
 }
 
-func TestStatusAndActions(t *testing.T) {
-	h := start(t, nil)
+func TestStatusAndUpdate(t *testing.T) {
+	h := startWith(t, func(o *hostd.Options) { o.Update = `echo "updating as $(id -un)"; exit 3` })
 	st := h.fields(t, "HostStatus", h.must(t, "Host.status", nil))
-	if st["version"] != "test" || h.t.EnumName(st["type"]) != "managed" || len(sval.List(st, "roots")) != 1 {
+	roots := sval.List(st, "roots")
+	if st["version"] != "test" || h.t.EnumName(st["type"]) != "managed" || len(roots) != 1 {
 		t.Fatalf("status: %v", st)
+	}
+	if r := h.fields(t, "FileRoot", roots[0]); r["path"] != h.root || r["writable"] != true {
+		t.Fatalf("the root: %v", r)
 	}
 	stats := h.fields(t, "Stats", h.must(t, "Host.stats", nil))
 	if stats["cpus"].(uint64) == 0 || len(sval.List(stats, "load")) != 3 {
 		t.Fatalf("stats: %v", stats)
 	}
 
-	writeJSON(t, filepath.Join(h.dir, "etc", "actions.json"), []hostd.Action{
-		{Name: "greet", Label: "Greet", Agent: true, Arguments: []hostd.ActionArgument{{Name: "who", Required: true}},
-			Run: `echo "hello $ROOKERY_ARG_WHO from $ROOKERY_ACTION"`},
-		{Name: "greet-more", Extends: []string{"greet"}, Run: `echo "and more"; exit 4`},
-	})
-	acts := sval.List(map[string]any{"l": h.must(t, "Actions.list", nil)}, "l")
-	names := map[string]bool{}
-	for _, a := range acts {
-		names[h.fields(t, "ActionInfo", a)["name"].(string)] = true
+	// Host.update runs as a session the caller owns, as root (here
+	// rookeryd's own account).
+	s := h.fields(t, "Session", h.must(t, "Host.update", nil))
+	if s["action"] != "Host.update" || s["owner"] != "user:ada" {
+		t.Fatalf("the update's session: %v", s)
 	}
-	if !names["status"] || !names["greet"] || !names["reboot"] || names["greet-more"] {
-		t.Fatalf("actions: %v", names)
-	}
-
-	// The built-in status action prints what the old e2e checks.
-	s := h.fields(t, "Session", h.must(t, "Actions.run", h.t.MustStruct("RunAction", map[string]any{"name": "status", "arguments": map[string]any{}})))
-	out, _ := h.output(t, s["id"])
-	if !strings.Contains(out, "Host        ") || !strings.Contains(out, "Disk        ") || !strings.Contains(out, "Type        managed") {
-		t.Fatalf("status output:\n%s", out)
-	}
-
-	// Arguments become variables; steps that extend an action follow it.
-	args := map[string]any{"who": h.t.MustUnion("Value", "text", "ada")}
-	s = h.fields(t, "Session", h.must(t, "Actions.run", h.t.MustStruct("RunAction", map[string]any{"name": "greet", "arguments": args})))
 	out, end := h.output(t, s["id"])
-	if out != "hello ada from greet\nand more\n" || end["exitCode"] != int64(4) {
-		t.Fatalf("greet: %q %v", out, end["exitCode"])
-	}
-	_, err := h.call("Actions.run", h.t.MustStruct("RunAction", map[string]any{"name": "greet", "arguments": map[string]any{}}))
-	if session.Code(err) != status.InvalidArgument {
-		t.Fatalf("a missing argument: %v", err)
-	}
-	_, err = h.call("Actions.run", h.t.MustStruct("RunAction", map[string]any{"name": "reboot", "arguments": map[string]any{}}))
-	if session.Code(err) != status.PermissionDenied {
-		t.Fatalf("reboot without runPrivileged: %v", err)
-	}
-	_, err = h.call("Actions.run", h.t.MustStruct("RunAction", map[string]any{"name": "nope", "arguments": map[string]any{}}))
-	if session.Code(err) != status.NotFound {
-		t.Fatalf("an unknown action: %v", err)
+	if !strings.HasPrefix(out, "updating as ") || end["exitCode"] != int64(3) {
+		t.Fatalf("the update: %q %v", out, end["exitCode"])
 	}
 
 	// A member has no grant on the host.
@@ -211,7 +167,7 @@ func TestStatusAndActions(t *testing.T) {
 }
 
 func TestTerminal(t *testing.T) {
-	h := start(t, nil)
+	h := start(t)
 	s := h.fields(t, "Session", h.must(t, "Sessions.open", h.t.MustStruct("OpenSession", map[string]any{
 		"kind": h.t.Enum("SessionKind.terminal"), "command": list("/bin/sh"), "env": map[string]any{"PS1": "$ "},
 		"size": h.t.MustStruct("TermSize", map[string]any{"rows": uint64(24), "cols": uint64(80)})})))
@@ -291,7 +247,7 @@ func strList(l []any) []string {
 }
 
 func TestProcessAndExec(t *testing.T) {
-	h := start(t, nil)
+	h := start(t)
 	s := h.fields(t, "Session", h.must(t, "Sessions.open", h.t.MustStruct("OpenSession", map[string]any{
 		"kind": h.t.Enum("SessionKind.process"), "command": list("/bin/sh", "-c", `read l; echo "$l" | tr a-z A-Z; cat; echo oops >&2; exit 3`),
 		"env": map[string]any{}, "input": []byte("piped\n")})))
@@ -334,7 +290,7 @@ func TestProcessAndExec(t *testing.T) {
 }
 
 func TestFiles(t *testing.T) {
-	h := start(t, nil)
+	h := start(t)
 	ctx, cancel := context.WithTimeout(h.e.Ctx, 15*time.Second)
 	defer cancel()
 	put := func(path string, data []byte, extra map[string]any) (any, error) {
@@ -422,7 +378,7 @@ func TestFiles(t *testing.T) {
 }
 
 func TestUnitsWithoutSystemd(t *testing.T) {
-	h := start(t, nil)
+	h := start(t)
 	for _, m := range []struct {
 		method string
 		in     any
@@ -439,92 +395,8 @@ func TestUnitsWithoutSystemd(t *testing.T) {
 	h.must(t, "Host.status", nil)
 }
 
-func TestSecrets(t *testing.T) {
-	h := start(t, nil)
-	sec := func(name, v string) any {
-		return h.t.MustStruct("HostSecret", map[string]any{"name": name, "value": []byte(v)})
-	}
-	h.must(t, "Secrets.put", h.t.MustStruct("SecretPut", map[string]any{"secrets": []any{sec("API_TOKEN", "it's secret"), sec("OTHER", "x")}, "replace": false}))
-	env, err := os.ReadFile(filepath.Join(h.dir, "home", ".config", "rookery", "secrets.env"))
-	if err != nil || !strings.Contains(string(env), `export API_TOKEN='it'\''s secret'`) {
-		t.Fatalf("secrets.env: %q %v", env, err)
-	}
-	if st, _ := os.Stat(filepath.Join(h.dir, "home", ".config", "rookery", "secrets.env")); st.Mode().Perm() != 0o600 {
-		t.Fatalf("secrets.env is %v", st.Mode())
-	}
-	ls := h.must(t, "Secrets.list", nil).([]any)
-	if len(ls) != 2 {
-		t.Fatalf("secrets: %v", ls)
-	}
-	h.must(t, "Secrets.remove", list("OTHER"))
-	if ls := h.must(t, "Secrets.list", nil).([]any); len(ls) != 1 {
-		t.Fatalf("after remove: %v", ls)
-	}
-	_, err = h.call("Secrets.put", h.t.MustStruct("SecretPut", map[string]any{"secrets": []any{sec("not a name", "x")}, "replace": false}))
-	if session.Code(err) != status.InvalidArgument {
-		t.Fatalf("a bad name: %v", err)
-	}
-
-	npmrc := filepath.Join(h.dir, "home", ".npmrc")
-	if err := os.WriteFile(npmrc, []byte("save-exact=true\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h.must(t, "Registries.put", h.t.MustStruct("RegistryPut", map[string]any{"replace": false, "logins": []any{
-		h.t.MustStruct("RegistryLogin", map[string]any{"name": "npm", "kind": h.t.Enum("RegistryKind.npm"), "url": "https://npm.example.test",
-			"password": []byte("tok"), "mirror": true}),
-		h.t.MustStruct("RegistryLogin", map[string]any{"name": "ghcr", "kind": h.t.Enum("RegistryKind.docker"), "url": "ghcr.io",
-			"username": "ada", "password": []byte("pw"), "mirror": false}),
-	}}))
-	b, _ := os.ReadFile(npmrc)
-	if !strings.HasPrefix(string(b), "save-exact=true\n# rookery: managed") || !strings.Contains(string(b), "//npm.example.test/:_authToken=tok") {
-		t.Fatalf(".npmrc:\n%s", b)
-	}
-	b, _ = os.ReadFile(filepath.Join(h.dir, "home", ".docker", "config.json"))
-	if !strings.Contains(string(b), `"ghcr.io"`) {
-		t.Fatalf("docker config:\n%s", b)
-	}
-	h.must(t, "Registries.remove", list("npm", "ghcr"))
-	b, _ = os.ReadFile(npmrc)
-	if string(b) != "save-exact=true\n" {
-		t.Fatalf(".npmrc after remove: %q", b)
-	}
-}
-
-func TestChannel(t *testing.T) {
-	h := start(t, nil)
-	pub := func(topic, text string, keep bool) error {
-		_, err := h.call("Channel.publish", h.t.MustStruct("ChannelPublish", map[string]any{"topic": topic,
-			"payload": h.t.MustUnion("Value", "text", text), "keep": keep}))
-		return err
-	}
-	if err := pub("rookery/x", "no", false); session.Code(err) != status.InvalidArgument {
-		t.Fatalf("a reserved topic: %v", err)
-	}
-	if err := pub("app/state", "one", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := pub("app/state", "two", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := pub("app/event", "e", false); err != nil {
-		t.Fatal(err)
-	}
-	kept := h.must(t, "Channel.read", h.t.MustStruct("ChannelQuery", map[string]any{"topic": "app/"})).([]any)
-	if len(kept) != 1 {
-		t.Fatalf("kept: %v", kept)
-	}
-	m := h.fields(t, "ChannelMessage", kept[0])
-	if _, v := h.t.Variant("Value", m["payload"]); v != "two" || m["from"] != "user:ada" {
-		t.Fatalf("kept message: %v", m)
-	}
-	all := h.must(t, "Channel.read", h.t.MustStruct("ChannelQuery", map[string]any{"topic": "app/", "after": uint64(0)})).([]any)
-	if len(all) != 3 {
-		t.Fatalf("all: %v", all)
-	}
-}
-
 func TestLocalSocket(t *testing.T) {
-	h := start(t, nil)
+	h := start(t)
 	ctx, cancel := context.WithTimeout(h.e.Ctx, 15*time.Second)
 	defer cancel()
 	n, err := hostd.DialLocal(ctx, filepath.Join(h.dir, "rookeryd.sock"))
@@ -542,41 +414,5 @@ func TestLocalSocket(t *testing.T) {
 	}
 	if r := h.fields(t, "ExecResult", out); string(r["stdout"].([]byte)) != "local\n" {
 		t.Fatalf("exec over the socket: %v", r)
-	}
-}
-
-func TestService(t *testing.T) {
-	h := start(t, nil)
-	writeJSON(t, filepath.Join(h.dir, "etc", "services.json"), []hostd.ServiceDecl{{Plugin: "demo", Name: "echo", Description: "Says it back."}})
-	ctx, cancel := context.WithTimeout(h.e.Ctx, 15*time.Second)
-	defer cancel()
-	var prog *node.Node
-	b := node.NewFacet("svc.demo-echo", "1.0.0")
-	b.Service("Echo").Method("say", node.String, node.String, session.HandlerFunc(func(ctx context.Context, c *session.ServerCall) (any, error) {
-		in, err := c.Input()
-		if err != nil {
-			return nil, err
-		}
-		p, _ := prog.Principal(c)
-		return in.(string) + " to " + p, nil
-	}))
-	prog, err := hostd.DialLocal(ctx, filepath.Join(h.dir, "rookeryd.sock"), b.MustBuild())
-	if err != nil {
-		t.Fatal(err)
-	}
-	facet := h.name + ".svc.demo-echo"
-	h.e.Eventually("ada sees the service", func() bool { return testenv.Sees(h.ada, facet) })
-	out, err := h.ada.Call(ctx, facet, "Echo.say", "hello")
-	if err != nil || out != "hello to user:ada" {
-		t.Fatalf("the service answered %v, %v", out, err)
-	}
-	svcs := h.must(t, "Services.list", nil).([]any)
-	if len(svcs) != 1 || h.fields(t, "HostService", svcs[0])["up"] != true {
-		t.Fatalf("services: %v", svcs)
-	}
-	prog.Close()
-	h.e.Eventually("the service goes away with its program", func() bool { return !testenv.Sees(h.ada, facet) })
-	if f := h.fields(t, "HostService", h.must(t, "Services.list", nil).([]any)[0]); f["up"] != false {
-		t.Fatalf("a service down: %v", f)
 	}
 }

@@ -22,7 +22,6 @@ Wants=network-online.target ` + MeshUnit + `
 
 [Service]
 ExecStart=` + BinaryPath + ` hostd
-ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=2
 KillMode=mixed

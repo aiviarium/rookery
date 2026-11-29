@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -40,17 +38,10 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	}
 	hdir := filepath.Join(dir, "forge-1")
 	l := hostd.SingleLayout(hdir)
-	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(l.Settings, []byte(`{"roots":[]}`), 0o644); err != nil {
-		return nil, err
-	}
 	// As if an apply with docker/engine and incus/server had run.
-	applied, _ := json.Marshal(provision.Applied{Revision: 1, Type: provision.TypeNode, Features: []string{"docker/engine", "incus/server"},
-		Offers: []provision.Offer{{Feature: "incus/server", Provisioners: []string{"container"}}, {Feature: "docker/engine", Provisioners: []string{"container"}}},
-		Units:  []string{"docker", "incus"}})
-	if err := os.WriteFile(filepath.Join(filepath.Dir(l.Identity), "applied.json"), applied, 0o644); err != nil {
+	rec := hostd.Record{Type: provision.TypeNode, Features: []string{"docker/engine", "incus/server"},
+		Offers: []provision.Offer{{Feature: "incus/server", Provisioners: []string{"container"}}, {Feature: "docker/engine", Provisioners: []string{"container"}}}}
+	if err := hostd.WriteRecord(l, rec); err != nil {
 		return nil, err
 	}
 	in, dk := fakeincus.New(filepath.Join(hdir, "incus")), fakedocker.New(filepath.Join(hdir, "docker"))
@@ -61,7 +52,7 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	dp := docker.New()
 	dp.Connect = func(machine.Config) (docker.Engine, error) { return dk, nil }
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
-		Identity:     &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "forge-1", Type: "node"},
+		Identity:     &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "forge-1"},
 		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, docker.Type: dp}})
 	if err != nil {
 		return nil, err

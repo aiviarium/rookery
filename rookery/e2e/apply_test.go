@@ -169,7 +169,7 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		{node.name, "incus storage list --format csv; incus network list --format csv", "incusbr0"},
 		{node.name, "readlink /etc/localtime", "Europe/Berlin"},
 		{desk.name, "id -nG ops; cat /etc/sudoers.d/99-rookery-operator", "sudo"},
-		{desk.name, "cat /etc/rookery/applied.json", `"workstation"`},
+		{desk.name, "cat /var/lib/rookeryd/record.json", `"workstation"`},
 		{desk.name, "/opt/rookery-tools/venv/bin/python -c 'import docx, pypdf; print(\"tools\")'; command -v tree", "tools\n/usr/bin/tree"},
 		{desk.name, "runuser -u agent -- sh -c 'cd && ~/.local/share/mise/shims/node --version'", "v22."},
 	}

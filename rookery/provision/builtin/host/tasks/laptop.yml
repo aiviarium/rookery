@@ -59,9 +59,6 @@
     daemon_reload: "{{ rookery_laptop_unit.changed }}"
     state: "{{ 'restarted' if rookery_laptop_script.changed or rookery_laptop_unit.changed else 'started' }}"
   when: rookery_start_services
-- name: Report the lid's service
-  ansible.builtin.set_fact:
-    rookery_node_units: "{{ rookery_node_units + ['rookery-lid'] }}"
 - name: Give new XFCE sessions the laptop's power defaults
   ansible.builtin.copy:
     dest: /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml

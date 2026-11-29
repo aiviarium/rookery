@@ -74,8 +74,7 @@ func (d *Daemon) serveLocal(ctx context.Context, ln *pipe.Listener) {
 	}
 }
 
-// serveConn serves one local session: the host's facet for the peer, and
-// the services the peer's program answers.
+// serveConn serves one local session: the host's facet for the peer.
 func (d *Daemon) serveConn(ctx context.Context, conn *pipe.Conn, c *caller) {
 	f, err := d.facet(func(*session.ServerCall) (*caller, error) { return c, nil })
 	if err != nil {
@@ -100,7 +99,6 @@ func (d *Daemon) serveConn(ctx context.Context, conn *pipe.Conn, c *caller) {
 	if sess == nil {
 		return
 	}
-	d.services.attach(ctx, sess, c)
 	select {
 	case <-sess.Done():
 	case <-ctx.Done():
@@ -108,10 +106,9 @@ func (d *Daemon) serveConn(ctx context.Context, conn *pipe.Conn, c *caller) {
 	}
 }
 
-// DialLocal opens a session on rookeryd's socket, as box and services
-// do, publishing facets (a service's). It checks that root, or the
-// caller's own account, serves the socket.
-func DialLocal(ctx context.Context, path string, facets ...*node.Facet) (*node.Node, error) {
+// DialLocal opens a session on rookeryd's socket, as box does. It checks
+// that root, or the caller's own account, serves the socket.
+func DialLocal(ctx context.Context, path string) (*node.Node, error) {
 	ctx, cancel := context.WithTimeout(ctx, HandshakeTimeout)
 	defer cancel()
 	conn, err := pipe.DialUnix(ctx, path, nil)
@@ -123,11 +120,6 @@ func DialLocal(ctx context.Context, path string, facets ...*node.Facet) (*node.N
 		return nil, fmt.Errorf("the socket %s is served by uid %d, not by root", path, cred.UID)
 	}
 	n := node.New(node.Options{Session: bulk.Configure})
-	for _, f := range facets {
-		if _, err := n.Add(ctx, f); err != nil {
-			return nil, err
-		}
-	}
 	// rookeryd is trusted: it names the principal of the calls it relays.
 	if err := n.Connect(ctx, conn, true); err != nil {
 		_ = conn.Close(status.Cancelled, "handshake failed")
@@ -147,7 +139,7 @@ func LocalFacet(n *node.Node) string {
 		return ""
 	}
 	for _, f := range st.Schema().Facets {
-		if strings.HasPrefix(f.Name, "host.") && !strings.Contains(f.Name, ".svc.") {
+		if strings.HasPrefix(f.Name, "host.") {
 			return f.Name
 		}
 	}

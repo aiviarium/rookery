@@ -4,9 +4,9 @@
 
 A sketch: views composed from several facets for the console's pages, one call each.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.console on node rookery
-- Hash: `0182de47e2de8b595663554f751367cc78939ce0b4f64ba2eb7c36bb93c8d7c988`
+- Hash: `017810f44a14d75a10cabc1ca7ab62b0f1bdfee54e39e55caf58da4ef19b9014ac`
 - Vectors: [vectors/rookery.console@1.json](../vectors/rookery.console@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -66,84 +66,6 @@ struct 78. A job that a method started. Follow it with rookery.jobs Jobs.watch.
 | 1 | `kind` | string | What the job does, such as apply or resource.create. |
 | 2 | `subject` | [Uri](#uri), optional | What the job works on, such as host://<hex>. |
 
-### Value
-
-union 79. A value whose type is known only at run time, like JSON with bytes, times and ids.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `null` | unit | No value. |
-| 1 | `bool` | bool | true or false. |
-| 2 | `int` | int | A signed 64-bit integer. |
-| 3 | `float` | float64 | A 64-bit float. |
-| 4 | `text` | string | A text string. |
-| 5 | `bytes` | bytes | A byte string. |
-| 6 | `time` | timestamp | A point in time. |
-| 7 | `uuid` | uuid | A UUID. |
-| 8 | `list` | list<[Value](#value)> | A list of values. |
-| 9 | `map` | [ValueMap](#valuemap) | Values by name. |
-
-### ValueMap
-
-alias 80. Values by name.
-
-Encoded as map<string, [Value](#value)>.
-
-### Precondition
-
-struct 83. A state that a call needs and that is not there.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `reason` | string | A stable dotted code, such as host.offline or provisioner.holds_resources. |
-| 1 | `message` | string | What is wrong, for a person. |
-| 2 | `fix` | string, optional | What to do next: a command, or the method to call. |
-
-### Argument
-
-struct 93. One value an action or a provisioner takes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of the arguments. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it means. |
-| 3 | `kind` | [ArgumentKind](#argumentkind) | What kind of value it takes. |
-| 4 | `required` | bool | Whether it must be given. |
-| 5 | `default` | [Value](#value), optional | Its value when it is not given. |
-| 6 | `choices` | list<[Value](#value)>, optional | The values it takes, when there is a fixed set. |
-
-### ArgumentKind
-
-enum 94. What kind of value an argument takes.
-
-| Sigil | Value | |
-|---|---|---|
-| 73 | `text` | One line of text. |
-| 74 | `longText` | Several lines of text. |
-| 75 | `secret` | Text that is never shown or logged. |
-| 76 | `number` | A number. |
-| 77 | `boolean` | Yes or no. |
-| 78 | `choice` | One of choices. |
-| 79 | `size` | A size with its unit, such as 8GiB. |
-| 80 | `path` | A path on the machine it runs on. |
-| 81 | `list` | A list of text values. |
-
-### ActionInfo
-
-struct 95. Something that can be done to a host, a provisioner or a resource.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, to run it by. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it does. |
-| 3 | `arguments` | list<[Argument](#argument)> | What it takes. |
-| 4 | `level` | [Level](#level) | The level it needs. |
-| 5 | `changes` | bool | Whether it changes something. One that does runs as a job. |
-| 6 | `confirm` | string, optional | A question to ask a person before running it. |
-| 7 | `unavailable` | [Precondition](#precondition), optional | Why it cannot run now. Absent when it can. |
-
 ### HostState
 
 enum 128. How a host is, in short.
@@ -186,9 +108,7 @@ struct 131. What a host's page shows.
 | 1 | `resource` | [ResourceId](#resourceid), optional | The resource it runs on, when a provisioner made it. |
 | 2 | `units` | list<[UnitSummary](#unitsummary)> | Its units with problems first, as far as known. |
 | 3 | `jobs` | list<[JobRef](#jobref)> | Jobs running on it now. |
-| 4 | `messages` | uint | Messages it kept that are not done. |
-| 5 | `actions` | list<[ActionInfo](#actioninfo)> | Actions the caller may run on it. |
-| 6 | `level` | [Level](#level) | The caller's level on it. |
+| 4 | `level` | [Level](#level) | The caller's level on it. |
 
 ### Overview
 
