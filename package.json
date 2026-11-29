@@ -7,9 +7,9 @@
     "host"
   ],
   "scripts": {
-    "lint": "biome ci sdk host",
-    "format": "biome format --write sdk host",
-    "typecheck": "tsc -p sdk/tsconfig.json --noEmit && tsc -p host/tsconfig.json --noEmit",
+    "lint": "biome ci sdk host rookery/plugins platform/plugins/testdata",
+    "format": "biome format --write sdk host rookery/plugins platform/plugins/testdata",
+    "typecheck": "tsc -p sdk/tsconfig.json --noEmit && tsc -p host/tsconfig.json --noEmit && tsc -p rookery/plugins/tsconfig.json --noEmit",
     "test": "bun test sdk/test host/test",
     "check": "bun run lint && bun run typecheck && bun run test"
   },

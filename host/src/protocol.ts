@@ -58,3 +58,13 @@ export interface TransformData {
   name: string
   migration: string
 }
+
+/** What the sandbox's worker gets: the method, its input as decoded, and the bundle of plugin.ts. */
+export interface SandboxData {
+  method: string
+  input: unknown
+  code: string
+}
+
+/** What the sandbox's worker answers. */
+export type SandboxReply = { result: unknown } | { error: string }

@@ -74,7 +74,13 @@ async function start() {
     (await go.call(EXT, "activate", {
       plugin,
       dir: fixture(plugin),
-      manifest: JSON.stringify({ id: plugin, name: plugin, version: "1.0.0", host: "host.ts", ...manifest }),
+      manifest: JSON.stringify({
+        id: plugin,
+        name: plugin,
+        version: "1.0.0",
+        entry: { definition: "plugin.ts", server: "host.ts" },
+        ...manifest,
+      }),
       token: `plugin-token-${plugin}`,
     })) as { facets: string[] }
   const call = (facet: string, method: string, input: unknown, token = "inv-token") =>
@@ -202,6 +208,6 @@ describe("the extension host on Sparrow", () => {
 
   test("a module that is no plugin is refused", async () => {
     const { activate } = await start()
-    await expect(activate("broken")).rejects.toThrow(/definePlugin/)
+    await expect(activate("broken")).rejects.toThrow(/defineServer/)
   })
 })

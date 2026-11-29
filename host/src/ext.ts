@@ -213,7 +213,7 @@ export class Ext {
   async activate(input: ext.Activate): Promise<ext.Activated> {
     const manifest = JSON.parse(input.manifest)
     if (this.slots.has(input.plugin)) await this.stop(input.plugin, false)
-    if (!manifest?.host) return { facets: [] }
+    if (!manifest?.entry?.server) return { facets: [] }
     const worker = new Worker(sibling("worker"), {
       workerData: { plugin: input.plugin, dir: input.dir, manifest } satisfies WorkerData,
     })

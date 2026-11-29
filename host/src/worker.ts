@@ -48,7 +48,7 @@ parentPort!.on("message", async (m: ToWorker) => {
   switch (m.type) {
     case "activate":
       try {
-        const mod = await import(join(data.dir, String(data.manifest.host)))
+        const mod = await import(join(data.dir, String(data.manifest.entry.server)))
         port.post({ type: "activated", id: m.id, facets: await runtime.activate(mod) })
       } catch (e) {
         failure(m.id, e)

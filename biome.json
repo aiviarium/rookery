@@ -8,6 +8,8 @@
     "includes": [
       "sdk/**",
       "host/**",
+      "rookery/plugins/**",
+      "platform/plugins/testdata/**",
       "!sdk/src/generated.ts",
       "!**/dist/**",
       "!**/node_modules/**",
