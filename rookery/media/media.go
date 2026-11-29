@@ -1,7 +1,6 @@
-// Package media builds Rookery's installer media (plan section 8, phase
-// 8): an Ubuntu Server live ISO remastered so that a machine booted from
-// it installs Ubuntu unattended and enrols itself with `rookery host
-// join`. The image is a hybrid ISO, so the same file is the ISO (a
+// Package media builds Rookery's installer media (plan section 8): an
+// Ubuntu Server live ISO remastered so that a machine booted from it
+// installs Ubuntu unattended and enrols itself with `rookery host join`. The image is a hybrid ISO, so the same file is the ISO (a
 // virtual CD, or burnt) and the USB installer (written to a stick with
 // Flash).
 //

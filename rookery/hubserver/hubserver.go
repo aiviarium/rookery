@@ -51,8 +51,8 @@ type Config struct {
 	DataDir string `json:"dataDir"`
 	// Listen are the addresses the hub listens on, each as host:port on
 	// TCP (WebSocket over TLS, and the Web Profile) and UDP
-	// (WebTransport). Phase 1 listens on loopback and the server's own
-	// address; the mesh puts its overlay address here.
+	// (WebTransport): loopback and the server's own address without the
+	// mesh; the mesh puts its overlay address here.
 	Listen []string `json:"listen"`
 	// Names are the certificate's names and addresses. The first is the
 	// one the hub advertises, such as hub.mesh.internal once the mesh is

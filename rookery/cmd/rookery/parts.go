@@ -27,7 +27,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
-// serveParts adds the platform's parts of phase 5b to `rookery serve`:
+// serveParts adds the platform's parts to `rookery serve`:
 // data, raw SQL, entities, schedules, webhooks, settings, secrets,
 // connections, blobs and documents behind their facets, their background
 // work on the leader, and the extension host with the plugins. Without

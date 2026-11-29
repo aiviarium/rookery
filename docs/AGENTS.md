@@ -23,8 +23,7 @@ Change the theme in the base, not here.
 | `docs.config.ts` | Rookery's name, colour, links, badges, install command and landing cards |
 | `public/brand/` | Rookery's icons and wordmarks, from the brand folder of aiviarium/.github |
 | `content/docs/(guide)/` | The guide, in MDX, with `meta.json` for the order |
-| `content/docs/(guide)/reference/cli.mdx` | The command reference, written by `scripts/cli-reference.py` from `rookery COMMAND --help`. Vale skips it |
-| `scripts/cli-reference.py` | Writes the command reference from a built `rookery` |
+| `content/docs/(guide)/reference/cli.mdx` | The command reference, written by `rookery help --markdown` (`make cli-reference` from the repository root). Vale skips it |
 | `scripts/site-screens.py` | Screenshots of the built site for review, into `screens/`, which git ignores |
 | `scripts/check-links.ts` | The link check |
 | `src/` | The base's routes, components, theme and helpers |
@@ -37,11 +36,11 @@ npm run dev         # http://localhost:3000
 npm run typecheck
 npm run lint
 npm run links
-npm run vale        # must print nothing
+npm run vale        # make vale: must print nothing
 npm run build       # writes out/; DOCS_BASE_PATH=/rookery as on GitHub Pages
 ```
 
-The Docs workflow runs the type check, lint, link check and build. CI's lint job runs Vale on the content. Never commit screenshots of the site.
+The Docs workflow runs `make vale` and `make cli-reference-check` from the repository root, then the type check, lint, link check and build here. Never commit screenshots of the site.
 
 ## Conventions
 
@@ -49,7 +48,7 @@ The Docs workflow runs the type check, lint, link check and build. CI's lint job
 - The site is a static export. Route handlers export `dynamic = 'force-static'`. Plain URLs to files in `public/` go through `asset()` so they get the base path.
 - Keep project values in `docs.config.ts`. Code reads them from there.
 - Follow the design rules of the base (`docs/design.md` there). The project colour never fills a panel, card, button or callout. Only the value of a badge is filled with it.
-- Document only commands and flags the `rookery` program has. Build it from the repository root with `go build -o /tmp/rookery ./rookery/cmd/rookery`, and check `rookery COMMAND --help`. When a command changes, write `reference/cli.mdx` again with `python3 docs/scripts/cli-reference.py /tmp/rookery`.
+- Document only commands and flags the `rookery` program has: check `go run ./rookery/cmd/rookery COMMAND --help` from the repository root. When a command changes, write `reference/cli.mdx` again with `make cli-reference`.
 - What Rookery doesn't do yet goes in `reference/not-in-this-version.mdx`, not in hedges on other pages.
 
 <!-- vale off -->

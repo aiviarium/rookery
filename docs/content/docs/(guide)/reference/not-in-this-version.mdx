@@ -29,8 +29,8 @@ icon: CircleOff
 
 ## Plugins
 
-- **The features' `actions` in `plugin.json` are not installed** on the host. rookeryd reads its actions from `/etc/rookery/actions.json` and its services from `services.json`, and a feature's tasks have to write both.
-- **Provisioners only for Incus and Docker.** A node serves provisioner facets for the engines built into Rookery. Another engine needs a node of its own, `ext.<id>`.
+- **The features' `actions` in `plugin.json` don't reach the host.** Besides the built-in `status`, `update` and `reboot`, a host has no actions from plugins.
+- **Provisioners only for Incus and Docker.** A node serves provisioner facets for the engines built into Rookery, and a plugin can't add another engine.
 - **Uninstalling a plugin keeps its grants.**
 - **With several Rookery servers**, a plugin's host and client halves run only on the server that installed it.
 - **`@rookery/sdk` is not on npm.** The extension host provides it at run time. Its types are in `sdk/` of the repository.

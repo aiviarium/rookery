@@ -17,7 +17,7 @@ import (
 )
 
 // fakePlugins is rookery.plugins in memory, as interfaces/plugins.go
-// defines it, until phase 4 serves the real one: sources, installed
+// defines it: sources, installed
 // plugins and webhooks that change as the console asks, with each change
 // that is a job in the real facet enqueued as a platform job.
 type fakePlugins struct {

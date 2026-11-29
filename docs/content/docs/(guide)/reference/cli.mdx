@@ -4,7 +4,7 @@ description: Every rookery command with its arguments and flags, as the program'
 icon: SquareTerminal
 ---
 
-{/* Written by docs/scripts/cli-reference.py from `rookery COMMAND --help`. Run it again when a command changes. */}
+{/* Written by `rookery help --markdown` (make cli-reference); the docs job checks it. */}
 
 `rookery help` lists the commands, and `rookery COMMAND --help` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `host.<id>`.
 
@@ -194,14 +194,6 @@ The features a profile can hold.
 rookery profile features
 ```
 
-### `rookery job watch`
-
-Follow a job's log until it ends.
-
-```text
-rookery job watch ID
-```
-
 ## Provisioners and machines
 
 ### `rookery provisioner types`
@@ -331,6 +323,10 @@ Start a machine.
 rookery machine start NAME
 ```
 
+| Flag | Meaning |
+| --- | --- |
+| `--no-follow` | print the job and return without following it |
+
 ### `rookery machine stop`
 
 Stop a machine.
@@ -338,6 +334,10 @@ Stop a machine.
 ```text
 rookery machine stop NAME
 ```
+
+| Flag | Meaning |
+| --- | --- |
+| `--no-follow` | print the job and return without following it |
 
 ### `rookery machine exec`
 
@@ -377,6 +377,16 @@ rookery machine seed NAME --binary-url URL --sha256 HEX [--out FILE]
 | `--out VALUE` | write the user-data to this file (mode 0600) instead of standard output |
 | `--sha256 VALUE` | the binary's SHA-256, as hex |
 | `--type VALUE` | the host it becomes: managed, node or workstation (default "managed") |
+
+## Jobs
+
+### `rookery job watch`
+
+Follow a job's log until it ends.
+
+```text
+rookery job watch ID
+```
 
 ## Plugins and webhooks
 
@@ -477,6 +487,10 @@ Move a source to a newer commit and update its plugins.
 rookery plugin source accept SOURCE COMMIT
 ```
 
+| Flag | Meaning |
+| --- | --- |
+| `--no-follow` | print the job and return without following it |
+
 ### `rookery plugin source remove`
 
 Remove a source no plugin is installed from.
@@ -542,13 +556,7 @@ rookery exec HOST [--as ACCOUNT] -- COMMAND...
 Terminals and processes on a host.
 
 ```text
-rookery session list HOST
-rookery session open HOST [--terminal] [--as ACCOUNT] [--title T] [COMMAND...]
-rookery session attach HOST ID [--read-only]
-rookery session screen HOST ID [--ansi]
-rookery session write HOST ID [TEXT|-]
-rookery session output HOST ID
-rookery session close HOST ID
+rookery session list|open|attach|screen|write|output|close HOST ...
 ```
 
 | Flag | Meaning |
@@ -564,10 +572,7 @@ rookery session close HOST ID
 Files on a host.
 
 ```text
-rookery file put HOST LOCAL REMOTE [--overwrite]
-rookery file get HOST REMOTE LOCAL
-rookery file ls HOST PATH
-rookery file rm HOST PATH [--recursive]
+rookery file put|get|ls|rm HOST ...
 ```
 
 | Flag | Meaning |
@@ -580,9 +585,7 @@ rookery file rm HOST PATH [--recursive]
 A host's systemd units.
 
 ```text
-rookery unit list HOST
-rookery unit show HOST UNIT
-rookery unit start|stop|restart|reload|enable|disable HOST UNIT
+rookery unit list|show|start|stop|restart|... HOST [UNIT]
 ```
 
 ### `rookery logs`
@@ -598,6 +601,28 @@ rookery logs HOST [--unit U] [-n N] [--follow]
 | `--follow` | then each new entry, until interrupted |
 | `--n N` | the last N entries (default 50) |
 | `--unit VALUE` | only this unit's entries |
+
+## On the host itself
+
+### `rookery hostd`
+
+Run rookeryd, the host's node (the rookeryd unit runs this).
+
+```text
+rookery hostd [--single DIR]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--single VALUE` | run from DIR as this user, every account mapped to it (development) |
+
+### `rookery box`
+
+On a host: reach rookeryd over its socket.
+
+```text
+rookery box status|actions|run|exec|publish|listen|services
+```
 
 ## The mesh
 
@@ -848,8 +873,7 @@ rookery server install [root@ADDRESS] [--plan] [--yes] [--answers FILE] [...]
 Keep or remove the host firewall the install applied.
 
 ```text
-rookery server firewall confirm
-rookery server firewall revert
+rookery server firewall confirm|revert
 ```
 
 ### `rookery server status`
@@ -897,32 +921,6 @@ rookery serve --config FILE
 | Flag | Meaning |
 | --- | --- |
 | `--config VALUE` | rookery serve's config file (default "/etc/rookery/server.json") |
-
-### `rookery hostd`
-
-Run rookeryd, the host's node (the rookeryd unit runs this).
-
-```text
-rookery hostd [--single DIR]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--single VALUE` | run from DIR as this user, every account mapped to it (development) |
-
-### `rookery box`
-
-On a host: reach rookeryd over its socket.
-
-```text
-rookery box status
-rookery box actions
-rookery box run ACTION [NAME=VALUE...]
-rookery box exec -- COMMAND...
-rookery box publish TOPIC TEXT [--keep]
-rookery box listen [TOPIC]
-rookery box services
-```
 
 ## Other
 

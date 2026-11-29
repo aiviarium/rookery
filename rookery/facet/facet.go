@@ -1,8 +1,8 @@
 // Package facet is how Rookery's facets are registered. Each facet lives
 // in a package of its own that registers a Module from init; package
 // facet/all imports them all, and `rookery serve` publishes whatever is
-// registered. A later phase adds a facet by adding its package and one
-// import line to facet/all, without touching the wiring.
+// registered. A facet is added with its package and one import line in
+// facet/all, without touching the wiring.
 package facet
 
 import (

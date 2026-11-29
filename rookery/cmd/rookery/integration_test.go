@@ -152,7 +152,7 @@ func TestIntegrationServe(t *testing.T) {
 	if _, ok := ls.(value.Struct); !ok {
 		t.Fatalf("lease state %#v", ls)
 	}
-	// The parts of phase 5b are wired in: rookery.spaces answers too.
+	// The platform's parts are wired in: rookery.spaces answers too.
 	n, err = localsock.Dial(ctx, sock)
 	if err != nil {
 		t.Fatal(err)

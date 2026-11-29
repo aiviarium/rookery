@@ -19,8 +19,9 @@ import (
 
 // ensureCA keeps Rookery's CA (plan section 6, "TLS on the mesh") and the
 // identity provider's certificate for name. The CA is constrained to
-// mesh.internal and to the one address phase 1 names services by, so its
-// key cannot mint a certificate a browser would take for anything else.
+// mesh.internal and to the one address services are named by without the
+// mesh, so its key cannot mint a certificate a browser would take for
+// anything else.
 // The leaf is made again when its name changes or it nears its end.
 func ensureCA(name string) (string, error) {
 	var detail string

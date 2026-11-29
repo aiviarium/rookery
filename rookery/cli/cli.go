@@ -32,7 +32,7 @@ type Wiring struct {
 	PlatformFacets serve.FacetsFunc
 	// ServeParts, if set, adds the platform's parts to `rookery serve`
 	// before it starts: the extension host and the plugins, and the
-	// parts' background work (phase 5b).
+	// parts' background work.
 	ServeParts func(ctx context.Context, p api.Platform, c *config.Server, hub *hubserver.Config, o *serve.Options) error
 }
 
@@ -44,6 +44,9 @@ type Env struct {
 	Wiring         Wiring
 	// Hub, if set, replaces how commands reach the hub (tests).
 	Hub Connector
+	// flagSet, if set, is given each flag set a command makes (the
+	// command reference, help.go).
+	flagSet func(*flag.FlagSet)
 }
 
 type command struct {
@@ -141,6 +144,13 @@ func Run(ctx context.Context, e *Env, args []string) int {
 	if e.Stdin == nil {
 		e.Stdin = os.Stdin
 	}
+	if len(args) == 2 && args[0] == "help" && args[1] == "--markdown" {
+		if err := markdown(e.Stdout); err != nil {
+			fmt.Fprintln(e.Stderr, "rookery:", err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		usage(e.Stdout)
 		return 0
@@ -196,6 +206,9 @@ func usagef(f string, a ...any) error { return usageError{fmt.Errorf(f, a...)} }
 func flags(e *Env, name string) *flag.FlagSet {
 	fs := flag.NewFlagSet("rookery "+name, flag.ContinueOnError)
 	fs.SetOutput(e.Stderr)
+	if e.flagSet != nil {
+		e.flagSet(fs)
+	}
 	return fs
 }
 

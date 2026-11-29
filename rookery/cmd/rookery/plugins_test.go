@@ -59,7 +59,7 @@ type pluginEnv struct {
 }
 
 // startPlugins starts the environment: on the fake platform, or with
-// pg on Postgres with every part of phase 5b, as rookery serve wires them.
+// pg on Postgres with every platform part, as rookery serve wires them.
 func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	t.Helper()
 	bun, err := exthost.FindBun()

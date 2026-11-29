@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,13 +18,13 @@ import (
 	incusapi "github.com/aiviarium/rookery/rookery/machine/incus"
 )
 
-// Phase 5a: the node rk4-node makes machines through its provisioners,
+// The node makes machines through its provisioners,
 // and each joins the mesh and is applied without SSH: the node puts its
 // own rookery binary and a one-time invite into the machine through the
 // engine's API (Incus's REST API, Docker's Engine API) and runs rookery
 // host join there. An Incus container and a Docker container are made in
-// rk4-node; an Incus VM is made on this machine's Incus (KVM does not
-// nest into a container), through its socket proxied into rk4-node, on
+// the node; an Incus VM is made on this machine's Incus (KVM does not
+// nest into a container), through its socket proxied into the node, on
 // the e2e's bridge. ROOKERY_E2E_VM=0 leaves the VM out, for a machine
 // whose Incus cannot boot VMs; so does a machine without a /dev/kvm this
 // user can open.
@@ -53,9 +55,9 @@ func machineImage() string {
 }
 
 // vmAddress is the VM's address on the bridge.
-const vmAddress = subnet + ".41"
+var vmAddress = subnet + ".41"
 
-// machineFiles are the machine images as files, for rk4-node to import.
+// machineFiles are the machine images as files, for the node to import.
 type machineFiles struct {
 	incusMeta, incusRoot, docker string
 }
@@ -109,7 +111,7 @@ func exportMachineImages(t *testing.T) <-chan machineFiles {
 	return done
 }
 
-// loadMachineImages imports the machine images into rk4-node's Incus and
+// loadMachineImages imports the machine images into the node's Incus and
 // Docker.
 func loadMachineImages(t *testing.T, node string, f machineFiles) {
 	t.Helper()
@@ -158,23 +160,27 @@ type provJSON struct {
 }
 
 // provisionMachines makes the three machines, checks they are applied
-// hosts, and destroys them.
-func provisionMachines(t *testing.T, images <-chan machineFiles) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+// hosts, and destroys them. applied says the node was applied with
+// docker/engine and incus/server without virtual machines already.
+func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	node := applyBoxes[0].name
-	// The node offers Incus VMs too now; its own Incus cannot run them in
-	// a container, but this machine's can, and the VM provisioner of the
-	// node reaches it through a socket.
-	if withVM() {
-		timed(t, "rk4-node with incus/vm", func() {
-			rkMust(t, ctx, "profile", "set", node, "--feature", "docker/engine", "--feature", "incus/server", "--setting", "timezone=Europe/Berlin")
+	// With a VM the node offers Incus VMs too; its own Incus cannot run
+	// them in a container, but this machine's can, and the VM provisioner
+	// of the node reaches it through a socket.
+	incusServer := "incus/server"
+	if !withVM() {
+		t.Logf("%s: no Incus VM; the containers are made all the same", noVM())
+		incusServer += ":virtual_machines=false"
+	}
+	if withVM() || !applied {
+		timed(t, "apply the node: "+incusServer, func() {
+			rkMust(t, ctx, "profile", "set", node, "--type", "node", "--feature", "docker/engine", "--feature", incusServer, "--setting", "timezone=Europe/Berlin")
 			rkMust(t, ctx, "apply", node)
 		})
-	} else {
-		t.Logf("%s: no Incus VM; the containers are made all the same", noVM())
 	}
-	timed(t, "the machine images into rk4-node", func() {
+	timed(t, "the machine images into the node", func() {
 		var f machineFiles
 		select {
 		case f = <-images:
@@ -184,11 +190,11 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 		loadMachineImages(t, node, f)
 	})
 
-	// This machine's Incus, for the VM: its socket in rk4-node.
-	const hostSocket = "/run/rk5a-host-incus.socket"
+	// This machine's Incus, for the VM: its socket in the node.
+	const hostSocket = "/run/rk-host-incus.socket"
 	want := 2
 	if withVM() {
-		incus(t, "config", "device", "add", node, "rk5ahostincus", "proxy", "bind=container", "listen=unix:"+hostSocket, "connect=unix:"+incusapi.LocalSocket(),
+		incus(t, "config", "device", "add", node, "hostincus", "proxy", "bind=container", "listen=unix:"+hostSocket, "connect=unix:"+incusapi.LocalSocket(),
 			"uid=0", "gid=0", "mode=0600")
 		want = 3
 	}
@@ -210,12 +216,12 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 	}
 	ct, dk, vm := names[node+"-incus-container"], names[node+"-docker-container"], names[node+"-incus-vm"]
 	if ct.Facet == "" || dk.Facet == "" || (withVM() && vm.Facet == "") {
-		t.Fatalf("rk4-node's provisioners: %+v", provs)
+		t.Fatalf("the node's provisioners: %+v", provs)
 	}
 	checks := []string{ct.Name, dk.Name}
 	if withVM() {
-		rkMust(t, ctx, "provisioner", "add", "rk5a-host-vms", "--facet", vm.Facet, "socket="+hostSocket)
-		checks = append(checks, "rk5a-host-vms")
+		rkMust(t, ctx, "provisioner", "add", "host-vms", "--facet", vm.Facet, "socket="+hostSocket)
+		checks = append(checks, "host-vms")
 	}
 	for _, p := range checks {
 		if out, errOut, code := rk(t, ctx, nil, "provisioner", "check", p); code != 0 {
@@ -226,7 +232,7 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 	}
 
 	// Each machine joins as a managed host first; then the e2e points its
-	// apt at rk4-node's proxy (the machines have no internet), and an
+	// apt at the node's proxy (the machines have no internet), and an
 	// apply makes it a node.
 	netcfg := fmt.Sprintf("network:\n  version: 2\n  ethernets:\n    lan:\n      match: {name: \"en*\"}\n      dhcp4: false\n      addresses: [%s/24]\n      routes: [{to: default, via: %s.1}]\n",
 		vmAddress, subnet)
@@ -234,13 +240,13 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 		name, prov, proxy string
 		args              []string
 	}{
-		{"rk5a-ct", ct.Name, "", []string{"image=" + machineImage()}},
-		{"rk5a-dk", dk.Name, "", []string{"image=" + machineImage() + ":latest"}},
-		{"rk5a-vm", "rk5a-host-vms", applyBoxes[0].addr, []string{"image=" + machineImage() + "-vm", "network=" + bridge, "memory=2GiB", "network_config=" + netcfg}},
+		{prefix + "-mct", ct.Name, "", []string{"image=" + machineImage()}},
+		{prefix + "-mdk", dk.Name, "", []string{"image=" + machineImage() + ":latest"}},
+		{prefix + "-mvm", "host-vms", applyBoxes[0].addr, []string{"image=" + machineImage() + "-vm", "network=" + bridge, "memory=2GiB", "network_config=" + netcfg}},
 	}
 	if withVM() && !keep() {
 		t.Cleanup(func() {
-			_, _ = run(t, time.Minute, nil, "incus", "delete", "--force", "rk5a-vm")
+			_, _ = run(t, time.Minute, nil, "incus", "delete", "--force", prefix+"-mvm")
 		})
 	}
 	if !withVM() {
@@ -281,7 +287,7 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 		}
 	}
 
-	// Applied as nodes, apt through rk4-node's proxy.
+	// Applied as nodes, apt through the node's proxy.
 	timed(t, "apply the machines", func() {
 		for _, m := range machines {
 			gw := m.proxy
@@ -319,16 +325,16 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 		}
 	}
 	// The engines answer through Rookery too.
-	if out := rkMust(t, ctx, "machine", "exec", "rk5a-dk", "--", "cat", "/etc/hostname"); !strings.Contains(out, "rk5a-dk") {
-		t.Fatalf("rk5a-dk's hostname: %q", out)
+	if out := rkMust(t, ctx, "machine", "exec", prefix+"-mdk", "--", "cat", "/etc/hostname"); !strings.Contains(out, prefix+"-mdk") {
+		t.Fatalf("%s-mdk's hostname: %q", prefix, out)
 	}
 	if _, _, code := rk(t, ctx, nil, "provisioner", "remove", ct.Name); code == 0 {
 		t.Fatal("a provisioner that holds a machine was removed")
 	}
 
-	timed(t, "machine stop and start (rk5a-ct)", func() {
-		rkMust(t, ctx, "machine", "stop", "rk5a-ct")
-		rkMust(t, ctx, "machine", "start", "rk5a-ct")
+	timed(t, "machine stop and start (the container)", func() {
+		rkMust(t, ctx, "machine", "stop", prefix+"-mct")
+		rkMust(t, ctx, "machine", "start", prefix+"-mct")
 	})
 	timed(t, "machine delete (all of them)", func() {
 		for _, m := range machines {
@@ -338,10 +344,68 @@ func provisionMachines(t *testing.T, images <-chan machineFiles) {
 	if out := rkMust(t, ctx, "machine", "list"); !strings.Contains(out, "No machines") {
 		t.Fatalf("machines left:\n%s", out)
 	}
-	if o, _ := run(t, 30*time.Second, nil, "incus", "list", "rk5a-", "--format", "csv", "-c", "n"); strings.TrimSpace(o) != "" {
+	if o, _ := run(t, 30*time.Second, nil, "incus", "list", prefix+"-m", "--format", "csv", "-c", "n"); strings.TrimSpace(o) != "" {
 		t.Fatalf("Incus instances left: %s", o)
 	}
 	if withVM() {
-		rkMust(t, ctx, "provisioner", "remove", "rk5a-host-vms")
+		rkMust(t, ctx, "provisioner", "remove", "host-vms")
 	}
+}
+
+// TestMachines is the machines alone, from a ready server: the server is
+// in this process (fixture_test.go), and one container from the apply
+// image joins it as the node that makes the machines (make e2e-machines).
+func TestMachines(t *testing.T) {
+	start := time.Now()
+	ensureApplyImage(t)
+	ensureBridge(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	box := applyBoxes[0]
+	f := startFixture(t, net.JoinHostPort(box.addr, strconv.Itoa(lighthousePort)), 15*time.Minute)
+	hub = f
+	t.Cleanup(func() { hub = nil })
+	images := exportMachineImages(t)
+	port := aptProxy(t)
+	if !keep() {
+		t.Cleanup(func() { _, _ = run(t, time.Minute, nil, "incus", "delete", "--force", box.name) })
+	}
+	var bin string
+	timed(t, "build and the node's container", func() {
+		_, _ = run(t, time.Minute, nil, "incus", "delete", "--force", box.name)
+		booted := make(chan error, 1)
+		go func() { booted <- bootBox(t, box.name, box.addr, port) }()
+		bin = build(t)
+		if err := <-booted; err != nil {
+			t.Fatal(err)
+		}
+		f.carryLighthouse(t, box.name)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	timed(t, "join the node", func() {
+		var inv struct{ Token string }
+		out := rkMust(t, ctx, "host", "invite", box.name, "--type", "node", "--json")
+		if err := json.Unmarshal([]byte(out), &inv); err != nil || inv.Token == "" {
+			t.Fatalf("host invite: %v %s", err, out)
+		}
+		incus(t, "file", "push", "--mode", "0755", bin, box.name+"/usr/local/bin/rookery")
+		if o, err := run(t, 2*time.Minute, []byte(inv.Token+"\n"), "incus", "exec", box.name, "--", "/usr/local/bin/rookery", "host", "join", "-",
+			"--agent", "agent", "--name", box.name); err != nil {
+			t.Fatalf("host join: %v\n%s", err, o)
+		}
+		deadline := time.Now().Add(2 * time.Minute)
+		for {
+			if _, _, code := rk(t, ctx, nil, "host", "status", box.name); code == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				o, _ := run(t, 30*time.Second, nil, "incus", "exec", box.name, "--", "sh", "-c", "journalctl -n 40 --no-pager -u rookeryd -u rookery-mesh")
+				t.Fatalf("%s is not online within 2 min:\n%s", box.name, o)
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	})
+	machinesAt := time.Now()
+	provisionMachines(t, images, false)
+	t.Logf("the machines: %.1f s; end to end: %.1f s", time.Since(machinesAt).Seconds(), time.Since(start).Seconds())
 }
