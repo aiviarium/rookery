@@ -232,6 +232,180 @@ const ROUTES: Record<string, Route> = {
     }),
     output: () => ({}),
   },
+  ...dataRoutes(),
+}
+
+// ---- rookery.data: a plugin's own collections
+
+function coll(p: P, plugin: string) {
+  return { namespace: plugin, name: String(p.collection) }
+}
+function space(p: P) {
+  return p.space ? { space: p.space } : {}
+}
+
+/** The SDK's filter (FILTER.md) as rookery.data's Where union. */
+export function whereOf(w: any): unknown {
+  const all: unknown[] = []
+  for (const [k, v] of Object.entries(w ?? {})) {
+    if (v === undefined) continue
+    if (k === "and" || k === "or") {
+      if (!Array.isArray(v)) throw new RookeryError("INVALID", `${k} takes a list of filters`)
+      all.push({ variant: k, value: v.map(whereOf) })
+    } else if (k === "not") {
+      all.push({ variant: "not", value: whereOf(v) })
+    } else {
+      all.push({ variant: "field", value: { field: k, condition: conditionOf(k, v) } })
+    }
+  }
+  return all.length === 1 ? all[0] : { variant: "and", value: all }
+}
+
+const OPS = ["eq", "ne", "lt", "lte", "gt", "gte"] as const
+
+function conditionOf(field: string, v: unknown): Record<string, unknown> {
+  if (v === null || typeof v !== "object" || v instanceof Date) return { eq: toValue(v) }
+  if (Array.isArray(v)) throw new RookeryError("INVALID", `${field}: a list is written { in: [...] }`)
+  const c = v as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const [op, x] of Object.entries(c)) {
+    if (x === undefined) continue
+    if ((OPS as readonly string[]).includes(op)) out[op] = toValue(x)
+    else if (op === "in" || op === "nin") out[op] = (x as unknown[]).map(toValue)
+    else if (op === "contains") out[op] = (Array.isArray(x) ? x : [x]).map(toValue)
+    else throw new RookeryError("INVALID", `${field}: ${op} is not an operator`)
+  }
+  return out
+}
+
+function orderOf(o: unknown) {
+  return Array.isArray(o)
+    ? { field: String(o[0]), descending: o[1] === "desc" }
+    : { field: String(o), descending: false }
+}
+
+/** A query of the SDK as rookery.data's Query. */
+function queryOf(p: P, plugin: string) {
+  const q = (p.query ?? {}) as P
+  return {
+    collection: coll(p, plugin),
+    spaces: q.spaces ?? [],
+    ...(q.where ? { where: whereOf(q.where) } : {}),
+    ...(q.search ? { search: String(q.search) } : {}),
+    orderBy: (q.orderBy ?? []).map(orderOf),
+    select: q.select ?? [],
+    include: q.include ?? [],
+    trashed: !!q.trashed,
+    ...(q.limit ? { limit: q.limit } : {}),
+    ...(q.after ? { after: new TextEncoder().encode(String(q.after)) } : {}),
+  }
+}
+
+/** A row of rookery.data as the SDK's flat row: its fields beside the system ones. */
+export function rowOf(r: any): Record<string, unknown> {
+  if (!r) return r
+  const iso = (t: unknown) => (t instanceof Date ? t.toISOString() : (t ?? null))
+  return {
+    ...fromValueMap(r.values),
+    id: r.id,
+    rev: Number(r.rev ?? 0),
+    ...(r.space ? { spaceId: r.space } : {}),
+    ...(r.user ? { userId: r.user } : {}),
+    ...(r.seq !== undefined && r.seq !== null ? { seq: Number(r.seq) } : {}),
+    createdAt: iso(r.createdAt),
+    createdBy: r.createdBy ?? null,
+    updatedAt: iso(r.updatedAt ?? r.createdAt),
+    updatedBy: r.updatedBy ?? null,
+    ...(r.deletedAt ? { deletedAt: iso(r.deletedAt) } : {}),
+  }
+}
+
+function pageOf(pg: any) {
+  return { rows: (pg.rows ?? []).map(rowOf), next: pg.next ? new TextDecoder().decode(pg.next) : null }
+}
+
+function dataRoutes(): Record<string, Route> {
+  return {
+    "data.find": { facet: "rookery.data", method: "find", input: queryOf, output: pageOf },
+    "data.scan": { facet: "rookery.data", method: "find", input: queryOf, output: pageOf },
+    "data.search": {
+      facet: "rookery.data",
+      method: "find",
+      input: (p, plugin) =>
+        queryOf({ ...p, query: { where: p.where, search: p.text, limit: p.limit } }, plugin),
+      output: pageOf,
+    },
+    "data.count": {
+      facet: "rookery.data",
+      method: "count",
+      input: (p, plugin) => {
+        const { orderBy, select, include, limit, after, ...q } = queryOf(p, plugin) as P
+        return q
+      },
+      output: (n) => ({ count: Number(n) }),
+    },
+    "data.get": {
+      facet: "rookery.data",
+      method: "get",
+      input: (p, plugin) => ({ collection: coll(p, plugin), ids: [p.id], trashed: !!p.trashed }),
+      output: (rows) => ({ row: rows?.length ? rowOf(rows[0]) : null }),
+    },
+    "data.insert": {
+      facet: "rookery.data",
+      method: "insert",
+      input: (p, plugin) => ({
+        collection: coll(p, plugin),
+        ...space(p),
+        values: toValueMap(p.values ?? {}),
+      }),
+      output: (r) => ({ row: rowOf(r) }),
+    },
+    "data.update": {
+      facet: "rookery.data",
+      method: "update",
+      input: (p, plugin) => ({
+        collection: coll(p, plugin),
+        id: p.id,
+        patch: toValueMap(p.patch ?? {}),
+        ops: (p.ops ?? []).map((o: P) => ({
+          field: String(o.field),
+          op: String(o.op),
+          ...(o.value !== undefined ? { value: toValue(o.value) } : {}),
+        })),
+        ...(p.rev !== undefined && p.rev !== null ? { ifRev: p.rev } : {}),
+      }),
+      output: (r) => ({ row: rowOf(r) }),
+    },
+    "data.upsert": {
+      facet: "rookery.data",
+      method: "upsert",
+      input: (p, plugin) => ({
+        collection: coll(p, plugin),
+        ...space(p),
+        on: p.on ?? [],
+        values: toValueMap(p.values ?? {}),
+      }),
+      output: (r) => ({ row: rowOf(r) }),
+    },
+    "data.delete": {
+      facet: "rookery.data",
+      method: "delete",
+      input: (p, plugin) => ({ collection: coll(p, plugin), id: p.id, purge: false }),
+      output: (r) => ({ row: rowOf(r) }),
+    },
+    "data.purge": {
+      facet: "rookery.data",
+      method: "delete",
+      input: (p, plugin) => ({ collection: coll(p, plugin), id: p.id, purge: true }),
+      output: () => ({}),
+    },
+    "data.restore": {
+      facet: "rookery.data",
+      method: "restore",
+      input: (p, plugin) => ({ collection: coll(p, plugin), id: p.id }),
+      output: (r) => ({ row: rowOf(r) }),
+    },
+  }
 }
 
 function secretKey(p: P, plugin: string) {
@@ -258,7 +432,7 @@ function jobOut(j: any) {
 
 /** The facets a method family would use once it is served, for the UNAVAILABLE message. */
 const LATER: Record<string, string> = {
-  data: "rookery.data",
+  data: "rookery.data (aggregate, batch, import, history, live)",
   spaces: "rookery.spaces",
   entities: "rookery.entities",
   documents: "rookery.documents",
