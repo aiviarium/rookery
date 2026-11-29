@@ -9,8 +9,6 @@ package incus
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -148,20 +146,11 @@ type Engine interface {
 	Console(ctx context.Context, name string) (string, error)
 }
 
-// Options say where Incus is.
+// Options say where Incus is: the node's own, over its unix socket.
 type Options struct {
-	// Socket is the unix socket (default DefaultSocket), unless Server is
-	// set.
-	Socket string
-	// Server is an HTTPS address of the API, such as
-	// https://192.0.2.10:8443, reached with the client certificate.
-	Server     string
-	ClientCert []byte
-	ClientKey  []byte
-	// ServerCert pins the server's certificate; nil trusts the system's
-	// roots.
-	ServerCert []byte
-	Project    string
+	// Socket is the unix socket (default LocalSocket()).
+	Socket  string
+	Project string
 	// Timeout bounds every call but Exec (default 2 min).
 	Timeout time.Duration
 }
@@ -183,64 +172,20 @@ func New(o Options) (*Client, error) {
 	if o.Project == "" {
 		o.Project = "default"
 	}
-	tr := &http.Transport{ResponseHeaderTimeout: o.Timeout, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second}
-	base := "http://incus"
-	if o.Server != "" {
-		u, err := url.Parse(o.Server)
-		if err != nil || u.Scheme != "https" || u.Host == "" {
-			return nil, fmt.Errorf("the Incus server %q is no https:// address", o.Server)
-		}
-		tc := &tls.Config{MinVersion: tls.VersionTLS12}
-		if len(o.ClientCert) > 0 {
-			kp, err := tls.X509KeyPair(o.ClientCert, o.ClientKey)
-			if err != nil {
-				return nil, fmt.Errorf("the client certificate for Incus: %w", err)
-			}
-			tc.Certificates = []tls.Certificate{kp}
-		}
-		if len(o.ServerCert) > 0 {
-			pool := x509.NewCertPool()
-			if !pool.AppendCertsFromPEM(o.ServerCert) {
-				return nil, errors.New("the Incus server's certificate is no PEM certificate")
-			}
-			tc.RootCAs = pool
-			// Incus's own certificate names no host; the pin is the check.
-			tc.InsecureSkipVerify = true //nolint:gosec // checked against the pinned certificate below
-			tc.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
-				for _, c := range raw {
-					cert, err := x509.ParseCertificate(c)
-					if err != nil {
-						return err
-					}
-					if _, err := cert.Verify(x509.VerifyOptions{Roots: pool}); err == nil {
-						return nil
-					}
-				}
-				return errors.New("the Incus server's certificate is not the pinned one")
-			}
-		}
-		tr.TLSClientConfig = tc
-		base = strings.TrimRight(o.Server, "/")
-	} else {
-		if o.Socket == "" {
-			o.Socket = LocalSocket()
-		}
-		sock := o.Socket
-		tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+	if o.Socket == "" {
+		o.Socket = LocalSocket()
+	}
+	sock := o.Socket
+	tr := &http.Transport{ResponseHeaderTimeout: o.Timeout, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", sock)
-		}
-	}
-	return &Client{o: o, base: base, hc: &http.Client{Transport: tr, Timeout: o.Timeout}, ws: &http.Client{Transport: tr}}, nil
+		}}
+	return &Client{o: o, base: "http://incus", hc: &http.Client{Transport: tr, Timeout: o.Timeout}, ws: &http.Client{Transport: tr}}, nil
 }
 
 // Where says where the client reaches Incus, for messages.
-func (c *Client) Where() string {
-	if c.o.Server != "" {
-		return c.o.Server
-	}
-	return c.o.Socket
-}
+func (c *Client) Where() string { return c.o.Socket }
 
 type envelope struct {
 	Type       string          `json:"type"`

@@ -27,7 +27,7 @@ The install makes a project named Rookery in Zitadel, with three roles. Zitadel 
 | --- | --- | --- |
 | `admin` | `manage` | `manage` |
 | `ops` | `use` | `manage` |
-| `member` | Hosts, provisioners, resources, plugins and the console, at `use` | What their grants give |
+| `member` | Hosts, provisioners, machines, plugins and the console, at `use` | What their grants give |
 
 The levels are `view`, `use` and `manage`. On a host, `use` acts as the agent account: sessions, files, `exec` and the actions the agent may run. `manage` also runs as root or another account, and runs the actions of level `manage`.
 

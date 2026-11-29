@@ -18,7 +18,7 @@ func provisioner(t *testing.T, vm bool) (*incus.Provisioner, *fakeincus.Fake) {
 	if vm {
 		p = incus.NewVMs()
 	}
-	p.Connect = func(machine.Config) (incus.Engine, error) { return f, nil }
+	p.Connect = func() (incus.Engine, error) { return f, nil }
 	return p, f
 }
 
@@ -32,8 +32,8 @@ func TestContainerIsMadeOnceWithTheNebulaProfile(t *testing.T) {
 	p, f := provisioner(t, false)
 	c := ctx(t)
 	tok := [16]byte{1}
-	req := machine.CreateRequest{Config: machine.Config{Settings: api.Values{}}, Token: tok, Kind: machine.KindMachine, Name: "box",
-		Labels: map[string]string{machine.LabelResource: "01"}, Arguments: api.Values{"cpus": "2", "memory": "1GiB"}}
+	req := machine.CreateRequest{Token: tok, Name: "box",
+		Labels: map[string]string{machine.LabelMachine: "01"}, Arguments: api.Values{"cpus": "2", "memory": "1GiB"}}
 	got, err := p.Create(c, req, machine.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestContainerIsMadeOnceWithTheNebulaProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Config["limits.cpu"] != "2" || in.Config["limits.memory"] != "1GiB" || in.Config["user.rookery-resource"] != "01" {
+	if in.Config["limits.cpu"] != "2" || in.Config["limits.memory"] != "1GiB" || in.Config["user.rookery-machine"] != "01" {
 		t.Fatalf("config %v", in.Config)
 	}
 	hasNebula := false
@@ -77,7 +77,7 @@ func TestOnlyRookerysInstancesAreDestroyed(t *testing.T) {
 		t.Fatal(err)
 	}
 	var me *machine.Error
-	if _, err := p.Destroy(c, machine.Target{Kind: machine.KindMachine, ID: "theirs"}, machine.Discard); !errors.As(err, &me) {
+	if _, err := p.Destroy(c, machine.Target{ID: "theirs"}, machine.Discard); !errors.As(err, &me) {
 		t.Fatalf("destroying an instance Rookery did not make: %v", err)
 	}
 	if _, err := f.Instance(c, "theirs"); err != nil {
@@ -85,19 +85,14 @@ func TestOnlyRookerysInstancesAreDestroyed(t *testing.T) {
 	}
 }
 
-func TestVMTakesItsSeedAndNoTunDevice(t *testing.T) {
+func TestVMHasNoTunDevice(t *testing.T) {
 	p, f := provisioner(t, true)
 	c := ctx(t)
-	if !p.Describe().Kinds[0].Has(machine.CapSeed) {
-		t.Fatal("a VM takes no seed")
-	}
-	_, err := p.Create(c, machine.CreateRequest{Config: machine.Config{Settings: api.Values{}}, Token: [16]byte{3}, Kind: machine.KindMachine, Name: "vm1",
-		Arguments: api.Values{}, Seed: &machine.Seed{UserData: "#cloud-config\n"}}, machine.Discard)
-	if err != nil {
+	if _, err := p.Create(c, machine.CreateRequest{Token: [16]byte{3}, Name: "vm1", Arguments: api.Values{}}, machine.Discard); err != nil {
 		t.Fatal(err)
 	}
 	in, _ := f.Instance(c, "vm1")
-	if in.Type != "virtual-machine" || in.Config["cloud-init.user-data"] != "#cloud-config\n" {
+	if in.Type != "virtual-machine" || in.Config["limits.memory"] != "4GiB" {
 		t.Fatalf("vm1: %+v", in)
 	}
 	for _, pr := range in.Profiles {

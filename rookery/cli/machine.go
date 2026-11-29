@@ -7,33 +7,31 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/seed"
 )
 
-// Registered provisioners (rookery.provisioners) and the machines they
-// make (rookery.resources).
+// The provisioners at the hub (rookery.provisioners) and the machines
+// they make (rookery.machines).
 
 const (
 	provisionersFacet = "rookery.provisioners"
-	resourcesFacet    = "rookery.resources"
+	machinesFacet     = "rookery.machines"
 )
 
 // provConn is a session with both facets' types.
 type provConn struct {
 	n      *node.Node
-	pt, rt *sval.Types
+	pt, mt *sval.Types
 }
 
 func openProvisioning(ctx context.Context, e *Env) (*provConn, error) {
@@ -46,12 +44,12 @@ func openProvisioning(ctx context.Context, e *Env) (*provConn, error) {
 		n.Close()
 		return nil, err
 	}
-	rt, err := facetTypes(n, resourcesFacet, false)
+	mt, err := facetTypes(n, machinesFacet, false)
 	if err != nil {
 		n.Close()
 		return nil, err
 	}
-	return &provConn{n: n, pt: pt, rt: rt}, nil
+	return &provConn{n: n, pt: pt, mt: mt}, nil
 }
 
 func (c *provConn) call(ctx context.Context, what, facetName, method string, in any) (any, error) {
@@ -64,64 +62,46 @@ func (c *provConn) call(ctx context.Context, what, facetName, method string, in 
 	return res, nil
 }
 
-// provisionerJSON is a provisioner in --json output.
-type provisionerJSON struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Type      string          `json:"type"`
-	Facet     string          `json:"facet"`
-	Node      string          `json:"node,omitempty"`
-	Settings  map[string]any  `json:"settings"`
-	Secrets   map[string]bool `json:"secrets"`
-	Health    string          `json:"health,omitempty"`
-	Message   string          `json:"message,omitempty"`
-	Resources uint64          `json:"resources"`
-	Level     string          `json:"level"`
-}
-
-func (c *provConn) provisioners(ctx context.Context) ([]provisionerJSON, error) {
+// provisioners are the provisioners at the hub, by field name.
+func (c *provConn) provisioners(ctx context.Context) ([]map[string]any, error) {
 	res, err := c.call(ctx, "list the provisioners", provisionersFacet, "Provisioners.list", nil)
 	if err != nil {
 		return nil, err
 	}
-	out := []provisionerJSON{}
-	l, _ := res.([]any)
+	out := []map[string]any{}
+	t := schema.List(schema.Named(sval.TypeOf(c.pt.Facet(), "ProvisionerInfo").ID))
+	l, _ := sval.ToPlain(c.pt.Facet(), t, res).([]any)
 	for _, x := range l {
-		f, _ := c.pt.Fields("ProvisionerInfo", x)
-		id, _ := f["id"].(value.UUID)
-		p := provisionerJSON{ID: hex.EncodeToString(id[:]), Name: sval.String(f, "name"), Type: sval.String(f, "type"), Facet: sval.String(f, "facet"),
-			Secrets: map[string]bool{}, Resources: sval.Uint(f, "resources"), Level: c.pt.EnumName(f["level"])}
-		if nid, ok := f["node"].(value.UUID); ok {
-			p.Node = hex.EncodeToString(nid[:])
+		if m, ok := x.(map[string]any); ok {
+			out = append(out, m)
 		}
-		p.Settings, _ = sval.ValuesIn(c.pt, f["settings"])
-		for _, s := range sval.List(f, "secrets") {
-			sf, _ := c.pt.Fields("SecretSet", s)
-			p.Secrets[sval.String(sf, "name")], _ = sf["set"].(bool)
-		}
-		if hf, err := c.pt.Fields("Health", f["health"]); err == nil {
-			p.Health, p.Message = c.pt.EnumName(hf["state"]), sval.String(hf, "message")
-		}
-		out = append(out, p)
 	}
 	return out, nil
 }
 
-// provisioner finds one by name or id.
-func (c *provConn) provisioner(ctx context.Context, name string) (provisionerJSON, value.UUID, error) {
+// provisioner finds one by its facet, or by its type when one node
+// offers it.
+func (c *provConn) provisioner(ctx context.Context, name string) (string, error) {
 	all, err := c.provisioners(ctx)
 	if err != nil {
-		return provisionerJSON{}, value.UUID{}, err
+		return "", err
 	}
+	var found []string
 	for _, p := range all {
-		if p.Name == name || p.ID == strings.ReplaceAll(name, "-", "") {
-			b, _ := hex.DecodeString(p.ID)
-			var id value.UUID
-			copy(id[:], b)
-			return p, id, nil
+		if p["facet"] == name {
+			return name, nil
+		}
+		if p["type"] == name {
+			found = append(found, p["facet"].(string))
 		}
 	}
-	return provisionerJSON{}, value.UUID{}, fmt.Errorf("there is no provisioner %s; `rookery provisioner list` lists them", name)
+	switch len(found) {
+	case 0:
+		return "", fmt.Errorf("there is no provisioner %s; `rookery provisioner list` lists them", name)
+	case 1:
+		return found[0], nil
+	}
+	return "", fmt.Errorf("%d nodes offer %s; give the facet: %s", len(found), name, strings.Join(found, ", "))
 }
 
 func runProvisionerList(ctx context.Context, e *Env, args []string) error {
@@ -135,36 +115,28 @@ func runProvisionerList(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer c.n.Close()
-	all, err := c.provisioners(ctx)
+	ps, err := c.provisioners(ctx)
 	if err != nil {
 		return err
 	}
 	if *asJSON {
-		return printJSON(e.Stdout, all)
+		return printJSON(e.Stdout, ps)
 	}
-	if len(all) == 0 {
-		fmt.Fprintln(e.Stdout, "No provisioners: apply a node with incus/server or docker/engine, or add one with `rookery provisioner add`.")
+	if len(ps) == 0 {
+		fmt.Fprintln(e.Stdout, "No provisioners: apply a node with a feature that offers one, such as incus/server.")
 		return nil
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tTYPE\tHEALTH\tRESOURCES\tFACET")
-	for _, p := range all {
-		h := p.Health
-		if h == "" {
-			h = "unchecked"
-		}
-		if p.Message != "" {
-			h += ": " + p.Message
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", p.Name, p.Type, h, p.Resources, p.Facet)
+	fmt.Fprintln(tw, "TYPE\tLABEL\tMACHINES\tFACET")
+	for _, p := range ps {
+		fmt.Fprintf(tw, "%v\t%v\t%v\t%v\n", p["type"], p["label"], p["machines"], p["facet"])
 	}
 	return tw.Flush()
 }
 
-func runProvisionerShow(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "provisioner show")
-	asJSON := fs.Bool("json", false, "print JSON")
-	pos, err := leading(fs, args, 1, "provisioner show NAME [--json]")
+func runProvisionerCheck(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "provisioner check")
+	pos, err := leading(fs, args, 1, "provisioner check PROVISIONER")
 	if err != nil {
 		return err
 	}
@@ -173,30 +145,30 @@ func runProvisionerShow(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer c.n.Close()
-	p, _, err := c.provisioner(ctx, pos[0])
+	name, err := c.provisioner(ctx, pos[0])
 	if err != nil {
 		return err
 	}
-	if *asJSON {
-		return printJSON(e.Stdout, p)
+	res, err := c.call(ctx, "check the provisioner", provisionersFacet, "Provisioners.check", name)
+	if err != nil {
+		return err
 	}
-	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 1, ' ', 0)
-	fmt.Fprintf(tw, "Name\t%s\nType\t%s\nFacet\t%s\nResources\t%d\nYour level\t%s\n", p.Name, p.Type, p.Facet, p.Resources, p.Level)
-	if p.Health != "" {
-		fmt.Fprintf(tw, "Health\t%s %s\n", p.Health, p.Message)
+	h, err := machine.HealthIn(c.pt, res)
+	if err != nil {
+		return err
 	}
-	keys := make([]string, 0, len(p.Settings))
-	for k := range p.Settings {
-		keys = append(keys, k)
+	fmt.Fprintf(e.Stdout, "%s: %s", name, h.State)
+	if h.Message != "" {
+		fmt.Fprintf(e.Stdout, ": %s", h.Message)
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		fmt.Fprintf(tw, "Setting %s\t%v\n", k, p.Settings[k])
+	fmt.Fprintln(e.Stdout)
+	for _, d := range h.Details {
+		fmt.Fprintf(e.Stdout, "  %s: %s\n", d.Label, d.Value)
 	}
-	for k, set := range p.Secrets {
-		fmt.Fprintf(tw, "Secret %s\t%s\n", k, map[bool]string{true: "set", false: "not set"}[set])
+	if h.State != machine.Ready {
+		return exitCode(1)
 	}
-	return tw.Flush()
+	return nil
 }
 
 // words parses flags anywhere among the arguments and answers the other
@@ -237,288 +209,25 @@ func words(fs *flag.FlagSet, args []string, min int, usage string) ([]string, er
 	return pos, nil
 }
 
-// settingsArgs reads K=V words, with numbers and booleans as such.
-func settingsArgs(words []string) (api.Values, error) {
-	out := api.Values{}
-	for _, w := range words {
-		k, v, ok := strings.Cut(w, "=")
-		if !ok || k == "" {
-			return nil, usagef("%q is not NAME=VALUE", w)
-		}
-		out[k] = v
-	}
-	return out, nil
-}
-
-// typed gives values the kinds the arguments declare.
-func typed(vs api.Values, decl []machineArg) api.Values {
-	kinds := map[string]string{}
-	for _, a := range decl {
-		kinds[a.Name] = a.Kind
-	}
-	for k, v := range vs {
-		s, ok := v.(string)
-		if !ok {
-			continue
-		}
-		switch kinds[k] {
-		case "number":
-			if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-				vs[k] = n
-			} else if f, err := strconv.ParseFloat(s, 64); err == nil {
-				vs[k] = f
-			}
-		case "boolean":
-			if b, err := strconv.ParseBool(s); err == nil {
-				vs[k] = b
-			}
-		case "list":
-			l := []any{}
-			for _, x := range strings.Split(s, ",") {
-				l = append(l, strings.TrimSpace(x))
-			}
-			vs[k] = l
-		}
-	}
-	return vs
-}
-
-type machineArg struct{ Name, Kind string }
-
-// describe is what the implementation behind a facet says of itself.
-func (c *provConn) describe(ctx context.Context, facetName string) (machine.Description, error) {
-	res, err := c.call(ctx, "list the provisioner types", provisionersFacet, "Provisioners.types", nil)
-	if err != nil {
-		return machine.Description{}, err
-	}
-	l, _ := res.([]any)
-	for _, x := range l {
-		f, _ := c.pt.Fields("ProvisionerType", x)
-		if sval.String(f, "facet") == facetName {
-			return machine.DescriptionIn(c.pt, f["description"])
-		}
-	}
-	return machine.Description{}, fmt.Errorf("the hub has no provisioner at %s; `rookery provisioner types` lists them", facetName)
-}
-
-func argsOf(d machine.Description, kind string) []machineArg {
-	var out []machineArg
-	as := d.Settings
-	if kind != "" {
-		if k, ok := d.Kind(kind); ok {
-			as = k.Arguments
-		}
-	}
-	for _, a := range as {
-		out = append(out, machineArg{a.Name, a.Kind})
-	}
-	return out
-}
-
-func runProvisionerAdd(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "provisioner add")
-	facetName := fs.String("facet", "", "the implementation's facet, as `rookery provisioner types` lists it")
-	var secrets listFlag
-	fs.Var(&secrets, "secret", "NAME=FILE: a secret read from a file, such as client_key=key.pem (repeatable)")
-	pos, err := words(fs, args, 1, "provisioner add NAME --facet FACET [SETTING=VALUE...] [--secret NAME=FILE]")
-	if err != nil {
-		return err
-	}
-	if *facetName == "" {
-		return usagef("say which implementation with --facet; `rookery provisioner types` lists them")
-	}
-	settings, err := settingsArgs(pos[1:])
-	if err != nil {
-		return err
-	}
-	sec := map[string]any{}
-	for _, s := range secrets {
-		k, file, ok := strings.Cut(s, "=")
-		if !ok {
-			return usagef("a secret is NAME=FILE")
-		}
-		b, err := os.ReadFile(file)
-		if err != nil {
-			return err
-		}
-		sec[k] = b
-	}
-	c, err := openProvisioning(ctx, e)
-	if err != nil {
-		return err
-	}
-	defer c.n.Close()
-	d, err := c.describe(ctx, *facetName)
-	if err != nil {
-		return err
-	}
-	in, err := c.pt.Struct("Register", map[string]any{"name": pos[0], "facet": *facetName, "settings": sval.ValuesOut(c.pt, typed(settings, argsOf(d, ""))),
-		"secrets": sec})
-	if err != nil {
-		return err
-	}
-	if _, err := c.call(ctx, "add the provisioner", provisionersFacet, "Provisioners.register", in); err != nil {
-		return err
-	}
-	fmt.Fprintf(e.Stdout, "Added the provisioner %s (%s).\n", pos[0], d.Type)
-	return nil
-}
-
-func runProvisionerSet(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "provisioner set")
-	rename := fs.String("name", "", "a new name")
-	pos, err := words(fs, args, 1, "provisioner set NAME [SETTING=VALUE...] [SETTING=] [--name NEW]")
-	if err != nil {
-		return err
-	}
-	c, err := openProvisioning(ctx, e)
-	if err != nil {
-		return err
-	}
-	defer c.n.Close()
-	p, id, err := c.provisioner(ctx, pos[0])
-	if err != nil {
-		return err
-	}
-	m := map[string]any{"id": id}
-	if *rename != "" {
-		m["name"] = *rename
-	}
-	if len(pos) > 1 {
-		changes, err := settingsArgs(pos[1:])
-		if err != nil {
-			return err
-		}
-		d, err := c.describe(ctx, p.Facet)
-		if err != nil {
-			return err
-		}
-		changes = typed(changes, argsOf(d, ""))
-		for k, v := range changes {
-			if v == "" {
-				changes[k] = nil
-			}
-		}
-		m["settings"] = sval.ValuesOut(c.pt, changes)
-	}
-	in, err := c.pt.Struct("UpdateProvisioner", m)
-	if err != nil {
-		return err
-	}
-	if _, err := c.call(ctx, "change the provisioner", provisionersFacet, "Provisioners.update", in); err != nil {
-		return err
-	}
-	name := p.Name
-	if *rename != "" {
-		name = *rename
-		fmt.Fprintf(e.Stdout, "%s is called %s now.\n", p.Name, name)
-	} else {
-		fmt.Fprintf(e.Stdout, "Changed %s.\n", name)
-	}
-	return nil
-}
-
-func runProvisionerRemove(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "provisioner remove")
-	pos, err := leading(fs, args, 1, "provisioner remove NAME")
-	if err != nil {
-		return err
-	}
-	c, err := openProvisioning(ctx, e)
-	if err != nil {
-		return err
-	}
-	defer c.n.Close()
-	p, id, err := c.provisioner(ctx, pos[0])
-	if err != nil {
-		return err
-	}
-	if _, err := c.call(ctx, "remove the provisioner", provisionersFacet, "Provisioners.remove", id); err != nil {
-		return err
-	}
-	fmt.Fprintf(e.Stdout, "Removed the provisioner %s.\n", p.Name)
-	return nil
-}
-
-func runProvisionerCheck(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "provisioner check")
-	pos, err := leading(fs, args, 1, "provisioner check NAME")
-	if err != nil {
-		return err
-	}
-	c, err := openProvisioning(ctx, e)
-	if err != nil {
-		return err
-	}
-	defer c.n.Close()
-	p, id, err := c.provisioner(ctx, pos[0])
-	if err != nil {
-		return err
-	}
-	in := c.pt.MustStruct("CheckRequest", map[string]any{"id": id, "settings": map[string]any{}})
-	cctx, cancel := context.WithTimeout(ctx, machine.CallTimeout+5*time.Second)
-	defer cancel()
-	res, err := c.n.Call(cctx, provisionersFacet, "Provisioners.check", in)
-	if err != nil {
-		return callError("check the provisioner", err)
-	}
-	h, err := machine.HealthIn(c.pt, res)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(e.Stdout, "%s: %s", p.Name, h.State)
-	if h.Message != "" {
-		fmt.Fprintf(e.Stdout, ": %s", h.Message)
-	}
-	fmt.Fprintln(e.Stdout)
-	for _, d := range h.Details {
-		fmt.Fprintf(e.Stdout, "  %s: %s\n", d.Label, d.Value)
-	}
-	if h.State != machine.Ready {
-		return fmt.Errorf("%s is %s", p.Name, h.State)
-	}
-	return nil
-}
-
-// resourceJSON is a resource in --json output.
-type resourceJSON struct {
-	ID          string             `json:"id"`
-	Name        string             `json:"name"`
-	Kind        string             `json:"kind"`
-	Provisioner string             `json:"provisioner"`
-	Host        string             `json:"host,omitempty"`
-	ExternalID  string             `json:"externalId,omitempty"`
-	State       string             `json:"state"`
-	Address     string             `json:"address,omitempty"`
-	Endpoints   []machine.Endpoint `json:"endpoints"`
-	Arguments   map[string]any     `json:"arguments"`
-	Problem     string             `json:"problem,omitempty"`
-}
-
-func (c *provConn) resources(ctx context.Context) ([]resourceJSON, map[string]string, error) {
-	provs, err := c.provisioners(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	names := map[string]string{}
-	for _, p := range provs {
-		names[p.ID] = p.Name
-	}
-	out := []resourceJSON{}
+// machines are the machines the caller may view, by field name.
+func (c *provConn) machines(ctx context.Context) ([]map[string]any, error) {
+	out := []map[string]any{}
+	mt := sval.TypeOf(c.mt.Facet(), "Machine")
 	var after []byte
 	for {
 		q := map[string]any{"limit": uint64(500)}
 		if after != nil {
 			q["after"] = after
 		}
-		res, err := c.call(ctx, "list the machines", resourcesFacet, "Resources.list", c.rt.MustStruct("ResourceQuery", q))
+		res, err := c.call(ctx, "list the machines", machinesFacet, "Machines.list", c.mt.MustStruct("MachineQuery", q))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		page, _ := c.rt.Fields("ResourcePage", res)
-		for _, x := range sval.List(page, "resources") {
-			f, _ := c.rt.Fields("Resource", x)
-			out = append(out, c.resource(f, names))
+		page, _ := c.mt.Fields("MachinePage", res)
+		for _, x := range sval.List(page, "machines") {
+			if m, ok := sval.ToPlain(c.mt.Facet(), schema.Named(mt.ID), x).(map[string]any); ok {
+				out = append(out, m)
+			}
 		}
 		next, _ := page["next"].([]byte)
 		if len(next) == 0 {
@@ -526,60 +235,37 @@ func (c *provConn) resources(ctx context.Context) ([]resourceJSON, map[string]st
 		}
 		after = next
 	}
-	return out, names, nil
-}
-
-func (c *provConn) resource(f map[string]any, provNames map[string]string) resourceJSON {
-	id, _ := f["id"].(value.UUID)
-	pid, _ := f["provisioner"].(value.UUID)
-	r := resourceJSON{ID: hex.EncodeToString(id[:]), Name: sval.String(f, "name"), Kind: sval.String(f, "kind"), Provisioner: hex.EncodeToString(pid[:]),
-		ExternalID: sval.String(f, "externalId"), State: c.rt.EnumName(f["state"]), Address: sval.String(f, "address"),
-		Endpoints: machine.EndpointsIn(c.rt, sval.List(f, "endpoints"))}
-	if n := provNames[r.Provisioner]; n != "" {
-		r.Provisioner = n
-	}
-	if r.Endpoints == nil {
-		r.Endpoints = []machine.Endpoint{}
-	}
-	if h, ok := f["host"].(value.UUID); ok {
-		r.Host = hex.EncodeToString(h[:])
-	}
-	r.Arguments, _ = sval.ValuesIn(c.rt, f["arguments"])
-	if pf, err := c.rt.Fields("Failure", f["problem"]); err == nil {
-		r.Problem = sval.String(pf, "message")
-	}
-	return r
+	return out, nil
 }
 
 // machineByName finds a machine by its name, or its id.
-func (c *provConn) machineByName(ctx context.Context, name string) (resourceJSON, value.UUID, error) {
-	all, _, err := c.resources(ctx)
+func (c *provConn) machineByName(ctx context.Context, name string) (value.UUID, error) {
+	all, err := c.machines(ctx)
 	if err != nil {
-		return resourceJSON{}, value.UUID{}, err
+		return value.UUID{}, err
 	}
-	var found []resourceJSON
+	var found []map[string]any
 	for _, r := range all {
-		if r.Name == name || r.ID == strings.ReplaceAll(name, "-", "") {
+		if r["name"] == name || r["id"] == strings.ReplaceAll(name, "-", "") {
 			found = append(found, r)
 		}
 	}
 	switch len(found) {
 	case 0:
-		return resourceJSON{}, value.UUID{}, fmt.Errorf("there is no machine %s; `rookery machine list` lists them", name)
+		return value.UUID{}, fmt.Errorf("there is no machine %s; `rookery machine list` lists them", name)
 	case 1:
 	default:
-		return resourceJSON{}, value.UUID{}, fmt.Errorf("%d resources are called %s; give its id from `rookery machine list --json`", len(found), name)
+		return value.UUID{}, fmt.Errorf("%d machines are called %s; give its id from `rookery machine list --json`", len(found), name)
 	}
-	b, _ := hex.DecodeString(found[0].ID)
+	b, _ := hex.DecodeString(found[0]["id"].(string))
 	var id value.UUID
 	copy(id[:], b)
-	return found[0], id, nil
+	return id, nil
 }
 
 func runMachineList(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "machine list")
 	asJSON := fs.Bool("json", false, "print JSON")
-	all := fs.Bool("all", false, "every resource, not only machines")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -588,34 +274,39 @@ func runMachineList(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer c.n.Close()
-	rs, _, err := c.resources(ctx)
+	ms, err := c.machines(ctx)
 	if err != nil {
 		return err
 	}
-	out := []resourceJSON{}
-	for _, r := range rs {
-		if *all || r.Kind == machine.KindMachine {
-			out = append(out, r)
-		}
-	}
 	if *asJSON {
-		return printJSON(e.Stdout, out)
+		return printJSON(e.Stdout, ms)
 	}
-	if len(out) == 0 {
+	if len(ms) == 0 {
 		fmt.Fprintln(e.Stdout, "No machines: make one with `rookery machine create NAME --provisioner P`.")
 		return nil
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tSTATE\tPROVISIONER\tADDRESS\tPROBLEM")
-	for _, r := range out {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Name, r.State, r.Provisioner, r.Address, r.Problem)
+	for _, m := range ms {
+		problem := ""
+		if p, ok := m["problem"].(map[string]any); ok {
+			problem, _ = p["message"].(string)
+		}
+		fmt.Fprintf(tw, "%v\t%v\t%v\t%s\t%s\n", m["name"], m["state"], m["provisioner"], orEmpty(m["address"]), problem)
 	}
 	return tw.Flush()
 }
 
+func orEmpty(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
 func runMachineCreate(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "machine create")
-	prov := fs.String("provisioner", "", "the provisioner, as `rookery provisioner list` names it")
+	prov := fs.String("provisioner", "", "the provisioner: its facet, or its type when one node offers it (`rookery provisioner list`)")
 	typ := fs.String("type", "managed", "the host it becomes: managed, node or workstation")
 	noHost := fs.Bool("no-host", false, "make the machine only, without a host that joins")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
@@ -630,25 +321,31 @@ func runMachineCreate(ctx context.Context, e *Env, args []string) error {
 	if *prov == "" {
 		return usagef("say which provisioner makes it with --provisioner; `rookery provisioner list` lists them")
 	}
-	vals, err := settingsArgs(pos[1:])
-	if err != nil {
-		return err
-	}
 	c, err := openProvisioning(ctx, e)
 	if err != nil {
 		return err
 	}
 	defer c.n.Close()
-	p, pid, err := c.provisioner(ctx, *prov)
+	facetName, err := c.provisioner(ctx, *prov)
 	if err != nil {
 		return err
 	}
-	d, err := c.describe(ctx, p.Facet)
+	def := c.n.Session().PeerFacet(facetName)
+	if def == nil {
+		return fmt.Errorf("the hub does not give you %s", facetName)
+	}
+	st := machine.ArgumentsOf(def)
+	if st == nil {
+		return fmt.Errorf("%s makes no machines", facetName)
+	}
+	vals, err := parseKVPlain(def, st, pos[1:])
 	if err != nil {
 		return err
 	}
-	m := map[string]any{"name": pos[0], "kind": machine.KindMachine, "provisioner": pid,
-		"arguments": sval.ValuesOut(c.rt, typed(vals, argsOf(d, machine.KindMachine))), "secrets": []any{}}
+	m := map[string]any{"name": pos[0], "provisioner": facetName, "arguments": sval.ValuesOut(c.mt, vals)}
+	if m["arguments"] == nil {
+		m["arguments"] = map[string]any{}
+	}
 	if !*noHost {
 		fl := []any{}
 		for _, f := range features {
@@ -658,24 +355,24 @@ func runMachineCreate(ctx context.Context, e *Env, args []string) error {
 		for k, v := range labels {
 			ls[k] = v
 		}
-		m["host"] = c.rt.MustStruct("NewHost", map[string]any{"name": pos[0], "type": c.rt.Enum("HostType." + *typ), "features": fl, "labels": ls})
+		m["host"] = c.mt.MustStruct("NewHost", map[string]any{"name": pos[0], "type": c.mt.Enum("HostType." + *typ), "features": fl, "labels": ls})
 	}
-	in, err := c.rt.Struct("CreateResource", m)
+	in, err := c.mt.Struct("CreateMachine", m)
 	if err != nil {
 		return err
 	}
 	cctx, cancel := context.WithTimeout(ctx, machine.CallTimeout+5*time.Second)
-	res, err := c.n.Call(cctx, resourcesFacet, "Resources.create", in)
+	res, err := c.n.Call(cctx, machinesFacet, "Machines.create", in)
 	cancel()
 	if err != nil {
 		return callError("make the machine", err)
 	}
-	made, _ := c.rt.Fields("Created", res)
+	made, _ := c.mt.Fields("Created", res)
 	return c.followRef(ctx, e, made["job"], *noFollow)
 }
 
 func (c *provConn) followRef(ctx context.Context, e *Env, ref any, noFollow bool) error {
-	r, err := c.rt.Fields("JobRef", ref)
+	r, err := c.mt.Fields("JobRef", ref)
 	if err != nil {
 		return err
 	}
@@ -700,11 +397,11 @@ func runMachineDelete(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer c.n.Close()
-	_, id, err := c.machineByName(ctx, pos[0])
+	id, err := c.machineByName(ctx, pos[0])
 	if err != nil {
 		return err
 	}
-	res, err := c.call(ctx, "destroy the machine", resourcesFacet, "Resources.destroy", id)
+	res, err := c.call(ctx, "destroy the machine", machinesFacet, "Machines.destroy", id)
 	if err != nil {
 		return err
 	}
@@ -725,12 +422,12 @@ func machinePower(running bool) func(ctx context.Context, e *Env, args []string)
 			return err
 		}
 		defer c.n.Close()
-		_, id, err := c.machineByName(ctx, pos[0])
+		id, err := c.machineByName(ctx, pos[0])
 		if err != nil {
 			return err
 		}
 		st := map[bool]string{true: "PowerState.running", false: "PowerState.stopped"}[running]
-		res, err := c.call(ctx, verb+" the machine", resourcesFacet, "Resources.setPower", c.rt.MustStruct("SetPower", map[string]any{"id": id, "state": c.rt.Enum(st)}))
+		res, err := c.call(ctx, verb+" the machine", machinesFacet, "Machines.setPower", c.mt.MustStruct("SetPower", map[string]any{"id": id, "state": c.mt.Enum(st)}))
 		if err != nil {
 			return err
 		}
@@ -754,41 +451,29 @@ func runMachineExec(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer c.n.Close()
-	_, id, err := c.machineByName(ctx, name)
+	id, err := c.machineByName(ctx, name)
 	if err != nil {
 		return err
 	}
-	in := c.rt.MustStruct("ActRequest", map[string]any{"id": id, "action": "exec", "arguments": sval.ValuesOut(c.rt, api.Values{"command": shellJoin(rest)})})
+	cmd := make([]any, len(rest))
+	for i, w := range rest {
+		cmd[i] = w
+	}
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute+10*time.Second)
 	defer cancel()
-	res, err := c.n.Call(cctx, resourcesFacet, "Resources.act", in)
+	res, err := c.n.Call(cctx, machinesFacet, "Machines.exec", c.mt.MustStruct("ExecRequest", map[string]any{"id": id, "command": cmd}))
 	if err != nil {
 		return callError("run the command", err)
 	}
-	_, x := c.rt.Variant("ActionResult", res)
-	v, _ := sval.ValueIn(c.rt, x)
-	out, _ := v.(api.Values)
-	s, _ := out["stdout"].(string)
-	es, _ := out["stderr"].(string)
-	_, _ = io.WriteString(e.Stdout, s)
-	_, _ = io.WriteString(e.Stderr, es)
+	out, _ := c.mt.Fields("ExecResult", res)
+	so, _ := out["stdout"].([]byte)
+	se, _ := out["stderr"].([]byte)
+	_, _ = e.Stdout.Write(so)
+	_, _ = e.Stderr.Write(se)
 	if code, _ := out["exit"].(int64); code != 0 {
 		return exitCode(code)
 	}
 	return nil
-}
-
-// shellJoin quotes words for sh -c.
-func shellJoin(words []string) string {
-	q := make([]string, len(words))
-	for i, w := range words {
-		if w != "" && strings.Trim(w, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:,@%+") == "" {
-			q[i] = w
-		} else {
-			q[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
-		}
-	}
-	return strings.Join(q, " ")
 }
 
 func runMachineLogs(ctx context.Context, e *Env, args []string) error {
@@ -804,7 +489,7 @@ func runMachineLogs(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer c.n.Close()
-	_, id, err := c.machineByName(ctx, pos[0])
+	id, err := c.machineByName(ctx, pos[0])
 	if err != nil {
 		return err
 	}
@@ -813,7 +498,7 @@ func runMachineLogs(ctx context.Context, e *Env, args []string) error {
 		ctx, cancel = context.WithTimeout(ctx, machine.CallTimeout)
 		defer cancel()
 	}
-	cc, err := c.n.Open(ctx, resourcesFacet, "Resources.logs", c.rt.MustStruct("LogsRequest", map[string]any{"id": id, "tail": uint64(max(*tail, 0)), "follow": *follow}), nil)
+	cc, err := c.n.Open(ctx, machinesFacet, "Machines.logs", c.mt.MustStruct("LogsRequest", map[string]any{"id": id, "tail": uint64(max(*tail, 0)), "follow": *follow}), nil)
 	if err != nil {
 		return callError("read the machine's log", err)
 	}
@@ -825,7 +510,7 @@ func runMachineLogs(ctx context.Context, e *Env, args []string) error {
 		if err != nil {
 			return callError("read the machine's log", err)
 		}
-		li, _ := c.rt.Fields("LogItem", v)
+		li, _ := c.mt.Fields("LogItem", v)
 		fmt.Fprintln(e.Stdout, sval.String(li, "text"))
 	}
 	if err := cc.Wait(ctx); err != nil {

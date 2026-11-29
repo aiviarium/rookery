@@ -15,19 +15,19 @@ import (
 // sections are the headings of the command reference, each before the
 // command it starts with; the commands follow in commands()'s order.
 var sections = map[string]string{
-	"login":             "Signing in",
-	"host list":         "Hosts",
-	"apply":             "Profiles and applying",
-	"provisioner types": "Provisioners and machines",
-	"job watch":         "Jobs",
-	"plugin list":       "Plugins and webhooks",
-	"exec":              "On a host, through the hub",
-	"hostd":             "On the host itself",
-	"mesh join":         "The mesh",
-	"media fetch":       "Installer media",
-	"server install":    "The server",
-	"hub":               "Services the units run",
-	"version":           "Other",
+	"login":            "Signing in",
+	"host list":        "Hosts",
+	"apply":            "Profiles and applying",
+	"provisioner list": "Provisioners and machines",
+	"job watch":        "Jobs",
+	"plugin list":      "Plugins and webhooks",
+	"exec":             "On a host, through the hub",
+	"hostd":            "On the host itself",
+	"mesh join":        "The mesh",
+	"media fetch":      "Installer media",
+	"server install":   "The server",
+	"hub":              "Services the units run",
+	"version":          "Other",
 }
 
 // markdown writes the command reference, docs/content/docs/(guide)/reference/cli.mdx

@@ -2,36 +2,30 @@
 
 # rookery.provisioner@1
 
-An engine adapter: describe, check, plan, create, destroy, change, power, status, endpoints, list, logs, exec, first contact through the engine, and actions. Every call carries the settings and secrets of the registered provisioner it is for, so one facet serves them all. Work that takes time streams its progress; Rookery runs it inside its own jobs.
+An engine adapter on the node's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs.
 
 - Version: 1.0.0
-- Implemented by: Rookery's Incus and Docker provisioners, and external nodes ext.<id>
-- Hash: `0191cb6466ed6d08f67df4dbdc9cf7e3d8c447502936dfd93daee95bc4ad0d19ae`
+- Implemented by: host.<id>.prov.<plugin>.<type>, published by a node's rookeryd for each provisioner type its features offer
+- Hash: `01ea4f265f358c744f6075224a00dfc5f68d35b374b4cb2d4f02ab5606d1db84f7`
 - Vectors: [vectors/rookery.provisioner@1.json](../vectors/rookery.provisioner@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
 
 ## Service 0: Provisioner
 
-Makes and looks after things on one engine.
+Makes and looks after machines on the node's engine.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
-| 0 | `describe` | unit | [ProvisionerDescription](#provisionerdescription) | use |  | What the provisioner is: its settings, secrets, kinds, capabilities and actions. (idempotent) |
-| 1 | `check` | [Config](#config) | [Health](#health) | use |  | Whether the engine answers with these settings, and the values its arguments take there. (idempotent) |
-| 2 | `plan` | [PlanRequest](#planrequest) | [Plan](#plan) | use | invalid_argument | What making or changing a resource would do, changing nothing. (idempotent) |
-| 3 | `create` | [CreateRequest](#createrequest) | stream<[ProvisionEvent](#provisionevent)> | use | invalid_argument, resource_exhausted, failed_precondition, aborted | Makes a resource and streams the work until it runs, or fails. |
-| 4 | `destroy` | [Target](#target) | stream<[ProvisionEvent](#provisionevent)> | use | failed_precondition | Destroys a resource. One that is gone already is a success. (idempotent) |
-| 5 | `change` | [ChangeRequest](#changerequest) | stream<[ProvisionEvent](#provisionevent)> | use | invalid_argument, not_found, failed_precondition | Applies new arguments or a new specification to a resource in place. |
-| 6 | `setPower` | [PowerRequest](#powerrequest) | stream<[ProvisionEvent](#provisionevent)> | use | not_found, failed_precondition | Starts or stops a resource. (idempotent) |
-| 7 | `status` | [Target](#target) | [ResourceStatus](#resourcestatus) | use |  | What a resource is doing now, with its address and endpoints. (idempotent) |
-| 8 | `endpoints` | [Target](#target) | list<[Endpoint](#endpoint)> | use | not_found | Where a resource is reached, as the machine that dials sees it. (idempotent) |
-| 9 | `list` | [ListRequest](#listrequest) | list<[Listed](#listed)> | use |  | Every resource the engine holds with these labels, of every kind. (idempotent) |
-| 10 | `logs` | [LogsRequest](#logsrequest) | stream<[LogItem](#logitem)> | use | not_found, failed_precondition | A resource's console or log: its last lines, then what follows. |
-| 11 | `exec` | [ExecRequest](#execrequest) | stream<[ExecEvent](#execevent)> | use | not_found, failed_precondition | Runs a command in a resource and streams its output. |
-| 12 | `bootstrap` | [BootstrapRequest](#bootstraprequest) | stream<[ProvisionEvent](#provisionevent)> | use | not_found, failed_precondition, data_loss | Pushes the rookery binary into a new machine through the engine and runs rookery host join. |
-| 13 | `act` | [ActRequest](#actrequest) | stream<[ActEvent](#actevent)> | use | invalid_argument, not_found, failed_precondition | Runs an action of the provisioner or of a resource's kind. |
-| 14 | `collections` | [CollectionsRequest](#collectionsrequest) | list<[CollectionItems](#collectionitems)> | use | not_found | The items of the provisioner's collections, such as its pools. (idempotent) |
+| 0 | `describe` | unit | [About](#about) | use |  | What the provisioner is. (idempotent) |
+| 1 | `check` | unit | [Health](#health) | use |  | Whether the engine answers and can make machines. (idempotent) |
+| 2 | `destroy` | [Target](#target) | stream<[ProvisionEvent](#provisionevent)> | use | failed_precondition | Destroys a machine. One that is gone already is a success. (idempotent) |
+| 3 | `setPower` | [PowerRequest](#powerrequest) | stream<[ProvisionEvent](#provisionevent)> | use | not_found, failed_precondition | Starts or stops a machine. (idempotent) |
+| 4 | `status` | [Target](#target) | [MachineStatus](#machinestatus) | use |  | What a machine is doing now, with its address and endpoints. (idempotent) |
+| 5 | `list` | [ListRequest](#listrequest) | list<[Listed](#listed)> | use |  | Every machine the engine holds with these labels. (idempotent) |
+| 6 | `logs` | [LogsRequest](#logsrequest) | stream<[LogItem](#logitem)> | use | not_found, failed_precondition | A machine's console or log: its last lines, then what follows. |
+| 7 | `exec` | [ExecRequest](#execrequest) | stream<[ExecEvent](#execevent)> | use | not_found, failed_precondition | Runs a command in a machine and streams its output. |
+| 8 | `bootstrap` | [BootstrapRequest](#bootstraprequest) | stream<[ProvisionEvent](#provisionevent)> | use | not_found, failed_precondition, data_loss | Pushes the rookery binary into a new machine through the engine and runs rookery host join. |
 
 ## Types
 
@@ -40,16 +34,6 @@ Makes and looks after things on one engine.
 alias 67. Free key-value labels.
 
 Encoded as map<string, string>.
-
-### Level
-
-enum 76. A level on a resource. Each includes the ones before it.
-
-| Sigil | Value | |
-|---|---|---|
-| 64 | `view` | See it and its state. |
-| 65 | `use` | Work with it: open sessions, read and write its data. |
-| 66 | `manage` | Change it, act on it as root, and grant levels on it. |
 
 ### Value
 
@@ -73,26 +57,6 @@ union 79. A value whose type is known only at run time, like JSON with bytes, ti
 alias 80. Values by name.
 
 Encoded as map<string, [Value](#value)>.
-
-### Problem
-
-struct 81. One thing wrong with an input.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `path` | list<string> | Where it is, as field names and list indexes from the input's root, such as ["ops", "3", "values", "title"]. |
-| 1 | `message` | string | What is wrong, and what to change. |
-| 2 | `code` | string, optional | A stable code for programs, such as required or too_long. |
-
-### Precondition
-
-struct 83. A state that a call needs and that is not there.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `reason` | string | A stable dotted code, such as host.offline or provisioner.holds_resources. |
-| 1 | `message` | string | What is wrong, for a person. |
-| 2 | `fix` | string, optional | What to do next: a command, or the method to call. |
 
 ### LogLevel
 
@@ -138,51 +102,6 @@ enum 92. A transport protocol.
 | 71 | `tcp` | TCP. |
 | 72 | `udp` | UDP. |
 
-### Argument
-
-struct 93. One value an action or a provisioner takes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of the arguments. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it means. |
-| 3 | `kind` | [ArgumentKind](#argumentkind) | What kind of value it takes. |
-| 4 | `required` | bool | Whether it must be given. |
-| 5 | `default` | [Value](#value), optional | Its value when it is not given. |
-| 6 | `choices` | list<[Value](#value)>, optional | The values it takes, when there is a fixed set. |
-
-### ArgumentKind
-
-enum 94. What kind of value an argument takes.
-
-| Sigil | Value | |
-|---|---|---|
-| 73 | `text` | One line of text. |
-| 74 | `longText` | Several lines of text. |
-| 75 | `secret` | Text that is never shown or logged. |
-| 76 | `number` | A number. |
-| 77 | `boolean` | Yes or no. |
-| 78 | `choice` | One of choices. |
-| 79 | `size` | A size with its unit, such as 8GiB. |
-| 80 | `path` | A path on the machine it runs on. |
-| 81 | `list` | A list of text values. |
-
-### ActionInfo
-
-struct 95. Something that can be done to a host, a provisioner or a resource.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, to run it by. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it does. |
-| 3 | `arguments` | list<[Argument](#argument)> | What it takes. |
-| 4 | `level` | [Level](#level) | The level it needs. |
-| 5 | `changes` | bool | Whether it changes something. One that does runs as a job. |
-| 6 | `confirm` | string, optional | A question to ask a person before running it. |
-| 7 | `unavailable` | [Precondition](#precondition), optional | Why it cannot run now. Absent when it can. |
-
 ### Progress
 
 struct 97. How far some work is.
@@ -193,64 +112,38 @@ struct 97. How far some work is.
 | 1 | `total` | uint, optional | Units in all, when known. |
 | 2 | `note` | string, optional | What it is doing now. |
 
-### Config
+### About
 
-struct 128. The settings and secrets of the registered provisioner a call is for.
+struct 128. What a provisioner is.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `settings` | [ValueMap](#valuemap) | The values of its settings, as describe declares them. |
-| 1 | `secrets` | map<string, bytes> | The values of its secrets, by name. |
+| 0 | `label` | string | Its name for people. |
+| 1 | `description` | string, optional | What it makes. |
+| 2 | `version` | string, optional | Its version. |
 
 ### Target
 
-struct 129. One resource the provisioner made.
+struct 129. One machine the provisioner made.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `config` | [Config](#config) | The registered provisioner. |
-| 1 | `kind` | string | Its kind. |
-| 2 | `id` | string | The engine's id of it, as create answered. |
-
-### Seed
-
-struct 130. A cloud-init seed for a machine.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `userData` | string | The user data. |
-| 1 | `metaData` | string | The meta data. |
-
-### CreateRequest
-
-struct 131. A resource to make.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `config` | [Config](#config) | The registered provisioner. |
-| 1 | `token` | uuid | Rookery's id of the resource. Calling create again with the same token gives the same resource. |
-| 2 | `kind` | string | Its kind, such as machine. |
-| 3 | `name` | string | Its name. A machine's is its host's name. |
-| 4 | `labels` | [Labels](#labels) | Labels to put on it, which list gives back, such as rookery-resource. |
-| 5 | `arguments` | [ValueMap](#valuemap) | The values of the kind's arguments. |
-| 6 | `spec` | string, optional | The specification, for a kind that takes one. |
-| 7 | `environment` | map<string, bytes> | Secret values for the program in it, by variable. Never log them. |
-| 8 | `seed` | [Seed](#seed), optional | A cloud-init seed, for a kind with the capability seed. |
+| 0 | `id` | string | The engine's id of it, as createMachine answered. |
 
 ### Provisioned
 
-struct 132. Where a resource stands after some work.
+struct 130. Where a machine stands after some work.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `id` | string | The engine's id of it. |
-| 1 | `state` | [ResourceState](#resourcestate) | What it is doing. |
-| 2 | `address` | string, optional | Where it is reached, such as a machine's address. |
+| 1 | `state` | [MachineState](#machinestate) | What it is doing. |
+| 2 | `address` | string, optional | Where it is reached. |
 | 3 | `endpoints` | list<[Endpoint](#endpoint)>, optional | Its endpoints. Absent: unchanged. Present: replaces the list. |
 
 ### ProvisionEvent
 
-union 133. One event of some work of a provisioner.
+union 131. One event of some work of a provisioner.
 
 | Tag | Variant | Type | |
 |---|---|---|---|
@@ -258,21 +151,9 @@ union 133. One event of some work of a provisioner.
 | 1 | `progress` | [Progress](#progress) | How far it is. |
 | 2 | `done` | [Provisioned](#provisioned) | It ended. Always the last event. |
 
-### ChangeRequest
-
-struct 134. New arguments or a new specification for a resource.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `target` | [Target](#target) | The resource. |
-| 1 | `arguments` | [ValueMap](#valuemap) | Every argument's value, new and old. |
-| 2 | `changed` | list<string> | The arguments whose value is new. |
-| 3 | `spec` | string, optional | The specification, new or as it was. |
-| 4 | `environment` | map<string, bytes> | Secret values for the program in it. |
-
 ### PowerState
 
-enum 135. Whether a resource should run.
+enum 132. Whether a machine should run.
 
 | Sigil | Value | |
 |---|---|---|
@@ -281,69 +162,67 @@ enum 135. Whether a resource should run.
 
 ### PowerRequest
 
-struct 136. Starting or stopping a resource.
+struct 133. Starting or stopping a machine.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `target` | [Target](#target) | The resource. |
+| 0 | `target` | [Target](#target) | The machine. |
 | 1 | `state` | [PowerState](#powerstate) | What it should be. |
 
-### ResourceStatus
+### MachineStatus
 
-struct 137. What a resource is doing, as the engine says.
+struct 134. What a machine is doing, as the engine says.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `id` | string | The engine's id of it. |
-| 1 | `state` | [ResourceState](#resourcestate) | What it is doing. gone when the engine no longer has it. |
+| 1 | `state` | [MachineState](#machinestate) | What it is doing. gone when the engine no longer has it. |
 | 2 | `address` | string, optional | Where it is reached. |
 | 3 | `endpoints` | list<[Endpoint](#endpoint)>, optional | Its endpoints. Absent: unchanged. |
 | 4 | `details` | list<[Detail](#detail)> | What else the engine says of it. |
 
 ### ListRequest
 
-struct 138. Which resources to list.
+struct 135. Which machines to list.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `config` | [Config](#config) | The registered provisioner. |
-| 1 | `labels` | [Labels](#labels) | Only those with all these labels. |
+| 0 | `labels` | [Labels](#labels) | Only those with all these labels. |
 
 ### Listed
 
-struct 139. A resource the engine holds.
+struct 136. A machine the engine holds.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `id` | string | The engine's id of it. |
-| 1 | `kind` | string | Its kind. |
-| 2 | `name` | string | Its name. |
-| 3 | `state` | [ResourceState](#resourcestate) | What it is doing. |
-| 4 | `labels` | [Labels](#labels) | Its labels. |
+| 1 | `name` | string | Its name. |
+| 2 | `state` | [MachineState](#machinestate) | What it is doing. |
+| 3 | `labels` | [Labels](#labels) | Its labels. |
 
 ### LogsRequest
 
-struct 140. A resource's log.
+struct 137. A machine's log.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `target` | [Target](#target) | The resource. |
+| 0 | `target` | [Target](#target) | The machine. |
 | 1 | `tail` | uint | Start with this many of the last lines. |
 | 2 | `follow` | bool | Go on with what comes after them, until the caller ends the call. |
 
 ### ExecRequest
 
-struct 141. A command to run in a resource.
+struct 138. A command to run in a machine.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `target` | [Target](#target) | The resource. |
+| 0 | `target` | [Target](#target) | The machine. |
 | 1 | `command` | list<string> | The program and its arguments, never one line for a shell. |
 | 2 | `stdin` | bytes, optional | Its standard input. |
 
 ### ExecEvent
 
-union 142. Output of a command, as it comes.
+union 139. Output of a command, as it comes.
 
 | Tag | Variant | Type | |
 |---|---|---|---|
@@ -353,182 +232,19 @@ union 142. Output of a command, as it comes.
 
 ### BootstrapRequest
 
-struct 143. First contact with a new machine through its engine, with no SSH.
+struct 140. First contact with a new machine through its engine, with no SSH.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `target` | [Target](#target) | The machine. |
-| 1 | `binary` | bytes stream, optional | The rookery binary to push into it. Absent when its image has it. |
+| 1 | `binary` | bytes stream, optional | The rookery binary to push into it. Absent: the node pushes its own. |
 | 2 | `sha256` | bytes | The binary's SHA-256, which the machine checks. |
 | 3 | `invite` | string | A host invite for this machine. A secret. |
 | 4 | `join` | list<string> | Further arguments for rookery host join. |
 
-### ActRequest
+### MachineState
 
-struct 144. An action of the provisioner, or of one of its resources.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `config` | [Config](#config) | The registered provisioner. |
-| 1 | `action` | string | The action's name. |
-| 2 | `target` | [Target](#target), optional | The resource, for an action of a kind. |
-| 3 | `arguments` | [ValueMap](#valuemap) | Its arguments. |
-
-### ActDone
-
-struct 145. How an action ended.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `message` | string, optional | What it says. |
-| 1 | `details` | list<[Detail](#detail)> | Rows to show as they are. |
-| 2 | `value` | [Value](#value), optional | A value for programs. |
-
-### ActEvent
-
-union 146. One event of an action.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `log` | [LogItem](#logitem) | A line of its output. |
-| 1 | `progress` | [Progress](#progress) | How far it is. |
-| 2 | `done` | [ActDone](#actdone) | It ended. Always the last event. |
-
-### PlanRequest
-
-struct 147. What making or changing a resource would do.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `config` | [Config](#config) | The registered provisioner. |
-| 1 | `kind` | string | Its kind. |
-| 2 | `name` | string | Its name. |
-| 3 | `arguments` | [ValueMap](#valuemap) | The values of its arguments. |
-| 4 | `spec` | string, optional | The specification. |
-| 5 | `id` | string, optional | The engine's id, to plan a change of a resource that exists. |
-
-### CollectionsRequest
-
-struct 148. Which collections to list.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `config` | [Config](#config) | The registered provisioner. |
-| 1 | `collection` | string, optional | Only this one. |
-
-### ProvisionerDescription
-
-struct 512. What a provisioner is and what it makes: its settings, its secrets, its kinds and its actions.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `type` | string | The engine, such as incus or docker. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it does. |
-| 3 | `version` | string, optional | The version of the provisioner. |
-| 4 | `settings` | list<[Argument](#argument)> | Its own settings, such as the server to reach. Every call carries their values. |
-| 5 | `secrets` | list<[SecretDecl](#secretdecl)> | The secrets it needs, such as an API token. |
-| 6 | `kinds` | list<[KindInfo](#kindinfo)> | What it makes, such as machine or compose-project. |
-| 7 | `actions` | list<[ActionInfo](#actioninfo)> | Its own actions, such as listing images. |
-| 8 | `collections` | list<[CollectionDecl](#collectiondecl)> | Lists of things it holds, such as storage pools, whose items have actions. |
-
-### KindInfo
-
-struct 513. One kind of thing a provisioner makes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `kind` | string | Its name. machine is a host's machine; any other name is the provisioner's own. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it is. |
-| 3 | `arguments` | list<[Argument](#argument)> | What making one takes, such as cpus or image. |
-| 4 | `capabilities` | list<[Capability](#capability)> | What it supports beyond create, status and destroy. |
-| 5 | `spec` | [SpecInfo](#specinfo), optional | The specification it takes as text, when it takes one. |
-| 6 | `actions` | list<[ActionInfo](#actioninfo)> | Actions on one resource of this kind. |
-
-### Capability
-
-enum 514. Something a kind supports beyond create, status and destroy. Readers ignore values they don't know.
-
-| Sigil | Value | |
-|---|---|---|
-| 512 | `power` | setPower starts and stops it. |
-| 513 | `change` | change applies new arguments or a new specification in place. |
-| 514 | `exec` | exec runs a command in it. |
-| 515 | `logs` | logs gives its console or its log. |
-| 516 | `endpoints` | It reports endpoints that can be dialed. |
-| 517 | `bootstrap` | bootstrap pushes the rookery binary into it through the engine and runs a join. |
-| 518 | `seed` | create takes a cloud-init seed. |
-
-### SpecInfo
-
-struct 515. The specification a kind takes as text.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `format` | string | Its format, such as compose or yaml. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `example` | string, optional | An example to start from. |
-
-### SecretDecl
-
-struct 516. A secret a provisioner needs.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of Config.secrets. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it is and where to get it. |
-| 3 | `required` | bool | Whether the provisioner works without it. |
-
-### CollectionDecl
-
-struct 517. A list of things a provisioner holds, such as its storage pools.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | string | Its id. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `key` | list<string> | The arguments that name one item, such as [pool, volume]. |
-| 3 | `columns` | list<string> | The columns its items have. |
-| 4 | `actions` | list<string> | Names of the provisioner's actions that act on one item. The item's key fills their arguments. |
-| 5 | `within` | string, optional | The collection whose items hold these, such as pools for volumes. |
-
-### Plan
-
-struct 518. What making or changing a resource would do, without doing it.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `ready` | bool | Whether it can be done as asked. |
-| 1 | `problems` | list<[Problem](#problem)> | What stops it, by argument. |
-| 2 | `steps` | list<[PlanStep](#planstep)> | What would happen, in order. |
-
-### PlanStep
-
-struct 519. One step of a plan.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `action` | [PlanAction](#planaction) | What happens. |
-| 1 | `what` | string | To what, such as instance studio-2 or volume data. |
-| 2 | `detail` | string, optional | More about it, such as the image. |
-
-### PlanAction
-
-enum 520. What a step of a plan does.
-
-| Sigil | Value | |
-|---|---|---|
-| 519 | `create` | Makes it. |
-| 520 | `change` | Changes it in place. |
-| 521 | `replace` | Destroys it and makes it anew. |
-| 522 | `destroy` | Destroys it. |
-| 523 | `keep` | Leaves it as it is. |
-
-### ResourceState
-
-enum 521. What a resource is doing. Readers treat values they don't know as unknown.
+enum 521. What a machine is doing. Readers treat values they don't know as unknown.
 
 | Sigil | Value | |
 |---|---|---|
@@ -545,10 +261,9 @@ enum 522. Whether a provisioner can be used now.
 
 | Sigil | Value | |
 |---|---|---|
-| 530 | `ready` | It answers and can make things. |
+| 530 | `ready` | It answers and can make machines. |
 | 531 | `degraded` | It answers but something is wrong; see the message. |
 | 532 | `unreachable` | Its engine does not answer. |
-| 533 | `misconfigured` | A setting or secret it needs is missing or wrong. |
 
 ### Detail
 
@@ -561,32 +276,11 @@ struct 523. A labelled value for people, such as a pool and how full it is.
 
 ### Health
 
-struct 524. Whether a provisioner can be used now, and the values its arguments take there.
+struct 524. Whether a provisioner can be used now.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `state` | [ProvisionerState](#provisionerstate) | Whether it can be used. |
 | 1 | `message` | string, optional | Why, when it is not ready. |
 | 2 | `details` | list<[Detail](#detail)> | What it says of its engine. |
-| 3 | `choices` | map<string, list<[Value](#value)>> | The values each argument takes on this engine, such as the images there. |
-
-### CollectionItems
-
-struct 525. The items of one collection.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `collection` | string | The collection's id. |
-| 1 | `items` | list<[CollectionItem](#collectionitem)> | Its items. |
-
-### CollectionItem
-
-struct 526. One item of a collection.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name. |
-| 1 | `key` | map<string, string> | The value of each part of the collection's key. |
-| 2 | `columns` | [ValueMap](#valuemap) | Its values, by column. |
-| 3 | `unavailable` | map<string, string> | Actions that cannot run on it, each with why not. |
 

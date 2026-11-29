@@ -39,10 +39,10 @@ var BuiltinGrants = []api.Grant{
 	// Members list and read hosts (Hosts.list and get are use methods);
 	// Rookery checks their level on each host.
 	{Principal: "group:member", Facet: "rookery.hosts", Level: "use"},
-	// Members make machines with the provisioners they were granted use
-	// on, and see only those and their own resources.
+	// Members make machines with the provisioners of the hosts they were
+	// granted use on, and see only those and their own machines.
 	{Principal: "group:member", Facet: "rookery.provisioners", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.resources", Level: "use"},
+	{Principal: "group:member", Facet: "rookery.machines", Level: "use"},
 	// Plugins' facets (rookery.p.<plugin>) are for everyone signed in;
 	// their methods of level admin are marked manage.
 	{Principal: "group:member", Facet: "rookery.p.*", Level: "use"},
@@ -57,7 +57,7 @@ var BuiltinGrants = []api.Grant{
 // RoleLevel is the level a caller's groups give everywhere under a facet
 // name, such as host.<hex> or rookery.provisioners: the highest of the
 // blanket grants in BuiltinGrants (those on a prefix, name.*) that match
-// it. Rookery's own checks on hosts, provisioners and resources start
+// it. Rookery's own checks on hosts, provisioners and machines start
 // from it, so a role's levels are written down once, here.
 func RoleLevel(groups []string, facet string) api.Level {
 	l := api.LevelNone

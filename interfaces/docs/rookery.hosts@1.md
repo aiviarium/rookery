@@ -6,7 +6,7 @@ The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an i
 
 - Version: 1.1.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `012ddff371088bb01fe9b03fcf5e057c273c69e4b0b1090bf2d3d87446985bb7d5`
+- Hash: `01a0406f0718178d358799f0488499279b67fa8fca04b139c4bf5eea97c9e5302c`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -66,9 +66,9 @@ alias 69. A job's id, a UUIDv7.
 
 Encoded as uuid.
 
-### ResourceId
+### MachineId
 
-alias 72. The id of something a provisioner made, a UUIDv7.
+alias 72. The id of a machine a provisioner made, a UUIDv7.
 
 Encoded as uuid.
 
@@ -140,7 +140,7 @@ struct 130. A host as Rookery knows it.
 | 8 | `behind` | bool | Whether its rookeryd is older than Rookery. |
 | 9 | `profileRevision` | uint | Its profile's current revision. |
 | 10 | `applied` | [AppliedInfo](#appliedinfo), optional | Its last apply. |
-| 11 | `resource` | [ResourceId](#resourceid), optional | The resource whose machine it is, when a provisioner made it. |
+| 11 | `machine` | [MachineId](#machineid), optional | The machine it is, when a provisioner made it. |
 | 12 | `sessions` | uint | How many sessions run on it, by anyone. |
 | 13 | `lastSeenAt` | timestamp, optional | When it was last connected. |
 | 14 | `createdAt` | timestamp | When it was added. |

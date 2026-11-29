@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -15,6 +16,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 )
 
@@ -40,49 +42,39 @@ func (c *Client) call(ctx context.Context, method string, in any) (any, error) {
 }
 
 // Describe says what the provisioner is.
-func (c *Client) Describe(ctx context.Context) (Description, error) {
+func (c *Client) Describe(ctx context.Context) (About, error) {
 	v, err := c.call(ctx, "describe", nil)
 	if err != nil {
-		return Description{}, err
+		return About{}, err
 	}
-	return DescriptionIn(c.t, v)
+	m, err := c.t.Fields("About", v)
+	if err != nil {
+		return About{}, err
+	}
+	return About{Label: sval.String(m, "label"), Description: sval.String(m, "description"), Version: sval.String(m, "version")}, nil
 }
 
 // Check asks whether the provisioner can be used.
-func (c *Client) Check(ctx context.Context, cfg Config) (Health, error) {
-	v, err := c.call(ctx, "check", ConfigOut(c.t, cfg))
+func (c *Client) Check(ctx context.Context) (Health, error) {
+	v, err := c.call(ctx, "check", nil)
 	if err != nil {
 		return Health{}, err
 	}
 	return HealthIn(c.t, v)
 }
 
-// Plan says what making a resource would do.
-func (c *Client) Plan(ctx context.Context, r PlanRequest) (Plan, error) {
-	m := map[string]any{"config": ConfigOut(c.t, r.Config), "kind": r.Kind, "name": r.Name, "arguments": valuesOut(c.t, r.Arguments)}
-	if r.Spec != "" {
-		m["spec"] = r.Spec
+// Definition is the facet's definition as the hub gives it, or nil when
+// the hub does not have the facet.
+func (c *Client) Definition() *schema.Facet {
+	s := c.N.Session()
+	if s == nil {
+		return nil
 	}
-	if r.ID != "" {
-		m["id"] = r.ID
-	}
-	v, err := c.call(ctx, "plan", c.t.MustStruct("PlanRequest", m))
-	if err != nil {
-		return Plan{}, err
-	}
-	return PlanIn(c.t, v)
-}
-
-func valuesOut(t *sval.Types, v map[string]any) map[string]any {
-	out := sval.ValuesOut(t, v)
-	if out == nil {
-		out = map[string]any{}
-	}
-	return out
+	return s.PeerFacet(c.Facet)
 }
 
 func (c *Client) target(t Target) value.Struct {
-	return c.t.MustStruct("Target", map[string]any{"config": ConfigOut(c.t, t.Config), "kind": t.Kind, "id": t.ID})
+	return c.t.MustStruct("Target", map[string]any{"id": t.ID})
 }
 
 // stream runs a method whose answer is ProvisionEvent items.
@@ -150,50 +142,59 @@ func ProvisionedIn(t *sval.Types, v any) (Provisioned, error) {
 	return p, nil
 }
 
-// Create makes a resource.
+// Arguments converts arguments by name to a value of the facet's
+// createMachine arguments struct, checking each against its field's type.
+func Arguments(def *schema.Facet, args api.Values) (value.Struct, error) {
+	st := ArgumentsOf(def)
+	if st == nil {
+		return nil, &Error{Code: 9, Reason: "provisioner.no_machines", Message: def.Name + " makes no machines: it has no " + CreateMethod}
+	}
+	v, err := sval.StructFromPlain(def, st, args, "")
+	if err != nil {
+		return nil, Invalid([]string{"arguments"}, "%v", err)
+	}
+	return v, nil
+}
+
+// Create makes a machine with createMachine.
 func (c *Client) Create(ctx context.Context, r CreateRequest, ev Events) (Provisioned, error) {
+	def := c.Definition()
+	if def == nil {
+		return Provisioned{}, Unavailable("%s is not at the hub", c.Facet)
+	}
+	args, err := Arguments(def, r.Arguments)
+	if err != nil {
+		return Provisioned{}, err
+	}
 	labels := map[string]any{}
 	for k, v := range r.Labels {
 		labels[k] = v
 	}
-	env := map[string]any{}
-	for k, v := range r.Environment {
-		env[k] = v
-	}
-	m := map[string]any{"config": ConfigOut(c.t, r.Config), "token": value.UUID(r.Token), "kind": r.Kind, "name": r.Name, "labels": labels,
-		"arguments": valuesOut(c.t, r.Arguments), "environment": env}
-	if r.Spec != "" {
-		m["spec"] = r.Spec
-	}
-	if r.Seed != nil {
-		sm := map[string]any{"userData": r.Seed.UserData, "metaData": r.Seed.MetaData}
-		m["seed"] = c.t.MustStruct("Seed", sm)
-	}
-	in, err := c.t.Struct("CreateRequest", m)
+	in, err := sval.New(def).Struct("CreateMachine", map[string]any{"token": value.UUID(r.Token), "name": r.Name, "labels": labels, ArgumentsField: args})
 	if err != nil {
 		return Provisioned{}, err
 	}
-	return c.stream(ctx, "create", in, ev, nil)
+	return c.stream(ctx, CreateMethod, in, ev, nil)
 }
 
-// Destroy destroys a resource.
+// Destroy destroys a machine.
 func (c *Client) Destroy(ctx context.Context, t Target, ev Events) (Provisioned, error) {
 	return c.stream(ctx, "destroy", c.target(t), ev, nil)
 }
 
-// SetPower starts or stops a resource.
+// SetPower starts or stops a machine.
 func (c *Client) SetPower(ctx context.Context, t Target, running bool, ev Events) (Provisioned, error) {
 	st := map[bool]string{true: "PowerState.running", false: "PowerState.stopped"}[running]
 	return c.stream(ctx, "setPower", c.t.MustStruct("PowerRequest", map[string]any{"target": c.target(t), "state": c.t.Enum(st)}), ev, nil)
 }
 
-// Status is what a resource is doing.
+// Status is what a machine is doing.
 func (c *Client) Status(ctx context.Context, t Target) (Status, error) {
 	v, err := c.call(ctx, "status", c.target(t))
 	if err != nil {
 		return Status{}, err
 	}
-	m, err := c.t.Fields("ResourceStatus", v)
+	m, err := c.t.Fields("MachineStatus", v)
 	if err != nil {
 		return Status{}, err
 	}
@@ -205,13 +206,13 @@ func (c *Client) Status(ctx context.Context, t Target) (Status, error) {
 	return s, nil
 }
 
-// List lists the resources the engine holds with these labels.
-func (c *Client) List(ctx context.Context, cfg Config, labels map[string]string) ([]Listed, error) {
+// List lists the machines the engine holds with these labels.
+func (c *Client) List(ctx context.Context, labels map[string]string) ([]Listed, error) {
 	ls := map[string]any{}
 	for k, v := range labels {
 		ls[k] = v
 	}
-	v, err := c.call(ctx, "list", c.t.MustStruct("ListRequest", map[string]any{"config": ConfigOut(c.t, cfg), "labels": ls}))
+	v, err := c.call(ctx, "list", c.t.MustStruct("ListRequest", map[string]any{"labels": ls}))
 	if err != nil {
 		return nil, err
 	}
@@ -222,13 +223,13 @@ func (c *Client) List(ctx context.Context, cfg Config, labels map[string]string)
 		if err != nil {
 			continue
 		}
-		out = append(out, Listed{ID: sval.String(m, "id"), Kind: sval.String(m, "kind"), Name: sval.String(m, "name"),
+		out = append(out, Listed{ID: sval.String(m, "id"), Name: sval.String(m, "name"),
 			State: c.t.EnumName(m["state"]), Labels: sval.StringMap(m["labels"])})
 	}
 	return out, nil
 }
 
-// Logs streams a resource's log to line until it ends or ctx does.
+// Logs streams a machine's log to line until it ends or ctx does.
 func (c *Client) Logs(ctx context.Context, t Target, tail int, follow bool, line func(string)) error {
 	cc, err := c.N.Open(ctx, c.Facet, "Provisioner.logs", c.t.MustStruct("LogsRequest", map[string]any{"target": c.target(t),
 		"tail": uint64(max(tail, 0)), "follow": follow}), nil)
@@ -248,7 +249,7 @@ func (c *Client) Logs(ctx context.Context, t Target, tail int, follow bool, line
 	}
 }
 
-// Exec runs a command in a resource.
+// Exec runs a command in a machine.
 func (c *Client) Exec(ctx context.Context, t Target, cmd []string, stdin []byte, out func(int, []byte)) (int, error) {
 	m := map[string]any{"target": c.target(t), "command": strsAny(cmd)}
 	if stdin != nil {

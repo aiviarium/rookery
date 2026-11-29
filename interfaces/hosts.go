@@ -32,7 +32,7 @@ func hostsDef(b *Builder) {
 		F("behind", Bool, "Whether its rookeryd is older than Rookery."),
 		F("profileRevision", Uint, "Its profile's current revision."),
 		O("applied", appliedInfo, "Its last apply."),
-		O("resource", ResourceId, "The resource whose machine it is, when a provisioner made it."),
+		O("machine", MachineId, "The machine it is, when a provisioner made it."),
 		F("sessions", Uint, "How many sessions run on it, by anyone."),
 		O("lastSeenAt", Time, "When it was last connected."),
 		F("createdAt", Time, "When it was added."),

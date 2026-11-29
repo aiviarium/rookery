@@ -21,21 +21,21 @@ rookery host add big root@203.0.113.20 --type node --feature incus/server --feat
 rookery apply big
 ```
 
-After the apply, the node publishes the provisioners its features offer, and Rookery registers each one by itself, named `<host>-<plugin>-<type>`:
+After the apply, the node publishes a facet `host.<id>.prov.<plugin>.<type>` for each provisioner its features offer. Rookery stores nothing about them; `provisioner list` lists the facets at the hub, with how many machines each holds:
 
 ```bash
-rookery provisioner list      # big-incus-container, big-incus-vm, big-docker-container
-rookery provisioner check big-incus-container
+rookery provisioner list      # incus/container, incus/vm, docker/container on big
+rookery provisioner check incus/container
 ```
 
-A node's rookeryd talks to the engine on its local socket. An apply that would drop a provisioner that machines still use is refused.
+`--provisioner` and `provisioner check` take the facet, or the type when only one node offers it. A node's rookeryd talks to the engine on its local socket. An apply that would drop a provisioner that machines still use is refused.
 
 ## Make a machine
 
 ```bash
-rookery machine create web-1 --provisioner big-incus-container
-rookery machine create ci-1 --provisioner big-incus-vm --type node --feature docker/engine memory=8GiB disk=40GiB
-rookery machine create tmp-1 --provisioner big-docker-container image=rookery-machine:latest
+rookery machine create web-1 --provisioner incus/container
+rookery machine create ci-1 --provisioner incus/vm --type node --feature docker/engine memory=8GiB disk=40GiB
+rookery machine create tmp-1 --provisioner host.<id>.prov.docker.container image=rookery-machine:latest
 ```
 
 Creating a machine is a job, which `machine create` follows. The engine makes the machine. Then the node's rookeryd puts its own `rookery` program and a one-time host invite into it through the engine's exec and file API, and runs `rookery host join` there. Last, the new host is applied with its profile. No SSH is used.
@@ -47,7 +47,7 @@ Creating a machine is a job, which `machine create` follows. The engine makes th
 | `--no-host` | Make the machine only, without a host that joins |
 | `--no-follow` | Print the job's id and return |
 
-The machine's arguments follow as `NAME=VALUE`:
+The machine's arguments follow as `NAME=VALUE`. They are the fields of the provisioner's `createMachine` input, so each value is read as its field's type and a name the provisioner doesn't take is refused:
 
 | Argument | Incus | Docker |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Incus instances get the profile `rookery-nebula`, which gives them `/dev/net/tun
 ## Look after machines
 
 ```bash
-rookery machine list                 # --all shows those without a host too
+rookery machine list                 # --json for the full records
 rookery machine stop web-1
 rookery machine start web-1
 rookery machine exec web-1 -- systemctl status rookeryd
@@ -75,20 +75,7 @@ rookery machine delete web-1
 
 ## Provisioners of your own
 
-`rookery provisioner types` lists every facet at the hub of the interface `rookery.provisioner@1`, such as those of your nodes. Register one with settings and secrets:
-
-```bash
-rookery provisioner types
-rookery provisioner add lab-incus --facet host.<id>.prov.incus-vm server=https://192.0.2.10:8443 \
-  --secret client_cert=client.crt --secret client_key=client.key
-rookery provisioner show lab-incus
-rookery provisioner set lab-incus project=lab --name lab
-rookery provisioner remove lab
-```
-
-Incus takes `socket` or `server`, with `project`, and the secrets `client_cert`, `client_key` and `server_cert` for a server reached over HTTPS. Docker takes `socket`. A provisioner that holds machines can't be removed.
-
-A provisioner written outside Rookery is a Sparrow node of its own, named `ext.<id>`, with a facet of the interface `rookery.provisioner@1`.
+A provisioner is any facet of the interface `rookery.provisioner@1` that a host's node publishes as `host.<id>.prov.<plugin>.<type>`. It adds a method `createMachine` whose input holds the machine's token, name and labels and an `arguments` struct of its own; the struct's fields, with their `rookery.ui.*` labels, help and defaults, are what `machine create` and the console ask for. A provisioner can do what its facet has methods for. Its engine's connection is the node's business: Rookery keeps no settings or secrets for it. The node's grants decide who may use it.
 
 ## Machines Rookery can't make
 

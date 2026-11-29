@@ -152,11 +152,13 @@ func loadMachineImages(t *testing.T, node string, f machineFiles) {
 }
 
 type machineJSON struct {
-	Name, State, Provisioner, Host, ExternalID, Address, Problem string
+	Name, State, Provisioner, Host, ExternalID, Address string
+	Problem                                             *struct{ Message string }
 }
 
 type provJSON struct {
-	ID, Name, Type, Facet, Node, Health, Message string
+	Facet, Type, Node, Label string
+	Machines                 int
 }
 
 // provisionMachines makes the three machines, checks they are applied
@@ -174,6 +176,9 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 		t.Logf("%s: no Incus VM; the containers are made all the same", noVM())
 		incusServer += ":virtual_machines=false"
 	}
+	if withVM() {
+		hostIncusInNode(t, ctx, node)
+	}
 	if withVM() || !applied {
 		timed(t, "apply the node: "+incusServer, func() {
 			rkMust(t, ctx, "profile", "set", node, "--type", "node", "--feature", "docker/engine", "--feature", incusServer, "--setting", "timezone=Europe/Berlin")
@@ -190,12 +195,8 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 		loadMachineImages(t, node, f)
 	})
 
-	// This machine's Incus, for the VM: its socket in the node.
-	const hostSocket = "/run/rk-host-incus.socket"
 	want := 2
 	if withVM() {
-		incus(t, "config", "device", "add", node, "hostincus", "proxy", "bind=container", "listen=unix:"+hostSocket, "connect=unix:"+incusapi.LocalSocket(),
-			"uid=0", "gid=0", "mode=0600")
 		want = 3
 	}
 
@@ -210,18 +211,17 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	names := map[string]provJSON{}
+	types := map[string]provJSON{}
 	for _, p := range provs {
-		names[p.Name] = p
+		types[p.Type] = p
 	}
-	ct, dk, vm := names[node+"-incus-container"], names[node+"-docker-container"], names[node+"-incus-vm"]
+	ct, dk, vm := types["incus/container"], types["docker/container"], types["incus/vm"]
 	if ct.Facet == "" || dk.Facet == "" || (withVM() && vm.Facet == "") {
 		t.Fatalf("the node's provisioners: %+v", provs)
 	}
-	checks := []string{ct.Name, dk.Name}
+	checks := []string{ct.Facet, dk.Facet}
 	if withVM() {
-		rkMust(t, ctx, "provisioner", "add", "host-vms", "--facet", vm.Facet, "socket="+hostSocket)
-		checks = append(checks, "host-vms")
+		checks = append(checks, vm.Facet)
 	}
 	for _, p := range checks {
 		if out, errOut, code := rk(t, ctx, nil, "provisioner", "check", p); code != 0 {
@@ -240,9 +240,9 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 		name, prov, proxy string
 		args              []string
 	}{
-		{prefix + "-mct", ct.Name, "", []string{"image=" + machineImage()}},
-		{prefix + "-mdk", dk.Name, "", []string{"image=" + machineImage() + ":latest"}},
-		{prefix + "-mvm", "host-vms", applyBoxes[0].addr, []string{"image=" + machineImage() + "-vm", "network=" + bridge, "memory=2GiB", "network_config=" + netcfg}},
+		{prefix + "-mct", ct.Facet, "", []string{"image=" + machineImage()}},
+		{prefix + "-mdk", dk.Facet, "", []string{"image=" + machineImage() + ":latest"}},
+		{prefix + "-mvm", vm.Facet, applyBoxes[0].addr, []string{"image=" + machineImage() + "-vm", "network=" + bridge, "memory=2GiB", "network_config=" + netcfg}},
 	}
 	if withVM() && !keep() {
 		t.Cleanup(func() {
@@ -320,7 +320,7 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 		t.Fatalf("machines: %+v", ms)
 	}
 	for _, m := range ms {
-		if m.State != "running" || m.Problem != "" || m.Host == "" {
+		if m.State != "running" || m.Problem != nil || m.Host == "" {
 			t.Fatalf("machine %+v", m)
 		}
 	}
@@ -328,8 +328,8 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 	if out := rkMust(t, ctx, "machine", "exec", prefix+"-mdk", "--", "cat", "/etc/hostname"); !strings.Contains(out, prefix+"-mdk") {
 		t.Fatalf("%s-mdk's hostname: %q", prefix, out)
 	}
-	if _, _, code := rk(t, ctx, nil, "provisioner", "remove", ct.Name); code == 0 {
-		t.Fatal("a provisioner that holds a machine was removed")
+	if out, errOut, code := rk(t, ctx, nil, "provisioner", "list"); code != 0 || !strings.Contains(out, ct.Facet) {
+		t.Fatalf("provisioner list: %s%s", out, errOut)
 	}
 
 	timed(t, "machine stop and start (the container)", func() {
@@ -347,8 +347,33 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 	if o, _ := run(t, 30*time.Second, nil, "incus", "list", prefix+"-m", "--format", "csv", "-c", "n"); strings.TrimSpace(o) != "" {
 		t.Fatalf("Incus instances left: %s", o)
 	}
-	if withVM() {
-		rkMust(t, ctx, "provisioner", "remove", "host-vms")
+}
+
+// hostIncusInNode proxies this machine's Incus socket into the node and
+// points the node's incus/vm provisioner at it, then restarts rookeryd.
+func hostIncusInNode(t *testing.T, ctx context.Context, node string) {
+	t.Helper()
+	const hostSocket = "/run/rk-host-incus.socket"
+	_, _ = run(t, 30*time.Second, nil, "incus", "config", "device", "remove", node, "hostincus")
+	incus(t, "config", "device", "add", node, "hostincus", "proxy", "bind=container", "listen=unix:"+hostSocket, "connect=unix:"+incusapi.LocalSocket(),
+		"uid=0", "gid=0", "mode=0600")
+	unit := fmt.Sprintf("[Service]\nEnvironment=%s=%s\n", incusapi.VMSocketEnv, hostSocket)
+	if o, err := run(t, time.Minute, []byte(unit), "incus", "exec", node, "--", "sh", "-c",
+		"mkdir -p /etc/systemd/system/rookeryd.service.d && cat > /etc/systemd/system/rookeryd.service.d/rk-host-incus.conf && systemctl daemon-reload && systemctl restart rookeryd"); err != nil {
+		t.Fatalf("point the node at this machine's Incus: %v %s", err, o)
+	}
+	// The old session takes a moment to drop; then host status answers
+	// only once the new one is up.
+	time.Sleep(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
+	for {
+		if _, _, code := rk(t, ctx, nil, "host", "status", node); code == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s is not back online within a minute of restarting rookeryd", node)
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 

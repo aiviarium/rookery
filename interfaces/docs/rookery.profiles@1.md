@@ -6,7 +6,7 @@ Hosts' profiles, with revisions: what an apply makes of a host. And the catalogu
 
 - Version: 1.0.0
 - Implemented by: rookery.profiles on node rookery
-- Hash: `0191a7b2a1536d9e00f67bca0a45eff38b988815e0a9b7efd3deb633cfcf596d46`
+- Hash: `011247ab1a727727303f45ade5f2a7437fb6a06cdbdaf085bccb8ff6212d4d454e`
 - Vectors: [vectors/rookery.profiles@1.json](../vectors/rookery.profiles@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -73,7 +73,7 @@ struct 81. One thing wrong with an input.
 
 ### Argument
 
-struct 93. One value an action or a provisioner takes.
+struct 93. One value a setting or a feature takes.
 
 | Tag | Field | Type | |
 |---|---|---|---|

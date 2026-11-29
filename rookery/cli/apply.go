@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -20,7 +21,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 )
 
-// Applying, roll-outs, profiles and the provisioner types nodes offer.
+// Applying, roll-outs and profiles.
 
 // listFlag is a repeatable string flag.
 type listFlag []string
@@ -328,37 +329,79 @@ func kv(m map[string]any) string {
 	return b.String()
 }
 
-// parseValue reads a value from the command line: JSON when it parses
-// as JSON (true, 3, "x", [..]), else text.
-func parseValue(s string) any {
-	var v any
-	if err := json.Unmarshal([]byte(s), &v); err == nil {
-		if f, ok := v.(float64); ok && f == float64(int64(f)) {
-			return int64(f)
+// argumentStruct makes a struct type of a catalogue's Argument list, so
+// a feature's and a setting's values are read by parseKV like any other.
+func argumentStruct(pt *sval.Types, name string, args []any) (*schema.Facet, *schema.TypeDef) {
+	td := schema.TypeDef{ID: 128, Name: name, Kind: schema.KindStruct}
+	for i, a := range args {
+		af, _ := pt.Fields("Argument", a)
+		t := schema.Named(schema.TypeString)
+		switch pt.EnumName(af["kind"]) {
+		case "number":
+			t = schema.Named(schema.TypeInt)
+		case "boolean":
+			t = schema.Named(schema.TypeBool)
+		case "list":
+			t = schema.List(schema.Named(schema.TypeString))
 		}
-		return v
+		td.Fields = append(td.Fields, schema.Field{Tag: uint64(i + 1), Name: sval.String(af, "name"), Type: t, Flags: schema.FieldOptional})
 	}
-	return s
+	f := &schema.Facet{Name: name, Types: []schema.TypeDef{td}}
+	return f, &f.Types[0]
 }
 
-// parseFeature reads plugin/feature[:name=value,...].
-func parseFeature(s string) (featureUseJSON, error) {
+// parseFeature reads plugin/feature[:name=value,...] against the
+// feature's arguments in the catalogue. A comma that is not followed by
+// name= belongs to the value before it (a list).
+func parseFeature(pt *sval.Types, features map[string][]any, s string) (featureUseJSON, error) {
 	id, rest, _ := strings.Cut(s, ":")
 	u := featureUseJSON{Feature: id, Arguments: map[string]any{}}
 	if !strings.Contains(id, "/") {
 		return u, usagef("a feature is plugin/feature, such as docker/engine, not %s", id)
 	}
+	args, ok := features[id]
+	if !ok {
+		return u, usagef("there is no feature %s; `rookery profile features` lists them", id)
+	}
 	if rest == "" {
 		return u, nil
 	}
+	var ws []string
 	for _, p := range strings.Split(rest, ",") {
-		k, v, ok := strings.Cut(p, "=")
-		if !ok {
-			return u, usagef("a feature's argument is name=value, not %s", p)
+		if k, _, ok := strings.Cut(p, "="); (!ok || strings.ContainsAny(k, "[\"")) && len(ws) > 0 {
+			ws[len(ws)-1] += "," + p
+			continue
 		}
-		u.Arguments[k] = parseValue(v)
+		ws = append(ws, p)
 	}
+	f, st := argumentStruct(pt, id, args)
+	m, err := parseKVPlain(f, st, ws)
+	if err != nil {
+		return u, err
+	}
+	u.Arguments = m
 	return u, nil
+}
+
+// catalogueArguments reads the catalogue's settings and each feature's
+// arguments.
+func catalogueArguments(ctx context.Context, n *node.Node, pt *sval.Types) ([]any, map[string][]any, error) {
+	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	res, err := n.Call(cctx, "rookery.profiles", "Profiles.catalogue", nil)
+	cancel()
+	if err != nil {
+		return nil, nil, callError("read the catalogue", err)
+	}
+	c, err := pt.Fields("Catalogue", res)
+	if err != nil {
+		return nil, nil, err
+	}
+	features := map[string][]any{}
+	for _, x := range sval.List(c, "features") {
+		f, _ := pt.Fields("FeatureInfo", x)
+		features[sval.String(f, "feature")] = sval.List(f, "arguments")
+	}
+	return sval.List(c, "settings"), features, nil
 }
 
 func runProfileSet(ctx context.Context, e *Env, args []string) error {
@@ -404,19 +447,26 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 			next.Settings[k] = v
 		}
 	}
+	settingArgs, featureArgs, err := catalogueArguments(ctx, n, pt)
+	if err != nil {
+		return err
+	}
 	for _, f := range features {
-		u, err := parseFeature(f)
+		u, err := parseFeature(pt, featureArgs, f)
 		if err != nil {
 			return err
 		}
 		next.Features = append(next.Features, u)
 	}
-	for _, s := range settings {
-		k, v, ok := strings.Cut(s, "=")
-		if !ok {
-			return usagef("a setting is name=value, not %s", s)
+	if len(settings) > 0 {
+		f, st := argumentStruct(pt, "settings", settingArgs)
+		m, err := parseKVPlain(f, st, settings)
+		if err != nil {
+			return err
 		}
-		next.Settings[k] = parseValue(v)
+		for k, v := range m {
+			next.Settings[k] = v
+		}
 	}
 	switch next.Type {
 	case "managed", "node", "workstation":
@@ -500,63 +550,4 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
-}
-
-// ---- provisioners
-
-func runProvisionerTypes(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "provisioner types")
-	asJSON := fs.Bool("json", false, "print JSON")
-	if err := parse(fs, args); err != nil {
-		return err
-	}
-	n, err := connect(ctx, e, false)
-	if err != nil {
-		return err
-	}
-	defer n.Close()
-	pt, err := facetTypes(n, "rookery.provisioners", false)
-	if err != nil {
-		return err
-	}
-	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
-	res, err := n.Call(cctx, "rookery.provisioners", "Provisioners.types", nil)
-	cancel()
-	if err != nil {
-		return callError("list the provisioner types", err)
-	}
-	type typeJSON struct {
-		Type  string `json:"type"`
-		Facet string `json:"facet"`
-		Node  string `json:"node,omitempty"`
-		Label string `json:"label"`
-	}
-	out := []typeJSON{}
-	l, _ := res.([]any)
-	for _, x := range l {
-		f, _ := pt.Fields("ProvisionerType", x)
-		tj := typeJSON{Type: sval.String(f, "type"), Facet: sval.String(f, "facet")}
-		if id, ok := f["node"].(value.UUID); ok {
-			tj.Node = hex.EncodeToString(id[:])
-		}
-		if d, err := pt.Fields("ProvisionerDescription", f["description"]); err == nil {
-			tj.Label = sval.String(d, "label")
-		}
-		out = append(out, tj)
-	}
-	if *asJSON {
-		enc := json.NewEncoder(e.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(out)
-	}
-	if len(out) == 0 {
-		fmt.Fprintln(e.Stdout, "No provisioner types: apply a node with a feature that offers one, such as incus/server.")
-		return nil
-	}
-	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "TYPE\tLABEL\tFACET")
-	for _, x := range out {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", x.Type, x.Label, x.Facet)
-	}
-	return tw.Flush()
 }

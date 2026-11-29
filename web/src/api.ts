@@ -1,8 +1,9 @@
 // Typed calls on Rookery's facets, as their interfaces in interfaces/ define them. Values are the codec's JS
 // representation: uuids are strings, timestamps Dates, enums their value names, unions { variant, value }.
 
+import type { Facet, TypeRef } from "@aiviarium/sparrow"
 import type { Call, Rpc } from "./rpc"
-import { toValueMap, type Value } from "./value"
+import { toValue, toValueMap, type Value } from "./value"
 
 export type Level = "view" | "use" | "manage"
 export type Tone = "neutral" | "info" | "ok" | "warn" | "danger"
@@ -40,7 +41,7 @@ export interface Overview {
 }
 export interface HostPage {
   host: HostSummary
-  resource?: string
+  machine?: string
   jobs: JobRef[]
   level: Level
 }
@@ -401,56 +402,29 @@ export interface Setting {
 }
 
 /** The host facet of a host, by its id: host. and the 32 hex digits. */
-// ---- rookery.provisioners and rookery.resources
+// ---- rookery.provisioners and rookery.machines
 
 export interface Detail {
   label: string
   value: string
 }
-export type ProvisionerState = "ready" | "degraded" | "unreachable" | "misconfigured"
+export type ProvisionerState = "ready" | "degraded" | "unreachable"
 export interface Health {
   state: ProvisionerState
   message?: string
   details: Detail[]
-  choices: Record<string, Value[]>
 }
-export interface KindInfo {
-  kind: string
-  label: string
-  description?: string
-  arguments: Argument[]
-  capabilities: string[]
-  actions: ActionInfo[]
-}
-export interface ProvisionerDescription {
-  type: string
-  label: string
-  description?: string
-  version?: string
-  settings: Argument[]
-  secrets: { name: string; label: string; description?: string; required: boolean }[]
-  kinds: KindInfo[]
-}
-export interface ProvisionerType {
-  type: string
-  facet: string
-  node?: string
-  description: ProvisionerDescription
-}
+/** A provisioner facet at the hub, host.<id>.prov.<plugin>.<type>. */
 export interface ProvisionerInfo {
-  id: string
-  name: string
-  type: string
   facet: string
+  type: string
   node?: string
-  settings: Record<string, Value>
-  secrets: { name: string; set: boolean }[]
-  health?: Health
-  resources: number
-  createdAt: Date
+  label: string
+  description?: string
+  machines: number
   level: Level
 }
-export type ResourceState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
+export type MachineState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
 export interface Endpoint {
   name: string
   address: string
@@ -458,14 +432,14 @@ export interface Endpoint {
   protocol: "tcp" | "udp"
   hint?: string
 }
-export interface Resource {
+export interface Machine {
   id: string
   name: string
-  kind: string
+  /** The provisioner facet that holds it. */
   provisioner: string
   host?: string
   externalId?: string
-  state: ResourceState
+  state: MachineState
   address?: string
   endpoints: Endpoint[]
   arguments: Record<string, Value>
@@ -481,11 +455,53 @@ export interface NewHost {
   labels: Record<string, string>
 }
 export interface Created {
-  resource: string
+  machine: string
   host?: string
   job: JobRef
 }
-export type ActionResult = { variant: "job"; value: JobRef } | { variant: "value"; value: Value }
+export interface ExecResult {
+  exit: number | bigint
+  stdout: Uint8Array
+  stderr: Uint8Array
+}
+
+/** The method a provisioner adds for making machines; its input's arguments field is the kind's own struct. */
+export const CREATE_METHOD = "createMachine"
+
+/** A provisioner facet's create arguments, as form arguments from their rookery.ui annotations; undefined when it makes no machines. */
+export function createArguments(f: Facet | undefined): Argument[] | undefined {
+  if (!f) return undefined
+  const m = f.services.flatMap((s) => s.methods).find((x) => x.name === CREATE_METHOD)
+  if (!m || typeof m.input !== "number") return undefined
+  const types = new Map(f.types.map((t) => [t.id, t]))
+  const input = types.get(m.input)
+  if (!input || input.kind !== "struct") return undefined
+  const field = input.fields.find((x) => x.name === "arguments")
+  const st = field && typeof field.type === "number" ? types.get(field.type) : undefined
+  if (!st || st.kind !== "struct") return undefined
+  return st.fields.map((x) => {
+    const a = x.annotations ?? {}
+    const text = (k: string) => (typeof a[`rookery.ui.${k}`] === "string" ? (a[`rookery.ui.${k}`] as string) : undefined)
+    const def = a["rookery.ui.default"]
+    return {
+      name: x.name,
+      label: text("label") ?? x.name,
+      description: text("help"),
+      kind: argumentKind(x.type),
+      required: (x.flags & 1) === 0,
+      default: def === undefined || def === null ? undefined : toValue(def),
+    }
+  })
+}
+
+function argumentKind(t: TypeRef): Argument["kind"] {
+  let r: TypeRef = t
+  while (Array.isArray(r) && r[0] === 2) r = r[1]
+  if (r === 1) return "boolean"
+  if (r === 2 || r === 3 || r === 4 || r === 5) return "number"
+  if (Array.isArray(r) && r[0] === 0) return "list"
+  return "text"
+}
 
 export const hostFacet = (id: string) => `host.${id.replace(/-/g, "")}`
 /** A host's resource for grants. */
@@ -684,52 +700,41 @@ export class Api {
   }
 
   readonly provisioners = {
-    types: () => this.c<ProvisionerType[]>("rookery.provisioners", "Provisioners.types", null),
     list: () => this.c<ProvisionerInfo[]>("rookery.provisioners", "Provisioners.list", null),
-    register: (name: string, facet: string, settings: Record<string, unknown>, secrets: Record<string, Uint8Array> = {}) =>
-      this.c<ProvisionerInfo>("rookery.provisioners", "Provisioners.register", {
-        name,
-        facet,
-        settings: toValueMap(settings),
-        secrets,
-      }),
-    rename: (id: string, name: string) => this.c<ProvisionerInfo>("rookery.provisioners", "Provisioners.update", { id, name }),
-    remove: (id: string) => this.c<null>("rookery.provisioners", "Provisioners.remove", id),
-    check: (id: string) => this.c<Health>("rookery.provisioners", "Provisioners.check", { id, settings: {} }),
+    check: (facet: string) => this.c<Health>("rookery.provisioners", "Provisioners.check", facet),
+    /** A provisioner facet's schema, as the hub gave it to this session. */
+    schema: (facet: string) => this.rpc.schema(facet),
   }
 
-  readonly resources = {
+  readonly machines = {
     list: async (q: { provisioner?: string; host?: string } = {}) => {
-      const out: Resource[] = []
+      const out: Machine[] = []
       let after: Uint8Array | undefined
       for (;;) {
-        const page = await this.c<{ resources: Resource[]; next?: Uint8Array }>("rookery.resources", "Resources.list", {
+        const page = await this.c<{ machines: Machine[]; next?: Uint8Array }>("rookery.machines", "Machines.list", {
           provisioner: q.provisioner || none,
           host: q.host || none,
           limit: 200,
           after,
         })
-        out.push(...page.resources)
-        if (!page.next || page.resources.length === 0) return out
+        out.push(...page.machines)
+        if (!page.next || page.machines.length === 0) return out
         after = page.next
       }
     },
-    get: (id: string) => this.c<Resource>("rookery.resources", "Resources.get", id),
-    create: (r: { name: string; kind: string; provisioner: string; arguments: Record<string, unknown>; host?: NewHost }) =>
-      this.c<Created>("rookery.resources", "Resources.create", {
+    get: (id: string) => this.c<Machine>("rookery.machines", "Machines.get", id),
+    create: (r: { name: string; provisioner: string; arguments: Record<string, unknown>; host?: NewHost }) =>
+      this.c<Created>("rookery.machines", "Machines.create", {
         name: r.name,
-        kind: r.kind,
         provisioner: r.provisioner,
         arguments: toValueMap(r.arguments),
-        secrets: [],
         host: r.host,
       }),
-    destroy: (id: string) => this.c<JobRef>("rookery.resources", "Resources.destroy", id),
+    destroy: (id: string) => this.c<JobRef>("rookery.machines", "Machines.destroy", id),
     setPower: (id: string, state: "running" | "stopped") =>
-      this.c<JobRef>("rookery.resources", "Resources.setPower", { id, state }),
-    refresh: (id: string) => this.c<Resource>("rookery.resources", "Resources.refresh", id),
-    exec: (id: string, command: string) =>
-      this.c<ActionResult>("rookery.resources", "Resources.act", { id, action: "exec", arguments: toValueMap({ command }) }),
+      this.c<JobRef>("rookery.machines", "Machines.setPower", { id, state }),
+    refresh: (id: string) => this.c<Machine>("rookery.machines", "Machines.refresh", id),
+    exec: (id: string, command: string[]) => this.c<ExecResult>("rookery.machines", "Machines.exec", { id, command }),
   }
 
   readonly settings = {
