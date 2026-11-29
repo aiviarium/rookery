@@ -1,14 +1,10 @@
-// The wire the client and the SDK speak, checked against the server's own report. `api/methods.json`
-// is written by `cargo test -p rookery-server` from the methods `rookery serve` registers, so a method
-// the client calls that left the server, and a method that arrived and is still called untyped, both
-// fail here.
+// The names and params the SDK puts on the wire, which the extension host's bridge
+// (`host/src/bridge.ts`) relays to the platform's facets.
 import { describe, expect, test } from "bun:test"
-import { fileURLToPath } from "node:url"
 import { type ClientRuntime, createClientApi } from "../src/client/runtime"
 import type { JobEnd, LogItem, Manifest } from "../src/generated"
 import { createHost } from "../src/host/runtime"
 import { disposable } from "../src/types"
-import { NOT_ON_SERVER, NOTIFICATIONS, WIRE } from "../src/wire"
 
 const manifest = {
   id: "demo",
@@ -45,49 +41,7 @@ function aStream() {
   }
 }
 
-// `sdk/test/` -> the repository root.
-const root = fileURLToPath(new URL("../../", import.meta.url))
-const report = (await Bun.file(`${root}/api/methods.json`).json()) as Array<{
-  name: string
-}>
-const server = new Set(report.map((method) => method.name))
-
-describe("the wire of @rookery/client and @rookery/sdk", () => {
-  test("every method the client calls with generated types is one the server has", () => {
-    const missing = Object.keys(WIRE).filter((method) => !server.has(method))
-    expect(missing).toEqual([])
-  })
-
-  test("no method the client calls untyped has arrived on the server", () => {
-    const arrived = NOT_ON_SERVER.filter((method) => server.has(method))
-    expect(arrived).toEqual([])
-  })
-
-  test("no method is both typed and untyped", () => {
-    const both = Object.keys(WIRE).filter((method) => (NOT_ON_SERVER as readonly string[]).includes(method))
-    expect(both).toEqual([])
-  })
-
-  test("every method the client's code calls by name is known", async () => {
-    // A call by a literal name: `conn.call("jobs.get", ...)`, `wireCall(conn, "auth.me", ...)`, and
-    // the notifications it listens for with `conn.on("events.event", ...)`.
-    const call = /(?:call|stream|notify|wireCall|onNotification|on)\(\s*(?:\w+\s*,\s*)?"([a-z][\w]*\.[\w]+)"/g
-    const notifications: readonly string[] = NOTIFICATIONS
-    const untyped = new Set<string>(NOT_ON_SERVER)
-    const unknown: Array<{ file: string; method: string }> = []
-    for (const dir of ["client/src", "sdk/src"]) {
-      for (const path of new Bun.Glob(`${dir}/**/*.ts`).scanSync({ cwd: root })) {
-        const text = await Bun.file(`${root}/${path}`).text()
-        for (const match of text.matchAll(call)) {
-          const method = match[1]!
-          if (server.has(method) || notifications.includes(method) || untyped.has(method)) continue
-          unknown.push({ file: path, method })
-        }
-      }
-    }
-    expect(unknown).toEqual([])
-  })
-
+describe("the wire of @rookery/sdk", () => {
   test("params reach the wire with the names the server takes", async () => {
     const calls: Array<{ method: string; params: Record<string, unknown> }> = []
     const notifications: string[] = []

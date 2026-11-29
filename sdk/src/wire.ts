@@ -1,9 +1,7 @@
-// The methods `@rookery/client` and `@rookery/sdk` call, with the params and result of each from the
-// generated wire types of `rookery serve` (`client/src/generated/`, written from `rookery-proto`).
-//
-// A call in this map is typed end to end: a changed field, a new required field or a different result
-// in `rookery-proto` fails `bun run check` at the call site. A method outside it is one the server
-// does not have yet, which `sdk/test/wire.test.ts` keeps honest against `api/methods.json`.
+// The methods the SDK calls by name, with the params and result of each from its generated types
+// (`src/generated.ts`, first written from the server this rewrite replaced). The extension host's
+// bridge (`host/src/bridge.ts`) maps each name it relays onto a platform facet. A method outside
+// this map is called untyped.
 import type {
   ActivityList,
   ActivityQuery,
@@ -460,11 +458,7 @@ export const NOTIFICATIONS = [
 export type NotificationMethod = keyof WireNotifications
 export type NotificationParams<M extends NotificationMethod> = WireNotifications[M]
 
-/**
- * The methods `@rookery/client` and `@rookery/sdk` call that `rookery serve` has no method for, and
- * the milestone of `plans/v1.md` that brings each. `sdk/test/wire.test.ts` fails when one of them
- * appears in `api/methods.json`, so that it moves into `WIRE` instead of staying untyped.
- */
+/** The methods the SDK calls untyped: no generated types describe them. */
 export const NOT_ON_SERVER = [
   // Commands in the extension host.
   "commands.list",

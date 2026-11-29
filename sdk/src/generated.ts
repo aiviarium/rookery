@@ -1,2 +1,2 @@
-// Re-exports Rookery's generated wire types from @rookery/client/generated.
-export type * from "@rookery/client/generated"
+// The wire types the SDK names, in src/generated/.
+export type * from "./generated/index"
