@@ -210,10 +210,14 @@ func TestLeaderHandoff(t *testing.T) {
 	}
 	e.Eventually("rookery.hosts is back", func() bool { return testenv.Sees(ada, "rookery.hosts") })
 	// A leader whose lock breaks drops the link at once, and takes the
-	// lock again as the only server left.
+	// lock again as the only server left: a new term, which a poll sees
+	// even when the drop and the new link fall between two polls.
+	term := b.Status().Since
 	e.Backend.Depose()
-	e.Eventually("the deposed leader drops the link", func() bool { return !b.Status().Linked })
-	e.Eventually("and leads again", func() bool { return b.Status().Linked })
+	e.Eventually("the deposed leader leads again in a new term", func() bool {
+		st := b.Status()
+		return st.Linked && st.Since.After(term)
+	})
 }
 
 // rookery.hosts lists the store's hosts, with their states from the hub.
