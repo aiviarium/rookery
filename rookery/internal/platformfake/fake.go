@@ -526,3 +526,42 @@ func (b *Backend) Depose() {
 		ls.Release()
 	}
 }
+
+// Access wraps the facilities' grants so that a change to them is a
+// change of the desired state, as the store's triggers make it.
+func (p *Platform) Access() api.Access { return access{Access: p.Fake.Access(), b: p.b} }
+
+type access struct {
+	api.Access
+	b *Backend
+}
+
+func (a access) tell(err error) error {
+	if err == nil {
+		a.b.mu.Lock()
+		a.b.changed()
+		a.b.mu.Unlock()
+	}
+	return err
+}
+
+func (a access) Grant(ctx context.Context, g api.ResourceGrant) (api.ResourceGrant, error) {
+	out, err := a.Access.Grant(ctx, g)
+	return out, a.tell(err)
+}
+
+func (a access) Revoke(ctx context.Context, resource, principal string) error {
+	return a.tell(a.Access.Revoke(ctx, resource, principal))
+}
+
+func (a access) SetOwner(ctx context.Context, resource, principal string) error {
+	return a.tell(a.Access.SetOwner(ctx, resource, principal))
+}
+
+func (a access) SetParent(ctx context.Context, resource, parent string) error {
+	return a.tell(a.Access.SetParent(ctx, resource, parent))
+}
+
+func (a access) Forget(ctx context.Context, resource string) error {
+	return a.tell(a.Access.Forget(ctx, resource))
+}
