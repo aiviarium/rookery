@@ -35,6 +35,9 @@ var BuiltinGrants = []api.Grant{
 	{Principal: "group:ops", Facet: "rookery.*", Level: "use"},
 	{Principal: "group:ops", Facet: "host.*", Level: "manage"},
 	{Principal: "group:member", Facet: "rookery.hosts", Level: "view"},
+	// Joining the mesh works before anyone signs in: the invite is the
+	// capability, and the facet lets an anonymous caller only join.
+	{Principal: "*", Facet: "rookery.mesh", Level: "use"},
 }
 
 // Desired computes the hub's document from the platform's state: a node

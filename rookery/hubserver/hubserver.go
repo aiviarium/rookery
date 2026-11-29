@@ -63,9 +63,21 @@ type Config struct {
 	Bootstrap Bootstrap `json:"bootstrap"`
 	// OIDC is how people sign in; nil turns sign-in off.
 	OIDC *OIDC `json:"oidc,omitempty"`
+	// Advertise names the hub in the URLs of every listen address that is
+	// not loopback, such as hub.mesh.internal for the overlay address. The
+	// first such address is the one the hub advertises.
+	Advertise string `json:"advertise,omitempty"`
+	// Anonymous lets a client with no credential in: it is user:anonymous,
+	// which the grants let only join the mesh (rookery.mesh Join.join).
+	// The hub listens only on loopback and the overlay, where the invite's
+	// certificate is what got the machine this far.
+	Anonymous bool `json:"anonymous,omitempty"`
 	// Log is debug, info, warn or error.
 	Log string `json:"log,omitempty"`
 }
+
+// AnonymousPrincipal is who a client with no credential is.
+const AnonymousPrincipal = "user:anonymous"
 
 // Bootstrap is the bootstrap administrator.
 type Bootstrap struct {
@@ -251,9 +263,9 @@ func Run(ctx context.Context, c *Config, log *slog.Logger, ready func(Endpoints)
 			return fmt.Errorf("listen on TCP %s: %w (is another hub running? see `rookery server status`)", a, err)
 		}
 		lns = append(lns, ln)
-		hp := hostPort(ln.Addr(), names)
+		hp := c.advertised(hostPort(ln.Addr(), names))
 		eps.WebSocket = append(eps.WebSocket, "wss://"+hp+"/sparrow/ws")
-		eps.WebTransport = append(eps.WebTransport, "https://"+hostPort(pc.LocalAddr(), names)+"/sparrow/wt")
+		eps.WebTransport = append(eps.WebTransport, "https://"+c.advertised(hostPort(pc.LocalAddr(), names))+"/sparrow/wt")
 		eps.Web = append(eps.Web, "https://"+hp)
 	}
 	// The advertised endpoint is the one on the first name, else the first.
@@ -262,6 +274,14 @@ func Run(ctx context.Context, c *Config, log *slog.Logger, ready func(Endpoints)
 		if h, _, _ := net.SplitHostPort(a); h == names[0] {
 			primary = i
 			break
+		}
+	}
+	if c.Advertise != "" {
+		for i, a := range c.Listen {
+			if h, _, _ := net.SplitHostPort(a); !isLoopback(h) {
+				primary = i
+				break
+			}
 		}
 	}
 
@@ -281,6 +301,9 @@ func Run(ctx context.Context, c *Config, log *slog.Logger, ready func(Endpoints)
 		}
 		tickets = &web.Tickets{Key: tk, Audience: eps.WebTransport[primary]}
 		o.Authenticate = ticketAuthenticator(tickets)
+	}
+	if c.Anonymous {
+		o.Authenticate = anonymous(o.Authenticate)
 	}
 	h, err := hub.New(o)
 	if err != nil {
@@ -390,6 +413,41 @@ func ReadEndpoints(dataDir string) (*Endpoints, error) {
 		return nil, fmt.Errorf("%s lists no endpoint", EndpointsFile)
 	}
 	return &e, nil
+}
+
+// advertised puts Advertise in place of a host:port's host unless it is
+// loopback.
+func (c *Config) advertised(hp string) string {
+	if c.Advertise == "" {
+		return hp
+	}
+	h, p, err := net.SplitHostPort(hp)
+	if err != nil || isLoopback(h) {
+		return hp
+	}
+	return net.JoinHostPort(c.Advertise, p)
+}
+
+func isLoopback(h string) bool {
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// anonymous lets a Hello without a credential in as AnonymousPrincipal and
+// passes every other to next.
+func anonymous(next func(context.Context, *wire.Hello) (hub.Actor, error)) func(context.Context, *wire.Hello) (hub.Actor, error) {
+	return func(ctx context.Context, h *wire.Hello) (hub.Actor, error) {
+		if h.Auth == nil {
+			return hub.Actor{Principal: AnonymousPrincipal}, nil
+		}
+		if next == nil {
+			return hub.Actor{}, &session.Error{Code: status.Unauthenticated, Message: "credential rejected"}
+		}
+		return next(ctx, h)
+	}
 }
 
 func hostPort(a net.Addr, names []string) string {

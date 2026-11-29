@@ -20,13 +20,11 @@ import (
 )
 
 type env struct {
-	t    *testing.T
-	ctx  context.Context
-	p    api.Platform
-	a    *authority.Authority
-	m    *meshtest.Mesh
-	now  time.Time
-	auth func() *authority.Authority
+	t   *testing.T
+	ctx context.Context
+	p   api.Platform
+	a   *authority.Authority
+	m   *meshtest.Mesh
 }
 
 func newEnv(t *testing.T) *env {

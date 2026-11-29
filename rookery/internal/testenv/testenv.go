@@ -16,6 +16,8 @@ import (
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/transport/mem"
 	"github.com/aiviarium/sparrow/go/wire"
@@ -70,6 +72,14 @@ func New(t testing.TB) *Env {
 			{Token: AdminToken, Principal: "user:ada", Groups: []string{"group:admin"}},
 			{Token: MemberToken, Principal: "user:mo", Groups: []string{"group:member"}},
 			{Token: NobodyToken, Principal: "user:nobody"},
+		},
+		// A client with no credential is user:anonymous, as the real hub
+		// makes it with hub.json's anonymous.
+		Authenticate: func(ctx context.Context, h *wire.Hello) (hub.Actor, error) {
+			if h.Auth == nil {
+				return hub.Actor{Principal: "user:anonymous"}, nil
+			}
+			return hub.Actor{}, &session.Error{Code: status.Unauthenticated, Message: "credential rejected"}
 		},
 		ConnectTimeout: 2 * time.Second,
 		Logger:         log,
@@ -147,6 +157,35 @@ func (e *Env) Client(token string) *node.Node {
 	}
 	e.T.Cleanup(n.Close)
 	return n
+}
+
+// Anonymous connects a client with no credential.
+func (e *Env) Anonymous() *node.Node {
+	e.T.Helper()
+	n := node.New(node.Options{Logger: e.Log})
+	conn, _ := e.Dial(e.Ctx)
+	if err := n.Connect(e.Ctx, conn, false); err != nil {
+		e.T.Fatal(err)
+	}
+	e.T.Cleanup(n.Close)
+	return n
+}
+
+// DialIn connects a node with a link credential, publishing facets, as a
+// host's rookeryd does.
+func (e *Env) DialIn(id string, credential []byte, facets ...*node.Facet) (*node.Node, error) {
+	n := node.New(node.Options{ID: id, Auth: &wire.Auth{Scheme: "link", Credentials: cbor.AppendText(nil, string(credential))}, Logger: e.Log})
+	for _, f := range facets {
+		if _, err := n.Add(e.Ctx, f); err != nil {
+			return nil, err
+		}
+	}
+	conn, _ := e.Dial(e.Ctx)
+	if err := n.Connect(e.Ctx, conn, true); err != nil {
+		return nil, err
+	}
+	e.T.Cleanup(n.Close)
+	return n, nil
 }
 
 // Admin opens a session as the bootstrap administrator.

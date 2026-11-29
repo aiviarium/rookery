@@ -21,6 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	_ "github.com/aiviarium/rookery/rookery/facet/all" // every facet of node rookery
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/mesh/authority"
 )
 
 // Options configure a Server.
@@ -37,6 +38,8 @@ type Options struct {
 	// Hub tunes the controller (intervals, timeouts); its Platform, Dial,
 	// BootstrapCredential, Facets and Log are filled in.
 	Hub hubctl.Options
+	// Mesh, if set, runs the mesh's certificate authority.
+	Mesh *MeshOptions
 	// Version is reported by the local status.
 	Version string
 	Log     *slog.Logger
@@ -48,6 +51,7 @@ type Server struct {
 	log *slog.Logger
 
 	mu     sync.Mutex
+	mesh   *authority.Authority
 	ctrl   *hubctl.Controller
 	leader bool
 	since  time.Time
@@ -96,7 +100,10 @@ func (s *Server) caller(_ context.Context, call *session.ServerCall) facet.Calle
 
 // Run serves until ctx ends.
 func (s *Server) Run(ctx context.Context) error {
-	deps := facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller}
+	if err := s.loadMesh(ctx); err != nil {
+		return fmt.Errorf("the mesh: %w", err)
+	}
+	deps := facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh}
 	facets, err := facet.Build(deps)
 	if err != nil {
 		return err
@@ -144,6 +151,7 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	ho := s.o.Hub
 	ho.Platform, ho.Dial, ho.BootstrapCredential, ho.Facets, ho.Log = s.o.Platform, s.o.Dial, s.o.BootstrapCredential, facets, s.log
 	ctrl := hubctl.New(ho)
+	go s.distribute(lctx)
 	s.mu.Lock()
 	s.ctrl, s.leader, s.since = ctrl, true, time.Now()
 	s.mu.Unlock()

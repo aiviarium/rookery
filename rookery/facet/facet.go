@@ -17,6 +17,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/mesh/authority"
 )
 
 // Deps is what a facet may use. New fields are added as facets need them;
@@ -29,6 +30,9 @@ type Deps struct {
 	Nodes NodeStates
 	// Caller says who a call acts for.
 	Caller func(ctx context.Context, call *session.ServerCall) Caller
+	// Mesh is the mesh's certificate authority, or nil before it is
+	// loaded (or on a server without a mesh).
+	Mesh func() *authority.Authority
 }
 
 // NodeStates reports nodes' states at the hub.
