@@ -14,15 +14,15 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
-	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/machines/store"
 )
 
 // RemoveKind removes a host with everything Rookery keeps for it (Forget).
 const RemoveKind = "hosts.remove"
 
 // DestroyMachineKind is the job that destroys a machine and removes its
-// host: rookery.resources' destroy job, which is resources.DestroyKind.
-const DestroyMachineKind = "resources.destroy"
+// host: rookery.machines' destroy job, which is machines.DestroyKind.
+const DestroyMachineKind = "machines.destroy"
 
 // WatchEvery is how often Hosts.watch looks again without a change to the
 // desired state, for hosts that come online or go offline.
@@ -79,22 +79,13 @@ func (h *hostsFacet) update(ctx context.Context, call *session.ServerCall) (any,
 	return h.info(ctx, x, c), nil
 }
 
-// machineOf is the resource whose machine a host is, if one is.
-func (h *hostsFacet) machineOf(ctx context.Context, id [16]byte) (*provisioners.Resource, error) {
-	rs, err := provisioners.Store{P: h.d.Platform}.Resources(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range rs {
-		if rs[i].Host != nil && *rs[i].Host == id {
-			return &rs[i], nil
-		}
-	}
-	return nil, nil
+// machineOf is the machine a host is, if one is.
+func (h *hostsFacet) machineOf(ctx context.Context, id [16]byte) (*store.Machine, error) {
+	return store.Store{P: h.d.Platform}.OfHost(ctx, id)
 }
 
 // remove is Hosts.remove, as a job. With destroyMachine, a host a
-// provisioner made goes with its machine, as rookery.resources' destroy
+// provisioner made goes with its machine, as rookery.machines' destroy
 // does it; without, the machine stays and no longer has a host.
 func (h *hostsFacet) remove(ctx context.Context, call *session.ServerCall) (any, error) {
 	in, err := call.Input()
@@ -120,7 +111,7 @@ func (h *hostsFacet) remove(ctx context.Context, call *session.ServerCall) (any,
 			return nil, err
 		}
 		if res != nil {
-			kind, subject, params = DestroyMachineKind, provisioners.ResourceURI(res.ID), api.Values{"resource": hex.EncodeToString(res.ID[:])}
+			kind, subject, params = DestroyMachineKind, store.URI(res.ID), api.Values{"machine": hex.EncodeToString(res.ID[:])}
 		}
 	}
 	page, err := h.d.Platform.Jobs().List(ctx, api.JobQuery{Subject: subject, States: []api.JobState{api.JobQueued, api.JobRunning}, Limit: 1})
@@ -154,15 +145,15 @@ func (a *applier) remove(ctx context.Context, run api.JobRun) (api.Value, error)
 	if err != nil {
 		return nil, err
 	}
-	ps := provisioners.Store{P: a.d.Platform}
-	rs, err := ps.Resources(ctx)
+	ps := store.Store{P: a.d.Platform}
+	rs, err := ps.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rs {
 		if r.Host != nil && *r.Host == id {
 			r.Host = nil
-			if err := ps.PutResource(ctx, r); err != nil {
+			if err := ps.Put(ctx, r); err != nil {
 				return nil, err
 			}
 			_ = run.Log(ctx, api.LogLine{Level: api.LogInfo, Text: fmt.Sprintf("%s's machine %s stays, without a host", x.Name, r.Name)})

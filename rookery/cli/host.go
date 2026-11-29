@@ -217,3 +217,42 @@ func callError(what string, err error) error {
 	}
 	return fmt.Errorf("cannot %s: %w", what, err)
 }
+
+func runHostRemove(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "host remove")
+	destroy := fs.Bool("destroy-machine", false, "also destroy the machine a provisioner made for it")
+	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
+	pos, err := words(fs, args, 1, "host remove HOST [--destroy-machine]")
+	if err != nil {
+		return err
+	}
+	n, err := connect(ctx, e, false)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	t, err := facetTypes(n, "rookery.hosts", false)
+	if err != nil {
+		return err
+	}
+	id, _, err := hostByName(ctx, n, t, pos[0])
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	res, err := n.Call(cctx, "rookery.hosts", "Hosts.remove", t.MustStruct("RemoveHost", map[string]any{"id": id, "destroyMachine": *destroy}))
+	cancel()
+	if err != nil {
+		return callError("remove the host", err)
+	}
+	ref, err := t.Fields("JobRef", res)
+	if err != nil {
+		return err
+	}
+	jid, _ := ref["id"].(value.UUID)
+	if *noFollow {
+		fmt.Fprintf(e.Stdout, "job %s (%s)\n", hex.EncodeToString(jid[:]), sval.String(ref, "kind"))
+		return nil
+	}
+	return followJob(ctx, e, n, jid)
+}

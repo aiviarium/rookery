@@ -23,7 +23,7 @@ func consoleDef(b *Builder) {
 		F("failed", Bool, "Whether it failed."))
 	page := b.Struct(131, "HostPage", "What a host's page shows.",
 		F("host", summary, "The host."),
-		O("resource", ResourceId, "The resource it runs on, when a provisioner made it."),
+		O("machine", MachineId, "The machine it runs on, when a provisioner made it."),
 		F("units", List(unit), "Its units with problems first, as far as known."),
 		F("jobs", List(JobRef), "Jobs running on it now."),
 		F("level", LevelT, "The caller's level on it."))

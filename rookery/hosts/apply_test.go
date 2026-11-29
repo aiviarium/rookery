@@ -228,14 +228,14 @@ func TestApplyThroughTheHub(t *testing.T) {
 	// forge offers its provisioners; desk none.
 	var types []any
 	w.e.Eventually("three provisioner types", func() bool {
-		out, err := w.call(w.ada, "rookery.provisioners", "Provisioners.types", nil)
+		out, err := w.call(w.ada, "rookery.provisioners", "Provisioners.list", nil)
 		types, _ = out.([]any)
 		return err == nil && len(types) == 3
 	})
 	prt := sval.New(w.ada.Session().PeerFacet("rookery.provisioners"))
 	got := map[string]bool{}
 	for _, x := range types {
-		f, _ := prt.Fields("ProvisionerType", x)
+		f, _ := prt.Fields("ProvisionerInfo", x)
 		if f["node"] != value.UUID(forge.ID) {
 			t.Fatalf("a type not on forge: %v", f)
 		}

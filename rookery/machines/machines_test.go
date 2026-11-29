@@ -1,4 +1,4 @@
-package resources_test
+package machines_test
 
 import (
 	"bufio"
@@ -33,21 +33,21 @@ import (
 	"github.com/aiviarium/rookery/rookery/machine/docker/fakedocker"
 	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
+	"github.com/aiviarium/rookery/rookery/machines"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/provisioners"
-	"github.com/aiviarium/rookery/rookery/resources"
 )
 
-func TestImplementsResourcesInterface(t *testing.T) {
-	f, err := resources.Build(facet.Deps{Platform: platformfake.New().Open()})
+func TestImplementsMachinesInterface(t *testing.T) {
+	f, err := machines.Build(facet.Deps{Platform: platformfake.New().Open()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	conform.AssertImplements(t, f, interfaces.Resources)
+	conform.AssertImplements(t, f, interfaces.Machines)
 }
 
 // world is a rookery serve with a mesh authority, a node whose rookeryd
@@ -185,11 +185,11 @@ func (w *world) forge(t *testing.T) api.Host {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inc := func(c machine.Config) (incus.Engine, error) { return w.incus, nil }
+	inc := func() (incus.Engine, error) { return w.incus, nil }
 	ic, iv := incus.NewContainers(), incus.NewVMs()
 	ic.Connect, iv.Connect = inc, inc
 	dp := docker.New()
-	dp.Connect = func(c machine.Config) (docker.Engine, error) { return w.dock, nil }
+	dp.Connect = func() (docker.Engine, error) { return w.dock, nil }
 	w.start(t, x, link.Credential, map[string]machine.Provisioner{incus.TypeContainer: ic, incus.TypeVM: iv, docker.Type: dp})
 	w.e.Eventually("forge is at the hub", func() bool { return testenv.Sees(w.ada, hosts.NodeID(x.ID)) })
 	pt := w.types(t, "rookery.profiles")
@@ -257,19 +257,19 @@ func jobID(t *testing.T, ts *sval.Types, v any) [16]byte {
 	return r["id"].(value.UUID)
 }
 
-// provisioner finds a registered provisioner by name.
-func (w *world) provisioner(t *testing.T, name string) map[string]any {
+// provisioner finds a provisioner at the hub by its type.
+func (w *world) provisioner(t *testing.T, typ string) map[string]any {
 	t.Helper()
 	pt := w.types(t, provisioners.Name)
 	var found map[string]any
-	w.e.Eventually("the provisioner "+name, func() bool {
+	w.e.Eventually("the provisioner "+typ, func() bool {
 		v, err := w.call(w.ada, provisioners.Name, "Provisioners.list", nil)
 		if err != nil {
 			return false
 		}
 		for _, x := range v.([]any) {
 			m, _ := pt.Fields("ProvisionerInfo", x)
-			if sval.String(m, "name") == name {
+			if sval.String(m, "type") == typ {
 				found = m
 				return true
 			}
@@ -279,50 +279,62 @@ func (w *world) provisioner(t *testing.T, name string) map[string]any {
 	return found
 }
 
-// TestMachinesBecomeHosts: forge's provisioners are registered by
-// themselves; an Incus container and a Docker container are made through
-// rookery.resources, get rookery and an invite through the engine, join
+// TestMachinesBecomeHosts: forge's provisioners are at the hub once it is
+// applied; an Incus container and a Docker container are made through
+// rookery.machines, get rookery and an invite through the engine, join
 // and are applied, without SSH; then they are destroyed with their hosts.
 func TestMachinesBecomeHosts(t *testing.T) {
 	w := newWorld(t)
 	forge := w.forge(t)
-	ic := w.provisioner(t, "forge-incus-container")
-	dc := w.provisioner(t, "forge-docker-container")
-	if ic["node"] != value.UUID(forge.ID) || sval.String(ic, "facet") != hosts.NodeID(forge.ID)+".prov.incus-container" {
+	ic := w.provisioner(t, "incus/container")
+	dc := w.provisioner(t, "docker/container")
+	icFacet := sval.String(ic, "facet")
+	if ic["node"] != value.UUID(forge.ID) || !strings.HasPrefix(icFacet, hosts.NodeID(forge.ID)+".prov.incus") || sval.String(ic, "label") != "Incus container" {
 		t.Fatalf("forge's Incus containers: %v", ic)
 	}
 	pt := w.types(t, provisioners.Name)
-	hv, err := w.call(w.ada, provisioners.Name, "Provisioners.check", pt.MustStruct("CheckRequest", map[string]any{"id": ic["id"], "settings": map[string]any{}}))
+	hv, err := w.call(w.ada, provisioners.Name, "Provisioners.check", icFacet)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if h, _ := pt.Fields("Health", hv); pt.EnumName(h["state"]) != "ready" {
 		t.Fatalf("forge's Incus: %v", h)
 	}
+	// The kind's arguments are its createMachine's struct, from the schema.
+	if st := machine.ArgumentsOf(w.ada.Session().PeerFacet(icFacet)); st == nil || st.Fields[0].Name != "image" {
+		t.Fatalf("forge's Incus arguments: %+v", st)
+	}
 
-	rt := w.types(t, resources.Name)
-	mk := func(name string, prov map[string]any, typ string, features ...string) (map[string]any, error) {
+	rt := w.types(t, machines.Name)
+	mk := func(name string, prov map[string]any, args map[string]any, typ string, features ...string) (map[string]any, error) {
 		fs := []any{}
 		for _, f := range features {
 			fs = append(fs, f)
 		}
-		v, err := w.call(w.ada, resources.Name, "Resources.create", rt.MustStruct("CreateResource", map[string]any{"name": name, "kind": "machine",
-			"provisioner": prov["id"], "arguments": map[string]any{}, "secrets": []any{},
+		v, err := w.call(w.ada, machines.Name, "Machines.create", rt.MustStruct("CreateMachine", map[string]any{"name": name,
+			"provisioner": prov["facet"], "arguments": sval.ValuesOut(rt, args),
 			"host": rt.MustStruct("NewHost", map[string]any{"name": name, "type": rt.Enum("HostType." + typ), "features": fs, "labels": map[string]any{}})}))
 		if err != nil {
 			return nil, err
 		}
 		return rt.Fields("Created", v)
 	}
-	box, err := mk("box", ic, "managed")
+	// An argument the provisioner does not take, or of the wrong type, fails the call.
+	if _, err := mk("bad", ic, map[string]any{"colour": "red"}, "managed"); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("an unknown argument: %v", err)
+	}
+	if _, err := mk("bad", ic, map[string]any{"nesting": "yes"}, "managed"); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a wrong type: %v", err)
+	}
+	box, err := mk("box", ic, map[string]any{"cpus": "2", "nesting": true}, "managed")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dock, err := mk("dock", dc, "node")
+	dock, err := mk("dock", dc, map[string]any{}, "node")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mk("box", ic, "managed"); session.Code(err) != status.AlreadyExists {
+	if _, err := mk("box", ic, map[string]any{}, "managed"); session.Code(err) != status.AlreadyExists {
 		t.Fatalf("a second box: %v", err)
 	}
 	for _, c := range []map[string]any{box, dock} {
@@ -333,6 +345,9 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	}
 	if !strings.Contains(w.jobLog(jobID(t, rt, dock["job"])), "dock is made, joined and applied") {
 		t.Fatalf("dock's log:\n%s", w.jobLog(jobID(t, rt, dock["job"])))
+	}
+	if in, err := w.incus.Instance(w.e.Ctx, "box"); err != nil || in.Config["limits.cpu"] != "2" {
+		t.Fatalf("box in Incus: %+v %v", in, err)
 	}
 	w.mu.Lock()
 	joined := len(w.joined)
@@ -351,40 +366,37 @@ func TestMachinesBecomeHosts(t *testing.T) {
 		t.Fatalf("box's rookery: %q %v", b, err)
 	}
 
-	v, err := w.call(w.ada, resources.Name, "Resources.get", box["resource"])
+	v, err := w.call(w.ada, machines.Name, "Machines.get", box["machine"])
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := rt.Fields("Resource", v)
-	if rt.EnumName(r["state"]) != "running" || sval.String(r, "externalId") != "box" || r["host"] != box["host"] {
+	r, _ := rt.Fields("Machine", v)
+	if rt.EnumName(r["state"]) != "running" || sval.String(r, "externalId") != "box" || r["host"] != box["host"] || sval.String(r, "provisioner") != icFacet {
 		t.Fatalf("box: %v", r)
 	}
 
 	// exec through the engine.
-	av, err := w.call(w.ada, resources.Name, "Resources.act", rt.MustStruct("ActRequest", map[string]any{"id": box["resource"], "action": "exec",
-		"arguments": sval.ValuesOut(rt, api.Values{"command": "echo hello"})}))
+	ev, err := w.call(w.ada, machines.Name, "Machines.exec", rt.MustStruct("ExecRequest", map[string]any{"id": box["machine"],
+		"command": []any{"sh", "-c", "echo hello"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name, x := rt.Variant("ActionResult", av); name != "value" {
-		t.Fatalf("exec: %s %v", name, x)
-	} else if got, _ := sval.ValueIn(rt, x); got.(api.Values)["stdout"] != "hello\n" {
+	if got, _ := rt.Fields("ExecResult", ev); string(got["stdout"].([]byte)) != "hello\n" {
 		t.Fatalf("exec: %v", got)
 	}
 
 	// A member sees none of it.
 	mo := w.e.Client(testenv.MemberToken)
-	lv, err := w.call(mo, resources.Name, "Resources.list", rt.MustStruct("ResourceQuery", map[string]any{}))
+	lv, err := w.call(mo, machines.Name, "Machines.list", rt.MustStruct("MachineQuery", map[string]any{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page, _ := rt.Fields("ResourcePage", lv); len(sval.List(page, "resources")) != 0 {
+	if page, _ := rt.Fields("MachinePage", lv); len(sval.List(page, "machines")) != 0 {
 		t.Fatalf("a member lists %v", page)
 	}
-
-	// A provisioner that holds resources stays.
-	if _, err := w.call(w.ada, provisioners.Name, "Provisioners.remove", ic["id"]); session.Code(err) != status.FailedPrecondition {
-		t.Fatalf("removing a provisioner with resources: %v", err)
+	if _, err := w.call(mo, machines.Name, "Machines.create", rt.MustStruct("CreateMachine", map[string]any{"name": "m", "provisioner": icFacet,
+		"arguments": map[string]any{}})); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("a member makes a machine: %v", err)
 	}
 
 	// forge keeps the feature behind a provisioner that holds a machine.
@@ -395,12 +407,12 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	}
 	hst := w.types(t, hosts.Name)
 	if _, err := w.call(w.ada, hosts.Name, "Actions.apply", hst.MustStruct("ApplyRequest", map[string]any{"host": value.UUID(forge.ID), "check": false,
-		"tags": []any{}})); session.Code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), "forge-incus-container") {
+		"tags": []any{}})); session.Code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), "incus/container") {
 		t.Fatalf("applying forge without Incus: %v", err)
 	}
 
 	// Stop, start, destroy.
-	sv, err := w.call(w.ada, resources.Name, "Resources.setPower", rt.MustStruct("SetPower", map[string]any{"id": box["resource"], "state": rt.Enum("PowerState.stopped")}))
+	sv, err := w.call(w.ada, machines.Name, "Machines.setPower", rt.MustStruct("SetPower", map[string]any{"id": box["machine"], "state": rt.Enum("PowerState.stopped")}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +420,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 		t.Fatalf("stopping box: %s %+v", j.State, j.Failure)
 	}
 	for _, c := range []map[string]any{box, dock} {
-		dv, err := w.call(w.ada, resources.Name, "Resources.destroy", c["resource"])
+		dv, err := w.call(w.ada, machines.Name, "Machines.destroy", c["machine"])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -425,7 +437,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	}
 
 	// Without its feature, forge's Incus provisioners go.
-	av, err = w.call(w.ada, hosts.Name, "Actions.apply", hst.MustStruct("ApplyRequest", map[string]any{"host": value.UUID(forge.ID), "check": false, "tags": []any{}}))
+	av, err := w.call(w.ada, hosts.Name, "Actions.apply", hst.MustStruct("ApplyRequest", map[string]any{"host": value.UUID(forge.ID), "check": false, "tags": []any{}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,14 +449,11 @@ func TestMachinesBecomeHosts(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		var names []string
+		var types []string
 		for _, x := range v.([]any) {
 			m, _ := pt.Fields("ProvisionerInfo", x)
-			names = append(names, sval.String(m, "name"))
+			types = append(types, sval.String(m, "type"))
 		}
-		return strings.Join(names, " ") == "forge-docker-container"
+		return strings.Join(types, " ") == "docker/container"
 	})
-	if _, err := w.call(w.ada, provisioners.Name, "Provisioners.remove", dc["id"]); err != nil {
-		t.Fatalf("removing an empty provisioner: %v", err)
-	}
 }

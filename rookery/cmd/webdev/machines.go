@@ -48,9 +48,9 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	in.Hook, dk.Hook = fakeRun, fakeRun
 	machine.Self = func() ([]byte, error) { return []byte("#!/bin/sh\necho webdev\n"), nil }
 	ic := incus.NewContainers()
-	ic.Connect = func(machine.Config) (incus.Engine, error) { return in, nil }
+	ic.Connect = func() (incus.Engine, error) { return in, nil }
 	dp := docker.New()
-	dp.Connect = func(machine.Config) (docker.Engine, error) { return dk, nil }
+	dp.Connect = func() (docker.Engine, error) { return dk, nil }
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
 		Identity:     &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "forge-1"},
 		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, docker.Type: dp}})

@@ -2,55 +2,29 @@
 
 # rookery.provisioners@1
 
-The provisioners registered in Rookery, each a name with settings and secrets for one implementation of rookery.provisioner@1, and the implementations Rookery can reach.
+The provisioner facets at the hub, with the caller's level on each and a check of its engine. Rookery stores no provisioners.
 
 - Version: 1.0.0
 - Implemented by: rookery.provisioners on node rookery
-- Hash: `01d8b1289491129a6d972494b9bbc1999981a570d1f445bf920aef759d0e7b50b9`
+- Hash: `014fd8ce2df88b4020955db03c6a94ba490c4e1283d93dd11e230415e86a79bd9d`
 - Vectors: [vectors/rookery.provisioners@1.json](../vectors/rookery.provisioners@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
 
 ## Service 0: Provisioners
 
-Registered provisioners.
+The provisioners at the hub.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
-| 0 | `types` | unit | list<[ProvisionerType](#provisionertype)> | use |  | The implementations Rookery can reach: its own, those nodes offer and external ones. (idempotent) |
-| 1 | `list` | unit | list<[ProvisionerInfo](#provisionerinfo)> | use |  | The registered provisioners the caller may view. (idempotent) |
-| 2 | `get` | [ProvisionerId](#provisionerid) | [ProvisionerInfo](#provisionerinfo) | use | not_found | One registered provisioner. (idempotent) |
-| 3 | `register` | [Register](#register) | [ProvisionerInfo](#provisionerinfo) | manage | invalid_argument, not_found, already_exists | Registers a provisioner under a name of its own. |
-| 4 | `update` | [UpdateProvisioner](#updateprovisioner) | [ProvisionerInfo](#provisionerinfo) | manage | invalid_argument, not_found, already_exists | Renames a provisioner or changes its settings, secrets or node. |
-| 5 | `remove` | [ProvisionerId](#provisionerid) | unit | manage | failed_precondition | Forgets a provisioner that holds no resources. (idempotent) |
-| 6 | `check` | [CheckRequest](#checkrequest) | [Health](#health) | use | not_found | Asks the engine now whether the provisioner can be used. (idempotent) |
-| 7 | `actions` | [ProvisionerId](#provisionerid) | list<[ActionInfo](#actioninfo)> | use | not_found | The provisioner's actions, each with its level and whether it can run now. (idempotent) |
-| 8 | `act` | [ActRequest](#actrequest) | [ActionResult](#actionresult) | use | invalid_argument, not_found, permission_denied, failed_precondition | Runs an action of a provisioner: one that changes something as a job. |
-| 9 | `collections` | [CollectionsRequest](#collectionsrequest) | list<[CollectionItems](#collectionitems)> | use | not_found | The items of a provisioner's collections, such as its pools. (idempotent) |
+| 0 | `list` | unit | list<[ProvisionerInfo](#provisionerinfo)> | use |  | The provisioner facets at the hub the caller may view. (idempotent) |
+| 1 | `check` | string | [Health](#health) | use | not_found | Asks a provisioner, by facet, whether its engine can be used now. (idempotent) |
 
 ## Types
-
-### Uri
-
-alias 65. A resource or an entity, as scheme://id, such as host://<32 hex digits> or notes.note://<id>.
-
-Encoded as string.
 
 ### HostId
 
 alias 68. A host's id, a UUIDv7. Its 32 hex digits name the host's node, host.<hex>.
-
-Encoded as uuid.
-
-### JobId
-
-alias 69. A job's id, a UUIDv7.
-
-Encoded as uuid.
-
-### ProvisionerId
-
-alias 73. A registered provisioner's id, a UUIDv7.
 
 Encoded as uuid.
 
@@ -64,269 +38,19 @@ enum 76. A level on a resource. Each includes the ones before it.
 | 65 | `use` | Work with it: open sessions, read and write its data. |
 | 66 | `manage` | Change it, act on it as root, and grant levels on it. |
 
-### JobRef
-
-struct 78. A job that a method started. Follow it with rookery.jobs Jobs.watch.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [JobId](#jobid) | The job's id. |
-| 1 | `kind` | string | What the job does, such as apply or resource.create. |
-| 2 | `subject` | [Uri](#uri), optional | What the job works on, such as host://<hex>. |
-
-### Value
-
-union 79. A value whose type is known only at run time, like JSON with bytes, times and ids.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `null` | unit | No value. |
-| 1 | `bool` | bool | true or false. |
-| 2 | `int` | int | A signed 64-bit integer. |
-| 3 | `float` | float64 | A 64-bit float. |
-| 4 | `text` | string | A text string. |
-| 5 | `bytes` | bytes | A byte string. |
-| 6 | `time` | timestamp | A point in time. |
-| 7 | `uuid` | uuid | A UUID. |
-| 8 | `list` | list<[Value](#value)> | A list of values. |
-| 9 | `map` | [ValueMap](#valuemap) | Values by name. |
-
-### ValueMap
-
-alias 80. Values by name.
-
-Encoded as map<string, [Value](#value)>.
-
-### Precondition
-
-struct 83. A state that a call needs and that is not there.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `reason` | string | A stable dotted code, such as host.offline or provisioner.holds_resources. |
-| 1 | `message` | string | What is wrong, for a person. |
-| 2 | `fix` | string, optional | What to do next: a command, or the method to call. |
-
-### Argument
-
-struct 93. One value an action or a provisioner takes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of the arguments. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it means. |
-| 3 | `kind` | [ArgumentKind](#argumentkind) | What kind of value it takes. |
-| 4 | `required` | bool | Whether it must be given. |
-| 5 | `default` | [Value](#value), optional | Its value when it is not given. |
-| 6 | `choices` | list<[Value](#value)>, optional | The values it takes, when there is a fixed set. |
-
-### ArgumentKind
-
-enum 94. What kind of value an argument takes.
-
-| Sigil | Value | |
-|---|---|---|
-| 73 | `text` | One line of text. |
-| 74 | `longText` | Several lines of text. |
-| 75 | `secret` | Text that is never shown or logged. |
-| 76 | `number` | A number. |
-| 77 | `boolean` | Yes or no. |
-| 78 | `choice` | One of choices. |
-| 79 | `size` | A size with its unit, such as 8GiB. |
-| 80 | `path` | A path on the machine it runs on. |
-| 81 | `list` | A list of text values. |
-
-### ActionInfo
-
-struct 95. Something that can be done to a host, a provisioner or a resource.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, to run it by. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it does. |
-| 3 | `arguments` | list<[Argument](#argument)> | What it takes. |
-| 4 | `level` | [Level](#level) | The level it needs. |
-| 5 | `changes` | bool | Whether it changes something. One that does runs as a job. |
-| 6 | `confirm` | string, optional | A question to ask a person before running it. |
-| 7 | `unavailable` | [Precondition](#precondition), optional | Why it cannot run now. Absent when it can. |
-
-### ActionResult
-
-union 96. What running an action gave.
-
-| Tag | Variant | Type | |
-|---|---|---|---|
-| 0 | `job` | [JobRef](#jobref) | The job of an action that changes something. |
-| 1 | `value` | [Value](#value) | The answer of an action that only reads. |
-
-### SecretSet
-
-struct 128. Whether a provisioner's secret has a value.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | The secret. |
-| 1 | `set` | bool | Whether a value is stored. |
-
 ### ProvisionerInfo
 
-struct 129. A registered provisioner.
+struct 128. A provisioner at the hub.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `id` | [ProvisionerId](#provisionerid) | Its id. |
-| 1 | `name` | string | Its name, unique in the installation. |
-| 2 | `type` | string | Its engine, such as incus. |
-| 3 | `facet` | string | The facet that implements it. |
-| 4 | `node` | [HostId](#hostid), optional | The node it is on, when a node offers it. |
-| 5 | `settings` | [ValueMap](#valuemap) | The values of its settings. |
-| 6 | `secrets` | list<[SecretSet](#secretset)> | Its secrets, without values. |
-| 7 | `health` | [Health](#health), optional | What its last check said. |
-| 8 | `resources` | uint | How many resources it holds. |
-| 9 | `createdAt` | timestamp | When it was registered. |
-| 10 | `level` | [Level](#level) | The caller's level on it. |
-
-### ProvisionerType
-
-struct 130. An implementation of rookery.provisioner@1 that Rookery can reach.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `type` | string | Its engine. |
-| 1 | `facet` | string | Its facet. |
-| 2 | `node` | [HostId](#hostid), optional | The node that offers it. |
-| 3 | `description` | [ProvisionerDescription](#provisionerdescription) | What it says of itself. |
-
-### Register
-
-struct 131. A provisioner to register.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name. |
-| 1 | `facet` | string | The facet of the implementation, as types gives it. |
-| 2 | `settings` | [ValueMap](#valuemap) | The values of its settings. |
-| 3 | `secrets` | map<string, bytes> | The values of its secrets. |
-
-### UpdateProvisioner
-
-struct 132. Changes to a provisioner. Absent fields stay.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [ProvisionerId](#provisionerid) | The provisioner. |
-| 1 | `name` | string, optional | A new name. |
-| 2 | `settings` | [ValueMap](#valuemap), optional | Settings to change; a null value takes one back to its default. |
-| 3 | `secrets` | map<string, bytes?>, optional | Secrets to change; a null value removes one. |
-| 4 | `node` | [HostId](#hostid), optional | Make it the provisioner a node offers, for one registered by hand. |
-
-### CheckRequest
-
-struct 133. A check of a provisioner.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [ProvisionerId](#provisionerid) | The provisioner. |
-| 1 | `settings` | [ValueMap](#valuemap) | Settings to try for this once, over the stored ones. |
-
-### ActRequest
-
-struct 134. An action of a provisioner.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [ProvisionerId](#provisionerid) | The provisioner. |
-| 1 | `action` | string | The action. |
-| 2 | `arguments` | [ValueMap](#valuemap) | Its arguments. |
-
-### CollectionsRequest
-
-struct 135. Which collections of a provisioner.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | [ProvisionerId](#provisionerid) | The provisioner. |
-| 1 | `collection` | string, optional | Only this one. |
-
-### ProvisionerDescription
-
-struct 512. What a provisioner is and what it makes: its settings, its secrets, its kinds and its actions.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `type` | string | The engine, such as incus or docker. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it does. |
-| 3 | `version` | string, optional | The version of the provisioner. |
-| 4 | `settings` | list<[Argument](#argument)> | Its own settings, such as the server to reach. Every call carries their values. |
-| 5 | `secrets` | list<[SecretDecl](#secretdecl)> | The secrets it needs, such as an API token. |
-| 6 | `kinds` | list<[KindInfo](#kindinfo)> | What it makes, such as machine or compose-project. |
-| 7 | `actions` | list<[ActionInfo](#actioninfo)> | Its own actions, such as listing images. |
-| 8 | `collections` | list<[CollectionDecl](#collectiondecl)> | Lists of things it holds, such as storage pools, whose items have actions. |
-
-### KindInfo
-
-struct 513. One kind of thing a provisioner makes.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `kind` | string | Its name. machine is a host's machine; any other name is the provisioner's own. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it is. |
-| 3 | `arguments` | list<[Argument](#argument)> | What making one takes, such as cpus or image. |
-| 4 | `capabilities` | list<[Capability](#capability)> | What it supports beyond create, status and destroy. |
-| 5 | `spec` | [SpecInfo](#specinfo), optional | The specification it takes as text, when it takes one. |
-| 6 | `actions` | list<[ActionInfo](#actioninfo)> | Actions on one resource of this kind. |
-
-### Capability
-
-enum 514. Something a kind supports beyond create, status and destroy. Readers ignore values they don't know.
-
-| Sigil | Value | |
-|---|---|---|
-| 512 | `power` | setPower starts and stops it. |
-| 513 | `change` | change applies new arguments or a new specification in place. |
-| 514 | `exec` | exec runs a command in it. |
-| 515 | `logs` | logs gives its console or its log. |
-| 516 | `endpoints` | It reports endpoints that can be dialed. |
-| 517 | `bootstrap` | bootstrap pushes the rookery binary into it through the engine and runs a join. |
-| 518 | `seed` | create takes a cloud-init seed. |
-
-### SpecInfo
-
-struct 515. The specification a kind takes as text.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `format` | string | Its format, such as compose or yaml. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `example` | string, optional | An example to start from. |
-
-### SecretDecl
-
-struct 516. A secret a provisioner needs.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name, as a key of Config.secrets. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `description` | string, optional | What it is and where to get it. |
-| 3 | `required` | bool | Whether the provisioner works without it. |
-
-### CollectionDecl
-
-struct 517. A list of things a provisioner holds, such as its storage pools.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | string | Its id. |
-| 1 | `label` | string | Its name for people. |
-| 2 | `key` | list<string> | The arguments that name one item, such as [pool, volume]. |
-| 3 | `columns` | list<string> | The columns its items have. |
-| 4 | `actions` | list<string> | Names of the provisioner's actions that act on one item. The item's key fills their arguments. |
-| 5 | `within` | string, optional | The collection whose items hold these, such as pools for volumes. |
+| 0 | `facet` | string | Its facet, host.<id>.prov.<plugin>.<type>. |
+| 1 | `type` | string | Its type, plugin/type, such as incus/vm. |
+| 2 | `node` | [HostId](#hostid), optional | The host whose node offers it. |
+| 3 | `label` | string | Its name for people, as it describes itself. |
+| 4 | `description` | string, optional | What it makes. |
+| 5 | `machines` | uint | How many machines Rookery holds that it made. |
+| 6 | `level` | [Level](#level) | The caller's level on it. |
 
 ### ProvisionerState
 
@@ -334,10 +58,9 @@ enum 522. Whether a provisioner can be used now.
 
 | Sigil | Value | |
 |---|---|---|
-| 530 | `ready` | It answers and can make things. |
+| 530 | `ready` | It answers and can make machines. |
 | 531 | `degraded` | It answers but something is wrong; see the message. |
 | 532 | `unreachable` | Its engine does not answer. |
-| 533 | `misconfigured` | A setting or secret it needs is missing or wrong. |
 
 ### Detail
 
@@ -350,32 +73,11 @@ struct 523. A labelled value for people, such as a pool and how full it is.
 
 ### Health
 
-struct 524. Whether a provisioner can be used now, and the values its arguments take there.
+struct 524. Whether a provisioner can be used now.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `state` | [ProvisionerState](#provisionerstate) | Whether it can be used. |
 | 1 | `message` | string, optional | Why, when it is not ready. |
 | 2 | `details` | list<[Detail](#detail)> | What it says of its engine. |
-| 3 | `choices` | map<string, list<[Value](#value)>> | The values each argument takes on this engine, such as the images there. |
-
-### CollectionItems
-
-struct 525. The items of one collection.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `collection` | string | The collection's id. |
-| 1 | `items` | list<[CollectionItem](#collectionitem)> | Its items. |
-
-### CollectionItem
-
-struct 526. One item of a collection.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name. |
-| 1 | `key` | map<string, string> | The value of each part of the collection's key. |
-| 2 | `columns` | [ValueMap](#valuemap) | Its values, by column. |
-| 3 | `unavailable` | map<string, string> | Actions that cannot run on it, each with why not. |
 

@@ -198,7 +198,7 @@ export interface LogItem {
   fields?: ValueMap
 }
 
-/** One value an action or a provisioner takes. */
+/** One value a setting or a feature takes. */
 export interface Argument {
   /** Its name, as a key of the arguments. */
   name: string
@@ -3122,7 +3122,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.settings": {
     name: "rookery.settings",
     version: "1.0.0",
-    hash: "018ea93eb93b6b847e5f796b74f1f5422c4f58cf55654b22485c469aec86f859e9",
+    hash: "01f9be3c791ed758c29633ff9482ce53906b05bf1d31317f4c9bed69afe014c744",
     methods: {
       "Settings.get": { kind: "unary", level: "use", idempotent: true },
       "Settings.list": { kind: "unary", level: "use", idempotent: true },

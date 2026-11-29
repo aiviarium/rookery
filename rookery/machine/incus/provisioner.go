@@ -12,8 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/schema"
+
 	"github.com/aiviarium/rookery/rookery/machine"
-	"github.com/aiviarium/rookery/rookery/provision"
 )
 
 // Types of the provisioners.
@@ -34,11 +35,12 @@ const (
 	keyLabel = "user."
 )
 
-// Provisioner makes Incus containers or virtual machines.
+// Provisioner makes Incus containers or virtual machines on the node's
+// own Incus, in its default project.
 type Provisioner struct {
 	vm bool
-	// Connect makes the engine for a call's settings; nil: Client.
-	Connect func(c machine.Config) (Engine, error)
+	// Connect makes the engine; nil: the local socket.
+	Connect func() (Engine, error)
 	// Version is the provisioner's version.
 	Version string
 }
@@ -49,13 +51,6 @@ func NewContainers() *Provisioner { return &Provisioner{} }
 // NewVMs is the incus/vm provisioner.
 func NewVMs() *Provisioner { return &Provisioner{vm: true} }
 
-func (p *Provisioner) typ() string {
-	if p.vm {
-		return TypeVM
-	}
-	return TypeContainer
-}
-
 func (p *Provisioner) itype() string {
 	if p.vm {
 		return VirtualMachine
@@ -63,60 +58,44 @@ func (p *Provisioner) itype() string {
 	return Container
 }
 
-// Settings of both.
-var settings = []provision.Argument{
-	{Name: "socket", Label: "Socket", Description: "Incus's unix socket. Empty finds the local one.", Kind: "path"},
-	{Name: "server", Label: "Server", Description: "An HTTPS address of Incus's API, such as https://192.0.2.10:8443, instead of the socket. It takes the client certificate.", Kind: "text"},
-	{Name: "project", Label: "Project", Description: "The Incus project Rookery makes its machines in.", Kind: "text", Default: "default"},
-}
-
-var secrets = []machine.SecretDecl{
-	{Name: "client_cert", Label: "Client certificate", Description: "The certificate Rookery presents to an Incus server reached at its HTTPS address."},
-	{Name: "client_key", Label: "Client key", Description: "The client certificate's key."},
-	{Name: "server_cert", Label: "Server certificate", Description: "The server's certificate, pinned. Empty trusts the system's roots."},
-}
-
-func (p *Provisioner) kind() machine.Kind {
-	args := []provision.Argument{
-		{Name: "image", Label: "Image", Description: "The image to start from: a local alias such as rookery-machine, or images:ALIAS on images.linuxcontainers.org.", Kind: "text",
-			Default: map[bool]string{false: "images:ubuntu/24.04", true: "images:ubuntu/24.04/cloud"}[p.vm]},
-		{Name: "cpus", Label: "CPUs", Description: "How many CPUs it may use. Empty sets no limit.", Kind: "text", Default: map[bool]any{false: nil, true: "2"}[p.vm]},
-		{Name: "memory", Label: "Memory", Description: "How much memory it may use, such as 4GiB. Empty sets no limit.", Kind: "size", Default: map[bool]any{false: nil, true: "4GiB"}[p.vm]},
-		{Name: "disk", Label: "Disk size", Description: "The size of its root disk, such as 20GiB. Empty takes the profile's.", Kind: "size"},
-		{Name: "pool", Label: "Storage pool", Description: "The storage pool of its root disk. Empty takes the default profile's.", Kind: "text"},
-		{Name: "network", Label: "Network", Description: "The network it is attached to. Empty takes the default profile's.", Kind: "text"},
-	}
-	caps := []string{machine.CapPower, machine.CapExec, machine.CapLogs, machine.CapBootstrap}
-	label, desc := "Machine", "A system container that becomes a host, with Nebula on a TUN device of its own (profile rookery-nebula)."
+// Arguments are what making a machine takes.
+func (p *Provisioner) Arguments() []schema.Field {
+	image := map[bool]string{false: "images:ubuntu/24.04", true: "images:ubuntu/24.04/cloud"}[p.vm]
+	var cpus, memory any
 	if p.vm {
-		args = append(args, provision.Argument{Name: "network_config", Label: "Network configuration", Kind: "longText",
-			Description: "cloud-init's network configuration (netplan version 2), for a network without DHCP. Empty takes DHCP."})
-		caps = append(caps, machine.CapSeed)
-		desc = "A KVM guest that becomes a host. Its server needs KVM."
-	} else {
-		args = append(args, provision.Argument{Name: "nesting", Label: "Nesting", Kind: "boolean", Default: true,
-			Description: "Whether containers can run in it, such as Docker's. It also lets the guest's systemd come up unprivileged."})
+		cpus, memory = "2", "4GiB"
 	}
-	return machine.Kind{Kind: machine.KindMachine, Label: label, Description: desc, Arguments: args, Capabilities: caps}
-}
-
-// Describe says what the provisioner is.
-func (p *Provisioner) Describe() machine.Description {
-	d := machine.Description{Type: p.typ(), Version: p.Version, Settings: settings, Secrets: secrets, Kinds: []machine.Kind{p.kind()}}
+	args := []schema.Field{
+		machine.Arg("image", machine.Text, "Image", "The image to start from: a local alias such as rookery-machine, or images:ALIAS on images.linuxcontainers.org.", image),
+		machine.Arg("cpus", machine.Text, "CPUs", "How many CPUs it may use. Empty sets no limit.", cpus),
+		machine.Arg("memory", machine.Text, "Memory", "How much memory it may use, such as 4GiB. Empty sets no limit.", memory),
+		machine.Arg("disk", machine.Text, "Disk size", "The size of its root disk, such as 20GiB. Empty takes the profile's.", nil),
+		machine.Arg("pool", machine.Text, "Storage pool", "The storage pool of its root disk. Empty takes the default profile's.", nil),
+		machine.Arg("network", machine.Text, "Network", "The network it is attached to. Empty takes the default profile's.", nil),
+	}
 	if p.vm {
-		d.Label, d.Description = "Incus virtual machine", "Virtual machines on an Incus server, made through its API, which join as hosts with no SSH."
-	} else {
-		d.Label, d.Description = "Incus container", "System containers on an Incus server, made through its API, which join as hosts with no SSH."
+		return append(args, machine.Arg("network_config", machine.Text, "Network configuration",
+			"cloud-init's network configuration (netplan version 2), for a network without DHCP. Empty takes DHCP.", nil))
 	}
-	return d
+	return append(args, machine.Arg("nesting", machine.Boolean, "Nesting",
+		"Whether containers can run in it, such as Docker's. It also lets the guest's systemd come up unprivileged.", true))
 }
 
-func (p *Provisioner) engine(c machine.Config) (Engine, error) {
+// About says what the provisioner is.
+func (p *Provisioner) About() machine.About {
+	if p.vm {
+		return machine.About{Label: "Incus virtual machine", Version: p.Version,
+			Description: "KVM guests on the node's Incus, which join as hosts with no SSH. The node needs KVM."}
+	}
+	return machine.About{Label: "Incus container", Version: p.Version,
+		Description: "System containers on the node's Incus, which join as hosts with no SSH, with Nebula on a TUN device of their own (profile rookery-nebula)."}
+}
+
+func (p *Provisioner) engine() (Engine, error) {
 	if p.Connect != nil {
-		return p.Connect(c)
+		return p.Connect()
 	}
-	return New(Options{Socket: c.Setting("socket", ""), Server: c.Setting("server", ""), Project: c.Setting("project", "default"),
-		ClientCert: c.Secrets["client_cert"], ClientKey: c.Secrets["client_key"], ServerCert: c.Secrets["server_cert"]})
+	return New(Options{Project: "default"})
 }
 
 func unavailable(err error) error {
@@ -131,10 +110,10 @@ func unavailable(err error) error {
 }
 
 // Check asks the engine whether it can be used.
-func (p *Provisioner) Check(ctx context.Context, c machine.Config) machine.Health {
-	e, err := p.engine(c)
+func (p *Provisioner) Check(ctx context.Context) machine.Health {
+	e, err := p.engine()
 	if err != nil {
-		return machine.Health{State: machine.Misconfigured, Message: err.Error()}
+		return machine.Health{State: machine.Unreachable, Message: err.Error()}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -143,49 +122,11 @@ func (p *Provisioner) Check(ctx context.Context, c machine.Config) machine.Healt
 		return machine.Health{State: machine.Unreachable, Message: err.Error()}
 	}
 	h := machine.Health{State: machine.Ready, Details: []machine.Detail{{Label: "Incus", Value: s.Version},
-		{Label: "Drivers", Value: strings.Join(s.Drivers, ", ")}, {Label: "Project", Value: c.Setting("project", "default")}}}
+		{Label: "Drivers", Value: strings.Join(s.Drivers, ", ")}}}
 	if p.vm && !contains(s.Drivers, "qemu") {
 		h.State, h.Message = machine.Degraded, "this Incus runs no virtual machines: it has no QEMU driver (KVM missing?)"
 	}
-	if ims, err := e.Images(ctx); err == nil {
-		var names []any
-		for _, im := range ims {
-			if p.vm != (im.Type == VirtualMachine) {
-				continue
-			}
-			for _, a := range im.Aliases {
-				names = append(names, a)
-			}
-		}
-		h.Choices = map[string][]any{"image": names}
-	}
-	if pools, err := e.Pools(ctx); err == nil {
-		var names []any
-		for _, pl := range pools {
-			names = append(names, pl.Name)
-		}
-		if h.Choices == nil {
-			h.Choices = map[string][]any{}
-		}
-		h.Choices["pool"] = names
-	}
 	return h
-}
-
-// Plan says what create would do.
-func (p *Provisioner) Plan(ctx context.Context, r machine.PlanRequest) (machine.Plan, error) {
-	k := p.kind()
-	if r.Kind != k.Kind {
-		return machine.Plan{}, machine.Invalid([]string{"kind"}, "%s makes machines only", p.typ())
-	}
-	args, probs := machine.Arguments(k, r.Arguments)
-	pl := machine.Plan{Ready: len(probs) == 0, Problems: probs}
-	if r.ID != "" {
-		pl.Steps = append(pl.Steps, machine.PlanStep{Action: "keep", What: "instance " + r.ID})
-		return pl, nil
-	}
-	pl.Steps = append(pl.Steps, machine.PlanStep{Action: "create", What: p.itype() + " " + r.Name, Detail: machine.Text(args, "image")})
-	return pl, nil
 }
 
 // source reads an image argument.
@@ -216,17 +157,10 @@ func (p *Provisioner) ensureProfile(ctx context.Context, e Engine) error {
 // Create makes and starts an instance. The same token again answers the
 // same instance.
 func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev machine.Events) (machine.Provisioned, error) {
-	k := p.kind()
-	if r.Kind != k.Kind {
-		return machine.Provisioned{}, machine.Invalid([]string{"kind"}, "%s makes machines only", p.typ())
-	}
-	args, probs := machine.Arguments(k, r.Arguments)
-	if len(probs) > 0 {
-		return machine.Provisioned{}, &machine.Error{Code: 3, Message: probs[0].Message, Problems: probs}
-	}
-	e, err := p.engine(r.Config)
+	args := machine.Defaults(p.Arguments(), r.Arguments)
+	e, err := p.engine()
 	if err != nil {
-		return machine.Provisioned{}, machine.Invalid([]string{"settings"}, "%v", err)
+		return machine.Provisioned{}, machine.Unavailable("%v", err)
 	}
 	token := hex.EncodeToString(r.Token[:])
 	if in, err := e.Instance(ctx, r.Name); err == nil {
@@ -251,27 +185,24 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 	for k, v := range r.Labels {
 		cfg[keyLabel+k] = v
 	}
-	if v := machine.Text(args, "cpus"); v != "" {
+	if v := machine.TextOf(args, "cpus"); v != "" {
 		cfg["limits.cpu"] = v
 	}
-	if v := machine.Text(args, "memory"); v != "" {
+	if v := machine.TextOf(args, "memory"); v != "" {
 		cfg["limits.memory"] = v
 	}
 	if p.vm {
 		cfg["security.secureboot"] = "false"
-		if r.Seed != nil && r.Seed.UserData != "" {
-			cfg["cloud-init.user-data"] = r.Seed.UserData
-		}
-		if nc := machine.Text(args, "network_config"); nc != "" {
+		if nc := machine.TextOf(args, "network_config"); nc != "" {
 			cfg["cloud-init.network-config"] = nc
 		}
-	} else if machine.Bool(args, "nesting") {
+	} else if machine.BoolOf(args, "nesting") {
 		cfg["security.nesting"] = "true"
 		cfg["security.syscalls.intercept.mknod"] = "true"
 		cfg["security.syscalls.intercept.setxattr"] = "true"
 	}
 	devs := map[string]map[string]string{}
-	if pool, disk := machine.Text(args, "pool"), machine.Text(args, "disk"); pool != "" || disk != "" {
+	if pool, disk := machine.TextOf(args, "pool"), machine.TextOf(args, "disk"); pool != "" || disk != "" {
 		d := map[string]string{"type": "disk", "path": "/"}
 		if pool == "" {
 			pool = "default"
@@ -282,14 +213,14 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 		}
 		devs["root"] = d
 	}
-	if n := machine.Text(args, "network"); n != "" {
+	if n := machine.TextOf(args, "network"); n != "" {
 		devs["eth0"] = map[string]string{"type": "nic", "network": n, "name": "eth0"}
 	}
 	profiles := []string{"default"}
 	if !p.vm {
 		profiles = append(profiles, NebulaProfile)
 	}
-	image := machine.Text(args, "image")
+	image := machine.TextOf(args, "image")
 	ev.Log("info", fmt.Sprintf("making the %s %s from %s", p.itype(), r.Name, image))
 	err = e.Create(ctx, NewInstance{Name: r.Name, Type: p.itype(), Description: "Made by Rookery", Source: source(image), Config: cfg,
 		Devices: devs, Profiles: profiles})
@@ -350,7 +281,7 @@ func (p *Provisioner) mine(ctx context.Context, e Engine, name string) (Instance
 
 // Destroy stops and deletes an instance Rookery made.
 func (p *Provisioner) Destroy(ctx context.Context, t machine.Target, ev machine.Events) (machine.Provisioned, error) {
-	e, err := p.engine(t.Config)
+	e, err := p.engine()
 	if err != nil {
 		return machine.Provisioned{}, err
 	}
@@ -376,7 +307,7 @@ func (p *Provisioner) Destroy(ctx context.Context, t machine.Target, ev machine.
 
 // SetPower starts or stops an instance.
 func (p *Provisioner) SetPower(ctx context.Context, t machine.Target, running bool, ev machine.Events) (machine.Provisioned, error) {
-	e, err := p.engine(t.Config)
+	e, err := p.engine()
 	if err != nil {
 		return machine.Provisioned{}, err
 	}
@@ -395,7 +326,7 @@ func (p *Provisioner) SetPower(ctx context.Context, t machine.Target, running bo
 
 // Status is what an instance is doing.
 func (p *Provisioner) Status(ctx context.Context, t machine.Target) (machine.Status, error) {
-	e, err := p.engine(t.Config)
+	e, err := p.engine()
 	if err != nil {
 		return machine.Status{}, err
 	}
@@ -415,8 +346,8 @@ func (p *Provisioner) Status(ctx context.Context, t machine.Target) (machine.Sta
 }
 
 // List lists the instances Rookery made with these labels.
-func (p *Provisioner) List(ctx context.Context, c machine.Config, labels map[string]string) ([]machine.Listed, error) {
-	e, err := p.engine(c)
+func (p *Provisioner) List(ctx context.Context, labels map[string]string) ([]machine.Listed, error) {
+	e, err := p.engine()
 	if err != nil {
 		return nil, err
 	}
@@ -441,7 +372,7 @@ next:
 				continue next
 			}
 		}
-		out = append(out, machine.Listed{ID: in.Name, Kind: machine.KindMachine, Name: in.Name, State: state(in.Status), Labels: ls})
+		out = append(out, machine.Listed{ID: in.Name, Name: in.Name, State: state(in.Status), Labels: ls})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -449,7 +380,7 @@ next:
 
 // Logs is the instance's console log.
 func (p *Provisioner) Logs(ctx context.Context, t machine.Target, tail int, follow bool, line func(string)) error {
-	e, err := p.engine(t.Config)
+	e, err := p.engine()
 	if err != nil {
 		return err
 	}
@@ -486,7 +417,7 @@ func (p *Provisioner) Logs(ctx context.Context, t machine.Target, tail int, foll
 
 // Exec runs a command in an instance.
 func (p *Provisioner) Exec(ctx context.Context, t machine.Target, cmd []string, stdin []byte, out func(int, []byte)) (int, error) {
-	e, err := p.engine(t.Config)
+	e, err := p.engine()
 	if err != nil {
 		return -1, err
 	}
@@ -513,7 +444,7 @@ func (w streamWriter) Write(p []byte) (int, error) {
 // Bootstrap pushes the binary and runs rookery host join through the
 // Incus API.
 func (p *Provisioner) Bootstrap(ctx context.Context, r machine.BootstrapRequest, ev machine.Events) (machine.Provisioned, error) {
-	e, err := p.engine(r.Target.Config)
+	e, err := p.engine()
 	if err != nil {
 		return machine.Provisioned{}, err
 	}
