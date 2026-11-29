@@ -67,7 +67,14 @@ func Logger(t testing.TB) *slog.Logger {
 // New starts a hub with its data in a temporary directory.
 func New(t testing.TB) *Env {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	return NewFor(t, 45*time.Second)
+}
+
+// NewFor is New for an environment that lives longer than a unit test's,
+// such as one that real machines join (the media's boot tests).
+func NewFor(t testing.TB, life time.Duration) *Env {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), life)
 	t.Cleanup(cancel)
 	store, err := admin.OpenStore(t.TempDir())
 	if err != nil {

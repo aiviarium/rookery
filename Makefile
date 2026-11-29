@@ -21,7 +21,8 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-image apply-contract web-check web-bundle web-bundle-check web-e2e web-dev
+	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-image apply-contract web-check web-bundle web-bundle-check web-e2e web-dev \
+	media-iso boot-test
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -42,6 +43,8 @@ help:
 	@echo "web-bundle     build the console's module into rookery/console/bundle"
 	@echo "web-e2e        the console in Sparrow's desktop page, in headless Chromium, against an in-process hub"
 	@echo "web-dev        a hub with fakes and a fake host serving the desktop page, to try the console in a browser"
+	@echo "media-iso      download Ubuntu Server's ISO for the boot test, checked against SHA256SUMS"
+	@echo "boot-test      the installer media in QEMU: USB and ISO install unattended and enrol (needs KVM)"
 
 go-check: build vet fmt-check lint test gen-check
 
@@ -50,6 +53,7 @@ build:
 
 vet:
 	$(GO) vet $(DOMAIN) $(PLATFORM)
+	$(GO) vet -tags boot ./rookery/media/boottest/
 
 fmt-check:
 	@out=$$(gofmt -l rookery platform interfaces); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
@@ -163,3 +167,18 @@ web-e2e: web-bundle
 # The same server for a person: it prints the page's address.
 web-dev: web-bundle
 	$(GO) run ./rookery/cmd/webdev
+
+# The installer media (phase 8). The boot test builds the USB image and the
+# ISO from Ubuntu's ISO, boots each in QEMU on a blank disk, and waits until
+# the installed machine shows online in `rookery host list` of a server in
+# the test's process. It needs KVM, qemu-system-x86_64, qemu-img, xorriso
+# and OVMF; ROOKERY_BOOT_ISO uses an ISO already here. It is not part of
+# pull requests (.github/workflows/media.yml runs it weekly).
+BOOT_CACHE   ?= $(HOME)/.cache/rookery-boot
+BOOT_TIMEOUT ?= 30m
+
+media-iso:
+	$(GO) run ./rookery/cmd/rookery media fetch --dir $(BOOT_CACHE)
+
+boot-test:
+	ROOKERY_BOOT_CACHE=$${ROOKERY_BOOT_CACHE:-$(BOOT_CACHE)} $(GO) test -tags boot -timeout $(BOOT_TIMEOUT) -count=1 -v -run TestBoot ./rookery/media/boottest/
