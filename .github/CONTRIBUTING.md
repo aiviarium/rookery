@@ -22,11 +22,10 @@ It's a tool at the level of a framework, and it's kept narrow on purpose:
   toolchains and services are plugins, and a host only gets the ones its
   profile names. Whatever works as a plugin should be one, often in a
   repository of its own.
-- **One host, described once.** A profile is a JSON file that says what a host
-  is. Installing and applying again read the same file. A feature that only
+- **One host, described once.** A profile says what a host is. Installing and applying again read the same file. A feature that only
   works by logging in to the host and changing things by hand doesn't fit.
-- **Built from plain parts.** The installer is an Ansible role and the API is
-  ordinary HTTP. We prefer the plain way over the clever one, so that someone
+- **Built from plain parts.** Hosts are applied with an Ansible role, and every
+  capability is a Sparrow facet any program can call. We prefer the plain way over the clever one, so that someone
   can read what happens to their machine.
 
 A change that makes Rookery do more is weighed against these points. Doing the
@@ -102,52 +101,39 @@ afterwards. A short account in your own words tells us more than a formatted pag
 
 ## Making the change
 
-Everything runs in containers, so Docker is all you need on your machine:
+Everything runs through `make`, the same way as in CI. Go, Bun and Docker
+cover most of it; `make help` lists the targets:
 
 ```bash
-ci/run.sh check     # formatting, lints, unit tests, prose
-ci/run.sh e2e       # end-to-end tests against a test host
-ci/run.sh all       # both
-ci/run.sh boot      # first boot of the cloud seed and the installer in QEMU, with KVM
+make go-check       # build, vet, lint, gofmt and the unit tests
+make pg-up && make platform-test integration   # the platform on Postgres
+make bun-check exthost-test web-check          # the TypeScript parts
+make e2e            # the install and real machines in Incus (needs Incus and Docker)
 ```
 
-`ci/run.sh shell` opens a shell in the development container. Building
-without containers is described in the
-[building reference](../docs/content/docs/%28guide%29/reference/building.mdx).
-
-The container tests don't settle whether a change works. The test host is a
-bare container that lacks systemd, a desktop and the real agents. A clean run
-there covers only part of what Rookery does. Try your change on a real
-deployment as well: a laptop, a server or a VM that Rookery installed. Most
-contributors have one, and we test on ours before a release. Say in the pull
-request what you tried it on.
+The [building reference](../docs/content/docs/%28guide%29/reference/building.mdx)
+has the rest. Most behaviour is tested in one process with fakes, which
+doesn't settle whether a change works on a real machine. Try a change that
+touches a host on one as well: a server, a node's machine or a laptop
+Rookery installed. Say in the pull request what you tried it on.
 
 A pull request is ready when:
 
-- `ci/run.sh all` passes.
+- The `make` targets of what it touches pass.
 - You ran the change on a real host, when it touches anything a host does.
-- Behaviour that changed has a test. For anything that touches a host, that
-  means a case in `tests/e2e/`.
+- Behaviour that changed has a test.
 - Documentation under `docs/content/docs/` is updated in the same pull
-  request, and Vale doesn't report warnings:
-
-  ```bash
-  vale --minAlertLevel=warning "docs/content/docs/(guide)" README.md AGENTS.md
-  ```
-
-- The command line does everything through the API of a server, whichever it
-  is. A command is an operation or an action of the server first, and then a
-  caller of it in `crates/rookery`, with the set-up it asks for in
-  `crates/rookery-setup`.
-- Commits follow [Conventional Commits](https://www.conventionalcommits.org/),
-  with a short subject that says what changed.
+  request, and `make vale` doesn't report warnings.
+- What the command line does, another program can do through the same
+  facets: a capability is a facet method first, and then a command.
+- Commits have a short subject that says what changed.
 - The pull request links its issue and stays within it. Leave unrelated
   cleanups for a pull request of their own.
 
 ## Reporting bugs
 
 Open an issue with what you ran, what you expected and what happened. The
-output of `rookery --version` and of `rookery run HOST status` helps. Take
+output of `rookery --version`, `rookery server doctor` and `rookery host status HOST` helps. Take
 addresses, tokens and passwords out before you paste anything.
 
 Don't report security problems in an issue. [SECURITY.md](SECURITY.md) says

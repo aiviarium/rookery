@@ -5,33 +5,36 @@
 Rookery manages machines with root access, so it matters where its parts can be
 reached from.
 
-**Rookery isn't built to face the open internet.** Keep it on a private network.
-A tailnet, a VPN or a LAN you trust all work. If it has to be reachable from
-further away, don't publish it directly. Use a reverse proxy with TLS and its
-own authentication, or an API of yours that wraps Rookery.
+**Rookery's services are on its own mesh, not on the internet.** A server's
+host firewall lets in only SSH and Nebula's UDP port. The hub, Zitadel and
+everything else listen on the mesh's addresses.
 
 For each part:
 
-- **`rookery serve`** gives whoever holds its token control of every host it
-  knows: commands as root, files, secrets, power. With `--expose` it listens
-  on plain HTTP, and the token is sent in the clear unless the network or a
-  proxy encrypts it. The roles and OAuth 2.0 tokens narrow what a caller may
-  do. They don't make the server safe to publish.
-- **`rookeryd`** on a host listens on unix sockets only, and Rookery reaches it
-  over SSH. Nothing of it is on the network.
-- **The desktop, T3 Code and Cockpit** on a host are served on the host's
-  private addresses. The desktop link contains its password, so treat the link
-  as the password.
+- **The hub** checks every caller: people by their OpenID access tokens,
+  Rookery and the hosts by link credentials. Grants decide what each may call,
+  and `manage` on a host means root on it.
+- **The mesh** decides who can reach whom. Rookery is its certificate
+  authority. The offline CA signs the infrastructure's certificates; keep its
+  key off the server (`rookery mesh ca export`). With `--single` both CAs are
+  on the server, and whoever holds the server holds every identity on the mesh.
+- **The server's secrets** are files in `/var/lib/rookery/secrets`, readable
+  by root or the `rookery` account. Secrets in the database are sealed. The
+  local socket gives root on the server admin access without a token, for
+  break-glass.
+- **`rookeryd`** on a host dials out to the hub and listens only on a unix
+  socket, where box and services reach it. It knows the agent by the socket's
+  peer credentials.
+- **Invites** are one-time credentials: a host invite for an hour, a mesh
+  invite for a day. Treat them as passwords until they are used.
 - **The agent account** is for coding agents, which run code they wrote
-  themselves. Its sudo rights are set by the profile (`agent_privileges`).
-  Don't put anything on a host that an agent on it shouldn't be able to read.
-- **Secrets** are kept unencrypted on the machine that runs Rookery, in a file
-  only its user can read, and are written to the agent's files on the hosts
-  that take them. The tailnet's API key, `tailnet_api_key`, is the exception:
-  Rookery uses it to create one-use enrollment keys and never sends it to a host.
-- **Provisioner plugins** run with the rights of the user that runs Rookery, or
-  the Rookery server, and are given the provider credentials they name. Install
-  only ones you trust.
+  themselves. Don't put anything on a host that an agent on it shouldn't be
+  able to read.
+- **Plugins** run their host halves in the extension host on the server, and
+  their tasks as root on the hosts that apply them. Install only ones you
+  trust, from sources pinned by commit.
+- **Machines in Docker** are privileged containers: root in one is root on the
+  node.
 
 A host is an agent's workspace and should be treated as one. Give it
 credentials with the narrowest scope that does the job, and assume that what
@@ -52,7 +55,7 @@ an answer within a week. Once a fix is released, the report is published with
 credit to you, unless you'd rather not be named.
 
 Things that follow from the section above aren't vulnerabilities. Examples are
-the token giving full control, or plain HTTP being readable on a network you
-exposed it to. Ways around those limits are, such as a caller with the `view`
-role doing something only `admin` may, or a request getting in without the
-token.
+`manage` on a host giving root there, or root on the server reaching the local
+socket. Ways around those limits are, such as a caller with `view` doing
+something only `manage` may, a machine on the mesh reaching what its
+certificate's groups shouldn't, or a call getting in without a credential.

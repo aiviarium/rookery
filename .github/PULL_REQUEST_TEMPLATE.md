@@ -8,8 +8,8 @@ Issue: #
 ## How it was tested
 
 
-- [ ] `ci/run.sh all` passes
-- [ ] Tried on a real host as well as in the containers (say which kind above)
+- [ ] The `make` targets of what it touches pass
+- [ ] Tried on a real host, when it touches one (say which kind above)
 - [ ] Documentation is updated and Vale doesn't report warnings
-- [ ] The command line does it through the API, and the build for macOS and Windows still checks
+- [ ] The command line does it through the facets, and `make cross` passes
 - [ ] I read every line of this change myself
