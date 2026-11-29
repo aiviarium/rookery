@@ -2,7 +2,7 @@
 
 Status, 2026-11-29: the system described here runs, and the repository holds only it (the Rust tree is at the local tag `rust-final`). The decisions of the 2026-11-29 review are not built yet: the plugin model, provisioners on Sparrow, rookeryd's own state, the removed host services, one server config, the CLI, console and CI changes, and Sparrow's many-facets work. The text marks each such item **(open)**, and section 18 lists them all.
 
-Rookery is written in Go and speaks only Sparrow. It is a node of a Sparrow hub and administers that hub through `sparrow.hub.admin`. Nebula is the network, and Rookery is its certificate authority. Rookery ships no shell, only a web module that draws in whatever shell the Sparrow client runs. The platform (store, data, documents, jobs and the other facilities) is part of Rookery, as a semi-detached module. The measurements behind the numbers here are in `spikes/`.
+Rookery is written in Go and speaks only Sparrow. It is a node of a Sparrow hub and administers that hub through `sparrow.hub.admin`. Nebula is the network, and Rookery is its certificate authority. Rookery ships no shell, only a web module that draws in whatever shell the Sparrow client runs. The platform (store, data, documents, jobs and the other facilities) is part of Rookery, as a semi-detached module.
 
 ## Guidance for everyone working on this
 
@@ -400,7 +400,7 @@ platform/      api/ (what the domain uses), store, data, jobs, facilities, plugi
 interfaces/    interface documents, conform, generator, vectors
 web/           the web module
 sdk/, host/    the plugin SDK and the extension host
-plugins/, recipes/, docs/, spikes/
+recipes/, docs/, plans/
 ```
 
 - `platform` never imports `rookery`; `rookery` imports only `platform/api`, and `cmd/rookery` wires the implementation in.

@@ -34,7 +34,6 @@ The design is `plans/sparrow-rewrite.md`. Its "As built" notes say where the cod
 | `install.sh`, `install.ps1` | Install the release's binary: the CLI, or `sh -s -- server` / `host INVITE` |
 | `docs/` | The documentation site (Fumadocs). `docs/AGENTS.md` says how it is built |
 | `.agents/skills/` | Skills for coding agents, such as installing Rookery. `.claude/skills` links here |
-| `spikes/` | Phase 0's spikes and findings, kept as the record of what the plan's facts rest on. Not built by CI |
 | `plans/` | The rewrite's plan and the platform's decisions it builds on |
 
 ## Skills
