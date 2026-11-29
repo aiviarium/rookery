@@ -27,6 +27,7 @@ type Backend struct {
 	grants   map[[2]string]string
 	leader   *lease
 	subs     map[chan struct{}]struct{}
+	mesh     *meshState
 	// Fail, if set, is returned by every call that changes something.
 	Fail error
 }
