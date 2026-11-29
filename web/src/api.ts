@@ -550,6 +550,13 @@ export class Api {
     return {
       facet: f,
       reachable: () => this.rpc.has(f),
+      /** The host's applied features: its facets host.<id>.f.<plugin>.<feature>, each with its methods. */
+      features: () =>
+        this.rpc
+          .facets()
+          .filter((n) => n.startsWith(`${f}.f.`))
+          .sort()
+          .map((n) => ({ facet: n, feature: n.slice(f.length + 3).replace(".", "/"), methods: this.rpc.methods(n) })),
       status: () => this.c<HostStatus>(f, "Host.status", null),
       stats: () => this.c<Stats>(f, "Host.stats", null),
       update: () => this.c<Session>(f, "Host.update", null),

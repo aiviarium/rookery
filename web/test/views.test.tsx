@@ -219,6 +219,10 @@ group("host", () => {
     submit(document.body)
     await until(() => d.fake.called("Host.update").length === 1, "Host.update called")
   })
+  test("actions list the host's features and their methods", async () => {
+    const d = keep(draw((c) => hostViews(c, places).HostActions, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
+    await until(() => text(d.el).includes("docker/engine") && text(d.el).includes("Actions.status"), "the feature's methods")
+  })
 })
 
 group("terminal", () => {
