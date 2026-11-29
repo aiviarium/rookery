@@ -40,7 +40,7 @@ async function build(): Promise<string> {
   return bin
 }
 
-async function start(bin: string): Promise<{ info: Info; stop: () => void; stderr: () => string }> {
+async function start(bin: string): Promise<{ info: Info; stop: () => Promise<void>; stderr: () => string }> {
   const child = spawn(bin, [], { env: { ...process.env, SPARROW_DIR: sparrowDir() }, stdio: ["ignore", "pipe", "pipe"] })
   let err = ""
   child.stderr.on("data", (b) => {
@@ -59,7 +59,21 @@ async function start(bin: string): Promise<{ info: Info; stop: () => void; stder
     })
     child.on("exit", (c) => fail(new Error(`webdev exited (${c}):\n${err}`)))
   })
-  return { info, stop: () => child.kill("SIGTERM"), stderr: () => err }
+  // webdev removes its state directory once everything in it has stopped: wait for that, up to 10 s.
+  const stop = () =>
+    new Promise<void>((ok) => {
+      if (child.exitCode !== null) return ok()
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL")
+        ok()
+      }, 10_000)
+      child.on("exit", () => {
+        clearTimeout(timer)
+        ok()
+      })
+      child.kill("SIGTERM")
+    })
+  return { info, stop, stderr: () => err }
 }
 
 /** Waits until the page's text has all of these. */
@@ -261,6 +275,6 @@ try {
   log(`\nwebdev's log:\n${server.stderr().slice(-3000)}`)
 } finally {
   await browser.close()
-  if (!process.argv.includes("--keep")) server.stop()
+  if (!process.argv.includes("--keep")) await server.stop()
 }
 process.exit(code)

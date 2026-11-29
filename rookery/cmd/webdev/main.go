@@ -211,8 +211,11 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 	})
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	served := make(chan error, 1)
-	go func() { served <- s.Run(sctx) }()
+	served, servedDone := make(chan error, 1), make(chan struct{})
+	go func() {
+		served <- s.Run(sctx)
+		close(servedDone)
+	}()
 	select {
 	case <-s.Ready():
 	case err := <-served:
@@ -221,10 +224,20 @@ func run(ctx context.Context, listen, frontend string, verbose bool) error {
 		return errors.New("rookery serve did not lead within 20 s")
 	}
 
-	hostID, root, err := startHost(sctx, p, dir, dial, log)
+	hostID, root, hostDone, err := startHost(sctx, p, dir, dial, log)
 	if err != nil {
 		return err
 	}
+	// Everything stops before the state directory goes.
+	defer func() {
+		cancel()
+		for _, c := range []<-chan struct{}{servedDone, hostDone} {
+			select {
+			case <-c:
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}()
 	// Ready once web-1 is online, so the page starts with it there.
 	for end := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if st, _, ok := s.Node("host." + hostID); ok && st == "connected" {
@@ -325,38 +338,42 @@ func meshOptions(dir string) (*serve.MeshOptions, error) {
 
 // startHost adds web-1 and runs its rookeryd in single mode, as the user
 // running webdev, with a files root in the state directory.
-func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (string, string, error) {
+func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (id, root string, done <-chan struct{}, err error) {
 	x, err := p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	nodeID := authority.HostNode(x.ID)
 	link, err := hubctl.EnsureLink(ctx, p, nodeID)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	hdir := filepath.Join(dir, "web-1")
-	root := filepath.Join(hdir, "work")
+	root = filepath.Join(hdir, "work")
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	if err := os.WriteFile(filepath.Join(root, "README.txt"), []byte("Files on web-1, a host of rookery webdev.\n"), 0o644); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	l := hostd.SingleLayout(hdir)
 	if err := os.MkdirAll(filepath.Dir(l.Settings), 0o755); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	settings, _ := json.Marshal(map[string]any{"roots": []string{root}})
 	if err := os.WriteFile(l.Settings, settings, 0o644); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
-	id := strings.TrimPrefix(nodeID, "host.")
+	id = strings.TrimPrefix(nodeID, "host.")
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
 		Identity: &hostd.Identity{ID: id, Name: "web-1", Type: "managed"}})
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
-	go func() { _ = d.Run(ctx) }()
-	return id, root, nil
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = d.Run(ctx)
+	}()
+	return id, root, stopped, nil
 }
