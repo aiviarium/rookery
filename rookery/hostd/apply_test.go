@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/session"
@@ -20,13 +19,9 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 )
 
-// demoPlugin has a feature that fails when asked to, for the fake.
 func demoPlugin(t *testing.T) *provision.Plugin {
 	t.Helper()
-	p, err := provision.ReadPlugin(fstest.MapFS{"plugin.json": {Data: []byte(`{"id":"demo","version":"1.0.0",
-		"contributes":{"hostFeatures":[{"id":"thing","types":["node","workstation"],"tasks":"tasks/thing.yml",
-		"arguments":[{"name":"fail","label":"Fail","kind":"boolean"}]}]}}`)},
-		"tasks/thing.yml": {Data: []byte("- ansible.builtin.debug: {msg: thing}\n")}})
+	p, err := fakeansible.Demo()
 	if err != nil {
 		t.Fatal(err)
 	}

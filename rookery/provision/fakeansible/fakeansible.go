@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"testing/fstest"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -214,4 +215,28 @@ func manifestOffers(vars map[string]any, dir, feature string) []string {
 		}
 	}
 	return nil
+}
+
+// Demo is a plugin for tests whose one feature, demo/thing, applies to
+// nodes and workstations. On a node it offers the provisioner type
+// demo/thing; with the argument fail it fails, in real Ansible as here.
+func Demo() (*provision.Plugin, error) {
+	return provision.ReadPlugin(fstest.MapFS{
+		"plugin.json": {Data: []byte(`{"id":"demo","version":"1.0.0","name":"Demo",
+  "contributes":{
+    "hostFeatures":[{"id":"thing","label":"A thing","types":["node","workstation"],"offers":["thing"],"tasks":"tasks/thing.yml",
+      "arguments":[{"name":"fail","label":"Fail","kind":"boolean","default":false}]}],
+    "provisioners":[{"id":"thing","label":"Demo thing"}]}}
+`)},
+		"tasks/thing.yml": {Data: []byte(`---
+- name: Fail when the profile asks
+  ansible.builtin.fail:
+    msg: the profile asked demo/thing to fail
+  when: rookery_demo_fail | bool
+- name: Offer the thing
+  ansible.builtin.set_fact:
+    rookery_offer:
+      provisioners: [thing]
+`)},
+	})
 }

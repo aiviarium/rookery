@@ -56,7 +56,11 @@ class CallbackModule(CallbackBase):
         start = self._started.get(task._uuid, time.monotonic())
         if status in self._counts:
             self._counts[status] += 1
-        self._emit({"play": self._play, "task": task.get_name().strip(), "status": status,
+        name = task.get_name().strip()
+        # A role's tasks are named "role : task"; the events name the task.
+        if getattr(task, "_role", None) is not None and " : " in name:
+            name = name.split(" : ", 1)[1]
+        self._emit({"play": self._play, "task": name, "status": status,
                     "ms": int((time.monotonic() - start) * 1000)})
 
     def v2_runner_on_ok(self, result):

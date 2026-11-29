@@ -21,7 +21,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-mesh pg-up pg-down go-test \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-contract
+	bun-check bun-deps host-bundle host-bundle-check exthost-test builtin-plugins apply-image apply-contract
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -36,6 +36,7 @@ help:
 	@echo "bun-deps       bun install, for the tests that run plugins from the checkout"
 	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
 	@echo "builtin-plugins copy plugins/rookery into rookery/provision/builtin (gen-check checks it)"
+	@echo "apply-image    the Incus image phase 4's e2e hosts start from (made once)"
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 
 go-check: build vet fmt-check lint test gen-check
@@ -84,8 +85,15 @@ go-test:
 # the mesh (phase 2a), which covers phase 1's too.
 e2e-mesh: e2e
 
-e2e:
-	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v ./
+e2e: apply-image
+	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v -run TestInstallOverSSH ./
+
+# The image phase 4's hosts start from (rk4-ubuntu-2404-apply), made once.
+apply-image:
+	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout 15m -count=1 -v -run TestApplyImage ./
+
+apply-contract: apply-image
+	cd rookery/e2e && GOWORK=off $(GO) test -tags e2e -timeout $(E2E_TIMEOUT) -count=1 -v -run TestApplyContract ./
 
 pg-up:
 	@if ! docker inspect $(PG_NAME) >/dev/null 2>&1; then \

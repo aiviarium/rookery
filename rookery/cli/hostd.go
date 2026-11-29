@@ -385,15 +385,38 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool) error {
 	sf := h.fields("Stats", stats)
 	osf := h.fields("OsInfo", st["os"])
 	id, _ := st["id"].(value.UUID)
+	features := []string{}
+	for _, f := range sval.List(st, "features") {
+		features = append(features, fmt.Sprint(f))
+	}
+	var applied map[string]any
+	if v, ok := st["applied"]; ok && v != nil {
+		a := h.fields("Applied", v)
+		applied = map[string]any{"revision": a["revision"], "ok": a["ok"], "at": timeOf(a["at"])}
+	}
 	if asJSON {
-		return json.NewEncoder(e.Stdout).Encode(map[string]any{"id": hex.EncodeToString(id[:]), "hostname": st["hostname"],
-			"version": st["version"], "type": h.t.EnumName(st["type"]), "os": osf["name"].(string) + " " + osf["version"].(string),
-			"sessions": st["sessions"], "load": sf["load"], "cpus": sf["cpus"]})
+		out := map[string]any{"id": hex.EncodeToString(id[:]), "hostname": st["hostname"],
+			"version": st["version"], "type": h.t.EnumName(st["type"]), "features": features, "os": osf["name"].(string) + " " + osf["version"].(string),
+			"sessions": st["sessions"], "load": sf["load"], "cpus": sf["cpus"]}
+		if applied != nil {
+			out["applied"] = applied
+		}
+		return json.NewEncoder(e.Stdout).Encode(out)
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
 	mem := h.fields("Memory", sf["memory"])
 	fmt.Fprintf(tw, "Host\t%s\n", st["hostname"])
 	fmt.Fprintf(tw, "Type\t%s\n", h.t.EnumName(st["type"]))
+	if len(features) > 0 {
+		fmt.Fprintf(tw, "Features\t%s\n", strings.Join(features, ", "))
+	}
+	if applied != nil {
+		res := "succeeded"
+		if applied["ok"] != true {
+			res = "failed"
+		}
+		fmt.Fprintf(tw, "Applied\trevision %v, %s at %s\n", applied["revision"], res, applied["at"].(time.Time).Local().Format("2006-01-02 15:04"))
+	}
 	fmt.Fprintf(tw, "System\t%s %s (%s, %s)\n", osf["name"], osf["version"], osf["arch"], osf["kernel"])
 	fmt.Fprintf(tw, "rookeryd\t%s\n", st["version"])
 	fmt.Fprintf(tw, "Uptime\t%s\n", (time.Duration(sval.Uint(sf, "uptimeMs")) * time.Millisecond).Round(time.Second))
