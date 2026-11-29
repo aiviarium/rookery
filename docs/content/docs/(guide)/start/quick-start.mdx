@@ -108,10 +108,10 @@ When you can only reach the server's console, install from there as root. With n
 
 ```bash
 # Write the offline CA to a path, then move its key off the server.
-curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh -s -- server --admin-email you@example.com --offline-ca-out /media/usb/rookery-ca
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- server --admin-email you@example.com --offline-ca-out /media/usb/rookery-ca
 
 # Or keep both CAs on the server, for a lab.
-curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh -s -- server --admin-email you@example.com --single
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- server --admin-email you@example.com --single
 ```
 
 It ends with `rookery mesh join TOKEN`, an invite for your own machine that works once, for a day. Run that on your machine.

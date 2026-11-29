@@ -46,7 +46,7 @@ rookery host invite garage-laptop --type workstation --expires 4h
 Then on the machine, as root:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh -s -- host INVITE
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- host INVITE
 # or, with the program already there:
 sudo rookery host join INVITE
 ```
