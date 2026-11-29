@@ -14,10 +14,11 @@ import (
 // the owner, with the web root to check modules against.
 func desktopConfig(origin, token, rootKey string) map[string]any {
 	return map[string]any{
-		"local":           map[string]any{"baseUrl": origin, "principal": "user:local"},
-		"remote":          map[string]any{"baseUrl": origin, "token": token, "name": "rookery webdev", "auth": "user:ada"},
-		"rootKeys":        []string{rootKey},
-		"savedProfiles":   []any{},
+		"local":    map[string]any{"baseUrl": origin, "principal": "user:local"},
+		"remote":   map[string]any{"baseUrl": origin, "token": token, "name": "rookery webdev", "auth": "bearer"},
+		"rootKeys": []string{rootKey},
+		"savedProfiles": []any{map[string]any{"id": "webdev", "name": "rookery webdev", "kind": "direct",
+			"baseUrl": origin, "token": token, "auth": "bearer", "rootKeys": []string{rootKey}}},
 		"peers":           []any{},
 		"routes":          []string{"direct"},
 		"activeProfileId": "webdev",
@@ -40,6 +41,8 @@ const stub = `<script>
     PendingConnectURI: async () => '', EnterRecovery: () => {}, LeaveRecovery: () => {},
     CancelOIDCLogin: () => {}, ReopenOIDCLogin: () => {}, ConsumeOIDCToken: async () => ({}),
     StartOIDCLogin: async () => { throw new Error('webdev signs in with a token') },
+    WaitOIDCLogin: async () => { throw new Error('webdev signs in with a token') },
+    EnsureWTBridge: async () => '', EscapeHotkey: () => {}, UserLinkState: async () => ({}),
   } } };
 })();
 </script>
