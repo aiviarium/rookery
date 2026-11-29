@@ -76,7 +76,7 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), life)
 	t.Cleanup(cancel)
-	store, err := admin.OpenStore(t.TempDir())
+	store, err := admin.OpenStore(hubDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,4 +281,27 @@ func (e *Env) MeshOptions(m *meshtest.Mesh, hub authority.HubAccess) *serve.Mesh
 				OfflineCert: write("offline.crt", m.Offline.CertPEM())}},
 		BlocklistFile: filepath.Join(dir, "blocklist"), Poll: 50 * time.Millisecond, ConfirmWithin: 2 * time.Second,
 	}
+}
+
+// hubDir is the hub's state folder. The hub can still write its node table
+// for a moment after Close returns (a commit's handler that outlived
+// Close's deadline), which makes t.TempDir's cleanup fail with "directory
+// not empty". This folder is removed after the hub has closed, trying a
+// few times.
+func hubDir(t testing.TB) string {
+	dir, err := os.MkdirTemp("", "rookery-hub-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var err error
+		for range 20 {
+			if err = os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Errorf("removing the hub's folder: %v", err)
+	})
+	return dir
 }
