@@ -202,7 +202,7 @@ func WaitReady(ctx context.Context, hc *http.Client, issuer string) error {
 		last = err
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("Zitadel at %s is not ready: %v", issuer, last)
+			return fmt.Errorf("the identity provider at %s is not ready: %v", issuer, last)
 		case <-time.After(time.Second):
 		}
 	}
