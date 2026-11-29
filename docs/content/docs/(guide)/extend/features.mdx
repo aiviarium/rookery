@@ -15,8 +15,8 @@ export default definePlugin({
   features: [
     feature("engine", {
       label: "Docker engine",
-      description: "Install Docker on a node, for Rookery's machines.",
-      hostTypes: ["node"],
+      description: "Install Docker on a nest, for Rookery's machines.",
+      hostTypes: ["nest"],
       packages: ["docker.io"],
       tasks: "tasks/engine.yml",
       script: "scripts/docker.sh",
@@ -38,14 +38,14 @@ export default definePlugin({
 | --- | --- |
 | `id` | Lowercase letters, digits, `-` and `_`, starting with a letter |
 | `label`, `description` | What `rookery profile features` and the console show |
-| `hostTypes` | The host types it is for: `node`, `workstation` or both. The default is `workstation` |
+| `hostTypes` | The host types it is for: `nest`, `workstation` or both. The default is `workstation` |
 | `requires` | Other features it needs before it, as `plugin/feature` of this plugin or one it requires |
 | `packages` | Ubuntu packages the role installs before the tasks |
 | `tasks` | An Ansible tasks file in the plugin, run after the packages |
 | `script` | A script in the plugin that the feature's actions run |
 | `guide` | A Markdown file, installed for agents as `/etc/rookery/guides/<plugin>-<feature>.md` |
 | `config` | The values a profile gives the feature, a struct of Sparrow types |
-| `offers` | Provisioner types it can offer on a node |
+| `offers` | Provisioner types it can offer on a nest |
 | `units` | The systemd units whose state rookeryd reports once it is applied |
 | `actions` | What people can run on a host with the feature |
 
@@ -93,7 +93,7 @@ The log of every task goes back to Rookery as the apply's log. `rookery apply HO
 
 ## Offering provisioners
 
-A node's feature can make machines. List the provisioner types in the feature's `offers`, each with its label. After an apply that succeeds, rookeryd checks the engine of each type it has, and publishes a facet `host.<id>.prov.<plugin>-<type>` for those that answer. Rookery registers each as a provisioner named `<host>-<plugin>-<type>`.
+A nest's feature can make machines. List the provisioner types in the feature's `offers`, each with its label. After an apply that succeeds, rookeryd checks the engine of each type it has, and publishes a facet `host.<id>.prov.<plugin>-<type>` for those that answer. Rookery registers each as a provisioner named `<host>-<plugin>-<type>`.
 
 This version has engines only for Incus and Docker, the ones built into Rookery. A provisioner for another engine is a Sparrow node of its own, `ext.<id>`, with a facet of the interface `rookery.provisioner@1`.
 

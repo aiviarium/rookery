@@ -6,7 +6,7 @@ export default definePlugin({
       label: "Physical machine",
       description:
         "For a host on its own hardware: firmware, smartmontools and nvme-cli. On a laptop, found from the chassis type or a battery, or as laptop says, the lid keeps the machine running and only switches the panel off, NetworkManager runs Wi-Fi, and XFCE gets power defaults. A workstation also gets a graphical login for its operator (LightDM and XFCE, no autologin). In a virtual machine or a container it changes nothing.",
-      hostTypes: ["node", "workstation"],
+      hostTypes: ["nest", "workstation"],
       tasks: "tasks/physical.yml",
       config: t.struct({
         laptop: ui(t.string, {
@@ -31,7 +31,7 @@ export default definePlugin({
       label: "Cockpit",
       description:
         "Cockpit, the web console for the machine's services, storage, packages and files, on port 9090 over the mesh. The operator logs in with a password set on the host.",
-      hostTypes: ["node", "workstation"],
+      hostTypes: ["nest", "workstation"],
       tasks: "tasks/cockpit.yml",
       units: ["cockpit.socket"],
       config: t.struct({

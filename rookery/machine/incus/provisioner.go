@@ -35,7 +35,7 @@ const (
 	keyLabel = "user."
 )
 
-// Provisioner makes Incus containers or virtual machines on the node's
+// Provisioner makes Incus containers or virtual machines on the nest's
 // own Incus, in its default project.
 type Provisioner struct {
 	vm bool
@@ -51,7 +51,7 @@ type Provisioner struct {
 func NewContainers() *Provisioner { return &Provisioner{} }
 
 // VMSocketEnv names the Incus socket the incus/vm provisioner uses when
-// it is not the node's own: a node in a container cannot boot VMs, so its
+// it is not the nest's own: a nest in a container cannot boot VMs, so its
 // unit can point this at an Incus that can (the e2e does).
 const VMSocketEnv = "ROOKERY_INCUS_VM_SOCKET"
 
@@ -92,10 +92,10 @@ func (p *Provisioner) Arguments() []schema.Field {
 func (p *Provisioner) About() machine.About {
 	if p.vm {
 		return machine.About{Label: "Incus virtual machine", Version: p.Version,
-			Description: "KVM guests on the node's Incus, which join as hosts with no SSH. The node needs KVM."}
+			Description: "KVM guests on the nest's Incus, which join as hosts with no SSH. The nest needs KVM."}
 	}
 	return machine.About{Label: "Incus container", Version: p.Version,
-		Description: "System containers on the node's Incus, which join as hosts with no SSH, with Nebula on a TUN device of their own (profile rookery-nebula)."}
+		Description: "System containers on the nest's Incus, which join as hosts with no SSH, with Nebula on a TUN device of their own (profile rookery-nebula)."}
 }
 
 func (p *Provisioner) engine() (Engine, error) {

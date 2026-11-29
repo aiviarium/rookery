@@ -119,7 +119,7 @@ type Problem struct {
 type BootstrapRequest struct {
 	Target Target
 	// Binary is the rookery binary to push, or nil: the provisioner pushes
-	// the binary it runs as (a node's rookeryd is the same program).
+	// the binary it runs as (a nest's rookeryd is the same program).
 	Binary io.Reader
 	SHA256 []byte
 	// Invite is a host invite for this machine. A secret.
@@ -142,7 +142,7 @@ type discard struct{}
 func (discard) Log(string, string)              {}
 func (discard) Progress(uint64, uint64, string) {}
 
-// Provisioner makes and looks after machines on the node's engine.
+// Provisioner makes and looks after machines on the nest's engine.
 type Provisioner interface {
 	About() About
 	// Arguments are the fields of createMachine's arguments struct, with

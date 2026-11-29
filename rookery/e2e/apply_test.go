@@ -11,11 +11,11 @@ import (
 	"time"
 )
 
-// Two fresh containers from the apply image join as a node and a
+// Two fresh containers from the apply image join as a nest and a
 // workstation, get their profiles, and one roll-out applies both, with
 // ansible-playbook on each host from the bundle rookery serve streams.
 // The results are read over the hub: the hosts' status, Rookery's record
-// of the applies and the provisioner types the node offers.
+// of the applies and the provisioner types the nest offers.
 
 var applyBoxes = []hostBox{{prefix + "-node", subnet + ".31"}, {prefix + "-desk", subnet + ".32"}}
 
@@ -60,12 +60,12 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		t.Fatal("the apply containers were not ready within 4 min")
 	}
 	node, desk := applyBoxes[0], applyBoxes[1]
-	timed(t, "join a node and a workstation", func() {
+	timed(t, "join a nest and a workstation", func() {
 		for _, h := range []struct {
 			box  hostBox
 			args []string
 		}{
-			{node, []string{"--type", "node", "--feature", "docker/engine", "--feature", "incus/server"}},
+			{node, []string{"--type", "nest", "--feature", "docker/engine", "--feature", "incus/server"}},
 			{desk, []string{"--type", "workstation", "--feature", "github/cli"}},
 		} {
 			var inv struct{ Invite struct{ Token string } }
@@ -95,11 +95,11 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		}
 	})
 
-	// The invite gave both a first profile; the node's Incus has no
+	// The invite gave both a first profile; the nest's Incus has no
 	// virtual machines in a container, and the workstation's agent may
 	// install packages only.
-	if out := rkMust(t, ctx, "profile", "show", node.name); !strings.Contains(out, "a node at revision 1") || !strings.Contains(out, "feature incus/server") {
-		t.Fatalf("the node's first profile:\n%s", out)
+	if out := rkMust(t, ctx, "profile", "show", node.name); !strings.Contains(out, "a nest at revision 1") || !strings.Contains(out, "feature incus/server") {
+		t.Fatalf("the nest's first profile:\n%s", out)
 	}
 	rkMust(t, ctx, "profile", "set", node.name, "--feature", "docker/engine", "--feature", "incus/server:virtual_machines=false", "--setting", "timezone=Europe/Berlin")
 	// What of the workstation runs in a container, kept light: Node.js
@@ -135,14 +135,14 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 	for _, h := range hosts {
 		types[h.Name] = h.Type
 	}
-	if types[node.name] != "node" || types[desk.name] != "workstation" {
+	if types[node.name] != "nest" || types[desk.name] != "workstation" {
 		t.Fatalf("host list: %v", types)
 	}
-	if out := rkMust(t, ctx, "host", "status", node.name, "--json"); !strings.Contains(out, `"node"`) || !strings.Contains(out, "incus/server") {
-		t.Fatalf("the node's status:\n%s", out)
+	if out := rkMust(t, ctx, "host", "status", node.name, "--json"); !strings.Contains(out, `"nest"`) || !strings.Contains(out, "incus/server") {
+		t.Fatalf("the nest's status:\n%s", out)
 	}
 	if out := rkMust(t, ctx, "profile", "show", node.name); !strings.Contains(out, "revision 2") {
-		t.Fatalf("the node's profile:\n%s", out)
+		t.Fatalf("the nest's profile:\n%s", out)
 	}
 	var offered []struct{ Type, Facet, Node string }
 	deadline := time.Now().Add(30 * time.Second)
@@ -160,7 +160,7 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		got[p.Type] = true
 	}
 	if !got["docker/container"] || !got["incus/container"] || got["incus/vm"] {
-		t.Fatalf("the node offers %v", offered)
+		t.Fatalf("the nest offers %v", offered)
 	}
 
 	// On the hosts themselves, what the apply did.
@@ -186,5 +186,5 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 			t.Logf("the second apply:\n%s", out)
 		}
 	})
-	t.Logf("the roll-out of a node and a workstation: %.1f s", applied.Seconds())
+	t.Logf("the roll-out of a nest and a workstation: %.1f s", applied.Seconds())
 }

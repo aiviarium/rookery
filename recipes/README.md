@@ -10,7 +10,7 @@ it.
 
 A Rookery server is not a recipe: `rookery server install` sets one up, here
 or over SSH. A server that hosts Incus and Docker machines is a host of type
-`node` with the features `incus/server` or `docker/engine`.
+`nest` with the features `incus/server` or `docker/engine`.
 
 ## Get the recipes
 

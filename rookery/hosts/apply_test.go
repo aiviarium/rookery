@@ -59,7 +59,7 @@ func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
 	dir := t.TempDir()
 	l := hostd.SingleLayout(dir)
 	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: name}
-	// Fake engines, so a node's features find theirs working.
+	// Fake engines, so a nest's features find theirs working.
 	in, dk := fakeincus.New(filepath.Join(dir, "incus")), fakedocker.New(filepath.Join(dir, "docker"))
 	ic, iv, dp := incus.NewContainers(), incus.NewVMs(), docker.New()
 	ic.Connect = func() (incus.Engine, error) { return in, nil }
@@ -130,7 +130,7 @@ func jobID(t *testing.T, ts *sval.Types, v any) [16]byte {
 
 func TestApplyThroughTheHub(t *testing.T) {
 	w := newWorld(t)
-	forge := w.host(t, "forge", api.HostNode)
+	forge := w.host(t, "forge", api.HostNest)
 	desk := w.host(t, "desk", api.HostWorkstation)
 	ht := sval.New(w.ada.Session().PeerFacet(hosts.Name))
 	pt := sval.New(w.ada.Session().PeerFacet("rookery.profiles"))
@@ -146,20 +146,20 @@ func TestApplyThroughTheHub(t *testing.T) {
 		t.Fatalf("applying a managed host: %v", err)
 	}
 
-	// Profiles: a node with Docker and Incus, a workstation with GitHub's CLI.
+	// Profiles: a nest with Docker and Incus, a workstation with GitHub's CLI.
 	put := func(h api.Host, base uint64, d func(t *sval.Types) value.Struct) (any, error) {
 		return w.call(w.ada, "rookery.profiles", "Profiles.put", func(t *sval.Types) any {
 			return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(h.ID), "base": base, "profile": d(t)})
 		})
 	}
-	if _, err := put(forge, 0, func(t *sval.Types) value.Struct { return draft(t, "node", "docker/engine", "incus/server") }); err != nil {
+	if _, err := put(forge, 0, func(t *sval.Types) value.Struct { return draft(t, "nest", "docker/engine", "incus/server") }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := put(forge, 0, func(t *sval.Types) value.Struct { return draft(t, "node") }); session.Code(err) != status.Aborted {
+	if _, err := put(forge, 0, func(t *sval.Types) value.Struct { return draft(t, "nest") }); session.Code(err) != status.Aborted {
 		t.Fatalf("a stale base: %v", err)
 	}
 	if _, err := put(desk, 0, func(t *sval.Types) value.Struct { return draft(t, "workstation", "docker/engine") }); session.Code(err) != status.InvalidArgument {
-		t.Fatalf("a node feature on a workstation: %v", err)
+		t.Fatalf("a nest feature on a workstation: %v", err)
 	}
 	if _, err := put(desk, 0, func(t *sval.Types) value.Struct { return draft(t, "workstation", "github/cli") }); err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestApplyThroughTheHub(t *testing.T) {
 		}
 		hs := sval.New(w.ada.Session().PeerFacet(hosts.NodeID(h.ID)))
 		sf, _ := hs.Fields("HostStatus", st)
-		if hs.EnumName(sf["type"]) != map[string]string{"forge": "node", "desk": "workstation"}[h.Name] {
+		if hs.EnumName(sf["type"]) != map[string]string{"forge": "nest", "desk": "workstation"}[h.Name] {
 			t.Fatalf("%s's rookeryd says it is a %s", h.Name, hs.EnumName(sf["type"]))
 		}
 	}

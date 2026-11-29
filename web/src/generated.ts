@@ -963,7 +963,7 @@ export namespace host {
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
-  export type HostType = "managed" | "node" | "workstation"
+  export type HostType = "managed" | "nest" | "workstation"
 
   /** A host feature: what an apply installs and runs on a host that lists it, and the actions it brings. */
   export interface FeatureDefinition {
@@ -987,7 +987,7 @@ export namespace host {
     units: string[]
     /** A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. */
     guide?: string
-    /** The provisioner types a node offers once the feature is applied. */
+    /** The provisioner types a nest offers once the feature is applied. */
     offers: Offer[]
     /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
     facet: Uint8Array
@@ -1088,7 +1088,7 @@ export namespace host {
 
 // ---- rookery.provisioner@1
 
-/** An engine adapter on the node's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs. */
+/** An engine adapter on the nest's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs. */
 export namespace provisioner {
   /** What a provisioner is. */
   export interface About {
@@ -1197,7 +1197,7 @@ export namespace provisioner {
   export interface BootstrapRequest {
     /** The machine. */
     target: Target
-    /** The rookery binary to push into it. Absent: the node pushes its own. */
+    /** The rookery binary to push into it. Absent: the nest pushes its own. */
     binary?: ByteToken
     /** The binary's SHA-256, which the machine checks. */
     sha256: Uint8Array
@@ -1462,7 +1462,7 @@ export namespace hosts {
   export type InviteKind = "person" | "host"
 
   /** What Rookery does with a host. Readers handle values they don't know. */
-  export type HostType = "managed" | "node" | "workstation"
+  export type HostType = "managed" | "nest" | "workstation"
 
   /** Every method, by Service.method. */
   export interface Methods {
@@ -1597,7 +1597,7 @@ export namespace profiles {
     types: HostType[]
     /** Features it needs before it. */
     requires: string[]
-    /** Provisioner types it offers once applied on a node. */
+    /** Provisioner types it offers once applied on a nest. */
     offers: string[]
     /** Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations. */
     facet: Uint8Array
@@ -1614,7 +1614,7 @@ export namespace profiles {
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
-  export type HostType = "managed" | "node" | "workstation"
+  export type HostType = "managed" | "nest" | "workstation"
 
   /** Every method, by Service.method. */
   export interface Methods {
@@ -1826,7 +1826,7 @@ export namespace machines {
   export type MachineState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
 
   /** What Rookery does with a host. Readers handle values they don't know. */
-  export type HostType = "managed" | "node" | "workstation"
+  export type HostType = "managed" | "nest" | "workstation"
 
   /** Every method, by Service.method. */
   export interface Methods {
@@ -1846,7 +1846,7 @@ export namespace machines {
     "Machines.exec": { input: ExecRequest; output: ExecResult; kind: "unary" }
     /** A machine's console or log: its last lines, then what follows. */
     "Machines.logs": { input: LogsRequest; output: LogItem; kind: "serverStream" }
-    /** A byte stream to one of a machine's endpoints, dialed from its node. Needs use on it. */
+    /** A byte stream to one of a machine's endpoints, dialed from its nest. Needs use on it. */
     "Machines.connect": { input: ConnectRequest; output: ByteToken; kind: "unary" }
   }
 }
@@ -2314,7 +2314,7 @@ export namespace plugins {
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
-  export type HostType = "managed" | "node" | "workstation"
+  export type HostType = "managed" | "nest" | "workstation"
 
   /** What a plugin contributes, as its plugin.ts evaluates in the sandbox. */
   export interface PluginDefinition {
@@ -2362,7 +2362,7 @@ export namespace plugins {
     units: string[]
     /** A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. */
     guide?: string
-    /** The provisioner types a node offers once the feature is applied. */
+    /** The provisioner types a nest offers once the feature is applied. */
     offers: Offer[]
     /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
     facet: Uint8Array
@@ -5052,7 +5052,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.3.0",
-    hash: "017fcdb1e0fe4197ca134df4310fbc280b67ce419b0ea3704e32f8272faad3670f",
+    hash: "01a658b9590f493b2011241f801140bef8932bec808e9d91c0206fcddf2e77af59",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5098,7 +5098,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.provisioner": {
     name: "rookery.provisioner",
     version: "1.0.0",
-    hash: "01ea4f265f358c744f6075224a00dfc5f68d35b374b4cb2d4f02ab5606d1db84f7",
+    hash: "010279414f50adb0747db5b7ee83873ee39bc601ae3191472dadc20c2a310bd868",
     methods: {
       "Provisioner.describe": { kind: "unary", level: "use", idempotent: true },
       "Provisioner.check": { kind: "unary", level: "use", idempotent: true },
@@ -5122,7 +5122,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.hosts": {
     name: "rookery.hosts",
     version: "1.1.0",
-    hash: "01a0406f0718178d358799f0488499279b67fa8fca04b139c4bf5eea97c9e5302c",
+    hash: "010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -5138,7 +5138,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.profiles": {
     name: "rookery.profiles",
     version: "1.0.0",
-    hash: "01b88ac7810da69ac029a23b416b151bff83d7dfe1d2c7fc06dfd1f0891b1c7323",
+    hash: "01b92b2074561a7d87eece1d3feacc1655f035b0820c9fbb240b05fb3dcf0d49f1",
     methods: {
       "Profiles.get": { kind: "unary", level: "use", idempotent: true },
       "Profiles.getRevision": { kind: "unary", level: "use", idempotent: true },
@@ -5160,7 +5160,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.machines": {
     name: "rookery.machines",
     version: "1.0.0",
-    hash: "01491b2e218a13530934e6de392dcb8ece0d8c36df9cfd232bde49fab0cd75db96",
+    hash: "01b31ef243ad33b17025671af9debbf32bf72dd5890c6792677a34f1146ff90729",
     methods: {
       "Machines.list": { kind: "unary", level: "use", idempotent: true },
       "Machines.get": { kind: "unary", level: "use", idempotent: true },
@@ -5192,7 +5192,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "1.1.0",
-    hash: "013a5e9a0bb9c1421d03cdcd477788fede78a7a4462635d0a2c9d97edeed8231c7",
+    hash: "0165e0de646d398bea6530c928a0d1a4445ce1730e07869036c8cfc71b4c5e8744",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

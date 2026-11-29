@@ -200,7 +200,7 @@ Nebula decides who can reach whom; Sparrow decides who is who and who may call w
 
 ## 8. Hosts and rookeryd
 
-Host types are `managed`, `node` and `workstation` (open question in section 18).
+Host types are `managed`, `nest` and `workstation`. A nest is the host where machines are made. The type was called `node` until the owner renamed it, because "node" collided with Sparrow's node, which every host is.
 
 - rookeryd keeps sessions in memory; they end when it restarts. Files act as the agent through per-thread file-system credentials. `Processes` and `Network` serve the console and other callers.
 - Built-in operations are typed methods of `rookery.host@1`: `Host.status`, `Host.update` (apt upgrade as root, returned as a `Session` the caller follows), `Host.power` (which covers reboot).
@@ -213,7 +213,7 @@ Host types are `managed`, `node` and `workstation` (open question in section 18)
 
 | Route | First contact |
 | --- | --- |
-| Incus or Docker machine | The node's rookeryd pushes its binary and an invite through the engine's API (section 11). No SSH |
+| Incus or Docker machine | The nest's rookeryd pushes its binary and an invite through the engine's API (section 11). No SSH |
 | Existing server | `rookery host add NAME [USER@]ADDRESS`: its SSH key, or a password or key used once, with the host key recorded. It runs `host join` over SSH with the invite on stdin, using `sudo -n` for a non-root user, who becomes the agent account. The invite lasts an hour, once |
 | Behind NAT, a laptop | `curl … \| sh -s -- host INVITE`. Needs only outbound UDP to the lighthouse |
 | Cloud machine | A cloud-init seed from `rookery machine seed`, with an invite valid 24 hours |
@@ -275,15 +275,15 @@ A plugin is a folder `<id>/` with `plugin.json`, `plugin.ts`, tasks, scripts and
 
 ## 11. Provisioners and machines
 
-A provisioner is a facet of the node that offers it, implementing `rookery.provisioner@1`. The built-ins are `incus/server` (containers, VMs) and `docker/engine` (containers), small REST clients over the engines' sockets in `rookery/machine/incus` and `rookery/machine/docker`, held to the real engines by `make engine-contract`.
+A provisioner is a facet of the nest that offers it, implementing `rookery.provisioner@1`. The built-ins are `incus/server` (containers, VMs) and `docker/engine` (containers), small REST clients over the engines' sockets in `rookery/machine/incus` and `rookery/machine/docker`, held to the real engines by `make engine-contract`.
 
 - A kind's create arguments are the input struct of a `createMachine` method the provisioner facet adds (types 1024 and up, method 100), with `rookery.ui.label`, `help` and `default`; a capability is "the method exists". `Machines.create` carries the arguments as a `ValueMap` by field name (a `Dynamic` cannot name another facet's type), and the hub checks them against the provisioner facet's struct before it starts the job.
 - `rookery.provisioners` is not a registry: `list` returns the hub's facets implementing the interface, with the caller's level, and `check` asks one. Rookery stores only machines and which facet holds each (`rookery/machines/store`).
 - `rookery.machines` has typed methods, `exec` among them.
-- The engine's connection is the node's: the Incus provisioner uses the local socket in the default project, and `incus/vm` takes `ROOKERY_INCUS_VM_SOCKET` from rookeryd's environment for an Incus that can boot VMs (the e2e's node in a container uses it).
-- A machine gets the node's own binary and a one-time invite through the engine's exec and file API, runs `rookery host join`, and is applied with its profile. An apply that would drop a provisioner that machines still use is refused.
+- The engine's connection is the nest's: the Incus provisioner uses the local socket in the default project, and `incus/vm` takes `ROOKERY_INCUS_VM_SOCKET` from rookeryd's environment for an Incus that can boot VMs (the e2e's nest in a container uses it).
+- A machine gets the nest's own binary and a one-time invite through the engine's exec and file API, runs `rookery host join`, and is applied with its profile. An apply that would drop a provisioner that machines still use is refused.
 - Machine images (`rookery/machine/image`, `make machine-images`): Ubuntu 24.04 with systemd, ansible-core and the role's base packages, one recipe for Docker and Incus (the apply tests' image is a variant of it), rebuilt on change and weekly. The VM image sets its templates to `create_only` to work around a reboot loop in Incus 7.5.0 and 7.5.1.
-- Machine endpoints are dialled by the node's rookeryd and handed to the caller as a byte stream through the hub. Machines with Nebula are also reachable at their overlay address.
+- Machine endpoints are dialled by the nest's rookeryd and handed to the caller as a byte stream through the hub. Machines with Nebula are also reachable at their overlay address.
 
 ## 12. Hub bootstrap and ownership
 
@@ -450,8 +450,4 @@ A PR over budget says why or brings it back. Go's test cache does the skipping. 
 
 ### Dropped
 
-`local` and `connector` host types; `ext.<id>` nodes and remote Incus over HTTPS; plugins as nodes or in other languages; host services, `actions.json`, and the `Secrets`, `Registries` and `Channel` host services; `rookery server upgrade`; `server install --node` and `--answers`; Hatchery's signatures and `--min-age`; Parrot (herdr core replaces it); `make e2e-mesh`; the separate apply image.
-
-### Open question: host types
-
-The types are `managed`, `node` and `workstation`, and "node" collides with Sparrow's node, which every host is. **Recommendation:** rename the type to `engine`, or let features require capabilities (what the host can run) instead of types. The second is simpler if it doesn't push type checks into every feature.
+`local` and `connector` host types; `ext.<id>` nodes and remote Incus over HTTPS; plugins as nodes or in other languages; host services, `actions.json`, and the `Secrets`, `Registries` and `Channel` host services; `rookery server upgrade`; `server install --nest` and `--answers`; Hatchery's signatures and `--min-age`; Parrot (herdr core replaces it); `make e2e-mesh`; the separate apply image.

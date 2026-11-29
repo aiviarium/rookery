@@ -3,7 +3,7 @@
 # an English locale and Ubuntu's security updates without reboots.
 - name: Install the base packages
   ansible.builtin.apt:
-    name: "{{ rookery_base_packages + (rookery_packages if rookery_type == 'node' else []) }}"
+    name: "{{ rookery_base_packages + (rookery_packages if rookery_type == 'nest' else []) }}"
     state: present
     update_cache: true
     cache_valid_time: 3600

@@ -14,7 +14,7 @@ The machine downloads the program from a URL you give, usually a release asset. 
 v=v0.5.0   # the release you want
 curl -fsSL https://github.com/aiviarium/rookery/releases/download/$v/SHA256SUMS | grep ' rookery-linux-amd64$'
 
-rookery machine seed cloud-1 --type node --feature docker/engine \
+rookery machine seed cloud-1 --type nest --feature docker/engine \
   --binary-url https://github.com/aiviarium/rookery/releases/download/$v/rookery-linux-amd64 \
   --sha256 HEX --out cloud-1.yaml
 ```

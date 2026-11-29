@@ -2,7 +2,7 @@
 Provisioning and management for development machines.
 
 Rookery installs and manages Ubuntu hosts: servers, workstations, laptops and
-the Incus and Docker machines that nodes make. It runs its own Nebula mesh,
+the Incus and Docker machines that nests make. It runs its own Nebula mesh,
 signs people in through Zitadel or another OpenID provider, and speaks only
 Sparrow: Rookery, every host and every client are nodes and clients of one
 Sparrow hub. Hosts are applied from profiles with Ansible, locally on the host,
@@ -13,7 +13,7 @@ It's one program, `rookery`, written in Go: the CLI, the server's units, the
 host daemon and the mesh.
 
 Rookery is at an early stage. **The installer media erase the disk they
-select**, so try a profile on a machine from a node before real hardware.
+select**, so try a profile on a machine from a nest before real hardware.
 
 ## Install
 
@@ -36,7 +36,7 @@ From your machine, onto a fresh Ubuntu 24.04 server you reach as root over SSH:
 
 ```bash
 rookery server install root@192.0.2.10   # the server, then this machine on its mesh, signed in
-rookery host add forge root@192.0.2.20 --type node --feature incus/server
+rookery host add forge root@192.0.2.20 --type nest --feature incus/server
 rookery apply forge
 rookery machine create box1 --provisioner incus/container --type workstation
 rookery host list

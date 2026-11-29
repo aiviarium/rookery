@@ -70,7 +70,7 @@ func (c *provConn) provisioners(ctx context.Context) ([]map[string]any, error) {
 	return plainList(c.pt, "ProvisionerInfo", res), nil
 }
 
-// provisioner finds one by its facet, or by its type when one node
+// provisioner finds one by its facet, or by its type when one nest
 // offers it.
 func (c *provConn) provisioner(ctx context.Context, name string) (string, error) {
 	all, err := c.provisioners(ctx)
@@ -114,7 +114,7 @@ func runProvisionerList(ctx context.Context, e *Env, args []string) error {
 		return printJSON(e.Stdout, ps)
 	}
 	if len(ps) == 0 {
-		fmt.Fprintln(e.Stdout, "No provisioners: apply a node with a feature that offers one, such as incus/server.")
+		fmt.Fprintln(e.Stdout, "No provisioners: apply a nest with a feature that offers one, such as incus/server.")
 		return nil
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
@@ -292,8 +292,8 @@ func orEmpty(v any) string {
 
 func runMachineCreate(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "machine create")
-	prov := fs.String("provisioner", "", "the provisioner: its facet, or its type when one node offers it (`rookery provisioner list`)")
-	typ := fs.String("type", "managed", "the host it becomes: managed, node or workstation")
+	prov := fs.String("provisioner", "", "the provisioner: its facet, or its type when one nest offers it (`rookery provisioner list`)")
+	typ := fs.String("type", "managed", "the host it becomes: managed, nest or workstation")
 	noHost := fs.Bool("no-host", false, "make the machine only, without a host that joins")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
 	var features listFlag
@@ -512,7 +512,7 @@ func runMachineSeed(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "machine seed")
 	binURL := fs.String("binary-url", "", "where the machine downloads rookery, such as a release asset (https)")
 	sum := fs.String("sha256", "", "the binary's SHA-256, as hex")
-	typ := fs.String("type", "managed", "the host it becomes: managed, node or workstation")
+	typ := fs.String("type", "managed", "the host it becomes: managed, nest or workstation")
 	agent := fs.String("agent", "", "the account sessions act as (default agent)")
 	out := fs.String("out", "", "write the user-data to this file (mode 0600) instead of standard output")
 	var features listFlag

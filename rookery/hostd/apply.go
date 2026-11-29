@@ -434,9 +434,9 @@ func (w *lineWriter) Flush() {
 	}
 }
 
-// ---- Provisioners a node offers
+// ---- Provisioners a nest offers
 
-// ProvisionerFacet is the facet of a provisioner type a node offers:
+// ProvisionerFacet is the facet of a provisioner type a nest offers:
 // host.<id>.prov.<plugin>.<type>.
 func ProvisionerFacet(node, typ string) string {
 	return node + ".prov." + strings.Replace(typ, "/", ".", 1)

@@ -88,7 +88,7 @@ func runRollout(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "rollout")
 	var hostNames, types listFlag
 	fs.Var(&hostNames, "host", "only this host (repeatable); none: every host that is applied")
-	fs.Var(&types, "type", "only hosts of this type, node or workstation (repeatable)")
+	fs.Var(&types, "type", "only hosts of this type, nest or workstation (repeatable)")
 	batch := fs.Uint("batch", 1, "how many hosts at a time, up to 4")
 	stop := fs.Bool("stop-on-failure", false, "stop at the first batch with a host that fails")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
@@ -114,8 +114,8 @@ func runRollout(ctx context.Context, e *Env, args []string) error {
 	}
 	tl := []any{}
 	for _, x := range types {
-		if x != "node" && x != "workstation" && x != "managed" {
-			return usagef("--type is node or workstation, not %s", x)
+		if x != "nest" && x != "workstation" && x != "managed" {
+			return usagef("--type is managed, nest or workstation, not %s", x)
 		}
 		tl = append(tl, t.Enum("HostType."+x))
 	}
@@ -386,7 +386,7 @@ func parseFeature(c *catalogue, s string) (map[string]any, error) {
 
 func runProfileSet(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "profile set")
-	typ := fs.String("type", "", "managed, node or workstation (default: as it is)")
+	typ := fs.String("type", "", "managed, nest or workstation (default: as it is)")
 	keep := fs.Bool("keep", false, "keep the features and settings the profile has, and add these")
 	var features, settings listFlag
 	fs.Var(&features, "feature", "a plugin feature, plugin/feature[:name=value,...] (repeatable, in the order they apply)")
@@ -460,9 +460,9 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 		}
 	}
 	switch nextType {
-	case "managed", "node", "workstation":
+	case "managed", "nest", "workstation":
 	default:
-		return usagef("--type is managed, node or workstation, not %s", nextType)
+		return usagef("--type is managed, nest or workstation, not %s", nextType)
 	}
 	fl := []any{}
 	for _, u := range nextFeatures {

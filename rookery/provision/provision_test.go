@@ -21,7 +21,7 @@ func builtin(t *testing.T) map[string]*provision.Plugin {
 func TestBuiltin(t *testing.T) {
 	c := provision.NewCatalogue(builtin(t))
 	f, ok := c.Feature("incus/server")
-	if !ok || !f.ForType(provision.TypeNode) || f.ForType(provision.TypeWorkstation) || len(f.Offers) != 2 {
+	if !ok || !f.ForType(provision.TypeNest) || f.ForType(provision.TypeWorkstation) || len(f.Offers) != 2 {
 		t.Fatalf("incus/server: %+v", f)
 	}
 	if f, ok := c.Feature("github/cli"); !ok || !f.ForType(provision.TypeWorkstation) {
@@ -29,12 +29,12 @@ func TestBuiltin(t *testing.T) {
 	}
 	// The workstation plugin's features.
 	for _, id := range []string{"workstation/desktop", "workstation/toolchains", "workstation/applications"} {
-		if f, ok := c.Feature(id); !ok || !f.ForType(provision.TypeWorkstation) || f.ForType(provision.TypeNode) {
+		if f, ok := c.Feature(id); !ok || !f.ForType(provision.TypeWorkstation) || f.ForType(provision.TypeNest) {
 			t.Errorf("%s: %+v", id, f)
 		}
 	}
 	for _, id := range []string{"host/physical", "host/cockpit"} {
-		if f, ok := c.Feature(id); !ok || !f.ForType(provision.TypeWorkstation) || !f.ForType(provision.TypeNode) {
+		if f, ok := c.Feature(id); !ok || !f.ForType(provision.TypeWorkstation) || !f.ForType(provision.TypeNest) {
 			t.Errorf("%s: %+v", id, f)
 		}
 	}
@@ -65,7 +65,7 @@ func TestBuiltin(t *testing.T) {
 	if b.Features[4].ID() != "host/cockpit" || len(b.Features[4].Feature.Units) != 1 {
 		t.Fatalf("the bundle's features: %+v", b.Features)
 	}
-	if probs := provision.Check(provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "host/physical", Config: map[string]any{"laptop": "maybe"}}}}, c); len(probs) == 0 {
+	if probs := provision.Check(provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "host/physical", Config: map[string]any{"laptop": "maybe"}}}}, c); len(probs) == 0 {
 		t.Fatal("laptop: maybe was taken")
 	}
 }
@@ -76,20 +76,20 @@ func TestCheck(t *testing.T) {
 		p    provision.Profile
 		code string
 	}{
-		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, ""},
+		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, ""},
 		{provision.Profile{Type: "workstation", Settings: map[string]any{"agent": "bot", "agentPrivileges": "limited"}}, ""},
 		{provision.Profile{Type: "server"}, "invalid"},
 		{provision.Profile{Type: "managed", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "invalid"},
-		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "nope/thing"}}}, "not_found"},
-		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "Docker"}}}, "invalid"},
-		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "docker/engine"}}}, "duplicate"},
+		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "nope/thing"}}}, "not_found"},
+		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "Docker"}}}, "invalid"},
+		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "docker/engine"}}}, "duplicate"},
 		{provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "invalid"},
-		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{"color": "red"}}}}, "unknown"},
-		{provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"pool_driver": "ntfs"}}}}, "invalid"},
-		{provision.Profile{Type: "node", Settings: map[string]any{"agent": "bot"}}, "invalid"},
+		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{"color": "red"}}}}, "unknown"},
+		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"pool_driver": "ntfs"}}}}, "invalid"},
+		{provision.Profile{Type: "nest", Settings: map[string]any{"agent": "bot"}}, "invalid"},
 		{provision.Profile{Type: "workstation", Settings: map[string]any{"agent": "Bad Name"}}, "invalid"},
-		{provision.Profile{Type: "node", Settings: map[string]any{"securityUpdates": "yes"}}, "invalid"},
-		{provision.Profile{Type: "node", Settings: map[string]any{"colour": "x"}}, "unknown"},
+		{provision.Profile{Type: "nest", Settings: map[string]any{"securityUpdates": "yes"}}, "invalid"},
+		{provision.Profile{Type: "nest", Settings: map[string]any{"colour": "x"}}, "unknown"},
 	} {
 		probs := provision.Check(tc.p, c)
 		got := ""
@@ -103,7 +103,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestBundle(t *testing.T) {
-	p := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"pool": "tank"}}},
+	p := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"pool": "tank"}}},
 		Settings: map[string]any{"timezone": "Europe/Berlin"}}
 	a, err := provision.Build(p, 7, builtin(t))
 	if err != nil {

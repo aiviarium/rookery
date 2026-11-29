@@ -57,7 +57,7 @@ type Options struct {
 	// Ansible, if set, replaces ansible-playbook (tests).
 	Ansible provision.Ansible
 	// Provisioners, if set, are the engines behind the provisioner types
-	// the node offers, by type (tests, with fake engines); else Incus and
+	// the nest offers, by type (tests, with fake engines); else Incus and
 	// Docker on their local sockets.
 	Provisioners map[string]machine.Provisioner
 	// Update, if set, is the script Host.update runs (tests); else apt's

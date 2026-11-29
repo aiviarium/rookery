@@ -68,7 +68,7 @@ func provisionerDef(b *Builder) {
 		V("exit", Int, "Its exit status. Always the last event."))
 	bootstrapReq := b.Struct(140, "BootstrapRequest", "First contact with a new machine through its engine, with no SSH.",
 		F("target", target, "The machine."),
-		O("binary", ByteStream(), "The rookery binary to push into it. Absent: the node pushes its own."),
+		O("binary", ByteStream(), "The rookery binary to push into it. Absent: the nest pushes its own."),
 		F("sha256", Bytes, "The binary's SHA-256, which the machine checks."),
 		F("invite", String, "A host invite for this machine. A secret."),
 		F("join", List(String), "Further arguments for rookery host join."))

@@ -106,7 +106,7 @@ export function AddHost(p: { ctx: Ctx; open: boolean; onClose: () => void; onAdd
       required: true,
       options: [
         { value: "managed", label: "Managed: sessions, files, units and logs" },
-        { value: "node", label: "Node: also applies a profile and hosts machines" },
+        { value: "nest", label: "Nest: also applies a profile and hosts machines" },
         { value: "workstation", label: "Workstation: the whole profile" },
       ],
     },

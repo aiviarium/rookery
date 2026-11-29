@@ -1,13 +1,13 @@
 # Docker
 
-This plugin installs the Docker engine on a node and offers the provisioner
+This plugin installs the Docker engine on a nest and offers the provisioner
 type `docker/container` there. The provisioner is written into Rookery in Go:
-the node's rookeryd talks to Docker over its local socket, with no SSH.
+the nest's rookeryd talks to Docker over its local socket, with no SSH.
 
 ## The feature `docker/engine`
 
-    rookery profile set NODE --type node --feature docker/engine
-    rookery apply NODE
+    rookery profile set NEST --type nest --feature docker/engine
+    rookery apply NEST
 
 | Part | Set-up |
 | --- | --- |
@@ -20,11 +20,11 @@ is taken as it is, with its containers, volumes and settings.
 
 ## Machines
 
-After the apply Rookery registers the node's offer as
-`NODE-docker-container`. A machine is a privileged container with systemd,
+After the apply Rookery registers the nest's offer as
+`NEST-docker-container`. A machine is a privileged container with systemd,
 started from the machine image, that joins the mesh as a host:
 
-    rookery machine create build1 --provisioner NODE-docker-container --type managed
+    rookery machine create build1 --provisioner NEST-docker-container --type managed
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ started from the machine image, that joins the mesh as a host:
 | `network` | the default bridge | The Docker network it is on |
 
 Root in such a container is root on the Docker host, so give
-`docker/container` machines only to people you would give the node.
+`docker/container` machines only to people you would give the nest.
 
 `rookery machine start|stop|exec|logs|delete NAME` act on the machine through
-the node. Deleting a machine removes its host.
+the nest. Deleting a machine removes its host.

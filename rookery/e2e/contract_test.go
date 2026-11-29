@@ -53,13 +53,13 @@ func TestApplyContract(t *testing.T) {
 	}{
 		// Features of two plugins, as one feature's facts must not leak
 		// into the next.
-		{"node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "demo/other"}, {Feature: "demo/thing"}}}, "", ""},
+		{"nest", provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "demo/other"}, {Feature: "demo/thing"}}}, "", ""},
 		// Incus in a container: no virtual machines, and set up by the
 		// apply itself.
-		{"node with Incus", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"virtual_machines": false}}}}, "", ""},
-		{"failing node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{"fail": true}}}}, "", ""},
+		{"nest with Incus", provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"virtual_machines": false}}}}, "", ""},
+		{"failing nest", provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{"fail": true}}}}, "", ""},
 		{"workstation", provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "demo/thing"}}, Settings: ws}, "", ""},
-		{"check of the node", provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, "", ""},
+		{"check of the nest", provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, "", ""},
 		// The workstation plugin's features. The desktop runs as the agent's
 		// user services, in the container too.
 		{"workstation with the desktop", provision.Profile{Type: "workstation", Settings: ws,

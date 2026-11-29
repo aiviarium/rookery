@@ -14,7 +14,7 @@ A Rookery server is one Ubuntu machine. `rookery server install` puts everything
 
 - **Hosts.** Enrol a machine over SSH or from its own shell with a one-time invite. Then reach it through the hub with `rookery session`, `rookery file`, `rookery unit` and `rookery logs`.
 - **Profiles.** A host's profile lists its type and the plugin features it gets. Applying it sends a bundle to the host, where Ansible runs locally and streams the log back.
-- **Machines.** A *node* with the Incus or Docker feature makes containers and virtual machines. Each new machine joins as a host and is applied, with no SSH.
+- **Machines.** A *nest* with the Incus or Docker feature makes containers and virtual machines. Each new machine joins as a host and is applied, with no SSH.
 - **Plugins.** Plugins come from folders and git repositories, pinned by commit. They add host features, provisioners, host halves that run on Bun and client halves for the console.
 - **Access.** People sign in at Zitadel or another OpenID provider. Rookery keeps their grants on hosts and writes them into the hub's policy.
 
@@ -25,7 +25,7 @@ A Rookery server is one Ubuntu machine. `rookery server install` puts everything
     `rookery host add` logs in once, copies the program over and enrols the host.
   </Card>
   <Card icon={<Container />} title="Machine from a provisioner" href="/docs/use/machines">
-    Incus containers and VMs, and Docker containers, on one of your nodes.
+    Incus containers and VMs, and Docker containers, on one of your nests.
   </Card>
   <Card icon={<Cloud />} title="Cloud machine from a seed" href="/docs/deploy/cloud">
     cloud-init user data that downloads the program and joins with an invite.

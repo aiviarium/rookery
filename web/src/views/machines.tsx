@@ -1,5 +1,5 @@
 // Machines and the provisioners that make them: rookery.machines and rookery.provisioners. A provisioner is a
-// facet a node publishes; the arguments a machine takes are its createMachine method's input, read from its
+// facet a nest publishes; the arguments a machine takes are its createMachine method's input, read from its
 // schema. A machine made with a host joins the mesh by itself, through the engine, and is applied; no SSH.
 
 import { Badge, Button, Callout, Dialog, Empty, Form, State, Table, validate } from "@aiviarium/sparrow-client/ui"
@@ -42,7 +42,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
     <Dialog open={p.open} onClose={p.onClose} title="Make a machine" description="A host's machine joins the mesh by itself">
       <Show
         when={usable().length}
-        fallback={<Empty title="No provisioner you may use">Apply a node with Incus or Docker.</Empty>}
+        fallback={<Empty title="No provisioner you may use">Apply a nest with Incus or Docker.</Empty>}
       >
         <Form
           fields={[
@@ -79,10 +79,10 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
                           title: "Host",
                           required: true,
                           segmented: true,
-                          help: "What it becomes: a node or a workstation is applied too; none makes the machine only",
+                          help: "What it becomes: a nest or a workstation is applied too; none makes the machine only",
                           options: [
                             { value: "managed", label: "Managed" },
-                            { value: "node", label: "Node" },
+                            { value: "nest", label: "Nest" },
                             { value: "workstation", label: "Workstation" },
                             { value: "none", label: "None" },
                           ],
@@ -222,7 +222,7 @@ export function machinesPlace(ctx: Ctx) {
                 ]}
                 empty={
                   <Empty icon="nodes" title="No machines yet">
-                    Make one with a provisioner: an Incus container or VM, or a Docker container on a node.
+                    Make one with a provisioner: an Incus container or VM, or a Docker container on a nest.
                   </Empty>
                 }
               />
@@ -262,7 +262,7 @@ export function provisionersPlace(ctx: Ctx) {
       })
     return (
       <Page label="Provisioners">
-        <Section title="Provisioners" sub="Where machines are made: a node offers them once it is applied with Incus or Docker">
+        <Section title="Provisioners" sub="Where machines are made: a nest offers them once it is applied with Incus or Docker">
           <Loading data={provs} what="the provisioners">
             {(list) => (
               <Table
@@ -275,7 +275,7 @@ export function provisionersPlace(ctx: Ctx) {
                   { key: "facet", title: "Facet", render: (x: ProvisionerInfo) => <span class="sp-mono">{x.facet}</span> },
                 ]}
                 menu={(x: ProvisionerInfo) => [{ label: "Check", run: () => check(x) }]}
-                empty={<Empty title="No provisioners">Apply a node with the docker/engine or incus/server feature.</Empty>}
+                empty={<Empty title="No provisioners">Apply a nest with the docker/engine or incus/server feature.</Empty>}
               />
             )}
           </Loading>

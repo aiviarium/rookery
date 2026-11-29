@@ -21,7 +21,7 @@ func TestPluginCommands(t *testing.T) {
 	te := testenv.New(t)
 	recs := platformfake.NewPluginRecords()
 	rt := platformfake.NewPluginRuntime(recs)
-	rt.Define("shelf", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "books", Label: "Books", HostTypes: []string{"node"},
+	rt.Define("shelf", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "books", Label: "Books", HostTypes: []string{"nest"},
 		Tasks: "tasks/books.yml", Facet: plugindef.FeatureFacet("shelf.books", "1.0.0", plugindef.ConfigField("shelves", schema.Named(schema.TypeInt), "Shelves", int64(1)))}}})
 	o := te.ServeOptions()
 	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
@@ -49,7 +49,7 @@ func TestPluginCommands(t *testing.T) {
 		}
 	}
 	code, out, errOut = run(t, e, "plugin", "check", filepath.Join(dir, "shelf"))
-	if code != 0 || !strings.Contains(out, "feature shelf/books: Books, for node") || !strings.Contains(out, "config shelves: number = 1") ||
+	if code != 0 || !strings.Contains(out, "feature shelf/books: Books, for nest") || !strings.Contains(out, "config shelves: number = 1") ||
 		!strings.Contains(out, "permissions: machines:apply") {
 		t.Fatalf("plugin check: %d %q %s", code, out, errOut)
 	}

@@ -250,7 +250,7 @@ func TestPersonJoinsRenewsAndIsRevoked(t *testing.T) {
 func TestHostJoinsAndRenews(t *testing.T) {
 	race.SkipNebula(t)
 	e := newEnv(t)
-	h, err := e.p.Hosts().Create(e.ctx, api.Host{Name: "web-1", Type: api.HostNode})
+	h, err := e.p.Hosts().Create(e.ctx, api.Host{Name: "web-1", Type: api.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}

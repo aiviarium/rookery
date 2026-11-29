@@ -253,9 +253,9 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	}
 	typ := api.HostType(h.t.EnumName(r["type"]))
 	switch typ {
-	case api.HostManaged, api.HostNode, api.HostWorkstation:
+	case api.HostManaged, api.HostNest, api.HostWorkstation:
 	default:
-		return nil, h.t.Invalid([]string{"type"}, "a host is managed, node or workstation")
+		return nil, h.t.Invalid([]string{"type"}, "a host is managed, nest or workstation")
 	}
 	life := InviteLife
 	if ms := sval.Uint(r, "expiresInMs"); ms > 0 {

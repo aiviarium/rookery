@@ -73,7 +73,7 @@ func commands() []command {
 		{"profile show", "HOST [--json]", "a host's profile", runProfileShow},
 		{"profile set", "HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--keep]", "store a new revision of a host's profile", runProfileSet},
 		{"profile features", "", "the features a profile can hold", runProfileFeatures},
-		{"provisioner list", "[--json]", "the provisioners nodes offer, and how many machines each holds", runProvisionerList},
+		{"provisioner list", "[--json]", "the provisioners nests offer, and how many machines each holds", runProvisionerList},
 		{"provisioner check", "PROVISIONER", "ask the engine whether the provisioner can be used", runProvisionerCheck},
 		{"machine list", "[--json]", "the machines provisioners made", runMachineList},
 		{"machine create", "NAME --provisioner P [K=V...] [--type T] [--feature F]", "make a machine that joins as a host and is applied", runMachineCreate},

@@ -1,6 +1,6 @@
 ---
-# Incus on a node, with the bridge its guests are on and a storage pool. The
-# node's rookeryd reaches Incus over its local socket, so no API listens on
+# Incus on a nest, with the bridge its guests are on and a storage pool. The
+# nest's rookeryd reaches Incus over its local socket, so no API listens on
 # the network. An Incus that is set up already is taken as it is: its pools,
 # networks, profiles and trust stay. A storage pool is never made on a disk,
 # which would erase it.
@@ -132,7 +132,7 @@
 # Docker sets the policy of iptables' FORWARD chain to drop, which cuts the
 # guests off from everything past the bridge. Its DOCKER-USER chain is
 # where it lets rules through; this unit puts the bridge's there whenever
-# Docker starts, and does nothing on a node without Docker.
+# Docker starts, and does nothing on a nest without Docker.
 - name: Let the guests through Docker's firewall
   ansible.builtin.copy:
     dest: /etc/systemd/system/rookery-incus-forward.service

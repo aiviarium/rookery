@@ -3,9 +3,9 @@ package interfaces
 import . "github.com/aiviarium/rookery/interfaces/idl"
 
 // rookery.provisioners@1: the provisioner facets at the hub, those that
-// implement rookery.provisioner@1. It keeps nothing: a node offers a
+// implement rookery.provisioner@1. It keeps nothing: a nest offers a
 // provisioner once a feature that offers it is applied, and using one needs
-// use on its facet, which a grant on the node's host gives.
+// use on its facet, which a grant on the nest gives.
 func provisionersDef(b *Builder) {
 	provisioningLib(b)
 	info := b.Struct(128, "ProvisionerInfo", "A provisioner at the hub.",
@@ -92,5 +92,5 @@ func machinesDef(b *Builder) {
 		Method(5, "refresh", MachineId, machine, "Asks the provisioner now what the machine is doing, and stores it.", errs(notFound)).
 		Method(6, "exec", execReq, execResult, "Runs a command in a machine as root through its engine, for at most two minutes. Needs manage on it.", errs(notFound, invalid, precondition, denied)).
 		Method(7, "logs", logs, Stream(LogItem), "A machine's console or log: its last lines, then what follows.", errs(notFound, precondition)).
-		Method(8, "connect", connect, ByteStream(), "A byte stream to one of a machine's endpoints, dialed from its node. Needs use on it.", errs(notFound, denied, unavailable))
+		Method(8, "connect", connect, ByteStream(), "A byte stream to one of a machine's endpoints, dialed from its nest. Needs use on it.", errs(notFound, denied, unavailable))
 }

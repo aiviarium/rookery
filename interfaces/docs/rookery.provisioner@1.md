@@ -2,11 +2,11 @@
 
 # rookery.provisioner@1
 
-An engine adapter on the node's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs.
+An engine adapter on the nest's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs.
 
 - Version: 1.0.0
 - Implemented by: host.<id>.prov.<plugin>.<type>, published by a node's rookeryd for each provisioner type its features offer
-- Hash: `01ea4f265f358c744f6075224a00dfc5f68d35b374b4cb2d4f02ab5606d1db84f7`
+- Hash: `010279414f50adb0747db5b7ee83873ee39bc601ae3191472dadc20c2a310bd868`
 - Vectors: [vectors/rookery.provisioner@1.json](../vectors/rookery.provisioner@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -237,7 +237,7 @@ struct 140. First contact with a new machine through its engine, with no SSH.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `target` | [Target](#target) | The machine. |
-| 1 | `binary` | bytes stream, optional | The rookery binary to push into it. Absent: the node pushes its own. |
+| 1 | `binary` | bytes stream, optional | The rookery binary to push into it. Absent: the nest pushes its own. |
 | 2 | `sha256` | bytes | The binary's SHA-256, which the machine checks. |
 | 3 | `invite` | string | A host invite for this machine. A secret. |
 | 4 | `join` | list<string> | Further arguments for rookery host join. |

@@ -68,7 +68,7 @@ func TestIntegrationServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if _, err := st.Hosts().Create(ctx, api.Host{Name: "forge", Type: api.HostNode}); err != nil {
+	if _, err := st.Hosts().Create(ctx, api.Host{Name: "forge", Type: api.HostNest}); err != nil {
 		t.Fatal(err)
 	}
 

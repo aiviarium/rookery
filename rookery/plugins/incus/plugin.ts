@@ -5,15 +5,15 @@ export default definePlugin({
     feature("server", {
       label: "Incus server",
       description:
-        "Install Incus on a node and set it up for Rookery's machines: the bridge incusbr0 for the guests and a storage pool in a directory. An Incus that is set up already keeps its pools, networks and trust. After the apply the node offers the provisioners incus/container and incus/vm, which its rookeryd serves over Incus's local socket.",
-      hostTypes: ["node"],
+        "Install Incus on a nest and set it up for Rookery's machines: the bridge incusbr0 for the guests and a storage pool in a directory. An Incus that is set up already keeps its pools, networks and trust. After the apply the nest offers the provisioners incus/container and incus/vm, which its rookeryd serves over Incus's local socket.",
+      hostTypes: ["nest"],
       tasks: "tasks/server.yml",
       script: "scripts/incus.sh",
       units: ["incus"],
       config: t.struct({
         virtual_machines: ui(t.bool, {
           label: "Virtual machines",
-          help: "Install QEMU, so the node can run virtual machines as well as containers.",
+          help: "Install QEMU, so the nest can run virtual machines as well as containers.",
           default: true,
         }),
         pool: ui(t.string, {
@@ -45,13 +45,13 @@ export default definePlugin({
           type: "vm",
           label: "Incus virtual machine",
           description:
-            "A KVM guest on the node's Incus. The node needs KVM. It joins the mesh as a host and is applied with its profile.",
+            "A KVM guest on the nest's Incus. The nest needs KVM. It joins the mesh as a host and is applied with its profile.",
         },
         {
           type: "container",
           label: "Incus container",
           description:
-            "A system container on the node's Incus, with nesting on so its systemd comes up. It joins the mesh as a host and is applied with its profile.",
+            "A system container on the nest's Incus, with nesting on so its systemd comes up. It joins the mesh as a host and is applied with its profile.",
         },
       ],
       actions: {

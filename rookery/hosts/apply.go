@@ -102,7 +102,7 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 }
 
 // strands refuses a profile that drops the feature behind a provisioner
-// of the node that still holds machines.
+// of the nest that still holds machines.
 func (h *hostsFacet) strands(ctx context.Context, x api.Host, p provision.Profile) error {
 	dropped, err := provisioners.Dropped(ctx, h.d, x.ID, p)
 	if err != nil || len(dropped) == 0 {
@@ -120,7 +120,7 @@ func strandsMessage(x api.Host, dropped []string) string {
 func (h *hostsFacet) notApplied(x api.Host, typ string) error {
 	msg := x.Name + " is a " + typ + " host, which is not applied: rookeryd only"
 	return h.t.Error(status.FailedPrecondition, msg, "precondition", "Precondition", map[string]any{"reason": "hosts.not_applied",
-		"message": msg, "fix": "make it a node or a workstation with rookery.profiles first"})
+		"message": msg, "fix": "make it a nest or a workstation with rookery.profiles first"})
 }
 
 // rollout is Actions.rollout: one job that applies many hosts.

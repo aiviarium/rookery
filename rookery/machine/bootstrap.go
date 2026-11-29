@@ -29,7 +29,7 @@ type Shell interface {
 	Push(ctx context.Context, path string, mode os.FileMode, data []byte) error
 }
 
-// Self is the binary a node pushes when Rookery sends none: the program
+// Self is the binary a nest pushes when Rookery sends none: the program
 // it runs as. Tests replace it.
 var Self = func() ([]byte, error) {
 	p, err := os.Executable()

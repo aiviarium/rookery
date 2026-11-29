@@ -65,7 +65,7 @@ rookery host invite NAME [--type T] [--feature F] [--label K=V]
 | `--feature VALUE` | a plugin feature for its profile, such as docker/engine (repeatable) |
 | `--json` | print JSON |
 | `--label VALUE` | a label, key=value (repeatable) |
-| `--type VALUE` | managed, node or workstation (default "managed") |
+| `--type VALUE` | managed, nest or workstation (default "managed") |
 
 ### `rookery host add`
 
@@ -84,7 +84,7 @@ rookery host add NAME [USER@]ADDRESS [--key F] [--password-stdin]
 | `--label VALUE` | a label, key=value (repeatable) |
 | `--password-stdin` | read a password from standard input to log in with once; Rookery's key is installed with it |
 | `--port N` | SSH port (default 22) |
-| `--type VALUE` | managed, node or workstation (default "managed") |
+| `--type VALUE` | managed, nest or workstation (default "managed") |
 
 ### `rookery host join`
 
@@ -189,7 +189,7 @@ rookery rollout [--host H] [--type T] [--batch N] [--stop-on-failure]
 | `--host VALUE` | only this host (repeatable); none: every host that is applied |
 | `--no-follow` | print the job and return without following it |
 | `--stop-on-failure` | stop at the first batch with a host that fails |
-| `--type VALUE` | only hosts of this type, node or workstation (repeatable) |
+| `--type VALUE` | only hosts of this type, nest or workstation (repeatable) |
 
 ### `rookery profile show`
 
@@ -217,7 +217,7 @@ rookery profile set HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--ke
 | `--json` | print the profile stored as JSON |
 | `--keep` | keep the features and settings the profile has, and add these |
 | `--setting VALUE` | a setting of the role, name=value (repeatable) |
-| `--type VALUE` | managed, node or workstation (default: as it is) |
+| `--type VALUE` | managed, nest or workstation (default: as it is) |
 
 ### `rookery profile features`
 
@@ -235,7 +235,7 @@ rookery profile features
 
 ### `rookery provisioner list`
 
-The provisioners nodes offer, and how many machines each holds.
+The provisioners nests offer, and how many machines each holds.
 
 ```text
 rookery provisioner list [--json]
@@ -279,8 +279,8 @@ rookery machine create NAME --provisioner P [K=V...] [--type T] [--feature F]
 | `--label VALUE` | a label of the host, key=value (repeatable) |
 | `--no-follow` | print the job and return without following it |
 | `--no-host` | make the machine only, without a host that joins |
-| `--provisioner VALUE` | the provisioner: its facet, or its type when one node offers it (`rookery provisioner list`) |
-| `--type VALUE` | the host it becomes: managed, node or workstation (default "managed") |
+| `--provisioner VALUE` | the provisioner: its facet, or its type when one nest offers it (`rookery provisioner list`) |
+| `--type VALUE` | the host it becomes: managed, nest or workstation (default "managed") |
 
 ### `rookery machine delete`
 
@@ -355,7 +355,7 @@ rookery machine seed NAME --binary-url URL --sha256 HEX [--out FILE]
 | `--label VALUE` | a label of the host, key=value (repeatable) |
 | `--out VALUE` | write the user-data to this file (mode 0600) instead of standard output |
 | `--sha256 VALUE` | the binary's SHA-256, as hex |
-| `--type VALUE` | the host it becomes: managed, node or workstation (default "managed") |
+| `--type VALUE` | the host it becomes: managed, nest or workstation (default "managed") |
 
 ## Jobs
 

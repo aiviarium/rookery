@@ -11,7 +11,7 @@ A host is a machine with rookeryd on it. rookeryd runs as root and dials in to t
 | Type | Gets |
 | --- | --- |
 | `managed` | rookeryd and `box` only, for sessions, files, units, logs and actions. An apply doesn't change it |
-| `node` | A server with no desktop or people's accounts: the base system and its plugin features, such as engines that make machines |
+| `nest` | A server with no desktop or people's accounts: the base system and its plugin features, such as engines that make machines |
 | `workstation` | A machine an agent and people work on. It gets the agent's and the operator's accounts and their tools, and the plugin features |
 
 `--type` sets it at enrolment, and `rookery profile set HOST --type T` changes it later. See [Profiles and applying](/docs/use/profiles).

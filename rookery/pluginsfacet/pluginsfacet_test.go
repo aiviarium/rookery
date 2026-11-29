@@ -156,7 +156,7 @@ func writePlugins(t *testing.T, dir, notes, shelf string) {
 // books is shelf's feature at a version: shelves is a number at 1.0.0
 // and text at 2.0.0.
 func books(version string, shelves schema.TypeRef, def any) *plugindef.Definition {
-	return &plugindef.Definition{Features: []plugindef.Feature{{ID: "books", Label: "Books", HostTypes: []string{"node"}, Tasks: "tasks/books.yml",
+	return &plugindef.Definition{Features: []plugindef.Feature{{ID: "books", Label: "Books", HostTypes: []string{"nest"}, Tasks: "tasks/books.yml",
 		Facet: plugindef.FeatureFacet("shelf.books", version, plugindef.ConfigField("shelves", shelves, "Shelves", def))}}}
 }
 
@@ -293,12 +293,12 @@ func TestSourcesAndPlugins(t *testing.T) {
 	}
 
 	// A node lists shelf/books.
-	h, err := w.p.Hosts().Create(ctx, api.Host{Name: "n1", Type: api.HostType("node")})
+	h, err := w.p.Hosts().Create(ctx, api.Host{Name: "n1", Type: api.HostType("nest")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	prof := profiles.Store{P: w.p}
-	use := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "shelf/books", Config: map[string]any{"shelves": int64(2)}}}}
+	use := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "shelf/books", Config: map[string]any{"shelves": int64(2)}}}}
 	if _, err := prof.Put(ctx, h, 0, use, "user:ada"); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if _, err := w.call(t, "Plugins.uninstall", "shelf"); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("uninstalling a plugin in use: %v", err)
 	}
-	if _, err := prof.Put(ctx, h, 2, provision.Profile{Type: "node"}, "user:ada"); err != nil {
+	if _, err := prof.Put(ctx, h, 2, provision.Profile{Type: "nest"}, "user:ada"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.call(t, "Sources.remove", value.UUID(srcID)); session.Code(err) != status.FailedPrecondition {

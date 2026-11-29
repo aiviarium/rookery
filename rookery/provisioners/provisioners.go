@@ -1,6 +1,6 @@
 // Package provisioners is the facet rookery.provisioners (interface
 // rookery.provisioners@1): the facets at the hub that implement
-// rookery.provisioner@1. A node publishes one for each provisioner type the
+// rookery.provisioner@1. A nest publishes one for each provisioner type the
 // features it was applied with offer, host.<id>.prov.<plugin>.<type>.
 // Rookery stores no provisioners: a caller's level on one is its level on
 // the node's host, and machines/store keeps which facet holds each
@@ -174,7 +174,7 @@ func (f *provisionersFacet) check(ctx context.Context, call *session.ServerCall)
 // is applied, such as incus/container.
 func Offered(cat provision.Catalogue, p provision.Profile) map[string]bool {
 	out := map[string]bool{}
-	if p.Type != provision.TypeNode {
+	if p.Type != provision.TypeNest {
 		return out
 	}
 	for _, fu := range p.Features {
@@ -193,7 +193,7 @@ func Offered(cat provision.Catalogue, p provision.Profile) map[string]bool {
 	return out
 }
 
-// Dropped are the provisioner types of a node that hold machines and that
+// Dropped are the provisioner types of a nest that hold machines and that
 // the profile would no longer offer: applying it would strand them.
 func Dropped(ctx context.Context, d facet.Deps, host [16]byte, p provision.Profile) ([]string, error) {
 	held, err := store.Store{P: d.Platform}.Held(ctx)

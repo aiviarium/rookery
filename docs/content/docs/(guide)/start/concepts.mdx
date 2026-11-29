@@ -48,11 +48,11 @@ All of them are the one `rookery` program, run as different commands by their ow
 | --- | --- |
 | Server, control host | The machine `rookery server install` set up. It runs the hub and `rookery serve` |
 | Host | A machine rookeryd runs on, enrolled with Rookery. Its node at the hub is `host.<id>` |
-| Host type | `managed`, `node` or `workstation`. See [Hosts](/docs/use/hosts#host-types) |
+| Host type | `managed`, `nest` or `workstation`. See [Hosts](/docs/use/hosts#host-types) |
 | Profile | A host's type, plugin features and settings, kept by Rookery in numbered revisions |
 | Apply | Running a host's profile on the host. Rookery sends a bundle, and Ansible runs there |
 | Feature | Something a plugin installs on a host, named `plugin/feature`, such as `docker/engine` |
-| Provisioner | A facet that makes machines, such as an Incus server on a node |
+| Provisioner | A facet that makes machines, such as an Incus server on a nest |
 | Machine | A container or VM a provisioner made. It becomes a host |
 | Invite | A one-time token that lets a machine join the mesh or enrol as a host |
 | Agent account | The account on a host that sessions and files act as at level `use`, `agent` by default |

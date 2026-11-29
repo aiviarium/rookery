@@ -6,7 +6,7 @@ Hosts' profiles, with revisions: what an apply makes of a host. And the catalogu
 
 - Version: 1.0.0
 - Implemented by: rookery.profiles on node rookery
-- Hash: `01b88ac7810da69ac029a23b416b151bff83d7dfe1d2c7fc06dfd1f0891b1c7323`
+- Hash: `01b92b2074561a7d87eece1d3feacc1655f035b0820c9fbb240b05fb3dcf0d49f1`
 - Vectors: [vectors/rookery.profiles@1.json](../vectors/rookery.profiles@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -180,7 +180,7 @@ struct 137. A plugin feature a profile can list.
 | 3 | `description` | string, optional | What it installs. |
 | 4 | `types` | list<[HostType](#hosttype)> | The host types it applies to. |
 | 5 | `requires` | list<string> | Features it needs before it. |
-| 6 | `offers` | list<string> | Provisioner types it offers once applied on a node. |
+| 6 | `offers` | list<string> | Provisioner types it offers once applied on a nest. |
 | 7 | `facet` | bytes | Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations. |
 
 ### Catalogue
@@ -200,6 +200,6 @@ enum 560. What Rookery does with a host. Readers handle values they don't know.
 | Sigil | Value | |
 |---|---|---|
 | 560 | `managed` | rookeryd and box: sessions, files, units, logs, actions and secrets. |
-| 561 | `node` | Also applying, roll-outs and plugin features, such as engines that host machines. |
+| 561 | `nest` | Also applying, roll-outs and plugin features, such as engines that host machines. |
 | 562 | `workstation` | The whole profile: accounts, the desktop and what plugins install. |
 

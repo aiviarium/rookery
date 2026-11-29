@@ -25,23 +25,23 @@ func TestImplementsProfilesInterface(t *testing.T) {
 func TestStore(t *testing.T) {
 	ctx := context.Background()
 	p := platformfake.New().Open()
-	h, err := p.Hosts().Create(ctx, api.Host{Name: "forge", Type: api.HostNode})
+	h, err := p.Hosts().Create(ctx, api.Host{Name: "forge", Type: api.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := profiles.Store{P: p}
 	cur, err := s.Current(ctx, h)
-	if err != nil || cur.Revision != 0 || cur.Profile.Type != "node" {
+	if err != nil || cur.Revision != 0 || cur.Profile.Type != "nest" {
 		t.Fatalf("before any profile: %+v %v", cur, err)
 	}
-	one := provision.Profile{Type: "node", Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{"sysbox": true}}}}
+	one := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{"sysbox": true}}}}
 	if r, err := s.Put(ctx, h, 0, one, "user:ada"); err != nil || r.Revision != 1 {
 		t.Fatalf("put 1: %+v %v", r, err)
 	}
 	if _, err := s.Put(ctx, h, 0, one, "user:ada"); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("a stale base: %v", err)
 	}
-	if _, err := s.Put(ctx, h, 1, provision.Profile{Type: "node", Settings: map[string]any{"timezone": "Europe/Berlin"}}, "user:bo"); err != nil {
+	if _, err := s.Put(ctx, h, 1, provision.Profile{Type: "nest", Settings: map[string]any{"timezone": "Europe/Berlin"}}, "user:bo"); err != nil {
 		t.Fatal(err)
 	}
 	hist, err := s.History(ctx, h, 0, 0)
