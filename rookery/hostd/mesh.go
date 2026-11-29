@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/config"
@@ -29,11 +30,9 @@ type pendingConfig struct {
 	revertAt time.Time
 	backup   map[string][]byte // nil: the file was not there
 	timer    *time.Timer
-	// session is the one Mesh.configure came on. Mesh.confirm must come
-	// on another: rookeryd relinks after the change, so a confirm on the
-	// new session proves the hub reaches the host over the new
-	// configuration.
-	session *session.Session
+	// reached is set once a new connection to the hub succeeded over
+	// the new configuration; Mesh.confirm waits for it.
+	reached bool
 }
 
 // meshState is the host's mesh configuration and its renewal.
@@ -42,6 +41,8 @@ type meshState struct {
 	mu       sync.Mutex
 	revision uint64
 	pending  *pendingConfig
+	// ctx ends with the daemon; probes stop with it.
+	ctx context.Context
 }
 
 const meshRevisionFile = "mesh-revision"
@@ -251,7 +252,7 @@ func (d *Daemon) meshConfigure(ctx context.Context, call *session.ServerCall, c 
 		m.saveRevision()
 		return nil, nil
 	}
-	pc := &pendingConfig{revision: rev, revertAt: time.Now().Add(within), backup: backup, session: call.Session()}
+	pc := &pendingConfig{revision: rev, revertAt: time.Now().Add(within), backup: backup}
 	pc.timer = time.AfterFunc(within, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -262,9 +263,55 @@ func (d *Daemon) meshConfigure(ctx context.Context, call *session.ServerCall, c 
 		}
 	})
 	m.pending = pc
-	// A new hub session goes through Nebula as it now is.
-	m.d.relink("the mesh configuration changed")
+	go m.probe(pc)
 	return nil, nil
+}
+
+// probe dials the hub afresh, through Nebula as it is after the change,
+// until a dial succeeds or the change is no longer pending. The hub
+// session stays as it is: calls running over it, such as an apply's
+// stream, go on.
+func (m *meshState) probe(pc *pendingConfig) {
+	after := m.d.o.ProbeAfter
+	if after == 0 {
+		after = 3 * time.Second
+	}
+	m.mu.Lock()
+	dctx := m.ctx
+	m.mu.Unlock()
+	if dctx == nil {
+		dctx = context.Background()
+	}
+	wait := after
+	for {
+		select {
+		case <-time.After(wait):
+		case <-dctx.Done():
+			return
+		}
+		wait = time.Second
+		m.mu.Lock()
+		live := m.pending == pc
+		m.mu.Unlock()
+		if !live || time.Now().After(pc.revertAt) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(dctx, min(DialTimeout, time.Until(pc.revertAt)))
+		conn, err := m.d.dialHub(ctx)
+		cancel()
+		if err != nil {
+			m.d.log.Info("the hub is not reachable over the new mesh configuration yet", "revision", pc.revision, "err", err)
+			continue
+		}
+		_ = conn.Close(status.OK, "mesh probe")
+		m.mu.Lock()
+		if m.pending == pc {
+			pc.reached = true
+		}
+		m.mu.Unlock()
+		m.d.log.Info("reached the hub over the new mesh configuration", "revision", pc.revision)
+		return
+	}
 }
 
 func (m *meshState) pendingRevision() uint64 {
@@ -289,8 +336,8 @@ func (d *Daemon) meshConfirm(ctx context.Context, call *session.ServerCall, c *c
 		}
 		return nil, fmt.Errorf("%w: no mesh configuration %d waits for confirmation", errNotFound, rev)
 	}
-	if call.Session() == m.pending.session {
-		return nil, fmt.Errorf("%w: confirm mesh configuration %d over a session made after it", errUnavailable, rev)
+	if !m.pending.reached {
+		return nil, fmt.Errorf("%w: mesh configuration %d has not reached the hub yet", errUnavailable, rev)
 	}
 	m.pending.timer.Stop()
 	m.pending = nil

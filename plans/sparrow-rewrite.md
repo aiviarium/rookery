@@ -171,7 +171,7 @@ Nebula has no intermediate CAs, so every host trusts two roots:
 | `node` | Its own machines | What the provisioners need |
 | Everyone | `lighthouse` | Nebula, DNS |
 
-- Rookery pushes config with `Mesh.configure` and a revert window; rookeryd reverts unless `Mesh.confirm` comes in time, over a hub session it dialed after the change (section 16).
+- Rookery pushes config with `Mesh.configure` and a revert window; rookeryd reverts unless `Mesh.confirm` comes in time, which it takes only after reaching the hub afresh over the new config (section 16).
 
 ### Lighthouse, containers, MTU
 
@@ -389,7 +389,7 @@ One image is both ISO and USB image: Ubuntu Server's live ISO remastered (`rooke
 | Nebula on another host | Whatever SSH the host had before enrolment; Rookery doesn't manage it |
 | SSH as well | The provider's console, rescue boot, `incus console` |
 
-A host's Nebula config reverts unless confirmed (built). After `Mesh.configure` rookeryd dials a new hub session through Nebula as it now is; the hub routes calls to it and sends the old one away. rookeryd takes `Mesh.confirm` only over a session made after the change, and `rookery serve` retries the confirm until the window's last tenth, so a confirm that lands proves the hub still reaches the host. A host that is not back in time reverts, the server logs it and tries again after five windows. Not built: `ops` certificates (nobody can reach port 22 over the mesh yet) and SSH limited to `rookery_ssh_from`.
+A host's Nebula config reverts unless confirmed (built). After `Mesh.configure` rookeryd waits for the mesh daemon to pick up the files, then opens a fresh connection to the hub's mesh address, a new TLS (QUIC) handshake through Nebula as it now is, and closes it; the hub session and the calls running over it are left alone. rookeryd takes `Mesh.confirm` only once that probe succeeded and answers `unavailable` before; `rookery serve` retries the confirm until the window's last tenth, so a confirm that lands proves the host still reaches the hub. A host that does not reach it in time reverts, the server logs it and tries again after five windows. Not built: `ops` certificates (nobody can reach port 22 over the mesh yet) and SSH limited to `rookery_ssh_from`.
 
 ## 17. Repository, build and CI
 
@@ -440,7 +440,7 @@ Decided and **open**:
 
 ### Build now
 
-The unification decided on 2026-11-29 is built: Sparrow's many-facets work within the `make bench-hub` budgets, the plugin model, every contribution a Sparrow type, features and provisioners as facets, `rookery.machines`, one `server.json` and one way to wire the server, the CLI's one `K=V` parser and schema `--json`, the console's one form path, the Nebula confirm over a new session, and the CI and docs layout. What is left of it:
+The unification decided on 2026-11-29 is built: Sparrow's many-facets work within the `make bench-hub` budgets, the plugin model, every contribution a Sparrow type, features and provisioners as facets, `rookery.machines`, one `server.json` and one way to wire the server, the CLI's one `K=V` parser and schema `--json`, the console's one form path, the Nebula confirm after a fresh connection to the hub, and the CI and docs layout. What is left of it:
 
 | Item | Section |
 | --- | --- |

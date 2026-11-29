@@ -155,13 +155,13 @@ func writeBlocklist(path string, fps []string) error {
 type pushes struct {
 	mu    sync.Mutex
 	done  map[string]string    // host node → hash of what it confirmed
-	busy  map[string]bool      // a push waits for the host to come back
+	busy  map[string]bool      // a push waits for the host to reach the hub
 	retry map[string]time.Time // after a revert: not before then
 }
 
 // pushHosts configures every connected host whose configuration is not
 // current, each in its own goroutine since a push waits for the host to
-// come back over its new configuration.
+// reach the hub over its new configuration.
 func (s *Server) pushHosts(ctx context.Context, hc *authority.HostConfig, h string, within time.Duration, ps *pushes) {
 	ctrl := s.controller()
 	if ctrl == nil {
@@ -181,7 +181,7 @@ func (s *Server) pushHosts(ctx context.Context, hc *authority.HostConfig, h stri
 	for _, x := range hosts {
 		id := authority.HostNode(x.ID)
 		if ps.busy[id] {
-			continue // it relinks during a push
+			continue // a push waits for its confirm
 		}
 		st, _, ok := ctrl.Node(id)
 		if !ok || st != "connected" {
@@ -202,9 +202,9 @@ func (s *Server) pushHosts(ctx context.Context, hc *authority.HostConfig, h stri
 				ps.done[id] = h
 				delete(ps.retry, id)
 				s.log.Info("pushed the mesh configuration", "host", name, "revision", hc.Revision, "blocklist", len(hc.Blocklist))
-			case errors.Is(err, errNotBack):
+			case errors.Is(err, errNotReached):
 				ps.retry[id] = time.Now().Add(5 * within)
-				s.log.Warn("a host did not come back over its new mesh configuration; it reverts to the one before", "host", name, "revision", hc.Revision, "err", err)
+				s.log.Warn("a host did not reach the hub over its new mesh configuration; it reverts to the one before", "host", name, "revision", hc.Revision, "err", err)
 			default:
 				ps.retry[id] = time.Now().Add(within)
 				s.log.Warn("cannot push the mesh configuration to a host", "host", name, "err", err)
@@ -229,14 +229,14 @@ func allHosts(ctx context.Context, p api.Platform) ([]api.Host, error) {
 	}
 }
 
-// errNotBack is a host that was not back on a new session before its
-// revert window ended.
-var errNotBack = errors.New("the host was not back on a new session in time")
+// errNotReached is a host that had not reached the hub over its new
+// configuration before its revert window ended.
+var errNotReached = errors.New("the host did not reach the hub over the new configuration in time")
 
-// pushHost calls Mesh.configure on a host, then Mesh.confirm once the host
-// is back. rookeryd relinks after a change and takes the confirm only
-// over a session made after it, so a confirm that succeeds proves the hub
-// still reaches the host. Until the window ends it is retried; after
+// pushHost calls Mesh.configure on a host, then Mesh.confirm. rookeryd
+// dials the hub afresh through Nebula after a change and takes the
+// confirm only once that worked, so a confirm that succeeds proves the
+// host still reaches the hub. Until the window ends it is retried; after
 // that rookeryd reverts on its own.
 func pushHost(ctx context.Context, n *node.Node, id string, hc *authority.HostConfig, within time.Duration) error {
 	sess := n.Session()
@@ -268,7 +268,7 @@ func pushHost(ctx context.Context, n *node.Node, id string, hc *authority.HostCo
 	for {
 		wait := time.Until(end)
 		if wait <= 0 {
-			return fmt.Errorf("%w: %v", errNotBack, last)
+			return fmt.Errorf("%w: %v", errNotReached, last)
 		}
 		cctx, cancel := context.WithTimeout(ctx, wait)
 		_, err := n.Call(cctx, id, "Mesh.confirm", hc.Revision)
@@ -280,7 +280,7 @@ func pushHost(ctx context.Context, n *node.Node, id string, hc *authority.HostCo
 			return ctx.Err()
 		case session.Code(err) == status.NotFound:
 			// Nothing waits any more: reverted, or a newer push came.
-			return fmt.Errorf("%w: %v", errNotBack, err)
+			return fmt.Errorf("%w: %v", errNotReached, err)
 		}
 		last = err
 		select {

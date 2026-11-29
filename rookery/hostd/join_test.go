@@ -92,7 +92,7 @@ func TestJoin(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "home"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: e.Log,
+	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: e.Log, ProbeAfter: 100 * time.Millisecond,
 		Dial: func(ctx context.Context) (transport.Conn, error) { return hubclient.Dial(ctx, id.Hub, hubPin, mn) }})
 	if err != nil {
 		t.Fatal(err)

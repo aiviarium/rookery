@@ -327,22 +327,23 @@ func tag(t *sval.Types, typ, variant string) uint64 {
 	panic(typ + "." + variant)
 }
 
-// relinkHost is a host's rookeryd as far as a pushed configuration's
-// confirm goes: it takes Mesh.confirm only over a session made after
-// Mesh.configure, and, if back is set, dials in again after a change.
-type relinkHost struct {
-	e    *testenv.Env
-	id   string
-	cred []byte
-	back bool
+// probeHost is a host's rookeryd as far as a pushed configuration's
+// confirm goes: it takes Mesh.confirm only once its probe of the hub over
+// the new configuration succeeded, which it does if reach is set.
+type probeHost struct {
+	e     *testenv.Env
+	id    string
+	cred  []byte
+	reach bool
 
 	mu         sync.Mutex
-	configured *session.Session
+	configured bool
+	reached    bool
 	pending    uint64
 	confirmed  []uint64
 }
 
-func (h *relinkHost) dial(t *testing.T) error {
+func (h *probeHost) dial(t *testing.T) error {
 	f, err := conform.Bind(interfaces.Host, h.id, map[string]session.Handler{
 		"Mesh.configure": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
 			in, err := call.Input()
@@ -354,10 +355,14 @@ func (h *relinkHost) dial(t *testing.T) error {
 				return nil, err
 			}
 			h.mu.Lock()
-			h.configured, h.pending = call.Session(), sval.Uint(c, "revision")
+			h.configured, h.reached, h.pending = true, false, sval.Uint(c, "revision")
 			h.mu.Unlock()
-			if h.back {
-				go func() { _ = h.dial(t) }()
+			if h.reach {
+				time.AfterFunc(200*time.Millisecond, func() {
+					h.mu.Lock()
+					h.reached = true
+					h.mu.Unlock()
+				})
 			}
 			return nil, nil
 		}),
@@ -368,8 +373,8 @@ func (h *relinkHost) dial(t *testing.T) error {
 			if h.pending != in.(uint64) {
 				return nil, &session.Error{Code: status.NotFound, Message: "nothing waits"}
 			}
-			if call.Session() == h.configured {
-				return nil, &session.Error{Code: status.Unavailable, Message: "confirm over a new session"}
+			if !h.reached {
+				return nil, &session.Error{Code: status.Unavailable, Message: "the hub is not reached over it yet"}
 			}
 			h.confirmed = append(h.confirmed, h.pending)
 			h.pending = 0
@@ -384,16 +389,16 @@ func (h *relinkHost) dial(t *testing.T) error {
 	return err
 }
 
-func (h *relinkHost) done() []uint64 {
+func (h *probeHost) done() []uint64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return append([]uint64(nil), h.confirmed...)
 }
 
-// TestConfirmAfterTheHostIsBack: Rookery confirms a host's new mesh
-// configuration only once the host is back on a new session; a host that
-// does not come back is left to revert.
-func TestConfirmAfterTheHostIsBack(t *testing.T) {
+// TestConfirmAfterTheHostReachesTheHub: Rookery keeps asking to confirm a
+// host's new mesh configuration, which the host takes once it has reached
+// the hub over it; a host that cannot is left to revert.
+func TestConfirmAfterTheHostReachesTheHub(t *testing.T) {
 	e := testenv.New(t)
 	online, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, []netip.Prefix{meshtest.Network}, time.Hour)
 	if err != nil {
@@ -410,7 +415,7 @@ func TestConfirmAfterTheHostIsBack(t *testing.T) {
 	window := o.Mesh.ConfirmWithin
 	e.Serve(o, true)
 
-	host := func(name string, back bool) *relinkHost {
+	host := func(name string, reach bool) *probeHost {
 		h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: name, Type: api.HostManaged})
 		if err != nil {
 			t.Fatal(err)
@@ -420,26 +425,26 @@ func TestConfirmAfterTheHostIsBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &relinkHost{e: e, id: id, cred: l.Credential, back: back}
+		return &probeHost{e: e, id: id, cred: l.Credential, reach: reach}
 	}
 	back, gone := host("back", true), host("gone", false)
-	for _, h := range []*relinkHost{back, gone} {
+	for _, h := range []*probeHost{back, gone} {
 		e.Eventually("the host dials in", func() bool { return h.dial(t) == nil })
 	}
-	e.Eventually("the host that came back is confirmed", func() bool { return len(back.done()) > 0 })
+	e.Eventually("the host that reached the hub is confirmed", func() bool { return len(back.done()) > 0 })
 
 	gone.mu.Lock()
-	configured := gone.configured != nil
+	configured := gone.configured
 	gone.mu.Unlock()
 	if !configured {
 		e.Eventually("the other host is configured", func() bool {
 			gone.mu.Lock()
 			defer gone.mu.Unlock()
-			return gone.configured != nil
+			return gone.configured
 		})
 	}
 	time.Sleep(window + window/2)
 	if c := gone.done(); len(c) != 0 {
-		t.Fatalf("a host that never came back was confirmed: %v", c)
+		t.Fatalf("a host that never reached the hub was confirmed: %v", c)
 	}
 }
