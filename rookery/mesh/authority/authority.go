@@ -14,7 +14,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,6 +27,7 @@ import (
 	"github.com/slackhq/nebula/cert"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
@@ -45,14 +45,20 @@ const (
 	BootstrapRetire = 30 * time.Second
 )
 
-// Where the CAs live in the platform: the certificates as a setting, the
-// online CA's key as a secret.
+// Where the CAs live in the platform, namespace rookery: the certificates
+// in storage, the online CA's key as a secret.
 const (
-	SettingCAs   = "mesh.cas"
-	SecretScope  = "mesh"
-	SecretCAKey  = "online-ca-key"
+	Namespace    = "rookery"
+	StorageCAs   = "mesh.cas"
+	SecretCAKey  = "mesh.online-ca-key"
 	ControlOwner = "control"
 )
+
+var caKey = api.SecretKey{Namespace: Namespace, Name: SecretCAKey}
+
+func cas(p api.Platform) stored.Records {
+	return stored.Records{Storage: p.Storage(), Namespace: Namespace}
+}
 
 // Kind is what went wrong, for the facet's status codes.
 type Kind int
@@ -165,20 +171,17 @@ func Load(ctx context.Context, p api.Platform, cfg Config) (*Authority, error) {
 		cfg.MTU = nebcfg.DefaultMTU
 	}
 	a := &Authority{p: p, cfg: cfg, log: cfg.Log}
-	raw, err := p.Settings().Get(ctx, SettingCAs)
+	var s storedCAs
+	e, err := cas(p).Get(ctx, StorageCAs, &s)
 	switch {
-	case errors.Is(err, api.ErrNotFound):
+	case err != nil:
+		return nil, fmt.Errorf("mesh: the CAs: %w", err)
+	case e == nil:
 		if err := a.importCAs(ctx); err != nil {
 			return nil, err
 		}
-	case err != nil:
-		return nil, err
 	default:
-		var s storedCAs
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return nil, fmt.Errorf("mesh: setting %s: %w", SettingCAs, err)
-		}
-		key, err := p.Secrets().Get(ctx, SecretScope, SecretCAKey)
+		key, err := p.Secrets().Get(ctx, caKey)
 		if err != nil {
 			return nil, fmt.Errorf("mesh: the online CA's key: %w", err)
 		}
@@ -220,11 +223,10 @@ func (a *Authority) importCAs(ctx context.Context) error {
 	if !slices.Equal(sortedCopy(on.Cert.Groups()), sortedCopy(nebcfg.OnlineGroups)) {
 		return fmt.Errorf("mesh: the online CA %s signs %v, not %v", on.Cert.Name(), on.Cert.Groups(), nebcfg.OnlineGroups)
 	}
-	if err := a.p.Secrets().Put(ctx, SecretScope, SecretCAKey, on.KeyPEM()); err != nil {
+	if err := a.p.Secrets().Set(ctx, caKey, on.KeyPEM(), api.System.Principal); err != nil {
 		return err
 	}
-	b, _ := json.Marshal(storedCAs{Online: string(on.CertPEM()), Offline: string(pki.MustPEM(off.Cert))})
-	if err := a.p.Settings().Set(ctx, SettingCAs, b); err != nil {
+	if err := cas(a.p).Put(ctx, StorageCAs, storedCAs{Online: string(on.CertPEM()), Offline: string(pki.MustPEM(off.Cert))}, nil); err != nil {
 		return err
 	}
 	a.online, a.offline = on, off.Cert

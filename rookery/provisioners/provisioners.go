@@ -426,7 +426,7 @@ func (f *provisionersFacet) register(ctx context.Context, call *session.ServerCa
 	r := Record{ID: NewID(), Name: name, Type: desc.Type, Facet: fname, Node: NodeOf(fname), Settings: settings,
 		CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
 	for k, v := range bytesMap(m["secrets"]) {
-		if err := f.d.Platform.Secrets().Put(ctx, SecretScope(r.ID), k, v); err != nil {
+		if err := f.d.Platform.Secrets().Set(ctx, SecretKey(r.ID, k), v, f.d.Caller(ctx, call).Principal); err != nil {
 			return nil, err
 		}
 	}
@@ -512,12 +512,9 @@ func (f *provisionersFacet) update(ctx context.Context, call *session.ServerCall
 	if sv, ok := m["secrets"].(map[string]any); ok {
 		for k, v := range sv {
 			if b, ok := v.([]byte); ok {
-				err = f.d.Platform.Secrets().Put(ctx, SecretScope(r.ID), k, b)
+				err = f.d.Platform.Secrets().Set(ctx, SecretKey(r.ID, k), b, f.d.Caller(ctx, call).Principal)
 			} else {
-				err = f.d.Platform.Secrets().Delete(ctx, SecretScope(r.ID), k)
-				if errors.Is(err, api.ErrNotFound) {
-					err = nil
-				}
+				_, err = f.d.Platform.Secrets().Delete(ctx, SecretKey(r.ID, k))
 			}
 			if err != nil {
 				return nil, err
