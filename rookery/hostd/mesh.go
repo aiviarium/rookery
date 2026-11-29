@@ -29,6 +29,11 @@ type pendingConfig struct {
 	revertAt time.Time
 	backup   map[string][]byte // nil: the file was not there
 	timer    *time.Timer
+	// session is the one Mesh.configure came on. Mesh.confirm must come
+	// on another: rookeryd relinks after the change, so a confirm on the
+	// new session proves the hub reaches the host over the new
+	// configuration.
+	session *session.Session
 }
 
 // meshState is the host's mesh configuration and its renewal.
@@ -246,7 +251,7 @@ func (d *Daemon) meshConfigure(ctx context.Context, call *session.ServerCall, c 
 		m.saveRevision()
 		return nil, nil
 	}
-	pc := &pendingConfig{revision: rev, revertAt: time.Now().Add(within), backup: backup}
+	pc := &pendingConfig{revision: rev, revertAt: time.Now().Add(within), backup: backup, session: call.Session()}
 	pc.timer = time.AfterFunc(within, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -257,6 +262,8 @@ func (d *Daemon) meshConfigure(ctx context.Context, call *session.ServerCall, c 
 		}
 	})
 	m.pending = pc
+	// A new hub session goes through Nebula as it now is.
+	m.d.relink("the mesh configuration changed")
 	return nil, nil
 }
 
@@ -281,6 +288,9 @@ func (d *Daemon) meshConfirm(ctx context.Context, call *session.ServerCall, c *c
 			return nil, nil
 		}
 		return nil, fmt.Errorf("%w: no mesh configuration %d waits for confirmation", errNotFound, rev)
+	}
+	if call.Session() == m.pending.session {
+		return nil, fmt.Errorf("%w: confirm mesh configuration %d over a session made after it", errUnavailable, rev)
 	}
 	m.pending.timer.Stop()
 	m.pending = nil

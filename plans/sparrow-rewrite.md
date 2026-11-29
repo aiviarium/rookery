@@ -171,7 +171,7 @@ Nebula has no intermediate CAs, so every host trusts two roots:
 | `node` | Its own machines | What the provisioners need |
 | Everyone | `lighthouse` | Nebula, DNS |
 
-- Rookery pushes config with `Mesh.configure` and a revert window; rookeryd reverts unless `Mesh.confirm` comes in time.
+- Rookery pushes config with `Mesh.configure` and a revert window; rookeryd reverts unless `Mesh.confirm` comes in time, over a hub session it dialed after the change (section 16).
 
 ### Lighthouse, containers, MTU
 
@@ -389,7 +389,7 @@ One image is both ISO and USB image: Ubuntu Server's live ISO remastered (`rooke
 | Nebula on another host | Whatever SSH the host had before enrolment; Rookery doesn't manage it |
 | SSH as well | The provider's console, rescue boot, `incus console` |
 
-A host's Nebula config reverts unless confirmed, but Rookery confirms right after `Mesh.configure` on the same session, so the confirm does not prove the host is still reachable. Not built: `ops` certificates (nobody can reach port 22 over the mesh yet), SSH limited to `rookery_ssh_from`, and a confirm over a new session.
+A host's Nebula config reverts unless confirmed (built). After `Mesh.configure` rookeryd dials a new hub session through Nebula as it now is; the hub routes calls to it and sends the old one away. rookeryd takes `Mesh.confirm` only over a session made after the change, and `rookery serve` retries the confirm until the window's last tenth, so a confirm that lands proves the hub still reaches the host. A host that is not back in time reverts, the server logs it and tries again after five windows. Not built: `ops` certificates (nobody can reach port 22 over the mesh yet) and SSH limited to `rookery_ssh_from`.
 
 ## 17. Repository, build and CI
 
@@ -457,7 +457,6 @@ Decided 2026-11-29. Sparrow's many-facets work comes first, since the plugin mod
 | CLI addressing, one `K=V` parser, `--json` from the schema | 14, 15 |
 | Console forms, plugin views, `Hosts.watch`, streamed output | 14 |
 | In-process `hubserver` OIDC test | 17 |
-| `rookery serve` confirms a host's Nebula change over a new session, so the confirm proves the host is still reachable | 16 |
 | CI layout, one image recipe, Makefile, docs | 17 |
 
 ### Build later
