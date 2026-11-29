@@ -54,8 +54,8 @@ func kind() machine.Kind {
 func (p *Provisioner) Describe() machine.Description {
 	return machine.Description{Type: Type, Label: "Docker container", Version: p.Version,
 		Description: "Containers on a Docker engine, made through its API, which join as hosts with no SSH.",
-		Settings: []provision.Argument{{Name: "socket", Label: "Socket", Description: "Docker's unix socket.", Kind: "path", Default: DefaultSocket}},
-		Secrets:  []machine.SecretDecl{}, Kinds: []machine.Kind{kind()}}
+		Settings:    []provision.Argument{{Name: "socket", Label: "Socket", Description: "Docker's unix socket.", Kind: "path", Default: DefaultSocket}},
+		Secrets:     []machine.SecretDecl{}, Kinds: []machine.Kind{kind()}}
 }
 
 func (p *Provisioner) engine(c machine.Config) (Engine, error) {
