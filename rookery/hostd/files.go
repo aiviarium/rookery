@@ -51,11 +51,17 @@ func (d *Daemon) roots() []root {
 	if a, err := d.resolve("agent"); err == nil && filepath.IsAbs(a.Home) {
 		home = filepath.Clean(a.Home)
 	}
+	return d.rootsWith(root{path: home, writable: true, label: "The agent's home"}, false)
+}
+
+// rootsWith lists an account's roots: its home, then with a Browse folder
+// the rest, which everywhere makes writable too, as for root.
+func (d *Daemon) rootsWith(home root, everywhere bool) []root {
 	if d.layout.Browse == "" {
-		if home == "" {
+		if home.path == "" {
 			return nil
 		}
-		return []root{{path: home, writable: true, label: "The agent's home"}}
+		return []root{home}
 	}
 	var mounts []mount
 	if f, err := os.Open(MountInfo); err == nil {
@@ -68,7 +74,7 @@ func (d *Daemon) roots() []root {
 			homes = append(homes, filepath.Join(d.layout.Browse, "home", e.Name()))
 		}
 	}
-	return listRoots(filepath.Clean(d.layout.Browse), home, homes, mounts, isDir)
+	return listRoots(filepath.Clean(d.layout.Browse), home, homes, mounts, isDir, everywhere)
 }
 
 func isDir(p string) bool {
@@ -134,8 +140,9 @@ func unescapeMount(s string) string {
 func isOctal(c byte) bool { return c >= '0' && c <= '7' }
 
 // listRoots orders the roots: the home first, as the one to open, then
-// the browse folder, the home folders and the mounts in it, each once.
-func listRoots(browse, home string, homes []string, mounts []mount, isDir func(string) bool) []root {
+// the browse folder, the home folders and the mounts in it, each once,
+// read only unless everywhere.
+func listRoots(browse string, home root, homes []string, mounts []mount, isDir func(string) bool, everywhere bool) []root {
 	var out []root
 	seen := map[string]bool{}
 	add := func(r root) {
@@ -145,14 +152,14 @@ func listRoots(browse, home string, homes []string, mounts []mount, isDir func(s
 		seen[r.path] = true
 		out = append(out, r)
 	}
-	if home != "" {
-		add(root{path: home, writable: true, label: "The agent's home"})
+	if home.path != "" {
+		add(home)
 	}
-	add(root{path: browse, label: "The whole system"})
+	add(root{path: browse, writable: everywhere, label: "The whole system"})
 	sort.Strings(homes)
 	for _, h := range homes {
 		if isDir(h) {
-			add(root{path: h, label: "Home of " + filepath.Base(h)})
+			add(root{path: h, writable: everywhere, label: "Home of " + filepath.Base(h)})
 		}
 	}
 	ms := append([]mount(nil), mounts...)
@@ -176,7 +183,7 @@ func listRoots(browse, home string, homes []string, mounts []mount, isDir func(s
 		if strings.HasPrefix(m.source, "/") {
 			label += " from " + m.source
 		}
-		add(root{path: p, label: label})
+		add(root{path: p, writable: everywhere, label: label})
 	}
 	return out
 }
@@ -185,35 +192,32 @@ func within(p, dir string) bool {
 	return p == dir || dir == "/" || strings.HasPrefix(p, dir+"/")
 }
 
-// place finds the root a path is inside, and the path relative to it.
-func (d *Daemon) place(p string) (root, string, error) {
+// place finds the root of an actor a path is inside, and the path
+// relative to it.
+func (x *actor) place(p string) (root, string, error) {
 	if !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
 		return root{}, "", fmt.Errorf("%w: %q is not an absolute path", errInvalid, p)
 	}
 	p = filepath.Clean(p)
 	var best *root
-	for _, r := range d.roots() {
+	for _, r := range x.roots {
 		if within(p, r.path) && (best == nil || len(r.path) > len(best.path)) {
 			r := r
 			best = &r
 		}
 	}
 	if best == nil {
-		return root{}, "", fmt.Errorf("%w: %s is outside the host's file roots", errDenied, p)
+		return root{}, "", fmt.Errorf("%w: %s is outside the file roots of %s", errDenied, p, x.who())
 	}
 	rel, _ := filepath.Rel(best.path, p)
 	return *best, rel, nil
 }
 
-// asAgent runs fn on a thread whose filesystem uid, gid and groups are
-// the agent's, so the kernel checks what the agent may do and what fn
-// makes belongs to the agent. In single mode, or when rookeryd already
-// runs as the agent, it runs fn as it is.
-func (d *Daemon) asAgent(fn func() error) error {
-	a, err := d.resolve("agent")
-	if err != nil {
-		return err
-	}
+// asAccount runs fn on a thread whose filesystem uid, gid and groups are
+// the account's, so the kernel checks what the account may do and what fn
+// makes belongs to it. In single mode, or when rookeryd already runs as
+// the account (root, as rookeryd does), it runs fn as it is.
+func (d *Daemon) asAccount(a *Account, fn func() error) error {
 	if d.layout.Single || a.UID == uint32(os.Getuid()) {
 		return fn()
 	}
@@ -234,7 +238,7 @@ func (d *Daemon) asAgent(fn func() error) error {
 		own[i] = uint32(g)
 	}
 	if err := setThreadCreds(uint32(os.Getuid()), uint32(os.Getgid()), own); err != nil {
-		return fmt.Errorf("acting as root again: %w", err)
+		return fmt.Errorf("acting as rookeryd again: %w", err)
 	}
 	runtime.UnlockOSThread()
 	return ferr
@@ -338,12 +342,12 @@ func (d *Daemon) lstat(r root, rel string) (*unix.Stat_t, string, error) {
 }
 
 // fsErr turns a system error of a path into a handler's error.
-func fsErr(p string, err error) error {
+func fsErr(who, p string, err error) error {
 	switch {
 	case errors.Is(err, unix.ENOENT):
 		return fmt.Errorf("%w: nothing is at %s", errNotFound, p)
 	case errors.Is(err, unix.EACCES), errors.Is(err, unix.EPERM):
-		return fmt.Errorf("%w: the agent may not reach %s", errDenied, p)
+		return fmt.Errorf("%w: %s may not reach %s", errDenied, who, p)
 	case errors.Is(err, unix.EXDEV), errors.Is(err, unix.ELOOP):
 		return fmt.Errorf("%w: %s leads outside its root", errDenied, p)
 	case errors.Is(err, unix.ENOTDIR):
@@ -354,18 +358,34 @@ func fsErr(p string, err error) error {
 	return err
 }
 
-func (d *Daemon) fileStat(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-	in, err := call.Input()
-	if err != nil {
-		return nil, err
+func (d *Daemon) fileStat(as bool) handler {
+	return func(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+		var p string
+		x := d.agentActor()
+		if as {
+			f, ax, err := d.fileInput(call, "StatAs", true)
+			if err != nil {
+				return nil, err
+			}
+			p, x = sval.String(f, "path"), ax
+		} else {
+			in, err := call.Input()
+			if err != nil {
+				return nil, err
+			}
+			p, _ = in.(string)
+		}
+		return d.stat(x, p)
 	}
-	p, _ := in.(string)
-	r, rel, err := d.place(p)
+}
+
+func (d *Daemon) stat(x *actor, p string) (any, error) {
+	r, rel, err := x.place(p)
 	if err != nil {
 		return nil, err
 	}
 	var out any
-	err = d.asAgent(func() error {
+	err = x.run(func() error {
 		st, target, err := d.lstat(r, rel)
 		if errors.Is(err, unix.ENOENT) {
 			return nil
@@ -377,18 +397,28 @@ func (d *Daemon) fileStat(ctx context.Context, call *session.ServerCall, c *call
 		return nil
 	})
 	if err != nil {
-		return nil, fsErr(p, err)
+		return nil, x.fsErr(p, err)
 	}
 	return out, nil
 }
 
-func (d *Daemon) fileList(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-	f, err := d.input(call, "ListRequest")
-	if err != nil {
-		return nil, err
+func (d *Daemon) fileList(as bool) handler {
+	return func(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+		typ := "ListRequest"
+		if as {
+			typ = "ListAs"
+		}
+		f, x, err := d.fileInput(call, typ, as)
+		if err != nil {
+			return nil, err
+		}
+		return d.fileListAs(ctx, call, c, f, x)
 	}
+}
+
+func (d *Daemon) fileListAs(ctx context.Context, call *session.ServerCall, c *caller, f map[string]any, x *actor) (any, error) {
 	p := sval.String(f, "path")
-	r, rel, err := d.place(p)
+	r, rel, err := x.place(p)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +430,7 @@ func (d *Daemon) fileList(ctx context.Context, call *session.ServerCall, c *call
 	full := filepath.Join(r.path, rel)
 	var entries []any
 	var next, last string
-	err = d.asAgent(func() error {
+	err = x.run(func() error {
 		dir, err := openIn(r, rel, unix.O_RDONLY|unix.O_DIRECTORY, 0)
 		if err != nil {
 			return err
@@ -436,7 +466,7 @@ func (d *Daemon) fileList(ctx context.Context, call *session.ServerCall, c *call
 		return nil
 	})
 	if err != nil {
-		return nil, fsErr(p, err)
+		return nil, x.fsErr(p, err)
 	}
 	if entries == nil {
 		entries = []any{}
@@ -448,18 +478,28 @@ func (d *Daemon) fileList(ctx context.Context, call *session.ServerCall, c *call
 	return d.t.MustStruct("Listing", out), nil
 }
 
-func (d *Daemon) fileRead(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-	f, err := d.input(call, "ReadRequest")
-	if err != nil {
-		return nil, err
+func (d *Daemon) fileRead(as bool) handler {
+	return func(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+		typ := "ReadRequest"
+		if as {
+			typ = "ReadAs"
+		}
+		f, x, err := d.fileInput(call, typ, as)
+		if err != nil {
+			return nil, err
+		}
+		return d.fileReadAs(ctx, call, c, f, x)
 	}
+}
+
+func (d *Daemon) fileReadAs(ctx context.Context, call *session.ServerCall, c *caller, f map[string]any, x *actor) (any, error) {
 	p := sval.String(f, "path")
-	r, rel, err := d.place(p)
+	r, rel, err := x.place(p)
 	if err != nil {
 		return nil, err
 	}
 	var file *os.File
-	err = d.asAgent(func() error {
+	err = x.run(func() error {
 		var err error
 		file, err = openIn(r, rel, unix.O_RDONLY|unix.O_NOFOLLOW, 0)
 		return err
@@ -468,7 +508,7 @@ func (d *Daemon) fileRead(ctx context.Context, call *session.ServerCall, c *call
 		if errors.Is(err, unix.ELOOP) {
 			return nil, fmt.Errorf("%w: %s is a link", errPrecondition, p)
 		}
-		return nil, fsErr(p, err)
+		return nil, x.fsErr(p, err)
 	}
 	defer file.Close()
 	var st unix.Stat_t
@@ -480,7 +520,7 @@ func (d *Daemon) fileRead(ctx context.Context, call *session.ServerCall, c *call
 	}
 	h := sha256.New()
 	if _, err := io.Copy(h, file); err != nil {
-		return nil, fsErr(p, err)
+		return nil, x.fsErr(p, err)
 	}
 	off := sval.Uint(f, "offset")
 	if off > uint64(st.Size) {
@@ -501,13 +541,23 @@ func (d *Daemon) fileRead(ctx context.Context, call *session.ServerCall, c *call
 	return nil, w.Close()
 }
 
-func (d *Daemon) fileWrite(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-	f, err := d.input(call, "WriteFile")
-	if err != nil {
-		return nil, err
+func (d *Daemon) fileWrite(as bool) handler {
+	return func(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+		typ := "WriteFile"
+		if as {
+			typ = "WriteAs"
+		}
+		f, x, err := d.fileInput(call, typ, as)
+		if err != nil {
+			return nil, err
+		}
+		return d.fileWriteAs(ctx, call, c, f, x)
 	}
+}
+
+func (d *Daemon) fileWriteAs(ctx context.Context, call *session.ServerCall, c *caller, f map[string]any, x *actor) (any, error) {
 	p := sval.String(f, "path")
-	r, rel, err := d.place(p)
+	r, rel, err := x.place(p)
 	if err != nil {
 		return nil, err
 	}
@@ -532,7 +582,7 @@ func (d *Daemon) fileWrite(ctx context.Context, call *session.ServerCall, c *cal
 	rnd := newID()
 	tmpName := fmt.Sprintf(".%s.rookery-%x", name, rnd[:6])
 	var tmp *os.File
-	err = d.asAgent(func() error {
+	err = x.run(func() error {
 		if err := mkdirsIn(r, dirRel); err != nil {
 			return err
 		}
@@ -541,10 +591,10 @@ func (d *Daemon) fileWrite(ctx context.Context, call *session.ServerCall, c *cal
 		return err
 	})
 	if err != nil {
-		return nil, fsErr(p, err)
+		return nil, x.fsErr(p, err)
 	}
 	removeTmp := func() {
-		_ = d.asAgent(func() error {
+		_ = x.run(func() error {
 			if dir, n, err := parentIn(r, filepath.Join(dirRel, tmpName)); err == nil {
 				_ = unix.Unlinkat(int(dir.Fd()), n, 0)
 				dir.Close()
@@ -571,7 +621,7 @@ func (d *Daemon) fileWrite(ctx context.Context, call *session.ServerCall, c *cal
 	}
 	_ = tmp.Chmod(os.FileMode(mode)) // past the umask
 	var st unix.Stat_t
-	err = d.asAgent(func() error {
+	err = x.run(func() error {
 		dir, _, err := parentIn(r, rel)
 		if err != nil {
 			return err
@@ -618,9 +668,10 @@ func (d *Daemon) fileWrite(ctx context.Context, call *session.ServerCall, c *cal
 		return unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW)
 	})
 	if err != nil {
-		return nil, fsErr(p, err)
+		return nil, x.fsErr(p, err)
 	}
 	done = true
+	x.logChange("a file is written", full, c)
 	return d.fileInfo(full, &st, ""), nil
 }
 
@@ -646,13 +697,23 @@ func mkdirsIn(r root, rel string) error {
 	return nil
 }
 
-func (d *Daemon) fileRemove(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-	f, err := d.input(call, "RemoveRequest")
-	if err != nil {
-		return nil, err
+func (d *Daemon) fileRemove(as bool) handler {
+	return func(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+		typ := "RemoveRequest"
+		if as {
+			typ = "RemoveAs"
+		}
+		f, x, err := d.fileInput(call, typ, as)
+		if err != nil {
+			return nil, err
+		}
+		return d.fileRemoveAs(ctx, call, c, f, x)
 	}
+}
+
+func (d *Daemon) fileRemoveAs(ctx context.Context, call *session.ServerCall, c *caller, f map[string]any, x *actor) (any, error) {
 	p := sval.String(f, "path")
-	r, rel, err := d.place(p)
+	r, rel, err := x.place(p)
 	if err != nil {
 		return nil, err
 	}
@@ -663,7 +724,7 @@ func (d *Daemon) fileRemove(ctx context.Context, call *session.ServerCall, c *ca
 		return nil, fmt.Errorf("%w: %s is a root, which stays", errPrecondition, p)
 	}
 	recursive, _ := f["recursive"].(bool)
-	err = d.asAgent(func() error { return removeIn(r, rel, recursive) })
+	err = x.run(func() error { return removeIn(r, rel, recursive) })
 	if errors.Is(err, unix.ENOENT) {
 		return nil, nil
 	}
@@ -671,8 +732,9 @@ func (d *Daemon) fileRemove(ctx context.Context, call *session.ServerCall, c *ca
 		return nil, fmt.Errorf("%w: %s is a folder that holds files; remove it with recursive", errPrecondition, p)
 	}
 	if err != nil {
-		return nil, fsErr(p, err)
+		return nil, x.fsErr(p, err)
 	}
+	x.logChange("a path is removed", filepath.Join(r.path, rel), c)
 	return nil, nil
 }
 

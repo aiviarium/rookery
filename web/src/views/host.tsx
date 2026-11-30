@@ -4,7 +4,7 @@
 import type { Ref } from "@aiviarium/sparrow-client/ui"
 import { Badge, Button, Callout, Dialog, Empty, Form, Props, Rows, Stat, State, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, Show } from "solid-js"
-import type { FileInfo, HostInfo, JournalEntry, Level, Session, SystemUnit, UnitVerb } from "../api"
+import type { FileInfo, HostInfo, JournalEntry, Level, LocalAccount, Session, SystemUnit, UnitVerb } from "../api"
 import {
   actionBlocked,
   ago,
@@ -54,6 +54,26 @@ function WhenReachable(p: { ctx: Ctx; id: string; children: () => any }) {
       {p.children()}
     </Show>
   )
+}
+
+const filesAccountKey = (host: string) => `rookery.files.account.${host}`
+
+/** The account the Files view acted as last on a host, or the agent. */
+function savedFilesAccount(host: string): string {
+  try {
+    return localStorage.getItem(filesAccountKey(host)) || "agent"
+  } catch {
+    return "agent"
+  }
+}
+
+function saveFilesAccount(host: string, account: string): void {
+  try {
+    if (account === "agent") localStorage.removeItem(filesAccountKey(host))
+    else localStorage.setItem(filesAccountKey(host), account)
+  } catch {
+    // a per-viewer convenience only
+  }
 }
 
 export function hostViews(ctx: Ctx, places: { hosts: string }) {
@@ -321,18 +341,44 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     const [dir, setDir] = createSignal<string>()
     const [typed, setTyped] = createSignal("")
     const [pathError, setPathError] = createSignal<string>()
-    // The first root opens by itself: the agent's home, which rookeryd lists first.
+    // Who the methods act as: the agent, or for a manager root or another of the host's accounts, through the
+    // methods ending in As, which an older rookeryd lacks. The choice is kept per host.
+    const [account, setAccount] = createSignal(savedFilesAccount(id))
+    const [accounts, setAccounts] = createSignal<LocalAccount[]>([])
+    const find = (list: LocalAccount[], a: string) => (a === "agent" ? undefined : list.find((x) => x.name === a))
+    // As the agent until the picked account is known to be there.
+    const picked = () => find(accounts(), account())
+    const as = () => picked()?.name
+    // Only a manager reads the accounts, and only from a rookeryd that has the methods.
+    const readAccounts = async () => {
+      if (!h.filesAs()) return []
+      try {
+        const info = await ctx.api.hosts.get(id)
+        return atLeast(info.level, "manage") ? await h.fileAccounts() : []
+      } catch {
+        return []
+      }
+    }
+    // The first root opens by itself: the account's home, or the whole system for root, which rookeryd lists first.
     const status = load(async () => {
-      const s = await h.status()
-      if (!dir() && s.roots[0]) queueMicrotask(() => go(s.roots[0]!.path))
+      const [s, list] = await Promise.all([h.status(), readAccounts()])
+      setAccounts(list)
+      const first = (find(list, account())?.roots ?? s.roots)[0]
+      if (!dir() && first) queueMicrotask(() => go(first.path))
       return s
     })
     const [shown, setShown] = createSignal<{ info: FileInfo; text?: string }>()
     const act = useAction(ctx)
     const listing = load(async () => {
       const d = dir()
-      return d ? h.list(d) : null
+      return d ? h.list(d, as()) : null
     })
+    const pick = (a: string) => {
+      setAccount(a)
+      saveFilesAccount(id, a)
+      const first = (find(accounts(), a)?.roots ?? status.value()?.roots ?? [])[0]
+      if (first) go(first.path)
+    }
     const go = (d: string) => {
       setDir(d)
       setTyped(d)
@@ -350,21 +396,27 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       }
       go(d)
     }
-    const roots = () => status.value()?.roots ?? []
+    const roots = () => picked()?.roots ?? status.value()?.roots ?? []
+    const actsAs = () => {
+      const a = picked()
+      if (!a) return "As the host's agent account: anywhere it may read, and written only where a root allows it"
+      if (a.name === "root") return "As root: anywhere on the host, read and written"
+      return `As ${a.user}: anywhere it may read, and written in its home and where the system lets it`
+    }
     const writable = () => {
       const d = dir()
       return !!d && !!rootOf(roots(), d)?.writable
     }
     const openFile = (f: FileInfo) =>
       act.run("Reading the file", async () => {
-        const { info, data } = await h.read(f.path)
+        const { info, data } = await h.read(f.path, undefined, as())
         setShown({ info, text: looksLikeText(data) ? new TextDecoder().decode(data) : undefined })
       })
     const upload = (file: File) =>
       act.run(
         "Uploading",
         async () => {
-          await h.write_(joinPath(dir()!, file.name), new Uint8Array(await file.arrayBuffer()), true)
+          await h.write_(joinPath(dir()!, file.name), new Uint8Array(await file.arrayBuffer()), true, as())
           await listing.reload()
         },
         `Uploaded ${file.name}`,
@@ -378,7 +430,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       })
       if (ok)
         await act.run("Deleting", async () => {
-          await h.remove(f.path, f.kind === "directory")
+          await h.remove(f.path, f.kind === "directory", as())
           await listing.reload()
         })
     }
@@ -391,7 +443,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
               {() => (
                 <Section
                   title="Files"
-                  sub="As the host's agent account: anywhere it may read, and written only where a root allows it"
+                  sub={actsAs()}
                   end={
                     <>
                       <Show when={dir() && dir() !== "/"}>
@@ -419,7 +471,27 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                     </>
                   }
                 >
-                  <div style={{ display: "flex", "flex-wrap": "wrap", gap: "6px" }}>
+                  <div style={{ display: "flex", "flex-wrap": "wrap", gap: "6px", "align-items": "center" }}>
+                    <Show when={accounts().length > 0}>
+                      <select
+                        class="sp-input"
+                        style={{ width: "auto" }}
+                        aria-label="Act as"
+                        title="The account the file methods act as"
+                        onChange={(ev: Event) => pick((ev.currentTarget as HTMLSelectElement).value)}
+                      >
+                        <option value="agent" selected={!as()}>
+                          The agent
+                        </option>
+                        <For each={accounts().filter((a) => a.name !== "agent")}>
+                          {(a) => (
+                            <option value={a.name} selected={as() === a.name}>
+                              {a.name === a.user ? a.name : `${a.name} (${a.user})`}
+                            </option>
+                          )}
+                        </For>
+                      </select>
+                    </Show>
                     <For each={roots()}>
                       {(r) => (
                         <Button
