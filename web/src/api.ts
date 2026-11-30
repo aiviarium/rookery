@@ -382,6 +382,7 @@ export class Api {
     addSource: (kind: "folder" | "git", location: string, ref?: string) =>
       this.call("rookery.plugins", "Sources.add", { kind, location, ref: ref || none }),
     removeSource: (id: string) => this.call("rookery.plugins", "Sources.remove", id),
+    trust: (source: string, keys: string[]) => this.call("rookery.plugins", "Sources.trust", { source, keys }),
     check: (source?: string) => this.call("rookery.plugins", "Sources.check", { source }),
     accept: (source: string, commit: string, plugins: AcceptedPlugin[]) =>
       this.call("rookery.plugins", "Sources.accept", { source, commit, plugins }),

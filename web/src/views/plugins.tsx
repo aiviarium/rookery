@@ -282,6 +282,28 @@ export function pluginsPlace(ctx: Ctx) {
           await reload()
         })
     }
+    const trust = async (s: PluginSource) => {
+      const text = await ctx.ui.prompt<string>({
+        title: `Keys ${s.location} trusts`,
+        body: "One ed25519:<base64> key a line. With any, only plugins one of them signed install from it; with none, any plugin someone reviewed does.",
+        field: { key: "keys", kind: "longtext", title: "Keys", mono: true },
+        value: (s.keys ?? []).join("\n"),
+        confirm: "Save",
+      })
+      if (text === undefined) return
+      const keys = text
+        .split(/\s+/)
+        .map((k) => k.trim())
+        .filter(Boolean)
+      await act.run(
+        "Saving the keys",
+        async () => {
+          await ctx.api.plugins.trust(s.id, keys)
+          await sources.reload()
+        },
+        keys.length ? "Only signed plugins install from it now" : "It trusts no keys",
+      )
+    }
     const uninstall = async (p: PluginInfo) => {
       const ok = await ctx.ui.confirm({
         title: `Uninstall ${p.label}?`,
@@ -357,6 +379,7 @@ export function pluginsPlace(ctx: Ctx) {
                         plugins: (plugins.value() ?? []).filter((p) => p.source === s.id).map((p) => p.id),
                       }),
                   },
+                  { label: "Trusted keys", disabled: s.kind === "builtin", run: () => void trust(s) },
                   { label: "Remove", danger: true, disabled: s.kind === "builtin", run: () => void removeSource(s) },
                 ]}
                 empty={<Empty title="No sources">Add a git repository or a folder that holds plugins.</Empty>}
