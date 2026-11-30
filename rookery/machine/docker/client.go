@@ -97,7 +97,7 @@ type Engine interface {
 	// target, and tags it; log gets the build's output.
 	Build(ctx context.Context, tag, target string, context []byte, log io.Writer) error
 	Logs(ctx context.Context, id string, tail int, follow bool, w io.Writer) error
-	// Networks are the networks' names.
+	// Networks are the networks' names, but Compose projects' own.
 	Networks(ctx context.Context) ([]string, error)
 }
 
@@ -230,17 +230,20 @@ func (s summary) container() Container {
 	return c
 }
 
-// Networks are the networks' names.
+// Networks are the networks' names, but those Compose made for a project.
 func (c *Client) Networks(ctx context.Context) ([]string, error) {
 	var raw []struct {
-		Name string `json:"Name"`
+		Name   string            `json:"Name"`
+		Labels map[string]string `json:"Labels"`
 	}
 	if err := c.call(ctx, http.MethodGet, "/networks", nil, nil, &raw); err != nil {
 		return nil, err
 	}
 	out := make([]string, 0, len(raw))
 	for _, r := range raw {
-		out = append(out, r.Name)
+		if r.Labels["com.docker.compose.project"] == "" {
+			out = append(out, r.Name)
+		}
 	}
 	return out, nil
 }
