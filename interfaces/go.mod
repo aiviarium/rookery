@@ -1,8 +1,8 @@
 module github.com/aiviarium/rookery/interfaces
 
-go 1.24
+go 1.26.0
 
-require github.com/aiviarium/sparrow/go v0.0.0-20261129004916-ea01e96866d8
+require github.com/aiviarium/sparrow/go v0.0.0-20261130042421-8c40dc75075e
 
 require (
 	github.com/coder/websocket v1.8.14 // indirect
@@ -10,8 +10,9 @@ require (
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.59.0 // indirect
 	github.com/quic-go/webtransport-go v0.10.0 // indirect
-	golang.org/x/crypto v0.41.0 // indirect
-	golang.org/x/net v0.43.0 // indirect
-	golang.org/x/sys v0.35.0 // indirect
-	golang.org/x/text v0.28.0 // indirect
+	github.com/stretchr/testify v1.12.1 // indirect
+	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )
