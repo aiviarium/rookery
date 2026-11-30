@@ -73,6 +73,10 @@ type Options struct {
 	PluginRecords facet.PluginRecords
 	Webhooks      facet.Webhooks
 	StateDir      string
+	// Identity manages the identity provider's accounts for
+	// rookery.users, which PlatformFacets passes on; nil when the
+	// provider is not one Rookery set up.
+	Identity api.IdentityProvider
 	// Web publishes the web modules of Rookery's own facets (the
 	// console's); nil ships none.
 	Web facet.WebModules

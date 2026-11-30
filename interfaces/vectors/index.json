@@ -301,15 +301,15 @@
   },
   {
     "interface": "rookery.users@1",
-    "version": "1.0.0",
-    "hash": "01ab3025165203ab50ebbb03369de5cc0fb809e70c4b70e33232a91a229d58ef82",
+    "version": "1.1.0",
+    "hash": "0193935fafa3dfa0748e5dc1ff9614a91a5a6671678a0fd4af9620f0a1789174bf",
     "implementers": "rookery.users on node rookery",
     "vectors": "vectors/rookery.users@1.json",
     "docs": "docs/rookery.users@1.md",
-    "types": 15,
-    "services": 2,
-    "methods": 11,
-    "sigils": 0
+    "types": 25,
+    "services": 3,
+    "methods": 17,
+    "sigils": 4
   },
   {
     "interface": "rookery.console@1",

@@ -33,9 +33,24 @@ The levels are `view`, `use` and `manage`. On a host, `use` acts as the agent ac
 
 The install makes the first admin, the user `admin` with the email address it was given, and gives it the role `admin`. Its password is in `/var/lib/rookery/secrets/zitadel-admin-password` on the server.
 
-## Adding people
+## People
 
-Add the person in Zitadel's console, at `https://id.mesh.internal/ui/console`, and give them a role in the Rookery project. A browser opens it with system Nebula or through `rookery mesh proxy` ([The mesh](/docs/use/mesh#system-nebula)). Then give them an invite for their machine:
+With Zitadel, Rookery manages its accounts: the console's Access place lists them under People, with their state (active, invited, deactivated or locked) and whether they have signed in, and an admin adds, deactivates, reactivates and removes people there or with the CLI:
+
+```bash
+rookery user list
+rookery user invite bob@example.com --name "Bob Example" [--group ops] [--mail]
+rookery user deactivate bob@example.com    # at Zitadel and in Rookery
+rookery user reactivate bob@example.com
+rookery user reset bob@example.com [--mail]
+rookery user remove bob@example.com
+```
+
+An account is named by its email address, its login or its subject. An invited person gets an account whose login is their email address, the role `member` in the Rookery project, and the Rookery groups given with `--group`. Without `--mail` the command prints a one-time link that sets the account up, to pass on; with it Zitadel mails the invitation, which needs SMTP set up in Zitadel's console. Password resets work the same way. Removing someone deletes their account at Zitadel; Rookery keeps its record of them, disabled. Nobody can deactivate or remove their own account, and the last administrator stays.
+
+`rookery serve` calls Zitadel as the machine user `rookery-users`, which holds only `ORG_USER_MANAGER` in the Rookery organisation. The install makes it, and its key is `/var/lib/rookery/secrets/zitadel-users-key.json`, readable by the rookery account. People's names, logins and email addresses come from Zitadel too: Rookery reads them the first time someone signs in, and again whenever an admin lists the accounts.
+
+Roles other than `member` are given in Zitadel's console, at `https://id.mesh.internal/ui/console`, which a browser opens with system Nebula or through `rookery mesh proxy` ([The mesh](/docs/use/mesh#system-nebula)). A person's machine joins the mesh with an invite:
 
 ```bash
 rookery mesh invite --name bob-laptop
@@ -47,7 +62,7 @@ They run `rookery mesh join TOKEN` and sign in.
 
 Members get to a host only through a grant on it. Grants are made in the console's Access place and on each host's page, for a host, a provisioner or another resource. A grant can be to a person or a group, and grants are inherited from a resource's parents. Rookery writes grants on hosts into the hub's policy at once, as entries such as `[user:<sub>, host.<id>, use]`.
 
-The Access place also lists the people who have signed in, their groups and when they were last seen, and lets an admin stop someone from signing in. The identity provider decides who exists. Rookery only keeps their access.
+Access stays Rookery's: groups and grants, whatever the provider.
 
 ## Another provider
 
@@ -55,7 +70,7 @@ The Access place also lists the people who have signed in, their groups and when
 rookery server install --oidc-issuer https://login.example.com --oidc-client CLIENT_ID [--oidc-audience AUD]
 ```
 
-The install then leaves Zitadel out. The provider needs a public client for the CLI with a loopback redirect, and a `groups` claim with `admin`, `ops` or `member` in the access token. The hub checks the tokens against the issuer, with `--oidc-audience` as the audience, which is the client ID by default.
+The install then leaves Zitadel out, and people are managed at the provider: the Access place lists those who have signed in, by their subject, and says so; `rookery user` answers that it is not available. An admin can still stop someone in Rookery from the Access place. The provider needs a public client for the CLI with a loopback redirect, and a `groups` claim with `admin`, `ops` or `member` in the access token. The hub checks the tokens against the issuer, with `--oidc-audience` as the audience, which is the client ID by default.
 
 ## Automation
 

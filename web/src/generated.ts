@@ -4815,10 +4815,12 @@ export namespace users {
     disabled: boolean
     /** The groups they are in. */
     groups: GroupId[]
-    /** When they first signed in. */
+    /** When they first signed in, or were invited. */
     createdAt: Date
     /** When they last made a call. */
     lastSeenAt?: Date
+    /** How they sign in at the identity provider, such as ada@example.com. */
+    login?: string
   }
 
   /** The caller. */
@@ -4897,6 +4899,97 @@ export namespace users {
     user: UserId
   }
 
+  /** Where an account at the identity provider is. Readers treat values they don't know as inactive. */
+  export type AccountState = "active" | "inactive" | "initial" | "locked"
+
+  /** A person or service account at the identity provider. */
+  export interface Account {
+    /** Their id there, the subject of their tokens. */
+    subject: string
+    /** Their principal, user:<subject>. */
+    principal: Principal
+    /** Their display name. */
+    name: string
+    /** How they sign in, such as ada@example.com. */
+    login: string
+    /** Their email address. */
+    email?: string
+    /** Where the account is. */
+    state: AccountState
+    /** A service account, not a person. */
+    machine: boolean
+    /** Rookery's record of them, once they signed in or were invited. */
+    user?: User
+  }
+
+  /** Whether people can be managed here. */
+  export interface Directory {
+    /** Whether Rookery manages the identity provider's accounts. */
+    available: boolean
+    /** The provider, such as Zitadel. */
+    provider?: string
+    /** Why not, when it does not. */
+    reason?: string
+  }
+
+  /** Which accounts. */
+  export interface AccountQuery {
+    /** At most this many items. The callee may give fewer, and caps it. */
+    limit?: number
+    /** Go on after this position, from next of the previous page. */
+    after?: Cursor
+  }
+
+  /** A page of accounts. */
+  export interface AccountPage {
+    /** The accounts. */
+    accounts: Account[]
+    /** Where the next page starts. Absent on the last page. */
+    next?: Cursor
+  }
+
+  /** A person to add. */
+  export interface Invite {
+    /** Their email address, which is also how they sign in. */
+    email: string
+    /** Their name. */
+    name: string
+    /** Rookery groups to put them in. */
+    groups: GroupId[]
+    /** Have the provider email the invitation; it needs mail set up there. Otherwise the answer holds a link to pass on. */
+    mail: boolean
+  }
+
+  /** A person added. */
+  export interface Invited {
+    /** Their account. */
+    account: Account
+    /** A one-time link that sets the account up, to pass on; absent when it was mailed. */
+    link?: string
+  }
+
+  /** Deactivating an account, or reactivating it. */
+  export interface SetActive {
+    /** The account. */
+    subject: string
+    /** Whether it may sign in. */
+    active: boolean
+  }
+
+  /** A password reset to start. */
+  export interface PasswordReset {
+    /** The account. */
+    subject: string
+    /** Have the provider email the link. Otherwise the answer holds it. */
+    mail: boolean
+  }
+
+  /** A password reset started. */
+  export interface ResetStarted {
+    /** A one-time link that sets a new password, to pass on; absent when it was mailed. */
+    link?: string
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** The caller, with whether they are an administrator. */
@@ -4921,6 +5014,18 @@ export namespace users {
     "Groups.removeMember": { input: Membership; output: null; kind: "unary" }
     /** The people in a group. */
     "Groups.members": { input: GroupId; output: User[]; kind: "unary" }
+    /** Whether Rookery manages the provider's accounts, and which provider. */
+    "Directory.directory": { input: null; output: Directory; kind: "unary" }
+    /** The provider's accounts, those who never signed in too, with Rookery's record of each. */
+    "Directory.accounts": { input: AccountQuery; output: AccountPage; kind: "unary" }
+    /** Adds a person at the provider, and to Rookery with their groups. */
+    "Directory.invite": { input: Invite; output: Invited; kind: "unary" }
+    /** Deactivates an account, which also stops them in Rookery, or reactivates it. */
+    "Directory.setActive": { input: SetActive; output: Account; kind: "unary" }
+    /** Removes an account at the provider; Rookery's record stays, disabled. */
+    "Directory.remove": { input: string; output: null; kind: "unary" }
+    /** Starts a password reset. */
+    "Directory.resetPassword": { input: PasswordReset; output: ResetStarted; kind: "unary" }
   }
 }
 
@@ -5473,8 +5578,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.users": {
     name: "rookery.users",
-    version: "1.0.0",
-    hash: "01ab3025165203ab50ebbb03369de5cc0fb809e70c4b70e33232a91a229d58ef82",
+    version: "1.1.0",
+    hash: "0193935fafa3dfa0748e5dc1ff9614a91a5a6671678a0fd4af9620f0a1789174bf",
     methods: {
       "Users.me": { kind: "unary", level: "use", idempotent: true },
       "Users.list": { kind: "unary", level: "use", idempotent: true },
@@ -5487,6 +5592,12 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Groups.addMember": { kind: "unary", level: "manage", idempotent: true },
       "Groups.removeMember": { kind: "unary", level: "manage", idempotent: true },
       "Groups.members": { kind: "unary", level: "use", idempotent: true },
+      "Directory.directory": { kind: "unary", level: "manage", idempotent: true },
+      "Directory.accounts": { kind: "unary", level: "manage", idempotent: true },
+      "Directory.invite": { kind: "unary", level: "manage", idempotent: false },
+      "Directory.setActive": { kind: "unary", level: "manage", idempotent: true },
+      "Directory.remove": { kind: "unary", level: "manage", idempotent: true },
+      "Directory.resetPassword": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.console": {

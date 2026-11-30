@@ -87,6 +87,10 @@ type Server struct {
 	Hub Hub `json:"hub"`
 	// Mesh runs the mesh's certificate authority.
 	Mesh *ServerMesh `json:"mesh,omitempty"`
+	// Zitadel lets rookery serve manage the people of the Zitadel the
+	// install set up, at hub.oidc's issuer; nil with another OIDC
+	// provider, where people are managed at the provider.
+	Zitadel *Zitadel `json:"zitadel,omitempty"`
 	// Hooks is the address of the /hooks listener for plugins' webhooks,
 	// such as ":8444". Empty leaves it off: it is the one public port
 	// beside Nebula's, so it is on only when asked for.
@@ -183,6 +187,18 @@ type OIDC struct {
 	// CAFile is the CA that signs the provider's certificate, when it is
 	// not in the system's trust store.
 	CAFile string `json:"caFile,omitempty"`
+}
+
+// Zitadel is how rookery serve reaches Zitadel's user management.
+type Zitadel struct {
+	// OrgID is the organisation Rookery's people are in.
+	OrgID string `json:"orgId"`
+	// ProjectID is Rookery's project, whose role member invited people
+	// get.
+	ProjectID string `json:"projectId"`
+	// KeyFile is the machine key of the account that manages them, which
+	// holds only ORG_USER_MANAGER; readable by the rookery account.
+	KeyFile string `json:"keyFile"`
 }
 
 // ReadServer reads and checks server.json.

@@ -73,6 +73,10 @@ export type RevokeTarget = mesh.RevokeTarget
 export type User = users.User
 export type Me = users.Me
 export type Group = users.Group
+export type Account = users.Account
+export type AccountState = users.AccountState
+export type Directory = users.Directory
+export type Invited = users.Invited
 export type GrantList = access.GrantList
 
 export type JobState = jobs.JobState
@@ -268,6 +272,24 @@ export class Api {
     members: (id: string) => this.call("rookery.users", "Groups.members", id),
     addMember: (group: string, user: string) => this.call("rookery.users", "Groups.addMember", { group, user }),
     removeMember: (group: string, user: string) => this.call("rookery.users", "Groups.removeMember", { group, user }),
+    /** Whether the identity provider's accounts are managed here. */
+    directory: () => this.call("rookery.users", "Directory.directory", null),
+    /** Every account at the identity provider, page by page. */
+    accounts: async () => {
+      const out: users.Account[] = []
+      let after: Uint8Array | undefined
+      for (;;) {
+        const page = await this.call("rookery.users", "Directory.accounts", { limit: 500, after })
+        out.push(...page.accounts)
+        if (!page.next) return out
+        after = page.next
+      }
+    },
+    invite: (email: string, name: string, groups: string[], mail: boolean) =>
+      this.call("rookery.users", "Directory.invite", { email, name, groups, mail }),
+    setActive: (subject: string, active: boolean) => this.call("rookery.users", "Directory.setActive", { subject, active }),
+    remove: (subject: string) => this.call("rookery.users", "Directory.remove", subject),
+    resetPassword: (subject: string, mail: boolean) => this.call("rookery.users", "Directory.resetPassword", { subject, mail }),
   }
 
   readonly access = {

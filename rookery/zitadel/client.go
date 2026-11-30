@@ -8,8 +8,10 @@
 // ID is the hub's audience; the PKCE native app rookery-cli (loopback
 // redirect, device code, JWT access tokens); the API app rookery-hub with
 // a client secret for introspection; the action rookeryGroups, which puts
-// the person's roles in this project only into a flat groups claim; and
-// no self-registration.
+// the person's roles in this project only into a flat groups claim; no
+// self-registration; and the machine user rookery-users, which holds only
+// ORG_USER_MANAGER in the organisation, with a key rookery serve manages
+// people with (Users).
 //
 // Generated passwords and secrets go to files in a directory the caller
 // names, mode 0600, never to the output.

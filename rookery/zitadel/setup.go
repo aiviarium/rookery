@@ -3,6 +3,7 @@ package zitadel
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -24,7 +25,14 @@ const (
 	HubApp      = "rookery-hub"
 	ActionName  = "rookeryGroups"
 	AdminUser   = "admin"
+	// UsersAccount is the machine user rookery serve manages people as.
+	UsersAccount = "rookery-users"
+	// UsersRole is all it holds: user management in the organisation.
+	UsersRole = "ORG_USER_MANAGER"
 )
+
+// MemberRole is the role invited people get.
+const MemberRole = "member"
 
 // Roles are the project's roles; the hub sees them as group:<role>.
 var Roles = [][2]string{{"admin", "Rookery administrator"}, {"ops", "Operations"}, {"member", "Member"}}
@@ -33,6 +41,9 @@ var Roles = [][2]string{{"admin", "Rookery administrator"}, {"ops", "Operations"
 const (
 	HubSecretFile     = "zitadel-hub-secret"
 	AdminPasswordFile = "zitadel-admin-password"
+	// UsersKeyFile is UsersAccount's machine key, which rookery serve
+	// reads.
+	UsersKeyFile = "zitadel-users-key.json"
 )
 
 // Options configure Setup.
@@ -128,6 +139,7 @@ func Setup(ctx context.Context, o Options) (*Result, error) {
 		{"no self-registration", s.loginPolicy},
 		{"the login pages' address", s.loginV2},
 		{"the admin's role", s.adminRole},
+		{"the account that manages people", s.usersAccount},
 	}
 	for _, st := range steps {
 		if err := st.fn(ctx); err != nil {
@@ -531,5 +543,69 @@ func (s *setup) adminRole(ctx context.Context) error {
 		return err
 	}
 	s.changed("gave %s the role admin", AdminUser)
+	return nil
+}
+
+// usersAccount makes the machine user rookery serve manages people as: a
+// member of the organisation with UsersRole only, and a key in
+// UsersKeyFile. A new key replaces the old ones when the file is gone.
+func (s *setup) usersAccount(ctx context.Context) error {
+	u, err := s.findUser(ctx, UsersAccount)
+	if err != nil {
+		return err
+	}
+	id := str(u, "id")
+	if u == nil {
+		var out obj
+		if err := s.z.call(ctx, "POST", "/management/v1/users/machine", obj{"userName": UsersAccount, "name": "Rookery user management",
+			"description": "rookery serve manages the organisation's people as this account", "accessTokenType": "ACCESS_TOKEN_TYPE_JWT"}, &out); err != nil {
+			return err
+		}
+		id = str(out, "userId")
+		s.changed("created the machine user %s", UsersAccount)
+	}
+	var members obj
+	if err := s.z.call(ctx, "POST", "/management/v1/orgs/me/members/_search", obj{"queries": []obj{{"userIdQuery": obj{"userId": id}}}}, &members); err != nil {
+		return err
+	}
+	switch m := first(members, "result"); {
+	case m == nil:
+		if err := s.z.call(ctx, "POST", "/management/v1/orgs/me/members", obj{"userId": id, "roles": []string{UsersRole}}, nil); err != nil {
+			return err
+		}
+		s.changed("made %s a member of %s with %s", UsersAccount, OrgName, UsersRole)
+	case !jsonEqual(get(m, "roles"), []string{UsersRole}):
+		if err := s.z.call(ctx, "PUT", "/management/v1/orgs/me/members/"+id, obj{"roles": []string{UsersRole}}, nil); err != nil {
+			return err
+		}
+		s.changed("gave %s the role %s only", UsersAccount, UsersRole)
+	}
+	if _, err := os.Stat(s.path(UsersKeyFile)); err == nil {
+		return nil
+	}
+	var key obj
+	if err := s.z.call(ctx, "POST", "/management/v1/users/"+id+"/keys", obj{"type": "KEY_TYPE_JSON"}, &key); err != nil {
+		return err
+	}
+	details, err := base64.StdEncoding.DecodeString(str(key, "keyDetails"))
+	if err != nil {
+		return fmt.Errorf("the key of %s: %w", UsersAccount, err)
+	}
+	if err := writeSecret(s.path(UsersKeyFile), details); err != nil {
+		return err
+	}
+	var keys obj
+	if err := s.z.call(ctx, "POST", "/management/v1/users/"+id+"/keys/_search", obj{}, &keys); err != nil {
+		return err
+	}
+	ks, _ := get(keys, "result").([]any)
+	for _, k := range ks {
+		if kid := str(k, "id"); kid != "" && kid != str(key, "keyId") {
+			if err := s.z.call(ctx, "DELETE", "/management/v1/users/"+id+"/keys/"+kid, nil, nil); err != nil {
+				return err
+			}
+		}
+	}
+	s.changed("made a key for %s", UsersAccount)
 	return nil
 }

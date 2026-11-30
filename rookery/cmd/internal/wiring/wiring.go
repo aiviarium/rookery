@@ -21,11 +21,13 @@ import (
 )
 
 // ServeOptions returns o with node rookery's facets: serve.Modules() and
-// the platform's facets, with those of the parts when parts is not nil.
+// the platform's facets, with those of the parts when parts is not nil,
+// and o.Identity behind rookery.users.
 func ServeOptions(o serve.Options, parts *runtime.Parts) serve.Options {
 	o.Modules = serve.Modules()
+	idp := o.Identity
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return PlatformFacets(d.Platform, parts, d.Log, d.Caller)
+		return platformFacets(d.Platform, parts, d.Log, d.Caller, idp)
 	}
 	return o
 }
@@ -35,7 +37,14 @@ func ServeOptions(o serve.Options, parts *runtime.Parts) serve.Options {
 // host's pipe for plugins' host halves.
 func PlatformFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
 	caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
-	d := facets.Deps{Platform: p, Log: log, Caller: caller}
+	return platformFacets(p, parts, log, caller, nil)
+}
+
+// platformFacets is PlatformFacets with the identity provider, which only
+// node rookery's facets use: plugins never manage people.
+func platformFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
+	caller func(context.Context, *session.ServerCall) api.Actor, idp api.IdentityProvider) ([]*node.Facet, error) {
+	d := facets.Deps{Platform: p, Log: log, Caller: caller, Identity: idp}
 	if parts != nil {
 		d = parts.Deps(d)
 	}

@@ -51,6 +51,7 @@ const (
 	setupKeyFile        = "zitadel-setup-key.json"
 	adminPasswordFile   = zitadel.AdminPasswordFile
 	hubSecretFile       = zitadel.HubSecretFile
+	usersKeyFile        = zitadel.UsersKeyFile
 	caKeyFile           = "ca.key"
 	identityCertFile    = "identity.pem"
 	identityKeyFile     = "identity.key"
@@ -1035,15 +1036,18 @@ func (i *Installer) zitadelSetup(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The hub reads its client secret as the rookery account.
+	// The hub reads its client secret, and rookery serve the key it
+	// manages people with, as the rookery account.
 	uid, gid, err := i.ids()
 	if err != nil {
 		return "", err
 	}
-	if err := os.Chown(secretPath(hubSecretFile), uid, gid); err != nil {
-		return "", err
+	for _, f := range []string{hubSecretFile, usersKeyFile} {
+		if err := os.Chown(secretPath(f), uid, gid); err != nil {
+			return "", err
+		}
 	}
-	i.zitadel = &zitadelResult{ProjectID: r.ProjectID, CLIClientID: r.CLIClientID, HubClientID: r.HubClientID, AdminLoginName: r.AdminLoginName}
+	i.zitadel = &zitadelResult{OrgID: r.OrgID, ProjectID: r.ProjectID, CLIClientID: r.CLIClientID, HubClientID: r.HubClientID, AdminLoginName: r.AdminLoginName}
 	if r.Changes == 0 {
 		return "nothing changed", nil
 	}
@@ -1102,6 +1106,9 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	}
 	c := config.Server{DataDir: config.DataDir, DatabaseURLFile: secretPath(databaseURLFile), SecretKeyFile: secretPath(sealKeyFile),
 		Hub: h, Mesh: i.serverMesh()}
+	if i.a.Zitadel() {
+		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: secretPath(usersKeyFile)}
+	}
 	changed, err := writeConfig(config.ServerFile, c, 0o644)
 	if err != nil {
 		return "", err
