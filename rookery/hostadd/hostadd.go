@@ -63,7 +63,14 @@ type Options struct {
 	// Dir keeps Rookery's SSH key and the hosts' keys (default
 	// ~/.config/rookery/ssh).
 	Dir string
-	Out io.Writer
+	// HostKey, if set, is the SHA256 fingerprint of the host key someone
+	// confirmed (from Probe). A host not recorded yet must answer with
+	// it; without it the first key is trusted and recorded.
+	HostKey string
+	// NoAgent leaves ssh-agent out, for rookery serve, whose keys are
+	// its own.
+	NoAgent bool
+	Out     io.Writer
 }
 
 // Paths in Dir.
@@ -88,6 +95,17 @@ func (o *Options) target() (user, addr string) {
 		}
 	}
 	return user, net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func (o *Options) dir() (string, error) {
+	if o.Dir != "" {
+		return o.Dir, nil
+	}
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cfg, "rookery", "ssh"), nil
 }
 
 // Key returns Rookery's SSH key in dir, making it the first time.
@@ -123,9 +141,86 @@ func Key(dir string) (ssh.Signer, error) {
 	return s, nil
 }
 
+// PublicKey is Rookery's public SSH key in dir, as an authorized_keys
+// line, with its fingerprint; it is made the first time.
+func PublicKey(dir string) (line, fingerprint string, err error) {
+	s, err := Key(dir)
+	if err != nil {
+		return "", "", err
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey()))), ssh.FingerprintSHA256(s.PublicKey()), nil
+}
+
+// HostKey is a host's SSH host key as Probe read it.
+type HostKey struct {
+	// Address is host:port.
+	Address     string
+	Algorithm   string
+	Fingerprint string
+	// Known says this key is the one recorded for the address.
+	Known bool
+	// Changed says another key is recorded for the address.
+	Changed bool
+}
+
+// errProbed ends a probe's handshake once the host key is read.
+var errProbed = errors.New("host key read")
+
+// Probe reads the host key of o.Target's SSH server without logging in,
+// and says whether it is the one recorded in o.Dir.
+func Probe(ctx context.Context, o Options) (HostKey, error) {
+	_, addr := o.target()
+	hk := HostKey{Address: addr}
+	dir, err := o.dir()
+	if err != nil {
+		return hk, err
+	}
+	path := filepath.Join(dir, KnownHostsName)
+	var check ssh.HostKeyCallback
+	if _, err := os.Stat(path); err == nil {
+		if check, err = knownhosts.New(path); err != nil {
+			return hk, err
+		}
+	}
+	cfg := &ssh.ClientConfig{User: "rookery", Timeout: DialTimeout,
+		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			hk.Algorithm, hk.Fingerprint = key.Type(), ssh.FingerprintSHA256(key)
+			if check != nil {
+				err := check(hostname, remote, key)
+				var ke *knownhosts.KeyError
+				switch {
+				case err == nil:
+					hk.Known = true
+				case errors.As(err, &ke) && len(ke.Want) > 0:
+					hk.Changed = true
+				}
+			}
+			return errProbed
+		}}
+	d := net.Dialer{Timeout: DialTimeout}
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return hk, fmt.Errorf("ssh %s: %w", addr, err)
+	}
+	defer conn.Close()
+	if dl, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(DialTimeout))
+	}
+	_, _, _, err = ssh.NewClientConn(conn, addr, cfg)
+	if hk.Fingerprint == "" {
+		if err == nil {
+			err = errors.New("no host key")
+		}
+		return hk, fmt.Errorf("ssh %s: %w", addr, err)
+	}
+	return hk, nil
+}
+
 // hostKeys checks a host's key against those recorded, and records it
-// the first time.
-func hostKeys(path string, out io.Writer) (ssh.HostKeyCallback, error) {
+// the first time: any key, or only want when it is set.
+func hostKeys(path, want string, out io.Writer) (ssh.HostKeyCallback, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -142,6 +237,9 @@ func hostKeys(path string, out io.Writer) (ssh.HostKeyCallback, error) {
 		err := check(hostname, remote, key)
 		var ke *knownhosts.KeyError
 		if errors.As(err, &ke) && len(ke.Want) == 0 {
+			if fp := ssh.FingerprintSHA256(key); want != "" && fp != want {
+				return fmt.Errorf("%s answered with the host key %s, not the %s confirmed: refusing to log in", hostname, fp, want)
+			}
 			line := knownhosts.Line([]string{knownhosts.Normalize(hostname)}, key)
 			f, ferr := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
 			if ferr != nil {
@@ -177,19 +275,15 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 	if o.Out == nil {
 		o.Out = io.Discard
 	}
-	dir := o.Dir
-	if dir == "" {
-		cfg, err := os.UserConfigDir()
-		if err != nil {
-			return nil, err
-		}
-		dir = filepath.Join(cfg, "rookery", "ssh")
+	dir, err := o.dir()
+	if err != nil {
+		return nil, err
 	}
 	own, err := Key(dir)
 	if err != nil {
 		return nil, fmt.Errorf("the SSH key of Rookery: %w", err)
 	}
-	cb, err := hostKeys(filepath.Join(dir, KnownHostsName), o.Out)
+	cb, err := hostKeys(filepath.Join(dir, KnownHostsName), o.HostKey, o.Out)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +300,7 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 		}
 		signers = append(signers, s)
 	}
-	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" && !o.NoAgent {
 		if c, err := net.Dial("unix", sock); err == nil {
 			defer c.Close()
 			if more, err := agent.NewClient(c).Signers(); err == nil {
@@ -224,7 +318,18 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 	})}
 	if len(o.Password) > 0 {
 		pw := string(o.Password)
-		methods = append(methods, ssh.Password(pw))
+		methods = append(methods, ssh.Password(pw), ssh.KeyboardInteractive(func(_, _ string, qs []string, _ []bool) ([]string, error) {
+			// A server that asks for the password this way: the password
+			// answers its one question, and nothing else is guessed.
+			if len(qs) > 1 {
+				return nil, errors.New("the host asks more than a password")
+			}
+			out := make([]string, len(qs))
+			for i := range qs {
+				out[i] = pw
+			}
+			return out, nil
+		}))
 	}
 	cfg := &ssh.ClientConfig{User: user, Auth: methods, HostKeyCallback: cb, Timeout: DialTimeout}
 	d := net.Dialer{Timeout: DialTimeout}

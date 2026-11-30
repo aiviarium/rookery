@@ -1,12 +1,13 @@
 // The mesh: its certificate authority, the machines that hold certificates, invites for people's machines, and
 // revocation.
 
-import { Badge, Button, Callout, Dialog, Empty, Form, Props, Stat, Table } from "@aiviarium/sparrow-client/ui"
-import { createSignal, Show } from "solid-js"
-import type { CertificateInfo, Invite, InviteInfo } from "../api"
-import { ago, meshJoinCommand, principalLabel, shortHex, when } from "../format"
+import { Badge, Button, Empty, Stat, Table } from "@aiviarium/sparrow-client/ui"
+import { createSignal } from "solid-js"
+import type { CertificateInfo, InviteInfo } from "../api"
+import { ago, principalLabel, shortHex, when } from "../format"
 import { load } from "../load"
-import { CopyBlock, type Ctx, Loading, Missing, Page, Section, useAction } from "./common"
+import { type Ctx, Loading, Missing, Page, Section, useAction } from "./common"
+import { MeshInviteFlow } from "./invites"
 
 export function meshPlace(ctx: Ctx) {
   return function Mesh() {
@@ -16,7 +17,6 @@ export function meshPlace(ctx: Ctx) {
     const invites = load(() => ctx.api.mesh.invites())
     const act = useAction(ctx)
     const [inviting, setInviting] = createSignal(false)
-    const [made, setMade] = createSignal<Invite>()
     const who = (c: CertificateInfo) => (c.principal ? principalLabel(c.principal) : c.host ? `host ${c.host}` : "")
     const revokeCert = async (c: CertificateInfo) => {
       const reason = await ctx.ui.prompt<string>({
@@ -130,51 +130,7 @@ export function meshPlace(ctx: Ctx) {
             )}
           </Loading>
         </Section>
-        <Dialog
-          open={inviting()}
-          onClose={() => {
-            setInviting(false)
-            setMade(undefined)
-          }}
-          title="Invite a person's machine"
-          description="It joins the mesh and its owner signs in."
-        >
-          <Show
-            when={made()}
-            fallback={
-              <Form
-                fields={[
-                  { key: "name", kind: "text", title: "Who it is for", placeholder: "Ada's laptop" },
-                  { key: "hours", kind: "number", title: "Works for (hours)", min: 1, max: 24, step: 1 },
-                  { key: "uses", kind: "number", title: "Machines", min: 1, max: 20, step: 1 },
-                ]}
-                value={{ hours: 24, uses: 1 }}
-                submit="Make the invite"
-                onSubmit={async (v) => {
-                  const hours = Number(v.hours ?? 24)
-                  setMade(
-                    await ctx.api.mesh.invite({
-                      name: v.name ? String(v.name) : undefined,
-                      expiresInMs: hours * 3600_000,
-                      uses: Number(v.uses ?? 1),
-                    }),
-                  )
-                  await invites.reload()
-                }}
-              />
-            }
-          >
-            {(inv) => (
-              <>
-                <Callout tone="ok" title="The invite is made">
-                  It is shown only now. It works until {when(inv().expiresAt)}.
-                </Callout>
-                <CopyBlock ctx={ctx} text={meshJoinCommand(inv())} label="join command" />
-                <Props items={[{ label: "Uses", value: String(inv().uses) }]} />
-              </>
-            )}
-          </Show>
-        </Dialog>
+        <MeshInviteFlow ctx={ctx} open={inviting()} onClose={() => setInviting(false)} onMade={() => void invites.reload()} />
       </Page>
     )
   }

@@ -56,12 +56,16 @@ func hostsDef(b *Builder) {
 	removeHost := b.Struct(134, "RemoveHost", "A host to remove.",
 		F("id", HostId, "The host."),
 		F("destroyMachine", Bool, "Also destroy its machine, when a provisioner made it."))
+	featureUse := b.Struct(149, "FeatureUse", "A plugin feature for a new host's profile, as rookery.profiles has it.",
+		F("feature", String, "The feature, as plugin/feature."),
+		F("config", ValueMap, "Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default."))
 	hostInvite := b.Struct(135, "HostInviteRequest", "A host to add, which joins with an invite.",
 		F("name", String, "Its name."),
 		F("type", hostType, "What Rookery does with it."),
 		F("features", List(String), "Plugin features for its profile, as plugin/feature."),
 		F("labels", Labels, "Its labels."),
-		O("expiresInMs", Uint, "How long the invite works. An hour by default, a day at most."))
+		O("expiresInMs", Uint, "How long the invite works. An hour by default, a day at most."),
+		O("featureUses", List(featureUse), "Plugin features with their config, after features, in this order."))
 	hostInvited := b.Struct(136, "HostInvited", "A host added, waiting to join.",
 		F("host", hostInfo, "The host, pending."),
 		F("invite", invite, "The invite for rookery host join."))
@@ -71,6 +75,33 @@ func hostsDef(b *Builder) {
 		V("changed", hostInfo, "A host is new or changed; this is how it is now."),
 		V("removed", HostId, "A host was removed, or the caller may no longer view it."),
 		V("synced", Unit, "Every host as it was when the call started has been sent."))
+	sshKey := b.Struct(144, "ServerSshKey", "The SSH key the server logs in to hosts with, made the first time it is asked for.",
+		F("publicKey", String, "Its public half, an authorized_keys line to put on a host."),
+		F("fingerprint", String, "Its SHA256 fingerprint."))
+	sshTarget := b.Struct(145, "SshTarget", "A host's SSH server, as the server reaches it.",
+		F("address", String, "Its name or address, with :port or not."),
+		O("port", Uint, "Its port; 22, or the one in address, by default."))
+	sshHostKey := b.Struct(146, "SshHostKey", "A host's SSH host key, as the server sees it, for someone to confirm.",
+		F("address", String, "Where it was read: host:port."),
+		F("algorithm", String, "Its type, such as ssh-ed25519."),
+		F("fingerprint", String, "Its SHA256 fingerprint, as ssh-keygen -l shows it."),
+		F("known", Bool, "Whether the server recorded this key for the address already."),
+		F("changed", Bool, "Whether the server recorded another key for the address: logging in is refused until that record goes."),
+		F("knownHostsFile", String, "Where the server records host keys."))
+	hostAdd := b.Struct(147, "HostAddRequest", "A host to enrol over SSH from the server: the server logs in, copies rookery over and runs rookery host join with a one-time invite.",
+		F("name", String, "Its name."),
+		F("type", hostType, "What Rookery does with it."),
+		F("features", List(String), "Plugin features for its profile, as plugin/feature."),
+		F("labels", Labels, "Its labels."),
+		O("featureUses", List(featureUse), "Plugin features with their config, after features, in this order."),
+		F("target", sshTarget, "Its SSH server."),
+		O("user", String, "Who to log in as; root by default. Another account needs sudo without a password, and becomes the agent account."),
+		O("password", Bytes, "A password to log in with once, when the server's key is not on the host yet. It is used for this enrolment only, then forgotten: never stored, logged or passed on a command line. The server's key is installed with it."),
+		F("hostKey", String, "The SHA256 fingerprint of the host key the caller confirmed, from probe. A host whose key the server has not recorded must answer with it."),
+		O("agent", String, "The account sessions and files act as; by default the SSH user, or agent for root."))
+	hostAdded := b.Struct(148, "HostAdded", "A host being enrolled over SSH.",
+		F("host", hostInfo, "The host, pending until it joins."),
+		F("job", JobRef, "The job that enrols it, applies it when its profile applies, and waits until it is online."))
 	b.Service(0, "Hosts", "The hosts and their records.").
 		Method(0, "list", hostQuery, hostPage, "The hosts the caller may view, by name.", idem).
 		Method(1, "get", HostId, hostInfo, "One host.", idem, errs(notFound)).
@@ -78,7 +109,10 @@ func hostsDef(b *Builder) {
 		Method(3, "update", hostUpdate, hostInfo, "Renames a host or changes its labels. Needs manage on it.", errs(notFound, denied, exists, invalid)).
 		Method(4, "remove", removeHost, JobRef, "Removes a host with its grants, its certificate and its hub link, as a job. Needs manage on it.", errs(notFound, denied)).
 		Method(5, "invite", hostInvite, hostInvited, "Adds a host, pending, with a one-time invite it joins with.", manage, errs(invalid, exists)).
-		Method(6, "watch", watchReq, Stream(hostEvent), "The hosts as they are, then every change, until the caller ends the call.")
+		Method(6, "watch", watchReq, Stream(hostEvent), "The hosts as they are, then every change, until the caller ends the call.").
+		Method(7, "sshKey", Unit, sshKey, "The server's SSH key, for a host's authorized_keys before add.", manage, errs(precondition)).
+		Method(8, "probe", sshTarget, sshHostKey, "Reads a host's SSH host key without logging in, for the caller to confirm before add.", manage, errs(invalid, precondition)).
+		Method(9, "add", hostAdd, hostAdded, "Adds a host, pending, and enrols it over SSH from the server, as a job. A host that does not join is removed again.", manage, errs(invalid, exists, precondition))
 
 	applyReq := b.Struct(141, "ApplyRequest", "An apply of a host's profile.",
 		F("host", HostId, "The host."),

@@ -1,12 +1,14 @@
-// Hosts: the list, enrolling one with an invite, and a host's record (rename, labels, apply, remove).
+// Hosts: the list, adding one (the flow in addhost.tsx), and a host's record (rename, labels, apply, remove).
 
-import { Badge, Button, Callout, Dialog, Empty, Form, Props, State, Table } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Callout, Empty, Props, State, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, Show } from "solid-js"
-import type { HostEvent, HostInfo, HostInvited, HostType, Release } from "../api"
-import { ago, atLeast, byProblems, hostTone, joinCommands, labelsText, parseLabels, validHostName, when } from "../format"
+import type { HostEvent, HostInfo, Release } from "../api"
+import { ago, atLeast, byProblems, hostTone, labelsText, parseLabels, when } from "../format"
 import type { Loaded } from "../load"
 import { type Call, describe } from "../rpc"
-import { CopyBlock, type Ctx, jobStarted, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { AddHostFlow } from "./addhost"
+import { type Ctx, jobStarted, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { RolloutFlow } from "./rollout"
 
 /** How long the watch waits before it starts again after it ended or failed. */
 export const HOSTS_RETRY_MS = 3_000
@@ -75,96 +77,13 @@ export function hostsStore(ctx: Ctx): Loaded<HostInfo[]> & { byId: (id: string) 
   }
 }
 
-export function InviteResult(p: { ctx: Ctx; invited: HostInvited }) {
-  const cmds = () => joinCommands(p.invited.invite)
-  return (
-    <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
-      <Callout tone="ok" title={`${p.invited.host.name} is waiting to join`}>
-        The invite works once, until {when(p.invited.invite.expiresAt)}. It is shown only now.
-      </Callout>
-      <div class="sp-small">On the machine, with the rookery binary installed:</div>
-      <CopyBlock ctx={p.ctx} text={cmds().shell} label="join command" />
-      <div class="sp-small">Or on a machine with nothing installed yet:</div>
-      <CopyBlock ctx={p.ctx} text={cmds().curl} label="install command" />
-    </div>
-  )
-}
-
-/** The dialog that adds a host and shows its invite. */
-export function AddHost(p: { ctx: Ctx; open: boolean; onClose: () => void; onAdded: () => void }) {
-  const [invited, setInvited] = createSignal<HostInvited | undefined>()
-  const close = () => {
-    setInvited(undefined)
-    p.onClose()
-  }
-  const fields = [
-    { key: "name", kind: "text", title: "Name", required: true, help: "Letters, digits and -, unique among your hosts" },
-    {
-      key: "type",
-      kind: "enum",
-      title: "Type",
-      required: true,
-      options: [
-        { value: "managed", label: "Managed: sessions, files, units and logs" },
-        { value: "nest", label: "Nest: also applies a profile and hosts machines" },
-        { value: "workstation", label: "Workstation: the whole profile" },
-      ],
-    },
-    { key: "labels", kind: "text", title: "Labels", help: "key=value, separated by commas", mono: true },
-  ]
-  return (
-    <Dialog open={p.open} onClose={close} title="Add a host" description="Rookery makes a one-time invite the host joins with.">
-      <Show
-        when={invited()}
-        fallback={
-          <Form
-            fields={fields}
-            value={{ type: "managed" }}
-            submit="Make the invite"
-            onSubmit={async (v) => {
-              const name = String(v.name ?? "").trim()
-              if (!validHostName(name)) throw new Error("A host's name is 1 to 63 letters, digits and -, not starting with -.")
-              const labels = parseLabels(String(v.labels ?? ""))
-              setInvited(await p.ctx.api.hosts.invite({ name, type: (v.type as HostType) ?? "managed", labels }))
-              p.onAdded()
-            }}
-          />
-        }
-      >
-        {(inv) => (
-          <>
-            <InviteResult ctx={p.ctx} invited={inv()} />
-            <div class="sp-form__actions">
-              <Button variant="primary" onClick={close}>
-                Done
-              </Button>
-            </div>
-          </>
-        )}
-      </Show>
-    </Dialog>
-  )
-}
-
-/** rookeryd's version on a host, and whether it is another build than the server's. */
-export const rookerydText = (h: HostInfo) => (h.version ? `${h.version}${h.behind ? " (out of date)" : ""}` : "unknown")
-
-/** Whether the caller can update a host's rookeryd now. */
-export const updatable = (h: HostInfo) => h.state === "online" && atLeast(h.level, "manage")
-
-/** Starts updating hosts' rookeryd; no ids: every online host the caller manages that is out of date. */
-export function updateRookeryd(ctx: Ctx, act: ReturnType<typeof useAction>, hosts: HostInfo[], what: string) {
-  return act.run("Updating rookeryd", async () =>
-    jobStarted(ctx, what, await ctx.api.hosts.updateRookeryd(hosts.map((h) => h.id))),
-  )
-}
-
 export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
   const k = kinds(ctx.ns)
   return function Hosts() {
     if (!ctx.api.has("rookery.hosts")) return <Missing facet="rookery.hosts" what="Hosts" />
     void store.reload()
     const [adding, setAdding] = createSignal(false)
+    const [rollingOut, setRollingOut] = createSignal(false)
     const [release, setRelease] = createSignal<Release | undefined>()
     const act = useAction(ctx)
     const auto = useAction(ctx)
@@ -207,6 +126,9 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
                   Update all
                 </Button>
               </Show>
+              <Button icon="refresh" onClick={() => setRollingOut(true)}>
+                Roll out
+              </Button>
               <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
                 Add host
               </Button>
@@ -262,7 +184,8 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
             )}
           </Loading>
         </Section>
-        <AddHost ctx={ctx} open={adding()} onClose={() => setAdding(false)} onAdded={() => void store.reload()} />
+        <AddHostFlow ctx={ctx} open={adding()} onClose={() => setAdding(false)} onAdded={() => void store.reload()} />
+        <RolloutFlow ctx={ctx} open={rollingOut()} hosts={store.value() ?? []} onClose={() => setRollingOut(false)} />
       </Page>
     )
   }
