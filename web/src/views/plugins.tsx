@@ -3,15 +3,30 @@
 // say so when a server does not offer it yet.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Callout, Dialog, Empty, Form, Props, Table } from "@aiviarium/sparrow-client/ui"
-import { createSignal, For, Show } from "solid-js"
+import {
+  Badge,
+  Button,
+  Callout,
+  Control,
+  createSteps,
+  Dialog,
+  Empty,
+  Field,
+  Flow,
+  Form,
+  Props,
+  Table,
+} from "@aiviarium/sparrow-client/ui"
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { JobRef, PluginDefinition, PluginInfo, PluginReview, PluginSource, Setting, Webhook } from "../api"
-import { ago, when } from "../format"
+import { ago, jobDone, when } from "../format"
 import { load } from "../load"
+import { describe } from "../rpc"
 import { decodeFacet, type FormSchema, formOf } from "../schema"
 import { fromValue, show, toValue } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
 import { Definition, Permissions } from "./definition"
+import { followJob, JobProgress } from "./flows"
 import { SchemaForm } from "./schemaform"
 
 const stateTone = (s: PluginInfo["state"]) =>
@@ -67,6 +82,173 @@ export function settingsForm(d: PluginDefinition): FormSchema | undefined {
   }
 }
 
+type InstallStep = "plugins" | "review" | "progress"
+
+/** What the install flow works on: a source, and for accepting a newer commit, that commit and its plugins. */
+export interface InstallTarget {
+  source: PluginSource
+  /** A newer commit to accept: the review covers the plugins installed from the source. */
+  commit?: string
+  plugins?: string[]
+}
+
+/**
+ * Installing plugins from a source, or accepting a newer commit of one, as a flow: which plugins, what each may do
+ * and brings (the review Rookery accepts by digest), then the job.
+ */
+export function InstallFlow(p: { ctx: Ctx; target: InstallTarget; onClose: () => void; onDone: () => void }) {
+  const k = kinds(p.ctx.ns)
+  const accepting = () => !!p.target.commit
+  const [chosen, setChosen] = createSignal<string[]>()
+  const [reviews, setReviews] = createSignal<PluginReview[]>()
+  const [jobRef, setJobRef] = createSignal<JobRef>()
+  const job = followJob(p.ctx)
+  const steps = createMemo<InstallStep[]>(() => (accepting() ? ["review", "progress"] : ["plugins", "review", "progress"]))
+  const s = createSteps<InstallStep>({
+    steps,
+    label: (x) => ({ plugins: "Plugins", review: "Review", progress: accepting() ? "Updating" : "Installing" })[x],
+    final: ["progress"],
+    describe,
+  })
+  const picked = () => chosen() ?? p.target.source.plugins ?? []
+  const review = async (plugins: string[]) => {
+    const t = p.target
+    setReviews(plugins.length ? await p.ctx.api.plugins.review(t.source.id, plugins, t.commit) : [])
+  }
+  // Accepting starts at the review: it is read as the flow opens.
+  if (p.target.commit) queueMicrotask(() => void s.run(() => review(p.target.plugins ?? [])))
+  const reset = () => {
+    job.stop()
+    setChosen(undefined)
+    setReviews(undefined)
+    setJobRef(undefined)
+    s.reset()
+  }
+  const close = () => {
+    const j = jobRef()
+    const st = job.state()?.job?.state
+    if (j && !(st && jobDone(st)))
+      p.ctx.ui.toast({
+        title: accepting() ? "Updating plugins" : "Installing plugins",
+        description: "It goes on as a job.",
+        tone: "info",
+        action: { label: "Follow", run: () => p.ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }) },
+      })
+    const done = !!j
+    reset()
+    p.onClose()
+    if (done) p.onDone()
+  }
+  const toReview = () =>
+    s.next(async () => {
+      if (!picked().length) throw new Error("Choose a plugin.")
+      await review(picked())
+    })
+  const install = () =>
+    s.run(async () => {
+      const t = p.target
+      const accepted = (reviews() ?? []).map((r) => ({ plugin: r.plugin, digest: r.digest }))
+      const j = t.commit
+        ? await p.ctx.api.plugins.accept(t.source.id, t.commit, accepted)
+        : await p.ctx.api.plugins.install(t.source.id, accepted)
+      setJobRef(j)
+      s.go("progress")
+      job.start(j.id)
+    })
+  const refused = () => (reviews() ?? []).some((r) => r.refused)
+  const heading = () => {
+    switch (s.step()) {
+      case "plugins":
+        return "Which plugins?"
+      case "review":
+        return accepting() ? `Accept ${p.target.commit?.slice(0, 12) ?? ""}?` : "Install them?"
+      case "progress": {
+        const st = job.state()?.job?.state
+        if (!st || !jobDone(st)) return accepting() ? "Updating" : "Installing"
+        return st === "succeeded" ? (accepting() ? "Updated" : "Installed") : "It did not work"
+      }
+    }
+  }
+  return (
+    <Flow
+      open
+      onClose={close}
+      title={accepting() ? "Accept the newer commit" : "Install plugins"}
+      steps={s.flowSteps()}
+      step={s.step()}
+      heading={heading()}
+      description={
+        s.is("plugins")
+          ? `From ${p.target.source.location ?? ""}.`
+          : s.is("review")
+            ? "What Rookery accepts: each plugin's permissions and what its definition contributes."
+            : "It runs as a job; you can close this and follow it from Jobs."
+      }
+      onBack={s.onBack()}
+      closeLabel={s.closeLabel()}
+      size="lg"
+      footer={
+        <Switch>
+          <Match when={s.is("plugins")}>
+            <Button variant="primary" busy={s.busy()} onClick={() => void toReview()}>
+              Review
+            </Button>
+          </Match>
+          <Match when={s.is("review")}>
+            <Button variant="primary" busy={s.busy()} disabled={!reviews() || refused()} onClick={() => void install()}>
+              {accepting() ? "Accept" : "Install"}
+            </Button>
+          </Match>
+          <Match when={s.is("progress") && jobRef()}>
+            <Button
+              onClick={() => {
+                const j = jobRef()!
+                close()
+                p.ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind })
+              }}
+            >
+              Open the job
+            </Button>
+          </Match>
+        </Switch>
+      }
+    >
+      <Show when={s.error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
+      <Switch>
+        <Match when={s.is("plugins")}>
+          <For each={p.target.source.plugins ?? []}>
+            {(id) => (
+              <Field label={id} for={`install-${id}`} inline>
+                <Control
+                  id={`install-${id}`}
+                  spec={{ key: id, kind: "boolean", title: id }}
+                  value={picked().includes(id)}
+                  onChange={(v) => setChosen(v === true ? [...picked(), id] : picked().filter((x) => x !== id))}
+                />
+              </Field>
+            )}
+          </For>
+        </Match>
+        <Match when={s.is("review")}>
+          <Show when={reviews()} fallback={<div class="sp-muted">Reviewing…</div>}>
+            {(rs) => (
+              <div class="sp-stack">
+                <For each={rs()}>{(r) => <Review r={r} />}</For>
+                <Show when={!rs().length}>
+                  <div class="sp-muted">No plugin is installed from this source; the source moves on its own.</div>
+                </Show>
+              </div>
+            )}
+          </Show>
+        </Match>
+        <Match when={s.is("progress")}>
+          <JobProgress job={job.state()} />
+        </Match>
+      </Switch>
+    </Flow>
+  )
+}
+
 export function pluginsPlace(ctx: Ctx) {
   const k = kinds(ctx.ns)
   return function Plugins() {
@@ -75,9 +257,7 @@ export function pluginsPlace(ctx: Ctx) {
     const plugins = load(() => ctx.api.plugins.list())
     const act = useAction(ctx)
     const [adding, setAdding] = createSignal(false)
-    const [installing, setInstalling] = createSignal<PluginSource>()
-    // The reviews shown before an install, or before accepting a newer commit.
-    const [reviewing, setReviewing] = createSignal<{ source: PluginSource; commit?: string; reviews: PluginReview[] }>()
+    const [installing, setInstalling] = createSignal<InstallTarget>()
     const started = (what: string, j: JobRef) =>
       ctx.ui.toast({
         title: what,
@@ -161,7 +341,7 @@ export function pluginsPlace(ctx: Ctx) {
                   },
                 ]}
                 menu={(s: PluginSource) => [
-                  { label: "Install plugins", disabled: !s.plugins.length, run: () => setInstalling(s) },
+                  { label: "Install plugins", disabled: !s.plugins.length, run: () => setInstalling({ source: s }) },
                   {
                     label: "Check for changes",
                     run: () =>
@@ -171,10 +351,10 @@ export function pluginsPlace(ctx: Ctx) {
                     label: "Accept the newer commit",
                     disabled: !s.latest || s.latest === s.commit,
                     run: () =>
-                      void act.run("Reviewing", async () => {
-                        const from = (plugins.value() ?? []).filter((p) => p.source === s.id).map((p) => p.id)
-                        const reviews = from.length ? await ctx.api.plugins.review(s.id, from, s.latest) : []
-                        setReviewing({ source: s, commit: s.latest, reviews })
+                      setInstalling({
+                        source: s,
+                        commit: s.latest,
+                        plugins: (plugins.value() ?? []).filter((p) => p.source === s.id).map((p) => p.id),
                       }),
                   },
                   { label: "Remove", danger: true, disabled: s.kind === "builtin", run: () => void removeSource(s) },
@@ -258,76 +438,9 @@ export function pluginsPlace(ctx: Ctx) {
             }}
           />
         </Dialog>
-        <Dialog
-          open={!!installing()}
-          onClose={() => setInstalling(undefined)}
-          title="Install plugins"
-          description={installing()?.location}
-        >
-          <Show when={installing()}>
-            {(s) => (
-              <Form
-                fields={[
-                  {
-                    key: "plugins",
-                    kind: "tags",
-                    title: "Plugins",
-                    help: `From: ${s().plugins.join(", ")}`,
-                    required: true,
-                    options: s().plugins.map((p) => ({ value: p })),
-                  },
-                ]}
-                value={{ plugins: s().plugins }}
-                submit="Review"
-                onSubmit={async (v) => {
-                  const chosen = Array.isArray(v.plugins) ? (v.plugins as string[]) : [String(v.plugins)]
-                  const reviews = await ctx.api.plugins.review(s().id, chosen)
-                  setInstalling(undefined)
-                  setReviewing({ source: s(), reviews })
-                }}
-              />
-            )}
-          </Show>
-        </Dialog>
-        <Dialog
-          open={!!reviewing()}
-          onClose={() => setReviewing(undefined)}
-          title={reviewing()?.commit ? "Accept the newer commit" : "Install plugins"}
-          description="What Rookery accepts: each plugin's permissions and what its definition contributes"
-        >
-          <Show when={reviewing()}>
-            {(rv) => (
-              <div class="sp-stack">
-                <For each={rv().reviews}>{(r) => <Review r={r} />}</For>
-                <Show when={!rv().reviews.length}>
-                  <div class="sp-muted">No plugin is installed from this source; the source moves on its own.</div>
-                </Show>
-                <Button
-                  variant="primary"
-                  busy={act.busy()}
-                  disabled={rv().reviews.some((r) => r.refused)}
-                  onClick={() =>
-                    void act.run(rv().commit ? "Accepting" : "Installing", async () => {
-                      const { source, commit, reviews } = rv()
-                      const accepted = reviews.map((r) => ({ plugin: r.plugin, digest: r.digest }))
-                      if (commit)
-                        started(`Updating to ${commit.slice(0, 12)}`, await ctx.api.plugins.accept(source.id, commit, accepted))
-                      else
-                        started(
-                          `Installing ${reviews.map((r) => r.plugin).join(", ")}`,
-                          await ctx.api.plugins.install(source.id, accepted),
-                        )
-                      setReviewing(undefined)
-                      await reload()
-                    })
-                  }
-                >
-                  {rv().commit ? "Accept" : "Install"}
-                </Button>
-              </div>
-            )}
-          </Show>
-        </Dialog>
+        <Show when={installing()} keyed>
+          {(t) => <InstallFlow ctx={ctx} target={t} onClose={() => setInstalling(undefined)} onDone={() => void reload()} />}
+        </Show>
       </Page>
     )
   }

@@ -8,6 +8,7 @@ import type { Loaded } from "../load"
 import { type Call, describe } from "../rpc"
 import { AddHostFlow } from "./addhost"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { RolloutFlow } from "./rollout"
 
 /** How long the watch waits before it starts again after it ended or failed. */
 export const HOSTS_RETRY_MS = 3_000
@@ -82,6 +83,7 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
     if (!ctx.api.has("rookery.hosts")) return <Missing facet="rookery.hosts" what="Hosts" />
     void store.reload()
     const [adding, setAdding] = createSignal(false)
+    const [rollingOut, setRollingOut] = createSignal(false)
     const open = (h: HostInfo) => ctx.ui.nav.open({ kind: k.host, id: h.id, label: h.name })
     return (
       <Page label="Hosts">
@@ -89,9 +91,14 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
           title="Hosts"
           sub="Machines Rookery manages, each a node of the hub"
           end={
-            <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
-              Add host
-            </Button>
+            <>
+              <Button icon="refresh" onClick={() => setRollingOut(true)}>
+                Roll out
+              </Button>
+              <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
+                Add host
+              </Button>
+            </>
           }
         >
           <Loading data={store} what="the hosts">
@@ -122,6 +129,7 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
           </Loading>
         </Section>
         <AddHostFlow ctx={ctx} open={adding()} onClose={() => setAdding(false)} onAdded={() => void store.reload()} />
+        <RolloutFlow ctx={ctx} open={rollingOut()} hosts={store.value() ?? []} onClose={() => setRollingOut(false)} />
       </Page>
     )
   }

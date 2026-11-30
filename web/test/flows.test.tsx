@@ -5,6 +5,7 @@ import { flush } from "solid-js"
 import { accessPlace } from "../src/views/access"
 import { hostsPlace, hostsStore } from "../src/views/hosts"
 import { meshPlace } from "../src/views/mesh"
+import { InstallFlow } from "../src/views/plugins"
 import { FakeRpc } from "./fake"
 import { button, type Drawn, draw, fill as fillNow, text, until } from "./render"
 
@@ -214,5 +215,94 @@ group("invites", () => {
     flush()
     expect(document.body.querySelector(".sp-flow")).toBeNull()
     await until(() => text(d.el).includes("mo@example.com"), "the new account listed")
+  })
+})
+
+group("plugins", () => {
+  const source = (fake: FakeRpc) => fake.w.sources.find((x) => x.id === "s-2")!
+  test("installing: which plugins, the review, then the job", async () => {
+    const fake = new FakeRpc()
+    let done = 0
+    keep(
+      draw(
+        (c) => () => <InstallFlow ctx={c} target={{ source: source(fake) }} onClose={() => {}} onDone={() => done++} />,
+        {},
+        fake,
+      ),
+    )
+    await until(() => !!flow() && text(flow()).includes("Which plugins?"), "the flow")
+    ;(flow().querySelector("[role=switch]") as HTMLInputElement).click()
+    flush()
+    button(flow(), "Review").click()
+    await until(() => text(flow()).includes("Choose a plugin."), "nothing chosen")
+    await new Promise((r) => setTimeout(r, 0))
+    ;(flow().querySelector("[role=switch]") as HTMLInputElement).click()
+    flush()
+    button(flow(), "Review").click()
+    await until(() => text(flow()).includes("Install them?") && text(flow()).includes("What it may do"), "the review")
+    expect(fake.called("Plugins.review")[0]?.input).toMatchObject({ plugins: ["caddy"] })
+    button(flow(), "Install").click()
+    await until(() => text(flow()).includes("Installed"), "the job done")
+    expect(fake.called("Plugins.install")[0]?.input).toMatchObject({ source: "s-2", plugins: [{ plugin: "caddy" }] })
+    button(flow(), "Close").click()
+    expect(done).toBe(1)
+  })
+  test("accepting a newer commit starts at its review", async () => {
+    const fake = new FakeRpc()
+    keep(
+      draw(
+        (c) => () => (
+          <InstallFlow
+            ctx={c}
+            target={{ source: source(fake), commit: "bbbbbbbbbbbbbbbb", plugins: ["caddy"] }}
+            onClose={() => {}}
+            onDone={() => {}}
+          />
+        ),
+        {},
+        fake,
+      ),
+    )
+    await until(
+      () => !!flow() && text(flow()).includes("Accept bbbbbbbbbbbb?") && text(flow()).includes("What it may do"),
+      "the review",
+    )
+    expect(text(flow())).not.toContain("Which plugins?")
+    button(flow(), "Accept").click()
+    await until(() => text(flow()).includes("Updated"), "the job done")
+    expect(fake.called("Sources.accept")[0]?.input).toMatchObject({ source: "s-2", commit: "bbbbbbbbbbbbbbbb" })
+  })
+})
+
+group("roll-out", () => {
+  test("by type or chosen hosts, a review, then the job", async () => {
+    const fake = new FakeRpc()
+    const base = fake.w.hosts[0]!
+    fake.w.hosts.push(
+      { ...base, id: "00000000-0000-4000-8000-0000000000a1", name: "forge", type: "nest" },
+      { ...base, id: "00000000-0000-4000-8000-0000000000a2", name: "desk", type: "workstation", state: "offline" },
+    )
+    const d = keep(draw((c) => hostsPlace(c, hostsStore(c)), {}, fake))
+    await until(() => text(d.el).includes("forge"), "the hosts")
+    button(d.el, "Roll out").click()
+    await until(() => !!flow() && text(flow()).includes("Which hosts?"), "the flow")
+    expect(text(flow())).not.toContain("web-1")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Apply 2 hosts?"), "the review of both")
+    expect(text(flow())).toContain("Offline now: desk")
+    button(flow(), "Back").click()
+    await until(() => text(flow()).includes("Which hosts?"), "back")
+    ;(flow().querySelector("#rollout-host-00000000-0000-4000-8000-0000000000a1") as HTMLInputElement).click()
+    flush()
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Apply 1 host?"), "the review of one")
+    button(flow(), "Roll out").click()
+    await until(() => text(flow()).includes("Rolled out"), "the job done")
+    expect(fake.called("Actions.rollout")[0]?.input).toMatchObject({
+      hosts: ["00000000-0000-4000-8000-0000000000a1"],
+      types: [],
+      batch: 1,
+      stopOnFailure: true,
+    })
   })
 })

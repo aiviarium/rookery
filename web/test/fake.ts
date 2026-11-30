@@ -716,7 +716,7 @@ export class FakeRpc implements Rpc {
       return null
     })
     this.on("rookery.plugins", "Sources.check", () => ({ id: "j-check", kind: "plugins.check" }))
-    this.on("rookery.plugins", "Sources.accept", () => ({ id: "j-accept", kind: "plugins.update" }))
+    this.on("rookery.plugins", "Sources.accept", () => job("plugins.update", "succeeded"))
     this.on("rookery.plugins", "Plugins.list", () => w.plugins)
     this.on("rookery.plugins", "Plugins.get", (id) => {
       const p = w.plugins.find((x) => x.id === id)
@@ -775,7 +775,7 @@ export class FakeRpc implements Rpc {
         digest: new Uint8Array(32),
       })),
     )
-    this.on("rookery.plugins", "Plugins.install", () => ({ id: "j-install", kind: "plugins.install" }))
+    this.on("rookery.plugins", "Plugins.install", () => job("plugins.install", "succeeded"))
     this.on("rookery.plugins", "Plugins.uninstall", () => ({ id: "j-uninstall", kind: "plugins.uninstall" }))
     this.on("rookery.plugins", "Plugins.setEnabled", (r: { plugin: string; enabled: boolean }) => {
       const p = w.plugins.find((x) => x.id === r.plugin)!
