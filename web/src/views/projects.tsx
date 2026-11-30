@@ -4,7 +4,7 @@
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
 import { Badge, Button, Dialog, Empty, Form, Props, Table } from "@aiviarium/sparrow-client/ui"
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import type { Space, SpaceKind, Tone } from "../api"
 import { ago, atLeast } from "../format"
 import { load } from "../load"
@@ -225,7 +225,11 @@ export function projectsPlace(ctx: Ctx) {
   const spaceOf = (id: string) =>
     load(async () => store.spaces.value()?.find((s) => s.id === id) ?? (await ctx.api.spaces.get(id)))
 
+  /** While a page of a space is open, it is the current space that calls to plugins carry. */
+  const inSpace = (id: string) => onCleanup(ctx.api.enterSpace(id))
+
   function SpaceOverview(p: { target: Ref }) {
+    inSpace(p.target.id)
     const space = spaceOf(p.target.id)
     const act = useAction(ctx)
     const people = usePeople(ctx)
@@ -378,6 +382,7 @@ export function projectsPlace(ctx: Ctx) {
   }
 
   function SpaceMembers(p: { target: Ref }) {
+    inSpace(p.target.id)
     return (
       <Page label="Members">
         <div class="sp-small sp-muted">
@@ -390,6 +395,7 @@ export function projectsPlace(ctx: Ctx) {
   }
 
   function SpaceSettings(p: { target: Ref }) {
+    inSpace(p.target.id)
     return <SettingsPage ctx={ctx} space={p.target.id} initial="space" title={`Settings · ${p.target.label ?? ""}`} />
   }
 

@@ -83,9 +83,15 @@ async function start() {
       }),
       token: `plugin-token-${plugin}`,
     })) as { facets: string[] }
-  const call = (facet: string, method: string, input: unknown, token = "inv-token") =>
+  const call = (
+    facet: string,
+    method: string,
+    input: unknown,
+    token = "inv-token",
+    more: Record<string, string> = {},
+  ) =>
     go.call(facet, method, input, {
-      metadata: { [TOKEN]: token, "rookery.principal": "user:ada" },
+      metadata: { [TOKEN]: token, "rookery.principal": "user:ada", ...more },
       timeoutMs: 10_000,
     })
   return { ext, go, calls, logs, exits, store, activate, call }
@@ -123,6 +129,12 @@ describe("the extension host on Sparrow", () => {
     const sets = calls.filter((c) => c.method.startsWith("storage."))
     expect(sets.map((c) => c.token)).toEqual(["plugin-token-echo", "plugin-token-echo"])
     expect(sets[0]?.input.key).toMatchObject({ namespace: "echo", scope: "global", key: "last" })
+    // The space Go passes on is the call's ctx.space.
+    const space = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+    expect(await call("rookery.p.echo", "where", null, "inv-2", { "rookery.space": space })).toEqual({
+      space,
+    })
+    expect(await call("rookery.p.echo", "where", null)).toEqual({})
     // A facet of its own name.
     expect(await call("rookery.p.echo.greeter", "hello", {})).toEqual({ hello: "you", from: "echo" })
     // Its job kind was registered with the plugin's token before it answered.

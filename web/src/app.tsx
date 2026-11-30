@@ -220,6 +220,7 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
     ["units", "Units", "list", hv.HostUnits],
     ["logs", "Logs", "file", hv.HostLogs],
     ["access", "Access", "key", hv.HostAccess],
+    ["settings", "Settings", "sliders", hv.HostSettings],
   ] as const
   // The desktop is one big thing; the other views keep the immersive renderer's reading column.
   const fills = new Set(["desktop"])
