@@ -128,6 +128,7 @@ func runHostInvite(ctx context.Context, e *Env, args []string) error {
 	typ := fs.String("type", "managed", "managed, nest or workstation")
 	expires := fs.Duration("expires", time.Hour, "how long the invite works (a day at most)")
 	asJSON := fs.Bool("json", false, "print JSON")
+	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
 	var labels labelFlags
 	fs.Var(&labels, "label", "a label, key=value (repeatable)")
 	var features listFlag
@@ -136,7 +137,7 @@ func runHostInvite(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	inv, err := inviteHost(ctx, e, name, *typ, features, labels, *expires)
+	inv, err := inviteHost(ctx, e, name, *typ, features, labels, *expires, *local)
 	if err != nil {
 		return err
 	}
@@ -174,13 +175,13 @@ func (i hostInvite) facet() string {
 	return str(m["facet"])
 }
 
-func inviteHost(ctx context.Context, e *Env, name, typ string, features []string, labels map[string]string, life time.Duration) (*hostInvite, error) {
-	n, err := connect(ctx, e, false)
+func inviteHost(ctx context.Context, e *Env, name, typ string, features []string, labels map[string]string, life time.Duration, local bool) (*hostInvite, error) {
+	n, err := connect(ctx, e, local)
 	if err != nil {
 		return nil, err
 	}
 	defer n.Close()
-	t, err := facetTypes(n, "rookery.hosts", false)
+	t, err := facetTypes(n, "rookery.hosts", local)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +237,7 @@ func runHostAdd(ctx context.Context, e *Env, args []string) error {
 	if user, _, ok := strings.Cut(target, "@"); ok && user != "root" && o.Agent == "" {
 		o.Agent = user
 	}
-	inv, err := inviteHost(ctx, e, name, *typ, features, labels, time.Hour)
+	inv, err := inviteHost(ctx, e, name, *typ, features, labels, time.Hour, false)
 	if err != nil {
 		return err
 	}

@@ -60,7 +60,7 @@ func commands() []command {
 		{"login", "[--hub URL --pin PIN [--ca FILE]] [--device]", "sign in to the hub through its identity provider", runLogin},
 		{"logout", "", "forget this machine's sign-in", runLogout},
 		{"host list", "[--json] [--local]", "list the hosts", runHostList},
-		{"host invite", "NAME [--type T] [--feature F] [--label K=V]", "add a host that joins with a one-time invite", runHostInvite},
+		{"host invite", "NAME [--type T] [--feature F] [--label K=V] [--local]", "add a host that joins with a one-time invite", runHostInvite},
 		{"host add", "NAME [USER@]ADDRESS [--key F] [--password-stdin]", "enrol a host over SSH, once", runHostAdd},
 		{"host join", "INVITE|- [--agent NAME]", "enrol this host with an invite (as root on the host)", runHostJoin},
 		{"host status", "HOST [--json]", "who a host is and how it is doing", runHostStatus},

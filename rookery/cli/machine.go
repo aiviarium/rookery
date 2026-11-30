@@ -530,7 +530,7 @@ func runMachineSeed(ctx context.Context, e *Env, args []string) error {
 	if _, err := seed.UserData(seed.Options{BinaryURL: *binURL, SHA256: *sum, Invite: "x", Name: pos[0], Agent: *agent}); err != nil {
 		return usageError{err}
 	}
-	inv, err := inviteHost(ctx, e, pos[0], *typ, features, labels, SeedLife)
+	inv, err := inviteHost(ctx, e, pos[0], *typ, features, labels, SeedLife, false)
 	if err != nil {
 		return err
 	}
