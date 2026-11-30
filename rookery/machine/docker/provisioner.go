@@ -16,6 +16,7 @@ import (
 	"github.com/aiviarium/sparrow/go/schema"
 
 	"github.com/aiviarium/rookery/rookery/machine"
+	machineimage "github.com/aiviarium/rookery/rookery/machine/image"
 )
 
 // Type is the provisioner's type.
@@ -42,7 +43,7 @@ func New() *Provisioner { return &Provisioner{} }
 // Arguments are what making a machine takes.
 func (p *Provisioner) Arguments() []schema.Field {
 	return []schema.Field{
-		machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd: make machine-images builds it.", DefaultImage),
+		machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest builds it the first time.", DefaultImage),
 		machine.Arg("cpus", machine.Text, "CPUs", "How many CPUs it may use, such as 2. Empty sets no limit.", nil),
 		machine.Arg("memory", machine.Text, "Memory", "How much memory it may use, such as 4GiB. Empty sets no limit.", nil),
 		machine.Arg("network", machine.Text, "Network", "The Docker network it is on. Empty takes the default bridge.", nil),
@@ -161,8 +162,19 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 	image := machine.TextOf(args, "image")
 	if ok, err := e.HasImage(ctx, image); err != nil {
 		return machine.Provisioned{}, unavailable(err)
+	} else if !ok && image == DefaultImage {
+		// The nest builds the machine image from the recipe in this
+		// program, once; later machines start from it.
+		ev.Log("info", "building the machine image "+image+" on this nest; this takes a minute or two, once")
+		bctx, err := machineimage.Context()
+		if err != nil {
+			return machine.Provisioned{}, err
+		}
+		if err := e.Build(ctx, image, "machine", bctx, nil); err != nil {
+			return machine.Provisioned{}, unavailable(err)
+		}
 	} else if !ok {
-		return machine.Provisioned{}, machine.Precondition("machine.no_image", "build it with make machine-images, or name another image",
+		return machine.Provisioned{}, machine.Precondition("machine.no_image", "pull or build it on the nest, or leave the image empty for the machine image",
 			"Docker has no image %s", image)
 	}
 	labels := map[string]string{labelToken: token}

@@ -26,6 +26,8 @@ type Fake struct {
 	Hook fakeexec.Hook
 	// Images are the images it has; nil: every one.
 	Images []string
+	// Built are the images Build made.
+	Built []string
 
 	mu         sync.Mutex
 	containers map[string]*container // by id
@@ -201,6 +203,17 @@ func (f *Fake) Root(name string) fakeexec.Root {
 // HasImage reports whether it has the image.
 func (f *Fake) HasImage(ctx context.Context, ref string) (bool, error) {
 	return f.Images == nil || contains(f.Images, ref), nil
+}
+
+// Build records the image as built.
+func (f *Fake) Build(ctx context.Context, tag, target string, context []byte, log io.Writer) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.Images != nil {
+		f.Images = append(f.Images, tag)
+	}
+	f.Built = append(f.Built, tag)
+	return nil
 }
 
 // Logs writes one line.

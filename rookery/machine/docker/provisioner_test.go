@@ -51,3 +51,18 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 		t.Fatalf("left %v", l)
 	}
 }
+
+func TestTheNestBuildsTheMachineImage(t *testing.T) {
+	f := fakedocker.New(t.TempDir())
+	f.Images = []string{}
+	p := docker.New()
+	p.Connect = func() (docker.Engine, error) { return f, nil }
+	req := machine.CreateRequest{Name: "dock", Token: [16]byte{1}, Arguments: api.Values{"image": docker.DefaultImage},
+		Labels: map[string]string{machine.LabelMachine: "01"}}
+	if _, err := p.Create(context.Background(), req, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Built) != 1 || f.Built[0] != docker.DefaultImage {
+		t.Fatalf("built %v", f.Built)
+	}
+}

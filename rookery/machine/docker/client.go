@@ -93,6 +93,9 @@ type Engine interface {
 	// Copy writes one file into a container.
 	Copy(ctx context.Context, id, path string, mode os.FileMode, data []byte) error
 	HasImage(ctx context.Context, ref string) (bool, error)
+	// Build builds an image from a tar build context, with the stage
+	// target, and tags it; log gets the build's output.
+	Build(ctx context.Context, tag, target string, context []byte, log io.Writer) error
 	Logs(ctx context.Context, id string, tail int, follow bool, w io.Writer) error
 }
 
@@ -373,6 +376,38 @@ func (c *Client) HasImage(ctx context.Context, ref string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// Build builds an image from a tar build context. The engine answers a
+// stream of JSON messages, and an error is one of them.
+func (c *Client) Build(ctx context.Context, tag, target string, context []byte, log io.Writer) error {
+	q := url.Values{"t": {tag}, "rm": {"1"}, "forcerm": {"1"}}
+	if target != "" {
+		q.Set("target", target)
+	}
+	resp, err := c.req(ctx, c.long, http.MethodPost, "/build", q, bytes.NewReader(context), "application/x-tar")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var m struct {
+			Stream string `json:"stream"`
+			Error  string `json:"error"`
+		}
+		if err := dec.Decode(&m); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if m.Error != "" {
+			return fmt.Errorf("building %s: %s", tag, m.Error)
+		}
+		if m.Stream != "" && log != nil {
+			_, _ = io.WriteString(log, m.Stream)
+		}
+	}
 }
 
 // Copy writes one file into a container, as a tar archive of its folder.

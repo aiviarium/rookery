@@ -28,7 +28,7 @@ started from the machine image, that joins the mesh as a host:
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `image` | `rookery-machine` | The machine image, which runs systemd. `make machine-images` builds it |
+| `image` | `rookery-machine` | The machine image, which runs systemd. The nest builds it from Rookery's recipe the first time it is used |
 | `cpus` | none | How many CPUs it may use, such as 2 |
 | `memory` | none | How much memory it may use, such as 4GiB |
 | `network` | the default bridge | The Docker network it is on |

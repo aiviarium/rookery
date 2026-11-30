@@ -2,7 +2,7 @@
 // facet a nest publishes; the arguments a machine takes are its createMachine method's input, read from its
 // schema. A machine made with a host joins the mesh by itself, through the engine, and is applied; no SSH.
 
-import { Badge, Button, Callout, Dialog, Empty, Form, State, Table, validate } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Callout, Control, Dialog, Empty, Field, Form, State, Table, validate } from "@aiviarium/sparrow-client/ui"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { HostType, JobRef, Machine, MachineState, ProvisionerInfo, ProvisionerState } from "../api"
 import { ago, atLeast, validHostName } from "../format"
@@ -44,22 +44,21 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
         when={usable().length}
         fallback={<Empty title="No provisioner you may use">Apply a nest with Incus or Docker.</Empty>}
       >
-        <Form
-          fields={[
-            {
+        {/* The provisioner applies as soon as it is picked: the arguments below are its own. */}
+        <Field label="Provisioner" required for="make-machine-provisioner">
+          <Control
+            id="make-machine-provisioner"
+            spec={{
               key: "provisioner",
               kind: "enum",
               title: "Provisioner",
               required: true,
               options: usable().map((x) => ({ value: x.facet, label: `${x.label} (${x.type})` })),
-            },
-          ]}
-          value={{ provisioner: prov()?.facet }}
-          submit="Choose"
-          onSubmit={(v) => {
-            setChosen(String(v.provisioner))
-          }}
-        />
+            }}
+            value={prov()?.facet}
+            onChange={(v) => setChosen(String(v))}
+          />
+        </Field>
         <Show when={prov()} keyed>
           {(pv) => (
             <Show when={args()} fallback={<Callout tone="warn">{pv.label} makes no machines.</Callout>}>
