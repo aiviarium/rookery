@@ -42,13 +42,23 @@ add("mentions", "Mentions", {
   },
 })
 
+const uploads: string[] = []
 // Blocks and the "/" menu; Image takes a fixed picture at once, where the console asks for an address.
 const dot =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mO0+n+tHgAFbAJCz1UPrgAAAABJRU5ErkJggg=="
 add("blocks", "Blocks", {
   placeholder: "Type / for blocks",
   features: { formatting: true, shortcuts: true, markdown: true, blocks: true, slash: true, drag: true },
-  images: { pick: async () => ({ src: dot, alt: "dot" }) },
+  images: {
+    pick: async () => ({ src: dot, alt: "dot" }),
+    // Kept as the hub keeps blobs: numbered, and drawn from the picture itself.
+    upload: async (f) => {
+      uploads.push(f.name)
+      const id = `b${uploads.length}`
+      return { src: `/blobs/${id}`, alt: f.name.replace(/\.[^.]+$/, ""), blob: `blob://${id}` }
+    },
+    resolve: async () => dot,
+  },
 })
 
 // Two fields on one shared document, each with its own Yjs copy and awareness, joined as a provider would join them.
@@ -78,4 +88,4 @@ for (const [i, name] of ["Ada", "Alan"].entries()) {
   })
 }
 
-Object.assign(window, { __fields: fields, __changes: changes })
+Object.assign(window, { __fields: fields, __changes: changes, __uploads: uploads })

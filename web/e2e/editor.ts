@@ -708,17 +708,51 @@ const tests: Test[] = [
     },
   },
   {
-    name: "Image puts in the picture its source gives",
+    name: "Image from address puts in the picture its source gives",
     async run(page) {
       await reset(page, "blocks", "Look:")
       await page.keyboard.press("Enter")
-      await page.keyboard.type("/image")
-      await page.getByRole("option", { name: "Image" }).waitFor()
+      await page.keyboard.type("/image f")
+      await page.getByRole("option", { name: "Image from address" }).waitFor()
       await page.keyboard.press("Enter")
       await page.locator("#blocks figure.rk-image img").waitFor()
       eq((await value(page, "blocks")).startsWith("Look:\n\n![dot](data:image/png;base64,"), true, "an image block")
       await page.keyboard.type("after")
       eq((await value(page, "blocks")).endsWith(")\n\nafter"), true, "typing goes on below it")
+    },
+  },
+  {
+    name: "Image opens the file chooser and puts in the uploaded picture",
+    async run(page) {
+      await reset(page, "blocks", "Look:")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("/image")
+      await page.getByRole("option", { name: "Image", exact: true }).waitFor()
+      const chooser = page.waitForEvent("filechooser")
+      await page.keyboard.press("Enter")
+      const fc = await chooser
+      eq(fc.isMultiple(), true, "several files at once")
+      await fc.setFiles({ name: "garden.png", mimeType: "image/png", buffer: Buffer.from("png") })
+      await page.locator("#blocks figure.rk-image img[src^='data:image/png']").waitFor()
+      const v = await value(page, "blocks")
+      if (!/^Look:\n\n!\[garden\]\(\/blobs\/b\d+\)/.test(v)) throw new Error(`the value is ${JSON.stringify(v)}`)
+    },
+  },
+  {
+    name: "a pasted image file is uploaded and drawn from its blob",
+    async run(page) {
+      await reset(page, "blocks", "Pasted:")
+      await page.waitForTimeout(30)
+      await page.evaluate(() => {
+        const dt = new DataTransfer()
+        dt.items.add(new File([new Uint8Array([1, 2, 3])], "shot.png", { type: "image/png" }))
+        const ev = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })
+        document.querySelector("#blocks .rk-editor")!.dispatchEvent(ev)
+      })
+      await page.locator("#blocks figure.rk-image img[src^='data:image/png']").waitFor()
+      const v = await value(page, "blocks")
+      if (!/^Pasted:\n\n!\[shot\]\(\/blobs\/b\d+\)/.test(v)) throw new Error(`the value is ${JSON.stringify(v)}`)
+      eq((await page.evaluate(() => (window as any).__uploads as string[])).at(-1), "shot.png", "uploaded")
     },
   },
   {

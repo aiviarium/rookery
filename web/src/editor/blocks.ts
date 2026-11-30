@@ -5,7 +5,7 @@ import { setBlockType, wrapIn } from "prosemirror-commands"
 import { keymap } from "prosemirror-keymap"
 import type { Node, Schema } from "prosemirror-model"
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list"
-import { type Command, type EditorState, type Plugin, TextSelection } from "prosemirror-state"
+import { type Command, type EditorState, Plugin, TextSelection } from "prosemirror-state"
 import { goToNextCell, TableView, tableEditing } from "prosemirror-tables"
 import type { EditorView, NodeView } from "prosemirror-view"
 import { toggleHeading } from "./formatting"
@@ -19,9 +19,110 @@ export interface ImageChoice {
   blob?: string
 }
 
-/** Where a field's "Image" block gets an image: an address someone types, or a file they upload. */
+/** Where a field's images come from, and how a kept one is drawn. */
 export interface ImageSource {
+  /** An image by its address, which the person types. */
   pick(): Promise<ImageChoice | undefined>
+  /** Keeps a file the person chose, pasted or dropped, and says how to refer to it; without it, images are by address. */
+  upload?(file: File): Promise<ImageChoice | undefined>
+  /** A URL to draw a kept image (its blob URI) from, when its address is not one the browser can load. */
+  resolve?(blob: string): Promise<string | undefined>
+}
+
+/** The image files among a paste's or a drop's. */
+export const imageFiles = (files: FileList | null | undefined): File[] =>
+  [...(files ?? [])].filter((f) => f.type.startsWith("image/"))
+
+/** Asks for image files with the browser's chooser; resolves with none when it is cancelled. */
+export function chooseImages(doc: Document): Promise<File[]> {
+  return new Promise((done) => {
+    const input = doc.createElement("input")
+    input.type = "file"
+    input.accept = "image/png,image/jpeg,image/webp,image/gif"
+    input.multiple = true
+    input.addEventListener("change", () => done(imageFiles(input.files)), { once: true })
+    input.addEventListener("cancel", () => done([]), { once: true })
+    input.click()
+  })
+}
+
+/** Uploads files and puts their images in at the caret, one after another. */
+async function insertUploads(view: EditorView, images: ImageSource, files: File[]) {
+  const type = view.state.schema.nodes.image
+  if (!type || !images.upload) return
+  for (const f of files) {
+    const got = await images.upload(f).catch(() => undefined)
+    if (!got?.src || view.isDestroyed) continue
+    insertBlock(view.state, type.create({ src: got.src, alt: got.alt ?? "", blob: got.blob ?? null }), view.dispatch)
+  }
+  if (!view.isDestroyed) view.focus()
+}
+
+/** Pasted or dropped image files become images, through the source's upload. */
+export function imageUploads(images: ImageSource): Plugin {
+  return new Plugin({
+    props: {
+      handlePaste(view, ev) {
+        const files = imageFiles(ev.clipboardData?.files)
+        if (!files.length || !view.editable) return false
+        void insertUploads(view, images, files)
+        return true
+      },
+      handleDrop(view, ev) {
+        const files = imageFiles((ev as DragEvent).dataTransfer?.files)
+        if (!files.length || !view.editable) return false
+        const at = view.posAtCoords({ left: (ev as DragEvent).clientX, top: (ev as DragEvent).clientY })
+        if (at) view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at.pos))))
+        void insertUploads(view, images, files)
+        return true
+      },
+    },
+  })
+}
+
+/** An image: from its address, or for a kept image, from the URL its source resolves. */
+class ImageView implements NodeView {
+  dom: HTMLElement
+  private img: HTMLImageElement
+  private shown = ""
+
+  constructor(
+    private node: Node,
+    private images?: ImageSource,
+  ) {
+    this.dom = document.createElement("figure")
+    this.dom.className = "rk-image"
+    this.img = document.createElement("img")
+    this.dom.append(this.img)
+    this.draw()
+  }
+
+  private draw() {
+    const { src, alt, title, blob } = this.node.attrs
+    this.img.alt = alt ?? ""
+    if (title) this.img.title = title
+    else this.img.removeAttribute("title")
+    const key = `${blob ?? ""} ${src}`
+    if (key === this.shown) return
+    this.shown = key
+    if (blob && this.images?.resolve) {
+      this.img.removeAttribute("src")
+      this.dom.dataset.loading = ""
+      void this.images.resolve(blob).then((url) => {
+        if (this.shown !== key) return
+        delete this.dom.dataset.loading
+        if (url) this.img.src = url
+        else this.dom.dataset.missing = ""
+      })
+    } else if (safeImageSrc(src)) this.img.src = src
+  }
+
+  update(node: Node) {
+    if (node.type !== this.node.type) return false
+    this.node = node
+    this.draw()
+    return true
+  }
 }
 
 /** Ticks or unticks the to-do at the caret. */
@@ -96,8 +197,9 @@ class TaskView implements NodeView {
 }
 
 /** Node views for the blocks: to-dos, and tables in a box that scrolls sideways. */
-export function blockViews(schema: Schema) {
+export function blockViews(schema: Schema, images?: ImageSource) {
   return {
+    ...(schema.nodes.image ? { image: (node: Node) => new ImageView(node, images) } : {}),
     ...(schema.nodes.task_item
       ? { task_item: (node: Node, view: EditorView, getPos: () => number | undefined) => new TaskView(node, view, getPos) }
       : {}),
@@ -254,19 +356,34 @@ export function blockCommands(schema: Schema, images?: ImageSource): BlockComman
       words: ["rule", "hr", "line", "separator"],
       run: (v) => void insertBlock(v.state, n.horizontal_rule!.create(), v.dispatch),
     })
-  if (n.image && images)
-    out.push({
-      key: "image",
-      label: "Image",
-      glyph: "▣",
-      words: ["picture", "photo", "img"],
-      async run(v) {
-        const got = await images.pick()
-        if (!got?.src || !safeImageSrc(got.src)) return v.focus()
-        insertBlock(v.state, n.image!.create({ src: got.src, alt: got.alt ?? "", blob: got.blob ?? null }), v.dispatch)
-        v.focus()
-      },
-    })
+  if (n.image && images) {
+    const byAddress = async (v: EditorView) => {
+      const got = await images.pick()
+      if (!got?.src || !safeImageSrc(got.src)) return v.focus()
+      insertBlock(v.state, n.image!.create({ src: got.src, alt: got.alt ?? "", blob: got.blob ?? null }), v.dispatch)
+      v.focus()
+    }
+    if (images.upload) {
+      out.push({
+        key: "image",
+        label: "Image",
+        glyph: "▣",
+        words: ["picture", "photo", "img", "upload", "file"],
+        async run(v) {
+          const files = await chooseImages(v.dom.ownerDocument)
+          if (files.length) await insertUploads(v, images, files)
+          else v.focus()
+        },
+      })
+      out.push({
+        key: "image-url",
+        label: "Image from address",
+        glyph: "▣",
+        words: ["picture", "photo", "img", "url", "link"],
+        run: byAddress,
+      })
+    } else out.push({ key: "image", label: "Image", glyph: "▣", words: ["picture", "photo", "img"], run: byAddress })
+  }
   return out
 }
 
