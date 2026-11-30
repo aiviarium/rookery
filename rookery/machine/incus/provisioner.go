@@ -70,15 +70,16 @@ func (p *Provisioner) Arguments() []schema.Field {
 	image := map[bool]string{false: "images:ubuntu/24.04", true: "images:ubuntu/24.04/cloud"}[p.vm]
 	var cpus, memory any
 	if p.vm {
-		cpus, memory = "2", "4GiB"
+		cpus, memory = uint64(2), uint64(4<<30)
 	}
+	pools, networks := p.choices()
 	args := []schema.Field{
-		machine.Arg("image", machine.Text, "Image", "The image to start from: a local alias such as rookery-machine, or images:ALIAS on images.linuxcontainers.org.", image),
-		machine.Arg("cpus", machine.Text, "CPUs", "How many CPUs it may use. Empty sets no limit.", cpus),
-		machine.Arg("memory", machine.Text, "Memory", "How much memory it may use, such as 4GiB. Empty sets no limit.", memory),
-		machine.Arg("disk", machine.Text, "Disk size", "The size of its root disk, such as 20GiB. Empty takes the profile's.", nil),
-		machine.Arg("pool", machine.Text, "Storage pool", "The storage pool of its root disk. Empty takes the default profile's.", nil),
-		machine.Arg("network", machine.Text, "Network", "The network it is attached to. Empty takes the default profile's.", nil),
+		machine.UI(machine.Arg("image", machine.Text, "Image", "The image to start from: a local alias such as rookery-machine, or images:ALIAS on images.linuxcontainers.org.", image), "mono", true),
+		machine.UI(machine.UI(machine.Arg("cpus", machine.Count, "CPUs", "How many CPUs it may use. Empty sets no limit.", cpus), "min", 1), "placeholder", "No limit"),
+		machine.UI(machine.SizeArg("memory", "Memory", "How much memory it may use. Empty sets no limit.", memory), "placeholder", "No limit"),
+		machine.UI(machine.SizeArg("disk", "Disk size", "The size of its root disk. Empty takes the profile's.", nil), "placeholder", "The profile's"),
+		machine.ChoiceArg("pool", "Storage pool", "The storage pool of its root disk.", "The default profile's", pools),
+		machine.ChoiceArg("network", "Network", "The network it is attached to.", "The default profile's", networks),
 	}
 	if p.vm {
 		return append(args, machine.Arg("network_config", machine.Text, "Network configuration",
@@ -86,6 +87,32 @@ func (p *Provisioner) Arguments() []schema.Field {
 	}
 	return append(args, machine.Arg("nesting", machine.Boolean, "Nesting",
 		"Whether containers can run in it, such as Docker's. It also lets the guest's systemd come up unprivileged.", true))
+}
+
+// choices are the nest's storage pools and managed networks, for the
+// pickers; none when Incus cannot say, and the fields take text.
+func (p *Provisioner) choices() (pools, networks []string) {
+	e, err := p.engine()
+	if err != nil {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if ps, err := e.Pools(ctx); err == nil {
+		for _, x := range ps {
+			pools = append(pools, x.Name)
+		}
+	}
+	if ns, err := e.Networks(ctx); err == nil {
+		for _, x := range ns {
+			if x.Managed {
+				networks = append(networks, x.Name)
+			}
+		}
+	}
+	sort.Strings(pools)
+	sort.Strings(networks)
+	return pools, networks
 }
 
 // About says what the provisioner is.
@@ -195,7 +222,7 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 	if v := machine.TextOf(args, "cpus"); v != "" {
 		cfg["limits.cpu"] = v
 	}
-	if v := machine.TextOf(args, "memory"); v != "" {
+	if v := machine.SizeText(args, "memory"); v != "" {
 		cfg["limits.memory"] = v
 	}
 	if p.vm {
@@ -209,7 +236,7 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 		cfg["security.syscalls.intercept.setxattr"] = "true"
 	}
 	devs := map[string]map[string]string{}
-	if pool, disk := machine.TextOf(args, "pool"), machine.TextOf(args, "disk"); pool != "" || disk != "" {
+	if pool, disk := machine.TextOf(args, "pool"), machine.SizeText(args, "disk"); pool != "" || disk != "" {
 		d := map[string]string{"type": "disk", "path": "/"}
 		if pool == "" {
 			pool = "default"

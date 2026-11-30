@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -17,6 +19,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 )
 
@@ -149,11 +152,69 @@ func Arguments(def *schema.Facet, args api.Values) (value.Struct, error) {
 	if st == nil {
 		return nil, &Error{Code: 9, Reason: "provisioner.no_machines", Message: def.Name + " makes no machines: it has no " + CreateMethod}
 	}
+	args, err := plainArguments(st, args)
+	if err != nil {
+		return nil, err
+	}
 	v, err := sval.StructFromPlain(def, st, args, "")
 	if err != nil {
 		return nil, Invalid([]string{"arguments"}, "%v", err)
 	}
 	return v, nil
+}
+
+// plainArguments reads text given for number fields, as the CLI gives
+// key=value: a size such as 4GiB for a bytes field, else a number.
+func plainArguments(st *schema.TypeDef, args api.Values) (api.Values, error) {
+	out := make(api.Values, len(args))
+	for k, v := range args {
+		out[k] = v
+	}
+	for _, fd := range st.Fields {
+		s, ok := out[fd.Name].(string)
+		if !ok {
+			continue
+		}
+		t := fd.Type
+		for t.Kind == schema.RefOptional && t.Elem != nil {
+			t = *t.Elem
+		}
+		if t.Kind != schema.RefNamed || (t.ID != schema.TypeUint && t.ID != schema.TypeInt && t.ID != schema.TypeFloat64) {
+			continue
+		}
+		path := []string{"arguments", fd.Name}
+		if strings.TrimSpace(s) == "" {
+			delete(out, fd.Name)
+			continue
+		}
+		if plugindef.AnnotationText(fd.Annotations, "rookery.ui.kind") == "bytes" {
+			n, err := ParseSize(s)
+			if err != nil {
+				return nil, Invalid(path, "%v", err)
+			}
+			out[fd.Name] = uint64(n)
+			continue
+		}
+		n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+		if err != nil {
+			return nil, Invalid(path, "%q is not a number", s)
+		}
+		switch t.ID {
+		case schema.TypeUint:
+			if n < 0 || n != float64(uint64(n)) {
+				return nil, Invalid(path, "%q is not a whole number", s)
+			}
+			out[fd.Name] = uint64(n)
+		case schema.TypeInt:
+			if n != float64(int64(n)) {
+				return nil, Invalid(path, "%q is not a whole number", s)
+			}
+			out[fd.Name] = int64(n)
+		default:
+			out[fd.Name] = n
+		}
+	}
+	return out, nil
 }
 
 // Create makes a machine with createMachine.

@@ -157,6 +157,32 @@ group("jobs and audit", () => {
 })
 
 group("machines", () => {
+  test("making a machine asks where it runs when more than one host offers provisioners, then how", async () => {
+    const fake = new FakeRpc()
+    const other = "1a2b3c4d-0000-4000-8000-00000000d001"
+    fake.w.hosts.push({ ...fake.w.hosts[0]!, id: other, name: "db-1", facet: `host.${other.replace(/-/g, "")}` })
+    const facet = `host.${other.replace(/-/g, "")}.prov.docker.container`
+    fake.w.provisioners.push({
+      ...fake.w.provisioners[0]!,
+      facet,
+      node: other,
+      type: "docker/container",
+      label: "Docker containers",
+    })
+    fake.w.schemas[facet] = fake.w.schemas[PROV_FACET]!
+    fake.facetNames.push(facet)
+    const d = keep(draw((c) => placed(machinesPlace(c)), {}, fake))
+    await until(() => text(d.el).includes("ct-1"), "the machines")
+    button(d.el, "Make a machine").click()
+    const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
+    await until(() => !!flow() && text(flow()).includes("db-1") && text(flow()).includes("web-1"), "the hosts")
+    expect(text(flow())).toContain("Where should it run?")
+    ;([...flow().querySelectorAll(".sp-flow__choice")].find((b) => text(b).includes("db-1")) as HTMLElement).click()
+    await until(() => text(flow()).includes("How should it run on db-1?"), "the provisioner step")
+    expect(text(flow())).toContain("Docker containers")
+    expect(text(flow())).not.toContain("Incus containers")
+  })
+
   test("making a machine reads the provisioners again, for a place made before the hub said what it offers", async () => {
     const fake = new FakeRpc()
     const all = [...fake.facetNames]
@@ -168,7 +194,7 @@ group("machines", () => {
     await until(() => text(d.el).includes("ct-1"), "the machines")
     button(d.el, "Make a machine").click()
     const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
-    await until(() => !!flow() && text(flow()).includes("web-1"), "the provisioners")
+    await until(() => !!flow() && text(flow()).includes("Incus containers"), "the provisioners")
     expect(text(flow())).not.toContain("No provisioners")
   })
 
@@ -187,7 +213,7 @@ group("machines", () => {
     expect(text(d.el)).toContain("10.77.0.5")
     button(d.el, "Make a machine").click()
     const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
-    await until(() => !!flow() && text(flow()).includes("web-1"), "the provisioners by nest")
+    await until(() => !!flow() && text(flow()).includes("Incus VMs"), "the provisioners")
     ;([...flow().querySelectorAll(".sp-flow__choice")].find((b) => text(b).includes("Incus VMs")) as HTMLElement).click()
     await until(() => text(flow()).includes("Image"), "the provisioner's arguments")
     button(flow(), "Next").click()
@@ -241,7 +267,7 @@ group("machines", () => {
     await until(() => text(d.el).includes("ct-1"), "the machines")
     button(d.el, "Make a machine").click()
     const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
-    await until(() => !!flow() && text(flow()).includes("web-1"), "the provisioners")
+    await until(() => !!flow() && text(flow()).includes("Incus containers"), "the provisioners")
     ;(flow().querySelector(".sp-flow__choice") as HTMLButtonElement).click()
     await until(() => text(flow()).includes("Image"), "the arguments")
     button(flow(), "Next").click()

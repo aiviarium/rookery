@@ -38,3 +38,30 @@ func TestProvisionerFacets(t *testing.T) {
 		}
 	}
 }
+
+// Text for typed arguments, as the CLI gives key=value, is read as a size
+// or a number, and the engines get sizes they read back.
+func TestTypedArgumentsFromText(t *testing.T) {
+	f, err := machine.Facet("host.x.prov.p.t", incus.NewVMs(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := machine.Arguments(&f.Def, api.Values{"memory": "2GiB", "cpus": "4", "disk": ""}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []api.Values{{"memory": "lots"}, {"cpus": "1.5"}, {"cpus": "two"}} {
+		if _, err := machine.Arguments(&f.Def, bad); err == nil {
+			t.Fatalf("%v was taken", bad)
+		}
+	}
+	for v, want := range map[any]string{uint64(2 << 30): "2GiB", uint64(512 << 20): "512MiB", uint64(1000): "1000", "3GiB": "3GiB"} {
+		if got := machine.SizeText(api.Values{"m": v}, "m"); got != want {
+			t.Fatalf("SizeText(%v) = %q, want %q", v, got, want)
+		}
+	}
+	for s, want := range map[string]int64{"4GiB": 4 << 30, "512m": 512 << 20, "1048576": 1 << 20} {
+		if got, err := machine.ParseSize(s); err != nil || got != want {
+			t.Fatalf("ParseSize(%q) = %d %v", s, got, err)
+		}
+	}
+}

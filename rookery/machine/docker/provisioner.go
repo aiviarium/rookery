@@ -43,11 +43,34 @@ func New() *Provisioner { return &Provisioner{} }
 // Arguments are what making a machine takes.
 func (p *Provisioner) Arguments() []schema.Field {
 	return []schema.Field{
-		machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest builds it the first time.", DefaultImage),
-		machine.Arg("cpus", machine.Text, "CPUs", "How many CPUs it may use, such as 2. Empty sets no limit.", nil),
-		machine.Arg("memory", machine.Text, "Memory", "How much memory it may use, such as 4GiB. Empty sets no limit.", nil),
-		machine.Arg("network", machine.Text, "Network", "The Docker network it is on. Empty takes the default bridge.", nil),
+		machine.UI(machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest builds it the first time.", DefaultImage), "mono", true),
+		machine.UI(machine.Arg("cpus", machine.Number, "CPUs", "How many CPUs it may use, such as 1.5. Empty sets no limit.", nil), "placeholder", "No limit"),
+		machine.UI(machine.SizeArg("memory", "Memory", "How much memory it may use. Empty sets no limit.", nil), "placeholder", "No limit"),
+		machine.ChoiceArg("network", "Network", "The Docker network it is on.", "The default bridge", p.networks()),
 	}
+}
+
+// networks are the nest's Docker networks but host and none, for the
+// picker; none when Docker cannot say, and the field takes text.
+func (p *Provisioner) networks() []string {
+	e, err := p.engine()
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ns, err := e.Networks(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, n := range ns {
+		if n != "host" && n != "none" {
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // About says what the provisioner is.
@@ -104,28 +127,8 @@ func cpus(s string) (int64, error) {
 	return int64(f * 1e9), nil
 }
 
-// Size reads a size such as 4GiB, 512MiB or 2g.
-func Size(s string) (int64, error) {
-	if s == "" {
-		return 0, nil
-	}
-	t := strings.ToLower(strings.TrimSpace(s))
-	mult := int64(1)
-	for _, u := range []struct {
-		suffix string
-		m      int64
-	}{{"kib", 1 << 10}, {"mib", 1 << 20}, {"gib", 1 << 30}, {"tib", 1 << 40}, {"kb", 1e3}, {"mb", 1e6}, {"gb", 1e9}, {"k", 1 << 10}, {"m", 1 << 20}, {"g", 1 << 30}, {"b", 1}} {
-		if strings.HasSuffix(t, u.suffix) {
-			t, mult = strings.TrimSuffix(t, u.suffix), u.m
-			break
-		}
-	}
-	n, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
-	if err != nil || n <= 0 {
-		return 0, fmt.Errorf("%q is no size, such as 4GiB", s)
-	}
-	return int64(n * float64(mult)), nil
-}
+// Size reads a size such as 4GiB, 512MiB, 2g or a number of bytes.
+func Size(s string) (int64, error) { return machine.ParseSize(s) }
 
 // Create makes and starts a container. The same token again answers the
 // same container.

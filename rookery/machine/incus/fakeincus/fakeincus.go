@@ -278,6 +278,11 @@ func (f *Fake) Pools(ctx context.Context) ([]incus.Pool, error) {
 	return []incus.Pool{{Name: "default", Driver: "dir"}}, nil
 }
 
+// Networks is one managed bridge, incusbr0.
+func (f *Fake) Networks(ctx context.Context) ([]incus.Network, error) {
+	return []incus.Network{{Name: "incusbr0", Type: "bridge", Managed: true}}, nil
+}
+
 // Console is its console log.
 func (f *Fake) Console(ctx context.Context, name string) (string, error) {
 	f.mu.Lock()

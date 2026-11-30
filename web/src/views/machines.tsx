@@ -16,7 +16,7 @@ import {
   Table,
   validate,
 } from "@aiviarium/sparrow-client/ui"
-import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
 import type {
   Catalogue,
   Created,
@@ -57,9 +57,10 @@ export const healthTone = (s: ProvisionerState | undefined) =>
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b)
 
-type Step = "provisioner" | "arguments" | "name" | "features" | "review" | "progress"
+type Step = "where" | "provisioner" | "arguments" | "name" | "features" | "review" | "progress"
 
 const STEP_LABELS: Record<Step, string> = {
+  where: "Where",
   provisioner: "Provisioner",
   arguments: "Settings",
   name: "Name",
@@ -81,11 +82,11 @@ function hostChoices(provisioner?: string): { value: HostType | "none"; title: s
 
 /** The provisioners by the nest that offers them, in name order. */
 function byNest(provs: readonly ProvisionerInfo[], hostName: (id: string) => string | undefined) {
-  const groups = new Map<string, { title: string; items: ProvisionerInfo[] }>()
+  const groups = new Map<string, { key: string; title: string; items: ProvisionerInfo[] }>()
   for (const x of provs) {
     const key = x.node ?? ""
     const title = x.node ? (hostName(x.node) ?? `Host ${x.node.slice(0, 8)}`) : "The server"
-    const g = groups.get(key) ?? { title, items: [] }
+    const g = groups.get(key) ?? { key, title, items: [] }
     g.items.push(x)
     groups.set(key, g)
   }
@@ -117,6 +118,8 @@ function MakeMachine(p: {
   })
   const hasProfiles = p.ctx.api.has("rookery.profiles")
   const [chosen, setChosen] = createSignal<string>()
+  // Where it runs: the host (nest) whose provisioners are offered. Asked only when more than one offers any.
+  const [nest, setNest] = createSignal<string>()
   const [args, setArgs] = createSignal<Record<string, unknown>>({})
   const [argProblems, setArgProblems] = createSignal<Record<string, string>>({})
   const [name, setName] = createSignal("")
@@ -147,12 +150,16 @@ function MakeMachine(p: {
   })
   const hostName = (id: string) => hosts.value()?.find((h) => h.id === id)?.name
   const prov = () => p.provisioners.find((x) => x.facet === chosen())
+  const groups = createMemo(() => byNest(p.provisioners, hostName))
+  const asksWhere = () => groups().length > 1
+  const here = () => (asksWhere() ? groups().find((g) => g.key === nest()) : groups()[0])
   const form = createMemo(() => {
     const x = prov()
     return x ? createForm(p.ctx.api.provisioners.schema(x.facet)) : undefined
   })
   const takesFeatures = () => hasProfiles && (hostType() === "nest" || hostType() === "workstation")
   const steps = createMemo<Step[]>(() => [
+    ...(asksWhere() ? (["where"] as const) : []),
     "provisioner",
     "arguments",
     "name",
@@ -161,6 +168,13 @@ function MakeMachine(p: {
     "progress",
   ])
   const s = createSteps<Step>({ steps, label: (x) => STEP_LABELS[x], final: ["progress"], describe })
+  // The provisioners can arrive after the flow opened on how: once they ask where, start there.
+  createEffect(
+    () => asksWhere() && !nest() && s.step() === "provisioner",
+    (back) => {
+      if (back) s.go("where")
+    },
+  )
 
   const reset = () => {
     job.stop()
@@ -169,6 +183,7 @@ function MakeMachine(p: {
     const c = catalogue.value()
     setFeatures(c ? freshDraft(c.catalogue, "workstation") : undefined)
     setChosen(undefined)
+    setNest(undefined)
     setArgs({})
     setArgProblems({})
     named = false
@@ -187,6 +202,15 @@ function MakeMachine(p: {
     p.onClose()
   }
 
+  const pickWhere = (key: string) => {
+    if (key !== nest()) {
+      setNest(key)
+      setChosen(undefined)
+      setArgs({})
+      setArgProblems({})
+    }
+    void s.next()
+  }
   const pick = (x: ProvisionerInfo) => {
     if (x.facet !== chosen()) {
       setChosen(x.facet)
@@ -260,8 +284,10 @@ function MakeMachine(p: {
   }
   const heading = () => {
     switch (s.step()) {
-      case "provisioner":
+      case "where":
         return "Where should it run?"
+      case "provisioner":
+        return asksWhere() ? `How should it run on ${here()?.title ?? "it"}?` : "How should it run?"
       case "arguments":
         return `Set up the ${prov()?.label ?? "machine"}`
       case "name":
@@ -281,6 +307,7 @@ function MakeMachine(p: {
   }
   const description = () => {
     switch (s.step()) {
+      case "where":
       case "provisioner":
       case "name":
       case "review":
@@ -295,6 +322,7 @@ function MakeMachine(p: {
   }
   const footer = () => {
     switch (s.step()) {
+      case "where":
       case "provisioner":
         return undefined
       case "arguments":
@@ -373,7 +401,7 @@ function MakeMachine(p: {
     >
       <Show when={s.error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
       <Switch>
-        <Match when={s.step() === "provisioner"}>
+        <Match when={s.step() === "where" || s.step() === "provisioner"}>
           <Show when={p.loadError}>{(e) => <Callout tone="danger">{`Could not read the provisioners: ${e()}`}</Callout>}</Show>
           <Show
             when={p.provisioners.length}
@@ -385,33 +413,48 @@ function MakeMachine(p: {
               </Show>
             }
           >
-            <For each={byNest(p.provisioners, hostName)}>
-              {(g) => (
-                <section style={{ display: "flex", "flex-direction": "column", gap: "8px" }} aria-label={g.title}>
-                  <div class="sp-section__title">{g.title}</div>
-                  <For each={g.items}>
-                    {(x) => (
-                      <button
-                        type="button"
-                        class="sp-flow__choice"
-                        aria-pressed={x.facet === chosen() ? "true" : "false"}
-                        disabled={!usable(x)}
-                        onClick={() => pick(x)}
-                      >
-                        <span class="sp-flow__choice-title">
-                          {x.label} <Badge>{x.type}</Badge>
-                        </span>
-                        <span class="sp-flow__choice-text">
-                          {usable(x)
-                            ? `${x.description ?? `Makes ${x.type} machines`}. ${x.machines === 1 ? "1 machine" : `${x.machines} machines`} so far.`
-                            : "You may not use it."}
-                        </span>
-                      </button>
-                    )}
-                  </For>
-                </section>
-              )}
-            </For>
+            <Show
+              when={s.step() === "where"}
+              fallback={
+                <For each={here()?.items ?? []}>
+                  {(x) => (
+                    <button
+                      type="button"
+                      class="sp-flow__choice"
+                      aria-pressed={x.facet === chosen() ? "true" : "false"}
+                      disabled={!usable(x)}
+                      onClick={() => pick(x)}
+                    >
+                      <span class="sp-flow__choice-title">
+                        {x.label} <Badge>{x.type}</Badge>
+                      </span>
+                      <span class="sp-flow__choice-text">
+                        {usable(x)
+                          ? `${x.description ?? `Makes ${x.type} machines`}. ${x.machines === 1 ? "1 machine" : `${x.machines} machines`} so far.`
+                          : "You may not use it."}
+                      </span>
+                    </button>
+                  )}
+                </For>
+              }
+            >
+              <For each={groups()}>
+                {(g) => (
+                  <button
+                    type="button"
+                    class="sp-flow__choice"
+                    aria-pressed={g.key === nest() ? "true" : "false"}
+                    disabled={!g.items.some(usable)}
+                    onClick={() => pickWhere(g.key)}
+                  >
+                    <span class="sp-flow__choice-title">{g.title}</span>
+                    <span class="sp-flow__choice-text">
+                      {g.items.some(usable) ? g.items.map((x) => x.label).join(", ") : "You may not use its provisioners."}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </Show>
           </Show>
         </Match>
         <Match when={s.step() === "arguments"}>

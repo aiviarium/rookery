@@ -118,6 +118,13 @@ type Server struct {
 // Pool is a storage pool.
 type Pool struct{ Name, Driver, Source string }
 
+// Network is a network an instance can be attached to; Managed ones are
+// Incus's own, such as incusbr0.
+type Network struct {
+	Name, Type string
+	Managed    bool
+}
+
 // ExecIO is a command's input and output.
 type ExecIO struct {
 	Env    map[string]string
@@ -142,6 +149,7 @@ type Engine interface {
 	CreateProfile(ctx context.Context, p Profile) error
 	Images(ctx context.Context) ([]Image, error)
 	Pools(ctx context.Context) ([]Pool, error)
+	Networks(ctx context.Context) ([]Network, error)
 	// Console is the instance's console log.
 	Console(ctx context.Context, name string) (string, error)
 }
@@ -496,6 +504,23 @@ func (c *Client) Pools(ctx context.Context) ([]Pool, error) {
 	out := make([]Pool, 0, len(raw))
 	for _, r := range raw {
 		out = append(out, Pool{Name: r.Name, Driver: r.Driver, Source: r.Config["source"]})
+	}
+	return out, nil
+}
+
+// Networks are the networks.
+func (c *Client) Networks(ctx context.Context) ([]Network, error) {
+	var raw []struct {
+		Name    string `json:"name"`
+		Type    string `json:"type"`
+		Managed bool   `json:"managed"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/1.0/networks", url.Values{"recursion": {"1"}}, nil, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Network, 0, len(raw))
+	for _, r := range raw {
+		out = append(out, Network{Name: r.Name, Type: r.Type, Managed: r.Managed})
 	}
 	return out, nil
 }
