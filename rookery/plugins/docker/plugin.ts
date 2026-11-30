@@ -5,8 +5,8 @@ export default definePlugin({
     feature("engine", {
       label: "Docker engine",
       description:
-        "Install the Docker engine on a nest for Rookery's machines, with Sysbox beside it when sysbox is on. An engine that is installed already is kept as it is. After the apply the nest offers the provisioner docker/container, which its rookeryd serves over Docker's local socket.",
-      hostTypes: ["nest"],
+        "Install the Docker engine and Compose, with Sysbox beside them when sysbox is on. An engine that is installed already is kept as it is. The host can then run Rookery's services. On a nest, the apply also offers the provisioner docker/container, which its rookeryd serves over Docker's local socket.",
+      hostTypes: ["nest", "managed", "workstation"],
       tasks: "tasks/engine.yml",
       script: "scripts/docker.sh",
       units: ["docker"],

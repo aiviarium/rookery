@@ -1,13 +1,15 @@
 # Docker
 
-This plugin installs the Docker engine on a nest and offers the provisioner
-type `docker/container` there. The provisioner is written into Rookery in Go:
-the nest's rookeryd talks to Docker over its local socket, with no SSH.
+This plugin installs the Docker engine on a host, which can then run
+Rookery's services (`rookery service`). On a nest it also offers the
+provisioner type `docker/container`. The provisioner is written into Rookery
+in Go: the nest's rookeryd talks to Docker over its local socket, with no
+SSH.
 
 ## The feature `docker/engine`
 
-    rookery profile set NEST --type nest --feature docker/engine
-    rookery apply NEST
+    rookery profile set HOST --feature docker/engine
+    rookery apply HOST
 
 | Part | Set-up |
 | --- | --- |
@@ -16,7 +18,14 @@ the nest's rookeryd talks to Docker over its local socket, with no SSH.
 | Sysbox | With `--feature docker/engine:sysbox=true`, Sysbox beside Docker, checked against its SHA-256 |
 
 An engine that is installed already, from Ubuntu's packages or Docker's own,
-is taken as it is, with its containers, volumes and settings.
+is taken as it is, with its containers, volumes and settings. Services need
+its Compose plugin: `docker compose version` has to work.
+
+## Services
+
+A service is a Compose project in `/var/lib/rookery/services/ID` on the host,
+run as `rookery-ID`. Its containers carry the label `rookery.service=ID`, and
+the volumes Rookery makes carry `rookery.volume=NAME`.
 
 ## Machines
 
