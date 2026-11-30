@@ -5,11 +5,11 @@
 
 import type { FieldSpec } from "@aiviarium/sparrow-client/ui"
 import { Badge, Button, Control, Empty } from "@aiviarium/sparrow-client/ui"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import type { Setting, SettingLayer, SettingLayerRef, SettingPlace, SettingScope, Space } from "../api"
 import { load } from "../load"
 import { fromValue, show, toValue } from "../value"
-import { type Ctx, Loading, Missing, Page, Section, useAction } from "./common"
+import { type Ctx, DataTable, Loading, Missing, Page, Section, useAction } from "./common"
 
 /** A layer the picker offers, with what it is called and who it reaches. */
 export interface LayerChoice extends SettingLayerRef {
@@ -154,13 +154,10 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
   }
   return (
     <div
-      class="sp-list__row"
       style={{
         display: "grid",
         "grid-template-columns": "minmax(0, 1fr) minmax(220px, 320px)",
         gap: "16px",
-        padding: "12px 0",
-        opacity: allowed() ? 1 : 0.55,
       }}
     >
       <div style={{ "min-width": "0" }}>
@@ -191,7 +188,7 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
         </div>
       </div>
       <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
-        <Show when={allowed()} fallback={<span class="sp-small sp-faint">Not set at this level. Choose another above.</span>}>
+        <Show when={allowed()} fallback={<span class="sp-small sp-faint">Not set at this level.</span>}>
           <Show
             when={editable() && !lockedAbove()}
             fallback={
@@ -271,73 +268,67 @@ export function SettingsPage(p: {
       (n, g) => n + g.settings.filter((s) => s.layers?.find((l) => sameLayer(l, layer()))?.set).length,
       0,
     )
+  const choiceKey = (c: LayerChoice) => `${c.scope}:${c.space ?? ""}:${c.host ?? ""}`
+  const rows = (groups: { namespace: string; settings: Setting[] }[]) =>
+    groups.flatMap((g) => g.settings.filter(matches).map((s) => ({ group: g.namespace, s })))
+  const groupName = (ns: string) => (ns === "rookery" ? "Rookery" : ns)
   return (
     <Page label={p.title ?? "Settings"}>
       <Section
         title={p.title ?? "Settings"}
         sub="A value covers the levels below it, unless one of them locked it. You change one level at a time."
-      >
-        <div style={{ display: "flex", "flex-direction": "column", gap: "10px" }}>
-          <div
-            class="sp-seg"
-            role="tablist"
-            aria-label="Where to change settings"
-            style={{ "align-self": "flex-start", "flex-wrap": "wrap" }}
-          >
-            <For each={choices()}>
-              {(c) => (
-                <button
-                  type="button"
-                  class="sp-seg__item"
-                  role="tab"
-                  title={c.sub}
-                  aria-selected={sameLayer(c, layer()) ? "true" : "false"}
-                  onClick={() => pick(c)}
-                >
-                  {c.label}
-                </button>
-              )}
-            </For>
-          </div>
-          <div class="sp-small sp-muted">
-            Changing settings for <b>{layer().label}</b>: {layer().sub}. {changedHere()} changed here.
-          </div>
-          <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
-            <input
-              class="sp-input"
-              style={{ flex: "1" }}
-              placeholder="Find a setting"
-              value={query()}
-              onInput={(e) => setQuery(e.currentTarget.value)}
-            />
-            <label class="sp-check sp-small">
-              <input type="checkbox" checked={modified()} onChange={(e) => setModified(e.currentTarget.checked)} /> Only changed
-              here
-            </label>
-          </div>
-        </div>
-      </Section>
+      />
       <Loading data={all} what="the settings">
         {(groups) => (
           <Show
             when={groups.some((g) => g.settings.length)}
             fallback={<Empty title="No settings">Rookery and its plugins declare settings; none are declared yet.</Empty>}
           >
-            <For each={groups.filter((g) => g.settings.some(matches))}>
-              {(g) => (
-                <Section title={g.namespace === "rookery" ? "Rookery" : g.namespace} sub={`${g.settings.length} settings`}>
-                  <Show when={layer()} keyed>
-                    {(l) => (
-                      <div class="sp-list">
-                        <For each={g.settings.filter(matches)}>
-                          {(s) => <Row ctx={ctx} s={s} layer={l} choices={choices()} reload={all.reload} />}
-                        </For>
+            <Show when={layer()} keyed>
+              {(l) => (
+                <DataTable
+                  label="Settings"
+                  rows={rows(groups)}
+                  key={(r) => `${r.s.namespace}/${r.s.key}`}
+                  group={groups.length > 1 ? (r) => groupName(r.group) : undefined}
+                  search={{ value: query(), onInput: setQuery, placeholder: "Find a setting" }}
+                  dim={(r) => !r.s.layers?.some((x) => sameLayer(x, l))}
+                  head={false}
+                  tools={
+                    <>
+                      <div style={{ flex: "0 1 200px", "min-width": "140px" }} title={l.sub}>
+                        <Control
+                          id="settings-level"
+                          spec={{
+                            key: "level",
+                            kind: "enum",
+                            title: "Level",
+                            options: choices().map((c) => ({ value: choiceKey(c), label: c.label })),
+                          }}
+                          value={choiceKey(l)}
+                          onChange={(v) => {
+                            const c = choices().find((x) => choiceKey(x) === v)
+                            if (c) pick(c)
+                          }}
+                        />
                       </div>
-                    )}
-                  </Show>
-                </Section>
+                      <label class="sp-check sp-small" style={{ "white-space": "nowrap" }}>
+                        <input type="checkbox" checked={modified()} onChange={(e) => setModified(e.currentTarget.checked)} />
+                        {` Only changed here (${changedHere()})`}
+                      </label>
+                    </>
+                  }
+                  empty={<Empty icon="search" title="Nothing matches" />}
+                  columns={[
+                    {
+                      key: "setting",
+                      title: "Setting",
+                      render: (r) => <Row ctx={ctx} s={r.s} layer={l} choices={choices()} reload={all.reload} />,
+                    },
+                  ]}
+                />
               )}
-            </For>
+            </Show>
           </Show>
         )}
       </Loading>
