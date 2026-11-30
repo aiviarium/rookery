@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/dockerhost"
 )
 
 // Paths of a host in system mode.
@@ -70,11 +71,14 @@ type Layout struct {
 	// agent, besides its home: / on a host. Its home folders and the
 	// mounts inside it are offered as roots too. Empty: only the home.
 	Browse string
+	// Services holds rookery.services' Compose projects;
+	// dockerhost.Dir by default.
+	Services string
 }
 
 // SystemLayout is a host's layout.
 func SystemLayout() Layout {
-	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile, Browse: "/"}
+	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile, Browse: "/", Services: dockerhost.Dir}
 }
 
 // SingleLayout keeps everything in dir, for a rookeryd that runs as its
@@ -83,7 +87,7 @@ func SingleLayout(dir string) Layout {
 	etc := filepath.Join(dir, "etc")
 	return Layout{Single: true, Identity: filepath.Join(etc, "host.json"), State: filepath.Join(dir, "state"),
 		Socket: filepath.Join(dir, "rookeryd.sock"), Mesh: filepath.Join(etc, "mesh"), Credential: filepath.Join(etc, "host.credential"),
-		Home: filepath.Join(dir, "home")}
+		Home: filepath.Join(dir, "home"), Services: filepath.Join(dir, "services")}
 }
 
 // LoadIdentity reads host.json.
