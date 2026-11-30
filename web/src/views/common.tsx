@@ -17,6 +17,8 @@ export interface Ctx {
   ns: string
   /** The client's capability bus (spec/ui.md 5.4, 5.5), when the console runs in one. */
   caps?: Caps
+  /** Tells the shell again who the person is, after they changed their profile (spec/ui.md 5.7). */
+  describeMe?: () => void
 }
 
 /** What the console uses of the client's capability bus. */
