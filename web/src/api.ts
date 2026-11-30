@@ -63,6 +63,8 @@ export type Screen = host.Screen
 export type Output = host.Output
 export type FileInfo = host.FileInfo
 export type Listing = host.Listing
+export type LocalAccount = host.LocalAccount
+export type FileRoot = host.FileRoot
 export type SystemUnit = host.SystemUnit
 export type UnitVerb = host.UnitVerb
 export type JournalEntry = host.JournalEntry
@@ -122,6 +124,11 @@ export type In<I extends Iface, M extends MethodOf<I>> = Interfaces[I][M] extend
 export type Out<I extends Iface, M extends MethodOf<I>> = Interfaces[I][M] extends { output: infer X } ? X : never
 
 export const hostFacet = (id: string) => `host.${id.replace(/-/g, "")}`
+
+/** Whether a file call names an account other than the agent, which the methods ending in As take. */
+function asAccount(account?: string): account is string {
+  return !!account && account !== "agent"
+}
 
 const none = undefined
 
@@ -240,19 +247,31 @@ export class Api {
       write: (session: string, data: Uint8Array) => c("Sessions.write", { session, data }),
       resize: (session: string, size: TermSize) => c("Sessions.resize", { session, size }),
       close: (session: string) => c("Sessions.close", session),
-      list: (path: string) => c("Files.list", { path, limit: 500 }),
-      read: async (path: string, length = 1 << 20) => {
-        const call = this.open("rookery.host", f, "Files.read", { path, length })
+      /** Whether the host's rookeryd has the file methods that act as another account; an older one has not. */
+      filesAs: () =>
+        !!this.rpc.schema(f)?.services.some((s) => s.name === "Files" && s.methods.some((m) => m.name === "accounts")),
+      /** The accounts the file methods may act as, with their roots; needs manage. */
+      fileAccounts: () => c("Files.accounts", null),
+      // The file methods act as the agent, or with an account other than the agent through the methods ending in As.
+      list: (path: string, account?: string) =>
+        asAccount(account) ? c("Files.listAs", { account, path, limit: 500 }) : c("Files.list", { path, limit: 500 }),
+      read: async (path: string, length = 1 << 20, account?: string) => {
+        const call = asAccount(account)
+          ? this.open("rookery.host", f, "Files.readAs", { account, path, length })
+          : this.open("rookery.host", f, "Files.read", { path, length })
         const out = (await call.result()) as host.FileData
         const data = await call.bytes(out.data)
         return { info: out.info, data }
       },
-      write_: async (path: string, data: Uint8Array, overwrite: boolean) => {
-        const call = this.open("rookery.host", f, "Files.write", { path, data: 1, overwrite })
+      write_: async (path: string, data: Uint8Array, overwrite: boolean, account?: string) => {
+        const call = asAccount(account)
+          ? this.open("rookery.host", f, "Files.writeAs", { account, path, data: 1, overwrite })
+          : this.open("rookery.host", f, "Files.write", { path, data: 1, overwrite })
         await call.sendBytes(1, data, true)
         return (await call.result()) as FileInfo
       },
-      remove: (path: string, recursive: boolean) => c("Files.remove", { path, recursive }),
+      remove: (path: string, recursive: boolean, account?: string) =>
+        asAccount(account) ? c("Files.removeAs", { account, path, recursive }) : c("Files.remove", { path, recursive }),
       units: () => c("Units.list", null),
       unit: (name: string) => c("Units.get", name),
       unitAct: (unit: string, verb: UnitVerb) => c("Units.act", { unit, verb }),

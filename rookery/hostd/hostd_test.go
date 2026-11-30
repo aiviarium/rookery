@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -493,5 +494,105 @@ func TestLocalSocket(t *testing.T) {
 	}
 	if r := h.fields(t, "ExecResult", out); string(r["stdout"].([]byte)) != "local\n" {
 		t.Fatalf("exec over the socket: %v", r)
+	}
+}
+
+// The methods ending in As act as another account, and need manage: a
+// caller with use gets the agent's methods only; a manager acts as root,
+// who may write where the agent may not.
+func TestFilesAsAccount(t *testing.T) {
+	var p api.Platform
+	var browse string
+	h := startServing(t, func(o *serve.Options) { p = o.Platform }, func(_ *host, o *hostd.Options) {
+		browse = filepath.Dir(o.Layout.Home)
+		o.Layout.Browse = browse
+	})
+	ctx, cancel := context.WithTimeout(h.e.Ctx, 15*time.Second)
+	defer cancel()
+	put := func(n *node.Node, method, typ string, in map[string]any) (any, error) {
+		in["data"], in["overwrite"] = value.Token(1), true
+		cc, err := n.Open(ctx, h.name, method, h.t.MustStruct(typ, in), nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := cc.Writer(ctx, 1).WriteAll([]byte("as root")); err != nil {
+			return nil, err
+		}
+		return cc.Response(ctx)
+	}
+	target := filepath.Join(browse, "etc", "motd")
+
+	// The agent may read the browse folder but not write in it.
+	if _, err := put(h.ada, "Files.write", "WriteFile", map[string]any{"path": target}); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("the agent writing outside its home: %v", err)
+	}
+
+	// A caller with use on the host may not name an account.
+	if _, err := p.Access().Grant(h.e.Ctx, api.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: "user:mo", Level: api.LevelUse}); err != nil {
+		t.Fatal(err)
+	}
+	mo := h.e.Client(testenv.MemberToken)
+	h.e.Eventually("mo sees the host", func() bool { return testenv.Sees(mo, h.name) })
+	if _, err := mo.Call(ctx, h.name, "Files.list", h.t.MustStruct("ListRequest", map[string]any{"path": h.root})); err != nil {
+		t.Fatalf("use lists as the agent: %v", err)
+	}
+	if _, err := mo.Call(ctx, h.name, "Files.listAs", h.t.MustStruct("ListAs", map[string]any{"account": "root", "path": browse})); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("use listing as root: %v", err)
+	}
+	if _, err := mo.Call(ctx, h.name, "Files.accounts", nil); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("use listing the accounts: %v", err)
+	}
+	if _, err := put(mo, "Files.writeAs", "WriteAs", map[string]any{"account": "root", "path": target}); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("use writing as root: %v", err)
+	}
+
+	// A manager lists the accounts with their roots: root's is the whole
+	// system, writable.
+	accts := map[string][]string{}
+	for _, a := range h.must(t, "Files.accounts", nil).([]any) {
+		f := h.fields(t, "LocalAccount", a)
+		for _, r := range sval.List(f, "roots") {
+			rf := h.fields(t, "FileRoot", r)
+			accts[sval.String(f, "name")] = append(accts[sval.String(f, "name")], fmt.Sprintf("%s %v", rf["path"], rf["writable"]))
+		}
+	}
+	if len(accts["root"]) == 0 || accts["root"][0] != browse+" true" || len(accts["agent"]) == 0 || accts["agent"][0] != h.root+" true" {
+		t.Fatalf("accounts: %v", accts)
+	}
+
+	// and writes as root where the agent may not.
+	fi, err := put(h.ada, "Files.writeAs", "WriteAs", map[string]any{"account": "root", "path": target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := h.fields(t, "FileInfo", fi); f["path"] != target {
+		t.Fatalf("written: %v", f)
+	}
+	st, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Getuid() == 0 {
+		if uid := st.Sys().(*syscall.Stat_t).Uid; uid != 0 {
+			t.Fatalf("a file written as root belongs to %d", uid)
+		}
+	}
+	ls := h.fields(t, "Listing", h.must(t, "Files.listAs", h.t.MustStruct("ListAs", map[string]any{"account": "root", "path": filepath.Dir(target)})))
+	if len(sval.List(ls, "entries")) != 1 {
+		t.Fatalf("listing as root: %v", ls)
+	}
+	if st := h.must(t, "Files.statAs", h.t.MustStruct("StatAs", map[string]any{"account": "root", "path": target})); st == nil {
+		t.Fatal("stat as root sees nothing")
+	}
+	h.must(t, "Files.removeAs", h.t.MustStruct("RemoveAs", map[string]any{"account": "root", "path": filepath.Dir(target), "recursive": true}))
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("the file is still there: %v", err)
+	}
+	if _, err := h.call("Files.removeAs", h.t.MustStruct("RemoveAs", map[string]any{"account": "root", "path": browse, "recursive": true})); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("removing root's root: %v", err)
+	}
+	// A single-mode rookeryd has no other accounts to name.
+	if _, err := h.call("Files.listAs", h.t.MustStruct("ListAs", map[string]any{"account": "zoe", "path": browse})); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("naming another account in single mode: %v", err)
 	}
 }

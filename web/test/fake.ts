@@ -85,6 +85,21 @@ function provisionerSchema(): Facet {
     annotations: {},
   } as Facet
 }
+/** The part of rookery.host@1 the Files view looks for: a rookeryd whose file methods can act as another account. */
+export function hostFilesAsSchema(): Facet {
+  const m = (id: number, name: string) => ({ id, name, input: 0, output: 0, errors: [], flags: 0, annotations: {} })
+  return {
+    id: 0,
+    name: `host.${HOST_HEX}`,
+    version: "1.0.0",
+    types: [],
+    services: [{ id: 3, name: "Files", annotations: {}, methods: [m(41, "list"), m(94, "accounts"), m(96, "listAs")] }],
+    sigils: [],
+    implements: null,
+    retired: [],
+    annotations: {},
+  } as Facet
+}
 const t0 = new Date("2026-11-01T10:00:00Z")
 
 type Handler = (input: any) => unknown | Promise<unknown>
@@ -885,6 +900,30 @@ export class FakeRpc implements Rpc {
     })
     this.onHost("Sessions.resize", () => null)
     this.onHost("Sessions.close", () => null)
+    this.onHost("Files.accounts", () => [
+      { name: "root", user: "root", uid: 0, home: "/root", roots: [{ path: "/", writable: true, label: "The whole system" }] },
+      {
+        name: "agent",
+        user: "agent",
+        uid: 1000,
+        home: "/srv",
+        roots: [{ path: "/srv", writable: true, label: "The agent's home" }],
+      },
+      {
+        name: "ada",
+        user: "ada",
+        uid: 1001,
+        home: "/home/ada",
+        roots: [
+          { path: "/home/ada", writable: true, label: "The home of ada" },
+          { path: "/", writable: false, label: "The whole system" },
+        ],
+      },
+    ])
+    this.onHost("Files.listAs", (r) => ({
+      path: r.path,
+      entries: r.path === "/" ? [{ path: "/etc", kind: "directory" as const, size: 0, mode: 0o755, modifiedAt: t0 }] : [],
+    }))
     this.onHost("Files.list", (r) => ({
       path: r.path,
       entries:

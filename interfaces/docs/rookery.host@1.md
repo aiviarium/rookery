@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.4.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01c6a8fbaae85bd9073e7e7677bcc94a0ac1ec1c61b3a214928bbd31386a484baf`
+- Hash: `01b8440475e1b412679f51551ed012fc8784ca8008bee7fc6545bab8999ad60eaa`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -47,7 +47,7 @@ Terminals and processes. The per-session methods work on sessions the caller ope
 
 ## Service 3: Files
 
-Files inside the host's roots, as the agent account.
+Files inside the host's roots: as the agent account, or with the methods ending in As, at manage, as another account such as root.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
@@ -56,6 +56,12 @@ Files inside the host's roots, as the agent account.
 | 42 | `read` | [ReadRequest](#readrequest) | [FileData](#filedata) | use | not_found, permission_denied, failed_precondition, out_of_range | A file's content as a byte stream. (idempotent) |
 | 43 | `write` | [WriteFile](#writefile) | [FileInfo](#fileinfo) | use | already_exists, permission_denied, failed_precondition, aborted | Writes a file from a byte stream. |
 | 44 | `remove` | [RemoveRequest](#removerequest) | unit | use | permission_denied, failed_precondition | Removes a file, or a folder with recursive. Nothing there is no error. (idempotent) |
+| 94 | `accounts` | unit | list<[LocalAccount](#localaccount)> | manage |  | The accounts the file methods may act as, with their roots: root, the agent, the operator and the people's accounts. (idempotent) |
+| 95 | `statAs` | [StatAs](#statas) | [FileInfo](#fileinfo)? | manage | invalid_argument, permission_denied, failed_precondition | What a path is, as an account. (idempotent) |
+| 96 | `listAs` | [ListAs](#listas) | [Listing](#listing) | manage | invalid_argument, not_found, permission_denied, failed_precondition | A page of what a folder holds, as an account. (idempotent) |
+| 97 | `readAs` | [ReadAs](#readas) | [FileData](#filedata) | manage | invalid_argument, not_found, permission_denied, failed_precondition, out_of_range | A file's content as a byte stream, as an account. (idempotent) |
+| 98 | `writeAs` | [WriteAs](#writeas) | [FileInfo](#fileinfo) | manage | invalid_argument, already_exists, permission_denied, failed_precondition, aborted | Writes a file from a byte stream as an account, which owns what it makes. |
+| 99 | `removeAs` | [RemoveAs](#removeas) | unit | manage | invalid_argument, permission_denied, failed_precondition | Removes a file, or a folder with recursive, as an account. Nothing there is no error. (idempotent) |
 
 ## Service 4: Units
 
@@ -1039,6 +1045,72 @@ struct 205. How updating rookeryd went.
 | 1 | `to` | bytes | The SHA-256 of the program in place now. |
 | 2 | `version` | string | The version in place now. |
 | 3 | `updated` | bool | Whether the program was replaced. rookeryd then restarts, which ends the host's sessions. |
+
+### StatAs
+
+struct 206. A path to look at as an account.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `account` | string | The account to act as: root, agent, operator or an account's own name. |
+| 1 | `path` | string | Its absolute path, inside one of the account's roots. |
+
+### ListAs
+
+struct 207. A folder to list as an account.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `account` | string | The account to act as: root, agent, operator or an account's own name. |
+| 1 | `path` | string | Its absolute path, inside one of the account's roots. |
+| 2 | `limit` | uint, optional | At most this many items. The callee may give fewer, and caps it. |
+| 3 | `after` | [Cursor](#cursor), optional | Go on after this position, from next of the previous page. |
+
+### ReadAs
+
+struct 208. A file to read as an account.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `account` | string | The account to act as: root, agent, operator or an account's own name. |
+| 1 | `path` | string | Its absolute path, inside one of the account's roots. |
+| 2 | `offset` | uint, optional | From this byte. |
+| 3 | `length` | uint, optional | At most this many bytes. |
+
+### WriteAs
+
+struct 209. A file to write as an account.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `account` | string | The account to act as: root, agent, operator or an account's own name. |
+| 1 | `path` | string | Its absolute path, inside a writable root of the account. Missing folders are made. |
+| 2 | `data` | bytes stream | Its new content. |
+| 3 | `ifMatch` | bytes, optional | Write only while the file's SHA-256 is this. Empty: only if it does not exist. |
+| 4 | `overwrite` | bool | Replace a file that exists. Implied by ifMatch. |
+| 5 | `mode` | uint, optional | Its permission bits. 0644 by default. |
+
+### RemoveAs
+
+struct 210. A path to remove as an account.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `account` | string | The account to act as: root, agent, operator or an account's own name. |
+| 1 | `path` | string | Its absolute path, inside a writable root of the account, never a root itself. |
+| 2 | `recursive` | bool | Also a folder with what it holds. |
+
+### LocalAccount
+
+struct 211. An account the file methods may act as.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | What to name it as: root, agent, operator or the account's own name. |
+| 1 | `user` | string | Its system account. |
+| 2 | `uid` | uint | Its uid. |
+| 3 | `home` | string | Its home folder. |
+| 4 | `roots` | list<[FileRoot](#fileroot)> | Where it may go, its home or the whole system first. |
 
 ### HostType
 

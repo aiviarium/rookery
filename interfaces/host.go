@@ -257,12 +257,45 @@ func hostDef(b *Builder) {
 	removeReq := b.Struct(170, "RemoveRequest", "A path to remove.",
 		F("path", String, "Its absolute path, inside a writable root, never a root itself."),
 		F("recursive", Bool, "Also a folder with what it holds."))
-	b.Service(3, "Files", "Files inside the host's roots, as the agent account.").
+	// The same methods as another account, at manage: root, the operator or
+	// any account of the host. Their inputs are the agent's with the account.
+	acct := F("account", String, "The account to act as: root, agent, operator or an account's own name.")
+	statAs := b.Struct(206, "StatAs", "A path to look at as an account.", acct,
+		F("path", String, "Its absolute path, inside one of the account's roots."))
+	listAs := b.Struct(207, "ListAs", "A folder to list as an account.", acct,
+		F("path", String, "Its absolute path, inside one of the account's roots."),
+		pageLimit, pageAfter)
+	readAs := b.Struct(208, "ReadAs", "A file to read as an account.", acct,
+		F("path", String, "Its absolute path, inside one of the account's roots."),
+		O("offset", Uint, "From this byte."),
+		O("length", Uint, "At most this many bytes."))
+	writeAs := b.Struct(209, "WriteAs", "A file to write as an account.", acct,
+		F("path", String, "Its absolute path, inside a writable root of the account. Missing folders are made."),
+		F("data", ByteStream(), "Its new content."),
+		O("ifMatch", Bytes, "Write only while the file's SHA-256 is this. Empty: only if it does not exist."),
+		F("overwrite", Bool, "Replace a file that exists. Implied by ifMatch."),
+		O("mode", Uint, "Its permission bits. 0644 by default."))
+	removeAs := b.Struct(210, "RemoveAs", "A path to remove as an account.", acct,
+		F("path", String, "Its absolute path, inside a writable root of the account, never a root itself."),
+		F("recursive", Bool, "Also a folder with what it holds."))
+	localAccount := b.Struct(211, "LocalAccount", "An account the file methods may act as.",
+		F("name", String, "What to name it as: root, agent, operator or the account's own name."),
+		F("user", String, "Its system account."),
+		F("uid", Uint, "Its uid."),
+		F("home", String, "Its home folder."),
+		F("roots", List(fileRoot), "Where it may go, its home or the whole system first."))
+	b.Service(3, "Files", "Files inside the host's roots: as the agent account, or with the methods ending in As, at manage, as another account such as root.").
 		Method(40, "stat", String, Opt(fileInfo), "What a path is, or nothing when nothing is there.", idem, errs(denied)).
 		Method(41, "list", listReq, listing, "A page of what a folder holds.", idem, errs(notFound, precondition, denied)).
 		Method(42, "read", readReq, fileData, "A file's content as a byte stream.", idem, errs(notFound, precondition, denied, outOfRange)).
 		Method(43, "write", writeFile, fileInfo, "Writes a file from a byte stream.", errs(aborted, exists, precondition, denied)).
-		Method(44, "remove", removeReq, Unit, "Removes a file, or a folder with recursive. Nothing there is no error.", idem, errs(precondition, denied))
+		Method(44, "remove", removeReq, Unit, "Removes a file, or a folder with recursive. Nothing there is no error.", idem, errs(precondition, denied)).
+		Method(94, "accounts", Unit, List(localAccount), "The accounts the file methods may act as, with their roots: root, the agent, the operator and the people's accounts.", manage, idem).
+		Method(95, "statAs", statAs, Opt(fileInfo), "What a path is, as an account.", manage, idem, errs(invalid, precondition, denied)).
+		Method(96, "listAs", listAs, listing, "A page of what a folder holds, as an account.", manage, idem, errs(invalid, notFound, precondition, denied)).
+		Method(97, "readAs", readAs, fileData, "A file's content as a byte stream, as an account.", manage, idem, errs(invalid, notFound, precondition, denied, outOfRange)).
+		Method(98, "writeAs", writeAs, fileInfo, "Writes a file from a byte stream as an account, which owns what it makes.", manage, errs(invalid, aborted, exists, precondition, denied)).
+		Method(99, "removeAs", removeAs, Unit, "Removes a file, or a folder with recursive, as an account. Nothing there is no error.", manage, idem, errs(invalid, precondition, denied))
 
 	// Units and logs
 	sysUnit := b.Struct(171, "SystemUnit", "A systemd unit and its state.",

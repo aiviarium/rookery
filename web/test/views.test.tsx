@@ -15,7 +15,7 @@ import { overviewPlace } from "../src/views/overview"
 import { pluginsPlace, pluginView } from "../src/views/plugins"
 import { profileView } from "../src/views/profile"
 import { ProcessOutput, Terminal } from "../src/views/session"
-import { FakeRpc, HOST_HEX, HOST_ID, PROV_FACET } from "./fake"
+import { FakeRpc, HOST_HEX, HOST_ID, hostFilesAsSchema, PROV_FACET } from "./fake"
 import { button, type Drawn, draw, fakeHost, fill, NS, testUi, text, toggle, until } from "./render"
 
 let drawn: Drawn[] = []
@@ -314,6 +314,50 @@ group("host", () => {
     await until(() => text(d.el).includes("starts with /"), "a relative path refused")
     button(d.el, "The whole system (/)").click()
     await until(() => (d.fake.called("Files.list").at(-1)?.input as { path?: string })?.path === "/", "the root /")
+    // A rookeryd without the methods ending in As offers no other account.
+    expect(d.el.querySelector('select[aria-label="Act as"]')).toBeNull()
+    expect(d.fake.called("Files.accounts")).toHaveLength(0)
+  })
+  test("files act as root for a manager, and remember it per host", async () => {
+    localStorage.clear()
+    const fake = new FakeRpc()
+    fake.w.schemas[`host.${HOST_HEX}`] = hostFilesAsSchema()
+    const target = { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }
+    const d = keep(draw((c) => hostViews(c, places).HostFiles, target, fake))
+    await until(() => text(d.el).includes("README.txt"), "the agent's home")
+    const pick = () => document.querySelector<HTMLSelectElement>('select[aria-label="Act as"]')
+    await until(() => !!pick(), "the account picker")
+    expect([...pick()!.options].map((o) => o.value)).toEqual(["agent", "root", "ada"])
+    expect(pick()!.value).toBe("agent")
+    expect(text(d.el)).toContain("As the host's agent account")
+    pick()!.value = "root"
+    pick()!.dispatchEvent(new Event("change", { bubbles: true }))
+    await until(() => fake.called("Files.listAs").length === 1, "a listing as root")
+    expect(fake.called("Files.listAs")[0]?.input).toMatchObject({ account: "root", path: "/" })
+    await until(() => text(d.el).includes("As root"), "the subtitle naming root")
+    expect(text(d.el)).toContain("The whole system (/)")
+    expect(() => button(d.el, "Upload")).not.toThrow()
+    d.dispose()
+    drawn = drawn.filter((x) => x !== d)
+
+    // Drawn again, the host's Files act as root from the start.
+    const again = keep(draw((c) => hostViews(c, places).HostFiles, target, fake))
+    await until(() => fake.called("Files.listAs").length === 2, "a listing as root again")
+    expect(fake.called("Files.list")).toHaveLength(1)
+    await until(() => pick()?.value === "root", "root picked")
+    expect(again.el.querySelector('select[aria-label="Act as"]')).not.toBeNull()
+    localStorage.clear()
+  })
+  test("files offer no account to a caller with use", async () => {
+    const fake = new FakeRpc()
+    fake.w.schemas[`host.${HOST_HEX}`] = hostFilesAsSchema()
+    fake.w.hosts[0]!.level = "use"
+    const d = keep(
+      draw((c) => hostViews(c, places).HostFiles, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }, fake),
+    )
+    await until(() => text(d.el).includes("README.txt"), "the agent's home")
+    expect(d.el.querySelector('select[aria-label="Act as"]')).toBeNull()
+    expect(fake.called("Files.accounts")).toHaveLength(0)
   })
   test("actions are the host's own: update runs as a session", async () => {
     const d = keep(draw((c) => hostViews(c, places).HostActions, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))

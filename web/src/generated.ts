@@ -998,6 +998,78 @@ export namespace host {
     updated: boolean
   }
 
+  /** A path to look at as an account. */
+  export interface StatAs {
+    /** The account to act as: root, agent, operator or an account's own name. */
+    account: string
+    /** Its absolute path, inside one of the account's roots. */
+    path: string
+  }
+
+  /** A folder to list as an account. */
+  export interface ListAs {
+    /** The account to act as: root, agent, operator or an account's own name. */
+    account: string
+    /** Its absolute path, inside one of the account's roots. */
+    path: string
+    /** At most this many items. The callee may give fewer, and caps it. */
+    limit?: number
+    /** Go on after this position, from next of the previous page. */
+    after?: Cursor
+  }
+
+  /** A file to read as an account. */
+  export interface ReadAs {
+    /** The account to act as: root, agent, operator or an account's own name. */
+    account: string
+    /** Its absolute path, inside one of the account's roots. */
+    path: string
+    /** From this byte. */
+    offset?: number
+    /** At most this many bytes. */
+    length?: number
+  }
+
+  /** A file to write as an account. */
+  export interface WriteAs {
+    /** The account to act as: root, agent, operator or an account's own name. */
+    account: string
+    /** Its absolute path, inside a writable root of the account. Missing folders are made. */
+    path: string
+    /** Its new content. */
+    data: ByteToken
+    /** Write only while the file's SHA-256 is this. Empty: only if it does not exist. */
+    ifMatch?: Uint8Array
+    /** Replace a file that exists. Implied by ifMatch. */
+    overwrite: boolean
+    /** Its permission bits. 0644 by default. */
+    mode?: number
+  }
+
+  /** A path to remove as an account. */
+  export interface RemoveAs {
+    /** The account to act as: root, agent, operator or an account's own name. */
+    account: string
+    /** Its absolute path, inside a writable root of the account, never a root itself. */
+    path: string
+    /** Also a folder with what it holds. */
+    recursive: boolean
+  }
+
+  /** An account the file methods may act as. */
+  export interface LocalAccount {
+    /** What to name it as: root, agent, operator or the account's own name. */
+    name: string
+    /** Its system account. */
+    user: string
+    /** Its uid. */
+    uid: number
+    /** Its home folder. */
+    home: string
+    /** Where it may go, its home or the whole system first. */
+    roots: FileRoot[]
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -1105,6 +1177,18 @@ export namespace host {
     "Files.write": { input: WriteFile; output: FileInfo; kind: "unary" }
     /** Removes a file, or a folder with recursive. Nothing there is no error. */
     "Files.remove": { input: RemoveRequest; output: null; kind: "unary" }
+    /** The accounts the file methods may act as, with their roots: root, the agent, the operator and the people's accounts. */
+    "Files.accounts": { input: null; output: LocalAccount[]; kind: "unary" }
+    /** What a path is, as an account. */
+    "Files.statAs": { input: StatAs; output: FileInfo | null; kind: "unary" }
+    /** A page of what a folder holds, as an account. */
+    "Files.listAs": { input: ListAs; output: Listing; kind: "unary" }
+    /** A file's content as a byte stream, as an account. */
+    "Files.readAs": { input: ReadAs; output: FileData; kind: "unary" }
+    /** Writes a file from a byte stream as an account, which owns what it makes. */
+    "Files.writeAs": { input: WriteAs; output: FileInfo; kind: "unary" }
+    /** Removes a file, or a folder with recursive, as an account. Nothing there is no error. */
+    "Files.removeAs": { input: RemoveAs; output: null; kind: "unary" }
     /** The units and their state. */
     "Units.list": { input: null; output: SystemUnit[]; kind: "unary" }
     /** One unit with its properties. */
@@ -5341,7 +5425,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.4.0",
-    hash: "01c6a8fbaae85bd9073e7e7677bcc94a0ac1ec1c61b3a214928bbd31386a484baf",
+    hash: "01b8440475e1b412679f51551ed012fc8784ca8008bee7fc6545bab8999ad60eaa",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5368,6 +5452,12 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Files.read": { kind: "unary", level: "use", idempotent: true },
       "Files.write": { kind: "unary", level: "use", idempotent: false },
       "Files.remove": { kind: "unary", level: "use", idempotent: true },
+      "Files.accounts": { kind: "unary", level: "manage", idempotent: true },
+      "Files.statAs": { kind: "unary", level: "manage", idempotent: true },
+      "Files.listAs": { kind: "unary", level: "manage", idempotent: true },
+      "Files.readAs": { kind: "unary", level: "manage", idempotent: true },
+      "Files.writeAs": { kind: "unary", level: "manage", idempotent: false },
+      "Files.removeAs": { kind: "unary", level: "manage", idempotent: true },
       "Units.list": { kind: "unary", level: "use", idempotent: true },
       "Units.get": { kind: "unary", level: "use", idempotent: true },
       "Units.act": { kind: "unary", level: "manage", idempotent: false },
