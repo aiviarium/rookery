@@ -55,6 +55,7 @@ import (
 	pgstore "github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
+	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
@@ -84,10 +85,11 @@ func main() {
 	frontend := flag.String("frontend", "", "a directory with Sparrow's web client, such as a fresh build of sparrow/go/webclient/dist (default: the one in Sparrow's module)")
 	verbose := flag.Bool("v", false, "log to stderr")
 	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people; without it, on the in-memory platform")
+	settingsFile := flag.String("settings", "", `with -postgres, a JSON file of settings the deployment sets, as server.json's settings: {"defaults": {...}, "fixed": {...}}`)
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *listen, *frontend, *pg, *verbose); err != nil {
+	if err := run(ctx, *listen, *frontend, *pg, *settingsFile, *verbose); err != nil {
 		fmt.Fprintln(os.Stderr, "webdev:", err)
 		os.Exit(1)
 	}
@@ -110,7 +112,7 @@ func frontend(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-func run(ctx context.Context, listen, pageDir, pg string, verbose bool) error {
+func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose bool) error {
 	dist, err := frontend(pageDir)
 	if err != nil {
 		return err
@@ -187,7 +189,7 @@ func run(ctx context.Context, listen, pageDir, pg string, verbose bool) error {
 	p := platformfake.New().Open()
 	var parts *runtime.Parts
 	if pg != "" {
-		st, ps, closeDB, err := postgresPlatform(ctx, pg, key, filepath.Join(dir, "parts"), log)
+		st, ps, closeDB, err := postgresPlatform(ctx, pg, settingsFile, key, filepath.Join(dir, "parts"), log)
 		if err != nil {
 			return err
 		}
@@ -457,7 +459,13 @@ func leaders(parts *runtime.Parts) []func(context.Context) error {
 // postgresPlatform is the platform on a fresh database of a Postgres
 // server, with its parts (data, settings, entities, documents and the
 // others); closing it drops the database.
-func postgresPlatform(ctx context.Context, server string, key *seal.Key, dir string, log *slog.Logger) (*pgstore.Store, *runtime.Parts, func(), error) {
+func postgresPlatform(ctx context.Context, server, settingsFile string, key *seal.Key, dir string, log *slog.Logger) (*pgstore.Store, *runtime.Parts, func(), error) {
+	var fixed config.ServerSettings
+	if settingsFile != "" {
+		if err := config.Read(settingsFile, &fixed); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	u, err := url.Parse(server)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("the Postgres address: %w", err)
@@ -489,7 +497,8 @@ func postgresPlatform(ctx context.Context, server string, key *seal.Key, dir str
 		drop()
 		return nil, nil, nil, err
 	}
-	parts, err := runtime.OpenParts(ctx, runtime.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: dir, Log: log})
+	parts, err := runtime.OpenParts(ctx, runtime.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: dir,
+		SettingsDefaults: fixed.Defaults, SettingsFixed: fixed.Fixed, Log: log})
 	if err != nil {
 		st.Close()
 		drop()
