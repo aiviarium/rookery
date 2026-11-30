@@ -3,10 +3,11 @@
 // each chosen feature's config from its Config struct with SchemaForm. Nobody types an id.
 
 import { Badge, Callout, Control, Empty } from "@aiviarium/sparrow-client/ui"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import type { Catalogue, FeatureUse, HostType, PluginInfo, Problem } from "../api"
 import { decodeFacet, type FormSchema, formOf, problemsAt } from "../schema"
 import { fromValueMap, toValueMap } from "../value"
+import { DataTable } from "./common"
 import { SchemaForm } from "./schemaform"
 
 export type FeatureInfo = Catalogue["features"][number]
@@ -245,99 +246,98 @@ export function FeaturePicker(p: FeaturePickerProps) {
       </div>
     )
   }
-  const row = (feature: string, f: FeatureInfo | undefined, tag: string) => {
+  const body = (feature: string, f: FeatureInfo | undefined, tag: string, group: string) => {
     const on = () => p.draft.has(feature)
     const by = () => neededBy(feature)
     return (
-      <li class={["sp-option", { "sp-option--on": on() }]}>
-        <div class="sp-option__head">
-          <div class="sp-option__text">
-            <div class="sp-option__title">
-              {label(feature)} <span class="sp-option__tag">{tag}</span>
-              <Show when={recommendedFor(f, p.type)}>
-                {" "}
-                <Badge tone="ok">recommended</Badge>
-              </Show>
-            </div>
-            <Show when={f?.description}>
-              <div class="sp-option__desc">{f!.description}</div>
-            </Show>
-            <Show when={(f && (f.requires.length || f.offers.length)) || by().length}>
-              <div class="sp-option__meta">
-                <Show when={f?.requires.length}>Needs {f!.requires.map(label).join(", ")}. </Show>
-                <Show when={f?.offers.length}>Lets a nest make {f!.offers.join(", ")} machines. </Show>
-                <Show when={on() && by().length}>Needed by {by().join(", ")}.</Show>
-              </div>
-            </Show>
-          </div>
-          <label class="sp-check" title={on() && by().length ? `Needed by ${by().join(", ")}` : undefined}>
-            <input
-              type="checkbox"
-              role="switch"
-              aria-checked={on() ? "true" : "false"}
-              aria-label={`Use ${label(feature)}`}
-              checked={on()}
-              disabled={on() && by().length > 0}
-              onChange={(ev) => toggle(feature, ev.currentTarget.checked)}
-            />
-          </label>
+      <div style={{ display: "flex", "flex-direction": "column", gap: "4px", "min-width": "0" }}>
+        <div style={{ "font-weight": "600" }}>
+          <span class="sp-muted" style={{ "font-weight": "400" }}>
+            {group} ›{" "}
+          </span>
+          {label(feature)} <span class="sp-option__tag">{tag}</span>
+          <Show when={recommendedFor(f, p.type)}>
+            {" "}
+            <Badge tone="ok">recommended</Badge>
+          </Show>
         </div>
+        <Show when={f?.description}>
+          <div class="sp-small sp-muted">{f!.description}</div>
+        </Show>
+        <Show when={(f && (f.requires.length || f.offers.length)) || by().length}>
+          <div class="sp-small sp-faint">
+            <Show when={f?.requires.length}>Needs {f!.requires.map(label).join(", ")}. </Show>
+            <Show when={f?.offers.length}>Lets a nest make {f!.offers.join(", ")} machines. </Show>
+            <Show when={on() && by().length}>Needed by {by().join(", ")}.</Show>
+          </div>
+        </Show>
         <Show when={on()}>{settings(feature)}</Show>
-      </li>
+      </div>
     )
   }
-  return (
-    <div class="rk-features sp-options">
-      <div class="sp-options__bar">
+  const use = (feature: string) => {
+    const on = () => p.draft.has(feature)
+    const by = () => neededBy(feature)
+    return (
+      <label class="sp-check" title={on() && by().length ? `Needed by ${by().join(", ")}` : undefined}>
         <input
-          class="sp-input"
-          type="search"
-          placeholder="Find a feature"
-          aria-label="Find a feature"
-          value={query()}
-          onInput={(ev: InputEvent) => setQuery((ev.currentTarget as HTMLInputElement).value)}
+          type="checkbox"
+          role="switch"
+          aria-checked={on() ? "true" : "false"}
+          aria-label={`Use ${label(feature)}`}
+          checked={on()}
+          disabled={on() && by().length > 0}
+          onChange={(ev) => toggle(feature, ev.currentTarget.checked)}
         />
-        <Control
-          id="rk-features-show"
-          spec={{
-            key: "show",
-            kind: "enum",
-            title: "Show",
-            segmented: true,
-            options: [
-              { value: "all", label: "All" },
-              { value: "on", label: `On · ${p.draft.entries().length}` },
-            ],
-          }}
-          value={onlyOn() ? "on" : "all"}
-          onChange={(v) => setOnlyOn(v === "on")}
-        />
-      </div>
-      <Show when={strays().length}>
-        <div class="sp-options__group">Not offered for a {p.type}</div>
-        <ul class="sp-options__list">
-          <For each={strays()}>{(e) => row(e.feature, info(e.feature), pluginLabel(e.feature.split("/")[0]!))}</For>
-        </ul>
-      </Show>
-      <Show
-        when={groups().length}
-        fallback={
+      </label>
+    )
+  }
+  type Item = { feature: string; f: FeatureInfo | undefined; tag: string; group: string }
+  const items = (): Item[] => [
+    ...strays().map((e) => ({
+      feature: e.feature,
+      f: info(e.feature),
+      tag: e.feature.split("/")[1] ?? "",
+      group: `Not offered for a ${p.type} · ${pluginLabel(e.feature.split("/")[0]!)}`,
+    })),
+    ...groups().flatMap((g) =>
+      g.features.map((f) => ({ feature: f.feature, f, tag: f.feature.split("/")[1] ?? "", group: pluginLabel(g.plugin) })),
+    ),
+  ]
+  return (
+    <div class="rk-features">
+      <DataTable
+        label="Features"
+        rows={items()}
+        key={(r) => r.feature}
+        search={{ value: query(), onInput: setQuery, placeholder: "Find a feature" }}
+        tools={
+          <Control
+            id="rk-features-show"
+            spec={{
+              key: "show",
+              kind: "enum",
+              title: "Show",
+              segmented: true,
+              options: [
+                { value: "all", label: "All" },
+                { value: "on", label: `On · ${p.draft.entries().length}` },
+              ],
+            }}
+            value={onlyOn() ? "on" : "all"}
+            onChange={(v) => setOnlyOn(v === "on")}
+          />
+        }
+        empty={
           <Empty icon="search" title={query() || onlyOn() ? "Nothing matches" : `No features for a ${p.type}`}>
             {query() || onlyOn() ? undefined : "Install a plugin that brings some."}
           </Empty>
         }
-      >
-        <For each={groups()}>
-          {(g) => (
-            <>
-              <div class="sp-options__group">{pluginLabel(g.plugin)}</div>
-              <ul class="sp-options__list">
-                <For each={g.features}>{(f) => row(f.feature, f, f.feature.split("/")[1] ?? "")}</For>
-              </ul>
-            </>
-          )}
-        </For>
-      </Show>
+        columns={[
+          { key: "feature", title: "Feature", render: (r) => body(r.feature, r.f, r.tag, r.group) },
+          { key: "use", title: "Use", width: "64px", align: "end", render: (r) => use(r.feature) },
+        ]}
+      />
     </div>
   )
 }

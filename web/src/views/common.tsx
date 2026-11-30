@@ -15,6 +15,15 @@ export interface Ctx {
   ui: Ui
   /** The namespace of every id the console registers: its facet's name. */
   ns: string
+  /** The client's capability bus (spec/ui.md 5.4, 5.5), when the console runs in one. */
+  caps?: Caps
+}
+
+/** What the console uses of the client's capability bus. */
+export interface Caps {
+  get<T>(key: string): T | undefined
+  on<T>(key: string, cb: (v: T | undefined) => void): () => void
+  provide<T>(key: string, v: T): () => void
 }
 
 /** Kinds of the refs the console opens (spec/ui.md 5.1). */
@@ -197,6 +206,13 @@ export interface Tab {
 
 const chosenTabs = new Map<string, ReturnType<typeof createSignal<string>>>()
 
+/** Picks a tab of a tabbed place, for the next time it is drawn and while it is. */
+export function chooseTab(id: string, tab: string) {
+  const pick = chosenTabs.get(id)
+  if (pick) pick[1](tab)
+  else chosenTabs.set(id, createSignal(tab))
+}
+
 /**
  * A place made of several screens: a row of tabs over the chosen one. The choice is kept per place while the console
  * runs, so coming back opens the same tab.
@@ -236,4 +252,136 @@ export function tabbed(id: string, tabs: Tab[]): () => JSX.Element {
       </div>
     )
   }
+}
+
+/** A column of a DataTable. */
+export interface DataColumn<T> {
+  key: string
+  title: string
+  width?: string
+  align?: "end"
+  render: (row: T) => JSX.Element
+}
+
+/**
+ * A table to search: the search box and its filters sit in the table's own head, so they read as part of it. The
+ * caller filters the rows; `group` puts a heading row before each run of rows with the same group, in their order.
+ */
+export function DataTable<T>(p: {
+  label: string
+  rows: T[]
+  key: (row: T) => string
+  columns: DataColumn<T>[]
+  search: { value: string; onInput: (v: string) => void; placeholder: string }
+  /** Filters and pickers on the head's end. */
+  tools?: JSX.Element
+  /** A line under the head, such as what the filters mean. */
+  note?: JSX.Element
+  group?: (row: T) => string
+  /** Shown when no row is left. */
+  empty?: JSX.Element
+  dim?: (row: T) => boolean
+  /** Leave out the row of column titles, for a table of one column. */
+  head?: boolean
+}) {
+  const runs = () => {
+    const out: { group: string; rows: T[] }[] = []
+    for (const r of p.rows) {
+      const g = p.group?.(r) ?? ""
+      const last = out[out.length - 1]
+      if (last && last.group === g) last.rows.push(r)
+      else out.push({ group: g, rows: [r] })
+    }
+    return out
+  }
+  const cell = { padding: "12px 14px", "vertical-align": "top" } as const
+  return (
+    <section
+      aria-label={p.label}
+      style={{
+        border: "1px solid var(--sp-line)",
+        "border-radius": "var(--sp-radius-lg)",
+        background: "var(--sp-surface)",
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          gap: "8px",
+          "align-items": "center",
+          "flex-wrap": "wrap",
+          padding: "10px 12px",
+          "border-bottom": "1px solid var(--sp-line)",
+        }}
+      >
+        <input
+          class="sp-input"
+          type="search"
+          style={{ flex: "1 1 200px", "min-width": "0" }}
+          placeholder={p.search.placeholder}
+          aria-label={p.search.placeholder}
+          value={p.search.value}
+          onInput={(e) => p.search.onInput(e.currentTarget.value)}
+        />
+        {p.tools}
+      </div>
+      <Show when={p.note}>
+        <div class="sp-small sp-muted" style={{ padding: "8px 14px", "border-bottom": "1px solid var(--sp-line)" }}>
+          {p.note}
+        </div>
+      </Show>
+      <Show when={p.rows.length} fallback={<div style={{ padding: "12px" }}>{p.empty}</div>}>
+        <table class="sp-table" style={{ "table-layout": "fixed" }}>
+          <thead hidden={p.head === false}>
+            <tr>
+              <For each={p.columns}>
+                {(c) => (
+                  <th style={{ width: c.width, "text-align": c.align === "end" ? "right" : "left", padding: "0 14px" }}>
+                    {c.title}
+                  </th>
+                )}
+              </For>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={runs()}>
+              {(run) => (
+                <>
+                  <Show when={run.group}>
+                    <tr>
+                      <th
+                        colspan={p.columns.length}
+                        style={{
+                          padding: "16px 14px 4px",
+                          "border-bottom": "0",
+                          color: "var(--sp-text-3)",
+                          "font-size": "11px",
+                          "font-weight": "600",
+                          "letter-spacing": "0.06em",
+                          "text-transform": "uppercase",
+                          background: "transparent",
+                        }}
+                      >
+                        {run.group}
+                      </th>
+                    </tr>
+                  </Show>
+                  <For each={run.rows}>
+                    {(r) => (
+                      <tr data-key={p.key(r)} style={{ opacity: p.dim?.(r) ? 0.55 : 1 }}>
+                        <For each={p.columns}>
+                          {(c) => <td style={{ ...cell, "text-align": c.align === "end" ? "right" : "left" }}>{c.render(r)}</td>}
+                        </For>
+                      </tr>
+                    )}
+                  </For>
+                </>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </Show>
+    </section>
+  )
 }
