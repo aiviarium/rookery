@@ -1,0 +1,15 @@
+# The remote desktop
+
+People reach this host's desktop over RDP, through Rookery's hub, with
+`rookery desktop HOST` or the console's Remote desktop. They log in as
+`{{ rookery_user }}`, and each login gets an XFCE session of its own (display
+`:10` and up) that stays when they disconnect. It is not the shared desktop
+on `:1`, so windows you open there are not in their session, nor theirs in
+yours.
+
+xrdp listens on 127.0.0.1:3389 only. Its password is in
+`~/.config/rookery/remote-desktop`; leave it there, since Rookery
+hands it to the people who connect. Deleting it makes a new one at the next
+apply.
+
+Sound {{ 'plays on the client, through PipeWire' if rookery_workstation_audio | bool else 'is off' }}.
