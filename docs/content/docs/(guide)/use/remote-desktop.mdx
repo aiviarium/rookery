@@ -1,0 +1,57 @@
+---
+title: Remote desktop
+description: A workstation's desktop over RDP, through the hub, from the desktop app or the command line, with no mesh on your machine.
+icon: Monitor
+---
+
+The feature `workstation/remote-desktop` runs an RDP server, xrdp with its Xorg back end, on the workstation's loopback, `127.0.0.1:3389`. Nothing on the host listens for it anywhere else. You reach it through the hub: your RDP client connects to a port on your own machine, and each connection is a call of the host's `Network.connect`, which the hub lets through for people with `use` on the host. Your machine needs no Nebula.
+
+Each login as the agent gets an XFCE session of its own that stays when you disconnect and comes back the next time. The clipboard, resizing the window and, with `audio` on (the default), sound work as RDP clients expect. It is a separate session from the shared desktop on display `:1` that the agent works in; see [the shared desktop](#the-shared-desktop) for that one.
+
+## Set it up
+
+Add the feature to the workstation's profile and apply it:
+
+```sh
+rookery profile set ws-1 --keep --feature workstation/remote-desktop
+rookery apply ws-1
+```
+
+On a new machine, give it to `rookery machine create` with `--feature workstation/remote-desktop`, or pick it in the console. The apply installs xrdp, XFCE and PipeWire's xrdp module from Ubuntu's packages.
+
+The apply also makes the password, on the host: 24 random characters in the agent's `~/.config/rookery/remote-desktop`, readable by the agent alone. xrdp checks it through `pam_pwdfile` against a hash only root reads, so the agent's account itself still has no password, and `root` cannot log in over RDP. Rookery hands the password to those with `use` on the host when they connect. To change it, delete the file and apply again.
+
+## Connect from the command line
+
+```sh
+rookery desktop ws-1
+```
+
+That opens a port on `127.0.0.1`, reads the username and password, and starts your RDP client on it: FreeRDP (`sdl-freerdp3`, `xfreerdp3` or `xfreerdp`) or Remmina on Linux, Windows App on macOS (the password goes to the clipboard), `mstsc` on Windows (the password goes to the credential manager). The forward ends with the client. Without a client, or with `--print`, it prints the address, the username, the password and a `.rdp` file, and forwards until you stop it.
+
+On Ubuntu, `sudo apt install freerdp3-sdl` gets FreeRDP. On a Mac, install Windows App from the App Store.
+
+`rookery forward HOST PORT` is the same forward for any port a feature declares, without a client; `rookery forward HOST` lists them.
+
+## Connect from the desktop app
+
+A host's **Remote desktop** tab in the console has **Open remote desktop** when the host has the feature. In the Sparrow desktop app, with the hub reached through this computer, it opens the forward on your machine, copies the password to the clipboard, and opens a `.rdp` file with your system's RDP client. **Stop** ends the forward. Elsewhere, for example with the hub reached directly, the tab gives the `rookery desktop` command instead.
+
+On Linux, the `.rdp` file opens in the program your desktop has for it, usually Remmina.
+
+## The shared desktop
+
+`workstation/desktop` runs the agent's own display, `:1`, in TigerVNC, with noVNC beside it, and declares both ports. In the desktop app, **Watch in a browser** on the Remote desktop tab opens noVNC on a forward and copies the VNC password. From the command line:
+
+```sh
+rookery forward ws-1 novnc     # then open the address it prints
+rookery forward ws-1 vnc       # for a VNC client
+```
+
+The VNC password is in the agent's `~/.config/tigervnc/password`.
+
+## What is checked
+
+- The hub lets `Network.connect` through for people with `use` on the host, and for nobody else.
+- rookeryd connects only to ports a feature of the host's last good apply declares, on `127.0.0.1`. `Network.ports` lists them.
+- xrdp asks for the password, so a program on the host that reaches `127.0.0.1:3389` still cannot log in without it.
