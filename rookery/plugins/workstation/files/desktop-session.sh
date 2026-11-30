@@ -19,7 +19,7 @@ fi
 Xtigervnc "$DISPLAY" -geometry "$ROOKERY_GEOMETRY" -depth 24 -dpi 96 "${gpu[@]}" \
   -localhost=1 -rfbport 5901 -SecurityTypes VncAuth \
   -PasswordFile "$HOME/.config/tigervnc/passwd" -auth "$XAUTHORITY" \
-  -AlwaysShared -AcceptSetDesktopSize=0 -MaxDisconnectionTime=0 -MaxIdleTime=0 \
+  -AlwaysShared -AcceptSetDesktopSize=1 -MaxDisconnectionTime=0 -MaxIdleTime=0 \
   -nolisten tcp &
 pids+=("$!")
 rookery-wait-display

@@ -109,7 +109,7 @@ export default definePlugin({
     feature("desktop", {
       label: "Shared desktop",
       description:
-        "One XFCE session on display :1 runs as the agent, in TigerVNC, with noVNC beside it on 127.0.0.1:6080. Programs it starts get the display, the D-Bus session and an unlocked keyring, so none waits on a dialog nobody sees. Graphics run on the CPU unless software_rendering is off and the host has a GPU.",
+        "One XFCE session on display :1 runs as the agent, in TigerVNC on 127.0.0.1:5901, with noVNC beside it on 127.0.0.1:6080. The console's Remote desktop tab draws it through the hub, with the clipboard, and can resize it to the viewer. Programs it starts get the display, the D-Bus session and an unlocked keyring, so none waits on a dialog nobody sees. Graphics run on the CPU unless software_rendering is off and the host has a GPU.",
       packages: desktop,
       tasks: "tasks/desktop.yml",
       guide: "templates/desktop.md.j2",
@@ -125,7 +125,7 @@ export default definePlugin({
         }),
         geometry: ui(t.string, {
           label: "Size",
-          help: "The desktop's size, as WIDTHxHEIGHT.",
+          help: "The desktop's size when it starts, as WIDTHxHEIGHT. A viewer may resize it.",
           default: "1600x900",
         }),
       }),
@@ -133,7 +133,7 @@ export default definePlugin({
     feature("remote-desktop", {
       label: "Remote desktop",
       description:
-        "An RDP server (xrdp with Xorg) on 127.0.0.1:3389, which people with use on the host reach through the hub with `rookery desktop HOST` or the console: each login as the agent gets an XFCE session of its own that stays when the client leaves, with the clipboard, resizing and, with audio on, sound. The password is made on the host, kept in the agent's ~/.config/rookery/remote-desktop, and is nothing else's: the agent's account keeps no password.",
+        "An RDP server (xrdp with Xorg) on 127.0.0.1:3389, which people with use on the host reach through the hub with `rookery desktop HOST` and a native RDP client: each login as the agent gets an XFCE session of its own that stays when the client leaves, with the clipboard, resizing and, with audio on, sound. The password is made on the host, kept in the agent's ~/.config/rookery/remote-desktop, and is nothing else's: the agent's account keeps no password.",
       packages: remoteDesktop,
       tasks: "tasks/remote-desktop.yml",
       guide: "templates/remote-desktop.md.j2",

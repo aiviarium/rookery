@@ -5,8 +5,8 @@ with on a workstation.
 
 | Feature | What it installs |
 | --- | --- |
-| `workstation/desktop` | One XFCE session on display :1 as the agent, in TigerVNC with noVNC beside it, and a guide for agents |
-| `workstation/remote-desktop` | xrdp on 127.0.0.1:3389 with an XFCE session per login as the agent, which `rookery desktop HOST` and the console reach through the hub |
+| `workstation/desktop` | One XFCE session on display :1 as the agent, in TigerVNC with noVNC beside it, which the console's Remote desktop tab draws through the hub, and a guide for agents |
+| `workstation/remote-desktop` | xrdp on 127.0.0.1:3389 with an XFCE session per login as the agent, which `rookery desktop HOST` opens in a native RDP client through the hub |
 | `workstation/toolchains` | Node.js and the toolchains of the chosen categories, through mise and Ubuntu's packages, and Chrome |
 | `workstation/applications` | LibreOffice, GIMP, Firefox, the command line programs the agent works with and Python tools for documents |
 
