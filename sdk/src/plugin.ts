@@ -84,6 +84,12 @@ export const action = (a: Action): Action => a
 /** A provisioner type a feature offers once applied on a node. */
 export type Offer = plugin.Offer
 
+/**
+ * A port on the host's loopback a feature's service listens on. People with use on the host reach it through
+ * the hub (Network.connect), such as `rookery forward HOST PORT`; nothing else on the host does.
+ */
+export type Port = plugin.PortDefinition
+
 export interface FeatureSpec<C extends Struct = Struct> {
   label: string
   description?: string
@@ -100,6 +106,8 @@ export interface FeatureSpec<C extends Struct = Struct> {
   /** The values a profile gives it; none takes nothing. */
   config?: C
   offers?: readonly Offer[]
+  /** The ports on the host's loopback its services listen on, which callers with use on the host may reach. */
+  ports?: readonly Port[]
   /** Its actions by name, lowerCamelCase. */
   actions?: Record<string, Action>
 }
@@ -308,6 +316,7 @@ export function toDefinition(
       ...(f.guide ? { guide: f.guide } : {}),
       offers: [...(f.offers ?? [])],
       facet: featureFacet(pluginId, version, f),
+      ...(f.ports?.length ? { ports: [...f.ports] } : {}),
     })),
     collections,
     webhooks: [...(def.webhooks ?? [])],

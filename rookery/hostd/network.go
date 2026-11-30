@@ -18,6 +18,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 )
 
 // ConnectTimeout bounds dialing a port or an endpoint.
@@ -177,6 +178,36 @@ func (d *Daemon) relay(ctx context.Context, call *session.ServerCall, conn net.C
 	return nil, w.Close()
 }
 
+// forwardPort is a port an applied feature declares.
+type forwardPort struct {
+	feature string
+	plugindef.Port
+}
+
+// forwardPorts are the ports the features of the last good apply
+// declare, which Network.connect reaches.
+func (d *Daemon) forwardPorts() []forwardPort {
+	var out []forwardPort
+	for _, a := range d.appliedFeatures() {
+		for _, p := range a.f.Ports {
+			out = append(out, forwardPort{feature: a.id(), Port: p})
+		}
+	}
+	return out
+}
+
+func (d *Daemon) ports(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+	out := []any{}
+	for _, p := range d.forwardPorts() {
+		out = append(out, d.t.MustStruct("ForwardPort", map[string]any{"feature": p.feature, "port": p.Port.Port, "name": p.Name,
+			"label": p.Label, "protocol": p.Protocol}))
+	}
+	return out, nil
+}
+
+// connectPort joins the caller to a port on the loopback that a feature
+// declares: a service there that listens on 127.0.0.1 only is reached
+// by those with use on the host, through the hub, and by nobody else.
 func (d *Daemon) connectPort(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
 	f, err := d.input(call, "PortConnect")
 	if err != nil {
@@ -185,6 +216,13 @@ func (d *Daemon) connectPort(ctx context.Context, call *session.ServerCall, c *c
 	port := sval.Uint(f, "port")
 	if port < 1 || port > 65535 {
 		return nil, fmt.Errorf("%w: a port is from 1 to 65535", errInvalid)
+	}
+	declared := false
+	for _, p := range d.forwardPorts() {
+		declared = declared || p.Port.Port == port
+	}
+	if !declared {
+		return nil, fmt.Errorf("%w: no feature applied on this host declares port %d (Network.ports lists those that do)", errDenied, port)
 	}
 	dctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()

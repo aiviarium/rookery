@@ -50,6 +50,7 @@ export {
   type Offer,
   type PluginDefinition,
   type PluginSpec,
+  type Port,
   type Schedule,
   type SpaceKind,
   schedule,

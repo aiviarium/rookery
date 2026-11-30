@@ -350,6 +350,7 @@ func (d *Daemon) handlers() map[string]handler {
 
 		"Network.listeners": d.listeners,
 		"Network.connect":   d.connectPort,
+		"Network.ports":     d.ports,
 		"Network.dial":      d.dialEndpoint,
 	}
 }

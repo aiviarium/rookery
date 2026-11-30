@@ -6,7 +6,7 @@ Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, ins
 
 - Version: 1.1.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `01018d746ac7a84ed5e2dc9b7d55bbf5954df6768c25cde6cc40b673bc058f5b5d`
+- Hash: `01fcdc2c5903ea681ec9bf6ad7873b7413d14d9dcdf471982a906b232ce0b3775d`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -438,6 +438,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 9 | `guide` | string, optional | A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. |
 | 10 | `offers` | list<[Offer](#offer)> | The provisioner types a nest offers once the feature is applied. |
 | 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
+| 12 | `ports` | list<[PortDefinition](#portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
 
 ### Offer
 
@@ -546,4 +547,15 @@ struct 586. How a collection's rows are entities: a URI <scheme>://<row id> and 
 | 2 | `subtitle` | string, optional | The field that is its subtitle. |
 | 3 | `icon` | string, optional | An icon name. |
 | 4 | `parent` | string, optional | The field that holds its parent's URI. |
+
+### PortDefinition
+
+struct 587. A port on the host's loopback a feature's service listens on.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `port` | uint | The port, from 1 to 65535. |
+| 1 | `name` | string | Its name within the feature, such as rdp: lowercase letters, digits and -. |
+| 2 | `label` | string | Its name for people. |
+| 3 | `protocol` | string, optional | What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent. |
 
