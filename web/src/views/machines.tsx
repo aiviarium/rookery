@@ -98,7 +98,15 @@ function byNest(provs: readonly ProvisionerInfo[], hostName: (id: string) => str
  * Making a machine, as a flow of its own (sparrow.flow@1): the provisioner, its arguments, the name and the host it
  * becomes, that host's features, a review, then the job until the machine is online.
  */
-function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boolean; onClose: () => void; onMade: () => void }) {
+function MakeMachine(p: {
+  ctx: Ctx
+  provisioners: ProvisionerInfo[]
+  loading?: boolean
+  loadError?: string
+  open: boolean
+  onClose: () => void
+  onMade: () => void
+}) {
   const k = kinds(p.ctx.ns)
   // The name is generated until someone types one.
   let named = false
@@ -366,9 +374,16 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
       <Show when={s.error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
       <Switch>
         <Match when={s.step() === "provisioner"}>
+          <Show when={p.loadError}>{(e) => <Callout tone="danger">{`Could not read the provisioners: ${e()}`}</Callout>}</Show>
           <Show
             when={p.provisioners.length}
-            fallback={<Empty title="No provisioners">Apply a nest with the docker/engine or incus/server feature.</Empty>}
+            fallback={
+              <Show when={!p.loading} fallback={<Empty title="Looking for provisioners…" />}>
+                <Show when={!p.loadError}>
+                  <Empty title="No provisioners">Apply a nest with the docker/engine or incus/server feature.</Empty>
+                </Show>
+              </Show>
+            }
           >
             <For each={byNest(p.provisioners, hostName)}>
               {(g) => (
@@ -509,6 +524,7 @@ export function machinesPlace(ctx: Ctx) {
   const watch = () => {
     if (watchers++ === 0) {
       void machines.reload()
+      void provs.reload()
       timer = setInterval(() => void machines.reload(), MACHINES_EVERY_MS)
     }
     onCleanup(() => {
@@ -589,13 +605,20 @@ export function machinesPlace(ctx: Ctx) {
       ref: r.host ? { kind: k.host, id: r.host, label: r.name } : { kind: k.machine, id: r.id, label: r.name },
       menu: menu(r),
     }))
-  const actions = () => (has() ? [{ label: "Make a machine", icon: "plus", run: () => setMaking(true) }] : [])
+  // The provisioners are read when the flow opens: the place is made before the hub has said what it offers.
+  const make = () => {
+    void provs.reload()
+    setMaking(true)
+  }
+  const actions = () => (has() ? [{ label: "Make a machine", icon: "plus", run: make }] : [])
   function Layer() {
     watch()
     return (
       <MakeMachine
         ctx={ctx}
         provisioners={provs.value() ?? []}
+        loading={provs.loading()}
+        loadError={provs.error()}
         open={making()}
         onClose={() => setMaking(false)}
         onMade={() => void machines.reload()}
@@ -610,7 +633,7 @@ export function machinesPlace(ctx: Ctx) {
         <Section
           title="Machines"
           end={
-            <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>
+            <Button variant="primary" icon="plus" onClick={make}>
               Make a machine
             </Button>
           }

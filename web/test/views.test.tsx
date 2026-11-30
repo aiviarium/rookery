@@ -157,6 +157,21 @@ group("jobs and audit", () => {
 })
 
 group("machines", () => {
+  test("making a machine reads the provisioners again, for a place made before the hub said what it offers", async () => {
+    const fake = new FakeRpc()
+    const all = [...fake.facetNames]
+    fake.facetNames = all.filter((n) => n !== "rookery.provisioners")
+    const d = keep(draw((c) => placed(machinesPlace(c)), {}, fake))
+    // The place's first reads are done before the hub's facets arrive.
+    await new Promise((r) => setTimeout(r, 20))
+    fake.facetNames = all
+    await until(() => text(d.el).includes("ct-1"), "the machines")
+    button(d.el, "Make a machine").click()
+    const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
+    await until(() => !!flow() && text(flow()).includes("web-1"), "the provisioners")
+    expect(text(flow())).not.toContain("No provisioners")
+  })
+
   test("the machines, and making one in its flow: provisioner, arguments, name, features, review", async () => {
     const fake = new FakeRpc()
     // A VM can host machines of its own, so it is the provisioner that offers a nest.
