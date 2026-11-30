@@ -4,7 +4,7 @@
 import type { Ui } from "@aiviarium/sparrow-client/ui"
 import type { Api } from "./api"
 import { accessPlace, groupView } from "./views/access"
-import { type Ctx, kinds, tabbed } from "./views/common"
+import { type Caps, type Ctx, chooseTab, kinds, tabbed } from "./views/common"
 import { hostViews } from "./views/host"
 import { hostsPlace, hostsStore } from "./views/hosts"
 import { hubName } from "./views/hubname"
@@ -19,7 +19,7 @@ import { projectsPlace } from "./views/projects"
 import { remoteDesktopView } from "./views/remotedesktop"
 import { hostServicesView, servicesPlace, serviceViews } from "./views/services"
 import { sessionView } from "./views/session"
-import { SettingsPage } from "./views/settings"
+import { SettingsPage, showAppLevel } from "./views/settings"
 import { hostVolumesView } from "./views/volumes"
 
 /** The ids of the console's places under a namespace. */
@@ -45,8 +45,8 @@ export const placeIds = (ns: string) => ({
 export const GROUP = "Rookery"
 
 /** Registers the console on a UI handle. Everything goes when the handle is disposed; the result stops the watches. */
-export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: string) => void): () => void {
-  const ctx: Ctx = { api, ui, ns }
+export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: string) => void, caps?: Caps): () => void {
+  const ctx: Ctx = { api, ui, ns, caps }
   const ids = placeIds(ns)
   const k = kinds(ns)
   const hosts = hostsStore(ctx)
@@ -147,6 +147,17 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
     ]),
   })
 
+  // The client's own settings page points here, where they show as the app's level (spec/ui.md 5.5). Only the
+  // hub's own Rookery offers it, as only it names the hub.
+  const appView =
+    nameHub && caps && api.has("rookery.settings")
+      ? caps.provide("sparrow.app.settings.view", () => {
+          showAppLevel()
+          chooseTab(ids.settings, "settings")
+          ui.nav.go(ids.settings)
+        })
+      : undefined
+
   const hv = hostViews(ctx, ids)
   const host = [
     ["overview", "Overview", "activity", hv.HostOverview],
@@ -206,5 +217,6 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
   return () => {
     hosts.stop()
     pp.stop()
+    appView?.()
   }
 }
