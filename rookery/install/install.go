@@ -367,7 +367,7 @@ type Installer struct {
 }
 
 type zitadelResult struct {
-	ProjectID, CLIClientID, HubClientID, AdminLoginName string
+	OrgID, ProjectID, CLIClientID, HubClientID, AdminLoginName string
 }
 
 // Problem is something to fix before the install can run.

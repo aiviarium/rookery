@@ -18,6 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/zitadel"
 )
 
 func logger(w io.Writer, level string) *slog.Logger {
@@ -85,6 +86,13 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		if o.Mesh, err = meshOptions(c); err != nil {
 			return err
 		}
+	}
+	// People are managed at Zitadel when the install set it up. A key
+	// that cannot be read leaves that off, not rookery serve.
+	if z, err := zitadel.FromServer(c); err != nil {
+		log.Warn("managing people at Zitadel is off: "+err.Error(), "err", err)
+	} else if z != nil {
+		o.Identity = z
 	}
 	if err := e.Wiring.ServeParts(ctx, p, c, &o); err != nil {
 		return err
