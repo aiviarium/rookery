@@ -460,4 +460,103 @@ func hostDef(b *Builder) {
 		Method(91, "connect", portConnect, ByteStream(), "A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte.", errs(invalid, denied, unavailable)).
 		Method(93, "ports", Unit, List(forwardPort), "The ports Network.connect reaches: those the applied features declare.", idem).
 		Method(92, "dial", endpointDial, ByteStream(), "A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources.", manage, errs(invalid, denied, unavailable))
+
+	dockerDef(b)
+}
+
+// dockerDef is the service Docker: Compose projects and volumes on the
+// host's Docker engine, for rookery.services. Each project is a service of
+// Rookery's, kept in /var/lib/rookery/services/<project>/ and run as the
+// Compose project rookery-<project>. Every method needs the feature
+// docker/engine applied, else it fails with failed_precondition.
+func dockerDef(b *Builder) {
+	composeFile := b.Struct(400, "ComposeFile", "A file of a project, written beside its compose.yaml.",
+		F("path", String, "Where, relative to the project's folder, such as files/0-nginx.conf. No .. and no absolute paths."),
+		F("content", Bytes, "Its content."),
+		O("mode", Uint, "Its mode; 0644 by default."))
+	deploy := b.Struct(401, "ComposeDeploy", "A project to write and bring up.",
+		F("project", String, "The project: the service's id as 32 hex digits. Compose runs it as rookery-<project>."),
+		F("compose", String, "The Compose file. It holds no secret values."),
+		F("env", Map(String, String), "Secret variables. Written to secrets.env with mode 0600 and given to docker compose in its environment, never on a command line or in a log."),
+		F("files", List(composeFile), "Files the Compose file mounts. Files of the folder not listed are removed."),
+		F("pull", Bool, "Pull the images even when the engine has them."),
+		O("name", String, "The service's name, for people."),
+		O("revision", Uint, "The revision of the service it is."))
+	verb := b.Enum(402, "ComposeVerb", "What to do with a project.",
+		E(400, "start", "Start its containers."),
+		E(401, "stop", "Stop its containers."),
+		E(402, "restart", "Restart its containers."),
+		E(403, "down", "Remove its containers and networks, then its folder. Named volumes stay unless removeVolumes."))
+	action := b.Struct(403, "ComposeAction", "An action on a project.",
+		F("project", String, "The project."),
+		F("verb", verb, "What to do."),
+		F("removeVolumes", Bool, "With down: also remove the volumes the Compose file itself declares. Volumes made with createVolume are external to it and stay."))
+	ctrState := b.Enum(404, "ContainerState", "What a container is doing. Readers treat values they don't know as unknown.",
+		E(404, "created", "Made, never started."),
+		E(405, "running", "Running."),
+		E(406, "paused", "Paused."),
+		E(407, "restarting", "Restarting."),
+		E(408, "exited", "Its process ended."),
+		E(409, "dead", "Broken; the engine could not remove it."),
+		E(410, "removing", "Being removed."),
+		E(411, "unknown", "The engine said something else."))
+	ctrHealth := b.Enum(405, "ContainerHealth", "A container's health check.",
+		E(412, "none", "It has none."),
+		E(413, "starting", "In its start period."),
+		E(414, "healthy", "Passing."),
+		E(415, "unhealthy", "Failing."))
+	published := b.Struct(406, "PublishedPort", "A container port published on the host.",
+		F("container", Uint, "The port in the container."),
+		O("host", Uint, "The port on the host."),
+		F("protocol", Named(TProtocol), "tcp or udp."),
+		O("address", String, "The host address it is bound to."))
+	container := b.Struct(407, "ContainerInfo", "A container of a project.",
+		F("name", String, "Its name."),
+		F("id", String, "The engine's id."),
+		F("service", String, "Its service in the Compose file."),
+		F("state", ctrState, "What it is doing."),
+		F("health", ctrHealth, "Its health check."),
+		F("status", String, "The engine's words for it, such as Up 2 minutes."),
+		F("image", String, "Its image."),
+		O("exitCode", Int, "How it ended, once it has."),
+		F("ports", List(published), "Its published ports."))
+	project := b.Struct(408, "ProjectStatus", "A project on the host.",
+		F("project", String, "The project."),
+		F("deployed", Bool, "Whether its folder is there."),
+		O("deployedAt", Time, "When its Compose file was last written."),
+		O("sha256", Bytes, "The SHA-256 of its Compose file."),
+		O("name", String, "The service's name when it was deployed."),
+		O("revision", Uint, "The revision deployed."),
+		F("containers", List(container), "Its containers, stopped ones too."))
+	logs := b.Struct(409, "ComposeLogs", "Which logs of a project.",
+		F("project", String, "The project."),
+		O("tail", Uint, "The last this many lines of each container first; 100 by default."),
+		F("follow", Bool, "Then each new line, until the caller ends the call."),
+		O("service", String, "Only this service of the Compose file."))
+	volume := b.Struct(410, "DockerVolume", "A volume on the host's engine.",
+		F("name", String, "Its name."),
+		F("driver", String, "Its driver, such as local."),
+		F("labels", Labels, "Its labels. rookery.volume=<name> marks Rookery's."),
+		O("mountpoint", String, "Where its data is on the host."),
+		O("createdAt", Time, "When it was made."),
+		O("sizeBytes", Uint, "How much it holds, when measured."),
+		F("containers", List(String), "The containers that mount it, stopped ones too."),
+		F("projects", List(String), "The projects of those containers, from their rookery.service label."))
+	volumeCreate := b.Struct(411, "VolumeCreate", "A volume to make.",
+		F("name", String, "Its name: letters, digits, _, . and -, starting with a letter or digit."),
+		F("labels", Labels, "More labels. rookery.volume=<name> is always set."),
+		O("owner", String, "uid:gid to give its root folder once it is made, for images that do not run as root."))
+	volumeQuery := b.Struct(412, "VolumeQuery", "Which volumes.",
+		F("all", Bool, "Every volume, not only Rookery's."),
+		F("sizes", Bool, "Measure how much each holds, which takes longer."))
+	b.Service(40, "Docker", "Compose projects and volumes on the host's Docker engine, for rookery.services. Needs docker/engine applied.").
+		Method(400, "deploy", deploy, Stream(LogItem), "Writes a project's folder (mode 0700, files 0600 unless they say) and runs docker compose up -d --remove-orphans, streaming its output.", manage, errs(invalid, precondition)).
+		Method(401, "act", action, Stream(LogItem), "Starts, stops, restarts or takes down a project, streaming the output.", manage, errs(invalid, notFound, precondition)).
+		Method(402, "status", String, project, "A project's containers, with their state and health.", idem, errs(invalid, precondition)).
+		Method(403, "logs", logs, Stream(LogItem), "A project's container logs, oldest first, then new lines with follow. Each item's fields name its container.", errs(invalid, notFound, precondition)).
+		Method(404, "projects", Unit, List(project), "Every project on the host.", idem, errs(precondition)).
+		Method(405, "volumes", volumeQuery, List(volume), "The volumes on the engine.", idem, errs(precondition)).
+		Method(406, "volume", String, volume, "One volume, measured.", idem, errs(notFound, precondition)).
+		Method(407, "createVolume", volumeCreate, volume, "Makes a local volume labelled as Rookery's, and gives it its owner.", manage, errs(invalid, exists, precondition)).
+		Method(408, "removeVolume", String, Unit, "Removes a volume. Refused while a container mounts it.", manage, errs(notFound, precondition))
 }

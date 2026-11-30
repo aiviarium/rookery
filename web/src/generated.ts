@@ -239,7 +239,7 @@ export type PluginId = string
 
 // ---- rookery.host@1
 
-/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards and endpoint dialing. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted. */
+/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted. */
 export namespace host {
   /** A terminal's size. */
   export interface TermSize {
@@ -1070,6 +1070,155 @@ export namespace host {
     roots: FileRoot[]
   }
 
+  /** A file of a project, written beside its compose.yaml. */
+  export interface ComposeFile {
+    /** Where, relative to the project's folder, such as files/0-nginx.conf. No .. and no absolute paths. */
+    path: string
+    /** Its content. */
+    content: Uint8Array
+    /** Its mode; 0644 by default. */
+    mode?: number
+  }
+
+  /** A project to write and bring up. */
+  export interface ComposeDeploy {
+    /** The project: the service's id as 32 hex digits. Compose runs it as rookery-<project>. */
+    project: string
+    /** The Compose file. It holds no secret values. */
+    compose: string
+    /** Secret variables. Written to secrets.env with mode 0600 and given to docker compose in its environment, never on a command line or in a log. */
+    env: Record<string, string>
+    /** Files the Compose file mounts. Files of the folder not listed are removed. */
+    files: ComposeFile[]
+    /** Pull the images even when the engine has them. */
+    pull: boolean
+    /** The service's name, for people. */
+    name?: string
+    /** The revision of the service it is. */
+    revision?: number
+  }
+
+  /** What to do with a project. */
+  export type ComposeVerb = "start" | "stop" | "restart" | "down"
+
+  /** An action on a project. */
+  export interface ComposeAction {
+    /** The project. */
+    project: string
+    /** What to do. */
+    verb: ComposeVerb
+    /** With down: also remove the volumes the Compose file itself declares. Volumes made with createVolume are external to it and stay. */
+    removeVolumes: boolean
+  }
+
+  /** What a container is doing. Readers treat values they don't know as unknown. */
+  export type ContainerState = "created" | "running" | "paused" | "restarting" | "exited" | "dead" | "removing" | "unknown"
+
+  /** A container's health check. */
+  export type ContainerHealth = "none" | "starting" | "healthy" | "unhealthy"
+
+  /** A container port published on the host. */
+  export interface PublishedPort {
+    /** The port in the container. */
+    container: number
+    /** The port on the host. */
+    host?: number
+    /** tcp or udp. */
+    protocol: Protocol
+    /** The host address it is bound to. */
+    address?: string
+  }
+
+  /** A container of a project. */
+  export interface ContainerInfo {
+    /** Its name. */
+    name: string
+    /** The engine's id. */
+    id: string
+    /** Its service in the Compose file. */
+    service: string
+    /** What it is doing. */
+    state: ContainerState
+    /** Its health check. */
+    health: ContainerHealth
+    /** The engine's words for it, such as Up 2 minutes. */
+    status: string
+    /** Its image. */
+    image: string
+    /** How it ended, once it has. */
+    exitCode?: number
+    /** Its published ports. */
+    ports: PublishedPort[]
+  }
+
+  /** A project on the host. */
+  export interface ProjectStatus {
+    /** The project. */
+    project: string
+    /** Whether its folder is there. */
+    deployed: boolean
+    /** When its Compose file was last written. */
+    deployedAt?: Date
+    /** The SHA-256 of its Compose file. */
+    sha256?: Uint8Array
+    /** The service's name when it was deployed. */
+    name?: string
+    /** The revision deployed. */
+    revision?: number
+    /** Its containers, stopped ones too. */
+    containers: ContainerInfo[]
+  }
+
+  /** Which logs of a project. */
+  export interface ComposeLogs {
+    /** The project. */
+    project: string
+    /** The last this many lines of each container first; 100 by default. */
+    tail?: number
+    /** Then each new line, until the caller ends the call. */
+    follow: boolean
+    /** Only this service of the Compose file. */
+    service?: string
+  }
+
+  /** A volume on the host's engine. */
+  export interface DockerVolume {
+    /** Its name. */
+    name: string
+    /** Its driver, such as local. */
+    driver: string
+    /** Its labels. rookery.volume=<name> marks Rookery's. */
+    labels: Labels
+    /** Where its data is on the host. */
+    mountpoint?: string
+    /** When it was made. */
+    createdAt?: Date
+    /** How much it holds, when measured. */
+    sizeBytes?: number
+    /** The containers that mount it, stopped ones too. */
+    containers: string[]
+    /** The projects of those containers, from their rookery.service label. */
+    projects: string[]
+  }
+
+  /** A volume to make. */
+  export interface VolumeCreate {
+    /** Its name: letters, digits, _, . and -, starting with a letter or digit. */
+    name: string
+    /** More labels. rookery.volume=<name> is always set. */
+    labels: Labels
+    /** uid:gid to give its root folder once it is made, for images that do not run as root. */
+    owner?: string
+  }
+
+  /** Which volumes. */
+  export interface VolumeQuery {
+    /** Every volume, not only Rookery's. */
+    all: boolean
+    /** Measure how much each holds, which takes longer. */
+    sizes: boolean
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -1221,6 +1370,24 @@ export namespace host {
     "Network.dial": { input: EndpointDial; output: ByteToken; kind: "unary" }
     /** The ports Network.connect reaches: those the applied features declare. */
     "Network.ports": { input: null; output: ForwardPort[]; kind: "unary" }
+    /** Writes a project's folder (mode 0700, files 0600 unless they say) and runs docker compose up -d --remove-orphans, streaming its output. */
+    "Docker.deploy": { input: ComposeDeploy; output: LogItem; kind: "serverStream" }
+    /** Starts, stops, restarts or takes down a project, streaming the output. */
+    "Docker.act": { input: ComposeAction; output: LogItem; kind: "serverStream" }
+    /** A project's containers, with their state and health. */
+    "Docker.status": { input: string; output: ProjectStatus; kind: "unary" }
+    /** A project's container logs, oldest first, then new lines with follow. Each item's fields name its container. */
+    "Docker.logs": { input: ComposeLogs; output: LogItem; kind: "serverStream" }
+    /** Every project on the host. */
+    "Docker.projects": { input: null; output: ProjectStatus[]; kind: "unary" }
+    /** The volumes on the engine. */
+    "Docker.volumes": { input: VolumeQuery; output: DockerVolume[]; kind: "unary" }
+    /** One volume, measured. */
+    "Docker.volume": { input: string; output: DockerVolume; kind: "unary" }
+    /** Makes a local volume labelled as Rookery's, and gives it its owner. */
+    "Docker.createVolume": { input: VolumeCreate; output: DockerVolume; kind: "unary" }
+    /** Removes a volume. Refused while a container mounts it. */
+    "Docker.removeVolume": { input: string; output: null; kind: "unary" }
   }
 }
 
@@ -2090,6 +2257,484 @@ export namespace machines {
     "Machines.logs": { input: LogsRequest; output: LogItem; kind: "serverStream" }
     /** A byte stream to one of a machine's endpoints, dialed from its nest. Needs use on it. */
     "Machines.connect": { input: ConnectRequest; output: ByteToken; kind: "unary" }
+  }
+}
+
+// ---- rookery.services@1
+
+/** Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts. */
+export namespace services {
+  /** A secret of rookery.secrets, global, in the namespace rookery.services. Its value is read only when deploying. */
+  export interface SecretRef {
+    /** The secret's name. */
+    name: string
+  }
+
+  /** A variable's value. */
+  export type EnvValue =
+    | { variant: "literal"; value: string }
+    | { variant: "secret"; value: SecretRef }
+
+  /** A variable of the container's environment. */
+  export interface EnvVar {
+    /** Its name: letters, digits and _, not starting with a digit. */
+    name: string
+    /** Its value. */
+    value: EnvValue
+  }
+
+  /** Where on the host a port is published. */
+  export type PortBind = "mesh" | "local" | "public"
+
+  /** A container port published on the host. */
+  export interface PortSpec {
+    /** The port in the container. */
+    container: number
+    /** The port on the host; the container's by default. */
+    host?: number
+    /** tcp by default. */
+    protocol?: Protocol
+    /** mesh by default. */
+    bind?: PortBind
+  }
+
+  /** What a mount is. */
+  export type MountKind = "named" | "bind" | "tmpfs"
+
+  /** Something mounted in the container. */
+  export interface MountSpec {
+    /** What it is. */
+    kind: MountKind
+    /** Where in the container, an absolute path. */
+    target: string
+    /** For named: the volume's name. It is made with the service's deploy when it is not there. */
+    volume?: string
+    /** For bind: the absolute path on the host. */
+    source?: string
+    /** Mount it read-only. */
+    readOnly: boolean
+    /** For tmpfs: its size. No limit by default. */
+    sizeBytes?: number
+  }
+
+  /** A file put in the container, written beside the Compose file and mounted read-only. */
+  export interface FileSpec {
+    /** Where in the container, an absolute path. */
+    path: string
+    /** Its content. */
+    content: string
+    /** Its mode; 0644 by default. */
+    mode?: number
+  }
+
+  /** When Docker restarts the container. */
+  export type RestartPolicy = "no" | "onFailure" | "unlessStopped" | "always"
+
+  /** A health check. */
+  export interface HealthSpec {
+    /** What to run in the container: a program and its arguments, or one item that runs in a shell. */
+    command: string[]
+    /** How often; 30 s by default. */
+    intervalMs?: number
+    /** How long one check may take; 30 s by default. */
+    timeoutMs?: number
+    /** How many failures in a row make it unhealthy; 3 by default. */
+    retries?: number
+    /** How long failures do not count after a start. */
+    startPeriodMs?: number
+  }
+
+  /** What a service runs. */
+  export interface ServiceSpec {
+    /** The image, such as nginx:1.27. */
+    image: string
+    /** Pin the image to this digest, sha256:<64 hex digits>. */
+    digest?: string
+    /** The command, replacing the image's. Empty: the image's. */
+    command: string[]
+    /** The entrypoint, replacing the image's. Empty: the image's. */
+    entrypoint: string[]
+    /** Its environment. */
+    env: EnvVar[]
+    /** Ports published on the host. */
+    ports: PortSpec[]
+    /** Volumes, host folders and tmpfs mounts. */
+    mounts: MountSpec[]
+    /** Files put in the container. */
+    files: FileSpec[]
+    /** When Docker restarts it; unlessStopped by default. */
+    restart?: RestartPolicy
+    /** Its health check. Absent: the image's. */
+    health?: HealthSpec
+    /** At most this many CPUs. */
+    cpus?: number
+    /** At most this much memory. */
+    memoryBytes?: number
+    /** Who the process runs as, user[:group] by name or id. The image's by default. */
+    user?: string
+    /** The folder it starts in. The image's by default. */
+    workdir?: string
+    /** Compose YAML that replaces the file Rookery renders from the fields above. Advanced: secrets in env are still given to docker compose, as ${NAME}. */
+    compose?: string
+  }
+
+  /** How a service is doing. Readers treat values they don't know as unknown. */
+  export type ServiceState = "draft" | "deploying" | "running" | "stopped" | "degraded" | "failed" | "unknown"
+
+  /** A service's last deploy. */
+  export interface Deployed {
+    /** The revision deployed. */
+    revision: number
+    /** When it ended. */
+    at: Date
+    /** Whether it succeeded. */
+    ok: boolean
+    /** Its job. */
+    job?: JobId
+  }
+
+  /** A service. */
+  export interface Service {
+    /** Its id, which never changes. */
+    id: string
+    /** Its name, unique on its host. It can change. */
+    name: string
+    /** The host it runs on. */
+    host: HostId
+    /** Its latest revision. */
+    revision: number
+    /** Its last deploy. Absent before the first. */
+    deployed?: Deployed
+    /** How it is doing, as Rookery last saw it. */
+    state: ServiceState
+    /** The image of its latest revision. */
+    image: string
+    /** When it was made. */
+    createdAt: Date
+    /** When its spec or name last changed. */
+    updatedAt: Date
+    /** The caller's level on it. */
+    level: Level
+    /** What went wrong last. */
+    problem?: Failure
+  }
+
+  /** Which services. */
+  export interface ServiceQuery {
+    /** Only this host's. */
+    host?: HostId
+    /** Only those whose name contains this. */
+    text?: string
+    /** At most this many items. The callee may give fewer, and caps it. */
+    limit?: number
+    /** Go on after this position, from next of the previous page. */
+    after?: Cursor
+  }
+
+  /** A page of services, by name. */
+  export interface ServicePage {
+    /** The services the caller may view. */
+    services: Service[]
+    /** Where the next page starts. Absent on the last page. */
+    next?: Cursor
+  }
+
+  /** A service to make. It is not deployed until deploy. */
+  export interface CreateService {
+    /** Its name: 1 to 63 lowercase letters, digits and -, starting with a letter or digit. */
+    name: string
+    /** The host. It needs docker/engine applied to deploy. */
+    host: HostId
+    /** Its first revision. */
+    spec: ServiceSpec
+  }
+
+  /** A new revision of a service's spec. */
+  export interface PutSpec {
+    /** The service. */
+    id: string
+    /** The revision this was edited from. The put is aborted when another came after it. */
+    base: number
+    /** The spec. */
+    spec: ServiceSpec
+    /** What changed, for people. */
+    note?: string
+  }
+
+  /** A service's spec at one revision. */
+  export interface Revision {
+    /** The service. */
+    service: string
+    /** Its number, from 1. */
+    revision: number
+    /** The spec. */
+    spec: ServiceSpec
+    /** When it was saved. */
+    at: Date
+    /** Who saved it. */
+    by: Principal
+    /** What changed. */
+    note?: string
+  }
+
+  /** One revision of a service. */
+  export interface RevisionAt {
+    /** The service. */
+    id: string
+    /** The revision. */
+    revision: number
+  }
+
+  /** A service's revisions, newest first. */
+  export interface RevisionQuery {
+    /** The service. */
+    id: string
+    /** Only those before this revision. */
+    before?: number
+    /** At most this many; 100 by default. */
+    limit?: number
+  }
+
+  /** Changes to a service's record. Absent fields stay. */
+  export interface ServiceUpdate {
+    /** The service. */
+    id: string
+    /** A new name. */
+    name?: string
+  }
+
+  /** A deploy of a service. */
+  export interface DeployRequest {
+    /** The service. */
+    id: string
+    /** The revision; the latest by default. */
+    revision?: number
+    /** Pull the image even when the host has it. */
+    pull: boolean
+  }
+
+  /** Deploying an earlier revision. */
+  export interface RollbackRequest {
+    /** The service. */
+    id: string
+    /** The revision; by default the one deployed before the current one. */
+    revision?: number
+  }
+
+  /** A service to remove. */
+  export interface RemoveService {
+    /** The service. */
+    id: string
+    /** Keep the named volumes it mounts (true), or remove those no other service mounts (false). Absent: each volume's keep decides. */
+    keepVolumes?: boolean
+  }
+
+  /** What a container is doing. Readers treat values they don't know as unknown. */
+  export type ContainerState = "created" | "running" | "paused" | "restarting" | "exited" | "dead" | "removing" | "unknown"
+
+  /** A container's health check. */
+  export type ContainerHealth = "none" | "starting" | "healthy" | "unhealthy"
+
+  /** A container port published on the host. */
+  export interface PublishedPort {
+    /** The port in the container. */
+    container: number
+    /** The port on the host. */
+    host?: number
+    /** tcp or udp. */
+    protocol: Protocol
+    /** The host address it is bound to. */
+    address?: string
+  }
+
+  /** A container of a service. */
+  export interface Container {
+    /** Its name. */
+    name: string
+    /** The engine's id. */
+    id: string
+    /** What it is doing. */
+    state: ContainerState
+    /** Its health check. */
+    health: ContainerHealth
+    /** The engine's words for it, such as Up 2 minutes. */
+    status: string
+    /** Its image. */
+    image: string
+    /** How it ended, once it has. */
+    exitCode?: number
+    /** Its published ports. */
+    ports: PublishedPort[]
+  }
+
+  /** How a service is doing, read from its host now. */
+  export interface ServiceStatus {
+    /** The service. */
+    id: string
+    /** How it is doing. */
+    state: ServiceState
+    /** Its containers. */
+    containers: Container[]
+    /** When its host last wrote its Compose file. */
+    deployedAt?: Date
+    /** When this was read. */
+    at: Date
+    /** Why the host could not say, when it could not. */
+    problem?: Failure
+  }
+
+  /** Which logs of a service. */
+  export interface ServiceLogs {
+    /** The service. */
+    id: string
+    /** The last this many lines first; 100 by default. */
+    tail?: number
+    /** Then each new line, until the caller ends the call. */
+    follow: boolean
+  }
+
+  /** A shell in a service's container. */
+  export interface TerminalRequest {
+    /** The service. */
+    id: string
+    /** The container; its first running one by default. */
+    container?: string
+  }
+
+  /** How to open a shell in a container: a session on its host. */
+  export interface TerminalTarget {
+    /** The host. */
+    host: HostId
+    /** The host's facet, host.<32 hex digits>. */
+    facet: string
+    /** The container. */
+    container: string
+    /** The command for Sessions.open as a terminal (the agent account may use Docker), or Sessions.openPrivileged as root. It runs bash when the container has it, else sh. */
+    command: string[]
+  }
+
+  /** A volume on a host's Docker engine. */
+  export interface Volume {
+    /** The host. */
+    host: HostId
+    /** Its name, unique on the host. */
+    name: string
+    /** Its driver, such as local. */
+    driver: string
+    /** Its labels. rookery.volume=<name> marks Rookery's. */
+    labels: Labels
+    /** Whether it is Rookery's. */
+    managed: boolean
+    /** The uid:gid it was made for. */
+    owner?: string
+    /** How much it holds, when measured. */
+    sizeBytes?: number
+    /** The services whose deployed revision mounts it. */
+    services: string[]
+    /** The containers that mount it now. */
+    containers: string[]
+    /** Keep it when a service that mounts it is removed. */
+    keep: boolean
+    /** When it was made. */
+    createdAt?: Date
+  }
+
+  /** Which volumes of a host. */
+  export interface VolumeQuery {
+    /** The host. */
+    host: HostId
+    /** Every volume of its engine, not only Rookery's. */
+    all: boolean
+    /** Measure how much each holds, which takes longer. */
+    sizes: boolean
+  }
+
+  /** A volume. */
+  export interface VolumeRef {
+    /** The host. */
+    host: HostId
+    /** Its name. */
+    name: string
+  }
+
+  /** A volume to make. */
+  export interface CreateVolume {
+    /** The host. */
+    host: HostId
+    /** Its name: letters, digits, _, . and -, starting with a letter or digit. */
+    name: string
+    /** uid:gid to give its root folder, for images that do not run as root. */
+    owner?: string
+    /** More labels. */
+    labels: Labels
+    /** Keep it when a service that mounts it is removed; true by default. */
+    keep?: boolean
+  }
+
+  /** Changes to a volume's record. Absent fields stay. */
+  export interface VolumeUpdate {
+    /** The host. */
+    host: HostId
+    /** The volume. */
+    name: string
+    /** Keep it when a service that mounts it is removed. */
+    keep?: boolean
+  }
+
+  /** Removing a host's orphaned volumes. */
+  export interface PruneVolumes {
+    /** The host. */
+    host: HostId
+    /** Only say which would go. */
+    dryRun: boolean
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** The services the caller may view, by name. */
+    "Services.list": { input: ServiceQuery; output: ServicePage; kind: "unary" }
+    /** One service. */
+    "Services.get": { input: string; output: Service; kind: "unary" }
+    /** Makes a service at revision 1, not deployed. Needs manage on rookery.services or on the host. */
+    "Services.create": { input: CreateService; output: Service; kind: "unary" }
+    /** Renames a service. Needs manage on it. */
+    "Services.update": { input: ServiceUpdate; output: Service; kind: "unary" }
+    /** Saves a new revision of a service's spec. It is not deployed until deploy. Needs manage on it. */
+    "Services.put": { input: PutSpec; output: Revision; kind: "unary" }
+    /** One revision. */
+    "Services.revision": { input: RevisionAt; output: Revision; kind: "unary" }
+    /** A service's revisions, newest first. */
+    "Services.revisions": { input: RevisionQuery; output: Revision[]; kind: "unary" }
+    /** Takes a service down on its host and forgets it with its revisions, as a job. Needs manage on it. */
+    "Services.remove": { input: RemoveService; output: JobRef; kind: "unary" }
+    /** Renders a revision to a Compose file, resolves its secrets and brings it up on the host, as a job. Needs manage on it, and docker/engine on the host. */
+    "Deploys.deploy": { input: DeployRequest; output: JobRef; kind: "unary" }
+    /** Deploys an earlier revision, as a job. Needs manage on it. */
+    "Deploys.rollback": { input: RollbackRequest; output: JobRef; kind: "unary" }
+    /** Starts a service's containers, as a job. Needs manage on it. */
+    "Deploys.start": { input: string; output: JobRef; kind: "unary" }
+    /** Stops a service's containers, as a job. Needs manage on it. */
+    "Deploys.stop": { input: string; output: JobRef; kind: "unary" }
+    /** Restarts a service's containers, as a job. Needs manage on it. */
+    "Deploys.restart": { input: string; output: JobRef; kind: "unary" }
+    /** How a service is doing, read from its host now. */
+    "Deploys.status": { input: string; output: ServiceStatus; kind: "unary" }
+    /** A service's container logs, then new lines with follow. Each item's fields name its container. Needs use on it. */
+    "Deploys.logs": { input: ServiceLogs; output: LogItem; kind: "serverStream" }
+    /** Where and how to open a shell in a service's container. Needs manage on it. */
+    "Deploys.terminal": { input: TerminalRequest; output: TerminalTarget; kind: "unary" }
+    /** A host's volumes, by name. */
+    "Volumes.list": { input: VolumeQuery; output: Volume[]; kind: "unary" }
+    /** One volume, measured. */
+    "Volumes.get": { input: VolumeRef; output: Volume; kind: "unary" }
+    /** Makes a volume labelled as Rookery's on a host. */
+    "Volumes.create": { input: CreateVolume; output: Volume; kind: "unary" }
+    /** Changes whether a volume is kept. */
+    "Volumes.update": { input: VolumeUpdate; output: Volume; kind: "unary" }
+    /** Removes a volume. Refused while a container or a service's deployed revision mounts it. */
+    "Volumes.remove": { input: VolumeRef; output: null; kind: "unary" }
+    /** Removes Rookery's volumes on a host that nothing mounts and no service's deployed revision names, and answers their names. */
+    "Volumes.prune": { input: PruneVolumes; output: string[]; kind: "unary" }
   }
 }
 
@@ -5462,6 +6107,7 @@ export interface Interfaces {
   "rookery.profiles": profiles.Methods
   "rookery.provisioners": provisioners.Methods
   "rookery.machines": machines.Methods
+  "rookery.services": services.Methods
   "rookery.mesh": mesh.Methods
   "rookery.plugins": plugins.Methods
   "rookery.access": access.Methods
@@ -5504,8 +6150,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.4.0",
-    hash: "01b8440475e1b412679f51551ed012fc8784ca8008bee7fc6545bab8999ad60eaa",
+    version: "1.5.0",
+    hash: "018e620043baf385c6103f59e0ee9dd6621c35a2efd9d1219e0ef1e720da9fdd3a",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5554,6 +6200,15 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Network.connect": { kind: "unary", level: "use", idempotent: false },
       "Network.dial": { kind: "unary", level: "manage", idempotent: false },
       "Network.ports": { kind: "unary", level: "use", idempotent: true },
+      "Docker.deploy": { kind: "serverStream", level: "manage", idempotent: false },
+      "Docker.act": { kind: "serverStream", level: "manage", idempotent: false },
+      "Docker.status": { kind: "unary", level: "use", idempotent: true },
+      "Docker.logs": { kind: "serverStream", level: "use", idempotent: false },
+      "Docker.projects": { kind: "unary", level: "use", idempotent: true },
+      "Docker.volumes": { kind: "unary", level: "use", idempotent: true },
+      "Docker.volume": { kind: "unary", level: "use", idempotent: true },
+      "Docker.createVolume": { kind: "unary", level: "manage", idempotent: false },
+      "Docker.removeVolume": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.provisioner": {
@@ -5636,6 +6291,35 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Machines.exec": { kind: "unary", level: "use", idempotent: false },
       "Machines.logs": { kind: "serverStream", level: "use", idempotent: false },
       "Machines.connect": { kind: "unary", level: "use", idempotent: false },
+    },
+  },
+  "rookery.services": {
+    name: "rookery.services",
+    version: "1.0.0",
+    hash: "014fa575b190394bcf726d9fa65a6112ab8f875b2f275166081cad4f2fe6e4a6a5",
+    methods: {
+      "Services.list": { kind: "unary", level: "use", idempotent: true },
+      "Services.get": { kind: "unary", level: "use", idempotent: true },
+      "Services.create": { kind: "unary", level: "use", idempotent: false },
+      "Services.update": { kind: "unary", level: "use", idempotent: false },
+      "Services.put": { kind: "unary", level: "use", idempotent: false },
+      "Services.revision": { kind: "unary", level: "use", idempotent: true },
+      "Services.revisions": { kind: "unary", level: "use", idempotent: true },
+      "Services.remove": { kind: "unary", level: "use", idempotent: false },
+      "Deploys.deploy": { kind: "unary", level: "use", idempotent: false },
+      "Deploys.rollback": { kind: "unary", level: "use", idempotent: false },
+      "Deploys.start": { kind: "unary", level: "use", idempotent: false },
+      "Deploys.stop": { kind: "unary", level: "use", idempotent: false },
+      "Deploys.restart": { kind: "unary", level: "use", idempotent: false },
+      "Deploys.status": { kind: "unary", level: "use", idempotent: true },
+      "Deploys.logs": { kind: "serverStream", level: "use", idempotent: false },
+      "Deploys.terminal": { kind: "unary", level: "use", idempotent: true },
+      "Volumes.list": { kind: "unary", level: "use", idempotent: true },
+      "Volumes.get": { kind: "unary", level: "use", idempotent: true },
+      "Volumes.create": { kind: "unary", level: "use", idempotent: false },
+      "Volumes.update": { kind: "unary", level: "use", idempotent: false },
+      "Volumes.remove": { kind: "unary", level: "use", idempotent: false },
+      "Volumes.prune": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.mesh": {
