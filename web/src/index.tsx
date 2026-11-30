@@ -16,7 +16,12 @@ export default function register(host: ModuleHost): void {
         named?.()
         named = name ? host.provide("sparrow.hub.name", name) : undefined
       }
-  const stop = registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet), nameHub)
+  const caps = {
+    get: <T,>(key: string) => host.get<T>(key),
+    on: <T,>(key: string, cb: (v: T | undefined) => void) => host.onCapability<T>(key, cb),
+    provide: <T,>(key: string, v: T) => host.provide(key, v),
+  }
+  const stop = registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet), nameHub, caps)
   host.onDispose(() => {
     named?.()
     stop()

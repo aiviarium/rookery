@@ -5,7 +5,7 @@
 
 import type { FieldSpec } from "@aiviarium/sparrow-client/ui"
 import { Badge, Button, Control, Empty } from "@aiviarium/sparrow-client/ui"
-import { createMemo, createSignal, Show } from "solid-js"
+import { createMemo, createSignal, onCleanup, Show } from "solid-js"
 import type { Setting, SettingLayer, SettingLayerRef, SettingPlace, SettingScope, Space } from "../api"
 import { load } from "../load"
 import { fromValue, show, toValue } from "../value"
@@ -18,6 +18,121 @@ export interface LayerChoice extends SettingLayerRef {
 }
 
 const LOCKABLE: SettingScope[] = ["default", "global", "host", "space"]
+
+/** One of the client's own settings (spec/ui.md 5.5, sparrow.app.settings). */
+export interface AppSetting {
+  key: string
+  title: string
+  description?: string
+  category: string
+  kind: "boolean" | "enum" | "integer" | "text"
+  options?: { value: string; label: string }[]
+  value: unknown
+  placeholder?: string
+  restart?: boolean
+}
+
+/** The client's settings, which stay on the device. */
+export interface AppSettings {
+  list(): AppSetting[]
+  set(key: string, value: unknown): Promise<void>
+  onChange(cb: () => void): () => void
+  readonly file?: string
+}
+
+const APP = "app"
+const [appAsked, askApp] = createSignal(false)
+
+/** Opens the settings view at the client's level next time it is drawn, or now while it is. */
+export const showAppLevel = () => askApp(true)
+
+/** The client's settings, while the client offers them, and a count that moves on every change. */
+function useAppSettings(ctx: Ctx) {
+  const [app, setApp] = createSignal<AppSettings | undefined>(ctx.caps?.get<AppSettings>("sparrow.app.settings"))
+  const [version, bump] = createSignal(0)
+  let stopChange: (() => void) | undefined
+  const watch = (a: AppSettings | undefined) => {
+    stopChange?.()
+    stopChange = a?.onChange(() => bump((n) => n + 1))
+  }
+  watch(app())
+  const stop = ctx.caps?.on<AppSettings>("sparrow.app.settings", (a) => {
+    setApp(() => a)
+    watch(a)
+  })
+  onCleanup(() => {
+    stop?.()
+    stopChange?.()
+  })
+  return { app, version }
+}
+
+function appField(s: AppSetting): FieldSpec {
+  const base = { key: s.key, title: s.title, placeholder: s.placeholder }
+  switch (s.kind) {
+    case "boolean":
+      return { ...base, kind: "boolean" }
+    case "integer":
+      return { ...base, kind: "number", step: 1 }
+    case "enum":
+      return { ...base, kind: "enum", options: s.options ?? [], required: true }
+    default:
+      return { ...base, kind: "longtext" }
+  }
+}
+
+function AppRow(p: { ctx: Ctx; app: AppSettings; s: AppSetting }) {
+  const act = useAction(p.ctx)
+  const [draft, setDraft] = createSignal<unknown>(undefined)
+  const value = () => (draft() === undefined ? p.s.value : draft())
+  const dirty = () => draft() !== undefined && show(draft()) !== show(p.s.value)
+  const save = (v: unknown) =>
+    void act.run(
+      `Saving ${p.s.title}`,
+      async () => {
+        await p.app.set(p.s.key, v)
+        setDraft(undefined)
+      },
+      p.s.restart ? "Saved; it takes effect after a restart" : "Saved",
+    )
+  return (
+    <div style={{ display: "grid", "grid-template-columns": "minmax(0, 1fr) minmax(220px, 320px)", gap: "16px" }}>
+      <div style={{ "min-width": "0" }}>
+        <div style={{ "font-weight": "600" }}>
+          <span class="sp-muted" style={{ "font-weight": "400" }}>
+            {p.s.category} ›{" "}
+          </span>
+          {p.s.title}
+          <Show when={p.s.restart}>
+            {" "}
+            <Badge tone="neutral">after a restart</Badge>
+          </Show>
+        </div>
+        <Show when={p.s.description}>
+          <div class="sp-small sp-muted">{p.s.description}</div>
+        </Show>
+        <div class="sp-small sp-faint">
+          <span class="sp-mono">{p.s.key}</span> · on this device
+        </div>
+      </div>
+      <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
+        <Control
+          id={`app-setting-${p.s.key}`}
+          spec={appField(p.s)}
+          value={value()}
+          onChange={(v) => (p.s.kind === "boolean" ? save(v) : setDraft(v))}
+        />
+        <Show when={p.s.kind !== "boolean"}>
+          <div style={{ display: "flex", "justify-content": "flex-end" }}>
+            <Button size="sm" variant="primary" disabled={!dirty() || act.busy()} onClick={() => save(value())}>
+              Save
+            </Button>
+          </div>
+        </Show>
+      </div>
+    </div>
+  )
+}
 
 /** The spaces from the outermost to the one named, by their parents. */
 export function spaceChain(spaces: readonly Space[], id: string | undefined): Space[] {
@@ -269,6 +384,41 @@ export function SettingsPage(p: {
       0,
     )
   const choiceKey = (c: LayerChoice) => `${c.scope}:${c.space ?? ""}:${c.host ?? ""}`
+  const { app, version } = useAppSettings(ctx)
+  // The client's level is the first one, when the client has settings and this page is not a space's or a machine's.
+  const offersApp = () => !!app() && !p.space && !p.host
+  const onApp = () => offersApp() && appAsked()
+  const appRows = () => {
+    version()
+    const q = query().trim().toLowerCase()
+    return (app()?.list() ?? []).filter(
+      (s) => !q || [s.key, s.title, s.description, s.category].some((x) => x?.toLowerCase().includes(q)),
+    )
+  }
+  const levelPicker = (current: string) => (
+    <div style={{ flex: "0 1 200px", "min-width": "140px" }} title={onApp() ? "Only this device" : layer().sub}>
+      <Control
+        id="settings-level"
+        spec={{
+          key: "level",
+          kind: "enum",
+          title: "Level",
+          required: true,
+          options: [
+            ...(offersApp() ? [{ value: APP, label: "This app" }] : []),
+            ...choices().map((c) => ({ value: choiceKey(c), label: c.label })),
+          ],
+        }}
+        value={current}
+        onChange={(v) => {
+          if (v === APP) return askApp(true)
+          askApp(false)
+          const c = choices().find((x) => choiceKey(x) === v)
+          if (c) pick(c)
+        }}
+      />
+    </div>
+  )
   const rows = (groups: { namespace: string; settings: Setting[] }[]) =>
     groups.flatMap((g) => g.settings.filter(matches).map((s) => ({ group: g.namespace, s })))
   const groupName = (ns: string) => (ns === "rookery" ? "Rookery" : ns)
@@ -278,60 +428,61 @@ export function SettingsPage(p: {
         title={p.title ?? "Settings"}
         sub="A value covers the levels below it, unless one of them locked it. You change one level at a time."
       />
-      <Loading data={all} what="the settings">
-        {(groups) => (
-          <Show
-            when={groups.some((g) => g.settings.length)}
-            fallback={<Empty title="No settings">Rookery and its plugins declare settings; none are declared yet.</Empty>}
-          >
-            <Show when={layer()} keyed>
-              {(l) => (
-                <DataTable
-                  label="Settings"
-                  rows={rows(groups)}
-                  key={(r) => `${r.s.namespace}/${r.s.key}`}
-                  group={groups.length > 1 ? (r) => groupName(r.group) : undefined}
-                  search={{ value: query(), onInput: setQuery, placeholder: "Find a setting" }}
-                  dim={(r) => !r.s.layers?.some((x) => sameLayer(x, l))}
-                  head={false}
-                  tools={
-                    <>
-                      <div style={{ flex: "0 1 200px", "min-width": "140px" }} title={l.sub}>
-                        <Control
-                          id="settings-level"
-                          spec={{
-                            key: "level",
-                            kind: "enum",
-                            title: "Level",
-                            options: choices().map((c) => ({ value: choiceKey(c), label: c.label })),
-                          }}
-                          value={choiceKey(l)}
-                          onChange={(v) => {
-                            const c = choices().find((x) => choiceKey(x) === v)
-                            if (c) pick(c)
-                          }}
-                        />
-                      </div>
-                      <label class="sp-check sp-small" style={{ "white-space": "nowrap" }}>
-                        <input type="checkbox" checked={modified()} onChange={(e) => setModified(e.currentTarget.checked)} />
-                        {` Only changed here (${changedHere()})`}
-                      </label>
-                    </>
-                  }
-                  empty={<Empty icon="search" title="Nothing matches" />}
-                  columns={[
-                    {
-                      key: "setting",
-                      title: "Setting",
-                      render: (r) => <Row ctx={ctx} s={r.s} layer={l} choices={choices()} reload={all.reload} />,
-                    },
-                  ]}
-                />
-              )}
-            </Show>
-          </Show>
+      <Show when={onApp() && app()}>
+        {(a) => (
+          <DataTable
+            label="This app's settings"
+            rows={appRows()}
+            key={(r) => r.key}
+            search={{ value: query(), onInput: setQuery, placeholder: "Find a setting" }}
+            head={false}
+            tools={levelPicker(APP)}
+            empty={<Empty icon="search" title="Nothing matches" />}
+            columns={[{ key: "setting", title: "Setting", render: (r) => <AppRow ctx={ctx} app={a()} s={r} /> }]}
+          />
         )}
-      </Loading>
+      </Show>
+      <Show when={!onApp()}>
+        <Loading data={all} what="the settings">
+          {(groups) => (
+            <Show
+              when={groups.some((g) => g.settings.length)}
+              fallback={<Empty title="No settings">Rookery and its plugins declare settings; none are declared yet.</Empty>}
+            >
+              <Show when={layer()} keyed>
+                {(l) => (
+                  <DataTable
+                    label="Settings"
+                    rows={rows(groups)}
+                    key={(r) => `${r.s.namespace}/${r.s.key}`}
+                    group={groups.length > 1 ? (r) => groupName(r.group) : undefined}
+                    search={{ value: query(), onInput: setQuery, placeholder: "Find a setting" }}
+                    dim={(r) => !r.s.layers?.some((x) => sameLayer(x, l))}
+                    head={false}
+                    tools={
+                      <>
+                        {levelPicker(choiceKey(l))}
+                        <label class="sp-check sp-small" style={{ "white-space": "nowrap" }}>
+                          <input type="checkbox" checked={modified()} onChange={(e) => setModified(e.currentTarget.checked)} />
+                          {` Only changed here (${changedHere()})`}
+                        </label>
+                      </>
+                    }
+                    empty={<Empty icon="search" title="Nothing matches" />}
+                    columns={[
+                      {
+                        key: "setting",
+                        title: "Setting",
+                        render: (r) => <Row ctx={ctx} s={r.s} layer={l} choices={choices()} reload={all.reload} />,
+                      },
+                    ]}
+                  />
+                )}
+              </Show>
+            </Show>
+          )}
+        </Loading>
+      </Show>
     </Page>
   )
 }

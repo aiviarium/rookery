@@ -15,6 +15,15 @@ export interface Ctx {
   ui: Ui
   /** The namespace of every id the console registers: its facet's name. */
   ns: string
+  /** The client's capability bus (spec/ui.md 5.4, 5.5), when the console runs in one. */
+  caps?: Caps
+}
+
+/** What the console uses of the client's capability bus. */
+export interface Caps {
+  get<T>(key: string): T | undefined
+  on<T>(key: string, cb: (v: T | undefined) => void): () => void
+  provide<T>(key: string, v: T): () => void
 }
 
 /** Kinds of the refs the console opens (spec/ui.md 5.1). */
@@ -196,6 +205,13 @@ export interface Tab {
 }
 
 const chosenTabs = new Map<string, ReturnType<typeof createSignal<string>>>()
+
+/** Picks a tab of a tabbed place, for the next time it is drawn and while it is. */
+export function chooseTab(id: string, tab: string) {
+  const pick = chosenTabs.get(id)
+  if (pick) pick[1](tab)
+  else chosenTabs.set(id, createSignal(tab))
+}
 
 /**
  * A place made of several screens: a row of tabs over the chosen one. The choice is kept per place while the console
