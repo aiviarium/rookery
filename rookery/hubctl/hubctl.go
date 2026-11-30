@@ -215,8 +215,11 @@ func (c *Controller) runLink(ctx context.Context) error {
 		return fmt.Errorf("the hub link of node rookery: %w", err)
 	}
 	n, err := c.dialNode(ctx, link)
-	if isUnauthenticated(err) {
-		c.log.Info("the hub does not know node rookery yet; bootstrapping as its bootstrap administrator")
+	if isUnauthenticated(err) || session.Code(err) == status.SchemaMismatch {
+		// The hub does not know node rookery, or not the interfaces of
+		// this release (after an upgrade): commit the computed document,
+		// which carries them, as the bootstrap administrator.
+		c.log.Info("the hub does not know node rookery or its interfaces yet; bootstrapping as its bootstrap administrator", "err", err)
 		if err := c.Bootstrap(ctx); err != nil {
 			return fmt.Errorf("bootstrap: %w", err)
 		}
