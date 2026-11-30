@@ -55,6 +55,8 @@ group("format", () => {
     expect(parsePrincipal("*")).toBe("*")
     expect(principalLabel("user:ada")).toBe("ada")
     expect(principalLabel("group:ops")).toContain("ops")
+    expect(principalLabel("peer:otherhub/user:g1")).toBe("g1 · otherhub")
+    expect(principalLabel("peer:otherhub/node:n")).toContain("peer")
   })
   test("labels round trip", () => {
     const l = parseLabels("env=prod, team = web")

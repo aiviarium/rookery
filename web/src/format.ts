@@ -154,6 +154,9 @@ export function shortHex(b: Uint8Array | undefined, n = 8): string {
 /** "user:ada" → "ada", "group:ops" → "ops (group)". */
 export function principalLabel(p: string): string {
   if (p === "*") return "everyone signed in"
+  // A guest from another hub: peer:<hub>/user:<sub>.
+  const guest = /^peer:([^/]+)\/user:([^/]+)$/.exec(p)
+  if (guest) return `${guest[2]} · ${guest[1]}`
   const i = p.indexOf(":")
   if (i < 0) return p
   const kind = p.slice(0, i)

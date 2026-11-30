@@ -2601,6 +2601,8 @@ export namespace users {
     handle?: string
     /** How they would like to be referred to. */
     pronouns?: string
+    /** For a guest from another hub (principal peer:<hub>/user:<sub>), that hub. A guest has no record here: their id is made from their principal, and they have no personal settings. */
+    hub?: string
   }
 
   /** The caller. */
@@ -2786,7 +2788,7 @@ export namespace users {
     "Users.list": { input: UserQuery; output: UserPage; kind: "unary" }
     /** One person. */
     "Users.get": { input: UserId; output: User; kind: "unary" }
-    /** People whose handle, name or email address match some words: handles first, then names that start with them. */
+    /** People whose handle, name or email address match some words: handles first, then names that start with them. Guests from other hubs who were let into a space the caller can view come after. A guest caller finds only the people of the spaces they can view. */
     "Users.search": { input: UserSearch; output: User[]; kind: "unary" }
     /** Lets a person sign in, or stops them and ends their sessions. */
     "Users.setDisabled": { input: SetDisabled; output: User; kind: "unary" }
@@ -3762,7 +3764,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.users": {
     name: "rookery.users",
     version: "1.1.0",
-    hash: "01e472c649a3196ab4e218e81793f06df8f06844a955c7153ecb6c3c34d4b40539",
+    hash: "01bd5c312793af9c6730d9369129f17a88b7c23762891b487a9828450ac3f1a042",
     methods: {
       "Users.me": { kind: "unary", level: "use", idempotent: true },
       "Users.list": { kind: "unary", level: "use", idempotent: true },

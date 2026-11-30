@@ -6,7 +6,7 @@ The people who sign in, and the groups grants can name.
 
 - Version: 1.1.0
 - Implemented by: rookery.users on node rookery
-- Hash: `01e472c649a3196ab4e218e81793f06df8f06844a955c7153ecb6c3c34d4b40539`
+- Hash: `01bd5c312793af9c6730d9369129f17a88b7c23762891b487a9828450ac3f1a042`
 - Vectors: [vectors/rookery.users@1.json](../vectors/rookery.users@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -20,7 +20,7 @@ People.
 | 0 | `me` | unit | [Me](#me) | use |  | The caller, with whether they are an administrator. (idempotent) |
 | 1 | `list` | [UserQuery](#userquery) | [UserPage](#userpage) | use |  | The people of the installation. (idempotent) |
 | 2 | `get` | [UserId](#userid) | [User](#user) | use | not_found | One person. (idempotent) |
-| 3 | `search` | [UserSearch](#usersearch) | list<[User](#user)> | use |  | People whose handle, name or email address match some words: handles first, then names that start with them. (idempotent) |
+| 3 | `search` | [UserSearch](#usersearch) | list<[User](#user)> | use |  | People whose handle, name or email address match some words: handles first, then names that start with them. Guests from other hubs who were let into a space the caller can view come after. A guest caller finds only the people of the spaces they can view. (idempotent) |
 | 4 | `setDisabled` | [SetDisabled](#setdisabled) | [User](#user) | manage | not_found, failed_precondition | Lets a person sign in, or stops them and ends their sessions. (idempotent) |
 | 5 | `updateMe` | [ProfileUpdate](#profileupdate) | [User](#user) | use | invalid_argument, already_exists | Changes the caller's own handle or pronouns. (idempotent) |
 
@@ -106,6 +106,7 @@ struct 129. A person.
 | 9 | `login` | string, optional | How they sign in at the identity provider, such as ada@example.com. |
 | 10 | `handle` | string, optional | What @mentions call them: lowercase, unique. |
 | 11 | `pronouns` | string, optional | How they would like to be referred to. |
+| 12 | `hub` | string, optional | For a guest from another hub (principal peer:<hub>/user:<sub>), that hub. A guest has no record here: their id is made from their principal, and they have no personal settings. |
 
 ### Me
 
