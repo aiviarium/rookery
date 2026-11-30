@@ -2,9 +2,10 @@
 
 import type { Ui } from "@aiviarium/sparrow-client/ui"
 import { root, uiFor } from "@aiviarium/sparrow-client/ui"
+import type { JSX } from "@solidjs/web"
 import { render } from "@solidjs/web"
 import type { Component } from "solid-js"
-import { flush } from "solid-js"
+import { createComponent, flush } from "solid-js"
 import { Api } from "../src/api"
 import type { Ctx } from "../src/views/common"
 import { FakeRpc } from "./fake"
@@ -134,4 +135,9 @@ export async function menuItem(el: Element, menu: string, item: string): Promise
   // The item runs once the menu has closed.
   await new Promise((r) => setTimeout(r, 5))
   flush()
+}
+
+/** A place drawn with its layer, as a renderer draws it: the view, and the dialogs its actions open. */
+export function placed(p: { view: Component; layer?: Component }): Component {
+  return () => [createComponent(p.view, {}), p.layer ? createComponent(p.layer, {}) : null] as unknown as JSX.Element
 }

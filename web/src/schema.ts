@@ -17,6 +17,8 @@ export type SchemaField = FieldSpec & {
   group?: string
   /** A method of the same facet whose output lines are the field's choices, once the feature is applied. */
   choicesFrom?: string
+  /** A number or bytes field whose type is text: the form holds a number, the value sent is its text. */
+  asText?: boolean
 }
 
 /** What a form needs from a struct type. */
@@ -55,14 +57,64 @@ function structOf(f: Facet, type: string | number): schema.StructDef | undefined
   return def?.kind === "struct" ? def : undefined
 }
 
+/** Whether a field's type is text, through optional and aliases. */
+function isText(f: Facet, t: schema.TypeRef): boolean {
+  for (let i = 0; i < 16; i++) {
+    if (Array.isArray(t)) {
+      if (t[0] !== 2) return false
+      t = t[1]
+      continue
+    }
+    if (t === schema.T.string) return true
+    const d = f.types.find((x) => x.id === t)
+    if (d?.kind !== "alias" || typeof d.target !== "number") return false
+    t = d.target
+  }
+  return false
+}
+
+const SIZE_UNITS: Record<string, number> = {
+  kib: 2 ** 10,
+  mib: 2 ** 20,
+  gib: 2 ** 30,
+  tib: 2 ** 40,
+  kb: 1e3,
+  mb: 1e6,
+  gb: 1e9,
+  tb: 1e12,
+  k: 2 ** 10,
+  m: 2 ** 20,
+  g: 2 ** 30,
+  t: 2 ** 40,
+  b: 1,
+}
+
+/** "4GiB", "512m" or a number of bytes, as bytes; undefined when it is none of those. */
+export function parseSize(s: string): number | undefined {
+  const m = /^\s*([0-9]*\.?[0-9]+)\s*([a-z]*)\s*$/i.exec(s)
+  if (!m) return undefined
+  const mult = m[2] ? SIZE_UNITS[m[2].toLowerCase()] : 1
+  return mult === undefined ? undefined : Math.round(Number(m[1]) * mult)
+}
+
+/** A text value as the number its field holds, or the text when it reads as none. */
+function fromText(spec: SchemaField, v: unknown): unknown {
+  if (!spec.asText || typeof v !== "string") return v
+  if (v.trim() === "") return undefined
+  const n = spec.kind === "bytes" ? parseSize(v) : Number(v)
+  return n === undefined || Number.isNaN(n) ? v : n
+}
+
 /** The form of a struct type of a facet. Throws when it is no struct. */
 export function formOf(f: Facet, type: string | number): FormSchema {
   const fields: SchemaField[] = fieldsFor(forKit(f), type)
   const def = structOf(f, type)
   const defaults: Record<string, unknown> = {}
   for (const spec of fields) {
-    const a = def?.fields.find((x) => x.name === spec.key)?.annotations ?? {}
-    const d = a[`${PREFIX}default`]
+    const fd = def?.fields.find((x) => x.name === spec.key)
+    const a = fd?.annotations ?? {}
+    if ((spec.kind === "number" || spec.kind === "bytes") && fd && isText(f, fd.type)) spec.asText = true
+    const d = fromText(spec, a[`${PREFIX}default`])
     if (d !== undefined) defaults[spec.key] = d
     const choices = a[`${PREFIX}choices`]
     // A list is a fixed set; a name is a method of the applied feature, so until then the field is free text.
@@ -109,7 +161,11 @@ const blank = (v: unknown) => v === undefined || v === null || v === ""
 /** The form's starting values: the defaults under what is already set. */
 export function startValues(s: FormSchema, current: Record<string, unknown> = {}): Record<string, unknown> {
   const out: Record<string, unknown> = { ...s.defaults }
-  for (const [k, v] of Object.entries(current)) if (v !== undefined) out[k] = v
+  for (const [k, v] of Object.entries(current)) {
+    const spec = s.fields.find((f) => f.key === k)
+    const x = spec ? fromText(spec, v) : v
+    if (x !== undefined) out[k] = x
+  }
   return out
 }
 
@@ -120,10 +176,10 @@ export function structValue(s: FormSchema, v: Record<string, unknown>): Record<s
     const x = v[f.key]
     if (blank(x)) {
       if (f.kind === "boolean") out[f.key] = false
-      else if (f.required && f.kind === "text") out[f.key] = ""
+      else if (f.required && (f.kind === "text" || f.asText)) out[f.key] = ""
       continue
     }
-    out[f.key] = x
+    out[f.key] = f.asText && typeof x === "number" ? String(x) : x
   }
   return out
 }

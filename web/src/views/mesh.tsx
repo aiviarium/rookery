@@ -2,7 +2,7 @@
 // revocation.
 
 import { Badge, Button, Empty, Stat, Table } from "@aiviarium/sparrow-client/ui"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import type { CertificateInfo, InviteInfo } from "../api"
 import { ago, principalLabel, shortHex, when } from "../format"
 import { load } from "../load"
@@ -17,6 +17,9 @@ export function meshPlace(ctx: Ctx) {
     const invites = load(() => ctx.api.mesh.invites())
     const act = useAction(ctx)
     const [inviting, setInviting] = createSignal(false)
+    const [showRevoked, setShowRevoked] = createSignal(false)
+    const current = () => (certs.value() ?? []).filter((c) => !c.revoked)
+    const revoked = () => (certs.value() ?? []).filter((c) => c.revoked)
     const who = (c: CertificateInfo) => (c.principal ? usePeople(ctx)(c.principal) : c.host ? `host ${c.host}` : "")
     const revokeCert = async (c: CertificateInfo) => {
       const reason = await ctx.ui.prompt<string>({
@@ -51,8 +54,8 @@ export function meshPlace(ctx: Ctx) {
             <>
               <div class="sp-stats">
                 <Stat label="Network" value={s.network} />
-                <Stat label="Certificates" value={String(s.issued)} />
-                <Stat label="Revoked" value={String(s.revoked)} />
+                <Stat label="Members" value={certs.value() ? String(current().length) : "…"} />
+                <Stat label="Blocked until they expire" value={String(s.revoked)} />
               </div>
               <Section title="Certificate authorities" sub="Every machine on the mesh trusts these">
                 <Table
@@ -74,31 +77,48 @@ export function meshPlace(ctx: Ctx) {
             </>
           )}
         </Loading>
-        <Section title="Members">
+        <Section title="Members" sub="The certificates in use now">
           <Loading data={certs} what="the certificates">
-            {(list) => (
+            {() => (
               <Table
-                rows={list}
+                rows={current()}
                 key={(c: CertificateInfo) => shortHex(c.fingerprint, 32)}
                 columns={[
                   { key: "address", title: "Address", sortable: true },
                   { key: "who", title: "Whose", value: who },
                   { key: "groups", title: "Groups", value: (c: CertificateInfo) => c.groups.join(", ") },
                   { key: "notAfter", title: "Expires", value: (c: CertificateInfo) => when(c.notAfter) },
-                  {
-                    key: "revoked",
-                    title: "",
-                    render: (c: CertificateInfo) => (c.revoked ? <Badge tone="danger">revoked</Badge> : <span />),
-                  },
                 ]}
-                menu={(c: CertificateInfo) => [
-                  { label: "Revoke", danger: true, disabled: c.revoked, run: () => void revokeCert(c) },
-                ]}
+                menu={(c: CertificateInfo) => [{ label: "Revoke", danger: true, run: () => void revokeCert(c) }]}
                 empty={<Empty title="No machines yet">Invite a person's machine, or add a host.</Empty>}
               />
             )}
           </Loading>
         </Section>
+        <Show when={revoked().length}>
+          <Section
+            title={`Revoked (${revoked().length})`}
+            sub="Superseded or withdrawn certificates. The mesh blocks each until it expires, then forgets it."
+            end={
+              <Button size="sm" onClick={() => setShowRevoked(!showRevoked())}>
+                {showRevoked() ? "Hide" : "Show"}
+              </Button>
+            }
+          >
+            <Show when={showRevoked()}>
+              <Table
+                rows={revoked()}
+                key={(c: CertificateInfo) => shortHex(c.fingerprint, 32)}
+                columns={[
+                  { key: "address", title: "Address", sortable: true },
+                  { key: "who", title: "Whose", value: who },
+                  { key: "groups", title: "Groups", value: (c: CertificateInfo) => c.groups.join(", ") },
+                  { key: "notAfter", title: "Blocked until", value: (c: CertificateInfo) => when(c.notAfter) },
+                ]}
+              />
+            </Show>
+          </Section>
+        </Show>
         <Section
           title="Invites"
           end={

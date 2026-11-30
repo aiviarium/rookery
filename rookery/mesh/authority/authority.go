@@ -300,6 +300,9 @@ func lastAddr(p netip.Prefix) netip.Addr {
 	return offset(p.Masked().Addr(), (1<<(32-p.Bits()))-1)
 }
 
+// PruneAfter is how long an expired certificate's record is kept, for the record, before it is forgotten.
+const PruneAfter = 7 * 24 * time.Hour
+
 // Issued is a certificate the authority signed.
 type Issued struct {
 	Cert    cert.Certificate
@@ -319,6 +322,9 @@ func (a *Authority) sign(ctx context.Context, owner api.MeshOwner, principal, na
 	if err := a.p.Mesh().PutCertificate(ctx, rec); err != nil {
 		return nil, fmt.Errorf("mesh: record the certificate: %w", err)
 	}
+	// Each issue also forgets the certificates that expired a while ago, so the records don't pile up as
+	// machines renew and are made again. Best effort: the next issue tries again.
+	_, _ = a.p.Mesh().PruneCertificates(ctx, a.cfg.Now().Add(-PruneAfter))
 	return &Issued{Cert: c, Record: rec, CAs: a.CAs(), PEM: pki.MustPEM(c), Address: addr}, nil
 }
 

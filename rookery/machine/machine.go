@@ -10,6 +10,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/schema"
@@ -231,8 +233,93 @@ func Arg(name string, t schema.TypeRef, label, help string, def any) schema.Fiel
 	return schema.Field{Name: name, Type: schema.Optional(t), Flags: schema.FieldOptional, Annotations: a}
 }
 
-// Text and Boolean are the types of most arguments.
+// Text and Boolean are the types of arguments. A number or a size is Text
+// too, with a rookery.ui.kind for the form: changing a field's type would
+// make a nest's facet an incompatible successor, which the hub refuses.
 var (
 	Text    = schema.Named(schema.TypeString)
 	Boolean = schema.Named(schema.TypeBool)
 )
+
+// UI sets the argument's rookery.ui.<key> annotation, which forms read as
+// ui.<key>: kind, min, max, step, placeholder or choices (a list of values).
+func UI(f schema.Field, key string, v any) schema.Field {
+	b, err := cbor.AppendValue(nil, v)
+	if err != nil {
+		panic(err)
+	}
+	a := make(schema.Annotations, len(f.Annotations)+1)
+	for k, x := range f.Annotations {
+		a[k] = x
+	}
+	a["rookery.ui."+key] = b
+	f.Annotations = a
+	return f
+}
+
+// NumberArg is a number, as text, that forms type as a number.
+func NumberArg(name, label, help string, def any) schema.Field {
+	return UI(Arg(name, Text, label, help, def), "kind", "number")
+}
+
+// SizeArg is a size, as text such as 4GiB or a number of bytes, that forms
+// type in MiB, GiB or TiB.
+func SizeArg(name, label, help string, def any) schema.Field {
+	return UI(Arg(name, Text, label, help, def), "kind", "bytes")
+}
+
+// ChoiceArg is a Text argument picked from choices when there are any; the
+// empty choice is shown as none, which takes the default.
+func ChoiceArg(name, label, help, none string, choices []string) schema.Field {
+	f := UI(Arg(name, Text, label, help, nil), "placeholder", none)
+	if len(choices) == 0 {
+		return f
+	}
+	cs := make([]any, len(choices))
+	for i, c := range choices {
+		cs[i] = c
+	}
+	return UI(f, "choices", cs)
+}
+
+// SizeText is a size argument as text for an engine: a whole number of
+// TiB, GiB or MiB as 4GiB, other bytes as they are, text unchanged.
+func SizeText(v api.Values, name string) string {
+	s := TextOf(v, name)
+	n, err := strconv.ParseUint(s, 10, 64)
+	if err != nil || n == 0 {
+		return s
+	}
+	for _, u := range []struct {
+		suffix string
+		m      uint64
+	}{{"TiB", 1 << 40}, {"GiB", 1 << 30}, {"MiB", 1 << 20}} {
+		if n%u.m == 0 {
+			return strconv.FormatUint(n/u.m, 10) + u.suffix
+		}
+	}
+	return s
+}
+
+// ParseSize reads a size such as 4GiB, 512MiB, 2g or a number of bytes.
+func ParseSize(s string) (int64, error) {
+	if s == "" {
+		return 0, nil
+	}
+	t := strings.ToLower(strings.TrimSpace(s))
+	mult := int64(1)
+	for _, u := range []struct {
+		suffix string
+		m      int64
+	}{{"kib", 1 << 10}, {"mib", 1 << 20}, {"gib", 1 << 30}, {"tib", 1 << 40}, {"kb", 1e3}, {"mb", 1e6}, {"gb", 1e9}, {"tb", 1e12}, {"k", 1 << 10}, {"m", 1 << 20}, {"g", 1 << 30}, {"t", 1 << 40}, {"b", 1}} {
+		if strings.HasSuffix(t, u.suffix) {
+			t, mult = strings.TrimSuffix(t, u.suffix), u.m
+			break
+		}
+	}
+	n, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%q is no size, such as 4GiB", s)
+	}
+	return int64(n * float64(mult)), nil
+}

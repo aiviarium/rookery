@@ -4,12 +4,12 @@
 // workstation/remote-desktop for native clients (`rookery desktop`), and the ports the host's features declare.
 
 import type { FieldSpec, Ref } from "@aiviarium/sparrow-client/ui"
-import { Button, Callout, Control, Empty, Flow, Props, State, Table } from "@aiviarium/sparrow-client/ui"
+import { Button, Callout, Control, Empty, Flow, Props, RailButton, State, Table, ViewRail } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import type { ForwardPort } from "../api"
 import { load } from "../load"
 import { DesktopViewer, type FitMode, loadNovnc, type RfbFactory, type ViewerState } from "../vnc"
-import { CopyBlock, type Ctx, copy, kinds, Loading, Page, Section, useAction } from "./common"
+import { CopyBlock, type Ctx, copy, immersive as inImmersive, kinds, Loading, Page, Section, useAction } from "./common"
 
 /** Where workstation/remote-desktop keeps its username and password, below the agent's home. */
 export const DESKTOP_CREDENTIAL = ".config/rookery/remote-desktop"
@@ -84,7 +84,21 @@ export async function addDesktop(ctx: Ctx, host: string): Promise<{ id: string; 
 }
 
 /** The viewer: the desktop's canvas, its controls, and a mode that gives it the whole window. */
-export function DesktopView(p: { ctx: Ctx; host: string; name: string; port: number; rfb?: () => Promise<RfbFactory> }) {
+const FIT_NEXT: Record<FitMode, FitMode> = { fit: "remote", remote: "actual", actual: "fit" }
+const FIT_TEXT: Record<FitMode, string> = { fit: "Scaled to fit", remote: "Desktop resized to the view", actual: "1:1" }
+
+/**
+ * A host's shared desktop. `compact` is the immersive layout: the desktop fills what it is given, with its controls
+ * as a column of icons on its right.
+ */
+export function DesktopView(p: {
+  ctx: Ctx
+  host: string
+  name: string
+  port: number
+  rfb?: () => Promise<RfbFactory>
+  compact?: boolean
+}) {
   const h = p.ctx.api.host(p.host)
   const [tick, setTick] = createSignal(0)
   const [immersive, setImmersive] = createSignal(false)
@@ -228,13 +242,75 @@ export function DesktopView(p: { ctx: Ctx; host: string; name: string; port: num
     </>
   )
 
+  const setFit = (m: FitMode) => {
+    viewer.setMode(m)
+    saveFit(m)
+  }
+  // In the immersive renderer the controls are tiles on its rail, beside the host's actions.
+  const rail = () => (
+    <ViewRail>
+      <RailButton
+        icon="fit"
+        label={`${FIT_TEXT[v(() => viewer.mode)]}; next: ${FIT_TEXT[FIT_NEXT[v(() => viewer.mode)]]}`}
+        onClick={() => setFit(FIT_NEXT[viewer.mode])}
+      />
+      <Show
+        when={state() !== "idle" && state() !== "failed"}
+        fallback={<RailButton icon="refresh" label={`${STATE[state()].text}: connect`} onClick={() => void viewer.connect()} />}
+      >
+        <RailButton
+          icon="power"
+          label={`${STATE[state()].text}: disconnect`}
+          pressed={live()}
+          onClick={() => viewer.disconnect()}
+        />
+      </Show>
+      <RailButton icon="keyboard" label="Send Ctrl+Alt+Del" disabled={!live()} onClick={() => viewer.ctrlAltDel()} />
+      <RailButton icon="clipboard" label="Paste your clipboard to the desktop" disabled={!live()} onClick={() => void paste()} />
+      <RailButton
+        icon="copy"
+        label="Copy the desktop's clipboard"
+        disabled={!remoteClipboard()}
+        onClick={() => void copy(p.ctx, remoteClipboard() ?? "", "The desktop's clipboard is on yours")}
+      />
+      <RailButton icon="expand" label="Full window" onClick={enter} />
+    </ViewRail>
+  )
+
   return (
     <>
-      <div style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+      <Show when={p.compact}>
+        <div style={{ display: "flex", flex: "1", "min-height": "0" }}>
+          <div
+            style={{
+              position: "relative",
+              flex: "1",
+              "min-width": "0",
+              "border-radius": "10px",
+              overflow: "hidden",
+              background: "#1b1b1f",
+            }}
+          >
+            <div style={{ position: "absolute", top: "12px", left: "12px", right: "12px", "z-index": "1" }}>{notice()}</div>
+            <div
+              ref={(el: HTMLDivElement) => {
+                tabSlot = el
+                if (!immersive()) el.appendChild(stage)
+              }}
+              role="application"
+              aria-label={`The desktop of ${p.name}`}
+              style={{ display: immersive() ? "none" : "block", width: "100%", height: "100%" }}
+            />
+          </div>
+          {rail()}
+        </div>
+      </Show>
+      <div style={{ display: p.compact ? "none" : "flex", "flex-direction": "column", gap: "8px" }}>
         {controls()}
         {notice()}
         <div
           ref={(el: HTMLDivElement) => {
+            if (p.compact) return
             tabSlot = el
             if (!immersive()) el.appendChild(stage)
           }}
@@ -308,7 +384,7 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
       })
 
     return (
-      <Page label="Remote desktop">
+      <Page label="Remote desktop" fill={inImmersive(ctx)}>
         <Loading data={ports} what="the host's ports">
           {(list) => (
             <>
@@ -330,12 +406,18 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
                 }
               >
                 {(port) => (
-                  <Section title="Shared desktop">
-                    <DesktopView ctx={ctx} host={id} name={name()} port={port().port} rfb={opts.rfb} />
-                  </Section>
+                  <Show
+                    when={!inImmersive(ctx)}
+                    fallback={<DesktopView ctx={ctx} host={id} name={name()} port={port().port} rfb={opts.rfb} compact />}
+                  >
+                    <Section title="Shared desktop">
+                      <DesktopView ctx={ctx} host={id} name={name()} port={port().port} rfb={opts.rfb} />
+                    </Section>
+                  </Show>
                 )}
               </Show>
-              <Show when={rdp()}>
+              {/* RDP and the ports are the console's detail: the immersive renderer shows the desktop only. */}
+              <Show when={rdp() && !inImmersive(ctx)}>
                 <Section title="RDP" sub="A desktop session of its own, for a native RDP client (workstation/remote-desktop)">
                   <Show when={credential.value()}>
                     {(c) => (
@@ -350,7 +432,7 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
                   <CopyBlock ctx={ctx} text={`rookery desktop ${name()}`} label="the command" />
                 </Section>
               </Show>
-              <Show when={list.length}>
+              <Show when={list.length && !inImmersive(ctx)}>
                 <details>
                   <summary class="sp-muted" style={{ cursor: "pointer" }}>
                     Ports the host's features declare

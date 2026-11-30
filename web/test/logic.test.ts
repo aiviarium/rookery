@@ -1,6 +1,7 @@
 import { expect, describe as group, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { schema } from "@aiviarium/sparrow"
 import { flush } from "solid-js"
 import type { HostInfo, Screen } from "../src/api"
 import { Api } from "../src/api"
@@ -27,12 +28,13 @@ import {
 import { descriptors } from "../src/generated"
 import { newHostName } from "../src/names"
 import { Code, describe, hostRpc, prefixOf, RpcError } from "../src/rpc"
-import { decodeFacet, formOf, grouped, problemsAt, startValues, structValue } from "../src/schema"
+import { decodeFacet, formOf, grouped, parseSize, problemsAt, startValues, structValue } from "../src/schema"
 import { fitSize, keyBytes, TerminalModel } from "../src/terminal"
 import { fromValue, toValue } from "../src/value"
 import { featureDraft } from "../src/views/features"
+import { hubName } from "../src/views/hubname"
 import { methodsOf } from "../src/views/methods"
-import { facetBytes, incusServer } from "./facets"
+import { facetBytes, facetOf, incusServer } from "./facets"
 import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
 
 const dec = (b?: Uint8Array) => (b ? [...b] : undefined)
@@ -304,6 +306,36 @@ group("schema forms", () => {
     expect(startValues(f, { pool_size: 30 })).toEqual({ driver: "dir", pool_size: 30 })
     expect(structValue(f, { driver: "btrfs", pool_size: 30, token: "" })).toEqual({ driver: "btrfs", pool_size: 30 })
   })
+  test("a number or size kept as text: the form holds numbers, the value sent is text", () => {
+    const f = formOf(
+      facetOf("p", {
+        Args: [
+          {
+            name: "cpus",
+            type: schema.T.string,
+            optional: true,
+            ann: { "rookery.ui.kind": "number", "rookery.ui.default": "2" },
+          },
+          {
+            name: "memory",
+            type: schema.T.string,
+            optional: true,
+            ann: { "rookery.ui.kind": "bytes", "rookery.ui.default": "4GiB" },
+          },
+        ],
+      }),
+      "Args",
+    )
+    expect(f.fields.map((x) => [x.key, x.kind, x.asText])).toEqual([
+      ["cpus", "number", true],
+      ["memory", "bytes", true],
+    ])
+    expect(f.defaults).toEqual({ cpus: 2, memory: 4 * 2 ** 30 })
+    expect(startValues(f, { memory: "512MiB" })).toEqual({ cpus: 2, memory: 512 * 2 ** 20 })
+    expect(structValue(f, { cpus: 4, memory: 2 ** 30 })).toEqual({ cpus: "4", memory: "1073741824" })
+    expect(parseSize("1.5g")).toBe(1.5 * 2 ** 30)
+    expect(parseSize("lots")).toBeUndefined()
+  })
   test("problems by field", () => {
     const p = problemsAt(
       [
@@ -361,5 +393,43 @@ group("permissions", () => {
     expect(Object.keys(want).length).toBeGreaterThan(5)
     expect(PERMISSIONS).toEqual(want)
     expect(permissionText("machines:apply")).toContain("as root")
+  })
+})
+
+group("hub name", () => {
+  const ctx = (saved: string, calls: unknown[]) =>
+    ({
+      api: {
+        has: () => true,
+        settings: {
+          get: async () => ({
+            namespace: "rookery",
+            key: "rookery.name",
+            value: saved ? { variant: "text", value: saved } : undefined,
+          }),
+          set: async (...a: unknown[]) => void calls.push(["set", ...a]),
+          reset: async (...a: unknown[]) => void calls.push(["reset", ...a]),
+        },
+      },
+      ui: { prompt: async () => "  Cloud  ", toast: () => {} },
+      ns: "rookery.console",
+    }) as never
+
+  test("gives the saved name to the hub and saves a new one", async () => {
+    const names: string[] = []
+    const calls: unknown[] = []
+    const n = hubName(ctx("Home", calls), (x) => names.push(x))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(names).toEqual(["Home"])
+    await n.rename()
+    expect(names).toEqual(["Home", "Cloud"])
+    expect(calls).toEqual([["set", "rookery", "rookery.name", { variant: "text", value: "Cloud" }]])
+  })
+
+  test("behind a peer prefix saves the name without naming the hub it runs in", async () => {
+    const calls: unknown[] = []
+    await hubName(ctx("Home", calls), undefined).rename()
+    expect(calls).toEqual([["set", "rookery", "rookery.name", { variant: "text", value: "Cloud" }]])
   })
 })

@@ -7,7 +7,7 @@ import { hostsPlace, hostsStore } from "../src/views/hosts"
 import { meshPlace } from "../src/views/mesh"
 import { InstallFlow } from "../src/views/plugins"
 import { FakeRpc } from "./fake"
-import { button, type Drawn, draw, fill as fillNow, text, until } from "./render"
+import { button, type Drawn, draw, fill as fillNow, placed, text, until } from "./render"
 
 let drawn: Drawn[] = []
 const keep = (d: Drawn) => {
@@ -38,7 +38,7 @@ const radio = (label: string) => {
 }
 
 async function openAddHost(fake = new FakeRpc()) {
-  const d = keep(draw((c) => hostsPlace(c, hostsStore(c)), {}, fake))
+  const d = keep(draw((c) => placed(hostsPlace(c, hostsStore(c))), {}, fake))
   await until(() => text(d.el).includes("web-1"), "the host list")
   button(d.el, "Add host").click()
   await until(() => !!flow() && text(flow()).includes("How does the server reach it?"), "the flow")
@@ -329,7 +329,7 @@ group("roll-out", () => {
       { ...base, id: "00000000-0000-4000-8000-0000000000a1", name: "forge", type: "nest" },
       { ...base, id: "00000000-0000-4000-8000-0000000000a2", name: "desk", type: "workstation", state: "offline" },
     )
-    const d = keep(draw((c) => hostsPlace(c, hostsStore(c)), {}, fake))
+    const d = keep(draw((c) => placed(hostsPlace(c, hostsStore(c))), {}, fake))
     await until(() => text(d.el).includes("forge"), "the hosts")
     button(d.el, "Roll out").click()
     await until(() => !!flow() && text(flow()).includes("Which hosts?"), "the flow")

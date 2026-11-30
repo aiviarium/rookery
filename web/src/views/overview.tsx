@@ -6,17 +6,19 @@ import type { HostSummary, JobRef } from "../api"
 import { ago, hostTone } from "../format"
 import { load } from "../load"
 import { type Ctx, kinds, Loading, Missing, Page, Section } from "./common"
+import type { hubName } from "./hubname"
 
 /** How often the start page reads the overview again. */
 export const OVERVIEW_EVERY_MS = 10_000
 
-export function overviewPlace(ctx: Ctx, places: { hosts: string; jobs: string }) {
+export function overviewPlace(ctx: Ctx, places: { hosts: string; jobs: string }, hub?: ReturnType<typeof hubName>) {
   const k = kinds(ctx.ns)
   const openHost = (h: HostSummary) => ctx.ui.nav.open({ kind: k.host, id: h.id, label: h.name }, { place: places.hosts })
   const openJob = (j: JobRef) => ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }, { place: places.jobs })
   return function Overview() {
     if (!ctx.api.has("rookery.console")) return <Missing facet="rookery.console" what="Rookery's views" />
     const data = load(() => ctx.api.console.overview())
+    hub?.refresh()
     const timer = setInterval(() => void data.reload(), OVERVIEW_EVERY_MS)
     onCleanup(() => clearInterval(timer))
     return (
@@ -78,6 +80,19 @@ export function overviewPlace(ctx: Ctx, places: { hosts: string; jobs: string })
             </>
           )}
         </Loading>
+        <Show when={hub && ctx.api.has("rookery.settings")}>
+          <Section
+            title="Name"
+            sub='What Sparrow calls this hub in place of "Sparrow"'
+            end={
+              <Button size="sm" onClick={() => void hub?.rename()}>
+                Rename
+              </Button>
+            }
+          >
+            <div class={hub?.name() ? undefined : "sp-muted"}>{hub?.name() || "Not named"}</div>
+          </Section>
+        </Show>
       </Page>
     )
   }

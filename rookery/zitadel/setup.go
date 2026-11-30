@@ -3,6 +3,7 @@ package zitadel
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -76,6 +77,8 @@ type Result struct {
 	AdminUserID    string `json:"adminUserId"`
 	// Changes counts what this run changed; 0 on a second run.
 	Changes int `json:"-"`
+	// Branded says the login pages' look changed. The login app caches it, so it needs a restart to show it.
+	Branded bool `json:"-"`
 }
 
 type setup struct {
@@ -138,6 +141,7 @@ func Setup(ctx context.Context, o Options) (*Result, error) {
 		{"the groups action", s.action},
 		{"no self-registration", s.loginPolicy},
 		{"the login pages' address", s.loginV2},
+		{"the login pages' look", s.branding},
 		{"the admin's role", s.adminRole},
 		{"the account that manages people", s.usersAccount},
 	}
@@ -607,5 +611,71 @@ func (s *setup) usersAccount(ctx context.Context) error {
 		}
 	}
 	s.changed("made a key for %s", UsersAccount)
+	return nil
+}
+
+// The login pages' logo and icon: Sparrow's marks, as its own UI shows them.
+//
+//go:embed brand/lockup-sparrow-text.svg
+var brandLogo []byte
+
+//go:embed brand/sparrow-icon.svg
+var brandIcon []byte
+
+// labelPolicy is the instance's look, which the login pages take: Sparrow's immersive palette (a flat neutral dark
+// with its lime accent), always dark. The light colours only matter if someone switches the theme back.
+var labelPolicy = obj{
+	"primaryColor": "#4d6b0d", "backgroundColor": "#fafafa", "warnColor": "#cd3b40", "fontColor": "#18181b",
+	"primaryColorDark": "#b5d94c", "backgroundColorDark": "#0c0c0c", "warnColorDark": "#ff6369", "fontColorDark": "#ededed",
+	"hideLoginNameSuffix": true, "disableWatermark": true, "themeMode": "THEME_MODE_DARK",
+}
+
+// branding gives the login pages Sparrow's look. Zitadel keeps changes to the look in a preview until they are
+// activated, so it activates once after setting the colours and uploading the marks that are missing.
+func (s *setup) branding(ctx context.Context) error {
+	var res obj
+	if err := s.z.call(ctx, "GET", "/admin/v1/policies/label", nil, &res); err != nil {
+		return err
+	}
+	pol, _ := get(res, "policy").(obj)
+	colours := false
+	for k, v := range labelPolicy {
+		if have, ok := pol[k].(string); ok {
+			if !strings.EqualFold(have, v.(string)) {
+				colours = true
+			}
+		} else if pol[k] != v {
+			colours = true
+		}
+	}
+	missing := map[string][]byte{}
+	if str(pol, "logoUrlDark") == "" {
+		missing["logo/dark"] = brandLogo
+		missing["logo"] = brandLogo
+	}
+	if str(pol, "iconUrlDark") == "" {
+		missing["icon/dark"] = brandIcon
+		missing["icon"] = brandIcon
+	}
+	if !colours && len(missing) == 0 {
+		return nil
+	}
+	if colours {
+		if err := s.z.call(ctx, "PUT", "/admin/v1/policies/label", labelPolicy, nil); err != nil {
+			return err
+		}
+	}
+	for _, which := range []string{"logo/dark", "logo", "icon/dark", "icon"} {
+		if b, ok := missing[which]; ok {
+			if err := s.z.upload(ctx, "/assets/v1/instance/policy/label/"+which, "image/svg+xml", b); err != nil {
+				return err
+			}
+		}
+	}
+	if err := s.z.call(ctx, "POST", "/admin/v1/policies/label/_activate", obj{}, nil); err != nil {
+		return err
+	}
+	s.st.Branded = true
+	s.changed("gave the login pages Sparrow's look")
 	return nil
 }

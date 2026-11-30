@@ -78,6 +78,11 @@ func (c *container) copy() docker.Container {
 	return x
 }
 
+// Networks are bridge, host and none, as a fresh Docker has.
+func (f *Fake) Networks(ctx context.Context) ([]string, error) {
+	return []string{"bridge", "host", "none"}, nil
+}
+
 // Containers lists those with all the labels.
 func (f *Fake) Containers(ctx context.Context, labels map[string]string) ([]docker.Container, error) {
 	f.mu.Lock()

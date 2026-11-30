@@ -90,13 +90,48 @@ export function updateRookeryd(ctx: Ctx, act: ReturnType<typeof useAction>, host
   )
 }
 
+/** The hosts place: its view, the actions it offers outside the view, and the layer their dialogs live in. */
 export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
   const k = kinds(ctx.ns)
-  return function Hosts() {
+  const [adding, setAdding] = createSignal(false)
+  const [rollingOut, setRollingOut] = createSignal(false)
+  const rowAct = useAction(ctx)
+  const open = (h: HostInfo) => ctx.ui.nav.open({ kind: k.host, id: h.id, label: h.name })
+  /** What can be done to a host from its row, besides opening it. */
+  const menu = (h: HostInfo) =>
+    updatable(h) && (h.behind || !h.build)
+      ? [
+          {
+            label: "Update rookeryd",
+            icon: "refresh",
+            run: () => void updateRookeryd(ctx, rowAct, [h], `Updating rookeryd on ${h.name}`),
+          },
+        ]
+      : []
+  const actions = () =>
+    ctx.api.has("rookery.hosts")
+      ? [
+          { label: "Add host", icon: "plus", run: () => setAdding(true) },
+          { label: "Roll out", icon: "refresh", run: () => setRollingOut(true) },
+        ]
+      : []
+  function Layer() {
+    return (
+      <>
+        <AddHostFlow
+          ctx={ctx}
+          open={adding()}
+          onClose={() => setAdding(false)}
+          onAdded={() => void store.reload()}
+          taken={() => (store.value() ?? []).map((h) => h.name)}
+        />
+        <RolloutFlow ctx={ctx} open={rollingOut()} hosts={store.value() ?? []} onClose={() => setRollingOut(false)} />
+      </>
+    )
+  }
+  function Hosts() {
     if (!ctx.api.has("rookery.hosts")) return <Missing facet="rookery.hosts" what="Hosts" />
     void store.reload()
-    const [adding, setAdding] = createSignal(false)
-    const [rollingOut, setRollingOut] = createSignal(false)
     const [release, setRelease] = createSignal<Release | undefined>()
     const act = useAction(ctx)
     const auto = useAction(ctx)
@@ -110,7 +145,6 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
         async () => setRelease(await ctx.api.release.setAutoUpdate(on)),
         on ? "Hosts update as they link" : "Hosts no longer update as they link",
       )
-    const open = (h: HostInfo) => ctx.ui.nav.open({ kind: k.host, id: h.id, label: h.name })
     return (
       <Page label="Hosts">
         <Section
@@ -176,17 +210,7 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
                     value: (h: HostInfo) => (h.state === "online" ? "now" : ago(h.lastSeenAt)),
                   },
                 ]}
-                menu={(h: HostInfo) => [
-                  { label: "Open", run: () => open(h) },
-                  ...(updatable(h) && (h.behind || !h.build)
-                    ? [
-                        {
-                          label: "Update rookeryd",
-                          run: () => void updateRookeryd(ctx, act, [h], `Updating rookeryd on ${h.name}`),
-                        },
-                      ]
-                    : []),
-                ]}
+                menu={(h: HostInfo) => [{ label: "Open", run: () => open(h) }, ...menu(h)]}
                 empty={
                   <Empty icon="nodes" title="No hosts yet">
                     Add a host: Rookery makes an invite, and the host joins with rookery host join.
@@ -196,17 +220,10 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
             )}
           </Loading>
         </Section>
-        <AddHostFlow
-          ctx={ctx}
-          open={adding()}
-          onClose={() => setAdding(false)}
-          onAdded={() => void store.reload()}
-          taken={() => (store.value() ?? []).map((h) => h.name)}
-        />
-        <RolloutFlow ctx={ctx} open={rollingOut()} hosts={store.value() ?? []} onClose={() => setRollingOut(false)} />
       </Page>
     )
   }
+  return { view: Hosts, layer: Layer, actions, menu }
 }
 
 /** A host's record: what Rookery knows of it, and what can be done to the record. */

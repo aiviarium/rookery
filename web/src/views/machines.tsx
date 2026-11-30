@@ -5,6 +5,7 @@
 import {
   Badge,
   Button,
+  bytesText,
   Callout,
   Control,
   createSteps,
@@ -16,7 +17,7 @@ import {
   Table,
   validate,
 } from "@aiviarium/sparrow-client/ui"
-import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
 import type {
   Catalogue,
   Created,
@@ -32,12 +33,13 @@ import type {
   Problem,
   ProvisionerInfo,
   ProvisionerState,
+  Tone,
 } from "../api"
 import { ago, atLeast, jobDone, validHostName } from "../format"
 import { load } from "../load"
 import { newHostName } from "../names"
 import { describe } from "../rpc"
-import { createForm, structValue } from "../schema"
+import { createForm, parseSize, startValues, structValue } from "../schema"
 import { show } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
@@ -56,9 +58,10 @@ export const healthTone = (s: ProvisionerState | undefined) =>
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b)
 
-type Step = "provisioner" | "arguments" | "name" | "features" | "review" | "progress"
+type Step = "where" | "provisioner" | "arguments" | "name" | "features" | "review" | "progress"
 
 const STEP_LABELS: Record<Step, string> = {
+  where: "Where",
   provisioner: "Provisioner",
   arguments: "Settings",
   name: "Name",
@@ -80,11 +83,11 @@ function hostChoices(provisioner?: string): { value: HostType | "none"; title: s
 
 /** The provisioners by the nest that offers them, in name order. */
 function byNest(provs: readonly ProvisionerInfo[], hostName: (id: string) => string | undefined) {
-  const groups = new Map<string, { title: string; items: ProvisionerInfo[] }>()
+  const groups = new Map<string, { key: string; title: string; items: ProvisionerInfo[] }>()
   for (const x of provs) {
     const key = x.node ?? ""
     const title = x.node ? (hostName(x.node) ?? `Host ${x.node.slice(0, 8)}`) : "The server"
-    const g = groups.get(key) ?? { title, items: [] }
+    const g = groups.get(key) ?? { key, title, items: [] }
     g.items.push(x)
     groups.set(key, g)
   }
@@ -97,7 +100,15 @@ function byNest(provs: readonly ProvisionerInfo[], hostName: (id: string) => str
  * Making a machine, as a flow of its own (sparrow.flow@1): the provisioner, its arguments, the name and the host it
  * becomes, that host's features, a review, then the job until the machine is online.
  */
-function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boolean; onClose: () => void; onMade: () => void }) {
+function MakeMachine(p: {
+  ctx: Ctx
+  provisioners: ProvisionerInfo[]
+  loading?: boolean
+  loadError?: string
+  open: boolean
+  onClose: () => void
+  onMade: () => void
+}) {
   const k = kinds(p.ctx.ns)
   // The name is generated until someone types one.
   let named = false
@@ -108,6 +119,8 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   })
   const hasProfiles = p.ctx.api.has("rookery.profiles")
   const [chosen, setChosen] = createSignal<string>()
+  // Where it runs: the host (nest) whose provisioners are offered. Asked only when more than one offers any.
+  const [nest, setNest] = createSignal<string>()
   const [args, setArgs] = createSignal<Record<string, unknown>>({})
   const [argProblems, setArgProblems] = createSignal<Record<string, string>>({})
   const [name, setName] = createSignal("")
@@ -138,12 +151,16 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   })
   const hostName = (id: string) => hosts.value()?.find((h) => h.id === id)?.name
   const prov = () => p.provisioners.find((x) => x.facet === chosen())
+  const groups = createMemo(() => byNest(p.provisioners, hostName))
+  const asksWhere = () => groups().length > 1
+  const here = () => (asksWhere() ? groups().find((g) => g.key === nest()) : groups()[0])
   const form = createMemo(() => {
     const x = prov()
     return x ? createForm(p.ctx.api.provisioners.schema(x.facet)) : undefined
   })
   const takesFeatures = () => hasProfiles && (hostType() === "nest" || hostType() === "workstation")
   const steps = createMemo<Step[]>(() => [
+    ...(asksWhere() ? (["where"] as const) : []),
     "provisioner",
     "arguments",
     "name",
@@ -152,6 +169,13 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
     "progress",
   ])
   const s = createSteps<Step>({ steps, label: (x) => STEP_LABELS[x], final: ["progress"], describe })
+  // The provisioners can arrive after the flow opened on how: once they ask where, start there.
+  createEffect(
+    () => asksWhere() && !nest() && s.step() === "provisioner",
+    (back) => {
+      if (back) s.go("where")
+    },
+  )
 
   const reset = () => {
     job.stop()
@@ -160,6 +184,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
     const c = catalogue.value()
     setFeatures(c ? freshDraft(c.catalogue, "workstation") : undefined)
     setChosen(undefined)
+    setNest(undefined)
     setArgs({})
     setArgProblems({})
     named = false
@@ -178,6 +203,15 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
     p.onClose()
   }
 
+  const pickWhere = (key: string) => {
+    if (key !== nest()) {
+      setNest(key)
+      setChosen(undefined)
+      setArgs({})
+      setArgProblems({})
+    }
+    void s.next()
+  }
   const pick = (x: ProvisionerInfo) => {
     if (x.facet !== chosen()) {
       setChosen(x.facet)
@@ -191,7 +225,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
     s.next(() => {
       const f = form()
       if (!f) return false
-      const bad = validate(f.fields, args())
+      const bad = validate(f.fields, startValues(f, args()))
       setArgProblems(bad)
       return Object.keys(bad).length === 0
     })
@@ -251,8 +285,10 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   }
   const heading = () => {
     switch (s.step()) {
-      case "provisioner":
+      case "where":
         return "Where should it run?"
+      case "provisioner":
+        return asksWhere() ? `How should it run on ${here()?.title ?? "it"}?` : "How should it run?"
       case "arguments":
         return `Set up the ${prov()?.label ?? "machine"}`
       case "name":
@@ -272,6 +308,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   }
   const description = () => {
     switch (s.step()) {
+      case "where":
       case "provisioner":
       case "name":
       case "review":
@@ -286,6 +323,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   }
   const footer = () => {
     switch (s.step()) {
+      case "where":
       case "provisioner":
         return undefined
       case "arguments":
@@ -364,38 +402,60 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
     >
       <Show when={s.error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
       <Switch>
-        <Match when={s.step() === "provisioner"}>
+        <Match when={s.step() === "where" || s.step() === "provisioner"}>
+          <Show when={p.loadError}>{(e) => <Callout tone="danger">{`Could not read the provisioners: ${e()}`}</Callout>}</Show>
           <Show
             when={p.provisioners.length}
-            fallback={<Empty title="No provisioners">Apply a nest with the docker/engine or incus/server feature.</Empty>}
+            fallback={
+              <Show when={!p.loading} fallback={<Empty title="Looking for provisioners…" />}>
+                <Show when={!p.loadError}>
+                  <Empty title="No provisioners">Apply a nest with the docker/engine or incus/server feature.</Empty>
+                </Show>
+              </Show>
+            }
           >
-            <For each={byNest(p.provisioners, hostName)}>
-              {(g) => (
-                <section style={{ display: "flex", "flex-direction": "column", gap: "8px" }} aria-label={g.title}>
-                  <div class="sp-section__title">{g.title}</div>
-                  <For each={g.items}>
-                    {(x) => (
-                      <button
-                        type="button"
-                        class="sp-flow__choice"
-                        aria-pressed={x.facet === chosen() ? "true" : "false"}
-                        disabled={!usable(x)}
-                        onClick={() => pick(x)}
-                      >
-                        <span class="sp-flow__choice-title">
-                          {x.label} <Badge>{x.type}</Badge>
-                        </span>
-                        <span class="sp-flow__choice-text">
-                          {usable(x)
-                            ? `${x.description ?? `Makes ${x.type} machines`}. ${x.machines === 1 ? "1 machine" : `${x.machines} machines`} so far.`
-                            : "You may not use it."}
-                        </span>
-                      </button>
-                    )}
-                  </For>
-                </section>
-              )}
-            </For>
+            <Show
+              when={s.step() === "where"}
+              fallback={
+                <For each={here()?.items ?? []}>
+                  {(x) => (
+                    <button
+                      type="button"
+                      class="sp-flow__choice"
+                      aria-pressed={x.facet === chosen() ? "true" : "false"}
+                      disabled={!usable(x)}
+                      onClick={() => pick(x)}
+                    >
+                      <span class="sp-flow__choice-title">
+                        {x.label} <Badge>{x.type}</Badge>
+                      </span>
+                      <span class="sp-flow__choice-text">
+                        {usable(x)
+                          ? `${x.description ?? `Makes ${x.type} machines`}. ${x.machines === 1 ? "1 machine" : `${x.machines} machines`} so far.`
+                          : "You may not use it."}
+                      </span>
+                    </button>
+                  )}
+                </For>
+              }
+            >
+              <For each={groups()}>
+                {(g) => (
+                  <button
+                    type="button"
+                    class="sp-flow__choice"
+                    aria-pressed={g.key === nest() ? "true" : "false"}
+                    disabled={!g.items.some(usable)}
+                    onClick={() => pickWhere(g.key)}
+                  >
+                    <span class="sp-flow__choice-title">{g.title}</span>
+                    <span class="sp-flow__choice-text">
+                      {g.items.some(usable) ? g.items.map((x) => x.label).join(", ") : "You may not use its provisioners."}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </Show>
           </Show>
         </Match>
         <Match when={s.step() === "arguments"}>
@@ -457,10 +517,11 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
             items={[
               { label: "Provisioner", value: `${prov()?.label ?? ""} (${prov()?.type ?? ""})` },
               { label: "On", value: (prov()?.node && hostName(prov()!.node!)) || "the server" },
-              ...Object.entries(form() ? structValue(form()!, args()) : {}).map(([key, v]) => ({
-                label: form()?.fields.find((f) => f.key === key)?.title ?? key,
-                value: show(v),
-              })),
+              ...Object.entries(form() ? structValue(form()!, args()) : {}).map(([key, v]) => {
+                const f = form()?.fields.find((x) => x.key === key)
+                const size = f?.kind === "bytes" && typeof v === "string" ? parseSize(v) : undefined
+                return { label: f?.title ?? key, value: size !== undefined ? bytesText(size) : show(v) }
+              }),
               { label: "Name", value: name() },
               { label: "Host", value: hostType() === "none" ? "none: the machine only" : hostType() },
               ...(takesFeatures()
@@ -494,60 +555,130 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   )
 }
 
+/**
+ * The machines place: its view, its records with their actions, and the layer the making dialog lives in. The list
+ * is read again every few seconds while the place is shown in either renderer.
+ */
 export function machinesPlace(ctx: Ctx) {
   const k = kinds(ctx.ns)
-  return function Machines() {
-    if (!ctx.api.has("rookery.machines")) return <Missing facet="rookery.machines" what="Machines" />
-    const machines = load(() => ctx.api.machines.list())
-    const provs = load(() => (ctx.api.has("rookery.provisioners") ? ctx.api.provisioners.list() : Promise.resolve([])))
-    const timer = setInterval(() => void machines.reload(), MACHINES_EVERY_MS)
-    onCleanup(() => clearInterval(timer))
-    const act = useAction(ctx)
-    const [making, setMaking] = createSignal(false)
-    const [output, setOutput] = createSignal<{ name: string; text: string }>()
-    const provName = (facet: string) => {
-      const p = provs.value()?.find((x) => x.facet === facet)
-      return p ? `${p.label} (${p.type})` : facet
+  const has = () => ctx.api.has("rookery.machines")
+  const machines = load(() => (has() ? ctx.api.machines.list() : Promise.resolve([] as Machine[])))
+  const provs = load(() => (ctx.api.has("rookery.provisioners") ? ctx.api.provisioners.list() : Promise.resolve([])))
+  let watchers = 0
+  let timer: ReturnType<typeof setInterval> | undefined
+  const watch = () => {
+    if (watchers++ === 0) {
+      void machines.reload()
+      void provs.reload()
+      timer = setInterval(() => void machines.reload(), MACHINES_EVERY_MS)
     }
-    const power = (r: Machine, state: "running" | "stopped") =>
-      void act.run(state === "running" ? "Starting" : "Stopping", async () => {
-        started(ctx, `${state === "running" ? "Starting" : "Stopping"} ${r.name}`, await ctx.api.machines.setPower(r.id, state))
+    onCleanup(() => {
+      if (--watchers === 0) clearInterval(timer)
+    })
+  }
+  const act = useAction(ctx)
+  const [making, setMaking] = createSignal(false)
+  const [output, setOutput] = createSignal<{ name: string; text: string }>()
+  const provName = (facet: string) => {
+    const p = provs.value()?.find((x) => x.facet === facet)
+    return p ? `${p.label} (${p.type})` : facet
+  }
+  const openHost = (r: Machine) => r.host && ctx.ui.nav.open({ kind: k.host, id: r.host, label: r.name })
+  const power = (r: Machine, state: "running" | "stopped") =>
+    void act.run(state === "running" ? "Starting" : "Stopping", async () => {
+      started(ctx, `${state === "running" ? "Starting" : "Stopping"} ${r.name}`, await ctx.api.machines.setPower(r.id, state))
+      await machines.reload()
+    })
+  const destroy = async (r: Machine) => {
+    const ok = await ctx.ui.confirm({
+      title: `Delete ${r.name}?`,
+      body: r.host
+        ? "The machine is destroyed, and its host forgotten. What it holds is lost."
+        : "The machine is destroyed. What it holds is lost.",
+      confirm: "Delete",
+      danger: true,
+    })
+    if (ok)
+      await act.run("Deleting", async () => {
+        started(ctx, `Deleting ${r.name}`, await ctx.api.machines.destroy(r.id))
         await machines.reload()
       })
-    const destroy = async (r: Machine) => {
-      const ok = await ctx.ui.confirm({
-        title: `Delete ${r.name}?`,
-        body: r.host
-          ? "The machine is destroyed, and its host forgotten. What it holds is lost."
-          : "The machine is destroyed. What it holds is lost.",
-        confirm: "Delete",
-        danger: true,
+  }
+  const exec = async (r: Machine) => {
+    const command = await ctx.ui.prompt<string>({
+      title: `Run a command in ${r.name}`,
+      body: "As root, through the engine, with sh -c.",
+      field: { key: "command", kind: "text", title: "Command", required: true, mono: true },
+      confirm: "Run",
+    })
+    if (!command) return
+    await act.run("Running", async () => {
+      const res = await ctx.api.machines.exec(r.id, ["sh", "-c", command])
+      const out = `exit ${String(res.exit)}\n${text(res.stdout)}${text(res.stderr)}`
+      setOutput({ name: r.name, text: out })
+      ctx.ui.toast({
+        title: `${r.name}: exit ${String(res.exit)}`,
+        description: out.slice(0, 600),
+        tone: res.exit === 0 ? "ok" : "warn",
+        duration: 15_000,
       })
-      if (ok)
-        await act.run("Deleting", async () => {
-          started(ctx, `Deleting ${r.name}`, await ctx.api.machines.destroy(r.id))
+    })
+  }
+  /** What can be done to a machine from its row, besides opening its host. */
+  const menu = (r: Machine) => [
+    { label: "Start", icon: "power", disabled: r.state === "running", run: () => power(r, "running") },
+    { label: "Stop", icon: "x", disabled: r.state !== "running", run: () => power(r, "stopped") },
+    { label: "Run a command", icon: "terminal", disabled: !atLeast(r.level, "manage"), run: () => void exec(r) },
+    {
+      label: "Refresh",
+      icon: "refresh",
+      run: () =>
+        void act.run("Refreshing", async () => {
+          await ctx.api.machines.refresh(r.id)
           await machines.reload()
-        })
-    }
-    const exec = async (r: Machine) => {
-      const command = await ctx.ui.prompt<string>({
-        title: `Run a command in ${r.name}`,
-        body: "As root, through the engine, with sh -c.",
-        field: { key: "command", kind: "text", title: "Command", required: true, mono: true },
-        confirm: "Run",
-      })
-      if (!command) return
-      await act.run("Running", async () => {
-        const res = await ctx.api.machines.exec(r.id, ["sh", "-c", command])
-        setOutput({ name: r.name, text: `exit ${String(res.exit)}\n${text(res.stdout)}${text(res.stderr)}` })
-      })
-    }
+        }),
+    },
+    { label: "Delete", icon: "trash", danger: true, disabled: !atLeast(r.level, "manage"), run: () => void destroy(r) },
+  ]
+  const records = () =>
+    (machines.value() ?? []).map((r) => ({
+      id: r.id,
+      label: r.name,
+      icon: "overview",
+      tone: machineTone(r.state) as Tone,
+      meta: [r.state, provName(r.provisioner), r.problem?.message].filter(Boolean).join(" · "),
+      ref: r.host ? { kind: k.host, id: r.host, label: r.name } : { kind: k.machine, id: r.id, label: r.name },
+      menu: menu(r),
+    }))
+  // The provisioners are read when the flow opens: the place is made before the hub has said what it offers.
+  const make = () => {
+    void provs.reload()
+    setMaking(true)
+  }
+  const actions = () => (has() ? [{ label: "Make a machine", icon: "plus", run: make }] : [])
+  function Layer() {
+    watch()
+    return (
+      <MakeMachine
+        ctx={ctx}
+        provisioners={provs.value() ?? []}
+        loading={provs.loading()}
+        loadError={provs.error()}
+        open={making()}
+        onClose={() => setMaking(false)}
+        onMade={() => void machines.reload()}
+      />
+    )
+  }
+  function Machines() {
+    if (!has()) return <Missing facet="rookery.machines" what="Machines" />
+    watch()
     return (
       <Page label="Machines">
         <Section
           title="Machines"
           end={
-            <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>
+            <Button variant="primary" icon="plus" onClick={make}>
               Make a machine
             </Button>
           }
@@ -557,7 +688,7 @@ export function machinesPlace(ctx: Ctx) {
               <Table
                 rows={list}
                 key={(r: Machine) => r.id}
-                onOpen={(r: Machine) => r.host && ctx.ui.nav.open({ kind: k.host, id: r.host, label: r.name })}
+                onOpen={openHost}
                 columns={[
                   { key: "name", title: "Name", sortable: true },
                   {
@@ -575,25 +706,7 @@ export function machinesPlace(ctx: Ctx) {
                   },
                   { key: "createdAt", title: "Made", value: (r: Machine) => ago(r.createdAt) },
                 ]}
-                menu={(r: Machine) => [
-                  {
-                    label: "Open its host",
-                    disabled: !r.host,
-                    run: () => r.host && ctx.ui.nav.open({ kind: k.host, id: r.host, label: r.name }),
-                  },
-                  { label: "Start", disabled: r.state === "running", run: () => power(r, "running") },
-                  { label: "Stop", disabled: r.state !== "running", run: () => power(r, "stopped") },
-                  { label: "Run a command", disabled: !atLeast(r.level, "manage"), run: () => void exec(r) },
-                  {
-                    label: "Refresh",
-                    run: () =>
-                      void act.run("Refreshing", async () => {
-                        await ctx.api.machines.refresh(r.id)
-                        await machines.reload()
-                      }),
-                  },
-                  { label: "Delete", danger: true, disabled: !atLeast(r.level, "manage"), run: () => void destroy(r) },
-                ]}
+                menu={(r: Machine) => [{ label: "Open its host", disabled: !r.host, run: () => openHost(r) }, ...menu(r)]}
                 empty={
                   <Empty icon="nodes" title="No machines yet">
                     Make one with a provisioner: an Incus container or VM, or a Docker container on a nest.
@@ -612,16 +725,10 @@ export function machinesPlace(ctx: Ctx) {
             </Section>
           )}
         </Show>
-        <MakeMachine
-          ctx={ctx}
-          provisioners={provs.value() ?? []}
-          open={making()}
-          onClose={() => setMaking(false)}
-          onMade={() => void machines.reload()}
-        />
       </Page>
     )
   }
+  return { view: Machines, layer: Layer, actions, records, count: () => machines.value()?.length }
 }
 
 export function provisionersPlace(ctx: Ctx) {

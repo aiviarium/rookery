@@ -9,7 +9,7 @@ go 1.27.3
 require (
 	github.com/aiviarium/rookery/platform v0.0.0
 	github.com/aiviarium/rookery/rookery v0.0.0
-	github.com/aiviarium/sparrow/go v0.0.0-20261130151649-7384d193b957
+	github.com/aiviarium/sparrow/go v0.0.0-20261130164029-6b3e74758a4c
 	github.com/chromedp/chromedp v0.24.0
 )
 

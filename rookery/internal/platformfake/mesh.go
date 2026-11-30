@@ -240,6 +240,19 @@ func (m mesh) Revoke(_ context.Context, fps []string, at time.Time, by, reason s
 	return out, nil
 }
 
+func (m mesh) PruneCertificates(_ context.Context, before time.Time) (int, error) {
+	m.s.mu.Lock()
+	defer m.s.mu.Unlock()
+	n := 0
+	for fp, c := range m.s.certs {
+		if c.NotAfter.Before(before) {
+			delete(m.s.certs, fp)
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (m mesh) Blocklist(_ context.Context, now time.Time) ([]api.MeshCertificate, error) {
 	m.s.mu.Lock()
 	defer m.s.mu.Unlock()

@@ -18,6 +18,12 @@ export interface Ctx {
 }
 
 /** Kinds of the refs the console opens (spec/ui.md 5.1). */
+/**
+ * Whether Sparrow's immersive renderer draws the views now: they fill the stage and leave out the console's detail.
+ * A hub whose kit has no renderer() is the console.
+ */
+export const immersive = (ctx: Ctx) => (ctx.ui as { renderer?: () => string }).renderer?.() === "immersive"
+
 export const kinds = (ns: string) => ({
   host: `${ns}.host`,
   session: `${ns}.session`,
@@ -26,6 +32,7 @@ export const kinds = (ns: string) => ({
   plugin: `${ns}.plugin`,
   file: `${ns}.file`,
   service: `${ns}.service`,
+  machine: `${ns}.machine`,
 })
 
 export function Section(p: { title: JSX.Element; sub?: JSX.Element; end?: JSX.Element; children?: JSX.Element }) {
@@ -51,9 +58,13 @@ export function Section(p: { title: JSX.Element; sub?: JSX.Element; end?: JSX.El
  * A screen's frame: a column of sections. It adds no padding of its own: the shell's column has it, so every screen
  * lines up with the trail above it and with the others.
  */
-export function Page(p: { children?: JSX.Element; label?: string }) {
+/** A view's page. `fill` takes the height its renderer gives it, for a view that is one big thing (a desktop). */
+export function Page(p: { children?: JSX.Element; label?: string; fill?: boolean }) {
   return (
-    <section style={{ display: "flex", "flex-direction": "column", gap: "16px" }} aria-label={p.label}>
+    <section
+      style={{ display: "flex", "flex-direction": "column", gap: "16px", ...(p.fill ? { flex: "1", "min-height": "0" } : {}) }}
+      aria-label={p.label}
+    >
       {p.children}
     </section>
   )
