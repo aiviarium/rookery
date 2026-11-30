@@ -13,6 +13,7 @@
     "e2e": "bun e2e/console.ts"
   },
   "dependencies": {
+    "@novnc/novnc": "1.4.0",
     "@solidjs/web": "2.0.3",
     "@ui-sdk/core": "0.1.0-beta.13",
     "@ui-sdk/solid": "0.1.0-beta.13",

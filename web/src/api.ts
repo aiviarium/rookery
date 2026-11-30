@@ -250,28 +250,9 @@ export class Api {
         c("Logs.read", { unit: q.unit || none, priority: q.priority, limit: q.limit ?? 200 }),
       /** The ports on the host's loopback its features declare, which Network.connect reaches. */
       ports: () => c("Network.ports", null),
+      /** A TCP connection to a declared port, as a call: its output is byte token 0, what it sends goes on token 1. */
+      connect: (port: number): Call => this.open("rookery.host", f, "Network.connect", { port, data: 1 }),
     }
-  }
-
-  /** The Sparrow desktop app's own facet, when the console runs in it with the hub reached through it. */
-  readonly desktop = {
-    available: () => !!this.rpc.local?.has("desktop"),
-    /**
-     * Desktop.forward: a local port joined to a host's port through the hub, and a file opened with the system's
-     * handler once it listens. Its events come as the call's items; cancelling it stops the forward.
-     */
-    forward: (host: string, port: number, open: { url?: string; file?: string; fileName?: string }): Call => {
-      const local = this.rpc.local
-      if (!local) throw new Error("not in the desktop app")
-      return local.open("desktop", "Desktop.forward", {
-        facet: local.qualify(hostFacet(host)),
-        method: "Network.connect",
-        args: { port: String(port) },
-        openUrl: open.url,
-        openFile: open.file,
-        openFileName: open.fileName,
-      })
-    },
   }
 
   readonly mesh = {

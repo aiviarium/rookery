@@ -18,12 +18,17 @@ const external = [
   "@ui-sdk/*",
 ]
 
+// noVNC is MPL-2.0: the bundle says which version it carries and where its source is.
+const novnc = (await Bun.file(join(webDir, "node_modules", "@novnc", "novnc", "package.json")).json()) as { version: string }
+const banner = `// Includes noVNC ${novnc.version} (lib/rfb and what it imports), MPL-2.0; source: https://github.com/novnc/noVNC/tree/v${novnc.version}`
+
 const res = await Bun.build({
   entrypoints: [join(webDir, "src", "index.tsx")],
   target: "browser",
   format: "esm",
   minify: true,
   external,
+  banner,
   plugins: [solidTsx()],
 })
 if (!res.success) {
