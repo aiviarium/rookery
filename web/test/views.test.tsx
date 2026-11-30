@@ -16,7 +16,7 @@ import { pluginsPlace, pluginView } from "../src/views/plugins"
 import { profileView } from "../src/views/profile"
 import { ProcessOutput, Terminal } from "../src/views/session"
 import { FakeRpc, HOST_HEX, HOST_ID, hostFilesAsSchema, PROV_FACET } from "./fake"
-import { button, type Drawn, draw, fakeHost, fill, NS, testUi, text, toggle, until } from "./render"
+import { button, type Drawn, draw, fakeHost, fill, menuItem, NS, testUi, text, toggle, until } from "./render"
 
 let drawn: Drawn[] = []
 const keep = (d: Drawn) => {
@@ -159,6 +159,11 @@ group("jobs and audit", () => {
 group("machines", () => {
   test("the machines, and making one in its flow: provisioner, arguments, name, features, review", async () => {
     const fake = new FakeRpc()
+    // A VM can host machines of its own, so it is the provisioner that offers a nest.
+    const vm = `host.${HOST_HEX}.prov.incus.vm`
+    fake.w.provisioners.push({ ...fake.w.provisioners[0]!, facet: vm, type: "incus/vm", label: "Incus VMs", machines: 0 })
+    fake.w.schemas[vm] = fake.w.schemas[PROV_FACET]!
+    fake.facetNames.push(vm)
     const d = keep(draw((c) => machinesPlace(c), {}, fake))
     await until(
       () => text(d.el).includes("ct-1") && text(d.el).includes("Incus containers (incus/container)"),
@@ -168,7 +173,7 @@ group("machines", () => {
     button(d.el, "Make a machine").click()
     const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
     await until(() => !!flow() && text(flow()).includes("web-1"), "the provisioners by nest")
-    ;(flow().querySelector(".sp-flow__choice") as HTMLButtonElement).click()
+    ;([...flow().querySelectorAll(".sp-flow__choice")].find((b) => text(b).includes("Incus VMs")) as HTMLElement).click()
     await until(() => text(flow()).includes("Image"), "the provisioner's arguments")
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("Name it"), "the name step")
@@ -177,7 +182,7 @@ group("machines", () => {
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("not starting with -"), "the name's problem")
     fill(flow(), "Name", "ct-2")
-    ;([...flow().querySelectorAll("[role=radio]")].find((b) => text(b) === "Nest") as HTMLElement).click()
+    ;([...flow().querySelectorAll(".sp-flow__choice")].find((b) => text(b).startsWith("Nest")) as HTMLElement).click()
     flush()
     button(flow(), "Next").click()
     await until(() => !!flow().querySelector("[aria-label='Use Incus backups']"), "the feature picker")
@@ -196,7 +201,7 @@ group("machines", () => {
     await until(() => fake.w.machines.length === 2, "the machine made")
     expect(fake.called("Machines.create")[0]?.input).toMatchObject({
       name: "ct-2",
-      provisioner: PROV_FACET,
+      provisioner: vm,
       arguments: { image: { variant: "text", value: "rookery-machine" } },
       host: {
         name: "ct-2",
@@ -212,6 +217,36 @@ group("machines", () => {
     button(flow(), "Close").click()
     flush()
     expect(document.body.querySelector(".sp-flow")).toBeNull()
+  })
+  test("a container's host is a workstation, managed or none, never a nest", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => machinesPlace(c), {}, fake))
+    await until(() => text(d.el).includes("ct-1"), "the machines")
+    button(d.el, "Make a machine").click()
+    const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
+    await until(() => !!flow() && text(flow()).includes("web-1"), "the provisioners")
+    ;(flow().querySelector(".sp-flow__choice") as HTMLButtonElement).click()
+    await until(() => text(flow()).includes("Image"), "the arguments")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Name it"), "the name step")
+    const choices = () => [...flow().querySelectorAll(".sp-flow__choice")] as HTMLElement[]
+    expect(choices().map((c) => c.querySelector(".sp-flow__choice-title")?.textContent)).toEqual([
+      "Workstation",
+      "Managed",
+      "None",
+    ])
+    // Each says what it means, and a workstation is the default.
+    expect(text(flow())).toContain("Applies its whole profile")
+    expect(text(flow())).toContain("changes nothing on it")
+    expect(choices()[0]!.getAttribute("aria-pressed")).toBe("true")
+    fill(flow(), "Name", "ct-3")
+    choices()[1]!.click()
+    flush()
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Make it?"), "the review, with no features for a managed host")
+    button(flow(), "Make it").click()
+    await until(() => fake.called("Machines.create").length === 1, "the machine made")
+    expect(fake.called("Machines.create")[0]?.input).toMatchObject({ host: { name: "ct-3", type: "managed", featureUses: [] } })
   })
   test("Esc leaves the flow", async () => {
     const d = keep(draw((c) => machinesPlace(c)))
@@ -400,21 +435,53 @@ group("profile", () => {
     toggle(d.el, "Use Incus server")
     await until(() => text(d.el).includes("Storage driver") && text(d.el).includes("Cluster"), "the feature's config")
     fill(d.el, "Pool size", "5")
-    button(d.el, "Check").click()
+    // Check is in the section's menu, beside Save.
+    await menuItem(d.el, "Profile actions", "Check")
     await until(() => text(d.el).includes("at least 10 GB"), "the check's problem at its field")
     expect(fake.called("Profiles.check")[0]?.input).toMatchObject({
       host: HOST_ID,
       profile: { type: "nest", features: [{ feature: "incus/server", config: { pool_size: { variant: "int", value: 5 } } }] },
     })
+    // Save checks first, and saves nothing while the draft is invalid.
+    button(d.el, "Save").click()
+    await until(() => fake.called("Profiles.check").length === 2, "the check before saving")
+    await until(() => text(d.el).includes("at least 10 GB") && !button(d.el, "Save").disabled, "the problem again")
+    expect(fake.called("Profiles.put")).toHaveLength(0)
     fill(d.el, "Pool size", "40")
-    button(d.el, "Check").click()
-    await until(() => text(d.el).includes("The profile is valid"), "valid")
     button(d.el, "Save").click()
     await until(() => text(d.el).includes("Revision 2"), "the new revision")
     expect(fake.w.profiles.at(-1)?.features[0]?.config).toEqual({
       driver: { variant: "text", value: "dir" },
       pool_size: { variant: "int", value: 40 },
     })
+    // Saved: Save goes, and applying it is offered.
+    expect(() => button(d.el, "Save")).toThrow()
+    await until(() => text(document.body).includes("Saved revision 2. Apply it now?"), "the offer to apply")
+    button(document.body, "Apply now").click()
+    await until(() => fake.called("Actions.apply").length === 1, "the apply job")
+    expect(fake.called("Actions.apply")[0]?.input).toMatchObject({ host: HOST_ID })
+    await until(() => text(document.body).includes("Revision 2 is applied"), "the job followed to its end")
+    button(document.body, "Close").click()
+    flush()
+    expect(text(document.body)).not.toContain("Revision 2 is applied")
+  })
+  test("Later leaves the saved revision unapplied; Apply again in the menu offers it again", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => profileView(c), target, fake))
+    await until(() => text(d.el).includes("Revision 1"), "the profile")
+    expect(() => button(d.el, "Save")).toThrow()
+    ;([...d.el.querySelectorAll("[role=radio]")].find((b) => text(b) === "Workstation") as HTMLElement).click()
+    flush()
+    expect(text(d.el)).toContain("Applies its whole profile")
+    button(d.el, "Save").click()
+    await until(() => text(document.body).includes("Apply it now?"), "the offer")
+    button(document.body, "Later").click()
+    flush()
+    expect(fake.called("Actions.apply")).toHaveLength(0)
+    await menuItem(d.el, "Profile actions", "Apply again")
+    await until(() => text(document.body).includes("Apply revision 2 again?"), "the offer again")
+    button(document.body, "Apply now").click()
+    await until(() => fake.called("Actions.apply").length === 1, "the apply job")
   })
   test("edits a stored feature from its values", async () => {
     const fake = new FakeRpc()

@@ -118,3 +118,20 @@ export function fill(scope: ParentNode, label: string, value: string): void {
 }
 
 export { root }
+
+/** Opens a menu by its button's label and picks an item, as a person would. */
+export async function menuItem(el: Element, menu: string, item: string): Promise<void> {
+  const trigger = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === menu)
+  if (!trigger) throw new Error(`no menu "${menu}" in: ${text(el).slice(0, 300)}`)
+  trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }))
+  trigger.click()
+  const find = () =>
+    [...document.body.querySelectorAll("[role=menuitem]")].find((x) => (x.textContent ?? "").trim() === item) as
+      | HTMLElement
+      | undefined
+  await until(() => !!find(), `the menu item ${item}`)
+  find()!.click()
+  // The item runs once the menu has closed.
+  await new Promise((r) => setTimeout(r, 5))
+  flush()
+}
