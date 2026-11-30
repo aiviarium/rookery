@@ -54,6 +54,16 @@ const CSS = `
 .rk-editor .column-resize-handle { display: none; }
 .rk-image { margin: 0; }
 .rk-image img { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; object-fit: contain; border-radius: var(--sp-radius, 6px); }
+.rk-drag-box { position: relative; }
+.rk-editor[data-drag] { padding-left: 28px; }
+.rk-drag-handle { position: absolute; z-index: 1; display: grid; place-items: center; width: 20px; height: 24px; border-radius: 4px;
+  color: var(--sp-text-4, #555); font-size: 14px; line-height: 1; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.rk-drag-handle[hidden] { display: none; }
+.rk-drag-handle:hover { background: var(--sp-active, rgba(255,255,255,.07)); color: var(--sp-text-2, #a8a8a8); }
+.rk-dragging, .rk-dragging * { cursor: grabbing !important; }
+.rk-dragging .rk-drag-handle { color: var(--sp-accent, #b5d94c); }
+.rk-drag-line { position: absolute; z-index: 1; height: 2px; border-radius: 1px; background: var(--sp-accent, #b5d94c); pointer-events: none; }
+.rk-drag-line[hidden] { display: none; }
 .rk-mention { padding: 0 3px; border-radius: 4px; background: var(--sp-accent-soft, rgba(181,217,76,.12)); color: var(--sp-accent, #b5d94c); white-space: nowrap; }
 .rk-suggest { position: fixed; z-index: 2147483002; box-sizing: border-box; width: 280px; max-height: 280px; overflow-y: auto; padding: 4px;
   border-radius: var(--sp-radius-lg, 10px); background: var(--sp-raised, #171717); box-shadow: var(--sp-shadow, 0 12px 32px rgba(0,0,0,.5));
@@ -80,6 +90,8 @@ const CSS = `
 @media (pointer: coarse) {
   .rk-editor { min-height: 88px; font-size: 16px; line-height: 22px; padding: 10px 12px; }
   .rk-editor p { min-height: 22px; }
+  .rk-editor[data-drag] { padding-left: 34px; }
+  .rk-drag-handle { width: 28px; height: 44px; font-size: 18px; }
   /* A to-do's box is a 44px target, centred on the first line. */
   .rk-task__box { width: 28px; height: 22px; margin: -11px -4px -11px -6px; padding: 11px 4px 11px 6px; box-sizing: content-box; }
   .rk-task__box input { width: 18px; height: 18px; }

@@ -415,7 +415,15 @@ export function projectsPlace(ctx: Ctx) {
             onChange={setDraft}
             placeholder="What it is for"
             readOnly={!p.editable}
-            features={{ formatting: true, shortcuts: true, markdown: true, mentions: true, blocks: true, slash: true }}
+            features={{
+              formatting: true,
+              shortcuts: true,
+              markdown: true,
+              mentions: true,
+              blocks: true,
+              slash: true,
+              drag: true,
+            }}
             mentions={peopleSource(ctx)}
             images={imageByAddress(ctx)}
           />

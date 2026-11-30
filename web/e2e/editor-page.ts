@@ -45,7 +45,7 @@ const dot =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mO0+n+tHgAFbAJCz1UPrgAAAABJRU5ErkJggg=="
 add("blocks", "Blocks", {
   placeholder: "Type / for blocks",
-  features: { formatting: true, shortcuts: true, markdown: true, blocks: true, slash: true },
+  features: { formatting: true, shortcuts: true, markdown: true, blocks: true, slash: true, drag: true },
   images: { pick: async () => ({ src: dot, alt: "dot" }) },
 })
 
