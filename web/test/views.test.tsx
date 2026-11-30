@@ -16,7 +16,7 @@ import { pluginsPlace, pluginView } from "../src/views/plugins"
 import { profileView } from "../src/views/profile"
 import { ProcessOutput, Terminal } from "../src/views/session"
 import { FakeRpc, HOST_HEX, HOST_ID, PROV_FACET } from "./fake"
-import { button, type Drawn, draw, fakeHost, fill, NS, testUi, text, until } from "./render"
+import { button, type Drawn, draw, fakeHost, fill, NS, testUi, text, toggle, until } from "./render"
 
 let drawn: Drawn[] = []
 const keep = (d: Drawn) => {
@@ -192,11 +192,11 @@ group("machines", () => {
     ;([...flow().querySelectorAll("[role=radio]")].find((b) => text(b) === "Nest") as HTMLElement).click()
     flush()
     button(flow(), "Next").click()
-    await until(() => text(flow()).includes("Add features") && text(flow()).includes("Incus backups"), "the feature picker")
+    await until(() => !!flow().querySelector("[aria-label='Use Incus backups']"), "the feature picker")
     // A feature brings what it needs before it.
-    button(flow(), "Add Incus backups").click()
+    toggle(flow(), "Use Incus backups")
     await until(() => text(flow()).includes("Storage driver"), "incus/server's settings, added for the backups")
-    expect(text(flow())).toContain("needed by Incus backups")
+    expect(text(flow())).toContain("Needed by Incus backups")
     fill(flow(), "Pool size", "5")
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("at least 10 GB"), "the check's problem")
@@ -360,12 +360,12 @@ group("profile", () => {
     const nest = [...d.el.querySelectorAll("[role=radio]")].find((b) => text(b) === "Nest") as HTMLElement
     nest.click()
     flush()
-    await until(() => text(d.el).includes("Add features"), "the feature picker")
+    await until(() => !!d.el.querySelector("[aria-label='Find a feature']"), "the feature picker")
     fill(d.el, "Find a feature", "backups")
-    await until(() => !text(d.el).includes("Add Incus server"), "the search")
+    await until(() => !d.el.querySelector("[aria-label='Use Incus server']"), "the search")
     fill(d.el, "Find a feature", "server")
-    await until(() => text(d.el).includes("Add Incus server"), "the search")
-    button(d.el, "Add Incus server").click()
+    await until(() => !!d.el.querySelector("[aria-label='Use Incus server']"), "the search")
+    toggle(d.el, "Use Incus server")
     await until(() => text(d.el).includes("Storage driver") && text(d.el).includes("Cluster"), "the feature's config")
     fill(d.el, "Pool size", "5")
     button(d.el, "Check").click()
@@ -395,7 +395,7 @@ group("profile", () => {
     await until(() => text(d.el).includes("Storage driver"), "the config")
     const input = [...d.el.querySelectorAll("input")].find((i) => i.value === "64")
     expect(input).toBeDefined()
-    button(d.el, "Remove Incus server").click()
+    toggle(d.el, "Use Incus server")
     flush()
     expect(text(d.el)).not.toContain("Storage driver")
   })

@@ -93,6 +93,14 @@ export function button(el: Element, label: string): HTMLButtonElement {
   return b as HTMLButtonElement
 }
 
+/** Flips a switch or checkbox by its aria-label, as a click would. */
+export function toggle(el: Element, label: string): HTMLInputElement {
+  const i = [...el.querySelectorAll("input")].find((x) => x.getAttribute("aria-label") === label)
+  if (!i) throw new Error(`no switch "${label}" in: ${text(el).slice(0, 300)}`)
+  i.click()
+  return i as HTMLInputElement
+}
+
 /** Sets an input or textarea by its label's text, as typing would. */
 export function fill(scope: ParentNode, label: string, value: string): void {
   const labels = [...scope.querySelectorAll("label")]

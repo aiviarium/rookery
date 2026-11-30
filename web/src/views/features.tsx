@@ -2,12 +2,11 @@
 // installed plugins' features for the host type, with what each does and needs, finds them by text, and draws
 // each chosen feature's config from its Config struct with SchemaForm. Nobody types an id.
 
-import { Badge, Button, Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
+import { Badge, Callout, Control, Empty } from "@aiviarium/sparrow-client/ui"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import type { Catalogue, FeatureUse, HostType, PluginInfo, Problem } from "../api"
 import { decodeFacet, type FormSchema, formOf, problemsAt } from "../schema"
 import { fromValueMap, toValueMap } from "../value"
-import { Section } from "./common"
 import { SchemaForm } from "./schemaform"
 
 export type FeatureInfo = Catalogue["features"][number]
@@ -123,9 +122,14 @@ export interface FeaturePickerProps {
   problems?: Problem[]
 }
 
-/** The chosen features with their settings, then the ones that can be added. */
+/**
+ * Every feature the host type can take, in one list grouped by plugin. A feature is switched on where it is,
+ * and its settings open under it, so nothing moves while choosing. Features apply in the order they were
+ * switched on, each after the ones it needs.
+ */
 export function FeaturePicker(p: FeaturePickerProps) {
   const [query, setQuery] = createSignal("")
+  const [onlyOn, setOnlyOn] = createSignal(false)
   const forms = new Map<string, FormSchema | undefined>()
   const formFor = (feature: string) => {
     if (!forms.has(feature)) forms.set(feature, featureForm(p.catalogue, p.plugins, feature))
@@ -134,6 +138,8 @@ export function FeaturePicker(p: FeaturePickerProps) {
   const info = (feature: string) => p.catalogue.features.find((f) => f.feature === feature)
   const label = (feature: string) => info(feature)?.label ?? feature
   const pluginLabel = (id: string) => p.plugins.find((x) => x.id === id)?.label ?? id
+  const entryOf = (feature: string) => p.draft.entries().find((e) => e.feature === feature)
+  const indexOf = (feature: string) => p.draft.entries().findIndex((e) => e.feature === feature)
   const neededBy = (feature: string) =>
     p.draft
       .entries()
@@ -141,86 +147,105 @@ export function FeaturePicker(p: FeaturePickerProps) {
       .map((e) => label(e.feature))
   const missing = (feature: string) => (info(feature)?.requires ?? []).filter((r) => !p.draft.has(r))
   const forType = createMemo(() => p.catalogue.features.filter((f) => f.types.includes(p.type)))
-  const available = createMemo(() => {
+  // Chosen features this type doesn't offer (another type's, or a plugin no longer installed) stay listed, to remove.
+  const strays = createMemo(() => p.draft.entries().filter((e) => !forType().some((f) => f.feature === e.feature)))
+  const groups = createMemo(() => {
     const q = query().trim().toLowerCase()
-    return forType().filter((f) => matches(f, pluginLabel(f.plugin), q))
+    const out: { plugin: string; features: FeatureInfo[] }[] = []
+    for (const f of forType()) {
+      if (!matches(f, pluginLabel(f.plugin), q)) continue
+      if (onlyOn() && !p.draft.has(f.feature)) continue
+      const g = out.find((x) => x.plugin === f.plugin)
+      if (g) g.features.push(f)
+      else out.push({ plugin: f.plugin, features: [f] })
+    }
+    return out
   })
   const elsewhere = () => p.catalogue.features.length - forType().length
   const at = (i: number) => problemsAt(p.problems ?? [], ["features", String(i), "config"]).byField
   const featureProblem = (i: number) =>
     (p.problems ?? []).find((x) => x.path[0] === "features" && x.path[1] === String(i) && x.path[2] === "feature")?.message
-  const add = (f: FeatureInfo) => p.draft.add(f.feature)
+  const toggle = (feature: string, on: boolean) => {
+    if (on) p.draft.add(feature)
+    else {
+      const e = entryOf(feature)
+      if (e) p.draft.remove(e.key)
+    }
+  }
+  const settings = (feature: string) => {
+    const e = entryOf(feature)!
+    const i = () => indexOf(feature)
+    const form = formFor(feature)
+    return (
+      <div class="sp-option__body">
+        <Show when={featureProblem(i())}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
+        <Show when={missing(feature).length}>
+          <Callout tone="warn">It needs {missing(feature).map(label).join(", ")} before it.</Callout>
+        </Show>
+        <Show
+          when={form}
+          fallback={
+            <div class="sp-muted">
+              <Show when={info(feature)} fallback={<Badge tone="warn">not installed</Badge>}>
+                No plugin defines settings for it.
+              </Show>
+            </div>
+          }
+        >
+          {(f) => (
+            <Show when={f().fields.length} fallback={<div class="sp-muted">It has no settings.</div>}>
+              <SchemaForm
+                schema={f()}
+                value={p.draft.config(e.key)}
+                problems={at(i())}
+                onChange={(v) => p.draft.setConfig(e.key, v)}
+              />
+            </Show>
+          )}
+        </Show>
+      </div>
+    )
+  }
+  const row = (feature: string, f: FeatureInfo | undefined, tag: string) => {
+    const on = () => p.draft.has(feature)
+    const by = () => neededBy(feature)
+    return (
+      <li class={["sp-option", { "sp-option--on": on() }]}>
+        <div class="sp-option__head">
+          <div class="sp-option__text">
+            <div class="sp-option__title">
+              {label(feature)} <span class="sp-option__tag">{tag}</span>
+            </div>
+            <Show when={f?.description}>
+              <div class="sp-option__desc">{f!.description}</div>
+            </Show>
+            <Show when={(f && (f.requires.length || f.offers.length)) || by().length}>
+              <div class="sp-option__meta">
+                <Show when={f?.requires.length}>Needs {f!.requires.map(label).join(", ")}. </Show>
+                <Show when={f?.offers.length}>Lets a nest make {f!.offers.join(", ")} machines. </Show>
+                <Show when={on() && by().length}>Needed by {by().join(", ")}.</Show>
+              </div>
+            </Show>
+          </div>
+          <label class="sp-check" title={on() && by().length ? `Needed by ${by().join(", ")}` : undefined}>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-checked={on() ? "true" : "false"}
+              aria-label={`Use ${label(feature)}`}
+              checked={on()}
+              disabled={on() && by().length > 0}
+              onChange={(ev) => toggle(feature, ev.currentTarget.checked)}
+            />
+          </label>
+        </div>
+        <Show when={on()}>{settings(feature)}</Show>
+      </li>
+    )
+  }
   return (
-    <div class="rk-features" style={{ display: "flex", "flex-direction": "column", gap: "16px" }}>
-      <Show when={p.draft.entries().length} fallback={<div class="sp-muted">No features yet: add them from the list below.</div>}>
-        <For each={p.draft.entries()}>
-          {(e, i) => {
-            const form = formFor(e.feature)
-            const needs = () => info(e.feature)?.requires ?? []
-            const by = () => neededBy(e.feature)
-            return (
-              <Section
-                title={label(e.feature)}
-                sub={
-                  <>
-                    {pluginLabel(info(e.feature)?.plugin ?? e.feature.split("/")[0]!)}
-                    <Show when={needs().length}> · needs {needs().map(label).join(", ")}</Show>
-                    <Show when={by().length}> · needed by {by().join(", ")}</Show>
-                  </>
-                }
-                end={
-                  <>
-                    <IconButton
-                      icon="arrow-up"
-                      label={`Move ${label(e.feature)} up`}
-                      size="sm"
-                      disabled={i() === 0}
-                      onClick={() => p.draft.move(i(), -1)}
-                    />
-                    <IconButton
-                      icon="x"
-                      label={`Remove ${label(e.feature)}`}
-                      size="sm"
-                      disabled={by().length > 0}
-                      onClick={() => p.draft.remove(e.key)}
-                    />
-                  </>
-                }
-              >
-                <Show when={featureProblem(i())}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
-                <Show when={missing(e.feature).length}>
-                  <Callout tone="warn">It needs {missing(e.feature).map(label).join(", ")} before it.</Callout>
-                </Show>
-                <Show
-                  when={form}
-                  fallback={
-                    <div class="sp-muted">
-                      <Show when={info(e.feature)} fallback={<Badge tone="warn">not installed</Badge>}>
-                        No plugin defines settings for it.
-                      </Show>
-                    </div>
-                  }
-                >
-                  {(f) => (
-                    <Show when={f().fields.length} fallback={<div class="sp-muted">It has no settings.</div>}>
-                      <SchemaForm
-                        schema={f()}
-                        value={p.draft.config(e.key)}
-                        problems={at(i())}
-                        onChange={(v) => p.draft.setConfig(e.key, v)}
-                      />
-                    </Show>
-                  )}
-                </Show>
-              </Section>
-            )
-          }}
-        </For>
-      </Show>
-      <Section
-        title="Add features"
-        sub={`What the installed plugins offer a ${p.type}${elsewhere() > 0 ? `; ${elsewhere()} more are for other host types` : ""}`}
-      >
+    <div class="rk-features sp-options">
+      <div class="sp-options__bar">
         <input
           class="sp-input"
           type="search"
@@ -229,43 +254,51 @@ export function FeaturePicker(p: FeaturePickerProps) {
           value={query()}
           onInput={(ev: InputEvent) => setQuery((ev.currentTarget as HTMLInputElement).value)}
         />
-        <Show
-          when={available().length}
-          fallback={
-            <Empty icon="search" title={query() ? "Nothing matches" : `No features for a ${p.type}`}>
-              {query() ? "Try other words." : "Install a plugin that brings some."}
-            </Empty>
-          }
-        >
-          <ul class="sp-list" style={{ margin: "0", padding: "0", "list-style": "none" }}>
-            <For each={available()}>
-              {(f) => (
-                <li class="sp-list__row">
-                  <div style={{ flex: "1", "min-width": "0" }}>
-                    <div style={{ "font-weight": "600" }}>
-                      {f.label} <span class="sp-muted">· {pluginLabel(f.plugin)}</span>
-                    </div>
-                    <Show when={f.description}>
-                      <div class="sp-muted">{f.description}</div>
-                    </Show>
-                    <Show when={f.requires.length || f.offers.length}>
-                      <div class="sp-muted" style={{ "font-size": "12px" }}>
-                        <Show when={f.requires.length}>Needs {f.requires.map(label).join(", ")}. </Show>
-                        <Show when={f.offers.length}>Lets a nest make {f.offers.join(", ")} machines.</Show>
-                      </div>
-                    </Show>
-                  </div>
-                  <Show when={!p.draft.has(f.feature)} fallback={<Badge tone="ok">added</Badge>}>
-                    <Button size="sm" icon="plus" onClick={() => add(f)}>
-                      Add {f.label}
-                    </Button>
-                  </Show>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
-      </Section>
+        <Control
+          id="rk-features-show"
+          spec={{
+            key: "show",
+            kind: "enum",
+            title: "Show",
+            segmented: true,
+            options: [
+              { value: "all", label: "All" },
+              { value: "on", label: `On · ${p.draft.entries().length}` },
+            ],
+          }}
+          value={onlyOn() ? "on" : "all"}
+          onChange={(v) => setOnlyOn(v === "on")}
+        />
+      </div>
+      <div class="sp-muted" style={{ "font-size": "12px" }}>
+        What the installed plugins offer a {p.type}
+        {elsewhere() > 0 ? `; ${elsewhere()} more are for other host types` : ""}. Settings open under a feature once it is on.
+      </div>
+      <Show when={strays().length}>
+        <div class="sp-options__group">Not offered for a {p.type}</div>
+        <ul class="sp-options__list">
+          <For each={strays()}>{(e) => row(e.feature, info(e.feature), pluginLabel(e.feature.split("/")[0]!))}</For>
+        </ul>
+      </Show>
+      <Show
+        when={groups().length}
+        fallback={
+          <Empty icon="search" title={query() || onlyOn() ? "Nothing matches" : `No features for a ${p.type}`}>
+            {query() ? "Try other words." : onlyOn() ? "No feature is on yet." : "Install a plugin that brings some."}
+          </Empty>
+        }
+      >
+        <For each={groups()}>
+          {(g) => (
+            <>
+              <div class="sp-options__group">{pluginLabel(g.plugin)}</div>
+              <ul class="sp-options__list">
+                <For each={g.features}>{(f) => row(f.feature, f, f.feature.split("/")[1] ?? "")}</For>
+              </ul>
+            </>
+          )}
+        </For>
+      </Show>
     </div>
   )
 }
