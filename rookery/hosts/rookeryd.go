@@ -437,7 +437,8 @@ func ReadAgent(ctx context.Context, n *node.Node, nodeID string) (release.Agent,
 // pushScript, run as root on a host whose rookeryd has no
 // Host.updateRookeryd, takes the program on standard input, checks its
 // SHA-256 (the first argument) and that it runs, puts it in place of
-// /usr/local/bin/rookery in one rename and has systemd restart rookeryd.
+// /usr/local/bin/rookery in one rename and has systemd restart rookeryd,
+// a moment after saying so, while rookeryd can still pass that on.
 const pushScript = `set -eu
 prog=$(readlink -f /usr/local/bin/rookery)
 tmp=$(mktemp "$(dirname "$prog")/.rookery.new.XXXXXX")
@@ -448,8 +449,9 @@ chmod 0755 "$tmp"
 "$tmp" version >/dev/null
 mv -f "$tmp" "$prog"
 trap - EXIT
-systemctl --no-block restart rookeryd.service
-echo replaced`
+echo replaced
+sleep 2
+systemctl --no-block restart rookeryd.service`
 
 // push sends the program to an older rookeryd through a root process.
 func (a *applier) push(ctx context.Context, run api.JobRun, n *node.Node, t *sval.Types, x api.Host) ([]byte, error) {
@@ -525,7 +527,10 @@ func (a *applier) push(ctx context.Context, run api.JobRun, n *node.Node, t *sva
 	for {
 		g, err := n.Call(cctx, nodeID, "Sessions.get", sid)
 		if err != nil {
-			return nil, hostError(x, err)
+			// Gone mid-way, as when it restarts on the new program:
+			// awaitBuild tells.
+			logf(ctx, run, api.LogWarn, "%s: the update's process cannot be read (%v); waiting for the host", x.Name, err)
+			return b.SHA256, nil
 		}
 		gf, _ := t.Fields("Session", g)
 		if t.EnumName(gf["state"]) == "exited" {
