@@ -106,7 +106,7 @@ export function DesktopView(p: {
   // RFB draws into this element. It moves between the tab and the full window, and the connection stays.
   const stage = document.createElement("div")
   stage.dataset.desktop = p.host
-  Object.assign(stage.style, { width: "100%", height: "100%", background: "#1b1b1f" })
+  Object.assign(stage.style, { width: "100%", height: "100%", background: "var(--sp-raised)" })
   stage.addEventListener("focusin", () => setFocused(true))
   stage.addEventListener("focusout", () => setFocused(false))
   // The agent's home is the host's first file root; Files.read acts as the agent.
@@ -173,9 +173,7 @@ export function DesktopView(p: {
     <div style={{ display: "flex", "flex-wrap": "wrap", gap: "8px", "align-items": "center" }}>
       <State tone={STATE[state()].tone}>{STATE[state()].text}</State>
       <Show when={live()}>
-        <span class="sp-muted" style={{ "font-size": "12px" }}>
-          {focused() ? "Keys go to the desktop" : "Click the desktop to type"}
-        </span>
+        <span class="sp-muted sp-small">{focused() ? "Keys go to the desktop" : "Click the desktop to type"}</span>
       </Show>
       <span style={{ flex: "1" }} />
       <Control
@@ -286,9 +284,9 @@ export function DesktopView(p: {
               position: "relative",
               flex: "1",
               "min-width": "0",
-              "border-radius": "10px",
+              "border-radius": "var(--sp-radius-lg)",
               overflow: "hidden",
-              background: "#1b1b1f",
+              background: "var(--sp-raised)",
             }}
           >
             <div style={{ position: "absolute", top: "12px", left: "12px", right: "12px", "z-index": "1" }}>{notice()}</div>
@@ -320,7 +318,7 @@ export function DesktopView(p: {
             display: immersive() ? "none" : "block",
             height: "min(72vh, 900px)",
             "min-height": "320px",
-            "border-radius": "6px",
+            "border-radius": "var(--sp-radius)",
             overflow: "hidden",
           }}
         />
@@ -340,7 +338,7 @@ export function DesktopView(p: {
             }}
             role="application"
             aria-label={`The desktop of ${p.name}`}
-            style={{ flex: "1", "min-height": "calc(100vh - 140px)", "border-radius": "6px", overflow: "hidden" }}
+            style={{ flex: "1", "min-height": "calc(100vh - 140px)", "border-radius": "var(--sp-radius)", overflow: "hidden" }}
           />
         </div>
       </Flow>
