@@ -19,12 +19,16 @@ export interface Settings {
   all(at?: SettingsAt): Promise<Record<string, unknown>>
 }
 
-export function makeSettings(api: Api, plugin: string): Settings {
+/** The plugin's settings; at, such as the call's space, applies to reads that name no place of their own. */
+export function makeSettings(api: Api, plugin: string, defaultAt?: SettingsAt): Settings {
   const full = (key: string) => (key.startsWith(`${plugin}.`) ? key : `${plugin}.${key}`)
-  const where = (at?: SettingsAt) => ({
-    ...(at?.space ? { space: at.space } : {}),
-    ...(at?.host ? { host: at.host } : {}),
-  })
+  const where = (given?: SettingsAt) => {
+    const at = given ?? defaultAt
+    return {
+      ...(at?.space ? { space: at.space } : {}),
+      ...(at?.host ? { host: at.host } : {}),
+    }
+  }
   return Object.freeze({
     async get<T>(key: string, at?: SettingsAt) {
       const s = await api.settings.get({

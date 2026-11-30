@@ -10,6 +10,9 @@ export default defineServer((rk) => {
       },
       (ctx, { name }) => ({ greeting: `Hello, ${name}`, as: ctx.user, from: rk.id }),
     )
+    f.method("where", { input: t.unit, output: t.struct({ space: t.optional(t.string) }) }, (ctx) => ({
+      space: ctx.space ?? undefined,
+    }))
     f.method("reset", { level: "manage", input: t.unit, output: t.bool }, () => true)
     f.method(
       "remember",
