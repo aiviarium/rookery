@@ -363,7 +363,7 @@ export function DataTable<T>(p: {
                           padding: "16px 14px 4px",
                           "border-bottom": "0",
                           color: "var(--sp-text-3)",
-                          "font-size": "11px",
+                          "font-size": "var(--sp-fs-caption)",
                           "font-weight": "600",
                           "letter-spacing": "0.06em",
                           "text-transform": "uppercase",
