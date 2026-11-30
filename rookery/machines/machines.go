@@ -273,14 +273,19 @@ func (f *machinesFacet) read(ctx context.Context, call *session.ServerCall) (*re
 		default:
 			return nil, f.t.Invalid([]string{"host", "type"}, "a host is managed, nest or workstation")
 		}
-		for i, v := range sval.List(hm, "features") {
+		for _, v := range sval.List(hm, "features") {
+			if s, _ := v.(string); s != "" {
+				h.features = append(h.features, provision.FeatureUse{Feature: s})
+			}
+		}
+		for i, v := range sval.List(hm, "featureUses") {
 			fu, err := f.t.Fields("FeatureUse", v)
 			if err != nil {
 				return nil, err
 			}
 			cfg, err := sval.ValuesIn(f.t, fu["config"])
 			if err != nil {
-				return nil, f.t.Invalid([]string{"host", "features", strconv.Itoa(i), "config"}, err.Error())
+				return nil, f.t.Invalid([]string{"host", "featureUses", strconv.Itoa(i), "config"}, err.Error())
 			}
 			if s := sval.String(fu, "feature"); s != "" {
 				h.features = append(h.features, provision.FeatureUse{Feature: s, Config: cfg})

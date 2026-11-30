@@ -74,7 +74,7 @@
   {
     "interface": "rookery.machines@1",
     "version": "1.0.0",
-    "hash": "01040ead6d75e409acb600724d7bc86a642ff668dfff3b873140178286f1f9a69d",
+    "hash": "01fdf0f644e670f44dea63740d66f760dc093c6c728d0d169e9c9bbee2d9fbf364",
     "implementers": "rookery.machines on node rookery",
     "vectors": "vectors/rookery.machines@1.json",
     "docs": "docs/rookery.machines@1.md",

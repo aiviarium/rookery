@@ -213,7 +213,7 @@ group("machines", () => {
       host: {
         name: "ct-2",
         type: "nest",
-        features: [
+        featureUses: [
           { feature: "incus/server", config: { pool_size: { variant: "int", value: 40 } } },
           { feature: "incus/backup", config: {} },
         ],

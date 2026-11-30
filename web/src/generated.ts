@@ -1747,10 +1747,12 @@ export namespace machines {
     name: string
     /** Its type. */
     type: HostType
-    /** Plugin features for its profile, in the order they apply. */
-    features: FeatureUse[]
+    /** Plugin features for its profile, as plugin/feature, with their default config. */
+    features: string[]
     /** Its labels. */
     labels: Labels
+    /** Plugin features with their config, applied after features, in this order. */
+    featureUses?: FeatureUse[]
   }
 
   /** A machine to make. */
@@ -5313,7 +5315,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.machines": {
     name: "rookery.machines",
     version: "1.0.0",
-    hash: "01040ead6d75e409acb600724d7bc86a642ff668dfff3b873140178286f1f9a69d",
+    hash: "01fdf0f644e670f44dea63740d66f760dc093c6c728d0d169e9c9bbee2d9fbf364",
     methods: {
       "Machines.list": { kind: "unary", level: "use", idempotent: true },
       "Machines.get": { kind: "unary", level: "use", idempotent: true },

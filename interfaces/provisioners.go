@@ -54,8 +54,9 @@ func machinesDef(b *Builder) {
 	newHost := b.Struct(131, "NewHost", "The host a new machine becomes.",
 		F("name", String, "Its name."),
 		F("type", hostType, "Its type."),
-		F("features", List(featureUse), "Plugin features for its profile, in the order they apply."),
-		F("labels", Labels, "Its labels."))
+		F("features", List(String), "Plugin features for its profile, as plugin/feature, with their default config."),
+		F("labels", Labels, "Its labels."),
+		O("featureUses", List(featureUse), "Plugin features with their config, applied after features, in this order."))
 	create := b.Struct(132, "CreateMachine", "A machine to make.",
 		F("name", String, "Its name."),
 		F("provisioner", String, "The provisioner facet."),

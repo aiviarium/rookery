@@ -313,7 +313,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 		}
 		v, err := w.call(w.ada, machines.Name, "Machines.create", rt.MustStruct("CreateMachine", map[string]any{"name": name,
 			"provisioner": prov["facet"], "arguments": sval.ValuesOut(rt, args),
-			"host": rt.MustStruct("NewHost", map[string]any{"name": name, "type": rt.Enum("HostType." + typ), "features": fs, "labels": map[string]any{}})}))
+			"host": rt.MustStruct("NewHost", map[string]any{"name": name, "type": rt.Enum("HostType." + typ), "features": []any{}, "featureUses": fs, "labels": map[string]any{}})}))
 		if err != nil {
 			return nil, err
 		}

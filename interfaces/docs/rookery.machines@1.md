@@ -6,7 +6,7 @@ The machines provisioners made, each with the provisioner facet that holds it: c
 
 - Version: 1.0.0
 - Implemented by: rookery.machines on node rookery
-- Hash: `01040ead6d75e409acb600724d7bc86a642ff668dfff3b873140178286f1f9a69d`
+- Hash: `01fdf0f644e670f44dea63740d66f760dc093c6c728d0d169e9c9bbee2d9fbf364`
 - Vectors: [vectors/rookery.machines@1.json](../vectors/rookery.machines@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -285,8 +285,9 @@ struct 131. The host a new machine becomes.
 |---|---|---|---|
 | 0 | `name` | string | Its name. |
 | 1 | `type` | [HostType](#hosttype) | Its type. |
-| 2 | `features` | list<[FeatureUse](#featureuse)> | Plugin features for its profile, in the order they apply. |
+| 2 | `features` | list<string> | Plugin features for its profile, as plugin/feature, with their default config. |
 | 3 | `labels` | [Labels](#labels) | Its labels. |
+| 4 | `featureUses` | list<[FeatureUse](#featureuse)>, optional | Plugin features with their config, applied after features, in this order. |
 
 ### CreateMachine
 

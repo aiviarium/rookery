@@ -276,7 +276,13 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
         host:
           ht === "none"
             ? undefined
-            : { name: name(), type: ht, features: takesFeatures() ? (features()?.uses() ?? []) : [], labels: {} },
+            : {
+                name: name(),
+                type: ht,
+                features: [],
+                featureUses: takesFeatures() ? (features()?.uses() ?? []) : [],
+                labels: {},
+              },
       })
       p.onMade()
       setStep("progress")
