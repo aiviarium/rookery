@@ -21,6 +21,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/release"
 )
 
 // Updating rookeryd (Host.updateRookeryd). rookeryd fetches the server's
@@ -184,7 +185,7 @@ func (d *Daemon) SelfUpdate(ctx context.Context, force bool) (SelfUpdated, error
 		}
 	}
 	if want == nil {
-		return out, fmt.Errorf("%w: the server holds no rookery for %s/%s; install one beside it (see `rookery help host update`)", errPrecondition, runtime.GOOS, runtime.GOARCH)
+		return out, fmt.Errorf("%w: the server holds no rookery for %[2]s/%[3]s; put one on the server as %[4]s/rookery-%[2]s-%[3]s", errPrecondition, runtime.GOOS, runtime.GOARCH, release.Dir)
 	}
 	sum, _ := want["sha256"].([]byte)
 	if !force && bytes.Equal(sum, own) {
