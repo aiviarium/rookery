@@ -25,6 +25,10 @@ the earlier releases: install a new server and enrol the hosts again.
 - Plugin sources are folders and git repositories pinned by commit, which
   replace the packaged plugins and their registries. Client halves are signed web
   modules; the console opens in the Sparrow desktop app.
+- A host's Remote desktop tab in the console draws the workstation's shared
+  desktop (VNC, through the hub) in any Sparrow shell, with resizing, the
+  clipboard and a full-window mode. `rookery desktop` opens the RDP session in
+  a native client.
 - `rookery media` builds installer media that install Ubuntu unattended and
   enrol on first boot. The release assets are `rookery-<os>-<arch>` with
   `SHA256SUMS`.
