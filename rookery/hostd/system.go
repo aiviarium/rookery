@@ -57,6 +57,9 @@ func (d *Daemon) status(ctx context.Context, call *session.ServerCall, c *caller
 	if a := d.lastApplied(); a != nil {
 		f["applied"] = a
 	}
+	if b, err := d.build(); err == nil {
+		f["build"] = b
+	}
 	return d.t.MustStruct("HostStatus", f), nil
 }
 

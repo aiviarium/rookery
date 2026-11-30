@@ -2752,7 +2752,7 @@ export namespace hosts {
     address?: string
     /** The version of its rookeryd. */
     version?: string
-    /** Whether its rookeryd is older than Rookery. */
+    /** Whether its rookeryd is another build than the one the server offers for its system (rookery.release). */
     behind: boolean
     /** Its profile's current revision. */
     profileRevision: number
@@ -2770,6 +2770,10 @@ export namespace hosts {
     level: Level
     /** What is wrong with it, with what to do. */
     problem?: Precondition
+    /** The SHA-256 of its rookeryd's program, once Rookery has read it. */
+    build?: Uint8Array
+    /** Its architecture, such as amd64, once Rookery has read it. */
+    arch?: string
   }
 
   /** Which hosts. */
@@ -2870,6 +2874,14 @@ export namespace hosts {
     stopOnFailure: boolean
   }
 
+  /** Updating hosts' rookeryd to the server's build. */
+  export interface RookerydUpdateRequest {
+    /** These hosts. Empty: every online host the caller manages that is behind. */
+    hosts: HostId[]
+    /** Replace it even on hosts that run the server's build. */
+    force: boolean
+  }
+
   /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
   export interface Invite {
     /** Its id, to revoke it by. */
@@ -2910,6 +2922,8 @@ export namespace hosts {
     "Actions.apply": { input: ApplyRequest; output: JobRef; kind: "unary" }
     /** Applies many hosts, a batch at a time, as one job. */
     "Actions.rollout": { input: RolloutRequest; output: JobRef; kind: "unary" }
+    /** Updates the rookeryd of hosts to the server's build (Host.updateRookeryd), a few at a time, as one job. Needs manage on each host. */
+    "Actions.updateRookeryd": { input: RookerydUpdateRequest; output: JobRef; kind: "unary" }
   }
 }
 
@@ -3582,8 +3596,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.hosts": {
     name: "rookery.hosts",
-    version: "1.1.0",
-    hash: "010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55",
+    version: "1.2.0",
+    hash: "011289011ba43b2e048bfb16d4fe5b76b87b1470a37bb38319bab3cddbbcd66f0e",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -3594,6 +3608,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Hosts.watch": { kind: "serverStream", level: "use", idempotent: false },
       "Actions.apply": { kind: "unary", level: "use", idempotent: false },
       "Actions.rollout": { kind: "unary", level: "manage", idempotent: false },
+      "Actions.updateRookeryd": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.ext": {

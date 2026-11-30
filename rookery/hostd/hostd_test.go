@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 // host is a rookeryd in single mode, linked to a hub in memory.
@@ -45,9 +47,23 @@ func start(t *testing.T) *host {
 // startWith starts a host whose options mod changes.
 func startWith(t *testing.T, mod func(*hostd.Options)) *host {
 	t.Helper()
+	return startServing(t, nil, func(_ *host, o *hostd.Options) {
+		if mod != nil {
+			mod(o)
+		}
+	})
+}
+
+// startServing starts rookery serve with options serveMod changes and a
+// host with options mod changes, which may keep the host to use later.
+func startServing(t *testing.T, serveMod func(*serve.Options), mod func(*host, *hostd.Options)) *host {
+	t.Helper()
 	t.Parallel()
 	e := testenv.New(t)
 	o := e.ServeOptions()
+	if serveMod != nil {
+		serveMod(&o)
+	}
 	e.Serve(o, true)
 	h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: "web-1", Type: api.HostManaged})
 	if err != nil {
@@ -67,8 +83,9 @@ func startWith(t *testing.T, mod func(*hostd.Options)) *host {
 	}
 	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "web-1"}
 	ho := hostd.Options{Layout: l, Version: "test", Log: e.Log, Identity: id, Credential: link.Credential, Dial: e.Dial}
+	hh := &host{e: e, dir: dir, root: root, name: nodeID}
 	if mod != nil {
-		mod(&ho)
+		mod(hh, &ho)
 	}
 	var stop func()
 	run := func() *hostd.Daemon {
@@ -89,15 +106,24 @@ func startWith(t *testing.T, mod func(*hostd.Options)) *host {
 		}
 		return d
 	}
-	d := run()
-	t.Cleanup(func() { stop() })
-	ada := e.Client(testenv.AdminToken)
-	e.Eventually("ada sees the host", func() bool { return testenv.Sees(ada, nodeID) })
-	hh := &host{e: e, d: d, dir: dir, root: root, name: nodeID, ada: ada, t: sval.New(ada.Session().PeerFacet(nodeID))}
+	var mu sync.Mutex
 	hh.restart = func() {
+		mu.Lock()
+		defer mu.Unlock()
 		stop()
 		hh.d = run()
 	}
+	mu.Lock()
+	hh.d = run()
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		stop()
+	})
+	ada := e.Client(testenv.AdminToken)
+	e.Eventually("ada sees the host", func() bool { return testenv.Sees(ada, nodeID) })
+	hh.ada, hh.t = ada, sval.New(ada.Session().PeerFacet(nodeID))
 	return hh
 }
 

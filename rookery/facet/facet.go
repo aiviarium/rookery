@@ -18,6 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/release"
 )
 
 // Deps is what a facet may use. New fields are added as facets need them;
@@ -54,6 +55,9 @@ type Deps struct {
 	// StateDir is where rookery serve keeps files, such as the plugins'
 	// folders the runtime runs; "" keeps none.
 	StateDir string
+	// Release is the program hosts update their rookeryd to, with what
+	// Rookery read of each host's; nil offers none.
+	Release *release.Release
 }
 
 // AvailablePlugins are the plugins profiles can use.

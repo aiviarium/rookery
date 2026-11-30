@@ -31,6 +31,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/release"
 )
 
 // Options configure a Server.
@@ -77,6 +78,13 @@ type Options struct {
 	// rookery.users, which PlatformFacets passes on; nil when the
 	// provider is not one Rookery set up.
 	Identity api.IdentityProvider
+	// Release is the program hosts update their rookeryd to; nil offers
+	// none and updates no host.
+	Release *release.Release
+	// AgentsEvery is how often the leader looks for hosts that linked,
+	// to read their rookeryd and update it when it is behind (default
+	// hosts.AgentsEvery).
+	AgentsEvery time.Duration
 	// Web publishes the web modules of Rookery's own facets (the
 	// console's); nil ships none.
 	Web facet.WebModules
@@ -110,7 +118,7 @@ func New(o Options) *Server {
 
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
-	return []facet.Module{console.Module, hosts.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module,
+	return []facet.Module{console.Module, hosts.Module, hosts.ReleaseModule, meshfacet.Module, pluginsfacet.Module, profiles.Module,
 		provisioners.Module, machines.Module}
 }
 
@@ -180,6 +188,7 @@ func (s *Server) Deps() facet.Deps {
 	}
 	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir, Web: s.o.Web,
+		Release: s.o.Release,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()
@@ -259,7 +268,7 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	// Only the leader runs jobs: it holds the hub link that the domain's
 	// jobs need, and it first ends what a stopped leader left running.
 	var work sync.WaitGroup
-	work.Add(2)
+	work.Add(3)
 	go func() {
 		defer work.Done()
 		if err := s.o.Platform.Jobs().Work(lctx); err != nil && lctx.Err() == nil {
@@ -269,6 +278,10 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	go func() {
 		defer work.Done()
 		s.recordHostStatus(lctx, ctrl)
+	}()
+	go func() {
+		defer work.Done()
+		hosts.Agents(lctx, s.Deps(), s.o.AgentsEvery)
 	}()
 	for _, run := range s.o.Leader {
 		work.Add(1)

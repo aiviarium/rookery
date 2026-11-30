@@ -54,6 +54,8 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Hosts.watch":     session.HandlerFunc(h.watch),
 		"Actions.apply":   session.HandlerFunc(h.applyHost),
 		"Actions.rollout": session.HandlerFunc(h.rollout),
+
+		"Actions.updateRookeryd": session.HandlerFunc(h.updateRookeryd),
 	})
 }
 
@@ -215,6 +217,7 @@ func (h *hostsFacet) infoFields(ctx context.Context, x api.Host, c api.Actor) ma
 	if seen != nil {
 		f["lastSeenAt"] = *seen
 	}
+	h.agentFields(x, f)
 	if a, err := ps.Applied(ctx, x.ID); err == nil && a != nil {
 		f["applied"] = h.t.MustStruct("AppliedInfo", map[string]any{"revision": a.Revision, "at": a.At, "ok": a.OK, "job": value.UUID(a.Job)})
 	}
