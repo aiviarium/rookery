@@ -83,7 +83,7 @@ func TestCheck(t *testing.T) {
 		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "nope/thing"}}}, "not_found"},
 		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "Docker"}}}, "invalid"},
 		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine"}, {Feature: "docker/engine"}}}, "duplicate"},
-		{provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "invalid"},
+		{provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "incus/server"}}}, "invalid"},
 		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{"color": "red"}}}}, "unknown"},
 		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "incus/server", Config: map[string]any{"pool_driver": "ntfs"}}}}, "invalid"},
 		{provision.Profile{Type: "nest", Settings: map[string]any{"agent": "bot"}}, "invalid"},

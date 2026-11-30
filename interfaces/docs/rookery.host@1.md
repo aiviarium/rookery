@@ -2,11 +2,11 @@
 
 # rookery.host@1
 
-The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards and endpoint dialing. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
+The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
 
-- Version: 1.5.0
+- Version: 1.6.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `013919e4ccafdab8b25aeeb0769df3277871321c30908e5ac0c79298f544c616fd`
+- Hash: `0178e329fa95cda0f626cf93e1ec4e899225b2068d19cfcd6fd67e124caecf6051`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -121,6 +121,22 @@ Port forwards and endpoint dialing, as byte streams.
 | 92 | `dial` | [EndpointDial](#endpointdial) | bytes stream | manage | invalid_argument, permission_denied, unavailable | A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources. |
 | 93 | `ports` | unit | list<[ForwardPort](#forwardport)> | use |  | The ports Network.connect reaches: those the applied features declare. (idempotent) |
 
+## Service 40: Docker
+
+Compose projects and volumes on the host's Docker engine, for rookery.services. Needs docker/engine applied.
+
+| ID | Method | Input | Output | Level | Errors | |
+|---|---|---|---|---|---|---|
+| 400 | `deploy` | [ComposeDeploy](#composedeploy) | stream<[LogItem](#logitem)> | manage | invalid_argument, failed_precondition | Writes a project's folder (mode 0700, files 0600 unless they say) and runs docker compose up -d --remove-orphans, streaming its output. |
+| 401 | `act` | [ComposeAction](#composeaction) | stream<[LogItem](#logitem)> | manage | invalid_argument, not_found, failed_precondition | Starts, stops, restarts or takes down a project, streaming the output. |
+| 402 | `status` | string | [ProjectStatus](#projectstatus) | use | invalid_argument, failed_precondition | A project's containers, with their state and health. (idempotent) |
+| 403 | `logs` | [ComposeLogs](#composelogs) | stream<[LogItem](#logitem)> | use | invalid_argument, not_found, failed_precondition | A project's container logs, oldest first, then new lines with follow. Each item's fields hold its container's name under container. |
+| 404 | `projects` | unit | list<[ProjectStatus](#projectstatus)> | use | failed_precondition | Every project on the host. (idempotent) |
+| 405 | `volumes` | [VolumeQuery](#volumequery) | list<[DockerVolume](#dockervolume)> | use | failed_precondition | The volumes on the engine. (idempotent) |
+| 406 | `volume` | string | [DockerVolume](#dockervolume) | use | not_found, failed_precondition | One volume, measured. (idempotent) |
+| 407 | `createVolume` | [VolumeCreate](#volumecreate) | [DockerVolume](#dockervolume) | manage | invalid_argument, already_exists, failed_precondition | Makes a local volume labelled as Rookery's, and gives it its owner. |
+| 408 | `removeVolume` | string | unit | manage | not_found, failed_precondition | Removes a volume. Refused while a container mounts it. |
+
 ## Types
 
 ### Principal
@@ -140,6 +156,12 @@ Encoded as string.
 alias 66. An opaque position in a list or a stream. Pass it back as it is.
 
 Encoded as bytes.
+
+### Labels
+
+alias 67. Free key-value labels.
+
+Encoded as map<string, string>.
 
 ### HostId
 
@@ -1111,6 +1133,163 @@ struct 211. An account the file methods may act as.
 | 2 | `uid` | uint | Its uid. |
 | 3 | `home` | string | Its home folder. |
 | 4 | `roots` | list<[FileRoot](#fileroot)> | Where it may go, its home or the whole system first. |
+
+### ComposeFile
+
+struct 400. A file of a project, written beside its compose.yaml.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `path` | string | Where, relative to the project's folder, such as files/0-nginx.conf. No .. and no absolute paths. |
+| 1 | `content` | bytes | Its content. |
+| 2 | `mode` | uint, optional | Its mode; 0644 by default. |
+
+### ComposeDeploy
+
+struct 401. A project to write and bring up.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `project` | string | The project: the service's id as 32 hex digits. Compose runs it as rookery-<project>. |
+| 1 | `compose` | string | The Compose file. It holds no secret values. |
+| 2 | `env` | map<string, string> | Secret variables. Written to secrets.env with mode 0600 and given to docker compose in its environment, never on a command line or in a log. |
+| 3 | `files` | list<[ComposeFile](#composefile)> | Files the Compose file mounts. Files of the folder not listed are removed. |
+| 4 | `pull` | bool | Pull the images even when the engine has them. |
+| 5 | `name` | string, optional | The service's name, for people. |
+| 6 | `revision` | uint, optional | The revision of the service it is. |
+
+### ComposeVerb
+
+enum 402. What to do with a project.
+
+| Sigil | Value | |
+|---|---|---|
+| 400 | `start` | Start its containers. |
+| 401 | `stop` | Stop its containers. |
+| 402 | `restart` | Restart its containers. |
+| 403 | `down` | Remove its containers and networks, then its folder. Named volumes stay unless removeVolumes. |
+
+### ComposeAction
+
+struct 403. An action on a project.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `project` | string | The project. |
+| 1 | `verb` | [ComposeVerb](#composeverb) | What to do. |
+| 2 | `removeVolumes` | bool | With down: also remove the volumes the Compose file itself declares. Volumes made with createVolume are external to it and stay. |
+
+### ContainerState
+
+enum 404. What a container is doing. Readers treat values they don't know as unknown.
+
+| Sigil | Value | |
+|---|---|---|
+| 404 | `created` | Made, never started. |
+| 405 | `running` | Running. |
+| 406 | `paused` | Paused. |
+| 407 | `restarting` | Restarting. |
+| 408 | `exited` | Its process ended. |
+| 409 | `dead` | Broken; the engine could not remove it. |
+| 410 | `removing` | Being removed. |
+| 411 | `unknown` | The engine said something else. |
+
+### ContainerHealth
+
+enum 405. A container's health check.
+
+| Sigil | Value | |
+|---|---|---|
+| 412 | `none` | It has none. |
+| 413 | `starting` | In its start period. |
+| 414 | `healthy` | Passing. |
+| 415 | `unhealthy` | Failing. |
+
+### PublishedPort
+
+struct 406. A container port published on the host.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `container` | uint | The port in the container. |
+| 1 | `host` | uint, optional | The port on the host. |
+| 2 | `protocol` | [Protocol](#protocol) | tcp or udp. |
+| 3 | `address` | string, optional | The host address it is bound to. |
+
+### ContainerInfo
+
+struct 407. A container of a project.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name. |
+| 1 | `id` | string | The engine's id. |
+| 2 | `service` | string | Its service in the Compose file. |
+| 3 | `state` | [ContainerState](#containerstate) | What it is doing. |
+| 4 | `health` | [ContainerHealth](#containerhealth) | Its health check. |
+| 5 | `status` | string | The engine's words for it, such as Up 2 minutes. |
+| 6 | `image` | string | Its image. |
+| 7 | `exitCode` | int, optional | How it ended, once it has. |
+| 8 | `ports` | list<[PublishedPort](#publishedport)> | Its published ports. |
+
+### ProjectStatus
+
+struct 408. A project on the host.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `project` | string | The project. |
+| 1 | `deployed` | bool | Whether its folder is there. |
+| 2 | `deployedAt` | timestamp, optional | When its Compose file was last written. |
+| 3 | `sha256` | bytes, optional | The SHA-256 of its Compose file. |
+| 4 | `name` | string, optional | The service's name when it was deployed. |
+| 5 | `revision` | uint, optional | The revision deployed. |
+| 6 | `containers` | list<[ContainerInfo](#containerinfo)> | Its containers, stopped ones too. |
+
+### ComposeLogs
+
+struct 409. Which logs of a project.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `project` | string | The project. |
+| 1 | `tail` | uint, optional | The last this many lines of each container first; 100 by default. |
+| 2 | `follow` | bool | Then each new line, until the caller ends the call. |
+| 3 | `service` | string, optional | Only this service of the Compose file. |
+
+### DockerVolume
+
+struct 410. A volume on the host's engine.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name. |
+| 1 | `driver` | string | Its driver, such as local. |
+| 2 | `labels` | [Labels](#labels) | Its labels. rookery.volume=<name> marks Rookery's. |
+| 3 | `mountpoint` | string, optional | Where its data is on the host. |
+| 4 | `createdAt` | timestamp, optional | When it was made. |
+| 5 | `sizeBytes` | uint, optional | How much it holds, when measured. |
+| 6 | `containers` | list<string> | The containers that mount it, stopped ones too. |
+| 7 | `projects` | list<string> | The projects of those containers, from their rookery.service label. |
+
+### VolumeCreate
+
+struct 411. A volume to make.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name: letters, digits, _, . and -, starting with a letter or digit. |
+| 1 | `labels` | [Labels](#labels) | More labels. rookery.volume=<name> is always set. |
+| 2 | `owner` | string, optional | uid:gid to give its root folder once it is made, for images that do not run as root. |
+
+### VolumeQuery
+
+struct 412. Which volumes.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `all` | bool | Every volume, not only Rookery's. |
+| 1 | `sizes` | bool | Measure how much each holds, which takes longer. |
 
 ### HostType
 

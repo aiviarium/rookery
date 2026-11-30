@@ -381,6 +381,247 @@ rookery machine seed NAME --binary-url URL --sha256 HEX [--out FILE]
 | `--sha256 VALUE` | the binary's SHA-256, as hex |
 | `--type VALUE` | the host it becomes: managed, nest or workstation (default "managed") |
 
+### `rookery service list`
+
+The services on hosts' Docker engines.
+
+```text
+rookery service list [--host H] [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | only this host's |
+| `--json` | print JSON |
+
+### `rookery service show`
+
+A service, its containers and its latest spec.
+
+```text
+rookery service show SERVICE [--host H] [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--json` | print JSON |
+
+### `rookery service create`
+
+Make a service at revision 1.
+
+```text
+rookery service create NAME --host H (--image IMAGE [...] | --file SPEC) [--deploy]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--deploy` | deploy it at once and follow the job |
+| `--env VALUE` | a variable, NAME=VALUE (repeatable) |
+| `--file VALUE` | read the spec from this file, YAML or JSON, as `rookery service show` prints it (- for standard input) |
+| `--host VALUE` | the host it runs on, which needs docker/engine |
+| `--image VALUE` | the image, such as nginx:1.27 |
+| `--mount VALUE` | VOLUME:/target, /host/path:/target or tmpfs:/target, with :ro to mount read-only (repeatable) |
+| `--port VALUE` | publish a port: [local:\|public:]HOST:CONTAINER[/udp], on the mesh address unless local or public (repeatable) |
+| `--restart VALUE` | no, onFailure, unlessStopped (the default) or always |
+| `--secret VALUE` | a variable from a secret of rookery.services, NAME=SECRET (repeatable) |
+
+### `rookery service edit`
+
+Save a new revision of a service's spec, in EDITOR without flags.
+
+```text
+rookery service edit SERVICE [--file SPEC | --image IMAGE ...] [--deploy]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--deploy` | deploy the new revision and follow the job |
+| `--env VALUE` | a variable, NAME=VALUE (repeatable) |
+| `--file VALUE` | read the spec from this file, YAML or JSON, as `rookery service show` prints it (- for standard input) |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--image VALUE` | the image, such as nginx:1.27 |
+| `--mount VALUE` | VOLUME:/target, /host/path:/target or tmpfs:/target, with :ro to mount read-only (repeatable) |
+| `--note VALUE` | what changed, for the revision's history |
+| `--port VALUE` | publish a port: [local:\|public:]HOST:CONTAINER[/udp], on the mesh address unless local or public (repeatable) |
+| `--restart VALUE` | no, onFailure, unlessStopped (the default) or always |
+| `--secret VALUE` | a variable from a secret of rookery.services, NAME=SECRET (repeatable) |
+
+### `rookery service deploy`
+
+Deploy a revision of a service, as a job.
+
+```text
+rookery service deploy SERVICE [--revision N] [--pull] [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--no-follow` | print the job and return without following it |
+| `--pull` | pull the image even when the host has it |
+| `--revision N` | the revision (default the latest) |
+
+### `rookery service rollback`
+
+Deploy an earlier revision.
+
+```text
+rookery service rollback SERVICE [--revision N] [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--no-follow` | print the job and return without following it |
+| `--revision N` | the revision (default the one before the deployed one) |
+
+### `rookery service revisions`
+
+A service's revisions, newest first.
+
+```text
+rookery service revisions SERVICE [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--json` | print JSON, with each revision's spec |
+
+### `rookery service start`
+
+Start a service's containers.
+
+```text
+rookery service start SERVICE [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery service stop`
+
+Stop a service's containers.
+
+```text
+rookery service stop SERVICE [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery service restart`
+
+Restart a service's containers.
+
+```text
+rookery service restart SERVICE [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery service logs`
+
+A service's container logs.
+
+```text
+rookery service logs SERVICE [-n N] [--follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--follow` | then each new line, until interrupted |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--n N` | the last this many lines (default 100) |
+
+### `rookery service remove`
+
+Take a service down and forget it.
+
+```text
+rookery service remove SERVICE [--keep-volumes | --delete-volumes] [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--delete-volumes` | remove the named volumes it mounts that no other service mounts |
+| `--host VALUE` | the host, when several have a service of that name |
+| `--keep-volumes` | keep every named volume it mounts |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery service secret`
+
+Set a secret services take in their environment, from standard input.
+
+```text
+rookery service secret NAME < VALUE
+```
+
+### `rookery volume list`
+
+The volumes on a host's Docker engine.
+
+```text
+rookery volume list --host H [--all] [--sizes] [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--all` | every volume of the engine, not only Rookery's |
+| `--host VALUE` | the host |
+| `--json` | print JSON |
+| `--sizes` | measure how much each holds |
+
+### `rookery volume create`
+
+Make a volume labelled as Rookery's.
+
+```text
+rookery volume create NAME --host H [--owner UID:GID] [--no-keep]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host |
+| `--label VALUE` | a label, key=value (repeatable) |
+| `--no-keep` | remove it with the last service that mounts it |
+| `--owner VALUE` | uid:gid to give its root folder, for images that do not run as root |
+
+### `rookery volume remove`
+
+Remove a volume nothing mounts.
+
+```text
+rookery volume remove NAME --host H
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--host VALUE` | the host |
+
+### `rookery volume prune`
+
+Remove Rookery's volumes that nothing mounts.
+
+```text
+rookery volume prune --host H [--dry-run] [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--dry-run` | only say which would go |
+| `--host VALUE` | the host |
+| `--json` | print JSON |
+
 ### `rookery user list`
 
 The identity provider's accounts, with their state and whether they signed in.

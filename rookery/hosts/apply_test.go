@@ -165,7 +165,7 @@ func TestApplyThroughTheHub(t *testing.T) {
 	if _, err := put(forge, 0, func(t *sval.Types) value.Struct { return draft(t, "nest") }); session.Code(err) != status.Aborted {
 		t.Fatalf("a stale base: %v", err)
 	}
-	if _, err := put(desk, 0, func(t *sval.Types) value.Struct { return draft(t, "workstation", "docker/engine") }); session.Code(err) != status.InvalidArgument {
+	if _, err := put(desk, 0, func(t *sval.Types) value.Struct { return draft(t, "workstation", "incus/server") }); session.Code(err) != status.InvalidArgument {
 		t.Fatalf("a nest feature on a workstation: %v", err)
 	}
 	if _, err := put(desk, 0, func(t *sval.Types) value.Struct { return draft(t, "workstation", "github/cli") }); err != nil {

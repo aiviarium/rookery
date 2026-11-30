@@ -1,0 +1,8 @@
+# Rendered by Rookery from service 0123456789abcdef0123456789abcdef. Changes here are replaced by the next deploy.
+name: rookery-0123456789abcdef0123456789abcdef
+services:
+  app:
+    image: redis:7
+    restart: unless-stopped
+    labels:
+      rookery.service: 0123456789abcdef0123456789abcdef

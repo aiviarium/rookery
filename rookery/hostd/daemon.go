@@ -21,6 +21,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/interfaces/idl"
+	"github.com/aiviarium/rookery/rookery/dockerhost"
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
@@ -73,6 +74,9 @@ type Options struct {
 	// Restart, if set, replaces having systemd restart rookeryd after an
 	// update (tests).
 	Restart func() error
+	// Docker, if set, replaces the docker command the Docker service
+	// runs (tests, with dockerfake).
+	Docker dockerhost.Runner
 	// ProbeAfter is how long after Mesh.configure the hub is first probed
 	// over the new configuration: the mesh daemon picks up changed files
 	// within its poll of 2 s. Default 3 s.
@@ -96,6 +100,9 @@ type Daemon struct {
 	cpu      cpuSample
 	apl      applyState
 	self     selfState
+
+	dockerOnce sync.Once
+	docker     *dockerhost.Engine
 }
 
 // New makes a daemon from its layout; Run starts it.
@@ -369,6 +376,16 @@ func (d *Daemon) handlers() map[string]handler {
 		"Network.connect":   d.connectPort,
 		"Network.ports":     d.ports,
 		"Network.dial":      d.dialEndpoint,
+
+		"Docker.deploy":       d.dockerDeploy,
+		"Docker.act":          d.dockerAct,
+		"Docker.status":       d.dockerStatus,
+		"Docker.logs":         d.dockerLogs,
+		"Docker.projects":     d.dockerProjects,
+		"Docker.volumes":      d.dockerVolumes,
+		"Docker.volume":       d.dockerVolume,
+		"Docker.createVolume": d.dockerCreateVolume,
+		"Docker.removeVolume": d.dockerRemoveVolume,
 	}
 }
 

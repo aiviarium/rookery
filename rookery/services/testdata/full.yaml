@@ -1,0 +1,68 @@
+# Rendered by Rookery from service 0123456789abcdef0123456789abcdef. Changes here are replaced by the next deploy.
+name: rookery-0123456789abcdef0123456789abcdef
+services:
+  app:
+    image: nginx:1.27@sha256:abababababababababababababababababababababababababababababababab
+    command:
+      - nginx
+      - -g
+      - daemon off;
+    entrypoint:
+      - /docker-entrypoint.sh
+    user: "101:101"
+    working_dir: /srv
+    environment:
+      GREETING: "hello $$USER"
+      API_TOKEN: "${API_TOKEN}"
+    ports:
+      - target: 80
+        published: "80"
+        host_ip: 100.64.0.7
+        protocol: tcp
+      - target: 443
+        published: "8443"
+        host_ip: 0.0.0.0
+        protocol: tcp
+      - target: 53
+        published: "53"
+        host_ip: 127.0.0.1
+        protocol: udp
+    volumes:
+      - type: volume
+        source: web-data
+        target: /data
+      - type: bind
+        source: /srv/www
+        target: /srv/static
+        read_only: true
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 67108864
+      - type: bind
+        source: ./files/0-site.conf
+        target: /etc/nginx/conf.d/site.conf
+        read_only: true
+      - type: bind
+        source: ./files/1-hook
+        target: /usr/local/bin/hook
+        read_only: true
+    restart: on-failure
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -f
+        - http://localhost/
+      interval: 10s
+      timeout: 2.5s
+      retries: 5
+      start_period: 30s
+    cpus: "1.5"
+    mem_limit: 536870912
+    labels:
+      rookery.service: 0123456789abcdef0123456789abcdef
+volumes:
+  web-data:
+    name: web-data
+    external: true

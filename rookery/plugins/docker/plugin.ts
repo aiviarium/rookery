@@ -5,8 +5,8 @@ export default definePlugin({
     feature("engine", {
       label: "Docker engine",
       description:
-        "The Docker engine, for Rookery's machines. An engine already installed is kept as it is.",
-      hostTypes: ["nest"],
+        "The Docker engine and Compose, for Rookery's services, and for its machines on a nest. An engine already installed is kept as it is.",
+      hostTypes: ["nest", "managed", "workstation"],
       tasks: "tasks/engine.yml",
       script: "scripts/docker.sh",
       units: ["docker"],
