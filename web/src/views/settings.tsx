@@ -180,6 +180,7 @@ export function winner(s: Setting): SettingLayer | undefined {
 /** What a layer is called in "from …". */
 export function layerName(l: SettingLayerRef, choices: readonly LayerChoice[]): string {
   if (l.scope === "default") return "the changed default"
+  if (l.scope === "fixed" || l.scope === "deployment") return "the server's config"
   return choices.find((c) => sameLayer(c, l))?.label ?? l.scope
 }
 
@@ -217,6 +218,8 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
   const lockedAbove = () => {
     const w = won()
     if (!w?.locked || sameLayer(w, p.layer)) return undefined
+    // The server's config fixes a value for every level.
+    if (w.scope === "fixed") return w
     const layers = p.s.layers ?? []
     // A lock holds over the layers after it in the chain.
     return layers.indexOf(w) < layers.findIndex((l) => sameLayer(l, p.layer)) ? w : undefined

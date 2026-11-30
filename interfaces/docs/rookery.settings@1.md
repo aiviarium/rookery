@@ -6,7 +6,7 @@ Settings that plugins and Rookery declare, resolving from the person, the space,
 
 - Version: 1.0.0
 - Implemented by: rookery.settings on node rookery
-- Hash: `01fa4cc03e00807cdae5dc4cb90d8b87ed6f3b235613cc4a189b3d7de905ae3943`
+- Hash: `01f3d40edf57be31fe7f37bcfd15edbbeed88df553beb86b07d91c4eb2417aef66`
 - Vectors: [vectors/rookery.settings@1.json](../vectors/rookery.settings@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -66,6 +66,8 @@ enum 128. Where a setting's value is set.
 | 131 | `user` | For the caller alone. |
 | 132 | `host` | For one machine, by an administrator. |
 | 133 | `member` | For the caller alone, in one space. |
+| 134 | `deployment` | From the server's config file, just above the declared default. Not set through the API. |
+| 135 | `fixed` | Fixed by the server's config file, over every other layer. Not set through the API. |
 
 ### SettingKey
 

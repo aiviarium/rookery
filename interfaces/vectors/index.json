@@ -194,14 +194,14 @@
   {
     "interface": "rookery.settings@1",
     "version": "1.0.0",
-    "hash": "01fa4cc03e00807cdae5dc4cb90d8b87ed6f3b235613cc4a189b3d7de905ae3943",
+    "hash": "01f3d40edf57be31fe7f37bcfd15edbbeed88df553beb86b07d91c4eb2417aef66",
     "implementers": "rookery.settings on node rookery",
     "vectors": "vectors/rookery.settings@1.json",
     "docs": "docs/rookery.settings@1.md",
     "types": 12,
     "services": 1,
     "methods": 5,
-    "sigils": 6
+    "sigils": 8
   },
   {
     "interface": "rookery.secrets@1",

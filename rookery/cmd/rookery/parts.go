@@ -51,8 +51,11 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
-	parts, err := runtime.OpenParts(ctx, runtime.PartsOptions{Pool: st.Pool(), Platform: p, Key: key, Signals: st,
-		DataDir: state, HooksAddr: c.Hooks, Log: log})
+	po := runtime.PartsOptions{Pool: st.Pool(), Platform: p, Key: key, Signals: st, DataDir: state, HooksAddr: c.Hooks, Log: log}
+	if c.Settings != nil {
+		po.SettingsDefaults, po.SettingsFixed = c.Settings.Defaults, c.Settings.Fixed
+	}
+	parts, err := runtime.OpenParts(ctx, po)
 	if err != nil {
 		return err
 	}

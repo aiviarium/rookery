@@ -35,7 +35,7 @@ import { featureDraft } from "../src/views/features"
 import { hubName } from "../src/views/hubname"
 import { methodsOf } from "../src/views/methods"
 import { spaceResource, spaceTree } from "../src/views/projects"
-import { fieldOf, layerChoices, spaceChain, winner } from "../src/views/settings"
+import { fieldOf, layerChoices, layerName, spaceChain, winner } from "../src/views/settings"
 import { facetBytes, facetOf, incusServer } from "./facets"
 import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
 
@@ -466,6 +466,11 @@ group("scoped settings", () => {
     expect(winner(s([l("global", true), l("space", true, false, "p"), l("user", true)]))?.scope).toBe("user")
     expect(winner(s([l("global", true), l("space", true, true, "p"), l("user", true)]))?.space).toBe("p")
     expect(winner(s([l("global", false), l("user", false)]))).toBeUndefined()
+    // The server's config fixes a value over every layer, and names itself.
+    const fixed = winner(s([l("fixed", true, true), l("global", true), l("user", true)]))
+    expect(fixed?.scope).toBe("fixed")
+    expect(layerName(fixed!, [])).toBe("the server's config")
+    expect(winner(s([l("deployment", true), l("user", false)]))?.scope).toBe("deployment")
   })
   test("each type gets its control", () => {
     const of = (type: string, choices: string[] = []) =>

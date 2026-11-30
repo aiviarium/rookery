@@ -2105,7 +2105,7 @@ export namespace secrets {
 /** Settings that plugins and Rookery declare, resolving from the person, the space, the installation and the default. */
 export namespace settings {
   /** Where a setting's value is set. */
-  export type Scope = "default" | "global" | "space" | "user" | "host" | "member"
+  export type Scope = "default" | "global" | "space" | "user" | "host" | "member" | "deployment" | "fixed"
 
   /** A setting. */
   export interface SettingKey {
@@ -3714,7 +3714,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.settings": {
     name: "rookery.settings",
     version: "1.0.0",
-    hash: "01fa4cc03e00807cdae5dc4cb90d8b87ed6f3b235613cc4a189b3d7de905ae3943",
+    hash: "01f3d40edf57be31fe7f37bcfd15edbbeed88df553beb86b07d91c4eb2417aef66",
     methods: {
       "Settings.get": { kind: "unary", level: "use", idempotent: true },
       "Settings.list": { kind: "unary", level: "use", idempotent: true },

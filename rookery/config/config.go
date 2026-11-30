@@ -97,6 +97,19 @@ type Server struct {
 	Hooks string `json:"hooks,omitempty"`
 	// Log is debug, info, warn or error, for the hub and rookery serve.
 	Log string `json:"log,omitempty"`
+	// Settings are values of settings the deployment sets, which no one
+	// changes in the app.
+	Settings *ServerSettings `json:"settings,omitempty"`
+}
+
+// ServerSettings are the settings server.json sets, by key such as
+// "rookery.timezone". They are read at start and never stored.
+type ServerSettings struct {
+	// Defaults cover the declared defaults; every layer set in the app
+	// covers them.
+	Defaults map[string]json.RawMessage `json:"defaults,omitempty"`
+	// Fixed hold over every layer, shown in the app as locked.
+	Fixed map[string]json.RawMessage `json:"fixed,omitempty"`
 }
 
 // Socket is rookery serve's local socket: SocketPath for the installed
