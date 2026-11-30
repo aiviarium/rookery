@@ -140,7 +140,7 @@ async function run(browser: Browser, info: Info) {
     await page.locator("[data-apps-list]").getByText("Hosts").waitFor()
     const loaded = await page.evaluate(() => (window as any).__sparrowHull.loadedModules().map((m: { id: string }) => m.id))
     if (!loaded.includes("rookery.console.web")) throw new Error(`loaded: ${loaded}`)
-    for (const p of ["Rookery", "Machines", "Projects", "Infrastructure", "People", "Activity", "Settings"])
+    for (const p of ["Rookery", "Machines", "Projects", "Mesh", "Provisioners", "People", "Activity", "Plugins", "Settings"])
       await page.locator("[data-apps-list]").getByText(p).first().waitFor()
   })
 
@@ -230,7 +230,7 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "the mesh: a person's invite", async () => {
-    await place(page, "Infrastructure", "Mesh")
+    await place(page, "Mesh")
     await sees(page, area, "10.42.0.0/16", "Certificate authorities")
     await page.getByRole("button", { name: "Invite a machine" }).click()
     const dlg = page.getByRole("dialog")
@@ -242,7 +242,7 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "plugins: sources, install and disable", async () => {
-    await place(page, "Settings", "Plugins")
+    await place(page, "Plugins")
     await sees(page, area, info.plugins, "Incus", "active")
     await page.getByRole("button", { name: "Add a source" }).click()
     const dlg = page.getByRole("dialog")
@@ -262,7 +262,7 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "machines: forge-1's provisioners make one, and delete it", async () => {
-    await place(page, "Infrastructure", "Provisioners")
+    await place(page, "Provisioners")
     await sees(page, area, "Docker container", "Incus container", ".prov.docker.container")
     await place(page, "Machines")
     await sees(page, area, "No machines yet")
