@@ -32,6 +32,7 @@ import type {
   Problem,
   ProvisionerInfo,
   ProvisionerState,
+  Tone,
 } from "../api"
 import { ago, atLeast, jobDone, validHostName } from "../format"
 import { load } from "../load"
@@ -494,54 +495,116 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   )
 }
 
+/**
+ * The machines place: its view, its records with their actions, and the layer the making dialog lives in. The list
+ * is read again every few seconds while the place is shown in either renderer.
+ */
 export function machinesPlace(ctx: Ctx) {
   const k = kinds(ctx.ns)
-  return function Machines() {
-    if (!ctx.api.has("rookery.machines")) return <Missing facet="rookery.machines" what="Machines" />
-    const machines = load(() => ctx.api.machines.list())
-    const provs = load(() => (ctx.api.has("rookery.provisioners") ? ctx.api.provisioners.list() : Promise.resolve([])))
-    const timer = setInterval(() => void machines.reload(), MACHINES_EVERY_MS)
-    onCleanup(() => clearInterval(timer))
-    const act = useAction(ctx)
-    const [making, setMaking] = createSignal(false)
-    const [output, setOutput] = createSignal<{ name: string; text: string }>()
-    const provName = (facet: string) => {
-      const p = provs.value()?.find((x) => x.facet === facet)
-      return p ? `${p.label} (${p.type})` : facet
+  const has = () => ctx.api.has("rookery.machines")
+  const machines = load(() => (has() ? ctx.api.machines.list() : Promise.resolve([] as Machine[])))
+  const provs = load(() => (ctx.api.has("rookery.provisioners") ? ctx.api.provisioners.list() : Promise.resolve([])))
+  let watchers = 0
+  let timer: ReturnType<typeof setInterval> | undefined
+  const watch = () => {
+    if (watchers++ === 0) {
+      void machines.reload()
+      timer = setInterval(() => void machines.reload(), MACHINES_EVERY_MS)
     }
-    const power = (r: Machine, state: "running" | "stopped") =>
-      void act.run(state === "running" ? "Starting" : "Stopping", async () => {
-        started(ctx, `${state === "running" ? "Starting" : "Stopping"} ${r.name}`, await ctx.api.machines.setPower(r.id, state))
+    onCleanup(() => {
+      if (--watchers === 0) clearInterval(timer)
+    })
+  }
+  const act = useAction(ctx)
+  const [making, setMaking] = createSignal(false)
+  const [output, setOutput] = createSignal<{ name: string; text: string }>()
+  const provName = (facet: string) => {
+    const p = provs.value()?.find((x) => x.facet === facet)
+    return p ? `${p.label} (${p.type})` : facet
+  }
+  const openHost = (r: Machine) => r.host && ctx.ui.nav.open({ kind: k.host, id: r.host, label: r.name })
+  const power = (r: Machine, state: "running" | "stopped") =>
+    void act.run(state === "running" ? "Starting" : "Stopping", async () => {
+      started(ctx, `${state === "running" ? "Starting" : "Stopping"} ${r.name}`, await ctx.api.machines.setPower(r.id, state))
+      await machines.reload()
+    })
+  const destroy = async (r: Machine) => {
+    const ok = await ctx.ui.confirm({
+      title: `Delete ${r.name}?`,
+      body: r.host
+        ? "The machine is destroyed, and its host forgotten. What it holds is lost."
+        : "The machine is destroyed. What it holds is lost.",
+      confirm: "Delete",
+      danger: true,
+    })
+    if (ok)
+      await act.run("Deleting", async () => {
+        started(ctx, `Deleting ${r.name}`, await ctx.api.machines.destroy(r.id))
         await machines.reload()
       })
-    const destroy = async (r: Machine) => {
-      const ok = await ctx.ui.confirm({
-        title: `Delete ${r.name}?`,
-        body: r.host
-          ? "The machine is destroyed, and its host forgotten. What it holds is lost."
-          : "The machine is destroyed. What it holds is lost.",
-        confirm: "Delete",
-        danger: true,
+  }
+  const exec = async (r: Machine) => {
+    const command = await ctx.ui.prompt<string>({
+      title: `Run a command in ${r.name}`,
+      body: "As root, through the engine, with sh -c.",
+      field: { key: "command", kind: "text", title: "Command", required: true, mono: true },
+      confirm: "Run",
+    })
+    if (!command) return
+    await act.run("Running", async () => {
+      const res = await ctx.api.machines.exec(r.id, ["sh", "-c", command])
+      const out = `exit ${String(res.exit)}\n${text(res.stdout)}${text(res.stderr)}`
+      setOutput({ name: r.name, text: out })
+      ctx.ui.toast({
+        title: `${r.name}: exit ${String(res.exit)}`,
+        description: out.slice(0, 600),
+        tone: res.exit === 0 ? "ok" : "warn",
+        duration: 15_000,
       })
-      if (ok)
-        await act.run("Deleting", async () => {
-          started(ctx, `Deleting ${r.name}`, await ctx.api.machines.destroy(r.id))
+    })
+  }
+  /** What can be done to a machine from its row, besides opening its host. */
+  const menu = (r: Machine) => [
+    { label: "Start", icon: "power", disabled: r.state === "running", run: () => power(r, "running") },
+    { label: "Stop", icon: "x", disabled: r.state !== "running", run: () => power(r, "stopped") },
+    { label: "Run a command", icon: "terminal", disabled: !atLeast(r.level, "manage"), run: () => void exec(r) },
+    {
+      label: "Refresh",
+      icon: "refresh",
+      run: () =>
+        void act.run("Refreshing", async () => {
+          await ctx.api.machines.refresh(r.id)
           await machines.reload()
-        })
-    }
-    const exec = async (r: Machine) => {
-      const command = await ctx.ui.prompt<string>({
-        title: `Run a command in ${r.name}`,
-        body: "As root, through the engine, with sh -c.",
-        field: { key: "command", kind: "text", title: "Command", required: true, mono: true },
-        confirm: "Run",
-      })
-      if (!command) return
-      await act.run("Running", async () => {
-        const res = await ctx.api.machines.exec(r.id, ["sh", "-c", command])
-        setOutput({ name: r.name, text: `exit ${String(res.exit)}\n${text(res.stdout)}${text(res.stderr)}` })
-      })
-    }
+        }),
+    },
+    { label: "Delete", icon: "trash", danger: true, disabled: !atLeast(r.level, "manage"), run: () => void destroy(r) },
+  ]
+  const records = () =>
+    (machines.value() ?? []).map((r) => ({
+      id: r.id,
+      label: r.name,
+      icon: "overview",
+      tone: machineTone(r.state) as Tone,
+      meta: [r.state, provName(r.provisioner), r.problem?.message].filter(Boolean).join(" · "),
+      ref: r.host ? { kind: k.host, id: r.host, label: r.name } : { kind: k.machine, id: r.id, label: r.name },
+      menu: menu(r),
+    }))
+  const actions = () => (has() ? [{ label: "Make a machine", icon: "plus", run: () => setMaking(true) }] : [])
+  function Layer() {
+    watch()
+    return (
+      <MakeMachine
+        ctx={ctx}
+        provisioners={provs.value() ?? []}
+        open={making()}
+        onClose={() => setMaking(false)}
+        onMade={() => void machines.reload()}
+      />
+    )
+  }
+  function Machines() {
+    if (!has()) return <Missing facet="rookery.machines" what="Machines" />
+    watch()
     return (
       <Page label="Machines">
         <Section
@@ -557,7 +620,7 @@ export function machinesPlace(ctx: Ctx) {
               <Table
                 rows={list}
                 key={(r: Machine) => r.id}
-                onOpen={(r: Machine) => r.host && ctx.ui.nav.open({ kind: k.host, id: r.host, label: r.name })}
+                onOpen={openHost}
                 columns={[
                   { key: "name", title: "Name", sortable: true },
                   {
@@ -575,25 +638,7 @@ export function machinesPlace(ctx: Ctx) {
                   },
                   { key: "createdAt", title: "Made", value: (r: Machine) => ago(r.createdAt) },
                 ]}
-                menu={(r: Machine) => [
-                  {
-                    label: "Open its host",
-                    disabled: !r.host,
-                    run: () => r.host && ctx.ui.nav.open({ kind: k.host, id: r.host, label: r.name }),
-                  },
-                  { label: "Start", disabled: r.state === "running", run: () => power(r, "running") },
-                  { label: "Stop", disabled: r.state !== "running", run: () => power(r, "stopped") },
-                  { label: "Run a command", disabled: !atLeast(r.level, "manage"), run: () => void exec(r) },
-                  {
-                    label: "Refresh",
-                    run: () =>
-                      void act.run("Refreshing", async () => {
-                        await ctx.api.machines.refresh(r.id)
-                        await machines.reload()
-                      }),
-                  },
-                  { label: "Delete", danger: true, disabled: !atLeast(r.level, "manage"), run: () => void destroy(r) },
-                ]}
+                menu={(r: Machine) => [{ label: "Open its host", disabled: !r.host, run: () => openHost(r) }, ...menu(r)]}
                 empty={
                   <Empty icon="nodes" title="No machines yet">
                     Make one with a provisioner: an Incus container or VM, or a Docker container on a nest.
@@ -612,16 +657,10 @@ export function machinesPlace(ctx: Ctx) {
             </Section>
           )}
         </Show>
-        <MakeMachine
-          ctx={ctx}
-          provisioners={provs.value() ?? []}
-          open={making()}
-          onClose={() => setMaking(false)}
-          onMade={() => void machines.reload()}
-        />
       </Page>
     )
   }
+  return { view: Machines, layer: Layer, actions, records, count: () => machines.value()?.length }
 }
 
 export function provisionersPlace(ctx: Ctx) {

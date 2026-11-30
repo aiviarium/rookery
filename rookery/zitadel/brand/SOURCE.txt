@@ -1,0 +1,1 @@
+Sparrow marks from aiviarium/.github brand/, as sparrow/client/src/ui/brand has them: the login pages' logo and icon. Do not edit; copy them again to update.

@@ -16,7 +16,7 @@ import { pluginsPlace, pluginView } from "../src/views/plugins"
 import { profileView } from "../src/views/profile"
 import { ProcessOutput, Terminal } from "../src/views/session"
 import { FakeRpc, HOST_HEX, HOST_ID, hostFilesAsSchema, PROV_FACET } from "./fake"
-import { button, type Drawn, draw, fakeHost, fill, menuItem, NS, testUi, text, toggle, until } from "./render"
+import { button, type Drawn, draw, fakeHost, fill, menuItem, NS, placed, testUi, text, toggle, until } from "./render"
 
 let drawn: Drawn[] = []
 const keep = (d: Drawn) => {
@@ -76,7 +76,7 @@ group("overview", () => {
 
 group("hosts", () => {
   test("lists hosts", async () => {
-    const d = keep(draw((c) => hostsPlace(c, hostsStore(c))))
+    const d = keep(draw((c) => placed(hostsPlace(c, hostsStore(c)))))
     await until(() => text(d.el).includes("web-1"), "the host list")
     expect(text(d.el)).toContain("online")
     expect(() => button(d.el, "Add host")).not.toThrow()
@@ -85,7 +85,7 @@ group("hosts", () => {
   test("shows rookeryd out of date, updates all, and turns updating as hosts link off", async () => {
     const fake = new FakeRpc()
     Object.assign(fake.w.hosts[0]!, { version: "1.0.0", behind: true })
-    const d = keep(draw((c) => hostsPlace(c, hostsStore(c)), {}, fake))
+    const d = keep(draw((c) => placed(hostsPlace(c, hostsStore(c))), {}, fake))
     await until(() => text(d.el).includes("out of date"), "rookeryd out of date")
     expect(text(d.el)).toContain("1.0.0")
     await until(() => text(d.el).includes("Auto-update: on"), "the auto-update switch")
@@ -164,7 +164,7 @@ group("machines", () => {
     fake.w.provisioners.push({ ...fake.w.provisioners[0]!, facet: vm, type: "incus/vm", label: "Incus VMs", machines: 0 })
     fake.w.schemas[vm] = fake.w.schemas[PROV_FACET]!
     fake.facetNames.push(vm)
-    const d = keep(draw((c) => machinesPlace(c), {}, fake))
+    const d = keep(draw((c) => placed(machinesPlace(c)), {}, fake))
     await until(
       () => text(d.el).includes("ct-1") && text(d.el).includes("Incus containers (incus/container)"),
       "the machine and its provisioner",
@@ -222,7 +222,7 @@ group("machines", () => {
   })
   test("a container's host is a workstation, managed or none, never a nest", async () => {
     const fake = new FakeRpc()
-    const d = keep(draw((c) => machinesPlace(c), {}, fake))
+    const d = keep(draw((c) => placed(machinesPlace(c)), {}, fake))
     await until(() => text(d.el).includes("ct-1"), "the machines")
     button(d.el, "Make a machine").click()
     const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
@@ -251,7 +251,7 @@ group("machines", () => {
     expect(fake.called("Machines.create")[0]?.input).toMatchObject({ host: { name: "ct-3", type: "managed", featureUses: [] } })
   })
   test("Esc leaves the flow", async () => {
-    const d = keep(draw((c) => machinesPlace(c)))
+    const d = keep(draw((c) => placed(machinesPlace(c))))
     await until(() => text(d.el).includes("ct-1"), "the machines")
     button(d.el, "Make a machine").click()
     await until(() => !!document.body.querySelector(".sp-flow"), "the flow")
@@ -267,7 +267,7 @@ group("machines", () => {
     await until(() => text(d.el).includes(PROV_FACET) && text(d.el).includes("Incus containers"), "the provisioner")
   })
   test("without rookery.machines it says so", () => {
-    const d = keep(draw((c) => machinesPlace(c), {}, new FakeRpc(undefined, ["rookery.hosts"])))
+    const d = keep(draw((c) => placed(machinesPlace(c)), {}, new FakeRpc(undefined, ["rookery.hosts"])))
     expect(text(d.el)).toContain("rookery.machines")
   })
 })
@@ -532,7 +532,7 @@ group("streams", () => {
       draw(
         (c) => {
           store = hostsStore(c)
-          return hostsPlace(c, store)
+          return placed(hostsPlace(c, store))
         },
         {},
         fake,

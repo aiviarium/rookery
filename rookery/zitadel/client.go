@@ -9,7 +9,7 @@
 // redirect, device code, JWT access tokens); the API app rookery-hub with
 // a client secret for introspection; the action rookeryGroups, which puts
 // the person's roles in this project only into a flat groups claim; no
-// self-registration; and the machine user rookery-users, which holds only
+// self-registration; Sparrow's dark look on the login pages; and the machine user rookery-users, which holds only
 // ORG_USER_MANAGER in the organisation, with a key rookery serve manages
 // people with (Users).
 //
@@ -31,9 +31,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -152,6 +155,33 @@ func (z *client) call(ctx context.Context, method, path string, in, out any) err
 	}
 	if out != nil && len(b) > 0 {
 		return json.Unmarshal(b, out)
+	}
+	return nil
+}
+
+// upload posts a file to Zitadel's assets API, as the form field "file".
+func (z *client) upload(ctx context.Context, path, contentType string, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", `form-data; name="file"; filename="`+filepath.Base(path)+`"`)
+	h.Set("Content-Type", contentType)
+	part, _ := w.CreatePart(h)
+	_, _ = part.Write(data)
+	_ = w.Close()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, z.issuer+path, &body)
+	req.Header.Set("Authorization", "Bearer "+z.token)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	resp, err := z.hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("POST %s: %w", path, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("POST %s: %w", path, &apiError{resp.StatusCode, string(b)})
 	}
 	return nil
 }

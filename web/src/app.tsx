@@ -42,13 +42,16 @@ export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
   const hosts = hostsStore(ctx)
 
   ui.place({ id: ids.overview, label: "Rookery", icon: "home", group: GROUP, order: 0, view: overviewPlace(ctx, ids) })
+  const hp = hostsPlace(ctx, hosts)
   ui.place({
     id: ids.hosts,
     label: "Hosts",
     icon: "nodes",
     group: GROUP,
     order: 1,
-    view: hostsPlace(ctx, hosts),
+    view: hp.view,
+    layer: hp.layer,
+    actions: hp.actions,
     count: () => hosts.value()?.length,
     records: () =>
       (hosts.value() ?? []).map((h) => ({
@@ -58,9 +61,11 @@ export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
         tone: h.state === "online" ? "ok" : h.state === "pending" ? "neutral" : "danger",
         meta: h.state,
         ref: { kind: k.host, id: h.id, label: h.name },
+        menu: hp.menu(h),
       })),
   })
-  ui.place({ id: ids.machines, label: "Machines", icon: "overview", group: GROUP, order: 1.5, view: machinesPlace(ctx) })
+  const mp = machinesPlace(ctx)
+  ui.place({ id: ids.machines, label: "Machines", icon: "overview", group: GROUP, order: 1.5, ...mp })
   ui.place({ id: ids.services, label: "Services", icon: "copy", group: GROUP, order: 1.55, view: servicesPlace(ctx) })
   ui.place({
     id: ids.provisioners,
@@ -78,33 +83,35 @@ export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
 
   const hv = hostViews(ctx, ids)
   const host = [
-    ["overview", "Overview", "overview", hv.HostOverview],
-    ["actions", "Actions", "check", hv.HostActions],
+    ["overview", "Overview", "activity", hv.HostOverview],
+    ["actions", "Actions", "zap", hv.HostActions],
     ["profile", "Profile", "sliders", profileView(ctx)],
-    ["sessions", "Sessions", "external", hv.HostSessions],
-    ["files", "Files", "copy", hv.HostFiles],
-    ["desktop", "Remote desktop", "overview", remoteDesktopView(ctx)],
-    ["services", "Services", "copy", hostServicesView(ctx)],
-    ["volumes", "Volumes", "copy", hostVolumesView(ctx)],
-    ["units", "Units", "sliders", hv.HostUnits],
-    ["logs", "Logs", "info", hv.HostLogs],
+    ["sessions", "Sessions", "terminal", hv.HostSessions],
+    ["files", "Files", "folder", hv.HostFiles],
+    ["desktop", "Remote desktop", "monitor", remoteDesktopView(ctx)],
+    ["services", "Services", "box", hostServicesView(ctx)],
+    ["volumes", "Volumes", "database", hostVolumesView(ctx)],
+    ["units", "Units", "list", hv.HostUnits],
+    ["logs", "Logs", "file", hv.HostLogs],
     ["access", "Access", "key", hv.HostAccess],
   ] as const
+  // The desktop is one big thing; the other views keep the immersive renderer's reading column.
+  const fills = new Set(["desktop"])
   host.forEach(([id, label, icon, render], order) => {
-    ui.view({ id: `${ns}.host.${id}`, for: k.host, label, icon, order, render })
+    ui.view({ id: `${ns}.host.${id}`, for: k.host, label, icon, order, fill: fills.has(id), render })
   })
   const sv = serviceViews(ctx, ids)
   const service = [
-    ["overview", "Overview", "overview", sv.ServiceOverview],
+    ["overview", "Overview", "activity", sv.ServiceOverview],
     ["settings", "Settings", "sliders", sv.ServiceSettings],
     ["revisions", "Revisions", "refresh", sv.ServiceRevisions],
-    ["logs", "Logs", "info", sv.ServiceLogs],
-    ["terminal", "Terminal", "external", sv.ServiceTerminal],
+    ["logs", "Logs", "file", sv.ServiceLogs],
+    ["terminal", "Terminal", "terminal", sv.ServiceTerminal],
   ] as const
   service.forEach(([id, label, icon, render], order) => {
-    ui.view({ id: `${ns}.service.${id}`, for: k.service, label, icon, order, render })
+    ui.view({ id: `${ns}.service.${id}`, for: k.service, label, icon, order, fill: id === "terminal", render })
   })
-  ui.view({ id: `${ns}.session.terminal`, for: k.session, label: "Session", render: sessionView(ctx) })
+  ui.view({ id: `${ns}.session.terminal`, for: k.session, label: "Session", fill: true, render: sessionView(ctx) })
   ui.view({ id: `${ns}.job.detail`, for: k.job, label: "Job", render: jobView(ctx) })
   ui.view({ id: `${ns}.group.members`, for: k.group, label: "Members", render: groupView(ctx) })
   ui.view({ id: `${ns}.plugin.detail`, for: k.plugin, label: "Plugin", render: pluginView(ctx) })

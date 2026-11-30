@@ -1054,6 +1054,11 @@ func (i *Installer) zitadelSetup(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
+	if r.Branded {
+		if _, err := i.run(ctx, "docker", "restart", LoginName); err != nil {
+			return "", fmt.Errorf("restarting the login pages for their new look: %w", err)
+		}
+	}
 	i.zitadel = &zitadelResult{OrgID: r.OrgID, ProjectID: r.ProjectID, CLIClientID: r.CLIClientID, HubClientID: r.HubClientID, AdminLoginName: r.AdminLoginName}
 	if r.Changes == 0 {
 		return "nothing changed", nil
