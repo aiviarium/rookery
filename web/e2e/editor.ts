@@ -23,16 +23,16 @@ if (!built.success) {
   process.exit(1)
 }
 const js = await built.outputs[0]!.text()
+// The page draws with Sparrow's tokens, as the console does inside Sparrow's shell.
+const tokens = await Bun.file(join(webDir, "e2e", "tokens.css")).text()
 const html = `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root { --sp-bg:#0c0c0c; --sp-field:#141414; --sp-raised:#171717; --sp-line:rgba(255,255,255,.08); --sp-line-strong:rgba(255,255,255,.14);
-  --sp-text:#ededed; --sp-text-2:#a8a8a8; --sp-text-4:#555; --sp-accent:#b5d94c; --sp-radius:6px;
-  --sp-focus:0 0 0 1px var(--sp-accent), 0 0 0 3px rgba(181,217,76,.25); color-scheme: dark; }
-body { margin:0; background:var(--sp-bg); color:var(--sp-text); font:13px system-ui, sans-serif; }
+${tokens}
+body { margin:0; background:var(--sp-bg); color:var(--sp-text); font-family:var(--sp-font); font-size:var(--sp-fs-body); color-scheme:dark; }
 main { max-width:640px; margin:0 auto; padding:16px; display:flex; flex-direction:column; gap:16px; }
 .row { display:flex; flex-direction:column; gap:6px; }
-</style></head><body><main></main><script type="module" src="/page.js"></script></body></html>`
+</style></head><body class="sp-ui"><main></main><script type="module" src="/page.js"></script></body></html>`
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
