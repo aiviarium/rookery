@@ -350,7 +350,14 @@ let rfbClass: RfbClass | undefined
 
 /** noVNC's RFB, loaded when a desktop is first opened, so the rest of the console starts without it. */
 export async function loadNovnc(): Promise<RfbFactory> {
-  rfbClass ??= ((await import("@novnc/novnc/lib/rfb")) as { default: RfbClass }).default
+  // lib/rfb.js is CommonJS marked __esModule: an import gives { default: module.exports }, and the class is
+  // module.exports.default. Unwrap until the class, whichever way a bundler hands it over.
+  if (!rfbClass) {
+    let m: unknown = await import("@novnc/novnc/lib/rfb")
+    for (let i = 0; i < 3 && typeof m !== "function"; i++) m = (m as { default?: unknown } | undefined)?.default
+    if (typeof m !== "function") throw new Error("noVNC's RFB did not load")
+    rfbClass = m as RfbClass
+  }
   const C = rfbClass
   return (target, channel, options) => new C(target, channel, options)
 }
