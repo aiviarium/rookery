@@ -244,10 +244,7 @@ func runServiceShow(ctx context.Context, e *Env, args []string) error {
 	fmt.Fprintf(tw, "State\t%v\n", state)
 	fmt.Fprintf(tw, "Revision\t%v\n", s["revision"])
 	if d, ok := s["deployed"].(map[string]any); ok {
-		at := fmt.Sprint(d["at"])
-		if t, ok := d["at"].(time.Time); ok {
-			at = t.Local().Format("2006-01-02 15:04")
-		}
+		at := whenOf(d["at"])
 		failed := ""
 		if ok, _ := d["ok"].(bool); !ok {
 			failed = ", failed"
@@ -684,7 +681,7 @@ func runServiceRevisions(ctx context.Context, e *Env, args []string) error {
 			mark = " (deployed)"
 		}
 		spec, _ := r["spec"].(map[string]any)
-		fmt.Fprintf(tw, "%v%s\t%v\t%v\t%v\t%s\n", r["revision"], mark, r["at"], r["by"], spec["image"], orEmpty(r["note"]))
+		fmt.Fprintf(tw, "%v%s\t%v\t%v\t%v\t%s\n", r["revision"], mark, whenOf(r["at"]), r["by"], spec["image"], orEmpty(r["note"]))
 	}
 	return tw.Flush()
 }
@@ -974,4 +971,12 @@ func runServiceSecret(ctx context.Context, e *Env, args []string) error {
 	}
 	fmt.Fprintf(e.Stdout, "set the secret %s; a service takes it with --secret VAR=%s\n", pos[0], pos[0])
 	return nil
+}
+
+// whenOf prints a time to the minute, in local time.
+func whenOf(v any) string {
+	if t, ok := v.(time.Time); ok {
+		return t.Local().Format("2006-01-02 15:04")
+	}
+	return fmt.Sprint(v)
 }
