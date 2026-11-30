@@ -4,14 +4,16 @@ description: Rookery's Nebula network, how people and machines join it, and how 
 icon: Waypoints
 ---
 
-Everything Rookery serves is on a Nebula network that Rookery runs itself. The server is its first lighthouse and relay, reached from outside on UDP 4242. Other machines need only outbound UDP to that port.
+Hosts, machines and the server's own parts talk over a Nebula network that Rookery runs itself. The server is its first lighthouse and relay, reached from outside on UDP 4242. Other machines need only outbound UDP to that port.
+
+People don't need the mesh to sign in or use the hub: they reach both on the server's [client edge](/docs/use/server#the-edge). A person's machine joins the mesh for tunnels, such as port forwards to hosts, or on a server installed with `--private`, whose hub and sign-in pages are on the mesh only.
 
 | Name | What |
 | --- | --- |
 | `10.42.0.0/16` | The overlay network, set once with `rookery server install --overlay` |
 | `10.42.0.0/24` | Addresses for the server and other infrastructure |
-| `hub.mesh.internal` | The hub, port 7443 |
-| `id.mesh.internal` | Zitadel's sign-in pages, port 443 |
+| `hub.mesh.internal` | The hub, port 7443. Hosts reach it by this name |
+| `id.mesh.internal` | Zitadel's sign-in pages, port 443, on a server installed with `--private` |
 
 Rookery allocates every address and hands the names out with the mesh's config. Embedded Nebula resolves them by itself. System Nebula and rookeryd write them to `/etc/hosts`.
 
@@ -25,7 +27,7 @@ Rookery allocates every address and hands the names out with the mesh's config. 
 
 A machine makes its own key pair and sends only the public key. Rookery fills in the address and groups from its own records. A host that is offline past its certificate's end falls off the mesh. Enrol it again to bring it back.
 
-The firewall on each machine is written from the groups. Most groups may reach only the hub's port, since every call goes through the hub.
+The firewall on each machine is written from the groups. Most groups may reach only the hub's port, since every call goes through the hub. A [relay host](/docs/use/server#a-relay-host) may reach the proxy's ports 80 and 443 on the server too, by its address.
 
 ## Joining from your machine
 
@@ -45,6 +47,8 @@ rookery mesh join TOKEN
 
 It makes a key pair, gets a `user` certificate and writes the mesh directory, `~/.config/rookery/mesh/`. Then it signs you in. The first renewal after sign-in ties the certificate to you. `--no-login` joins only, and `--device` signs in with a code.
 
+`rookery mesh join` keeps the hub's mesh address. To use the hub on its edge and the mesh for tunnels, sign in at the edge afterwards: `rookery login --hub https://hub.example.com:7443 --pin PIN`. The CLI reaches a hub whose name isn't under `mesh.internal` directly, and keeps the mesh directory. `rookery server install root@ADDRESS` does this by itself.
+
 By default `rookery` runs Nebula in user space, inside the program, while a command runs. It runs without root or a TUN device, and other programs on the machine can't use it.
 
 ## System Nebula
@@ -55,7 +59,7 @@ For a browser or other programs, run Nebula as a service:
 sudo rookery mesh join TOKEN --system
 ```
 
-That writes the mesh to `/etc/rookery/mesh` and starts the `rookery-mesh` unit with a TUN device. The mesh's names go into `/etc/hosts`. The Sparrow desktop app needs this, as does a browser that should open Zitadel's console.
+That writes the mesh to `/etc/rookery/mesh` and starts the `rookery-mesh` unit with a TUN device. The mesh's names go into `/etc/hosts`. On a server installed with `--private`, the Sparrow desktop app needs this, as does a browser that should open Zitadel's console. With an edge, they use the edge instead.
 
 Without it, a browser gets onto the mesh through a SOCKS5 proxy:
 

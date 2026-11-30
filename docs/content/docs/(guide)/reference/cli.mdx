@@ -875,8 +875,12 @@ rookery server install [root@ADDRESS] [--plan] [--yes] [...]
 | `--bun VALUE` | install Bun from this file (its release's bun-linux-ARCH.zip, or a bun binary) instead of downloading it |
 | `--control-cert VALUE` | with --offline-ca: this host's certificate, signed by the offline CA (rookery mesh keygen makes its key) |
 | `--device` | over SSH: sign in with a code on another device |
+| `--domain VALUE` | name the hub hub.DOMAIN and the identity provider id.DOMAIN (default: names on sslip.io for the edge's address) |
+| `--edge-address VALUE` | the address the client edge (the hub and the sign-in pages) listens on, such as a Tailscale address (default: --address); Let's Encrypt certifies a public one, Rookery's CA any other |
+| `--hub-name VALUE` | the hub's name on the edge (default hub.DOMAIN) |
 | `--hub-port N` | the hub's port, TCP and UDP (default 7443) |
-| `--identity-port N` | Zitadel's HTTPS port on the mesh (default 443) |
+| `--identity-name VALUE` | the identity provider's name on the edge, which may be behind a proxy such as Cloudflare's (default id.DOMAIN) |
+| `--identity-port N` | Zitadel's HTTPS port (default 443) |
 | `--images VALUE` | load the container images from this file (docker save) instead of pulling them |
 | `--no-browser` | over SSH: print the sign-in URL and do not open a browser |
 | `--no-firewall-confirm VALUE` | leave the firewall to `rookery server firewall confirm` from a new SSH connection; it reverts otherwise |
@@ -890,6 +894,8 @@ rookery server install [root@ADDRESS] [--plan] [--yes] [...]
 | `--overlay VALUE` | the mesh's overlay network (default 10.42.0.0/16) |
 | `--plan` | print what would be done, and change nothing |
 | `--postgres-port N` | Postgres's port on 127.0.0.1 (default 5433) |
+| `--private` | no client edge: the hub and the sign-in pages are on the mesh only, as hub.mesh.internal and id.mesh.internal |
+| `--relay VALUE` | the mesh address of a relay host that forwards 80, 443 and the hub's port from its public address to this server over the mesh; the edge is then this server's overlay address |
 | `--single` | keep both mesh CAs on this server (a lab: whoever holds the server holds every identity on the mesh) |
 | `--ssh-key VALUE` | over SSH: the private key (default: ssh's) |
 | `--ssh-option VALUE` | over SSH: an ssh -o option, repeatable |

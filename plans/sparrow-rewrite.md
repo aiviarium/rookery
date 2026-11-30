@@ -59,13 +59,13 @@ Every part is judged by these rules:
 
 | Process | Where | Sparrow role | Notes |
 | --- | --- | --- | --- |
-| `rookery hub` | Control host | Hub | Listens on its overlay IP. Rookery deploys it |
+| `rookery hub` | Control host | Hub | Listens on its overlay IP and on the client edge. Rookery deploys it |
 | `rookery serve` | Control host | Node `rookery`, the hub's controller | Domain and platform in one process on one Postgres. Holds the online CA |
 | Extension host | Child of `rookery serve`, on Bun | Peer over the pipe binding | Runs plugins' server code, one worker per plugin |
 | Zitadel | Control host, containers | none | Its own database in the same Postgres |
 | `rookeryd` | Every host, as root | Node `host.<id>` | Dials in |
 | `box` | On a host | Client of rookeryd over a Unix socket | Never reaches the hub |
-| `rookery` | A person's machine | Client | OIDC sign-in, over the mesh |
+| `rookery` | A person's machine | Client | OIDC sign-in, on the client edge; the mesh for tunnels |
 | `rookery mesh daemon` | Machines with system Nebula | none | rookeryd writes its config and renews its certificate |
 
 One `rookery` binary holds all of these but Postgres and Zitadel, each run from its own systemd unit; the extension host is an embedded Bun bundle. The hub is its own process so a Rookery crash or upgrade doesn't drop sessions. The platform runs inside `rookery serve` and the domain calls it through Go interfaces; everyone else calls its facets, so it could move to a node of its own later.
@@ -155,14 +155,17 @@ Nebula has no intermediate CAs, so every host trusts two roots:
 ### Addresses, names, groups
 
 - Addresses come from `10.42.0.0/16` by default, set at install; infrastructure gets `10.42.0.0/24`. The allocation is a Postgres table.
-- The hub is `hub.mesh.internal`, Zitadel `id.mesh.internal`. Rookery hands these names out with the mesh config; embedded Nebula resolves them itself, system Nebula and rookeryd write `/etc/hosts`. The lighthouse's DNS serves host names.
-- A small X.509 CA, apart from the Nebula CAs, signs Zitadel's certificate. The CLI uses its copy in the mesh directory. The hub keeps a self-signed certificate and pin.
+- On the mesh the hub is `hub.mesh.internal`, Zitadel (with `--private`) `id.mesh.internal`. Rookery hands these names out with the mesh config; embedded Nebula resolves them itself, system Nebula and rookeryd write `/etc/hosts`. The lighthouse's DNS serves host names.
+- A small X.509 CA, apart from the Nebula CAs, signs the hub's certificate for `hub.mesh.internal`, and Zitadel's and the edge's names when Let's Encrypt can't reach the edge. It is constrained to `mesh.internal` and those names, and made again when the names leave it. The hub's key stays, and with it the pin that hosts, `rookery serve` and the CLI check.
+
+**The client edge.** People reach the hub and Zitadel without Nebula, on an edge address: the server's public address by default, another tunnel's (`--edge-address`, such as Tailscale's), or the control host's overlay address behind a relay host (`--relay`). `--private` has no edge. The names are `hub.D` and `id.D` for `--domain D`, set one by one with `--hub-name` and `--identity-name`, else `hub.ADDRESS.sslip.io` and `id.ADDRESS.sslip.io`, which need no DNS work but share Let's Encrypt's limits for `sslip.io`. On a public edge (and through a relay) the proxy, Caddy, fetches Let's Encrypt certificates over HTTP-01 only, so the identity name may sit behind Cloudflare's proxy; the hub's name must be DNS only, since that proxy carries neither UDP nor WebTransport. Caddy keeps the hub's name with `reuse_private_keys` and the hub's own key put in its storage first, so the hub serves Let's Encrypt's certificate for that name with an unchanged pin, reading the file again when it renews. Any other edge gets Rookery's CA's certificates. On the control host the edge's names point at its overlay address in `/etc/hosts`, so the hub's introspection and the install's Zitadel calls stay on the machine with the public host name. The Web Profile advertises the edge's endpoints; hosts and joining machines get the mesh's. Anonymous sessions (joining with an invite) are taken only on loopback and the mesh's listener, never on the edge's or from a relay. Zitadel takes a changed identity name on its existing instance: its setup adds the new external domain (`config_change`), so a rerun of the install with other names switches the server over. The install and `rookery server status` print a `sparrow://connect` link with the hub's edge URL and the web root's key; the desktop app picks a free loopback port for its redirect, which Zitadel takes for a native app on any port.
 - Groups are by role, never by person. Rookery writes each host's inbound firewall:
 
 | From | To | Port |
 | --- | --- | --- |
 | `host`, `nest`, `machine`, `rookery`, `user`, `ops` | `hub` | The hub's port, UDP and TCP |
 | `user`, `ops` | `hub` (Zitadel) | 443 |
+| A relay host, by its overlay address | `hub` (the proxy) | 80, 443 |
 | `ops` | Every host | 22 |
 | `nest` | Its own machines | What the provisioners need |
 | Everyone | `lighthouse` | Nebula, DNS |
@@ -334,7 +337,7 @@ Budgets, checked by `make bench-hub` in Sparrow's repository, at 100 nodes × 10
 
 Forms come from Sparrow schemas: one `SchemaForm` (`web/src/views/schemaform.tsx`) over the UI kit's `fieldsFor` draws a struct type's fields from their `rookery.ui.*` annotations (`label`, `help`, `secret` through `fieldsFor`; `default`, `choices` and `group` in `web/src/schema.ts`) and gives back the struct's value. It draws the profile editor (a host's Profile tab: its type and its features, each feature's config from the stored definition's `Config`, with `Profiles.check` showing problems at their fields, then `Profiles.put` and apply), plugin settings (the definition's `settings` struct), machine create (the provisioner facet's `createMachine` arguments struct) and feature actions. `FacetMethods` (`web/src/views/methods.tsx`) lists a live facet's methods from the hub's schema, opens SchemaForm on each input (a field whose `choices` names a method of the facet offers that method's output lines) and streams the output; the host's actions page shows it for each `f.*` facet. The plugin view and the install and accept review show the permissions in plain words (`format.ts` `PERMISSIONS`, checked against `plugindef.Permissions` by a test) and the definition: features with their config fields and actions, settings, collections, webhooks, schedules, connections, space kinds and migrations. Hosts come from one `Hosts.watch`; a process's output streams from a read-only `Sessions.attach`. `web/src/api.ts` is typed by `generated.ts` (`Api.call` takes the interface's method and its input type); `web/test/fake.ts`'s handlers are typed the same and a test fails when it answers a method no interface has.
 
-Browsers reach the hub through the Sparrow desktop app, whose local hub federates with Rookery's over the mesh. There is no public web edge.
+Browsers reach the hub through the Sparrow desktop app, on the hub's client edge (section 6), or over the mesh for a private server.
 
 ## 15. Installing and setting up
 
@@ -342,7 +345,7 @@ The remote install copies the binary over SSH and runs the local form there, so 
 
 | Command | Runs on | Does |
 | --- | --- | --- |
-| `rookery server install root@ADDRESS` | Operator's machine | Installs over SSH, then joins this machine to the mesh and signs in |
+| `rookery server install root@ADDRESS` | Operator's machine | Installs over SSH, then joins this machine to the mesh and signs in on the edge |
 | `rookery server install` | The server | The same from its shell; ends with an invite for the first person |
 | `rookery host add`, `host invite`, `host join` | Signed-in machine, the host | Enrolment (section 8) |
 | `rookery mesh join INVITE` | A person's machine | Joins the mesh and signs in |
@@ -355,10 +358,10 @@ An install runs preflight (every problem at once, each with its fix), shows a pl
 
 | Step | Installs |
 | --- | --- |
-| System | Docker from Ubuntu's packages; a host firewall allowing only SSH and Nebula's UDP port, which reverts after 3 minutes unless `server firewall confirm` comes from a new SSH connection |
+| System | Docker from Ubuntu's packages; a host firewall allowing only SSH, Nebula's UDP port and the edge, which reverts after 3 minutes unless `server firewall confirm` comes from a new SSH connection |
 | Mesh | The CAs, certificates for hub, Rookery and lighthouse, the `rookery-mesh` unit |
 | Data | Postgres in a container, or `--database-url` |
-| Identity | Zitadel, or `--oidc-issuer` |
+| Identity | Zitadel and its proxy, which fetches the edge's certificates, or `--oidc-issuer` |
 | Hub and Rookery | Their units and config, and the bootstrap of section 12 |
 
 Generated secrets are files in `/var/lib/rookery/secrets`. `--images FILE` loads container images from `docker save` output. **The offline CA** is made on the operator's machine when installing over SSH (`~/.config/rookery/servers/ADDRESS`; the key never reaches the server, and `rookery mesh ca export` copies it out). From the server's shell, the install takes `--offline-ca-out PATH` or `--single`.
@@ -445,7 +448,8 @@ Built: plugin signatures over the review's digest, with keys trusted per source 
 | The mesh TLS CA in the user's trust store | The CLI and the SOCKS5 proxy cover it |
 | A lighthouse on its own host | The control host serves |
 | Docker containers with their own Nebula identity | A Compose sidecar first |
-| A public `/connect` web edge | A hub listener when wanted |
+| DNS-01 (Cloudflare) for an edge Let's Encrypt can't reach over HTTP, such as a Tailscale address | Needs a Caddy build with a DNS module; Rookery's CA covers it for now |
+| Setting up a relay host's forward from Rookery | The docs' nftables table does it by hand |
 | Signed commits for git sources | If wanted |
 | Sparrow: credit growth, a `sparrow.doc` annotation, error-detail types counted as reachable, a fuller `node.FacetBuilder`, a CBOR diagnostic writer | Nothing blocks on them |
 | Removing the VM image's `create_only` | Once Incus 7.5.x is gone |

@@ -12,20 +12,21 @@ A Rookery server is one Ubuntu 24.04 or 26.04 machine with systemd. `rookery ser
 2. **Plan.** It prints what it will install and change. `--plan` stops here.
 3. **Questions.** It asks only for the first admin's email when `--admin-email` is missing. `--yes` asks nothing.
 4. **Steps.** Each step checks first and changes only what is missing, so a run that stopped halfway is resumed by running it again.
-5. **Result.** The hub's address and pin, the identity provider, where the admin's password is, and an invite for your own machine.
+5. **Result.** The hub's address and pin, the identity provider, where the admin's password is, the link for the Sparrow desktop app, and an invite for your own machine.
 
 | Step | Installs |
 | --- | --- |
 | account, directories | The system account `rookery`, `/etc/rookery` and `/var/lib/rookery` with its `secrets` directory |
 | binary, bun | The program as `/usr/local/bin/rookery`, and Bun as `/usr/lib/rookery/bun` for plugins and live documents |
-| mesh | The CAs, the server's certificate, the `rookery-mesh` unit, which is also the lighthouse, and the mesh's names in `/etc/hosts` |
+| mesh | The CAs, the server's certificate, the `rookery-mesh` unit, which is also the lighthouse, and the mesh's and the edge's names in `/etc/hosts` |
 | docker, images | Docker from Ubuntu's packages, and the images of Postgres, Zitadel, its login pages and the proxy in front of them |
 | secrets | Keys and passwords, one file each, readable by root or the `rookery` account only |
 | postgres, databases | `rookery-postgres` on `127.0.0.1:5433`, with the databases `rookery` and `zitadel` |
-| certificates, zitadel, login pages, proxy, zitadel setup | Zitadel at `https://id.mesh.internal`, with Rookery's project, its roles, the apps and the first admin |
+| certificates | Rookery's own CA (`/etc/rookery/ca.pem`) and the hub's certificate for `hub.mesh.internal`, and the edge's names when Let's Encrypt can't reach the edge |
+| zitadel, login pages, proxy, zitadel setup | Zitadel at its name on the edge (`https://id.mesh.internal` with `--private`), with Rookery's project, its roles, the apps and the first admin. The proxy fetches the edge's certificates from Let's Encrypt |
 | server config, systemd units | `/etc/rookery/server.json`, and the units `rookery-hub` and `rookery-serve` |
 | hub and serve | Waits until `rookery serve` is linked to the hub |
-| firewall | nftables: from outside, only SSH on port 22 and Nebula on UDP 4242 |
+| firewall | nftables: from outside, only SSH on port 22, Nebula on UDP 4242 and the edge |
 | invite | A one-time mesh invite for your own machine, valid for a day |
 
 ## Flags
@@ -34,9 +35,14 @@ A Rookery server is one Ubuntu 24.04 or 26.04 machine with systemd. `rookery ser
 | --- | --- | --- |
 | `--admin-email ADDRESS` | asked | The first admin, made in Zitadel |
 | `--address IP` | the address of the default route | The server's public address, which machines dial for the lighthouse |
+| `--domain DOMAIN` | sslip.io | Name the hub `hub.DOMAIN` and Zitadel `id.DOMAIN` |
+| `--hub-name NAME`, `--identity-name NAME` | `hub.DOMAIN`, `id.DOMAIN` | Name them one by one, for example `--hub-name hub.cloud.example.com --identity-name idp.example.com` |
+| `--edge-address IP` | `--address` | The address the edge listens on, such as the server's Tailscale address |
+| `--relay MESH-IP` | | A relay host's mesh address: the edge moves to the server's overlay address, behind the relay |
+| `--private` | off | No edge: the hub and Zitadel are on the mesh only, as `hub.mesh.internal` and `id.mesh.internal` |
 | `--overlay CIDR` | `10.42.0.0/16` | The mesh's network, set once. At least a /22 |
-| `--hub-port N` | 7443 | The hub's port on the mesh, TCP and UDP |
-| `--identity-port N` | 443 | Zitadel's HTTPS port on the mesh |
+| `--hub-port N` | 7443 | The hub's port, TCP and UDP |
+| `--identity-port N` | 443 | Zitadel's HTTPS port |
 | `--postgres-port N` | 5433 | Postgres's port on `127.0.0.1` |
 | `--single` | off | Keep both mesh CAs on the server, for a lab |
 | `--offline-ca-out PATH` | | From the server's shell: write the offline CA as `PATH.crt` and `PATH.key`, to move off the server |
@@ -50,6 +56,73 @@ A Rookery server is one Ubuntu 24.04 or 26.04 machine with systemd. `rookery ser
 
 Over SSH, these apply as well: `--binary FILE` gives the Linux program for the server, which you need when your own machine is not Linux on the same architecture. `--ssh-key`, `--ssh-option`, `--device`, `--no-browser` and `--no-login` change how it logs in and signs you in.
 
+## The edge
+
+People reach the hub and the sign-in pages on the server's client edge, with no Nebula and nothing to trust by hand. Nebula stays for hosts, machines, the server's own wiring and tunnels. By default the edge is the server's public address, and its names come from [sslip.io](https://sslip.io), which answers a name with the address in it. A server at 54.37.87.209 gets these:
+
+| Part | URL |
+| --- | --- |
+| Hub | `https://hub.54-37-87-209.sslip.io:7443` |
+| Zitadel, the issuer | `https://id.54-37-87-209.sslip.io` |
+
+The proxy in front of Zitadel, Caddy, fetches the certificates from Let's Encrypt over HTTP-01 on port 80, and renews them. The hub's certificate is issued for the hub's own key, so its pin doesn't change, and the hub reads the renewed file by itself. sslip.io isn't on the Public Suffix List, so its names share Let's Encrypt's limit of new certificates per domain with everyone else who uses it. sslip.io has a raised limit, but a domain of your own is safer:
+
+```bash
+rookery server install root@54.37.87.209 --domain cloud.example.com --admin-email ada@example.com
+```
+
+That needs two DNS records, both pointing at the edge: `hub.cloud.example.com A 54.37.87.209` and `id.cloud.example.com A 54.37.87.209`. The hub's record must be DNS only, since a proxy such as Cloudflare's carries neither UDP 7443 nor WebTransport. The identity provider's may sit behind Cloudflare's proxy, because the certificate comes over HTTP-01 only. Set Cloudflare's SSL mode to Full (strict), and don't redirect `/.well-known/acme-challenge/` on port 80. On the server itself both names point at its overlay address in `/etc/hosts`, so the hub's token checks and the install's calls to Zitadel stay on the machine.
+
+On the edge, everyone signs in. Joining the mesh with an invite, which is anonymous, works only over the mesh and on loopback.
+
+| Set-up | Flags | Certificates |
+| --- | --- | --- |
+| Public, the default | none, or `--domain` | Let's Encrypt |
+| Another tunnel, such as Tailscale | `--edge-address 100.101.102.103 --domain D` | Rookery's CA, since Let's Encrypt can't reach the address. Clients trust `/etc/rookery/ca.pem` |
+| Behind a relay host | `--relay 10.42.1.5 --domain D` | Let's Encrypt, through the relay |
+| Mesh only | `--private` | Rookery's CA |
+
+Running the install again with other edge flags switches the server over. Zitadel takes a new name on its existing instance, with its users, so people sign in again and keep their accounts. Tokens from the old name stop working.
+
+### A relay host
+
+A small VPS can stand in front of the server, so the server's own address is in no DNS. Enrol the VPS as a managed host first, then install with `--relay` and the VPS's mesh address, from `rookery host list`. The edge then listens on the server's overlay address, `10.42.0.1`. The names point at the VPS, Nebula lets the VPS reach the proxy's ports 80 and 443 on the server, and the hub treats every session from the VPS as one from the edge. The server's own firewall stays closed on 80, 443 and 7443.
+
+On the VPS, forward the ports into the mesh with nftables. With its public interface `eth0`, as root:
+
+```bash
+sysctl -w net.ipv4.ip_forward=1
+echo net.ipv4.ip_forward=1 > /etc/sysctl.d/90-rookery-edge.conf
+cat > /etc/nftables.d/rookery-edge.nft <<'NFT'
+table ip rookery_edge
+delete table ip rookery_edge
+table ip rookery_edge {
+	chain prerouting {
+		type nat hook prerouting priority dstnat;
+		iifname "eth0" tcp dport { 80, 443, 7443 } dnat to 10.42.0.1
+		iifname "eth0" udp dport 7443 dnat to 10.42.0.1
+	}
+	chain postrouting {
+		type nat hook postrouting priority srcnat;
+		oifname "nebula1" ip daddr 10.42.0.1 masquerade
+	}
+}
+NFT
+nft -f /etc/nftables.d/rookery-edge.nft
+```
+
+Load the file at boot, for example by including it from `/etc/nftables.conf`. If the VPS has a firewall of its own, let it forward those ports to `nebula1`. A VPS that joined before this release needs the program from this release, so that its Nebula lets it reach port 80 on the server.
+
+## The Sparrow desktop app
+
+The install's result and `rookery server status` show a link for the desktop app:
+
+```text
+sparrow://connect?auth=oidc&name=hub.cloud.example.com&rk=WEB-ROOT-KEY&url=https%3A%2F%2Fhub.cloud.example.com%3A7443
+```
+
+Open it, or paste it into the app's connect dialog. The app reads the hub's sign-in from the hub, signs in at Zitadel with a loopback redirect on any free port, and trusts Rookery's web modules by the web root's key in the link. With an edge on Rookery's CA, the computer must trust `/etc/rookery/ca.pem` first.
+
 ## The offline CA
 
 The mesh has two CAs. The online CA is in `rookery serve` and signs hosts and people. The offline CA signs only the server's own certificate, which lasts a year. Its key belongs somewhere other than the server:
@@ -62,7 +135,7 @@ Renewing the server's certificate means running the install over SSH again, with
 
 ## The firewall
 
-The install loads an nftables table, `rookery_fw`, from `/etc/rookery/firewall.nft`. From outside it lets in SSH on port 22, Nebula on UDP 4242 and DHCP, and everything else is dropped. The hub, Zitadel and Postgres are only on the mesh or on loopback.
+The install loads an nftables table, `rookery_fw`, from `/etc/rookery/firewall.nft`. From outside it lets in SSH on port 22, Nebula on UDP 4242, DHCP and the edge, and everything else is dropped. The edge is the hub's port, TCP and UDP, on the edge's address. Docker publishes the proxy's port 443, and with Let's Encrypt its port 80, on that address only. Postgres is on loopback only, and with `--private` or a relay the hub and Zitadel are on the mesh and loopback only.
 
 The table is loaded with an automatic revert after 3 minutes. Unless told otherwise, the install confirms it at once. With `--no-firewall-confirm`, open a new SSH connection to the server and confirm it from there, which shows that SSH still works:
 
@@ -79,7 +152,7 @@ sudo rookery server status
 sudo rookery server doctor
 ```
 
-`status` shows each part of the server. That is the units and the containers, the hub with its address and pin, and `rookery serve` with its version and the hub document's revision. The mesh certificate and the identity provider follow. `--json` prints the same as JSON. `doctor` checks the same and prints, for each problem, the command that fixes it. Both need root or the `rookery` account.
+`status` shows each part of the server. That is the units and the containers, the hub with its address and pin, the edge with its certificate, the web root's key and the desktop link, and `rookery serve` with its version and the hub document's revision. The mesh certificate and the identity provider follow. `--json` prints the same as JSON. `doctor` checks the same and prints, for each problem, the command that fixes it. Both need root or the `rookery` account.
 
 ## The units
 
@@ -100,4 +173,4 @@ Run the install again with the new program. It replaces `/usr/local/bin/rookery`
 
 ## Webhooks
 
-Plugins can take webhooks on a small HTTP listener, which is off by default. It is the one public port besides Nebula's. To turn it on, set `hooks` in `/etc/rookery/server.json` to an address such as `":8444"`, and restart `rookery-serve`. The firewall drops that port until you add a rule to `/etc/rookery/firewall.nft` and load it with `nft -f`. The next install writes that file again. `rookery webhook list` lists the webhooks, and `rookery webhook secret PLUGIN NAME < FILE` sets one's secret.
+Plugins can take webhooks on a small HTTP listener, which is off by default. It is the one public port besides Nebula's and the edge's. To turn it on, set `hooks` in `/etc/rookery/server.json` to an address such as `":8444"`, and restart `rookery-serve`. The firewall drops that port until you add a rule to `/etc/rookery/firewall.nft` and load it with `nft -f`. The next install writes that file again. `rookery webhook list` lists the webhooks, and `rookery webhook secret PLUGIN NAME < FILE` sets one's secret.

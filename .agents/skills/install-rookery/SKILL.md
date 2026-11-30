@@ -13,7 +13,7 @@ units, the host daemon and the mesh. A set-up has these pieces:
 
 | Piece | What it is |
 | --- | --- |
-| `rookery` CLI | On the user's machine (Linux, macOS, Windows). It joins the mesh in user space and signs in through the browser |
+| `rookery` CLI | On the user's machine (Linux, macOS, Windows). It signs in through the browser and reaches the hub on the server's client edge; it joins the mesh in user space for tunnels |
 | Rookery server | Ubuntu 24.04 with the units `rookery-mesh` (Nebula, the lighthouse), `rookery-hub` (the Sparrow hub), `rookery-serve` (Rookery itself), and Postgres, Zitadel and its login pages in Docker containers |
 | Host | A machine running `rookeryd` (unit `rookeryd`) and Nebula (unit `rookery-mesh`), enrolled with `host add` or `host join`. Its type is `managed`, `workstation` or `nest` |
 | Nest | A host whose features `incus/server` or `docker/engine` install Incus or Docker. After its apply it offers the provisioners `NEST-incus-container`, `NEST-incus-vm` and `NEST-docker-container` |
@@ -78,7 +78,22 @@ rookery server install root@192.0.2.10 --admin-email owner@example.com
 It makes the offline CA on the user's machine (in
 `~/.config/rookery/servers/ADDRESS`), copies the binary over, runs the install
 there, confirms the firewall from a new SSH connection, then joins this machine
-to the mesh and opens the browser to sign in. `--plan` prints what it would do
+to the mesh (for tunnels) and opens the browser to sign in at the hub's client
+edge.
+
+The edge is where people reach the hub and Zitadel without Nebula. Ask the
+user which they want:
+
+| Set-up | Flags | DNS and certificates |
+| --- | --- | --- |
+| Public on sslip.io (default) | none | `hub.192-0-2-10.sslip.io`, `id.192-0-2-10.sslip.io`; Let's Encrypt, no DNS work |
+| Public on their domain | `--domain D`, or `--hub-name H --identity-name I` | A records for both names to the server, the hub's DNS-only (no Cloudflare proxy); Let's Encrypt over HTTP-01 on port 80 |
+| Another tunnel (Tailscale) | `--edge-address 100.x.y.z --domain D` | Rookery's CA; clients trust `/etc/rookery/ca.pem` |
+| Behind a relay VPS | `--relay MESH-IP --domain D` (the VPS enrolled as a host first) | Names to the VPS; the VPS forwards 80, 443, 7443 over Nebula (nftables in `use/server.mdx`) |
+| Mesh only | `--private` | Rookery's CA; people join the mesh |
+
+Running the install again with other edge flags switches the server over;
+people sign in again. `--plan` prints what it would do
 and changes nothing; run it first when the user is unsure. `--device` signs in
 with a code on another device, `--no-login` joins without signing in. Running
 the same command again is safe: each step checks first and changes only what's
@@ -105,9 +120,12 @@ machine for the offline CA, so the user picks one:
 - `--single` keeps both CAs on the server. Whoever holds the server then holds
   every identity on the mesh. Only for a lab, and only when the user agrees.
 
-The install ends with a one-time invite for the user's own machine:
-`rookery mesh join INVITE` there joins the mesh and signs in. On the server
-itself, `rookery login --device` then `rookery host list` works.
+The install ends with the hub's address and pin and a desktop link. On the
+user's machine, `rookery login --hub https://HUB:7443 --pin PIN` signs in on
+the edge, and the `sparrow://connect` link adds the hub to the Sparrow desktop
+app. It also prints a one-time invite: `rookery mesh join INVITE` there joins
+the mesh, for tunnels. On the server itself, `rookery login --device` then
+`rookery host list` works.
 
 `--yes` takes every default and asks nothing. Without Zitadel:
 `--oidc-issuer URL --oidc-client ID` uses another OpenID provider.
@@ -116,8 +134,9 @@ itself, `rookery login --device` then `rookery host list` works.
 
 Tell the user before running it, and get their go-ahead:
 
-- **A host firewall** (nftables, table `rookery_fw`): only SSH (port 22) and
-  Nebula's UDP 4242 are open from outside. It reverts by itself after 3 minutes
+- **A host firewall** (nftables, table `rookery_fw`): only SSH (port 22),
+  Nebula's UDP 4242 and the edge (TCP 80 and 443, TCP and UDP 7443 on the edge's
+  address) are open from outside. It reverts by itself after 3 minutes
   unless `rookery server firewall confirm` runs from a new SSH connection. The
   install over SSH does that for you. From the server's shell, confirm it from a
   second SSH session, or it reverts. `rookery server firewall revert` removes
@@ -240,9 +259,10 @@ Confirm which machine will boot it, and that its disk may be erased.
 
 Don't stop at "it is installed". Make sure the user can get in:
 
-1. Their own machine is on the mesh and signed in: over SSH the install did
-   it; from the server's shell they run `rookery mesh join INVITE` with the
-   invite the install printed (once, for a day).
+1. Their own machine is signed in: over SSH the install did it; from the
+   server's shell they run `rookery login --hub URL --pin PIN` as the install
+   printed, and `rookery mesh join INVITE` for tunnels (once, for a day). Give
+   them the desktop link from `rookery server status` for the Sparrow app.
 2. `rookery host list` works for them.
 3. The first admin is the email given to the install. Its first password is
    in `/var/lib/rookery/secrets/zitadel-admin-password` on the server,

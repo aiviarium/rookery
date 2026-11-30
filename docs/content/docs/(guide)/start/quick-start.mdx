@@ -21,7 +21,9 @@ From your machine:
 rookery server install root@203.0.113.10 --admin-email you@example.com
 ```
 
-The install copies the program over and checks the server. Then it shows its plan and runs its steps, one line each. It makes the mesh's offline CA on your machine, in `~/.config/rookery/servers/203.0.113.10/`, and sends the server only the certificates it signs. Then it joins your machine to the mesh and opens the sign-in page.
+The install copies the program over and checks the server. Then it shows its plan and runs its steps, one line each. It makes the mesh's offline CA on your machine, in `~/.config/rookery/servers/203.0.113.10/`, and sends the server only the certificates it signs. The hub and the sign-in pages are on the server's public address, as `https://hub.203-0-113-10.sslip.io:7443` and `https://id.203-0-113-10.sslip.io`, with certificates from Let's Encrypt. Then it joins your machine to the mesh, for tunnels, and opens the sign-in page.
+
+With a domain of your own, add `--domain cloud.example.com` and point `hub.cloud.example.com` and `id.cloud.example.com` at the server first. `--private` keeps the hub and the sign-in pages on the mesh only. [The edge](/docs/use/server#the-edge) has the other set-ups.
 
 Add `--plan` to see the plan without changing anything. Running the install again is safe: each step checks first and changes only what is missing.
 
@@ -36,7 +38,9 @@ The install prints the login name of Zitadel's first admin, the user `admin` wit
 ssh root@203.0.113.10 cat /var/lib/rookery/secrets/zitadel-admin-password
 ```
 
-The sign-in pages are on the mesh. While the sign-in runs, `rookery` prints a SOCKS5 proxy for the browser. Chromium takes it as `--proxy-server=socks5://127.0.0.1:PORT`. On a machine with no browser, or over SSH, sign in with a code instead: `rookery login --device`.
+The browser opens Zitadel's sign-in page on the server. On a machine with no browser, or over SSH, sign in with a code instead: `rookery login --device`. With `--private`, the sign-in pages are on the mesh, and `rookery` prints a SOCKS5 proxy for the browser while the sign-in runs. Chromium takes it as `--proxy-server=socks5://127.0.0.1:PORT`.
+
+The install's result ends with a `sparrow://connect` link. Open it to add the hub to the Sparrow desktop app.
 
 Check that it worked:
 
@@ -114,7 +118,7 @@ curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh |
 curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- server --admin-email you@example.com --single
 ```
 
-It ends with `rookery mesh join TOKEN`, an invite for your own machine that works once, for a day. Run that on your machine.
+It ends with the hub's address and pin. On your machine, sign in with `rookery login --hub https://hub.ADDRESS.sslip.io:7443 --pin PIN`, or open the desktop link it prints. It also prints `rookery mesh join TOKEN`, an invite for your own machine that works once, for a day, for tunnels.
 
 ## Next
 
