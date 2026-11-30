@@ -28,7 +28,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-editor-e2e web-dev \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-tokens web-bundle web-bundle-check web-e2e web-editor-e2e web-dev \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
@@ -49,7 +49,8 @@ help:
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
-	@echo "web-check      biome, tsc and bun test for web/, the console's module"
+	@echo "web-check      biome, tsc, bun test and the token lint for web/, the console's module"
+	@echo "web-tokens     Sparrow's token lint over web/src: colours, radii and font sizes are --sp-* tokens"
 	@echo "web-bundle     build the console's module into rookery/console/bundle"
 	@echo "web-e2e        the console in Sparrow's desktop page, in headless Chromium, against an in-process hub"
 	@echo "web-editor-e2e the rich-text editor in headless Chromium and WebKit, at desktop and phone size"
@@ -184,6 +185,13 @@ web-check:
 	cd web && $(BUN) run lint
 	cd web && $(BUN) run typecheck
 	cd web && $(BUN) run test
+	$(MAKE) web-tokens
+
+# Colours, radii and font sizes in web/src are Sparrow's --sp-* tokens, as
+# Sparrow's token lint checks them (from Sparrow's checkout, as above).
+SPARROW_DIR ?= $(abspath ../sparrow)
+web-tokens:
+	cd web && node $(SPARROW_DIR)/client/scripts/lint-tokens.mjs src
 
 # rookery embeds the module's bundle; CI checks it matches the sources.
 web-bundle:

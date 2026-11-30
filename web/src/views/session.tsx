@@ -67,7 +67,7 @@ export function Terminal(p: { ctx: Ctx; host: string; session: string }) {
     return (
       <>
         {pad.slice(0, col)}
-        <span style={{ background: "var(--sp-fg, #ddd)", color: "var(--sp-bg, #111)" }}>{pad[col]}</span>
+        <span style={{ background: "var(--sp-text)", color: "var(--sp-bg)" }}>{pad[col]}</span>
         {pad.slice(col + 1)}
       </>
     )
@@ -99,13 +99,13 @@ export function Terminal(p: { ctx: Ctx; host: string; session: string }) {
         style={{
           flex: "1",
           "min-height": "320px",
-          background: "#0b0b0b",
-          color: "#e6e6e6",
+          background: "var(--sp-field)",
+          color: "var(--sp-text)",
           padding: "8px",
-          "border-radius": "6px",
+          "border-radius": "var(--sp-radius)",
           overflow: "auto",
           "white-space": "pre",
-          "font-size": "14px",
+          "font-size": "var(--sp-fs-large)",
           "line-height": "17px",
           outline: "none",
         }}
