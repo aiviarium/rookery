@@ -58,6 +58,7 @@ A text field first: typing, selection, undo, paste, composition and the caret be
 | `blocks.ts`, `markdown-blocks.ts` | Callouts, to-dos, tables and images (`blocks`), and their Markdown as GitHub writes it |
 | `slash.ts` | The `/` menu of blocks (`slash`); Image only with an `ImageSource` (`views/images.ts` asks for an address) |
 | `drag.ts` | A handle to drag blocks by mouse or finger, and Mod-Shift-Up/Down to move them (`drag`) |
+| `collab.ts` | Optional shared editing on a Yjs fragment (`collab` option); Yjs itself comes from `EditorModule.yjs` |
 | `placeholder.ts`, `style.ts` | The placeholder, and the look in the kit's tokens |
 | `module.ts`, `api.ts` | The lazy module's entry, and what the console knows of it without loading it |
 

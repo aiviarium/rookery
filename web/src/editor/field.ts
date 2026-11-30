@@ -8,6 +8,7 @@ import { type Node, type Schema, Slice } from "prosemirror-model"
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state"
 import { EditorView } from "prosemirror-view"
 import { blockPlugins, blockViews, type ImageSource } from "./blocks"
+import { type Collab, collabPlugins } from "./collab"
 import { blockDrag, moveKeys } from "./drag"
 import { formattingKeys } from "./formatting"
 import { parseMarkdown, toMarkdown } from "./markdown"
@@ -53,6 +54,11 @@ export interface FieldOptions {
   features?: Features
   /** Who the mentions feature offers. */
   mentions?: MentionSource
+  /**
+   * Edit a shared Yjs document instead of a value of its own: the content is the fragment's, `value` is not read,
+   * and undo takes back only this person's changes. Without it the field is a field of its own, as it always was.
+   */
+  collab?: Collab
   /** Where the "/" menu's Image gets an image; without one the menu has no Image. */
   images?: ImageSource
   /** Extra plugins, after the field's own. */
@@ -64,7 +70,7 @@ export interface Field {
   readonly schema: Schema
   /** The current value: text, or Markdown with the markdown feature. */
   value(): string
-  /** Replaces the content and starts a new undo history, without calling onChange. */
+  /** Replaces the content and starts a new undo history, without calling onChange; on a shared document, an edit. */
   setValue(value: string): void
   setReadOnly(readOnly: boolean): void
   focus(): void
@@ -114,14 +120,16 @@ function codecFor(schema: Schema, f: Features): Codec {
 export function pluginsFor(
   schema: Schema,
   f: Features,
-  opts: Pick<FieldOptions, "placeholder" | "mentions" | "images"> = {},
+  opts: Pick<FieldOptions, "placeholder" | "mentions" | "images" | "collab"> = {},
 ): Plugin[] {
   const out: Plugin[] = []
   // Pickers first: while one is open, it takes the arrows, Enter and Escape.
   if (f.mentions && opts.mentions && schema.nodes.mention) out.push(mentions(schema, opts.mentions))
   if (f.formatting && f.slash) out.push(slashMenu(schema, opts.images))
   if (f.formatting && f.shortcuts) out.push(...shortcuts(schema))
-  out.push(history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }))
+  // A shared document's undo is Yjs's, which leaves the others' changes alone.
+  if (opts.collab) out.push(...collabPlugins(opts.collab))
+  else out.push(history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }))
   // To-dos and tables take Enter and Tab before the lists do.
   if (schema.nodes.task_item) out.push(...blockPlugins(schema))
   if (f.formatting && f.drag) out.push(keymap(moveKeys), blockDrag())
@@ -142,7 +150,8 @@ export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field 
   const stateFor = (value: string) => EditorState.create({ schema, doc: codec.parse(value), plugins })
 
   const view = new EditorView(mount, {
-    state: stateFor(opts.value ?? ""),
+    // A shared document's content comes from its fragment, once the sync plugin's view has started.
+    state: stateFor(opts.collab ? "" : (opts.value ?? "")),
     editable: () => !readOnly,
     nodeViews: blockViews(schema),
     attributes: () => ({
@@ -157,10 +166,11 @@ export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field 
     }),
     clipboardTextParser: (text) => codec.paste(text),
     clipboardTextSerializer: (slice) => codec.copy(slice),
-    dispatchTransaction(tr: Transaction) {
-      const before = view.state.doc
-      view.updateState(view.state.apply(tr))
-      if (tr.docChanged && !before.eq(view.state.doc)) opts.onChange?.(codec.serialize(view.state.doc))
+    // Through `this`: a shared document's sync dispatches while the view is still being made.
+    dispatchTransaction(this: EditorView, tr: Transaction) {
+      const before = this.state.doc
+      this.updateState(this.state.apply(tr))
+      if (tr.docChanged && !before.eq(this.state.doc)) opts.onChange?.(codec.serialize(this.state.doc))
     },
   })
 
@@ -169,7 +179,9 @@ export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field 
     schema,
     value: () => codec.serialize(view.state.doc),
     setValue(value) {
-      view.updateState(stateFor(value))
+      // On a shared document this is an edit like any other, which the others see.
+      if (opts.collab) view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, codec.parse(value).content))
+      else view.updateState(stateFor(value))
     },
     setReadOnly(r) {
       readOnly = r

@@ -771,6 +771,50 @@ const tests: Test[] = [
     },
   },
   {
+    name: "two fields on one shared document see each other's typing",
+    async run(page) {
+      await reset(page, "shared0")
+      await page.keyboard.type("Hello from Ada")
+      await page.waitForTimeout(50)
+      eq(await value(page, "shared1"), "Hello from Ada", "the other field has it")
+      await page.locator(editor("shared1")).click()
+      await page.keyboard.press("ControlOrMeta+End")
+      await page.keyboard.type(", and Alan")
+      await page.waitForTimeout(50)
+      eq(await value(page, "shared0"), "Hello from Ada, and Alan", "and back")
+    },
+  },
+  {
+    name: "the other person's caret shows with their name",
+    async run(page) {
+      await reset(page, "shared0", "Shared notes")
+      await page.waitForTimeout(80)
+      const mark = page.locator(`${editor("shared1")} .rk-collab-caret`)
+      await mark.waitFor()
+      eq(await mark.innerText(), "Ada", "named")
+    },
+  },
+  {
+    name: "undo on a shared document takes back only one's own typing",
+    async run(page) {
+      await reset(page, "shared0")
+      // Yjs groups changes within half a second into one undo step: the reset is one of its own.
+      await page.waitForTimeout(600)
+      await page.keyboard.type("mine")
+      await page.waitForTimeout(600)
+      await page.evaluate(() => {
+        const v = (window as any).__fields.shared1.view
+        v.dispatch(v.state.tr.insertText(" theirs", v.state.doc.content.size - 1))
+      })
+      await page.waitForTimeout(50)
+      await page.locator(editor("shared0")).focus()
+      await page.keyboard.press("ControlOrMeta+z")
+      await page.waitForTimeout(50)
+      eq(await value(page, "shared0"), " theirs", "only mine is gone")
+      eq(await value(page, "shared1"), " theirs", "the other field agrees")
+    },
+  },
+  {
     name: "a read-only field doesn't change",
     async run(page, t) {
       await touch(page, t, "readonly")
@@ -878,6 +922,9 @@ for (const t of targets) {
     await page.waitForTimeout(100)
     await page.screenshot({ path: join(out, `${t.name.replace(/\W+/g, "-")}-blocks.png`) })
     await page.keyboard.press("Escape")
+    await reset(page, "shared0", "Notes we both edit")
+    await page.locator(`${editor("shared1")} .rk-collab-caret`).waitFor()
+    await page.locator("#shared1").screenshot({ path: join(out, `${t.name.replace(/\W+/g, "-")}-collab.png`) })
   }
   await browser.close()
 }

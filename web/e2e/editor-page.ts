@@ -1,6 +1,7 @@
 // The page e2e/editor.ts drives: fields made with the editor module's own createField, as the console makes
 // them, and window.__fields to read their values back.
 
+import { yjs } from "../src/editor/collab"
 import { createField, type Field } from "../src/editor/field"
 
 const fields: Record<string, Field> = {}
@@ -48,5 +49,25 @@ add("blocks", "Blocks", {
   features: { formatting: true, shortcuts: true, markdown: true, blocks: true, slash: true, drag: true },
   images: { pick: async () => ({ src: dot, alt: "dot" }) },
 })
+
+// Two fields on one shared document, each with its own Yjs copy and awareness, joined as a provider would join them.
+const { Y, awarenessProtocol: aw } = yjs
+const docs = [new Y.Doc(), new Y.Doc()]
+const presence = docs.map((d) => new aw.Awareness(d))
+docs.forEach((d, i) => {
+  const other = docs[1 - i]!
+  d.on("update", (u: Uint8Array, origin: unknown) => origin !== "peer" && Y.applyUpdate(other, u, "peer"))
+  presence[i]!.on("update", ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => {
+    if (origin === "peer") return
+    const update = aw.encodeAwarenessUpdate(presence[i]!, [...added!, ...updated!, ...removed!])
+    aw.applyAwarenessUpdate(presence[1 - i]!, update, "peer")
+  })
+})
+for (const [i, name] of ["Ada", "Alan"].entries()) {
+  add(`shared${i}`, `Shared (${name})`, {
+    features: { formatting: true, shortcuts: true, markdown: true, blocks: true },
+    collab: { fragment: docs[i]!.getXmlFragment("prosemirror"), awareness: presence[i], user: { name } },
+  })
+}
 
 Object.assign(window, { __fields: fields, __changes: changes })
