@@ -6,7 +6,7 @@ Docker services on hosts that have docker/engine applied: structured specs with 
 
 - Version: 1.0.0
 - Implemented by: rookery.services on node rookery
-- Hash: `014fa575b190394bcf726d9fa65a6112ab8f875b2f275166081cad4f2fe6e4a6a5`
+- Hash: `0114902db9de86c1764fab9e070d4d8e57c5171d1ec99e63425c9034ef724f62b8`
 - Vectors: [vectors/rookery.services@1.json](../vectors/rookery.services@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -25,6 +25,7 @@ Services and their revisions.
 | 5 | `revision` | [RevisionAt](#revisionat) | [Revision](#revision) | use | not_found | One revision. (idempotent) |
 | 6 | `revisions` | [RevisionQuery](#revisionquery) | list<[Revision](#revision)> | use | not_found | A service's revisions, newest first. (idempotent) |
 | 7 | `remove` | [RemoveService](#removeservice) | [JobRef](#jobref) | use | not_found, permission_denied, failed_precondition | Takes a service down on its host and forgets it with its revisions, as a job. Needs manage on it. |
+| 8 | `hosts` | unit | list<[ServiceHost](#servicehost)> | use |  | The hosts whose profile holds docker/engine, online or not, that the caller may make services on. (idempotent) |
 
 ## Service 1: Deploys
 
@@ -38,7 +39,7 @@ Deploying and running services. Each is a job; one runs at a time per service.
 | 23 | `stop` | uuid | [JobRef](#jobref) | use | not_found, permission_denied, failed_precondition | Stops a service's containers, as a job. Needs manage on it. |
 | 24 | `restart` | uuid | [JobRef](#jobref) | use | not_found, permission_denied, failed_precondition | Restarts a service's containers, as a job. Needs manage on it. |
 | 25 | `status` | uuid | [ServiceStatus](#servicestatus) | use | not_found | How a service is doing, read from its host now. (idempotent) |
-| 26 | `logs` | [ServiceLogs](#servicelogs) | stream<[LogItem](#logitem)> | use | not_found, permission_denied, failed_precondition | A service's container logs, then new lines with follow. Each item's fields name its container. Needs use on it. |
+| 26 | `logs` | [ServiceLogs](#servicelogs) | stream<[LogItem](#logitem)> | use | not_found, permission_denied, failed_precondition | A service's container logs, then new lines with follow. Each item's fields hold its container's name under container. Needs use on it. |
 | 27 | `terminal` | [TerminalRequest](#terminalrequest) | [TerminalTarget](#terminaltarget) | use | not_found, permission_denied, failed_precondition | Where and how to open a shell in a service's container. Needs manage on it. (idempotent) |
 
 ## Service 2: Volumes
@@ -560,6 +561,7 @@ struct 427. A container port published on the host.
 | 1 | `host` | uint, optional | The port on the host. |
 | 2 | `protocol` | [Protocol](#protocol) | tcp or udp. |
 | 3 | `address` | string, optional | The host address it is bound to. |
+| 4 | `reach` | string, optional | Where to connect to it: the bound address, or the host's mesh address for a port bound to every address. |
 
 ### Container
 
@@ -618,6 +620,16 @@ struct 432. How to open a shell in a container: a session on its host.
 | 1 | `facet` | string | The host's facet, host.<32 hex digits>. |
 | 2 | `container` | string | The container. |
 | 3 | `command` | list<string> | The command for Sessions.open as a terminal (the agent account may use Docker), or Sessions.openPrivileged as root. It runs bash when the container has it, else sh. |
+
+### ServiceHost
+
+struct 433. A host that can run services.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `host` | [HostId](#hostid) | The host. |
+| 1 | `name` | string | Its name. |
+| 2 | `level` | [Level](#level) | The caller's level on it. |
 
 ### Volume
 

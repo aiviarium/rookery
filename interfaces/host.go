@@ -553,7 +553,7 @@ func dockerDef(b *Builder) {
 		Method(400, "deploy", deploy, Stream(LogItem), "Writes a project's folder (mode 0700, files 0600 unless they say) and runs docker compose up -d --remove-orphans, streaming its output.", manage, errs(invalid, precondition)).
 		Method(401, "act", action, Stream(LogItem), "Starts, stops, restarts or takes down a project, streaming the output.", manage, errs(invalid, notFound, precondition)).
 		Method(402, "status", String, project, "A project's containers, with their state and health.", idem, errs(invalid, precondition)).
-		Method(403, "logs", logs, Stream(LogItem), "A project's container logs, oldest first, then new lines with follow. Each item's fields name its container.", errs(invalid, notFound, precondition)).
+		Method(403, "logs", logs, Stream(LogItem), "A project's container logs, oldest first, then new lines with follow. Each item's fields hold its container's name under container.", errs(invalid, notFound, precondition)).
 		Method(404, "projects", Unit, List(project), "Every project on the host.", idem, errs(precondition)).
 		Method(405, "volumes", volumeQuery, List(volume), "The volumes on the engine.", idem, errs(precondition)).
 		Method(406, "volume", String, volume, "One volume, measured.", idem, errs(notFound, precondition)).

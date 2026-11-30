@@ -155,7 +155,8 @@ func servicesDef(b *Builder) {
 		F("container", Uint, "The port in the container."),
 		O("host", Uint, "The port on the host."),
 		F("protocol", Named(TProtocol), "tcp or udp."),
-		O("address", String, "The host address it is bound to."))
+		O("address", String, "The host address it is bound to."),
+		O("reach", String, "Where to connect to it: the bound address, or the host's mesh address for a port bound to every address."))
 	container := b.Struct(428, "Container", "A container of a service.",
 		F("name", String, "Its name."),
 		F("id", String, "The engine's id."),
@@ -184,6 +185,10 @@ func servicesDef(b *Builder) {
 		F("facet", String, "The host's facet, host.<32 hex digits>."),
 		F("container", String, "The container."),
 		F("command", List(String), "The command for Sessions.open as a terminal (the agent account may use Docker), or Sessions.openPrivileged as root. It runs bash when the container has it, else sh."))
+	serviceHost := b.Struct(433, "ServiceHost", "A host that can run services.",
+		F("host", HostId, "The host."),
+		F("name", String, "Its name."),
+		F("level", LevelT, "The caller's level on it."))
 	b.Service(0, "Services", "Services and their revisions.").
 		Method(0, "list", query, page, "The services the caller may view, by name.", idem).
 		Method(1, "get", UUID, service, "One service.", idem, errs(notFound)).
@@ -192,6 +197,7 @@ func servicesDef(b *Builder) {
 		Method(4, "put", put, revision, "Saves a new revision of a service's spec. It is not deployed until deploy. Needs manage on it.", errs(invalid, aborted, denied, notFound)).
 		Method(5, "revision", revAt, revision, "One revision.", idem, errs(notFound)).
 		Method(6, "revisions", revQuery, List(revision), "A service's revisions, newest first.", idem, errs(notFound)).
+		Method(8, "hosts", Unit, List(serviceHost), "The hosts whose profile holds docker/engine, online or not, that the caller may make services on.", idem).
 		Method(7, "remove", remove, JobRef, "Takes a service down on its host and forgets it with its revisions, as a job. Needs manage on it.", errs(notFound, denied, precondition))
 	b.Service(1, "Deploys", "Deploying and running services. Each is a job; one runs at a time per service.").
 		Method(20, "deploy", deployReq, JobRef, "Renders a revision to a Compose file, resolves its secrets and brings it up on the host, as a job. Needs manage on it, and docker/engine on the host.", errs(notFound, denied, precondition, invalid)).
@@ -200,7 +206,7 @@ func servicesDef(b *Builder) {
 		Method(23, "stop", UUID, JobRef, "Stops a service's containers, as a job. Needs manage on it.", errs(notFound, denied, precondition)).
 		Method(24, "restart", UUID, JobRef, "Restarts a service's containers, as a job. Needs manage on it.", errs(notFound, denied, precondition)).
 		Method(25, "status", UUID, status, "How a service is doing, read from its host now.", idem, errs(notFound)).
-		Method(26, "logs", logsReq, Stream(LogItem), "A service's container logs, then new lines with follow. Each item's fields name its container. Needs use on it.", errs(notFound, denied, precondition)).
+		Method(26, "logs", logsReq, Stream(LogItem), "A service's container logs, then new lines with follow. Each item's fields hold its container's name under container. Needs use on it.", errs(notFound, denied, precondition)).
 		Method(27, "terminal", termReq, term, "Where and how to open a shell in a service's container. Needs manage on it.", idem, errs(notFound, denied, precondition))
 
 	volume := b.Struct(440, "Volume", "A volume on a host's Docker engine.",

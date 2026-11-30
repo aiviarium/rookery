@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.5.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `018e620043baf385c6103f59e0ee9dd6621c35a2efd9d1219e0ef1e720da9fdd3a`
+- Hash: `015e824156ac2aa8081481aa3872cc905358b65749250357f7c8e92df2cb763c85`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -130,7 +130,7 @@ Compose projects and volumes on the host's Docker engine, for rookery.services. 
 | 400 | `deploy` | [ComposeDeploy](#composedeploy) | stream<[LogItem](#logitem)> | manage | invalid_argument, failed_precondition | Writes a project's folder (mode 0700, files 0600 unless they say) and runs docker compose up -d --remove-orphans, streaming its output. |
 | 401 | `act` | [ComposeAction](#composeaction) | stream<[LogItem](#logitem)> | manage | invalid_argument, not_found, failed_precondition | Starts, stops, restarts or takes down a project, streaming the output. |
 | 402 | `status` | string | [ProjectStatus](#projectstatus) | use | invalid_argument, failed_precondition | A project's containers, with their state and health. (idempotent) |
-| 403 | `logs` | [ComposeLogs](#composelogs) | stream<[LogItem](#logitem)> | use | invalid_argument, not_found, failed_precondition | A project's container logs, oldest first, then new lines with follow. Each item's fields name its container. |
+| 403 | `logs` | [ComposeLogs](#composelogs) | stream<[LogItem](#logitem)> | use | invalid_argument, not_found, failed_precondition | A project's container logs, oldest first, then new lines with follow. Each item's fields hold its container's name under container. |
 | 404 | `projects` | unit | list<[ProjectStatus](#projectstatus)> | use | failed_precondition | Every project on the host. (idempotent) |
 | 405 | `volumes` | [VolumeQuery](#volumequery) | list<[DockerVolume](#dockervolume)> | use | failed_precondition | The volumes on the engine. (idempotent) |
 | 406 | `volume` | string | [DockerVolume](#dockervolume) | use | not_found, failed_precondition | One volume, measured. (idempotent) |

@@ -1376,7 +1376,7 @@ export namespace host {
     "Docker.act": { input: ComposeAction; output: LogItem; kind: "serverStream" }
     /** A project's containers, with their state and health. */
     "Docker.status": { input: string; output: ProjectStatus; kind: "unary" }
-    /** A project's container logs, oldest first, then new lines with follow. Each item's fields name its container. */
+    /** A project's container logs, oldest first, then new lines with follow. Each item's fields hold its container's name under container. */
     "Docker.logs": { input: ComposeLogs; output: LogItem; kind: "serverStream" }
     /** Every project on the host. */
     "Docker.projects": { input: null; output: ProjectStatus[]; kind: "unary" }
@@ -2545,6 +2545,8 @@ export namespace services {
     protocol: Protocol
     /** The host address it is bound to. */
     address?: string
+    /** Where to connect to it: the bound address, or the host's mesh address for a port bound to every address. */
+    reach?: string
   }
 
   /** A container of a service. */
@@ -2611,6 +2613,16 @@ export namespace services {
     container: string
     /** The command for Sessions.open as a terminal (the agent account may use Docker), or Sessions.openPrivileged as root. It runs bash when the container has it, else sh. */
     command: string[]
+  }
+
+  /** A host that can run services. */
+  export interface ServiceHost {
+    /** The host. */
+    host: HostId
+    /** Its name. */
+    name: string
+    /** The caller's level on it. */
+    level: Level
   }
 
   /** A volume on a host's Docker engine. */
@@ -2707,6 +2719,8 @@ export namespace services {
     "Services.revisions": { input: RevisionQuery; output: Revision[]; kind: "unary" }
     /** Takes a service down on its host and forgets it with its revisions, as a job. Needs manage on it. */
     "Services.remove": { input: RemoveService; output: JobRef; kind: "unary" }
+    /** The hosts whose profile holds docker/engine, online or not, that the caller may make services on. */
+    "Services.hosts": { input: null; output: ServiceHost[]; kind: "unary" }
     /** Renders a revision to a Compose file, resolves its secrets and brings it up on the host, as a job. Needs manage on it, and docker/engine on the host. */
     "Deploys.deploy": { input: DeployRequest; output: JobRef; kind: "unary" }
     /** Deploys an earlier revision, as a job. Needs manage on it. */
@@ -2719,7 +2733,7 @@ export namespace services {
     "Deploys.restart": { input: string; output: JobRef; kind: "unary" }
     /** How a service is doing, read from its host now. */
     "Deploys.status": { input: string; output: ServiceStatus; kind: "unary" }
-    /** A service's container logs, then new lines with follow. Each item's fields name its container. Needs use on it. */
+    /** A service's container logs, then new lines with follow. Each item's fields hold its container's name under container. Needs use on it. */
     "Deploys.logs": { input: ServiceLogs; output: LogItem; kind: "serverStream" }
     /** Where and how to open a shell in a service's container. Needs manage on it. */
     "Deploys.terminal": { input: TerminalRequest; output: TerminalTarget; kind: "unary" }
@@ -6151,7 +6165,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.5.0",
-    hash: "018e620043baf385c6103f59e0ee9dd6621c35a2efd9d1219e0ef1e720da9fdd3a",
+    hash: "015e824156ac2aa8081481aa3872cc905358b65749250357f7c8e92df2cb763c85",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6296,7 +6310,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.services": {
     name: "rookery.services",
     version: "1.0.0",
-    hash: "014fa575b190394bcf726d9fa65a6112ab8f875b2f275166081cad4f2fe6e4a6a5",
+    hash: "0114902db9de86c1764fab9e070d4d8e57c5171d1ec99e63425c9034ef724f62b8",
     methods: {
       "Services.list": { kind: "unary", level: "use", idempotent: true },
       "Services.get": { kind: "unary", level: "use", idempotent: true },
@@ -6306,6 +6320,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Services.revision": { kind: "unary", level: "use", idempotent: true },
       "Services.revisions": { kind: "unary", level: "use", idempotent: true },
       "Services.remove": { kind: "unary", level: "use", idempotent: false },
+      "Services.hosts": { kind: "unary", level: "use", idempotent: true },
       "Deploys.deploy": { kind: "unary", level: "use", idempotent: false },
       "Deploys.rollback": { kind: "unary", level: "use", idempotent: false },
       "Deploys.start": { kind: "unary", level: "use", idempotent: false },
