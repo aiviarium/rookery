@@ -42,33 +42,33 @@ var Ja=Object.defineProperty;var $a=(e)=>e;function ja(e,t){this[e]=$a.bind(null
 .ProseMirror-hideselection *::selection { background: transparent; }
 .ProseMirror-hideselection { caret-color: transparent; }
 .ProseMirror [draggable][contenteditable=false] { user-select: text; }
-.ProseMirror-selectednode { outline: 2px solid var(--sp-accent, #b5d94c); }
-.rk-editor { box-sizing: border-box; width: 100%; min-height: 76px; padding: 8px 10px; border: 1px solid var(--sp-line, rgba(255,255,255,.08));
-  border-radius: var(--sp-radius, 6px); background: var(--sp-field, #141414); color: var(--sp-text, #ededed); font: inherit;
-  font-size: 13px; line-height: 18px; outline: none; overflow-wrap: anywhere; cursor: text; -webkit-tap-highlight-color: transparent; }
-.rk-editor:hover { border-color: var(--sp-line-strong, rgba(255,255,255,.14)); }
-.rk-editor:focus { border-color: var(--sp-accent, #b5d94c); box-shadow: var(--sp-focus, none); }
+.ProseMirror-selectednode { outline: 2px solid var(--sp-accent); }
+.rk-editor { box-sizing: border-box; width: 100%; min-height: 76px; padding: 8px 10px; border: 1px solid var(--sp-line);
+  border-radius: var(--sp-radius); background: var(--sp-field); color: var(--sp-text); font: inherit;
+  font-size: var(--sp-fs-body); line-height: 18px; outline: none; overflow-wrap: anywhere; cursor: text; -webkit-tap-highlight-color: transparent; }
+.rk-editor:hover { border-color: var(--sp-line-strong); }
+.rk-editor:focus { border-color: var(--sp-accent); box-shadow: var(--sp-focus); }
 .rk-editor[contenteditable=false] { cursor: default; }
 .rk-editor[aria-readonly=true] { background: transparent; }
 .rk-editor > * { margin: 0; }
 .rk-editor[data-formatting] > * + * { margin-top: 6px; }
 .rk-editor p { margin: 0; min-height: 18px; }
-.rk-editor h1, .rk-editor h2, .rk-editor h3 { margin: 0; font-weight: 600; color: var(--sp-text, #ededed); }
-.rk-editor h1 { font-size: 20px; line-height: 26px; }
-.rk-editor h2 { font-size: 16px; line-height: 22px; }
-.rk-editor h3 { font-size: 14px; line-height: 20px; }
+.rk-editor h1, .rk-editor h2, .rk-editor h3 { margin: 0; font-weight: 600; color: var(--sp-text); }
+.rk-editor h1 { font-size: var(--sp-fs-title); line-height: 26px; }
+.rk-editor h2 { font-size: var(--sp-fs-mark); line-height: 22px; }
+.rk-editor h3 { font-size: var(--sp-fs-large); line-height: 20px; }
 .rk-editor ul, .rk-editor ol { margin: 0; padding-left: 22px; }
 .rk-editor li + li { margin-top: 2px; }
-.rk-editor blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--sp-line-strong, rgba(255,255,255,.14)); color: var(--sp-text-2, #a8a8a8); }
-.rk-editor pre { margin: 0; padding: 8px 10px; border-radius: var(--sp-radius, 6px); background: var(--sp-raised, #171717); font-family: var(--sp-mono, monospace); font-size: 12px; }
-.rk-editor code { font-family: var(--sp-mono, monospace); font-size: 0.92em; }
-.rk-editor :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--sp-raised, #171717); }
-.rk-editor a { color: var(--sp-accent, #b5d94c); text-decoration: underline; text-underline-offset: 2px; }
-.rk-editor hr { margin: 10px 0; border: 0; border-top: 1px solid var(--sp-line-strong, rgba(255,255,255,.14)); }
-.rk-editor .rk-editor__empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--sp-text-4, #555); pointer-events: none; }
+.rk-editor blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--sp-line-strong); color: var(--sp-text-2); }
+.rk-editor pre { margin: 0; padding: 8px 10px; border-radius: var(--sp-radius); background: var(--sp-raised); font-family: var(--sp-mono); font-size: var(--sp-fs-label); }
+.rk-editor code { font-family: var(--sp-mono); font-size: var(--sp-fs-label); }
+.rk-editor :not(pre) > code { padding: 1px 4px; border-radius: var(--sp-radius-xs); background: var(--sp-raised); }
+.rk-editor a { color: var(--sp-accent); text-decoration: underline; text-underline-offset: 2px; }
+.rk-editor hr { margin: 10px 0; border: 0; border-top: 1px solid var(--sp-line-strong); }
+.rk-editor .rk-editor__empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--sp-text-4); pointer-events: none; }
 /* A phone: text at 16px, so focusing the field doesn't zoom the page, and the field is a proper touch target. */
 @media (pointer: coarse) {
-  .rk-editor { min-height: 88px; font-size: 16px; line-height: 22px; padding: 10px 12px; }
+  .rk-editor { min-height: 88px; font-size: var(--sp-fs-mark); line-height: 22px; padding: 10px 12px; }
   .rk-editor p { min-height: 22px; }
 }
 `,e.head.append(t)}function za(e){let t=e.type.schema.nodes.paragraph;return new w(e.content,e.firstChild?.type===t?1:0,e.lastChild?.type===t?1:0)}function xp(e,t){if(t.formatting&&t.markdown)return{parse:(n)=>Ci(e,n),serialize:wi,paste:(n)=>za(Ci(e,n)),copy:(n)=>{try{return wi(e.topNodeType.createChecked(null,n.content))}catch{return nr(n.content)}}};return{parse:(n)=>_i(e,n),serialize:nr,paste:(n)=>za(_i(e,n)),copy:(n)=>nr(n.content)}}function yp(e,t,n={}){let r=[];if(t.formatting&&t.shortcuts)r.push(...Fa(e));if(r.push(Ws(),et({"Mod-z":_r,"Shift-Mod-z":On,"Mod-y":On})),t.formatting)r.push(gl(e));if(r.push(et(Ls)),n.placeholder)r.push(Ma(n.placeholder));return r}function Pa(e,t={}){Ba(e.ownerDocument);let n=t.features??{},r=Aa({formatting:n.formatting}),i=xp(r,n),s=[...yp(r,n,t),...t.plugins??[]],o=!!t.readOnly,l=(c)=>Ye.create({schema:r,doc:i.parse(c),plugins:s}),a=new $n(e,{state:l(t.value??""),editable:()=>!o,attributes:()=>({class:"rk-editor",role:"textbox","aria-multiline":"true",...t.label?{"aria-label":t.label}:{},...t.labelledBy?{"aria-labelledby":t.labelledBy}:{},...o?{"aria-readonly":"true"}:{},spellcheck:t.spellcheck===!1?"false":"true",...n.formatting?{"data-formatting":""}:{}}),clipboardTextParser:(c)=>i.paste(c),clipboardTextSerializer:(c)=>i.copy(c),dispatchTransaction(c){let u=a.state.doc;if(a.updateState(a.state.apply(c)),c.docChanged&&!u.eq(a.state.doc))t.onChange?.(i.serialize(a.state.doc))}});return{view:a,schema:r,value:()=>i.serialize(a.state.doc),setValue(c){a.updateState(l(c))},setReadOnly(c){o=c,a.setProps({})},focus:()=>a.focus(),destroy:()=>a.destroy()}}function Cp(e){e.provide(Ai(e.module.facet),{createField:Pa})}export{Cp as default};

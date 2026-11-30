@@ -1,0 +1,141 @@
+/* A copy of Sparrow's client/src/ui/tokens.css (main, after Sparrow #15), for the editor's test page only: the console gets the tokens from Sparrow's shell. */
+/* Sparrow's tokens (spec/ui.md section 8): the colours of each theme, the accent, and the scales every part is
+   drawn with. sparrow-ui.css imports this file into the `tokens` layer.
+
+   Themes are token sets, chosen with data-theme on any element: dark is the default, light is the other set. The
+   base values live on :root and on [data-theme], so they inherit and the nearest data-theme wins. The values made
+   from them (the accent's family, the focus ring, the soft tones) are worked out again on every .sp-ui element, so
+   an override of --sp-accent or a tone on any element around a part reaches everything made from it.
+
+   A hub, shell or app restyles Sparrow by setting these properties: surfaces, text, lines and tones; the accent;
+   radius, density (row and control heights) and type. lint-tokens (client/scripts) keeps literal colours, radii and
+   font sizes out of everything else. */
+
+/* ---------- Dark (the default) ---------- */
+:root,
+[data-theme="dark"] {
+  --sp-bg: #0c0c0c;
+  --sp-surface: #111111;
+  --sp-raised: #171717;
+  --sp-raised-hover: #1d1d1d;
+  --sp-field: #141414;
+  --sp-hover: rgba(255, 255, 255, 0.04);
+  --sp-active: rgba(255, 255, 255, 0.07);
+  --sp-fill-faint: rgba(255, 255, 255, 0.015);
+  --sp-line-faint: rgba(255, 255, 255, 0.06);
+  --sp-line: rgba(255, 255, 255, 0.08);
+  --sp-line-strong: rgba(255, 255, 255, 0.14);
+  --sp-text: #ededed;
+  --sp-text-2: #a8a8a8;
+  --sp-text-3: #7a7a7a;
+  --sp-text-4: #555555;
+  --sp-on-accent: #18181b;
+  --sp-on-danger: #ffffff;
+  --sp-ok: #3fcf8e;
+  --sp-warn: #f2b33d;
+  --sp-danger: #ff6369;
+  --sp-info: #5aa9ff;
+  --sp-scrim: rgba(0, 0, 0, 0.6);
+  --sp-shadow-drop: rgba(0, 0, 0, 0.5);
+  --sp-shadow-soft-drop: rgba(0, 0, 0, 0.35);
+  /* Text selection: neutral, so it does not follow the OS accent colour. */
+  --sp-selection: rgba(255, 255, 255, 0.18);
+  /* How much black goes into the accent where it is text, an edge or a ring: none on dark. */
+  --sp-accent-ink: 0%;
+  --sp-scheme: dark;
+}
+
+/* ---------- Light ---------- */
+[data-theme="light"] {
+  --sp-bg: #f4f4f4;
+  --sp-surface: #ffffff;
+  --sp-raised: #ffffff;
+  --sp-raised-hover: #f0f0f0;
+  --sp-field: #ffffff;
+  --sp-hover: rgba(12, 12, 12, 0.04);
+  --sp-active: rgba(12, 12, 12, 0.07);
+  --sp-fill-faint: rgba(12, 12, 12, 0.02);
+  --sp-line-faint: rgba(12, 12, 12, 0.07);
+  --sp-line: rgba(12, 12, 12, 0.1);
+  --sp-line-strong: rgba(12, 12, 12, 0.18);
+  --sp-text: #171717;
+  --sp-text-2: #474747;
+  --sp-text-3: #6b6b6b;
+  --sp-text-4: #9a9a9a;
+  --sp-on-accent: #18181b;
+  --sp-on-danger: #ffffff;
+  --sp-ok: #12875a;
+  --sp-warn: #9a6200;
+  --sp-danger: #c92a33;
+  --sp-info: #1c6bd0;
+  --sp-scrim: rgba(12, 12, 12, 0.35);
+  --sp-shadow-drop: rgba(12, 12, 12, 0.12);
+  --sp-shadow-soft-drop: rgba(12, 12, 12, 0.08);
+  --sp-selection: rgba(23, 23, 23, 0.16);
+  --sp-accent-ink: 45%;
+  --sp-scheme: light;
+}
+
+/* ---------- The accent and the scales (the same in every theme) ---------- */
+:root {
+  /* Sparrow's brand colour (aiviarium/.github brand/README.md), used sparingly: the primary action, focus, the
+     live dot and checked controls. Set --sp-accent anywhere to change it below that element. */
+  --sp-accent: #b5d94c;
+
+  /* Radius */
+  --sp-radius-2xs: 2px;
+  --sp-radius-xs: 4px;
+  --sp-radius-sm: 5px;
+  --sp-radius: 6px;
+  --sp-radius-md: 8px;
+  --sp-radius-lg: 10px;
+  --sp-radius-xl: 12px;
+  --sp-radius-2xl: 14px;
+  --sp-radius-full: 999px;
+
+  /* Density: control and row heights */
+  --sp-control-sm: 24px;
+  --sp-control: 28px;
+  --sp-control-lg: 40px;
+  --sp-input: 30px;
+  --sp-input-lg: 42px;
+  --sp-row: 30px;
+  --sp-row-sm: 26px;
+  --sp-row-lg: 36px;
+
+  /* Type: families and sizes, by role */
+  --sp-font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+  --sp-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --sp-fs-micro: 10.5px;
+  --sp-fs-caption: 11px;
+  --sp-fs-meta: 11.5px;
+  --sp-fs-label: 12px;
+  --sp-fs-small: 12.5px;
+  --sp-fs-body: 13px;
+  --sp-fs-item: 13.5px;
+  --sp-fs-large: 14px;
+  --sp-fs-heading: 15px;
+  --sp-fs-mark: 16px;
+  --sp-fs-figure: 17px;
+  --sp-fs-title: 22px;
+  --sp-fs-title-lg: 24px;
+  --sp-fs-display: 28px;
+  --sp-lh-body: 20px;
+}
+
+/* ---------- Made from the above, on every part root ---------- */
+:where(.sp-ui),
+[data-theme] {
+  --sp-accent-text: color-mix(in srgb, var(--sp-accent), black var(--sp-accent-ink));
+  --sp-accent-soft: color-mix(in srgb, var(--sp-accent) 12%, transparent);
+  --sp-primary-hover: color-mix(in srgb, var(--sp-accent) 88%, white);
+  --sp-danger-hover: color-mix(in srgb, var(--sp-danger) 88%, white);
+  --sp-ok-soft: color-mix(in srgb, var(--sp-ok) 12%, transparent);
+  --sp-warn-soft: color-mix(in srgb, var(--sp-warn) 12%, transparent);
+  --sp-danger-soft: color-mix(in srgb, var(--sp-danger) 12%, transparent);
+  --sp-info-soft: color-mix(in srgb, var(--sp-info) 10%, transparent);
+  --sp-focus: 0 0 0 1px var(--sp-accent-text), 0 0 0 3px color-mix(in srgb, var(--sp-accent-text) 25%, transparent);
+  --sp-shadow: 0 0 0 1px var(--sp-line-faint), 0 12px 32px var(--sp-shadow-drop);
+  --sp-shadow-soft: 0 12px 32px var(--sp-shadow-soft-drop);
+  --sp-selection-text: var(--sp-text);
+}
