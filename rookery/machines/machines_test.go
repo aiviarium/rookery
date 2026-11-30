@@ -386,6 +386,33 @@ func TestMachinesBecomeHosts(t *testing.T) {
 		t.Fatalf("box: %v", r)
 	}
 
+	// Renamed, its host names the machine: ids tie them, and the engine
+	// keeps its own name.
+	ht := w.types(t, hosts.Name)
+	if _, err := w.call(w.ada, hosts.Name, "Hosts.update", ht.MustStruct("HostUpdate", map[string]any{"id": box["host"], "name": "crate"})); err != nil {
+		t.Fatal(err)
+	}
+	v, err = w.call(w.ada, machines.Name, "Machines.get", box["machine"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := rt.Fields("Machine", v); r["name"] != "crate" || sval.String(r, "externalId") != "box" {
+		t.Fatalf("box after its host is renamed: %v", r)
+	}
+	all, err := w.call(w.ada, machines.Name, "Machines.list", rt.MustStruct("MachineQuery", map[string]any{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lp, _ := rt.Fields("MachinePage", all)
+	var names []string
+	for _, m := range sval.List(lp, "machines") {
+		mf, _ := rt.Fields("Machine", m)
+		names = append(names, sval.String(mf, "name"))
+	}
+	if strings.Join(names, ",") != "crate,dock" {
+		t.Fatalf("the machines listed: %v", names)
+	}
+
 	// exec through the engine.
 	ev, err := w.call(w.ada, machines.Name, "Machines.exec", rt.MustStruct("ExecRequest", map[string]any{"id": box["machine"],
 		"command": []any{"sh", "-c", "echo hello"}}))

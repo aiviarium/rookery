@@ -247,12 +247,13 @@ func (w *worker) destroy(ctx context.Context, run api.JobRun) (api.Value, error)
 	}
 	ctx, cancel := context.WithTimeout(ctx, CreateTimeout)
 	defer cancel()
+	name := DisplayName(ctx, w.d.Platform, r) // before its host goes
 	if r.ExternalID != "" {
 		c, err := clientOf(w.d, r)
 		if err != nil {
 			return nil, w.settle(ctx, r, err)
 		}
-		logf(ctx, run, api.LogInfo, "destroying the machine %s", r.Name)
+		logf(ctx, run, api.LogInfo, "destroying the machine %s", name)
 		if _, err := c.Destroy(ctx, machine.Target{ID: r.ExternalID}, events{ctx: ctx, run: run}); err != nil && !isGone(err) {
 			return nil, w.settle(ctx, r, err)
 		}
@@ -261,14 +262,14 @@ func (w *worker) destroy(ctx context.Context, run api.JobRun) (api.Value, error)
 		if err := hosts.Forget(ctx, w.d, *r.Host, run.Job().CreatedBy); err != nil {
 			return nil, w.settle(ctx, r, err)
 		}
-		logf(ctx, run, api.LogInfo, "the host of %s is removed", r.Name)
+		logf(ctx, run, api.LogInfo, "the host of %s is removed", name)
 	}
 	if err := w.s.Delete(ctx, r.ID); err != nil {
 		return nil, err
 	}
 	_ = w.d.Platform.Access().Forget(ctx, store.URI(r.ID))
-	logf(ctx, run, api.LogInfo, "%s is destroyed", r.Name)
-	return api.Values{"machine": r.Name}, nil
+	logf(ctx, run, api.LogInfo, "%s is destroyed", name)
+	return api.Values{"machine": name}, nil
 }
 
 func isGone(err error) bool {
@@ -288,7 +289,8 @@ func (w *worker) power(ctx context.Context, run api.JobRun) (api.Value, error) {
 	if err != nil {
 		return nil, w.settle(ctx, r, err)
 	}
-	logf(ctx, run, api.LogInfo, "%s %s", map[bool]string{true: "starting", false: "stopping"}[running], r.Name)
+	name := DisplayName(ctx, w.d.Platform, r)
+	logf(ctx, run, api.LogInfo, "%s %s", map[bool]string{true: "starting", false: "stopping"}[running], name)
 	got, err := c.SetPower(ctx, machine.Target{ID: r.ExternalID}, running, events{ctx: ctx, run: run})
 	if err != nil {
 		return nil, w.settle(ctx, r, err)
@@ -297,5 +299,5 @@ func (w *worker) power(ctx context.Context, run api.JobRun) (api.Value, error) {
 	if got.Address != "" {
 		r.Address = got.Address
 	}
-	return api.Values{"machine": r.Name, "state": r.State}, w.settle(ctx, r, nil)
+	return api.Values{"machine": name, "state": r.State}, w.settle(ctx, r, nil)
 }
