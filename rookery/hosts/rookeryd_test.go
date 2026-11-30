@@ -173,7 +173,9 @@ func (l *legacyHost) link(t *testing.T) {
 			go l.relink(t, got)
 			return nil, nil
 		}),
-		"Sessions.get":   session.HandlerFunc(func(context.Context, *session.ServerCall) (any, error) { return sessionValue("exited", new(int64)), nil }),
+		"Sessions.get": session.HandlerFunc(func(context.Context, *session.ServerCall) (any, error) {
+			return sessionValue("exited", new(int64)), nil
+		}),
 		"Sessions.close": session.HandlerFunc(func(context.Context, *session.ServerCall) (any, error) { return nil, nil }),
 	})
 	n, err := l.e.DialIn(l.nodeID, l.cred, f)
