@@ -2278,6 +2278,8 @@ export namespace spaces {
     description?: string
     /** Whether it is put away: kept, but out of the way. */
     archived?: boolean
+    /** Its key, short, unique and never changed, which references such as ROOK-12 start with. Personal spaces have none. */
+    key?: string
   }
 
   /** A space to make, owned by the caller. */
@@ -2292,6 +2294,8 @@ export namespace spaces {
     parent?: SpaceId
     /** What it is for. */
     description?: string
+    /** Its key: 2 to 10 uppercase letters and digits, starting with a letter. Made from the name by default; it never changes. */
+    key?: string
   }
 
   /** Changes to a space. Absent fields stay. */
@@ -3722,7 +3726,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.spaces": {
     name: "rookery.spaces",
     version: "1.0.0",
-    hash: "0118d636d50e8cba8f1816e8361d9311b4a3dcb86bfebc38da15402627ae2c301e",
+    hash: "0180045894d44a51c70cd6140888b9cfdba52adf4381e455cd389b6784087008bb",
     methods: {
       "Spaces.list": { kind: "unary", level: "use", idempotent: true },
       "Spaces.get": { kind: "unary", level: "use", idempotent: true },

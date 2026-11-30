@@ -576,7 +576,7 @@ export class Api {
     list: () => this.call("rookery.spaces", "Spaces.list", null),
     get: (id: string) => this.call("rookery.spaces", "Spaces.get", { variant: "id", value: id }),
     kinds: () => this.call("rookery.spaces", "Spaces.kinds", null),
-    create: (r: { name: string; kind: string; parent?: string; description?: string; slug?: string }) =>
+    create: (r: { name: string; kind: string; parent?: string; description?: string; slug?: string; key?: string }) =>
       this.call("rookery.spaces", "Spaces.create", r),
     update: (r: spaces.UpdateSpace) => this.call("rookery.spaces", "Spaces.update", r),
   }
