@@ -685,6 +685,31 @@ rookery file put|get|ls|rm HOST ...
 | `--overwrite` | put: replace a file that exists |
 | `--recursive` | rm: also a folder with what it holds |
 
+### `rookery forward`
+
+Reach a port a host's features declare, from this machine through the hub; without a port, list them.
+
+```text
+rookery forward HOST [PORT|NAME] [--listen ADDR]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--listen VALUE` | the local address, or a port on 127.0.0.1 (default "127.0.0.1:0") |
+
+### `rookery desktop`
+
+Open a host's remote desktop in this system's RDP client, through the hub.
+
+```text
+rookery desktop HOST [--listen ADDR] [--print]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--listen VALUE` | the local address, or a port on 127.0.0.1 (default "127.0.0.1:0") |
+| `--print` | only forward, and print how to connect; start no client |
+
 ### `rookery unit`
 
 A host's systemd units.
