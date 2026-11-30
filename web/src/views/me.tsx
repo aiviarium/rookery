@@ -59,6 +59,7 @@ export function MeView(p: { ctx: Ctx }) {
                       pronouns: String(v.pronouns ?? "").trim(),
                     })
                     await me.reload()
+                    ctx.describeMe?.()
                   },
                   "Saved",
                 )
