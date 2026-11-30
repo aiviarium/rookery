@@ -5,6 +5,7 @@ import { schema } from "@aiviarium/sparrow"
 import { flush } from "solid-js"
 import type { HostInfo, Screen, Setting, SettingScope, Space } from "../src/api"
 import { Api } from "../src/api"
+import { avatarProblem } from "../src/avatar"
 import {
   actionBlocked,
   ago,
@@ -486,4 +487,11 @@ group("scoped settings", () => {
     expect(spaceTree(spaces).map((r) => `${r.depth}${r.space.id}`)).toEqual(["0o", "0t", "1p", "2s"])
     expect(spaceResource("0190-ab")).toBe("space://0190ab")
   })
+})
+
+test("avatarProblem allows the picture types the server takes, up to 1 MiB", () => {
+  expect(avatarProblem({ type: "image/png", size: 1000 })).toBeUndefined()
+  expect(avatarProblem({ type: "IMAGE/JPEG", size: 1 << 20 })).toBeUndefined()
+  expect(avatarProblem({ type: "image/svg+xml", size: 10 })).toBeDefined()
+  expect(avatarProblem({ type: "image/webp", size: (1 << 20) + 1 })).toBeDefined()
 })
