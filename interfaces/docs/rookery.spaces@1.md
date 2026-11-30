@@ -6,7 +6,7 @@ Spaces, the shared places rows, documents and entities live in, and the kinds pl
 
 - Version: 1.0.0
 - Implemented by: rookery.spaces on node rookery
-- Hash: `0118d636d50e8cba8f1816e8361d9311b4a3dcb86bfebc38da15402627ae2c301e`
+- Hash: `0180045894d44a51c70cd6140888b9cfdba52adf4381e455cd389b6784087008bb`
 - Vectors: [vectors/rookery.spaces@1.json](../vectors/rookery.spaces@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -80,6 +80,7 @@ struct 129. A space.
 | 8 | `parent` | [SpaceId](#spaceid), optional | The space it sits in, whose members and settings it inherits. |
 | 9 | `description` | string, optional | What it is for. |
 | 10 | `archived` | bool, optional | Whether it is put away: kept, but out of the way. |
+| 11 | `key` | string, optional | Its key, short, unique and never changed, which references such as ROOK-12 start with. Personal spaces have none. |
 
 ### CreateSpace
 
@@ -92,6 +93,7 @@ struct 130. A space to make, owned by the caller.
 | 2 | `kind` | string | Its kind. |
 | 3 | `parent` | [SpaceId](#spaceid), optional | The space to make it in. Needs manage there. |
 | 4 | `description` | string, optional | What it is for. |
+| 5 | `key` | string, optional | Its key: 2 to 10 uppercase letters and digits, starting with a letter. Made from the name by default; it never changes. |
 
 ### UpdateSpace
 
