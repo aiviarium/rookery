@@ -2,11 +2,11 @@
 
 import { Badge, Button, Callout, Dialog, Empty, Form, Props, State, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, Show } from "solid-js"
-import type { HostEvent, HostInfo, HostInvited, HostType } from "../api"
+import type { HostEvent, HostInfo, HostInvited, HostType, Release } from "../api"
 import { ago, atLeast, byProblems, hostTone, joinCommands, labelsText, parseLabels, validHostName, when } from "../format"
 import type { Loaded } from "../load"
 import { type Call, describe } from "../rpc"
-import { CopyBlock, type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { CopyBlock, type Ctx, jobStarted, kinds, Loading, Missing, Page, Section, useAction } from "./common"
 
 /** How long the watch waits before it starts again after it ended or failed. */
 export const HOSTS_RETRY_MS = 3_000
@@ -146,12 +146,38 @@ export function AddHost(p: { ctx: Ctx; open: boolean; onClose: () => void; onAdd
   )
 }
 
+/** rookeryd's version on a host, and whether it is another build than the server's. */
+export const rookerydText = (h: HostInfo) => (h.version ? `${h.version}${h.behind ? " (out of date)" : ""}` : "unknown")
+
+/** Whether the caller can update a host's rookeryd now. */
+export const updatable = (h: HostInfo) => h.state === "online" && atLeast(h.level, "manage")
+
+/** Starts updating hosts' rookeryd; no ids: every online host the caller manages that is out of date. */
+export function updateRookeryd(ctx: Ctx, act: ReturnType<typeof useAction>, hosts: HostInfo[], what: string) {
+  return act.run("Updating rookeryd", async () =>
+    jobStarted(ctx, what, await ctx.api.hosts.updateRookeryd(hosts.map((h) => h.id))),
+  )
+}
+
 export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
   const k = kinds(ctx.ns)
   return function Hosts() {
     if (!ctx.api.has("rookery.hosts")) return <Missing facet="rookery.hosts" what="Hosts" />
     void store.reload()
     const [adding, setAdding] = createSignal(false)
+    const [release, setRelease] = createSignal<Release | undefined>()
+    const act = useAction(ctx)
+    const auto = useAction(ctx)
+    if (ctx.api.has("rookery.release")) {
+      ctx.api.release.current().then(setRelease, () => setRelease(undefined))
+    }
+    const behind = () => (store.value() ?? []).filter((h) => h.behind && updatable(h))
+    const toggleAuto = (on: boolean) =>
+      auto.run(
+        "Changing updates",
+        async () => setRelease(await ctx.api.release.setAutoUpdate(on)),
+        on ? "Hosts update as they link" : "Hosts no longer update as they link",
+      )
     const open = (h: HostInfo) => ctx.ui.nav.open({ kind: k.host, id: h.id, label: h.name })
     return (
       <Page label="Hosts">
@@ -159,9 +185,32 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
           title="Hosts"
           sub="Machines Rookery manages, each a node of the hub"
           end={
-            <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
-              Add host
-            </Button>
+            <>
+              <Show when={release()}>
+                {(r) => (
+                  <Button
+                    size="sm"
+                    busy={auto.busy()}
+                    title={`The server offers rookery ${r().version}`}
+                    onClick={() => void toggleAuto(!r().autoUpdate)}
+                  >
+                    {r().autoUpdate ? "Auto-update: on" : "Auto-update: off"}
+                  </Button>
+                )}
+              </Show>
+              <Show when={behind().length > 0}>
+                <Button
+                  size="sm"
+                  busy={act.busy()}
+                  onClick={() => void updateRookeryd(ctx, act, [], `Updating rookeryd on ${behind().length} hosts`)}
+                >
+                  Update all
+                </Button>
+              </Show>
+              <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
+                Add host
+              </Button>
+            </>
           }
         >
           <Loading data={store} what="the hosts">
@@ -176,12 +225,34 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
                   { key: "type", title: "Type", sortable: true },
                   { key: "labels", title: "Labels", value: (h: HostInfo) => labelsText(h.labels) },
                   {
+                    key: "version",
+                    title: "rookeryd",
+                    render: (h: HostInfo) => (
+                      <span>
+                        {h.version ?? "unknown"}{" "}
+                        <Show when={h.behind}>
+                          <Badge tone="warn">out of date</Badge>
+                        </Show>
+                      </span>
+                    ),
+                  },
+                  {
                     key: "lastSeenAt",
                     title: "Last seen",
                     value: (h: HostInfo) => (h.state === "online" ? "now" : ago(h.lastSeenAt)),
                   },
                 ]}
-                menu={(h: HostInfo) => [{ label: "Open", run: () => open(h) }]}
+                menu={(h: HostInfo) => [
+                  { label: "Open", run: () => open(h) },
+                  ...(updatable(h) && (h.behind || !h.build)
+                    ? [
+                        {
+                          label: "Update rookeryd",
+                          run: () => void updateRookeryd(ctx, act, [h], `Updating rookeryd on ${h.name}`),
+                        },
+                      ]
+                    : []),
+                ]}
                 empty={
                   <Empty icon="nodes" title="No hosts yet">
                     Add a host: Rookery makes an invite, and the host joins with rookery host join.
@@ -236,6 +307,7 @@ export function HostRecord(p: { ctx: Ctx; host: HostInfo; onChanged: () => void;
     p.onRemoved()
   }
   const apply = () => act.run("Applying", () => p.ctx.api.hosts.apply(p.host.id), `Applying ${p.host.name}`)
+  const update = () => updateRookeryd(p.ctx, act, [p.host], `Updating rookeryd on ${p.host.name}`)
   return (
     <Section
       title={p.host.name}
@@ -251,6 +323,11 @@ export function HostRecord(p: { ctx: Ctx; host: HostInfo; onChanged: () => void;
           <Show when={p.host.type !== "managed"}>
             <Button size="sm" busy={act.busy()} onClick={() => void apply()}>
               Apply
+            </Button>
+          </Show>
+          <Show when={updatable(p.host) && (p.host.behind || !p.host.build)}>
+            <Button size="sm" busy={act.busy()} onClick={() => void update()}>
+              Update rookeryd
             </Button>
           </Show>
           <Button size="sm" variant="danger" onClick={() => void remove()}>
@@ -272,7 +349,7 @@ export function HostRecord(p: { ctx: Ctx; host: HostInfo; onChanged: () => void;
           { label: "Type", value: p.host.type },
           { label: "Labels", value: labelsText(p.host.labels) || "none" },
           { label: "Overlay address", value: p.host.address ?? "not on the mesh yet", mono: !!p.host.address },
-          { label: "rookeryd", value: p.host.version ? `${p.host.version}${p.host.behind ? " (behind)" : ""}` : "unknown" },
+          { label: "rookeryd", value: rookerydText(p.host) },
           { label: "Last seen", value: p.host.state === "online" ? "now" : ago(p.host.lastSeenAt) },
           { label: "Added", value: when(p.host.createdAt) },
           { label: "Your level", value: <Badge>{p.host.level}</Badge> },

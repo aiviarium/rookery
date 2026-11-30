@@ -88,6 +88,21 @@ group("hosts", () => {
     expect(text(document.body)).toContain("rookery host join JOIN-TOKEN-FOR-TEST")
     expect(fake.called("Hosts.invite")[0]?.input).toMatchObject({ name: "db-2" })
   })
+
+  test("shows rookeryd out of date, updates all, and turns updating as hosts link off", async () => {
+    const fake = new FakeRpc()
+    Object.assign(fake.w.hosts[0]!, { version: "1.0.0", behind: true })
+    const d = keep(draw((c) => hostsPlace(c, hostsStore(c)), {}, fake))
+    await until(() => text(d.el).includes("out of date"), "rookeryd out of date")
+    expect(text(d.el)).toContain("1.0.0")
+    await until(() => text(d.el).includes("Auto-update: on"), "the auto-update switch")
+    button(d.el, "Update all").click()
+    await until(() => fake.called("Actions.updateRookeryd").length === 1, "the update")
+    expect(fake.called("Actions.updateRookeryd")[0]?.input).toMatchObject({ hosts: [], force: false })
+    button(d.el, "Auto-update: on").click()
+    await until(() => text(d.el).includes("Auto-update: off"), "auto-update off")
+    expect(fake.called("Release.setAutoUpdate")[0]?.input).toBe(false)
+  })
 })
 
 group("access", () => {

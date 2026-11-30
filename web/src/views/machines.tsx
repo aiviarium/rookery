@@ -11,7 +11,6 @@ import type {
   HostType,
   Job,
   JobEvent,
-  JobRef,
   LogItem,
   Machine,
   MachineState,
@@ -25,7 +24,7 @@ import { load } from "../load"
 import { describe } from "../rpc"
 import { createForm, structValue } from "../schema"
 import { show } from "../value"
-import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { type Ctx, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
 import { SchemaForm } from "./schemaform"
 
@@ -39,16 +38,6 @@ export const healthTone = (s: ProvisionerState | undefined) =>
   s === "ready" ? "ok" : s === "degraded" ? "warn" : s === undefined ? "neutral" : "danger"
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b)
-
-function started(ctx: Ctx, what: string, j: JobRef) {
-  const k = kinds(ctx.ns)
-  ctx.ui.toast({
-    title: what,
-    description: "It runs as a job.",
-    tone: "info",
-    action: { label: "Follow", run: () => ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }) },
-  })
-}
 
 type Step = "provisioner" | "arguments" | "name" | "features" | "review" | "progress"
 
