@@ -24,8 +24,8 @@ its Compose plugin: `docker compose version` has to work.
 ## Services
 
 A service is a Compose project in `/var/lib/rookery/services/ID` on the host,
-run as `rookery-ID`. Its containers carry the label `rookery.service=ID`, and
-the volumes Rookery makes carry `rookery.volume=NAME`.
+run as `rookery-ID`. Its containers have the label `rookery.service=ID`, and
+the volumes Rookery makes have `rookery.volume=NAME`.
 
 ## Machines
 
