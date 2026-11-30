@@ -359,6 +359,9 @@ jobs:
       - name: The whole e2e, from the install over SSH
         if: github.event_name != 'pull_request'
         run: sg incus-admin -c "make e2e E2E_TIMEOUT=20m"
+      - name: The server as a nest of its own
+        if: github.event_name != 'pull_request'
+        run: sg incus-admin -c "make e2e-nest NEST_TIMEOUT=20m"
       - name: The apply contract
         if: needs.changes.outputs.apply == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: sg incus-admin -c "make apply-contract"

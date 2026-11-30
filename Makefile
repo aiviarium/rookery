@@ -27,7 +27,7 @@ PG_URL   ?= postgres://rookery:rookery-test@127.0.0.1:$(PG_PORT)/postgres?sslmod
 DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
-.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test \
+.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-bundle web-bundle-check web-e2e web-dev \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
@@ -39,6 +39,7 @@ help:
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
 	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container, then hosts, applies and machines"
 	@echo "e2e-machines   a node in an Incus container makes machines, from a server in the test's process"
+	@echo "e2e-nest       rookery server install --nest over SSH: the server is a nest of its own and makes a machine"
 	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT))"
 	@echo "bun-check      biome, tsc and bun test for sdk/ and host/"
 	@echo "host-bundle    build the extension host into platform/exthost/bundle"
@@ -113,6 +114,11 @@ e2e: machine-images
 
 e2e-machines: machine-images
 	$(E2E) -timeout $(E2E_TIMEOUT) -run TestMachines ./
+
+# The server as a nest of its own, which makes a real machine.
+NEST_TIMEOUT ?= 15m
+e2e-nest: machine-images
+	$(E2E) -timeout $(NEST_TIMEOUT) -run TestServerNest ./
 
 apply-contract: machine-images
 	$(E2E) -timeout $(CONTRACT_TIMEOUT) -run TestApplyContract ./

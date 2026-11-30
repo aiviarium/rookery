@@ -249,7 +249,10 @@ func timed(t *testing.T, what string, f func()) {
 
 // fresh makes the container: the bridge, a fresh Ubuntu 24.04 with
 // nesting for Docker, a static address and apt through the host's proxy.
-func fresh(t *testing.T) {
+func fresh(t *testing.T) { freshFrom(t, image) }
+
+// freshFrom makes the container from an image of its own.
+func freshFrom(t *testing.T, img string) {
 	if _, err := run(t, 30*time.Second, nil, "incus", "network", "show", bridge); err != nil {
 		incus(t, "network", "create", bridge, "ipv4.address="+subnet+".1/24", "ipv4.nat=false", "ipv6.address=none")
 	}
@@ -257,7 +260,7 @@ func fresh(t *testing.T) {
 		incus(t, "image", "copy", "images:ubuntu/24.04", "local:", "--alias", image)
 	}
 	_, _ = run(t, time.Minute, nil, "incus", "delete", "--force", container)
-	incus(t, "init", image, container, "-n", bridge, "-c", "security.nesting=true",
+	incus(t, "init", img, container, "-n", bridge, "-c", "security.nesting=true",
 		"-c", "security.syscalls.intercept.mknod=true", "-c", "security.syscalls.intercept.setxattr=true")
 	netplan := fmt.Sprintf("network:\n  version: 2\n  ethernets:\n    eth0:\n      dhcp4: false\n      dhcp6: false\n      addresses: [%s/24]\n      routes: [{to: default, via: %s.1}]\n", address, subnet)
 	f := filepath.Join(t.TempDir(), "netplan.yaml")
@@ -386,80 +389,11 @@ func TestInstallOverSSH(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-
-	// What the person types: one command. Everything after the install
-	// on the server, the join and the browser sign-in, happens in it.
-	stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/oauth/v2/authorize\S+`), found: make(chan string, 1)}
-	var stdout bytes.Buffer
-	code := make(chan int, 1)
-	var installed time.Duration
-	go func() {
-		code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, []string{"server", "install", "root@" + address,
-			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin, "--images", imgs,
-			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t), "--private"})
-	}()
-	var url string
-	timed(t, "rookery server install root@ADDRESS", func() {
-		select {
-		case url = <-stderr.found:
-		case c := <-code:
-			t.Fatalf("server install exited %d before the sign-in:\n%s\n%s", c, stderr.String(), journal(t, container))
-		case <-ctx.Done():
-			t.Fatalf("server install printed no sign-in URL:\n%s\n%s", stderr.String(), journal(t, container))
-		}
-		installed = time.Since(start)
-	})
-	t.Log("\n" + stderr.String())
-	if !strings.Contains(url, "https://id.mesh.internal/") {
-		t.Fatalf("the sign-in is not on the mesh: %s", url)
-	}
-	proxy := regexp.MustCompile(`socks5://127\.0\.0\.1:\d+`).FindString(stderr.String())
-	if proxy == "" {
-		t.Fatal("the CLI printed no proxy onto the mesh")
-	}
-	browserProxy = proxy
-
-	// The test reads the admin's password and the identity provider's
-	// certificate from the container; they stay in memory, never logged.
-	leaf, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/identity.pem")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The install names the admin's login.
-	admin := regexp.MustCompile(`admin\s+(\S+); the password is in`).FindStringSubmatch(stderr.String())
-	if admin == nil {
-		t.Fatalf("the install named no admin:\n%s", stderr.String())
-	}
-	pw, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/zitadel-admin-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pw = strings.TrimSpace(pw)
-
-	timed(t, "sign-in through the mesh (browser)", func() {
-		redirected := make(chan struct{})
-		go func() {
-			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
-				time.Sleep(100 * time.Millisecond)
-			}
-			close(redirected)
-		}()
-		if err := signIn(ctx, url, spki(t, leaf), admin[1], pw, redirected); err != nil {
-			t.Fatalf("%v\n%s", err, stderr.String())
-		}
-		select {
-		case c := <-code:
-			if c != 0 {
-				t.Fatalf("server install exited %d:\n%s", c, stderr.String())
-			}
-		case <-ctx.Done():
-			t.Fatal("server install did not finish")
-		}
-	})
-	t.Log(strings.TrimSpace(stdout.String()))
-	if !strings.Contains(stdout.String(), "Joined the mesh as 10.42.") || !strings.Contains(stdout.String(), "Signed in to https://hub.mesh.internal:7443") {
-		t.Fatalf("not on the mesh and signed in:\n%s", stdout.String())
-	}
+	si := installSignedIn(t, ctx, bin, imgs, key, knownHosts, "--private")
+	installed := si.at.Sub(start)
+	stderr, admin, pw := si.stderr, si.admin, si.pw
+	var leaf string
+	var err error
 	// The offline CA is here, and its key is nowhere on the server.
 	offline, err := os.ReadFile(filepath.Join(home, "rookery", "servers", address, "offline-ca.key"))
 	if err != nil {
@@ -647,4 +581,95 @@ func TestInstallOverSSH(t *testing.T) {
 	provisionMachines(t, images5, true)
 	t.Logf("to the sign-in page: %.1f s; the hosts: %.1f s; the applies: %.1f s; the machines: %.1f s; end to end: %.1f s", installed.Seconds(),
 		hostsTook.Seconds(), appliesTook.Seconds(), time.Since(machinesAt).Seconds(), time.Since(start).Seconds())
+}
+
+// signedIn is what installSignedIn leaves: the install's output, and the
+// first admin's login and password, which stay in memory.
+type signedIn struct {
+	stdout *bytes.Buffer
+	stderr *lineWriter
+	admin  []string
+	pw     string
+	// at is when the sign-in page came up.
+	at time.Time
+}
+
+// installSignedIn is what the person types, `rookery server install
+// root@ADDRESS` with extra flags; everything after the install on the
+// server, the join and the browser sign-in through the mesh, happens in
+// it.
+func installSignedIn(t *testing.T, ctx context.Context, bin, imgs, key, knownHosts string, extra ...string) *signedIn {
+	t.Helper()
+	stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/oauth/v2/authorize\S+`), found: make(chan string, 1)}
+	var stdout bytes.Buffer
+	code := make(chan int, 1)
+	var at time.Time
+	go func() {
+		code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, append([]string{"server", "install", "root@" + address,
+			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin, "--images", imgs,
+			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t)}, extra...))
+	}()
+	var url string
+	timed(t, "rookery server install root@ADDRESS", func() {
+		select {
+		case url = <-stderr.found:
+		case c := <-code:
+			t.Fatalf("server install exited %d before the sign-in:\n%s\n%s", c, stderr.String(), journal(t, container))
+		case <-ctx.Done():
+			t.Fatalf("server install printed no sign-in URL:\n%s\n%s", stderr.String(), journal(t, container))
+		}
+		at = time.Now()
+	})
+	t.Log("\n" + stderr.String())
+	if !strings.Contains(url, "https://id.mesh.internal/") {
+		t.Fatalf("the sign-in is not on the mesh: %s", url)
+	}
+	proxy := regexp.MustCompile(`socks5://127\.0\.0\.1:\d+`).FindString(stderr.String())
+	if proxy == "" {
+		t.Fatal("the CLI printed no proxy onto the mesh")
+	}
+	browserProxy = proxy
+
+	// The test reads the admin's password and the identity provider's
+	// certificate from the container; they stay in memory, never logged.
+	leaf, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/identity.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The install names the admin's login.
+	admin := regexp.MustCompile(`admin\s+(\S+); the password is in`).FindStringSubmatch(stderr.String())
+	if admin == nil {
+		t.Fatalf("the install named no admin:\n%s", stderr.String())
+	}
+	pw, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/zitadel-admin-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw = strings.TrimSpace(pw)
+
+	timed(t, "sign-in through the mesh (browser)", func() {
+		redirected := make(chan struct{})
+		go func() {
+			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
+				time.Sleep(100 * time.Millisecond)
+			}
+			close(redirected)
+		}()
+		if err := signIn(ctx, url, spki(t, leaf), admin[1], pw, redirected); err != nil {
+			t.Fatalf("%v\n%s", err, stderr.String())
+		}
+		select {
+		case c := <-code:
+			if c != 0 {
+				t.Fatalf("server install exited %d:\n%s", c, stderr.String())
+			}
+		case <-ctx.Done():
+			t.Fatal("server install did not finish")
+		}
+	})
+	t.Log(strings.TrimSpace(stdout.String()))
+	if !strings.Contains(stdout.String(), "Joined the mesh as 10.42.") || !strings.Contains(stdout.String(), "Signed in to https://hub.mesh.internal:7443") {
+		t.Fatalf("not on the mesh and signed in:\n%s", stdout.String())
+	}
+	return &signedIn{stdout: &stdout, stderr: stderr, admin: admin, pw: pw, at: at}
 }
