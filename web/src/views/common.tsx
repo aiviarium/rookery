@@ -5,6 +5,7 @@ import { Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, Show } from "solid-js"
 import type { Api, JobRef } from "../api"
+import { principalLabel } from "../format"
 import type { Loaded } from "../load"
 import { describe } from "../rpc"
 
@@ -97,6 +98,26 @@ export function Missing(p: { facet: string; what: string }) {
       This server does not offer {p.facet} to you.
     </Empty>
   )
+}
+
+const peopleCache = new WeakMap<Api, () => ReadonlyMap<string, string>>()
+
+/** Names people for display: a principal such as user:<subject> becomes the person's name once the people are loaded, and stays the principal's label when they can't be. */
+export function usePeople(ctx: Ctx): (principal: string) => string {
+  let names = peopleCache.get(ctx.api)
+  if (!names) {
+    const [get, set] = createSignal<ReadonlyMap<string, string>>(new Map())
+    names = get
+    peopleCache.set(ctx.api, get)
+    if (ctx.api.has("rookery.users")) {
+      ctx.api.users
+        .list()
+        .then((us) => set(new Map(us.map((u) => [u.principal, u.name]))))
+        .catch(() => {})
+    }
+  }
+  const n = names
+  return (p) => n().get(p) || principalLabel(p)
 }
 
 /** A button's action: runs it, shows a toast for its error, and is busy while it runs. */

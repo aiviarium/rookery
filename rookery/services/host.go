@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/netip"
 	"slices"
 	"time"
 
@@ -66,27 +65,6 @@ func hasMethod(f *schema.Facet, service, method string) bool {
 		}
 	}
 	return false
-}
-
-// meshAddress is the host's address on the mesh, from its own certificate,
-// or "" when it can't say.
-func (h *hostConn) meshAddress(ctx context.Context) string {
-	out, err := h.call(ctx, "Mesh.status", nil)
-	if err != nil {
-		return ""
-	}
-	f, err := h.t.Fields("MeshStatus", out)
-	if err != nil {
-		return ""
-	}
-	a := sval.String(f, "address")
-	if p, err := netip.ParsePrefix(a); err == nil {
-		return p.Addr().String()
-	}
-	if ad, err := netip.ParseAddr(a); err == nil {
-		return ad.String()
-	}
-	return ""
 }
 
 // call calls a method of the host that answers once.

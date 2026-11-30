@@ -244,14 +244,10 @@ func failureOf(err error) *Failure {
 }
 
 // target is what rendering needs of a host.
-// The address comes from the mesh's allocations, or from the host itself
-// when it has none there: the server's own host holds the control address.
-func (w *worker) target(ctx context.Context, r Service, hc *hostConn) Target {
+func (w *worker) target(ctx context.Context, r Service) Target {
 	t := Target{ID: hex.EncodeToString(r.ID[:])}
-	if a, err := w.d.Platform.Mesh().Address(ctx, api.MeshOwner{Kind: api.MeshOwnerHost, ID: hex.EncodeToString(r.Host[:])}); err == nil && a.Address.IsValid() {
-		t.MeshAddress = a.Address.String()
-	} else if hc != nil {
-		t.MeshAddress = hc.meshAddress(ctx)
+	if a := w.d.HostMeshAddress(ctx, r.Host); a.IsValid() {
+		t.MeshAddress = a.String()
 	}
 	return t
 }
@@ -320,7 +316,7 @@ func (w *worker) deployRevision(ctx context.Context, run api.JobRun, r Service, 
 	if err := hc.ready(ctx); err != nil {
 		return err
 	}
-	rd, err := Render(x.Spec, w.target(ctx, r, hc))
+	rd, err := Render(x.Spec, w.target(ctx, r))
 	if err != nil {
 		return api.Fail(9, "services.render", err.Error())
 	}
@@ -660,7 +656,7 @@ func (f *servicesFacet) status(ctx context.Context, call *session.ServerCall) (a
 			m["deployedAt"] = at
 		}
 	}
-	reach := (&worker{d: f.d}).target(ctx, r, hc).MeshAddress
+	reach := (&worker{d: f.d}).target(ctx, r).MeshAddress
 	if cs, ok := got["containers"].([]map[string]any); ok && hc != nil {
 		var out []any
 		for _, c := range cs {

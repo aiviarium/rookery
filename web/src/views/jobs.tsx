@@ -7,7 +7,7 @@ import type { AuditEntry, Job, JobEvent, JobState, LogItem } from "../api"
 import { ago, jobDone, jobTone, principalLabel, when } from "../format"
 import { load } from "../load"
 import { fromValue, fromValueMap, show } from "../value"
-import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { type Ctx, kinds, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
 
 export function jobsPlace(ctx: Ctx) {
   const k = kinds(ctx.ns)
@@ -49,7 +49,7 @@ export function jobsPlace(ctx: Ctx) {
                   { key: "kind", title: "Job", sortable: true },
                   { key: "subject", title: "On", value: (j: Job) => j.subject ?? "" },
                   { key: "state", title: "State", render: (j: Job) => <Badge tone={jobTone(j.state)}>{j.state}</Badge> },
-                  { key: "createdBy", title: "By", value: (j: Job) => principalLabel(j.createdBy) },
+                  { key: "createdBy", title: "By", value: (j: Job) => usePeople(ctx)(j.createdBy) },
                   { key: "createdAt", title: "Made", value: (j: Job) => ago(j.createdAt) },
                 ]}
                 empty={<Empty icon="refresh" title="No jobs" />}
@@ -133,7 +133,7 @@ export function jobView(ctx: Ctx) {
                 items={[
                   { label: "Id", value: j.id, mono: true },
                   { label: "On", value: j.subject ?? "nothing in particular", mono: !!j.subject },
-                  { label: "By", value: principalLabel(j.createdBy) },
+                  { label: "By", value: usePeople(ctx)(j.createdBy) },
                   { label: "Made", value: when(j.createdAt) },
                   { label: "Started", value: when(j.startedAt) || "not yet" },
                   { label: "Ended", value: when(j.finishedAt) || "not yet" },
@@ -211,7 +211,7 @@ export function auditPlace(ctx: Ctx) {
                 key={(e: AuditEntry) => String(e.seq)}
                 columns={[
                   { key: "at", title: "When", value: (e: AuditEntry) => when(e.at) },
-                  { key: "actor", title: "Who", value: (e: AuditEntry) => principalLabel(e.actor) },
+                  { key: "actor", title: "Who", value: (e: AuditEntry) => usePeople(ctx)(e.actor) },
                   { key: "action", title: "What", sortable: true },
                   { key: "subject", title: "On", value: (e: AuditEntry) => e.subject ?? "" },
                   {

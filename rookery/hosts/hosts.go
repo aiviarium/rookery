@@ -223,6 +223,9 @@ func (h *hostsFacet) infoFields(ctx context.Context, x api.Host, c api.Actor) ma
 		f["lastSeenAt"] = *seen
 	}
 	h.agentFields(x, f)
+	if a := h.d.HostMeshAddress(ctx, x.ID); a.IsValid() {
+		f["address"] = a.String()
+	}
 	if a, err := ps.Applied(ctx, x.ID); err == nil && a != nil {
 		f["applied"] = h.t.MustStruct("AppliedInfo", map[string]any{"revision": a.Revision, "at": a.At, "ok": a.OK, "job": value.UUID(a.Job)})
 	}

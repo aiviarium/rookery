@@ -6,7 +6,7 @@ import { createSignal } from "solid-js"
 import type { CertificateInfo, InviteInfo } from "../api"
 import { ago, principalLabel, shortHex, when } from "../format"
 import { load } from "../load"
-import { type Ctx, Loading, Missing, Page, Section, useAction } from "./common"
+import { type Ctx, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
 import { MeshInviteFlow } from "./invites"
 
 export function meshPlace(ctx: Ctx) {
@@ -17,7 +17,7 @@ export function meshPlace(ctx: Ctx) {
     const invites = load(() => ctx.api.mesh.invites())
     const act = useAction(ctx)
     const [inviting, setInviting] = createSignal(false)
-    const who = (c: CertificateInfo) => (c.principal ? principalLabel(c.principal) : c.host ? `host ${c.host}` : "")
+    const who = (c: CertificateInfo) => (c.principal ? usePeople(ctx)(c.principal) : c.host ? `host ${c.host}` : "")
     const revokeCert = async (c: CertificateInfo) => {
       const reason = await ctx.ui.prompt<string>({
         title: `Revoke ${c.address}?`,
@@ -120,7 +120,7 @@ export function meshPlace(ctx: Ctx) {
                   {
                     key: "createdBy",
                     title: "Made by",
-                    value: (i: InviteInfo) => `${principalLabel(i.createdBy)}, ${ago(i.createdAt)}`,
+                    value: (i: InviteInfo) => `${usePeople(ctx)(i.createdBy)}, ${ago(i.createdAt)}`,
                   },
                 ]}
                 menu={(i: InviteInfo) => [{ label: "Withdraw", danger: true, run: () => void revokeInvite(i) }]}

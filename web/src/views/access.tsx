@@ -10,7 +10,7 @@ import type { Account, AccountState, Grant, Group, Level, Tone, User } from "../
 import { ago, parsePrincipal, principalLabel, when } from "../format"
 import type { Loaded } from "../load"
 import { load } from "../load"
-import { CopyBlock, type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { CopyBlock, type Ctx, kinds, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
 import { AddPersonFlow } from "./invites"
 
 /** The grants on one resource, with adding and taking away. */
@@ -22,7 +22,7 @@ export function GrantsEditor(p: { ctx: Ctx; resource: string; title?: string }) 
   const [adding, setAdding] = createSignal(false)
   const revoke = async (g: Grant) => {
     const ok = await ctx.ui.confirm({
-      title: `Take ${g.level} away from ${principalLabel(g.principal)}?`,
+      title: `Take ${g.level} away from ${usePeople(ctx)(g.principal)}?`,
       confirm: "Take away",
       danger: true,
     })
@@ -45,12 +45,12 @@ export function GrantsEditor(p: { ctx: Ctx; resource: string; title?: string }) 
       <Loading data={grants} what="the grants">
         {(gl) => (
           <>
-            <Show when={gl.owner}>{(o) => <div class="sp-small">Owner: {principalLabel(o())}</div>}</Show>
+            <Show when={gl.owner}>{(o) => <div class="sp-small">Owner: {usePeople(ctx)(o())}</div>}</Show>
             <Table
               rows={[...gl.grants, ...gl.inherited.map((g) => ({ ...g, inherited: true }))]}
               key={(g: Grant & { inherited?: boolean }) => `${g.principal}@${g.resource}`}
               columns={[
-                { key: "principal", title: "Who", value: (g: Grant) => principalLabel(g.principal) },
+                { key: "principal", title: "Who", value: (g: Grant) => usePeople(ctx)(g.principal) },
                 {
                   key: "level",
                   title: "Level",
@@ -64,7 +64,7 @@ export function GrantsEditor(p: { ctx: Ctx; resource: string; title?: string }) 
                 {
                   key: "createdBy",
                   title: "Granted by",
-                  value: (g: Grant) => `${principalLabel(g.createdBy)}, ${ago(g.createdAt)}`,
+                  value: (g: Grant) => `${usePeople(ctx)(g.createdBy)}, ${ago(g.createdAt)}`,
                 },
               ]}
               menu={(g: Grant & { inherited?: boolean }) => [

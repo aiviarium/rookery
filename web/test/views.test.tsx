@@ -131,7 +131,7 @@ group("access", () => {
     submit(document.body.querySelector(".sp-dialog") as Element)
     await until(() => fake.w.grants.length === 1, "the grant")
     expect(fake.w.grants[0]).toMatchObject({ resource, principal: "user:mo", level: "use" })
-    await until(() => text(d.el).includes("mo"), "the grant listed")
+    await until(() => text(d.el).includes("Mo"), "the grant listed")
   })
 })
 

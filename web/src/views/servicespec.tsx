@@ -619,12 +619,12 @@ export function ImageEditor(p: { edit: DraftEdit; entrypoint?: boolean }) {
         error={p.edit.problems().digest}
         onChange={(v) => set({ digest: v })}
       />
-      <TextField label="Command" mono placeholder="The image's" value={d().command} onChange={(v) => set({ command: v })} />
+      <TextField label="Command" mono placeholder="From the image" value={d().command} onChange={(v) => set({ command: v })} />
       <Show when={p.entrypoint}>
         <TextField
           label="Entrypoint"
           mono
-          placeholder="The image's"
+          placeholder="From the image"
           value={d().entrypoint}
           onChange={(v) => set({ entrypoint: v })}
         />
@@ -916,7 +916,7 @@ export function RuntimeEditor(p: { edit: DraftEdit }) {
       <TextField
         label="Health check"
         mono
-        placeholder="The image's"
+        placeholder="From the image"
         help="Runs in a shell in the container"
         value={d().health}
         onChange={(v) => set({ health: v })}
@@ -974,11 +974,11 @@ export function RuntimeEditor(p: { edit: DraftEdit }) {
           error={e().memory}
           onChange={(v) => set({ memoryMiB: v })}
         />
-        <TextField label="User" mono placeholder="The image's" value={d().user} onChange={(v) => set({ user: v })} />
+        <TextField label="User" mono placeholder="From the image" value={d().user} onChange={(v) => set({ user: v })} />
         <TextField
           label="Working folder"
           mono
-          placeholder="The image's"
+          placeholder="From the image"
           value={d().workdir}
           error={e().workdir}
           onChange={(v) => set({ workdir: v })}

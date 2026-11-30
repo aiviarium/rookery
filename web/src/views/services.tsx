@@ -37,7 +37,7 @@ import { ago, atLeast, jobDone, principalLabel, when } from "../format"
 import { load } from "../load"
 import { Code, describe, RpcError } from "../rpc"
 import { fromValue } from "../value"
-import { type Ctx, copy, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction } from "./common"
+import { type Ctx, copy, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction, usePeople } from "./common"
 import { Choice, followJob, JobProgress } from "./flows"
 import {
   ComposeEditor,
@@ -1144,7 +1144,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
                       ),
                     },
                     { key: "at", title: "Saved", value: (r: Revision) => ago(r.at) },
-                    { key: "by", title: "By", value: (r: Revision) => principalLabel(r.by) },
+                    { key: "by", title: "By", value: (r: Revision) => usePeople(ctx)(r.by) },
                     {
                       key: "changes",
                       title: "Changes",
