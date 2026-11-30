@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,8 +15,10 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
-// The host firewall: everything Rookery serves is on
-// the overlay, so from outside only SSH and Nebula's port are open. It is
+// The host firewall: from outside only SSH, Nebula's port and the client
+// edge are open. The edge is the hub's port (TCP and UDP) on the edge's
+// address; the proxy's ports (80 and 443) Docker publishes on that address
+// only, and they pass the forward chain. A private install has no edge. It is
 // applied with an automatic revert: unless `rookery server firewall
 // confirm` comes in time, from a new SSH connection, the table goes away
 // by itself, so a mistake cannot lock the owner out.
@@ -28,11 +31,20 @@ const (
 	RevertAfter = 3 * time.Minute
 )
 
-// FirewallRules is the nft script: it replaces the table whole.
-func FirewallRules(control string, sshPort int) string {
-	return fmt.Sprintf(`# Written by rookery server install. Only SSH and Nebula from outside;
-# the hub and the sign-in pages are on the mesh (nebula1).
-table inet %[1]s
+// FirewallRules is the nft script: it replaces the table whole. edge, if
+// set, is the client edge's address, where the hub's port is open.
+func FirewallRules(control string, sshPort int, edge string, hubPort int) string {
+	head := "# Written by rookery server install. Only SSH and Nebula from outside;\n# the hub and the sign-in pages are on the mesh (nebula1).\n"
+	edgeRules := ""
+	if edge != "" {
+		fam := "ip"
+		if ip, err := netip.ParseAddr(edge); err == nil && !ip.Unmap().Is4() {
+			fam = "ip6"
+		}
+		head = "# Written by rookery server install. From outside: SSH, Nebula, and the\n# client edge at " + edge + " (the hub here; the proxy's 80 and 443 pass forward).\n"
+		edgeRules = fmt.Sprintf("\t\t%[1]s daddr %[2]s tcp dport %[3]d accept\n\t\t%[1]s daddr %[2]s udp dport %[3]d accept\n", fam, edge, hubPort)
+	}
+	return head + fmt.Sprintf(`table inet %[1]s
 delete table inet %[1]s
 table inet %[1]s {
 	chain input {
@@ -43,7 +55,7 @@ table inet %[1]s {
 		meta l4proto { icmp, ipv6-icmp } accept
 		tcp dport %[3]d accept
 		udp dport %[4]d accept
-		udp sport { 67, 547 } udp dport { 68, 546 } accept
+%[5]s		udp sport { 67, 547 } udp dport { 68, 546 } accept
 		iifname "nebula1" accept
 		iifname "docker0" accept
 		iifname "br-*" accept
@@ -58,7 +70,7 @@ table inet %[1]s {
 		ct original ip daddr %[2]s drop
 	}
 }
-`, FirewallTable, control, sshPort, nebcfg.Port)
+`, FirewallTable, control, sshPort, nebcfg.Port, edgeRules)
 }
 
 func firewallUnit() string {
@@ -84,7 +96,13 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 			return "", fmt.Errorf("install nftables: %w", err)
 		}
 	}
-	rules := FirewallRules(i.a.ControlAddress().String(), 22)
+	n := i.a.Network()
+	edge := n.Edge
+	if n.EdgeOnMesh() {
+		// A relay reaches it over nebula1, which the rules let in.
+		edge = ""
+	}
+	rules := FirewallRules(i.a.ControlAddress().String(), 22, edge, n.HubPort)
 	fileChanged, err := writeIfChanged(FirewallFile, []byte(rules), 0o644)
 	if err != nil {
 		return "", err
@@ -102,6 +120,9 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	}
 	if err := ConfirmFirewall(ctx, i.sys); err != nil {
 		return "", err
+	}
+	if edge != "" {
+		return "applied and kept: from outside only SSH, UDP " + strconv.Itoa(nebcfg.Port) + " and the edge at " + n.Edge, nil
 	}
 	return "applied and kept: only SSH and UDP " + strconv.Itoa(nebcfg.Port) + " from outside", nil
 }

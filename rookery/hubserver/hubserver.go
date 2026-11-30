@@ -25,9 +25,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/admin"
@@ -35,6 +38,7 @@ import (
 	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/transport/websocket"
 	"github.com/aiviarium/sparrow/go/transport/webtransport"
 	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/wire"
@@ -155,45 +159,85 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 	}
 	eps := config.Endpoints{Pin: hex.EncodeToString(tlspin.Of(leaf))}
 
-	var pcs []net.PacketConn
-	var lns []net.Listener
+	type listener struct {
+		pc   net.PacketConn
+		ln   net.Listener
+		edge bool
+	}
+	var ls []listener
 	closeAll := func() {
-		for _, p := range pcs {
-			p.Close()
-		}
-		for _, l := range lns {
-			l.Close()
+		for _, l := range ls {
+			l.pc.Close()
+			l.ln.Close()
 		}
 	}
-	for _, a := range c.Listen {
+	listen := func(a string, edge bool) error {
 		ln, err := net.Listen("tcp", a)
 		if err != nil {
-			closeAll()
 			return fmt.Errorf("listen on TCP %s: %w (is another hub running? see `rookery server status`)", a, err)
 		}
-		lns = append(lns, ln)
 		// WebTransport takes the same port, also when the port is 0, so
 		// that a client that reached the hub at host:port can dial both.
 		ua := ln.Addr().String()
 		pc, err := net.ListenPacket("udp", ua)
 		if err != nil {
-			closeAll()
+			ln.Close()
 			return fmt.Errorf("listen on UDP %s: %w (is another hub running? see `rookery server status`)", ua, err)
 		}
-		pcs = append(pcs, pc)
+		ls = append(ls, listener{pc: pc, ln: ln, edge: edge})
 		hp := advertised(hostPort(ln.Addr(), names), c.Names)
+		wtp := advertised(hostPort(pc.LocalAddr(), names), c.Names)
+		if edge {
+			hp, wtp = edgeHostPort(ln.Addr(), c.Edge.Name), edgeHostPort(pc.LocalAddr(), c.Edge.Name)
+		}
 		eps.WebSocket = append(eps.WebSocket, "wss://"+hp+"/sparrow/ws")
-		eps.WebTransport = append(eps.WebTransport, "https://"+advertised(hostPort(pc.LocalAddr(), names), c.Names)+"/sparrow/wt")
+		eps.WebTransport = append(eps.WebTransport, "https://"+wtp+"/sparrow/wt")
 		eps.Web = append(eps.Web, "https://"+hp)
+		return nil
+	}
+	for _, a := range c.Listen {
+		if err := listen(a, false); err != nil {
+			closeAll()
+			return err
+		}
 	}
 	// The advertised endpoint is the first that is not on loopback, else
-	// the first.
+	// the first. Hosts and joining machines get it, so it stays on the
+	// mesh; the Web Profile advertises the edge's, when there is one.
 	primary := 0
 	for i, a := range c.Listen {
 		if h, _, _ := net.SplitHostPort(a); !isLoopback(h) {
 			primary = i
 			break
 		}
+	}
+	webIdx := primary
+	var edgeCert *edgeCertificate
+	if c.Edge != nil {
+		webIdx = len(eps.Web)
+		for _, a := range c.Edge.Listen {
+			if err := listen(a, true); err != nil {
+				closeAll()
+				return err
+			}
+		}
+		if len(c.Edge.Listen) == 0 {
+			// Relays forward to the overlay listener: the edge's URLs
+			// have its port.
+			p := ls[primary].ln.Addr()
+			hp, wtp := edgeHostPort(p, c.Edge.Name), edgeHostPort(ls[primary].pc.LocalAddr(), c.Edge.Name)
+			eps.WebSocket = append(eps.WebSocket, "wss://"+hp+"/sparrow/ws")
+			eps.WebTransport = append(eps.WebTransport, "https://"+wtp+"/sparrow/wt")
+			eps.Web = append(eps.Web, "https://"+hp)
+		}
+		eps.Edge = eps.Web[webIdx]
+		if c.Edge.CertFile != "" {
+			edgeCert = &edgeCertificate{file: c.Edge.CertFile, key: key, log: log}
+			edgeCert.load()
+		}
+		// The edge's certificate is one a client verifies (Let's Encrypt's
+		// or Rookery's CA's), never the short self-signed one.
+		certHashes = nil
 	}
 
 	o, err := Options(c, store, log)
@@ -210,7 +254,7 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 			closeAll()
 			return err
 		}
-		tickets = &web.Tickets{Key: tk, Audience: eps.WebTransport[primary]}
+		tickets = &web.Tickets{Key: tk, Audience: eps.WebTransport[webIdx]}
 		o.Authenticate = ticketAuthenticator(tickets)
 	}
 	if c.Anonymous {
@@ -230,7 +274,7 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 			return err
 		}
 		webSrv, err = web.NewServer(web.ServerOptions{Tickets: tickets, Host: h, Logger: log,
-			Endpoints:  web.Endpoints{WebTransport: eps.WebTransport[primary], WebSocket: eps.WebSocket[primary]},
+			Endpoints:  web.Endpoints{WebTransport: eps.WebTransport[webIdx], WebSocket: eps.WebSocket[webIdx]},
 			CertHashes: certHashes, Auth: auth, AuthInfo: info, Modules: &web.ModuleDir{Dir: ModulesDir(dir)}})
 		if err != nil {
 			h.Close(time.Second)
@@ -239,38 +283,93 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		}
 	}
 	tlsConf := &tls.Config{Certificates: []tls.Certificate{cert}}
-	errc := make(chan error, len(pcs)+len(lns))
+	if edgeCert != nil {
+		name := c.Edge.Name
+		tlsConf = &tls.Config{GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if strings.EqualFold(hello.ServerName, name) {
+				if ec := edgeCert.get(); ec != nil {
+					return ec, nil
+				}
+			}
+			return &cert, nil
+		}}
+	}
+	// Sessions get a context that says which side they came in on, so
+	// that an edge's client is never anonymous.
+	base, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
+	edgeCtx := context.WithValue(base, edgeKey{}, true)
+	var relays []netip.Addr
+	if c.Edge != nil {
+		for _, r := range c.Edge.Relays {
+			if a, err := netip.ParseAddr(r); err == nil {
+				relays = append(relays, a.Unmap())
+			}
+		}
+	}
+	// A session is the edge's when it came in on the edge's listener, or
+	// through a relay, which forwards clients from its public address.
+	sessCtx := func(edge bool, r *http.Request) context.Context {
+		if !edge && len(relays) > 0 {
+			if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil && slices.Contains(relays, ap.Addr().Unmap()) {
+				edge = true
+			}
+		}
+		if edge {
+			return edgeCtx
+		}
+		return base
+	}
+	errc := make(chan error, 2*len(ls))
 	var closers []func()
-	for _, pc := range pcs {
+	for _, l := range ls {
 		srv := webtransport.NewServer(webtransport.ServerOptions{TLSConfig: tlsConf, CheckOrigin: sameOrigin})
 		mux := http.NewServeMux()
-		mux.Handle("/sparrow/wt", h.WebTransportHandler(srv))
+		edge := l.edge
+		mux.Handle("/sparrow/wt", srv.Handler(func(c *webtransport.Conn, r *http.Request) { h.ServeConn(sessCtx(edge, r), c) }))
 		if webSrv != nil {
 			webSrv.Mount(mux)
 		}
 		srv.WT.H3.Handler = mux
-		go func(pc net.PacketConn) { errc <- srv.Serve(pc) }(pc)
+		go func(pc net.PacketConn) { errc <- srv.Serve(pc) }(l.pc)
 		closers = append(closers, func() { _ = srv.Close() })
 	}
-	mux := http.NewServeMux()
-	mux.Handle("/sparrow/ws", h.WebSocketHandler(sameOrigin))
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
-	if webSrv != nil {
-		webSrv.Mount(mux)
+	httpMux := func(edge bool) http.Handler {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/sparrow/ws", func(w http.ResponseWriter, r *http.Request) {
+			c, err := websocket.Accept(w, r, &websocket.AcceptOptions{CheckOrigin: sameOrigin})
+			if err != nil {
+				return
+			}
+			h.ServeConn(sessCtx(edge, r), c)
+		})
+		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+		if webSrv != nil {
+			webSrv.Mount(mux)
+		}
+		return mux
 	}
-	hs := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, TLSConfig: tlsConf.Clone()}
-	for _, ln := range lns {
-		go func(ln net.Listener) { errc <- hs.ServeTLS(ln, "", "") }(ln)
+	for _, edge := range []bool{false, true} {
+		hs := &http.Server{Handler: httpMux(edge), ReadHeaderTimeout: 10 * time.Second, TLSConfig: tlsConf.Clone()}
+		n := 0
+		for _, l := range ls {
+			if l.edge == edge {
+				n++
+				go func(ln net.Listener) { errc <- hs.ServeTLS(ln, "", "") }(l.ln)
+			}
+		}
+		if n > 0 {
+			closers = append(closers, func() {
+				sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				_ = hs.Shutdown(sctx)
+			})
+		}
 	}
-	closers = append(closers, func() {
-		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = hs.Shutdown(sctx)
-	})
 	if err := writeEndpoints(dir, eps, primary); err != nil {
 		log.Warn("cannot write the endpoints file", "err", err)
 	}
-	log.Info("ready", "websocket", eps.WebSocket, "webtransport", eps.WebTransport, "pin", eps.Pin)
+	log.Info("ready", "websocket", eps.WebSocket, "webtransport", eps.WebTransport, "edge", eps.Edge, "pin", eps.Pin)
 	if ready != nil {
 		ready(eps)
 	}
@@ -288,6 +387,113 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		return serveErr
 	}
 	return nil
+}
+
+// edgeKey marks the context of a session that came in on the edge.
+type edgeKey struct{}
+
+func onEdge(ctx context.Context) bool { v, _ := ctx.Value(edgeKey{}).(bool); return v }
+
+// edgeHostPort is name with the port of a listen address.
+func edgeHostPort(a net.Addr, name string) string {
+	_, port, _ := net.SplitHostPort(a.String())
+	return net.JoinHostPort(name, port)
+}
+
+// edgeCertCheck is how often the edge's certificate file is looked at for
+// a renewal.
+const edgeCertCheck = time.Minute
+
+// edgeCertificate is the edge's certificate from a file another process
+// renews (the proxy, from Let's Encrypt), for the hub's own key. It is
+// read again when the file changes, at most once a minute; until a good
+// one is there, the edge serves the hub's other certificate.
+type edgeCertificate struct {
+	file string
+	key  *ecdsa.PrivateKey
+	log  *slog.Logger
+	now  func() time.Time
+
+	mu      sync.Mutex
+	cert    *tls.Certificate
+	mod     time.Time
+	checked time.Time
+}
+
+func (e *edgeCertificate) clock() time.Time {
+	if e.now != nil {
+		return e.now()
+	}
+	return time.Now()
+}
+
+func (e *edgeCertificate) get() *tls.Certificate {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.clock().Sub(e.checked) >= edgeCertCheck {
+		e.loadLocked()
+	}
+	if e.cert != nil && e.clock().After(e.cert.Leaf.NotAfter) {
+		return nil
+	}
+	return e.cert
+}
+
+func (e *edgeCertificate) load() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.loadLocked()
+}
+
+func (e *edgeCertificate) loadLocked() {
+	e.checked = e.clock()
+	fi, err := os.Stat(e.file)
+	if err != nil {
+		if e.cert == nil && !errors.Is(err, os.ErrNotExist) {
+			e.log.Warn("the edge's certificate", "file", e.file, "err", err)
+		}
+		return
+	}
+	if e.cert != nil && fi.ModTime().Equal(e.mod) {
+		return
+	}
+	c, err := readChain(e.file, e.key)
+	if err != nil {
+		e.log.Warn("the edge's certificate is not used", "file", e.file, "err", err)
+		return
+	}
+	e.cert, e.mod = c, fi.ModTime()
+	e.log.Info("the edge's certificate", "file", e.file, "names", c.Leaf.DNSNames, "until", c.Leaf.NotAfter)
+}
+
+// readChain reads a PEM chain whose first certificate is for key.
+func readChain(file string, key *ecdsa.PrivateKey) (*tls.Certificate, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var chain [][]byte
+	for {
+		var blk *pem.Block
+		blk, b = pem.Decode(b)
+		if blk == nil {
+			break
+		}
+		if blk.Type == "CERTIFICATE" {
+			chain = append(chain, blk.Bytes)
+		}
+	}
+	if len(chain) == 0 {
+		return nil, errors.New("no certificate in it")
+	}
+	leaf, err := x509.ParseCertificate(chain[0])
+	if err != nil {
+		return nil, err
+	}
+	if pk, ok := leaf.PublicKey.(*ecdsa.PublicKey); !ok || !pk.Equal(&key.PublicKey) {
+		return nil, errors.New("it is not for the hub's key, so the pin would change")
+	}
+	return &tls.Certificate{Certificate: chain, PrivateKey: key, Leaf: leaf}, nil
 }
 
 // writeEndpoints writes endpoints.json, readable by everyone (it holds no
@@ -328,11 +534,11 @@ func isLoopback(h string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// anonymous lets a Hello without a credential in as AnonymousPrincipal and
-// passes every other to next.
+// anonymous lets a Hello without a credential in as AnonymousPrincipal,
+// except on the edge, and passes every other to next.
 func anonymous(next func(context.Context, *wire.Hello) (hub.Actor, error)) func(context.Context, *wire.Hello) (hub.Actor, error) {
 	return func(ctx context.Context, h *wire.Hello) (hub.Actor, error) {
-		if h.Auth == nil {
+		if h.Auth == nil && !onEdge(ctx) {
 			return hub.Actor{Principal: AnonymousPrincipal}, nil
 		}
 		if next == nil {

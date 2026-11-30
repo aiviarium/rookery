@@ -8,11 +8,11 @@ import (
 
 // The leaf must pass Go's and OpenSSL's checks against the constrained CA.
 func TestCAAndLeaf(t *testing.T) {
-	for _, name := range []string{"10.77.31.10", "id.mesh.internal"} {
+	for _, name := range []string{"id.mesh.internal", "idp.example.com"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			caFile, keyFile := dir+"/ca.pem", dir+"/ca.key"
-			caKey, ca, err := newCAAt(name, caFile, keyFile)
+			caKey, ca, err := newCAAt([]string{name, "hub.example.com"}, caFile, keyFile)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -23,8 +23,11 @@ func TestCAAndLeaf(t *testing.T) {
 			if !leafOKAt(name, ca, leafFile, leafKey) {
 				t.Fatal("the leaf does not verify")
 			}
-			if leafOKAt("192.0.2.9", ca, leafFile, leafKey) {
+			if leafOKAt("other.example.com", ca, leafFile, leafKey) {
 				t.Fatal("the leaf verifies for another name")
+			}
+			if !caPermits(ca, []string{"hub.mesh.internal", "hub.example.com", name}) || caPermits(ca, []string{"other.example.com"}) {
+				t.Fatalf("the CA's constraints are %v", ca.PermittedDNSDomains)
 			}
 			b, _ := readPEM(leafFile)
 			c, _ := x509.ParseCertificate(b)

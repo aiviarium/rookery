@@ -24,11 +24,11 @@ func plan(t *testing.T, o Options) (string, error) {
 }
 
 func TestPlan(t *testing.T) {
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true}, Yes: true, Version: "test"})
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true}, Yes: true, Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"https://hub.mesh.internal:7443", "Zitadel at https://id.mesh.internal", "zitadel setup", "firewall", "first admin ada@example.com", "server config"} {
+	for _, want := range []string{"https://hub.mesh.internal:7443", "Zitadel at https://id.mesh.internal", "zitadel setup", "firewall", "first admin ada@example.com", "server config", "edge             none"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan lacks %q:\n%s", want, out)
 		}
@@ -36,7 +36,7 @@ func TestPlan(t *testing.T) {
 }
 
 func TestPlanWithAnotherProvider(t *testing.T) {
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Single: true}, Yes: true})
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Single: true, Private: true}, Yes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestQuestions(t *testing.T) {
 }
 
 func TestNetwork(t *testing.T) {
-	a := Answers{Address: "10.0.0.5"}
+	a := Answers{Address: "10.0.0.5", Private: true}
 	a.Defaults()
 	n := a.Network()
 	if got := strings.Join(n.HubListen(), " "); got != "127.0.0.1:7443 10.42.0.1:7443" {
@@ -88,10 +88,153 @@ func TestMeshNeedsAnOfflineCA(t *testing.T) {
 }
 
 func TestFirewallRules(t *testing.T) {
-	r := FirewallRules("10.42.0.1", 22)
+	r := FirewallRules("10.42.0.1", 22, "", 7443)
 	for _, want := range []string{"policy drop", "tcp dport 22 accept", "udp dport 4242 accept", `iifname "nebula1" accept`, "ct original ip daddr 10.42.0.1 drop", "delete table inet rookery_fw"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("the rules lack %q:\n%s", want, r)
+		}
+	}
+	if strings.Contains(r, "7443") {
+		t.Errorf("a private server opens the hub:\n%s", r)
+	}
+	r = FirewallRules("10.42.0.1", 22, "54.37.87.209", 7443)
+	for _, want := range []string{"ip daddr 54.37.87.209 tcp dport 7443 accept", "ip daddr 54.37.87.209 udp dport 7443 accept"} {
+		if !strings.Contains(r, want) {
+			t.Errorf("the rules lack %q:\n%s", want, r)
+		}
+	}
+	if r := FirewallRules("10.42.0.1", 22, "2001:db8::1", 7443); !strings.Contains(r, "ip6 daddr 2001:db8::1 tcp dport 7443 accept") {
+		t.Errorf("IPv6 edge:\n%s", r)
+	}
+}
+
+func TestEdgeNames(t *testing.T) {
+	for _, tc := range []struct {
+		a                  Answers
+		hub, identity, tls string
+	}{
+		{Answers{Address: "54.37.87.209"}, "hub.54-37-87-209.sslip.io", "id.54-37-87-209.sslip.io", EdgeACME},
+		{Answers{Address: "54.37.87.209", Domain: "Cloud.Example.com."}, "hub.cloud.example.com", "id.cloud.example.com", EdgeACME},
+		{Answers{Address: "54.37.87.209", Domain: "cloud.example.com", IdentityName: "idp.example.com"}, "hub.cloud.example.com", "idp.example.com", EdgeACME},
+		{Answers{Address: "54.37.87.209", EdgeAddress: "100.101.102.103", HubName: "hub.example.com", IdentityName: "id.example.com"}, "hub.example.com", "id.example.com", EdgeCA},
+		{Answers{Address: "10.77.44.10"}, "hub.10-77-44-10.sslip.io", "id.10-77-44-10.sslip.io", EdgeCA},
+		{Answers{Address: "2001:db8::1"}, "hub.2001-0db8-0000-0000-0000-0000-0000-0001.sslip.io", "id.2001-0db8-0000-0000-0000-0000-0000-0001.sslip.io", EdgeACME},
+	} {
+		tc.a.Defaults()
+		n := tc.a.Network()
+		if n.HubName != tc.hub || n.IdentityName != tc.identity || n.EdgeTLS != tc.tls {
+			t.Errorf("%+v: %s %s %s", tc.a, n.HubName, n.IdentityName, n.EdgeTLS)
+		}
+		if n.Issuer() != "https://"+tc.identity || n.HubWeb() != "https://"+tc.hub+":7443" {
+			t.Errorf("URLs %s %s", n.Issuer(), n.HubWeb())
+		}
+	}
+	a := Answers{Address: "54.37.87.209"}
+	a.Defaults()
+	n := a.Network()
+	if n.EdgeListen() != "54.37.87.209:7443" || strings.Join(n.ProxyListen(), " ") != "127.0.0.1 10.42.0.1 54.37.87.209" {
+		t.Fatalf("edge %s, proxy %v", n.EdgeListen(), n.ProxyListen())
+	}
+}
+
+func TestEdgeProblems(t *testing.T) {
+	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, Private: true, Domain: "example.com"}, Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "--private has no edge") {
+		t.Fatalf("err %v", err)
+	}
+	_, err = plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, HubName: "same.example.com", IdentityName: "same.example.com"}, Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "same name") {
+		t.Fatalf("err %v", err)
+	}
+	_, err = plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, HubName: "bad_name"}, Yes: true})
+	if err == nil || !strings.Contains(err.Error(), "not a DNS name") {
+		t.Fatalf("err %v", err)
+	}
+	out, err := plan(t, Options{Answers: Answers{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Domain: "example.com"}, Yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"https://hub.example.com:7443", "Zitadel at https://id.example.com", "Let's Encrypt", "54.37.87.209:7443", "TCP 80, 443, TCP and UDP 7443"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the plan lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// The proxy's configuration: Let's Encrypt over HTTP-01 only (the identity
+// name may be behind Cloudflare's proxy), the hub's name with its own key,
+// or Rookery's CA's certificate.
+func TestCaddyfile(t *testing.T) {
+	a := Answers{Address: "54.37.87.209", HubName: "hub.example.com", IdentityName: "idp.example.com"}
+	a.Defaults()
+	c := caddyfile(a.Network(), true, "ada@example.com")
+	for _, want := range []string{"email ada@example.com", "idp.example.com {", "hub.example.com {", "reuse_private_keys", "disable_tlsalpn_challenge",
+		"redir https://hub.example.com:7443{uri}", "reverse_proxy h2c://rookery-zitadel:8080", "persist_config off"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the Caddyfile lacks %q:\n%s", want, c)
+		}
+	}
+	if strings.Count(c, "disable_tlsalpn_challenge") != 2 || strings.Count(c, "reuse_private_keys") != 1 {
+		t.Errorf("Caddyfile:\n%s", c)
+	}
+	if c := caddyfile(a.Network(), false, ""); strings.Contains(c, "idp.example.com {") || strings.Contains(c, "email") {
+		t.Errorf("without Zitadel:\n%s", c)
+	}
+	a = Answers{Address: "10.77.44.10"}
+	a.Defaults()
+	if c := caddyfile(a.Network(), true, ""); !strings.Contains(c, "tls /certs/identity.pem") || !strings.Contains(c, "default_sni id.10-77-44-10.sslip.io") {
+		t.Errorf("Rookery's CA:\n%s", c)
+	}
+	if got := acmeFile("hub.example.com", "crt"); got != "/var/lib/rookery/proxy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/hub.example.com/hub.example.com.crt" {
+		t.Errorf("acme file %s", got)
+	}
+}
+
+func TestDesktopLink(t *testing.T) {
+	got := DesktopLink("https://hub.example.com:7443", "hub.example.com", "ab12")
+	if got != "sparrow://connect?auth=oidc&name=hub.example.com&rk=ab12&url=https%3A%2F%2Fhub.example.com%3A7443" {
+		t.Fatal(got)
+	}
+}
+
+// A relay: the edge on the control host's overlay address, Let's Encrypt
+// through the relay, nothing more open on the server, and the relay let
+// in to the proxy over Nebula.
+func TestRelay(t *testing.T) {
+	o := Options{Answers: Answers{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "10.42.1.5",
+		HubName: "hub.cloud.example.com", IdentityName: "idp.example.com"}, Yes: true}
+	out, err := plan(t, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"through the relay at 10.42.1.5", "https://hub.cloud.example.com:7443", "Zitadel at https://idp.example.com"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the plan lacks %q:\n%s", want, out)
+		}
+	}
+	i := &Installer{o: o, a: o.Answers}
+	i.a.Defaults()
+	n := i.a.Network()
+	if !n.EdgeOnMesh() || n.EdgeTLS != EdgeACME || n.EdgeListen() != "" || strings.Join(n.ProxyListen(), " ") != "127.0.0.1 10.42.0.1" {
+		t.Fatalf("network %+v", n)
+	}
+	p := i.controlProfile()
+	var cidrs []string
+	for _, r := range p.Firewall.Inbound {
+		if r.CIDR != "" {
+			cidrs = append(cidrs, r.Port+"/"+r.CIDR)
+		}
+	}
+	if strings.Join(cidrs, " ") != "80/10.42.1.5/32 443/10.42.1.5/32" || p.Names["idp.example.com"] != "10.42.0.1" || p.Names["hub.cloud.example.com"] != "10.42.0.1" {
+		t.Fatalf("control profile %+v %v", p.Firewall.Inbound, p.Names)
+	}
+	for _, bad := range []Answers{
+		{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "10.42.1.5"},
+		{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "192.0.2.1", Domain: "example.com"},
+		{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "10.42.1.5", Domain: "example.com", EdgeAddress: "54.37.87.209"},
+	} {
+		if _, err := plan(t, Options{Answers: bad, Yes: true}); err == nil {
+			t.Errorf("%+v was taken", bad)
 		}
 	}
 }

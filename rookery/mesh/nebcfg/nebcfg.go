@@ -77,11 +77,14 @@ type Lighthouse struct {
 	Public  []string `json:"public"`
 }
 
-// Rule is one firewall rule. An empty Groups is any host.
+// Rule is one firewall rule. An empty Groups is any host; CIDR, if set,
+// is the one host (or range) by overlay address, which its certificate
+// binds.
 type Rule struct {
 	Port   string   `json:"port"`  // a port, a range a-b, or any
 	Proto  string   `json:"proto"` // tcp, udp, icmp or any
 	Groups []string `json:"groups,omitempty"`
+	CIDR   string   `json:"cidr,omitempty"`
 }
 
 // Firewall is a machine's Nebula firewall.
@@ -358,6 +361,13 @@ func rules(rs []Rule, cas []cert.Certificate) ([]m, error) {
 		if port == "" {
 			port = "any"
 		}
+		if r.CIDR != "" {
+			if _, err := netip.ParsePrefix(r.CIDR); err != nil {
+				return nil, fmt.Errorf("firewall cidr %q: %w", r.CIDR, err)
+			}
+			out = append(out, m{"port": port, "proto": proto, "cidr": r.CIDR})
+			continue
+		}
 		if len(r.Groups) == 0 {
 			out = append(out, m{"port": port, "proto": proto, "host": "any"})
 			continue
@@ -377,6 +387,23 @@ func rules(rs []Rule, cas []cert.Certificate) ([]m, error) {
 		}
 	}
 	return out, nil
+}
+
+// EdgeRelayOut lets a machine reach the control host's port 80, so a relay
+// host can carry Let's Encrypt's HTTP-01 challenge to the client edge on
+// the overlay address. The control host lets only its relays in there
+// (RelayRules).
+var EdgeRelayOut = Rule{Port: "80", Proto: "tcp", Groups: []string{GroupHub}}
+
+// RelayRules are the control host's inbound rules for a relay host at its
+// overlay address: the proxy's ports, which the relay forwards from its
+// public address. The hub's port is open to every host already.
+func RelayRules(addr string) []Rule {
+	cidr := addr + "/32"
+	if ip, err := netip.ParseAddr(addr); err == nil && ip.Is6() {
+		cidr = addr + "/128"
+	}
+	return []Rule{{Port: "80", Proto: "tcp", CIDR: cidr}, {Port: "443", Proto: "tcp", CIDR: cidr}}
 }
 
 // Policy is the firewall Rookery writes for a role: most
@@ -403,6 +430,7 @@ func Policy(role string, hubPort int) Firewall {
 	out := []Rule{
 		{Port: hp, Proto: "any", Groups: []string{GroupHub}},
 		{Port: "443", Proto: "tcp", Groups: []string{GroupHub}},
+		EdgeRelayOut,
 		{Port: "53", Proto: "udp", Groups: []string{GroupLighthouse}},
 		icmp,
 	}

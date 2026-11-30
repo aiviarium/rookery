@@ -40,6 +40,8 @@ func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args
 		return nil, nil
 	case strings.Contains(cmd, "mesh invite"):
 		return []byte(`{"token": "rkinv1.x", "expiresAt": "2026-11-30T00:00:00Z", "uses": 1}`), nil
+	case strings.HasPrefix(cmd, "cat ") && strings.HasSuffix(cmd, "endpoints.json'"):
+		return []byte(`{"websocket": ["wss://hub.mesh.internal:7443/sparrow/ws"], "web": ["https://hub.mesh.internal:7443"], "pin": "00", "edge": "https://hub.example.com:7443"}`), nil
 	}
 	return nil, nil
 }
@@ -61,7 +63,7 @@ func TestInstallRemote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if r.Invite.Token != "rkinv1.x" || r.Address != "203.0.113.7" {
+	if r.Invite.Token != "rkinv1.x" || r.Address != "203.0.113.7" || r.Edge != "https://hub.example.com:7443" {
 		t.Fatalf("remote %+v", r)
 	}
 	// Only certificates go to the server, never the offline key.
@@ -101,13 +103,16 @@ func TestInstallRemote(t *testing.T) {
 	if strings.Contains(install, "--hub-port") {
 		t.Errorf("a default port was passed: %s", install)
 	}
-	last := f.cmds[len(f.cmds)-2:]
+	last := f.cmds[len(f.cmds)-3 : len(f.cmds)-1]
 	if !strings.Contains(last[0], "server firewall confirm") || !strings.Contains(last[1], "mesh invite --local --json --name 'laptop'") {
 		t.Fatalf("the last commands: %q", last)
 	}
-	// A second run keeps the same offline CA.
-	if _, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh}); err != nil {
+	// A second run keeps the same offline CA; a private one has no edge.
+	if r, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh, Answers: Answers{Private: true}}); err != nil || r.Edge != "" {
 		t.Fatal(err)
+	}
+	if !strings.Contains(f.cmds[len(f.cmds)-2], "'--private'") && !strings.Contains(strings.Join(f.cmds, "\n"), "'--private'") {
+		t.Fatal("--private was not passed on")
 	}
 	again, err := pki.LoadCA(filepath.Join(r.Dir, "offline-ca.crt"), filepath.Join(r.Dir, "offline-ca.key"))
 	if err != nil || again.Fingerprint() != ca.Fingerprint() {

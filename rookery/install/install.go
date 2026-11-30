@@ -3,10 +3,15 @@
 // has no default, and then runs idempotent steps, one line each, so a
 // second run changes nothing and a failed run can be run again.
 //
-// The hub and Zitadel listen on loopback and on the control host's overlay
-// address, and are named hub.mesh.internal and id.mesh.internal (plan
-// section 6). From outside, only SSH and Nebula's UDP port are open; the
-// server's own address (--address) is where the lighthouse is reached.
+// The hub and Zitadel listen on loopback, on the control host's overlay
+// address and on the client edge: by default the server's own address
+// (--address, where the lighthouse is reached too), named
+// hub.ADDRESS.sslip.io and id.ADDRESS.sslip.io unless --domain or
+// --hub-name and --identity-name name them, with certificates from Let's
+// Encrypt. An edge on an address Let's Encrypt cannot reach (another
+// tunnel, --edge-address) gets Rookery's CA's certificates. --private
+// keeps both on the mesh only, as hub.mesh.internal and id.mesh.internal
+// (plan section 6).
 package install
 
 import (
@@ -15,7 +20,9 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -89,6 +96,26 @@ type Answers struct {
 	NoFirewallConfirm bool
 	// NoInvite makes no invite at the end.
 	NoInvite bool
+	// Private keeps the hub and the sign-in pages on the mesh: there is
+	// no client edge.
+	Private bool
+	// EdgeAddress is the address the client edge listens on (default
+	// Address). Let's Encrypt certifies its names when it is a public
+	// address; otherwise Rookery's CA does.
+	EdgeAddress string
+	// Domain names the hub hub.DOMAIN and the identity provider
+	// id.DOMAIN; HubName and IdentityName name them one by one. Without
+	// either, they are names on sslip.io for EdgeAddress.
+	Domain       string
+	HubName      string
+	IdentityName string
+	// Relay is the overlay address of a relay host: a host with a public
+	// address that forwards 80, 443 and the hub's port to the control
+	// host over the mesh, so the server's own address is in no DNS. The
+	// edge is then on the control host's overlay address, the edge's
+	// names point at the relay, and Let's Encrypt reaches the proxy
+	// through it.
+	Relay string
 }
 
 // Zitadel reports whether the install sets Zitadel up.
@@ -111,29 +138,126 @@ func (a *Answers) Defaults() {
 	if a.PostgresPort == 0 {
 		a.PostgresPort = 5433
 	}
+	a.HubName, a.IdentityName = strings.ToLower(a.HubName), strings.ToLower(a.IdentityName)
+	if !a.Private {
+		if a.EdgeAddress == "" {
+			a.EdgeAddress = a.Address
+			if a.Relay != "" {
+				a.EdgeAddress = a.ControlAddress().String()
+			}
+		}
+		if a.HubName == "" {
+			a.HubName = edgeName("hub", a.Domain, a.EdgeAddress)
+		}
+		if a.IdentityName == "" {
+			a.IdentityName = edgeName("id", a.Domain, a.EdgeAddress)
+		}
+	}
+}
+
+// edgeName is label.domain, or label.ADDRESS.sslip.io without a domain:
+// sslip.io answers such a name with the address in it, so an install
+// needs no DNS of its own.
+func edgeName(label, domain, address string) string {
+	if domain != "" {
+		return label + "." + strings.TrimSuffix(strings.ToLower(domain), ".")
+	}
+	return label + "." + SslipName(address)
+}
+
+// SslipName is the sslip.io name of an address: 54-37-87-209.sslip.io,
+// and for IPv6 its eight groups with dashes.
+func SslipName(address string) string {
+	ip, err := netip.ParseAddr(address)
+	if err != nil {
+		return address + ".sslip.io"
+	}
+	if ip.Is4() || ip.Is4In6() {
+		return strings.ReplaceAll(ip.Unmap().String(), ".", "-") + ".sslip.io"
+	}
+	return strings.ReplaceAll(ip.StringExpanded(), ":", "-") + ".sslip.io"
+}
+
+// Edge TLS: certificates from Let's Encrypt, or from Rookery's CA.
+const (
+	EdgeACME = "acme"
+	EdgeCA   = "ca"
+)
+
+// EdgeTLS is how the edge's names are certified: by Let's Encrypt when
+// the edge is on a public address, which its HTTP-01 challenge reaches,
+// else by Rookery's CA (a private network, Tailscale's 100.64.0.0/10).
+// It is "" without an edge.
+func (a *Answers) EdgeTLS() string {
+	if a.Private {
+		return ""
+	}
+	if a.Relay != "" {
+		return EdgeACME
+	}
+	ip, err := netip.ParseAddr(a.EdgeAddress)
+	if err != nil {
+		return EdgeCA
+	}
+	ip = ip.Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
+		return EdgeCA
+	}
+	return EdgeACME
 }
 
 // network is where the services listen and how they are named.
 type network struct {
-	// Address is the control host's overlay address, which clients use.
+	// Address is the control host's overlay address.
 	Address string
-	// Listen are the addresses services bind: 127.0.0.1 and Address.
+	// Listen are the addresses services bind on the mesh: 127.0.0.1 and
+	// Address.
 	Listen []string
 	// HubName and IdentityName name the hub and the identity provider in
-	// URLs and certificates: hub.mesh.internal and id.mesh.internal.
+	// the URLs people use and in certificates: the edge's names, or
+	// hub.mesh.internal and id.mesh.internal without an edge.
 	HubName, IdentityName string
 	HubPort, IdentityPort int
 	// Public is the server's own address, where the lighthouse is
 	// reached from outside the mesh.
 	Public string
+	// Edge is the client edge's address, "" without one; EdgeTLS is
+	// EdgeACME or EdgeCA. Relay is a relay host's overlay address.
+	Edge, EdgeTLS, Relay string
 }
 
 // Network is where the services listen and how they are named: loopback
-// and the overlay address, by the mesh's names.
+// and the overlay address, and the edge unless the install is private.
 func (a *Answers) Network() network {
 	ctl := a.ControlAddress().String()
-	return network{Address: ctl, Listen: []string{"127.0.0.1", ctl}, HubName: nebcfg.HubName, IdentityName: nebcfg.IdentityName,
+	n := network{Address: ctl, Listen: []string{"127.0.0.1", ctl}, HubName: nebcfg.HubName, IdentityName: nebcfg.IdentityName,
 		HubPort: a.HubPort, IdentityPort: a.IdentityPort, Public: a.Address}
+	if !a.Private {
+		n.HubName, n.IdentityName, n.Edge, n.EdgeTLS, n.Relay = a.HubName, a.IdentityName, a.EdgeAddress, a.EdgeTLS(), a.Relay
+	}
+	return n
+}
+
+// EdgeOnMesh says the edge is the control host's overlay address, where
+// the mesh's listeners are already: a relay host forwards to it.
+func (n network) EdgeOnMesh() bool { return n.Edge != "" && n.Edge == n.Address }
+
+// ProxyListen are the addresses the proxy publishes its HTTPS port on:
+// the mesh's and the edge's.
+func (n network) ProxyListen() []string {
+	if n.Edge == "" || n.EdgeOnMesh() {
+		return n.Listen
+	}
+	return append(append([]string(nil), n.Listen...), n.Edge)
+}
+
+// EdgeListen is the hub's listen address on the edge, "" without one or
+// when the edge is on the mesh's listener.
+func (n network) EdgeListen() string {
+	if n.Edge == "" || n.EdgeOnMesh() {
+		return ""
+	}
+	return net.JoinHostPort(n.Edge, strconv.Itoa(n.HubPort))
 }
 
 // HubListen returns host:port for every listen address of the hub.
@@ -164,6 +288,24 @@ func (a *Answers) Issuer() string {
 		return strings.TrimRight(a.OIDCIssuer, "/")
 	}
 	return a.Network().Issuer()
+}
+
+// validName reports whether s is a DNS name of at least two labels.
+func validName(s string) bool {
+	if len(s) > 253 || !strings.Contains(s, ".") {
+		return false
+	}
+	for _, l := range strings.Split(s, ".") {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
+		}
+		for _, c := range l {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // DefaultAddress is the local address of the route to the internet, else
@@ -283,6 +425,31 @@ func Run(ctx context.Context, o Options) error {
 	return nil
 }
 
+// desktopLink is the Sparrow desktop app's link to the edge, "" without
+// an edge or before rookery serve wrote the web root's key.
+func (i *Installer) desktopLink() string {
+	n := i.a.Network()
+	if n.Edge == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(config.ServeDir(config.DataDir), config.WebRootFile))
+	if err != nil {
+		return ""
+	}
+	return DesktopLink(n.HubWeb(), n.HubName, strings.TrimSpace(string(b)))
+}
+
+// DesktopLink is the link that adds the hub to the Sparrow desktop app:
+// it reads the hub's sign-in from GET /sparrow/auth, and trusts web
+// modules signed with the web root's key.
+func DesktopLink(hub, name, webRoot string) string {
+	q := url.Values{"url": {hub}, "name": {name}, "auth": {"oidc"}}
+	if webRoot != "" {
+		q.Set("rk", webRoot)
+	}
+	return "sparrow://connect?" + q.Encode()
+}
+
 func round(d time.Duration) string {
 	if d < time.Second {
 		return fmt.Sprintf("%d ms", d.Milliseconds())
@@ -314,6 +481,36 @@ func (i *Installer) ask() error {
 	if i.a.AdminEmail != "" && !strings.Contains(i.a.AdminEmail, "@") {
 		probs = append(probs, Problem{fmt.Sprintf("%q is not an email address", i.a.AdminEmail), "pass --admin-email NAME@DOMAIN"})
 	}
+	if i.a.Private && (i.a.Domain != "" || i.a.HubName != "" || i.a.IdentityName != "" || i.a.EdgeAddress != "" || i.a.Relay != "") {
+		probs = append(probs, Problem{"--private has no edge to name or place", "leave out --domain, --hub-name, --identity-name, --edge-address and --relay, or --private"})
+	}
+	if !i.a.Private {
+		if i.a.EdgeAddress != i.a.Address && net.ParseIP(i.a.EdgeAddress) == nil {
+			probs = append(probs, Problem{fmt.Sprintf("the edge address %q is not an IP address", i.a.EdgeAddress), "pass --edge-address with an address of this server that people reach, or --private"})
+		}
+		for _, nm := range []string{i.a.HubName, i.a.IdentityName} {
+			if !validName(nm) {
+				probs = append(probs, Problem{fmt.Sprintf("%q is not a DNS name", nm), "pass --domain DOMAIN, or --hub-name and --identity-name, with names such as hub.example.com"})
+			}
+		}
+		if i.a.HubName == i.a.IdentityName {
+			probs = append(probs, Problem{"the hub and the identity provider have the same name " + i.a.HubName, "give them two names: --hub-name and --identity-name"})
+		}
+		if i.a.Relay != "" {
+			if ip, err := netip.ParseAddr(i.a.Relay); err != nil || !i.a.overlay().Contains(ip) || ip == i.a.ControlAddress() {
+				probs = append(probs, Problem{fmt.Sprintf("the relay %q is not a host's address on the mesh %s", i.a.Relay, i.a.Overlay), "pass --relay with the relay host's mesh address (rookery host list)"})
+			}
+			if i.a.EdgeAddress != i.a.ControlAddress().String() {
+				probs = append(probs, Problem{"a relay forwards to the control host's overlay address, not " + i.a.EdgeAddress, "leave out --edge-address with --relay"})
+			}
+			if i.a.Domain == "" && (i.o.Answers.HubName == "" || i.o.Answers.IdentityName == "") {
+				probs = append(probs, Problem{"with a relay, the edge's names point at the relay, so they cannot come from sslip.io", "pass --domain DOMAIN, or --hub-name and --identity-name"})
+			}
+		}
+		if strings.HasSuffix(i.a.HubName, "."+nebcfg.Domain) || strings.HasSuffix(i.a.IdentityName, "."+nebcfg.Domain) {
+			probs = append(probs, Problem{nebcfg.Domain + " is the mesh's own domain", "name the edge with a domain of yours, or pass --private"})
+		}
+	}
 	if net.ParseIP(i.a.Address) == nil {
 		probs = append(probs, Problem{fmt.Sprintf("the address %q is not an IP address", i.a.Address), "pass --address with this server's public IP address, where the mesh's lighthouse is reached"})
 	}
@@ -338,7 +535,21 @@ func (i *Installer) printPlan(steps []step) {
 	fmt.Fprintf(i.out, "Rookery %s would be installed with:\n\n", i.o.Version)
 	fmt.Fprintf(i.out, "  address          %s (the lighthouse, UDP %d)\n", i.a.Address, nebcfg.Port)
 	fmt.Fprintf(i.out, "  mesh             %s, this server at %s\n", i.a.Overlay, n.Address)
-	fmt.Fprintf(i.out, "  hub              %s (listening on %s)\n", n.HubWeb(), strings.Join(n.HubListen(), ", "))
+	listen := n.HubListen()
+	if n.Edge != "" {
+		listen = append(listen, n.EdgeListen())
+	}
+	fmt.Fprintf(i.out, "  hub              %s (listening on %s)\n", n.HubWeb(), strings.Join(listen, ", "))
+	switch {
+	case n.Relay != "":
+		fmt.Fprintf(i.out, "  edge             %s on the mesh, through the relay at %s; certificates from Let's Encrypt (DNS must give the relay's public address for %s and %s)\n", n.Edge, n.Relay, n.HubName, n.IdentityName)
+	case n.EdgeTLS == EdgeACME:
+		fmt.Fprintf(i.out, "  edge             %s, certificates from Let's Encrypt (DNS must give %s for %s and %s)\n", n.Edge, n.Edge, n.HubName, n.IdentityName)
+	case n.EdgeTLS == EdgeCA:
+		fmt.Fprintf(i.out, "  edge             %s, certificates from Rookery's CA (%s), which clients must trust\n", n.Edge, config.CAFile)
+	default:
+		fmt.Fprintf(i.out, "  edge             none (--private): the hub and the sign-in pages are on the mesh only\n")
+	}
 	if i.a.Zitadel() {
 		fmt.Fprintf(i.out, "  identity         Zitadel at %s, first admin %s\n", i.a.Issuer(), i.a.AdminEmail)
 	} else {
@@ -365,10 +576,20 @@ func (i *Installer) printResult(took time.Duration) {
 	if i.a.OfflineCAOut != "" {
 		fmt.Fprintf(i.out, "  offline CA %s.key: move it off this server; it signs the hub's certificate when it renews\n", i.a.OfflineCAOut)
 	}
+	if link := i.desktopLink(); link != "" {
+		fmt.Fprintf(i.out, "  desktop    %s\n", link)
+	}
 	fmt.Fprintf(i.out, "  status     rookery server status\n\n")
 	fmt.Fprintln(i.out, "On this server: rookery login --device, then rookery host list.")
+	if n.Edge != "" {
+		fmt.Fprintf(i.out, "Elsewhere, without the mesh: rookery login --hub %s --pin %s", n.HubWeb(), i.pin)
+		if n.EdgeTLS == EdgeCA {
+			fmt.Fprintf(i.out, " --ca ca.pem (a copy of %s)", config.CAFile)
+		}
+		fmt.Fprintln(i.out, "; the Sparrow desktop app opens the desktop link.")
+	}
 	if i.invite != "" {
-		fmt.Fprintf(i.out, "\nTo put your own machine on the mesh and sign in (the invite works once, until %s):\n", i.inviteUntil.Local().Format("2006-01-02 15:04"))
+		fmt.Fprintf(i.out, "\nTo put your own machine on the mesh (for tunnels) and sign in (the invite works once, until %s):\n", i.inviteUntil.Local().Format("2006-01-02 15:04"))
 		fmt.Fprintf(i.out, "  rookery mesh join %s\n", i.invite)
 	} else if !i.a.NoInvite {
 		fmt.Fprintln(i.out, "\nTo put a machine on the mesh: rookery mesh invite --local, then rookery mesh join TOKEN there.")

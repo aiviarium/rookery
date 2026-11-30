@@ -54,6 +54,8 @@ type Remote struct {
 	Invite  *localsock.Invite
 	Dir     string
 	Address string
+	// Edge is the hub's URL on the client edge, "" for a private server.
+	Edge string
 }
 
 // SSH timeouts: one command, and the install itself.
@@ -298,6 +300,9 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	if a.AdminEmail != "" {
 		args = append(args, "--admin-email", a.AdminEmail)
 	}
+	if a.Private {
+		args = append(args, "--private")
+	}
 	for _, f := range []struct {
 		flag string
 		v    int
@@ -306,7 +311,8 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 			args = append(args, f.flag, fmt.Sprint(f.v))
 		}
 	}
-	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--images", a.Images}, {"--bun", a.Bun}} {
+	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--images", a.Images}, {"--bun", a.Bun},
+		{"--edge-address", o.Answers.EdgeAddress}, {"--domain", a.Domain}, {"--hub-name", o.Answers.HubName}, {"--identity-name", o.Answers.IdentityName}, {"--relay", a.Relay}} {
 		if f.v != "" {
 			args = append(args, f.flag, f.v)
 		}
@@ -341,8 +347,20 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		return nil, fmt.Errorf("the server's invite: %v: %q", err, out)
 	}
 	done("for " + name)
+	r := &Remote{Invite: &inv, Dir: dir, Address: a.Address}
+	if !a.Private {
+		b, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(filepath.Join(config.HubDir(config.DataDir), config.EndpointsFile)))
+		if err != nil {
+			return nil, err
+		}
+		var eps config.Endpoints
+		if err := json.Unmarshal(b, &eps); err != nil || eps.Edge == "" {
+			return nil, fmt.Errorf("the hub lists no edge in its endpoints: %v: %q", err, b)
+		}
+		r.Edge = eps.Edge
+	}
 	fmt.Fprintf(o.Out, "The server is installed (%v).\n", time.Since(start).Round(time.Second))
-	return &Remote{Invite: &inv, Dir: dir, Address: a.Address}, nil
+	return r, nil
 }
 
 type usageErrorT struct{ error }

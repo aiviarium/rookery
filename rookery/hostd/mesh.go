@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -236,6 +237,10 @@ func (d *Daemon) meshConfigure(ctx context.Context, call *session.ServerCall, c 
 		p.Names = names
 	}
 	p.Firewall.Inbound = in
+	// A host that joined before relays reaches the edge's port 80 too.
+	if !slices.ContainsFunc(p.Firewall.Outbound, func(r nebcfg.Rule) bool { return slices.Equal(r.Groups, nebcfg.EdgeRelayOut.Groups) && r.Port == "80" }) {
+		p.Firewall.Outbound = append(p.Firewall.Outbound, nebcfg.EdgeRelayOut)
+	}
 	p.Blocklist = meshclient.BlocklistFile
 	if err := config.WriteFile(filepath.Join(m.dir(), meshclient.CAFile), bytes.Join(cas, nil), 0o644); err != nil {
 		return nil, err

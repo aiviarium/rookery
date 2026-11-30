@@ -127,11 +127,37 @@ type Hub struct {
 	Bootstrap Bootstrap `json:"bootstrap"`
 	// OIDC is how people sign in; nil turns sign-in off.
 	OIDC *OIDC `json:"oidc,omitempty"`
-	// Anonymous lets a client with no credential in: it is user:anonymous,
-	// which the grants let only join the mesh (rookery.mesh Join.join).
-	// The hub listens only on loopback and the overlay, where the invite's
-	// certificate is what got the machine this far.
+	// Anonymous lets a client with no credential in on the Listen
+	// addresses: it is user:anonymous, which the grants let only join the
+	// mesh (rookery.mesh Join.join). Those are loopback and the overlay,
+	// where the invite's certificate is what got the machine this far. On
+	// the edge a client always signs in.
 	Anonymous bool `json:"anonymous,omitempty"`
+	// Edge is where people reach the hub without the mesh; nil keeps it
+	// on loopback and the overlay only.
+	Edge *HubEdge `json:"edge,omitempty"`
+}
+
+// HubEdge is the hub's client edge: the listeners people reach it on
+// without the mesh, such as the server's public address or its address on
+// another tunnel. Clients there sign in; nobody is anonymous.
+type HubEdge struct {
+	// Listen are host:port addresses on TCP and UDP, as Listen's. Empty
+	// when the edge is the overlay address a relay forwards to: then the
+	// edge's URLs have the overlay listener's port.
+	Listen []string `json:"listen,omitempty"`
+	// Relays are the overlay addresses of relay hosts, which forward
+	// clients from their public addresses to the overlay listener. A
+	// session from one is the edge's: it signs in.
+	Relays []string `json:"relays,omitempty"`
+	// Name names the hub in the edge's URLs, such as hub.example.com. The
+	// Web Profile advertises the edge's endpoints.
+	Name string `json:"name"`
+	// CertFile, if set, is a certificate for Name and the hub's key (a
+	// publicly trusted one, which the proxy fetches and renews), served
+	// to clients that ask for Name. The hub reads it again when it
+	// changes. Without it, CertFile of the hub names Name too.
+	CertFile string `json:"certFile,omitempty"`
 }
 
 // Bootstrap is the bootstrap administrator.
@@ -328,6 +354,9 @@ type Endpoints struct {
 	WebTransport []string `json:"webtransport"`
 	// Web is the base URL of /sparrow/connect and /sparrow/auth.
 	Web []string `json:"web"`
+	// Edge is the base URL of the hub's client edge, when it has one. Its
+	// endpoints are last in the lists above.
+	Edge string `json:"edge,omitempty"`
 	// Pin is the hex SHA-256 of the certificate's SubjectPublicKeyInfo. It
 	// stays the same across restarts.
 	Pin string `json:"pin"`

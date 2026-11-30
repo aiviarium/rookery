@@ -361,11 +361,24 @@ func controlCertOK(path string, pub []byte, offline cert.Certificate, ctl netip.
 
 // controlProfile is the control host's mesh.json: the lighthouse and
 // relay, with the lighthouse's DNS on the overlay address.
+//
+// Its names, which the daemon keeps in /etc/hosts, include the edge's: on
+// the server, the hub and the identity provider are reached at the
+// control host's own overlay address, never through the edge's DNS (which
+// may point at a proxy such as Cloudflare's).
 func (i *Installer) controlProfile() *nebcfg.Profile {
 	ctl := i.a.ControlAddress().String()
+	names := map[string]string{nebcfg.HubName: ctl, nebcfg.IdentityName: ctl}
+	fw := nebcfg.Policy("control", i.a.HubPort)
+	if n := i.a.Network(); n.Edge != "" {
+		names[n.HubName], names[n.IdentityName] = ctl, ctl
+		if n.Relay != "" {
+			fw.Inbound = append(fw.Inbound, nebcfg.RelayRules(n.Relay)...)
+		}
+	}
 	return &nebcfg.Profile{Role: "control", CA: "ca.crt", Cert: "host.crt", Key: "host.key", Blocklist: config.BlocklistFile,
 		Lighthouse: true, DNS: net.JoinHostPort(ctl, "53"), Listen: "0.0.0.0:" + strconv.Itoa(nebcfg.Port),
-		Names: map[string]string{nebcfg.HubName: ctl, nebcfg.IdentityName: ctl}, Firewall: nebcfg.Policy("control", i.a.HubPort),
+		Names: names, Firewall: fw,
 		HostsFile: hostsfile.Path}
 }
 

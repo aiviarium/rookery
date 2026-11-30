@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"os"
@@ -33,6 +34,8 @@ type ServerStatus struct {
 	Components []Component       `json:"components"`
 	Endpoints  *config.Endpoints `json:"endpoints,omitempty"`
 	Serve      *localsock.Status `json:"serve,omitempty"`
+	// DesktopLink adds the hub to the Sparrow desktop app, on its edge.
+	DesktopLink string `json:"desktopLink,omitempty"`
 }
 
 // Healthy reports whether every component is fine.
@@ -75,8 +78,10 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		add(c)
 	}
 	containers := []string{PostgresName}
-	if oidc != nil && oidc.CAFile == config.CAFile {
+	if oidc != nil && oidc.IntrospectionClientSecretFile == secretPath(hubSecretFile) {
 		containers = append(containers, ZitadelName, LoginName, ProxyName)
+	} else if e := sc.Hub.Edge; e != nil && e.CertFile != "" {
+		containers = append(containers, ProxyName)
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		add(Component{Name: "docker", State: "missing", Fix: "run sudo rookery server install again"})
@@ -99,6 +104,9 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	} else {
 		s.Endpoints = eps
 		c := Component{Name: "hub", Detail: eps.Web[0] + ", pin " + eps.Pin}
+		if eps.Edge != "" {
+			c.Detail = eps.Edge + " (and " + eps.Web[0] + " on the mesh), pin " + eps.Pin
+		}
 		if err := hubHealthy(ctx, eps); err != nil {
 			c.State, c.Detail, c.Fix = "unreachable", err.Error(), "journalctl -u "+HubUnit+" -n 50"
 		} else {
@@ -106,9 +114,32 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		}
 		add(c)
 	}
-	// The web root's key, for clients such as the desktop app.
+	// The edge, and its certificate from Let's Encrypt.
+	if e := sc.Hub.Edge; e != nil {
+		c := Component{Name: "edge", State: "listening", OK: true, Detail: strings.Join(e.Listen, ", ") + " as " + e.Name}
+		if e.CertFile != "" {
+			if b, err := readPEM(e.CertFile); err != nil {
+				c.State, c.OK, c.Detail = "no certificate", false, err.Error()
+				c.Fix = "check that DNS gives the edge's address for " + e.Name + " and that port 80 reaches it; docker logs " + ProxyName
+			} else if crt, err := x509.ParseCertificate(b); err == nil {
+				left := time.Until(crt.NotAfter)
+				c.Detail += fmt.Sprintf(", Let's Encrypt's certificate valid %d more days", int(left.Hours()/24))
+				if left < 7*24*time.Hour {
+					c.State, c.OK, c.Fix = "certificate expiring", false, "docker logs "+ProxyName+": the proxy renews it"
+				}
+			}
+		}
+		add(c)
+	}
+	// The web root's key, for clients such as the desktop app, and the
+	// desktop app's link to the edge.
 	if b, err := os.ReadFile(filepath.Join(config.ServeDir(config.DataDir), config.WebRootFile)); err == nil {
-		add(Component{Name: "web root", State: "key", Detail: strings.TrimSpace(string(b)), OK: true})
+		root := strings.TrimSpace(string(b))
+		add(Component{Name: "web root", State: "key", Detail: root, OK: true})
+		if s.Endpoints != nil && s.Endpoints.Edge != "" {
+			s.DesktopLink = DesktopLink(s.Endpoints.Edge, sc.Hub.Edge.Name, root)
+			add(Component{Name: "desktop link", State: "link", Detail: s.DesktopLink, OK: true})
+		}
 	}
 	// rookery serve, on the local socket.
 	if st, err := localsock.GetStatus(ctx, config.SocketPath); err != nil {

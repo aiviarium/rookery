@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -31,13 +32,24 @@ import (
 	"github.com/aiviarium/rookery/rookery/meshclient"
 )
 
-// embedded starts Nebula in user space for a client whose mesh is not the
-// system's; nil when there is none to start.
+// embedded starts Nebula in user space for a client whose hub is on the
+// mesh and whose mesh is not the system's; nil when there is none to
+// start. A hub on its client edge is reached directly, also from a
+// machine on the mesh.
 func embedded(c config.Client) (*meshnet.Net, error) {
-	if c.Mesh == "" || c.SystemMesh {
+	if c.Mesh == "" || c.SystemMesh || !onMesh(c.Hub) {
 		return nil, nil
 	}
 	return meshclient.Open(c.Mesh, nil)
+}
+
+// onMesh reports whether a hub URL names a host under the mesh's domain.
+func onMesh(hub string) bool {
+	u, err := url.Parse(hub)
+	if err != nil {
+		return false
+	}
+	return strings.HasSuffix(u.Hostname(), "."+nebcfg.Domain)
 }
 
 // openHub is a hub client over this machine's mesh. done stops the mesh.
@@ -175,6 +187,8 @@ func runMeshInvite(ctx context.Context, e *Env, args []string) error {
 type joinFlags struct {
 	system, noLogin, noBrowser, device bool
 	dir                                string
+	// hub, if set, replaces the hub's mesh address: its client edge.
+	hub string
 }
 
 func runMeshJoin(ctx context.Context, e *Env, args []string) error {
@@ -229,6 +243,9 @@ func joinAndLogin(ctx context.Context, e *Env, token string, j joinFlags) error 
 		if err := install.StartMeshUnit(ctx, nil); err != nil {
 			return err
 		}
+	}
+	if j.hub != "" {
+		c.Hub = j.hub
 	}
 	if cur, err := loadClient(); err == nil {
 		c.RedirectPort = cur.RedirectPort
@@ -492,5 +509,8 @@ func serverInstallRemote(ctx context.Context, e *Env, o install.RemoteOptions, j
 		return err
 	}
 	fmt.Fprintln(e.Stderr)
+	// The mesh stays for tunnels; the hub and the sign-in are on the
+	// edge, when the server has one.
+	j.hub = r.Edge
 	return joinAndLogin(ctx, e, r.Invite.Token, j)
 }
