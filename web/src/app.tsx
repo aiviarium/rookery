@@ -4,6 +4,7 @@
 import type { Ui } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import type { Api } from "./api"
+import { avatarUrl } from "./avatar"
 import type { EditorModule } from "./editor/api"
 import { accessPlace, groupView } from "./views/access"
 import { type Caps, type Ctx, kinds, tabbed } from "./views/common"
@@ -200,13 +201,15 @@ export function registerConsole(
           const n = ++asked
           api.users
             .me()
-            .then(({ user: u }) => {
+            .then(async ({ user: u }) => {
+              const avatar = u.avatar ? await avatarUrl(api, u.avatar) : undefined
               if (n !== asked) return
               described?.()
               described = caps.provide("sparrow.hub.user", {
                 principal: u.principal,
                 name: u.name || undefined,
                 handle: u.handle || undefined,
+                avatar,
               })
             })
             .catch(() => {})
@@ -214,6 +217,8 @@ export function registerConsole(
       : undefined
   ctx.describeMe = describeMe
   describeMe?.()
+  // The console can start before the hub answers, so it asks again when the connection comes back.
+  const unwatchMe = describeMe ? api.rpc.onChange(describeMe) : undefined
 
   const hv = hostViews(ctx, ids)
   const host = [
@@ -276,6 +281,7 @@ export function registerConsole(
     hosts.stop()
     pp.stop()
     appView?.()
+    unwatchMe?.()
     asked++
     described?.()
   }

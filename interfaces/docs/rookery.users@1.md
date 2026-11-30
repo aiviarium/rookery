@@ -6,7 +6,7 @@ The people who sign in, and the groups grants can name.
 
 - Version: 1.1.0
 - Implemented by: rookery.users on node rookery
-- Hash: `01bd5c312793af9c6730d9369129f17a88b7c23762891b487a9828450ac3f1a042`
+- Hash: `012bf0499d010315d675ad78302bc97d7fbbd7e4bea3277f415fd478e93a190de2`
 - Vectors: [vectors/rookery.users@1.json](../vectors/rookery.users@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -22,7 +22,7 @@ People.
 | 2 | `get` | [UserId](#userid) | [User](#user) | use | not_found | One person. (idempotent) |
 | 3 | `search` | [UserSearch](#usersearch) | list<[User](#user)> | use |  | People whose handle, name or email address match some words: handles first, then names that start with them. Guests from other hubs who were let into a space the caller can view come after. A guest caller finds only the people of the spaces they can view. (idempotent) |
 | 4 | `setDisabled` | [SetDisabled](#setdisabled) | [User](#user) | manage | not_found, failed_precondition | Lets a person sign in, or stops them and ends their sessions. (idempotent) |
-| 5 | `updateMe` | [ProfileUpdate](#profileupdate) | [User](#user) | use | invalid_argument, already_exists | Changes the caller's own handle or pronouns. (idempotent) |
+| 5 | `updateMe` | [ProfileUpdate](#profileupdate) | [User](#user) | use | invalid_argument, already_exists | Changes the caller's own handle, pronouns or picture. (idempotent) |
 
 ## Service 1: Groups
 
@@ -294,4 +294,6 @@ struct 148. Changes to the caller's own profile. Absent fields stay.
 |---|---|---|---|
 | 0 | `handle` | string, optional | A new handle: 2 to 32 lowercase letters, digits, dots, dashes and underscores. Empty takes it away. |
 | 1 | `pronouns` | string, optional | New pronouns. Empty takes them away. |
+| 2 | `avatar` | [BlobId](#blobid), optional | A new picture: a PNG, JPEG, WebP or GIF blob of at most 1 MiB the caller put. Everyone on the server may read it while it is their picture. |
+| 3 | `removeAvatar` | bool, optional | Take the picture away. |
 
