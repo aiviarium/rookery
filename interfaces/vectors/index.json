@@ -314,7 +314,7 @@
   {
     "interface": "rookery.users@1",
     "version": "1.1.0",
-    "hash": "01bd5c312793af9c6730d9369129f17a88b7c23762891b487a9828450ac3f1a042",
+    "hash": "012bf0499d010315d675ad78302bc97d7fbbd7e4bea3277f415fd478e93a190de2",
     "implementers": "rookery.users on node rookery",
     "vectors": "vectors/rookery.users@1.json",
     "docs": "docs/rookery.users@1.md",
