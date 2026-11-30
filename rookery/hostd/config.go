@@ -1,3 +1,6 @@
+// rookeryd, the host agent, runs on Linux only: every file here but this one is
+// built for Linux. The layout and identity below are what the CLI needs elsewhere.
+
 // Package hostd is rookeryd, the controller on every managed host (plan
 // sections 3 and 8). It is node host.<id> of the hub: it dials in over the
 // mesh with the link credential it got at enrolment and publishes the
