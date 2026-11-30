@@ -101,7 +101,13 @@ func newWorld(t *testing.T, docker bool) *world {
 	})
 	ada := e.Client(testenv.AdminToken)
 	e.Eventually("ada sees the services and the host", func() bool { return testenv.Sees(ada, services.Name) && testenv.Sees(ada, nodeID) })
-	return &world{e: e, p: o.Platform, ada: ada, t: sval.New(ada.Session().PeerFacet(services.Name)), host: h, dir: dir, fake: fake}
+	w := &world{e: e, p: o.Platform, ada: ada, t: sval.New(ada.Session().PeerFacet(services.Name)), host: h, dir: dir, fake: fake}
+	// rookery serve has its own session at the hub, which learns of the host's rookeryd on its own time.
+	e.Eventually("rookery serve sees the host", func() bool {
+		_, err := w.call("Volumes.get", w.t.MustStruct("VolumeRef", map[string]any{"host": value.UUID(h.ID), "name": "none"}))
+		return code(err) != status.Unavailable
+	})
+	return w
 }
 
 func hexID(id [16]byte) string {
