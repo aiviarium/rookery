@@ -1,6 +1,7 @@
 package hostd
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -35,15 +36,149 @@ const (
 type root struct {
 	path     string
 	writable bool
+	label    string
 }
 
-// roots are the folders the file methods reach: the agent's home.
+// MountInfo is where the kernel lists the mounts rookeryd sees.
+var MountInfo = "/proc/self/mountinfo"
+
+// roots are the folders the file methods reach: the agent's home, which
+// it may write in, then, with a Browse folder, that folder, the home
+// folders in it and its mounts, to read. The kernel still checks each
+// access as the agent.
 func (d *Daemon) roots() []root {
-	a, err := d.resolve("agent")
-	if err != nil || !filepath.IsAbs(a.Home) {
-		return nil
+	var home string
+	if a, err := d.resolve("agent"); err == nil && filepath.IsAbs(a.Home) {
+		home = filepath.Clean(a.Home)
 	}
-	return []root{{path: filepath.Clean(a.Home), writable: true}}
+	if d.layout.Browse == "" {
+		if home == "" {
+			return nil
+		}
+		return []root{{path: home, writable: true, label: "The agent's home"}}
+	}
+	var mounts []mount
+	if f, err := os.Open(MountInfo); err == nil {
+		mounts = parseMounts(f)
+		_ = f.Close()
+	}
+	var homes []string
+	if es, err := os.ReadDir(filepath.Join(d.layout.Browse, "home")); err == nil {
+		for _, e := range es {
+			homes = append(homes, filepath.Join(d.layout.Browse, "home", e.Name()))
+		}
+	}
+	return listRoots(filepath.Clean(d.layout.Browse), home, homes, mounts, isDir)
+}
+
+func isDir(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}
+
+// A mount is a filesystem mounted at a folder.
+type mount struct {
+	path, fstype, source string
+}
+
+// Filesystems that hold no files of a person's, and folders whose mounts
+// are the system's own.
+var (
+	pseudoFS = map[string]bool{"proc": true, "sysfs": true, "devtmpfs": true, "devpts": true, "tmpfs": true, "cgroup": true,
+		"cgroup2": true, "securityfs": true, "pstore": true, "bpf": true, "debugfs": true, "tracefs": true, "configfs": true,
+		"fusectl": true, "mqueue": true, "hugetlbfs": true, "autofs": true, "binfmt_misc": true, "efivarfs": true, "ramfs": true,
+		"nsfs": true, "squashfs": true, "rpc_pipefs": true, "nfsd": true, "selinuxfs": true, "fuse.gvfsd-fuse": true,
+		"fuse.portal": true, "fuse.lxcfs": true}
+	systemDirs = []string{"/proc", "/sys", "/dev", "/run", "/snap", "/var/lib/docker", "/var/lib/incus", "/var/snap"}
+)
+
+// parseMounts reads /proc/self/mountinfo.
+func parseMounts(r io.Reader) []mount {
+	var out []mount
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		sep := -1
+		for i, x := range f {
+			if x == "-" {
+				sep = i
+				break
+			}
+		}
+		if len(f) < 5 || sep < 0 || sep+2 >= len(f) {
+			continue
+		}
+		out = append(out, mount{path: unescapeMount(f[4]), fstype: f[sep+1], source: unescapeMount(f[sep+2])})
+	}
+	return out
+}
+
+// unescapeMount undoes the kernel's octal escapes, such as \040 for a space.
+func unescapeMount(s string) string {
+	if !strings.Contains(s, "\\") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) && isOctal(s[i+1]) && isOctal(s[i+2]) && isOctal(s[i+3]) {
+			b.WriteByte((s[i+1]-'0')<<6 | (s[i+2]-'0')<<3 | (s[i+3] - '0'))
+			i += 3
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func isOctal(c byte) bool { return c >= '0' && c <= '7' }
+
+// listRoots orders the roots: the home first, as the one to open, then
+// the browse folder, the home folders and the mounts in it, each once.
+func listRoots(browse, home string, homes []string, mounts []mount, isDir func(string) bool) []root {
+	var out []root
+	seen := map[string]bool{}
+	add := func(r root) {
+		if seen[r.path] {
+			return
+		}
+		seen[r.path] = true
+		out = append(out, r)
+	}
+	if home != "" {
+		add(root{path: home, writable: true, label: "The agent's home"})
+	}
+	add(root{path: browse, label: "The whole system"})
+	sort.Strings(homes)
+	for _, h := range homes {
+		if isDir(h) {
+			add(root{path: h, label: "Home of " + filepath.Base(h)})
+		}
+	}
+	ms := append([]mount(nil), mounts...)
+	sort.Slice(ms, func(i, j int) bool { return ms[i].path < ms[j].path })
+	for _, m := range ms {
+		p := filepath.Clean(m.path)
+		if pseudoFS[m.fstype] || p == "/" || !within(p, browse) || p == browse {
+			continue
+		}
+		system := false
+		for _, s := range systemDirs {
+			if within(p, s) {
+				system = true
+				break
+			}
+		}
+		if system || !isDir(p) {
+			continue
+		}
+		label := m.fstype
+		if strings.HasPrefix(m.source, "/") {
+			label += " from " + m.source
+		}
+		add(root{path: p, label: label})
+	}
+	return out
 }
 
 func within(p, dir string) bool {

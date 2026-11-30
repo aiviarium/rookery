@@ -66,11 +66,15 @@ type Layout struct {
 	// Home, in single mode, is every account's home instead of the
 	// user's own.
 	Home string
+	// Browse is a folder the file methods may read anywhere in, as the
+	// agent, besides its home: / on a host. Its home folders and the
+	// mounts inside it are offered as roots too. Empty: only the home.
+	Browse string
 }
 
 // SystemLayout is a host's layout.
 func SystemLayout() Layout {
-	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile}
+	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile, Browse: "/"}
 }
 
 // SingleLayout keeps everything in dir, for a rookeryd that runs as its

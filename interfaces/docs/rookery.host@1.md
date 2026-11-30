@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.3.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01a658b9590f493b2011241f801140bef8932bec808e9d91c0206fcddf2e77af59`
+- Hash: `0102bea17e0fa920343af9e0d25d485f7bc37e18e8878b1a3efad81a48b30ef191`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -322,6 +322,7 @@ struct 131. A folder the file methods may reach.
 |---|---|---|---|
 | 0 | `path` | string | Its absolute path. |
 | 1 | `writable` | bool | Whether files in it can be written. |
+| 2 | `label` | string, optional | What it is, for people, such as the agent's home or a mount's filesystem. |
 
 ### HostStatus
 

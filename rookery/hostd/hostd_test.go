@@ -3,6 +3,7 @@ package hostd_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -387,6 +388,45 @@ func TestFiles(t *testing.T) {
 	}
 	if _, err := h.call("Files.remove", h.t.MustStruct("RemoveRequest", map[string]any{"path": h.root, "recursive": true})); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("removing a root: %v", err)
+	}
+}
+
+// With a browse folder, the file methods read anywhere in it, but write
+// only in the agent's home.
+func TestFilesBrowse(t *testing.T) {
+	var browse string
+	h := startWith(t, func(o *hostd.Options) {
+		browse = filepath.Dir(o.Layout.Home)
+		o.Layout.Browse = browse
+	})
+	if err := os.MkdirAll(filepath.Join(browse, "home", "ada"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(browse, "notes.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := h.fields(t, "HostStatus", h.must(t, "Host.status", nil))
+	var paths []string
+	for _, r := range sval.List(st, "roots") {
+		f := h.fields(t, "FileRoot", r)
+		paths = append(paths, fmt.Sprintf("%s %v", f["path"], f["writable"]))
+	}
+	want := []string{h.root + " true", browse + " false", filepath.Join(browse, "home", "ada") + " false"}
+	if strings.Join(paths, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("roots: %v", paths)
+	}
+	ls := h.fields(t, "Listing", h.must(t, "Files.list", h.t.MustStruct("ListRequest", map[string]any{"path": browse})))
+	if len(sval.List(ls, "entries")) == 0 {
+		t.Fatalf("listing %s: %v", browse, ls)
+	}
+	if _, err := h.call("Files.stat", filepath.Join(browse, "notes.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.call("Files.remove", h.t.MustStruct("RemoveRequest", map[string]any{"path": filepath.Join(browse, "notes.txt"), "recursive": false})); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("removing outside the home: %v", err)
+	}
+	if _, err := h.call("Files.stat", "/etc/passwd"); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("outside the browse folder: %v", err)
 	}
 }
 

@@ -279,6 +279,8 @@ export namespace host {
     path: string
     /** Whether files in it can be written. */
     writable: boolean
+    /** What it is, for people, such as the agent's home or a mount's filesystem. */
+    label?: string
   }
 
   /** Who the host is and what it runs, read cheaply. */
@@ -5195,7 +5197,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.3.0",
-    hash: "01a658b9590f493b2011241f801140bef8932bec808e9d91c0206fcddf2e77af59",
+    hash: "0102bea17e0fa920343af9e0d25d485f7bc37e18e8878b1a3efad81a48b30ef191",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },

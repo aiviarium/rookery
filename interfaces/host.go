@@ -29,7 +29,8 @@ func hostDef(b *Builder) {
 		F("ok", Bool, "Whether it succeeded."))
 	fileRoot := b.Struct(131, "FileRoot", "A folder the file methods may reach.",
 		F("path", String, "Its absolute path."),
-		F("writable", Bool, "Whether files in it can be written."))
+		F("writable", Bool, "Whether files in it can be written."),
+		O("label", String, "What it is, for people, such as the agent's home or a mount's filesystem."))
 	b.Struct(132, "HostStatus", "Who the host is and what it runs, read cheaply.",
 		F("id", HostId, "The host's id."),
 		F("hostname", String, "Its hostname."),

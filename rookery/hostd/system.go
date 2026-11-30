@@ -50,7 +50,7 @@ func (d *Daemon) status(ctx context.Context, call *session.ServerCall, c *caller
 	}
 	roots := []any{}
 	for _, r := range d.roots() {
-		roots = append(roots, d.t.MustStruct("FileRoot", map[string]any{"path": r.path, "writable": r.writable}))
+		roots = append(roots, d.t.MustStruct("FileRoot", map[string]any{"path": r.path, "writable": r.writable, "label": r.label}))
 	}
 	f := map[string]any{"id": id, "hostname": hostname(), "version": d.o.Version, "os": d.osInfo(), "bootedAt": bootedAt(),
 		"type": d.t.Enum("HostType." + typ), "features": features, "roots": roots, "sessions": uint64(d.sessions.running())}
