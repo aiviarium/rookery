@@ -76,6 +76,12 @@ function NewSpace(p: {
               { key: "name", kind: "text", title: "Name", required: true },
               { key: "kind", kind: "enum", title: "Kind", required: true, segmented: true, options: kindOptions() },
               {
+                key: "key",
+                kind: "text",
+                title: "Key",
+                help: "Starts references such as ROOK-12: 2 to 10 capital letters and digits. Made from the name if left empty, and never changes",
+              },
+              {
                 key: "parent",
                 kind: "enum",
                 title: "In",
@@ -90,6 +96,7 @@ function NewSpace(p: {
               const s = await p.ctx.api.spaces.create({
                 name: String(v.name).trim(),
                 kind: String(v.kind),
+                key: v.key ? String(v.key).trim().toUpperCase() : undefined,
                 parent: v.parent ? String(v.parent) : undefined,
                 description: v.description ? String(v.description) : undefined,
               })
@@ -194,6 +201,7 @@ export function projectsPlace(ctx: Ctx) {
                       </span>
                     ),
                   },
+                  { key: "key", title: "Key", value: (r: { space: Space }) => r.space.key ?? "" },
                   { key: "kind", title: "Kind", value: (r: { space: Space }) => kindLabel(r.space.kind) },
                   { key: "level", title: "You can", value: (r: { space: Space }) => r.space.level },
                   { key: "created", title: "Made", value: (r: { space: Space }) => ago(r.space.createdAt) },
@@ -299,6 +307,7 @@ export function projectsPlace(ctx: Ctx) {
                     { label: "Owner", value: people(s.owner) },
                     { label: "You can", value: s.level },
                     { label: "Slug", value: s.slug, mono: true },
+                    ...(s.key ? [{ label: "Key", value: s.key, mono: true }] : []),
                     { label: "Made", value: ago(s.createdAt) },
                   ]}
                 />
