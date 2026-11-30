@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -236,10 +237,22 @@ func runServiceShow(ctx context.Context, e *Env, args []string) error {
 	fmt.Fprintf(tw, "Name\t%v\n", s["name"])
 	fmt.Fprintf(tw, "Id\t%v\n", s["id"])
 	fmt.Fprintf(tw, "Host\t%s\n", c.hostName(ctx, s["host"].(string)))
-	fmt.Fprintf(tw, "State\t%v\n", s["state"])
+	state := s["state"]
+	if st != nil && st["state"] != nil {
+		state = st["state"]
+	}
+	fmt.Fprintf(tw, "State\t%v\n", state)
 	fmt.Fprintf(tw, "Revision\t%v\n", s["revision"])
 	if d, ok := s["deployed"].(map[string]any); ok {
-		fmt.Fprintf(tw, "Deployed\trevision %v at %v, ok %v\n", d["revision"], d["at"], d["ok"])
+		at := fmt.Sprint(d["at"])
+		if t, ok := d["at"].(time.Time); ok {
+			at = t.Local().Format("2006-01-02 15:04")
+		}
+		failed := ""
+		if ok, _ := d["ok"].(bool); !ok {
+			failed = ", failed"
+		}
+		fmt.Fprintf(tw, "Deployed\trevision %v at %s%s\n", d["revision"], at, failed)
 	}
 	if p, ok := s["problem"].(map[string]any); ok {
 		fmt.Fprintf(tw, "Problem\t%v\n", p["message"])

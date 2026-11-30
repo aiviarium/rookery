@@ -584,7 +584,8 @@ func stateOf(r Service, containers []map[string]any, t *sval.Types) string {
 	for _, c := range containers {
 		st, health := t.EnumName(c["state"]), t.EnumName(c["health"])
 		switch {
-		case st == "running" && health != "unhealthy" && health != "starting":
+		// A health check still starting is not a failure yet.
+		case st == "running" && health != "unhealthy":
 			running++
 		case st == "running":
 			bad++
