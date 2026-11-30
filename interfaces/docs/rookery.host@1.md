@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.3.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `0102bea17e0fa920343af9e0d25d485f7bc37e18e8878b1a3efad81a48b30ef191`
+- Hash: `014094bdc5592acd258f490d07cc46d6b9b055db535a2c75eb5a46f7915948d5a2`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -110,8 +110,9 @@ Port forwards and endpoint dialing, as byte streams.
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
 | 90 | `listeners` | unit | list<[Listener](#listener)> | use |  | The sockets listening on the host, to forward ports to. (idempotent) |
-| 91 | `connect` | [PortConnect](#portconnect) | bytes stream | use | invalid_argument, unavailable | A TCP connection to a port on the host's loopback. The port is dialed before the first byte. |
+| 91 | `connect` | [PortConnect](#portconnect) | bytes stream | use | invalid_argument, permission_denied, unavailable | A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte. |
 | 92 | `dial` | [EndpointDial](#endpointdial) | bytes stream | manage | invalid_argument, permission_denied, unavailable | A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources. |
+| 93 | `ports` | unit | list<[ForwardPort](#forwardport)> | use |  | The ports Network.connect reaches: those the applied features declare. (idempotent) |
 
 ## Types
 
@@ -982,7 +983,7 @@ struct 200. A TCP connection to the host's loopback.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `port` | uint | A port on 127.0.0.1, from 1 to 65535. |
+| 0 | `port` | uint | A port on 127.0.0.1 that a feature declares. |
 | 1 | `data` | bytes stream | What the caller sends, until it ends the call. |
 
 ### EndpointDial
@@ -1005,6 +1006,18 @@ struct 202. A feature an apply applies.
 | 1 | `version` | string | The plugin's version. |
 | 2 | `definition` | [FeatureDefinition](#featuredefinition) | The feature, as the plugin's stored definition has it. |
 | 3 | `config` | bytes | The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets. |
+
+### ForwardPort
+
+struct 203. A port on the host's loopback that an applied feature declares.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `feature` | string | The feature, as plugin/feature. |
+| 1 | `port` | uint | The port. |
+| 2 | `name` | string | Its name within the feature, such as rdp. |
+| 3 | `label` | string | Its name for people. |
+| 4 | `protocol` | string | What it speaks: rdp, vnc, http or tcp. |
 
 ### HostType
 
@@ -1034,6 +1047,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 9 | `guide` | string, optional | A guide for agents the apply installs, a file or a Jinja template in the plugin's folder. |
 | 10 | `offers` | list<[Offer](#offer)> | The provisioner types a nest offers once the feature is applied. |
 | 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
+| 12 | `ports` | list<[PortDefinition](#portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
 
 ### Offer
 
@@ -1044,4 +1058,15 @@ struct 578. A provisioner type a feature offers.
 | 0 | `type` | string | Its name within the plugin, such as vm: the provisioner type is plugin/type. |
 | 1 | `label` | string | Its name for people. |
 | 2 | `description` | string, optional | What it makes. |
+
+### PortDefinition
+
+struct 587. A port on the host's loopback a feature's service listens on.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `port` | uint | The port, from 1 to 65535. |
+| 1 | `name` | string | Its name within the feature, such as rdp: lowercase letters, digits and -. |
+| 2 | `label` | string | Its name for people. |
+| 3 | `protocol` | string, optional | What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent. |
 

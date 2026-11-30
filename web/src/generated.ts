@@ -936,7 +936,7 @@ export namespace host {
 
   /** A TCP connection to the host's loopback. */
   export interface PortConnect {
-    /** A port on 127.0.0.1, from 1 to 65535. */
+    /** A port on 127.0.0.1 that a feature declares. */
     port: number
     /** What the caller sends, until it ends the call. */
     data: ByteToken
@@ -962,6 +962,20 @@ export namespace host {
     definition: FeatureDefinition
     /** The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets. */
     config: Uint8Array
+  }
+
+  /** A port on the host's loopback that an applied feature declares. */
+  export interface ForwardPort {
+    /** The feature, as plugin/feature. */
+    feature: string
+    /** The port. */
+    port: number
+    /** Its name within the feature, such as rdp. */
+    name: string
+    /** Its name for people. */
+    label: string
+    /** What it speaks: rdp, vnc, http or tcp. */
+    protocol: string
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
@@ -993,6 +1007,8 @@ export namespace host {
     offers: Offer[]
     /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
     facet: Uint8Array
+    /** The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. */
+    ports?: PortDefinition[]
   }
 
   /** A provisioner type a feature offers. */
@@ -1003,6 +1019,18 @@ export namespace host {
     label: string
     /** What it makes. */
     description?: string
+  }
+
+  /** A port on the host's loopback a feature's service listens on. */
+  export interface PortDefinition {
+    /** The port, from 1 to 65535. */
+    port: number
+    /** Its name within the feature, such as rdp: lowercase letters, digits and -. */
+    name: string
+    /** Its name for people. */
+    label: string
+    /** What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent. */
+    protocol?: string
   }
 
   /** Every method, by Service.method. */
@@ -1081,10 +1109,12 @@ export namespace host {
     "Mesh.renew": { input: null; output: Renewed; kind: "unary" }
     /** The sockets listening on the host, to forward ports to. */
     "Network.listeners": { input: null; output: Listener[]; kind: "unary" }
-    /** A TCP connection to a port on the host's loopback. The port is dialed before the first byte. */
+    /** A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte. */
     "Network.connect": { input: PortConnect; output: ByteToken; kind: "unary" }
     /** A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources. */
     "Network.dial": { input: EndpointDial; output: ByteToken; kind: "unary" }
+    /** The ports Network.connect reaches: those the applied features declare. */
+    "Network.ports": { input: null; output: ForwardPort[]; kind: "unary" }
   }
 }
 
@@ -2392,6 +2422,8 @@ export namespace plugins {
     offers: Offer[]
     /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
     facet: Uint8Array
+    /** The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. */
+    ports?: PortDefinition[]
   }
 
   /** A provisioner type a feature offers. */
@@ -2511,6 +2543,18 @@ export namespace plugins {
     icon?: string
     /** The field that holds its parent's URI. */
     parent?: string
+  }
+
+  /** A port on the host's loopback a feature's service listens on. */
+  export interface PortDefinition {
+    /** The port, from 1 to 65535. */
+    port: number
+    /** Its name within the feature, such as rdp: lowercase letters, digits and -. */
+    name: string
+    /** Its name for people. */
+    label: string
+    /** What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent. */
+    protocol?: string
   }
 
   /** Every method, by Service.method. */
@@ -5207,7 +5251,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.3.0",
-    hash: "0102bea17e0fa920343af9e0d25d485f7bc37e18e8878b1a3efad81a48b30ef191",
+    hash: "014094bdc5592acd258f490d07cc46d6b9b055db535a2c75eb5a46f7915948d5a2",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5248,6 +5292,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Network.listeners": { kind: "unary", level: "use", idempotent: true },
       "Network.connect": { kind: "unary", level: "use", idempotent: false },
       "Network.dial": { kind: "unary", level: "manage", idempotent: false },
+      "Network.ports": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.provisioner": {
@@ -5347,7 +5392,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "1.1.0",
-    hash: "01018d746ac7a84ed5e2dc9b7d55bbf5954df6768c25cde6cc40b673bc058f5b5d",
+    hash: "01fcdc2c5903ea681ec9bf6ad7873b7413d14d9dcdf471982a906b232ce0b3775d",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

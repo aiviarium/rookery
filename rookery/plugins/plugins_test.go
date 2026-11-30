@@ -1,7 +1,9 @@
 package plugins_test
 
 import (
+	"fmt"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/aiviarium/rookery/platform/api/plugindef"
@@ -63,5 +65,92 @@ func TestDefinitions(t *testing.T) {
 	}
 	if _, err := fs.Stat(plugins.FS(), "docker/plugin.ts"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestWorkstationPorts checks the ports the workstation's desktops
+// declare, which are all Network.connect reaches on a workstation.
+func TestWorkstationPorts(t *testing.T) {
+	b, err := plugins.Definition("workstation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := plugindef.DecodeDefinition(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]plugindef.Port{
+		"desktop": {{Port: 5901, Name: "vnc", Label: "Shared desktop (VNC)", Protocol: "vnc"},
+			{Port: 6080, Name: "novnc", Label: "Shared desktop in a browser (noVNC)", Protocol: "http"}},
+		"remote-desktop": {{Port: 3389, Name: "rdp", Label: "Remote desktop (RDP)", Protocol: "rdp"}},
+		"toolchains":     nil,
+		"applications":   nil,
+	}
+	for _, f := range d.Features {
+		w, ok := want[f.ID]
+		if !ok {
+			t.Errorf("an unexpected feature %s", f.ID)
+			continue
+		}
+		if fmt.Sprint(f.Ports) != fmt.Sprint(w) {
+			t.Errorf("%s declares %v, want %v", f.ID, f.Ports, w)
+		}
+	}
+	rd, ok := d.Feature("remote-desktop")
+	if !ok || rd.Tasks != "tasks/remote-desktop.yml" || len(rd.HostTypes) != 1 || rd.HostTypes[0] != "workstation" {
+		t.Fatalf("remote-desktop: %+v", rd)
+	}
+	// What its tasks run is in the plugin.
+	files, _ := plugins.Files("workstation")
+	tasks, err := fs.ReadFile(files, rd.Tasks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"files/rdp-session.sh", "files/rdp-credential.sh"} {
+		if _, err := fs.Stat(files, s); err != nil {
+			t.Error(err)
+		}
+	}
+	// xrdp is bound to the loopback, and the password is the host's own.
+	for _, s := range []string{"port=tcp://127.0.0.1:3389", "ListenAddress=127.0.0.1", "pam_pwdfile.so", "AllowRootLogin=false"} {
+		if !strings.Contains(string(tasks), s) {
+			t.Errorf("tasks/remote-desktop.yml lacks %q", s)
+		}
+	}
+}
+
+// TestPortsAreChecked refuses a definition whose ports are not ones.
+func TestPortsAreChecked(t *testing.T) {
+	b, err := plugins.Definition("workstation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := plugindef.DecodeDefinition(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := d.Feature("remote-desktop")
+	for _, p := range [][]plugindef.Port{
+		{{Port: 0, Name: "rdp", Label: "x"}},
+		{{Port: 70000, Name: "rdp", Label: "x"}},
+		{{Port: 3389, Name: "RDP", Label: "x"}},
+		{{Port: 3389, Name: "rdp", Label: "x", Protocol: "ssh"}},
+		{{Port: 3389, Name: "rdp", Label: "x"}, {Port: 3390, Name: "rdp", Label: "y"}},
+	} {
+		g := f
+		g.Ports = p
+		enc, err := plugindef.EncodeFeature(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plugindef.DecodeFeature(enc); err == nil {
+			t.Errorf("ports %v were taken", p)
+		}
+	}
+	g := f
+	g.Ports = []plugindef.Port{{Port: 8080, Name: "web", Label: "Web"}}
+	enc, _ := plugindef.EncodeFeature(g)
+	if h, err := plugindef.DecodeFeature(enc); err != nil || h.Ports[0].Protocol != "tcp" {
+		t.Fatalf("a port without a protocol: %v %v", h.Ports, err)
 	}
 }

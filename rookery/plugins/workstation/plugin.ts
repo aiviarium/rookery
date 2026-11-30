@@ -36,6 +36,22 @@ const desktop = [
   "fonts-dejavu",
 ]
 
+// The packages of the remote desktop: xrdp with its Xorg back end, XFCE, and
+// pam_pwdfile, which keeps its password apart from the agent's account.
+const remoteDesktop = [
+  "xrdp",
+  "xorgxrdp",
+  "libpam-pwdfile",
+  "dbus-x11",
+  "xfce4",
+  "xfce4-terminal",
+  "xauth",
+  "xclip",
+  "xdg-utils",
+  "openssl",
+  "fonts-dejavu",
+]
+
 // The programs the applications feature installs by default.
 const programs = [
   "mousepad",
@@ -97,6 +113,10 @@ export default definePlugin({
       packages: desktop,
       tasks: "tasks/desktop.yml",
       guide: "templates/desktop.md.j2",
+      ports: [
+        { port: 5901, name: "vnc", label: "Shared desktop (VNC)", protocol: "vnc" },
+        { port: 6080, name: "novnc", label: "Shared desktop in a browser (noVNC)", protocol: "http" },
+      ],
       config: t.struct({
         software_rendering: ui(t.bool, {
           label: "CPU rendering",
@@ -107,6 +127,22 @@ export default definePlugin({
           label: "Size",
           help: "The desktop's size, as WIDTHxHEIGHT.",
           default: "1600x900",
+        }),
+      }),
+    }),
+    feature("remote-desktop", {
+      label: "Remote desktop",
+      description:
+        "An RDP server (xrdp with Xorg) on 127.0.0.1:3389, which people with use on the host reach through the hub with `rookery desktop HOST` or the console: each login as the agent gets an XFCE session of its own that stays when the client leaves, with the clipboard, resizing and, with audio on, sound. The password is made on the host, kept in the agent's ~/.config/rookery/remote-desktop, and is nothing else's: the agent's account keeps no password.",
+      packages: remoteDesktop,
+      tasks: "tasks/remote-desktop.yml",
+      guide: "templates/remote-desktop.md.j2",
+      ports: [{ port: 3389, name: "rdp", label: "Remote desktop (RDP)", protocol: "rdp" }],
+      config: t.struct({
+        audio: ui(t.bool, {
+          label: "Sound",
+          help: "Play the session's sound on the client, through PipeWire and pipewire-module-xrdp.",
+          default: true,
         }),
       }),
     }),

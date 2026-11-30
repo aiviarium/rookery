@@ -111,6 +111,8 @@ func commands() []command {
 		{"exec", "HOST [--as ACCOUNT] -- COMMAND...", "run a command on a host to its end", runExec},
 		{"session", "list|open|attach|screen|write|output|close HOST ...", "terminals and processes on a host", runSession},
 		{"file", "put|get|ls|rm HOST ...", "files on a host", runFile},
+		{"forward", "HOST [PORT|NAME] [--listen ADDR]", "reach a port a host's features declare, from this machine through the hub; without a port, list them", runForward},
+		{"desktop", "HOST [--listen ADDR] [--print]", "open a host's remote desktop in this system's RDP client, through the hub", runDesktop},
 		{"unit", "list|show|start|stop|restart|... HOST [UNIT]", "a host's systemd units", runUnit},
 		{"logs", "HOST [--unit U] [-n N] [--follow]", "a host's journal", runLogs},
 		{"hostd", "[--single DIR]", "run rookeryd, the host's node (the rookeryd unit runs this)", runHostd},

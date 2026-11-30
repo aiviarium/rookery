@@ -1,0 +1,98 @@
+---
+# The remote desktop: xrdp with its Xorg back end on 127.0.0.1:3389, which
+# people reach only through the hub (Network.connect, for those with use
+# on the host). Each login as the agent gets an XFCE session that stays
+# when the client leaves and comes back on the next login. The password
+# is made here and checked through pam_pwdfile, apart from the agent's
+# account (files/rdp-credential.sh).
+- name: Install the remote desktop's programs
+  ansible.builtin.copy:
+    src: "{{ rookery_plugin_dir }}/files/{{ item.src }}"
+    dest: "/usr/local/bin/{{ item.name }}"
+    mode: "0755"
+  loop:
+    - { src: rdp-session.sh, name: rookery-rdp-session }
+    - { src: rdp-credential.sh, name: rookery-rdp-credential }
+# Not in an image build: each machine makes its own.
+- name: Make the remote desktop's password
+  ansible.builtin.command: /usr/local/bin/rookery-rdp-credential {{ rookery_user | quote }}
+  register: rookery_rdp_credential
+  changed_when: "'changed' in rookery_rdp_credential.stdout"
+  when: rookery_start_services
+- name: Check the password with pam_pwdfile alone, for the agent only
+  ansible.builtin.copy:
+    dest: /etc/pam.d/xrdp-sesman
+    mode: "0644"
+    content: |
+      #%PAM-1.0
+      # Managed by Rookery: the remote desktop's own password, made by
+      # rookery-rdp-credential. The agent's account has none.
+      auth     required pam_pwdfile.so pwdfile=/etc/xrdp/rookery.passwd
+      account  required pam_succeed_if.so user = {{ rookery_user }}
+      @include common-account
+      session  required pam_env.so readenv=1
+      session  required pam_env.so readenv=1 envfile=/etc/default/locale
+      @include common-session
+  register: rookery_rdp_pam
+# xrdp.ini and sesman.ini are the package's; an upgrade keeps these lines
+# (apt runs with --force-confold).
+- name: Listen on the loopback only, and start the Xorg session at once
+  ansible.builtin.lineinfile:
+    path: /etc/xrdp/xrdp.ini
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    insertafter: '^\[Globals\]'
+  loop:
+    - { regexp: "^port=", line: "port=tcp://127.0.0.1:3389" }
+    - { regexp: "^autorun=", line: "autorun=Xorg" }
+  register: rookery_rdp_ini
+- name: Keep sessions, refuse root and start XFCE
+  ansible.builtin.lineinfile:
+    path: /etc/xrdp/sesman.ini
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    insertafter: "{{ item.after }}"
+  loop:
+    - { regexp: "^ListenAddress=", line: "ListenAddress=127.0.0.1", after: '^\[Globals\]' }
+    - {
+        regexp: "^DefaultWindowManager=",
+        line: "DefaultWindowManager=/usr/local/bin/rookery-rdp-session",
+        after: '^\[Globals\]',
+      }
+    - { regexp: "^AllowRootLogin=", line: "AllowRootLogin=false", after: '^\[Security\]' }
+    - { regexp: "^KillDisconnected=", line: "KillDisconnected=false", after: '^\[Sessions\]' }
+    - { regexp: "^Policy=", line: "Policy=Default", after: '^\[Sessions\]' }
+  register: rookery_rdp_sesman
+# colord asks for a password to make a device for the session's display,
+# in a dialog nobody can answer.
+- name: Look for polkit's rules
+  ansible.builtin.stat:
+    path: /etc/polkit-1/rules.d
+  register: rookery_rdp_polkit
+- name: Let the agent's sessions make colour devices
+  ansible.builtin.copy:
+    dest: /etc/polkit-1/rules.d/45-rookery-remote-desktop.rules
+    mode: "0644"
+    content: |
+      // Managed by Rookery: no password dialog for colord in a remote session.
+      polkit.addRule(function(action, subject) {
+        if (action.id.indexOf("org.freedesktop.color-manager.") == 0 && subject.user == "{{ rookery_user }}") {
+          return polkit.Result.YES;
+        }
+      });
+  when: rookery_rdp_polkit.stat.isdir | default(false)
+- name: Install the remote desktop's sound
+  ansible.builtin.apt:
+    name: [pipewire, pipewire-pulse, wireplumber, pipewire-module-xrdp]
+    state: present
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  when: rookery_workstation_audio | bool
+- name: Start xrdp
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: "{{ 'restarted' if (rookery_rdp_ini.changed or rookery_rdp_sesman.changed or rookery_rdp_pam.changed) else 'started' }}"
+  loop: [xrdp-sesman.service, xrdp.service]
+  when: rookery_start_services

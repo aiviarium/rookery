@@ -401,14 +401,21 @@ func hostDef(b *Builder) {
 		F("protocol", Named(TProtocol), "tcp or udp."),
 		O("process", String, "The program that listens."))
 	portConnect := b.Struct(200, "PortConnect", "A TCP connection to the host's loopback.",
-		F("port", Uint, "A port on 127.0.0.1, from 1 to 65535."),
+		F("port", Uint, "A port on 127.0.0.1 that a feature declares."),
 		F("data", ByteStream(), "What the caller sends, until it ends the call."))
 	endpointDial := b.Struct(201, "EndpointDial", "A TCP connection to an address on one of the host's networks.",
 		F("address", String, "An IP address or a DNS name on a network of the host's own interfaces."),
 		F("port", Uint, "A port, from 1 to 65535."),
 		F("data", ByteStream(), "What the caller sends, until it ends the call."))
+	forwardPort := b.Struct(203, "ForwardPort", "A port on the host's loopback that an applied feature declares.",
+		F("feature", String, "The feature, as plugin/feature."),
+		F("port", Uint, "The port."),
+		F("name", String, "Its name within the feature, such as rdp."),
+		F("label", String, "Its name for people."),
+		F("protocol", String, "What it speaks: rdp, vnc, http or tcp."))
 	b.Service(12, "Network", "Port forwards and endpoint dialing, as byte streams.").
 		Method(90, "listeners", Unit, List(listener), "The sockets listening on the host, to forward ports to.", idem).
-		Method(91, "connect", portConnect, ByteStream(), "A TCP connection to a port on the host's loopback. The port is dialed before the first byte.", errs(invalid, unavailable)).
+		Method(91, "connect", portConnect, ByteStream(), "A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte.", errs(invalid, denied, unavailable)).
+		Method(93, "ports", Unit, List(forwardPort), "The ports Network.connect reaches: those the applied features declare.", idem).
 		Method(92, "dial", endpointDial, ByteStream(), "A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources.", manage, errs(invalid, denied, unavailable))
 }

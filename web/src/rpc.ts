@@ -46,6 +46,16 @@ export interface Rpc {
   schema(facet: string): Facet | undefined
   /** Calls cb when the facets change or the connection comes back. */
   onChange(cb: () => void): () => void
+  /**
+   * Facets by the session's own names, without the console's peer prefix: the Sparrow desktop app's `desktop`
+   * when the hub is reached through it. Absent where there are none.
+   */
+  local?: {
+    has(facet: string): boolean
+    open(facet: string, method: string, input?: unknown): Call
+    /** A console facet's name as the session has it, with the prefix. */
+    qualify(facet: string): string
+  }
 }
 
 /** An error as the console shows it: a status code and what to tell the person. */
@@ -133,6 +143,11 @@ export function hostRpc(host: ModuleHost): Rpc {
         .map((f) => f.name)
         .filter((n) => n.startsWith(prefix))
         .map((n) => n.slice(prefix.length))
+    },
+    local: {
+      has: (facet) => host.facet(facet) !== undefined,
+      open: (facet, method, input) => session().open(facet, method, input, {}) as Call,
+      qualify: (facet) => prefix + facet,
     },
     onChange(cb) {
       const a = host.onSchemaChange(() => cb())
