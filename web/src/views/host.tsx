@@ -26,6 +26,7 @@ import { GrantsEditor } from "./access"
 import { type Ctx, kinds, Loading, Page, Section, useAction } from "./common"
 import { HostRecord } from "./hosts"
 import { FacetMethods } from "./methods"
+import { SettingsPage } from "./settings"
 
 type Target = { target: Ref }
 
@@ -756,5 +757,18 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     )
   }
 
-  return { HostOverview, HostActions, HostSessions, HostFiles, HostUnits, HostLogs, HostAccess, openSession }
+  /** The settings as they resolve on this machine, opened at its own level. */
+  function HostSettings(p: Target) {
+    return (
+      <SettingsPage
+        ctx={ctx}
+        host={p.target.id.replace(/-/g, "")}
+        hostName={p.target.label}
+        initial="host"
+        title={`Settings · ${p.target.label ?? "this machine"}`}
+      />
+    )
+  }
+
+  return { HostOverview, HostActions, HostSessions, HostFiles, HostUnits, HostLogs, HostAccess, HostSettings, openSession }
 }

@@ -46,7 +46,15 @@ export interface Rpc {
   schema(facet: string): Facet | undefined
   /** Calls cb when the facets change or the connection comes back. */
   onChange(cb: () => void): () => void
+  /**
+   * Makes a space the current one while a page of it is open: calls to plugins carry it (rookery.space), so a
+   * plugin's ctx.space and ctx.settings are that space's. The result leaves it again.
+   */
+  enterSpace?(id: string): () => void
 }
+
+/** The request metadata key of the current space (platform/exthost SpaceKey). */
+export const SPACE_KEY = "rookery.space"
 
 /** An error as the console shows it: a status code and what to tell the person. */
 export class RpcError extends Error {
@@ -114,18 +122,36 @@ export function hostRpc(host: ModuleHost): Rpc {
     if (!s) throw new RpcError(Code.unavailable, "not connected to the hub")
     return s
   }
-  const withDefaults = (opts?: CallOptions) => ({ timeoutMs: opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: opts?.signal })
+  // The latest page of a space to open wins; leaving an older one keeps it.
+  let space: { id: string } | undefined
+  const metadata = (facet: string) => (space && facet.startsWith("rookery.p.") ? { [SPACE_KEY]: space.id } : undefined)
+  const withDefaults = (facet: string, opts?: CallOptions) => ({
+    timeoutMs: opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    signal: opts?.signal,
+    metadata: metadata(facet),
+  })
   return {
     async call(facet, method, input, opts) {
       try {
-        return await session().call(prefix + facet, method, input, withDefaults(opts))
+        return await session().call(prefix + facet, method, input, withDefaults(facet, opts))
       } catch (e) {
         throw asRpcError(e)
       }
     },
     open(facet, method, input, opts) {
       // Streams run as long as the caller reads them; only a deadline the caller asks for applies.
-      return session().open(prefix + facet, method, input, { signal: opts?.signal, timeoutMs: opts?.timeoutMs }) as Call
+      return session().open(prefix + facet, method, input, {
+        signal: opts?.signal,
+        timeoutMs: opts?.timeoutMs,
+        metadata: metadata(facet),
+      }) as Call
+    },
+    enterSpace(id) {
+      const mine = { id }
+      space = mine
+      return () => {
+        if (space === mine) space = undefined
+      }
     },
     has(facet) {
       return host.facet(prefix + facet) !== undefined

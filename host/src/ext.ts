@@ -30,6 +30,8 @@ import type { FromWorker, LogLevel, MigrateDataData, ToWorker, WorkerCall, Worke
 export const TOKEN = "rookery.token"
 /** The metadata key of the person a relayed call serves, user:<sub>. */
 export const PRINCIPAL = "rookery.principal"
+/** The space a relayed call is made in, which Go checked the caller may view. */
+export const SPACE = "rookery.space"
 export const EXT = "rookery.ext"
 export const EXTHOST = "rookery.exthost"
 
@@ -392,6 +394,7 @@ export class Ext {
     if (!token)
       throw new SparrowError("permission_denied", "a call to a plugin carries the token Rookery gave it")
     const principal = metaText(ctx, PRINCIPAL) ?? `plugin:${slot.plugin}`
+    const space = metaText(ctx, SPACE)
     const callId = crypto.randomUUID()
     const stream = schema.isStream(ctx.method.output)
     const out = await this.run(slot, callId, token, ctx, stream, (id) => ({
@@ -403,6 +406,7 @@ export class Ext {
         method: ctx.method.name,
         input,
         principal,
+        ...(space ? { space } : {}),
         ...(ctx.deadline !== undefined ? { deadline: ctx.deadline } : {}),
       },
       stream,

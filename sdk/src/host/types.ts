@@ -24,13 +24,15 @@ export interface Ctx {
   readonly principal: string
   /** The person, or null. */
   readonly user: string | null
+  /** The space the call is made in, which the caller may view: the console's current project, or null. */
+  readonly space: string | null
   /** Aborted when the caller cancels or the deadline passes. */
   readonly signal: AbortSignal
   /** The platform, acting for the person the call serves. */
   readonly api: Api
   /** The plugin's collections, as the person the call serves. */
   readonly data: Data
-  /** The plugin's settings, as they resolve for the person the call serves. */
+  /** The plugin's settings, as they resolve for the person the call serves, in the call's space unless told otherwise. */
   readonly settings: Settings
 }
 

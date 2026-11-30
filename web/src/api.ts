@@ -183,6 +183,11 @@ export class Api {
     return this.rpc.has(facet)
   }
 
+  /** Makes a space current while one of its pages is open, for the calls to plugins; the result leaves it. */
+  enterSpace(id: string): () => void {
+    return this.rpc.enterSpace?.(id) ?? (() => {})
+  }
+
   /** A unary call on the facet named as its interface. */
   call<I extends Iface, M extends MethodOf<I>>(facet: I, method: M, input: In<I, M>): Promise<Out<I, M>> {
     return this.rpc.call(facet, method, input) as Promise<Out<I, M>>
