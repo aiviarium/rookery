@@ -208,12 +208,10 @@ func (r *Release) Forget(node string) {
 }
 
 // Behind reports whether a host's rookeryd is another build than the one
-// on offer for its system. Without a build for its system it is not
-// behind: there is nothing to update it to.
+// on offer for its system. A rookeryd that reports no build predates
+// Host.updateRookeryd, so it is behind too. Without a build for its
+// system it is not behind: there is nothing to update it to.
 func (r *Release) Behind(a Agent) bool {
-	if len(a.Build) == 0 {
-		return a.Version != "" && a.Version != r.version
-	}
 	goos := a.OS
 	if goos == "" {
 		goos = "linux"
