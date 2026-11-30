@@ -146,7 +146,7 @@ function Picture(p: { ctx: Ctx; avatar?: string; onChange: () => void }) {
   )
 }
 
-const round = { width: "64px", height: "64px", "border-radius": "50%" }
+const round = { width: "64px", height: "64px", "border-radius": "var(--sp-radius-full)" }
 
 function NoPicture() {
   return <div class="sp-muted" style={{ ...round, border: "1px dashed currentColor" }} aria-hidden="true" />
