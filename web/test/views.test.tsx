@@ -96,6 +96,36 @@ group("access", () => {
     await until(() => text(d.el).includes("Ada") && text(d.el).includes("ops"), "people and groups")
     expect(text(d.el)).toContain("built in")
   })
+  test("people from the identity provider, and adding one", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => accessPlace(c), {}, fake))
+    await until(() => text(d.el).includes("eve@example.com"), "the accounts")
+    expect(text(d.el)).toContain("The accounts at Zitadel")
+    expect(text(d.el)).toContain("invited")
+    expect(text(d.el)).toContain("ada@example.com")
+    button(d.el, "Add person").click()
+    await until(() => !!document.body.querySelector(".sp-dialog form"), "the add person dialog")
+    const dialog = document.body.querySelector(".sp-dialog") as Element
+    fill(dialog, "Name", "Mo Example")
+    fill(dialog, "Email", "mo@example.com")
+    submit(dialog)
+    await until(() => text(document.body).includes("INVITE-LINK"), "the set-up link")
+    expect(fake.called("Directory.invite")[0]?.input).toMatchObject({
+      email: "mo@example.com",
+      name: "Mo Example",
+      groups: [],
+      mail: false,
+    })
+    await until(() => text(d.el).includes("mo@example.com"), "the new account listed")
+  })
+  test("people with another OIDC provider", async () => {
+    const fake = new FakeRpc()
+    fake.w.accounts = null
+    const d = keep(draw((c) => accessPlace(c), {}, fake))
+    await until(() => text(d.el).includes("Ada"), "the people")
+    expect(text(d.el)).toContain("managed at your OIDC provider")
+    expect(text(d.el)).not.toContain("Add person")
+  })
   test("grants on a host", async () => {
     const fake = new FakeRpc()
     const resource = `host://${HOST_HEX}`

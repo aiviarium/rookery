@@ -3,6 +3,7 @@
 
 import type { TypeRef } from "@aiviarium/sparrow"
 import type {
+  Account,
   AuditEntry,
   Catalogue,
   CertificateInfo,
@@ -92,6 +93,8 @@ type Typed<I extends Iface, M extends MethodOf<I>> = (input: In<I, M>) => Out<I,
 export interface World {
   hosts: HostInfo[]
   users: User[]
+  /** The identity provider's accounts; null when Rookery does not manage them. */
+  accounts: Account[] | null
   groups: Group[]
   members: Record<string, string[]>
   grants: Grant[]
@@ -139,6 +142,18 @@ export function world(): World {
     users: [
       { id: "u-ada", principal: "user:ada", name: "Ada", disabled: false, groups: ["g-admin"], createdAt: t0, lastSeenAt: t0 },
       { id: "u-mo", principal: "user:mo", name: "Mo", disabled: false, groups: [], createdAt: t0 },
+    ],
+    accounts: [
+      {
+        subject: "ada",
+        principal: "user:ada",
+        name: "Ada",
+        login: "ada@example.com",
+        email: "ada@example.com",
+        state: "active",
+        machine: false,
+      },
+      { subject: "eve", principal: "user:eve", name: "Eve", login: "eve@example.com", state: "initial", machine: false },
     ],
     groups: [
       { id: "g-admin", principal: "group:admin", name: "admin", builtin: true, members: 1 },
@@ -544,6 +559,50 @@ export class FakeRpc implements Rpc {
       const u = w.users.find((x) => x.id === r.id)!
       u.disabled = r.disabled
       return u
+    })
+    const accounts = () => {
+      if (!w.accounts) throw new RpcError(Code.unavailable, "no directory")
+      return w.accounts
+    }
+    const account = (subject: string) => {
+      const a = accounts().find((x) => x.subject === subject)
+      if (!a) throw new RpcError(Code.notFound, `no account ${subject}`)
+      return a
+    }
+    this.on("rookery.users", "Directory.directory", () =>
+      w.accounts
+        ? { available: true, provider: "Zitadel" }
+        : { available: false, reason: "people are managed at your OIDC provider" },
+    )
+    this.on("rookery.users", "Directory.accounts", () => ({
+      accounts: accounts().map((a) => ({ ...a, user: w.users.find((u) => u.principal === a.principal) })),
+    }))
+    this.on("rookery.users", "Directory.invite", (r) => {
+      const a: Account = {
+        subject: `inv-${r.email}`,
+        principal: `user:inv-${r.email}`,
+        name: r.name,
+        login: r.email,
+        email: r.email,
+        state: "initial",
+        machine: false,
+      }
+      accounts().push(a)
+      return { account: a, link: r.mail ? undefined : "https://id.example/verify?code=INVITE-LINK" }
+    })
+    this.on("rookery.users", "Directory.setActive", (r) => {
+      const a = account(r.subject)
+      a.state = r.active ? "active" : "inactive"
+      return a
+    })
+    this.on("rookery.users", "Directory.remove", (subject: string) => {
+      account(subject)
+      w.accounts = accounts().filter((a) => a.subject !== subject)
+      return null
+    })
+    this.on("rookery.users", "Directory.resetPassword", (r) => {
+      account(r.subject)
+      return { link: r.mail ? undefined : "https://id.example/password/set?code=RESET-LINK" }
     })
     this.on("rookery.users", "Groups.groups", () => w.groups)
     this.on("rookery.users", "Groups.createGroup", (r: { name: string }) => {
