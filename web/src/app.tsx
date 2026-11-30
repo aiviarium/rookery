@@ -49,8 +49,8 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
     icon: "home",
     group: GROUP,
     order: 0,
-    view: overviewPlace(ctx, ids),
-    actions: () => (name ? [{ label: "Name this hub", run: () => void name.rename() }] : []),
+    view: overviewPlace(ctx, ids, name),
+    actions: () => (api.has("rookery.settings") ? [{ label: "Name this hub", run: () => void name.rename() }] : []),
   })
   const hp = hostsPlace(ctx, hosts)
   ui.place({

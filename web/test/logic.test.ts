@@ -27,12 +27,12 @@ import {
 } from "../src/format"
 import { descriptors } from "../src/generated"
 import { newHostName } from "../src/names"
-import { hubName } from "../src/views/hubname"
 import { Code, describe, hostRpc, prefixOf, RpcError } from "../src/rpc"
 import { decodeFacet, formOf, grouped, parseSize, problemsAt, startValues, structValue } from "../src/schema"
 import { fitSize, keyBytes, TerminalModel } from "../src/terminal"
 import { fromValue, toValue } from "../src/value"
 import { featureDraft } from "../src/views/features"
+import { hubName } from "../src/views/hubname"
 import { methodsOf } from "../src/views/methods"
 import { facetBytes, facetOf, incusServer } from "./facets"
 import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
@@ -402,7 +402,11 @@ group("hub name", () => {
       api: {
         has: () => true,
         settings: {
-          get: async () => ({ namespace: "rookery", key: "rookery.name", value: saved ? { variant: "text", value: saved } : undefined }),
+          get: async () => ({
+            namespace: "rookery",
+            key: "rookery.name",
+            value: saved ? { variant: "text", value: saved } : undefined,
+          }),
           set: async (...a: unknown[]) => void calls.push(["set", ...a]),
           reset: async (...a: unknown[]) => void calls.push(["reset", ...a]),
         },
@@ -414,7 +418,7 @@ group("hub name", () => {
   test("gives the saved name to the hub and saves a new one", async () => {
     const names: string[] = []
     const calls: unknown[] = []
-    const n = hubName(ctx("Home", calls), (x) => names.push(x))!
+    const n = hubName(ctx("Home", calls), (x) => names.push(x))
     await Promise.resolve()
     await Promise.resolve()
     expect(names).toEqual(["Home"])
@@ -423,7 +427,9 @@ group("hub name", () => {
     expect(calls).toEqual([["set", "rookery", "rookery.name", { variant: "text", value: "Cloud" }]])
   })
 
-  test("does nothing behind a peer prefix", () => {
-    expect(hubName(ctx("Home", []), undefined)).toBeUndefined()
+  test("behind a peer prefix saves the name without naming the hub it runs in", async () => {
+    const calls: unknown[] = []
+    await hubName(ctx("Home", calls), undefined).rename()
+    expect(calls).toEqual([["set", "rookery", "rookery.name", { variant: "text", value: "Cloud" }]])
   })
 })
