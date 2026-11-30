@@ -14,6 +14,7 @@ import (
 	"github.com/slackhq/nebula/cert"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
@@ -68,6 +69,10 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	_, meshErr := os.Stat(meshProfile)
 	if meshErr == nil {
 		units = append([]string{MeshUnit}, units...)
+	}
+	// A server that is a nest of its own runs rookeryd too.
+	if _, err := os.Stat(hostd.IdentityFile); err == nil {
+		units = append(units, HostdUnit)
 	}
 	for _, u := range units {
 		out, _ := i.run(ctx, "systemctl", "is-active", u)

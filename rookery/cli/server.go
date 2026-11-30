@@ -41,6 +41,10 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 	fs.StringVar(&a.ControlCert, "control-cert", "", "with --offline-ca: this host's certificate, signed by the offline CA (rookery mesh keygen makes its key)")
 	fs.BoolVar(&a.NoFirewallConfirm, "no-firewall-confirm", false, "leave the firewall to `rookery server firewall confirm` from a new SSH connection; it reverts otherwise")
 	fs.BoolVar(&a.NoInvite, "no-invite", false, "do not make an invite for the first machine")
+	fs.BoolVar(&a.Nest, "nest", false, "make this server a nest of its own, which makes machines with Incus and Docker here; a server that is one stays one")
+	fs.StringVar(&a.NestName, "nest-name", "", "with --nest: the server's host name in Rookery (default: its host name)")
+	var nestFeatures multiFlag
+	fs.Var(&nestFeatures, "nest-feature", "with --nest: a plugin feature of the nest's profile, repeatable (default "+strings.Join(install.DefaultNestFeatures, " and ")+")")
 	var ro install.RemoteOptions
 	var sshOpts multiFlag
 	fs.StringVar(&ro.SSHKey, "ssh-key", "", "over SSH: the private key (default: ssh's)")
@@ -61,6 +65,7 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 		}
 		return usageError{err}
 	}
+	a.NestFeatures = nestFeatures
 	if fs.NArg() == 1 && target == "" {
 		target = fs.Arg(0)
 	} else if fs.NArg() > 0 {

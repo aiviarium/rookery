@@ -118,6 +118,16 @@ func TestInstallRemote(t *testing.T) {
 	if err != nil || again.Fingerprint() != ca.Fingerprint() {
 		t.Fatalf("the offline CA changed: %v", err)
 	}
+	// --nest and its name and features go on to the server's install; the
+	// name's default is the server's host name, so it is not passed.
+	f.cmds = nil
+	if _, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh,
+		Answers: Answers{AdminEmail: "ada@example.com", Nest: true, NestFeatures: []string{"incus/server"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(f.cmds, "\n"); !strings.Contains(all, "'--nest' '--nest-feature' 'incus/server'") || strings.Contains(all, "--nest-name") {
+		t.Fatalf("--nest was not passed on as it was given:\n%s", all)
+	}
 	if _, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", SSH: f.ssh, Answers: Answers{Single: true}}); !IsUsage(err) {
 		t.Fatalf("--single over SSH: %v", err)
 	}

@@ -95,12 +95,24 @@ func (i *Installer) steps() []step {
 		step{"server config", config.ServerFile + ", the hub's and rookery serve's", i.serverConfig},
 		step{"systemd units", HubUnit + " and " + ServeUnit + ", enabled and started", i.units},
 		step{"hub and serve", "wait until rookery serve is linked to the hub", i.waitLinked},
-		step{"firewall", "nftables: only SSH, UDP 4242" + i.edgePlan() + " from outside, reverting by itself unless confirmed", i.firewall},
+	)
+	if i.nest() {
+		s = append(s, step{"nest", i.nestPlan(), i.nestStep})
+	}
+	s = append(s,
+		step{"firewall", "nftables: only SSH, UDP 4242" + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", i.firewall},
 	)
 	if !i.a.NoInvite {
 		s = append(s, step{"invite", "a one-time invite for your own machine, valid for a day", i.inviteStep})
 	}
 	return s
+}
+
+func (i *Installer) guestPlan() string {
+	if !i.nest() {
+		return ""
+	}
+	return ", and DHCP and DNS for the nest's machines on the Incus bridges"
 }
 
 func (i *Installer) edgePlan() string {

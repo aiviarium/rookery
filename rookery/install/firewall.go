@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +34,12 @@ const (
 
 // FirewallRules is the nft script: it replaces the table whole. edge, if
 // set, is the client edge's address, where the hub's port is open.
-func FirewallRules(control string, sshPort int, edge string, hubPort int) string {
+// bridges, on a server that is a nest of its own, are the Incus bridges
+// its machines are on (names may end in *): they get DHCP and DNS from
+// the bridge's dnsmasq here. Everything else of theirs passes forward, and
+// they reach the lighthouse on Nebula's port, which is open, and the hub
+// over the mesh.
+func FirewallRules(control string, sshPort int, edge string, hubPort int, bridges []string) string {
 	head := "# Written by rookery server install. Only SSH and Nebula from outside;\n# the hub and the sign-in pages are on the mesh (nebula1).\n"
 	edgeRules := ""
 	if edge != "" {
@@ -43,6 +49,10 @@ func FirewallRules(control string, sshPort int, edge string, hubPort int) string
 		}
 		head = "# Written by rookery server install. From outside: SSH, Nebula, and the\n# client edge at " + edge + " (the hub here; the proxy's 80 and 443 pass forward).\n"
 		edgeRules = fmt.Sprintf("\t\t%[1]s daddr %[2]s tcp dport %[3]d accept\n\t\t%[1]s daddr %[2]s udp dport %[3]d accept\n", fam, edge, hubPort)
+	}
+	guests := ""
+	for _, b := range bridges {
+		guests += fmt.Sprintf("\t\tiifname %[1]q udp dport { 53, 67, 547 } accept\n\t\tiifname %[1]q tcp dport 53 accept\n", b)
 	}
 	return head + fmt.Sprintf(`table inet %[1]s
 delete table inet %[1]s
@@ -56,7 +66,7 @@ table inet %[1]s {
 		tcp dport %[3]d accept
 		udp dport %[4]d accept
 %[5]s		udp sport { 67, 547 } udp dport { 68, 546 } accept
-		iifname "nebula1" accept
+%[6]s		iifname "nebula1" accept
 		iifname "docker0" accept
 		iifname "br-*" accept
 	}
@@ -70,7 +80,34 @@ table inet %[1]s {
 		ct original ip daddr %[2]s drop
 	}
 }
-`, FirewallTable, control, sshPort, nebcfg.Port, edgeRules)
+`, FirewallTable, control, sshPort, nebcfg.Port, edgeRules, guests)
+}
+
+// incusBridges are the bridges a self-nest's machines may be on: Incus's
+// default name, incusbr*, and every bridge Incus manages here.
+func (i *Installer) incusBridges(ctx context.Context) []string {
+	out := []string{"incusbr*"}
+	csv, err := i.run(ctx, "incus", "network", "list", "--format", "csv")
+	if err != nil {
+		return out
+	}
+	return append(out, managedBridges(csv)...)
+}
+
+// managedBridges reads `incus network list --format csv`: NAME, TYPE,
+// MANAGED first. A name incusbr* covers already is left out.
+func managedBridges(csv string) []string {
+	var out []string
+	for _, l := range strings.Split(csv, "\n") {
+		f := strings.Split(strings.TrimSpace(l), ",")
+		if len(f) < 3 || f[1] != "bridge" || !strings.EqualFold(f[2], "YES") || strings.HasPrefix(f[0], "incusbr") {
+			continue
+		}
+		if validHostName(f[0]) && !slices.Contains(out, f[0]) {
+			out = append(out, f[0])
+		}
+	}
+	return out
 }
 
 func firewallUnit() string {
@@ -102,7 +139,11 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 		// A relay reaches it over nebula1, which the rules let in.
 		edge = ""
 	}
-	rules := FirewallRules(i.a.ControlAddress().String(), 22, edge, n.HubPort)
+	var bridges []string
+	if i.nest() {
+		bridges = i.incusBridges(ctx)
+	}
+	rules := FirewallRules(i.a.ControlAddress().String(), 22, edge, n.HubPort, bridges)
 	fileChanged, err := writeIfChanged(FirewallFile, []byte(rules), 0o644)
 	if err != nil {
 		return "", err

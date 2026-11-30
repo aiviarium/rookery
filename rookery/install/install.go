@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
@@ -116,6 +117,12 @@ type Answers struct {
 	// names point at the relay, and Let's Encrypt reaches the proxy
 	// through it.
 	Relay string
+	// Nest makes the server a nest host of its own, NestName (default:
+	// its host name) with NestFeatures (default DefaultNestFeatures), whose
+	// rookeryd uses the server's Nebula. A server that is one stays one.
+	Nest         bool
+	NestName     string
+	NestFeatures []string
 }
 
 // Zitadel reports whether the install sets Zitadel up.
@@ -308,6 +315,21 @@ func validName(s string) bool {
 	return true
 }
 
+// validHostName is a host's name in Rookery: 1 to 63 letters, digits
+// and -, not starting with -.
+func validHostName(s string) bool {
+	if s == "" || len(s) > 63 || s[0] == '-' {
+		return false
+	}
+	for _, r := range s {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // DefaultAddress is the local address of the route to the internet, else
 // the first address that is not loopback, else 127.0.0.1. It sends no
 // packet.
@@ -347,6 +369,11 @@ type Options struct {
 	Executable string
 	// System runs commands (default Exec).
 	System System
+	// Socket is rookery serve's local socket (default config.SocketPath);
+	// NestLayout, for tests, is the self-nest's files instead of the
+	// system's, with its rookeryd run by the test.
+	Socket     string
+	NestLayout *hostd.Layout
 }
 
 // Installer is one run.
@@ -511,6 +538,12 @@ func (i *Installer) ask() error {
 			probs = append(probs, Problem{nebcfg.Domain + " is the mesh's own domain", "name the edge with a domain of yours, or pass --private"})
 		}
 	}
+	if (i.a.NestName != "" || len(i.a.NestFeatures) > 0) && !i.a.Nest {
+		probs = append(probs, Problem{"--nest-name and --nest-feature are for --nest", "add --nest"})
+	}
+	if i.a.Nest && !validHostName(i.a.nestName()) {
+		probs = append(probs, Problem{fmt.Sprintf("%q is not a host name for this server's nest", i.a.nestName()), "pass --nest-name NAME: letters, digits and -, at most 63"})
+	}
 	if net.ParseIP(i.a.Address) == nil {
 		probs = append(probs, Problem{fmt.Sprintf("the address %q is not an IP address", i.a.Address), "pass --address with this server's public IP address, where the mesh's lighthouse is reached"})
 	}
@@ -556,6 +589,9 @@ func (i *Installer) printPlan(steps []step) {
 		fmt.Fprintf(i.out, "  identity         %s, client %s (no Zitadel)\n", i.a.Issuer(), i.a.OIDCClient)
 	}
 	fmt.Fprintf(i.out, "  postgres         127.0.0.1:%d\n", i.a.PostgresPort)
+	if i.a.Nest {
+		fmt.Fprintf(i.out, "  nest             this server as the host %s, with %s\n", i.a.nestName(), strings.Join(i.a.nestFeatures(), ", "))
+	}
 	fmt.Fprintf(i.out, "  data             %s, config %s\n\n", config.DataDir, config.EtcDir)
 	fmt.Fprintln(i.out, "Steps (each is skipped when already done):")
 	for n, s := range steps {

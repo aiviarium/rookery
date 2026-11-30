@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -88,7 +89,7 @@ func TestMeshNeedsAnOfflineCA(t *testing.T) {
 }
 
 func TestFirewallRules(t *testing.T) {
-	r := FirewallRules("10.42.0.1", 22, "", 7443)
+	r := FirewallRules("10.42.0.1", 22, "", 7443, nil)
 	for _, want := range []string{"policy drop", "tcp dport 22 accept", "udp dport 4242 accept", `iifname "nebula1" accept`, "ct original ip daddr 10.42.0.1 drop", "delete table inet rookery_fw"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("the rules lack %q:\n%s", want, r)
@@ -97,14 +98,69 @@ func TestFirewallRules(t *testing.T) {
 	if strings.Contains(r, "7443") {
 		t.Errorf("a private server opens the hub:\n%s", r)
 	}
-	r = FirewallRules("10.42.0.1", 22, "54.37.87.209", 7443)
+	r = FirewallRules("10.42.0.1", 22, "54.37.87.209", 7443, nil)
 	for _, want := range []string{"ip daddr 54.37.87.209 tcp dport 7443 accept", "ip daddr 54.37.87.209 udp dport 7443 accept"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("the rules lack %q:\n%s", want, r)
 		}
 	}
-	if r := FirewallRules("10.42.0.1", 22, "2001:db8::1", 7443); !strings.Contains(r, "ip6 daddr 2001:db8::1 tcp dport 7443 accept") {
+	if r := FirewallRules("10.42.0.1", 22, "2001:db8::1", 7443, nil); !strings.Contains(r, "ip6 daddr 2001:db8::1 tcp dport 7443 accept") {
 		t.Errorf("IPv6 edge:\n%s", r)
+	}
+}
+
+func TestFirewallRulesNest(t *testing.T) {
+	r := FirewallRules("10.42.0.1", 22, "54.37.87.209", 7443, []string{"incusbr*", "lab0"})
+	for _, want := range []string{`iifname "incusbr*" udp dport { 53, 67, 547 } accept`, `iifname "incusbr*" tcp dport 53 accept`,
+		`iifname "lab0" udp dport { 53, 67, 547 } accept`, "udp dport 4242 accept", "ct original ip daddr 10.42.0.1 drop"} {
+		if !strings.Contains(r, want) {
+			t.Errorf("the rules lack %q:\n%s", want, r)
+		}
+	}
+	// The guests reach nothing else here: no rule lets a bridge in whole.
+	if strings.Contains(r, `iifname "incusbr*" accept`) || strings.Contains(r, `iifname "lab0" accept`) {
+		t.Errorf("a bridge is let in whole:\n%s", r)
+	}
+	if strings.Contains(FirewallRules("10.42.0.1", 22, "", 7443, nil), "incusbr") {
+		t.Error("a server that is no nest opens the Incus bridges")
+	}
+}
+
+func TestManagedBridges(t *testing.T) {
+	csv := "incusbr0,bridge,YES,10.77.0.1/24,none,,3,CREATED\nlab0,bridge,YES,10.78.0.1/24,none,,0,CREATED\neth0,physical,NO,,,,0,\nlab0,bridge,YES,,,,0,\nbad name,bridge,YES,,,,0,\n"
+	if got := managedBridges(csv); !slices.Equal(got, []string{"lab0"}) {
+		t.Fatalf("managedBridges = %v", got)
+	}
+}
+
+func TestNestAnswers(t *testing.T) {
+	a := Answers{Nest: true, NestName: "ovh-dev-1"}
+	if a.nestName() != "ovh-dev-1" || !slices.Equal(a.nestFeatures(), DefaultNestFeatures) {
+		t.Fatalf("%s %v", a.nestName(), a.nestFeatures())
+	}
+	for _, tc := range []struct {
+		a    Answers
+		want string
+	}{
+		{Answers{Nest: true, NestName: "no.dots"}, "is not a host name"},
+		{Answers{NestName: "x"}, "are for --nest"},
+		{Answers{NestFeatures: []string{"incus/server"}}, "are for --nest"},
+	} {
+		tc.a.Address, tc.a.AdminEmail, tc.a.Single = "203.0.113.5", "a@example.com", true
+		err := Run(context.Background(), Options{Answers: tc.a, Plan: true, Yes: true})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: %v, want %q", tc.a, err, tc.want)
+		}
+	}
+	var out strings.Builder
+	a = Answers{Address: "203.0.113.5", AdminEmail: "a@example.com", Single: true, Nest: true, NestName: "box1", NestFeatures: []string{"incus/server"}}
+	if err := Run(context.Background(), Options{Answers: a, Plan: true, Yes: true, Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"nest             this server as the host box1, with incus/server", "the nest box1 with incus/server", "DHCP and DNS for the nest's machines"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the plan lacks %q:\n%s", want, out.String())
+		}
 	}
 }
 

@@ -303,6 +303,12 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	if a.Private {
 		args = append(args, "--private")
 	}
+	if a.Nest {
+		args = append(args, "--nest")
+	}
+	for _, f := range a.NestFeatures {
+		args = append(args, "--nest-feature", f)
+	}
 	for _, f := range []struct {
 		flag string
 		v    int
@@ -312,7 +318,7 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		}
 	}
 	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--images", a.Images}, {"--bun", a.Bun},
-		{"--edge-address", o.Answers.EdgeAddress}, {"--domain", a.Domain}, {"--hub-name", o.Answers.HubName}, {"--identity-name", o.Answers.IdentityName}, {"--relay", a.Relay}} {
+		{"--edge-address", o.Answers.EdgeAddress}, {"--domain", a.Domain}, {"--hub-name", o.Answers.HubName}, {"--identity-name", o.Answers.IdentityName}, {"--relay", a.Relay}, {"--nest-name", a.NestName}} {
 		if f.v != "" {
 			args = append(args, f.flag, f.v)
 		}
