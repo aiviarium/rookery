@@ -1,0 +1,158 @@
+// The console's flows (sparrow.flow@1) against the fake: adding a host over SSH and with an invite.
+
+import { afterEach, expect, describe as group, test } from "bun:test"
+import { flush } from "solid-js"
+import { hostsPlace, hostsStore } from "../src/views/hosts"
+import { FakeRpc } from "./fake"
+import { button, type Drawn, draw, fill as fillNow, text, until } from "./render"
+
+let drawn: Drawn[] = []
+const keep = (d: Drawn) => {
+  drawn.push(d)
+  return d
+}
+afterEach(() => {
+  for (const d of drawn) d.dispose()
+  drawn = []
+  document.body.innerHTML = ""
+})
+
+// As a person types, then clicks: Solid has flushed in between.
+const fill = (scope: ParentNode, label: string, value: string) => {
+  fillNow(scope, label, value)
+  flush()
+}
+const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
+const choose = (label: string) => {
+  const c = [...flow().querySelectorAll(".sp-flow__choice")].find((b) => text(b).includes(label)) as HTMLButtonElement
+  if (!c) throw new Error(`no choice ${label} in ${text(flow()).slice(0, 300)}`)
+  c.click()
+  flush()
+}
+const radio = (label: string) => {
+  ;([...flow().querySelectorAll("[role=radio]")].find((b) => text(b) === label) as HTMLElement).click()
+  flush()
+}
+
+async function openAddHost(fake = new FakeRpc()) {
+  const d = keep(draw((c) => hostsPlace(c, hostsStore(c)), {}, fake))
+  await until(() => text(d.el).includes("web-1"), "the host list")
+  button(d.el, "Add host").click()
+  await until(() => !!flow() && text(flow()).includes("How does the server reach it?"), "the flow")
+  return d
+}
+
+async function nameIt(name: string) {
+  await until(() => text(flow()).includes("Name it"), "the name step")
+  fill(flow(), "Name", name)
+  button(flow(), "Next").click()
+}
+
+group("add a host", () => {
+  test("over SSH with a password: the host key is confirmed, the password goes once and is not kept", async () => {
+    const d = await openAddHost()
+    choose("Over SSH")
+    await until(() => text(flow()).includes("Name it"), "the name step")
+    fill(flow(), "Name", "-bad")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("not starting with -"), "the name's problem")
+    await new Promise((r) => setTimeout(r, 0))
+    await nameIt("db-2")
+    await until(() => text(flow()).includes("Log in over SSH"), "the connection step")
+    // The server's key, to put on the host, is shown for the key route.
+    await until(() => text(flow()).includes("ssh-ed25519 AAAAC3NzaFAKE rookery"), "the server's key")
+    radio("A password, once")
+    button(flow(), "Read its host key").click()
+    await until(() => text(flow()).includes("no user"), "the missing address")
+    expect(text(flow())).toContain("The password to log in with once.")
+    fill(flow(), "Address", "203.0.113.7")
+    fill(flow(), "User", "ops")
+    fill(flow(), "Password", "right")
+    // The check that failed has ended by the time a person clicks again.
+    await new Promise((r) => setTimeout(r, 0))
+    button(flow(), "Read its host key").click()
+    await until(() => text(flow()).includes("Is this the host's key?"), "the host key step")
+    expect(text(flow())).toContain("SHA256:hostkeyfingerprint")
+    expect(text(flow())).toContain("has not seen this host before")
+    expect(button(flow(), "Next").disabled).toBe(true)
+    ;(flow().querySelector("[role=switch]") as HTMLInputElement).click()
+    flush()
+    expect(button(flow(), "Next").disabled).toBe(false)
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Add it?"), "the review")
+    expect(text(flow())).toContain("ops@203.0.113.7")
+    expect(text(flow())).toContain("a password, once")
+    expect(text(flow())).not.toContain("right")
+    button(flow(), "Add it").click()
+    await until(() => text(flow()).includes("db-2 is ready"), "the host enrolled")
+    const call = d.fake.called("Hosts.add")[0]?.input as Record<string, unknown>
+    expect(call).toMatchObject({
+      name: "db-2",
+      type: "managed",
+      target: { address: "203.0.113.7" },
+      user: "ops",
+      hostKey: "SHA256:hostkeyfingerprint",
+    })
+    // The bytes sent are wiped once the call returns, and the flow forgot the password.
+    expect([...(call.password as Uint8Array)].every((b) => b === 0)).toBe(true)
+    expect(d.fake.called("Hosts.probe")[0]?.input).toMatchObject({ address: "203.0.113.7" })
+    expect(() => button(flow(), "Open the host")).not.toThrow()
+    button(flow(), "Close").click()
+    flush()
+    expect(document.body.querySelector(".sp-flow")).toBeNull()
+  })
+
+  test("a failed login says so, the host goes, and the connection can be changed", async () => {
+    await openAddHost()
+    choose("Over SSH")
+    await nameIt("db-3")
+    await until(() => text(flow()).includes("Log in over SSH"), "the connection step")
+    radio("A password, once")
+    fill(flow(), "Address", "known.example")
+    fill(flow(), "Password", "wrong")
+    button(flow(), "Read its host key").click()
+    await until(() => text(flow()).includes("logged in to this host before"), "a known host key")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Add it?"), "the review")
+    button(flow(), "Add it").click()
+    await until(() => text(flow()).includes("db-3 was not added"), "the failure")
+    expect(text(flow())).toContain("unable to authenticate")
+    button(flow(), "Change the connection").click()
+    await until(() => text(flow()).includes("Log in over SSH"), "back at the connection")
+  })
+
+  test("a changed host key is refused", async () => {
+    await openAddHost()
+    choose("Over SSH")
+    await nameIt("db-4")
+    await until(() => text(flow()).includes("Log in over SSH"), "the connection step")
+    fill(flow(), "Address", "changed.example")
+    button(flow(), "Read its host key").click()
+    await until(() => text(flow()).includes("another key than the one recorded"), "the changed key")
+    expect(text(flow())).toContain("/var/lib/rookery/serve/ssh/known_hosts")
+    expect(button(flow(), "Next").disabled).toBe(true)
+  })
+
+  test("with an invite: the command, then waiting until it joins, then its apply", async () => {
+    const fake = new FakeRpc()
+    await openAddHost(fake)
+    choose("Run a command on it")
+    await until(() => text(flow()).includes("Name it"), "the name step")
+    expect(text(flow())).not.toContain("Connection")
+    fill(flow(), "Name", "lap-1")
+    radio("Workstation")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("What should the workstation run?"), "the features")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Make the invite?"), "the review")
+    button(flow(), "Make the invite").click()
+    await until(() => text(flow()).includes("Waiting for lap-1 to join"), "waiting for the host")
+    expect(text(flow())).toContain("install.sh | sudo sh -s -- host JOIN-TOKEN-FOR-TEST")
+    expect(fake.called("Hosts.invite")[0]?.input).toMatchObject({ name: "lap-1", type: "workstation" })
+    // The host joins.
+    fake.w.hosts.find((h) => h.name === "lap-1")!.state = "online"
+    await until(() => text(flow()).includes("lap-1 is ready"), "the host online and applied", 5000)
+    expect(fake.called("Actions.apply").length).toBe(1)
+    expect(text(flow())).not.toContain("JOIN-TOKEN-FOR-TEST")
+  })
+})

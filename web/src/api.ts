@@ -50,6 +50,10 @@ export type HostInfo = hosts.HostInfo
 export type Invite = hosts.Invite
 export type HostInvited = hosts.HostInvited
 export type HostEvent = hosts.HostEvent
+export type ServerSshKey = hosts.ServerSshKey
+export type SshHostKey = hosts.SshHostKey
+export type HostAddRequest = hosts.HostAddRequest
+export type HostAdded = hosts.HostAdded
 
 export type TermSize = host.TermSize
 export type HostStatus = host.HostStatus
@@ -170,13 +174,33 @@ export class Api {
       }
     },
     get: (id: string) => this.call("rookery.hosts", "Hosts.get", id),
-    invite: (r: { name: string; type: HostType; labels?: Record<string, string>; expiresInMs?: number }) =>
+    invite: (r: {
+      name: string
+      type: HostType
+      labels?: Record<string, string>
+      expiresInMs?: number
+      featureUses?: hosts.FeatureUse[]
+    }) =>
       this.call("rookery.hosts", "Hosts.invite", {
         name: r.name,
         type: r.type,
         features: [],
         labels: r.labels ?? {},
         expiresInMs: r.expiresInMs,
+        featureUses: r.featureUses?.length ? r.featureUses : undefined,
+      }),
+    /** The server's SSH key, for a host's authorized_keys. */
+    sshKey: () => this.call("rookery.hosts", "Hosts.sshKey", null),
+    /** A host's SSH host key, read by the server without logging in. */
+    probe: (address: string, port?: number) => this.call("rookery.hosts", "Hosts.probe", { address, port }),
+    /** Adds a host and enrols it over SSH from the server, as a job. */
+    add: (r: HostAddRequest) => this.call("rookery.hosts", "Hosts.add", r),
+    rollout: (r: { hosts?: string[]; types?: HostType[]; batch?: number; stopOnFailure?: boolean }) =>
+      this.call("rookery.hosts", "Actions.rollout", {
+        hosts: r.hosts ?? [],
+        types: r.types ?? [],
+        batch: r.batch ?? 1,
+        stopOnFailure: r.stopOnFailure ?? false,
       }),
     update: (id: string, u: { name?: string; labels?: Record<string, string> }) =>
       this.call("rookery.hosts", "Hosts.update", { id, ...u }),

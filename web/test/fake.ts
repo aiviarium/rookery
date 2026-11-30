@@ -500,7 +500,8 @@ export class FakeRpc implements Rpc {
     })
     this.on("rookery.hosts", "Hosts.list", () => ({ hosts: w.hosts }))
     this.on("rookery.hosts", "Hosts.get", (id: string) => host(id))
-    this.on("rookery.hosts", "Hosts.invite", (r: { name: string; type: HostInfo["type"]; labels: Record<string, string> }) => {
+    const pending = (r: { name: string; type: HostInfo["type"]; labels: Record<string, string> }) => {
+      if (w.hosts.some((h) => h.name === r.name)) throw new RpcError(Code.alreadyExists, `a host named ${r.name} exists`)
       const h: HostInfo = {
         id: `00000000-0000-4000-8000-${String(w.hosts.length).padStart(12, "0")}`,
         name: r.name,
@@ -515,8 +516,48 @@ export class FakeRpc implements Rpc {
         profileRevision: 0,
       }
       w.hosts.push(h)
-      return { host: h, invite: { id: "i-h", kind: "host" as const, token: "JOIN-TOKEN-FOR-TEST", expiresAt: t0, uses: 1 } }
+      return h
+    }
+    const job = (kind: string, state: Job["state"], failure?: string) => {
+      const j: Job = { ...w.jobs[0]!, id: `j-${kind}-${w.jobs.length}`, kind, state }
+      delete j.failure
+      if (failure) j.failure = { status: 9, message: failure }
+      w.jobs.push(j)
+      return { id: j.id, kind: j.kind }
+    }
+    this.on("rookery.hosts", "Hosts.invite", (r) => {
+      const h = pending(r)
+      const expiresAt = new Date(Date.now() + 3600_000)
+      return { host: h, invite: { id: "i-h", kind: "host" as const, token: "JOIN-TOKEN-FOR-TEST", expiresAt, uses: 1 } }
     })
+    this.on("rookery.hosts", "Hosts.sshKey", () => ({
+      publicKey: "ssh-ed25519 AAAAC3NzaFAKE rookery",
+      fingerprint: "SHA256:serverkeyfingerprint",
+    }))
+    this.on("rookery.hosts", "Hosts.probe", (r) => {
+      if (r.address === "unreachable") throw new RpcError(Code.failedPrecondition, "cannot read the host key: connection refused")
+      return {
+        address: r.address.includes(":") ? r.address : `${r.address}:${r.port ?? 22}`,
+        algorithm: "ssh-ed25519",
+        fingerprint: "SHA256:hostkeyfingerprint",
+        known: r.address === "known.example",
+        changed: r.address === "changed.example",
+        knownHostsFile: "/var/lib/rookery/serve/ssh/known_hosts",
+      }
+    })
+    this.on("rookery.hosts", "Hosts.add", (r) => {
+      const h = pending(r)
+      // The fake's SSH works when the password is "right" or none is given; else the job fails and the host goes.
+      const pw = r.password ? new TextDecoder().decode(r.password) : undefined
+      if (pw !== undefined && pw !== "right") {
+        w.hosts = w.hosts.filter((x) => x.id !== h.id)
+        return { host: h, job: job("hosts.add", "failed", "ssh root@host: unable to authenticate") }
+      }
+      h.state = "online"
+      return { host: h, job: job("hosts.add", "succeeded") }
+    })
+    this.on("rookery.hosts", "Actions.apply", () => job("hosts.apply", "succeeded"))
+    this.on("rookery.hosts", "Actions.rollout", () => job("hosts.rollout", "succeeded"))
     this.on("rookery.mesh", "Ca.status", () => ({
       network: "10.42.0.0/16",
       cas: [
