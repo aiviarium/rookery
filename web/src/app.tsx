@@ -182,6 +182,31 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
         })
       : undefined
 
+  // The shell shows the person by name (spec/ui.md 5.7). Only the hub's own Rookery describes them: one linked in
+  // through a peer serves people of its own.
+  let described: (() => void) | undefined
+  let asked = 0
+  const describeMe =
+    nameHub && caps && api.has("rookery.users")
+      ? () => {
+          const n = ++asked
+          api.users
+            .me()
+            .then(({ user: u }) => {
+              if (n !== asked) return
+              described?.()
+              described = caps.provide("sparrow.hub.user", {
+                principal: u.principal,
+                name: u.name || undefined,
+                handle: u.handle || undefined,
+              })
+            })
+            .catch(() => {})
+        }
+      : undefined
+  ctx.describeMe = describeMe
+  describeMe?.()
+
   const hv = hostViews(ctx, ids)
   const host = [
     ["overview", "Overview", "activity", hv.HostOverview],
@@ -243,5 +268,7 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
     hosts.stop()
     pp.stop()
     appView?.()
+    asked++
+    described?.()
   }
 }
