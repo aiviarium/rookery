@@ -74,11 +74,11 @@
   {
     "interface": "rookery.machines@1",
     "version": "1.0.0",
-    "hash": "01b31ef243ad33b17025671af9debbf32bf72dd5890c6792677a34f1146ff90729",
+    "hash": "01040ead6d75e409acb600724d7bc86a642ff668dfff3b873140178286f1f9a69d",
     "implementers": "rookery.machines on node rookery",
     "vectors": "vectors/rookery.machines@1.json",
     "docs": "docs/rookery.machines@1.md",
-    "types": 37,
+    "types": 38,
     "services": 1,
     "methods": 9,
     "sigils": 20

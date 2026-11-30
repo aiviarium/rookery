@@ -1747,8 +1747,8 @@ export namespace machines {
     name: string
     /** Its type. */
     type: HostType
-    /** Plugin features for its profile. */
-    features: string[]
+    /** Plugin features for its profile, in the order they apply. */
+    features: FeatureUse[]
     /** Its labels. */
     labels: Labels
   }
@@ -1822,6 +1822,14 @@ export namespace machines {
     stdout: Uint8Array
     /** Its standard error, at most 1 MiB. */
     stderr: Uint8Array
+  }
+
+  /** A plugin feature for a new host's profile, as rookery.profiles has it. */
+  export interface FeatureUse {
+    /** The feature, as plugin/feature. */
+    feature: string
+    /** Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. */
+    config: ValueMap
   }
 
   /** What a machine is doing. Readers treat values they don't know as unknown. */
@@ -5305,7 +5313,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.machines": {
     name: "rookery.machines",
     version: "1.0.0",
-    hash: "01b31ef243ad33b17025671af9debbf32bf72dd5890c6792677a34f1146ff90729",
+    hash: "01040ead6d75e409acb600724d7bc86a642ff668dfff3b873140178286f1f9a69d",
     methods: {
       "Machines.list": { kind: "unary", level: "use", idempotent: true },
       "Machines.get": { kind: "unary", level: "use", idempotent: true },

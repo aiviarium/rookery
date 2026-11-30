@@ -48,10 +48,13 @@ func machinesDef(b *Builder) {
 	page := b.Struct(130, "MachinePage", "A page of machines, by name.",
 		F("machines", List(machine), "The machines the caller may view."),
 		pageNext)
+	featureUse := b.Struct(140, "FeatureUse", "A plugin feature for a new host's profile, as rookery.profiles has it.",
+		F("feature", String, "The feature, as plugin/feature."),
+		F("config", ValueMap, "Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default."))
 	newHost := b.Struct(131, "NewHost", "The host a new machine becomes.",
 		F("name", String, "Its name."),
 		F("type", hostType, "Its type."),
-		F("features", List(String), "Plugin features for its profile."),
+		F("features", List(featureUse), "Plugin features for its profile, in the order they apply."),
 		F("labels", Labels, "Its labels."))
 	create := b.Struct(132, "CreateMachine", "A machine to make.",
 		F("name", String, "Its name."),

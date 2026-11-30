@@ -309,7 +309,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	mk := func(name string, prov map[string]any, args map[string]any, typ string, features ...string) (map[string]any, error) {
 		fs := []any{}
 		for _, f := range features {
-			fs = append(fs, f)
+			fs = append(fs, rt.MustStruct("FeatureUse", map[string]any{"feature": f, "config": map[string]any{}}))
 		}
 		v, err := w.call(w.ada, machines.Name, "Machines.create", rt.MustStruct("CreateMachine", map[string]any{"name": name,
 			"provisioner": prov["facet"], "arguments": sval.ValuesOut(rt, args),
@@ -330,9 +330,20 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dock, err := mk("dock", dc, map[string]any{}, "nest")
+	if _, err := mk("odd", dc, map[string]any{}, "nest", "no/such"); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a feature no plugin has: %v", err)
+	}
+	dock, err := mk("dock", dc, map[string]any{}, "nest", "docker/engine")
 	if err != nil {
 		t.Fatal(err)
+	}
+	pv, err := w.call(w.ada, "rookery.profiles", "Profiles.get", dock["host"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof, _ := w.types(t, "rookery.profiles").Fields("Profile", pv)
+	if fl := sval.List(prof, "features"); len(fl) != 1 {
+		t.Fatalf("dock's profile: %v", prof)
 	}
 	if _, err := mk("box", ic, map[string]any{}, "managed"); session.Code(err) != status.AlreadyExists {
 		t.Fatalf("a second box: %v", err)

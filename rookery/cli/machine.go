@@ -335,7 +335,7 @@ func runMachineCreate(ctx context.Context, e *Env, args []string) error {
 	if !*noHost {
 		fl := []any{}
 		for _, f := range features {
-			fl = append(fl, f)
+			fl = append(fl, c.mt.MustStruct("FeatureUse", map[string]any{"feature": f, "config": map[string]any{}}))
 		}
 		ls := map[string]any{}
 		for k, v := range labels {
