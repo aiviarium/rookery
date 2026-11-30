@@ -6,6 +6,7 @@
 import type {
   access,
   audit,
+  blobs,
   console,
   host,
   hosts,
@@ -357,9 +358,27 @@ export class Api {
     revokeInvite: (id: string) => this.call("rookery.mesh", "Invites.revoke", id),
   }
 
+  readonly blobs = {
+    /** Keeps bytes as a blob the caller put. */
+    put: async (name: string, contentType: string, data: Uint8Array): Promise<blobs.BlobInfo> => {
+      const call = this.open("rookery.blobs", "rookery.blobs", "Blobs.put", { name, contentType, size: data.length, data: 1 })
+      await call.sendBytes(1, data, true)
+      return (await call.result()) as blobs.BlobInfo
+    },
+    get: (id: string) => this.call("rookery.blobs", "Blobs.get", id),
+    read: async (id: string): Promise<Uint8Array> => {
+      // The data comes on token 1. It is read alongside the result, which waits for the call's end: a blob larger
+      // than the credit window would otherwise hold the call open.
+      const call = this.open("rookery.blobs", "rookery.blobs", "Blobs.read", { id })
+      const [data] = await Promise.all([call.bytes(1), call.result()])
+      return data
+    },
+  }
+
   readonly users = {
     me: () => this.call("rookery.users", "Users.me", null),
-    updateMe: (r: { handle?: string; pronouns?: string }) => this.call("rookery.users", "Users.updateMe", r),
+    updateMe: (r: { handle?: string; pronouns?: string; avatar?: string; removeAvatar?: boolean }) =>
+      this.call("rookery.users", "Users.updateMe", r),
     search: (text: string, limit = 10) => this.call("rookery.users", "Users.search", { text, limit }),
     list: async (includeDisabled = true) =>
       (await this.call("rookery.users", "Users.list", { includeDisabled, limit: 500 })).users,
