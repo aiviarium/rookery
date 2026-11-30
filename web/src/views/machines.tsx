@@ -40,7 +40,8 @@ import { createForm, structValue } from "../schema"
 import { show } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
-import { followJob, JobProgress, waitOnline } from "./flows"
+import { Choice, followJob, JobProgress, waitOnline } from "./flows"
+import { HOST_TYPE_LABEL, HOST_TYPE_TEXT, NESTING_PROVISIONERS } from "./hosttypes"
 import { SchemaForm } from "./schemaform"
 
 /** How often the machine list is read again while it is shown: their jobs move it on. */
@@ -65,12 +66,18 @@ const STEP_LABELS: Record<Step, string> = {
   progress: "Making it",
 }
 
-const HOST_TYPES: { value: HostType | "none"; label: string }[] = [
-  { value: "managed", label: "Managed" },
-  { value: "nest", label: "Nest" },
-  { value: "workstation", label: "Workstation" },
-  { value: "none", label: "None" },
-]
+/** What a machine's host can be. A nest only on a provisioner whose machines can host machines (NESTING_PROVISIONERS). */
+function hostChoices(provisioner?: string): { value: HostType | "none"; title: string; text: string }[] {
+  const t = (x: HostType) => ({ value: x, title: HOST_TYPE_LABEL[x], text: HOST_TYPE_TEXT[x] })
+  return [
+    t("workstation"),
+    t("managed"),
+    ...(provisioner && NESTING_PROVISIONERS.has(provisioner)
+      ? [{ ...t("nest"), text: `${HOST_TYPE_TEXT.nest}. A virtual machine has its own kernel, so it can.` }]
+      : []),
+    { value: "none", title: "None", text: "Makes the machine only: it does not join as a host" },
+  ]
+}
 
 /** The provisioners by the nest that offers them, in name order. */
 function byNest(provs: readonly ProvisionerInfo[], hostName: (id: string) => string | undefined) {
@@ -100,7 +107,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   const [argProblems, setArgProblems] = createSignal<Record<string, string>>({})
   const [name, setName] = createSignal("")
   const [nameError, setNameError] = createSignal<string>()
-  const [hostType, setHostType] = createSignal<HostType | "none">("managed")
+  const [hostType, setHostType] = createSignal<HostType | "none">("workstation")
   const [problems, setProblems] = createSignal<Problem[]>()
   const [made, setMade] = createSignal<{ name: string; made: Created }>()
   const job = followJob(p.ctx)
@@ -143,7 +150,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
     setArgProblems({})
     setName("")
     setNameError(undefined)
-    setHostType("managed")
+    setHostType("workstation")
     setProblems(undefined)
     setMade(undefined)
     s.reset()
@@ -161,6 +168,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
       setChosen(x.facet)
       setArgs({})
       setArgProblems({})
+      if (hostType() === "nest" && !NESTING_PROVISIONERS.has(x.type)) setHostType("workstation")
     }
     void s.next()
   }
@@ -254,7 +262,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
       case "arguments":
         return prov()?.description ?? "What the provisioner needs to know."
       case "name":
-        return "A machine with a host joins the mesh by itself, and is applied."
+        return "A machine with a host joins the mesh by itself; a workstation is then applied."
       case "features":
         return "Plugin features for its profile, applied when it joins. You can change them later in its profile."
       case "review":
@@ -392,17 +400,14 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
               onChange={(v) => setName(String(v ?? ""))}
             />
           </Field>
-          <Field
-            label="Host"
-            for="make-machine-host"
-            help="What it becomes: a nest or a workstation is applied with its features; none makes the machine only"
-          >
-            <Control
-              id="make-machine-host"
-              spec={{ key: "hostType", kind: "enum", title: "Host", required: true, segmented: true, options: HOST_TYPES }}
-              value={hostType()}
-              onChange={(v) => setHostType(v as HostType | "none")}
-            />
+          <Field label="Host" help="What it becomes once it is made">
+            <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
+              <For each={hostChoices(prov()?.type)}>
+                {(c) => (
+                  <Choice title={c.title} text={c.text} pressed={hostType() === c.value} onPick={() => setHostType(c.value)} />
+                )}
+              </For>
+            </div>
           </Field>
         </Match>
         <Match when={s.step() === "features"}>

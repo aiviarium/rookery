@@ -143,7 +143,10 @@ group("add a host", () => {
     await until(() => text(flow()).includes("Name it"), "the name step")
     expect(text(flow())).not.toContain("Connection")
     fill(flow(), "Name", "lap-1")
-    radio("Workstation")
+    // Each type says what it means.
+    for (const line of ["Applies its whole profile", "changes nothing on it", "Rookery makes machines on it"])
+      expect(text(flow())).toContain(line)
+    choose("Workstation")
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("What should the workstation run?"), "the features")
     button(flow(), "Next").click()

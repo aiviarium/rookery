@@ -8,11 +8,13 @@ A host is a machine with rookeryd on it. rookeryd runs as root and dials in to t
 
 ## Host types
 
-| Type | Gets |
+| Type | Means |
 | --- | --- |
-| `managed` | rookeryd and `box` only, for sessions, files, units, logs and actions. An apply doesn't change it |
-| `nest` | A server with no desktop or people's accounts: the base system and its plugin features, such as engines that make machines |
-| `workstation` | A machine an agent and people work on. It gets the agent's and the operator's accounts and their tools, and the plugin features |
+| `workstation` | A machine people and an agent work on. An apply puts its whole profile on it: their accounts, their tools, the desktop and the plugin features |
+| `managed` | Rookery reaches it, with sessions, a terminal, files, units, logs and actions, but changes nothing on it. An apply doesn't touch it |
+| `nest` | It hosts machines. Incus or Docker run here, from its plugin features, and Rookery makes machines on it. It has no desktop or people's accounts |
+
+A machine Rookery makes is usually a workstation or managed. Only an Incus virtual machine makes sense as a nest, since it has a kernel of its own; a container can't usefully host machines, so the console doesn't offer a nest for one.
 
 `--type` sets it at enrolment, and `rookery profile set HOST --type T` changes it later. See [Profiles and applying](/docs/use/profiles).
 

@@ -13,6 +13,7 @@ import { describe } from "../rpc"
 import { CopyBlock, type Ctx, kinds } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
 import { Choice, followJob, JobProgress, waitOnline } from "./flows"
+import { HOST_TYPE_LABEL, HOST_TYPE_TEXT, HOST_TYPES } from "./hosttypes"
 
 type Step = "how" | "host" | "features" | "connect" | "hostkey" | "review" | "progress"
 type Route = "ssh" | "invite"
@@ -26,18 +27,6 @@ const LABELS: Record<Step, string> = {
   hostkey: "Host key",
   review: "Review",
   progress: "Adding it",
-}
-
-const TYPES: { value: HostType; label: string }[] = [
-  { value: "managed", label: "Managed" },
-  { value: "nest", label: "Nest" },
-  { value: "workstation", label: "Workstation" },
-]
-
-const TYPE_HELP: Record<HostType, string> = {
-  managed: "Sessions, files, units and logs; not applied",
-  nest: "Also applies a profile and hosts machines",
-  workstation: "The whole profile: accounts, the desktop and what plugins install",
 }
 
 /** A text field of a flow's step. */
@@ -439,13 +428,14 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
             error={hostErrors().name}
             help="Letters, digits and -, unique among your hosts"
           />
-          <Field label="Type" for="add-host-type" help={TYPE_HELP[type()]}>
-            <Control
-              id="add-host-type"
-              spec={{ key: "type", kind: "enum", title: "Type", required: true, segmented: true, options: TYPES }}
-              value={type()}
-              onChange={(v) => setType(v as HostType)}
-            />
+          <Field label="Type">
+            <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
+              <For each={HOST_TYPES}>
+                {(x) => (
+                  <Choice title={HOST_TYPE_LABEL[x]} text={HOST_TYPE_TEXT[x]} pressed={type() === x} onPick={() => setType(x)} />
+                )}
+              </For>
+            </div>
           </Field>
           <Text
             id="add-host-labels"
