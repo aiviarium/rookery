@@ -295,6 +295,7 @@ async function run(browser: Browser, info: Info) {
 /** The same page told to trust another root: the hull refuses the module and no place appears. */
 async function wrongRoot(browser: Browser, info: Info) {
   const ctx = await browser.newContext()
+  await ctx.addInitScript(() => localStorage.setItem("sparrow.ui.mode", "console"))
   const page = await ctx.newPage()
   await step(page, "under another root key the module is refused", async () => {
     await page.goto(`${info.url}?rootKey=${"ab".repeat(32)}`)
