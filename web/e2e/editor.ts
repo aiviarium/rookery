@@ -727,8 +727,8 @@ const tests: Test[] = [
       await reset(page, "blocks", "Look:")
       await page.keyboard.press("Enter")
       await page.keyboard.type("/image")
-      await page.getByRole("option", { name: "Image", exact: true }).waitFor()
-      const chooser = page.waitForEvent("filechooser")
+      await page.locator(".rk-suggest [aria-selected=true][data-key=image]").waitFor()
+      const chooser = page.waitForEvent("filechooser", { timeout: 10000 })
       await page.keyboard.press("Enter")
       const fc = await chooser
       eq(fc.isMultiple(), true, "several files at once")
