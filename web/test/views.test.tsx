@@ -46,16 +46,15 @@ group("registration", () => {
     const placeIds = root.contributions.places.list().map((p) => p.id)
     expect(placeIds).toEqual(
       expect.arrayContaining(
-        ["overview", "hosts", "machines", "projects", "infrastructure", "people", "activity", "settings"].map(
-          (x) => `${NS}.${x}`,
-        ),
+        ["overview", "hosts", "machines", "projects", "people", "activity", "settings", "plugins"].map((x) => `${NS}.${x}`),
       ),
     )
     const viewIds = root.contributions.views.list().map((v) => v.id)
     expect(viewIds).toContain(`${NS}.host.sessions`)
     expect(viewIds).toContain(`${NS}.session.terminal`)
     expect(viewIds).toContain(`${NS}.space.settings`)
-    expect(placeIds).toHaveLength(8)
+    // Services, provisioners and the mesh come with their facets.
+    expect(placeIds.filter((p) => ![`${NS}.services`, `${NS}.provisioners`, `${NS}.mesh`].includes(p))).toHaveLength(8)
     for (const v of root.contributions.views.list()) expect(v.for.startsWith(`${NS}.`)).toBe(true)
     h.dispose()
   })

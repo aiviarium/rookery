@@ -2,9 +2,10 @@
 // module's namespace, its facet's name (spec/ui.md 1.2).
 
 import type { Ui } from "@aiviarium/sparrow-client/ui"
+import type { JSX } from "@solidjs/web"
 import type { Api } from "./api"
 import { accessPlace, groupView } from "./views/access"
-import { type Caps, type Ctx, chooseTab, kinds, tabbed } from "./views/common"
+import { type Caps, type Ctx, kinds, tabbed } from "./views/common"
 import { hostViews } from "./views/host"
 import { hostsPlace, hostsStore } from "./views/hosts"
 import { hubName } from "./views/hubname"
@@ -28,19 +29,28 @@ export const placeIds = (ns: string) => ({
   hosts: `${ns}.hosts`,
   machines: `${ns}.machines`,
   projects: `${ns}.projects`,
-  infrastructure: `${ns}.infrastructure`,
+  services: `${ns}.services`,
+  provisioners: `${ns}.provisioners`,
+  mesh: `${ns}.mesh`,
   people: `${ns}.people`,
   activity: `${ns}.activity`,
   settings: `${ns}.settings`,
-  // Older ids, which links may still name: each is now a tab of the places above.
-  services: `${ns}.infrastructure`,
-  provisioners: `${ns}.infrastructure`,
-  mesh: `${ns}.infrastructure`,
-  plugins: `${ns}.settings`,
+  plugins: `${ns}.plugins`,
+  // Older ids, which links may still name.
+  infrastructure: `${ns}.services`,
   access: `${ns}.people`,
   jobs: `${ns}.activity`,
   audit: `${ns}.activity`,
 })
+
+type PlaceSpec = Parameters<Ui["place"]>[0]
+/** Sparrow's own screens a place can extend (spec/ui.md 5.6). */
+type Screen = "overview" | "nodes" | "access" | "settings"
+/**
+ * A place that belongs to one of Sparrow's own screens, or is listed with them: Rookery adds to what Sparrow has
+ * rather than beside it. A kit without these fields lists the place as an app.
+ */
+const extending = (p: PlaceSpec, ext: { extends?: Screen; section?: "apps" | "manage" }) => ({ ...p, ...ext }) as PlaceSpec
 
 export const GROUP = "Rookery"
 
@@ -52,36 +62,56 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
   const hosts = hostsStore(ctx)
 
   const name = hubName(ctx, nameHub)
-  ui.place({
-    id: ids.overview,
-    label: "Rookery",
-    icon: "home",
-    group: GROUP,
-    order: 0,
-    view: overviewPlace(ctx, ids, name),
-    actions: () => (api.has("rookery.settings") ? [{ label: "Name this hub", run: () => void name.rename() }] : []),
-  })
+  // Rookery's overview is a tab of the hub's overview.
+  ui.place(
+    extending(
+      {
+        id: ids.overview,
+        label: "Rookery",
+        icon: "home",
+        group: GROUP,
+        order: 1,
+        view: overviewPlace(ctx, ids, name),
+        actions: () => (api.has("rookery.settings") ? [{ label: "Name this hub", run: () => void name.rename() }] : []),
+      },
+      { extends: "overview" },
+    ),
+  )
+  // Hosts and the infrastructure they run are tabs of Nodes & peers.
   const hp = hostsPlace(ctx, hosts)
-  ui.place({
-    id: ids.hosts,
-    label: "Hosts",
-    icon: "nodes",
-    group: GROUP,
-    order: 1,
-    view: hp.view,
-    layer: hp.layer,
-    actions: hp.actions,
-    count: () => hosts.value()?.length,
-    records: () =>
-      (hosts.value() ?? []).map((h) => ({
-        id: h.id,
-        label: h.name,
+  ui.place(
+    extending(
+      {
+        id: ids.hosts,
+        label: "Hosts",
         icon: "nodes",
-        tone: h.state === "online" ? "ok" : h.state === "pending" ? "neutral" : "danger",
-        meta: h.state,
-        ref: { kind: k.host, id: h.id, label: h.name },
-        menu: hp.menu(h),
-      })),
+        group: GROUP,
+        order: 1,
+        view: hp.view,
+        layer: hp.layer,
+        actions: hp.actions,
+        count: () => hosts.value()?.length,
+        records: () =>
+          (hosts.value() ?? []).map((h) => ({
+            id: h.id,
+            label: h.name,
+            icon: "nodes",
+            tone: h.state === "online" ? "ok" : h.state === "pending" ? "neutral" : "danger",
+            meta: h.state,
+            ref: { kind: k.host, id: h.id, label: h.name },
+            menu: hp.menu(h),
+          })),
+      },
+      { extends: "nodes" },
+    ),
+  )
+  const infra: [string, string, string, string, () => JSX.Element][] = [
+    [ids.services, "Services", "box", "rookery.services", servicesPlace(ctx)],
+    [ids.provisioners, "Provisioners", "server", "rookery.provisioners", provisionersPlace(ctx)],
+    [ids.mesh, "Mesh", "nodes", "rookery.mesh", meshPlace(ctx)],
+  ]
+  infra.forEach(([id, label, icon, facet, view], i) => {
+    if (api.has(facet)) ui.place(extending({ id, label, icon, group: GROUP, order: 2 + i, view }, { extends: "nodes" }))
   })
   const mp = machinesPlace(ctx)
   ui.place({ id: ids.machines, label: "Machines", icon: "overview", group: GROUP, order: 2, ...mp })
@@ -98,19 +128,6 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
     records: pp.records,
     count: pp.count,
   })
-  // The rest are places of several screens each, so the hub lists a handful of apps and not one per list.
-  ui.place({
-    id: ids.infrastructure,
-    label: "Infrastructure",
-    icon: "server",
-    group: GROUP,
-    order: 4,
-    view: tabbed(ids.infrastructure, [
-      { id: "services", label: "Services", hidden: () => !api.has("rookery.services"), view: servicesPlace(ctx) },
-      { id: "provisioners", label: "Provisioners", hidden: () => !api.has("rookery.provisioners"), view: provisionersPlace(ctx) },
-      { id: "mesh", label: "Mesh", hidden: () => !api.has("rookery.mesh"), view: meshPlace(ctx) },
-    ]),
-  })
   ui.place({
     id: ids.people,
     label: "People",
@@ -124,28 +141,36 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
       { id: "you", label: "You", view: () => MeView({ ctx }) },
     ]),
   })
-  ui.place({
-    id: ids.activity,
-    label: "Activity",
-    icon: "activity",
-    group: GROUP,
-    order: 6,
-    view: tabbed(ids.activity, [
-      { id: "jobs", label: "Jobs", view: jobsPlace(ctx) },
-      { id: "audit", label: "Audit", view: auditPlace(ctx) },
-    ]),
-  })
-  ui.place({
-    id: ids.settings,
-    label: "Settings",
-    icon: "sliders",
-    group: GROUP,
-    order: 7,
-    view: tabbed(ids.settings, [
-      { id: "settings", label: "Settings", view: () => SettingsPage({ ctx }) },
-      { id: "plugins", label: "Plugins", view: pluginsPlace(ctx) },
-    ]),
-  })
+  // What happened is listed with the hub's own screens.
+  ui.place(
+    extending(
+      {
+        id: ids.activity,
+        label: "Activity",
+        icon: "activity",
+        group: GROUP,
+        order: 6,
+        view: tabbed(ids.activity, [
+          { id: "jobs", label: "Jobs", view: jobsPlace(ctx) },
+          { id: "audit", label: "Audit", view: auditPlace(ctx) },
+        ]),
+      },
+      { section: "manage" },
+    ),
+  )
+  // The hub's settings and plugins come first in Settings, before the client's own page.
+  ui.place(
+    extending(
+      { id: ids.settings, label: "Settings", icon: "sliders", group: GROUP, order: -2, view: () => SettingsPage({ ctx }) },
+      { extends: "settings" },
+    ),
+  )
+  ui.place(
+    extending(
+      { id: ids.plugins, label: "Plugins", icon: "box", group: GROUP, order: -1, view: pluginsPlace(ctx) },
+      { extends: "settings" },
+    ),
+  )
 
   // The client's own settings page points here, where they show as the app's level (spec/ui.md 5.5). Only the
   // hub's own Rookery offers it, as only it names the hub.
@@ -153,7 +178,6 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
     nameHub && caps && api.has("rookery.settings")
       ? caps.provide("sparrow.app.settings.view", () => {
           showAppLevel()
-          chooseTab(ids.settings, "settings")
           ui.nav.go(ids.settings)
         })
       : undefined
