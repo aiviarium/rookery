@@ -93,7 +93,7 @@ export function Loading<T>(p: { data: Loaded<T>; children: (v: T) => JSX.Element
 export function Missing(p: { facet: string; what: string }) {
   return (
     <Empty icon="info" title={`${p.what} are not available`}>
-      This server does not offer {p.facet} to you. It comes with a later version of Rookery, or you lack access to it.
+      This server does not offer {p.facet} to you.
     </Empty>
   )
 }

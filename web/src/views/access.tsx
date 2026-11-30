@@ -45,9 +45,7 @@ export function GrantsEditor(p: { ctx: Ctx; resource: string; title?: string }) 
       <Loading data={grants} what="the grants">
         {(gl) => (
           <>
-            <Show when={gl.owner}>
-              {(o) => <div class="sp-small">Owner: {principalLabel(o())}, who holds manage on it.</div>}
-            </Show>
+            <Show when={gl.owner}>{(o) => <div class="sp-small">Owner: {principalLabel(o())}</div>}</Show>
             <Table
               rows={[...gl.grants, ...gl.inherited.map((g) => ({ ...g, inherited: true }))]}
               key={(g: Grant & { inherited?: boolean }) => `${g.principal}@${g.resource}`}
@@ -178,7 +176,7 @@ function People(p: {
         <Show
           when={d.available}
           fallback={
-            <Section title="People" sub="Everyone who has signed in. Rookery keeps their access.">
+            <Section title="People" sub="Everyone who has signed in">
               <Show when={d.reason}>{(r) => <Callout tone="info">{r()}</Callout>}</Show>
               <Loading data={p.users} what="the people">
                 {(list) => (
@@ -209,7 +207,7 @@ function People(p: {
         >
           <Section
             title="People"
-            sub={`The accounts at ${d.provider ?? "the identity provider"}. Rookery keeps their access through groups and grants.`}
+            sub={`The accounts at ${d.provider ?? "the identity provider"}`}
             end={
               <Button size="sm" icon="plus" onClick={() => setAdding(true)}>
                 Add person
@@ -281,7 +279,7 @@ function People(p: {
                 const r = await ctx.api.users.resetPassword(a.subject, v.mail === true)
                 setResetting(undefined)
                 if (r.link)
-                  setLink({ title: `A new password for ${a.name}`, body: "Pass this link on; it works once.", link: r.link })
+                  setLink({ title: `A new password for ${a.name}`, body: "Pass this link on. It works once.", link: r.link })
                 else ctx.ui.toast({ title: `The provider emails ${a.login} a link`, tone: "ok" })
               }}
             />

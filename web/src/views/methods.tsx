@@ -119,7 +119,7 @@ function RunMethod(p: { ctx: Ctx; facet: string; method: MethodInfo; all: Method
   return (
     <Dialog open onClose={close} title={p.method.label} description={p.method.help} size="lg">
       <Show when={p.method.confirm}>{(q) => <Callout tone="warn">{q()}</Callout>}</Show>
-      <Show when={form()} fallback={<Callout tone="warn">Its input is not a struct; the console cannot draw it.</Callout>}>
+      <Show when={form()} fallback={<Callout tone="warn">The console cannot draw its input.</Callout>}>
         {(f) => <SchemaForm schema={f()} submit={running() ? "Running…" : "Run"} onSubmit={run} />}
       </Show>
       <Show when={error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>

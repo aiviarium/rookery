@@ -127,11 +127,7 @@ export function MeshInviteFlow(p: { ctx: Ctx; open: boolean; onClose: () => void
     return "Run this on the machine"
   }
   const description = () =>
-    s.is("who")
-      ? "It joins the mesh with a certificate of its own, and its owner signs in."
-      : all()
-        ? "The machine is on the mesh. Its owner signs in with rookery login."
-        : "With the rookery CLI installed. This page follows the invite until it is used."
+    s.is("who") ? undefined : all() ? "Its owner signs in with rookery login." : "With the rookery CLI installed."
   return (
     <Flow
       open={p.open}
@@ -180,7 +176,7 @@ export function MeshInviteFlow(p: { ctx: Ctx; open: boolean; onClose: () => void
               <>
                 <Show when={!all()}>
                   <CopyBlock ctx={p.ctx} text={meshJoinCommand(inv())} label="join command" />
-                  <div class="sp-small">It works until {when(inv().expiresAt)}, and is shown only now.</div>
+                  <div class="sp-small">It works until {when(inv().expiresAt)}. It is shown only now.</div>
                 </Show>
                 <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
                   <State tone={all() ? "ok" : "info"}>
@@ -273,11 +269,11 @@ export function AddPersonFlow(p: {
         }
         description={
           s.is("who")
-            ? `They get an account at ${p.provider ?? "the identity provider"}, and sign in with their email.`
+            ? `They get an account at ${p.provider ?? "the identity provider"} and sign in with their email.`
             : s.is("access")
-              ? "Their access is Rookery's groups and grants. More from a group's page, or a resource's Access."
+              ? undefined
               : invited()?.link
-                ? "Pass this link on to set up their account; it works once."
+                ? "Pass this link on to set up their account. It works once."
                 : `${p.provider ?? "The identity provider"} emails ${invited()?.account.login ?? "them"} the invitation.`
         }
         onBack={s.onBack()}
@@ -316,7 +312,7 @@ export function AddPersonFlow(p: {
             />
           </Match>
           <Match when={s.is("access")}>
-            <Show when={p.groups.length} fallback={<div class="sp-muted">No groups yet: grant them access later.</div>}>
+            <Show when={p.groups.length} fallback={<div class="sp-muted">No groups yet.</div>}>
               <div class="sp-section__title">Groups</div>
               <For each={p.groups}>
                 {(g) => (

@@ -244,7 +244,7 @@ export function AddHostFlow(p: {
   const checkConnection = async () => {
     const errs: { address?: string; port?: string; user?: string; password?: string } = {}
     const a = address().trim()
-    if (!a || /[@\s/]/.test(a)) errs.address = "A name or an IP address, with :port or not, and no user."
+    if (!a || /[@\s/]/.test(a)) errs.address = "A name or IP address, without a user."
     const pt = port().trim()
     if (pt && !(/^\d+$/.test(pt) && Number(pt) >= 1 && Number(pt) <= 65535)) errs.port = "1 to 65535."
     const u = user().trim() || "root"

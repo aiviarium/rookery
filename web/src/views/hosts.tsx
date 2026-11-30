@@ -115,7 +115,6 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
       <Page label="Hosts">
         <Section
           title="Hosts"
-          sub="Machines Rookery manages, each a node of the hub"
           end={
             <>
               <Show when={release()}>

@@ -74,7 +74,7 @@ export function meshPlace(ctx: Ctx) {
             </>
           )}
         </Loading>
-        <Section title="Members" sub="The certificates Rookery signed that are valid now">
+        <Section title="Members">
           <Loading data={certs} what="the certificates">
             {(list) => (
               <Table
@@ -101,7 +101,6 @@ export function meshPlace(ctx: Ctx) {
         </Section>
         <Section
           title="Invites"
-          sub="Open invites; each works until it expires or is used up"
           end={
             <Button size="sm" variant="primary" icon="plus" onClick={() => setInviting(true)}>
               Invite a machine

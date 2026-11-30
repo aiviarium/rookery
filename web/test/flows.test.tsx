@@ -69,7 +69,7 @@ group("add a host", () => {
     await until(() => text(flow()).includes("ssh-ed25519 AAAAC3NzaFAKE rookery"), "the server's key")
     radio("A password, once")
     button(flow(), "Read its host key").click()
-    await until(() => text(flow()).includes("no user"), "the missing address")
+    await until(() => text(flow()).includes("without a user"), "the missing address")
     expect(text(flow())).toContain("The password to log in with once.")
     fill(flow(), "Address", "203.0.113.7")
     fill(flow(), "User", "ops")

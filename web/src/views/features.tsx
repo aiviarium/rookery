@@ -323,7 +323,7 @@ export function FeaturePicker(p: FeaturePickerProps) {
         when={groups().length}
         fallback={
           <Empty icon="search" title={query() || onlyOn() ? "Nothing matches" : `No features for a ${p.type}`}>
-            {query() ? "Try other words." : onlyOn() ? "No feature is on yet." : "Install a plugin that brings some."}
+            {query() || onlyOn() ? undefined : "Install a plugin that brings some."}
           </Empty>
         }
       >

@@ -546,7 +546,6 @@ export function machinesPlace(ctx: Ctx) {
       <Page label="Machines">
         <Section
           title="Machines"
-          sub="Containers and VMs the provisioners made; a host's machine joins the mesh and is applied"
           end={
             <Button variant="primary" icon="plus" onClick={() => setMaking(true)}>
               Make a machine
@@ -637,7 +636,7 @@ export function provisionersPlace(ctx: Ctx) {
       })
     return (
       <Page label="Provisioners">
-        <Section title="Provisioners" sub="Where machines are made: a nest offers them once it is applied with Incus or Docker">
+        <Section title="Provisioners">
           <Loading data={provs} what="the provisioners">
             {(list) => (
               <Table

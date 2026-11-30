@@ -26,7 +26,6 @@ export function jobsPlace(ctx: Ctx) {
       <Page label="Jobs">
         <Section
           title="Jobs"
-          sub="Work Rookery runs: applies, removals, plugin installs and the rest"
           end={filters.map((f) => (
             <Button
               size="sm"
@@ -187,7 +186,7 @@ export function auditPlace(ctx: Ctx) {
     )
     return (
       <Page label="Audit">
-        <Section title="Audit" sub="Who did what, newest first. Administrators only.">
+        <Section title="Audit" sub="Administrators only">
           <Form
             fields={[
               { key: "actor", kind: "text", title: "Who", placeholder: "user:ada", mono: true },

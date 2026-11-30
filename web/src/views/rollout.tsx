@@ -83,10 +83,10 @@ export function RolloutFlow(p: { ctx: Ctx; open: boolean; hosts: HostInfo[]; onC
       heading={heading()}
       description={
         s.is("which")
-          ? "Each host's current profile is built and applied, a batch at a time, as one job."
+          ? "Applies each host's current profile, a batch at a time."
           : s.is("review")
             ? "Hosts that are offline when their turn comes fail their apply."
-            : "It runs as a job; you can close this and follow it from Jobs."
+            : "It runs as a job. You can close this and follow it in Jobs."
       }
       onBack={s.onBack()}
       closeLabel={s.closeLabel()}

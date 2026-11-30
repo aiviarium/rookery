@@ -79,9 +79,7 @@ function ApplyDialog(p: { ctx: Ctx; host: string; revision: number; again: boole
         when={started_()}
         fallback={
           <p class="sp-muted">
-            {p.again
-              ? "It runs the saved profile on the host once more, as a job."
-              : "Applying changes the host to match the profile, as a job. Later keeps it saved; apply it from the menu."}
+            {p.again ? "It runs the saved profile on the host once more, as a job." : "It runs as a job. Later keeps it saved."}
           </p>
         }
       >

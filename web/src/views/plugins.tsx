@@ -181,8 +181,8 @@ export function InstallFlow(p: { ctx: Ctx; target: InstallTarget; onClose: () =>
         s.is("plugins")
           ? `From ${p.target.source.location ?? ""}.`
           : s.is("review")
-            ? "What Rookery accepts: each plugin's permissions and what its definition contributes."
-            : "It runs as a job; you can close this and follow it from Jobs."
+            ? "Each plugin's permissions and what it contributes."
+            : "It runs as a job. You can close this and follow it in Jobs."
       }
       onBack={s.onBack()}
       closeLabel={s.closeLabel()}
@@ -235,7 +235,7 @@ export function InstallFlow(p: { ctx: Ctx; target: InstallTarget; onClose: () =>
               <div class="sp-stack">
                 <For each={rs()}>{(r) => <Review r={r} />}</For>
                 <Show when={!rs().length}>
-                  <div class="sp-muted">No plugin is installed from this source; the source moves on its own.</div>
+                  <div class="sp-muted">No plugin is installed from this source.</div>
                 </Show>
               </div>
             )}
@@ -285,7 +285,7 @@ export function pluginsPlace(ctx: Ctx) {
     const trust = async (s: PluginSource) => {
       const text = await ctx.ui.prompt<string>({
         title: `Keys ${s.location} trusts`,
-        body: "One ed25519:<base64> key a line. With any, only plugins one of them signed install from it; with none, any plugin someone reviewed does.",
+        body: "One ed25519:<base64> key a line. With keys, only plugins one of them signed install.",
         field: { key: "keys", kind: "longtext", title: "Keys", mono: true },
         value: (s.keys ?? []).join("\n"),
         confirm: "Save",
@@ -321,7 +321,6 @@ export function pluginsPlace(ctx: Ctx) {
       <Page label="Plugins">
         <Section
           title="Sources"
-          sub="Where plugins come from: built in, a folder, or a git repository at a commit you accept"
           end={
             <>
               <Button
@@ -387,7 +386,7 @@ export function pluginsPlace(ctx: Ctx) {
             )}
           </Loading>
         </Section>
-        <Section title="Installed" sub="Open one for its settings and webhooks">
+        <Section title="Installed">
           <Loading data={plugins} what="the plugins">
             {(list) => (
               <Table
@@ -542,7 +541,7 @@ export function pluginView(ctx: Ctx) {
             )}
           </Loading>
         </Section>
-        <Section title="Webhooks" sub="Where other services call the plugin; each needs its shared secret">
+        <Section title="Webhooks" sub="Each needs its shared secret">
           <Loading data={hooks} what="the webhooks">
             {(list) => (
               <Table

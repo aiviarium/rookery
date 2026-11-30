@@ -294,7 +294,7 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
       act.run("Adding the shared desktop", async () => {
         const ok = await ctx.ui.confirm({
           title: `Add the shared desktop to ${name()}?`,
-          body: `This adds ${DESKTOP_FEATURE} to the host's profile and applies it: XFCE in TigerVNC on display :1, as the agent, on the host's loopback only.`,
+          body: `This adds ${DESKTOP_FEATURE} to the host's profile and applies it.`,
           confirm: "Add and apply",
         })
         if (!ok) return
@@ -330,7 +330,7 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
                 }
               >
                 {(port) => (
-                  <Section title="Shared desktop" sub="The agent's own display, through the hub">
+                  <Section title="Shared desktop">
                     <DesktopView ctx={ctx} host={id} name={name()} port={port().port} rfb={opts.rfb} />
                   </Section>
                 )}
@@ -342,7 +342,7 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
                       <Props
                         items={[
                           { label: "Username", value: c().username, mono: true },
-                          { label: "Password", value: `in the agent's ~/${DESKTOP_CREDENTIAL}; rookery desktop passes it on` },
+                          { label: "Password", value: `in the agent's ~/${DESKTOP_CREDENTIAL}` },
                         ]}
                       />
                     )}

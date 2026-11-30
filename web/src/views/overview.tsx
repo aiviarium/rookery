@@ -54,7 +54,7 @@ export function overviewPlace(ctx: Ctx, places: { hosts: string; jobs: string })
                   }))}
                   empty={
                     <Empty icon="nodes" title="No hosts yet">
-                      Add one under Hosts: Rookery makes an invite it joins with.
+                      Add one under Hosts.
                     </Empty>
                   }
                 />

@@ -40,8 +40,10 @@ function Offline(p: { host?: HostInfo }) {
   return (
     <Empty icon="nodes" title="The host is not connected">
       {p.host?.state === "pending"
-        ? "It has not joined yet: run the join command from its invite on the machine."
-        : `Its rookeryd is not connected to the hub${p.host?.lastSeenAt ? `; it was last seen ${ago(p.host.lastSeenAt)}` : ""}.`}
+        ? "It has not joined yet."
+        : p.host?.lastSeenAt
+          ? `Last seen ${ago(p.host.lastSeenAt)}.`
+          : undefined}
     </Empty>
   )
 }
@@ -224,7 +226,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       <WhenReachable ctx={ctx} id={id}>
         {() => (
           <Page label="Host actions">
-            <Section title="Actions" sub="What rookeryd does on this host.">
+            <Section title="Actions">
               <Rows
                 items={builtins.map((a) => {
                   const blocked = actionBlocked(a, level())
@@ -273,7 +275,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
           <Page label="Host sessions">
             <Section
               title="Sessions"
-              sub="Terminals and processes on the host. They keep running when you leave."
+              sub="They keep running when you leave"
               end={
                 <>
                   <Button size="sm" variant="primary" busy={act.busy()} onClick={() => void open(false)}>
@@ -592,7 +594,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
             <Show when={shown()}>
               {(s) => (
                 <Section title={s().info.path} sub={`${bytes(s().info.size)}, changed ${when(s().info.modifiedAt)}`}>
-                  <Show when={s().text !== undefined} fallback={<div class="sp-muted">A binary file; it is not shown.</div>}>
+                  <Show when={s().text !== undefined} fallback={<div class="sp-muted">A binary file.</div>}>
                     <pre class="sp-mono sp-card" style={{ padding: "8px", "max-height": "60vh", overflow: "auto" }} data-file>
                       {s().text}
                     </pre>
@@ -675,7 +677,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
             </Section>
             <Show when={shown()}>
               {(name) => (
-                <Section title={name()} sub="Its properties and its last log lines">
+                <Section title={name()}>
                   <Show when={detail.value()}>
                     {(d) => (
                       <Props
@@ -719,7 +721,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       <WhenReachable ctx={ctx} id={id}>
         {() => (
           <Page label="Host logs">
-            <Section title="Journal" sub="The newest entries; needs manage on the host">
+            <Section title="Journal" sub="Needs manage on the host">
               <Form
                 fields={[
                   { key: "unit", kind: "text", title: "Unit", placeholder: "all units", mono: true },
