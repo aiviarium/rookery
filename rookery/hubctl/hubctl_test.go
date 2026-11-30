@@ -318,3 +318,31 @@ func TestRoleLevel(t *testing.T) {
 		}
 	}
 }
+
+// Nodes the hub adopted through enrollment stay in the document Rookery
+// commits; other nodes it does not know are removed.
+func TestEnrolledNodesAreKept(t *testing.T) {
+	e := testenv.New(t)
+	e.Serve(e.ServeOptions(), true)
+	ac := e.Admin()
+	for _, s := range []string{hub.EnrollSecretPrefix + "0123", "other"} {
+		if err := ac.SetSecret(e.Ctx, s, []byte("value of "+s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap := snapshot(t, ac)
+	foreign := snap.Config.Clone()
+	foreign.Nodes["tools"] = &admin.NodeConfig{Link: admin.DialIn(hub.EnrollSecretPrefix + "0123")}
+	foreign.Nodes["stray"] = &admin.NodeConfig{Link: admin.DialIn("other")}
+	rev, err := ac.Commit(e.Ctx, snap.Revision, foreign, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Eventually("the document is Rookery's again", func() bool {
+		sn := snapshot(t, ac)
+		return sn.Revision > rev && sn.State == admin.Confirmed && sn.Config.Nodes["stray"] == nil
+	})
+	if snapshot(t, ac).Config.Nodes["tools"] == nil {
+		t.Fatal("the enrolled node was dropped")
+	}
+}

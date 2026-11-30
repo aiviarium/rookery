@@ -140,6 +140,16 @@ type Hub struct {
 	// Edge is where people reach the hub without the mesh; nil keeps it
 	// on loopback and the overlay only.
 	Edge *HubEdge `json:"edge,omitempty"`
+	// Enroll lets programs that sign in with a key ask to become nodes
+	// (sparrow.hub.enroll); an administrator adopts them, or they bring an
+	// enrollment token one minted.
+	Enroll bool `json:"enroll,omitempty"`
+	// WebClient serves Sparrow's web client at the hub's root, for people
+	// who open the hub in a browser; default on when sign-in is.
+	WebClient *bool `json:"webClient,omitempty"`
+	// Gateway serves Sparrow's HTTP gateway (POST /sparrow/call/…) for
+	// callers with a bearer token; default on when sign-in is.
+	Gateway *bool `json:"gateway,omitempty"`
 }
 
 // HubEdge is the hub's client edge: the listeners people reach it on
@@ -170,6 +180,10 @@ type Bootstrap struct {
 	// CredentialFile holds the bearer credential. Only the rookery
 	// account may read it.
 	CredentialFile string `json:"credentialFile"`
+	// Keys are further administrators who sign in with a key (package
+	// keyauth of Sparrow) instead of a credential: key:<fingerprint>, or
+	// the fingerprint alone.
+	Keys []string `json:"keys,omitempty"`
 }
 
 // OIDC configures sign-in through an OpenID provider.

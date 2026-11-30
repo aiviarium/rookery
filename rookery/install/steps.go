@@ -22,11 +22,12 @@ import (
 	"strings"
 	"time"
 
+	oidc "github.com/aiviarium/sparrow/go/client"
+
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
-	"github.com/aiviarium/rookery/rookery/oidc"
 	"github.com/aiviarium/rookery/rookery/zitadel"
 )
 
@@ -1023,6 +1024,12 @@ func caClient() (*http.Client, error) {
 	return &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}, TLSHandshakeTimeout: 10 * time.Second}}, nil
 }
 
+// zitadelRedirects are the redirects of the CLI's app: the CLI's loopback
+// one, and the hub's root, where the web client the hub serves signs in.
+func zitadelRedirects(n network) []string {
+	return []string{oidc.RedirectURI(redirectPortDefault), "https://" + net.JoinHostPort(n.HubName, strconv.Itoa(n.HubPort)) + "/"}
+}
+
 func (i *Installer) zitadelSetup(ctx context.Context) (string, error) {
 	hc, err := i.issuerHTTP()
 	if err != nil {
@@ -1032,7 +1039,7 @@ func (i *Installer) zitadelSetup(ctx context.Context) (string, error) {
 	defer cancel()
 	r, err := zitadel.Setup(ctx, zitadel.Options{Issuer: i.a.Issuer(), HTTP: hc, SetupKeyFile: secretPath(setupKeyFile),
 		SecretsDir: config.SecretsDir(config.DataDir), AdminEmail: i.a.AdminEmail,
-		RedirectURIs: []string{oidc.RedirectURI(redirectPortDefault)}})
+		RedirectURIs: zitadelRedirects(i.a.Network())})
 	if err != nil {
 		return "", err
 	}
@@ -1075,6 +1082,7 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		Listen:    n.HubListen(),
 		Names:     []string{nebcfg.HubName, n.Address, "127.0.0.1", "localhost"},
 		Anonymous: true,
+		Enroll:    true,
 		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
 	}
 	if i.certified() {

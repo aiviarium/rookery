@@ -17,6 +17,10 @@ import (
 	"testing"
 	"time"
 
+	oidc "github.com/aiviarium/sparrow/go/client"
+	"github.com/aiviarium/sparrow/go/keyauth"
+	"github.com/aiviarium/sparrow/go/node"
+
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubclient"
@@ -24,7 +28,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/oidc"
+	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -134,8 +138,12 @@ func TestSignInThroughOIDC(t *testing.T) {
 	if err := os.MkdirAll(hubDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	admKey, err := keyauth.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := &config.Hub{Listen: []string{"127.0.0.1:0"},
-		Bootstrap: config.Bootstrap{Principal: "user:bootstrap", CredentialFile: cred},
+		Bootstrap: config.Bootstrap{Principal: "user:bootstrap", CredentialFile: cred, Keys: []string{admKey.Fingerprint()}},
 		OIDC:      &config.OIDC{Issuer: is.URL, ClientID: "cli", Audience: "p1", CAFile: ca}}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -251,5 +259,54 @@ func TestSignInThroughOIDC(t *testing.T) {
 	}
 	if _, err := wrong.Connect(ctx); err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("a bad token: %v", err)
+	}
+
+	// The hub serves the web client at its root, and the gateway takes
+	// the same bearer token as /sparrow/connect.
+	pin, err := tlspin.Parse(eps.Pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: tlspin.Config(pin)}}
+	resp, err := hc.Get(eps.Web[0] + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(page), "<html") {
+		t.Fatalf("GET /: %s %.200s", resp.Status, page)
+	}
+	tok, err := alice.AccessToken(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, eps.Web[0]+"/sparrow/call/rookery.hosts/Hosts.list",
+		strings.NewReader(`{"types": [], "states": [], "labels": {}}`))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("gateway Hosts.list: %s %s", resp.Status, body)
+	}
+
+	// An administrator named by key reaches the hub's admin facet.
+	conn, err := hubclient.Dial(ctx, eps.Web[0], pin, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := admKey.Auth(keyauth.Audience(eps.WebTransport[0]), time.Now())
+	kn := node.New(node.Options{Auth: auth})
+	if err := kn.Connect(ctx, conn, false); err != nil {
+		t.Fatalf("key sign-in: %v", err)
+	}
+	defer kn.Close()
+	if kn.Session().PeerFacet("sparrow.hub.admin") == nil {
+		t.Fatal("the bootstrap key does not reach sparrow.hub.admin")
 	}
 }

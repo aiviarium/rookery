@@ -21,6 +21,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -380,6 +381,7 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	if snap.State == admin.Pending {
 		return 0, errPending
 	}
+	keepEnrolled(want, snap.Config)
 	if snap.Config.Equal(want) {
 		c.setRevision(snap.Revision)
 		c.cleanSecrets(ctx, ac, want)
@@ -409,6 +411,20 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	c.log.Info("committed the hub's document", "revision", rev, "nodes", len(want.Nodes))
 	c.cleanSecrets(ctx, ac, want)
 	return rev, nil
+}
+
+// keepEnrolled carries over the nodes the hub adopted through enrollment
+// (sparrow.hub.enroll), which Rookery's state does not know: their link
+// credential is a secret of the hub's own, named hub.EnrollSecretPrefix….
+func keepEnrolled(want, have *admin.Config) {
+	if have == nil {
+		return
+	}
+	for id, n := range have.Nodes {
+		if _, ok := want.Nodes[id]; !ok && strings.HasPrefix(n.CredentialName(), hub.EnrollSecretPrefix) {
+			want.Nodes[id] = n
+		}
+	}
 }
 
 func (c *Controller) setRevision(rev uint64) {
