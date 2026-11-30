@@ -32,6 +32,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/services"
 )
 
 // Options configure a Server.
@@ -119,7 +120,7 @@ func New(o Options) *Server {
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
 	return []facet.Module{console.Module, hosts.Module, hosts.ReleaseModule, meshfacet.Module, pluginsfacet.Module, profiles.Module,
-		provisioners.Module, machines.Module}
+		provisioners.Module, machines.Module, services.Module}
 }
 
 // facets builds every facet of node rookery: the modules' and the

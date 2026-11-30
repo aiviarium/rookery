@@ -47,6 +47,9 @@ var BuiltinGrants = []api.Grant{
 	// granted use on, and see only those and their own machines.
 	{Principal: "group:member", Facet: "rookery.provisioners", Level: "use"},
 	{Principal: "group:member", Facet: "rookery.machines", Level: "use"},
+	// Members run services on the hosts they were granted manage on, and
+	// see only those.
+	{Principal: "group:member", Facet: "rookery.services", Level: "use"},
 	// Plugins' facets (rookery.p.<plugin>) are for everyone signed in;
 	// their methods of level admin are marked manage.
 	{Principal: "group:member", Facet: "rookery.p.*", Level: "use"},
