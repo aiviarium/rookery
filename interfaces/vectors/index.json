@@ -146,7 +146,7 @@
   {
     "interface": "rookery.spaces@1",
     "version": "1.0.0",
-    "hash": "01b8699efcc9913be030a79979933b6474dd4437ff1d9fec703989f66a3470aae8",
+    "hash": "0118d636d50e8cba8f1816e8361d9311b4a3dcb86bfebc38da15402627ae2c301e",
     "implementers": "rookery.spaces on node rookery",
     "vectors": "vectors/rookery.spaces@1.json",
     "docs": "docs/rookery.spaces@1.md",
@@ -194,14 +194,14 @@
   {
     "interface": "rookery.settings@1",
     "version": "1.0.0",
-    "hash": "01f996c841d213b8c72b151e1826dfd05f5384301588ba0a8b8db3ac7c2cc22783",
+    "hash": "01fa4cc03e00807cdae5dc4cb90d8b87ed6f3b235613cc4a189b3d7de905ae3943",
     "implementers": "rookery.settings on node rookery",
     "vectors": "vectors/rookery.settings@1.json",
     "docs": "docs/rookery.settings@1.md",
-    "types": 9,
+    "types": 12,
     "services": 1,
-    "methods": 4,
-    "sigils": 4
+    "methods": 5,
+    "sigils": 6
   },
   {
     "interface": "rookery.secrets@1",
@@ -314,13 +314,13 @@
   {
     "interface": "rookery.users@1",
     "version": "1.1.0",
-    "hash": "0193935fafa3dfa0748e5dc1ff9614a91a5a6671678a0fd4af9620f0a1789174bf",
+    "hash": "01e472c649a3196ab4e218e81793f06df8f06844a955c7153ecb6c3c34d4b40539",
     "implementers": "rookery.users on node rookery",
     "vectors": "vectors/rookery.users@1.json",
     "docs": "docs/rookery.users@1.md",
-    "types": 25,
+    "types": 26,
     "services": 3,
-    "methods": 17,
+    "methods": 18,
     "sigils": 4
   },
   {

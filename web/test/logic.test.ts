@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { schema } from "@aiviarium/sparrow"
 import { flush } from "solid-js"
-import type { HostInfo, Screen } from "../src/api"
+import type { HostInfo, Screen, Setting, SettingScope, Space } from "../src/api"
 import { Api } from "../src/api"
 import {
   actionBlocked,
@@ -34,6 +34,8 @@ import { fromValue, toValue } from "../src/value"
 import { featureDraft } from "../src/views/features"
 import { hubName } from "../src/views/hubname"
 import { methodsOf } from "../src/views/methods"
+import { spaceResource, spaceTree } from "../src/views/projects"
+import { fieldOf, layerChoices, spaceChain, winner } from "../src/views/settings"
 import { facetBytes, facetOf, incusServer } from "./facets"
 import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
 
@@ -431,5 +433,50 @@ group("hub name", () => {
     const calls: unknown[] = []
     await hubName(ctx("Home", calls), undefined).rename()
     expect(calls).toEqual([["set", "rookery", "rookery.name", { variant: "text", value: "Cloud" }]])
+  })
+})
+
+group("scoped settings", () => {
+  const sp = (id: string, name: string, parent?: string) =>
+    ({
+      id,
+      name,
+      parent,
+      slug: id,
+      kind: "project",
+      owner: "user:a",
+      personal: false,
+      createdAt: new Date(),
+      level: "manage",
+    }) as Space
+  const spaces = [sp("t", "Team"), sp("p", "Project", "t"), sp("s", "Sub", "p"), sp("o", "Other")]
+
+  test("a space's chain runs from the outermost in", () => {
+    expect(spaceChain(spaces, "s").map((s) => s.id)).toEqual(["t", "p", "s"])
+    expect(spaceChain(spaces, "nope")).toEqual([])
+  })
+  test("the picker lists the most personal layer first", () => {
+    const c = layerChoices({ space: "s", host: "h" }, spaceChain(spaces, "s"), "web-1")
+    expect(c.map((x) => x.label)).toEqual(["You in Sub", "You", "Sub", "Project", "Team", "web-1", "Server"])
+    expect(layerChoices({}, []).map((x) => x.scope)).toEqual(["user", "global"])
+  })
+  test("a value comes from the last layer set, unless a lock before it holds", () => {
+    const l = (scope: SettingScope, set: boolean, locked = false, space?: string) => ({ scope, set, locked, space })
+    const s = (layers: ReturnType<typeof l>[]) => ({ namespace: "n", key: "n.k", layers }) as Setting
+    expect(winner(s([l("global", true), l("space", true, false, "p"), l("user", true)]))?.scope).toBe("user")
+    expect(winner(s([l("global", true), l("space", true, true, "p"), l("user", true)]))?.space).toBe("p")
+    expect(winner(s([l("global", false), l("user", false)]))).toBeUndefined()
+  })
+  test("each type gets its control", () => {
+    const of = (type: string, choices: string[] = []) =>
+      fieldOf({ namespace: "n", key: "n.k", declaration: { title: "K", type, choices, scopes: [] } } as Setting)
+    expect(of("integer")).toMatchObject({ kind: "number", step: 1 })
+    expect(of("enum", ["a", "b"]).options).toHaveLength(2)
+    expect(of("text").kind).toBe("longtext")
+    expect(of("secret").kind).toBe("secret")
+  })
+  test("spaces in tree order, with their depth", () => {
+    expect(spaceTree(spaces).map((r) => `${r.depth}${r.space.id}`)).toEqual(["0o", "0t", "1p", "2s"])
+    expect(spaceResource("0190-ab")).toBe("space://0190ab")
   })
 })

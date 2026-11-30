@@ -2105,7 +2105,7 @@ export namespace secrets {
 /** Settings that plugins and Rookery declare, resolving from the person, the space, the installation and the default. */
 export namespace settings {
   /** Where a setting's value is set. */
-  export type Scope = "default" | "global" | "space" | "user"
+  export type Scope = "default" | "global" | "space" | "user" | "host" | "member"
 
   /** A setting. */
   export interface SettingKey {
@@ -2115,6 +2115,8 @@ export namespace settings {
     key: string
     /** Resolve it for this space. */
     space?: SpaceId
+    /** Resolve it for this machine, by the host's id. */
+    host?: string
   }
 
   /** A setting as it resolves for the caller. */
@@ -2127,6 +2129,14 @@ export namespace settings {
     value?: Value
     /** Where the value comes from. */
     from?: Scope
+    /** What it is. */
+    declaration?: SettingDeclaration
+    /** The layers it resolves through, from the weakest, as far as it may be set at them. */
+    layers?: SettingLayer[]
+    /** Whether a locked layer fixes it. */
+    locked?: boolean
+    /** The layers of the chain the caller may set it at. */
+    editable?: SettingLayer[]
   }
 
   /** A namespace's settings. */
@@ -2135,6 +2145,8 @@ export namespace settings {
     namespace: string
     /** Resolve them for this space. */
     space?: SpaceId
+    /** Resolve them for this machine, by the host's id. */
+    host?: string
   }
 
   /** A value to set. */
@@ -2145,10 +2157,14 @@ export namespace settings {
     key: string
     /** Where. */
     scope: Scope
-    /** The space, for scope space. */
+    /** The space, for scopes space and member. */
     space?: SpaceId
     /** The value. */
     value: Value
+    /** The machine, for scope host. */
+    host?: string
+    /** End the chain here: for default, global, host and space values. */
+    locked?: boolean
   }
 
   /** A value to take away, so the next one shows through. */
@@ -2159,8 +2175,58 @@ export namespace settings {
     key: string
     /** Where. */
     scope: Scope
-    /** The space, for scope space. */
+    /** The space, for scopes space and member. */
     space?: SpaceId
+    /** The machine, for scope host. */
+    host?: string
+  }
+
+  /** One layer of the chain a setting resolves through. */
+  export interface SettingLayer {
+    /** Its scope. */
+    scope: Scope
+    /** The space, for scopes space and member. */
+    space?: SpaceId
+    /** The machine, for scope host. */
+    host?: string
+    /** Whether a value is set here. */
+    set: boolean
+    /** The value set here. Absent: none, or a secret one. */
+    value?: Value
+    /** Whether the value here ends the chain. */
+    locked: boolean
+  }
+
+  /** What a setting is. */
+  export interface SettingDeclaration {
+    /** Its name for people. */
+    title: string
+    /** What it does. */
+    description?: string
+    /** string, number, integer, boolean, enum, text, secret or json. */
+    type: string
+    /** The declared default. */
+    default?: Value
+    /** An enum's values. */
+    choices: string[]
+    /** Where it may be set besides default. */
+    scopes: Scope[]
+    /** The group it is shown in. */
+    category?: string
+    /** The unit of a number. */
+    unit?: string
+    /** The smallest number. */
+    minimum?: number
+    /** The largest number. */
+    maximum?: number
+  }
+
+  /** A namespace that declares settings. */
+  export interface SettingNamespace {
+    /** The plugin, or rookery. */
+    namespace: string
+    /** How many settings it declares. */
+    count: number
   }
 
   /** Every method, by Service.method. */
@@ -2169,10 +2235,12 @@ export namespace settings {
     "Settings.get": { input: SettingKey; output: Setting; kind: "unary" }
     /** Every setting of a namespace as it resolves for the caller. */
     "Settings.list": { input: SettingsQuery; output: Setting[]; kind: "unary" }
-    /** Sets a value at a scope. */
+    /** Sets a value at a layer. */
     "Settings.set": { input: SetSetting; output: null; kind: "unary" }
-    /** Takes a value at a scope away. */
+    /** Takes a value at a layer away. */
     "Settings.reset": { input: ResetSetting; output: null; kind: "unary" }
+    /** The namespaces that declare settings, Rookery's first. */
+    "Settings.namespaces": { input: null; output: SettingNamespace[]; kind: "unary" }
   }
 }
 
@@ -2204,6 +2272,12 @@ export namespace spaces {
     createdAt: Date
     /** The caller's level on it. */
     level: Level
+    /** The space it sits in, whose members and settings it inherits. */
+    parent?: SpaceId
+    /** What it is for. */
+    description?: string
+    /** Whether it is put away: kept, but out of the way. */
+    archived?: boolean
   }
 
   /** A space to make, owned by the caller. */
@@ -2214,6 +2288,10 @@ export namespace spaces {
     slug?: string
     /** Its kind. */
     kind: string
+    /** The space to make it in. Needs manage there. */
+    parent?: SpaceId
+    /** What it is for. */
+    description?: string
   }
 
   /** Changes to a space. Absent fields stay. */
@@ -2224,6 +2302,14 @@ export namespace spaces {
     name?: string
     /** A new slug. */
     slug?: string
+    /** A new description. */
+    description?: string
+    /** Put it away, or bring it back. */
+    archived?: boolean
+    /** Move it into this space. Needs manage there. */
+    parent?: SpaceId
+    /** Move it out of its parent, to the top. Needs manage on the installation. */
+    topLevel?: boolean
   }
 
   /** A kind of space a plugin contributes. */
@@ -2246,7 +2332,7 @@ export namespace spaces {
     "Spaces.get": { input: SpaceRef; output: SpaceInfo; kind: "unary" }
     /** Makes a space owned by the caller. */
     "Spaces.create": { input: CreateSpace; output: SpaceInfo; kind: "unary" }
-    /** Renames a space or changes its slug. Needs manage on it. */
+    /** Changes a space, or moves it. Needs manage on it. */
     "Spaces.update": { input: UpdateSpace; output: SpaceInfo; kind: "unary" }
     /** The kinds of space plugins contribute. */
     "Spaces.kinds": { input: null; output: SpaceKind[]; kind: "unary" }
@@ -2507,6 +2593,10 @@ export namespace users {
     lastSeenAt?: Date
     /** How they sign in at the identity provider, such as ada@example.com. */
     login?: string
+    /** What @mentions call them: lowercase, unique. */
+    handle?: string
+    /** How they would like to be referred to. */
+    pronouns?: string
   }
 
   /** The caller. */
@@ -2539,7 +2629,7 @@ export namespace users {
 
   /** People to find, such as for a mention. */
   export interface UserSearch {
-    /** Words in their name or email address. */
+    /** Words in their handle, name or email address. */
     text: string
     /** At most this many. 10 by default. */
     limit?: number
@@ -2676,6 +2766,14 @@ export namespace users {
     link?: string
   }
 
+  /** Changes to the caller's own profile. Absent fields stay. */
+  export interface ProfileUpdate {
+    /** A new handle: 2 to 32 lowercase letters, digits, dots, dashes and underscores. Empty takes it away. */
+    handle?: string
+    /** New pronouns. Empty takes them away. */
+    pronouns?: string
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** The caller, with whether they are an administrator. */
@@ -2684,10 +2782,12 @@ export namespace users {
     "Users.list": { input: UserQuery; output: UserPage; kind: "unary" }
     /** One person. */
     "Users.get": { input: UserId; output: User; kind: "unary" }
-    /** People whose name or email address match some words, best first. */
+    /** People whose handle, name or email address match some words: handles first, then names that start with them. */
     "Users.search": { input: UserSearch; output: User[]; kind: "unary" }
     /** Lets a person sign in, or stops them and ends their sessions. */
     "Users.setDisabled": { input: SetDisabled; output: User; kind: "unary" }
+    /** Changes the caller's own handle or pronouns. */
+    "Users.updateMe": { input: ProfileUpdate; output: User; kind: "unary" }
     /** The groups. */
     "Groups.groups": { input: null; output: Group[]; kind: "unary" }
     /** Makes a group. */
@@ -3610,18 +3710,19 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.settings": {
     name: "rookery.settings",
     version: "1.0.0",
-    hash: "01f996c841d213b8c72b151e1826dfd05f5384301588ba0a8b8db3ac7c2cc22783",
+    hash: "01fa4cc03e00807cdae5dc4cb90d8b87ed6f3b235613cc4a189b3d7de905ae3943",
     methods: {
       "Settings.get": { kind: "unary", level: "use", idempotent: true },
       "Settings.list": { kind: "unary", level: "use", idempotent: true },
       "Settings.set": { kind: "unary", level: "use", idempotent: false },
       "Settings.reset": { kind: "unary", level: "use", idempotent: true },
+      "Settings.namespaces": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.spaces": {
     name: "rookery.spaces",
     version: "1.0.0",
-    hash: "01b8699efcc9913be030a79979933b6474dd4437ff1d9fec703989f66a3470aae8",
+    hash: "0118d636d50e8cba8f1816e8361d9311b4a3dcb86bfebc38da15402627ae2c301e",
     methods: {
       "Spaces.list": { kind: "unary", level: "use", idempotent: true },
       "Spaces.get": { kind: "unary", level: "use", idempotent: true },
@@ -3657,13 +3758,14 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.users": {
     name: "rookery.users",
     version: "1.1.0",
-    hash: "0193935fafa3dfa0748e5dc1ff9614a91a5a6671678a0fd4af9620f0a1789174bf",
+    hash: "01e472c649a3196ab4e218e81793f06df8f06844a955c7153ecb6c3c34d4b40539",
     methods: {
       "Users.me": { kind: "unary", level: "use", idempotent: true },
       "Users.list": { kind: "unary", level: "use", idempotent: true },
       "Users.get": { kind: "unary", level: "use", idempotent: true },
       "Users.search": { kind: "unary", level: "use", idempotent: true },
       "Users.setDisabled": { kind: "unary", level: "manage", idempotent: true },
+      "Users.updateMe": { kind: "unary", level: "use", idempotent: true },
       "Groups.groups": { kind: "unary", level: "use", idempotent: true },
       "Groups.createGroup": { kind: "unary", level: "manage", idempotent: false },
       "Groups.deleteGroup": { kind: "unary", level: "manage", idempotent: true },

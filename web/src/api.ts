@@ -21,6 +21,7 @@ import type {
   secrets,
   services,
   settings,
+  spaces,
   users,
   Value,
 } from "./generated"
@@ -39,6 +40,24 @@ export type {
   Value,
   ValueMap,
 } from "./generated"
+
+export type Setting = settings.Setting
+export type SettingLayer = settings.SettingLayer
+export type SettingScope = settings.Scope
+export type SettingNamespace = settings.SettingNamespace
+export type Space = spaces.SpaceInfo
+export type SpaceKind = spaces.SpaceKind
+/** Where settings are read: in a space, on a machine. */
+export interface SettingPlace {
+  space?: string
+  host?: string
+}
+/** One layer to write at. */
+export interface SettingLayerRef {
+  scope: SettingScope
+  space?: string
+  host?: string
+}
 
 export type Tone = "neutral" | "info" | "ok" | "warn" | "danger"
 
@@ -103,7 +122,6 @@ export type PluginInfo = plugins.PluginInfo
 export type PluginReview = plugins.PluginReview
 export type AcceptedPlugin = plugins.AcceptedPlugin
 export type Webhook = plugins.Webhook
-export type Setting = settings.Setting
 
 export type Profile = profiles.Profile
 export type ProfileDraft = profiles.ProfileDraft
@@ -341,6 +359,8 @@ export class Api {
 
   readonly users = {
     me: () => this.call("rookery.users", "Users.me", null),
+    updateMe: (r: { handle?: string; pronouns?: string }) => this.call("rookery.users", "Users.updateMe", r),
+    search: (text: string, limit = 10) => this.call("rookery.users", "Users.search", { text, limit }),
     list: async (includeDisabled = true) =>
       (await this.call("rookery.users", "Users.list", { includeDisabled, limit: 500 })).users,
     setDisabled: (id: string, disabled: boolean) => this.call("rookery.users", "Users.setDisabled", { id, disabled }),
@@ -525,12 +545,39 @@ export class Api {
       }),
   }
 
+  /** Settings, read at a place (a space, a machine) and written at one of its layers; global without one. */
   readonly settings = {
-    get: (namespace: string, key: string) => this.call("rookery.settings", "Settings.get", { namespace, key }),
-    list: (namespace: string) => this.call("rookery.settings", "Settings.list", { namespace }),
-    set: (namespace: string, key: string, value: Value) =>
-      this.call("rookery.settings", "Settings.set", { namespace, key, scope: "global", value }),
-    reset: (namespace: string, key: string) =>
-      this.call("rookery.settings", "Settings.reset", { namespace, key, scope: "global" }),
+    get: (namespace: string, key: string, at: SettingPlace = {}) =>
+      this.call("rookery.settings", "Settings.get", { namespace, key, space: at.space, host: at.host }),
+    list: (namespace: string, at: SettingPlace = {}) =>
+      this.call("rookery.settings", "Settings.list", { namespace, space: at.space, host: at.host }),
+    namespaces: () => this.call("rookery.settings", "Settings.namespaces", null),
+    set: (namespace: string, key: string, value: Value, layer: SettingLayerRef = { scope: "global" }, locked?: boolean) =>
+      this.call("rookery.settings", "Settings.set", {
+        namespace,
+        key,
+        scope: layer.scope,
+        space: layer.space,
+        host: layer.host,
+        value,
+        locked,
+      }),
+    reset: (namespace: string, key: string, layer: SettingLayerRef = { scope: "global" }) =>
+      this.call("rookery.settings", "Settings.reset", {
+        namespace,
+        key,
+        scope: layer.scope,
+        space: layer.space,
+        host: layer.host,
+      }),
+  }
+
+  readonly spaces = {
+    list: () => this.call("rookery.spaces", "Spaces.list", null),
+    get: (id: string) => this.call("rookery.spaces", "Spaces.get", { variant: "id", value: id }),
+    kinds: () => this.call("rookery.spaces", "Spaces.kinds", null),
+    create: (r: { name: string; kind: string; parent?: string; description?: string; slug?: string }) =>
+      this.call("rookery.spaces", "Spaces.create", r),
+    update: (r: spaces.UpdateSpace) => this.call("rookery.spaces", "Spaces.update", r),
   }
 }

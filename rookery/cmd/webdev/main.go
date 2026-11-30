@@ -25,12 +25,15 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
@@ -47,7 +50,9 @@ import (
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/plugins"
+	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
+	pgstore "github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
@@ -78,10 +83,11 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "address of the page and the hub (loopback only)")
 	frontend := flag.String("frontend", "", "a directory with Sparrow's web client, such as a fresh build of sparrow/go/webclient/dist (default: the one in Sparrow's module)")
 	verbose := flag.Bool("v", false, "log to stderr")
+	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people; without it, on the in-memory platform")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *listen, *frontend, *verbose); err != nil {
+	if err := run(ctx, *listen, *frontend, *pg, *verbose); err != nil {
 		fmt.Fprintln(os.Stderr, "webdev:", err)
 		os.Exit(1)
 	}
@@ -104,7 +110,7 @@ func frontend(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-func run(ctx context.Context, listen, pageDir string, verbose bool) error {
+func run(ctx context.Context, listen, pageDir, pg string, verbose bool) error {
 	dist, err := frontend(pageDir)
 	if err != nil {
 		return err
@@ -179,6 +185,15 @@ func run(ctx context.Context, listen, pageDir string, verbose bool) error {
 	}
 
 	p := platformfake.New().Open()
+	var parts *runtime.Parts
+	if pg != "" {
+		st, ps, closeDB, err := postgresPlatform(ctx, pg, key, filepath.Join(dir, "parts"), log)
+		if err != nil {
+			return err
+		}
+		defer closeDB()
+		p, parts = st, ps
+	}
 	// Plugins are evaluated by a fake runtime: caddy is what its plugin.ts
 	// would evaluate to.
 	recs := platformfake.NewPluginRecords()
@@ -204,7 +219,8 @@ func run(ctx context.Context, listen, pageDir string, verbose bool) error {
 		StateDir:            filepath.Join(dir, "serve"),
 		Version:             "webdev",
 		Log:                 log,
-	}, nil))
+		Leader:              leaders(parts),
+	}, parts))
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	served, servedDone := make(chan error, 1), make(chan struct{})
@@ -429,4 +445,58 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		_ = d.Run(ctx)
 	}()
 	return id, root, stopped, nil
+}
+
+func leaders(parts *runtime.Parts) []func(context.Context) error {
+	if parts == nil {
+		return nil
+	}
+	return parts.Leader()
+}
+
+// postgresPlatform is the platform on a fresh database of a Postgres
+// server, with its parts (data, settings, entities, documents and the
+// others); closing it drops the database.
+func postgresPlatform(ctx context.Context, server string, key *seal.Key, dir string, log *slog.Logger) (*pgstore.Store, *runtime.Parts, func(), error) {
+	u, err := url.Parse(server)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("the Postgres address: %w", err)
+	}
+	conn, err := pgx.Connect(ctx, server)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("cannot reach Postgres at %s (is make pg-up running?): %w", u.Redacted(), err)
+	}
+	name := "rookery_webdev_" + token()[:12]
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		conn.Close(ctx)
+		return nil, nil, nil, err
+	}
+	drop := func() {
+		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(c, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+		conn.Close(c)
+	}
+	db := *u
+	db.Path = "/" + name
+	st, err := pgstore.Open(ctx, pgstore.Options{URL: db.String(), Key: key, Logger: log})
+	if err != nil {
+		drop()
+		return nil, nil, nil, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		st.Close()
+		drop()
+		return nil, nil, nil, err
+	}
+	parts, err := runtime.OpenParts(ctx, runtime.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: dir, Log: log})
+	if err != nil {
+		st.Close()
+		drop()
+		return nil, nil, nil, err
+	}
+	return st, parts, func() {
+		st.Close()
+		drop()
+	}, nil
 }

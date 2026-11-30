@@ -3,7 +3,7 @@
 import type { Ui } from "@aiviarium/sparrow-client/ui"
 import { Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
-import { createSignal, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import type { Api, JobRef } from "../api"
 import { principalLabel } from "../format"
 import type { Loaded } from "../load"
@@ -33,6 +33,7 @@ export const kinds = (ns: string) => ({
   file: `${ns}.file`,
   service: `${ns}.service`,
   machine: `${ns}.machine`,
+  space: `${ns}.space`,
 })
 
 export function Section(p: { title: JSX.Element; sub?: JSX.Element; end?: JSX.Element; children?: JSX.Element }) {
@@ -183,4 +184,56 @@ export function CopyBlock(p: { ctx: Ctx; text: string; label?: string }) {
       <IconButton icon="copy" label={`Copy ${p.label ?? "it"}`} onClick={() => void copy(p.ctx, p.text)} />
     </figure>
   )
+}
+
+/** One tab of a place that holds several screens. */
+export interface Tab {
+  id: string
+  label: string
+  /** Leave the tab out, such as when its facet is missing. */
+  hidden?: () => boolean
+  view: () => JSX.Element
+}
+
+const chosenTabs = new Map<string, ReturnType<typeof createSignal<string>>>()
+
+/**
+ * A place made of several screens: a row of tabs over the chosen one. The choice is kept per place while the console
+ * runs, so coming back opens the same tab.
+ */
+export function tabbed(id: string, tabs: Tab[]): () => JSX.Element {
+  return function Tabbed() {
+    let pick = chosenTabs.get(id)
+    if (!pick) {
+      pick = createSignal(tabs[0]?.id ?? "")
+      chosenTabs.set(id, pick)
+    }
+    const [chosen, choose] = pick
+    const shown = () => tabs.filter((t) => !t.hidden?.())
+    const current = () => shown().find((t) => t.id === chosen()) ?? shown()[0]
+    return (
+      <div style={{ display: "flex", "flex-direction": "column", gap: "16px" }}>
+        <Show when={shown().length > 1}>
+          <div class="sp-tabs" role="tablist" style={{ "overflow-x": "auto", "scrollbar-width": "none" }}>
+            <For each={shown()}>
+              {(t) => (
+                <button
+                  type="button"
+                  class="sp-tab"
+                  role="tab"
+                  aria-selected={current()?.id === t.id ? "true" : "false"}
+                  onClick={() => choose(t.id)}
+                >
+                  {t.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={current()} keyed>
+          {(t) => t.view()}
+        </Show>
+      </div>
+    )
+  }
 }

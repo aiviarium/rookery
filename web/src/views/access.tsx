@@ -300,8 +300,10 @@ function People(p: {
   )
 }
 
-export function accessPlace(ctx: Ctx) {
+/** The people, the groups and grants on any resource; `only` draws one of them, as a tab of People. */
+export function accessPlace(ctx: Ctx, only?: "people" | "groups" | "grants") {
   const k = kinds(ctx.ns)
+  const part = (x: "people" | "groups" | "grants") => !only || only === x
   return function Access() {
     if (!ctx.api.has("rookery.users")) return <Missing facet="rookery.users" what="People and groups" />
     const users = load(() => ctx.api.users.list(true))
@@ -340,49 +342,55 @@ export function accessPlace(ctx: Ctx) {
     }
     return (
       <Page label="Access">
-        <People ctx={ctx} groups={groups.value() ?? []} groupName={groupName} users={users} toggle={toggle} />
-        <Section
-          title="Groups"
-          sub="Grants name groups as group:<name>"
-          end={
-            <Button size="sm" icon="plus" onClick={() => setNewGroup(true)}>
-              New group
-            </Button>
-          }
-        >
-          <Loading data={groups} what="the groups">
-            {(list) => (
-              <Table
-                rows={list}
-                key={(g: Group) => g.id}
-                onOpen={(g: Group) => ctx.ui.nav.open({ kind: k.group, id: g.id, label: g.name })}
-                columns={[
-                  { key: "name", title: "Group", sortable: true },
-                  { key: "description", title: "For", value: (g: Group) => g.description ?? "" },
-                  { key: "members", title: "Members", align: "end" },
-                  { key: "builtin", title: "", render: (g: Group) => (g.builtin ? <Badge>built in</Badge> : <span />) },
-                ]}
-                menu={(g: Group) => [
-                  { label: "Members", run: () => ctx.ui.nav.open({ kind: k.group, id: g.id, label: g.name }) },
-                  { label: "Delete", danger: true, disabled: g.builtin, run: () => void removeGroup(g) },
-                ]}
-              />
-            )}
-          </Loading>
-        </Section>
-        <Section title="Grants on a resource" sub="Such as host://<id>, provisioner://<id> or a plugin's records">
-          <Form
-            fields={[{ key: "resource", kind: "text", title: "Resource", required: true, mono: true, placeholder: "host://…" }]}
-            submit="Show grants"
-            onSubmit={(v) => {
-              setResource(undefined)
-              queueMicrotask(() => setResource(String(v.resource).trim()))
-            }}
-          />
-          <Show when={resource()} keyed>
-            {(r) => <GrantsEditor ctx={ctx} resource={r} />}
-          </Show>
-        </Section>
+        <Show when={part("people")}>
+          <People ctx={ctx} groups={groups.value() ?? []} groupName={groupName} users={users} toggle={toggle} />
+        </Show>
+        <Show when={part("groups")}>
+          <Section
+            title="Groups"
+            sub="Grants name groups as group:<name>"
+            end={
+              <Button size="sm" icon="plus" onClick={() => setNewGroup(true)}>
+                New group
+              </Button>
+            }
+          >
+            <Loading data={groups} what="the groups">
+              {(list) => (
+                <Table
+                  rows={list}
+                  key={(g: Group) => g.id}
+                  onOpen={(g: Group) => ctx.ui.nav.open({ kind: k.group, id: g.id, label: g.name })}
+                  columns={[
+                    { key: "name", title: "Group", sortable: true },
+                    { key: "description", title: "For", value: (g: Group) => g.description ?? "" },
+                    { key: "members", title: "Members", align: "end" },
+                    { key: "builtin", title: "", render: (g: Group) => (g.builtin ? <Badge>built in</Badge> : <span />) },
+                  ]}
+                  menu={(g: Group) => [
+                    { label: "Members", run: () => ctx.ui.nav.open({ kind: k.group, id: g.id, label: g.name }) },
+                    { label: "Delete", danger: true, disabled: g.builtin, run: () => void removeGroup(g) },
+                  ]}
+                />
+              )}
+            </Loading>
+          </Section>
+        </Show>
+        <Show when={part("grants")}>
+          <Section title="Grants on a resource" sub="Such as host://<id>, provisioner://<id> or a plugin's records">
+            <Form
+              fields={[{ key: "resource", kind: "text", title: "Resource", required: true, mono: true, placeholder: "host://…" }]}
+              submit="Show grants"
+              onSubmit={(v) => {
+                setResource(undefined)
+                queueMicrotask(() => setResource(String(v.resource).trim()))
+              }}
+            />
+            <Show when={resource()} keyed>
+              {(r) => <GrantsEditor ctx={ctx} resource={r} />}
+            </Show>
+          </Section>
+        </Show>
         <Dialog open={newGroup()} onClose={() => setNewGroup(false)} title="New group">
           <Form
             fields={[

@@ -111,8 +111,10 @@ async function step(page: Page, name: string, f: () => Promise<void>) {
   }
 }
 
-async function place(page: Page, label: string) {
+/** Opens an app, and one of its tabs when it has them. */
+async function place(page: Page, label: string, tab?: string) {
   await page.locator("[data-apps-list]").getByRole("button", { name: label, exact: false }).first().click()
+  if (tab) await page.getByRole("tab", { name: tab, exact: true }).click()
 }
 
 const area = "main, body"
@@ -138,7 +140,7 @@ async function run(browser: Browser, info: Info) {
     await page.locator("[data-apps-list]").getByText("Hosts").waitFor()
     const loaded = await page.evaluate(() => (window as any).__sparrowHull.loadedModules().map((m: { id: string }) => m.id))
     if (!loaded.includes("rookery.console.web")) throw new Error(`loaded: ${loaded}`)
-    for (const p of ["Rookery", "Machines", "Provisioners", "Plugins", "Access", "Mesh", "Jobs", "Audit"])
+    for (const p of ["Rookery", "Machines", "Projects", "Infrastructure", "People", "Activity", "Settings"])
       await page.locator("[data-apps-list]").getByText(p).first().waitFor()
   })
 
@@ -221,12 +223,14 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "access: people and groups", async () => {
-    await place(page, "Access")
-    await sees(page, area, "People", "ada", "Groups")
+    await place(page, "People", "People")
+    await sees(page, area, "ada")
+    await place(page, "People", "Groups")
+    await sees(page, area, "Groups")
   })
 
   await step(page, "the mesh: a person's invite", async () => {
-    await place(page, "Mesh")
+    await place(page, "Infrastructure", "Mesh")
     await sees(page, area, "10.42.0.0/16", "Certificate authorities")
     await page.getByRole("button", { name: "Invite a machine" }).click()
     const dlg = page.getByRole("dialog")
@@ -238,7 +242,7 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "plugins: sources, install and disable", async () => {
-    await place(page, "Plugins")
+    await place(page, "Settings", "Plugins")
     await sees(page, area, info.plugins, "Incus", "active")
     await page.getByRole("button", { name: "Add a source" }).click()
     const dlg = page.getByRole("dialog")
@@ -258,7 +262,7 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "machines: forge-1's provisioners make one, and delete it", async () => {
-    await place(page, "Provisioners")
+    await place(page, "Infrastructure", "Provisioners")
     await sees(page, area, "Docker container", "Incus container", ".prov.docker.container")
     await place(page, "Machines")
     await sees(page, area, "No machines yet")
@@ -279,12 +283,12 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "jobs show what the plugins did", async () => {
-    await place(page, "Jobs")
+    await place(page, "Activity", "Jobs")
     await sees(page, area, "plugins.read")
   })
 
   await step(page, "audit records the changes", async () => {
-    await place(page, "Audit")
+    await place(page, "Activity", "Audit")
     await sees(page, area, "rookery.")
   })
 

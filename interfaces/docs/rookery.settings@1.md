@@ -6,7 +6,7 @@ Settings that plugins and Rookery declare, resolving from the person, the space,
 
 - Version: 1.0.0
 - Implemented by: rookery.settings on node rookery
-- Hash: `01f996c841d213b8c72b151e1826dfd05f5384301588ba0a8b8db3ac7c2cc22783`
+- Hash: `01fa4cc03e00807cdae5dc4cb90d8b87ed6f3b235613cc4a189b3d7de905ae3943`
 - Vectors: [vectors/rookery.settings@1.json](../vectors/rookery.settings@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -19,8 +19,9 @@ Settings.
 |---|---|---|---|---|---|---|
 | 0 | `get` | [SettingKey](#settingkey) | [Setting](#setting) | use | not_found | A setting as it resolves for the caller. (idempotent) |
 | 1 | `list` | [SettingsQuery](#settingsquery) | list<[Setting](#setting)> | use | not_found | Every setting of a namespace as it resolves for the caller. (idempotent) |
-| 2 | `set` | [SetSetting](#setsetting) | unit | use | invalid_argument, not_found, permission_denied | Sets a value at a scope. |
-| 3 | `reset` | [ResetSetting](#resetsetting) | unit | use | not_found, permission_denied | Takes a value at a scope away. (idempotent) |
+| 2 | `set` | [SetSetting](#setsetting) | unit | use | invalid_argument, not_found, permission_denied | Sets a value at a layer. |
+| 3 | `reset` | [ResetSetting](#resetsetting) | unit | use | not_found, permission_denied | Takes a value at a layer away. (idempotent) |
+| 4 | `namespaces` | unit | list<[SettingNamespace](#settingnamespace)> | use |  | The namespaces that declare settings, Rookery's first. (idempotent) |
 
 ## Types
 
@@ -61,8 +62,10 @@ enum 128. Where a setting's value is set.
 |---|---|---|
 | 128 | `default` | The declared default, which the namespace's owner or an administrator may change. |
 | 129 | `global` | For the installation, by an administrator. |
-| 130 | `space` | For a space, by those who manage it. |
+| 130 | `space` | For a space and the spaces in it, by those who manage it. |
 | 131 | `user` | For the caller alone. |
+| 132 | `host` | For one machine, by an administrator. |
+| 133 | `member` | For the caller alone, in one space. |
 
 ### SettingKey
 
@@ -73,6 +76,7 @@ struct 129. A setting.
 | 0 | `namespace` | string | The plugin, or rookery. |
 | 1 | `key` | string | The setting: <plugin>.<field> for a plugin's. |
 | 2 | `space` | [SpaceId](#spaceid), optional | Resolve it for this space. |
+| 3 | `host` | string, optional | Resolve it for this machine, by the host's id. |
 
 ### Setting
 
@@ -84,6 +88,10 @@ struct 130. A setting as it resolves for the caller.
 | 1 | `key` | string | Its key. |
 | 2 | `value` | [Value](#value), optional | Its value. Absent: none, or a secret one. |
 | 3 | `from` | [Scope](#scope), optional | Where the value comes from. |
+| 4 | `declaration` | [SettingDeclaration](#settingdeclaration), optional | What it is. |
+| 5 | `layers` | list<[SettingLayer](#settinglayer)>, optional | The layers it resolves through, from the weakest, as far as it may be set at them. |
+| 6 | `locked` | bool, optional | Whether a locked layer fixes it. |
+| 7 | `editable` | list<[SettingLayer](#settinglayer)>, optional | The layers of the chain the caller may set it at. |
 
 ### SettingsQuery
 
@@ -93,6 +101,7 @@ struct 131. A namespace's settings.
 |---|---|---|---|
 | 0 | `namespace` | string | The namespace. |
 | 1 | `space` | [SpaceId](#spaceid), optional | Resolve them for this space. |
+| 2 | `host` | string, optional | Resolve them for this machine, by the host's id. |
 
 ### SetSetting
 
@@ -103,8 +112,10 @@ struct 132. A value to set.
 | 0 | `namespace` | string | The namespace. |
 | 1 | `key` | string | The setting. |
 | 2 | `scope` | [Scope](#scope) | Where. |
-| 3 | `space` | [SpaceId](#spaceid), optional | The space, for scope space. |
+| 3 | `space` | [SpaceId](#spaceid), optional | The space, for scopes space and member. |
 | 4 | `value` | [Value](#value) | The value. |
+| 5 | `host` | string, optional | The machine, for scope host. |
+| 6 | `locked` | bool, optional | End the chain here: for default, global, host and space values. |
 
 ### ResetSetting
 
@@ -115,5 +126,45 @@ struct 133. A value to take away, so the next one shows through.
 | 0 | `namespace` | string | The namespace. |
 | 1 | `key` | string | The setting. |
 | 2 | `scope` | [Scope](#scope) | Where. |
-| 3 | `space` | [SpaceId](#spaceid), optional | The space, for scope space. |
+| 3 | `space` | [SpaceId](#spaceid), optional | The space, for scopes space and member. |
+| 4 | `host` | string, optional | The machine, for scope host. |
+
+### SettingLayer
+
+struct 134. One layer of the chain a setting resolves through.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `scope` | [Scope](#scope) | Its scope. |
+| 1 | `space` | [SpaceId](#spaceid), optional | The space, for scopes space and member. |
+| 2 | `host` | string, optional | The machine, for scope host. |
+| 3 | `set` | bool | Whether a value is set here. |
+| 4 | `value` | [Value](#value), optional | The value set here. Absent: none, or a secret one. |
+| 5 | `locked` | bool | Whether the value here ends the chain. |
+
+### SettingDeclaration
+
+struct 135. What a setting is.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `title` | string | Its name for people. |
+| 1 | `description` | string, optional | What it does. |
+| 2 | `type` | string | string, number, integer, boolean, enum, text, secret or json. |
+| 3 | `default` | [Value](#value), optional | The declared default. |
+| 4 | `choices` | list<string> | An enum's values. |
+| 5 | `scopes` | list<[Scope](#scope)> | Where it may be set besides default. |
+| 6 | `category` | string, optional | The group it is shown in. |
+| 7 | `unit` | string, optional | The unit of a number. |
+| 8 | `minimum` | float64, optional | The smallest number. |
+| 9 | `maximum` | float64, optional | The largest number. |
+
+### SettingNamespace
+
+struct 136. A namespace that declares settings.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `namespace` | string | The plugin, or rookery. |
+| 1 | `count` | int | How many settings it declares. |
 

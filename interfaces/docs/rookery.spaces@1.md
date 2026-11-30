@@ -6,7 +6,7 @@ Spaces, the shared places rows, documents and entities live in, and the kinds pl
 
 - Version: 1.0.0
 - Implemented by: rookery.spaces on node rookery
-- Hash: `01b8699efcc9913be030a79979933b6474dd4437ff1d9fec703989f66a3470aae8`
+- Hash: `0118d636d50e8cba8f1816e8361d9311b4a3dcb86bfebc38da15402627ae2c301e`
 - Vectors: [vectors/rookery.spaces@1.json](../vectors/rookery.spaces@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -20,7 +20,7 @@ Spaces.
 | 0 | `list` | unit | list<[SpaceInfo](#spaceinfo)> | use |  | The spaces the caller may view, their personal space first. (idempotent) |
 | 1 | `get` | [SpaceRef](#spaceref) | [SpaceInfo](#spaceinfo) | use | not_found | One space, with the caller's level on it. (idempotent) |
 | 2 | `create` | [CreateSpace](#createspace) | [SpaceInfo](#spaceinfo) | use | invalid_argument, already_exists | Makes a space owned by the caller. |
-| 3 | `update` | [UpdateSpace](#updatespace) | [SpaceInfo](#spaceinfo) | use | not_found, already_exists, permission_denied | Renames a space or changes its slug. Needs manage on it. |
+| 3 | `update` | [UpdateSpace](#updatespace) | [SpaceInfo](#spaceinfo) | use | not_found, already_exists, permission_denied | Changes a space, or moves it. Needs manage on it. |
 | 4 | `kinds` | unit | list<[SpaceKind](#spacekind)> | use |  | The kinds of space plugins contribute. (idempotent) |
 
 ## Types
@@ -77,6 +77,9 @@ struct 129. A space.
 | 5 | `personal` | bool | Whether it is its owner's personal space. |
 | 6 | `createdAt` | timestamp | When it was made. |
 | 7 | `level` | [Level](#level) | The caller's level on it. |
+| 8 | `parent` | [SpaceId](#spaceid), optional | The space it sits in, whose members and settings it inherits. |
+| 9 | `description` | string, optional | What it is for. |
+| 10 | `archived` | bool, optional | Whether it is put away: kept, but out of the way. |
 
 ### CreateSpace
 
@@ -87,6 +90,8 @@ struct 130. A space to make, owned by the caller.
 | 0 | `name` | string | Its name. |
 | 1 | `slug` | string, optional | Its slug. Made from the name by default. |
 | 2 | `kind` | string | Its kind. |
+| 3 | `parent` | [SpaceId](#spaceid), optional | The space to make it in. Needs manage there. |
+| 4 | `description` | string, optional | What it is for. |
 
 ### UpdateSpace
 
@@ -97,6 +102,10 @@ struct 131. Changes to a space. Absent fields stay.
 | 0 | `id` | [SpaceId](#spaceid) | The space. |
 | 1 | `name` | string, optional | A new name. |
 | 2 | `slug` | string, optional | A new slug. |
+| 3 | `description` | string, optional | A new description. |
+| 4 | `archived` | bool, optional | Put it away, or bring it back. |
+| 5 | `parent` | [SpaceId](#spaceid), optional | Move it into this space. Needs manage there. |
+| 6 | `topLevel` | bool, optional | Move it out of its parent, to the top. Needs manage on the installation. |
 
 ### SpaceKind
 

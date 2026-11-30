@@ -130,8 +130,14 @@ export function feature<C extends Struct>(id: string, spec: FeatureSpec<C>): Fea
   return { id, ...spec }
 }
 
-/** Where a setting's value may be set: rookery.settings.scopes. Without it, all three. */
-export function scopes<X extends Type<unknown>>(type: X, s: readonly ("global" | "space" | "user")[]): X {
+/**
+ * Where a setting's value may be set: rookery.settings.scopes. Without it: global, space, user and member (a person
+ * in one space). host (one machine) is only for settings that list it.
+ */
+export function scopes<X extends Type<unknown>>(
+  type: X,
+  s: readonly ("global" | "host" | "space" | "user" | "member")[],
+): X {
   return annotate(type, { "rookery.settings.scopes": [...s] })
 }
 
