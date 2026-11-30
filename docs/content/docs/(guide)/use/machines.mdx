@@ -60,6 +60,8 @@ The machine's arguments follow as `NAME=VALUE`. They are the fields of the provi
 | `nesting` | `true`, so Docker runs inside the container | |
 | `network_config` | A VM's netplan, for a network without DHCP | |
 
+In the console, **Make a machine** in Machines walks through the same in a full-window flow: the provisioner, grouped by the nest that offers it; its arguments; the name and the host type; for a nest or a workstation, its features and their settings; a review; then the job, until the host is online. A feature the console adds brings the features it needs with it.
+
 Incus instances get the profile `rookery-nebula`, which gives them `/dev/net/tun` for their own Nebula. The machine image `rookery-machine` has Ubuntu 24.04 with systemd, ansible-core and the role's base packages, so a machine is applied in seconds rather than minutes. It is built from a checkout with `make machine-images`. A plain Ubuntu image works too, only slower.
 
 ## Look after machines

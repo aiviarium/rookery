@@ -1,34 +1,15 @@
-// A host's profile: its type and the features it applies, each a value of the feature's config type as the
-// installed plugin's stored definition has it, drawn by SchemaForm. Check asks rookery.profiles what is wrong
+// A host's profile: its type and the features it applies, chosen with the feature picker (features.tsx), each
+// with a value of the feature's config type. Check asks rookery.profiles what is wrong
 // with the draft; save stores it as a new revision, and apply runs it on the host.
 
 import type { FieldSpec } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Callout, Control, Dialog, Field, Form, IconButton } from "@aiviarium/sparrow-client/ui"
+import { Button, Callout, Control, Field } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, Show } from "solid-js"
 import type { Catalogue, HostType, PluginInfo, Problem, Profile, ProfileDraft } from "../api"
 import { atLeast } from "../format"
 import { load } from "../load"
-import { decodeFacet, type FormSchema, formOf, problemsAt } from "../schema"
-import { fromValueMap, toValueMap } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
-import { SchemaForm } from "./schemaform"
-
-/** The form of a feature's config, from its plugin's stored definition, or undefined when there is none. */
-export function featureForm(plugins: readonly PluginInfo[], feature: string): FormSchema | undefined {
-  const [plugin, id] = feature.split("/")
-  const def = plugins.find((p) => p.id === plugin)?.definition.features.find((f) => f.id === id)
-  if (!def?.facet?.length) return undefined
-  try {
-    return formOf(decodeFacet(def.facet), "Config")
-  } catch {
-    return undefined
-  }
-}
-
-interface Entry {
-  key: number
-  feature: string
-}
+import { FeaturePicker, featureDraft } from "./features"
 
 const TYPES: { value: HostType; label: string }[] = [
   { value: "managed", label: "Managed" },
@@ -40,44 +21,12 @@ const TYPES: { value: HostType; label: string }[] = [
 function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalogue; plugins: PluginInfo[]; level?: string }) {
   const k = kinds(p.ctx.ns)
   const act = useAction(p.ctx)
-  let next = 0
   const [base, setBase] = createSignal(p.profile.revision)
   const [type, setType] = createSignal<HostType>(p.profile.type)
-  const values = new Map<number, Record<string, unknown>>()
-  const [entries, setEntries] = createSignal<Entry[]>(
-    p.profile.features.map((u) => {
-      const key = next++
-      values.set(key, fromValueMap(u.config))
-      return { key, feature: u.feature }
-    }),
-  )
   const [problems, setProblems] = createSignal<Problem[]>()
-  const [adding, setAdding] = createSignal(false)
-  const forms = new Map<string, FormSchema | undefined>()
-  const formFor = (feature: string) => {
-    if (!forms.has(feature)) forms.set(feature, featureForm(p.plugins, feature))
-    return forms.get(feature)
-  }
-  const info = (feature: string) => p.catalogue.features.find((f) => f.feature === feature)
   const changed = () => setProblems(undefined)
-  const draft = (): ProfileDraft => ({
-    type: type(),
-    features: entries().map((e) => ({ feature: e.feature, config: toValueMap(values.get(e.key) ?? {}) })),
-    settings: p.profile.settings,
-  })
-  const move = (i: number, by: number) => {
-    const l = [...entries()]
-    const j = i + by
-    if (j < 0 || j >= l.length) return
-    ;[l[i], l[j]] = [l[j]!, l[i]!]
-    setEntries(l)
-    changed()
-  }
-  const remove = (key: number) => {
-    setEntries(entries().filter((e) => e.key !== key))
-    values.delete(key)
-    changed()
-  }
+  const features = featureDraft(p.catalogue, p.profile.features, changed)
+  const draft = (): ProfileDraft => ({ type: type(), features: features.uses(), settings: p.profile.settings })
   const check = () =>
     act.run("Checking", async () => {
       setProblems(await p.ctx.api.profiles.check(draft(), p.host))
@@ -100,13 +49,8 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
       })
     })
   const general = () => (problems() ?? []).filter((x) => x.path[0] !== "features" || x.path.length < 2)
-  const at = (i: number) => problemsAt(problems() ?? [], ["features", String(i), "config"])
-  const featureProblem = (i: number) =>
-    (problems() ?? []).find((x) => x.path[0] === "features" && x.path[1] === String(i) && x.path[2] === "feature")?.message
   const manage = () => atLeast(p.level as never, "manage")
   const typeSpec: FieldSpec = { key: "type", kind: "enum", segmented: true, required: true, options: TYPES }
-  const addable = () =>
-    p.catalogue.features.filter((f) => f.types.includes(type()) && !entries().some((e) => e.feature === f.feature))
   return (
     <>
       <Section
@@ -147,73 +91,9 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
           )}
         </Show>
       </Section>
-      <For each={entries()}>
-        {(e, i) => {
-          const form = formFor(e.feature)
-          return (
-            <Section
-              title={info(e.feature)?.label ?? e.feature}
-              sub={<span class="sp-mono">{e.feature}</span>}
-              end={
-                <>
-                  <IconButton icon="arrow-up" label={`Move ${e.feature} up`} size="sm" onClick={() => move(i(), -1)} />
-                  <IconButton icon="x" label={`Remove ${e.feature}`} size="sm" onClick={() => remove(e.key)} />
-                </>
-              }
-            >
-              <Show when={featureProblem(i())}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
-              <Show
-                when={form}
-                fallback={
-                  <div class="sp-muted">
-                    No installed plugin defines its config; its values stay as they are. <Badge tone="warn">not installed</Badge>
-                  </div>
-                }
-              >
-                {(f) => (
-                  <SchemaForm
-                    schema={f()}
-                    value={values.get(e.key)}
-                    problems={at(i()).byField}
-                    onChange={(v) => {
-                      values.set(e.key, v)
-                      changed()
-                    }}
-                  />
-                )}
-              </Show>
-            </Section>
-          )
-        }}
-      </For>
-      <div>
-        <Button icon="plus" disabled={!addable().length} onClick={() => setAdding(true)}>
-          Add a feature
-        </Button>
-      </div>
-      <Dialog open={adding()} onClose={() => setAdding(false)} title="Add a feature" description={`For a ${type()} host`}>
-        <Form
-          fields={[
-            {
-              key: "feature",
-              kind: "enum",
-              title: "Feature",
-              required: true,
-              options: addable().map((f) => ({ value: f.feature, label: `${f.label} (${f.feature})` })),
-            },
-          ]}
-          value={{ feature: addable()[0]?.feature }}
-          submit="Add"
-          onSubmit={(v) => {
-            const feature = String(v.feature)
-            const key = next++
-            values.set(key, {})
-            setEntries([...entries(), { key, feature }])
-            setAdding(false)
-            changed()
-          }}
-        />
-      </Dialog>
+      <Show when={type() !== "managed" || features.entries().length}>
+        <FeaturePicker draft={features} catalogue={p.catalogue} plugins={p.plugins} type={type()} problems={problems()} />
+      </Show>
     </>
   )
 }

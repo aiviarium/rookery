@@ -169,7 +169,7 @@ group("jobs and audit", () => {
 })
 
 group("machines", () => {
-  test("the machines, and making one with a provisioner's arguments", async () => {
+  test("the machines, and making one in its flow: provisioner, arguments, name, features, review", async () => {
     const fake = new FakeRpc()
     const d = keep(draw((c) => machinesPlace(c), {}, fake))
     await until(
@@ -178,17 +178,63 @@ group("machines", () => {
     )
     expect(text(d.el)).toContain("10.77.0.5")
     button(d.el, "Make a machine").click()
-    await until(() => text(document.body).includes("Image"), "the kind's arguments")
-    const dlg = document.body.querySelector(".sp-dialog") as Element
-    fill(dlg, "Name", "ct-2")
-    submit(dlg, "Name")
+    const flow = () => document.body.querySelector(".sp-flow") as HTMLElement
+    await until(() => !!flow() && text(flow()).includes("web-1"), "the provisioners by nest")
+    ;(flow().querySelector(".sp-flow__choice") as HTMLButtonElement).click()
+    await until(() => text(flow()).includes("Image"), "the provisioner's arguments")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Name it"), "the name step")
+    // A bad name is caught here, not by the server.
+    fill(flow(), "Name", "-bad")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("not starting with -"), "the name's problem")
+    fill(flow(), "Name", "ct-2")
+    ;([...flow().querySelectorAll("[role=radio]")].find((b) => text(b) === "Nest") as HTMLElement).click()
+    flush()
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Add features") && text(flow()).includes("Incus backups"), "the feature picker")
+    // A feature brings what it needs before it.
+    button(flow(), "Add Incus backups").click()
+    await until(() => text(flow()).includes("Storage driver"), "incus/server's settings, added for the backups")
+    expect(text(flow())).toContain("needed by Incus backups")
+    fill(flow(), "Pool size", "5")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("at least 10 GB"), "the check's problem")
+    fill(flow(), "Pool size", "40")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("Make it?"), "the review")
+    expect(text(flow())).toContain("Incus server, Incus backups")
+    button(flow(), "Make it").click()
     await until(() => fake.w.machines.length === 2, "the machine made")
     expect(fake.called("Machines.create")[0]?.input).toMatchObject({
       name: "ct-2",
       provisioner: PROV_FACET,
       arguments: { image: { variant: "text", value: "rookery-machine" } },
-      host: { name: "ct-2", type: "managed" },
+      host: {
+        name: "ct-2",
+        type: "nest",
+        features: [
+          { feature: "incus/server", config: { pool_size: { variant: "int", value: 40 } } },
+          { feature: "incus/backup", config: {} },
+        ],
+      },
     })
+    await until(() => text(flow()).includes("ct-2 is ready"), "the machine online")
+    expect(() => button(flow(), "Open its host")).not.toThrow()
+    button(flow(), "Close").click()
+    flush()
+    expect(document.body.querySelector(".sp-flow")).toBeNull()
+  })
+  test("Esc leaves the flow", async () => {
+    const d = keep(draw((c) => machinesPlace(c)))
+    await until(() => text(d.el).includes("ct-1"), "the machines")
+    button(d.el, "Make a machine").click()
+    await until(() => !!document.body.querySelector(".sp-flow"), "the flow")
+    document.body
+      .querySelector(".sp-flow")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+    flush()
+    expect(document.body.querySelector(".sp-flow")).toBeNull()
   })
   test("the provisioners nodes offer", async () => {
     const fake = new FakeRpc()
@@ -237,9 +283,22 @@ group("plugins", () => {
 })
 
 group("host", () => {
-  test("files open the first root", async () => {
+  test("files open the first root, and go to any path or root", async () => {
     const d = keep(draw((c) => hostViews(c, places).HostFiles, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
     await until(() => text(d.el).includes("README.txt"), "the root's files")
+    expect(text(d.el)).toContain("The whole system (/)")
+    expect(() => button(d.el, "Upload")).not.toThrow()
+    fill(d.el, "Path", "/etc/../etc/")
+    submit(d.el, "Go")
+    await until(() => text(d.el).includes("hostname"), "a folder outside the first root")
+    expect(d.fake.called("Files.list").at(-1)?.input).toMatchObject({ path: "/etc" })
+    // Read only there: no upload.
+    expect(() => button(d.el, "Upload")).toThrow()
+    fill(d.el, "Path", "etc")
+    submit(d.el, "Go")
+    await until(() => text(d.el).includes("starts with /"), "a relative path refused")
+    button(d.el, "The whole system (/)").click()
+    await until(() => (d.fake.called("Files.list").at(-1)?.input as { path?: string })?.path === "/", "the root /")
   })
   test("actions are the host's own: update runs as a session", async () => {
     const d = keep(draw((c) => hostViews(c, places).HostActions, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
@@ -301,9 +360,12 @@ group("profile", () => {
     const nest = [...d.el.querySelectorAll("[role=radio]")].find((b) => text(b) === "Nest") as HTMLElement
     nest.click()
     flush()
-    button(d.el, "Add a feature").click()
-    await until(() => !!document.body.querySelector(".sp-dialog form"), "the add dialog")
-    submit(document.body.querySelector(".sp-dialog") as Element)
+    await until(() => text(d.el).includes("Add features"), "the feature picker")
+    fill(d.el, "Find a feature", "backups")
+    await until(() => !text(d.el).includes("Add Incus server"), "the search")
+    fill(d.el, "Find a feature", "server")
+    await until(() => text(d.el).includes("Add Incus server"), "the search")
+    button(d.el, "Add Incus server").click()
     await until(() => text(d.el).includes("Storage driver") && text(d.el).includes("Cluster"), "the feature's config")
     fill(d.el, "Pool size", "5")
     button(d.el, "Check").click()
@@ -333,7 +395,7 @@ group("profile", () => {
     await until(() => text(d.el).includes("Storage driver"), "the config")
     const input = [...d.el.querySelectorAll("input")].find((i) => i.value === "64")
     expect(input).toBeDefined()
-    button(d.el, "Remove incus/server").click()
+    button(d.el, "Remove Incus server").click()
     flush()
     expect(text(d.el)).not.toContain("Storage driver")
   })

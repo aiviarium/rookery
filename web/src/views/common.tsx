@@ -45,10 +45,13 @@ export function Section(p: { title: JSX.Element; sub?: JSX.Element; end?: JSX.El
   )
 }
 
-/** A screen's frame: padding and a column of sections. */
+/**
+ * A screen's frame: a column of sections. It adds no padding of its own: the shell's column has it, so every screen
+ * lines up with the trail above it and with the others.
+ */
 export function Page(p: { children?: JSX.Element; label?: string }) {
   return (
-    <section class="sp-pad" style={{ display: "flex", "flex-direction": "column", gap: "16px" }} aria-label={p.label}>
+    <section style={{ display: "flex", "flex-direction": "column", gap: "16px" }} aria-label={p.label}>
       {p.children}
     </section>
   )

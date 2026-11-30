@@ -304,6 +304,16 @@ export function world(): World {
           requires: [],
           offers: ["vm"],
         },
+        {
+          feature: "incus/backup",
+          plugin: "incus",
+          label: "Incus backups",
+          description: "Backs up the machines every night",
+          facet: new Uint8Array(),
+          types: ["nest"],
+          requires: ["incus/server"],
+          offers: [],
+        },
       ],
     },
     output: {},
@@ -755,8 +765,12 @@ export class FakeRpc implements Rpc {
         createdAt: t0,
         level: "manage",
       }
+      if (r.host) x.host = HOST_ID
       w.machines.push(x)
-      return { machine: x.id, job: { id: "j-make", kind: "machines.create" } }
+      const job = { ...w.jobs[0]!, id: `j-make-${w.machines.length}`, kind: "machines.create", state: "succeeded" as const }
+      delete job.failure
+      w.jobs.push(job)
+      return { machine: x.id, host: x.host, job: { id: job.id, kind: job.kind } }
     })
     this.on("rookery.machines", "Machines.destroy", (id: string) => {
       w.machines = w.machines.filter((x) => x.id !== id)
@@ -787,7 +801,10 @@ export class FakeRpc implements Rpc {
       bootedAt: t0,
       type: "managed" as const,
       features: [],
-      roots: [{ path: "/srv", writable: true }],
+      roots: [
+        { path: "/srv", writable: true, label: "The agent's home" },
+        { path: "/", writable: false, label: "The whole system" },
+      ],
       sessions: w.sessions.length,
     }))
     this.onHost("Host.stats", () => ({
@@ -861,7 +878,11 @@ export class FakeRpc implements Rpc {
     this.onHost("Files.list", (r) => ({
       path: r.path,
       entries:
-        r.path === "/srv" ? [{ path: "/srv/README.txt", kind: "file" as const, size: 6, mode: 0o644, modifiedAt: t0 }] : [],
+        r.path === "/srv"
+          ? [{ path: "/srv/README.txt", kind: "file" as const, size: 6, mode: 0o644, modifiedAt: t0 }]
+          : r.path === "/etc"
+            ? [{ path: "/etc/hostname", kind: "file" as const, size: 6, mode: 0o644, modifiedAt: t0 }]
+            : [],
     }))
   }
 }

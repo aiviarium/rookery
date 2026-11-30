@@ -210,6 +210,41 @@ export function parentPath(p: string): string {
   return i <= 0 ? "/" : t.slice(0, i)
 }
 
+/** An absolute path as typed, cleaned: no empty, . or .. steps and no trailing /; undefined when it is not absolute. */
+export function cleanPath(s: string): string | undefined {
+  const t = s.trim()
+  if (!t.startsWith("/")) return undefined
+  const out: string[] = []
+  for (const step of t.split("/")) {
+    if (step === "" || step === ".") continue
+    if (step === "..") out.pop()
+    else out.push(step)
+  }
+  return `/${out.join("/")}`
+}
+
+/** The folders on the way to a path, from /, each with its name. */
+export function pathSteps(p: string): { name: string; path: string }[] {
+  const out = [{ name: "/", path: "/" }]
+  let at = ""
+  for (const step of p.split("/").filter(Boolean)) {
+    at += `/${step}`
+    out.push({ name: step, path: at })
+  }
+  return out
+}
+
+/** The innermost of the roots a path is in, as the host picks it. */
+export function rootOf<R extends { path: string }>(roots: readonly R[], p: string): R | undefined {
+  let best: R | undefined
+  for (const r of roots) {
+    const dir = r.path.replace(/\/+$/, "")
+    const inside = r.path === "/" || p === dir || p.startsWith(`${dir}/`)
+    if (inside && (!best || r.path.length > best.path.length)) best = r
+  }
+  return best
+}
+
 export function joinPath(dir: string, name: string): string {
   return `${dir.replace(/\/+$/, "")}/${name}`
 }

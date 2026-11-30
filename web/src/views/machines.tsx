@@ -2,13 +2,31 @@
 // facet a nest publishes; the arguments a machine takes are its createMachine method's input, read from its
 // schema. A machine made with a host joins the mesh by itself, through the engine, and is applied; no SSH.
 
-import { Badge, Button, Callout, Control, Dialog, Empty, Field, Form, State, Table, validate } from "@aiviarium/sparrow-client/ui"
-import { createSignal, onCleanup, Show } from "solid-js"
-import type { HostType, JobRef, Machine, MachineState, ProvisionerInfo, ProvisionerState } from "../api"
-import { ago, atLeast, validHostName } from "../format"
+import { Badge, Button, Callout, Control, Empty, Field, Flow, Props, State, Table, validate } from "@aiviarium/sparrow-client/ui"
+import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import type {
+  Catalogue,
+  Created,
+  HostInfo,
+  HostType,
+  Job,
+  JobEvent,
+  JobRef,
+  LogItem,
+  Machine,
+  MachineState,
+  PluginInfo,
+  Problem,
+  ProvisionerInfo,
+  ProvisionerState,
+} from "../api"
+import { ago, atLeast, jobDone, jobTone, validHostName } from "../format"
 import { load } from "../load"
-import { createForm } from "../schema"
+import { describe } from "../rpc"
+import { createForm, structValue } from "../schema"
+import { show } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
 import { SchemaForm } from "./schemaform"
 
 /** How often the machine list is read again while it is shown: their jobs move it on. */
@@ -32,89 +50,516 @@ function started(ctx: Ctx, what: string, j: JobRef) {
   })
 }
 
-/** The dialog that makes a machine with one provisioner, from the arguments its facet's createMachine takes. */
+type Step = "provisioner" | "arguments" | "name" | "features" | "review" | "progress"
+
+const STEP_LABELS: Record<Step, string> = {
+  provisioner: "Provisioner",
+  arguments: "Settings",
+  name: "Name",
+  features: "Features",
+  review: "Review",
+  progress: "Making it",
+}
+
+const HOST_TYPES: { value: HostType | "none"; label: string }[] = [
+  { value: "managed", label: "Managed" },
+  { value: "nest", label: "Nest" },
+  { value: "workstation", label: "Workstation" },
+  { value: "none", label: "None" },
+]
+
+/** Where a machine being made has got to. */
+interface Progress {
+  name: string
+  made: Created
+  job?: Job
+  log: LogItem[]
+  host?: HostInfo
+}
+
+/** The provisioners by the nest that offers them, in name order. */
+function byNest(provs: readonly ProvisionerInfo[], hostName: (id: string) => string | undefined) {
+  const groups = new Map<string, { title: string; items: ProvisionerInfo[] }>()
+  for (const x of provs) {
+    const key = x.node ?? ""
+    const title = x.node ? (hostName(x.node) ?? `Host ${x.node.slice(0, 8)}`) : "The server"
+    const g = groups.get(key) ?? { title, items: [] }
+    g.items.push(x)
+    groups.set(key, g)
+  }
+  return [...groups.values()]
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .map((g) => ({ ...g, items: g.items.sort((a, b) => a.label.localeCompare(b.label)) }))
+}
+
+/**
+ * Making a machine, as a flow of its own (sparrow.flow@1): the provisioner, its arguments, the name and the host it
+ * becomes, that host's features, a review, then the job until the machine is online.
+ */
 function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boolean; onClose: () => void; onMade: () => void }) {
-  const usable = () => p.provisioners.filter((x) => atLeast(x.level, "use"))
+  const k = kinds(p.ctx.ns)
+  const hosts = load(() => (p.ctx.api.has("rookery.hosts") ? p.ctx.api.hosts.list() : Promise.resolve([] as HostInfo[])))
+  const hasProfiles = p.ctx.api.has("rookery.profiles")
+  const [step, setStep] = createSignal<Step>("provisioner")
   const [chosen, setChosen] = createSignal<string>()
-  const prov = () => usable().find((x) => x.facet === (chosen() ?? usable()[0]?.facet))
-  const args = () => createForm(prov() && p.ctx.api.provisioners.schema(prov()!.facet))
-  return (
-    <Dialog open={p.open} onClose={p.onClose} title="Make a machine" description="A host's machine joins the mesh by itself">
-      <Show
-        when={usable().length}
-        fallback={<Empty title="No provisioner you may use">Apply a nest with Incus or Docker.</Empty>}
-      >
-        {/* The provisioner applies as soon as it is picked: the arguments below are its own. */}
-        <Field label="Provisioner" required for="make-machine-provisioner">
-          <Control
-            id="make-machine-provisioner"
-            spec={{
-              key: "provisioner",
-              kind: "enum",
-              title: "Provisioner",
-              required: true,
-              options: usable().map((x) => ({ value: x.facet, label: `${x.label} (${x.type})` })),
-            }}
-            value={prov()?.facet}
-            onChange={(v) => setChosen(String(v))}
-          />
-        </Field>
-        <Show when={prov()} keyed>
-          {(pv) => (
-            <Show when={args()} fallback={<Callout tone="warn">{pv.label} makes no machines.</Callout>}>
-              {(as) => {
-                // The kind's arguments are the provisioner's own struct, drawn by SchemaForm; name and host
-                // type are Rookery's.
-                let values: Record<string, unknown> = {}
-                return (
-                  <>
-                    <SchemaForm schema={as()} onChange={(v) => (values = v)} />
-                    <Form
-                      fields={[
-                        { key: "name", kind: "text", title: "Name", required: true, help: "The machine's, and its host's" },
-                        {
-                          key: "hostType",
-                          kind: "enum",
-                          title: "Host",
-                          required: true,
-                          segmented: true,
-                          help: "What it becomes: a nest or a workstation is applied too; none makes the machine only",
-                          options: [
-                            { value: "managed", label: "Managed" },
-                            { value: "nest", label: "Nest" },
-                            { value: "workstation", label: "Workstation" },
-                            { value: "none", label: "None" },
-                          ],
-                        },
-                      ]}
-                      value={{ hostType: "managed" }}
-                      submit="Make it"
-                      onSubmit={async (v) => {
-                        const name = String(v.name ?? "").trim()
-                        if (!validHostName(name))
-                          throw new Error("A machine's name is 1 to 63 letters, digits and -, not starting with -.")
-                        const bad = Object.entries(validate(as().fields, values))
-                        if (bad.length) throw new Error(bad.map(([k, m]) => `${k}: ${m}`).join(" "))
-                        const ht = String(v.hostType)
-                        const made = await p.ctx.api.machines.create({
-                          name,
-                          provisioner: pv.facet,
-                          arguments: values,
-                          host: ht === "none" ? undefined : { name, type: ht as HostType, features: [], labels: {} },
-                        })
-                        started(p.ctx, `Making ${name}`, made.job)
-                        p.onMade()
-                        p.onClose()
-                      }}
-                    />
-                  </>
-                )
-              }}
+  const [args, setArgs] = createSignal<Record<string, unknown>>({})
+  const [argProblems, setArgProblems] = createSignal<Record<string, string>>({})
+  const [name, setName] = createSignal("")
+  const [nameError, setNameError] = createSignal<string>()
+  const [hostType, setHostType] = createSignal<HostType | "none">("managed")
+  const [problems, setProblems] = createSignal<Problem[]>()
+  const [error, setError] = createSignal<string>()
+  const [busy, setBusy] = createSignal(false)
+  const [progress, setProgress] = createSignal<Progress>()
+  const [features, setFeatures] = createSignal<FeatureDraft>()
+  const freshDraft = (c: Catalogue) => featureDraft(c, [], () => setProblems(undefined))
+  const catalogue = load(async () => {
+    if (!hasProfiles) return undefined
+    const [c, plugins] = await Promise.all([
+      p.ctx.api.profiles.catalogue(),
+      p.ctx.api.has("rookery.plugins") ? p.ctx.api.plugins.list() : Promise.resolve([] as PluginInfo[]),
+    ])
+    setFeatures(freshDraft(c))
+    return { catalogue: c, plugins }
+  })
+  let stopWatching = () => {}
+  onCleanup(() => stopWatching())
+
+  const hostName = (id: string) => hosts.value()?.find((h) => h.id === id)?.name
+  const prov = () => p.provisioners.find((x) => x.facet === chosen())
+  const form = createMemo(() => {
+    const x = prov()
+    return x ? createForm(p.ctx.api.provisioners.schema(x.facet)) : undefined
+  })
+  const takesFeatures = () => hasProfiles && (hostType() === "nest" || hostType() === "workstation")
+  const steps = createMemo<Step[]>(() => [
+    "provisioner",
+    "arguments",
+    "name",
+    ...(takesFeatures() ? (["features"] as const) : []),
+    "review",
+    "progress",
+  ])
+  const go = (by: number) => {
+    const l = steps()
+    const i = l.indexOf(step())
+    const next = l[Math.max(0, Math.min(l.length - 1, i + by))]!
+    setError(undefined)
+    setStep(next)
+  }
+
+  const reset = () => {
+    stopWatching()
+    stopWatching = () => {}
+    const c = catalogue.value()
+    setFeatures(c ? freshDraft(c.catalogue) : undefined)
+    setStep("provisioner")
+    setChosen(undefined)
+    setArgs({})
+    setArgProblems({})
+    setName("")
+    setNameError(undefined)
+    setHostType("managed")
+    setProblems(undefined)
+    setError(undefined)
+    setProgress(undefined)
+  }
+  const close = () => {
+    const made = progress()
+    if (made && !(made.job && jobDone(made.job.state))) started(p.ctx, `Making ${made.name}`, made.made.job)
+    reset()
+    p.onClose()
+  }
+
+  const pick = (x: ProvisionerInfo) => {
+    if (x.facet !== chosen()) {
+      setChosen(x.facet)
+      setArgs({})
+      setArgProblems({})
+    }
+    go(1)
+  }
+  const nextFromArguments = () => {
+    const f = form()
+    if (!f) return
+    const bad = validate(f.fields, args())
+    setArgProblems(bad)
+    if (Object.keys(bad).length === 0) go(1)
+  }
+  const nextFromName = () => {
+    const n = name().trim()
+    if (!validHostName(n)) {
+      setNameError("1 to 63 letters, digits and -, not starting with -.")
+      return
+    }
+    setName(n)
+    setNameError(undefined)
+    go(1)
+  }
+  const nextFromFeatures = async () => {
+    const d = features()
+    if (!d || hostType() === "none") return go(1)
+    setBusy(true)
+    try {
+      const found = await p.ctx.api.profiles.check({ type: hostType() as HostType, features: d.uses(), settings: {} })
+      setProblems(found)
+      if (found.length === 0) go(1)
+    } catch (e) {
+      setError(describe(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const follow = (made: Created, n: string) => {
+    setProgress({ name: n, made, log: [] })
+    const call = p.ctx.api.jobs.watch(made.job.id)
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    stopWatching = () => {
+      stopped = true
+      call.cancel()
+      if (timer) clearTimeout(timer)
+    }
+    const update = (f: (x: Progress) => Progress) => {
+      const cur = progress()
+      if (!stopped && cur) setProgress(f(cur))
+    }
+    // Once the job is done, the host is asked until it is online, for at most two minutes.
+    const end = Date.now() + 120_000
+    const poll = async () => {
+      if (stopped || !made.host) return
+      try {
+        const h = await p.ctx.api.hosts.get(made.host)
+        update((x) => ({ ...x, host: h }))
+        if (h.state === "online") return
+      } catch {
+        // Asked again below.
+      }
+      if (Date.now() < end) timer = setTimeout(() => void poll(), 2000)
+    }
+    let last: Job | undefined
+    void (async () => {
+      try {
+        for await (const ev of call as AsyncIterable<JobEvent>) {
+          if (stopped) return
+          if (ev.variant === "state") {
+            last = ev.value
+            update((x) => ({ ...x, job: ev.value }))
+            if (ev.value.state === "succeeded") void poll()
+          } else if (ev.variant === "log") update((x) => ({ ...x, log: [...x.log, ev.value].slice(-200) }))
+        }
+      } catch {
+        // The watch ended or is not offered: the job is read below instead.
+      }
+      if (stopped || (last && jobDone(last.state))) return
+      try {
+        const j = await p.ctx.api.jobs.get(made.job.id)
+        update((x) => ({ ...x, job: j }))
+        if (j.state === "succeeded") void poll()
+      } catch {
+        // What was shown stays.
+      }
+    })()
+  }
+  const create = async () => {
+    const x = prov()
+    if (!x || busy()) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      const ht = hostType()
+      const made = await p.ctx.api.machines.create({
+        name: name(),
+        provisioner: x.facet,
+        arguments: args(),
+        host:
+          ht === "none"
+            ? undefined
+            : { name: name(), type: ht, features: takesFeatures() ? (features()?.uses() ?? []) : [], labels: {} },
+      })
+      p.onMade()
+      setStep("progress")
+      follow(made, name())
+    } catch (e) {
+      setError(describe(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const done = () => {
+    const x = progress()
+    if (!x?.job) return false
+    if (x.job.state !== "succeeded") return jobDone(x.job.state)
+    return !x.made.host || x.host?.state === "online"
+  }
+  const heading = () => {
+    switch (step()) {
+      case "provisioner":
+        return "Where should it run?"
+      case "arguments":
+        return `Set up the ${prov()?.label ?? "machine"}`
+      case "name":
+        return "Name it"
+      case "features":
+        return `What should the ${hostType()} run?`
+      case "review":
+        return "Make it?"
+      case "progress": {
+        const x = progress()
+        if (!x?.job || !jobDone(x.job.state)) return `Making ${x?.name ?? "the machine"}`
+        if (x.job.state !== "succeeded") return `${x.name} was not made`
+        return done() ? `${x.name} is ready` : `Waiting for ${x.name} to come online`
+      }
+    }
+  }
+  const description = () => {
+    switch (step()) {
+      case "provisioner":
+        return "Pick what makes the machine: the provisioners the nests offer, by nest."
+      case "arguments":
+        return prov()?.description ?? "What the provisioner needs to know."
+      case "name":
+        return "A machine with a host joins the mesh by itself, and is applied."
+      case "features":
+        return "Plugin features for its profile, applied when it joins. You can change them later in its profile."
+      case "review":
+        return "Check what will be made."
+      case "progress":
+        return "It runs as a job; you can close this and follow it from Jobs."
+    }
+  }
+  const back = () => {
+    const s = step()
+    return s === "provisioner" || s === "progress" ? undefined : () => go(-1)
+  }
+  const footer = () => {
+    switch (step()) {
+      case "provisioner":
+        return undefined
+      case "arguments":
+        return (
+          <Button variant="primary" onClick={nextFromArguments}>
+            Next
+          </Button>
+        )
+      case "name":
+        return (
+          <Button variant="primary" onClick={nextFromName}>
+            Next
+          </Button>
+        )
+      case "features":
+        return (
+          <Button variant="primary" busy={busy()} onClick={() => void nextFromFeatures()}>
+            Next
+          </Button>
+        )
+      case "review":
+        return (
+          <Button variant="primary" busy={busy()} onClick={() => void create()}>
+            Make it
+          </Button>
+        )
+      case "progress": {
+        const x = progress()
+        return (
+          <>
+            <Show when={x}>
+              {(m) => (
+                <Button
+                  onClick={() => {
+                    const id = m().made.job.id
+                    close()
+                    p.ctx.ui.nav.open({ kind: k.job, id, label: "machines.create" })
+                  }}
+                >
+                  Open the job
+                </Button>
+              )}
             </Show>
-          )}
-        </Show>
-      </Show>
-    </Dialog>
+            <Show when={done() && x?.made.host && x.host?.state === "online"}>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const id = x!.made.host!
+                  close()
+                  p.ctx.ui.nav.open({ kind: k.host, id, label: x!.name })
+                }}
+              >
+                Open its host
+              </Button>
+            </Show>
+          </>
+        )
+      }
+    }
+  }
+  const usable = (x: ProvisionerInfo) => atLeast(x.level, "use")
+
+  return (
+    <Flow
+      open={p.open}
+      onClose={close}
+      title="Make a machine"
+      steps={steps().map((id) => ({ id, label: STEP_LABELS[id] }))}
+      step={step()}
+      heading={heading()}
+      description={description()}
+      onBack={back()}
+      closeLabel={step() === "progress" ? "Close" : "Cancel"}
+      footer={footer()}
+      size={step() === "features" ? "lg" : "md"}
+    >
+      <Show when={error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
+      <Switch>
+        <Match when={step() === "provisioner"}>
+          <Show
+            when={p.provisioners.length}
+            fallback={<Empty title="No provisioners">Apply a nest with the docker/engine or incus/server feature.</Empty>}
+          >
+            <For each={byNest(p.provisioners, hostName)}>
+              {(g) => (
+                <section style={{ display: "flex", "flex-direction": "column", gap: "8px" }} aria-label={g.title}>
+                  <div class="sp-section__title">{g.title}</div>
+                  <For each={g.items}>
+                    {(x) => (
+                      <button
+                        type="button"
+                        class="sp-flow__choice"
+                        aria-pressed={x.facet === chosen() ? "true" : "false"}
+                        disabled={!usable(x)}
+                        onClick={() => pick(x)}
+                      >
+                        <span class="sp-flow__choice-title">
+                          {x.label} <Badge>{x.type}</Badge>
+                        </span>
+                        <span class="sp-flow__choice-text">
+                          {usable(x)
+                            ? `${x.description ?? `Makes ${x.type} machines`}. ${x.machines === 1 ? "1 machine" : `${x.machines} machines`} so far.`
+                            : "You may not use it."}
+                        </span>
+                      </button>
+                    )}
+                  </For>
+                </section>
+              )}
+            </For>
+          </Show>
+        </Match>
+        <Match when={step() === "arguments"}>
+          <Show when={form()} keyed fallback={<Callout tone="warn">{prov()?.label} makes no machines.</Callout>}>
+            {(f) => <SchemaForm schema={f} value={args()} problems={argProblems()} onChange={(v) => setArgs(v)} />}
+          </Show>
+        </Match>
+        <Match when={step() === "name"}>
+          <Field label="Name" required error={nameError()} help="The machine's, and its host's" for="make-machine-name">
+            <Control
+              id="make-machine-name"
+              spec={{ key: "name", kind: "text", title: "Name", required: true }}
+              value={name()}
+              invalid={!!nameError()}
+              onChange={(v) => setName(String(v ?? ""))}
+            />
+          </Field>
+          <Field
+            label="Host"
+            for="make-machine-host"
+            help="What it becomes: a nest or a workstation is applied with its features; none makes the machine only"
+          >
+            <Control
+              id="make-machine-host"
+              spec={{ key: "hostType", kind: "enum", title: "Host", required: true, segmented: true, options: HOST_TYPES }}
+              value={hostType()}
+              onChange={(v) => setHostType(v as HostType | "none")}
+            />
+          </Field>
+        </Match>
+        <Match when={step() === "features"}>
+          <Loading data={catalogue} what="the features">
+            {(c) => (
+              <Show when={c && features()}>
+                {(d) => (
+                  <FeaturePicker
+                    draft={d()}
+                    catalogue={c!.catalogue}
+                    plugins={c!.plugins}
+                    type={hostType() as HostType}
+                    problems={problems()}
+                  />
+                )}
+              </Show>
+            )}
+          </Loading>
+          <Show when={problems()?.filter((x) => x.path[0] !== "features" || x.path.length < 2)}>
+            {(general) => (
+              <Show when={general().length}>
+                <Callout tone="danger">
+                  <For each={general()}>{(x) => <div>{x.message}</div>}</For>
+                </Callout>
+              </Show>
+            )}
+          </Show>
+        </Match>
+        <Match when={step() === "review"}>
+          <Props
+            items={[
+              { label: "Provisioner", value: `${prov()?.label ?? ""} (${prov()?.type ?? ""})` },
+              { label: "On", value: (prov()?.node && hostName(prov()!.node!)) || "the server" },
+              ...Object.entries(form() ? structValue(form()!, args()) : {}).map(([key, v]) => ({
+                label: form()?.fields.find((f) => f.key === key)?.title ?? key,
+                value: show(v),
+              })),
+              { label: "Name", value: name() },
+              { label: "Host", value: hostType() === "none" ? "none: the machine only" : hostType() },
+              ...(takesFeatures()
+                ? [
+                    {
+                      label: "Features",
+                      value:
+                        (features()?.entries() ?? [])
+                          .map(
+                            (e) => catalogue.value()?.catalogue.features.find((f) => f.feature === e.feature)?.label ?? e.feature,
+                          )
+                          .join(", ") || "none",
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </Match>
+        <Match when={step() === "progress"}>
+          <Show when={progress()}>
+            {(x) => (
+              <>
+                <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
+                  <State tone={x().job ? jobTone(x().job!.state) : "info"}>{x().job?.state ?? "queued"}</State>
+                  <Show when={x().made.host && x().job?.state === "succeeded"}>
+                    <State tone={x().host?.state === "online" ? "ok" : "info"}>host {x().host?.state ?? "joining"}</State>
+                  </Show>
+                </div>
+                <Show when={x().job?.failure}>
+                  {(f) => (
+                    <Callout tone="danger" title="It failed">
+                      {f().message}
+                    </Callout>
+                  )}
+                </Show>
+                <pre
+                  class="sp-mono sp-card"
+                  style={{ margin: "0", padding: "8px", "max-height": "320px", overflow: "auto", "white-space": "pre-wrap" }}
+                >
+                  {x()
+                    .log.map((l) => l.text)
+                    .join("\n") || "Waiting for the job…"}
+                </pre>
+              </>
+            )}
+          </Show>
+        </Match>
+      </Switch>
+    </Flow>
   )
 }
 

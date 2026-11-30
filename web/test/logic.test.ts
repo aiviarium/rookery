@@ -9,6 +9,7 @@ import {
   atLeast,
   byProblems,
   bytes,
+  cleanPath,
   joinCommands,
   labelsText,
   meshJoinCommand,
@@ -16,8 +17,10 @@ import {
   parentPath,
   parseLabels,
   parsePrincipal,
+  pathSteps,
   permissionText,
   principalLabel,
+  rootOf,
   validHostName,
 } from "../src/format"
 import { descriptors } from "../src/generated"
@@ -59,6 +62,19 @@ group("format", () => {
   test("paths", () => {
     expect(parentPath("/srv/a/b")).toBe("/srv/a")
     expect(parentPath("/srv")).toBe("/")
+    expect(cleanPath(" /srv//a/./b/../c/ ")).toBe("/srv/a/c")
+    expect(cleanPath("/..")).toBe("/")
+    expect(cleanPath("srv")).toBeUndefined()
+    expect(pathSteps("/srv/a")).toEqual([
+      { name: "/", path: "/" },
+      { name: "srv", path: "/srv" },
+      { name: "a", path: "/srv/a" },
+    ])
+    const roots = [{ path: "/" }, { path: "/home/agent" }, { path: "/home/agentx" }]
+    expect(rootOf(roots, "/home/agent/x")?.path).toBe("/home/agent")
+    expect(rootOf(roots, "/home/agentx")?.path).toBe("/home/agentx")
+    expect(rootOf(roots, "/etc")?.path).toBe("/")
+    expect(rootOf([{ path: "/srv" }], "/etc")).toBeUndefined()
   })
   test("join commands carry the token", () => {
     const inv = { id: "i", kind: "host" as const, token: "TOK", expiresAt: new Date(), uses: 1 }

@@ -10,11 +10,14 @@ import {
   ago,
   atLeast,
   bytes,
+  cleanPath,
   duration,
   joinPath,
   looksLikeText,
   parentPath,
+  pathSteps,
   priorityName,
+  rootOf,
   unitTone,
   when,
 } from "../format"
@@ -316,7 +319,9 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     const id = p.target.id
     const { h } = useHost(ctx, id)
     const [dir, setDir] = createSignal<string>()
-    // The first root opens by itself, as most hosts have one.
+    const [typed, setTyped] = createSignal("")
+    const [pathError, setPathError] = createSignal<string>()
+    // The first root opens by itself: the agent's home, which rookeryd lists first.
     const status = load(async () => {
       const s = await h.status()
       if (!dir() && s.roots[0]) queueMicrotask(() => go(s.roots[0]!.path))
@@ -330,12 +335,26 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     })
     const go = (d: string) => {
       setDir(d)
+      setTyped(d)
+      setPathError(undefined)
       setShown(undefined)
       void listing.reload()
     }
+    let pathInput: HTMLInputElement | undefined
+    // The field's own value: what was typed last may not be in the signal yet when Enter comes.
+    const goTyped = () => {
+      const d = cleanPath(pathInput?.value ?? typed())
+      if (!d) {
+        setPathError("A path starts with /.")
+        return
+      }
+      go(d)
+    }
     const roots = () => status.value()?.roots ?? []
-    const inRoot = (p: string) => roots().some((r) => p === r.path || p.startsWith(`${r.path.replace(/\/$/, "")}/`))
-    const writable = () => roots().some((r) => r.writable && dir() && inRoot(dir()!))
+    const writable = () => {
+      const d = dir()
+      return !!d && !!rootOf(roots(), d)?.writable
+    }
     const openFile = (f: FileInfo) =>
       act.run("Reading the file", async () => {
         const { info, data } = await h.read(f.path)
@@ -371,19 +390,12 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
             <Loading data={status} what="the file roots">
               {() => (
                 <Section
-                  title={dir() ?? "Files"}
-                  sub="As the host's agent account, inside the roots rookeryd allows"
+                  title="Files"
+                  sub="As the host's agent account: anywhere it may read, and written only where a root allows it"
                   end={
                     <>
-                      <For each={roots()}>
-                        {(r) => (
-                          <Button size="sm" onClick={() => go(r.path)}>
-                            {r.path}
-                          </Button>
-                        )}
-                      </For>
-                      <Show when={dir() && !roots().some((r) => r.path === dir())}>
-                        <Button size="sm" icon="back" onClick={() => go(parentPath(dir()!))}>
+                      <Show when={dir() && dir() !== "/"}>
+                        <Button size="sm" icon="arrow-up" onClick={() => go(parentPath(dir()!))}>
                           Up
                         </Button>
                       </Show>
@@ -407,7 +419,66 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                     </>
                   }
                 >
-                  <Show when={dir()} fallback={<Empty title="Pick a root">Files are reached from the roots above.</Empty>}>
+                  <div style={{ display: "flex", "flex-wrap": "wrap", gap: "6px" }}>
+                    <For each={roots()}>
+                      {(r) => (
+                        <Button
+                          size="sm"
+                          variant={dir() === r.path ? "primary" : "default"}
+                          title={r.path}
+                          onClick={() => go(r.path)}
+                        >
+                          {r.label ? `${r.label} (${r.path})` : r.path}
+                        </Button>
+                      )}
+                    </For>
+                  </div>
+                  <form
+                    style={{ display: "flex", gap: "8px" }}
+                    onSubmit={(ev: SubmitEvent) => {
+                      ev.preventDefault()
+                      goTyped()
+                    }}
+                  >
+                    <input
+                      ref={(el: HTMLInputElement) => {
+                        pathInput = el
+                      }}
+                      class={["sp-input sp-mono", pathError() && "sp-input--error"]}
+                      aria-label="Path"
+                      aria-invalid={pathError() ? "true" : undefined}
+                      placeholder="/path/to/a/folder"
+                      spellcheck={false}
+                      autocomplete="off"
+                      value={typed()}
+                      onInput={(ev: InputEvent) => setTyped((ev.currentTarget as HTMLInputElement).value)}
+                    />
+                    <Button type="submit" size="sm">
+                      Go
+                    </Button>
+                  </form>
+                  <Show when={pathError()}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
+                  <Show when={dir()}>
+                    {(d) => (
+                      <nav class="sp-trail" aria-label="Folder">
+                        <For each={pathSteps(d())}>
+                          {(s, i) => (
+                            <>
+                              <Show when={i() > 1}>
+                                <span class="sp-muted">/</span>
+                              </Show>
+                              <Show when={s.path !== d()} fallback={<span class="sp-trail__here">{s.name}</span>}>
+                                <button type="button" class="sp-trail__step" onClick={() => go(s.path)}>
+                                  {s.name}
+                                </button>
+                              </Show>
+                            </>
+                          )}
+                        </For>
+                      </nav>
+                    )}
+                  </Show>
+                  <Show when={dir()} fallback={<Empty title="Pick a root">Or type a path above.</Empty>}>
                     <Loading data={listing} what="the folder">
                       {(l) => (
                         <Table
