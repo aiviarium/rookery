@@ -25,7 +25,7 @@ func desktopConfig(origin, token, rootKey string) map[string]any {
 	}
 }
 
-// stub stands in for window.go.main.App, the desktop's Go bindings. Every
+// stub stands in for window.sparrowHost, the page's host (the desktop's Go side). Every
 // call that would change the saved hubs returns the same configuration;
 // sign-in and the WebTransport bridge are absent, so the page connects
 // straight to this hub.
@@ -33,7 +33,8 @@ const stub = `<script>
 (() => {
   const cfg = %s;
   const same = async () => cfg;
-  window.go = { main: { App: {
+  window.sparrowHost = {
+    on: () => () => {},
     HubConfig: same, SaveRemote: same, AddPeer: same, AddUserLink: same, RemovePeer: same, SelectProfile: same,
     DeleteProfile: same, RenameProfile: same, UpdateSettings: same, SignOut: same, ClearRemote: same,
     ParseConnectURI: async () => ({}), DiscoverAuth: async () => ({ modes: ['bearer'] }), BuildConnectURI: async () => '',
@@ -42,7 +43,7 @@ const stub = `<script>
     StartOIDCLogin: async () => { throw new Error('webdev signs in with a token') },
     WaitOIDCLogin: async () => { throw new Error('webdev signs in with a token') },
     EnsureWTBridge: async () => '', EscapeHotkey: () => {}, UserLinkState: async () => ({}),
-  } } };
+  };
 })();
 </script>
 `
