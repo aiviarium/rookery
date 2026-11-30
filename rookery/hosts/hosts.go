@@ -23,6 +23,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/machine/seed"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -289,7 +290,11 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	}
 	iv := h.t.MustStruct("Invite", map[string]any{"id": value.UUID(inv.ID), "kind": h.t.Enum("InviteKind.host"), "token": inv.Token,
 		"expiresAt": inv.ExpiresAt, "uses": uint64(inv.Uses)})
-	return h.t.Struct("HostInvited", map[string]any{"host": h.info(ctx, x, c), "invite": iv})
+	out := map[string]any{"host": h.info(ctx, x, c), "invite": iv}
+	if ud, err := seed.HostUserData(x.Name, inv.Token); err == nil {
+		out["cloudInit"] = ud
+	}
+	return h.t.Struct("HostInvited", out)
 }
 
 // draft reads a host to add from a HostInviteRequest or a

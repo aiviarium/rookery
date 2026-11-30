@@ -67,3 +67,24 @@ runcmd:
 `, o.Name, o.Invite, u.String(), strings.ToLower(o.SHA256), join)
 	return b.String(), nil
 }
+
+// InstallScript is the installer a host's user-data runs.
+const InstallScript = "https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh"
+
+// HostUserData is a #cloud-config for a new VM at a cloud provider: it
+// runs the installer, which installs Rookery and joins with the invite,
+// as `install.sh host INVITE` does from a shell.
+func HostUserData(name, invite string) (string, error) {
+	if !nameRE.MatchString(name) {
+		return "", fmt.Errorf("a host's name is 1 to 63 letters, digits and -")
+	}
+	if invite == "" || strings.ContainsAny(invite, "\n'\"\\ ;&|$`") {
+		return "", fmt.Errorf("the invite is one word")
+	}
+	return fmt.Sprintf(`#cloud-config
+# Installs Rookery and joins as the host %s. The invite works once: keep this private.
+hostname: %s
+runcmd:
+  - [sh, -c, 'curl -fsSL %s | sh -s -- host %s']
+`, name, name, InstallScript, invite), nil
+}

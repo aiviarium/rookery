@@ -5,7 +5,7 @@ export default definePlugin({
     feature("restic", {
       label: "Backups",
       description:
-        "Nightly encrypted snapshots of the agent's home and workspaces with restic, stored through rclone. Set the repository, for example rclone:b2:my-bucket/laptop, and send two file secrets to the host: the repository password as ~/.config/rookery-backup/password and the rclone configuration as ~/.config/rclone/rclone.conf. Caches, downloaded dependencies and build output are left out.",
+        "Nightly encrypted restic snapshots of the agent's home and workspaces, stored through rclone. Needs two file secrets on the host: the repository password as ~/.config/rookery-backup/password and the rclone config as ~/.config/rclone/rclone.conf.",
       packages: ["restic", "rclone"],
       tasks: "tasks/install.yml",
       script: "scripts/backup.sh",
@@ -13,17 +13,17 @@ export default definePlugin({
       config: t.struct({
         repository: ui(t.string, {
           label: "Repository",
-          help: "Where snapshots go, as restic names it, such as rclone:b2:my-bucket/laptop. Empty: no snapshots are taken.",
+          help: "Such as rclone:b2:my-bucket/laptop. Empty takes no snapshots.",
           default: "",
         }),
         system_paths: ui(t.list(t.string), {
           label: "System paths",
-          help: "Paths outside the agent's home and /srv/agent that snapshots hold.",
+          help: "Paths outside the agent's home and /srv/agent to include.",
           default: ["/etc/rookery", "/var/lib/rookery"],
         }),
         exclude: ui(t.list(t.string), {
           label: "Left out",
-          help: "Patterns of what snapshots leave out, as restic reads them.",
+          help: "restic exclude patterns.",
           default: [
             "**/.cache",
             "**/node_modules",
@@ -37,40 +37,37 @@ export default definePlugin({
           ],
         }),
         keep_daily: ui(t.int, {
-          label: "Daily snapshots",
-          help: "How many daily snapshots to keep.",
+          label: "Daily snapshots kept",
           default: 7,
         }),
         keep_weekly: ui(t.int, {
-          label: "Weekly snapshots",
-          help: "How many weekly snapshots to keep.",
+          label: "Weekly snapshots kept",
           default: 4,
         }),
         keep_monthly: ui(t.int, {
-          label: "Monthly snapshots",
-          help: "How many monthly snapshots to keep.",
+          label: "Monthly snapshots kept",
           default: 6,
         }),
       }),
       actions: {
         snapshot: action({
           label: "Back up now",
-          help: "Take a snapshot now and apply the retention policy. The first run creates the repository.",
+          help: "Takes a snapshot and prunes old ones. The first run creates the repository.",
           account: "root",
         }),
         list: action({
           label: "List snapshots",
-          help: "The snapshots in the repository, of this host and of others that share it.",
+          help: "Snapshots in the repository, from every host that shares it.",
           account: "root",
         }),
         ids: action({
           label: "Snapshot ids",
-          help: "The ids of the snapshots, newest first.",
+          help: "Newest first.",
           account: "root",
         }),
         restore: action({
           label: "Restore a snapshot",
-          help: "Put the files of a snapshot back where they were taken from, on this host or on a freshly set-up one that was given the same repository and secrets. Files that are not in the snapshot stay as they are.",
+          help: "Puts a snapshot's files back where they were taken. Files not in the snapshot stay as they are.",
           account: "root",
           confirm: "Restore the snapshot over the files of this host?",
           input: t.struct({
@@ -79,7 +76,7 @@ export default definePlugin({
         }),
         last: action({
           label: "Last snapshot",
-          help: "When the last snapshot was taken and when the next one is due. Part of Status.",
+          help: "When the last snapshot was taken and the next is due.",
           account: "root",
           extends: ["status"],
         }),

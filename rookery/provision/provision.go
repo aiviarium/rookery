@@ -50,9 +50,9 @@ type TypeInfo struct {
 // Types are the host types.
 func Types() []TypeInfo {
 	return []TypeInfo{
-		{TypeManaged, "Managed", "rookeryd and box only: sessions, files, units, logs, actions and secrets. Nothing is applied."},
-		{TypeNest, "Nest", "A server with no desktop or people's accounts: the base system and its plugin features, such as engines that host machines."},
-		{TypeWorkstation, "Workstation", "A machine people and an agent work on: their accounts, what they work with, and the plugin features."},
+		{TypeManaged, "Managed", "Sessions, files, logs and actions. Nothing is applied."},
+		{TypeNest, "Nest", "A server that hosts machines, with Incus or Docker."},
+		{TypeWorkstation, "Workstation", "A machine people and an agent work on, with a desktop and tools."},
 	}
 }
 
@@ -140,13 +140,15 @@ type Feature struct {
 	// profile's config of the feature is.
 	Facet *schema.Facet
 	// Types are the host types it applies to.
-	Types    []string
-	Requires []string
-	Packages []string
-	Tasks    string
-	Script   string
-	Units    []string
-	Guide    string
+	Types []string
+	// Recommended are the types it is on by default for, in a new profile.
+	Recommended []string
+	Requires    []string
+	Packages    []string
+	Tasks       string
+	Script      string
+	Units       []string
+	Guide       string
 	// Offers are the provisioner types it offers once applied on a nest,
 	// without the plugin's id.
 	Offers []string
@@ -195,7 +197,7 @@ func NewPlugin(m *plugindef.Manifest, d *plugindef.Definition, files fs.FS) (*Pl
 			return nil, fmt.Errorf("plugin %s: feature %s: its facet has no struct Config", m.ID, f.ID)
 		}
 		ft := Feature{ID: m.ID + "/" + f.ID, Plugin: m.ID, Name: f.ID, Label: f.Label, Description: f.Description, Facet: f.Facet,
-			Types: f.HostTypes, Requires: f.Requires, Packages: f.Packages, Tasks: f.Tasks, Script: f.Script, Units: f.Units, Guide: f.Guide}
+			Types: f.HostTypes, Recommended: f.Recommended, Requires: f.Requires, Packages: f.Packages, Tasks: f.Tasks, Script: f.Script, Units: f.Units, Guide: f.Guide}
 		for _, o := range f.Offers {
 			ft.Offers = append(ft.Offers, o.Type)
 			if !seen[o.Type] {

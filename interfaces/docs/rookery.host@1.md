@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards and endpoint dialing. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
 
-- Version: 1.4.0
+- Version: 1.5.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01b8440475e1b412679f51551ed012fc8784ca8008bee7fc6545bab8999ad60eaa`
+- Hash: `013919e4ccafdab8b25aeeb0769df3277871321c30908e5ac0c79298f544c616fd`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -1141,6 +1141,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 10 | `offers` | list<[Offer](#offer)> | The provisioner types a nest offers once the feature is applied. |
 | 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
 | 12 | `ports` | list<[PortDefinition](#portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
+| 13 | `recommended` | list<[HostType](#hosttype)>, optional | The host types it is on by default for, in a new profile: some of hostTypes. |
 
 ### Offer
 

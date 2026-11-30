@@ -55,7 +55,8 @@ func profilesDef(b *Builder) {
 		F("types", List(hostType), "The host types it applies to."),
 		F("requires", List(String), "Features it needs before it."),
 		F("offers", List(String), "Provisioner types it offers once applied on a nest."),
-		F("facet", Bytes, "Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations."))
+		F("facet", Bytes, "Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations."),
+		O("recommended", List(hostType), "The host types it is on by default for, in a new profile."))
 	catalogue := b.Struct(138, "Catalogue", "What a profile can hold.",
 		F("types", List(typeInfo), "The host types."),
 		F("role", Bytes, "The role's own settings: a Sparrow facet document whose struct Settings has a field for each, with rookery.ui.* annotations, and rookery.hostTypes on one only some host types take."),

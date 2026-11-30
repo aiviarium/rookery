@@ -23,6 +23,7 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostadd"
+	"github.com/aiviarium/rookery/rookery/machine/seed"
 )
 
 // The commands for hosts: enrolling them, rookeryd itself, and
@@ -128,6 +129,7 @@ func runHostInvite(ctx context.Context, e *Env, args []string) error {
 	typ := fs.String("type", "managed", "managed, nest or workstation")
 	expires := fs.Duration("expires", time.Hour, "how long the invite works (a day at most)")
 	asJSON := fs.Bool("json", false, "print JSON")
+	cloudInit := fs.Bool("cloud-init", false, "print a #cloud-config for a cloud provider's user data, which installs Rookery and joins")
 	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
 	var labels labelFlags
 	fs.Var(&labels, "label", "a label, key=value (repeatable)")
@@ -143,6 +145,16 @@ func runHostInvite(ctx context.Context, e *Env, args []string) error {
 	}
 	if *asJSON {
 		return printJSON(e.Stdout, inv.v)
+	}
+	if *cloudInit {
+		ud := str(inv.v["cloudInit"])
+		if ud == "" {
+			if ud, err = seed.HostUserData(name, inv.token()); err != nil {
+				return err
+			}
+		}
+		_, err := io.WriteString(e.Stdout, ud)
+		return err
 	}
 	at, _ := inv.invite()["expiresAt"].(time.Time)
 	fmt.Fprintf(e.Stdout, "Invited %s until %s. On the host, as root:\n\n  rookery host join %s\n\nThe invite works once.\n",

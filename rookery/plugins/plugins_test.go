@@ -154,3 +154,43 @@ func TestPortsAreChecked(t *testing.T) {
 		t.Fatalf("a port without a protocol: %v %v", h.Ports, err)
 	}
 }
+
+// The features a new profile has on by default, per host type.
+func TestRecommended(t *testing.T) {
+	got := map[string][]string{}
+	for _, id := range plugins.IDs() {
+		b, err := plugins.Definition(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := plugindef.DecodeDefinition(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range d.Features {
+			for _, r := range f.Recommended {
+				got[r] = append(got[r], id+"/"+f.ID)
+			}
+		}
+	}
+	want := map[string][]string{
+		"nest":        {"incus/server"},
+		"workstation": {"github/cli", "workstation/desktop", "workstation/toolchains", "workstation/applications"},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("recommended %v, want %v", got, want)
+	}
+
+	// A feature is recommended only for a type it takes.
+	b, _ := plugins.Definition("incus")
+	d, _ := plugindef.DecodeDefinition(b)
+	f, _ := d.Feature("server")
+	f.Recommended = []string{"workstation"}
+	enc, err := plugindef.EncodeFeature(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plugindef.DecodeFeature(enc); err == nil {
+		t.Error("a feature recommended for a type it does not take was taken")
+	}
+}

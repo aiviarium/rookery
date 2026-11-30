@@ -1101,6 +1101,8 @@ export namespace host {
     facet: Uint8Array
     /** The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. */
     ports?: PortDefinition[]
+    /** The host types it is on by default for, in a new profile: some of hostTypes. */
+    recommended?: HostType[]
   }
 
   /** A provisioner type a feature offers. */
@@ -1552,6 +1554,8 @@ export namespace hosts {
     host: HostInfo
     /** The invite for rookery host join. */
     invite: Invite
+    /** A #cloud-config user-data document that installs Rookery and joins with the invite, for a new VM at a cloud provider. A secret: it holds the invite. */
+    cloudInit?: string
   }
 
   /** Which hosts to watch. */
@@ -1833,6 +1837,8 @@ export namespace profiles {
     offers: string[]
     /** Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations. */
     facet: Uint8Array
+    /** The host types it is on by default for, in a new profile. */
+    recommended?: HostType[]
   }
 
   /** What a profile can hold. */
@@ -2624,6 +2630,8 @@ export namespace plugins {
     facet: Uint8Array
     /** The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. */
     ports?: PortDefinition[]
+    /** The host types it is on by default for, in a new profile: some of hostTypes. */
+    recommended?: HostType[]
   }
 
   /** A provisioner type a feature offers. */
@@ -5504,8 +5512,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.4.0",
-    hash: "01b8440475e1b412679f51551ed012fc8784ca8008bee7fc6545bab8999ad60eaa",
+    version: "1.5.0",
+    hash: "013919e4ccafdab8b25aeeb0769df3277871321c30908e5ac0c79298f544c616fd",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5582,8 +5590,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.hosts": {
     name: "rookery.hosts",
-    version: "1.3.0",
-    hash: "01b6dc30d8c8737a60fcecf8292d99e74f8a73e0d9699e8959784c2783bb9d4656",
+    version: "1.4.0",
+    hash: "01d39b72580245e7fda23b8ab29379cc6fd5d5f6a53b10e7605889aa37beb37b9f",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -5602,8 +5610,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.profiles": {
     name: "rookery.profiles",
-    version: "1.0.0",
-    hash: "01b92b2074561a7d87eece1d3feacc1655f035b0820c9fbb240b05fb3dcf0d49f1",
+    version: "1.1.0",
+    hash: "012ed9b143cac8b118c858edb91ca9f34c3c328e3e79fb874003dee8132ed5a83a",
     methods: {
       "Profiles.get": { kind: "unary", level: "use", idempotent: true },
       "Profiles.getRevision": { kind: "unary", level: "use", idempotent: true },
@@ -5656,8 +5664,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "1.1.0",
-    hash: "01fcdc2c5903ea681ec9bf6ad7873b7413d14d9dcdf471982a906b232ce0b3775d",
+    version: "1.2.0",
+    hash: "01f5f30d68e893d4af6c0003e655547b4e492497dbc4467a61e57cf2fb7dc8975d",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

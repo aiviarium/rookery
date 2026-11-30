@@ -86,7 +86,7 @@ func extHostDef(b *Builder) {
 // with no network, files, processes or environment, run once per call by
 // platform/plugins (one method per run: its name in argv, the encoded
 // input on stdin, the encoded output on stdout).
-var Plugin = defineInternal("rookery.plugin", "1.0.0", "the plugin sandbox, one run of bun per call",
+var Plugin = defineInternal("rookery.plugin", "1.1.0", "the plugin sandbox, one run of bun per call",
 	"Evaluating a plugin's definition, and carrying a feature's config values from an earlier version with the plugin's migrate.",
 	pluginDef)
 

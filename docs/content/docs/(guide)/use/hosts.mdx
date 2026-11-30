@@ -55,6 +55,16 @@ sudo rookery host join INVITE
 
 An invite lasts an hour by default and a day at most, and works once. `-` in place of the invite reads it from standard input. `--name` sets the host's name, which is its hostname by default.
 
+### From a cloud provider
+
+For a new VM at a provider that takes cloud-init user data, print a `#cloud-config` and paste it into the provider's user data field:
+
+```bash
+rookery host invite web-3 --type nest --cloud-init > user-data.yml
+```
+
+On first boot it sets the hostname and runs the installer with the invite, as the command above does. It holds the invite, so keep it private and boot the VM before the invite expires. The console's Add a host offers the same document.
+
 [Installer media](/docs/deploy/usb) and [cloud-init seeds](/docs/deploy/cloud) bring an invite to the machine for you. Machines made by a [provisioner](/docs/use/machines) are enrolled through their engine.
 
 ## Finding hosts

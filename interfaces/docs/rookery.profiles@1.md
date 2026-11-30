@@ -4,9 +4,9 @@
 
 Hosts' profiles, with revisions: what an apply makes of a host. And the catalogue of host types, role settings and plugin features a profile can hold.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.profiles on node rookery
-- Hash: `01b92b2074561a7d87eece1d3feacc1655f035b0820c9fbb240b05fb3dcf0d49f1`
+- Hash: `012ed9b143cac8b118c858edb91ca9f34c3c328e3e79fb874003dee8132ed5a83a`
 - Vectors: [vectors/rookery.profiles@1.json](../vectors/rookery.profiles@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -182,6 +182,7 @@ struct 137. A plugin feature a profile can list.
 | 5 | `requires` | list<string> | Features it needs before it. |
 | 6 | `offers` | list<string> | Provisioner types it offers once applied on a nest. |
 | 7 | `facet` | bytes | Its Sparrow facet document, whose struct Config is what a profile's config of it is. Fields carry rookery.ui.* annotations. |
+| 8 | `recommended` | list<[HostType](#hosttype)>, optional | The host types it is on by default for, in a new profile. |
 
 ### Catalogue
 

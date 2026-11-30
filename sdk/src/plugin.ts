@@ -95,6 +95,8 @@ export interface FeatureSpec<C extends Struct = Struct> {
   description?: string
   /** The host types a profile may list it on; workstation when absent. */
   hostTypes?: readonly plugin.HostType[]
+  /** The host types it is on by default for in a new profile, or true for all of hostTypes. */
+  recommended?: boolean | readonly plugin.HostType[]
   /** Features a profile lists before it, as plugin/feature. */
   requires?: readonly string[]
   packages?: readonly string[]
@@ -115,6 +117,12 @@ export interface FeatureSpec<C extends Struct = Struct> {
 /** A host feature. */
 export interface Feature<C extends Struct = Struct> extends FeatureSpec<C> {
   readonly id: string
+}
+
+const recommendedOf = (f: Feature): { recommended?: plugin.HostType[] } => {
+  const types = f.hostTypes ?? ["workstation"]
+  const r = f.recommended === true ? types : f.recommended || []
+  return r.length ? { recommended: [...r] } : {}
 }
 
 /** Declares a host feature. */
@@ -317,6 +325,7 @@ export function toDefinition(
       offers: [...(f.offers ?? [])],
       facet: featureFacet(pluginId, version, f),
       ...(f.ports?.length ? { ports: [...f.ports] } : {}),
+      ...recommendedOf(f),
     })),
     collections,
     webhooks: [...(def.webhooks ?? [])],

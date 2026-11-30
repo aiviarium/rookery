@@ -109,7 +109,8 @@ export default definePlugin({
     feature("desktop", {
       label: "Shared desktop",
       description:
-        "One XFCE session on display :1 runs as the agent, in TigerVNC on 127.0.0.1:5901, with noVNC beside it on 127.0.0.1:6080. The console's Remote desktop tab draws it through the hub, with the clipboard, and can resize it to the viewer. Programs it starts get the display, the D-Bus session and an unlocked keyring, so none waits on a dialog nobody sees. Graphics run on the CPU unless software_rendering is off and the host has a GPU.",
+        "An XFCE session as the agent, in TigerVNC with noVNC, which the Remote desktop tab shows.",
+      recommended: true,
       packages: desktop,
       tasks: "tasks/desktop.yml",
       guide: "templates/desktop.md.j2",
@@ -120,12 +121,12 @@ export default definePlugin({
       config: t.struct({
         software_rendering: ui(t.bool, {
           label: "CPU rendering",
-          help: "Render the desktop's graphics on the CPU (Mesa llvmpipe and lavapipe). Off, it uses the host's GPU when it has one.",
+          help: "Off, it uses the host's GPU if it has one.",
           default: true,
         }),
         geometry: ui(t.string, {
           label: "Size",
-          help: "The desktop's size when it starts, as WIDTHxHEIGHT. A viewer may resize it.",
+          help: "WIDTHxHEIGHT at start. A viewer may resize it.",
           default: "1600x900",
         }),
       }),
@@ -133,7 +134,7 @@ export default definePlugin({
     feature("remote-desktop", {
       label: "Remote desktop",
       description:
-        "An RDP server (xrdp with Xorg) on 127.0.0.1:3389, which people with use on the host reach through the hub with `rookery desktop HOST` and a native RDP client: each login as the agent gets an XFCE session of its own that stays when the client leaves, with the clipboard, resizing and, with audio on, sound. The password is made on the host, kept in the agent's ~/.config/rookery/remote-desktop, and is nothing else's: the agent's account keeps no password.",
+        "An RDP server for a native client, through `rookery desktop HOST`. Each login gets its own XFCE session. The password is in the agent's ~/.config/rookery/remote-desktop.",
       packages: remoteDesktop,
       tasks: "tasks/remote-desktop.yml",
       guide: "templates/remote-desktop.md.j2",
@@ -141,7 +142,7 @@ export default definePlugin({
       config: t.struct({
         audio: ui(t.bool, {
           label: "Sound",
-          help: "Play the session's sound on the client, through PipeWire and pipewire-module-xrdp.",
+          help: "Plays the session's sound on the client.",
           default: true,
         }),
       }),
@@ -149,7 +150,8 @@ export default definePlugin({
     feature("toolchains", {
       label: "Toolchains",
       description:
-        "Node.js and the toolchains of the chosen categories, for the agent: through mise, pinned by checksum, and Ubuntu's packages. What mise resolved is in /var/lib/rookery/toolchains.json. Chrome comes from Google's apt source, which its package then keeps itself, and starts without its first-run dialogs.",
+        "Node.js and the chosen toolchains for the agent, through mise and Ubuntu's packages.",
+      recommended: true,
       tasks: "tasks/toolchains.yml",
       config: t.struct({
         web: ui(t.bool, { label: "Web", help: "Bun, Deno and pnpm.", default: true }),
@@ -165,7 +167,7 @@ export default definePlugin({
         chrome: ui(t.bool, { label: "Chrome", help: "Google Chrome.", default: true }),
         node_versions: ui(t.list(t.string), {
           label: "Node.js versions",
-          help: "The Node.js versions mise installs; the first is the default.",
+          help: "The first is the default.",
           default: ["24.18.0", "22"],
         }),
       }),
@@ -173,18 +175,19 @@ export default definePlugin({
     feature("applications", {
       label: "Applications",
       description:
-        "LibreOffice, GIMP, Inkscape, Evince, OCR, Pandoc and the command line programs the agent works with; Firefox from Mozilla's apt source; and Python tools for documents and desktop automation in /opt/rookery-tools/venv, with Playwright's Chromium when playwright is on. A program that cannot be installed is named and tried again at the next apply.",
+        "LibreOffice, GIMP, Inkscape, OCR, Pandoc, Firefox, command line tools, and Python tools for documents and desktop automation.",
+      recommended: true,
       tasks: "tasks/applications.yml",
       config: t.struct({
-        firefox: ui(t.bool, { label: "Firefox", help: "Firefox from Mozilla's apt source.", default: true }),
+        firefox: ui(t.bool, { label: "Firefox", help: "From Mozilla's apt source.", default: true }),
         playwright: ui(t.bool, {
           label: "Playwright",
-          help: "Playwright and its Chromium, for the agent.",
+          help: "With its Chromium.",
           default: true,
         }),
         programs: ui(t.list(t.string), {
           label: "Programs",
-          help: "The programs to install, which replace the default list.",
+          help: "Replaces the default list.",
           default: programs,
         }),
       }),

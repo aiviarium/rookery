@@ -46,3 +46,29 @@ func TestUserData(t *testing.T) {
 		}
 	}
 }
+
+func TestHostUserData(t *testing.T) {
+	ud, err := seed.HostUserData("swift-otter", "rk1.invite-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(ud, "#cloud-config\n") {
+		t.Fatal("no #cloud-config")
+	}
+	var doc struct {
+		Hostname string     `yaml:"hostname"`
+		Runcmd   [][]string `yaml:"runcmd"`
+	}
+	if err := yaml.Unmarshal([]byte(ud), &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := "curl -fsSL " + seed.InstallScript + " | sh -s -- host rk1.invite-token"
+	if doc.Hostname != "swift-otter" || len(doc.Runcmd) != 1 || len(doc.Runcmd[0]) != 3 || doc.Runcmd[0][2] != want {
+		t.Fatalf("%+v", doc)
+	}
+	for _, bad := range [][2]string{{"-x", "a"}, {"n", ""}, {"n", "a b"}, {"n", "a'b"}, {"n", "a;b"}} {
+		if _, err := seed.HostUserData(bad[0], bad[1]); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+}

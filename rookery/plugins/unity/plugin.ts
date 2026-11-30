@@ -5,7 +5,7 @@ export default definePlugin({
     feature("cli", {
       label: "Unity CLI",
       description:
-        "Install the Unity CLI with its agent skills, and the libraries the Unity editor needs. Adds the Unity sign-in to the overview, and its state to Status, Self-Test and Update.",
+        "The Unity CLI with its agent skills, and the libraries the editor needs.",
       packages: [
         "libgtk-3-0t64",
         "libnss3",
@@ -22,28 +22,28 @@ export default definePlugin({
       actions: {
         account: action({
           label: "Unity sign-in and license",
-          help: 'Whether the Unity CLI is signed in on the host and which license is active. Part of "Show who is signed in".',
+          help: 'Whether the Unity CLI is signed in, and which license is active.',
           extends: ["sign-in:status"],
         }),
         status: action({
           label: "Unity CLI and editors",
-          help: "The version of the Unity CLI and the editors that are installed. Part of Status and of the Self-Test.",
+          help: "The Unity CLI's version and the installed editors.",
           extends: ["status", "smoke"],
         }),
         update: action({
           label: "Update the Unity CLI",
-          help: "Bring the Unity CLI to its latest version. Part of Update.",
+          help: "Updates the Unity CLI to its latest version.",
           extends: ["update"],
         }),
         login: action({
           label: "Sign in to Unity",
-          help: "Runs unity auth login on the host as the agent and shows its link here. Open the link in your own browser and sign in; the host notices by itself. The license is activated afterwards, falling back to Unity Personal and accepting its terms.",
+          help: "Runs unity auth login as the agent and shows its link. Sign in in your browser. Then activates the license, falling back to Unity Personal and accepting its terms.",
           group: "Sign-In",
           terminal: true,
         }),
         license: action({
           label: "Activate the Unity license",
-          help: "Activate the license of the signed-in account, falling back to Unity Personal and accepting its terms. Needs the sign-in to have been done once.",
+          help: "Activates the signed-in account's license, falling back to Unity Personal and accepting its terms. Needs a sign-in first.",
           group: "Sign-In",
         }),
       },
@@ -51,18 +51,17 @@ export default definePlugin({
     feature("editor", {
       label: "Unity Editor",
       description:
-        "Install a Unity editor with the CLI, several gigabytes, in ~/Unity/Hub/Editor/; unity editors --installed lists it.",
+        "A Unity editor in ~/Unity/Hub/Editor/. Several gigabytes.",
       requires: ["unity/cli"],
       tasks: "tasks/editor.yml",
       config: t.struct({
         editor_version: ui(t.string, {
           label: "Version",
-          help: "The editor's version.",
           default: "6000.7.0b8",
         }),
         editor_modules: ui(t.list(t.string), {
           label: "Modules",
-          help: "The editor's modules, such as webgl.",
+          help: "Such as webgl.",
           default: ["webgl"],
         }),
       }),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +60,9 @@ func TestJoin(t *testing.T) {
 	hi, _ := ht.Fields("HostInfo", inv["host"])
 	if ht.EnumName(hi["state"]) != "pending" || ht.EnumName(hi["level"]) != "manage" {
 		t.Fatalf("invited: %v", hi)
+	}
+	if ud := sval.String(inv, "cloudInit"); !strings.HasPrefix(ud, "#cloud-config\n") || !strings.Contains(ud, "sh -s -- host "+sval.String(iv, "token")+"'") {
+		t.Fatalf("cloudInit: %q", ud)
 	}
 	if _, err := ada.Call(ctx, "rookery.hosts", "Hosts.invite", ht.MustStruct("HostInviteRequest", map[string]any{"name": "web-2",
 		"type": ht.Enum("HostType.managed"), "features": []any{}, "labels": map[string]any{}})); err == nil {

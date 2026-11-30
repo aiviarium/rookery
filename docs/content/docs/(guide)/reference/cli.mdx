@@ -56,11 +56,12 @@ rookery host list [--json] [--local]
 Add a host that joins with a one-time invite.
 
 ```text
-rookery host invite NAME [--type T] [--feature F] [--label K=V] [--local]
+rookery host invite NAME [--type T] [--feature F] [--label K=V] [--cloud-init] [--local]
 ```
 
 | Flag | Meaning |
 | --- | --- |
+| `--cloud-init` | print a #cloud-config for a cloud provider's user data, which installs Rookery and joins |
 | `--expires DURATION` | how long the invite works (a day at most) (default 1h0m0s) |
 | `--feature VALUE` | a plugin feature for its profile, such as docker/engine (repeatable) |
 | `--json` | print JSON |

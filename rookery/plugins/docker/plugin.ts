@@ -5,7 +5,7 @@ export default definePlugin({
     feature("engine", {
       label: "Docker engine",
       description:
-        "Install the Docker engine on a nest for Rookery's machines, with Sysbox beside it when sysbox is on. An engine that is installed already is kept as it is. After the apply the nest offers the provisioner docker/container, which its rookeryd serves over Docker's local socket.",
+        "The Docker engine, for Rookery's machines. An engine already installed is kept as it is.",
       hostTypes: ["nest"],
       tasks: "tasks/engine.yml",
       script: "scripts/docker.sh",
@@ -13,7 +13,7 @@ export default definePlugin({
       config: t.struct({
         sysbox: ui(t.bool, {
           label: "Sysbox",
-          help: "Install Sysbox beside Docker, for containers that run systemd and Docker themselves.",
+          help: "For containers that run systemd and Docker themselves.",
           default: false,
         }),
       }),
@@ -22,13 +22,13 @@ export default definePlugin({
           type: "container",
           label: "Docker container",
           description:
-            "An Ubuntu container with systemd on the nest's Docker engine. It joins the mesh as a host and is applied with its profile.",
+            "An Ubuntu container with systemd. It joins as a host.",
         },
       ],
       actions: {
         status: action({
           label: "Docker",
-          help: "The version of the Docker engine, its runtimes and its containers. Part of Status.",
+          help: "The engine's version, runtimes and containers.",
           account: "root",
           extends: ["status"],
         }),

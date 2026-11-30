@@ -219,6 +219,13 @@ func (f *profilesFacet) catalogue(ctx context.Context, call *session.ServerCall)
 		if ft.Description != "" {
 			fi["description"] = ft.Description
 		}
+		if len(ft.Recommended) > 0 {
+			rs := []any{}
+			for _, x := range ft.Recommended {
+				rs = append(rs, f.t.Enum("HostType."+x))
+			}
+			fi["recommended"] = rs
+		}
 		features = append(features, f.t.MustStruct("FeatureInfo", fi))
 	}
 	return f.t.Struct("Catalogue", map[string]any{"types": types, "role": role, "features": features})

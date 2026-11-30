@@ -68,7 +68,8 @@ func hostsDef(b *Builder) {
 		O("featureUses", List(featureUse), "Plugin features with their config, after features, in this order."))
 	hostInvited := b.Struct(136, "HostInvited", "A host added, waiting to join.",
 		F("host", hostInfo, "The host, pending."),
-		F("invite", invite, "The invite for rookery host join."))
+		F("invite", invite, "The invite for rookery host join."),
+		O("cloudInit", String, "A #cloud-config user-data document that installs Rookery and joins with the invite, for a new VM at a cloud provider. A secret: it holds the invite."))
 	watchReq := b.Struct(137, "WatchHosts", "Which hosts to watch.",
 		F("ids", List(HostId), "These hosts. Empty: every host the caller may view."))
 	hostEvent := b.Union(138, "HostEvent", "A change to a host.",
