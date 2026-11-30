@@ -6,7 +6,7 @@ The people who sign in, and the groups grants can name.
 
 - Version: 1.1.0
 - Implemented by: rookery.users on node rookery
-- Hash: `0193935fafa3dfa0748e5dc1ff9614a91a5a6671678a0fd4af9620f0a1789174bf`
+- Hash: `01e472c649a3196ab4e218e81793f06df8f06844a955c7153ecb6c3c34d4b40539`
 - Vectors: [vectors/rookery.users@1.json](../vectors/rookery.users@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -20,8 +20,9 @@ People.
 | 0 | `me` | unit | [Me](#me) | use |  | The caller, with whether they are an administrator. (idempotent) |
 | 1 | `list` | [UserQuery](#userquery) | [UserPage](#userpage) | use |  | The people of the installation. (idempotent) |
 | 2 | `get` | [UserId](#userid) | [User](#user) | use | not_found | One person. (idempotent) |
-| 3 | `search` | [UserSearch](#usersearch) | list<[User](#user)> | use |  | People whose name or email address match some words, best first. (idempotent) |
+| 3 | `search` | [UserSearch](#usersearch) | list<[User](#user)> | use |  | People whose handle, name or email address match some words: handles first, then names that start with them. (idempotent) |
 | 4 | `setDisabled` | [SetDisabled](#setdisabled) | [User](#user) | manage | not_found, failed_precondition | Lets a person sign in, or stops them and ends their sessions. (idempotent) |
+| 5 | `updateMe` | [ProfileUpdate](#profileupdate) | [User](#user) | use | invalid_argument, already_exists | Changes the caller's own handle or pronouns. (idempotent) |
 
 ## Service 1: Groups
 
@@ -103,6 +104,8 @@ struct 129. A person.
 | 7 | `createdAt` | timestamp | When they first signed in, or were invited. |
 | 8 | `lastSeenAt` | timestamp, optional | When they last made a call. |
 | 9 | `login` | string, optional | How they sign in at the identity provider, such as ada@example.com. |
+| 10 | `handle` | string, optional | What @mentions call them: lowercase, unique. |
+| 11 | `pronouns` | string, optional | How they would like to be referred to. |
 
 ### Me
 
@@ -139,7 +142,7 @@ struct 133. People to find, such as for a mention.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `text` | string | Words in their name or email address. |
+| 0 | `text` | string | Words in their handle, name or email address. |
 | 1 | `limit` | uint, optional | At most this many. 10 by default. |
 
 ### SetDisabled
@@ -281,4 +284,13 @@ struct 147. A password reset started.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `link` | string, optional | A one-time link that sets a new password, to pass on; absent when it was mailed. |
+
+### ProfileUpdate
+
+struct 148. Changes to the caller's own profile. Absent fields stay.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `handle` | string, optional | A new handle: 2 to 32 lowercase letters, digits, dots, dashes and underscores. Empty takes it away. |
+| 1 | `pronouns` | string, optional | New pronouns. Empty takes them away. |
 

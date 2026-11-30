@@ -1,0 +1,339 @@
+// Settings, as an editor of layered values: a setting resolves through the layers of the place it is read at
+// (the server, a machine, each space from the outermost in, you, you in the space), and a value at one layer covers
+// the ones before it unless one of them is locked. The page shows what each setting is here and where that comes
+// from, and edits one layer at a time, which the picker at the top chooses.
+
+import type { FieldSpec } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Control, Empty } from "@aiviarium/sparrow-client/ui"
+import { createMemo, createSignal, For, Show } from "solid-js"
+import type { Setting, SettingLayer, SettingLayerRef, SettingPlace, SettingScope, Space } from "../api"
+import { load } from "../load"
+import { fromValue, show, toValue } from "../value"
+import { type Ctx, Loading, Missing, Page, Section, useAction } from "./common"
+
+/** A layer the picker offers, with what it is called and who it reaches. */
+export interface LayerChoice extends SettingLayerRef {
+  label: string
+  sub: string
+}
+
+const LOCKABLE: SettingScope[] = ["default", "global", "host", "space"]
+
+/** The spaces from the outermost to the one named, by their parents. */
+export function spaceChain(spaces: readonly Space[], id: string | undefined): Space[] {
+  const out: Space[] = []
+  const seen = new Set<string>()
+  let at = spaces.find((s) => s.id === id)
+  while (at && !seen.has(at.id)) {
+    seen.add(at.id)
+    out.unshift(at)
+    at = at.parent ? spaces.find((s) => s.id === at?.parent) : undefined
+  }
+  return out
+}
+
+/** The layers of a place, the most personal first, as the picker lists them. */
+export function layerChoices(place: SettingPlace, chain: readonly Space[], hostName?: string): LayerChoice[] {
+  const out: LayerChoice[] = []
+  const leaf = chain[chain.length - 1]
+  if (place.space && leaf)
+    out.push({ scope: "member", space: place.space, label: `You in ${leaf.name}`, sub: "Only you, only here" })
+  out.push({ scope: "user", label: "You", sub: "Only you, everywhere" })
+  for (const s of [...chain].reverse())
+    out.push({ scope: "space", space: s.id, label: s.name, sub: s.personal ? "Your personal space" : `Everyone in ${s.name}` })
+  if (place.host) out.push({ scope: "host", host: place.host, label: hostName ?? "This machine", sub: "This machine" })
+  out.push({ scope: "global", label: "Server", sub: "Everyone on this server · administrators change it" })
+  return out
+}
+
+export const sameLayer = (a: SettingLayerRef, b: SettingLayerRef) =>
+  a.scope === b.scope &&
+  (a.space ?? "") === (b.space ?? "") &&
+  (a.host ?? "").replace(/-/g, "") === (b.host ?? "").replace(/-/g, "")
+
+/** The layer a setting's value comes from: the last one set, unless a locked one before it holds. */
+export function winner(s: Setting): SettingLayer | undefined {
+  let won: SettingLayer | undefined
+  for (const l of s.layers ?? []) {
+    if (!l.set) continue
+    won = l
+    if (l.locked) break
+  }
+  return won
+}
+
+/** What a layer is called in "from …". */
+export function layerName(l: SettingLayerRef, choices: readonly LayerChoice[]): string {
+  if (l.scope === "default") return "the changed default"
+  return choices.find((c) => sameLayer(c, l))?.label ?? l.scope
+}
+
+/** The form control for a setting's type. */
+export function fieldOf(s: Setting): FieldSpec {
+  const d = s.declaration
+  const base = { key: s.key, title: d?.title ?? s.key, unit: d?.unit, min: d?.minimum, max: d?.maximum }
+  switch (d?.type) {
+    case "boolean":
+      return { ...base, kind: "boolean" }
+    case "integer":
+      return { ...base, kind: "number", step: 1 }
+    case "number":
+      return { ...base, kind: "number" }
+    case "enum":
+      return { ...base, kind: "enum", options: (d.choices ?? []).map((c) => ({ value: c, label: c })) }
+    case "text":
+      return { ...base, kind: "longtext" }
+    case "secret":
+      return { ...base, kind: "secret" }
+    case "json":
+      return { ...base, kind: "json" }
+    default:
+      return { ...base, kind: "text" }
+  }
+}
+
+function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice[]; reload: () => Promise<void> }) {
+  const act = useAction(p.ctx)
+  const d = () => p.s.declaration
+  const here = () => p.s.layers?.find((l) => sameLayer(l, p.layer))
+  const editable = () => (p.s.editable ?? []).some((l) => sameLayer(l, p.layer))
+  const allowed = () => !!here()
+  const won = () => winner(p.s)
+  const lockedAbove = () => {
+    const w = won()
+    if (!w?.locked || sameLayer(w, p.layer)) return undefined
+    const layers = p.s.layers ?? []
+    // A lock holds over the layers after it in the chain.
+    return layers.indexOf(w) < layers.findIndex((l) => sameLayer(l, p.layer)) ? w : undefined
+  }
+  const secret = () => d()?.type === "secret"
+  const initial = () => {
+    if (secret()) return ""
+    if (here()?.set) return fromValue(here()?.value)
+    return fromValue(p.s.value)
+  }
+  const [draft, setDraft] = createSignal<unknown>(undefined)
+  const [lock, setLock] = createSignal<boolean | undefined>(undefined)
+  const value = () => (draft() === undefined ? initial() : draft())
+  const locking = () => lock() ?? !!here()?.locked
+  const dirty = () =>
+    (draft() !== undefined && show(draft()) !== show(here()?.set ? fromValue(here()?.value) : undefined)) ||
+    (lock() !== undefined && lock() !== !!here()?.locked)
+  const save = () =>
+    void act.run(
+      "Saving",
+      async () => {
+        await p.ctx.api.settings.set(
+          p.s.namespace,
+          p.s.key,
+          toValue(value()),
+          p.layer,
+          LOCKABLE.includes(p.layer.scope) ? locking() : undefined,
+        )
+        setDraft(undefined)
+        setLock(undefined)
+        await p.reload()
+      },
+      "Saved",
+    )
+  const reset = () =>
+    void act.run(
+      "Taking the value away",
+      async () => {
+        await p.ctx.api.settings.reset(p.s.namespace, p.s.key, p.layer)
+        setDraft(undefined)
+        setLock(undefined)
+        await p.reload()
+      },
+      "Taken away",
+    )
+  const from = () => {
+    const w = won()
+    if (!w) return p.s.from === "default" ? "Default" : "Not set"
+    return sameLayer(w, p.layer) ? "Set here" : `From ${layerName(w, p.choices)}`
+  }
+  return (
+    <div
+      class="sp-list__row"
+      style={{
+        display: "grid",
+        "grid-template-columns": "minmax(0, 1fr) minmax(220px, 320px)",
+        gap: "16px",
+        padding: "12px 0",
+        opacity: allowed() ? 1 : 0.55,
+      }}
+    >
+      <div style={{ "min-width": "0" }}>
+        <div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-wrap": "wrap" }}>
+          <span style={{ "font-weight": "600" }}>{d()?.title ?? p.s.key}</span>
+          <Show when={here()?.set}>
+            <Badge tone="info">Modified here</Badge>
+          </Show>
+          <Show when={lockedAbove()}>{(w) => <Badge tone="warn">Locked by {layerName(w(), p.choices)}</Badge>}</Show>
+          <Show when={here()?.locked}>
+            <Badge tone="warn">Locked here</Badge>
+          </Show>
+        </div>
+        <Show when={d()?.description}>
+          <div class="sp-small sp-muted">{d()?.description}</div>
+        </Show>
+        <div class="sp-small sp-faint">
+          <span class="sp-mono">{p.s.key}</span> · {from()}
+          <Show when={!secret() && p.s.value !== undefined}> · is {show(fromValue(p.s.value)) || "empty"}</Show>
+          <Show when={secret() && p.s.from}> · a secret is set</Show>
+        </div>
+      </div>
+      <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
+        <Show when={allowed()} fallback={<span class="sp-small sp-faint">Not set at this level. Choose another above.</span>}>
+          <Show
+            when={editable() && !lockedAbove()}
+            fallback={
+              <span class="sp-small sp-faint">
+                {lockedAbove() ? "Locked above" : "Only those who manage this level change it"}
+              </span>
+            }
+          >
+            <Control
+              id={`setting-${p.s.key}-${p.layer.scope}`}
+              spec={{ ...fieldOf(p.s), stored: secret() && !!here()?.set }}
+              value={value()}
+              onChange={(v) => setDraft(v)}
+            />
+            <div style={{ display: "flex", gap: "6px", "align-items": "center", "flex-wrap": "wrap" }}>
+              <Show when={LOCKABLE.includes(p.layer.scope)}>
+                <label class="sp-check sp-small" title="Keep the levels below from changing it">
+                  <input type="checkbox" checked={locking()} onChange={(e) => setLock(e.currentTarget.checked)} /> Lock
+                </label>
+              </Show>
+              <span style={{ flex: "1" }} />
+              <Show when={here()?.set}>
+                <Button size="sm" variant="ghost" onClick={reset}>
+                  Reset
+                </Button>
+              </Show>
+              <Button size="sm" variant="primary" disabled={!dirty()} onClick={save}>
+                Save
+              </Button>
+            </div>
+          </Show>
+        </Show>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Every setting at a place: in a space, on a machine, or neither (the server and you). `namespace` limits it to one
+ * namespace; `initial` picks the layer it opens at.
+ */
+export function SettingsPage(p: {
+  ctx: Ctx
+  space?: string
+  host?: string
+  hostName?: string
+  namespace?: string
+  initial?: SettingScope
+  title?: string
+}) {
+  const ctx = p.ctx
+  if (!ctx.api.has("rookery.settings")) return <Missing facet="rookery.settings" what="Settings" />
+  const place: SettingPlace = { space: p.space, host: p.host }
+  const spaces = load(() => (p.space && ctx.api.has("rookery.spaces") ? ctx.api.spaces.list() : Promise.resolve([] as Space[])))
+  const all = load(async () => {
+    const names = p.namespace ? [p.namespace] : (await ctx.api.settings.namespaces()).map((n) => n.namespace)
+    const out: { namespace: string; settings: Setting[] }[] = []
+    for (const ns of names) out.push({ namespace: ns, settings: await ctx.api.settings.list(ns, place) })
+    return out
+  })
+  const choices = createMemo(() => layerChoices(place, spaceChain(spaces.value() ?? [], p.space), p.hostName))
+  const [picked, pick] = createSignal<LayerChoice>()
+  const layer = () =>
+    picked() ?? choices().find((c) => c.scope === (p.initial ?? "user")) ?? choices().find((c) => c.scope === "user")!
+  const [query, setQuery] = createSignal("")
+  const [modified, setModified] = createSignal(false)
+  const matches = (s: Setting) => {
+    const q = query().trim().toLowerCase()
+    if (modified() && !s.layers?.find((l) => sameLayer(l, layer()))?.set) return false
+    if (!q) return true
+    return [s.key, s.declaration?.title, s.declaration?.description, s.declaration?.category].some((x) =>
+      x?.toLowerCase().includes(q),
+    )
+  }
+  const changedHere = () =>
+    (all.value() ?? []).reduce(
+      (n, g) => n + g.settings.filter((s) => s.layers?.find((l) => sameLayer(l, layer()))?.set).length,
+      0,
+    )
+  return (
+    <Page label={p.title ?? "Settings"}>
+      <Section
+        title={p.title ?? "Settings"}
+        sub="A value covers the levels below it, unless one of them locked it. You change one level at a time."
+      >
+        <div style={{ display: "flex", "flex-direction": "column", gap: "10px" }}>
+          <div
+            class="sp-seg"
+            role="tablist"
+            aria-label="Where to change settings"
+            style={{ "align-self": "flex-start", "flex-wrap": "wrap" }}
+          >
+            <For each={choices()}>
+              {(c) => (
+                <button
+                  type="button"
+                  class="sp-seg__item"
+                  role="tab"
+                  title={c.sub}
+                  aria-selected={sameLayer(c, layer()) ? "true" : "false"}
+                  onClick={() => pick(c)}
+                >
+                  {c.label}
+                </button>
+              )}
+            </For>
+          </div>
+          <div class="sp-small sp-muted">
+            Changing settings for <b>{layer().label}</b>: {layer().sub}. {changedHere()} changed here.
+          </div>
+          <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
+            <input
+              class="sp-input"
+              style={{ flex: "1" }}
+              placeholder="Find a setting"
+              value={query()}
+              onInput={(e) => setQuery(e.currentTarget.value)}
+            />
+            <label class="sp-check sp-small">
+              <input type="checkbox" checked={modified()} onChange={(e) => setModified(e.currentTarget.checked)} /> Only changed
+              here
+            </label>
+          </div>
+        </div>
+      </Section>
+      <Loading data={all} what="the settings">
+        {(groups) => (
+          <Show
+            when={groups.some((g) => g.settings.length)}
+            fallback={<Empty title="No settings">Rookery and its plugins declare settings; none are declared yet.</Empty>}
+          >
+            <For each={groups.filter((g) => g.settings.some(matches))}>
+              {(g) => (
+                <Section title={g.namespace === "rookery" ? "Rookery" : g.namespace} sub={`${g.settings.length} settings`}>
+                  <Show when={layer()} keyed>
+                    {(l) => (
+                      <div class="sp-list">
+                        <For each={g.settings.filter(matches)}>
+                          {(s) => <Row ctx={ctx} s={s} layer={l} choices={choices()} reload={all.reload} />}
+                        </For>
+                      </div>
+                    )}
+                  </Show>
+                </Section>
+              )}
+            </For>
+          </Show>
+        )}
+      </Loading>
+    </Page>
+  )
+}
