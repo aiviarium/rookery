@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -85,7 +86,28 @@ func (f *machinesFacet) level(ctx context.Context, c api.Actor, r store.Machine)
 	return l
 }
 
-func (f *machinesFacet) info(r store.Machine, level api.Level) value.Struct {
+// shown is a machine as callers see it: named after its host, when it
+// has one. The record keeps the name it was made with, which is the
+// engine's; a host can be renamed after, and ids, not names, tie the two.
+// Only for showing: a shown record is never stored.
+func (f *machinesFacet) shown(ctx context.Context, r store.Machine) store.Machine {
+	r.Name = DisplayName(ctx, f.d.Platform, r)
+	return r
+}
+
+// DisplayName is a machine's name for people: its host's current name
+// when it has a host, else the name it was made with.
+func DisplayName(ctx context.Context, p api.Platform, r store.Machine) string {
+	if r.Host != nil {
+		if h, err := p.Hosts().Get(ctx, *r.Host); err == nil && h.Name != "" {
+			return h.Name
+		}
+	}
+	return r.Name
+}
+
+func (f *machinesFacet) info(ctx context.Context, r store.Machine, level api.Level) value.Struct {
+	r = f.shown(ctx, r)
 	args := sval.ValuesOut(f.t, r.Arguments)
 	if args == nil {
 		args = map[string]any{}
@@ -138,6 +160,11 @@ func (f *machinesFacet) list(ctx context.Context, call *session.ServerCall) (any
 		limit = 100
 	}
 	after, _ := q["after"].([]byte)
+	// Pages go by the names callers see, which follow hosts' renames.
+	for i := range all {
+		all[i] = f.shown(ctx, all[i])
+	}
+	sort.Slice(all, func(i, j int) bool { return pageKey(all[i]) < pageKey(all[j]) })
 	last := ""
 	c := f.d.Caller(ctx, call)
 	out := []any{}
@@ -161,7 +188,7 @@ func (f *machinesFacet) list(ctx context.Context, call *session.ServerCall) (any
 			page["next"] = []byte(last)
 			break
 		}
-		out = append(out, f.info(r, l))
+		out = append(out, f.info(ctx, r, l))
 		last = k
 	}
 	page["machines"] = out
@@ -188,7 +215,7 @@ func (f *machinesFacet) lookup(ctx context.Context, call *session.ServerCall, v 
 		return r, l, f.t.NotFound("machine", hex.EncodeToString(id[:]))
 	}
 	if l < need {
-		return r, l, f.denied(store.URI(r.ID), r.Name, need)
+		return r, l, f.denied(store.URI(r.ID), DisplayName(ctx, f.d.Platform, r), need)
 	}
 	return r, l, nil
 }
@@ -215,7 +242,7 @@ func (f *machinesFacet) get(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	return f.info(r, l), nil
+	return f.info(ctx, r, l), nil
 }
 
 // request is a CreateMachine read and checked against its provisioner.
@@ -523,7 +550,7 @@ func (f *machinesFacet) refresh(ctx context.Context, call *session.ServerCall) (
 	if err != nil {
 		return nil, f.wire(err)
 	}
-	return f.info(r, l), nil
+	return f.info(ctx, r, l), nil
 }
 
 // wire keeps a session error and turns a platform failure into one.

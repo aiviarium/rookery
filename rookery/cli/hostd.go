@@ -371,9 +371,9 @@ func size(b uint64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(b)/float64(div), "KMGTPE"[exp])
 }
 
-func runHostUpdate(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "host update")
-	name, err := hostArg(fs, args, "host update")
+func runHostUpgrade(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "host upgrade")
+	name, err := hostArg(fs, args, "host upgrade")
 	if err != nil {
 		return err
 	}

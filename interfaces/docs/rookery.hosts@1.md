@@ -4,9 +4,9 @@
 
 The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying and roll-outs.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55`
+- Hash: `011289011ba43b2e048bfb16d4fe5b76b87b1470a37bb38319bab3cddbbcd66f0e`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -27,12 +27,13 @@ The hosts and their records.
 
 ## Service 1: Actions
 
-Applying hosts.
+Applying hosts and updating their rookeryd.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
 | 22 | `apply` | [ApplyRequest](#applyrequest) | [JobRef](#jobref) | use | not_found, permission_denied, failed_precondition | Builds the host's bundle and applies it on the host, as a job. Needs manage on it. |
 | 23 | `rollout` | [RolloutRequest](#rolloutrequest) | [JobRef](#jobref) | manage | invalid_argument | Applies many hosts, a batch at a time, as one job. |
+| 24 | `updateRookeryd` | [RookerydUpdateRequest](#rookerydupdaterequest) | [JobRef](#jobref) | use | not_found, permission_denied, failed_precondition | Updates the rookeryd of hosts to the server's build (Host.updateRookeryd), a few at a time, as one job. Needs manage on each host. |
 
 ## Types
 
@@ -137,7 +138,7 @@ struct 130. A host as Rookery knows it.
 | 5 | `labels` | [Labels](#labels) | Its labels. |
 | 6 | `address` | string, optional | Its overlay address. |
 | 7 | `version` | string, optional | The version of its rookeryd. |
-| 8 | `behind` | bool | Whether its rookeryd is older than Rookery. |
+| 8 | `behind` | bool | Whether its rookeryd is another build than the one the server offers for its system (rookery.release). |
 | 9 | `profileRevision` | uint | Its profile's current revision. |
 | 10 | `applied` | [AppliedInfo](#appliedinfo), optional | Its last apply. |
 | 11 | `machine` | [MachineId](#machineid), optional | The machine it is, when a provisioner made it. |
@@ -146,6 +147,8 @@ struct 130. A host as Rookery knows it.
 | 14 | `createdAt` | timestamp | When it was added. |
 | 15 | `level` | [Level](#level) | The caller's level on it. |
 | 16 | `problem` | [Precondition](#precondition), optional | What is wrong with it, with what to do. |
+| 17 | `build` | bytes, optional | The SHA-256 of its rookeryd's program, once Rookery has read it. |
+| 18 | `arch` | string, optional | Its architecture, such as amd64, once Rookery has read it. |
 
 ### HostQuery
 
@@ -247,6 +250,15 @@ struct 142. Applying many hosts.
 | 1 | `types` | list<[HostType](#hosttype)> | Only hosts of these types. Empty: all. |
 | 2 | `batch` | uint | How many hosts at a time. 0: one. |
 | 3 | `stopOnFailure` | bool | Stop at the first host that fails. |
+
+### RookerydUpdateRequest
+
+struct 143. Updating hosts' rookeryd to the server's build.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `hosts` | list<[HostId](#hostid)> | These hosts. Empty: every online host the caller manages that is behind. |
+| 1 | `force` | bool | Replace it even on hosts that run the server's build. |
 
 ### Invite
 

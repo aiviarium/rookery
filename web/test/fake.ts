@@ -119,6 +119,8 @@ export interface World {
   output: Record<string, string>
   /** Live facets beside the platform's, such as a feature's, by name. */
   liveFacets: Facet[]
+  /** Whether hosts update their rookeryd as they link. */
+  autoUpdate: boolean
 }
 
 export function world(): World {
@@ -318,6 +320,7 @@ export function world(): World {
     },
     output: {},
     liveFacets: [incusServer],
+    autoUpdate: true,
   }
 }
 
@@ -375,6 +378,7 @@ export class FakeRpc implements Rpc {
     this.facetNames = facets ?? [
       "rookery.console",
       "rookery.hosts",
+      "rookery.release",
       "rookery.mesh",
       "rookery.users",
       "rookery.access",
@@ -499,6 +503,12 @@ export class FakeRpc implements Rpc {
       return { host: { id: h.id, name: h.name, state: h.state }, units: [], jobs: [], level: "manage" as const }
     })
     this.on("rookery.hosts", "Hosts.list", () => ({ hosts: w.hosts }))
+    this.on("rookery.hosts", "Actions.updateRookeryd", () => ({ id: "j-update", kind: "hosts.updateRookeryd" }))
+    this.on("rookery.release", "Release.current", () => ({ version: "2.0.0", builds: [], autoUpdate: w.autoUpdate }))
+    this.on("rookery.release", "Release.setAutoUpdate", (on: boolean) => {
+      w.autoUpdate = on
+      return { version: "2.0.0", builds: [], autoUpdate: on }
+    })
     this.on("rookery.hosts", "Hosts.get", (id: string) => host(id))
     this.on("rookery.hosts", "Hosts.invite", (r: { name: string; type: HostInfo["type"]; labels: Record<string, string> }) => {
       const h: HostInfo = {

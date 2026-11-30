@@ -89,13 +89,20 @@ func runHostList(ctx context.Context, e *Env, args []string) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tTYPE\tSTATE\tLAST SEEN\tLABELS")
+	fmt.Fprintln(tw, "NAME\tTYPE\tSTATE\tLAST SEEN\tROOKERYD\tLABELS")
 	for _, h := range hosts {
 		seen := "-"
 		if at, ok := h["lastSeenAt"].(time.Time); ok {
 			seen = at.Local().Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", h["name"], h["type"], h["state"], seen, labels(h["labels"]))
+		agent := "-"
+		if v, ok := h["version"].(string); ok && v != "" {
+			agent = v
+		}
+		if b, _ := h["behind"].(bool); b {
+			agent += " (out of date)"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", h["name"], h["type"], h["state"], seen, agent, labels(h["labels"]))
 	}
 	return tw.Flush()
 }

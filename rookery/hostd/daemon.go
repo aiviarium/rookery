@@ -66,6 +66,13 @@ type Options struct {
 	// Scripts, if set, is where the features' scripts are (tests); else
 	// where the role installs them, provision.ScriptPath.
 	Scripts string
+	// Program, if set, is the program an update replaces and whose
+	// SHA-256 is the build (tests); else the executable rookeryd runs
+	// from. A rookeryd in single mode updates only with one set.
+	Program string
+	// Restart, if set, replaces having systemd restart rookeryd after an
+	// update (tests).
+	Restart func() error
 	// ProbeAfter is how long after Mesh.configure the hub is first probed
 	// over the new configuration: the mesh daemon picks up changed files
 	// within its poll of 2 s. Default 3 s.
@@ -88,6 +95,7 @@ type Daemon struct {
 	mesh     *meshState
 	cpu      cpuSample
 	apl      applyState
+	self     selfState
 }
 
 // New makes a daemon from its layout; Run starts it.
@@ -170,6 +178,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.serveLocal(ctx, ln)
 	}
 	go d.sessions.tidy(ctx)
+	go func() { _, _ = d.build() }() // Host.status reports it
 	d.mesh.mu.Lock()
 	d.mesh.ctx = ctx
 	d.mesh.mu.Unlock()
@@ -309,6 +318,8 @@ func (d *Daemon) handlers() map[string]handler {
 		"Host.power":  d.power,
 		"Host.update": d.update,
 
+		"Host.updateRookeryd": d.updateRookeryd,
+
 		"Sessions.list":           d.listSessions(false),
 		"Sessions.listAll":        d.listSessions(true),
 		"Sessions.open":           d.openSession(false),
@@ -366,6 +377,7 @@ var (
 	errExhausted    = errors.New("exhausted")
 	errOutOfRange   = errors.New("out of range")
 	errUnavailable  = errors.New("unavailable")
+	errDataLoss     = errors.New("data loss")
 )
 
 func message(err error, sentinel error) string {
@@ -403,6 +415,8 @@ func (d *Daemon) wire(err error) error {
 		return &session.Error{Code: status.OutOfRange, Message: message(err, errOutOfRange)}
 	case errors.Is(err, errUnavailable):
 		return &session.Error{Code: status.Unavailable, Message: message(err, errUnavailable)}
+	case errors.Is(err, errDataLoss):
+		return &session.Error{Code: status.DataLoss, Message: message(err, errDataLoss)}
 	case errors.Is(err, context.Canceled):
 		return &session.Error{Code: status.Cancelled, Message: "cancelled"}
 	case errors.Is(err, context.DeadlineExceeded):

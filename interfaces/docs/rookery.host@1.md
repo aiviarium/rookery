@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards and endpoint dialing. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
 
-- Version: 1.3.0
+- Version: 1.4.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `014094bdc5592acd258f490d07cc46d6b9b055db535a2c75eb5a46f7915948d5a2`
+- Hash: `01c6a8fbaae85bd9073e7e7677bcc94a0ac1ec1c61b3a214928bbd31386a484baf`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -21,6 +21,7 @@ The host itself.
 | 1 | `stats` | unit | [Stats](#stats) | use |  | Load, CPU, memory, filesystems, network, GPUs and unit states, read now. (idempotent) |
 | 2 | `power` | [PowerRequest](#powerrequest) | unit | manage | failed_precondition | Reboots the host, powers it off or suspends it. Refused while sessions run, unless forced. |
 | 4 | `update` | unit | [Session](#session) | manage | resource_exhausted, failed_precondition | Upgrades the system's packages with apt, as root, in a session the caller owns. It goes on if the caller leaves. |
+| 5 | `updateRookeryd` | [RookerydUpdate](#rookerydupdate) | [RookerydUpdated](#rookerydupdated) | manage | failed_precondition, unavailable, data_loss | Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced. |
 
 ## Service 2: Sessions
 
@@ -341,6 +342,7 @@ struct 132. Who the host is and what it runs, read cheaply.
 | 7 | `applied` | [Applied](#applied), optional | The last apply. Absent before the first. |
 | 8 | `roots` | list<[FileRoot](#fileroot)> | Where the file methods may go. |
 | 9 | `sessions` | uint | How many sessions are running. |
+| 10 | `build` | bytes, optional | The SHA-256 of the rookery program rookeryd runs from, which tells builds of one version apart. |
 
 ### Memory
 
@@ -1018,6 +1020,25 @@ struct 203. A port on the host's loopback that an applied feature declares.
 | 2 | `name` | string | Its name within the feature, such as rdp. |
 | 3 | `label` | string | Its name for people. |
 | 4 | `protocol` | string | What it speaks: rdp, vnc, http or tcp. |
+
+### RookerydUpdate
+
+struct 204. Updating rookeryd.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `force` | bool | Fetch and replace it even when the build that runs is the server's. |
+
+### RookerydUpdated
+
+struct 205. How updating rookeryd went.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `from` | bytes | The SHA-256 of the program that ran. |
+| 1 | `to` | bytes | The SHA-256 of the program in place now. |
+| 2 | `version` | string | The version in place now. |
+| 3 | `updated` | bool | Whether the program was replaced. rookeryd then restarts, which ends the host's sessions. |
 
 ### HostType
 

@@ -13,6 +13,7 @@ import (
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 type connector func(ctx context.Context) (*node.Node, error)
@@ -30,6 +31,11 @@ func run(t *testing.T, e *Env, args ...string) (int, string, string) {
 // hubEnv is a hub with rookery serve and two hosts, and a CLI that reaches
 // the hub as the person with token.
 func hubEnv(t *testing.T, token string) (*testenv.Env, *Env) {
+	return hubEnvWith(t, token, nil)
+}
+
+// hubEnvWith is hubEnv with serve's options changed by mod.
+func hubEnvWith(t *testing.T, token string, mod func(*serve.Options)) (*testenv.Env, *Env) {
 	te := testenv.New(t)
 	p := te.Backend.Open()
 	for _, h := range []api.Host{{Name: "forge", Type: api.HostNest, Labels: map[string]string{"site": "home"}}, {Name: "anvil", Type: api.HostManaged}} {
@@ -37,7 +43,11 @@ func hubEnv(t *testing.T, token string) (*testenv.Env, *Env) {
 			t.Fatal(err)
 		}
 	}
-	te.Serve(te.ServeOptions(), true)
+	o := te.ServeOptions()
+	if mod != nil {
+		mod(&o)
+	}
+	te.Serve(o, true)
 	probe := te.Client(testenv.AdminToken)
 	te.Eventually("the hub lists rookery.hosts", func() bool { return testenv.Sees(probe, "rookery.hosts") })
 	return te, &Env{Version: "test", Hub: connector(func(context.Context) (*node.Node, error) { return te.Client(token), nil })}

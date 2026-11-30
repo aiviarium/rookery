@@ -52,9 +52,9 @@ func TestHostCommands(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Type      managed") && !strings.Contains(out, "managed") {
 		t.Fatalf("host status: %d %s %s", code, out, errOut)
 	}
-	code, out, errOut = run(t, e, "host", "update", "anvil")
+	code, out, errOut = run(t, e, "host", "upgrade", "anvil")
 	if code != 0 || out != "Upgraded 0 packages\n" {
-		t.Fatalf("host update: %d %q %s", code, out, errOut)
+		t.Fatalf("host upgrade: %d %q %s", code, out, errOut)
 	}
 	code, out, _ = run(t, e, "exec", "anvil", "--", "sh", "-c", "echo hi; exit 3")
 	if code != 3 || out != "hi\n" {

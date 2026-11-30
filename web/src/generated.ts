@@ -305,6 +305,8 @@ export namespace host {
     roots: FileRoot[]
     /** How many sessions are running. */
     sessions: number
+    /** The SHA-256 of the rookery program rookeryd runs from, which tells builds of one version apart. */
+    build?: Uint8Array
   }
 
   /** Memory in bytes. */
@@ -978,6 +980,24 @@ export namespace host {
     protocol: string
   }
 
+  /** Updating rookeryd. */
+  export interface RookerydUpdate {
+    /** Fetch and replace it even when the build that runs is the server's. */
+    force: boolean
+  }
+
+  /** How updating rookeryd went. */
+  export interface RookerydUpdated {
+    /** The SHA-256 of the program that ran. */
+    from: Uint8Array
+    /** The SHA-256 of the program in place now. */
+    to: Uint8Array
+    /** The version in place now. */
+    version: string
+    /** Whether the program was replaced. rookeryd then restarts, which ends the host's sessions. */
+    updated: boolean
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -1043,6 +1063,8 @@ export namespace host {
     "Host.power": { input: PowerRequest; output: null; kind: "unary" }
     /** Upgrades the system's packages with apt, as root, in a session the caller owns. It goes on if the caller leaves. */
     "Host.update": { input: null; output: Session; kind: "unary" }
+    /** Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced. */
+    "Host.updateRookeryd": { input: RookerydUpdate; output: RookerydUpdated; kind: "unary" }
     /** The sessions the caller opened or adopted, running and ended. */
     "Sessions.list": { input: null; output: Session[]; kind: "unary" }
     /** Every session on the host. */
@@ -1358,7 +1380,7 @@ export namespace hosts {
     address?: string
     /** The version of its rookeryd. */
     version?: string
-    /** Whether its rookeryd is older than Rookery. */
+    /** Whether its rookeryd is another build than the one the server offers for its system (rookery.release). */
     behind: boolean
     /** Its profile's current revision. */
     profileRevision: number
@@ -1376,6 +1398,10 @@ export namespace hosts {
     level: Level
     /** What is wrong with it, with what to do. */
     problem?: Precondition
+    /** The SHA-256 of its rookeryd's program, once Rookery has read it. */
+    build?: Uint8Array
+    /** Its architecture, such as amd64, once Rookery has read it. */
+    arch?: string
   }
 
   /** Which hosts. */
@@ -1476,6 +1502,14 @@ export namespace hosts {
     stopOnFailure: boolean
   }
 
+  /** Updating hosts' rookeryd to the server's build. */
+  export interface RookerydUpdateRequest {
+    /** These hosts. Empty: every online host the caller manages that is behind. */
+    hosts: HostId[]
+    /** Replace it even on hosts that run the server's build. */
+    force: boolean
+  }
+
   /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
   export interface Invite {
     /** Its id, to revoke it by. */
@@ -1516,6 +1550,8 @@ export namespace hosts {
     "Actions.apply": { input: ApplyRequest; output: JobRef; kind: "unary" }
     /** Applies many hosts, a batch at a time, as one job. */
     "Actions.rollout": { input: RolloutRequest; output: JobRef; kind: "unary" }
+    /** Updates the rookeryd of hosts to the server's build (Host.updateRookeryd), a few at a time, as one job. Needs manage on each host. */
+    "Actions.updateRookeryd": { input: RookerydUpdateRequest; output: JobRef; kind: "unary" }
   }
 }
 
@@ -5085,6 +5121,59 @@ export namespace users {
   }
 }
 
+// ---- rookery.release@1
+
+/** The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link. */
+export namespace release {
+  /** The program for one system. */
+  export interface Build {
+    /** The operating system, such as linux. */
+    os: string
+    /** The architecture, such as amd64 or arm64. */
+    arch: string
+    /** The SHA-256 of the program. */
+    sha256: Uint8Array
+    /** Its size in bytes. */
+    size: number
+  }
+
+  /** What the server offers. */
+  export interface Release {
+    /** The version of the server's rookery, such as 0.9.0, or dev. */
+    version: string
+    /** The programs it holds, one per system. Its own system's always; others when they are installed beside it. */
+    builds: Build[]
+    /** Whether hosts are updated to it as they link. */
+    autoUpdate: boolean
+  }
+
+  /** The program for a system. */
+  export interface DownloadRequest {
+    /** The operating system, such as linux. */
+    os: string
+    /** The architecture, such as amd64. */
+    arch: string
+  }
+
+  /** A program, as a byte stream. */
+  export interface Download {
+    /** Which program it is. */
+    build: Build
+    /** Its bytes. */
+    data: ByteToken
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** The version and the programs the server offers. */
+    "Release.current": { input: null; output: Release; kind: "unary" }
+    /** The program for one system as a byte stream. Check it against its sha256 before running it. */
+    "Release.download": { input: DownloadRequest; output: Download; kind: "unary" }
+    /** Turns updating hosts as they link on or off. */
+    "Release.setAutoUpdate": { input: boolean; output: Release; kind: "unary" }
+  }
+}
+
 // ---- rookery.console@1
 
 /** A sketch: views composed from several facets for the console's pages, one call each. */
@@ -5228,6 +5317,7 @@ export interface Interfaces {
   "rookery.schedules": schedules.Methods
   "rookery.audit": audit.Methods
   "rookery.users": users.Methods
+  "rookery.release": release.Methods
   "rookery.console": console.Methods
   "rookery.local": local.Methods
 }
@@ -5250,13 +5340,14 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.3.0",
-    hash: "014094bdc5592acd258f490d07cc46d6b9b055db535a2c75eb5a46f7915948d5a2",
+    version: "1.4.0",
+    hash: "01c6a8fbaae85bd9073e7e7677bcc94a0ac1ec1c61b3a214928bbd31386a484baf",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
       "Host.power": { kind: "unary", level: "manage", idempotent: false },
       "Host.update": { kind: "unary", level: "manage", idempotent: false },
+      "Host.updateRookeryd": { kind: "unary", level: "manage", idempotent: false },
       "Sessions.list": { kind: "unary", level: "use", idempotent: true },
       "Sessions.listAll": { kind: "unary", level: "manage", idempotent: true },
       "Sessions.open": { kind: "unary", level: "use", idempotent: false },
@@ -5321,8 +5412,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.hosts": {
     name: "rookery.hosts",
-    version: "1.1.0",
-    hash: "010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55",
+    version: "1.2.0",
+    hash: "011289011ba43b2e048bfb16d4fe5b76b87b1470a37bb38319bab3cddbbcd66f0e",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -5333,6 +5424,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Hosts.watch": { kind: "serverStream", level: "use", idempotent: false },
       "Actions.apply": { kind: "unary", level: "use", idempotent: false },
       "Actions.rollout": { kind: "unary", level: "manage", idempotent: false },
+      "Actions.updateRookeryd": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.profiles": {
@@ -5655,6 +5747,16 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Directory.setActive": { kind: "unary", level: "manage", idempotent: true },
       "Directory.remove": { kind: "unary", level: "manage", idempotent: true },
       "Directory.resetPassword": { kind: "unary", level: "manage", idempotent: false },
+    },
+  },
+  "rookery.release": {
+    name: "rookery.release",
+    version: "1.0.0",
+    hash: "01d58bab9499b768f273d7d588d6f08ab812da967220ae72d921819497a6eb028e",
+    methods: {
+      "Release.current": { kind: "unary", level: "use", idempotent: true },
+      "Release.download": { kind: "unary", level: "use", idempotent: true },
+      "Release.setAutoUpdate": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.console": {

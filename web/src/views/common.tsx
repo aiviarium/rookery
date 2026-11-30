@@ -4,7 +4,7 @@ import type { Ui } from "@aiviarium/sparrow-client/ui"
 import { Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, Show } from "solid-js"
-import type { Api } from "../api"
+import type { Api, JobRef } from "../api"
 import type { Loaded } from "../load"
 import { describe } from "../rpc"
 
@@ -114,6 +114,17 @@ export function useAction(ctx: Ctx) {
     }
   }
   return { busy, run }
+}
+
+/** Says a job started, with a way to follow it. */
+export function jobStarted(ctx: Ctx, what: string, j: JobRef) {
+  const k = kinds(ctx.ns)
+  ctx.ui.toast({
+    title: what,
+    description: "It runs as a job.",
+    tone: "info",
+    action: { label: "Follow", run: () => ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }) },
+  })
 }
 
 /** Copies text to the clipboard and says so. */

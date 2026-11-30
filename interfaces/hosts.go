@@ -29,7 +29,7 @@ func hostsDef(b *Builder) {
 		F("labels", Labels, "Its labels."),
 		O("address", String, "Its overlay address."),
 		O("version", String, "The version of its rookeryd."),
-		F("behind", Bool, "Whether its rookeryd is older than Rookery."),
+		F("behind", Bool, "Whether its rookeryd is another build than the one the server offers for its system (rookery.release)."),
 		F("profileRevision", Uint, "Its profile's current revision."),
 		O("applied", appliedInfo, "Its last apply."),
 		O("machine", MachineId, "The machine it is, when a provisioner made it."),
@@ -37,7 +37,9 @@ func hostsDef(b *Builder) {
 		O("lastSeenAt", Time, "When it was last connected."),
 		F("createdAt", Time, "When it was added."),
 		F("level", LevelT, "The caller's level on it."),
-		O("problem", Precondition, "What is wrong with it, with what to do."))
+		O("problem", Precondition, "What is wrong with it, with what to do."),
+		O("build", Bytes, "The SHA-256 of its rookeryd's program, once Rookery has read it."),
+		O("arch", String, "Its architecture, such as amd64, once Rookery has read it."))
 	hostQuery := b.Struct(131, "HostQuery", "Which hosts.",
 		O("text", String, "Only those whose name contains this."),
 		F("types", List(hostType), "Only these types. Empty: all."),
@@ -87,7 +89,11 @@ func hostsDef(b *Builder) {
 		F("types", List(hostType), "Only hosts of these types. Empty: all."),
 		F("batch", Uint, "How many hosts at a time. 0: one."),
 		F("stopOnFailure", Bool, "Stop at the first host that fails."))
-	b.Service(1, "Actions", "Applying hosts.").
+	updateReq := b.Struct(143, "RookerydUpdateRequest", "Updating hosts' rookeryd to the server's build.",
+		F("hosts", List(HostId), "These hosts. Empty: every online host the caller manages that is behind."),
+		F("force", Bool, "Replace it even on hosts that run the server's build."))
+	b.Service(1, "Actions", "Applying hosts and updating their rookeryd.").
 		Method(22, "apply", applyReq, JobRef, "Builds the host's bundle and applies it on the host, as a job. Needs manage on it.", errs(notFound, precondition, denied)).
-		Method(23, "rollout", rolloutReq, JobRef, "Applies many hosts, a batch at a time, as one job.", manage, errs(invalid))
+		Method(23, "rollout", rolloutReq, JobRef, "Applies many hosts, a batch at a time, as one job.", manage, errs(invalid)).
+		Method(24, "updateRookeryd", updateReq, JobRef, "Updates the rookeryd of hosts to the server's build (Host.updateRookeryd), a few at a time, as one job. Needs manage on each host.", errs(notFound, denied, precondition))
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
+	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/zitadel"
 )
@@ -81,7 +82,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		uids = append(uids, uid)
 	}
 	o := serve.Options{Platform: p, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
-		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log}
+		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Release: release.New(e.Version, "", "")}
 	if c.Mesh != nil {
 		if o.Mesh, err = meshOptions(c); err != nil {
 			return err

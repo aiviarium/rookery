@@ -45,6 +45,7 @@ func Jobs(d facet.Deps) []facet.Job {
 		{Kind: ApplyKind, Handler: api.JobHandlerFunc(a.apply), Options: api.HandlerOptions{Once: true}},
 		{Kind: RolloutKind, Handler: api.JobHandlerFunc(a.rollout), Options: api.HandlerOptions{Once: true}},
 		{Kind: RemoveKind, Handler: api.JobHandlerFunc(a.remove), Options: api.HandlerOptions{Once: true}},
+		{Kind: UpdateKind, Handler: api.JobHandlerFunc(a.updateJob), Options: api.HandlerOptions{Once: true}},
 	}
 }
 

@@ -41,7 +41,8 @@ func hostDef(b *Builder) {
 		F("features", List(String), "The plugin features applied, as plugin/feature."),
 		O("applied", applied, "The last apply. Absent before the first."),
 		F("roots", List(fileRoot), "Where the file methods may go."),
-		F("sessions", Uint, "How many sessions are running."))
+		F("sessions", Uint, "How many sessions are running."),
+		O("build", Bytes, "The SHA-256 of the rookery program rookeryd runs from, which tells builds of one version apart."))
 	memory := b.Struct(133, "Memory", "Memory in bytes.",
 		F("total", Uint, "In all."),
 		F("used", Uint, "In use."),
@@ -89,7 +90,15 @@ func hostDef(b *Builder) {
 		Method(0, "status", Unit, Named(132), "Who the host is, what runs on it and what was applied, without measuring anything.", idem).
 		Method(1, "stats", Unit, stats, "Load, CPU, memory, filesystems, network, GPUs and unit states, read now.", idem).
 		Method(2, "power", power, Unit, "Reboots the host, powers it off or suspends it. Refused while sessions run, unless forced.", manage, errs(precondition)).
-		Method(4, "update", Unit, Named(146), "Upgrades the system's packages with apt, as root, in a session the caller owns. It goes on if the caller leaves.", manage, errs(precondition, exhausted))
+		Method(4, "update", Unit, Named(146), "Upgrades the system's packages with apt, as root, in a session the caller owns. It goes on if the caller leaves.", manage, errs(precondition, exhausted)).
+		Method(5, "updateRookeryd", Named(204), Named(205), "Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced.", manage, errs(precondition, unavailable, dataLoss))
+	b.Struct(204, "RookerydUpdate", "Updating rookeryd.",
+		F("force", Bool, "Fetch and replace it even when the build that runs is the server's."))
+	b.Struct(205, "RookerydUpdated", "How updating rookeryd went.",
+		F("from", Bytes, "The SHA-256 of the program that ran."),
+		F("to", Bytes, "The SHA-256 of the program in place now."),
+		F("version", String, "The version in place now."),
+		F("updated", Bool, "Whether the program was replaced. rookeryd then restarts, which ends the host's sessions."))
 
 	// Sessions
 	sessionId := b.Alias(143, "SessionId", "A session's id on its host.", UUID)

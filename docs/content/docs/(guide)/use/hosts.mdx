@@ -113,11 +113,23 @@ rookery logs dev-1 --unit rookeryd -n 100 --follow
 ## Updates and reboots
 
 ```bash
-rookery host update dev-1
+rookery host upgrade dev-1
 rookery host reboot dev-1
 ```
 
-`host update` upgrades the host's packages with apt, as root, and shows the output. It runs as a session on the host, so it goes on if you stop watching. `host reboot` refuses while sessions run, unless you give `--force`. Both need `manage` on the host.
+`host upgrade` upgrades the host's packages with apt, as root, and shows the output. It runs as a session on the host, so it goes on if you stop watching. `host reboot` refuses while sessions run, unless you give `--force`. Both need `manage` on the host.
+
+## Updating rookeryd
+
+Every host, machines included, runs the server's own build of rookeryd. When a host links with another build, the server updates it: the host fetches the program through the hub, checks its SHA-256, puts it in place of `/usr/local/bin/rookery` and restarts through systemd. `rookery host list` and the console's Hosts page show each host's version and whether it is out of date.
+
+```bash
+rookery host update dev-1      # one host, or several
+rookery host update --all      # every online host you manage that is out of date
+rookery host auto-update off   # stop updating hosts as they link; on turns it back on
+```
+
+`host update` runs as a job and waits until each host is back on the new build. It needs `manage` on each host. The server offers its own program for its own architecture; for hosts of another, put that build on the server as `/usr/lib/rookery/release/rookery-linux-ARCH` (such as `rookery-linux-arm64`). A host whose rookeryd is older than this command gets the program through a root process on the host instead, the same way.
 
 ## On the host itself
 

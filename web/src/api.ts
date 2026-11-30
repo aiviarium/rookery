@@ -17,6 +17,7 @@ import type {
   plugins,
   profiles,
   provisioners,
+  release,
   settings,
   users,
   Value,
@@ -50,6 +51,7 @@ export type HostInfo = hosts.HostInfo
 export type Invite = hosts.Invite
 export type HostInvited = hosts.HostInvited
 export type HostEvent = hosts.HostEvent
+export type Release = release.Release
 
 export type TermSize = host.TermSize
 export type HostStatus = host.HostStatus
@@ -184,6 +186,14 @@ export class Api {
     /** Every host the caller may view as it is, a synced event, then each change. */
     watch: (): Call => this.open("rookery.hosts", "rookery.hosts", "Hosts.watch", { ids: [] }),
     apply: (id: string, check = false) => this.call("rookery.hosts", "Actions.apply", { host: id, check, tags: [] }),
+    /** Updates the rookeryd of these hosts to the server's build, as a job; none: every online host that is behind. */
+    updateRookeryd: (ids: string[] = [], force = false) =>
+      this.call("rookery.hosts", "Actions.updateRookeryd", { hosts: ids, force }),
+  }
+
+  readonly release = {
+    current: () => this.call("rookery.release", "Release.current", null),
+    setAutoUpdate: (on: boolean) => this.call("rookery.release", "Release.setAutoUpdate", on),
   }
 
   readonly profiles = {

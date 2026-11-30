@@ -115,10 +115,32 @@ rookery host status HOST [--json]
 
 ### `rookery host update`
 
+Update hosts' rookeryd to the server's build, as a job.
+
+```text
+rookery host update HOST...|--all [--force] [--no-follow]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--all` | every online host you manage that is behind |
+| `--force` | replace rookeryd even where it runs the server's build |
+| `--no-follow` | print the job and return without following it |
+
+### `rookery host auto-update`
+
+Whether hosts' rookeryd is updated as they link (on unless turned off).
+
+```text
+rookery host auto-update [on|off]
+```
+
+### `rookery host upgrade`
+
 Upgrade a host's packages and show the output.
 
 ```text
-rookery host update HOST
+rookery host upgrade HOST
 ```
 
 ### `rookery host reboot`
