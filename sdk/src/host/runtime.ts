@@ -8,6 +8,7 @@ import { makeData } from "../data"
 import { RookeryError } from "../errors"
 import { compileFacet, type Desc, fromWire, type MethodDesc, toWire } from "../facet"
 import type { exthost, jobs, ValueMap } from "../generated"
+import { makeSettings } from "../settings"
 import { type Disposable, disposable } from "../types"
 import { fromValue, fromValueMap, toValue, toValueMap } from "../value"
 import {
@@ -132,6 +133,7 @@ export class HostRuntime {
       api,
       storage: this.storage(api),
       data: makeData(api, plugin),
+      settings: makeSettings(api, plugin),
       jobs: {
         handle: (kind: string, a: JobOptions | JobRun, b?: JobRun) =>
           typeof a === "function" ? this.handle(kind, {}, a) : this.handle(kind, a, b!),
@@ -357,6 +359,7 @@ export class HostRuntime {
         signal: ac.signal,
         api,
         data: makeData(api, this.plugin),
+        settings: makeSettings(api, this.plugin),
       }
       const input = fromWire(m.input, inv.input)
       if (!m.desc.stream) return toWire(m.output, await m.run(ctx, input))

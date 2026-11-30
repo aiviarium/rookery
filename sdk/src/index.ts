@@ -59,6 +59,7 @@ export {
   ui,
   type Webhook,
 } from "./plugin"
+export { makeSettings, type Settings, type SettingsAt } from "./settings"
 export { type Disposable, disposable } from "./types"
 export { fromValue, fromValueMap, toValue, toValueMap } from "./value"
 

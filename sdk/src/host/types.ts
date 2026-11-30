@@ -4,6 +4,7 @@ import type { Api, CallOptions } from "../api"
 import type { Data } from "../data"
 import type { Level, Type } from "../facet"
 import type { storage } from "../generated"
+import type { Settings } from "../settings"
 import type { Disposable } from "../types"
 
 export type LogLevel = "debug" | "info" | "warn" | "error"
@@ -29,6 +30,8 @@ export interface Ctx {
   readonly api: Api
   /** The plugin's collections, as the person the call serves. */
   readonly data: Data
+  /** The plugin's settings, as they resolve for the person the call serves. */
+  readonly settings: Settings
 }
 
 /** How a method is declared. */
@@ -130,6 +133,8 @@ export interface Rookery {
   readonly storage: Storage
   /** The plugin's collections, as the plugin. */
   readonly data: Data
+  /** The plugin's settings, as they resolve when no one is served: without the personal layers. */
+  readonly settings: Settings
   readonly jobs: Jobs
   /**
    * Publishes a facet of methods: "" is rookery.p.<plugin>, a name is rookery.p.<plugin>.<name>.
