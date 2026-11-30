@@ -122,16 +122,20 @@ function loadSecrets(ctx: Ctx) {
   )
 }
 
-/** Asks for a new secret's name and value and sets it; gives its name. */
-async function newSecret(ctx: Ctx): Promise<string | undefined> {
-  const name = await ctx.ui.prompt<string>({
-    title: "New secret",
-    field: { key: "name", kind: "text", title: "Name", required: true, mono: true },
-    confirm: "Next",
-  })
-  if (!name) return undefined
+/** The name a new secret gets: the service's and the variable's, in lower case. */
+export function secretName(service: string, variable: string): string {
+  return `${service}-${variable}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
+
+/** Asks for a variable's secret value in one dialog and sets it under a name made from the service's and the variable's; gives the name. */
+async function newSecret(ctx: Ctx, service: string, variable: string): Promise<string | undefined> {
+  const name = secretName(service || "service", variable || "secret")
   const value = await ctx.ui.prompt<string>({
-    title: `Value of ${name}`,
+    title: `Secret for ${variable || "the variable"}`,
+    body: `Kept as ${name}.`,
     field: { key: "value", kind: "secret", title: "Value", required: true },
     confirm: "Set",
   })
@@ -207,7 +211,9 @@ export function NewServiceFlow(p: { ctx: Ctx; open: boolean; host?: string; onCl
   const secrets = loadSecrets(p.ctx)
   const [name, setName] = createSignal(generatedName())
   const [nameError, setNameError] = createSignal<string>()
-  const [host, setHost] = createSignal<string | undefined>(p.host)
+  const [picked, setHost] = createSignal<string | undefined>(p.host)
+  // The first host stands until another is picked, so Next works at once.
+  const host = () => picked() ?? hosts.value()?.[0]?.id
   const edit = draftEdit(emptyDraft())
   const volumes = load(async () => {
     const h = host()
@@ -276,7 +282,7 @@ export function NewServiceFlow(p: { ctx: Ctx; open: boolean; host?: string; onCl
     })
 
   const pickSecret = async (row: number) => {
-    const n = await newSecret(p.ctx)
+    const n = await newSecret(p.ctx, name(), edit.draft().env.find((e) => e.key === row)?.name ?? "")
     if (!n) return
     await secrets.reload()
     setEnvSecret(edit, row, n)
@@ -1005,7 +1011,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
         void volumes.reload()
       })
     const pickSecret = async (row: number) => {
-      const n = await newSecret(ctx)
+      const n = await newSecret(ctx, p.svc.name, edit.draft().env.find((e) => e.key === row)?.name ?? "")
       if (!n) return
       await secrets.reload()
       setEnvSecret(edit, row, n)

@@ -274,15 +274,15 @@ group("services", () => {
     radio(flow(), "Secret")
     button(flow(), "New secret").click()
     await until(() => fake.called("Secrets.set").length === 1, "the secret set")
-    await until(() => text(flow()).includes("db-pass"), "the secret picked")
+    await until(() => text(flow()).includes("shop-db-password"), "the secret picked")
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("Make shop?"), "the review")
-    expect(text(flow())).toContain("DB_PASSWORD = secret db-pass")
+    expect(text(flow())).toContain("DB_PASSWORD = secret shop-db-password")
     button(flow(), "Create and deploy").click()
     await until(() => text(flow()).includes("shop is deployed"), "the deploy")
 
     expect(fake.called("Secrets.set")[0]!.input).toMatchObject({
-      key: { namespace: "rookery.services", name: "db-pass", scope: "global" },
+      key: { namespace: "rookery.services", name: "shop-db-password", scope: "global" },
     })
     expect(fake.called("Volumes.create")[0]!.input).toMatchObject({ host: HOST_ID, name: "shop-data", owner: "1000:1000" })
     const made = fake.called("Services.create")[0]!.input as { name: string; host: string; spec: ServiceSpec }
@@ -293,7 +293,7 @@ group("services", () => {
     expect(made.spec.mounts).toEqual([
       { kind: "named", volume: "shop-data", target: "/data", readOnly: false, source: undefined, sizeBytes: undefined },
     ])
-    expect(made.spec.env).toEqual([{ name: "DB_PASSWORD", value: { variant: "secret", value: { name: "db-pass" } } }])
+    expect(made.spec.env).toEqual([{ name: "DB_PASSWORD", value: { variant: "secret", value: { name: "shop-db-password" } } }])
     expect(fake.called("Deploys.deploy")[0]!.input).toMatchObject({ id: SVC_ID })
     expect(st.services[0]!.deployed?.revision).toBe(1)
   })

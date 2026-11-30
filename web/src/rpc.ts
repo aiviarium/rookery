@@ -65,9 +65,15 @@ export const DEFAULT_TIMEOUT_MS = 20_000
 
 export function asRpcError(e: unknown): RpcError {
   if (e instanceof RpcError) return e
-  const o = e as { status?: unknown; message?: unknown; details?: unknown }
+  const o = e as { status?: unknown; message?: unknown; rawMessage?: unknown; details?: unknown }
   const code = typeof o?.status === "number" ? o.status : 2
-  const msg = typeof o?.message === "string" && o.message ? o.message : String(e)
+  // A Sparrow error's message starts "sparrow: <code>: "; people get the peer's own words.
+  const msg =
+    typeof o?.rawMessage === "string" && o.rawMessage
+      ? o.rawMessage
+      : typeof o?.message === "string" && o.message
+        ? o.message
+        : String(e)
   return new RpcError(code, msg, o?.details)
 }
 

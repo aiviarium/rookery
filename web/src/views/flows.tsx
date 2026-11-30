@@ -128,25 +128,24 @@ export function waitOnline(ctx: Ctx) {
 
 /** A followed job: its state, its failure and its log. */
 export function JobProgress(p: { job?: Followed; extra?: JSX.Element; waiting?: string }) {
+  const failure = () => p.job?.job?.failure?.message
+  // The failure is shown once: lines of the log that only repeat it are left out.
+  const lines = () => (p.job?.log ?? []).map((l) => l.text).filter((t) => !failure() || !t.endsWith(failure() as string))
   return (
     <>
       <div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-wrap": "wrap" }}>
         <State tone={p.job?.job ? jobTone(p.job.job.state) : "info"}>{p.job?.job?.state ?? "queued"}</State>
         {p.extra}
       </div>
-      <Show when={p.job?.job?.failure}>
-        {(f) => (
-          <Callout tone="danger" title="It failed">
-            {f().message}
-          </Callout>
-        )}
+      <Show when={failure()}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
+      <Show when={lines().length > 0 || !failure()}>
+        <pre
+          class="sp-mono sp-card"
+          style={{ margin: "0", padding: "8px", "max-height": "320px", overflow: "auto", "white-space": "pre-wrap" }}
+        >
+          {lines().join("\n") || (p.waiting ?? "Waiting for the job…")}
+        </pre>
       </Show>
-      <pre
-        class="sp-mono sp-card"
-        style={{ margin: "0", padding: "8px", "max-height": "320px", overflow: "auto", "white-space": "pre-wrap" }}
-      >
-        {(p.job?.log ?? []).map((l) => l.text).join("\n") || (p.waiting ?? "Waiting for the job…")}
-      </pre>
     </>
   )
 }

@@ -48,6 +48,7 @@ import (
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
+	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
@@ -55,6 +56,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/profiles"
+	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -406,8 +409,22 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		return "", "", nil, err
 	}
 	id = strings.TrimPrefix(nodeID, "host.")
+	// docker/engine as if applied, on a fake engine, so the console's
+	// services have a host to run on without Docker on this machine.
+	if _, err := (profiles.Store{P: p}).Put(ctx, x, 0, provision.Profile{Type: provision.TypeManaged,
+		Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "webdev"); err != nil {
+		return "", "", nil, err
+	}
+	// A mesh address on record, for the services' mesh ports.
+	if _, err := p.Mesh().Allocate(ctx, api.MeshOwner{Kind: api.MeshOwnerHost, ID: id},
+		api.MeshRange{First: netip.MustParseAddr("10.42.1.10"), Last: netip.MustParseAddr("10.42.1.10")}); err != nil {
+		return "", "", nil, err
+	}
+	if err := hostd.WriteAppliedRecord(l, provision.TypeManaged, "docker/engine"); err != nil {
+		return "", "", nil, err
+	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
-		Identity: &hostd.Identity{ID: id, Name: "web-1"}})
+		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd"))})
 	if err != nil {
 		return "", "", nil, err
 	}

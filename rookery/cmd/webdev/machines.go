@@ -4,12 +4,14 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/netip"
 	"path/filepath"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/transport"
 
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/machine"
@@ -34,6 +36,10 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	nodeID := authority.HostNode(x.ID)
 	link, err := hubctl.EnsureLink(ctx, p, nodeID)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := p.Mesh().Allocate(ctx, api.MeshOwner{Kind: api.MeshOwnerHost, ID: strings.TrimPrefix(nodeID, "host.")},
+		api.MeshRange{First: netip.MustParseAddr("10.42.1.11"), Last: netip.MustParseAddr("10.42.1.11")}); err != nil {
 		return nil, err
 	}
 	hdir := filepath.Join(dir, "forge-1")
@@ -65,7 +71,9 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	dp.Connect = func() (docker.Engine, error) { return dk, nil }
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
 		Identity:     &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "forge-1"},
-		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, docker.Type: dp}})
+		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, docker.Type: dp},
+		// Never the docker command of the machine running webdev.
+		Docker: dockerfake.New(filepath.Join(hdir, "dockerd"))})
 	if err != nil {
 		return nil, err
 	}
