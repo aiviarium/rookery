@@ -320,6 +320,7 @@ export function world(): World {
           types: ["nest"],
           requires: [],
           offers: ["vm"],
+          recommended: ["nest"],
         },
         {
           feature: "incus/backup",
@@ -330,6 +331,16 @@ export function world(): World {
           types: ["nest"],
           requires: ["incus/server"],
           offers: [],
+        },
+        {
+          feature: "workstation/desktop",
+          plugin: "workstation",
+          label: "Shared desktop",
+          facet: new Uint8Array(),
+          types: ["workstation"],
+          requires: [],
+          offers: [],
+          recommended: ["workstation"],
         },
       ],
     },
@@ -553,7 +564,9 @@ export class FakeRpc implements Rpc {
     this.on("rookery.hosts", "Hosts.invite", (r) => {
       const h = pending(r)
       const expiresAt = new Date(Date.now() + 3600_000)
-      return { host: h, invite: { id: "i-h", kind: "host" as const, token: "JOIN-TOKEN-FOR-TEST", expiresAt, uses: 1 } }
+      const token = "JOIN-TOKEN-FOR-TEST"
+      const cloudInit = `#cloud-config\nhostname: ${r.name}\nruncmd:\n  - [sh, -c, 'curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh -s -- host ${token}']\n`
+      return { host: h, invite: { id: "i-h", kind: "host" as const, token, expiresAt, uses: 1 }, cloudInit }
     })
     this.on("rookery.hosts", "Hosts.sshKey", () => ({
       publicKey: "ssh-ed25519 AAAAC3NzaFAKE rookery",

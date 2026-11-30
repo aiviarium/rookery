@@ -45,11 +45,14 @@ async function openAddHost(fake = new FakeRpc()) {
   return d
 }
 
-async function nameIt(name: string) {
+async function nameIt(name: string, type = "Managed") {
   await until(() => text(flow()).includes("Name it"), "the name step")
   fill(flow(), "Name", name)
+  choose(type)
   button(flow(), "Next").click()
 }
+
+const switchOn = (label: string) => (flow().querySelector(`[aria-label="Use ${label}"]`) as HTMLInputElement | null)?.checked
 
 group("add a host", () => {
   test("over SSH with a password: the host key is confirmed, the password goes once and is not kept", async () => {
@@ -149,17 +152,58 @@ group("add a host", () => {
     choose("Workstation")
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("What should the workstation run?"), "the features")
+    // The workstation's recommended features start on, and the nest's are off again.
+    expect(switchOn("Shared desktop")).toBe(true)
+    expect(text(flow())).not.toContain("Incus server")
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("Make the invite?"), "the review")
     button(flow(), "Make the invite").click()
     await until(() => text(flow()).includes("Waiting for lap-1 to join"), "waiting for the host")
     expect(text(flow())).toContain("install.sh | sudo sh -s -- host JOIN-TOKEN-FOR-TEST")
-    expect(fake.called("Hosts.invite")[0]?.input).toMatchObject({ name: "lap-1", type: "workstation" })
+    expect(fake.called("Hosts.invite")[0]?.input).toMatchObject({
+      name: "lap-1",
+      type: "workstation",
+      featureUses: [{ feature: "workstation/desktop" }],
+    })
     // The host joins.
     fake.w.hosts.find((h) => h.name === "lap-1")!.state = "online"
     await until(() => text(flow()).includes("lap-1 is ready"), "the host online and applied", 5000)
     expect(fake.called("Actions.apply").length).toBe(1)
     expect(text(flow())).not.toContain("JOIN-TOKEN-FOR-TEST")
+  })
+})
+
+group("add a host, defaults", () => {
+  test("a nest, recommended and chosen, with a generated name and its recommended features on", async () => {
+    await openAddHost()
+    choose("Run a command on it")
+    await until(() => text(flow()).includes("Name it"), "the name step")
+    const name = (flow().querySelector("#add-host-name") as HTMLInputElement).value
+    expect(name).toMatch(/^[a-z]+-[a-z]+$/)
+    expect(name).not.toBe("web-1")
+    const nest = [...flow().querySelectorAll(".sp-flow__choice")].find((b) => text(b).startsWith("Nest")) as HTMLElement
+    expect(nest.getAttribute("aria-pressed")).toBe("true")
+    expect(text(nest)).toContain("Recommended")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("What should the nest run?"), "the features")
+    expect(switchOn("Incus server")).toBe(true)
+    expect(switchOn("Incus backups")).toBe(false)
+    expect(text(flow())).toContain("recommended")
+  })
+
+  test("with cloud-init: user data to paste at the provider", async () => {
+    const fake = new FakeRpc()
+    await openAddHost(fake)
+    choose("Cloud-init")
+    await nameIt("cloud-7")
+    await until(() => text(flow()).includes("Make the invite?"), "the review")
+    expect(text(flow())).toContain("cloud-init user data")
+    button(flow(), "Make the invite").click()
+    await until(() => text(flow()).includes("#cloud-config"), "the user data")
+    expect(text(flow())).toContain("sh -s -- host JOIN-TOKEN-FOR-TEST")
+    expect(text(flow())).toContain("user data field")
+    expect(text(flow())).not.toContain("sudo rookery host join")
+    expect(fake.called("Hosts.invite")[0]?.input).toMatchObject({ name: "cloud-7", type: "managed" })
   })
 })
 

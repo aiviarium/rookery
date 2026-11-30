@@ -35,6 +35,7 @@ import type {
 } from "../api"
 import { ago, atLeast, jobDone, validHostName } from "../format"
 import { load } from "../load"
+import { newHostName } from "../names"
 import { describe } from "../rpc"
 import { createForm, structValue } from "../schema"
 import { show } from "../value"
@@ -72,10 +73,8 @@ function hostChoices(provisioner?: string): { value: HostType | "none"; title: s
   return [
     t("workstation"),
     t("managed"),
-    ...(provisioner && NESTING_PROVISIONERS.has(provisioner)
-      ? [{ ...t("nest"), text: `${HOST_TYPE_TEXT.nest}. A virtual machine has its own kernel, so it can.` }]
-      : []),
-    { value: "none", title: "None", text: "Makes the machine only: it does not join as a host" },
+    ...(provisioner && NESTING_PROVISIONERS.has(provisioner) ? [t("nest")] : []),
+    { value: "none", title: "None", text: "Only the machine. It does not join as a host" },
   ]
 }
 
@@ -100,7 +99,13 @@ function byNest(provs: readonly ProvisionerInfo[], hostName: (id: string) => str
  */
 function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boolean; onClose: () => void; onMade: () => void }) {
   const k = kinds(p.ctx.ns)
-  const hosts = load(() => (p.ctx.api.has("rookery.hosts") ? p.ctx.api.hosts.list() : Promise.resolve([] as HostInfo[])))
+  // The name is generated until someone types one.
+  let named = false
+  const hosts = load(async () => {
+    const l = p.ctx.api.has("rookery.hosts") ? await p.ctx.api.hosts.list() : ([] as HostInfo[])
+    if (!named) setName(newHostName(l.map((h) => h.name)))
+    return l
+  })
   const hasProfiles = p.ctx.api.has("rookery.profiles")
   const [chosen, setChosen] = createSignal<string>()
   const [args, setArgs] = createSignal<Record<string, unknown>>({})
@@ -113,7 +118,15 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   const job = followJob(p.ctx)
   const online = waitOnline(p.ctx)
   const [features, setFeatures] = createSignal<FeatureDraft>()
-  const freshDraft = (c: Catalogue) => featureDraft(c, [], () => setProblems(undefined))
+  const freshDraft = (c: Catalogue, t: HostType | "none" = hostType()) => {
+    const d = featureDraft(c, [], () => setProblems(undefined))
+    if (t !== "none") d.recommend(t)
+    return d
+  }
+  const chooseType = (t: HostType | "none") => {
+    setHostType(t)
+    if (t !== "none") features()?.recommend(t)
+  }
   const catalogue = load(async () => {
     if (!hasProfiles) return undefined
     const [c, plugins] = await Promise.all([
@@ -143,14 +156,16 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   const reset = () => {
     job.stop()
     online.stop()
+    setHostType("workstation")
     const c = catalogue.value()
-    setFeatures(c ? freshDraft(c.catalogue) : undefined)
+    setFeatures(c ? freshDraft(c.catalogue, "workstation") : undefined)
     setChosen(undefined)
     setArgs({})
     setArgProblems({})
-    setName("")
+    named = false
+    setName(newHostName((hosts.value() ?? []).map((h) => h.name)))
+    void hosts.reload()
     setNameError(undefined)
-    setHostType("workstation")
     setProblems(undefined)
     setMade(undefined)
     s.reset()
@@ -168,7 +183,7 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
       setChosen(x.facet)
       setArgs({})
       setArgProblems({})
-      if (hostType() === "nest" && !NESTING_PROVISIONERS.has(x.type)) setHostType("workstation")
+      if (hostType() === "nest" && !NESTING_PROVISIONERS.has(x.type)) chooseType("workstation")
     }
     void s.next()
   }
@@ -258,17 +273,15 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
   const description = () => {
     switch (s.step()) {
       case "provisioner":
-        return "Pick what makes the machine: the provisioners the nests offer, by nest."
-      case "arguments":
-        return prov()?.description ?? "What the provisioner needs to know."
       case "name":
-        return "A machine with a host joins the mesh by itself; a workstation is then applied."
-      case "features":
-        return "Plugin features for its profile, applied when it joins. You can change them later in its profile."
       case "review":
-        return "Check what will be made."
+        return undefined
+      case "arguments":
+        return prov()?.description
+      case "features":
+        return "Applied when it joins."
       case "progress":
-        return "It runs as a job; you can close this and follow it from Jobs."
+        return "It runs as a job. You can close this and follow it in Jobs."
     }
   }
   const footer = () => {
@@ -391,20 +404,23 @@ function MakeMachine(p: { ctx: Ctx; provisioners: ProvisionerInfo[]; open: boole
           </Show>
         </Match>
         <Match when={s.step() === "name"}>
-          <Field label="Name" required error={nameError()} help="The machine's, and its host's" for="make-machine-name">
+          <Field label="Name" required error={nameError()} for="make-machine-name">
             <Control
               id="make-machine-name"
               spec={{ key: "name", kind: "text", title: "Name", required: true }}
               value={name()}
               invalid={!!nameError()}
-              onChange={(v) => setName(String(v ?? ""))}
+              onChange={(v) => {
+                named = true
+                setName(String(v ?? ""))
+              }}
             />
           </Field>
-          <Field label="Host" help="What it becomes once it is made">
+          <Field label="Host">
             <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
               <For each={hostChoices(prov()?.type)}>
                 {(c) => (
-                  <Choice title={c.title} text={c.text} pressed={hostType() === c.value} onPick={() => setHostType(c.value)} />
+                  <Choice title={c.title} text={c.text} pressed={hostType() === c.value} onPick={() => chooseType(c.value)} />
                 )}
               </For>
             </div>

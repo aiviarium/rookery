@@ -130,7 +130,7 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
     <>
       <Section
         title="Profile"
-        sub={`Revision ${base()}: what an apply makes of this host`}
+        sub={`Revision ${base()}`}
         end={
           <>
             <Show when={dirty()}>
@@ -161,6 +161,7 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
             value={type()}
             onChange={(v) => {
               setType(v as HostType)
+              features.recommend(v as HostType)
               changed()
             }}
           />

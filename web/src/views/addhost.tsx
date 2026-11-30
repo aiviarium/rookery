@@ -1,5 +1,5 @@
-// Adding a host, as a flow (sparrow.flow@1): how it is reached (over SSH from the server, or a command run on it
-// with an invite), its name, type and labels, its features, then for SSH the address and how to log in and the
+// Adding a host, as a flow (sparrow.flow@1): how it is reached (over SSH from the server, a command run on it
+// with an invite, or cloud-init user data with the invite for a new VM at a provider), its name, type and labels, its features, then for SSH the address and how to log in and the
 // host key to confirm; a review; then live progress until the host is online and, when its profile applies,
 // applied. The SSH route is Hosts.add: the server logs in with its own key or a password given once, which goes
 // to the server in that one call and nowhere else.
@@ -9,6 +9,7 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { Catalogue, HostAdded, HostInfo, HostInvited, HostType, PluginInfo, Problem, SshHostKey } from "../api"
 import { hostTone, jobDone, joinCommands, labelsText, parseLabels, validHostName, when } from "../format"
 import { load } from "../load"
+import { newHostName } from "../names"
 import { describe } from "../rpc"
 import { CopyBlock, type Ctx, kinds } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
@@ -16,7 +17,7 @@ import { Choice, followJob, JobProgress, waitOnline } from "./flows"
 import { HOST_TYPE_LABEL, HOST_TYPE_TEXT, HOST_TYPES } from "./hosttypes"
 
 type Step = "how" | "host" | "features" | "connect" | "hostkey" | "review" | "progress"
-type Route = "ssh" | "invite"
+type Route = "ssh" | "invite" | "cloud"
 type Auth = "key" | "password"
 
 const LABELS: Record<Step, string> = {
@@ -62,27 +63,60 @@ function Text(p: {
   )
 }
 
+/** The user data for a new VM at a cloud provider, which installs Rookery and joins with the invite. */
+export function CloudInit(p: { ctx: Ctx; invited: HostInvited }) {
+  return (
+    <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
+      <Show
+        when={p.invited.cloudInit}
+        fallback={<Callout tone="warn">This server does not make cloud-init documents. Run the command instead.</Callout>}
+      >
+        {(ud) => <CopyBlock ctx={p.ctx} text={ud()} label="user data" />}
+      </Show>
+      <div class="sp-small">The invite works once, until {when(p.invited.invite.expiresAt)}. It is shown only now.</div>
+    </div>
+  )
+}
+
 /** The commands that join a host with an invite. */
 export function InviteCommands(p: { ctx: Ctx; invited: HostInvited }) {
   const cmds = () => joinCommands(p.invited.invite)
   return (
     <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
-      <div class="sp-small">On a machine with nothing installed yet, as root or with sudo:</div>
+      <div class="sp-small">On a machine without Rookery:</div>
       <CopyBlock ctx={p.ctx} text={cmds().curl} label="install command" />
-      <div class="sp-small">Or, with the rookery binary installed:</div>
+      <div class="sp-small">With rookery installed:</div>
       <CopyBlock ctx={p.ctx} text={cmds().shell} label="join command" />
       <div class="sp-small">The invite works once, until {when(p.invited.invite.expiresAt)}. It is shown only now.</div>
     </div>
   )
 }
 
-export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; onAdded: () => void }) {
+export function AddHostFlow(p: {
+  ctx: Ctx
+  open: boolean
+  onClose: () => void
+  onAdded: () => void
+  /** The names hosts have, which a generated name avoids. */
+  taken?: () => readonly string[]
+}) {
   const k = kinds(p.ctx.ns)
   const api = p.ctx.api
   const hasProfiles = api.has("rookery.profiles")
   const [route, setRoute] = createSignal<Route>()
-  const [name, setName] = createSignal("")
-  const [type, setType] = createSignal<HostType>("managed")
+  // The name is generated until someone types one. A new one is made when it clashes, or the flow starts again.
+  const [typed, setTyped] = createSignal<string>()
+  const [round, setRound] = createSignal(0)
+  let generated = ""
+  const generatedName = createMemo(() => {
+    round()
+    const taken = p.taken?.() ?? []
+    if (!generated || taken.includes(generated)) generated = newHostName(taken)
+    return generated
+  })
+  const name = () => typed() ?? generatedName()
+  const setName = (v: string) => setTyped(v)
+  const [type, setType] = createSignal<HostType>("nest")
   const [labels, setLabels] = createSignal("")
   const [hostErrors, setHostErrors] = createSignal<{ name?: string; labels?: string }>({})
   const [features, setFeatures] = createSignal<FeatureDraft>()
@@ -108,15 +142,24 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
       api.profiles.catalogue(),
       api.has("rookery.plugins") ? api.plugins.list() : Promise.resolve([] as PluginInfo[]),
     ])
-    setFeatures(featureDraft(c, [], () => setProblems(undefined)))
+    setFeatures(freshDraft(c))
     return { catalogue: c, plugins }
   })
+  const freshDraft = (c: Catalogue, t: HostType = type()) => {
+    const d = featureDraft(c, [], () => setProblems(undefined))
+    d.recommend(t)
+    return d
+  }
+  const chooseType = (x: HostType) => {
+    setType(x)
+    features()?.recommend(x)
+  }
   const takesFeatures = () => hasProfiles && type() !== "managed"
   const steps = createMemo<Step[]>(() => [
     "how",
     "host",
     ...(takesFeatures() ? (["features"] as const) : []),
-    ...(route() !== "invite" ? (["connect", "hostkey"] as const) : []),
+    ...(route() === "ssh" || !route() ? (["connect", "hostkey"] as const) : []),
     "review",
     "progress",
   ])
@@ -126,11 +169,13 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
     job.stop()
     applying.stop()
     online.stop()
+    setType("nest")
     const c = catalogue.value()
-    setFeatures(c ? featureDraft(c.catalogue, [], () => setProblems(undefined)) : undefined)
+    setFeatures(c ? freshDraft(c.catalogue, "nest") : undefined)
     setRoute(undefined)
-    setName("")
-    setType("managed")
+    setTyped(undefined)
+    generated = ""
+    setRound(round() + 1)
     setLabels("")
     setHostErrors({})
     setProblems(undefined)
@@ -226,7 +271,7 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
   const submit = () =>
     s.run(async () => {
       const common = { name: name(), type: type(), labels: parseLabels(labels()) }
-      if (route() === "invite") {
+      if (route() !== "ssh") {
         const inv = await api.hosts.invite({ ...common, featureUses: featureUses() })
         setInvited(inv)
         p.onAdded()
@@ -278,9 +323,9 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
       case "hostkey":
         return "Is this the host's key?"
       case "review":
-        return route() === "invite" ? "Make the invite?" : "Add it?"
+        return route() === "ssh" ? "Add it?" : "Make the invite?"
       case "progress": {
-        if (route() === "invite") {
+        if (route() !== "ssh") {
           const h = online.host()
           if (h?.state === "online") return finished() ? `${name()} is ready` : `Applying ${name()}`
           return `Waiting for ${name()} to join`
@@ -294,21 +339,24 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
   const description = () => {
     switch (s.step()) {
       case "how":
-        return "Either way the host ends up running rookeryd, dialing in to the hub. SSH is needed only for this."
       case "host":
-        return "Its name in Rookery, what Rookery does with it, and its labels."
-      case "features":
-        return "Plugin features for its profile, applied once it is online. You can change them later in its profile."
-      case "connect":
-        return "The server logs in, copies rookery over and runs rookery host join there with a one-time invite."
-      case "hostkey":
-        return "The server records the key, and refuses the host if it ever answers with another."
       case "review":
-        return "Check what will happen."
+        return undefined
+      case "features":
+        return "Applied once it is online."
+      case "connect":
+        return "The server logs in, installs Rookery and joins it with a one-time invite."
+      case "hostkey":
+        return "The server refuses the host if its key ever changes."
       case "progress":
-        return route() === "invite"
-          ? "Run the command on the host. This page follows it until the host is online."
-          : "It runs as a job on the server; you can close this and follow it from Jobs."
+        switch (route()) {
+          case "invite":
+            return "Run the command on the host."
+          case "cloud":
+            return "Paste this into the provider's user data field when you make the VM."
+          default:
+            return "It runs as a job. You can close this and follow it in Jobs."
+        }
     }
   }
   const footer = () => {
@@ -346,7 +394,7 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
       case "review":
         return (
           <Button variant="primary" busy={s.busy()} onClick={() => void submit()}>
-            {route() === "invite" ? "Make the invite" : "Add it"}
+            {route() === "ssh" ? "Add it" : "Make the invite"}
           </Button>
         )
       case "progress": {
@@ -407,32 +455,43 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
         <Match when={s.is("how")}>
           <Choice
             title="Over SSH, from the server"
-            text="The server logs in with its own SSH key, or a password you give once, and installs Rookery. For a server it can reach."
+            text="For a machine the server can reach. It logs in with its own key or a password you give once."
             pressed={route() === "ssh"}
             onPick={() => pick("ssh")}
           />
           <Choice
             title="Run a command on it"
-            text="Rookery makes a one-time invite; you run one command on the host. For a laptop, or a machine behind NAT."
+            text="For a laptop, or a machine behind NAT."
             pressed={route() === "invite"}
             onPick={() => pick("invite")}
           />
+          <Choice
+            title="Cloud-init, for a new VM"
+            text="User data to paste into a cloud provider when you make the VM."
+            pressed={route() === "cloud"}
+            onPick={() => pick("cloud")}
+          />
         </Match>
         <Match when={s.is("host")}>
-          <Text
-            id="add-host-name"
-            label="Name"
-            required
-            value={name()}
-            onChange={setName}
-            error={hostErrors().name}
-            help="Letters, digits and -, unique among your hosts"
-          />
+          <Text id="add-host-name" label="Name" required value={name()} onChange={setName} error={hostErrors().name} />
           <Field label="Type">
             <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
               <For each={HOST_TYPES}>
                 {(x) => (
-                  <Choice title={HOST_TYPE_LABEL[x]} text={HOST_TYPE_TEXT[x]} pressed={type() === x} onPick={() => setType(x)} />
+                  <Choice
+                    title={
+                      <>
+                        {HOST_TYPE_LABEL[x]}
+                        <Show when={x === "nest"}>
+                          {" "}
+                          <Badge tone="ok">Recommended</Badge>
+                        </Show>
+                      </>
+                    }
+                    text={HOST_TYPE_TEXT[x]}
+                    pressed={type() === x}
+                    onPick={() => chooseType(x)}
+                  />
                 )}
               </For>
             </div>
@@ -477,7 +536,6 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
             onChange={setAddress}
             error={connErrors().address}
             placeholder="203.0.113.7 or web-1.example.net"
-            help="As the server reaches it"
           />
           <Text
             id="add-host-port"
@@ -495,7 +553,7 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
             value={user()}
             onChange={setUser}
             error={connErrors().user}
-            help="root, or an account with sudo without a password, which sessions then act as"
+            help="root, or an account with sudo without a password"
           />
           <Field label="Log in with" for="add-host-auth">
             <Control
@@ -524,7 +582,7 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
               value={password()}
               onChange={setPassword}
               error={connErrors().password}
-              help="Used once to install the server's key, then forgotten. It is not stored or logged."
+              help="Used once to install the server's key. It is not stored or logged."
             />
           </Show>
         </Match>
@@ -593,7 +651,13 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
                     { label: "Logs in with", value: auth() === "password" ? "a password, once" : "the server's key" },
                     { label: "Host key", value: hostKey()?.fingerprint ?? "", mono: true },
                   ]
-                : [{ label: "Joins with", value: "a one-time invite, for an hour" }]),
+                : [
+                    {
+                      label: "Joins with",
+                      value:
+                        route() === "cloud" ? "cloud-init user data, with a one-time invite" : "a one-time invite, for an hour",
+                    },
+                  ]),
             ]}
           />
         </Match>
@@ -602,7 +666,9 @@ export function AddHostFlow(p: { ctx: Ctx; open: boolean; onClose: () => void; o
             {(inv) => (
               <>
                 <Show when={online.host()?.state !== "online"}>
-                  <InviteCommands ctx={p.ctx} invited={inv()} />
+                  <Show when={route() === "cloud"} fallback={<InviteCommands ctx={p.ctx} invited={inv()} />}>
+                    <CloudInit ctx={p.ctx} invited={inv()} />
+                  </Show>
                 </Show>
                 <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
                   <State tone={hostTone(online.host()?.state ?? "pending")}>{online.host()?.state ?? "pending"}</State>
@@ -660,7 +726,7 @@ function ServerKey(p: { ctx: Ctx; user: string }) {
             Put the server's public key in {home()}/.ssh/authorized_keys on the host. Its fingerprint is {k().fingerprint}.
           </div>
           <CopyBlock ctx={p.ctx} text={k().publicKey} label="the server's public key" />
-          <div class="sp-small">Or in one go, on the host as {p.user}:</div>
+          <div class="sp-small">Or run this on the host as {p.user}:</div>
           <CopyBlock
             ctx={p.ctx}
             text={`mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${k().publicKey}' >> ~/.ssh/authorized_keys`}

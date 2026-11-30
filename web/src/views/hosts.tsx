@@ -197,7 +197,13 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
             )}
           </Loading>
         </Section>
-        <AddHostFlow ctx={ctx} open={adding()} onClose={() => setAdding(false)} onAdded={() => void store.reload()} />
+        <AddHostFlow
+          ctx={ctx}
+          open={adding()}
+          onClose={() => setAdding(false)}
+          onAdded={() => void store.reload()}
+          taken={() => (store.value() ?? []).map((h) => h.name)}
+        />
         <RolloutFlow ctx={ctx} open={rollingOut()} hosts={store.value() ?? []} onClose={() => setRollingOut(false)} />
       </Page>
     )

@@ -178,7 +178,9 @@ group("machines", () => {
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("Name it"), "the name step")
     // A bad name is caught here, not by the server.
+    expect((flow().querySelector("#make-machine-name") as HTMLInputElement).value).toMatch(/^[a-z]+-[a-z]+$/)
     fill(flow(), "Name", "-bad")
+    flush()
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("not starting with -"), "the name's problem")
     fill(flow(), "Name", "ct-2")
@@ -432,7 +434,8 @@ group("profile", () => {
     await until(() => !d.el.querySelector("[aria-label='Use Incus server']"), "the search")
     fill(d.el, "Find a feature", "server")
     await until(() => !!d.el.querySelector("[aria-label='Use Incus server']"), "the search")
-    toggle(d.el, "Use Incus server")
+    // A nest's recommended feature comes on with the type.
+    expect((d.el.querySelector("[aria-label='Use Incus server']") as HTMLInputElement).checked).toBe(true)
     await until(() => text(d.el).includes("Storage driver") && text(d.el).includes("Cluster"), "the feature's config")
     fill(d.el, "Pool size", "5")
     // Check is in the section's menu, beside Save.

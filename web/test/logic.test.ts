@@ -1,6 +1,7 @@
 import { expect, describe as group, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { flush } from "solid-js"
 import type { HostInfo, Screen } from "../src/api"
 import { Api } from "../src/api"
 import {
@@ -24,10 +25,12 @@ import {
   validHostName,
 } from "../src/format"
 import { descriptors } from "../src/generated"
+import { newHostName } from "../src/names"
 import { Code, describe, hostRpc, prefixOf, RpcError } from "../src/rpc"
 import { decodeFacet, formOf, grouped, problemsAt, startValues, structValue } from "../src/schema"
 import { fitSize, keyBytes, TerminalModel } from "../src/terminal"
 import { fromValue, toValue } from "../src/value"
+import { featureDraft } from "../src/views/features"
 import { methodsOf } from "../src/views/methods"
 import { facetBytes, incusServer } from "./facets"
 import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
@@ -58,6 +61,55 @@ group("format", () => {
     expect(validHostName("web-1")).toBe(true)
     expect(validHostName("Web 1")).toBe(false)
     expect(validHostName("")).toBe(false)
+  })
+  test("generated host names", () => {
+    const n = newHostName()
+    expect(n).toMatch(/^[a-z]+-[a-z]+$/)
+    expect(validHostName(n)).toBe(true)
+    // A clash is tried again, and a name that keeps clashing gets a number.
+    let i = 0
+    const seq = [0, 0, 0.5, 0.5]
+    expect(newHostName(["amber-badger"], () => seq[i++ % seq.length]!)).not.toBe("amber-badger")
+    expect(newHostName(["amber-badger"], () => 0)).toBe("amber-badger-2")
+  })
+  test("recommended features follow the host type", () => {
+    const f = (feature: string, types: string[], recommended: string[], requires: string[] = []) => ({
+      feature,
+      plugin: feature.split("/")[0]!,
+      label: feature,
+      facet: new Uint8Array(),
+      types,
+      requires,
+      offers: [],
+      recommended,
+    })
+    const catalogue = {
+      types: [],
+      role: new Uint8Array(),
+      features: [
+        f("incus/server", ["nest"], ["nest"]),
+        f("host/cockpit", ["nest", "workstation"], []),
+        f("ws/desktop", ["workstation"], ["workstation"]),
+        f("ws/tools", ["workstation"], ["workstation"], ["ws/base"]),
+        f("ws/base", ["workstation"], []),
+      ],
+    } as never
+    const d = featureDraft(catalogue)
+    const on = () => d.uses().map((u) => u.feature)
+    d.recommend("nest")
+    expect(on()).toEqual(["incus/server"])
+    d.recommend("workstation")
+    expect(on()).toEqual(["ws/desktop", "ws/base", "ws/tools"])
+    // Switched off by hand, it stays off until the type changes again. One switched on by hand stays.
+    flush()
+    d.remove(d.entries().find((e) => e.feature === "ws/desktop")!.key)
+    d.add("host/cockpit")
+    d.recommend("nest")
+    expect(on()).toEqual(["host/cockpit", "incus/server"])
+    // A profile loaded with features keeps them: nothing is switched off that recommend did not switch on.
+    const saved = featureDraft(catalogue, [{ feature: "ws/base", config: {} }])
+    saved.recommend("nest")
+    expect(saved.uses().map((u) => u.feature)).toEqual(["ws/base", "incus/server"])
   })
   test("paths", () => {
     expect(parentPath("/srv/a/b")).toBe("/srv/a")

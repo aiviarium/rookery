@@ -49,64 +49,104 @@ export interface FeatureDraft {
   move: (i: number, by: number) => void
   /** As a profile holds them. */
   uses: () => FeatureUse[]
+  /**
+   * Switches on the features recommended for a type, and off the ones an earlier call switched on for another type
+   * that nobody has touched since.
+   */
+  recommend: (type: HostType) => void
 }
+
+/** Whether a feature is on by default for a host type. */
+export const recommendedFor = (f: FeatureInfo | undefined, type: HostType) =>
+  !!f && f.types.includes(type) && (f.recommended ?? []).includes(type)
 
 export function featureDraft(catalogue: Catalogue, initial: readonly FeatureUse[] = [], changed?: () => void): FeatureDraft {
   let next = 0
   const values = new Map<number, Record<string, unknown>>()
-  const [entries, setEntries] = createSignal<Entry[]>(
-    initial.map((u) => {
-      const key = next++
-      values.set(key, fromValueMap(u.config))
-      return { key, feature: u.feature }
-    }),
-  )
+  // cur is what entries will be once Solid flushes, for the writes that follow in the same tick.
+  let cur: Entry[] = initial.map((u) => {
+    const key = next++
+    values.set(key, fromValueMap(u.config))
+    return { key, feature: u.feature }
+  })
+  const [entries, setEntries] = createSignal<Entry[]>(cur)
+  const put = (l: Entry[]) => {
+    cur = l
+    setEntries(l)
+  }
   const has = (feature: string) => entries().some((e) => e.feature === feature)
+  // The features recommend switched on that nobody has touched since.
+  const auto = new Set<string>()
+  const keyOf = (feature: string) => cur.find((e) => e.feature === feature)?.key
+  const add = (feature: string) => {
+    const out: string[] = []
+    const chosen = new Set(cur.map((e) => e.feature))
+    const visit = (f: string, seen: Set<string>) => {
+      if (chosen.has(f) || seen.has(f)) return
+      seen.add(f)
+      for (const r of catalogue.features.find((x) => x.feature === f)?.requires ?? []) visit(r, seen)
+      chosen.add(f)
+      out.push(f)
+    }
+    visit(feature, new Set())
+    if (!out.length) return out
+    put([
+      ...cur,
+      ...out.map((f) => {
+        const key = next++
+        values.set(key, {})
+        return { key, feature: f }
+      }),
+    ])
+    changed?.()
+    return out
+  }
+  const remove = (key: number) => {
+    put(cur.filter((e) => e.key !== key))
+    values.delete(key)
+    changed?.()
+  }
+  const touch = (key: number) => {
+    const e = cur.find((x) => x.key === key)
+    if (e) auto.delete(e.feature)
+  }
   return {
     entries,
     config: (key) => values.get(key),
     setConfig: (key, v) => {
+      touch(key)
       values.set(key, v)
       changed?.()
     },
     has,
     add(feature) {
-      const out: string[] = []
-      const chosen = new Set(entries().map((e) => e.feature))
-      const visit = (f: string, seen: Set<string>) => {
-        if (chosen.has(f) || seen.has(f)) return
-        seen.add(f)
-        for (const r of catalogue.features.find((x) => x.feature === f)?.requires ?? []) visit(r, seen)
-        chosen.add(f)
-        out.push(f)
-      }
-      visit(feature, new Set())
-      if (!out.length) return out
-      setEntries([
-        ...entries(),
-        ...out.map((f) => {
-          const key = next++
-          values.set(key, {})
-          return { key, feature: f }
-        }),
-      ])
-      changed?.()
-      return out
+      auto.delete(feature)
+      return add(feature)
     },
     remove(key) {
-      setEntries(entries().filter((e) => e.key !== key))
-      values.delete(key)
-      changed?.()
+      touch(key)
+      remove(key)
     },
     move(i, by) {
-      const l = [...entries()]
+      const l = [...cur]
       const j = i + by
       if (j < 0 || j >= l.length) return
       ;[l[i], l[j]] = [l[j]!, l[i]!]
-      setEntries(l)
+      put(l)
       changed?.()
     },
-    uses: () => entries().map((e) => ({ feature: e.feature, config: toValueMap(values.get(e.key) ?? {}) })),
+    uses: () => cur.map((e) => ({ feature: e.feature, config: toValueMap(values.get(e.key) ?? {}) })),
+    recommend(type) {
+      const info = (f: string) => catalogue.features.find((x) => x.feature === f)
+      const needed = (f: string) => cur.some((e) => !auto.has(e.feature) && info(e.feature)?.requires.includes(f))
+      for (const f of [...auto]) {
+        if (recommendedFor(info(f), type) || needed(f)) continue
+        auto.delete(f)
+        const key = keyOf(f)
+        if (key !== undefined) remove(key)
+      }
+      for (const f of catalogue.features) if (recommendedFor(f, type)) for (const x of add(f.feature)) auto.add(x)
+    },
   }
 }
 
@@ -161,7 +201,6 @@ export function FeaturePicker(p: FeaturePickerProps) {
     }
     return out
   })
-  const elsewhere = () => p.catalogue.features.length - forType().length
   const at = (i: number) => problemsAt(p.problems ?? [], ["features", String(i), "config"]).byField
   const featureProblem = (i: number) =>
     (p.problems ?? []).find((x) => x.path[0] === "features" && x.path[1] === String(i) && x.path[2] === "feature")?.message
@@ -215,6 +254,10 @@ export function FeaturePicker(p: FeaturePickerProps) {
           <div class="sp-option__text">
             <div class="sp-option__title">
               {label(feature)} <span class="sp-option__tag">{tag}</span>
+              <Show when={recommendedFor(f, p.type)}>
+                {" "}
+                <Badge tone="ok">recommended</Badge>
+              </Show>
             </div>
             <Show when={f?.description}>
               <div class="sp-option__desc">{f!.description}</div>
@@ -269,10 +312,6 @@ export function FeaturePicker(p: FeaturePickerProps) {
           value={onlyOn() ? "on" : "all"}
           onChange={(v) => setOnlyOn(v === "on")}
         />
-      </div>
-      <div class="sp-muted" style={{ "font-size": "12px" }}>
-        What the installed plugins offer a {p.type}
-        {elsewhere() > 0 ? `; ${elsewhere()} more are for other host types` : ""}. Settings open under a feature once it is on.
       </div>
       <Show when={strays().length}>
         <div class="sp-options__group">Not offered for a {p.type}</div>
