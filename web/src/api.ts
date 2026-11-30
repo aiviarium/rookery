@@ -526,6 +526,7 @@ export class Api {
   }
 
   readonly settings = {
+    get: (namespace: string, key: string) => this.call("rookery.settings", "Settings.get", { namespace, key }),
     list: (namespace: string) => this.call("rookery.settings", "Settings.list", { namespace }),
     set: (namespace: string, key: string, value: Value) =>
       this.call("rookery.settings", "Settings.set", { namespace, key, scope: "global", value }),

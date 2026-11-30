@@ -7,6 +7,18 @@ import { registerConsole } from "./app"
 import { hostRpc } from "./rpc"
 
 export default function register(host: ModuleHost): void {
-  const stop = registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet))
-  host.onDispose(stop)
+  // The hub's name in Sparrow (spec/ui.md 5.4), given only by the hub's own Rookery: one linked into another hub
+  // through a peer prefix leaves that hub's name alone.
+  let named: (() => void) | undefined
+  const nameHub = host.module.facet.includes("/")
+    ? undefined
+    : (name: string) => {
+        named?.()
+        named = name ? host.provide("sparrow.hub.name", name) : undefined
+      }
+  const stop = registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet), nameHub)
+  host.onDispose(() => {
+    named?.()
+    stop()
+  })
 }

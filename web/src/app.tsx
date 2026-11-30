@@ -7,6 +7,7 @@ import { accessPlace, groupView } from "./views/access"
 import { type Ctx, kinds } from "./views/common"
 import { hostViews } from "./views/host"
 import { hostsPlace, hostsStore } from "./views/hosts"
+import { hubName } from "./views/hubname"
 import { auditPlace, jobsPlace, jobView } from "./views/jobs"
 import { machinesPlace, provisionersPlace } from "./views/machines"
 import { meshPlace } from "./views/mesh"
@@ -35,13 +36,22 @@ export const placeIds = (ns: string) => ({
 export const GROUP = "Rookery"
 
 /** Registers the console on a UI handle. Everything goes when the handle is disposed; the result stops the watches. */
-export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
+export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: string) => void): () => void {
   const ctx: Ctx = { api, ui, ns }
   const ids = placeIds(ns)
   const k = kinds(ns)
   const hosts = hostsStore(ctx)
 
-  ui.place({ id: ids.overview, label: "Rookery", icon: "home", group: GROUP, order: 0, view: overviewPlace(ctx, ids) })
+  const name = hubName(ctx, nameHub)
+  ui.place({
+    id: ids.overview,
+    label: "Rookery",
+    icon: "home",
+    group: GROUP,
+    order: 0,
+    view: overviewPlace(ctx, ids),
+    actions: () => (name ? [{ label: "Name this hub", run: () => void name.rename() }] : []),
+  })
   const hp = hostsPlace(ctx, hosts)
   ui.place({
     id: ids.hosts,

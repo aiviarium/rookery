@@ -27,6 +27,7 @@ import {
 } from "../src/format"
 import { descriptors } from "../src/generated"
 import { newHostName } from "../src/names"
+import { hubName } from "../src/views/hubname"
 import { Code, describe, hostRpc, prefixOf, RpcError } from "../src/rpc"
 import { decodeFacet, formOf, grouped, parseSize, problemsAt, startValues, structValue } from "../src/schema"
 import { fitSize, keyBytes, TerminalModel } from "../src/terminal"
@@ -392,5 +393,37 @@ group("permissions", () => {
     expect(Object.keys(want).length).toBeGreaterThan(5)
     expect(PERMISSIONS).toEqual(want)
     expect(permissionText("machines:apply")).toContain("as root")
+  })
+})
+
+group("hub name", () => {
+  const ctx = (saved: string, calls: unknown[]) =>
+    ({
+      api: {
+        has: () => true,
+        settings: {
+          get: async () => ({ namespace: "rookery", key: "rookery.name", value: saved ? { variant: "text", value: saved } : undefined }),
+          set: async (...a: unknown[]) => void calls.push(["set", ...a]),
+          reset: async (...a: unknown[]) => void calls.push(["reset", ...a]),
+        },
+      },
+      ui: { prompt: async () => "  Cloud  ", toast: () => {} },
+      ns: "rookery.console",
+    }) as never
+
+  test("gives the saved name to the hub and saves a new one", async () => {
+    const names: string[] = []
+    const calls: unknown[] = []
+    const n = hubName(ctx("Home", calls), (x) => names.push(x))!
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(names).toEqual(["Home"])
+    await n.rename()
+    expect(names).toEqual(["Home", "Cloud"])
+    expect(calls).toEqual([["set", "rookery", "rookery.name", { variant: "text", value: "Cloud" }]])
+  })
+
+  test("does nothing behind a peer prefix", () => {
+    expect(hubName(ctx("Home", []), undefined)).toBeUndefined()
   })
 })
