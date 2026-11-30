@@ -32,6 +32,10 @@ func runLogin(ctx context.Context, e *Env, args []string) error {
 			return usagef("--pin: %v", err)
 		}
 		c = config.Client{Hub: *hub, Pin: *pin, CAFile: *ca}
+		// A machine on the mesh stays on it, for tunnels.
+		if cur, err := loadClient(); err == nil && cur.Mesh != "" {
+			c.Mesh, c.SystemMesh, c.RedirectPort = cur.Mesh, cur.SystemMesh, cur.RedirectPort
+		}
 		if c.CAFile != "" {
 			abs, err := filepath.Abs(c.CAFile)
 			if err != nil {
