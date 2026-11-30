@@ -19,9 +19,9 @@ export interface Collab {
   user?: { name: string; color?: string }
 }
 
-const COLORS = ["#b5d94c", "#6aa8ff", "#e8b54a", "#ef6a6a", "#5fcf80", "#c58af9", "#4fd1c5"]
+const COLORS = ["var(--sp-accent)", "var(--sp-info)", "var(--sp-warn)", "var(--sp-danger)", "var(--sp-ok)"]
 
-/** A colour for a name, the same each time. */
+/** A colour for a name, the same each time: one of the tones, so it follows the theme. */
 export function colorFor(name: string): string {
   let h = 0
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
@@ -42,6 +42,12 @@ function caret(user: { name?: string; color?: string }): HTMLElement {
   return el
 }
 
+/** Another person's selection, in their colour, faint; colours are tokens, so y-prosemirror's own hex tint won't do. */
+function selection(user: { color?: string; name?: string }) {
+  const color = user.color ?? colorFor(user.name ?? "")
+  return { style: `background-color: color-mix(in srgb, ${color} 25%, transparent)`, class: "ProseMirror-yjs-selection" }
+}
+
 /** The plugins for editing `c`, in place of the field's own history: sync, carets, and undo of one's own edits. */
 export function collabPlugins(c: Collab): Plugin[] {
   if (c.awareness && c.user) {
@@ -49,7 +55,7 @@ export function collabPlugins(c: Collab): Plugin[] {
   }
   return [
     ySyncPlugin(c.fragment),
-    ...(c.awareness ? [yCursorPlugin(c.awareness, { cursorBuilder: caret })] : []),
+    ...(c.awareness ? [yCursorPlugin(c.awareness, { cursorBuilder: caret, selectionBuilder: selection })] : []),
     yUndoPlugin(),
     keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }),
   ]
