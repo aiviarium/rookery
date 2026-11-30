@@ -90,7 +90,9 @@ func revKey(id [16]byte, rev uint64) string {
 	return fmt.Sprintf("rev/%s/%016x", hex.EncodeToString(id[:]), rev)
 }
 
-func volKey(host [16]byte, name string) string { return "vol/" + hex.EncodeToString(host[:]) + "/" + name }
+func volKey(host [16]byte, name string) string {
+	return "vol/" + hex.EncodeToString(host[:]) + "/" + name
+}
 
 // Get is a service; api.ErrNotFound when there is none.
 func (s Store) Get(ctx context.Context, id [16]byte) (Service, error) {

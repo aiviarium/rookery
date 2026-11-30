@@ -800,7 +800,6 @@ func (f *servicesFacet) terminal(ctx context.Context, call *session.ServerCall) 
 	return f.t.Struct("TerminalTarget", map[string]any{"host": value.UUID(r.Host), "facet": hc.node, "container": name, "command": cmd})
 }
 
-
 func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

@@ -46,11 +46,11 @@ func (f *servicesFacet) volumeHost(ctx context.Context, call *session.ServerCall
 
 // hostVolume is a host's DockerVolume, read.
 type hostVolume struct {
-	name, driver, mountpoint string
-	labels                   map[string]string
-	size                     *uint64
-	created                  any
-	containers               []any
+	name, driver string
+	labels       map[string]string
+	size         *uint64
+	created      any
+	containers   []any
 }
 
 func readVolume(hc *hostConn, v any) (hostVolume, error) {
