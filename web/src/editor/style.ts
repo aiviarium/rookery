@@ -32,6 +32,28 @@ const CSS = `
 .rk-editor a { color: var(--sp-accent, #b5d94c); text-decoration: underline; text-underline-offset: 2px; }
 .rk-editor hr { margin: 10px 0; border: 0; border-top: 1px solid var(--sp-line-strong, rgba(255,255,255,.14)); }
 .rk-editor .rk-editor__empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--sp-text-4, #555); pointer-events: none; }
+.rk-mention { padding: 0 3px; border-radius: 4px; background: var(--sp-accent-soft, rgba(181,217,76,.12)); color: var(--sp-accent, #b5d94c); white-space: nowrap; }
+.rk-suggest { position: fixed; z-index: 2147483002; box-sizing: border-box; width: 280px; max-height: 280px; overflow-y: auto; padding: 4px;
+  border-radius: var(--sp-radius-lg, 10px); background: var(--sp-raised, #171717); box-shadow: var(--sp-shadow, 0 12px 32px rgba(0,0,0,.5));
+  color: var(--sp-text, #ededed); font: 13px/18px var(--sp-font, system-ui, sans-serif); overscroll-behavior: contain; }
+.rk-suggest[hidden] { display: none; }
+.rk-suggest__item { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--sp-radius, 6px); cursor: pointer; }
+.rk-suggest__item[aria-selected=true] { background: var(--sp-active, rgba(255,255,255,.07)); }
+.rk-suggest__picture, .rk-suggest__glyph { flex: none; display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 999px;
+  background: var(--sp-field, #141414); color: var(--sp-text-2, #a8a8a8); font-size: 10px; font-weight: 600; }
+.rk-suggest__glyph { border-radius: var(--sp-radius, 6px); font-family: var(--sp-mono, monospace); }
+.rk-suggest__picture img { width: 100%; height: 100%; object-fit: cover; }
+.rk-suggest__text { display: flex; flex-direction: column; min-width: 0; }
+.rk-suggest__label, .rk-suggest__detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-suggest__detail { color: var(--sp-text-3, #7a7a7a); font-size: 12px; }
+.rk-suggest__note { padding: 8px; color: var(--sp-text-3, #7a7a7a); }
+.rk-suggest__head { padding: 4px 8px 8px; color: var(--sp-text-3, #7a7a7a); font-size: 12px; font-weight: 600; }
+/* On a phone the list is a sheet on top of the keyboard, with rows a finger can hit. */
+.rk-suggest--sheet { left: 0; right: 0; width: auto; max-height: 45vh; padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  border-radius: 14px 14px 0 0; font-size: 16px; line-height: 22px; }
+.rk-suggest--sheet::before { content: ""; display: block; width: 36px; height: 4px; margin: 0 auto 8px; border-radius: 2px; background: var(--sp-line-strong, rgba(255,255,255,.14)); }
+.rk-suggest--sheet .rk-suggest__item { min-height: 48px; padding: 6px 10px; }
+.rk-suggest--sheet .rk-suggest__picture, .rk-suggest--sheet .rk-suggest__glyph { width: 32px; height: 32px; font-size: 12px; }
 /* A phone: text at 16px, so focusing the field doesn't zoom the page, and the field is a proper touch target. */
 @media (pointer: coarse) {
   .rk-editor { min-height: 88px; font-size: 16px; line-height: 22px; padding: 10px 12px; }

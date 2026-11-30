@@ -4,6 +4,7 @@
 import type { createField } from "./field"
 
 export type { Features, Field, FieldOptions } from "./field"
+export type { Mentionable, MentionSource } from "./mentions"
 
 /** What the editor module provides. */
 export interface EditorModule {

@@ -22,6 +22,7 @@ export function textOf(node: Node | Fragment): string {
       n.forEach((c) => {
         if (c.isText) line += c.text
         else if (c.type.name === "hard_break") line += "\n"
+        else if (c.type.name === "mention") line += `@${c.attrs.label}`
       })
       out.push(line)
     } else if (n.isLeaf) {

@@ -52,7 +52,9 @@ A text field first: typing, selection, undo, paste, composition and the caret be
 | `plain.ts` | Plain text in and out: a line is a paragraph |
 | `formatting.ts` | Formatting keys (`formatting`) |
 | `shortcuts.ts` | Markdown shortcuts as you type (`shortcuts`) |
-| `markdown.ts` | Markdown in and out, and Markdown paste (`markdown`) |
+| `markdown.ts` | Markdown in and out, and Markdown paste (`markdown`); a mention is `[Name](user://<hex>)` |
+| `suggest.ts` | The picker a trigger character opens: keys, taps, and a bottom sheet on a phone |
+| `mentions.ts` | `@` mentions from a `MentionSource` (`mentions`); `views/people.ts` makes one from `Users.search` |
 | `placeholder.ts`, `style.ts` | The placeholder, and the look in the kit's tokens |
 | `module.ts`, `api.ts` | The lazy module's entry, and what the console knows of it without loading it |
 

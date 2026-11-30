@@ -7,6 +7,38 @@ import { type MarkSpec, type NodeSpec, Schema } from "prosemirror-model"
 export interface SchemaFeatures {
   /** Headings, quotes, lists, code blocks, rules, and bold, italic, strike, code and links. */
   formatting?: boolean
+  /** Mentions of people and other entities, by URI. */
+  mentions?: boolean
+}
+
+/**
+ * A mention: an entity's URI (user://<hex id> for a person) and the label it had when it was made. The node and
+ * attribute names are the documents' (host/src/documents/schema.ts), whose index reads mentions from them.
+ */
+const mention: NodeSpec = {
+  inline: true,
+  group: "inline",
+  atom: true,
+  selectable: false,
+  attrs: { uri: { validate: "string" }, label: { default: "", validate: "string" } },
+  leafText: (n) => `@${n.attrs.label}`,
+  parseDOM: [
+    {
+      tag: "span[data-mention]",
+      getAttrs: (d) => {
+        const el = d as HTMLElement
+        const uri = el.getAttribute("data-mention") ?? ""
+        return entityUri(uri) ? { uri, label: el.getAttribute("data-label") ?? el.textContent?.replace(/^@/, "") ?? "" } : false
+      },
+    },
+  ],
+  toDOM: (n) => ["span", { class: "rk-mention", "data-mention": n.attrs.uri, "data-label": n.attrs.label }, `@${n.attrs.label}`],
+}
+
+/** Whether a URI names an entity (user://, space://…) rather than a web address. */
+export function entityUri(uri: string): boolean {
+  const m = /^([a-z][a-z0-9-]*):\/\/[^\s]+$/.exec(uri)
+  return !!m && !["http", "https", "ftp", "file", "javascript", "data", "vbscript"].includes(m[1]!)
 }
 
 const base: Record<string, NodeSpec> = {
@@ -57,7 +89,7 @@ const blocks: Record<string, NodeSpec> = {
     group: "block",
     code: true,
     defining: true,
-    attrs: { params: { default: "", validate: "string" } },
+    attrs: { language: { default: "", validate: "string" } },
     parseDOM: [{ tag: "pre", preserveWhitespace: "full" }],
     toDOM: () => ["pre", ["code", 0]],
   },
@@ -147,8 +179,15 @@ const marks: Record<string, MarkSpec> = {
 
 /** The schema for these features. */
 export function buildSchema(f: SchemaFeatures = {}): Schema {
-  if (!f.formatting) return new Schema({ nodes: base })
   // paragraph stays first: it is the default block.
   const { doc, paragraph, text, hard_break } = base
-  return new Schema({ nodes: { doc: doc!, paragraph: paragraph!, ...blocks, text: text!, hard_break: hard_break! }, marks })
+  const nodes: Record<string, NodeSpec> = {
+    doc: doc!,
+    paragraph: paragraph!,
+    ...(f.formatting ? blocks : {}),
+    text: text!,
+    hard_break: hard_break!,
+  }
+  if (f.mentions) nodes.mention = mention
+  return new Schema({ nodes, marks: f.formatting ? marks : {} })
 }
