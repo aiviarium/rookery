@@ -2778,6 +2778,10 @@ export namespace users {
     handle?: string
     /** New pronouns. Empty takes them away. */
     pronouns?: string
+    /** A new picture: a PNG, JPEG, WebP or GIF blob of at most 1 MiB the caller put. Everyone on the server may read it while it is their picture. */
+    avatar?: BlobId
+    /** Take the picture away. */
+    removeAvatar?: boolean
   }
 
   /** Every method, by Service.method. */
@@ -2792,7 +2796,7 @@ export namespace users {
     "Users.search": { input: UserSearch; output: User[]; kind: "unary" }
     /** Lets a person sign in, or stops them and ends their sessions. */
     "Users.setDisabled": { input: SetDisabled; output: User; kind: "unary" }
-    /** Changes the caller's own handle or pronouns. */
+    /** Changes the caller's own handle, pronouns or picture. */
     "Users.updateMe": { input: ProfileUpdate; output: User; kind: "unary" }
     /** The groups. */
     "Groups.groups": { input: null; output: Group[]; kind: "unary" }
@@ -3764,7 +3768,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.users": {
     name: "rookery.users",
     version: "1.1.0",
-    hash: "01bd5c312793af9c6730d9369129f17a88b7c23762891b487a9828450ac3f1a042",
+    hash: "012bf0499d010315d675ad78302bc97d7fbbd7e4bea3277f415fd478e93a190de2",
     methods: {
       "Users.me": { kind: "unary", level: "use", idempotent: true },
       "Users.list": { kind: "unary", level: "use", idempotent: true },
