@@ -929,3 +929,36 @@ func runVolumePrune(ctx context.Context, e *Env, args []string) error {
 	}
 	return nil
 }
+
+func runServiceSecret(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "service secret")
+	pos, err := words(fs, args, 1, "service secret NAME < VALUE")
+	if err != nil {
+		return err
+	}
+	b, err := io.ReadAll(io.LimitReader(e.Stdin, 64<<10+1))
+	if err != nil {
+		return err
+	}
+	if len(b) > 64<<10 {
+		return fmt.Errorf("a secret is at most 64 KiB")
+	}
+	b = []byte(strings.TrimSuffix(string(b), "\n"))
+	n, err := connect(ctx, e, false)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	st, err := facetTypes(n, "rookery.secrets", false)
+	if err != nil {
+		return err
+	}
+	key := st.MustStruct("SecretKey", map[string]any{"namespace": services.SecretNamespace, "name": pos[0], "scope": st.Enum("SecretScope.global")})
+	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	defer cancel()
+	if _, err := n.Call(cctx, "rookery.secrets", "Secrets.set", st.MustStruct("SetSecret", map[string]any{"key": key, "value": b})); err != nil {
+		return callError("set the secret", err)
+	}
+	fmt.Fprintf(e.Stdout, "set the secret %s; a service takes it with --secret VAR=%s\n", pos[0], pos[0])
+	return nil
+}

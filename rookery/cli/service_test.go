@@ -49,6 +49,11 @@ func TestServiceCommands(t *testing.T) {
 	if code, out, _ := run(t, e, "service", "revisions", "web"); code != 0 || strings.Count(out, "\n") != 4 || !strings.Contains(out, "newer") {
 		t.Fatalf("revisions: %q", out)
 	}
+	// The test's serve has no platform facets, so rookery.secrets is missing.
+	e.Stdin = strings.NewReader("s3cret\n")
+	if code, _, errOut := run(t, e, "service", "secret", "web-token"); code == 0 || !strings.Contains(errOut, "rookery.secrets") {
+		t.Fatalf("secret: %d %s", code, errOut)
+	}
 	if code, _, errOut := run(t, e, "service", "deploy", "web"); code == 0 || !strings.Contains(errOut, "not connected") {
 		t.Fatalf("deploy to an offline host: %d %s", code, errOut)
 	}

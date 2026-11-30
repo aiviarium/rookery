@@ -557,6 +557,14 @@ rookery service remove SERVICE [--keep-volumes | --delete-volumes] [--no-follow]
 | `--keep-volumes` | keep every named volume it mounts |
 | `--no-follow` | print the job and return without following it |
 
+### `rookery service secret`
+
+Set a secret services take in their environment, from standard input.
+
+```text
+rookery service secret NAME < VALUE
+```
+
 ### `rookery volume list`
 
 The volumes on a host's Docker engine.

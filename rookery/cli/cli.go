@@ -97,6 +97,7 @@ func commands() []command {
 		{"service restart", "SERVICE [--no-follow]", "restart a service's containers", serviceAct("restart")},
 		{"service logs", "SERVICE [-n N] [--follow]", "a service's container logs", runServiceLogs},
 		{"service remove", "SERVICE [--keep-volumes | --delete-volumes] [--no-follow]", "take a service down and forget it", runServiceRemove},
+		{"service secret", "NAME < VALUE", "set a secret services take in their environment, from standard input", runServiceSecret},
 		{"volume list", "--host H [--all] [--sizes] [--json]", "the volumes on a host's Docker engine", runVolumeList},
 		{"volume create", "NAME --host H [--owner UID:GID] [--no-keep]", "make a volume labelled as Rookery's", runVolumeCreate},
 		{"volume remove", "NAME --host H", "remove a volume nothing mounts", runVolumeRemove},
