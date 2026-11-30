@@ -20,6 +20,8 @@ func browserOptions(spkiPin string) []chromedp.ExecAllocatorOption {
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chromePath()),
 		chromedp.Flag("ignore-certificate-errors-spki-list", spkiPin),
+		// The edge's names, whatever this machine's DNS does.
+		chromedp.Flag("host-resolver-rules", "MAP *."+sslip+" "+address),
 	)
 	if browserProxy != "" {
 		opts = append(opts, chromedp.ProxyServer(browserProxy))

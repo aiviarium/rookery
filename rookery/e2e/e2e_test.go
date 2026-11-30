@@ -71,6 +71,8 @@ var (
 	container = prefix + "-server"
 	bridge    = prefix + "br0"
 	address   = subnet + ".10"
+	// sslip is the edge's domain: sslip.io answers its names with address.
+	sslip = strings.ReplaceAll(address, ".", "-") + ".sslip.io"
 )
 
 func envOr(name, def string) string {
@@ -382,7 +384,7 @@ func TestInstallOverSSH(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 
 	// What the person types: one command. Everything after the install
@@ -394,7 +396,7 @@ func TestInstallOverSSH(t *testing.T) {
 	go func() {
 		code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, []string{"server", "install", "root@" + address,
 			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin, "--images", imgs,
-			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t)})
+			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t), "--private"})
 	}()
 	var url string
 	timed(t, "rookery server install root@ADDRESS", func() {
@@ -515,31 +517,89 @@ func TestInstallOverSSH(t *testing.T) {
 		}
 	})
 
-	timed(t, "the install again, on the server", func() {
-		o, err := inside(t, 2*time.Minute, "/root/.rookery-install/rookery server install --yes --address "+address+" --admin-email "+adminMail+
+	// The install again, from the server's shell, without --private: it
+	// switches the server to its client edge on its own address. The
+	// e2e's address is private, so the edge's names (on sslip.io, which
+	// the test's own DNS resolves) get Rookery's CA's certificates, and
+	// Zitadel takes its new external domain.
+	installAgain := func() string {
+		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --address "+address+" --admin-email "+adminMail+
 			" --offline-ca /root/.rookery-install/offline-ca.crt --control-cert /root/.rookery-install/control.crt --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar 2>&1")
 		if err != nil {
 			t.Fatalf("%v\n%s", err, o)
 		}
+		return o
+	}
+	edgeHub, edgeIssuer := "https://hub."+sslip+":7443", "https://id."+sslip
+	timed(t, "the install again, onto the edge", func() {
+		o := installAgain()
+		if c, err := inside(t, 30*time.Second, "rookery server firewall confirm"); err != nil {
+			t.Fatalf("firewall confirm: %v\n%s", err, c)
+		}
+		for _, want := range []string{edgeHub, "identity   " + edgeIssuer, "made again with the new settings", "desktop    sparrow://connect?"} {
+			if !strings.Contains(o, want) {
+				t.Errorf("the switch to the edge lacks %q:\n%s", want, o)
+			}
+		}
+	})
+	timed(t, "the install again, changing nothing", func() {
+		o := installAgain()
 		for _, line := range strings.Split(o, "\n") {
 			if regexp.MustCompile(`^\[\s*\d+/\d+\]`).MatchString(line) && regexp.MustCompile(`\b(created|made|installed|loaded|pulled|written|started|applied|change\(s\))\b`).MatchString(line) {
-				t.Errorf("the second run changed something: %s", line)
+				t.Errorf("the third run changed something: %s", line)
 			}
 		}
 		if t.Failed() {
 			t.Log("\n" + o)
 		}
 	})
-	if o, err := inside(t, time.Minute, "rookery server status && rookery server doctor"); err != nil {
+	if o, err := inside(t, time.Minute, "rookery server status && rookery server doctor"); err != nil || !strings.Contains(o, "desktop link") {
 		t.Fatalf("server status: %v\n%s", err, o)
 	}
+	// From outside now: the edge's hub and sign-in pages, not Postgres or
+	// Zitadel itself.
+	timed(t, "the host firewall with the edge", func() {
+		for _, port := range []string{"7443", "443"} {
+			c, err := net.DialTimeout("tcp", net.JoinHostPort(address, port), 5*time.Second)
+			if err != nil {
+				t.Errorf("port %s does not answer on the edge: %v", port, err)
+				continue
+			}
+			c.Close()
+		}
+		for _, port := range []string{"5433", "8080", "80"} {
+			c, err := net.DialTimeout("tcp", net.JoinHostPort(address, port), 2*time.Second)
+			if err == nil {
+				c.Close()
+				t.Errorf("port %s answers from outside", port)
+			}
+		}
+	})
+	leaf, err = inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/identity.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caPEM, err := inside(t, 10*time.Second, "cat /etc/rookery/ca.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caFile := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(caFile, []byte(caPEM), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pin := regexp.MustCompile(`pin\s+([0-9a-f]{64})`).FindStringSubmatch(stderr.String())
+	if pin == nil {
+		t.Fatalf("the install printed no pin:\n%s", stderr.String())
+	}
 
-	timed(t, "rookery login --device", func() {
+	// Sign in at the edge, with no Nebula: the CLI reaches the hub and
+	// Zitadel directly, and so does the browser.
+	timed(t, "rookery login --hub EDGE --device, without the mesh", func() {
 		stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/device\?user_code=\S+`), found: make(chan string, 1)}
 		var stdout bytes.Buffer
 		code := make(chan int, 1)
 		go func() {
-			code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, []string{"login", "--device"})
+			code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, []string{"login", "--hub", edgeHub, "--pin", pin[1], "--ca", caFile, "--device"})
 		}()
 		var url string
 		select {
@@ -549,7 +609,10 @@ func TestInstallOverSSH(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatalf("login --device printed no URL: %s", stderr.String())
 		}
-		browserProxy = regexp.MustCompile(`socks5://127\.0\.0\.1:\d+`).FindString(stderr.String())
+		if !strings.HasPrefix(url, edgeIssuer+"/") || strings.Contains(stderr.String(), "socks5://") {
+			t.Fatalf("the sign-in is not on the edge: %s\n%s", url, stderr.String())
+		}
+		browserProxy = ""
 		finished := make(chan struct{})
 		go func() {
 			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
@@ -563,6 +626,15 @@ func TestInstallOverSSH(t *testing.T) {
 		}
 		if c := <-code; c != 0 {
 			t.Fatalf("login --device exited %d: %s", c, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "Signed in to "+edgeHub) {
+			t.Fatalf("login: %s", stdout.String())
+		}
+	})
+	timed(t, "rookery host list on the edge", func() {
+		var out, errb bytes.Buffer
+		if c := cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &out, Stderr: &errb}, []string{"host", "list", "--json"}); c != 0 {
+			t.Fatalf("host list exited %d: %s", c, errb.String())
 		}
 	})
 	hostsAt := time.Now()
