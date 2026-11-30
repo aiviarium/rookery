@@ -28,6 +28,8 @@ rookery provisioner list      # incus/container, incus/vm, docker/container on b
 rookery provisioner check incus/container
 ```
 
+On one machine, the server can be its own nest: `rookery server install --nest` (see [the server](/docs/use/server#the-server-as-a-nest)).
+
 `--provisioner` and `provisioner check` take the facet, or the type when only one nest offers it. A nest's rookeryd talks to the engine on its local socket. An apply that would drop a provisioner that machines still use is refused.
 
 ## Make a machine

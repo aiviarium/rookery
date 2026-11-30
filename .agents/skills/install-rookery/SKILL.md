@@ -44,10 +44,20 @@ units, the host daemon and the mesh. A set-up has these pieces:
 | A server they can only reach from its own shell or console | [A server from its own shell](#a-server-from-its-own-shell) |
 | A rented dedicated server whose installer fails | [`rescue-install`](#rescue-install) first |
 | A server for many machines | Enrol it as a [nest](#hosts-and-nests) of an existing server |
+| One machine that is the server and makes machines too | Add `--nest` to its `server install` (below) |
 | A laptop or desktop to install from scratch | [Installer media](#installer-media) |
 
-The server and its nests are separate machines for now: `server install` has
-no `--nest` yet, so one machine can't be both the server and a nest.
+`server install --nest` also makes the server a nest of its own, the host
+named by its host name (`--nest-name NAME`), with `incus/server` and
+`docker/engine` (`--nest-feature F`, repeatable, replaces them). It enrols
+the server on its local socket, runs `rookeryd` on the server's own Nebula
+(no second Nebula), applies the nest once and waits for the apply. It works
+on a server installed already: run the same install command again with
+`--nest`. An existing Incus keeps its pools, networks and instances, and
+Docker is not restarted. A plain rerun keeps the nest as it is. Never make
+a relay or edge host a nest unless the user asks: machines belong on the
+big machine. Members with `use` on the server's host act as its agent there,
+so grant it to admins only.
 
 ## The CLI
 

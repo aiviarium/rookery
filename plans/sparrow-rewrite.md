@@ -354,7 +354,7 @@ The remote install copies the binary over SSH and runs the local form there, so 
 
 Running the install again upgrades the binary and units. `curl -fsSL …/install.sh | sh -s -- server` checks the binary against `SHA256SUMS` and runs the install; `host INVITE` runs `host join` instead. `install.ps1` installs the CLI on Windows.
 
-An install runs preflight (every problem at once, each with its fix), shows a plan (`--plan` stops there), asks only what has no default (the lighthouse's public address, the first admin's email; `--yes` takes defaults), then runs steps that each check first, so a rerun resumes. Flags, `--yes` and `--plan` cover scripts. A node is a host of its own: the control host's `rookery-mesh` unit is the lighthouse, so joining it as a host would install a second Nebula.
+An install runs preflight (every problem at once, each with its fix), shows a plan (`--plan` stops there), asks only what has no default (the lighthouse's public address, the first admin's email; `--yes` takes defaults), then runs steps that each check first, so a rerun resumes. Flags, `--yes` and `--plan` cover scripts. `--nest` (or a server that is one already) makes the control host a nest of its own, for a one-machine set-up: `Local.enrolNest` on the local socket adds the host with its hub link and profile but no certificate, and its rookeryd runs on the control host's `rookery-mesh` unit and certificate, taking `Mesh.configure` by revision only and renewing nothing. `host join` refuses the control host, which would install a second Nebula. The step applies the nest once; while the server is a nest its firewall lets DHCP and DNS in from the Incus bridges.
 
 | Step | Installs |
 | --- | --- |
@@ -456,4 +456,4 @@ Built: plugin signatures over the review's digest, with keys trusted per source 
 
 ### Dropped
 
-`local` and `connector` host types; `ext.<id>` nodes and remote Incus over HTTPS; plugins as nodes or in other languages; host services, `actions.json`, and the `Secrets`, `Registries` and `Channel` host services; `rookery server upgrade`; `server install --nest` and `--answers`; Hatchery's signatures and `--min-age`; Parrot (herdr core replaces it); `make e2e-mesh`; the separate apply image.
+`local` and `connector` host types; `ext.<id>` nodes and remote Incus over HTTPS; plugins as nodes or in other languages; host services, `actions.json`, and the `Secrets`, `Registries` and `Channel` host services; `rookery server upgrade`; `server install --answers`; Hatchery's signatures and `--min-age`; Parrot (herdr core replaces it); `make e2e-mesh`; the separate apply image.

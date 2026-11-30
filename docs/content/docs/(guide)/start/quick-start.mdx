@@ -120,6 +120,15 @@ curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh |
 
 It ends with the hub's address and pin. On your machine, sign in with `rookery login --hub https://hub.ADDRESS.sslip.io:7443 --pin PIN`, or open the desktop link it prints. It also prints `rookery mesh join TOKEN`, an invite for your own machine that works once, for a day, for tunnels.
 
+## One machine for everything
+
+On a single big machine, add `--nest` to the install. The server is then also a nest, which makes Incus and Docker machines itself:
+
+```bash
+rookery server install root@203.0.113.10 --admin-email you@example.com --nest
+rookery machine create web-1 --provisioner incus/container
+```
+
 ## Next
 
 <Cards>
