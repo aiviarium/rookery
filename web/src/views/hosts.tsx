@@ -77,6 +77,19 @@ export function hostsStore(ctx: Ctx): Loaded<HostInfo[]> & { byId: (id: string) 
   }
 }
 
+/** rookeryd's version on a host, and whether it is another build than the server's. */
+export const rookerydText = (h: HostInfo) => (h.version ? `${h.version}${h.behind ? " (out of date)" : ""}` : "unknown")
+
+/** Whether the caller can update a host's rookeryd now. */
+export const updatable = (h: HostInfo) => h.state === "online" && atLeast(h.level, "manage")
+
+/** Starts updating hosts' rookeryd; no ids: every online host the caller manages that is out of date. */
+export function updateRookeryd(ctx: Ctx, act: ReturnType<typeof useAction>, hosts: HostInfo[], what: string) {
+  return act.run("Updating rookeryd", async () =>
+    jobStarted(ctx, what, await ctx.api.hosts.updateRookeryd(hosts.map((h) => h.id))),
+  )
+}
+
 export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
   const k = kinds(ctx.ns)
   return function Hosts() {
