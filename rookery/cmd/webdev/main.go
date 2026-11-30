@@ -184,7 +184,7 @@ func run(ctx context.Context, listen, pageDir, pg string, verbose bool) error {
 		return err
 	}
 
-	var p api.Platform = platformfake.New().Open()
+	p := platformfake.New().Open()
 	var parts *runtime.Parts
 	if pg != "" {
 		st, ps, closeDB, err := postgresPlatform(ctx, pg, key, filepath.Join(dir, "parts"), log)
