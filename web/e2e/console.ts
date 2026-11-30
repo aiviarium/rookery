@@ -126,6 +126,8 @@ async function rowMenu(page: Page, row: string, item: string) {
 
 async function run(browser: Browser, info: Info) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
+  // The console, the dense renderer these steps drive; a wide screen opens on the immersive one by default.
+  await ctx.addInitScript(() => localStorage.setItem("sparrow.ui.mode", "console"))
   const page = await ctx.newPage()
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
