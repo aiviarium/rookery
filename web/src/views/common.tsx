@@ -337,7 +337,8 @@ export function DataTable<T>(p: {
                       <th
                         colspan={p.columns.length}
                         style={{
-                          padding: "14px 14px 6px",
+                          padding: "16px 14px 4px",
+                          "border-bottom": "0",
                           color: "var(--sp-text-3)",
                           "font-size": "11px",
                           "font-weight": "600",

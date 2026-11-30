@@ -246,12 +246,15 @@ export function FeaturePicker(p: FeaturePickerProps) {
       </div>
     )
   }
-  const body = (feature: string, f: FeatureInfo | undefined, tag: string) => {
+  const body = (feature: string, f: FeatureInfo | undefined, tag: string, group: string) => {
     const on = () => p.draft.has(feature)
     const by = () => neededBy(feature)
     return (
       <div style={{ display: "flex", "flex-direction": "column", gap: "4px", "min-width": "0" }}>
         <div style={{ "font-weight": "600" }}>
+          <span class="sp-muted" style={{ "font-weight": "400" }}>
+            {group} ›{" "}
+          </span>
           {label(feature)} <span class="sp-option__tag">{tag}</span>
           <Show when={recommendedFor(f, p.type)}>
             {" "}
@@ -294,8 +297,8 @@ export function FeaturePicker(p: FeaturePickerProps) {
     ...strays().map((e) => ({
       feature: e.feature,
       f: info(e.feature),
-      tag: pluginLabel(e.feature.split("/")[0]!),
-      group: `Not offered for a ${p.type}`,
+      tag: e.feature.split("/")[1] ?? "",
+      group: `Not offered for a ${p.type} · ${pluginLabel(e.feature.split("/")[0]!)}`,
     })),
     ...groups().flatMap((g) =>
       g.features.map((f) => ({ feature: f.feature, f, tag: f.feature.split("/")[1] ?? "", group: pluginLabel(g.plugin) })),
@@ -307,7 +310,6 @@ export function FeaturePicker(p: FeaturePickerProps) {
         label="Features"
         rows={items()}
         key={(r) => r.feature}
-        group={(r) => r.group}
         search={{ value: query(), onInput: setQuery, placeholder: "Find a feature" }}
         tools={
           <Control
@@ -332,7 +334,7 @@ export function FeaturePicker(p: FeaturePickerProps) {
           </Empty>
         }
         columns={[
-          { key: "feature", title: "Feature", render: (r) => body(r.feature, r.f, r.tag) },
+          { key: "feature", title: "Feature", render: (r) => body(r.feature, r.f, r.tag, r.group) },
           { key: "use", title: "Use", width: "64px", align: "end", render: (r) => use(r.feature) },
         ]}
       />
