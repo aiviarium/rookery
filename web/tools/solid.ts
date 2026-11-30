@@ -42,7 +42,7 @@ export function syncKit(): string {
   const src = join(sparrowDir(), "client", "src", "ui")
   const dst = join(webDir, ".kit", "ui")
   const stamp = join(webDir, ".kit", "from")
-  const files = ["kit", "common.ts"]
+  const files = ["kit", "common.ts", "icon-data.ts"]
   const sig = files
     .flatMap((f) => {
       const p = join(src, f)
