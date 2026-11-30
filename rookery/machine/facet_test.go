@@ -3,6 +3,8 @@ package machine_test
 import (
 	"testing"
 
+	"github.com/aiviarium/sparrow/go/schema"
+
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/platform/api"
@@ -39,22 +41,19 @@ func TestProvisionerFacets(t *testing.T) {
 	}
 }
 
-// Text for typed arguments, as the CLI gives key=value, is read as a size
-// or a number, and the engines get sizes they read back.
-func TestTypedArgumentsFromText(t *testing.T) {
-	f, err := machine.Facet("host.x.prov.p.t", incus.NewVMs(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := machine.Arguments(&f.Def, api.Values{"memory": "2GiB", "cpus": "4", "disk": ""}); err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []api.Values{{"memory": "lots"}, {"cpus": "1.5"}, {"cpus": "two"}} {
-		if _, err := machine.Arguments(&f.Def, bad); err == nil {
-			t.Fatalf("%v was taken", bad)
+// Arguments stay Text or Boolean, whatever the form makes of them: a
+// changed type makes a nest's facet an incompatible successor, and the hub
+// then refuses the nest's link. Sizes read back as engines take them.
+func TestArgumentsKeepTheirTypes(t *testing.T) {
+	text, boolean := machine.Text, machine.Boolean
+	for _, p := range []machine.Provisioner{incus.NewContainers(), incus.NewVMs(), docker.New()} {
+		for _, f := range p.Arguments() {
+			if f.Type.Kind != schema.RefOptional || f.Type.Elem == nil || (*f.Type.Elem != text && *f.Type.Elem != boolean) {
+				t.Fatalf("%s: %s is %+v", p.About().Label, f.Name, f.Type)
+			}
 		}
 	}
-	for v, want := range map[any]string{uint64(2 << 30): "2GiB", uint64(512 << 20): "512MiB", uint64(1000): "1000", "3GiB": "3GiB"} {
+	for v, want := range map[any]string{"2147483648": "2GiB", "536870912": "512MiB", "1000": "1000", "3GiB": "3GiB", "": ""} {
 		if got := machine.SizeText(api.Values{"m": v}, "m"); got != want {
 			t.Fatalf("SizeText(%v) = %q, want %q", v, got, want)
 		}

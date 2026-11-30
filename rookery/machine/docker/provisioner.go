@@ -44,7 +44,7 @@ func New() *Provisioner { return &Provisioner{} }
 func (p *Provisioner) Arguments() []schema.Field {
 	return []schema.Field{
 		machine.UI(machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest builds it the first time.", DefaultImage), "mono", true),
-		machine.UI(machine.Arg("cpus", machine.Number, "CPUs", "How many CPUs it may use, such as 1.5. Empty sets no limit.", nil), "placeholder", "No limit"),
+		machine.UI(machine.NumberArg("cpus", "CPUs", "How many CPUs it may use, such as 1.5. Empty sets no limit.", nil), "placeholder", "No limit"),
 		machine.UI(machine.SizeArg("memory", "Memory", "How much memory it may use. Empty sets no limit.", nil), "placeholder", "No limit"),
 		machine.ChoiceArg("network", "Network", "The Docker network it is on.", "The default bridge", p.networks()),
 	}

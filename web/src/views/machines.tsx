@@ -5,6 +5,7 @@
 import {
   Badge,
   Button,
+  bytesText,
   Callout,
   Control,
   createSteps,
@@ -38,7 +39,7 @@ import { ago, atLeast, jobDone, validHostName } from "../format"
 import { load } from "../load"
 import { newHostName } from "../names"
 import { describe } from "../rpc"
-import { createForm, structValue } from "../schema"
+import { createForm, parseSize, startValues, structValue } from "../schema"
 import { show } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
@@ -224,7 +225,7 @@ function MakeMachine(p: {
     s.next(() => {
       const f = form()
       if (!f) return false
-      const bad = validate(f.fields, args())
+      const bad = validate(f.fields, startValues(f, args()))
       setArgProblems(bad)
       return Object.keys(bad).length === 0
     })
@@ -516,10 +517,11 @@ function MakeMachine(p: {
             items={[
               { label: "Provisioner", value: `${prov()?.label ?? ""} (${prov()?.type ?? ""})` },
               { label: "On", value: (prov()?.node && hostName(prov()!.node!)) || "the server" },
-              ...Object.entries(form() ? structValue(form()!, args()) : {}).map(([key, v]) => ({
-                label: form()?.fields.find((f) => f.key === key)?.title ?? key,
-                value: show(v),
-              })),
+              ...Object.entries(form() ? structValue(form()!, args()) : {}).map(([key, v]) => {
+                const f = form()?.fields.find((x) => x.key === key)
+                const size = f?.kind === "bytes" && typeof v === "string" ? parseSize(v) : undefined
+                return { label: f?.title ?? key, value: size !== undefined ? bytesText(size) : show(v) }
+              }),
               { label: "Name", value: name() },
               { label: "Host", value: hostType() === "none" ? "none: the machine only" : hostType() },
               ...(takesFeatures()

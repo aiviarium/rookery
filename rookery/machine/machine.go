@@ -233,14 +233,12 @@ func Arg(name string, t schema.TypeRef, label, help string, def any) schema.Fiel
 	return schema.Field{Name: name, Type: schema.Optional(t), Flags: schema.FieldOptional, Annotations: a}
 }
 
-// The types of arguments. Bytes is a size in bytes: give it UI(f, "kind",
-// "bytes") so forms type it in a unit; Arguments also reads 4GiB for it.
+// Text and Boolean are the types of arguments. A number or a size is Text
+// too, with a rookery.ui.kind for the form: changing a field's type would
+// make a nest's facet an incompatible successor, which the hub refuses.
 var (
 	Text    = schema.Named(schema.TypeString)
 	Boolean = schema.Named(schema.TypeBool)
-	Number  = schema.Named(schema.TypeFloat64)
-	Count   = schema.Named(schema.TypeUint)
-	Bytes   = schema.Named(schema.TypeUint)
 )
 
 // UI sets the argument's rookery.ui.<key> annotation, which forms read as
@@ -259,9 +257,15 @@ func UI(f schema.Field, key string, v any) schema.Field {
 	return f
 }
 
-// SizeArg is a Bytes argument that forms type in MiB, GiB or TiB.
+// NumberArg is a number, as text, that forms type as a number.
+func NumberArg(name, label, help string, def any) schema.Field {
+	return UI(Arg(name, Text, label, help, def), "kind", "number")
+}
+
+// SizeArg is a size, as text such as 4GiB or a number of bytes, that forms
+// type in MiB, GiB or TiB.
 func SizeArg(name, label, help string, def any) schema.Field {
-	return UI(Arg(name, Bytes, label, help, def), "kind", "bytes")
+	return UI(Arg(name, Text, label, help, def), "kind", "bytes")
 }
 
 // ChoiceArg is a Text argument picked from choices when there are any; the

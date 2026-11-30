@@ -70,12 +70,12 @@ func (p *Provisioner) Arguments() []schema.Field {
 	image := map[bool]string{false: "images:ubuntu/24.04", true: "images:ubuntu/24.04/cloud"}[p.vm]
 	var cpus, memory any
 	if p.vm {
-		cpus, memory = uint64(2), uint64(4<<30)
+		cpus, memory = "2", "4GiB"
 	}
 	pools, networks := p.choices()
 	args := []schema.Field{
 		machine.UI(machine.Arg("image", machine.Text, "Image", "The image to start from: a local alias such as rookery-machine, or images:ALIAS on images.linuxcontainers.org.", image), "mono", true),
-		machine.UI(machine.UI(machine.Arg("cpus", machine.Count, "CPUs", "How many CPUs it may use. Empty sets no limit.", cpus), "min", 1), "placeholder", "No limit"),
+		machine.UI(machine.UI(machine.UI(machine.NumberArg("cpus", "CPUs", "How many CPUs it may use. Empty sets no limit.", cpus), "min", 1), "step", 1), "placeholder", "No limit"),
 		machine.UI(machine.SizeArg("memory", "Memory", "How much memory it may use. Empty sets no limit.", memory), "placeholder", "No limit"),
 		machine.UI(machine.SizeArg("disk", "Disk size", "The size of its root disk. Empty takes the profile's.", nil), "placeholder", "The profile's"),
 		machine.ChoiceArg("pool", "Storage pool", "The storage pool of its root disk.", "The default profile's", pools),
