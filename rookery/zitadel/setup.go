@@ -126,6 +126,7 @@ func Setup(ctx context.Context, o Options) (*Result, error) {
 		{"applications", s.apps},
 		{"the groups action", s.action},
 		{"no self-registration", s.loginPolicy},
+		{"the login pages' address", s.loginV2},
 		{"the admin's role", s.adminRole},
 	}
 	for _, st := range steps {
@@ -468,6 +469,26 @@ func (s *setup) loginPolicy(ctx context.Context) error {
 		return err
 	}
 	s.changed("turned off self-registration")
+	return nil
+}
+
+// loginV2 keeps the instance's login pages at the issuer. Zitadel takes
+// their address from the environment only when it makes the instance, so
+// a new identity name would leave it at the old one.
+func (s *setup) loginV2(ctx context.Context) error {
+	want := strings.TrimRight(s.o.Issuer, "/") + "/ui/v2/login/"
+	var res obj
+	if err := s.z.call(ctx, "GET", "/v2/features/instance", nil, &res); err != nil {
+		return err
+	}
+	lv, _ := get(res, "loginV2").(obj)
+	if lv["required"] == true && lv["baseUri"] == want {
+		return nil
+	}
+	if err := s.z.call(ctx, "PUT", "/v2/features/instance", obj{"loginV2": obj{"required": true, "baseUri": want}}, nil); err != nil {
+		return err
+	}
+	s.changed("set the login pages to %s", want)
 	return nil
 }
 
