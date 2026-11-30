@@ -52,6 +52,8 @@ export interface Invocation {
   method: string
   input: unknown
   principal: string
+  /** The space the call is made in, which the caller may view. */
+  space?: string
   /** When the call must end, in ms since the epoch. */
   deadline?: number
 }
@@ -356,10 +358,11 @@ export class HostRuntime {
         callId: inv.callId,
         principal: inv.principal,
         user,
+        space: inv.space ?? null,
         signal: ac.signal,
         api,
         data: makeData(api, this.plugin),
-        settings: makeSettings(api, this.plugin),
+        settings: makeSettings(api, this.plugin, inv.space ? { space: inv.space } : undefined),
       }
       const input = fromWire(m.input, inv.input)
       if (!m.desc.stream) return toWire(m.output, await m.run(ctx, input))

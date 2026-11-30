@@ -50,6 +50,7 @@ A handler gets `ctx`, the call:
 | Member | Holds |
 | --- | --- |
 | `ctx.principal`, `ctx.user` | Whom the call serves: `user:<id>`, or `plugin:<id>` when it doesn't serve a person |
+| `ctx.space` | The space the call is made in, such as the project open in the console, or `null`. The caller can view it |
 | `ctx.api` | The platform's facets, acting for that person |
 | `ctx.data` | The plugin's collections, as that person |
 | `ctx.signal` | Aborted when the caller cancels or the deadline passes |
