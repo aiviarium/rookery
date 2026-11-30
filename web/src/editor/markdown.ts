@@ -5,11 +5,26 @@
 import MarkdownIt, { type Token } from "markdown-it"
 import { defaultMarkdownSerializer, MarkdownParser, MarkdownSerializer } from "prosemirror-markdown"
 import type { Node, Schema } from "prosemirror-model"
-import { entityUri, safeHref } from "./schema"
+import { blockRules, blockTokens, blockWriters } from "./markdown-blocks"
+import { entityUri, safeHref, safeImageSrc } from "./schema"
 
-function markdownIt(mentions: boolean) {
+function markdownIt(mentions: boolean, blocks: boolean) {
   const md = new MarkdownIt("commonmark", { html: false }).enable("strikethrough")
-  md.validateLink = (url) => safeHref(url) || (mentions && entityUri(url))
+  md.validateLink = (url) => safeHref(url) || (mentions && entityUri(url)) || (blocks && safeImageSrc(url))
+  if (blocks) {
+    md.enable("table")
+    blockRules(md)
+  }
+  // Without image blocks, an image is kept as its text.
+  else
+    md.core.ruler.push("image_text", (state) => {
+      for (const b of state.tokens)
+        for (const c of b.children ?? [])
+          if (c.type === "image") {
+            c.type = "text"
+            c.content = (c.children ?? []).map((k) => k.content).join("")
+          }
+    })
   if (mentions)
     md.core.ruler.push("mentions", (state) => {
       for (const block of state.tokens) if (block.children) block.children = mentionTokens(block.children, state.Token)
@@ -39,8 +54,17 @@ function mentionTokens(children: Token[], Tok: typeof Token): Token[] {
   return out
 }
 
-const plainMd = markdownIt(false)
-const mentionMd = markdownIt(true)
+type Md = ReturnType<typeof markdownIt>
+const instances = new Map<string, Md>()
+function mdFor(mentions: boolean, blocks: boolean): Md {
+  const k = `${mentions}${blocks}`
+  let md = instances.get(k)
+  if (!md) {
+    md = markdownIt(mentions, blocks)
+    instances.set(k, md)
+  }
+  return md
+}
 
 /** A list is tight when its paragraphs are hidden, as markdown-it marks them in a list without blank lines. */
 function tight(t: { type: string; hidden?: boolean }[], i: number) {
@@ -54,7 +78,8 @@ function parser(schema: Schema): MarkdownParser {
   let p = parsers.get(schema)
   if (!p) {
     const mentions = !!schema.nodes.mention
-    p = new MarkdownParser(schema, mentions ? mentionMd : plainMd, {
+    const blocks = !!schema.nodes.table
+    p = new MarkdownParser(schema, mdFor(mentions, blocks), {
       blockquote: { block: "blockquote" },
       paragraph: { block: "paragraph" },
       list_item: { block: "list_item" },
@@ -67,14 +92,13 @@ function parser(schema: Schema): MarkdownParser {
       code_block: { block: "code_block", noCloseToken: true },
       fence: { block: "code_block", getAttrs: (tok) => ({ language: tok.info || "" }), noCloseToken: true },
       hr: { node: "horizontal_rule" },
-      // The field has no images: an image is kept as its text.
-      image: { ignore: true, noCloseToken: true },
       hardbreak: { node: "hard_break" },
       em: { mark: "em" },
       strong: { mark: "strong" },
       s: { mark: "strike" },
       link: { mark: "link", getAttrs: (tok) => ({ href: tok.attrGet("href"), title: tok.attrGet("title") || null }) },
       code_inline: { mark: "code", noCloseToken: true },
+      ...(blocks ? blockTokens : {}),
       ...(mentions
         ? {
             mention: {
@@ -95,7 +119,7 @@ export function parseMarkdown(schema: Schema, text: string): Node {
   return parser(schema).parse(text)
 }
 
-const serializer = new MarkdownSerializer(
+const serializer: MarkdownSerializer = new MarkdownSerializer(
   {
     ...defaultMarkdownSerializer.nodes,
     bullet_list(state, node) {
@@ -113,6 +137,7 @@ const serializer = new MarkdownSerializer(
     mention(state, node) {
       state.write(`[${state.esc(node.attrs.label || node.attrs.uri)}](${node.attrs.uri})`)
     },
+    ...blockWriters(() => serializer),
   },
   {
     ...defaultMarkdownSerializer.marks,

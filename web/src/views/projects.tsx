@@ -10,6 +10,7 @@ import { ago, atLeast } from "../format"
 import { load } from "../load"
 import { GrantsEditor } from "./access"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
+import { imageByAddress } from "./images"
 import { peopleSource } from "./people"
 import { RichText } from "./richtext"
 import { SettingsPage, spaceChain } from "./settings"
@@ -392,7 +393,7 @@ export function projectsPlace(ctx: Ctx) {
     return (
       <Section
         title="About"
-        sub={p.editable ? "What it is for. Markdown works, # makes a heading, - a list, and @ mentions someone" : undefined}
+        sub={p.editable ? "What it is for. Markdown works, / adds a block, and @ mentions someone" : undefined}
         end={
           <Show when={p.editable && changed()}>
             <div style={{ display: "flex", gap: "6px" }}>
@@ -414,8 +415,9 @@ export function projectsPlace(ctx: Ctx) {
             onChange={setDraft}
             placeholder="What it is for"
             readOnly={!p.editable}
-            features={{ formatting: true, shortcuts: true, markdown: true, mentions: true }}
+            features={{ formatting: true, shortcuts: true, markdown: true, mentions: true, blocks: true, slash: true }}
             mentions={peopleSource(ctx)}
+            images={imageByAddress(ctx)}
           />
         </Show>
       </Section>

@@ -3,7 +3,7 @@
 
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, onCleanup, onSettled, Show } from "solid-js"
-import type { Features, Field, MentionSource } from "../editor/api"
+import type { Features, Field, ImageSource, MentionSource } from "../editor/api"
 import type { Ctx } from "./common"
 
 export interface RichTextProps {
@@ -18,6 +18,8 @@ export interface RichTextProps {
   features?: Features
   /** Who "@" offers, with the mentions feature. */
   mentions?: MentionSource
+  /** Where the "/" menu's Image gets an image. */
+  images?: ImageSource
 }
 
 export function RichText(p: RichTextProps): JSX.Element {
@@ -44,6 +46,7 @@ export function RichText(p: RichTextProps): JSX.Element {
           readOnly: p.readOnly,
           features: p.features,
           mentions: p.mentions,
+          images: p.images,
           onChange: (v) => {
             shown = v
             p.onChange?.(v)

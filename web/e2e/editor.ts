@@ -561,6 +561,105 @@ const tests: Test[] = [
     },
   },
   {
+    name: "/ opens the block menu; a word narrows it and the keys pick",
+    async run(page, t) {
+      await reset(page, "blocks")
+      await page.keyboard.type("/")
+      const list = page.getByRole("listbox", { name: "Blocks" })
+      await list.waitFor()
+      if (t.phone) {
+        const box = (await list.boundingBox())!
+        if (Math.abs(box.width - t.ctx.viewport!.width) > 1)
+          throw new Error(`the sheet is not full width: ${JSON.stringify(box)}`)
+      }
+      await page.keyboard.type("head")
+      eq(await list.getByRole("option").count(), 3, "three headings")
+      await page.keyboard.press("ArrowDown")
+      await page.keyboard.press("Enter")
+      await list.waitFor({ state: "hidden" })
+      await page.keyboard.type("Plan")
+      eq(await value(page, "blocks"), "## Plan", "a heading")
+      await page.keyboard.press("ControlOrMeta+z")
+      await page.keyboard.press("ControlOrMeta+z")
+      eq(await value(page, "blocks"), "/head", "undo takes the block back")
+    },
+  },
+  {
+    name: "a tap or click on Table makes one, and Tab moves through its cells",
+    async run(page, t) {
+      await reset(page, "blocks")
+      await page.keyboard.type("/")
+      const opt = page.getByRole("listbox", { name: "Blocks" }).getByRole("option", { name: "Table" })
+      await opt.scrollIntoViewIfNeeded()
+      const b = (await opt.boundingBox())!
+      if (t.phone) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+      else await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+      await page.waitForTimeout(50)
+      await page.keyboard.type("a")
+      await page.keyboard.press("Tab")
+      await page.keyboard.type("b")
+      eq((await value(page, "blocks")).split("\n").slice(0, 2), ["| a | b |   |", "| --- | --- | --- |"], "a table")
+      const c = await caret(page, "blocks")
+      if (!c.focused) throw new Error("the field lost focus")
+    },
+  },
+  {
+    name: "a wide table scrolls inside the field, not the page",
+    async run(page) {
+      const cols = Array.from({ length: 8 }, (_, i) => `column ${i + 1}`)
+      await reset(page, "blocks", `| ${cols.join(" | ")} |\n| ${cols.map(() => "---").join(" | ")} |\n| ${cols.join(" | ")} |`)
+      const m = await page.evaluate(() => {
+        const w = document.querySelector("#blocks .tableWrapper") as HTMLElement
+        return { inner: w.scrollWidth, outer: w.clientWidth, page: document.documentElement.scrollWidth, vw: innerWidth }
+      })
+      if (!(m.inner > m.outer)) throw new Error(`the table doesn't scroll: ${JSON.stringify(m)}`)
+      if (m.page > m.vw) throw new Error(`the page scrolls sideways: ${JSON.stringify(m)}`)
+    },
+  },
+  {
+    name: "[] starts a to-do; a tap or click on its box ticks it and keeps the caret",
+    async run(page, t) {
+      await reset(page, "blocks")
+      await page.keyboard.type("[] milk")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("eggs")
+      eq(await value(page, "blocks"), "- [ ] milk\n- [ ] eggs", "two to-dos")
+      const box = page.locator("#blocks .rk-task__box").first()
+      const b = (await box.boundingBox())!
+      if (t.phone && (b.width < 36 || b.height < 36)) throw new Error(`the box is ${b.width}x${b.height}`)
+      if (t.phone) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+      else await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+      await page.waitForTimeout(50)
+      eq(await value(page, "blocks"), "- [x] milk\n- [ ] eggs", "ticked")
+      await page.keyboard.press("ControlOrMeta+Enter")
+      eq(await value(page, "blocks"), "- [x] milk\n- [x] eggs", "Mod-Enter ticks the caret's to-do")
+    },
+  },
+  {
+    name: "Image puts in the picture its source gives",
+    async run(page) {
+      await reset(page, "blocks", "Look:")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("/image")
+      await page.getByRole("option", { name: "Image" }).waitFor()
+      await page.keyboard.press("Enter")
+      await page.locator("#blocks figure.rk-image img").waitFor()
+      eq((await value(page, "blocks")).startsWith("Look:\n\n![dot](data:image/png;base64,"), true, "an image block")
+      await page.keyboard.type("after")
+      eq((await value(page, "blocks")).endsWith(")\n\nafter"), true, "typing goes on below it")
+    },
+  },
+  {
+    name: "a / inside a word opens no menu",
+    async run(page) {
+      await reset(page, "blocks")
+      await page.keyboard.type("and/or")
+      await page.waitForTimeout(50)
+      eq(await page.getByRole("listbox", { name: "Blocks" }).isVisible(), false, "closed")
+      eq(await value(page, "blocks"), "and/or", "text")
+    },
+  },
+  {
     name: "a read-only field doesn't change",
     async run(page, t) {
       await touch(page, t, "readonly")
@@ -656,6 +755,17 @@ for (const t of targets) {
     await page.getByRole("option", { name: /Ada/ }).waitFor()
     await page.waitForTimeout(100)
     await page.screenshot({ path: join(out, `${t.name.replace(/\W+/g, "-")}-mention.png`) })
+    await page.keyboard.press("Escape")
+    await reset(
+      page,
+      "blocks",
+      "> [!WARNING]\n> Mind the gap\n\n- [x] milk\n- [ ] eggs\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nNext",
+    )
+    await page.locator("#blocks").screenshot({ path: join(out, `${t.name.replace(/\W+/g, "-")}-blocks-doc.png`) })
+    await page.keyboard.type(" /")
+    await page.getByRole("option", { name: "Table" }).waitFor()
+    await page.waitForTimeout(100)
+    await page.screenshot({ path: join(out, `${t.name.replace(/\W+/g, "-")}-blocks.png`) })
     await page.keyboard.press("Escape")
   }
   await browser.close()

@@ -5,6 +5,7 @@ import { InputRule, inputRules, textblockTypeInputRule, undoInputRule, wrappingI
 import { keymap } from "prosemirror-keymap"
 import type { MarkType, Schema } from "prosemirror-model"
 import { type Plugin, TextSelection } from "prosemirror-state"
+import { findWrapping } from "prosemirror-transform"
 
 /**
  * Marks the text between a pair of delimiters once the closing one is typed: the delimiters go and the mark stays
@@ -42,11 +43,29 @@ function ruleRule(schema: Schema): InputRule {
   })
 }
 
+/** "[] " or "[ ] " starts a to-do list, "[x] " one already done. */
+function taskRule(schema: Schema): InputRule {
+  const n = schema.nodes
+  return new InputRule(/^\s*\[([ xX]?)\]\s$/, (state, match, start, end) => {
+    const tr = state.tr.delete(start, end)
+    const $s = tr.doc.resolve(start)
+    const range = $s.blockRange()
+    const wrapping = range && findWrapping(range, n.task_list!, null)
+    if (!range || !wrapping) return null
+    const checked = /x/i.test(match[1] ?? "")
+    tr.wrap(
+      range,
+      wrapping.map((w) => (w.type === n.task_item ? { type: w.type, attrs: { checked } } : w)),
+    )
+    return tr
+  })
+}
+
 /** The rules and Backspace-to-undo for a schema with formatting. */
 export function shortcuts(schema: Schema): Plugin[] {
   const n = schema.nodes
   const m = schema.marks
-  const rules = [
+  const rules: InputRule[] = [
     textblockTypeInputRule(/^(#{1,3})\s$/, n.heading!, (match) => ({ level: match[1]!.length })),
     wrappingInputRule(/^\s*>\s$/, n.blockquote!),
     wrappingInputRule(/^\s*([-+*])\s$/, n.bullet_list!),
@@ -58,6 +77,7 @@ export function shortcuts(schema: Schema): Plugin[] {
     ),
     textblockTypeInputRule(/^```([\w+#-]*)\s$/, n.code_block!, (match) => ({ language: match[1] ?? "" })),
     ruleRule(schema),
+    ...(n.task_list ? [taskRule(schema)] : []),
     // Bold before italic: "**a**" must not end as italic "*a*" inside stars.
     markRule(/(?:^|[^*\w])(\*\*([^*\s](?:[^*]*[^*\s])?)\*\*)$/, m.strong!),
     markRule(/(?:^|[^_\w])(__([^_\s](?:[^_]*[^_\s])?)__)$/, m.strong!),

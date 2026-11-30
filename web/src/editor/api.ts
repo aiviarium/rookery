@@ -3,6 +3,7 @@
 
 import type { createField } from "./field"
 
+export type { ImageChoice, ImageSource } from "./blocks"
 export type { Features, Field, FieldOptions } from "./field"
 export type { Mentionable, MentionSource } from "./mentions"
 
