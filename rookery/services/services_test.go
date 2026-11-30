@@ -3,6 +3,7 @@ package services_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
@@ -358,8 +359,11 @@ func TestServiceLifecycle(t *testing.T) {
 	if _, err := w.call("Volumes.remove", w.t.MustStruct("VolumeRef", map[string]any{"host": host, "name": "web-data"})); code(err) != status.FailedPrecondition {
 		t.Fatal(err)
 	}
-	nv := w.must(t, "Volumes.create", w.t.MustStruct("CreateVolume", map[string]any{"host": host, "name": "scratch", "owner": "1000:1000", "labels": map[string]any{}}))
-	if nv["owner"] != "1000:1000" || nv["keep"] != true {
+	// The fake engine chowns for real, which an unprivileged test can only
+	// do to its own user.
+	owner := fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+	nv := w.must(t, "Volumes.create", w.t.MustStruct("CreateVolume", map[string]any{"host": host, "name": "scratch", "owner": owner, "labels": map[string]any{}}))
+	if nv["owner"] != owner || nv["keep"] != true {
 		t.Fatalf("%v", nv)
 	}
 	pruned, err := w.call("Volumes.prune", w.t.MustStruct("PruneVolumes", map[string]any{"host": host, "dryRun": true}))

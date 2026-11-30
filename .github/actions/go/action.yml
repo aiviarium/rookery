@@ -21,8 +21,8 @@ runs:
       with:
         go-version-file: go.work
         cache: false
-    # go.work replaces Sparrow with ../sparrow/go until rookery-prereqs is
-    # merged and pushed; then this step and the replace go.
+    # Sparrow's sources at ../sparrow: the console's bundle builds against
+    # its client kit (make web-bundle). Go takes Sparrow from its module.
     - uses: actions/checkout@v7
       with:
         repository: aiviarium/sparrow

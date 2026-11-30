@@ -21,7 +21,7 @@ concurrency:
 env:
   # Until Sparrow's rookery-prereqs branch is merged and pushed, go.work
   # takes Sparrow from ../sparrow/go; the jobs check it out there.
-  SPARROW_REF: rookery-prereqs
+  SPARROW_REF: main
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -237,7 +237,7 @@ jobs:
 
   # The console's web module: biome, tsc and bun test in web/, the bundle
   # rookery embeds against its sources, and the end-to-end test, which
-  # drives Sparrow's desktop page in headless Chromium against webdev (a
+  # drives Sparrow's web client in headless Chromium against webdev (a
   # hub, rookery serve with fakes and a rookeryd).
   web:
     needs: changes
@@ -259,23 +259,6 @@ jobs:
           node-version: '22'
       - run: make web-check
       - run: make web-bundle-check
-      # The page the desktop app shows, with Sparrow's client in it, built
-      # once for each Sparrow commit.
-      - name: Sparrow's commit
-        id: sparrow
-        run: echo "commit=$(git -C .sparrow rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        id: desktop
-        with:
-          path: .sparrow/desktop/frontend/dist
-          key: sparrow-desktop-${{ steps.sparrow.outputs.commit }}
-      - name: Sparrow's desktop page
-        if: steps.desktop.outputs.cache-hit != 'true'
-        working-directory: ../sparrow
-        run: |
-          (cd ts && npm ci && npm run build)
-          (cd client && npm ci && npm run build)
-          (cd desktop/frontend && node build.mjs)
       - name: Chromium
         working-directory: web
         run: bunx playwright-core install --with-deps --only-shell chromium

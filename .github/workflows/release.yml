@@ -21,7 +21,7 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  SPARROW_REF: rookery-prereqs
+  SPARROW_REF: main
 jobs:
   build:
     runs-on: ubuntu-latest

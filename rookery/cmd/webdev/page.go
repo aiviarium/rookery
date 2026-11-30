@@ -4,9 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
-	"os"
-	"path/filepath"
 )
 
 // desktopConfig is what the desktop's Go side gives its page (App.HubConfig
@@ -48,16 +47,16 @@ const stub = `<script>
 </script>
 `
 
-// page serves the desktop's dist, with the stub before the page's module
-// script.
-func page(dist string, cfg map[string]any) http.Handler {
-	files := http.FileServer(http.Dir(dist))
+// page serves Sparrow's web client, with the stub before the page's first
+// module script.
+func page(dist fs.FS, cfg map[string]any) http.Handler {
+	files := http.FileServer(http.FS(dist))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
 			files.ServeHTTP(w, r)
 			return
 		}
-		raw, err := os.ReadFile(filepath.Join(dist, "index.html"))
+		raw, err := fs.ReadFile(dist, "index.html")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
