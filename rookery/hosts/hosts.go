@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +53,9 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Hosts.update":    session.HandlerFunc(h.update),
 		"Hosts.remove":    session.HandlerFunc(h.remove),
 		"Hosts.watch":     session.HandlerFunc(h.watch),
+		"Hosts.sshKey":    session.HandlerFunc(h.sshKey),
+		"Hosts.probe":     session.HandlerFunc(h.probe),
+		"Hosts.add":       session.HandlerFunc(h.addOverSSH),
 		"Actions.apply":   session.HandlerFunc(h.applyHost),
 		"Actions.rollout": session.HandlerFunc(h.rollout),
 	})
@@ -262,22 +266,12 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 		return nil, h.t.Error(status.FailedPrecondition, "this server has no mesh to invite hosts to", "precondition", "Precondition",
 			map[string]any{"reason": "hosts.no_mesh", "message": "this server has no mesh to invite hosts to"})
 	}
-	var features []string
-	for _, v := range sval.List(r, "features") {
-		if f, _ := v.(string); f != "" {
-			features = append(features, f)
-		}
-	}
 	c := h.d.Caller(ctx, call)
-	x, err := Add(ctx, h.d, Draft{Name: sval.String(r, "name"), Type: api.HostType(h.t.EnumName(r["type"])), Features: features,
-		Labels: sval.StringMap(r["labels"]), By: c.Principal})
-	var p *Problem
-	if errors.As(err, &p) {
-		if p.Code == status.AlreadyExists {
-			return nil, &session.Error{Code: status.AlreadyExists, Message: p.Message}
-		}
-		return nil, h.t.Invalid(p.Path, p.Message)
+	dr, err := h.draft(r, c.Principal)
+	if err != nil {
+		return nil, err
 	}
+	x, err := h.add(ctx, dr)
 	if err != nil {
 		return nil, err
 	}
@@ -295,12 +289,52 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	return h.t.Struct("HostInvited", map[string]any{"host": h.info(ctx, x, c), "invite": iv})
 }
 
+// draft reads a host to add from a HostInviteRequest or a
+// HostAddRequest.
+func (h *hostsFacet) draft(r map[string]any, by string) (Draft, error) {
+	d := Draft{Name: sval.String(r, "name"), Type: api.HostType(h.t.EnumName(r["type"])), Labels: sval.StringMap(r["labels"]), By: by}
+	for _, v := range sval.List(r, "features") {
+		if f, _ := v.(string); f != "" {
+			d.Features = append(d.Features, f)
+		}
+	}
+	for i, v := range sval.List(r, "featureUses") {
+		fu, err := h.t.Fields("FeatureUse", v)
+		if err != nil {
+			return d, err
+		}
+		cfg, err := sval.ValuesIn(h.t, fu["config"])
+		if err != nil {
+			return d, h.t.Invalid([]string{"featureUses", strconv.Itoa(i), "config"}, err.Error())
+		}
+		if f := sval.String(fu, "feature"); f != "" {
+			d.Uses = append(d.Uses, provision.FeatureUse{Feature: f, Config: cfg})
+		}
+	}
+	return d, nil
+}
+
+// add is Add with its problems as call errors.
+func (h *hostsFacet) add(ctx context.Context, dr Draft) (api.Host, error) {
+	x, err := Add(ctx, h.d, dr)
+	var p *Problem
+	if errors.As(err, &p) {
+		if p.Code == status.AlreadyExists {
+			return x, &session.Error{Code: status.AlreadyExists, Message: p.Message}
+		}
+		return x, h.t.Invalid(p.Path, p.Message)
+	}
+	return x, err
+}
+
 // Draft is a host to add.
 type Draft struct {
 	Name     string
 	Type     api.HostType
 	Features []string
-	Labels   map[string]string
+	// Uses are features with their config, after Features.
+	Uses   []provision.FeatureUse
+	Labels map[string]string
 	// By is who adds it, for the profile's revision.
 	By string
 }
@@ -335,6 +369,7 @@ func Add(ctx context.Context, d facet.Deps, x Draft) (api.Host, error) {
 	for _, f := range x.Features {
 		features = append(features, provision.FeatureUse{Feature: f})
 	}
+	features = append(features, x.Uses...)
 	draft := provision.Profile{Type: string(x.Type), Features: features}
 	if len(features) > 0 {
 		cat, _, err := d.Catalogue(ctx)

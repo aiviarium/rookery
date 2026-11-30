@@ -38,13 +38,13 @@
   {
     "interface": "rookery.hosts@1",
     "version": "1.1.0",
-    "hash": "010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55",
+    "hash": "0134be198e033debc50041082860bb58c3f757ab298ba4166aa3e92aa35165790b",
     "implementers": "rookery.hosts on node rookery",
     "vectors": "vectors/rookery.hosts@1.json",
     "docs": "docs/rookery.hosts@1.md",
-    "types": 25,
+    "types": 33,
     "services": 2,
-    "methods": 9,
+    "methods": 12,
     "sigils": 11
   },
   {

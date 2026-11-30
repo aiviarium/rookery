@@ -6,7 +6,7 @@ The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an i
 
 - Version: 1.1.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55`
+- Hash: `0134be198e033debc50041082860bb58c3f757ab298ba4166aa3e92aa35165790b`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -24,6 +24,9 @@ The hosts and their records.
 | 4 | `remove` | [RemoveHost](#removehost) | [JobRef](#jobref) | use | not_found, permission_denied | Removes a host with its grants, its certificate and its hub link, as a job. Needs manage on it. |
 | 5 | `invite` | [HostInviteRequest](#hostinviterequest) | [HostInvited](#hostinvited) | manage | invalid_argument, already_exists | Adds a host, pending, with a one-time invite it joins with. |
 | 6 | `watch` | [WatchHosts](#watchhosts) | stream<[HostEvent](#hostevent)> | use |  | The hosts as they are, then every change, until the caller ends the call. |
+| 7 | `sshKey` | unit | [ServerSshKey](#serversshkey) | manage | failed_precondition | The server's SSH key, for a host's authorized_keys before add. |
+| 8 | `probe` | [SshTarget](#sshtarget) | [SshHostKey](#sshhostkey) | manage | invalid_argument, failed_precondition | Reads a host's SSH host key without logging in, for the caller to confirm before add. |
+| 9 | `add` | [HostAddRequest](#hostaddrequest) | [HostAdded](#hostadded) | manage | invalid_argument, already_exists, failed_precondition | Adds a host, pending, and enrols it over SSH from the server, as a job. A host that does not join is removed again. |
 
 ## Service 1: Actions
 
@@ -91,6 +94,29 @@ struct 78. A job that a method started. Follow it with rookery.jobs Jobs.watch.
 | 0 | `id` | [JobId](#jobid) | The job's id. |
 | 1 | `kind` | string | What the job does, such as apply or resource.create. |
 | 2 | `subject` | [Uri](#uri), optional | What the job works on, such as host://<hex>. |
+
+### Value
+
+union 79. A value whose type is known only at run time, like JSON with bytes, times and ids.
+
+| Tag | Variant | Type | |
+|---|---|---|---|
+| 0 | `null` | unit | No value. |
+| 1 | `bool` | bool | true or false. |
+| 2 | `int` | int | A signed 64-bit integer. |
+| 3 | `float` | float64 | A 64-bit float. |
+| 4 | `text` | string | A text string. |
+| 5 | `bytes` | bytes | A byte string. |
+| 6 | `time` | timestamp | A point in time. |
+| 7 | `uuid` | uuid | A UUID. |
+| 8 | `list` | list<[Value](#value)> | A list of values. |
+| 9 | `map` | [ValueMap](#valuemap) | Values by name. |
+
+### ValueMap
+
+alias 80. Values by name.
+
+Encoded as map<string, [Value](#value)>.
 
 ### Precondition
 
@@ -199,6 +225,7 @@ struct 135. A host to add, which joins with an invite.
 | 2 | `features` | list<string> | Plugin features for its profile, as plugin/feature. |
 | 3 | `labels` | [Labels](#labels) | Its labels. |
 | 4 | `expiresInMs` | uint, optional | How long the invite works. An hour by default, a day at most. |
+| 5 | `featureUses` | list<[FeatureUse](#featureuse)>, optional | Plugin features with their config, after features, in this order. |
 
 ### HostInvited
 
@@ -247,6 +274,72 @@ struct 142. Applying many hosts.
 | 1 | `types` | list<[HostType](#hosttype)> | Only hosts of these types. Empty: all. |
 | 2 | `batch` | uint | How many hosts at a time. 0: one. |
 | 3 | `stopOnFailure` | bool | Stop at the first host that fails. |
+
+### FeatureUse
+
+struct 143. A plugin feature for a new host's profile, as rookery.profiles has it.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `feature` | string | The feature, as plugin/feature. |
+| 1 | `config` | [ValueMap](#valuemap) | Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. |
+
+### ServerSshKey
+
+struct 144. The SSH key the server logs in to hosts with, made the first time it is asked for.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `publicKey` | string | Its public half, an authorized_keys line to put on a host. |
+| 1 | `fingerprint` | string | Its SHA256 fingerprint. |
+
+### SshTarget
+
+struct 145. A host's SSH server, as the server reaches it.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `address` | string | Its name or address, with :port or not. |
+| 1 | `port` | uint, optional | Its port; 22, or the one in address, by default. |
+
+### SshHostKey
+
+struct 146. A host's SSH host key, as the server sees it, for someone to confirm.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `address` | string | Where it was read: host:port. |
+| 1 | `algorithm` | string | Its type, such as ssh-ed25519. |
+| 2 | `fingerprint` | string | Its SHA256 fingerprint, as ssh-keygen -l shows it. |
+| 3 | `known` | bool | Whether the server recorded this key for the address already. |
+| 4 | `changed` | bool | Whether the server recorded another key for the address: logging in is refused until that record goes. |
+| 5 | `knownHostsFile` | string | Where the server records host keys. |
+
+### HostAddRequest
+
+struct 147. A host to enrol over SSH from the server: the server logs in, copies rookery over and runs rookery host join with a one-time invite.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name. |
+| 1 | `type` | [HostType](#hosttype) | What Rookery does with it. |
+| 2 | `features` | list<string> | Plugin features for its profile, as plugin/feature. |
+| 3 | `labels` | [Labels](#labels) | Its labels. |
+| 4 | `featureUses` | list<[FeatureUse](#featureuse)>, optional | Plugin features with their config, after features, in this order. |
+| 5 | `target` | [SshTarget](#sshtarget) | Its SSH server. |
+| 6 | `user` | string, optional | Who to log in as; root by default. Another account needs sudo without a password, and becomes the agent account. |
+| 7 | `password` | bytes, optional | A password to log in with once, when the server's key is not on the host yet. It is used for this enrolment only, then forgotten: never stored, logged or passed on a command line. The server's key is installed with it. |
+| 8 | `hostKey` | string | The SHA256 fingerprint of the host key the caller confirmed, from probe. A host whose key the server has not recorded must answer with it. |
+| 9 | `agent` | string, optional | The account sessions and files act as; by default the SSH user, or agent for root. |
+
+### HostAdded
+
+struct 148. A host being enrolled over SSH.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `host` | [HostInfo](#hostinfo) | The host, pending until it joins. |
+| 1 | `job` | [JobRef](#jobref) | The job that enrols it, applies it when its profile applies, and waits until it is online. |
 
 ### Invite
 

@@ -2826,6 +2826,8 @@ export namespace hosts {
     labels: Labels
     /** How long the invite works. An hour by default, a day at most. */
     expiresInMs?: number
+    /** Plugin features with their config, after features, in this order. */
+    featureUses?: FeatureUse[]
   }
 
   /** A host added, waiting to join. */
@@ -2870,6 +2872,78 @@ export namespace hosts {
     stopOnFailure: boolean
   }
 
+  /** A plugin feature for a new host's profile, as rookery.profiles has it. */
+  export interface FeatureUse {
+    /** The feature, as plugin/feature. */
+    feature: string
+    /** Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. */
+    config: ValueMap
+  }
+
+  /** The SSH key the server logs in to hosts with, made the first time it is asked for. */
+  export interface ServerSshKey {
+    /** Its public half, an authorized_keys line to put on a host. */
+    publicKey: string
+    /** Its SHA256 fingerprint. */
+    fingerprint: string
+  }
+
+  /** A host's SSH server, as the server reaches it. */
+  export interface SshTarget {
+    /** Its name or address, with :port or not. */
+    address: string
+    /** Its port; 22, or the one in address, by default. */
+    port?: number
+  }
+
+  /** A host's SSH host key, as the server sees it, for someone to confirm. */
+  export interface SshHostKey {
+    /** Where it was read: host:port. */
+    address: string
+    /** Its type, such as ssh-ed25519. */
+    algorithm: string
+    /** Its SHA256 fingerprint, as ssh-keygen -l shows it. */
+    fingerprint: string
+    /** Whether the server recorded this key for the address already. */
+    known: boolean
+    /** Whether the server recorded another key for the address: logging in is refused until that record goes. */
+    changed: boolean
+    /** Where the server records host keys. */
+    knownHostsFile: string
+  }
+
+  /** A host to enrol over SSH from the server: the server logs in, copies rookery over and runs rookery host join with a one-time invite. */
+  export interface HostAddRequest {
+    /** Its name. */
+    name: string
+    /** What Rookery does with it. */
+    type: HostType
+    /** Plugin features for its profile, as plugin/feature. */
+    features: string[]
+    /** Its labels. */
+    labels: Labels
+    /** Plugin features with their config, after features, in this order. */
+    featureUses?: FeatureUse[]
+    /** Its SSH server. */
+    target: SshTarget
+    /** Who to log in as; root by default. Another account needs sudo without a password, and becomes the agent account. */
+    user?: string
+    /** A password to log in with once, when the server's key is not on the host yet. It is used for this enrolment only, then forgotten: never stored, logged or passed on a command line. The server's key is installed with it. */
+    password?: Uint8Array
+    /** The SHA256 fingerprint of the host key the caller confirmed, from probe. A host whose key the server has not recorded must answer with it. */
+    hostKey: string
+    /** The account sessions and files act as; by default the SSH user, or agent for root. */
+    agent?: string
+  }
+
+  /** A host being enrolled over SSH. */
+  export interface HostAdded {
+    /** The host, pending until it joins. */
+    host: HostInfo
+    /** The job that enrols it, applies it when its profile applies, and waits until it is online. */
+    job: JobRef
+  }
+
   /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
   export interface Invite {
     /** Its id, to revoke it by. */
@@ -2906,6 +2980,12 @@ export namespace hosts {
     "Hosts.invite": { input: HostInviteRequest; output: HostInvited; kind: "unary" }
     /** The hosts as they are, then every change, until the caller ends the call. */
     "Hosts.watch": { input: WatchHosts; output: HostEvent; kind: "serverStream" }
+    /** The server's SSH key, for a host's authorized_keys before add. */
+    "Hosts.sshKey": { input: null; output: ServerSshKey; kind: "unary" }
+    /** Reads a host's SSH host key without logging in, for the caller to confirm before add. */
+    "Hosts.probe": { input: SshTarget; output: SshHostKey; kind: "unary" }
+    /** Adds a host, pending, and enrols it over SSH from the server, as a job. A host that does not join is removed again. */
+    "Hosts.add": { input: HostAddRequest; output: HostAdded; kind: "unary" }
     /** Builds the host's bundle and applies it on the host, as a job. Needs manage on it. */
     "Actions.apply": { input: ApplyRequest; output: JobRef; kind: "unary" }
     /** Applies many hosts, a batch at a time, as one job. */
@@ -3583,7 +3663,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.hosts": {
     name: "rookery.hosts",
     version: "1.1.0",
-    hash: "010d90cf751c7d9c0af11c3d4dca9ba7c843db0abc7916f8ae131ae937c3b4ae55",
+    hash: "0134be198e033debc50041082860bb58c3f757ab298ba4166aa3e92aa35165790b",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -3592,6 +3672,9 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Hosts.remove": { kind: "unary", level: "use", idempotent: false },
       "Hosts.invite": { kind: "unary", level: "manage", idempotent: false },
       "Hosts.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Hosts.sshKey": { kind: "unary", level: "manage", idempotent: false },
+      "Hosts.probe": { kind: "unary", level: "manage", idempotent: false },
+      "Hosts.add": { kind: "unary", level: "manage", idempotent: false },
       "Actions.apply": { kind: "unary", level: "use", idempotent: false },
       "Actions.rollout": { kind: "unary", level: "manage", idempotent: false },
     },

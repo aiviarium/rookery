@@ -51,6 +51,14 @@ func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
 	if err != nil {
 		t.Fatal(err)
 	}
+	w.start(t, h)
+	return h
+}
+
+// start starts a rookeryd for a host Rookery has, as if it had joined.
+func (w *world) start(t *testing.T, h api.Host) {
+	t.Helper()
+	name := h.Name
 	nodeID := hosts.NodeID(h.ID)
 	link, err := hubctl.EnsureLink(w.e.Ctx, w.p, nodeID)
 	if err != nil {
@@ -82,7 +90,6 @@ func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
 		}
 	})
 	w.e.Eventually(name+" is at the hub", func() bool { return testenv.Sees(w.ada, nodeID) })
-	return h
 }
 
 func (w *world) call(n *node.Node, facetName, method string, in func(t *sval.Types) any) (any, error) {
