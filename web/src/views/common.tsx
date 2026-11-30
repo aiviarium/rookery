@@ -24,6 +24,7 @@ export const kinds = (ns: string) => ({
   group: `${ns}.group`,
   plugin: `${ns}.plugin`,
   file: `${ns}.file`,
+  service: `${ns}.service`,
 })
 
 export function Section(p: { title: JSX.Element; sub?: JSX.Element; end?: JSX.Element; children?: JSX.Element }) {

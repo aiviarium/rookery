@@ -18,6 +18,8 @@ import type {
   profiles,
   provisioners,
   release,
+  secrets,
+  services,
   settings,
   users,
   Value,
@@ -107,6 +109,25 @@ export type Profile = profiles.Profile
 export type ProfileDraft = profiles.ProfileDraft
 export type FeatureUse = profiles.FeatureUse
 export type Catalogue = profiles.Catalogue
+
+export type ServiceSpec = services.ServiceSpec
+export type Service = services.Service
+export type ServiceState = services.ServiceState
+export type ServiceStatus = services.ServiceStatus
+export type Revision = services.Revision
+export type PortSpec = services.PortSpec
+export type PortBind = services.PortBind
+export type MountSpec = services.MountSpec
+export type MountKind = services.MountKind
+export type EnvVar = services.EnvVar
+export type FileSpec = services.FileSpec
+export type HealthSpec = services.HealthSpec
+export type RestartPolicy = services.RestartPolicy
+export type Container = services.Container
+export type ContainerHealth = services.ContainerHealth
+export type TerminalTarget = services.TerminalTarget
+export type Volume = services.Volume
+export type SecretInfo = secrets.SecretInfo
 
 export type Detail = provisioners.Detail
 export type ProvisionerState = provisioners.ProvisionerState
@@ -443,6 +464,65 @@ export class Api {
     setPower: (id: string, state: "running" | "stopped") => this.call("rookery.machines", "Machines.setPower", { id, state }),
     refresh: (id: string) => this.call("rookery.machines", "Machines.refresh", id),
     exec: (id: string, command: string[]) => this.call("rookery.machines", "Machines.exec", { id, command }),
+  }
+
+  readonly services = {
+    list: async (q: { host?: string; text?: string } = {}) => {
+      const out: Service[] = []
+      let after: Uint8Array | undefined
+      for (;;) {
+        const page = await this.call("rookery.services", "Services.list", {
+          host: q.host || none,
+          text: q.text || none,
+          limit: 200,
+          after,
+        })
+        out.push(...page.services)
+        if (!page.next || page.services.length === 0) return out
+        after = page.next
+      }
+    },
+    get: (id: string) => this.call("rookery.services", "Services.get", id),
+    create: (name: string, host: string, spec: ServiceSpec) =>
+      this.call("rookery.services", "Services.create", { name, host, spec }),
+    rename: (id: string, name: string) => this.call("rookery.services", "Services.update", { id, name }),
+    put: (id: string, base: number, spec: ServiceSpec, note?: string) =>
+      this.call("rookery.services", "Services.put", { id, base, spec, note: note || none }),
+    revision: (id: string, revision: number) => this.call("rookery.services", "Services.revision", { id, revision }),
+    revisions: (id: string, limit = 100) => this.call("rookery.services", "Services.revisions", { id, limit }),
+    remove: (id: string, keepVolumes?: boolean) => this.call("rookery.services", "Services.remove", { id, keepVolumes }),
+    deploy: (id: string, revision?: number, pull = false) =>
+      this.call("rookery.services", "Deploys.deploy", { id, revision, pull }),
+    rollback: (id: string, revision?: number) => this.call("rookery.services", "Deploys.rollback", { id, revision }),
+    start: (id: string) => this.call("rookery.services", "Deploys.start", id),
+    stop: (id: string) => this.call("rookery.services", "Deploys.stop", id),
+    restart: (id: string) => this.call("rookery.services", "Deploys.restart", id),
+    status: (id: string) => this.call("rookery.services", "Deploys.status", id),
+    /** A service's container logs as a stream of LogItem: the tail, then new lines with follow. */
+    logs: (id: string, tail: number, follow: boolean): Call =>
+      this.open("rookery.services", "rookery.services", "Deploys.logs", { id, tail, follow }),
+    terminal: (id: string, container?: string) =>
+      this.call("rookery.services", "Deploys.terminal", { id, container: container || none }),
+  }
+
+  readonly volumes = {
+    list: (host: string, sizes = false) => this.call("rookery.services", "Volumes.list", { host, all: false, sizes }),
+    get: (host: string, name: string) => this.call("rookery.services", "Volumes.get", { host, name }),
+    create: (host: string, name: string, owner?: string, keep?: boolean) =>
+      this.call("rookery.services", "Volumes.create", { host, name, owner: owner || none, labels: {}, keep }),
+    setKeep: (host: string, name: string, keep: boolean) => this.call("rookery.services", "Volumes.update", { host, name, keep }),
+    remove: (host: string, name: string) => this.call("rookery.services", "Volumes.remove", { host, name }),
+    prune: (host: string, dryRun: boolean) => this.call("rookery.services", "Volumes.prune", { host, dryRun }),
+  }
+
+  /** The global secrets of a namespace, by name, without their values. */
+  readonly secrets = {
+    list: (namespace: string) => this.call("rookery.secrets", "Secrets.list", { namespace, scope: "global" }),
+    set: (namespace: string, name: string, value: string) =>
+      this.call("rookery.secrets", "Secrets.set", {
+        key: { namespace, name, scope: "global" },
+        value: new TextEncoder().encode(value),
+      }),
   }
 
   readonly settings = {
