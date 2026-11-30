@@ -4,8 +4,7 @@ export default definePlugin({
   features: [
     feature("cli", {
       label: "Unity CLI",
-      description:
-        "The Unity CLI with its agent skills, and the libraries the editor needs.",
+      description: "The Unity CLI with its agent skills, and the libraries the editor needs.",
       packages: [
         "libgtk-3-0t64",
         "libnss3",
@@ -22,7 +21,7 @@ export default definePlugin({
       actions: {
         account: action({
           label: "Unity sign-in and license",
-          help: 'Whether the Unity CLI is signed in, and which license is active.',
+          help: "Whether the Unity CLI is signed in, and which license is active.",
           extends: ["sign-in:status"],
         }),
         status: action({
@@ -50,8 +49,7 @@ export default definePlugin({
     }),
     feature("editor", {
       label: "Unity Editor",
-      description:
-        "A Unity editor in ~/Unity/Hub/Editor/. Several gigabytes.",
+      description: "A Unity editor in ~/Unity/Hub/Editor/. Several gigabytes.",
       requires: ["unity/cli"],
       tasks: "tasks/editor.yml",
       config: t.struct({

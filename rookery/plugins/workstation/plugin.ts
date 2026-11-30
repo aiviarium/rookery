@@ -149,8 +149,7 @@ export default definePlugin({
     }),
     feature("toolchains", {
       label: "Toolchains",
-      description:
-        "Node.js and the chosen toolchains for the agent, through mise and Ubuntu's packages.",
+      description: "Node.js and the chosen toolchains for the agent, through mise and Ubuntu's packages.",
       recommended: true,
       tasks: "tasks/toolchains.yml",
       config: t.struct({

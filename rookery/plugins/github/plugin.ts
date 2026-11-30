@@ -4,15 +4,14 @@ export default definePlugin({
   features: [
     feature("cli", {
       label: "GitHub CLI",
-      description:
-        "gh, with git using its login for github.com. A GH_TOKEN secret works without signing in.",
+      description: "gh, with git using its login for github.com. A GH_TOKEN secret works without signing in.",
       recommended: true,
       packages: ["gh"],
       script: "scripts/gh.sh",
       actions: {
         status: action({
           label: "GitHub sign-in",
-          help: 'Whether gh is signed in for the agent, and as whom.',
+          help: "Whether gh is signed in for the agent, and as whom.",
           extends: ["sign-in:status"],
         }),
         login: action({

@@ -21,8 +21,7 @@ export default definePlugin({
         {
           type: "container",
           label: "Docker container",
-          description:
-            "An Ubuntu container with systemd. It joins as a host.",
+          description: "An Ubuntu container with systemd. It joins as a host.",
         },
       ],
       actions: {

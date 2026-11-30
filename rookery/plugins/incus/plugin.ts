@@ -44,14 +44,12 @@ export default definePlugin({
         {
           type: "vm",
           label: "Incus virtual machine",
-          description:
-            "A KVM guest. The nest needs KVM.",
+          description: "A KVM guest. The nest needs KVM.",
         },
         {
           type: "container",
           label: "Incus container",
-          description:
-            "A system container, with nesting on.",
+          description: "A system container, with nesting on.",
         },
       ],
       actions: {
