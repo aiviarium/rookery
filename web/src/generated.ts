@@ -5010,10 +5010,32 @@ export namespace local {
     leaderSince?: Date
   }
 
+  /** This server as a nest host of its own. */
+  export interface NestRequest {
+    /** The host's name. */
+    name: string
+    /** Plugin features for its profile, as plugin/feature. */
+    features: string[]
+  }
+
+  /** This server's own host, and how its rookeryd reaches the hub. */
+  export interface Nest {
+    /** The host's id; its node is host.<hex>. */
+    id: HostId
+    /** The hub's base URL on the mesh. */
+    hub: string
+    /** The SHA-256 of the hub certificate's public key. */
+    pin: Uint8Array
+    /** The host's hub link credential. */
+    credential: Uint8Array
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** This server's state. */
     "Local.status": { input: null; output: Status; kind: "unary" }
+    /** Adds this server as a nest host: a host with a hub link and a profile, and no certificate of its own, since its rookeryd uses the server's Nebula. */
+    "Local.enrolNest": { input: NestRequest; output: Nest; kind: "unary" }
   }
 }
 
@@ -5478,10 +5500,11 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.local": {
     name: "rookery.local",
-    version: "1.0.0",
-    hash: "014a99f1119ce5f785ee4f2c46908e3215b19d2b0886e708e93614980fb290477d",
+    version: "1.1.0",
+    hash: "01d6f2c49c03581b63407e5e41071661c55ba6b5400fa4dc8d8b809cc0feefa179",
     methods: {
       "Local.status": { kind: "unary", level: "use", idempotent: true },
+      "Local.enrolNest": { kind: "unary", level: "use", idempotent: false },
     },
   },
 }

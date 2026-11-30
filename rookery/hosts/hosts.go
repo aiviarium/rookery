@@ -247,16 +247,6 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	name := strings.TrimSpace(sval.String(r, "name"))
-	if !validName(name) {
-		return nil, h.t.Invalid([]string{"name"}, "a host's name is 1 to 63 letters, digits and -, starting with a letter or digit")
-	}
-	typ := api.HostType(h.t.EnumName(r["type"]))
-	switch typ {
-	case api.HostManaged, api.HostNest, api.HostWorkstation:
-	default:
-		return nil, h.t.Invalid([]string{"type"}, "a host is managed, nest or workstation")
-	}
 	life := InviteLife
 	if ms := sval.Uint(r, "expiresInMs"); ms > 0 {
 		life = time.Duration(ms) * time.Millisecond
@@ -272,41 +262,27 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 		return nil, h.t.Error(status.FailedPrecondition, "this server has no mesh to invite hosts to", "precondition", "Precondition",
 			map[string]any{"reason": "hosts.no_mesh", "message": "this server has no mesh to invite hosts to"})
 	}
-	if _, err := h.d.Platform.Hosts().GetByName(ctx, name); err == nil {
-		return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + name + " exists"}
-	}
-	var features []provision.FeatureUse
+	var features []string
 	for _, v := range sval.List(r, "features") {
 		if f, _ := v.(string); f != "" {
-			features = append(features, provision.FeatureUse{Feature: f})
+			features = append(features, f)
 		}
 	}
-	draft := provision.Profile{Type: string(typ), Features: features}
-	if len(features) > 0 {
-		cat, _, err := h.d.Catalogue(ctx)
-		if err != nil {
-			return nil, err
+	c := h.d.Caller(ctx, call)
+	x, err := Add(ctx, h.d, Draft{Name: sval.String(r, "name"), Type: api.HostType(h.t.EnumName(r["type"])), Features: features,
+		Labels: sval.StringMap(r["labels"]), By: c.Principal})
+	var p *Problem
+	if errors.As(err, &p) {
+		if p.Code == status.AlreadyExists {
+			return nil, &session.Error{Code: status.AlreadyExists, Message: p.Message}
 		}
-		if probs := provision.Check(draft, cat); len(probs) > 0 {
-			return nil, h.t.Invalid(probs[0].Path, probs[0].Message)
-		}
-	}
-	x, err := h.d.Platform.Hosts().Create(ctx, api.Host{Name: name, Type: typ, Labels: sval.StringMap(r["labels"])})
-	if errors.Is(err, api.ErrExists) {
-		return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + name + " exists"}
+		return nil, h.t.Invalid(p.Path, p.Message)
 	}
 	if err != nil {
 		return nil, err
 	}
-	c := h.d.Caller(ctx, call)
-	if len(features) > 0 {
-		if _, err := (profiles.Store{P: h.d.Platform}).Put(ctx, x, 0, draft, c.Principal); err != nil {
-			_ = h.d.Platform.Hosts().Remove(ctx, x.ID)
-			return nil, err
-		}
-	}
 	id := x.ID
-	inv, err := mesh.NewInvite(ctx, authority.InviteRequest{Kind: "host", Label: name, Host: &id, Life: life, By: c.Principal})
+	inv, err := mesh.NewInvite(ctx, authority.InviteRequest{Kind: "host", Label: x.Name, Host: &id, Life: life, By: c.Principal})
 	if err != nil {
 		_ = h.d.Platform.Hosts().Remove(ctx, x.ID)
 		return nil, err
@@ -317,6 +293,72 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	iv := h.t.MustStruct("Invite", map[string]any{"id": value.UUID(inv.ID), "kind": h.t.Enum("InviteKind.host"), "token": inv.Token,
 		"expiresAt": inv.ExpiresAt, "uses": uint64(inv.Uses)})
 	return h.t.Struct("HostInvited", map[string]any{"host": h.info(ctx, x, c), "invite": iv})
+}
+
+// Draft is a host to add.
+type Draft struct {
+	Name     string
+	Type     api.HostType
+	Features []string
+	Labels   map[string]string
+	// By is who adds it, for the profile's revision.
+	By string
+}
+
+// Problem is why a draft is refused: InvalidArgument at Path, or
+// AlreadyExists for a name in use.
+type Problem struct {
+	Code    status.Code
+	Path    []string
+	Message string
+}
+
+func (p *Problem) Error() string { return p.Message }
+
+// Add adds a host, pending, with a profile of its features when it names
+// any: what Hosts.invite and the local socket's Local.enrolNest share.
+func Add(ctx context.Context, d facet.Deps, x Draft) (api.Host, error) {
+	name := strings.TrimSpace(x.Name)
+	if !validName(name) {
+		return api.Host{}, &Problem{status.InvalidArgument, []string{"name"}, "a host's name is 1 to 63 letters, digits and -, starting with a letter or digit"}
+	}
+	switch x.Type {
+	case api.HostManaged, api.HostNest, api.HostWorkstation:
+	default:
+		return api.Host{}, &Problem{status.InvalidArgument, []string{"type"}, "a host is managed, nest or workstation"}
+	}
+	exists := &Problem{Code: status.AlreadyExists, Message: "a host named " + name + " exists"}
+	if _, err := d.Platform.Hosts().GetByName(ctx, name); err == nil {
+		return api.Host{}, exists
+	}
+	var features []provision.FeatureUse
+	for _, f := range x.Features {
+		features = append(features, provision.FeatureUse{Feature: f})
+	}
+	draft := provision.Profile{Type: string(x.Type), Features: features}
+	if len(features) > 0 {
+		cat, _, err := d.Catalogue(ctx)
+		if err != nil {
+			return api.Host{}, err
+		}
+		if probs := provision.Check(draft, cat); len(probs) > 0 {
+			return api.Host{}, &Problem{status.InvalidArgument, probs[0].Path, probs[0].Message}
+		}
+	}
+	h, err := d.Platform.Hosts().Create(ctx, api.Host{Name: name, Type: x.Type, Labels: x.Labels})
+	if errors.Is(err, api.ErrExists) {
+		return api.Host{}, exists
+	}
+	if err != nil {
+		return api.Host{}, err
+	}
+	if len(features) > 0 {
+		if _, err := (profiles.Store{P: d.Platform}).Put(ctx, h, 0, draft, x.By); err != nil {
+			_ = d.Platform.Hosts().Remove(ctx, h.ID)
+			return api.Host{}, err
+		}
+	}
+	return h, nil
 }
 
 func validName(s string) bool {

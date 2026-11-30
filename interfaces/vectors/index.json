@@ -325,14 +325,14 @@
   },
   {
     "interface": "rookery.local@1",
-    "version": "1.0.0",
-    "hash": "014a99f1119ce5f785ee4f2c46908e3215b19d2b0886e708e93614980fb290477d",
+    "version": "1.1.0",
+    "hash": "01d6f2c49c03581b63407e5e41071661c55ba6b5400fa4dc8d8b809cc0feefa179",
     "implementers": "rookery.local on rookery serve's local socket",
     "vectors": "vectors/rookery.local@1.json",
     "docs": "docs/rookery.local@1.md",
-    "types": 1,
+    "types": 4,
     "services": 1,
-    "methods": 1,
+    "methods": 2,
     "sigils": 0
   }
 ]
