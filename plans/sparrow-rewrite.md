@@ -188,6 +188,8 @@ Nebula has no intermediate CAs, so every host trusts two roots:
 - The hub checks tokens with the Zitadel project ID as audience and introspection with the API app's client secret, reading roles of that project only.
 - `rookery login --device` uses the device grant. `--oidc-issuer URL --oidc-client ID` uses another provider; only the setup step is Zitadel's.
 - Service accounts and personal access tokens come from the provider. Rookery mints no tokens for people.
+- People are managed through a small identity-provider interface (`api.IdentityProvider`), with Zitadel's as its one implementation: `rookery.users` Directory lists the accounts, invites (with a one-time link, or Zitadel's mail), deactivates, reactivates, removes and starts password resets, for admins; `rookery user ...` and the console's People call it. `rookery serve` calls Zitadel as the machine user `rookery-users`, which holds only `ORG_USER_MANAGER`; the install makes it and its key. Invited people get the role `member` and Rookery groups. With `--oidc-issuer` there is no implementation, and the console says so.
+- The hub passes on only a caller's principal and groups, and Zitadel's JWT access tokens carry no profile claims, so a person's name, login and email address come from the provider's account, read the first time they are seen and whenever an admin lists the accounts.
 
 | Who | Principal | Authenticated by |
 | --- | --- | --- |
