@@ -41,7 +41,13 @@ function spacesStore(ctx: Ctx) {
   const has = () => ctx.api.has("rookery.spaces")
   const spaces = load(() => (has() ? ctx.api.spaces.list() : Promise.resolve([] as Space[])))
   const kindsList = load(() => (has() ? ctx.api.spaces.kinds() : Promise.resolve([] as SpaceKind[])))
-  return { has, spaces, kinds: kindsList }
+  const reload = () => {
+    void spaces.reload()
+    void kindsList.reload()
+  }
+  // The place is made before the hub connects: read again whenever the connection changes.
+  const stop = ctx.api.rpc.onChange(reload)
+  return { has, spaces, kinds: kindsList, reload, stop }
 }
 
 type Store = ReturnType<typeof spacesStore>
@@ -146,6 +152,7 @@ export function projectsPlace(ctx: Ctx) {
   }
   function Projects() {
     if (!store.has()) return <Missing facet="rookery.spaces" what="Projects" />
+    store.reload()
     const [archived, setArchived] = createSignal(false)
     const rows = () => spaceTree(shown().filter((s) => archived() || !s.archived))
     return (
@@ -215,6 +222,8 @@ export function projectsPlace(ctx: Ctx) {
     const act = useAction(ctx)
     const people = usePeople(ctx)
     const [editing, setEditing] = createSignal(false)
+    // The place's layer is not drawn on a space's own page, so the page has its own dialog for a space in it.
+    const [makingHere, setMakingHere] = createSignal<{ kind: string; parent?: string }>()
     const reload = async () => {
       await store.spaces.reload()
       await space.reload()
@@ -303,7 +312,7 @@ export function projectsPlace(ctx: Ctx) {
                   sub="Spaces in this one get its members and settings"
                   end={
                     <Show when={manage() && !s.archived}>
-                      <Button size="sm" icon="plus" onClick={() => setMaking({ kind: "project", parent: s.id })}>
+                      <Button size="sm" icon="plus" onClick={() => setMakingHere({ kind: "project", parent: s.id })}>
                         New project in it
                       </Button>
                     </Show>
@@ -323,6 +332,16 @@ export function projectsPlace(ctx: Ctx) {
                   </Show>
                 </Section>
               </Show>
+              <NewSpace
+                ctx={ctx}
+                store={store}
+                open={makingHere()}
+                onClose={() => setMakingHere(undefined)}
+                onMade={(made) => {
+                  setMakingHere(undefined)
+                  open(made)
+                }}
+              />
               <Dialog open={editing()} onClose={() => setEditing(false)} title={`Edit ${s.name}`}>
                 <Form
                   fields={[
@@ -371,10 +390,8 @@ export function projectsPlace(ctx: Ctx) {
     actions,
     records,
     count: () => shown().filter((s) => !s.archived).length,
-    reload: () => {
-      void store.spaces.reload()
-      void store.kinds.reload()
-    },
+    reload: store.reload,
+    stop: store.stop,
     views: { SpaceOverview, SpaceMembers, SpaceSettings },
   }
 }

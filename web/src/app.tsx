@@ -203,5 +203,8 @@ export function registerConsole(ui: Ui, api: Api, ns: string, nameHub?: (name: s
   // The hosts list feeds the place's count and records even before the place is opened.
   if (api.has("rookery.hosts")) void hosts.reload()
   if (api.has("rookery.spaces")) pp.reload()
-  return () => hosts.stop()
+  return () => {
+    hosts.stop()
+    pp.stop()
+  }
 }

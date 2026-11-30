@@ -107,6 +107,12 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
     return layers.indexOf(w) < layers.findIndex((l) => sameLayer(l, p.layer)) ? w : undefined
   }
   const secret = () => d()?.type === "secret"
+  // A lock means something only where a later layer could set the value.
+  const canLock = () => {
+    const layers = p.s.layers ?? []
+    const at = layers.findIndex((l) => sameLayer(l, p.layer))
+    return LOCKABLE.includes(p.layer.scope) && at >= 0 && at < layers.length - 1
+  }
   const initial = () => {
     if (secret()) return ""
     if (here()?.set) return fromValue(here()?.value)
@@ -123,13 +129,7 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
     void act.run(
       "Saving",
       async () => {
-        await p.ctx.api.settings.set(
-          p.s.namespace,
-          p.s.key,
-          toValue(value()),
-          p.layer,
-          LOCKABLE.includes(p.layer.scope) ? locking() : undefined,
-        )
+        await p.ctx.api.settings.set(p.s.namespace, p.s.key, toValue(value()), p.layer, canLock() ? locking() : undefined)
         setDraft(undefined)
         setLock(undefined)
         await p.reload()
@@ -165,7 +165,14 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
     >
       <div style={{ "min-width": "0" }}>
         <div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-wrap": "wrap" }}>
-          <span style={{ "font-weight": "600" }}>{d()?.title ?? p.s.key}</span>
+          <span style={{ "font-weight": "600" }}>
+            <Show when={d()?.category}>
+              <span class="sp-muted" style={{ "font-weight": "400" }}>
+                {d()?.category} ›{" "}
+              </span>
+            </Show>
+            {d()?.title ?? p.s.key}
+          </span>
           <Show when={here()?.set}>
             <Badge tone="info">Modified here</Badge>
           </Show>
@@ -200,7 +207,7 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
               onChange={(v) => setDraft(v)}
             />
             <div style={{ display: "flex", gap: "6px", "align-items": "center", "flex-wrap": "wrap" }}>
-              <Show when={LOCKABLE.includes(p.layer.scope)}>
+              <Show when={canLock()}>
                 <label class="sp-check sp-small" title="Keep the levels below from changing it">
                   <input type="checkbox" checked={locking()} onChange={(e) => setLock(e.currentTarget.checked)} /> Lock
                 </label>
