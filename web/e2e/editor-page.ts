@@ -1,8 +1,9 @@
 // The page e2e/editor.ts drives: fields made with the editor module's own createField, as the console makes
 // them, and window.__fields to read their values back.
 
-import { yjs } from "../src/editor/collab"
+import type { CollabModule } from "../src/editor/api"
 import { createField, type Field } from "../src/editor/field"
+import { shareProsemirror } from "../src/editor/shared"
 
 const fields: Record<string, Field> = {}
 const changes: Record<string, string[]> = {}
@@ -51,7 +52,14 @@ add("blocks", "Blocks", {
 })
 
 // Two fields on one shared document, each with its own Yjs copy and awareness, joined as a provider would join them.
-const { Y, awarenessProtocol: aw } = yjs
+// Yjs comes from the collab module as it is built (/collab.js), loaded as the console loads it: after the editor's
+// ProseMirror is shared, with Yjs from the module itself.
+shareProsemirror()
+let collab: CollabModule | undefined
+const src = "/collab.js"
+const { default: register } = (await import(src)) as { default: (host: unknown) => void }
+register({ module: { facet: "e2e" }, provide: (_key: string, m: CollabModule) => (collab = m) })
+const { Y, awarenessProtocol: aw } = collab!.yjs
 const docs = [new Y.Doc(), new Y.Doc()]
 const presence = docs.map((d) => new aw.Awareness(d))
 docs.forEach((d, i) => {
@@ -66,7 +74,7 @@ docs.forEach((d, i) => {
 for (const [i, name] of ["Ada", "Alan"].entries()) {
   add(`shared${i}`, `Shared (${name})`, {
     features: { formatting: true, shortcuts: true, markdown: true, blocks: true },
-    collab: { fragment: docs[i]!.getXmlFragment("prosemirror"), awareness: presence[i], user: { name } },
+    collab: collab!.bind({ fragment: docs[i]!.getXmlFragment("prosemirror"), awareness: presence[i], user: { name } }),
   })
 }
 

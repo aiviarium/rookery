@@ -8,7 +8,6 @@ import { type Node, type Schema, Slice } from "prosemirror-model"
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state"
 import { EditorView } from "prosemirror-view"
 import { blockPlugins, blockViews, type ImageSource } from "./blocks"
-import { type Collab, collabPlugins } from "./collab"
 import { blockDrag, moveKeys } from "./drag"
 import { formattingKeys } from "./formatting"
 import { parseMarkdown, toMarkdown } from "./markdown"
@@ -55,14 +54,20 @@ export interface FieldOptions {
   /** Who the mentions feature offers. */
   mentions?: MentionSource
   /**
-   * Edit a shared Yjs document instead of a value of its own: the content is the fragment's, `value` is not read,
-   * and undo takes back only this person's changes. Without it the field is a field of its own, as it always was.
+   * Edit a shared Yjs document instead of a value of its own, through a binding the collab module makes
+   * (CollabModule.bind): the content is the document's, `value` is not read, and undo takes back only this person's
+   * changes. Without it the field is a field of its own, and Yjs is never loaded.
    */
-  collab?: Collab
+  collab?: CollabBinding
   /** Where the "/" menu's Image gets an image; without one the menu has no Image. */
   images?: ImageSource
   /** Extra plugins, after the field's own. */
   plugins?: Plugin[]
+}
+
+/** A field's tie to a shared document: its sync, carets and undo, in place of the field's own history. */
+export interface CollabBinding {
+  plugins: Plugin[]
 }
 
 export interface Field {
@@ -128,7 +133,7 @@ export function pluginsFor(
   if (f.formatting && f.slash) out.push(slashMenu(schema, opts.images))
   if (f.formatting && f.shortcuts) out.push(...shortcuts(schema))
   // A shared document's undo is Yjs's, which leaves the others' changes alone.
-  if (opts.collab) out.push(...collabPlugins(opts.collab))
+  if (opts.collab) out.push(...opts.collab.plugins)
   else out.push(history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }))
   // To-dos and tables take Enter and Tab before the lists do.
   if (schema.nodes.task_item) out.push(...blockPlugins(schema))

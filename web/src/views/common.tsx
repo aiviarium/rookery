@@ -5,7 +5,7 @@ import { Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, For, Show } from "solid-js"
 import type { Api, JobRef } from "../api"
-import type { EditorModule } from "../editor/api"
+import type { CollabModule, EditorModule } from "../editor/api"
 import { principalLabel } from "../format"
 import type { Loaded } from "../load"
 import { describe } from "../rpc"
@@ -22,6 +22,8 @@ export interface Ctx {
   describeMe?: () => void
   /** Loads the rich-text editor's module, which is lazy; absent where the client can't load it. */
   editor?: () => Promise<EditorModule>
+  /** Loads the collab module (Yjs), lazy too, for fields on shared documents; it loads the editor's first. */
+  collab?: () => Promise<CollabModule>
 }
 
 /** What the console uses of the client's capability bus. */

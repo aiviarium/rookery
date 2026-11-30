@@ -9,6 +9,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { type Browser, type BrowserContextOptions, type BrowserType, chromium, type Page, webkit } from "playwright-core"
+import { sharedProsemirror } from "../tools/shared"
 import { solidTsx, webDir } from "../tools/solid"
 
 const out = join(webDir, "e2e", "out")
@@ -23,6 +24,19 @@ if (!built.success) {
   process.exit(1)
 }
 const js = await built.outputs[0]!.text()
+// The collab module, built as tools/bundle.ts builds it: without ProseMirror, which it takes from the page's.
+const collabBuilt = await Bun.build({
+  entrypoints: [join(webDir, "src", "editor", "collab-module.ts")],
+  target: "browser",
+  format: "esm",
+  external: ["@aiviarium/sparrow-client"],
+  plugins: [solidTsx(), sharedProsemirror()],
+})
+if (!collabBuilt.success) {
+  for (const l of collabBuilt.logs) console.error(l)
+  process.exit(1)
+}
+const collabJs = await collabBuilt.outputs[0]!.text()
 const html = `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -36,10 +50,12 @@ main { max-width:640px; margin:0 auto; padding:16px; display:flex; flex-directio
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
-  fetch: (req) =>
-    new URL(req.url).pathname === "/page.js"
-      ? new Response(js, { headers: { "content-type": "text/javascript" } })
-      : new Response(html, { headers: { "content-type": "text/html" } }),
+  fetch(req) {
+    const path = new URL(req.url).pathname
+    if (path === "/page.js") return new Response(js, { headers: { "content-type": "text/javascript" } })
+    if (path === "/collab.js") return new Response(collabJs, { headers: { "content-type": "text/javascript" } })
+    return new Response(html, { headers: { "content-type": "text/html" } })
+  },
 })
 const url = `http://127.0.0.1:${server.port}/`
 
@@ -874,7 +890,7 @@ for (const t of targets) {
   page.on("pageerror", (e) => errors.push(e.message))
   page.setDefaultTimeout(5000)
   await page.goto(url)
-  await page.locator(editor("plain")).waitFor()
+  await page.locator(editor("shared1")).waitFor()
   for (const test of tests) {
     const why = test.skip?.(t)
     if (why) {

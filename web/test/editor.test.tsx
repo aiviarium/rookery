@@ -8,7 +8,7 @@ import { TextSelection } from "prosemirror-state"
 import type { EditorView } from "prosemirror-view"
 import { flush } from "solid-js"
 import { Api } from "../src/api"
-import { yjs } from "../src/editor/collab"
+import { type Collab, collabPlugins, yjs } from "../src/editor/collab"
 import { createField, type Features, pasteSlice } from "../src/editor/field"
 import { parseMarkdown, toMarkdown } from "../src/editor/markdown"
 import { docFromText, textOf } from "../src/editor/plain"
@@ -307,7 +307,7 @@ group("RichText in a view", () => {
     const [value, setValue] = (await import("solid-js")).createSignal("# Hi")
     const d = draw((ctx) => () => (
       <RichText
-        ctx={{ ...ctx, editor: async () => ({ createField, yjs }) }}
+        ctx={{ ...ctx, editor: async () => ({ createField }) }}
         label="About"
         value={value()}
         onChange={(v) => (got = v)}
@@ -624,6 +624,7 @@ group("editing together", () => {
   const { Y } = yjs
   const md: Features = { formatting: true, markdown: true, shortcuts: true, blocks: true, mentions: true }
   const tick = () => new Promise((r) => setTimeout(r, 5))
+  const bind = (c: Collab) => ({ plugins: collabPlugins(c) })
 
   /** Two documents that pass each update to the other, as a provider would. */
   function pair() {
@@ -636,8 +637,8 @@ group("editing together", () => {
 
   test("what one field types, the other shows", async () => {
     const { a, b } = pair()
-    const one = field("", md, { collab: { fragment: a.getXmlFragment("prosemirror") } })
-    const two = field("", md, { collab: { fragment: b.getXmlFragment("prosemirror") } })
+    const one = field("", md, { collab: bind({ fragment: a.getXmlFragment("prosemirror") }) })
+    const two = field("", md, { collab: bind({ fragment: b.getXmlFragment("prosemirror") }) })
     await tick()
     one.f.setValue("# Plan\n\n- [ ] seeds\n\nAsk [Ada](user://0123456789abcdef0123456789abcdef)")
     await tick()
@@ -649,10 +650,10 @@ group("editing together", () => {
 
   test("a field opened on a document with content shows it, and not its own value", async () => {
     const { a, b } = pair()
-    const one = field("", md, { collab: { fragment: a.getXmlFragment("prosemirror") } })
+    const one = field("", md, { collab: bind({ fragment: a.getXmlFragment("prosemirror") }) })
     await tick()
     one.f.setValue("already here")
-    const two = field("ignored", md, { collab: { fragment: b.getXmlFragment("prosemirror") } })
+    const two = field("ignored", md, { collab: bind({ fragment: b.getXmlFragment("prosemirror") }) })
     await tick()
     expect(two.f.value()).toBe("already here")
     one.done()
@@ -661,8 +662,8 @@ group("editing together", () => {
 
   test("undo takes back only this person's change", async () => {
     const { a, b } = pair()
-    const one = field("", md, { collab: { fragment: a.getXmlFragment("prosemirror") } })
-    const two = field("", md, { collab: { fragment: b.getXmlFragment("prosemirror") } })
+    const one = field("", md, { collab: bind({ fragment: a.getXmlFragment("prosemirror") }) })
+    const two = field("", md, { collab: bind({ fragment: b.getXmlFragment("prosemirror") }) })
     await tick()
     type(one.f.view, "mine")
     await new Promise((r) => setTimeout(r, 600))
@@ -675,5 +676,39 @@ group("editing together", () => {
     expect(two.f.value()).toBe(" theirs")
     one.done()
     two.done()
+  })
+})
+
+group("a shared document in a view", () => {
+  test("RichText loads the collab module only for a shared field, and shows the document", async () => {
+    const doc = new yjs.Y.Doc()
+    const seed = field(
+      "",
+      { formatting: true, markdown: true },
+      { collab: { plugins: collabPlugins({ fragment: doc.getXmlFragment("prosemirror") }) } },
+    )
+    await new Promise((r) => setTimeout(r, 5))
+    seed.f.setValue("# Shared")
+    let loads = 0
+    const collab = async () => {
+      loads++
+      return { bind: (c: Collab) => ({ plugins: collabPlugins(c) }), yjs }
+    }
+    const d = draw((ctx) => () => (
+      <>
+        <RichText ctx={{ ...ctx, editor: async () => ({ createField }), collab }} label="Plain" value="mine" />
+        <RichText
+          ctx={{ ...ctx, editor: async () => ({ createField }), collab }}
+          label="Shared"
+          value="ignored"
+          features={{ formatting: true, markdown: true }}
+          collab={{ fragment: doc.getXmlFragment("prosemirror") }}
+        />
+      </>
+    ))
+    await until(() => d.el.querySelector(".rk-editor h1")?.textContent === "Shared", "the shared document")
+    expect(loads).toBe(1)
+    d.dispose()
+    seed.done()
   })
 })

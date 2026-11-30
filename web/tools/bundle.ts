@@ -1,10 +1,12 @@
-// Builds the modules into rookery/console/bundle: console.js, and editor.js, the lazy rich-text editor. Each is
+// Builds the modules into rookery/console/bundle: console.js, editor.js, the lazy rich-text editor, and
+// collab.js, the lazy Yjs for fields on shared documents, which uses editor.js's ProseMirror. Each is
 // one minified ES module, which rookery embeds, signs with the web root key, and serves through the hub
 // (web.modules of rookery.console). Solid, @solidjs/web, the UI kit, the client and ui-sdk stay imports: the page
 // that loads the modules serves one copy of each (spec/ui.md 1).
 
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { sharedProsemirror } from "./shared"
 import { solidTsx, webDir } from "./solid"
 
 const out = join(webDir, "..", "rookery", "console", "bundle")
@@ -26,7 +28,7 @@ const banner = `// Includes noVNC ${novnc.version} (lib/rfb and what it imports)
 const pkg = (await Bun.file(join(webDir, "package.json")).json()) as { version: string }
 mkdirSync(out, { recursive: true })
 
-async function build(entry: string, file: string, banner?: string) {
+async function build(entry: string, file: string, banner?: string, more: import("bun").BunPlugin[] = []) {
   const res = await Bun.build({
     entrypoints: [join(webDir, "src", entry)],
     target: "browser",
@@ -34,7 +36,7 @@ async function build(entry: string, file: string, banner?: string) {
     minify: true,
     external,
     banner,
-    plugins: [solidTsx()],
+    plugins: [solidTsx(), ...more],
   })
   if (!res.success) {
     for (const l of res.logs) console.error(l)
@@ -49,4 +51,5 @@ async function build(entry: string, file: string, banner?: string) {
 
 await build("index.tsx", "console.js", banner)
 await build("editor/module.ts", "editor.js")
+await build("editor/collab-module.ts", "collab.js", undefined, [sharedProsemirror()])
 writeFileSync(join(out, "version"), `${pkg.version}\n`)
