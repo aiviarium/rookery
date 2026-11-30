@@ -1,0 +1,95 @@
+---
+name: rookery-ui
+description: "Use when building or changing Rookery's console (web/): its places, views and flows on Sparrow's UI kit, and the mid-level parts Rookery holds for Crow and other consumers, such as the rich-text editor. Covers uiFor and Ctx, where each part lives, lazy modules, and how the console is tested in happy-dom and in real browsers."
+---
+
+# Rookery's UI
+
+Rookery's console is a web module the hub's Sparrow client loads. It draws everything with Sparrow's UI kit and adds the platform's places: hosts, machines, mesh, services, projects, people, plugins and settings. It also holds the mid-level parts that sit between Sparrow's kit and Crow's feature packages (`plans` in Sparrow: `design-system.md`, "Where each part goes").
+
+Three levels:
+
+| Level | Where | What |
+| --- | --- | --- |
+| Core | Sparrow, `client/src/ui/kit` | The kit: buttons, fields, forms, tables, dialogs, the part registry, the nav model |
+| Mid | Rookery, `web/src` | The platform's places, and parts others build on: the rich-text editor, and later people and space pickers, activity and comments, a plugin's settings UI |
+| High | Crow | Feature packages: chat and agents, diffs, boards |
+
+Use the kit first. Before you write a widget, look for it in the kit (`@aiviarium/sparrow-client/ui`). A generic widget Rookery is missing belongs in Sparrow's kit, not here. The `sparrow-ui` skill covers the kit itself, once it is in Sparrow; the `ui-sdk` skill covers the behaviours under it.
+
+## How the module starts
+
+- `web/src/index.tsx` is the entry: `register(host)` gets the client's `ModuleHost`.
+- `uiFor(host)` gives the module its `Ui` handle: `ui.place`, `ui.view`, `ui.command`, `ui.part`, `ui.override`, `ui.toast`, `ui.confirm`, `ui.prompt`, `ui.nav`. Every id and part name it registers is under the facet's name, `rookery.console.*`. `sparrow.*` parts are the kit's: override them, never define them.
+- `registerConsole` in `web/src/app.tsx` registers the places and views. Each screen gets a `Ctx` (`web/src/views/common.tsx`):
+
+| Field | What it is |
+| --- | --- |
+| `api` | The typed RPC client for Rookery's facets (`web/src/api.ts`); `api.has(facet)` says whether the hub offers it |
+| `ui` | The `Ui` handle |
+| `ns` | The facet's name, the namespace of every id |
+| `caps` | The client's capability bus, when there is one |
+| `editor` | Loads the rich-text editor's lazy module; absent where it can't load |
+
+- `common.tsx` has the shared frame: `Page`, `Section`, `Loading`, `Missing`, `useAction`, `usePeople`. `load()` in `web/src/load.ts` loads data into a view.
+
+## Where the parts live
+
+| Part | Files |
+| --- | --- |
+| A place and its views | `web/src/views/<place>.tsx` |
+| The rich-text editor | `web/src/editor/` (lazy module `rookery.console.editor`) |
+| The editor in a view | `web/src/views/richtext.tsx` (`RichText`) |
+
+## The rich-text editor
+
+A text field first: typing, selection, undo, paste, composition and the caret behave as a good text field's do, on desktop and phone. Each feature on top is a ProseMirror plugin a field can leave out.
+
+| File | What it is |
+| --- | --- |
+| `field.ts` | `createField(mount, options)`: the core, with history and the base keymap |
+| `schema.ts` | The schema for the features turned on; a plain field has paragraphs only |
+| `plain.ts` | Plain text in and out: a line is a paragraph |
+| `formatting.ts` | Formatting keys (`formatting`) |
+| `shortcuts.ts` | Markdown shortcuts as you type (`shortcuts`) |
+| `markdown.ts` | Markdown in and out, and Markdown paste (`markdown`) |
+| `placeholder.ts`, `style.ts` | The placeholder, and the look in the kit's tokens |
+| `module.ts`, `api.ts` | The lazy module's entry, and what the console knows of it without loading it |
+
+In a view, use `RichText`:
+
+```tsx
+<RichText ctx={ctx} label="About" value={text()} onChange={setText} features={{ formatting: true, shortcuts: true, markdown: true }} />
+```
+
+It draws the kit's text area until the editor's module has loaded, and keeps it where the module can't load.
+
+Rules for the editor:
+
+- A new feature is a plugin of its own in `web/src/editor/`, off unless the field asks for it.
+- Never import from `web/src/editor/` in the console except types and `api.ts`: that would pull ProseMirror into the eager bundle. Check the size `bun run build` prints for `console.js`.
+- Don't add a code editor; code editing is Crow's.
+
+## Lazy modules
+
+A heavy part ships as a lazy web module next to the console's. `web/tools/bundle.ts` builds each entry into `rookery/console/bundle/`, and `rookery/console/console.go` publishes it in `web.modules` with `Eager` false. The console loads it with `host.loadLazy(id)`; the module provides its API on the capability bus with `host.provide`.
+
+## Phones
+
+Every part works at 375px wide when it lands: touch targets of at least 44px, no hover-only actions, text at 16px or more in fields on a touch screen so the page doesn't zoom.
+
+## Tests
+
+| What | Where | Run |
+| --- | --- | --- |
+| Logic and screens in happy-dom | `web/test/*.test.ts(x)`, drawn with `draw()` from `test/render.ts` against `FakeRpc` | `cd web && bun --conditions=browser test` |
+| The console end to end, in Chromium against webdev | `web/e2e/console.ts` | `make web-e2e` |
+| The editor in Chromium and WebKit, desktop and phone | `web/e2e/editor.ts` | `make web-editor-e2e` |
+
+Caret, selection, composition (IME), paste and drag need a real browser: test them in `e2e/editor.ts`, not happy-dom. Then the checks:
+
+```sh
+cd web && npx tsc --noEmit -p . && bun --conditions=browser test && npx biome check --write src test && bun run build
+```
+
+Commit the rebuilt `rookery/console/bundle`. To look at a change, run webdev on a port of your own (`go run ./rookery/cmd/webdev -listen 127.0.0.1:PORT`); add `-postgres URL` (from `make pg-up`) for projects, settings and people.

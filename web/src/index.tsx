@@ -4,6 +4,7 @@ import type { ModuleHost } from "@aiviarium/sparrow-client"
 import { namespaceOf, uiFor } from "@aiviarium/sparrow-client/ui"
 import { Api } from "./api"
 import { registerConsole } from "./app"
+import { type EditorModule, editorKey, editorModuleId } from "./editor/api"
 import { hostRpc } from "./rpc"
 
 export default function register(host: ModuleHost): void {
@@ -21,7 +22,23 @@ export default function register(host: ModuleHost): void {
     on: <T,>(key: string, cb: (v: T | undefined) => void) => host.onCapability<T>(key, cb),
     provide: <T,>(key: string, v: T) => host.provide(key, v),
   }
-  const stop = registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet), nameHub, caps)
+  // The editor's module is lazy: loaded once, the first time a view draws a rich-text field.
+  let editor: Promise<EditorModule> | undefined
+  const loadEditor = () => {
+    if (!editor) {
+      editor = host.loadLazy(editorModuleId(host.module.id)).then(() => {
+        const m = host.get<EditorModule>(editorKey(host.module.facet))
+        if (!m) throw new Error("the editor module loaded but offers no editor")
+        return m
+      })
+      // A failed load is tried again next time.
+      editor.catch(() => {
+        editor = undefined
+      })
+    }
+    return editor
+  }
+  const stop = registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet), nameHub, caps, loadEditor)
   host.onDispose(() => {
     named?.()
     stop()

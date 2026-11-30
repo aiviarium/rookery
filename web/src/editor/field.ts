@@ -1,0 +1,155 @@
+// The text field at the editor's core: ProseMirror with history and the base keymap, and nothing that changes
+// what typing, selecting, pasting or composing does. Every feature on top is a plugin the field can leave out.
+
+import { baseKeymap } from "prosemirror-commands"
+import { history, redo, undo } from "prosemirror-history"
+import { keymap } from "prosemirror-keymap"
+import { type Node, type Schema, Slice } from "prosemirror-model"
+import { EditorState, type Plugin, type Transaction } from "prosemirror-state"
+import { EditorView } from "prosemirror-view"
+import { formattingKeys } from "./formatting"
+import { parseMarkdown, toMarkdown } from "./markdown"
+import { placeholder } from "./placeholder"
+import { docFromText, textOf } from "./plain"
+import { buildSchema } from "./schema"
+import { shortcuts } from "./shortcuts"
+import { installStyle } from "./style"
+
+/** What a field offers beyond a plain multi-line text field. Each is off unless set. */
+export interface Features {
+  /** Headings, lists, quotes, code, and bold, italic, strike and links, with their keys. */
+  formatting?: boolean
+  /** Markdown shortcuts as you type, such as "# " and **bold**. Needs formatting. */
+  shortcuts?: boolean
+  /** The value is Markdown, and pasted plain text is read as Markdown. Needs formatting. */
+  markdown?: boolean
+}
+
+export interface FieldOptions {
+  /** The text, or Markdown with the markdown feature. */
+  value?: string
+  /** Called with the new value after each change the person makes. */
+  onChange?: (value: string) => void
+  placeholder?: string
+  /** The accessible name, when no element labels the field. */
+  label?: string
+  /** The id of the element that labels the field. */
+  labelledBy?: string
+  readOnly?: boolean
+  /** On unless false. */
+  spellcheck?: boolean
+  features?: Features
+  /** Extra plugins, after the field's own. */
+  plugins?: Plugin[]
+}
+
+export interface Field {
+  readonly view: EditorView
+  readonly schema: Schema
+  /** The current value: text, or Markdown with the markdown feature. */
+  value(): string
+  /** Replaces the content and starts a new undo history, without calling onChange. */
+  setValue(value: string): void
+  setReadOnly(readOnly: boolean): void
+  focus(): void
+  destroy(): void
+}
+
+/** How a field's value maps to its document. */
+interface Codec {
+  parse(text: string): Node
+  serialize(doc: Node): string
+  /** Pasted plain text, when nothing richer came with it. */
+  paste(text: string): Slice
+  /** Copied content as plain text. */
+  copy(slice: Slice): string
+}
+
+/** A pasted document as a slice: a paragraph at either end is left open, so it joins the one at the caret. */
+export function pasteSlice(doc: Node): Slice {
+  const para = doc.type.schema.nodes.paragraph
+  return new Slice(doc.content, doc.firstChild?.type === para ? 1 : 0, doc.lastChild?.type === para ? 1 : 0)
+}
+
+function codecFor(schema: Schema, f: Features): Codec {
+  if (f.formatting && f.markdown) {
+    return {
+      parse: (t) => parseMarkdown(schema, t),
+      serialize: toMarkdown,
+      paste: (t) => pasteSlice(parseMarkdown(schema, t)),
+      copy: (s) => {
+        try {
+          return toMarkdown(schema.topNodeType.createChecked(null, s.content))
+        } catch {
+          return textOf(s.content)
+        }
+      },
+    }
+  }
+  return {
+    parse: (t) => docFromText(schema, t),
+    serialize: textOf,
+    paste: (t) => pasteSlice(docFromText(schema, t)),
+    copy: (s) => textOf(s.content),
+  }
+}
+
+/** The plugins for a schema and features, in the order they take keys: features first, the base keymap last. */
+export function pluginsFor(schema: Schema, f: Features, opts: Pick<FieldOptions, "placeholder"> = {}): Plugin[] {
+  const out: Plugin[] = []
+  if (f.formatting && f.shortcuts) out.push(...shortcuts(schema))
+  out.push(history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }))
+  if (f.formatting) out.push(formattingKeys(schema))
+  out.push(keymap(baseKeymap))
+  if (opts.placeholder) out.push(placeholder(opts.placeholder))
+  return out
+}
+
+/** Makes a field in `mount`. */
+export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field {
+  installStyle(mount.ownerDocument)
+  const features = opts.features ?? {}
+  const schema = buildSchema({ formatting: features.formatting })
+  const codec = codecFor(schema, features)
+  const plugins = [...pluginsFor(schema, features, opts), ...(opts.plugins ?? [])]
+  let readOnly = !!opts.readOnly
+  const stateFor = (value: string) => EditorState.create({ schema, doc: codec.parse(value), plugins })
+
+  const view = new EditorView(mount, {
+    state: stateFor(opts.value ?? ""),
+    editable: () => !readOnly,
+    attributes: () => ({
+      class: "rk-editor",
+      role: "textbox",
+      "aria-multiline": "true",
+      ...(opts.label ? { "aria-label": opts.label } : {}),
+      ...(opts.labelledBy ? { "aria-labelledby": opts.labelledBy } : {}),
+      ...(readOnly ? { "aria-readonly": "true" } : {}),
+      spellcheck: opts.spellcheck === false ? "false" : "true",
+      ...(features.formatting ? { "data-formatting": "" } : {}),
+    }),
+    clipboardTextParser: (text) => codec.paste(text),
+    clipboardTextSerializer: (slice) => codec.copy(slice),
+    dispatchTransaction(tr: Transaction) {
+      const before = view.state.doc
+      view.updateState(view.state.apply(tr))
+      if (tr.docChanged && !before.eq(view.state.doc)) opts.onChange?.(codec.serialize(view.state.doc))
+    },
+  })
+
+  return {
+    view,
+    schema,
+    value: () => codec.serialize(view.state.doc),
+    setValue(value) {
+      view.updateState(stateFor(value))
+    },
+    setReadOnly(r) {
+      readOnly = r
+      // Re-reads editable and attributes.
+      view.setProps({})
+    },
+    focus: () => view.focus(),
+    destroy: () => view.destroy(),
+  }
+}
