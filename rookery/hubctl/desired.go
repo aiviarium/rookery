@@ -171,14 +171,27 @@ func grants(in []api.Grant) ([]hub.Grant, error) {
 
 // InterfaceList is the value of ref.interfaces: every interface document
 // in interfaces/, so the hub checks the implements claims of Rookery's
-// facets and of hosts' (core 10.3).
+// facets and of hosts' (core 10.3), and the earlier documents of the
+// interfaces hosts implement (interfaces.Previous), so a host whose
+// rookeryd predates an additive change still links and can be updated.
 func InterfaceList() []byte {
 	all := interfaces.All()
-	b := cbor.AppendArrayHead(nil, len(all))
+	prev, err := interfaces.Previous()
+	if err != nil {
+		panic(fmt.Sprintf("the earlier interface documents: %v", err))
+	}
+	b := cbor.AppendArrayHead(nil, len(all)+len(prev))
 	for _, d := range all {
 		enc, err := d.Interface().CanonicalBytes()
 		if err != nil {
 			panic(fmt.Sprintf("interface %s: %v", d.ID(), err))
+		}
+		b = cbor.AppendBytes(b, enc)
+	}
+	for _, p := range prev {
+		enc, err := p.CanonicalBytes()
+		if err != nil {
+			panic(fmt.Sprintf("interface %s %s: %v", p.Name, p.Version, err))
 		}
 		b = cbor.AppendBytes(b, enc)
 	}

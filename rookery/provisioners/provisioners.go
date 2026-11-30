@@ -8,7 +8,6 @@
 package provisioners
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"sort"
@@ -88,10 +87,10 @@ func Facets(n *node.Node) []string {
 	if s == nil || s.PeerSchema() == nil {
 		return nil
 	}
-	want := interfaces.Provisioner.Hash()
 	var names []string
 	for _, f := range s.PeerSchema().Schema().Facets {
-		if bytes.Equal(f.Implements, want) {
+		// An older rookeryd claims an earlier document of the interface.
+		if interfaces.Provisioner.Claims(f.Implements) {
 			names = append(names, f.Name)
 		}
 	}
