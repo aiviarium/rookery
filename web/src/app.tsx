@@ -13,6 +13,7 @@ import { meshPlace } from "./views/mesh"
 import { overviewPlace } from "./views/overview"
 import { pluginsPlace, pluginView } from "./views/plugins"
 import { profileView } from "./views/profile"
+import { remoteDesktopView } from "./views/remotedesktop"
 import { sessionView } from "./views/session"
 
 /** The ids of the console's places under a namespace. */
@@ -78,6 +79,7 @@ export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
     ["profile", "Profile", "sliders", profileView(ctx)],
     ["sessions", "Sessions", "external", hv.HostSessions],
     ["files", "Files", "copy", hv.HostFiles],
+    ["desktop", "Remote desktop", "overview", remoteDesktopView(ctx)],
     ["units", "Units", "sliders", hv.HostUnits],
     ["logs", "Logs", "info", hv.HostLogs],
     ["access", "Access", "key", hv.HostAccess],
