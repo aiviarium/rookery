@@ -134,10 +134,16 @@ func TestUpdateRookerydRefusesABadProgram(t *testing.T) {
 	}
 	b, _ := os.ReadFile(u.serverProgram)
 	bad := bytes.Replace(b, []byte("2.0.0"), []byte("6.6.6"), 1)
-	if err := os.WriteFile(u.serverProgram, bad, 0o755); err != nil {
+	// Written beside it with the old time, then renamed over it, so the server never
+	// sees the new bytes under a new time and hashes them.
+	tmp := u.serverProgram + ".bad"
+	if err := os.WriteFile(tmp, bad, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(u.serverProgram, st.ModTime(), st.ModTime()); err != nil {
+	if err := os.Chtimes(tmp, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, u.serverProgram); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(u.hostProgram)
