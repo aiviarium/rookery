@@ -369,14 +369,14 @@ func controlCertOK(path string, pub []byte, offline cert.Certificate, ctl netip.
 func (i *Installer) controlProfile() *nebcfg.Profile {
 	ctl := i.a.ControlAddress().String()
 	names := map[string]string{nebcfg.HubName: ctl, nebcfg.IdentityName: ctl}
-	fw := nebcfg.Policy("control", i.a.HubPort)
+	fw := nebcfg.Policy(nebcfg.RoleControl, i.a.HubPort)
 	if n := i.a.Network(); n.Edge != "" {
 		names[n.HubName], names[n.IdentityName] = ctl, ctl
 		if n.Relay != "" {
 			fw.Inbound = append(fw.Inbound, nebcfg.RelayRules(n.Relay)...)
 		}
 	}
-	return &nebcfg.Profile{Role: "control", CA: "ca.crt", Cert: "host.crt", Key: "host.key", Blocklist: config.BlocklistFile,
+	return &nebcfg.Profile{Role: nebcfg.RoleControl, CA: "ca.crt", Cert: "host.crt", Key: "host.key", Blocklist: config.BlocklistFile,
 		Lighthouse: true, DNS: net.JoinHostPort(ctl, "53"), Listen: "0.0.0.0:" + strconv.Itoa(nebcfg.Port),
 		Names: names, Firewall: fw,
 		HostsFile: hostsfile.Path}

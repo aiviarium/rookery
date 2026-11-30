@@ -44,12 +44,17 @@ type meshState struct {
 	pending  *pendingConfig
 	// ctx ends with the daemon; probes stop with it.
 	ctx context.Context
+	// control is set on the server itself (`rookery server install
+	// --nest`): the mesh profile is the control host's, which the install
+	// keeps. rookeryd then leaves Nebula alone: it renews nothing and takes
+	// a pushed configuration by its revision only.
+	control bool
 }
 
 const meshRevisionFile = "mesh-revision"
 
 func newMeshState(d *Daemon) *meshState {
-	m := &meshState{d: d}
+	m := &meshState{d: d, control: ControlHost(d.layout.Mesh)}
 	if b, err := os.ReadFile(filepath.Join(d.layout.State, meshRevisionFile)); err == nil {
 		_, _ = fmt.Sscan(string(b), &m.revision)
 	}
@@ -57,6 +62,17 @@ func newMeshState(d *Daemon) *meshState {
 }
 
 func (m *meshState) dir() string { return m.d.layout.Mesh }
+
+// ControlHost reports whether the mesh directory is the server's own: its
+// profile is the control host's, the lighthouse, which the install
+// writes and renews.
+func ControlHost(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	p, err := nebcfg.Load(filepath.Join(dir, nebcfg.FileName))
+	return err == nil && p.Role == nebcfg.RoleControl
+}
 
 func (m *meshState) cert() (certInfo, error) {
 	b, err := os.ReadFile(filepath.Join(m.dir(), meshclient.CertFile))
@@ -217,6 +233,13 @@ func (d *Daemon) meshConfigure(ctx context.Context, call *session.ServerCall, c 
 	if rev == m.revision && m.pending == nil {
 		return nil, nil
 	}
+	if m.control {
+		// The server's Nebula has its configuration from the install,
+		// and the CAs and blocklist from rookery serve itself.
+		m.revision = rev
+		m.saveRevision()
+		return nil, nil
+	}
 	ppath := filepath.Join(m.dir(), nebcfg.FileName)
 	p, err := nebcfg.Load(ppath)
 	if err != nil {
@@ -352,6 +375,9 @@ func (d *Daemon) meshConfirm(ctx context.Context, call *session.ServerCall, c *c
 }
 
 func (d *Daemon) meshRenew(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+	if d.mesh.control {
+		return nil, fmt.Errorf("%w: this is the server, whose certificate the offline CA signs: run rookery server install again to renew it", errPrecondition)
+	}
 	ci, err := d.mesh.renew(ctx)
 	if err != nil {
 		return nil, err
@@ -424,7 +450,7 @@ func (m *meshState) renew(ctx context.Context) (certInfo, error) {
 
 // run renews the certificate once it is past half its life.
 func (m *meshState) run(ctx context.Context) {
-	if m.dir() == "" {
+	if m.dir() == "" || m.control {
 		return
 	}
 	t := time.NewTicker(m.d.o.RenewEvery)

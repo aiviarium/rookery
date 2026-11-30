@@ -129,6 +129,10 @@ type Profile struct {
 	HostsFile string `json:"hostsFile,omitempty"`
 }
 
+// RoleControl is the control host's role: the server, its lighthouse
+// and relay.
+const RoleControl = "control"
+
 // FileName is the profile's file name in its directory.
 const FileName = "mesh.json"
 
@@ -413,7 +417,7 @@ func Policy(role string, hubPort int) Firewall {
 	hp := fmt.Sprint(hubPort)
 	icmp := Rule{Port: "any", Proto: "icmp"}
 	switch role {
-	case "control":
+	case RoleControl:
 		return Firewall{
 			Inbound: []Rule{
 				{Port: hp, Proto: "any", Groups: []string{GroupHost, GroupNest, GroupMachine, GroupRookery, GroupUser, GroupOps, GroupInvite}},

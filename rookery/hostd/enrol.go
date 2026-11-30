@@ -43,6 +43,9 @@ func Join(ctx context.Context, token string, o JoinOptions) (*Identity, error) {
 			return nil, err
 		}
 	}
+	if ControlHost(l.Mesh) {
+		return nil, errors.New("this is the Rookery server, whose Nebula is the mesh's lighthouse: make it a nest of its own with `rookery server install --nest` instead")
+	}
 	if _, err := os.Stat(l.Identity); err == nil {
 		return nil, fmt.Errorf("this host is enrolled already (%s); remove it from Rookery and delete that file to enrol it again", l.Identity)
 	}
