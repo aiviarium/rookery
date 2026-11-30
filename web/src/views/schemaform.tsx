@@ -2,7 +2,7 @@
 // kit's fieldsFor over the type's rookery.ui.* annotations (schema.ts); the controls and their look are the
 // kit's, with a heading per rookery.ui.group. What it gives back is the struct's value.
 
-import { Button, Callout, Control, Field, titleOf, validate } from "@aiviarium/sparrow-client/ui"
+import { Button, Callout, Control, Field, fieldRuns, titleOf, validate } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, createUniqueId, For, Show, untrack } from "solid-js"
 import { type FormSchema, grouped, startValues, structValue } from "../schema"
@@ -62,18 +62,32 @@ export function SchemaForm(p: SchemaFormProps) {
             <Show when={g.group}>
               <h4 class="sp-section__title">{g.group}</h4>
             </Show>
-            <For each={g.fields}>
-              {(f) => (
-                <Field label={titleOf(f)} help={f.help} error={problems()[f.key]} required={f.required} for={`${base}-${f.key}`}>
-                  <Control
-                    id={`${base}-${f.key}`}
-                    spec={f}
-                    value={values()[f.key]}
-                    invalid={!!problems()[f.key]}
-                    onChange={(v) => change(f.key, v)}
-                  />
-                </Field>
-              )}
+            <For each={fieldRuns(g.fields)}>
+              {(run) => {
+                const fields = () => (
+                  <For each={run.fields}>
+                    {(f) => (
+                      <Field
+                        inline={run.switches}
+                        label={titleOf(f)}
+                        help={f.help}
+                        error={problems()[f.key]}
+                        required={f.required}
+                        for={`${base}-${f.key}`}
+                      >
+                        <Control
+                          id={`${base}-${f.key}`}
+                          spec={f}
+                          value={values()[f.key]}
+                          invalid={!!problems()[f.key]}
+                          onChange={(v) => change(f.key, v)}
+                        />
+                      </Field>
+                    )}
+                  </For>
+                )
+                return run.switches ? <div class="sp-switches">{fields()}</div> : fields()
+              }}
             </For>
           </>
         )}
