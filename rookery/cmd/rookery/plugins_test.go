@@ -498,7 +498,13 @@ func TestIntegrationFixturePluginData(t *testing.T) {
 	if err != nil || len(ss) != 1 || ss[0].Name != "nightly" || ss[0].Job.Kind != "fixture.double" {
 		t.Fatalf("schedules: %+v %v", ss, err)
 	}
-	if kinds, err := e.parts.Data.SpaceKinds(ctx); err != nil || len(kinds) != 1 || kinds[0].Kind != "board" {
+	// Rookery's own team and project come with every installation.
+	kinds, err := e.parts.Data.SpaceKinds(ctx)
+	board := false
+	for _, k := range kinds {
+		board = board || (k.Kind == "board" && k.Plugin == "fixture")
+	}
+	if err != nil || len(kinds) != 3 || !board {
 		t.Fatalf("kinds of space: %+v %v", kinds, err)
 	}
 
