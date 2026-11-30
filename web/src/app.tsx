@@ -14,13 +14,16 @@ import { overviewPlace } from "./views/overview"
 import { pluginsPlace, pluginView } from "./views/plugins"
 import { profileView } from "./views/profile"
 import { remoteDesktopView } from "./views/remotedesktop"
+import { hostServicesView, servicesPlace, serviceViews } from "./views/services"
 import { sessionView } from "./views/session"
+import { hostVolumesView } from "./views/volumes"
 
 /** The ids of the console's places under a namespace. */
 export const placeIds = (ns: string) => ({
   overview: `${ns}.overview`,
   hosts: `${ns}.hosts`,
   machines: `${ns}.machines`,
+  services: `${ns}.services`,
   provisioners: `${ns}.provisioners`,
   plugins: `${ns}.plugins`,
   access: `${ns}.access`,
@@ -58,6 +61,7 @@ export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
       })),
   })
   ui.place({ id: ids.machines, label: "Machines", icon: "overview", group: GROUP, order: 1.5, view: machinesPlace(ctx) })
+  ui.place({ id: ids.services, label: "Services", icon: "copy", group: GROUP, order: 1.55, view: servicesPlace(ctx) })
   ui.place({
     id: ids.provisioners,
     label: "Provisioners",
@@ -80,12 +84,25 @@ export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
     ["sessions", "Sessions", "external", hv.HostSessions],
     ["files", "Files", "copy", hv.HostFiles],
     ["desktop", "Remote desktop", "overview", remoteDesktopView(ctx)],
+    ["services", "Services", "copy", hostServicesView(ctx)],
+    ["volumes", "Volumes", "copy", hostVolumesView(ctx)],
     ["units", "Units", "sliders", hv.HostUnits],
     ["logs", "Logs", "info", hv.HostLogs],
     ["access", "Access", "key", hv.HostAccess],
   ] as const
   host.forEach(([id, label, icon, render], order) => {
     ui.view({ id: `${ns}.host.${id}`, for: k.host, label, icon, order, render })
+  })
+  const sv = serviceViews(ctx, ids)
+  const service = [
+    ["overview", "Overview", "overview", sv.ServiceOverview],
+    ["settings", "Settings", "sliders", sv.ServiceSettings],
+    ["revisions", "Revisions", "refresh", sv.ServiceRevisions],
+    ["logs", "Logs", "info", sv.ServiceLogs],
+    ["terminal", "Terminal", "external", sv.ServiceTerminal],
+  ] as const
+  service.forEach(([id, label, icon, render], order) => {
+    ui.view({ id: `${ns}.service.${id}`, for: k.service, label, icon, order, render })
   })
   ui.view({ id: `${ns}.session.terminal`, for: k.session, label: "Session", render: sessionView(ctx) })
   ui.view({ id: `${ns}.job.detail`, for: k.job, label: "Job", render: jobView(ctx) })
@@ -95,6 +112,7 @@ export function registerConsole(ui: Ui, api: Api, ns: string): () => void {
   ui.command({ id: `${ns}.go.hosts`, label: "Rookery: hosts", group: GROUP, run: () => ui.nav.go(ids.hosts) })
   ui.command({ id: `${ns}.go.access`, label: "Rookery: access", group: GROUP, run: () => ui.nav.go(ids.access) })
   ui.command({ id: `${ns}.go.machines`, label: "Rookery: machines", group: GROUP, run: () => ui.nav.go(ids.machines) })
+  ui.command({ id: `${ns}.go.services`, label: "Rookery: services", group: GROUP, run: () => ui.nav.go(ids.services) })
   ui.command({ id: `${ns}.go.plugins`, label: "Rookery: plugins", group: GROUP, run: () => ui.nav.go(ids.plugins) })
 
   // The hosts list feeds the place's count and records even before the place is opened.
