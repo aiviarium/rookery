@@ -4,9 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
-	"os"
-	"path/filepath"
 )
 
 // desktopConfig is what the desktop's Go side gives its page (App.HubConfig
@@ -26,7 +25,7 @@ func desktopConfig(origin, token, rootKey string) map[string]any {
 	}
 }
 
-// stub stands in for window.go.main.App, the desktop's Go bindings. Every
+// stub stands in for window.sparrowHost, the page's host (the desktop's Go side). Every
 // call that would change the saved hubs returns the same configuration;
 // sign-in and the WebTransport bridge are absent, so the page connects
 // straight to this hub.
@@ -34,7 +33,8 @@ const stub = `<script>
 (() => {
   const cfg = %s;
   const same = async () => cfg;
-  window.go = { main: { App: {
+  window.sparrowHost = {
+    on: () => () => {},
     HubConfig: same, SaveRemote: same, AddPeer: same, AddUserLink: same, RemovePeer: same, SelectProfile: same,
     DeleteProfile: same, RenameProfile: same, UpdateSettings: same, SignOut: same, ClearRemote: same,
     ParseConnectURI: async () => ({}), DiscoverAuth: async () => ({ modes: ['bearer'] }), BuildConnectURI: async () => '',
@@ -43,21 +43,21 @@ const stub = `<script>
     StartOIDCLogin: async () => { throw new Error('webdev signs in with a token') },
     WaitOIDCLogin: async () => { throw new Error('webdev signs in with a token') },
     EnsureWTBridge: async () => '', EscapeHotkey: () => {}, UserLinkState: async () => ({}),
-  } } };
+  };
 })();
 </script>
 `
 
-// page serves the desktop's dist, with the stub before the page's module
-// script.
-func page(dist string, cfg map[string]any) http.Handler {
-	files := http.FileServer(http.Dir(dist))
+// page serves Sparrow's web client, with the stub before the page's first
+// module script.
+func page(dist fs.FS, cfg map[string]any) http.Handler {
+	files := http.FileServer(http.FS(dist))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
 			files.ServeHTTP(w, r)
 			return
 		}
-		raw, err := os.ReadFile(filepath.Join(dist, "index.html"))
+		raw, err := fs.ReadFile(dist, "index.html")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

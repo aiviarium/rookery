@@ -28,6 +28,7 @@ import (
 	"github.com/quic-go/quic-go"
 
 	"github.com/aiviarium/sparrow/go/cbor"
+	oidc "github.com/aiviarium/sparrow/go/client"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -40,7 +41,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
-	"github.com/aiviarium/rookery/rookery/oidc"
 )
 
 // Timeout bounds every request and the handshake.
@@ -143,7 +143,7 @@ func (h *Hub) Auth(ctx context.Context) (*web.AuthDiscovery, error) {
 }
 
 // OIDC returns the sign-in client for the hub's provider.
-func (h *Hub) OIDC(ctx context.Context) (*oidc.Client, error) {
+func (h *Hub) OIDC(ctx context.Context) (*oidc.OIDC, error) {
 	a, err := h.Auth(ctx)
 	if err != nil {
 		return nil, err
@@ -156,7 +156,7 @@ func (h *Hub) OIDC(ctx context.Context) (*oidc.Client, error) {
 	if port == 0 {
 		port = config.DefaultRedirectPort
 	}
-	return &oidc.Client{Issuer: a.OIDC.Issuer, ClientID: a.OIDC.ClientID, Scopes: a.OIDC.Scopes, HTTP: hc,
+	return &oidc.OIDC{Issuer: a.OIDC.Issuer, ClientID: a.OIDC.ClientID, Scopes: a.OIDC.Scopes, HTTP: hc, Command: "rookery login",
 		RedirectPort: port, Out: h.Out, OpenBrowser: h.OpenBrowser}, nil
 }
 

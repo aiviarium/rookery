@@ -3,7 +3,7 @@
 // the Web Profile, `rookery serve` on the in-memory platform with the mesh
 // and a folder of plugins as a source, a rookeryd in single mode as host web-1, a
 // node forge-1 whose provisioners are the Incus and Docker fakes, and
-// the desktop's page (desktop/frontend/dist) with its Go bindings stubbed
+// Sparrow's web client (package webclient) with the desktop's Go bindings stubbed
 // so that it connects to this hub as the owner.
 //
 // Tokens are made at start and printed, with the page's address, as one
@@ -20,6 +20,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -39,6 +40,7 @@ import (
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/transport/mem"
 	"github.com/aiviarium/sparrow/go/web"
+	"github.com/aiviarium/sparrow/go/webclient"
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
@@ -74,7 +76,7 @@ type Info struct {
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "address of the page and the hub (loopback only)")
-	frontend := flag.String("frontend", "", "Sparrow's desktop/frontend/dist (default: $SPARROW_DIR or ../sparrow)")
+	frontend := flag.String("frontend", "", "a directory with Sparrow's web client, such as a fresh build of sparrow/go/webclient/dist (default: the one in Sparrow's module)")
 	verbose := flag.Bool("v", false, "log to stderr")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -91,26 +93,19 @@ func token() string {
 	return hex.EncodeToString(b)
 }
 
-func findFrontend(dir string) (string, error) {
-	var tries []string
-	if dir != "" {
-		tries = append(tries, dir)
+// frontend is the web client in dir, or the one built into Sparrow's module.
+func frontend(dir string) (fs.FS, error) {
+	if dir == "" {
+		return webclient.FS(), nil
 	}
-	if s := os.Getenv("SPARROW_DIR"); s != "" {
-		tries = append(tries, filepath.Join(s, "desktop", "frontend", "dist"))
+	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
+		return nil, fmt.Errorf("no web client in %s: %w", dir, err)
 	}
-	tries = append(tries, filepath.Join("..", "sparrow", "desktop", "frontend", "dist"),
-		filepath.Join("..", "..", "sparrow", "desktop", "frontend", "dist"))
-	for _, d := range tries {
-		if _, err := os.Stat(filepath.Join(d, "vendor", "sparrow-client", "ui", "hub-ui.js")); err == nil {
-			return filepath.Abs(d)
-		}
-	}
-	return "", fmt.Errorf("no built desktop page in %s; build Sparrow's ts, client and desktop/frontend", strings.Join(tries, ", "))
+	return os.DirFS(dir), nil
 }
 
-func run(ctx context.Context, listen, frontend string, verbose bool) error {
-	dist, err := findFrontend(frontend)
+func run(ctx context.Context, listen, pageDir string, verbose bool) error {
+	dist, err := frontend(pageDir)
 	if err != nil {
 		return err
 	}

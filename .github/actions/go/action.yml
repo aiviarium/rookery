@@ -21,16 +21,22 @@ runs:
       with:
         go-version-file: go.work
         cache: false
-    # go.work replaces Sparrow with ../sparrow/go until rookery-prereqs is
-    # merged and pushed; then this step and the replace go.
+    # Sparrow's sources at ../sparrow: the console's bundle builds against
+    # its client kit (make web-bundle). Go takes Sparrow from its module.
     - uses: actions/checkout@v7
       with:
         repository: aiviarium/sparrow
         ref: ${{ inputs.sparrow-ref }}
         path: .sparrow
         token: ${{ inputs.sparrow-token }}
+    # Moved rather than linked: Bun names the host bundle's chunks by the
+    # paths it resolves, so Sparrow has to sit at ../sparrow itself for the
+    # bundle to come out as it does on a developer's machine.
     - shell: bash
-      run: ln -sfn "$GITHUB_WORKSPACE/.sparrow" "$GITHUB_WORKSPACE/../sparrow"
+      run: |
+        rm -rf "$GITHUB_WORKSPACE/../sparrow"
+        mv "$GITHUB_WORKSPACE/.sparrow" "$GITHUB_WORKSPACE/../sparrow"
+        ln -sfn "$GITHUB_WORKSPACE/../sparrow" "$GITHUB_WORKSPACE/.sparrow"
     # One cache for each job and state of the sources: the go.sum files
     # and the Go files, Sparrow's included. Pull requests only restore the
     # newest one; the other runs (main, nightly) save theirs when the

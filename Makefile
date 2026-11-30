@@ -192,7 +192,7 @@ web-bundle-check: web-bundle
 	@out=$$(git status --porcelain -- rookery/console/bundle); if [ -n "$$out" ]; then \
 	  echo "rookery/console/bundle is out of date; run make web-bundle:"; echo "$$out"; exit 1; fi
 
-# The console in Sparrow's desktop page (desktop/frontend/dist, built), in
+# The console in Sparrow's web client (embedded in its webclient package), in
 # headless Chromium driven by playwright-core, against rookery/cmd/webdev.
 # PLAYWRIGHT_CHROMIUM names the browser; else playwright's own download.
 web-e2e: web-bundle

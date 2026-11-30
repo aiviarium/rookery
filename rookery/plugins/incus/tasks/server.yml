@@ -40,6 +40,9 @@
          + (['zfsutils-linux'] if rookery_incus.pool_driver == 'zfs' else [])
          + (['lvm2'] if rookery_incus.pool_driver == 'lvm' else []) }}
     state: present
+    # A fresh image has no package lists, or old ones that name packages the mirror has dropped. Always: a
+    # container's lists directory can look recent without holding anything.
+    update_cache: true
     lock_timeout: 300
   environment:
     DEBIAN_FRONTEND: noninteractive

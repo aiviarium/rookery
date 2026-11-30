@@ -35,12 +35,15 @@ import (
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/gateway"
 	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/keyauth"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport/websocket"
 	"github.com/aiviarium/sparrow/go/transport/webtransport"
 	"github.com/aiviarium/sparrow/go/web"
+	"github.com/aiviarium/sparrow/go/webclient"
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/config"
@@ -57,13 +60,34 @@ func Options(c *config.Hub, store *admin.Store, log *slog.Logger) (hub.Options, 
 	if err != nil {
 		return hub.Options{}, fmt.Errorf("the bootstrap credential: %w", err)
 	}
-	return hub.Options{
+	o := hub.Options{
 		Store:      store,
 		SchemaName: "rookery-hub",
 		Web:        c.OIDC != nil,
 		Logger:     log,
 		Bootstrap:  []hub.Credential{{Principal: c.Bootstrap.Principal, Token: cred}},
-	}, nil
+		Keys:       true,
+	}
+	for _, k := range c.Bootstrap.Keys {
+		p := k
+		if keyauth.FingerprintOf(k) == "" {
+			p = keyauth.Principal(k)
+		}
+		o.Bootstrap = append(o.Bootstrap, hub.Credential{Principal: p})
+	}
+	if c.Enroll {
+		o.Enroll = &hub.EnrollOptions{OnRequest: func(r hub.EnrollRequest) {
+			log.Info("a program asks to become a node", "node", r.NodeID, "fingerprint", r.Fingerprint, "description", r.Description)
+		}}
+	}
+	return o, nil
+}
+
+func on(b *bool, def bool) bool {
+	if b == nil {
+		return def
+	}
+	return *b
 }
 
 // ModulesDir is the directory of the web modules the hub in dir serves
@@ -245,6 +269,13 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		closeAll()
 		return err
 	}
+	for _, l := range [][]string{eps.Web, eps.WebTransport} {
+		for _, u := range l {
+			if a := keyauth.Audience(u); !slices.Contains(o.KeyAudiences, a) {
+				o.KeyAudiences = append(o.KeyAudiences, a)
+			}
+		}
+	}
 	var tickets *web.Tickets
 	if c.OIDC != nil {
 		// Tickets live for under a minute, so a new key at each start
@@ -266,6 +297,7 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		return err
 	}
 	var webSrv *web.Server
+	var gw *gateway.Gateway
 	if c.OIDC != nil {
 		auth, info, err := oidcAuth(c.OIDC)
 		if err != nil {
@@ -280,6 +312,13 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 			h.Close(time.Second)
 			closeAll()
 			return err
+		}
+		if on(c.Gateway, true) {
+			// The bootstrap administrator may call with its credential too.
+			boot := &web.StaticTokens{SessionLifetime: time.Hour,
+				Tokens: []web.StaticToken{{Token: o.Bootstrap[0].Token, Principal: o.Bootstrap[0].Principal}}}
+			gw = gateway.New(gateway.Options{Hub: h, Auth: web.MultiAuthenticator{boot, auth}, Tickets: tickets, Logger: log})
+			defer gw.Close()
 		}
 	}
 	tlsConf := &tls.Config{Certificates: []tls.Certificate{cert}}
@@ -346,6 +385,17 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 		if webSrv != nil {
 			webSrv.Mount(mux)
+			if on(c.WebClient, true) {
+				mux.Handle("/", webclient.Handler())
+				mux.HandleFunc("/sparrow/webapp.zip", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/zip")
+					w.Header().Set("Content-Disposition", `attachment; filename="sparrow-web.zip"`)
+					_ = webclient.WriteZip(w)
+				})
+			}
+		}
+		if gw != nil {
+			mux.Handle(gateway.Path, gw)
 		}
 		return mux
 	}

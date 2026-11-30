@@ -38,6 +38,9 @@ var BuiltinGrants = []api.Grant{
 	{Principal: "node:rookery", Facet: "host.*", Level: "manage"},
 	{Principal: "group:admin", Facet: "rookery.*", Level: "manage"},
 	{Principal: "group:admin", Facet: "host.*", Level: "manage"},
+	// Admins adopt programs that ask to become nodes, and mint tokens
+	// that let them in without asking.
+	{Principal: "group:admin", Facet: "sparrow.hub.enroll", Level: "manage"},
 	{Principal: "group:ops", Facet: "rookery.*", Level: "use"},
 	{Principal: "group:ops", Facet: "host.*", Level: "manage"},
 	// Members list and read hosts (Hosts.list and get are use methods);

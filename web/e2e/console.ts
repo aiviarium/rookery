@@ -126,6 +126,8 @@ async function rowMenu(page: Page, row: string, item: string) {
 
 async function run(browser: Browser, info: Info) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
+  // The console, the dense renderer these steps drive; a wide screen opens on the immersive one by default.
+  await ctx.addInitScript(() => localStorage.setItem("sparrow.ui.mode", "console"))
   const page = await ctx.newPage()
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
@@ -178,20 +180,21 @@ async function run(browser: Browser, info: Info) {
 
   await step(page, "the profile editor: a feature's config from its stored definition, checked and saved", async () => {
     await page.getByRole("tab", { name: "Profile" }).click()
-    await sees(page, area, "Revision 0")
+    // webdev stores web-1's profile (docker/engine) as revision 1.
+    await sees(page, area, "Revision 1")
     await page.getByRole("radio", { name: "Workstation" }).click()
-    await page.getByRole("button", { name: "Add a feature" }).click()
-    const dlg = page.getByRole("dialog")
-    await dlg.getByRole("combobox").click()
-    await page.getByRole("option", { name: /backup\/restic/ }).click()
-    await dlg.getByRole("button", { name: "Add", exact: true }).click()
+    await page.getByRole("searchbox", { name: "Find a feature" }).fill("restic")
+    await page.getByRole("switch", { name: "Use Backups" }).click()
     // The form is backup/restic's Config, with its labels and defaults.
-    await sees(page, area, "Backups", "Repository", "Daily snapshots")
+    await sees(page, area, "Repository", "System paths", "Daily snapshots kept")
     await page.getByLabel("Repository").fill("rclone:b2:rk-console/web-1")
-    await page.getByRole("button", { name: "Check", exact: true }).click()
+    await page.getByRole("button", { name: "Profile actions" }).click()
+    await page.getByRole("menuitem", { name: "Check" }).click()
     await sees(page, area, "The profile is valid")
     await page.getByRole("button", { name: "Save", exact: true }).click()
-    await sees(page, area, "Revision 1")
+    await sees(page, '[role="dialog"]', "Saved revision 2. Apply it now?")
+    await page.getByRole("dialog").getByRole("button", { name: "Later" }).click()
+    await sees(page, area, "Revision 2")
   })
 
   await step(page, "a grant on web-1", async () => {
@@ -207,13 +210,13 @@ async function run(browser: Browser, info: Info) {
     await place(page, "Hosts")
     await page.getByRole("button", { name: "Add host" }).click()
     const dlg = page.getByRole("dialog")
+    await dlg.getByText("Run a command on it").click()
     await dlg.getByLabel("Name").fill("db-2")
-    await dlg
-      .getByRole("button", { name: /Make the invite|Add|Invite/ })
-      .last()
-      .click()
-    await sees(page, "[role=dialog]", "rookery host join")
-    await page.keyboard.press("Escape")
+    await dlg.getByText("Managed", { exact: true }).click()
+    await dlg.getByRole("button", { name: "Next" }).click()
+    await dlg.getByRole("button", { name: "Make the invite" }).click()
+    await sees(page, "[role=dialog]", "Waiting for db-2 to join", "host join")
+    await dlg.getByRole("button", { name: "Close" }).click()
     await sees(page, area, "db-2", "pending")
   })
 
@@ -227,10 +230,10 @@ async function run(browser: Browser, info: Info) {
     await sees(page, area, "10.42.0.0/16", "Certificate authorities")
     await page.getByRole("button", { name: "Invite a machine" }).click()
     const dlg = page.getByRole("dialog")
-    await dlg.getByLabel("Who it is for").fill("Mo's laptop")
+    await dlg.getByPlaceholder("Ada's laptop").fill("Mo's laptop")
     await dlg.getByRole("button", { name: "Make the invite" }).click()
-    await sees(page, "[role=dialog]", "The invite is made")
-    await page.keyboard.press("Escape")
+    await sees(page, "[role=dialog]", "Run this on the machine", "rookery mesh join")
+    await dlg.getByRole("button", { name: "Close" }).click()
     await sees(page, area, "Mo's laptop")
   })
 
@@ -245,9 +248,11 @@ async function run(browser: Browser, info: Info) {
     // Install caddy from its folder source, then turn Incus off.
     await rowMenu(page, info.plugins, "Install plugins")
     await page.getByRole("dialog").getByRole("button", { name: "Review", exact: true }).click()
-    await sees(page, ".sp-dialog", "machines:apply")
+    await sees(page, '[role="dialog"]', "machines:apply")
     await page.getByRole("dialog").getByRole("button", { name: "Install", exact: true }).click()
-    await sees(page, area, "caddy")
+    await sees(page, '[role="dialog"]', "Installed", "caddy 1.0.0 installed")
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click()
+    await sees(page, area, "Caddy")
     await rowMenu(page, "Incus", "Disable")
     await sees(page, area, "disabled")
   })
@@ -258,10 +263,15 @@ async function run(browser: Browser, info: Info) {
     await place(page, "Machines")
     await sees(page, area, "No machines yet")
     await page.getByRole("button", { name: "Make a machine" }).click()
-    const dlg = page.getByRole("dialog")
+    const dlg = page.getByRole("dialog").last()
+    await dlg.getByRole("button", { name: /^Docker container/ }).click()
+    await dlg.getByRole("button", { name: "Next" }).click()
     await dlg.getByLabel(/^Name/).fill("box-1")
-    await dlg.getByRole("radio", { name: "None" }).click()
+    await dlg.getByText("None", { exact: true }).click()
+    await dlg.getByRole("button", { name: "Next" }).click()
     await dlg.getByRole("button", { name: "Make it" }).click()
+    await sees(page, '[role="dialog"]', "box-1 is ready")
+    await dlg.getByRole("button", { name: "Close" }).click()
     await sees(page, area, "box-1", "running")
     await rowMenu(page, "box-1", "Delete")
     await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click()
@@ -285,6 +295,7 @@ async function run(browser: Browser, info: Info) {
 /** The same page told to trust another root: the hull refuses the module and no place appears. */
 async function wrongRoot(browser: Browser, info: Info) {
   const ctx = await browser.newContext()
+  await ctx.addInitScript(() => localStorage.setItem("sparrow.ui.mode", "console"))
   const page = await ctx.newPage()
   await step(page, "under another root key the module is refused", async () => {
     await page.goto(`${info.url}?rootKey=${"ab".repeat(32)}`)

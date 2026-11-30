@@ -24,7 +24,7 @@ concurrency:
   group: media-${{ github.ref }}
   cancel-in-progress: true
 env:
-  SPARROW_REF: rookery-prereqs
+  SPARROW_REF: main
 jobs:
   boot:
     runs-on: ubuntu-latest

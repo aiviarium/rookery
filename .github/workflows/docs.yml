@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 env:
   # As in ci.yml: go.work takes Sparrow from ../sparrow/go.
-  SPARROW_REF: rookery-prereqs
+  SPARROW_REF: main
 jobs:
   build:
     runs-on: ubuntu-latest
