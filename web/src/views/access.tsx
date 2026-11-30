@@ -11,6 +11,7 @@ import { ago, parsePrincipal, principalLabel, when } from "../format"
 import type { Loaded } from "../load"
 import { load } from "../load"
 import { CopyBlock, type Ctx, kinds, Loading, Missing, Page, Section, useAction } from "./common"
+import { AddPersonFlow } from "./invites"
 
 /** The grants on one resource, with adding and taking away. */
 export function GrantsEditor(p: { ctx: Ctx; resource: string; title?: string }) {
@@ -250,53 +251,14 @@ function People(p: {
               empty={<Empty title="Nobody yet" />}
             />
           </Section>
-          <Dialog
+          <AddPersonFlow
+            ctx={ctx}
             open={adding()}
+            groups={p.groups}
+            provider={d.provider}
             onClose={() => setAdding(false)}
-            title="Add person"
-            description="They get an account at the identity provider; their access is Rookery's groups and grants."
-          >
-            <Form
-              fields={[
-                { key: "name", kind: "text", title: "Name", required: true },
-                { key: "email", kind: "text", title: "Email", required: true, help: "Also how they sign in" },
-                {
-                  key: "group",
-                  kind: "enum",
-                  title: "Group",
-                  help: "A Rookery group to put them in; more from the group's page",
-                  options: [{ value: "", label: "None" }, ...p.groups.map((g) => ({ value: g.id, label: g.name }))],
-                },
-                {
-                  key: "mail",
-                  kind: "boolean",
-                  title: "Email the invitation",
-                  help: "Needs mail (SMTP) set up at the identity provider. Otherwise you get a link to pass on.",
-                },
-              ]}
-              value={{ group: "", mail: false }}
-              submit="Add"
-              onSubmit={async (v) => {
-                const email = String(v.email).trim()
-                if (!email.includes("@")) throw new Error("That is not an email address.")
-                const r = await ctx.api.users.invite(
-                  email,
-                  String(v.name).trim(),
-                  v.group ? [String(v.group)] : [],
-                  v.mail === true,
-                )
-                setAdding(false)
-                await reload()
-                if (r.link)
-                  setLink({
-                    title: `${r.account.name} is invited`,
-                    body: "Pass this link on to set up their account; it works once.",
-                    link: r.link,
-                  })
-                else ctx.ui.toast({ title: `The provider emails ${r.account.login} the invitation`, tone: "ok" })
-              }}
-            />
-          </Dialog>
+            onAdded={() => void reload()}
+          />
           <Dialog
             open={!!resetting()}
             onClose={() => setResetting(undefined)}

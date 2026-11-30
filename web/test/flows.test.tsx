@@ -1,8 +1,10 @@
-// The console's flows (sparrow.flow@1) against the fake: adding a host over SSH and with an invite.
+// The console's flows (sparrow.flow@1) against the fake: adding a host over SSH and with an invite, invites.
 
 import { afterEach, expect, describe as group, test } from "bun:test"
 import { flush } from "solid-js"
+import { accessPlace } from "../src/views/access"
 import { hostsPlace, hostsStore } from "../src/views/hosts"
+import { meshPlace } from "../src/views/mesh"
 import { FakeRpc } from "./fake"
 import { button, type Drawn, draw, fill as fillNow, text, until } from "./render"
 
@@ -154,5 +156,63 @@ group("add a host", () => {
     await until(() => text(flow()).includes("lap-1 is ready"), "the host online and applied", 5000)
     expect(fake.called("Actions.apply").length).toBe(1)
     expect(text(flow())).not.toContain("JOIN-TOKEN-FOR-TEST")
+  })
+})
+
+group("invites", () => {
+  test("a person's machine: the command, then waiting until it joins", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => meshPlace(c), {}, fake))
+    await until(() => text(d.el).includes("10.42.0.2"), "the mesh")
+    button(d.el, "Invite a machine").click()
+    await until(() => !!flow() && text(flow()).includes("Who it is for"), "the flow")
+    fill(flow(), "Who it is for", "Mo's laptop")
+    fill(flow(), "Works for (hours)", "48")
+    button(flow(), "Make the invite").click()
+    await until(() => text(flow()).includes("1 to 24 hours."), "the hours refused")
+    await new Promise((r) => setTimeout(r, 0))
+    fill(flow(), "Works for (hours)", "2")
+    button(flow(), "Make the invite").click()
+    await until(() => text(flow()).includes("rookery mesh join MESH-TOKEN-FOR-TEST"), "the join command")
+    expect(fake.called("Invites.invite")[0]?.input).toMatchObject({ name: "Mo's laptop", expiresInMs: 7_200_000, uses: 1 })
+    expect(text(flow())).toContain("waiting")
+    // The machine joins: the invite is used up.
+    fake.w.invites = []
+    await until(() => text(flow()).includes("It joined"), "the machine joined", 5000)
+    expect(text(flow())).not.toContain("MESH-TOKEN-FOR-TEST")
+  })
+
+  test("a person: who, their groups, then the link and their machine's invite", async () => {
+    const fake = new FakeRpc()
+    const d = keep(draw((c) => accessPlace(c), {}, fake))
+    await until(() => text(d.el).includes("eve@example.com"), "the accounts")
+    button(d.el, "Add person").click()
+    await until(() => !!flow() && text(flow()).includes("Who are they?"), "the flow")
+    fill(flow(), "Name", "Mo Example")
+    fill(flow(), "Email", "not an address")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("An email address."), "the email refused")
+    await new Promise((r) => setTimeout(r, 0))
+    fill(flow(), "Email", "mo@example.com")
+    button(flow(), "Next").click()
+    await until(() => text(flow()).includes("What may they do?"), "the access step")
+    ;(flow().querySelector("[role=switch]") as HTMLInputElement).click()
+    flush()
+    button(flow(), "Add them").click()
+    await until(() => text(flow()).includes("INVITE-LINK"), "the set-up link")
+    const groups = fake.w.groups.map((g) => g.id)
+    expect(fake.called("Directory.invite")[0]?.input).toMatchObject({
+      email: "mo@example.com",
+      name: "Mo Example",
+      groups: [groups[0]],
+      mail: false,
+    })
+    button(flow(), "Invite their machine").click()
+    await until(() => !!flow() && text(flow()).includes("Who it is for"), "the machine's invite")
+    expect((flow().querySelector("#mesh-invite-who") as HTMLInputElement).value).toBe("Mo Example's machine")
+    button(flow(), "Cancel").click()
+    flush()
+    expect(document.body.querySelector(".sp-flow")).toBeNull()
+    await until(() => text(d.el).includes("mo@example.com"), "the new account listed")
   })
 })
