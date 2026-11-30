@@ -271,3 +271,53 @@ func TestUpdateRookerydPushesToAnOlderHost(t *testing.T) {
 		t.Fatalf("the root process: %q", l.command)
 	}
 }
+
+// With updates on link left on, serve's leader finds an older host that
+// reports no build when it links, and updates it on its own, once.
+func TestAnOlderHostIsUpdatedWhenItLinks(t *testing.T) {
+	t.Parallel()
+	e := testenv.New(t)
+	prog := filepath.Join(t.TempDir(), "rookery")
+	if err := os.WriteFile(prog, []byte("#!/bin/sh\necho rookery 2.0.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o := e.ServeOptions()
+	o.Release = release.New("2.0.0", prog, t.TempDir())
+	o.AgentsEvery = 50 * time.Millisecond
+	h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: "old", Type: api.HostManaged})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeID := hosts.NodeID(h.ID)
+	link, err := hubctl.EnsureLink(e.Ctx, o.Platform, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Serve(o, true)
+	l := &legacyHost{t: t, e: e, nodeID: nodeID, cred: link.Credential}
+	l.link(t)
+
+	q := api.JobQuery{Kinds: []string{"hosts.updateRookeryd"}}
+	var jobs []api.Job
+	e.Eventually("the update job is queued and ends", func() bool {
+		page, err := o.Platform.Jobs().List(e.Ctx, q)
+		jobs = page.Jobs
+		return err == nil && len(jobs) > 0 && jobs[0].State.Done()
+	})
+	if jobs[0].State != api.JobSucceeded {
+		t.Fatalf("the update job %s: %+v", jobs[0].State, jobs[0].Failure)
+	}
+	want, _ := os.ReadFile(prog)
+	l.mu.Lock()
+	got := l.got
+	l.mu.Unlock()
+	if !bytes.Equal(got, want) {
+		t.Fatalf("the host got %q", got)
+	}
+	// Back on the new build, it is not updated again.
+	time.Sleep(500 * time.Millisecond)
+	page, err := o.Platform.Jobs().List(e.Ctx, q)
+	if err != nil || len(page.Jobs) != 1 {
+		t.Fatalf("update jobs: %d, %v", len(page.Jobs), err)
+	}
+}

@@ -415,7 +415,7 @@ func (a *applier) awaitBuild(ctx context.Context, n *node.Node, x api.Host, want
 func ReadAgent(ctx context.Context, n *node.Node, nodeID string) (release.Agent, error) {
 	pf := peerFacet(n, nodeID)
 	if pf == nil {
-		return release.Agent{}, fmt.Errorf("not connected")
+		return release.Agent{}, fmt.Errorf("this server's hub node has no facet for %s, though the hub has it linked", nodeID)
 	}
 	t := sval.New(pf)
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -428,7 +428,10 @@ func ReadAgent(ctx context.Context, n *node.Node, nodeID string) (release.Agent,
 	if err != nil {
 		return release.Agent{}, err
 	}
-	osf, _ := t.Fields("OsInfo", f["os"])
+	osf, err := t.Fields("OsInfo", f["os"])
+	if err != nil {
+		return release.Agent{}, fmt.Errorf("its status has no system information: %w", err)
+	}
 	ag := release.Agent{Version: sval.String(f, "version"), OS: "linux", Arch: sval.String(osf, "arch"), At: time.Now()}
 	ag.Build, _ = f["build"].([]byte)
 	return ag, nil
@@ -554,12 +557,15 @@ func (a *applier) push(ctx context.Context, run api.JobRun, n *node.Node, t *sva
 // Rookery restarts.
 func Agents(ctx context.Context, d facet.Deps, every time.Duration) {
 	if d.Release == nil {
+		if d.Log != nil {
+			d.Log.Info("hosts' rookeryd is not updated: this server offers no rookery program")
+		}
 		return
 	}
 	if every <= 0 {
 		every = AgentsEvery
 	}
-	w := &agents{d: d, online: map[string]bool{}, tried: map[string]string{}}
+	w := &agents{d: d, online: map[string]bool{}, tried: map[string]string{}, said: map[string]string{}}
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -582,44 +588,105 @@ const (
 type agents struct {
 	d      facet.Deps
 	online map[string]bool
-	tried  map[string]string // node -> the build an auto update was tried from
+	// tried is the build each host was last auto-updated from, as
+	// buildKey gives it.
+	tried map[string]string
+	// said is what was last logged about each subject, so a pass that
+	// ends the same way again stays quiet.
+	said map[string]string
 }
+
+// buildKey tells builds apart, and a host that reports none from one
+// that was never tried.
+func buildKey(b []byte) string { return "build:" + hex.EncodeToString(b) }
+
+// say logs msg about subject once, until something else is said of it;
+// level warn for problems.
+func (w *agents) say(subject string, warn bool, msg string, args ...any) {
+	key := fmt.Sprint(msg, args)
+	if w.said[subject] == key {
+		return
+	}
+	w.said[subject] = key
+	if warn {
+		w.d.Log.Warn(msg, args...)
+	} else {
+		w.d.Log.Info(msg, args...)
+	}
+}
+
+// quiet forgets what was said of subject, once it is fine again.
+func (w *agents) quiet(subject string) { delete(w.said, subject) }
 
 func (w *agents) pass(ctx context.Context) {
 	n, err := w.d.HubNode()
-	if err != nil || w.d.Nodes == nil {
+	if err != nil {
+		w.say("pass", false, "not reading hosts' rookeryd yet", "err", err)
+		return
+	}
+	if w.d.Nodes == nil {
+		w.say("pass", true, "not reading hosts' rookeryd: this server has no view of the hub's nodes")
 		return
 	}
 	hosts, err := allHosts(ctx, w.d.Platform)
 	if err != nil {
+		w.say("pass", true, "not reading hosts' rookeryd: cannot list the hosts", "err", err)
 		return
 	}
 	auto, err := release.AutoUpdate(ctx, w.d.Platform)
 	if err != nil {
-		w.d.Log.Warn("cannot read whether hosts update as they link", "err", err)
+		w.say("pass", true, "not reading hosts' rookeryd: cannot read whether hosts update as they link", "err", err)
 		return
+	}
+	if auto {
+		w.say("pass", false, "updating hosts' rookeryd as they link")
+	} else {
+		w.say("pass", false, "not updating hosts' rookeryd as they link: it is turned off (rookery host auto-update on)")
 	}
 	var behind []api.Host
 	for _, x := range hosts {
 		nodeID := NodeID(x.ID)
-		st, _, _ := w.d.Nodes.Node(nodeID)
+		st, _, known := w.d.Nodes.Node(nodeID)
 		if st != "connected" {
 			if w.online[nodeID] {
 				w.d.Release.Forget(nodeID) // read it again when it links
 			}
 			delete(w.online, nodeID)
+			if known {
+				w.say(nodeID, false, "a host's rookeryd is not read while its node is not connected", "host", x.Name, "state", st)
+			}
 			continue
 		}
 		w.online[nodeID] = true
 		ag, ok := w.d.Release.Agent(nodeID)
 		if !ok || time.Since(ag.At) > RecheckEvery {
 			if ag, err = ReadAgent(ctx, n, nodeID); err != nil {
+				w.say(nodeID, true, "cannot read a host's rookeryd", "host", x.Name, "err", err)
 				continue
 			}
 			w.d.Release.Seen(nodeID, ag)
 		}
-		key := hex.EncodeToString(ag.Build)
-		if auto && w.d.Release.Behind(ag) && w.tried[nodeID] != key {
+		if ag.Arch == "" {
+			w.say(nodeID, true, "a host's rookeryd reports no architecture, so it cannot be updated", "host", x.Name, "version", ag.Version)
+			continue
+		}
+		if _, has, _ := w.d.Release.For("linux", ag.Arch); !has {
+			w.say(nodeID, true, "this server holds no rookery for a host's system", "host", x.Name, "arch", ag.Arch,
+				"fix", release.Dir+"/rookery-linux-"+ag.Arch)
+			continue
+		}
+		if !w.d.Release.Behind(ag) {
+			w.quiet(nodeID)
+			continue
+		}
+		key := buildKey(ag.Build)
+		switch {
+		case !auto:
+			w.say(nodeID, false, "a host's rookeryd is out of date; updating as hosts link is off", "host", x.Name)
+		case w.tried[nodeID] == key:
+			w.say(nodeID, true, "a host's rookeryd is still out of date after its update; not trying again until it runs another build or Rookery restarts", "host", x.Name)
+		default:
+			w.quiet(nodeID)
 			w.tried[nodeID] = key
 			behind = append(behind, x)
 		}
@@ -627,13 +694,16 @@ func (w *agents) pass(ctx context.Context) {
 	if len(behind) == 0 {
 		return
 	}
-	if _, err := EnqueueUpdate(ctx, w.d, behind, false, "node:rookery"); err != nil {
-		w.d.Log.Warn("cannot queue the update of hosts' rookeryd", "err", err)
-		return
-	}
 	names := make([]string, 0, len(behind))
 	for _, x := range behind {
 		names = append(names, x.Name)
+	}
+	if _, err := EnqueueUpdate(ctx, w.d, behind, false, "node:rookery"); err != nil {
+		w.d.Log.Warn("cannot queue the update of hosts' rookeryd", "hosts", strings.Join(names, ", "), "err", err)
+		for _, x := range behind {
+			delete(w.tried, NodeID(x.ID)) // try again next pass
+		}
+		return
 	}
 	w.d.Log.Info("updating the rookeryd of hosts that are behind", "hosts", strings.Join(names, ", "))
 }
