@@ -13,7 +13,7 @@ const out = join(webDir, "e2e", "out")
 mkdirSync(out, { recursive: true })
 const shots = process.argv.includes("--shots")
 
-const bundle = Bun.file(join(webDir, "..", "rookery", "console", "bundle", "code.js"))
+const bundle = Bun.file(process.env.CODE_JS ?? join(webDir, "..", "rookery", "console", "bundle", "code.js"))
 const tokens = await Bun.file(join(webDir, "e2e", "tokens.css")).text()
 
 const source = [
@@ -128,7 +128,8 @@ const server = Bun.serve({
 const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined })
 const p = await browser.newPage({ viewport: { width: 1000, height: 600 } })
 const errors: string[] = []
-p.on("pageerror", (e) => errors.push(e.message))
+if (process.env.STACK) p.on("console", (m) => console.log("page:", m.text().slice(0, 300)))
+p.on("pageerror", (e) => errors.push(process.env.STACK ? String(e.stack).slice(0, 700) : e.message))
 p.setDefaultTimeout(30000)
 
 type Case = { name: string; run: (p: Page) => Promise<void> }
@@ -289,6 +290,88 @@ const cases: Case[] = [
     },
   },
   {
+    name: "a view of code is read-only and sized to its text",
+    async run(p) {
+      const text = Array.from({ length: 6 }, (_, i) => `const line${i} = ${i}`).join("\n")
+      const info = await p.evaluate(async (text) => {
+        const el = document.createElement("div")
+        el.id = "view"
+        el.style.cssText = "margin:16px;border:1px solid var(--sp-line)"
+        document.body.append(el)
+        const e = await (window as any).__module.createEditor(el, {
+          value: text,
+          path: "/view.ts",
+          label: "View",
+          view: true,
+          maxHeight: 400,
+        })
+        ;(window as any).__view = e
+        await new Promise((r) => setTimeout(r, 300))
+        return { height: el.getBoundingClientRect().height }
+      }, text)
+      // Six lines at the editor's line height, with its padding: a few hundred pixels at most, more than one line.
+      expect(info.height > 80 && info.height < 300, `the view is ${info.height}px tall`)
+      await p.locator("#view .view-lines").click()
+      await p.keyboard.type("typed")
+      expect((await p.evaluate(() => (window as any).__view.value())) === text, "a view was edited")
+      // Focus goes elsewhere first, as it does when a person closes the panel; then, as an unmount does, the
+      // element goes and the editor is disposed.
+      await p.mouse.click(900, 580)
+      await p.evaluate(() => {
+        document.getElementById("view")!.remove()
+        ;(window as any).__view.destroy()
+      })
+    },
+  },
+  {
+    name: "a diff shows the changes, side by side and inline, in the tokens' colours",
+    async run(p) {
+      const before = ["export const a = 1", "export const b = 2", "export const c = 3"].join("\n")
+      const after = ["export const a = 1", "export const b = 20", "export const c = 3", "export const d = 4"].join("\n")
+      await p.evaluate(
+        async ([before, after]) => {
+          const el = document.createElement("div")
+          el.id = "diff"
+          el.style.cssText = "height:240px;margin:16px;border:1px solid var(--sp-line)"
+          document.body.append(el)
+          ;(window as any).__diff = await (window as any).__module.createDiffEditor(el, {
+            original: before,
+            modified: after,
+            path: "/d.ts",
+            label: "Diff",
+          })
+        },
+        [before, after],
+      )
+      await p.locator("#diff .monaco-diff-editor").waitFor()
+      await p.waitForFunction(() => (window as any).__diff.changes() === 2, null, { timeout: 15000 })
+      expect(
+        (await p.locator("#diff .editor.original").count()) === 1 && (await p.locator("#diff .editor.modified").count()) === 1,
+        "not two sides",
+      )
+      // The inserted lines take the colour of --sp-ok at 10%, from the tokens.
+      const bg = await p.evaluate(() => {
+        const el = document.querySelector<HTMLElement>("#diff .line-insert")
+        return el ? getComputedStyle(el).backgroundColor : ""
+      })
+      expect(bg !== "" && bg !== "rgba(0, 0, 0, 0)", `an inserted line has no colour: ${bg}`)
+      if (shots) await p.screenshot({ path: join(out, "code-diff.png") })
+      await p.evaluate(() => (window as any).__diff.setSideBySide(false))
+      await p.waitForFunction(
+        () =>
+          document.querySelectorAll("#diff .editor.original").length === 0 ||
+          !!document.querySelector("#diff .monaco-diff-editor.side-by-side") === false,
+      )
+      await p.evaluate(() => (window as any).__diff.setSides("x", "x\ny"))
+      await p.waitForFunction(() => (window as any).__diff.changes() === 1, null, { timeout: 15000 })
+      expect((await p.evaluate(() => (window as any).__diff.value())) === "x\ny", "the modified side is not the new text")
+      await p.evaluate(() => {
+        document.getElementById("diff")!.remove()
+        ;(window as any).__diff.destroy()
+      })
+    },
+  },
+  {
     name: "the context menu has the editor's actions and Monaco's own stays shut",
     async run(p) {
       await p.locator(".monaco-editor .view-lines").click({ button: "right" })
@@ -309,7 +392,7 @@ const cases: Case[] = [
 
 let failed = 0
 await p.goto(`http://127.0.0.1:${server.port}/`)
-for (const c of cases) {
+for (const c of cases.filter((c) => !process.env.ONLY || c.name.includes(process.env.ONLY) || c === cases[0])) {
   try {
     await c.run(p)
     console.log(`ok   ${c.name}`)
