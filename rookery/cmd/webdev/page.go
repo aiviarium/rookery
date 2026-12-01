@@ -42,7 +42,9 @@ const stub = `<script>
     CancelOIDCLogin: () => {}, ReopenOIDCLogin: () => {}, ConsumeOIDCToken: async () => ({}),
     StartOIDCLogin: async () => { throw new Error('webdev signs in with a token') },
     WaitOIDCLogin: async () => { throw new Error('webdev signs in with a token') },
-    EnsureWTBridge: async () => '', EscapeHotkey: () => {}, UserLinkState: async () => ({}),
+    // No Go bridge here: a browser without WebTransport (WebKit) then connects straight to the hub.
+    EnsureWTBridge: async () => { throw new Error('webdev has no WebTransport bridge') },
+    EscapeHotkey: () => {}, UserLinkState: async () => ({}),
   };
 })();
 </script>

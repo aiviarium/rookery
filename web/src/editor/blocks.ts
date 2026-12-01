@@ -6,10 +6,11 @@ import { keymap } from "prosemirror-keymap"
 import type { Node, Schema } from "prosemirror-model"
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list"
 import { type Command, type EditorState, Plugin, TextSelection } from "prosemirror-state"
-import { goToNextCell, TableView, tableEditing } from "prosemirror-tables"
+import { goToNextCell } from "prosemirror-tables"
 import type { EditorView, NodeView } from "prosemirror-view"
 import { toggleHeading } from "./formatting"
 import { safeImageSrc } from "./schema"
+import { nextCellOrRow, tablePlugins } from "./tables"
 
 /** An image to put in a field. */
 export interface ImageChoice {
@@ -203,7 +204,6 @@ export function blockViews(schema: Schema, images?: ImageSource) {
     ...(schema.nodes.task_item
       ? { task_item: (node: Node, view: EditorView, getPos: () => number | undefined) => new TaskView(node, view, getPos) }
       : {}),
-    ...(schema.nodes.table ? { table: (node: Node) => new TableView(node, 120) } : {}),
   }
 }
 
@@ -211,10 +211,11 @@ export function blockViews(schema: Schema, images?: ImageSource) {
 export function blockPlugins(schema: Schema): Plugin[] {
   const task = schema.nodes.task_item!
   return [
-    tableEditing(),
+    // Column resizing draws the table (its wrapper scrolls sideways), so there is no table node view here.
+    ...(schema.nodes.table ? tablePlugins() : []),
     keymap({
       Enter: splitListItem(task, { checked: false }),
-      Tab: (s, d) => sinkListItem(task)(s, d) || goToNextCell(1)(s, d),
+      Tab: (s, d, v) => sinkListItem(task)(s, d) || nextCellOrRow(s, d, v),
       "Shift-Tab": (s, d) => liftListItem(task)(s, d) || goToNextCell(-1)(s, d),
       "Mod-Enter": toggleTask,
     }),
