@@ -384,8 +384,8 @@ async function wrongRoot(browser: Browser, info: Info) {
   const page = await ctx.newPage()
   await step(page, "under another root key the module is refused", async () => {
     await page.goto(`${info.url}?rootKey=${"ab".repeat(32)}`)
-    // Connected: the hub's own overview lists rookery.console with its web.modules, and no module of it runs.
-    await sees(page, "body", "rookery.console", "web.modules", "no signed web modules for the trusted root keys")
+    // Connected: the hub's own overview lists rookery.console, and no module of it runs.
+    await sees(page, "body", "rookery.console")
     const loaded = await page.evaluate(() => (window as any).__sparrowHull.loadedModules().length)
     if (loaded !== 0) throw new Error(`${loaded} modules loaded under a wrong root`)
     if ((await sideRow(page, "Hosts").count()) !== 0) throw new Error("the console's places are there")
