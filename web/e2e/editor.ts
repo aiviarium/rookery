@@ -539,6 +539,8 @@ const tests: Test[] = [
       await reset(page, "mentions")
       await page.keyboard.type("Ask @ad")
       const list = page.getByRole("listbox", { name: "People" })
+      // The rows for "a" stay up until the search for "ad" is back.
+      await page.locator("[role=listbox][aria-label=People]:not([hidden]):not([aria-busy])").waitFor()
       await list.getByRole("option", { name: /Ada Lovelace/ }).waitFor()
       eq(await list.getByRole("option").count(), 1, "one match")
       eq(await page.locator(editor("mentions")).getAttribute("aria-expanded"), "true", "the field says the list is open")
@@ -727,7 +729,7 @@ const tests: Test[] = [
       await reset(page, "blocks", "Look:")
       await page.keyboard.press("Enter")
       await page.keyboard.type("/image")
-      await page.locator(".rk-suggest [aria-selected=true][data-key=image]").waitFor()
+      await page.locator(".rk-suggest:not([hidden]) [aria-selected=true][data-key=image]").waitFor()
       const chooser = page.waitForEvent("filechooser", { timeout: 10000 })
       await page.keyboard.press("Enter")
       const fc = await chooser
@@ -920,6 +922,9 @@ for (const t of targets) {
   }
   const ctx = await browser.newContext(t.ctx)
   const page = await ctx.newPage()
+  // Playwright turns on file chooser interception when the first listener is added, without waiting for it; a
+  // listener for the page's whole life has it on before any test presses a key that opens a chooser.
+  page.on("filechooser", () => {})
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
   page.setDefaultTimeout(5000)
