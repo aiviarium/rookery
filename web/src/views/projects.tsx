@@ -10,6 +10,9 @@ import { ago, atLeast } from "../format"
 import { load } from "../load"
 import { GrantsEditor } from "./access"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
+import { imageSource } from "./images"
+import { peopleSource } from "./people"
+import { RichText } from "./richtext"
 import { SettingsPage, spaceChain } from "./settings"
 
 /** A space's resource, for grants: space://<hex>. */
@@ -273,7 +276,6 @@ export function projectsPlace(ctx: Ctx) {
             <Page label={s.name}>
               <Section
                 title={s.name}
-                sub={s.description || "No description yet"}
                 end={
                   <Show when={manage()}>
                     <div class="rk-row rk-row--tight">
@@ -317,6 +319,7 @@ export function projectsPlace(ctx: Ctx) {
                   <div class="sp-small sp-muted">Archived: kept as it is, out of the lists.</div>
                 </Show>
               </Section>
+              <About space={s} editable={manage() && !s.archived} />
               <Show when={!s.personal}>
                 <Section
                   title="Inside"
@@ -348,18 +351,11 @@ export function projectsPlace(ctx: Ctx) {
               />
               <Dialog open={editing()} onClose={() => setEditing(false)} title={`Edit ${s.name}`}>
                 <Form
-                  fields={[
-                    { key: "name", kind: "text", title: "Name", required: true },
-                    { key: "description", kind: "longtext", title: "What it is for" },
-                  ]}
-                  value={{ name: s.name, description: s.description ?? "" }}
+                  fields={[{ key: "name", kind: "text", title: "Name", required: true }]}
+                  value={{ name: s.name }}
                   submit="Save"
                   onSubmit={async (v) => {
-                    await ctx.api.spaces.update({
-                      id: s.id,
-                      name: String(v.name).trim(),
-                      description: String(v.description ?? ""),
-                    })
+                    await ctx.api.spaces.update({ id: s.id, name: String(v.name).trim() })
                     setEditing(false)
                     await reload()
                   }}
@@ -369,6 +365,61 @@ export function projectsPlace(ctx: Ctx) {
           )
         }}
       </Loading>
+    )
+  }
+
+  /** What a space is for, in the rich-text editor: Markdown, saved when the person says so. */
+  function About(p: { space: Space; editable: boolean }) {
+    const [draft, setDraft] = createSignal(p.space.description ?? "")
+    const [base, setBase] = createSignal(p.space.description ?? "")
+    const act = useAction(ctx)
+    const changed = () => draft().trim() !== base().trim()
+    const save = () =>
+      act.run("Saving", async () => {
+        const text = draft().trim()
+        await ctx.api.spaces.update({ id: p.space.id, description: text })
+        setBase(text)
+        await store.spaces.reload()
+      })
+    return (
+      <Section
+        title="About"
+        sub={p.editable ? "What it is for. Markdown works, / adds a block, and @ mentions someone" : undefined}
+        end={
+          <Show when={p.editable && changed()}>
+            <div class="rk-row rk-row--tight">
+              <Button size="sm" onClick={() => setDraft(base())}>
+                Discard
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => void save()}>
+                Save
+              </Button>
+            </div>
+          </Show>
+        }
+      >
+        <Show when={p.editable || base()} fallback={<div class="sp-small sp-muted">No description yet.</div>}>
+          <RichText
+            ctx={ctx}
+            label={`About ${p.space.name}`}
+            value={draft()}
+            onChange={setDraft}
+            placeholder="What it is for"
+            readOnly={!p.editable}
+            features={{
+              formatting: true,
+              shortcuts: true,
+              markdown: true,
+              mentions: true,
+              blocks: true,
+              slash: true,
+              drag: true,
+            }}
+            mentions={peopleSource(ctx)}
+            images={imageSource(ctx)}
+          />
+        </Show>
+      </Section>
     )
   }
 
