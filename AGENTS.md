@@ -43,6 +43,8 @@ Skills for agents are in `.agents/skills/`, each a folder with a `SKILL.md`. `.c
 | Skill | Use it when |
 | --- | --- |
 | `install-rookery` | Someone asks you to install or set up Rookery, on their own machine, a server or a host |
+| `rookery-ui` | You change the console in `web/`: its places and views, or a mid-level part such as the rich-text editor |
+| `ui-sdk` | You use ui-sdk's behaviours or components (a link into `web/node_modules`, there after `bun install` in `web/`) |
 
 A new skill gets its own folder and a row here and in `.agents/skills/README.md`. Its text has to be true to the code and the docs.
 
@@ -64,6 +66,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make pg-up`, `make platform-test`, `make integration` | A local Postgres, the platform's tests on it, and the whole binary on it |
 | `make bun-check`, `make host-bundle-check`, `make exthost-test` | biome, tsc and bun test for `sdk/` and `host/`, the embedded bundle against its sources, and the real Bun host from Go |
 | `make web-check`, `make web-bundle-check`, `make web-e2e` | The console: checks, its bundle, and the end-to-end test in headless Chromium |
+| `make web-editor-e2e` | The rich-text editor in headless Chromium and WebKit, at desktop and phone size |
 | `make e2e` | `rookery server install root@ADDRESS` into a fresh Incus container, then hosts, a nest and its machines. `make e2e-machines` is the nest and its machines alone, from a server in the test's process. `ROOKERY_E2E_VM=0` leaves the Incus VM out. Needs Incus (`incus-admin`), Docker and Chrome |
 | `make engine-contract`, `make apply-contract` | The Incus and Docker fakes against the real engines, and the fake Ansible against `ansible-playbook` |
 | `make boot-test` | The installer media in QEMU (needs KVM). Weekly in `.github/workflows/media.yml` |
