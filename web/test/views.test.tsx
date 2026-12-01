@@ -58,7 +58,7 @@ function submit(scope: ParentNode, label?: string) {
 group("registration", () => {
   test("places, views and commands under the module's namespace", () => {
     const h = fakeHost()
-    const { ui } = testUi()
+    const { ui, dispose } = testUi()
     registerConsole(ui, new Api(new FakeRpc()), NS)
     const placeIds = root.contributions.places.list().map((p) => p.id)
     expect(placeIds).toEqual(
@@ -74,6 +74,31 @@ group("registration", () => {
     expect(placeIds.filter((p) => ![`${NS}.services`, `${NS}.provisioners`, `${NS}.mesh`].includes(p))).toHaveLength(8)
     for (const v of root.contributions.views.list()) expect(v.for.startsWith(`${NS}.`)).toBe(true)
     h.dispose()
+    dispose()
+  })
+  test("the nav model: root lenses, scopes, a host's lenses, panels, and no commands to go to places", () => {
+    const { ui, dispose: h } = testUi()
+    registerConsole(ui, new Api(new FakeRpc()), NS)
+    const place = (id: string) => root.contributions.places.list().find((p) => p.id === `${NS}.${id}`)!
+    // People and Activity are several screens, which the shell draws as the root's lenses.
+    expect(place("people").view).toBeUndefined()
+    expect(place("people").views!.map((v) => v.label)).toEqual(["People", "Groups", "Grants", "You"])
+    expect(place("activity").views!.map((v) => v.label)).toEqual(["Jobs", "Audit"])
+    // A host, a machine and a project are places to be in.
+    for (const id of ["hosts", "machines", "projects"]) expect(place(id).enters).toBe(true)
+    // Every host view is in one of its three lenses.
+    const lenses = root.contributions.lenses.list().filter((l) => l.for === `${NS}.host`)
+    expect(lenses.map((l) => l.label)).toEqual(["Use", "Run", "Set up"])
+    const hostViews = root.contributions.views
+      .list()
+      .filter((v) => v.for === `${NS}.host`)
+      .map((v) => v.id)
+    expect(lenses.flatMap((l) => l.views).sort()).toEqual([...hostViews].sort())
+    expect(root.contributions.views.list().some((v) => v.for === `${NS}.folder`)).toBe(true)
+    expect(root.contributions.panels.list().map((p) => p.id)).toEqual(expect.arrayContaining([`${NS}.file`, `${NS}.unit`]))
+    // The palette lists places already.
+    expect(root.contributions.commands.list().filter((c) => c.id.startsWith(`${NS}.go.`))).toEqual([])
+    h()
   })
   test("a module may not register outside its namespace", () => {
     const { ui } = testUi()
