@@ -41,6 +41,7 @@ import { type Ctx, kinds, Loading, Page, Section, useAction } from "./common"
 import { FileEditor } from "./fileeditor"
 import { HostRecord } from "./hosts"
 import { FacetMethods } from "./methods"
+import { HerdrTerminals } from "./session"
 import { SettingsPage } from "./settings"
 
 type Target = { target: Ref }
@@ -338,6 +339,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                 )}
               </Loading>
             </Section>
+            <HerdrTerminals ctx={ctx} host={id} />
           </Page>
         )}
       </WhenReachable>

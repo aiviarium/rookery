@@ -476,6 +476,11 @@ func hostDef(b *Builder) {
 		Method(100, "servers", Unit, List(lspServer), "The servers the host offers: the built-in gopls, typescript-language-server and rust-analyzer, and those declared in /etc/rookery/lsp.d/*.json, with whether each is installed.", idem).
 		Method(101, "connect", lspConnect, ByteStream(), "Starts a server in a workspace as the agent account and relays its stdin and stdout, which carry LSP frames unchanged, as byte streams. The server ends when the call does.", errs(invalid, notFound, unavailable, exhausted))
 
+	termConnect := b.Struct(413, "TerminalsConnect", "A connection to the host's herdr core.",
+		F("data", ByteStream(), "What the client sends the core: its protocol (a hello line, then framed JSON-RPC and attach frames), until it ends the call."))
+	b.Service(41, "Terminals", "Terminals that stay alive, run by herdr core (hc) on the host as the agent account. The core's socket never leaves the host.").
+		Method(409, "connect", termConnect, ByteStream(), "Connects to the agent's herdr core (hc connect, session rookery) and relays its protocol unchanged as byte streams: JSON-RPC calls, attach streams and their frames (DATA, CREDIT, CLOSE, RESIZE, FOCUS, FACTS, AUTOMATIC_INPUT). The connection ends when the call does.", errs(unavailable, exhausted))
+
 	dockerDef(b)
 }
 

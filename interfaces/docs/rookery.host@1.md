@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.6.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01213dd0b457371f34f45b7e3fa58590dcf5c000a3c269cc63b3d2579fa3bad303`
+- Hash: `0144d06d302f97cb7273392a0e3f08e2d98aaa8e5f841eb07d4f401bcc88d06f88`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -145,6 +145,14 @@ Compose projects and volumes on the host's Docker engine, for rookery.services. 
 | 406 | `volume` | string | [DockerVolume](#dockervolume) | use | not_found, failed_precondition | One volume, measured. (idempotent) |
 | 407 | `createVolume` | [VolumeCreate](#volumecreate) | [DockerVolume](#dockervolume) | manage | invalid_argument, already_exists, failed_precondition | Makes a local volume labelled as Rookery's, and gives it its owner. |
 | 408 | `removeVolume` | string | unit | manage | not_found, failed_precondition | Removes a volume. Refused while a container mounts it. |
+
+## Service 41: Terminals
+
+Terminals that stay alive, run by herdr core (hc) on the host as the agent account. The core's socket never leaves the host.
+
+| ID | Method | Input | Output | Level | Errors | |
+|---|---|---|---|---|---|---|
+| 409 | `connect` | [TerminalsConnect](#terminalsconnect) | bytes stream | use | resource_exhausted, unavailable | Connects to the agent's herdr core (hc connect, session rookery) and relays its protocol unchanged as byte streams: JSON-RPC calls, attach streams and their frames (DATA, CREDIT, CLOSE, RESIZE, FOCUS, FACTS, AUTOMATIC_INPUT). The connection ends when the call does. |
 
 ## Types
 
@@ -1322,6 +1330,14 @@ struct 412. Which volumes.
 |---|---|---|---|
 | 0 | `all` | bool | Every volume, not only Rookery's. |
 | 1 | `sizes` | bool | Measure how much each holds, which takes longer. |
+
+### TerminalsConnect
+
+struct 413. A connection to the host's herdr core.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `data` | bytes stream | What the client sends the core: its protocol (a hello line, then framed JSON-RPC and attach frames), until it ends the call. |
 
 ### HostType
 

@@ -351,6 +351,8 @@ export class Api {
       /** A language server in a workspace as a call: its stdout is byte token 0, what goes to its stdin token 1. */
       lspConnect: (server: string, workspace: string): Call =>
         this.open("rookery.host", f, "Lsp.connect", { server, workspace, data: 1 }),
+      /** The agent's herdr core as a call: what it sends is byte token 0, what goes to it token 1 (hc's protocol). */
+      terminalsConnect: (): Call => this.open("rookery.host", f, "Terminals.connect", { data: 1 }),
       units: () => c("Units.list", null),
       unit: (name: string) => c("Units.get", name),
       unitAct: (unit: string, verb: UnitVerb) => c("Units.act", { unit, verb }),

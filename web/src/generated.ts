@@ -1245,6 +1245,12 @@ export namespace host {
     sizes: boolean
   }
 
+  /** A connection to the host's herdr core. */
+  export interface TerminalsConnect {
+    /** What the client sends the core: its protocol (a hello line, then framed JSON-RPC and attach frames), until it ends the call. */
+    data: ByteToken
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -1420,6 +1426,8 @@ export namespace host {
     "Docker.createVolume": { input: VolumeCreate; output: DockerVolume; kind: "unary" }
     /** Removes a volume. Refused while a container mounts it. */
     "Docker.removeVolume": { input: string; output: null; kind: "unary" }
+    /** Connects to the agent's herdr core (hc connect, session rookery) and relays its protocol unchanged as byte streams: JSON-RPC calls, attach streams and their frames (DATA, CREDIT, CLOSE, RESIZE, FOCUS, FACTS, AUTOMATIC_INPUT). The connection ends when the call does. */
+    "Terminals.connect": { input: TerminalsConnect; output: ByteToken; kind: "unary" }
   }
 }
 
@@ -6313,7 +6321,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.6.0",
-    hash: "01213dd0b457371f34f45b7e3fa58590dcf5c000a3c269cc63b3d2579fa3bad303",
+    hash: "0144d06d302f97cb7273392a0e3f08e2d98aaa8e5f841eb07d4f401bcc88d06f88",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6373,6 +6381,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Docker.volume": { kind: "unary", level: "use", idempotent: true },
       "Docker.createVolume": { kind: "unary", level: "manage", idempotent: false },
       "Docker.removeVolume": { kind: "unary", level: "manage", idempotent: false },
+      "Terminals.connect": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.provisioner": {

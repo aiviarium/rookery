@@ -469,7 +469,9 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		return "", "", nil, err
 	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
-		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir})
+		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir,
+		// $ROOKERY_WEBDEV_HC: the hc program web-1's Terminals run (the agent's home here is a scratch one).
+		HC: os.Getenv("ROOKERY_WEBDEV_HC")})
 	if err != nil {
 		return "", "", nil, err
 	}
