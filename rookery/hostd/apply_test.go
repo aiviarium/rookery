@@ -75,6 +75,12 @@ func (h *host) applyBundle(t *testing.T, b *provision.Bundle, data []byte, rev u
 		return nil, err
 	}
 	if err := cc.Writer(ctx, 1).WriteAll(data); err != nil {
+		// The host can answer before it reads the bundle (it refuses a second
+		// apply at once), and then the write finds the call ended: its answer
+		// says why.
+		if werr := cc.Wait(ctx); werr != nil {
+			return nil, werr
+		}
 		return nil, err
 	}
 	out := &applied{}
