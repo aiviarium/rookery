@@ -192,7 +192,27 @@ async function run(browser: Browser, info: Info) {
     await sees(page, area, "README.txt")
     // A file opens in the file panel, beside the folder.
     await page.getByText("README.txt").first().click()
-    await sees(page, ".sp-area__side", "a host of rookery webdev")
+    // The file opens in the code editor (Monaco), whose text has no-break spaces.
+    const side = ".sp-area__side"
+    await page.locator(`${side} .monaco-editor .view-lines`).waitFor({ timeout: 60_000 })
+    await page.waitForFunction(() =>
+      document
+        .querySelector(".sp-area__side .monaco-editor .view-lines")
+        ?.textContent?.includes("a\u00a0host\u00a0of\u00a0rookery\u00a0webdev"),
+    )
+    await page.locator(`${side} .monaco-editor .view-lines`).click()
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type(" Edited.")
+    await sees(page, side, "Unsaved changes")
+    // Ctrl+S saves it through the host, and the editor is clean again.
+    await page.keyboard.press("Control+S")
+    await page.waitForFunction(() => {
+      const save = [...document.querySelectorAll<HTMLButtonElement>(".sp-area__side button")].find(
+        (b) => b.textContent?.trim() === "Save",
+      )
+      return save?.disabled === true && !document.querySelector(".sp-area__side")?.textContent?.includes("Unsaved changes")
+    })
+    await page.locator(side).getByRole("button", { name: "Close" }).click()
   })
 
   await step(page, "a folder drills in as a segment of the trail", async () => {

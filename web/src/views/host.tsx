@@ -6,7 +6,6 @@ import {
   Badge,
   Button,
   Callout,
-  CodeBlock,
   Dialog,
   Empty,
   Form,
@@ -39,6 +38,7 @@ import {
 import { load } from "../load"
 import { GrantsEditor } from "./access"
 import { type Ctx, kinds, Loading, Page, Section, useAction } from "./common"
+import { FileEditor } from "./fileeditor"
 import { HostRecord } from "./hosts"
 import { FacetMethods } from "./methods"
 import { SettingsPage } from "./settings"
@@ -607,22 +607,41 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     return t?.params?.host ? t : undefined
   }
 
-  /** The file panel: a file of a host, beside the folder it was opened from. */
+  /** The file panel: a file of a host in the code editor, beside the folder it was opened from. */
   function FilePanel(p: { target?: Ref }) {
     return (
       <Show when={panelTarget(p)} keyed fallback={<Empty title="No file">Open one from a host's Files.</Empty>}>
         {(t) => {
           const { h } = useHost(ctx, t.params!.host!)
+          const path = t.params!.path!
+          const account = t.params?.as
           const file = load(async () => {
-            const { info, data } = await h.read(t.params!.path!, undefined, t.params?.as)
+            const { info, data } = await h.read(path, undefined, account)
             return { info, text: looksLikeText(data) ? new TextDecoder().decode(data) : undefined }
           })
+          // Where the file may be written: the roots of the account it is opened as.
+          const roots = load(async () =>
+            account ? ((await h.fileAccounts()).find((a) => a.name === account)?.roots ?? []) : (await h.status()).roots,
+          )
           return (
             <Loading data={file} what="the file">
               {(f) => (
                 <Section title={f.info.path} sub={`${bytes(f.info.size)}, changed ${when(f.info.modifiedAt)}`}>
                   <Show when={f.text !== undefined} fallback={<div class="sp-muted">A binary file.</div>}>
-                    <CodeBlock code={f.text ?? ""} title={f.info.path.split("/").pop()} maxHeight="70vh" />
+                    <Loading data={roots} what="where the file may be written">
+                      {(rs) => (
+                        <FileEditor
+                          ctx={ctx}
+                          path={f.info.path}
+                          writable={!!rootOf(rs, f.info.path)?.writable}
+                          store={{
+                            read: () => h.read(path, undefined, account),
+                            stat: () => h.stat(path, account),
+                            write: (data, ifMatch) => h.write_(path, data, true, account, ifMatch),
+                          }}
+                        />
+                      )}
+                    </Loading>
                   </Show>
                 </Section>
               )}

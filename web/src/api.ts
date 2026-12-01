@@ -330,12 +330,16 @@ export class Api {
           : this.open("rookery.host", f, "Files.read", { path, length })
         const out = (await call.result()) as host.FileData
         const data = await call.bytes(out.data)
-        return { info: out.info, data }
+        return { info: out.info, sha256: out.sha256, data }
       },
-      write_: async (path: string, data: Uint8Array, overwrite: boolean, account?: string) => {
+      /** What a path is, without its content; null when nothing is there. */
+      stat: (path: string, account?: string) =>
+        asAccount(account) ? c("Files.statAs", { account, path }) : c("Files.stat", path),
+      /** Writes a file. With `ifMatch` (the SHA-256 it was read at) only while it still is that: else Aborted. */
+      write_: async (path: string, data: Uint8Array, overwrite: boolean, account?: string, ifMatch?: Uint8Array) => {
         const call = asAccount(account)
-          ? this.open("rookery.host", f, "Files.writeAs", { account, path, data: 1, overwrite })
-          : this.open("rookery.host", f, "Files.write", { path, data: 1, overwrite })
+          ? this.open("rookery.host", f, "Files.writeAs", { account, path, data: 1, overwrite, ifMatch })
+          : this.open("rookery.host", f, "Files.write", { path, data: 1, overwrite, ifMatch })
         await call.sendBytes(1, data, true)
         return (await call.result()) as FileInfo
       },
