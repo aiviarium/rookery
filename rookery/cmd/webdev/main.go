@@ -27,6 +27,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -421,6 +422,30 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err := os.WriteFile(filepath.Join(root, "README.txt"), []byte("Files on web-1, a host of rookery webdev.\n"), 0o644); err != nil {
 		return "", "", nil, err
 	}
+	// A Go project with a type error, for the editor's language server, and the gopls on this machine's PATH (or
+	// $GOPATH/bin) declared as the host's, since the host's home here is not where gopls was installed.
+	proj := filepath.Join(root, "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		return "", "", nil, err
+	}
+	for name, body := range map[string]string{
+		"go.mod":  "module example.com/proj\n\ngo 1.21\n",
+		"main.go": "package main\n\nfunc main() {\n\tvar n int = \"not a number\"\n\t_ = n\n}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(proj, name), []byte(body), 0o644); err != nil {
+			return "", "", nil, err
+		}
+	}
+	lspDir := filepath.Join(hdir, "lsp.d")
+	if gopls := findGopls(); gopls != "" {
+		if err := os.MkdirAll(lspDir, 0o755); err != nil {
+			return "", "", nil, err
+		}
+		decl := fmt.Sprintf(`{"name": "gopls", "languages": ["go", "gomod"], "extensions": [".go"], "rootMarkers": ["go.work", "go.mod"], "command": [%q]}`, gopls)
+		if err := os.WriteFile(filepath.Join(lspDir, "gopls.json"), []byte(decl), 0o644); err != nil {
+			return "", "", nil, err
+		}
+	}
 	id = strings.TrimPrefix(nodeID, "host.")
 	// docker/engine as if applied, on a fake engine, so the console's
 	// services have a host to run on without Docker on this machine.
@@ -437,7 +462,7 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		return "", "", nil, err
 	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
-		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd"))})
+		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir})
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -508,4 +533,24 @@ func postgresPlatform(ctx context.Context, server, settingsFile string, key *sea
 		st.Close()
 		drop()
 	}, nil
+}
+
+// findGopls is the gopls on the PATH, or in Go's bin folder, or "".
+func findGopls() string {
+	if p, err := exec.LookPath("gopls"); err == nil {
+		return p
+	}
+	if out, err := exec.Command("go", "env", "GOPATH").Output(); err == nil {
+		for _, dir := range filepath.SplitList(strings.TrimSpace(string(out))) {
+			if p := filepath.Join(dir, "bin", "gopls"); fileExists(p) {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }

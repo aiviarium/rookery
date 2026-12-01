@@ -45,6 +45,8 @@ type Options struct {
 	Log     *slog.Logger
 	// Dial, if set, replaces dialing the hub of host.json (tests).
 	Dial func(ctx context.Context) (transport.Conn, error)
+	// LspDir, if set, replaces LspDir, where more language servers are declared (tests).
+	LspDir string
 	// Credential, if set, replaces the credential file (tests).
 	Credential []byte
 	// Identity, if set, replaces host.json (tests).
@@ -378,6 +380,9 @@ func (d *Daemon) handlers() map[string]handler {
 		"Network.connect":   d.connectPort,
 		"Network.ports":     d.ports,
 		"Network.dial":      d.dialEndpoint,
+
+		"Lsp.servers": d.lspServers,
+		"Lsp.connect": d.connectLsp,
 
 		"Docker.deploy":       d.dockerDeploy,
 		"Docker.act":          d.dockerAct,

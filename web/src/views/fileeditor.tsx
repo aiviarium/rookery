@@ -7,6 +7,7 @@ import { Badge, Button, Callout } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { FileInfo } from "../api"
+import { attachFor, type LspHost, type LspStatus } from "../lsp"
 import { Code, describe } from "../rpc"
 import { CodeEditor } from "./code"
 import type { Ctx } from "./common"
@@ -42,6 +43,8 @@ export interface FileEditorProps {
   writable: boolean
   /** How often the file is looked at on the host, in ms. 0: not at all. Default 5000. */
   watch?: number
+  /** Language servers on the host: the file's own server runs in its workspace while it is open. */
+  lsp?: { host: LspHost; key: string }
   /** Called when the file has been read or saved, for the view's size and date. */
   onInfo?: (info: FileInfo) => void
 }
@@ -57,6 +60,25 @@ export function FileEditor(p: FileEditorProps): JSX.Element {
   const [changed, setChanged] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const dirty = () => !!state() && text() !== state()!.saved
+  const [lspStatus, setLspStatus] = createSignal<LspStatus>()
+  let releaseLsp: (() => void) | undefined
+  let gone = false
+  onCleanup(() => {
+    gone = true
+    releaseLsp?.()
+  })
+  // Once Monaco is up, the host's server for this file's language (if installed) is attached to it.
+  const startLsp = async () => {
+    if (!p.lsp || !p.ctx.code || releaseLsp) return
+    try {
+      const code = await p.ctx.code()
+      const release = await attachFor(code, p.lsp.host, p.lsp.key, p.path, setLspStatus)
+      if (gone) release?.()
+      else releaseLsp = release
+    } catch {
+      // No language server is no reason to stop editing; the badge simply isn't there.
+    }
+  }
 
   const adopt = async (info: FileInfo, data: Uint8Array, sha?: Uint8Array) => {
     const s = new TextDecoder().decode(data)
@@ -154,6 +176,13 @@ export function FileEditor(p: FileEditorProps): JSX.Element {
                   Save
                 </Button>
               </Show>
+              <Show when={lspStatus()}>
+                {(l) => (
+                  <Badge tone={l().state === "ready" ? "ok" : "warn"}>
+                    {l().state === "ready" ? l().server : `${l().server}: ${l().state}`}
+                  </Badge>
+                )}
+              </Show>
               <Show when={dirty()}>
                 <Button size="sm" onClick={() => setText(s().saved)}>
                   Revert
@@ -168,6 +197,7 @@ export function FileEditor(p: FileEditorProps): JSX.Element {
               readOnly={!p.writable || s().partial}
               onChange={setText}
               onSave={() => void save()}
+              onReady={() => void startLsp()}
             />
           </>
         )}

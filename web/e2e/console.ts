@@ -143,6 +143,7 @@ async function run(browser: Browser, info: Info) {
   const page = await ctx.newPage()
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
+  if (process.env.E2E_LOG) page.on("console", (m) => log(`page ${m.type()}: ${m.text().slice(0, 400)}`))
   page.setDefaultTimeout(STEP_MS)
 
   await step(page, "the module loads, signed by the web root", async () => {
@@ -209,6 +210,22 @@ async function run(browser: Browser, info: Info) {
       .click()
       .catch(() => {})
   })
+
+  // The host's gopls, through rookeryd and the hub: a type error in a Go file shows as a squiggle, with the server
+  // named in the editor's row. webdev declares the gopls on this machine's PATH; without one the step is skipped.
+  const gopls = Bun.spawnSync(["sh", "-c", 'command -v gopls >/dev/null || test -x "$(go env GOPATH)/bin/gopls"']).exitCode === 0
+  if (!gopls) log("skip a Go file's diagnostics from gopls: gopls is not installed")
+  else {
+    await step(page, "a Go file shows gopls's diagnostics", async () => {
+      await page.getByLabel("Path").fill(`${info.root}/proj`)
+      await page.getByRole("button", { name: "Go" }).click()
+      await sees(page, area, "go.mod", "main.go")
+      await page.getByRole("cell", { name: "main.go", exact: true }).click()
+      await page.locator(".monaco-editor .view-lines").waitFor({ timeout: 60_000 })
+      await page.waitForFunction(() => document.body.textContent?.includes("gopls"), null, { timeout: 90_000 })
+      await page.locator(".monaco-editor .squiggly-error").first().waitFor({ timeout: 90_000 })
+    })
+  }
 
   await step(page, "the profile editor: a feature's config from its stored definition, checked and saved", async () => {
     await page.getByRole("tab", { name: "Profile" }).click()
