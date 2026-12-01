@@ -2,10 +2,10 @@
 // installed plugins' features for the host type, with what each does and needs, finds them by text, and draws
 // each chosen feature's config from its Config struct with SchemaForm. Nobody types an id.
 
-import { Badge, Callout, Control, Empty, Switch, Table } from "@aiviarium/sparrow-client/ui"
+import { Badge, Callout, Control, Empty, problemsAt, Switch, Table } from "@aiviarium/sparrow-client/ui"
 import { createMemo, createSignal, Show } from "solid-js"
 import type { Catalogue, FeatureUse, HostType, PluginInfo, Problem } from "../api"
-import { decodeFacet, type FormSchema, formOf, problemsAt } from "../schema"
+import { decodeFacet, type FormSchema, formOf } from "../schema"
 import { fromValueMap, toValueMap } from "../value"
 import { SchemaForm } from "./schemaform"
 
