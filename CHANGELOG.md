@@ -29,6 +29,8 @@ the earlier releases: install a new server and enrol the hosts again.
   desktop (VNC, through the hub) in any Sparrow shell, with resizing, the
   clipboard and a full-window mode. `rookery desktop` opens the RDP session in
   a native client.
+- The hub names Rookery's web root key in `GET /sparrow/auth`, so Sparrow's
+  desktop app shows it and asks to trust it when someone links the hub.
 - `rookery media` builds installer media that install Ubuntu unattended and
   enrol on first boot. The release assets are `rookery-<os>-<arch>` with
   `SHA256SUMS`.

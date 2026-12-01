@@ -2,10 +2,9 @@ module github.com/aiviarium/rookery/interfaces
 
 go 1.26.0
 
-require github.com/aiviarium/sparrow/go v0.0.0-20261201031130-a823efe7bdc8
+require github.com/aiviarium/sparrow/go v0.0.0-20261201035029-01fad5f1f7ad
 
 require (
-	github.com/aiviarium/sparrow v0.0.0-20261201031130-a823efe7bdc8 // indirect
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/dunglas/httpsfv v1.1.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
