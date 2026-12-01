@@ -4,13 +4,13 @@
 // those who signed in, and people are managed at the provider.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Callout, Dialog, Empty, Form, Props, Table } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Callout, CopyBlock, Dialog, Empty, Form, Props, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, Show } from "solid-js"
 import type { Account, AccountState, Grant, Group, Level, Tone, User } from "../api"
 import { ago, parsePrincipal, principalLabel, when } from "../format"
 import type { Loaded } from "../load"
 import { load } from "../load"
-import { CopyBlock, type Ctx, kinds, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
+import { type Ctx, kinds, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
 import { AddPersonFlow } from "./invites"
 
 /** The grants on one resource, with adding and taking away. */
@@ -287,9 +287,9 @@ function People(p: {
           <Dialog open={!!link()} onClose={() => setLink(undefined)} title={link()?.title ?? ""}>
             <Show when={link()}>
               {(l) => (
-                <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
+                <div class="rk-stack rk-stack--loose">
                   <div class="sp-small">{l().body}</div>
-                  <CopyBlock ctx={ctx} text={l().link} label="link" />
+                  <CopyBlock text={l().link} label="Link" />
                 </div>
               )}
             </Show>

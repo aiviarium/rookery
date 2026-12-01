@@ -42,7 +42,7 @@ const provides = (id: string, d: PluginDefinition) => [
 function Review(p: { r: PluginReview }) {
   const r = p.r
   return (
-    <div class="sp-stack">
+    <div class="rk-stack">
       <strong>
         {r.label} {r.version}
         {r.installed ? ` (installed: ${r.installed})` : ""}
@@ -232,7 +232,7 @@ export function InstallFlow(p: { ctx: Ctx; target: InstallTarget; onClose: () =>
         <Match when={s.is("review")}>
           <Show when={reviews()} fallback={<div class="sp-muted">Reviewing…</div>}>
             {(rs) => (
-              <div class="sp-stack">
+              <div class="rk-stack">
                 <For each={rs()}>{(r) => <Review r={r} />}</For>
                 <Show when={!rs().length}>
                   <div class="sp-muted">No plugin is installed from this source.</div>

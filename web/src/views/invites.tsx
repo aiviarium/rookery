@@ -2,12 +2,12 @@
 // makes), with the command to run and live waiting until it joins; and a person to the identity provider
 // (Directory.invite), with their groups, then the set-up link and the offer to invite their machine too.
 
-import { Button, Callout, Control, createSteps, Field, Flow, Props, State } from "@aiviarium/sparrow-client/ui"
+import { Button, Callout, Control, CopyBlock, createSteps, Field, Flow, Props, State } from "@aiviarium/sparrow-client/ui"
 import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
 import type { Group, Invite, Invited } from "../api"
 import { meshJoinCommand, when } from "../format"
 import { describe } from "../rpc"
-import { CopyBlock, type Ctx } from "./common"
+import type { Ctx } from "./common"
 
 /** How often a flow asks whether an invite was used. */
 export const INVITE_POLL_MS = 3_000
@@ -175,10 +175,10 @@ export function MeshInviteFlow(p: { ctx: Ctx; open: boolean; onClose: () => void
             {(inv) => (
               <>
                 <Show when={!all()}>
-                  <CopyBlock ctx={p.ctx} text={meshJoinCommand(inv())} label="join command" />
+                  <CopyBlock text={meshJoinCommand(inv())} label="Join command" />
                   <div class="sp-small">It works until {when(inv().expiresAt)}. It is shown only now.</div>
                 </Show>
-                <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
+                <div class="rk-row">
                   <State tone={all() ? "ok" : "info"}>
                     {all() ? "joined" : inv().uses > 1 ? `${joined()} of ${inv().uses} joined` : "waiting"}
                   </State>
@@ -335,7 +335,7 @@ export function AddPersonFlow(p: {
             />
           </Match>
           <Match when={s.is("done")}>
-            <Show when={invited()?.link}>{(l) => <CopyBlock ctx={p.ctx} text={l()} label="link" />}</Show>
+            <Show when={invited()?.link}>{(l) => <CopyBlock text={l()} label="Link" />}</Show>
             <Props
               items={[
                 { label: "Sign-in", value: invited()?.account.login ?? email() },

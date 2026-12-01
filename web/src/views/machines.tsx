@@ -7,6 +7,7 @@ import {
   Button,
   bytesText,
   Callout,
+  CodeBlock,
   Control,
   createSteps,
   Empty,
@@ -23,10 +24,6 @@ import type {
   Created,
   HostInfo,
   HostType,
-  Job,
-  JobEvent,
-  JobRef,
-  LogItem,
   Machine,
   MachineState,
   PluginInfo,
@@ -477,7 +474,7 @@ function MakeMachine(p: {
             />
           </Field>
           <Field label="Host">
-            <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
+            <div class="rk-stack rk-stack--snug">
               <For each={hostChoices(prov()?.type)}>
                 {(c) => (
                   <Choice title={c.title} text={c.text} pressed={hostType() === c.value} onPick={() => chooseType(c.value)} />
@@ -719,9 +716,7 @@ export function machinesPlace(ctx: Ctx) {
         <Show when={output()}>
           {(o) => (
             <Section title={`Output of ${o().name}`}>
-              <pre class="sp-mono sp-card" style={{ margin: "0", padding: "8px", "white-space": "pre-wrap" }}>
-                {o().text}
-              </pre>
+              <CodeBlock code={o().text} bare lineNumbers={false} wrap />
             </Section>
           )}
         </Show>

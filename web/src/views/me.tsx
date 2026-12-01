@@ -104,7 +104,7 @@ function Picture(p: { ctx: Ctx; avatar?: string; onChange: () => void }) {
     )
   }
   return (
-    <div style={{ display: "flex", gap: "16px", "align-items": "center" }}>
+    <div class="rk-row rk-row--loose">
       <Show when={p.avatar} keyed fallback={<NoPicture />}>
         {(id) => <Avatar ctx={p.ctx} id={id} />}
       </Show>
@@ -112,7 +112,7 @@ function Picture(p: { ctx: Ctx; avatar?: string; onChange: () => void }) {
         ref={input}
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif"
-        style={{ display: "none" }}
+        hidden
         onChange={(e) => {
           const f = e.currentTarget.files?.[0]
           e.currentTarget.value = ""
@@ -146,10 +146,8 @@ function Picture(p: { ctx: Ctx; avatar?: string; onChange: () => void }) {
   )
 }
 
-const round = { width: "64px", height: "64px", "border-radius": "var(--sp-radius-full)" }
-
 function NoPicture() {
-  return <div class="sp-muted" style={{ ...round, border: "1px dashed currentColor" }} aria-hidden="true" />
+  return <div class="sp-muted rk-picture rk-picture--none" aria-hidden="true" />
 }
 
 /** One picture, read once. */
@@ -157,7 +155,7 @@ function Avatar(p: { ctx: Ctx; id: string }) {
   const url = load(() => avatarUrl(p.ctx.api, p.id))
   return (
     <Show when={url.value()} fallback={<NoPicture />}>
-      {(u) => <img src={u()} alt="You" style={{ ...round, "object-fit": "cover" }} />}
+      {(u) => <img src={u()} alt="You" class="rk-picture" />}
     </Show>
   )
 }

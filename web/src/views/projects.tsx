@@ -3,8 +3,8 @@
 // set their own. Personal spaces are everyone's own and are not listed here.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Dialog, Empty, Form, Props, Table } from "@aiviarium/sparrow-client/ui"
-import { createSignal, For, onCleanup, Show } from "solid-js"
+import { Badge, Button, Checkbox, Dialog, Empty, Form, Props, Rows, Table } from "@aiviarium/sparrow-client/ui"
+import { createSignal, onCleanup, Show } from "solid-js"
 import type { Space, SpaceKind, Tone } from "../api"
 import { ago, atLeast } from "../format"
 import { load } from "../load"
@@ -168,10 +168,8 @@ export function projectsPlace(ctx: Ctx) {
           title="Teams and projects"
           sub="Each has its own members and settings, and passes both on to the spaces in it"
           end={
-            <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
-              <label class="sp-check sp-small">
-                <input type="checkbox" checked={archived()} onChange={(e) => setArchived(e.currentTarget.checked)} /> Archived
-              </label>
+            <div class="rk-row">
+              <Checkbox checked={archived()} onChange={setArchived} label="Archived" />
               <Button size="sm" onClick={() => setMaking({ kind: "team" })}>
                 New team
               </Button>
@@ -192,7 +190,7 @@ export function projectsPlace(ctx: Ctx) {
                     key: "name",
                     title: "Name",
                     render: (r: { space: Space; depth: number }) => (
-                      <span style={{ "padding-left": `${r.depth * 18}px` }}>
+                      <span class="rk-indent" style={{ "--rk-depth": String(r.depth) }}>
                         {r.space.name}
                         <Show when={r.space.archived}>
                           {" "}
@@ -278,7 +276,7 @@ export function projectsPlace(ctx: Ctx) {
                 sub={s.description || "No description yet"}
                 end={
                   <Show when={manage()}>
-                    <div style={{ display: "flex", gap: "6px" }}>
+                    <div class="rk-row rk-row--tight">
                       <Button size="sm" onClick={() => setEditing(true)}>
                         Edit
                       </Button>
@@ -331,18 +329,11 @@ export function projectsPlace(ctx: Ctx) {
                     </Show>
                   }
                 >
-                  <Show when={inside().length} fallback={<div class="sp-small sp-muted">Nothing inside yet.</div>}>
-                    <div class="sp-list">
-                      <For each={inside()}>
-                        {(x) => (
-                          <button type="button" class="sp-list__row sp-list__open" onClick={() => open(x)}>
-                            <span class="sp-list__name">{x.name}</span>
-                            <span class="sp-list__sub">{x.kind}</span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
+                  <Rows
+                    label="Inside"
+                    items={inside().map((x) => ({ id: x.id, label: x.name, sub: x.kind, onOpen: () => open(x) }))}
+                    empty={<div class="sp-small sp-muted">Nothing inside yet.</div>}
+                  />
                 </Section>
               </Show>
               <NewSpace

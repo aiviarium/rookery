@@ -4,12 +4,12 @@
 // from, and edits one layer at a time, which the picker at the top chooses.
 
 import type { FieldSpec } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Control, Empty } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Checkbox, Control, Empty, Select, SettingRow, Table } from "@aiviarium/sparrow-client/ui"
 import { createMemo, createSignal, onCleanup, Show } from "solid-js"
 import type { Setting, SettingLayer, SettingLayerRef, SettingPlace, SettingScope, Space } from "../api"
 import { load } from "../load"
 import { fromValue, show, toValue } from "../value"
-import { type Ctx, DataTable, Loading, Missing, Page, Section, useAction } from "./common"
+import { type Ctx, Loading, Missing, Page, Section, useAction } from "./common"
 
 /** A layer the picker offers, with what it is called and who it reaches. */
 export interface LayerChoice extends SettingLayerRef {
@@ -96,26 +96,31 @@ function AppRow(p: { ctx: Ctx; app: AppSettings; s: AppSetting }) {
       p.s.restart ? "Saved; it takes effect after a restart" : "Saved",
     )
   return (
-    <div style={{ display: "grid", "grid-template-columns": "minmax(0, 1fr) minmax(220px, 320px)", gap: "16px" }}>
-      <div style={{ "min-width": "0" }}>
-        <div style={{ "font-weight": "600" }}>
-          <span class="sp-muted" style={{ "font-weight": "400" }}>
-            {p.s.category} ›{" "}
+    <SettingRow
+      for={`app-setting-${p.s.key}`}
+      label={
+        <span class="rk-row">
+          <span>
+            <span class="sp-muted rk-plain">{p.s.category} › </span>
+            {p.s.title}
           </span>
-          {p.s.title}
           <Show when={p.s.restart}>
-            {" "}
             <Badge tone="neutral">after a restart</Badge>
           </Show>
-        </div>
-        <Show when={p.s.description}>
-          <div class="sp-small sp-muted">{p.s.description}</div>
-        </Show>
-        <div class="sp-small sp-faint">
-          <span class="sp-mono">{p.s.key}</span> · on this device
-        </div>
-      </div>
-      <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
+        </span>
+      }
+      description={
+        <>
+          <Show when={p.s.description}>
+            <span class="sp-small sp-muted">{p.s.description} </span>
+          </Show>
+          <span class="sp-small sp-faint">
+            <span class="sp-mono">{p.s.key}</span> · on this device
+          </span>
+        </>
+      }
+    >
+      <div class="rk-stack">
         <Control
           id={`app-setting-${p.s.key}`}
           spec={appField(p.s)}
@@ -123,14 +128,14 @@ function AppRow(p: { ctx: Ctx; app: AppSettings; s: AppSetting }) {
           onChange={(v) => (p.s.kind === "boolean" ? save(v) : setDraft(v))}
         />
         <Show when={p.s.kind !== "boolean"}>
-          <div style={{ display: "flex", "justify-content": "flex-end" }}>
+          <div class="rk-row rk-row--end">
             <Button size="sm" variant="primary" disabled={!dirty() || act.busy()} onClick={() => save(value())}>
               Save
             </Button>
           </div>
         </Show>
       </div>
-    </div>
+    </SettingRow>
   )
 }
 
@@ -265,26 +270,20 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
       },
       "Taken away",
     )
+  const controlId = () => `setting-${p.s.key}-${p.layer.scope}`
   const from = () => {
     const w = won()
     if (!w) return p.s.from === "default" ? "Default" : "Not set"
     return sameLayer(w, p.layer) ? "Set here" : `From ${layerName(w, p.choices)}`
   }
   return (
-    <div
-      style={{
-        display: "grid",
-        "grid-template-columns": "minmax(0, 1fr) minmax(220px, 320px)",
-        gap: "16px",
-      }}
-    >
-      <div style={{ "min-width": "0" }}>
-        <div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-wrap": "wrap" }}>
-          <span style={{ "font-weight": "600" }}>
+    <SettingRow
+      for={controlId()}
+      label={
+        <span class="rk-row">
+          <span>
             <Show when={d()?.category}>
-              <span class="sp-muted" style={{ "font-weight": "400" }}>
-                {d()?.category} ›{" "}
-              </span>
+              <span class="sp-muted rk-plain">{d()?.category} › </span>
             </Show>
             {d()?.title ?? p.s.key}
           </span>
@@ -295,17 +294,22 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
           <Show when={here()?.locked}>
             <Badge tone="warn">Locked here</Badge>
           </Show>
-        </div>
-        <Show when={d()?.description}>
-          <div class="sp-small sp-muted">{d()?.description}</div>
-        </Show>
-        <div class="sp-small sp-faint">
-          <span class="sp-mono">{p.s.key}</span> · {from()}
-          <Show when={!secret() && p.s.value !== undefined}> · is {show(fromValue(p.s.value)) || "empty"}</Show>
-          <Show when={secret() && p.s.from}> · a secret is set</Show>
-        </div>
-      </div>
-      <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
+        </span>
+      }
+      description={
+        <>
+          <Show when={d()?.description}>
+            <span class="sp-small sp-muted">{d()?.description} </span>
+          </Show>
+          <span class="sp-small sp-faint">
+            <span class="sp-mono">{p.s.key}</span> · {from()}
+            <Show when={!secret() && p.s.value !== undefined}> · is {show(fromValue(p.s.value)) || "empty"}</Show>
+            <Show when={secret() && p.s.from}> · a secret is set</Show>
+          </span>
+        </>
+      }
+    >
+      <div class="rk-stack">
         <Show when={allowed()} fallback={<span class="sp-small sp-faint">Not set at this level.</span>}>
           <Show
             when={editable() && !lockedAbove()}
@@ -316,18 +320,18 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
             }
           >
             <Control
-              id={`setting-${p.s.key}-${p.layer.scope}`}
+              id={controlId()}
               spec={{ ...fieldOf(p.s), stored: secret() && !!here()?.set }}
               value={value()}
               onChange={(v) => setDraft(v)}
             />
-            <div style={{ display: "flex", gap: "6px", "align-items": "center", "flex-wrap": "wrap" }}>
+            <div class="rk-row rk-row--tight">
               <Show when={canLock()}>
-                <label class="sp-check sp-small" title="Keep the levels below from changing it">
-                  <input type="checkbox" checked={locking()} onChange={(e) => setLock(e.currentTarget.checked)} /> Lock
-                </label>
+                <span title="Keep the levels below from changing it">
+                  <Checkbox checked={locking()} onChange={setLock} label="Lock" />
+                </span>
               </Show>
-              <span style={{ flex: "1" }} />
+              <span class="rk-grow" />
               <Show when={here()?.set}>
                 <Button size="sm" variant="ghost" onClick={reset}>
                   Reset
@@ -340,7 +344,7 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
           </Show>
         </Show>
       </div>
-    </div>
+    </SettingRow>
   )
 }
 
@@ -399,19 +403,14 @@ export function SettingsPage(p: {
     )
   }
   const levelPicker = (current: string) => (
-    <div style={{ flex: "0 1 200px", "min-width": "140px" }} title={onApp() ? "Only this device" : layer().sub}>
-      <Control
+    <span title={onApp() ? "Only this device" : layer().sub}>
+      <Select
         id="settings-level"
-        spec={{
-          key: "level",
-          kind: "enum",
-          title: "Level",
-          required: true,
-          options: [
-            ...(offersApp() ? [{ value: APP, label: "This app" }] : []),
-            ...choices().map((c) => ({ value: choiceKey(c), label: c.label })),
-          ],
-        }}
+        label="Level"
+        options={[
+          ...(offersApp() ? [{ value: APP, label: "This app" }] : []),
+          ...choices().map((c) => ({ value: choiceKey(c), label: c.label })),
+        ]}
         value={current}
         onChange={(v) => {
           if (v === APP) return askApp(true)
@@ -420,7 +419,7 @@ export function SettingsPage(p: {
           if (c) pick(c)
         }}
       />
-    </div>
+    </span>
   )
   const rows = (groups: { namespace: string; settings: Setting[] }[]) =>
     groups.flatMap((g) => g.settings.filter(matches).map((s) => ({ group: g.namespace, s })))
@@ -433,11 +432,11 @@ export function SettingsPage(p: {
       />
       <Show when={onApp() && app()}>
         {(a) => (
-          <DataTable
+          <Table
             label="This app's settings"
             rows={appRows()}
             key={(r) => r.key}
-            search={{ value: query(), onInput: setQuery, placeholder: "Find a setting" }}
+            search={{ value: query(), onChange: setQuery, placeholder: "Find a setting" }}
             head={false}
             tools={levelPicker(APP)}
             empty={<Empty icon="search" title="Nothing matches" />}
@@ -454,21 +453,20 @@ export function SettingsPage(p: {
             >
               <Show when={layer()} keyed>
                 {(l) => (
-                  <DataTable
+                  <Table
                     label="Settings"
                     rows={rows(groups)}
                     key={(r) => `${r.s.namespace}/${r.s.key}`}
                     group={groups.length > 1 ? (r) => groupName(r.group) : undefined}
-                    search={{ value: query(), onInput: setQuery, placeholder: "Find a setting" }}
-                    dim={(r) => !r.s.layers?.some((x) => sameLayer(x, l))}
+                    search={{ value: query(), onChange: setQuery, placeholder: "Find a setting" }}
+                    dim={(r: { s: Setting }) => !r.s.layers?.some((x) => sameLayer(x, l))}
                     head={false}
                     tools={
                       <>
                         {levelPicker(choiceKey(l))}
-                        <label class="sp-check sp-small" style={{ "white-space": "nowrap" }}>
-                          <input type="checkbox" checked={modified()} onChange={(e) => setModified(e.currentTarget.checked)} />
-                          {` Only changed here (${changedHere()})`}
-                        </label>
+                        <span class="rk-nowrap">
+                          <Checkbox checked={modified()} onChange={setModified} label={`Only changed here (${changedHere()})`} />
+                        </span>
                       </>
                     }
                     empty={<Empty icon="search" title="Nothing matches" />}

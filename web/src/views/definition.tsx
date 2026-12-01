@@ -53,7 +53,7 @@ function settingsOf(d: PluginDefinition): string[] {
 export function Permissions(p: { permissions: readonly string[] }) {
   return (
     <Show when={p.permissions.length} fallback={<div class="sp-muted">It asks for no permissions.</div>}>
-      <ul class="sp-stack" style={{ margin: "0", "padding-left": "18px" }} aria-label="Permissions">
+      <ul class="rk-list" aria-label="Permissions">
         <For each={p.permissions}>
           {(x) => (
             <li>
@@ -72,12 +72,12 @@ export function Definition(p: { plugin: string; definition: PluginDefinition }) 
   const schedule = (s: PluginDefinition["schedules"][number]) =>
     `${s.name} (${s.cron ? `cron ${s.cron}` : s.everySecs ? `every ${s.everySecs} s` : "never"}, job ${s.job})`
   return (
-    <div class="sp-stack">
+    <div class="rk-stack">
       <For each={d().features}>
         {(f) => {
           const parts = featureParts(f)
           return (
-            <div class="sp-card" style={{ padding: "8px" }}>
+            <div class="sp-card rk-pad">
               <strong>{f.label}</strong> <span class="sp-mono sp-muted">{`${p.plugin}/${f.id}`}</span>{" "}
               <For each={f.hostTypes}>{(t) => <Badge>{t}</Badge>}</For>
               <Show when={f.description}>

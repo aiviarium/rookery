@@ -1,9 +1,9 @@
 // What every screen of the console shares: the context it runs in, sections, and loaded data with its states.
 
 import type { Ui } from "@aiviarium/sparrow-client/ui"
-import { Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
+import { Callout, Empty, IconButton, Segmented } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import type { Api, JobRef } from "../api"
 import { principalLabel } from "../format"
 import type { Loaded } from "../load"
@@ -73,10 +73,7 @@ export function Section(p: { title: JSX.Element; sub?: JSX.Element; end?: JSX.El
 /** A view's page. `fill` takes the height its renderer gives it, for a view that is one big thing (a desktop). */
 export function Page(p: { children?: JSX.Element; label?: string; fill?: boolean }) {
   return (
-    <section
-      style={{ display: "flex", "flex-direction": "column", gap: "16px", ...(p.fill ? { flex: "1", "min-height": "0" } : {}) }}
-      aria-label={p.label}
-    >
+    <section class={["sp-view-stack", { "rk-fill": p.fill }]} aria-label={p.label}>
       {p.children}
     </section>
   )
@@ -172,43 +169,18 @@ export function jobStarted(ctx: Ctx, what: string, j: JobRef) {
   })
 }
 
-/** Copies text to the clipboard and says so. */
-export async function copy(ctx: Ctx, text: string, what = "Copied") {
-  try {
-    await navigator.clipboard.writeText(text)
-    ctx.ui.toast({ title: what, tone: "ok", duration: 2000 })
-  } catch {
-    ctx.ui.toast({ title: "Copy it by hand", description: text, tone: "warn" })
-  }
-}
-
-/** A block of text to copy, such as a command. */
-export function CopyBlock(p: { ctx: Ctx; text: string; label?: string }) {
-  return (
-    <figure style={{ display: "flex", gap: "8px", "align-items": "flex-start", margin: "0" }} aria-label={p.label}>
-      <pre
-        class="sp-mono sp-card"
-        style={{ flex: "1", margin: "0", padding: "8px", "white-space": "pre-wrap", "word-break": "break-all" }}
-      >
-        {p.text}
-      </pre>
-      <IconButton icon="copy" label={`Copy ${p.label ?? "it"}`} onClick={() => void copy(p.ctx, p.text)} />
-    </figure>
-  )
-}
-
-/** One tab of a place that holds several screens. */
+/** One of the screens of a place that holds several. */
 export interface Tab {
   id: string
   label: string
-  /** Leave the tab out, such as when its facet is missing. */
+  /** Leave the screen out, such as when its facet is missing. */
   hidden?: () => boolean
   view: () => JSX.Element
 }
 
 const chosenTabs = new Map<string, ReturnType<typeof createSignal<string>>>()
 
-/** Picks a tab of a tabbed place, for the next time it is drawn and while it is. */
+/** Picks a screen of a place that holds several, for the next time it is drawn and while it is. */
 export function chooseTab(id: string, tab: string) {
   const pick = chosenTabs.get(id)
   if (pick) pick[1](tab)
@@ -216,8 +188,8 @@ export function chooseTab(id: string, tab: string) {
 }
 
 /**
- * A place made of several screens: a row of tabs over the chosen one. The choice is kept per place while the console
- * runs, so coming back opens the same tab.
+ * A place made of several screens, with a segmented control over the chosen one. The choice is kept per place while
+ * the console runs, so coming back opens the same screen.
  */
 export function tabbed(id: string, tabs: Tab[]): () => JSX.Element {
   return function Tabbed() {
@@ -230,22 +202,15 @@ export function tabbed(id: string, tabs: Tab[]): () => JSX.Element {
     const shown = () => tabs.filter((t) => !t.hidden?.())
     const current = () => shown().find((t) => t.id === chosen()) ?? shown()[0]
     return (
-      <div style={{ display: "flex", "flex-direction": "column", gap: "16px" }}>
+      <div class="sp-view-stack">
         <Show when={shown().length > 1}>
-          <div class="sp-tabs" role="tablist" style={{ "overflow-x": "auto", "scrollbar-width": "none" }}>
-            <For each={shown()}>
-              {(t) => (
-                <button
-                  type="button"
-                  class="sp-tab"
-                  role="tab"
-                  aria-selected={current()?.id === t.id ? "true" : "false"}
-                  onClick={() => choose(t.id)}
-                >
-                  {t.label}
-                </button>
-              )}
-            </For>
+          <div>
+            <Segmented
+              label="Screen"
+              value={current()?.id}
+              options={shown().map((t) => ({ value: t.id, label: t.label }))}
+              onChange={choose}
+            />
           </div>
         </Show>
         <Show when={current()} keyed>
@@ -254,136 +219,4 @@ export function tabbed(id: string, tabs: Tab[]): () => JSX.Element {
       </div>
     )
   }
-}
-
-/** A column of a DataTable. */
-export interface DataColumn<T> {
-  key: string
-  title: string
-  width?: string
-  align?: "end"
-  render: (row: T) => JSX.Element
-}
-
-/**
- * A table to search: the search box and its filters sit in the table's own head, so they read as part of it. The
- * caller filters the rows; `group` puts a heading row before each run of rows with the same group, in their order.
- */
-export function DataTable<T>(p: {
-  label: string
-  rows: T[]
-  key: (row: T) => string
-  columns: DataColumn<T>[]
-  search: { value: string; onInput: (v: string) => void; placeholder: string }
-  /** Filters and pickers on the head's end. */
-  tools?: JSX.Element
-  /** A line under the head, such as what the filters mean. */
-  note?: JSX.Element
-  group?: (row: T) => string
-  /** Shown when no row is left. */
-  empty?: JSX.Element
-  dim?: (row: T) => boolean
-  /** Leave out the row of column titles, for a table of one column. */
-  head?: boolean
-}) {
-  const runs = () => {
-    const out: { group: string; rows: T[] }[] = []
-    for (const r of p.rows) {
-      const g = p.group?.(r) ?? ""
-      const last = out[out.length - 1]
-      if (last && last.group === g) last.rows.push(r)
-      else out.push({ group: g, rows: [r] })
-    }
-    return out
-  }
-  const cell = { padding: "12px 14px", "vertical-align": "top" } as const
-  return (
-    <section
-      aria-label={p.label}
-      style={{
-        border: "1px solid var(--sp-line)",
-        "border-radius": "var(--sp-radius-lg)",
-        background: "var(--sp-surface)",
-        overflow: "hidden",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          gap: "8px",
-          "align-items": "center",
-          "flex-wrap": "wrap",
-          padding: "10px 12px",
-          "border-bottom": "1px solid var(--sp-line)",
-        }}
-      >
-        <input
-          class="sp-input"
-          type="search"
-          style={{ flex: "1 1 200px", "min-width": "0" }}
-          placeholder={p.search.placeholder}
-          aria-label={p.search.placeholder}
-          value={p.search.value}
-          onInput={(e) => p.search.onInput(e.currentTarget.value)}
-        />
-        {p.tools}
-      </div>
-      <Show when={p.note}>
-        <div class="sp-small sp-muted" style={{ padding: "8px 14px", "border-bottom": "1px solid var(--sp-line)" }}>
-          {p.note}
-        </div>
-      </Show>
-      <Show when={p.rows.length} fallback={<div style={{ padding: "12px" }}>{p.empty}</div>}>
-        <table class="sp-table" style={{ "table-layout": "fixed" }}>
-          <thead hidden={p.head === false}>
-            <tr>
-              <For each={p.columns}>
-                {(c) => (
-                  <th style={{ width: c.width, "text-align": c.align === "end" ? "right" : "left", padding: "0 14px" }}>
-                    {c.title}
-                  </th>
-                )}
-              </For>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={runs()}>
-              {(run) => (
-                <>
-                  <Show when={run.group}>
-                    <tr>
-                      <th
-                        colspan={p.columns.length}
-                        style={{
-                          padding: "16px 14px 4px",
-                          "border-bottom": "0",
-                          color: "var(--sp-text-3)",
-                          "font-size": "var(--sp-fs-caption)",
-                          "font-weight": "600",
-                          "letter-spacing": "0.06em",
-                          "text-transform": "uppercase",
-                          background: "transparent",
-                        }}
-                      >
-                        {run.group}
-                      </th>
-                    </tr>
-                  </Show>
-                  <For each={run.rows}>
-                    {(r) => (
-                      <tr data-key={p.key(r)} style={{ opacity: p.dim?.(r) ? 0.55 : 1 }}>
-                        <For each={p.columns}>
-                          {(c) => <td style={{ ...cell, "text-align": c.align === "end" ? "right" : "left" }}>{c.render(r)}</td>}
-                        </For>
-                      </tr>
-                    )}
-                  </For>
-                </>
-              )}
-            </For>
-          </tbody>
-        </table>
-      </Show>
-    </section>
-  )
 }

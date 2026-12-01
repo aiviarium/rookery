@@ -4,7 +4,7 @@
 import { Badge, Button, Empty, Stat, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, Show } from "solid-js"
 import type { CertificateInfo, InviteInfo } from "../api"
-import { ago, principalLabel, shortHex, when } from "../format"
+import { ago, shortHex, when } from "../format"
 import { load } from "../load"
 import { type Ctx, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
 import { MeshInviteFlow } from "./invites"

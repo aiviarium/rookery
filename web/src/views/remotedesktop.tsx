@@ -4,12 +4,25 @@
 // workstation/remote-desktop for native clients (`rookery desktop`), and the ports the host's features declare.
 
 import type { FieldSpec, Ref } from "@aiviarium/sparrow-client/ui"
-import { Button, Callout, Control, Empty, Flow, Props, RailButton, State, Table, ViewRail } from "@aiviarium/sparrow-client/ui"
+import {
+  Button,
+  Callout,
+  Control,
+  CopyBlock,
+  copyText,
+  Empty,
+  Flow,
+  Props,
+  RailButton,
+  State,
+  Table,
+  ViewRail,
+} from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import type { ForwardPort } from "../api"
 import { load } from "../load"
 import { DesktopViewer, type FitMode, loadNovnc, type RfbFactory, type ViewerState } from "../vnc"
-import { CopyBlock, type Ctx, copy, immersive as inImmersive, kinds, Loading, Page, Section, useAction } from "./common"
+import { type Ctx, immersive as inImmersive, kinds, Loading, Page, Section, useAction } from "./common"
 
 /** Where workstation/remote-desktop keeps its username and password, below the agent's home. */
 export const DESKTOP_CREDENTIAL = ".config/rookery/remote-desktop"
@@ -170,12 +183,12 @@ export function DesktopView(p: {
   const remoteClipboard = () => v(() => viewer.clipboard)
 
   const controls = () => (
-    <div style={{ display: "flex", "flex-wrap": "wrap", gap: "8px", "align-items": "center" }}>
+    <div class="rk-row">
       <State tone={STATE[state()].tone}>{STATE[state()].text}</State>
       <Show when={live()}>
         <span class="sp-muted sp-small">{focused() ? "Keys go to the desktop" : "Click the desktop to type"}</span>
       </Show>
-      <span style={{ flex: "1" }} />
+      <span class="rk-grow" />
       <Control
         id={`desktop-fit-${p.host}`}
         spec={FIT}
@@ -208,7 +221,7 @@ export function DesktopView(p: {
         icon="copy"
         disabled={!remoteClipboard()}
         title="Copies what the desktop last put on its clipboard"
-        onClick={() => void copy(p.ctx, remoteClipboard() ?? "", "The desktop's clipboard is on yours")}
+        onClick={() => void copyText(remoteClipboard() ?? "", "The desktop's clipboard is on yours")}
       >
         Copy
       </Button>
@@ -269,7 +282,7 @@ export function DesktopView(p: {
         icon="copy"
         label="Copy the desktop's clipboard"
         disabled={!remoteClipboard()}
-        onClick={() => void copy(p.ctx, remoteClipboard() ?? "", "The desktop's clipboard is on yours")}
+        onClick={() => void copyText(remoteClipboard() ?? "", "The desktop's clipboard is on yours")}
       />
       <RailButton icon="expand" label="Full window" onClick={enter} />
     </ViewRail>
@@ -278,18 +291,9 @@ export function DesktopView(p: {
   return (
     <>
       <Show when={p.compact}>
-        <div style={{ display: "flex", flex: "1", "min-height": "0" }}>
-          <div
-            style={{
-              position: "relative",
-              flex: "1",
-              "min-width": "0",
-              "border-radius": "var(--sp-radius-lg)",
-              overflow: "hidden",
-              background: "var(--sp-raised)",
-            }}
-          >
-            <div style={{ position: "absolute", top: "12px", left: "12px", right: "12px", "z-index": "1" }}>{notice()}</div>
+        <div class="rk-desk">
+          <div class="rk-desk__stage">
+            <div class="rk-desk__notice">{notice()}</div>
             <div
               ref={(el: HTMLDivElement) => {
                 tabSlot = el
@@ -297,13 +301,14 @@ export function DesktopView(p: {
               }}
               role="application"
               aria-label={`The desktop of ${p.name}`}
-              style={{ display: immersive() ? "none" : "block", width: "100%", height: "100%" }}
+              class="rk-full"
+              hidden={immersive()}
             />
           </div>
           {rail()}
         </div>
       </Show>
-      <div style={{ display: p.compact ? "none" : "flex", "flex-direction": "column", gap: "8px" }}>
+      <div class="rk-stack" hidden={p.compact}>
         {controls()}
         {notice()}
         <div
@@ -314,13 +319,8 @@ export function DesktopView(p: {
           }}
           role="application"
           aria-label={`The desktop of ${p.name}`}
-          style={{
-            display: immersive() ? "none" : "block",
-            height: "min(72vh, 900px)",
-            "min-height": "320px",
-            "border-radius": "var(--sp-radius)",
-            overflow: "hidden",
-          }}
+          class="rk-desk__tab"
+          hidden={immersive()}
         />
         <Show when={immersive()}>
           <div class="sp-muted sp-pad">The desktop is open in the full window.</div>
@@ -328,7 +328,7 @@ export function DesktopView(p: {
       </div>
       {/* size full is in Sparrow's kit from rookery-prereqs on; an older kit draws a column without a maximum width. */}
       <Flow open={immersive()} onClose={leave} closeLabel="Leave full window" title={`${p.name}: desktop`} size={"full" as never}>
-        <div style={{ display: "flex", "flex-direction": "column", gap: "8px", flex: "1", "min-height": "0" }}>
+        <div class="rk-stack rk-fill">
           {controls()}
           {notice()}
           <div
@@ -338,7 +338,7 @@ export function DesktopView(p: {
             }}
             role="application"
             aria-label={`The desktop of ${p.name}`}
-            style={{ flex: "1", "min-height": "calc(100vh - 140px)", "border-radius": "var(--sp-radius)", overflow: "hidden" }}
+            class="rk-desk__full"
           />
         </div>
       </Flow>
@@ -394,7 +394,7 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
                       The console draws the desktop of {DESKTOP_FEATURE}: one XFCE session as the agent, in TigerVNC on the host's
                       loopback, which those with use on the host reach through the hub.
                     </p>
-                    <div style={{ display: "flex", gap: "8px", "justify-content": "center", "flex-wrap": "wrap" }}>
+                    <div class="rk-row rk-row--center">
                       <Button variant="primary" busy={act.busy()} disabled={!h.reachable()} onClick={() => void add()}>
                         Add it to the profile
                       </Button>
@@ -427,14 +427,12 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
                       />
                     )}
                   </Show>
-                  <CopyBlock ctx={ctx} text={`rookery desktop ${name()}`} label="the command" />
+                  <CopyBlock text={`rookery desktop ${name()}`} label="Command" />
                 </Section>
               </Show>
               <Show when={list.length && !inImmersive(ctx)}>
                 <details>
-                  <summary class="sp-muted" style={{ cursor: "pointer" }}>
-                    Ports the host's features declare
-                  </summary>
+                  <summary class="sp-muted rk-summary">Ports the host's features declare</summary>
                   <Section title="Ports" sub="rookery forward reaches any of them from a terminal">
                     <Table
                       rows={list}
@@ -447,7 +445,7 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
                       ]}
                     />
                     <For each={list.slice(0, 1)}>
-                      {(x) => <CopyBlock ctx={ctx} text={`rookery forward ${name()} ${x.name}`} label="the command" />}
+                      {(x) => <CopyBlock text={`rookery forward ${name()} ${x.name}`} label="Command" />}
                     </For>
                   </Section>
                 </details>

@@ -2,8 +2,24 @@
 // overview talk to the host's own facet, host.<id>, through the hub: Rookery is not in the path.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Callout, Dialog, Empty, Form, Props, Rows, Stat, State, Table } from "@aiviarium/sparrow-client/ui"
-import { createSignal, For, Show } from "solid-js"
+import {
+  Badge,
+  Button,
+  Callout,
+  CodeBlock,
+  Dialog,
+  Empty,
+  Form,
+  LogViewer,
+  Props,
+  Rows,
+  Select,
+  Stat,
+  State,
+  Table,
+  TextField,
+} from "@aiviarium/sparrow-client/ui"
+import { createSignal, createUniqueId, For, Show } from "solid-js"
 import type { FileInfo, HostInfo, JournalEntry, Level, LocalAccount, Session, SystemUnit, UnitVerb } from "../api"
 import {
   actionBlocked,
@@ -16,6 +32,7 @@ import {
   looksLikeText,
   parentPath,
   pathSteps,
+  priorityLevel,
   priorityName,
   rootOf,
   unitTone,
@@ -389,10 +406,10 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       setShown(undefined)
       void listing.reload()
     }
-    let pathInput: HTMLInputElement | undefined
+    const pathId = createUniqueId()
     // The field's own value: what was typed last may not be in the signal yet when Enter comes.
     const goTyped = () => {
-      const d = cleanPath(pathInput?.value ?? typed())
+      const d = cleanPath((document.getElementById(pathId) as HTMLInputElement | null)?.value ?? typed())
       if (!d) {
         setPathError("A path starts with /.")
         return
@@ -463,7 +480,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                             picker = el
                           }}
                           type="file"
-                          style={{ display: "none" }}
+                          hidden
                           aria-label="File to upload"
                           onChange={(ev: Event) => {
                             const f = (ev.currentTarget as HTMLInputElement).files?.[0]
@@ -474,26 +491,21 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                     </>
                   }
                 >
-                  <div style={{ display: "flex", "flex-wrap": "wrap", gap: "6px", "align-items": "center" }}>
+                  <div class="rk-row rk-row--tight">
                     <Show when={accounts().length > 0}>
-                      <select
-                        class="sp-input"
-                        style={{ width: "auto" }}
-                        aria-label="Act as"
-                        title="The account the file methods act as"
-                        onChange={(ev: Event) => pick((ev.currentTarget as HTMLSelectElement).value)}
-                      >
-                        <option value="agent" selected={!as()}>
-                          The agent
-                        </option>
-                        <For each={accounts().filter((a) => a.name !== "agent")}>
-                          {(a) => (
-                            <option value={a.name} selected={as() === a.name}>
-                              {a.name === a.user ? a.name : `${a.name} (${a.user})`}
-                            </option>
-                          )}
-                        </For>
-                      </select>
+                      <span title="The account the file methods act as">
+                        <Select
+                          label="Act as"
+                          value={as() ?? "agent"}
+                          options={[
+                            { value: "agent", label: "The agent" },
+                            ...accounts()
+                              .filter((a) => a.name !== "agent")
+                              .map((a) => ({ value: a.name, label: a.name === a.user ? a.name : `${a.name} (${a.user})` })),
+                          ]}
+                          onChange={pick}
+                        />
+                      </span>
                     </Show>
                     <For each={roots()}>
                       {(r) => (
@@ -509,25 +521,23 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                     </For>
                   </div>
                   <form
-                    style={{ display: "flex", gap: "8px" }}
+                    class="rk-row"
                     onSubmit={(ev: SubmitEvent) => {
                       ev.preventDefault()
                       goTyped()
                     }}
                   >
-                    <input
-                      ref={(el: HTMLInputElement) => {
-                        pathInput = el
-                      }}
-                      class={["sp-input sp-mono", pathError() && "sp-input--error"]}
-                      aria-label="Path"
-                      aria-invalid={pathError() ? "true" : undefined}
-                      placeholder="/path/to/a/folder"
-                      spellcheck={false}
-                      autocomplete="off"
-                      value={typed()}
-                      onInput={(ev: InputEvent) => setTyped((ev.currentTarget as HTMLInputElement).value)}
-                    />
+                    <span class="rk-grow">
+                      <TextField
+                        id={pathId}
+                        label="Path"
+                        mono
+                        invalid={!!pathError()}
+                        placeholder="/path/to/a/folder"
+                        value={typed()}
+                        onChange={setTyped}
+                      />
+                    </span>
                     <Button type="submit" size="sm">
                       Go
                     </Button>
@@ -596,9 +606,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
               {(s) => (
                 <Section title={s().info.path} sub={`${bytes(s().info.size)}, changed ${when(s().info.modifiedAt)}`}>
                   <Show when={s().text !== undefined} fallback={<div class="sp-muted">A binary file.</div>}>
-                    <pre class="sp-mono sp-card" style={{ padding: "8px", "max-height": "60vh", overflow: "auto" }} data-file>
-                      {s().text}
-                    </pre>
+                    <CodeBlock code={s().text ?? ""} title={s().info.path.split("/").pop()} maxHeight="60vh" />
                   </Show>
                 </Section>
               )}
@@ -700,16 +708,19 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
 
   function Journal(p: { entries: readonly JournalEntry[] }) {
     return (
-      <Show when={p.entries.length} fallback={<div class="sp-muted">No log lines.</div>}>
-        <pre
-          role="log"
-          class="sp-mono sp-card"
-          style={{ padding: "8px", "max-height": "50vh", overflow: "auto", margin: "0" }}
-          aria-label="Log"
-        >
-          {p.entries.map((e) => `${when(e.at)} ${e.unit ?? ""} ${priorityName(e.priority)}: ${e.message}`).join("\n")}
-        </pre>
-      </Show>
+      <LogViewer
+        title="Journal"
+        entries={p.entries.map((e, id) => ({
+          id,
+          text: e.unit ? `${e.unit}: ${e.message}` : e.message,
+          at: e.at,
+          level: priorityLevel(e.priority),
+        }))}
+        timestamps
+        follow={false}
+        height="50vh"
+        empty="No log lines."
+      />
     )
   }
 

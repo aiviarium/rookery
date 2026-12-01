@@ -1,7 +1,7 @@
 // What the console's flows (sparrow.flow@1, stepped with the kit's createSteps) share: following a job to its end,
 // waiting for a host to come online, and the progress step that shows both.
 
-import { Callout, State } from "@aiviarium/sparrow-client/ui"
+import { Callout, LogViewer, State } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { HostInfo, Job, JobEvent, LogItem } from "../api"
@@ -133,18 +133,19 @@ export function JobProgress(p: { job?: Followed; extra?: JSX.Element; waiting?: 
   const lines = () => (p.job?.log ?? []).map((l) => l.text).filter((t) => !failure() || !t.endsWith(failure() as string))
   return (
     <>
-      <div style={{ display: "flex", gap: "8px", "align-items": "center", "flex-wrap": "wrap" }}>
+      <div class="rk-row">
         <State tone={p.job?.job ? jobTone(p.job.job.state) : "info"}>{p.job?.job?.state ?? "queued"}</State>
         {p.extra}
       </div>
       <Show when={failure()}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
       <Show when={lines().length > 0 || !failure()}>
-        <pre
-          class="sp-mono sp-card"
-          style={{ margin: "0", padding: "8px", "max-height": "320px", overflow: "auto", "white-space": "pre-wrap" }}
-        >
-          {lines().join("\n") || (p.waiting ?? "Waiting for the job…")}
-        </pre>
+        <LogViewer
+          label="Job log"
+          title="Log"
+          entries={lines().map((text, id) => ({ id, text }))}
+          wrap
+          empty={p.waiting ?? "Waiting for the job…"}
+        />
       </Show>
     </>
   )

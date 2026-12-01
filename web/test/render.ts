@@ -94,12 +94,23 @@ export function button(el: Element, label: string): HTMLButtonElement {
   return b as HTMLButtonElement
 }
 
-/** Flips a switch or checkbox by its aria-label, as a click would. */
-export function toggle(el: Element, label: string): HTMLInputElement {
-  const i = [...el.querySelectorAll("input")].find((x) => x.getAttribute("aria-label") === label)
+/** A switch or checkbox by its name: its aria-label, or the text of the label around it. */
+export function namedSwitch(scope: ParentNode, name: string): HTMLElement | undefined {
+  return [...scope.querySelectorAll<HTMLElement>("[role=switch], [role=checkbox], input[type=checkbox]:not([aria-hidden])")].find(
+    (x) => x.getAttribute("aria-label") === name || (x.closest("label")?.textContent ?? "").trim() === name,
+  )
+}
+
+/** Whether a switch or checkbox is on. */
+export const isOn = (x: Element | undefined) =>
+  x?.getAttribute("aria-checked") === "true" || (x instanceof HTMLInputElement && x.checked)
+
+/** Flips a switch or checkbox by its name, as a click would. */
+export function toggle(el: Element, label: string): HTMLElement {
+  const i = namedSwitch(el, label)
   if (!i) throw new Error(`no switch "${label}" in: ${text(el).slice(0, 300)}`)
   i.click()
-  return i as HTMLInputElement
+  return i
 }
 
 /** Sets an input or textarea by its label's text, as typing would. */
@@ -134,6 +145,27 @@ export async function menuItem(el: Element, menu: string, item: string): Promise
   find()!.click()
   // The item runs once the menu has closed.
   await new Promise((r) => setTimeout(r, 5))
+  flush()
+}
+
+/** A kit select by its name: the text of the label that names its trigger. */
+export function selectNamed(scope: ParentNode, name: string): HTMLElement | undefined {
+  return [...scope.querySelectorAll<HTMLElement>("[data-part=select]")].find((x) => {
+    const by = x.getAttribute("aria-labelledby")
+    return (by ? document.getElementById(by)?.textContent : x.getAttribute("aria-label"))?.trim() === name
+  })
+}
+
+/** Opens a kit select by its name and picks the option with this text, as a person would. */
+export async function choose(scope: ParentNode, name: string, option: string): Promise<void> {
+  const trigger = selectNamed(scope, name)
+  if (!trigger) throw new Error(`no select "${name}"`)
+  trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }))
+  trigger.click()
+  const find = () =>
+    [...document.body.querySelectorAll<HTMLElement>("[role=option]")].find((x) => (x.textContent ?? "").trim() === option)
+  await until(() => !!find(), `the option ${option}`)
+  find()!.click()
   flush()
 }
 

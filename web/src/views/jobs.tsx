@@ -1,10 +1,10 @@
 // Jobs and the audit record: what Rookery is doing and has done, and who did what.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Callout, Empty, Form, Props, Table } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Callout, Empty, Form, LogViewer, Props, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { AuditEntry, Job, JobEvent, JobState, LogItem } from "../api"
-import { ago, jobDone, jobTone, principalLabel, when } from "../format"
+import { ago, jobDone, jobTone, when } from "../format"
 import { load } from "../load"
 import { fromValue, fromValueMap, show } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
@@ -154,18 +154,14 @@ export function jobView(ctx: Ctx) {
           )}
         </Loading>
         <Section title="Log">
-          <Show when={log().length} fallback={<div class="sp-muted">Nothing logged yet.</div>}>
-            <pre
-              class="sp-mono sp-card"
-              style={{ padding: "8px", "max-height": "60vh", overflow: "auto" }}
-              role="log"
-              aria-label="Job log"
-            >
-              {log()
-                .map((l) => `${when(l.at)} ${l.level}: ${l.text}`)
-                .join("\n")}
-            </pre>
-          </Show>
+          <LogViewer
+            label="Job log"
+            title="Log"
+            entries={log().map((l) => ({ id: l.seq, text: l.text, at: l.at, level: l.level }))}
+            timestamps
+            height="60vh"
+            empty="Nothing logged yet."
+          />
         </Section>
       </Page>
     )
