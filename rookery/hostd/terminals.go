@@ -710,7 +710,8 @@ const (
 	controlReply  = 3
 )
 
-func (d *Daemon) pumpControl(ctx context.Context, r *session.ByteReader, l *lterm, ch *hcChannel, readOnly bool) {
+// readControl reads an attach's control frames and hands each to f.
+func readControl(ctx context.Context, r *session.ByteReader, f func(kind byte, p []byte)) {
 	var buf []byte
 	chunk := make([]byte, 4096)
 	for {
@@ -721,21 +722,44 @@ func (d *Daemon) pumpControl(ctx context.Context, r *session.ByteReader, l *lter
 			if len(buf) < 3+size {
 				break
 			}
-			kind, p := buf[0], buf[3:3+size]
-			switch {
-			case kind == controlResize && len(p) >= 4 && !readOnly:
-				_ = l.conn.frame(ch.id, hcResize, p[:4])
-			case kind == controlFocus && len(p) >= 1:
-				_ = l.conn.frame(ch.id, hcFocus, p[:1])
-			case kind == controlReply && !readOnly:
-				_ = l.conn.frame(ch.id, hcAutoInput, p)
-			}
+			f(buf[0], buf[3:3+size])
 			buf = buf[3+size:]
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+func (d *Daemon) pumpControl(ctx context.Context, r *session.ByteReader, l *lterm, ch *hcChannel, readOnly bool) {
+	readControl(ctx, r, func(kind byte, p []byte) {
+		switch {
+		case kind == controlResize && len(p) >= 4 && !readOnly:
+			_ = l.conn.frame(ch.id, hcResize, p[:4])
+		case kind == controlFocus && len(p) >= 1:
+			_ = l.conn.frame(ch.id, hcFocus, p[:1])
+		case kind == controlReply && !readOnly:
+			_ = l.conn.frame(ch.id, hcAutoInput, p)
+		}
+	})
+}
+
+// pumpLocalControl applies an attach's control frames to a terminal that
+// ends with rookeryd: resizes and the emulator's replies; focus means
+// nothing to it.
+func pumpLocalControl(ctx context.Context, r *session.ByteReader, s *hsession, readOnly bool) {
+	readControl(ctx, r, func(kind byte, p []byte) {
+		if readOnly {
+			return
+		}
+		switch {
+		case kind == controlResize && len(p) >= 4:
+			cols, rows := binary.LittleEndian.Uint16(p[0:2]), binary.LittleEndian.Uint16(p[2:4])
+			_ = s.resize(clampSize(uint64(rows), defaultRows), clampSize(uint64(cols), defaultCols))
+		case kind == controlReply:
+			_, _ = s.writeIn(p)
+		}
+	})
 }
 
 // signalLasting sends a signal to the program in the foreground of a

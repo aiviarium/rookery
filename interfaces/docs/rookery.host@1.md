@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.7.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01e2bfad61d6ddaac28139744e3e3d7ec1411a6c08e8151a5f3cbb13359a8ce51b`
+- Hash: `01ad9b0b8e9444bf20ceea36a93f5af5b8ca4481952f9c1b5a2379c15f4a90b75c`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -578,7 +578,7 @@ struct 149. Joining a session.
 | 1 | `from` | uint, optional | Output from this byte offset. Absent: a terminal's current screen, a process's output from its start. |
 | 2 | `readOnly` | bool | Only watch; send no input. |
 | 3 | `input` | bytes stream | What the caller types, until it ends the call. Empty when read-only. |
-| 4 | `size` | [TermSize](#termsize), optional | The viewer's size, which a lasting terminal takes. Absent: the terminal keeps its size. |
+| 4 | `size` | [TermSize](#termsize), optional | The viewer's size, which the terminal takes. Absent: the terminal keeps its size. |
 | 5 | `control` | bytes stream, optional | What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0), 3 replies its emulator made to the program's queries, which do not count as typing. |
 
 ### Attached

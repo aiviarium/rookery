@@ -155,7 +155,7 @@ func hostDef(b *Builder) {
 		O("from", Uint, "Output from this byte offset. Absent: a terminal's current screen, a process's output from its start."),
 		F("readOnly", Bool, "Only watch; send no input."),
 		F("input", ByteStream(), "What the caller types, until it ends the call. Empty when read-only."),
-		O("size", termSize, "The viewer's size, which a lasting terminal takes. Absent: the terminal keeps its size."),
+		O("size", termSize, "The viewer's size, which the terminal takes. Absent: the terminal keeps its size."),
 		O("control", ByteStream(), "What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0), 3 replies its emulator made to the program's queries, which do not count as typing."))
 	attached := b.Struct(150, "Attached", "A session joined.",
 		F("session", session, "The session as it is now."),

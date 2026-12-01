@@ -217,8 +217,8 @@ func TestTerminal(t *testing.T) {
 	id := s["id"]
 	ctx, cancel := context.WithTimeout(h.e.Ctx, 20*time.Second)
 	defer cancel()
-	cc, err := h.ada.Open(ctx, h.name, "Sessions.attach", h.t.MustStruct("AttachRequest", map[string]any{"session": id, "from": uint64(0),
-		"readOnly": false, "input": value.Token(1)}), nil)
+	cc, err := h.ada.Open(ctx, h.name, "Sessions.attach", h.t.MustStruct("AttachRequest", map[string]any{"session": id,
+		"readOnly": false, "input": value.Token(1), "control": value.Token(2)}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,14 +254,24 @@ func TestTerminal(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("no output from the terminal")
 	}
-	// The screen shows it, and a resize reaches the program.
+	// The screen shows it, and a resize reaches the program, by a
+	// control frame of the attach or by Sessions.resize.
+	sizeIs := func(rows, cols int) {
+		t.Helper()
+		h.must(t, "Sessions.write", h.t.MustStruct("WriteRequest", map[string]any{"session": id, "data": []byte("clear; stty size\n")}))
+		h.e.Eventually("the screen shows the new size", func() bool {
+			sc := h.fields(t, "Screen", h.must(t, "Sessions.screen", h.t.MustStruct("ScreenRequest", map[string]any{"session": id, "ansi": false})))
+			return strings.Contains(strings.Join(strList(sval.List(sc, "lines")), "\n"), fmt.Sprintf("%d %d", rows, cols))
+		})
+	}
+	cw := cc.Writer(ctx, 2)
+	if _, err := cw.Write([]byte{1, 4, 0, 90, 0, 28, 0}); err != nil {
+		t.Fatal(err)
+	}
+	sizeIs(28, 90)
 	h.must(t, "Sessions.resize", h.t.MustStruct("ResizeRequest", map[string]any{"session": id,
 		"size": h.t.MustStruct("TermSize", map[string]any{"rows": uint64(30), "cols": uint64(100)})}))
-	h.must(t, "Sessions.write", h.t.MustStruct("WriteRequest", map[string]any{"session": id, "data": []byte("stty size\n")}))
-	h.e.Eventually("the screen shows the new size", func() bool {
-		sc := h.fields(t, "Screen", h.must(t, "Sessions.screen", h.t.MustStruct("ScreenRequest", map[string]any{"session": id, "ansi": false})))
-		return strings.Contains(strings.Join(strList(sval.List(sc, "lines")), "\n"), "30 100")
-	})
+	sizeIs(30, 100)
 	_ = w.Close()
 	_ = cc.Cancel(status.Cancelled)
 

@@ -227,6 +227,10 @@ func (d *Daemon) attach(ctx context.Context, call *session.ServerCall, c *caller
 		from = &v
 	}
 	readOnly, _ := f["readOnly"].(bool)
+	if sz, ok := f["size"]; ok && sz != nil && !readOnly && s.kind == "terminal" {
+		tf, _ := d.t.Fields("TermSize", sz)
+		_ = s.resize(clampSize(sval.Uint(tf, "rows"), defaultRows), clampSize(sval.Uint(tf, "cols"), defaultCols))
+	}
 	v, replay, off, live := s.subscribe(from)
 	if v != nil {
 		defer s.unsubscribe(v)
@@ -236,6 +240,9 @@ func (d *Daemon) attach(ctx context.Context, call *session.ServerCall, c *caller
 	}
 	if tok, ok := f["input"].(value.Token); ok {
 		go d.pumpInput(ctx, call.Reader(uint64(tok)), s, readOnly)
+	}
+	if tok, ok := f["control"].(value.Token); ok && s.kind == "terminal" {
+		go pumpLocalControl(ctx, call.Reader(uint64(tok)), s, readOnly)
 	}
 	w := call.Writer(ctx, 1)
 	if len(replay) > 0 {
