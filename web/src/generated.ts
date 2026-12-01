@@ -1070,6 +1070,32 @@ export namespace host {
     roots: FileRoot[]
   }
 
+  /** A language server rookeryd can run for the editor. */
+  export interface LspServer {
+    /** Its name, such as gopls. */
+    name: string
+    /** The language ids it serves: go, typescript, rust... */
+    languages: string[]
+    /** The file extensions it serves, with the dot, to pick a server for a file. */
+    extensions: string[]
+    /** File names that mark a project's root, such as go.mod: the workspace is the nearest folder above a file that has one. */
+    rootMarkers: string[]
+    /** builtin, or config for one a file in /etc/rookery/lsp.d declares. */
+    source: string
+    /** Whether its program is on the agent's PATH. */
+    available: boolean
+  }
+
+  /** A language server to run, and the stream to it. */
+  export interface LspConnect {
+    /** A server's name from Lsp.servers. */
+    server: string
+    /** The project's folder: an absolute path, where the server runs. */
+    workspace: string
+    /** What the client sends the server, as LSP frames (Content-Length headers), until it ends the call. */
+    data: ByteToken
+  }
+
   /** A file of a project, written beside its compose.yaml. */
   export interface ComposeFile {
     /** Where, relative to the project's folder, such as files/0-nginx.conf. No .. and no absolute paths. */
@@ -1372,6 +1398,10 @@ export namespace host {
     "Network.dial": { input: EndpointDial; output: ByteToken; kind: "unary" }
     /** The ports Network.connect reaches: those the applied features declare. */
     "Network.ports": { input: null; output: ForwardPort[]; kind: "unary" }
+    /** The servers the host offers: the built-in gopls, typescript-language-server and rust-analyzer, and those declared in /etc/rookery/lsp.d/*.json, with whether each is installed. */
+    "Lsp.servers": { input: null; output: LspServer[]; kind: "unary" }
+    /** Starts a server in a workspace as the agent account and relays its stdin and stdout, which carry LSP frames unchanged, as byte streams. The server ends when the call does. */
+    "Lsp.connect": { input: LspConnect; output: ByteToken; kind: "unary" }
     /** Writes a project's folder (mode 0700, files 0600 unless they say) and runs docker compose up -d --remove-orphans, streaming its output. */
     "Docker.deploy": { input: ComposeDeploy; output: LogItem; kind: "serverStream" }
     /** Starts, stops, restarts or takes down a project, streaming the output. */
@@ -6283,7 +6313,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.6.0",
-    hash: "0178e329fa95cda0f626cf93e1ec4e899225b2068d19cfcd6fd67e124caecf6051",
+    hash: "01213dd0b457371f34f45b7e3fa58590dcf5c000a3c269cc63b3d2579fa3bad303",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6332,6 +6362,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Network.connect": { kind: "unary", level: "use", idempotent: false },
       "Network.dial": { kind: "unary", level: "manage", idempotent: false },
       "Network.ports": { kind: "unary", level: "use", idempotent: true },
+      "Lsp.servers": { kind: "unary", level: "use", idempotent: true },
+      "Lsp.connect": { kind: "unary", level: "use", idempotent: false },
       "Docker.deploy": { kind: "serverStream", level: "manage", idempotent: false },
       "Docker.act": { kind: "serverStream", level: "manage", idempotent: false },
       "Docker.status": { kind: "unary", level: "use", idempotent: true },

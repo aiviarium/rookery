@@ -29,8 +29,14 @@ export function webSocketChannel(url: string): Promise<LspChannel> {
   })
 }
 
-/** Starts a language client for `config.languages` on a channel, and resolves once the server has initialized. */
-export async function attachLanguageServer(config: LanguageServerConfig): Promise<LanguageServer> {
+interface Running {
+  /** Settles when this connection has closed. */
+  closed: Promise<void>
+  stop(): Promise<void>
+}
+
+/** One connection: a channel, and a language client on it, initialized. */
+async function connect(config: LanguageServerConfig): Promise<Running> {
   const channel = await config.open()
   // vscode-ws-jsonrpc calls this shape an IWebSocket: send, three callbacks and dispose.
   const socket = { $type: "IWebSocket" as const, ...channel }
@@ -49,18 +55,76 @@ export async function attachLanguageServer(config: LanguageServerConfig): Promis
       workspaceFolder: config.workspace
         ? { uri: Uri.file(config.workspace), name: config.workspace.split("/").pop() || config.workspace, index: 0 }
         : undefined,
-      // A closed connection ends the client: the host-side runner decides whether to start the server again.
+      // A closed connection ends the client; attachLanguageServer decides whether to open another.
       errorHandler: { error: () => ({ action: ErrorAction.Continue }), closed: () => ({ action: CloseAction.DoNotRestart }) },
     },
     messageTransports: { reader, writer },
   })
-  await client.start()
+  try {
+    await client.start()
+  } catch (e) {
+    channel.dispose()
+    throw e
+  }
   return {
     closed,
-    async dispose() {
+    async stop() {
       if (client.isRunning()) await client.stop().catch(() => {})
       channel.dispose()
       closeIt()
+    },
+  }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Starts a language client for `config.languages` on a channel, and resolves once the server has initialized. With
+ * `reconnect`, a connection that drops is opened again (the client is made anew, and sends the open documents again).
+ */
+export async function attachLanguageServer(config: LanguageServerConfig): Promise<LanguageServer> {
+  const policy = config.reconnect
+  let stopped = false
+  let current = await connect(config)
+  config.onState?.("ready")
+  let over: () => void = () => {}
+  const closed = new Promise<void>((resolve) => {
+    over = resolve
+  })
+  const finish = () => {
+    if (!stopped) config.onState?.("stopped")
+    stopped = true
+    over()
+  }
+  void (async () => {
+    for (;;) {
+      await current.closed
+      if (stopped || !policy) return finish()
+      config.onState?.("reconnecting")
+      const max = policy.maxAttempts ?? 6
+      let delay = policy.delayMs ?? 1000
+      let next: Running | undefined
+      for (let attempt = 0; attempt < max && !stopped && !next; attempt++) {
+        await wait(delay)
+        delay = Math.min(delay * 2, 15_000)
+        if (stopped) break
+        next = await connect(config).catch(() => undefined)
+      }
+      if (!next) return finish()
+      if (stopped) {
+        await next.stop()
+        return
+      }
+      current = next
+      config.onState?.("ready")
+    }
+  })()
+  return {
+    closed,
+    async dispose() {
+      stopped = true
+      await current.stop()
+      over()
     },
   }
 }

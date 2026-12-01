@@ -66,10 +66,17 @@ export interface LanguageServerConfig {
   workspace?: string
   /** The server's own `initializationOptions`. */
   options?: unknown
+  /**
+   * Opens the connection again when it drops, with the documents still open sent again: `maxAttempts` in a row
+   * (default 6), waiting `delayMs` (default 1000) that doubles up to 15 s. Absent: a dropped connection stays closed.
+   */
+  reconnect?: { maxAttempts?: number; delayMs?: number }
+  /** Hears when the server is ready, when its connection dropped and it is being opened again, and when it is over. */
+  onState?: (state: "ready" | "reconnecting" | "stopped") => void
 }
 
 export interface LanguageServer {
-  /** Settles when the connection has closed, by `dispose` or from the other end. */
+  /** Settles when the server is over: by `dispose`, or from the other end with no reconnecting left to do. */
   closed: Promise<void>
   /** Stops the client and closes the connection. */
   dispose(): Promise<void>

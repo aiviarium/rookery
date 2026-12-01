@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.6.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `0178e329fa95cda0f626cf93e1ec4e899225b2068d19cfcd6fd67e124caecf6051`
+- Hash: `01213dd0b457371f34f45b7e3fa58590dcf5c000a3c269cc63b3d2579fa3bad303`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -120,6 +120,15 @@ Port forwards and endpoint dialing, as byte streams.
 | 91 | `connect` | [PortConnect](#portconnect) | bytes stream | use | invalid_argument, permission_denied, unavailable | A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte. |
 | 92 | `dial` | [EndpointDial](#endpointdial) | bytes stream | manage | invalid_argument, permission_denied, unavailable | A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources. |
 | 93 | `ports` | unit | list<[ForwardPort](#forwardport)> | use |  | The ports Network.connect reaches: those the applied features declare. (idempotent) |
+
+## Service 13: Lsp
+
+Language servers for the code editor, run as the agent account next to the files.
+
+| ID | Method | Input | Output | Level | Errors | |
+|---|---|---|---|---|---|---|
+| 100 | `servers` | unit | list<[LspServer](#lspserver)> | use |  | The servers the host offers: the built-in gopls, typescript-language-server and rust-analyzer, and those declared in /etc/rookery/lsp.d/*.json, with whether each is installed. (idempotent) |
+| 101 | `connect` | [LspConnect](#lspconnect) | bytes stream | use | invalid_argument, not_found, resource_exhausted, unavailable | Starts a server in a workspace as the agent account and relays its stdin and stdout, which carry LSP frames unchanged, as byte streams. The server ends when the call does. |
 
 ## Service 40: Docker
 
@@ -1133,6 +1142,29 @@ struct 211. An account the file methods may act as.
 | 2 | `uid` | uint | Its uid. |
 | 3 | `home` | string | Its home folder. |
 | 4 | `roots` | list<[FileRoot](#fileroot)> | Where it may go, its home or the whole system first. |
+
+### LspServer
+
+struct 212. A language server rookeryd can run for the editor.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name, such as gopls. |
+| 1 | `languages` | list<string> | The language ids it serves: go, typescript, rust... |
+| 2 | `extensions` | list<string> | The file extensions it serves, with the dot, to pick a server for a file. |
+| 3 | `rootMarkers` | list<string> | File names that mark a project's root, such as go.mod: the workspace is the nearest folder above a file that has one. |
+| 4 | `source` | string | builtin, or config for one a file in /etc/rookery/lsp.d declares. |
+| 5 | `available` | bool | Whether its program is on the agent's PATH. |
+
+### LspConnect
+
+struct 213. A language server to run, and the stream to it.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `server` | string | A server's name from Lsp.servers. |
+| 1 | `workspace` | string | The project's folder: an absolute path, where the server runs. |
+| 2 | `data` | bytes stream | What the client sends the server, as LSP frames (Content-Length headers), until it ends the call. |
 
 ### ComposeFile
 

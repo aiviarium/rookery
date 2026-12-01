@@ -639,6 +639,15 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                             stat: () => h.stat(path, account),
                             write: (data, ifMatch) => h.write_(path, data, true, account, ifMatch),
                           }}
+                          // The servers run as the agent: for another account's files they would see other files.
+                          lsp={
+                            account
+                              ? undefined
+                              : {
+                                  key: t.params!.host!,
+                                  host: { servers: h.lspServers, connect: h.lspConnect, stat: (x) => h.stat(x) },
+                                }
+                          }
                         />
                       )}
                     </Loading>
