@@ -4,14 +4,14 @@
 // applied. The SSH route is Hosts.add: the server logs in with its own key or a password given once, which goes
 // to the server in that one call and nowhere else.
 
-import { Badge, Button, Callout, Control, createSteps, Field, Flow, Props, State } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Callout, Control, CopyBlock, createSteps, Field, Flow, Props, State } from "@aiviarium/sparrow-client/ui"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { Catalogue, HostAdded, HostInfo, HostInvited, HostType, PluginInfo, Problem, SshHostKey } from "../api"
 import { hostTone, jobDone, joinCommands, labelsText, parseLabels, validHostName, when } from "../format"
 import { load } from "../load"
 import { newHostName } from "../names"
 import { describe } from "../rpc"
-import { CopyBlock, type Ctx, kinds } from "./common"
+import { type Ctx, kinds } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
 import { Choice, followJob, JobProgress, waitOnline } from "./flows"
 import { HOST_TYPE_LABEL, HOST_TYPE_TEXT, HOST_TYPES } from "./hosttypes"
@@ -66,12 +66,12 @@ function Text(p: {
 /** The user data for a new VM at a cloud provider, which installs Rookery and joins with the invite. */
 export function CloudInit(p: { ctx: Ctx; invited: HostInvited }) {
   return (
-    <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
+    <div class="rk-stack rk-stack--loose">
       <Show
         when={p.invited.cloudInit}
         fallback={<Callout tone="warn">This server does not make cloud-init documents. Run the command instead.</Callout>}
       >
-        {(ud) => <CopyBlock ctx={p.ctx} text={ud()} label="user data" />}
+        {(ud) => <CopyBlock text={ud()} label="User data" multiline />}
       </Show>
       <div class="sp-small">The invite works once, until {when(p.invited.invite.expiresAt)}. It is shown only now.</div>
     </div>
@@ -82,11 +82,11 @@ export function CloudInit(p: { ctx: Ctx; invited: HostInvited }) {
 export function InviteCommands(p: { ctx: Ctx; invited: HostInvited }) {
   const cmds = () => joinCommands(p.invited.invite)
   return (
-    <div style={{ display: "flex", "flex-direction": "column", gap: "12px" }}>
+    <div class="rk-stack rk-stack--loose">
       <div class="sp-small">On a machine without Rookery:</div>
-      <CopyBlock ctx={p.ctx} text={cmds().curl} label="install command" />
+      <CopyBlock text={cmds().curl} label="Install command" />
       <div class="sp-small">With rookery installed:</div>
-      <CopyBlock ctx={p.ctx} text={cmds().shell} label="join command" />
+      <CopyBlock text={cmds().shell} label="Join command" />
       <div class="sp-small">The invite works once, until {when(p.invited.invite.expiresAt)}. It is shown only now.</div>
     </div>
   )
@@ -475,7 +475,7 @@ export function AddHostFlow(p: {
         <Match when={s.is("host")}>
           <Text id="add-host-name" label="Name" required value={name()} onChange={setName} error={hostErrors().name} />
           <Field label="Type">
-            <div style={{ display: "flex", "flex-direction": "column", gap: "6px" }}>
+            <div class="rk-stack rk-stack--snug">
               <For each={HOST_TYPES}>
                 {(x) => (
                   <Choice
@@ -670,7 +670,7 @@ export function AddHostFlow(p: {
                     <CloudInit ctx={p.ctx} invited={inv()} />
                   </Show>
                 </Show>
-                <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
+                <div class="rk-row">
                   <State tone={hostTone(online.host()?.state ?? "pending")}>{online.host()?.state ?? "pending"}</State>
                   <Show when={online.gaveUp()}>
                     <span class="sp-muted">The invite has expired. Close this and add the host again.</span>
@@ -721,16 +721,15 @@ function ServerKey(p: { ctx: Ctx; user: string }) {
       }
     >
       {(k) => (
-        <div style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+        <div class="rk-stack">
           <div class="sp-small">
             Put the server's public key in {home()}/.ssh/authorized_keys on the host. Its fingerprint is {k().fingerprint}.
           </div>
-          <CopyBlock ctx={p.ctx} text={k().publicKey} label="the server's public key" />
+          <CopyBlock text={k().publicKey} label="Public key" />
           <div class="sp-small">Or run this on the host as {p.user}:</div>
           <CopyBlock
-            ctx={p.ctx}
             text={`mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${k().publicKey}' >> ~/.ssh/authorized_keys`}
-            label="the command that adds it"
+            label="Command"
           />
         </div>
       )}

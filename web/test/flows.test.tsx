@@ -7,7 +7,7 @@ import { hostsPlace, hostsStore } from "../src/views/hosts"
 import { meshPlace } from "../src/views/mesh"
 import { InstallFlow } from "../src/views/plugins"
 import { FakeRpc } from "./fake"
-import { button, type Drawn, draw, fill as fillNow, placed, text, until } from "./render"
+import { button, type Drawn, draw, fill as fillNow, isOn, namedSwitch, placed, text, until } from "./render"
 
 let drawn: Drawn[] = []
 const keep = (d: Drawn) => {
@@ -52,7 +52,10 @@ async function nameIt(name: string, type = "Managed") {
   button(flow(), "Next").click()
 }
 
-const switchOn = (label: string) => (flow().querySelector(`[aria-label="Use ${label}"]`) as HTMLInputElement | null)?.checked
+const switchOn = (label: string) => {
+  const x = namedSwitch(flow(), `Use ${label}`)
+  return x ? isOn(x) : undefined
+}
 
 group("add a host", () => {
   test("over SSH with a password: the host key is confirmed, the password goes once and is not kept", async () => {
@@ -81,7 +84,7 @@ group("add a host", () => {
     expect(text(flow())).toContain("SHA256:hostkeyfingerprint")
     expect(text(flow())).toContain("has not seen this host before")
     expect(button(flow(), "Next").disabled).toBe(true)
-    ;(flow().querySelector("[role=switch]") as HTMLInputElement).click()
+    ;(flow().querySelector("[role=switch]") as HTMLElement).click()
     flush()
     expect(button(flow(), "Next").disabled).toBe(false)
     button(flow(), "Next").click()
@@ -244,7 +247,7 @@ group("invites", () => {
     fill(flow(), "Email", "mo@example.com")
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("What may they do?"), "the access step")
-    ;(flow().querySelector("[role=switch]") as HTMLInputElement).click()
+    ;(flow().querySelector("[role=switch]") as HTMLElement).click()
     flush()
     button(flow(), "Add them").click()
     await until(() => text(flow()).includes("INVITE-LINK"), "the set-up link")
@@ -278,12 +281,12 @@ group("plugins", () => {
       ),
     )
     await until(() => !!flow() && text(flow()).includes("Which plugins?"), "the flow")
-    ;(flow().querySelector("[role=switch]") as HTMLInputElement).click()
+    ;(flow().querySelector("[role=switch]") as HTMLElement).click()
     flush()
     button(flow(), "Review").click()
     await until(() => text(flow()).includes("Choose a plugin."), "nothing chosen")
     await new Promise((r) => setTimeout(r, 0))
-    ;(flow().querySelector("[role=switch]") as HTMLInputElement).click()
+    ;(flow().querySelector("[role=switch]") as HTMLElement).click()
     flush()
     button(flow(), "Review").click()
     await until(() => text(flow()).includes("Install them?") && text(flow()).includes("What it may do"), "the review")

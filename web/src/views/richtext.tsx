@@ -1,6 +1,7 @@
 // A rich-text field in a view: it draws the kit's text area at once, then swaps in the editor when its lazy module
 // has loaded. Where the editor can't load, the text area stays, so the field always works.
 
+import { TextArea } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, onCleanup, onSettled, Show } from "solid-js"
 import type { Collab, Features, Field, ImageSource, MentionSource } from "../editor/api"
@@ -88,15 +89,13 @@ export function RichText(p: RichTextProps): JSX.Element {
         }}
       />
       <Show when={!field()}>
-        <textarea
-          class="sp-input sp-input--area"
-          aria-label={p.label}
+        <TextArea
+          label={p.label}
           placeholder={p.placeholder}
-          readonly={p.readOnly || !failed()}
-          rows={4}
+          readOnly={p.readOnly || !failed()}
           value={p.value}
-          onInput={(ev) => {
-            shown = ev.currentTarget.value
+          onChange={(v) => {
+            shown = v
             p.onChange?.(shown)
           }}
         />

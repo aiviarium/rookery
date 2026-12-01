@@ -6,8 +6,10 @@ import { Api } from "./api"
 import { registerConsole } from "./app"
 import { type CollabModule, collabKey, collabModuleId, type EditorModule, editorKey, editorModuleId } from "./editor/api"
 import { hostRpc } from "./rpc"
+import { installStyle } from "./style"
 
 export default function register(host: ModuleHost): void {
+  installStyle()
   // The hub's name in Sparrow (spec/ui.md 5.4), given only by the hub's own Rookery: one linked into another hub
   // through a peer prefix leaves that hub's name alone.
   let named: (() => void) | undefined

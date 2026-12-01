@@ -2,12 +2,11 @@
 // installed plugins' features for the host type, with what each does and needs, finds them by text, and draws
 // each chosen feature's config from its Config struct with SchemaForm. Nobody types an id.
 
-import { Badge, Callout, Control, Empty } from "@aiviarium/sparrow-client/ui"
+import { Badge, Callout, Control, Empty, Switch, Table } from "@aiviarium/sparrow-client/ui"
 import { createMemo, createSignal, Show } from "solid-js"
 import type { Catalogue, FeatureUse, HostType, PluginInfo, Problem } from "../api"
 import { decodeFacet, type FormSchema, formOf, problemsAt } from "../schema"
 import { fromValueMap, toValueMap } from "../value"
-import { DataTable } from "./common"
 import { SchemaForm } from "./schemaform"
 
 export type FeatureInfo = Catalogue["features"][number]
@@ -250,11 +249,9 @@ export function FeaturePicker(p: FeaturePickerProps) {
     const on = () => p.draft.has(feature)
     const by = () => neededBy(feature)
     return (
-      <div style={{ display: "flex", "flex-direction": "column", gap: "4px", "min-width": "0" }}>
-        <div style={{ "font-weight": "600" }}>
-          <span class="sp-muted" style={{ "font-weight": "400" }}>
-            {group} ›{" "}
-          </span>
+      <div class="rk-stack rk-stack--tight rk-grow">
+        <div class="rk-strong">
+          <span class="sp-muted rk-plain">{group} › </span>
           {label(feature)} <span class="sp-option__tag">{tag}</span>
           <Show when={recommendedFor(f, p.type)}>
             {" "}
@@ -279,17 +276,14 @@ export function FeaturePicker(p: FeaturePickerProps) {
     const on = () => p.draft.has(feature)
     const by = () => neededBy(feature)
     return (
-      <label class="sp-check" title={on() && by().length ? `Needed by ${by().join(", ")}` : undefined}>
-        <input
-          type="checkbox"
-          role="switch"
-          aria-checked={on() ? "true" : "false"}
-          aria-label={`Use ${label(feature)}`}
+      <span title={on() && by().length ? `Needed by ${by().join(", ")}` : undefined}>
+        <Switch
           checked={on()}
           disabled={on() && by().length > 0}
-          onChange={(ev) => toggle(feature, ev.currentTarget.checked)}
+          onChange={(v) => toggle(feature, v)}
+          label={<span class="sp-sr-only">Use {label(feature)}</span>}
         />
-      </label>
+      </span>
     )
   }
   type Item = { feature: string; f: FeatureInfo | undefined; tag: string; group: string }
@@ -306,11 +300,11 @@ export function FeaturePicker(p: FeaturePickerProps) {
   ]
   return (
     <div class="rk-features">
-      <DataTable
+      <Table
         label="Features"
         rows={items()}
         key={(r) => r.feature}
-        search={{ value: query(), onInput: setQuery, placeholder: "Find a feature" }}
+        search={{ value: query(), onChange: setQuery, placeholder: "Find a feature" }}
         tools={
           <Control
             id="rk-features-show"

@@ -8,11 +8,13 @@ import {
   Button,
   Callout,
   Control,
+  copyText,
   createSteps,
   Dialog,
   Empty,
   Flow,
   IconButton,
+  LogViewer,
   Menu,
   Props,
   Rows,
@@ -33,11 +35,11 @@ import type {
   Tone,
   Volume,
 } from "../api"
-import { ago, atLeast, jobDone, principalLabel, when } from "../format"
+import { ago, atLeast, jobDone, when } from "../format"
 import { load } from "../load"
 import { Code, describe, RpcError } from "../rpc"
 import { fromValue } from "../value"
-import { type Ctx, copy, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction, usePeople } from "./common"
+import { type Ctx, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction, usePeople } from "./common"
 import { Choice, followJob, JobProgress } from "./flows"
 import {
   ComposeEditor,
@@ -933,16 +935,16 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
                 key: "ports",
                 title: "Ports",
                 render: (c: Container) => (
-                  <span style={{ display: "flex", "flex-direction": "column", gap: "2px" }}>
+                  <span class="rk-stack rk-stack--tight">
                     <For each={c.ports.filter((x) => x.host !== undefined)}>
                       {(x) => (
-                        <span style={{ display: "flex", "align-items": "center", gap: "4px" }}>
+                        <span class="rk-row rk-row--snug">
                           <span class="sp-mono">{`${address(x)}/${x.protocol}`}</span>
                           <IconButton
                             icon="copy"
                             size="sm"
                             label={`Copy ${address(x)}`}
-                            onClick={() => void copy(ctx, address(x))}
+                            onClick={() => void copyText(address(x))}
                           />
                         </span>
                       )}
@@ -1291,14 +1293,13 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
           }
         >
           <Show when={error()}>{(e) => <Callout tone="warn">{e()}</Callout>}</Show>
-          <pre
-            role="log"
-            aria-label="Log"
-            class="sp-mono sp-card"
-            style={{ margin: "0", padding: "8px", "max-height": "65vh", overflow: "auto", "white-space": "pre-wrap" }}
-          >
-            {lines().map(line).join("\n") || (live() ? "Waiting for lines…" : "No lines.")}
-          </pre>
+          <LogViewer
+            title="Lines"
+            entries={lines().map((l) => ({ id: l.seq, text: line(l), at: l.at, level: l.level }))}
+            wrap
+            height="65vh"
+            empty={live() ? "Waiting for lines…" : "No lines."}
+          />
         </Section>
       </Page>
     )

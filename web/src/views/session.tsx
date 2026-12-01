@@ -1,7 +1,7 @@
 // A session on a host: a terminal drawn from the host's screen, or a process's output.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Button, Callout, State } from "@aiviarium/sparrow-client/ui"
+import { Button, Callout, LogViewer, State } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, onCleanup, onSettled, Show } from "solid-js"
 import type { Screen, Session } from "../api"
 import type { host } from "../generated"
@@ -67,13 +67,13 @@ export function Terminal(p: { ctx: Ctx; host: string; session: string }) {
     return (
       <>
         {pad.slice(0, col)}
-        <span style={{ background: "var(--sp-text)", color: "var(--sp-bg)" }}>{pad[col]}</span>
+        <span class="rk-term__cursor">{pad[col]}</span>
         {pad.slice(col + 1)}
       </>
     )
   }
   return (
-    <div style={{ display: "flex", "flex-direction": "column", gap: "8px", height: "100%" }}>
+    <div class="rk-stack rk-full">
       <Show when={error() && !ended()}>
         <Callout tone="warn">{error()}</Callout>
       </Show>
@@ -93,22 +93,9 @@ export function Terminal(p: { ctx: Ctx; host: string; session: string }) {
         aria-label="Terminal"
         aria-multiline="true"
         data-terminal={p.session}
-        class="sp-mono"
+        class="sp-mono rk-term"
         onKeyDown={onKey}
         onPaste={onPaste}
-        style={{
-          flex: "1",
-          "min-height": "320px",
-          background: "var(--sp-field)",
-          color: "var(--sp-text)",
-          padding: "8px",
-          "border-radius": "var(--sp-radius)",
-          overflow: "auto",
-          "white-space": "pre",
-          "font-size": "var(--sp-fs-large)",
-          "line-height": "17px",
-          outline: "none",
-        }}
       >
         <Show when={screen()} fallback={<span class="sp-muted">Connecting…</span>}>
           {(s) => <For each={s().lines}>{(text, i) => <div>{line(s(), i(), text) || " "}</div>}</For>}
@@ -174,14 +161,11 @@ export function ProcessOutput(p: { ctx: Ctx; host: string; session: Session }) {
   return (
     <>
       <Show when={error()}>{(e) => <Callout tone="warn">{e()}</Callout>}</Show>
-      <pre
-        class="sp-mono sp-card"
-        style={{ padding: "8px", "max-height": "70vh", overflow: "auto" }}
-        role="log"
-        aria-label="Output"
-      >
-        {text()}
-      </pre>
+      <LogViewer
+        label="Output"
+        entries={(text().replace(/\n$/, "") || undefined)?.split("\n").map((t, id) => ({ id, text: t })) ?? []}
+        height="70vh"
+      />
     </>
   )
 }

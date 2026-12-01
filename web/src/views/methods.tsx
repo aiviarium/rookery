@@ -3,7 +3,7 @@
 // facet host.<id>.f.<plugin>.<feature>, so the host's actions page lists them with this.
 
 import { schema } from "@aiviarium/sparrow"
-import { Button, Callout, Dialog, Empty, Rows } from "@aiviarium/sparrow-client/ui"
+import { Button, Callout, CodeBlock, Dialog, Empty, Rows } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, Show, untrack } from "solid-js"
 import { atLeast } from "../format"
 import { describe } from "../rpc"
@@ -124,14 +124,7 @@ function RunMethod(p: { ctx: Ctx; facet: string; method: MethodInfo; all: Method
       </Show>
       <Show when={error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
       <Show when={out() !== undefined}>
-        <pre
-          class="sp-mono sp-card"
-          style={{ padding: "8px", "max-height": "50vh", overflow: "auto", "white-space": "pre-wrap" }}
-          role="log"
-          aria-label="Output"
-        >
-          {out()}
-        </pre>
+        <CodeBlock code={out() ?? ""} title="Output" lineNumbers={false} wrap maxHeight="50vh" />
       </Show>
     </Dialog>
   )

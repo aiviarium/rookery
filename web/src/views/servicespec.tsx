@@ -3,7 +3,7 @@
 // ServiceSpec only when it is saved, so a half-typed port or path never reaches the server.
 
 import type { FieldOption, FieldSpec } from "@aiviarium/sparrow-client/ui"
-import { Button, Callout, Control, Field, IconButton } from "@aiviarium/sparrow-client/ui"
+import { Button, Callout, Control, Field, IconButton, TextArea } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createUniqueId, For, Show } from "solid-js"
 import type { MountKind, PortBind, RestartPolicy, ServiceSpec, Volume } from "../api"
@@ -827,7 +827,7 @@ export function EnvEditor(p: { edit: DraftEdit; secrets?: readonly string[]; onN
               }
             >
               <div class="sp-form__row">
-                <div style={{ flex: "1", "min-width": "0" }}>
+                <div class="rk-grow">
                   <ChoiceField
                     label="Secret"
                     options={options(r())}
@@ -993,15 +993,7 @@ function CodeField(p: { label: string; value: string; error?: string; onChange: 
   const id = createUniqueId()
   return (
     <Field label={p.label} for={id} error={p.error}>
-      <textarea
-        id={id}
-        class={["sp-input sp-input--area sp-mono", { "sp-input--error": !!p.error }]}
-        rows={18}
-        spellcheck={false}
-        value={p.value}
-        aria-invalid={p.error ? "true" : undefined}
-        onInput={(ev) => p.onChange(ev.currentTarget.value)}
-      />
+      <TextArea id={id} mono rows={18} value={p.value} invalid={!!p.error} onChange={p.onChange} />
     </Field>
   )
 }

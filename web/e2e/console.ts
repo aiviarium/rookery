@@ -114,7 +114,13 @@ async function step(page: Page, name: string, f: () => Promise<void>) {
 /** Opens an app, and one of its tabs when it has them. */
 async function place(page: Page, label: string, tab?: string) {
   await page.locator("[data-apps-list]").getByRole("button", { name: label, exact: false }).first().click()
-  if (tab) await page.getByRole("tab", { name: tab, exact: true }).click()
+  // A view of a ref is a tab of the shell's; a screen of a place that holds several is a segment of its own.
+  if (tab)
+    await page
+      .getByRole("tab", { name: tab, exact: true })
+      .or(page.getByRole("radio", { name: tab, exact: true }))
+      .first()
+      .click()
 }
 
 const area = "main, body"

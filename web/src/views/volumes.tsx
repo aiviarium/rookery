@@ -108,7 +108,7 @@ export function hostVolumesView(ctx: Ctx) {
                       key: "services",
                       title: "Used by",
                       render: (v: Volume) => (
-                        <span style={{ display: "flex", gap: "6px", "flex-wrap": "wrap" }}>
+                        <span class="rk-row rk-row--tight">
                           <For each={v.services}>
                             {(id) => (
                               <button

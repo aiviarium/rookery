@@ -266,3 +266,8 @@ export function looksLikeText(b: Uint8Array): boolean {
 export function priorityName(p: number): string {
   return ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"][p] ?? String(p)
 }
+
+/** A journal priority as a log level: err and worse are errors, warning is a warning, debug is debug. */
+export function priorityLevel(p: number): "debug" | "info" | "warn" | "error" {
+  return p <= 3 ? "error" : p === 4 ? "warn" : p >= 7 ? "debug" : "info"
+}

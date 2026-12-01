@@ -16,7 +16,24 @@ import { pluginsPlace, pluginView } from "../src/views/plugins"
 import { profileView } from "../src/views/profile"
 import { ProcessOutput, Terminal } from "../src/views/session"
 import { FakeRpc, HOST_HEX, HOST_ID, hostFilesAsSchema, PROV_FACET } from "./fake"
-import { button, type Drawn, draw, fakeHost, fill, menuItem, NS, placed, testUi, text, toggle, until } from "./render"
+import {
+  button,
+  choose,
+  type Drawn,
+  draw,
+  fakeHost,
+  fill,
+  isOn,
+  menuItem,
+  NS,
+  namedSwitch,
+  placed,
+  selectNamed,
+  testUi,
+  text,
+  toggle,
+  until,
+} from "./render"
 
 let drawn: Drawn[] = []
 const keep = (d: Drawn) => {
@@ -231,7 +248,7 @@ group("machines", () => {
     ;([...flow().querySelectorAll(".sp-flow__choice")].find((b) => text(b).startsWith("Nest")) as HTMLElement).click()
     flush()
     button(flow(), "Next").click()
-    await until(() => !!flow().querySelector("[aria-label='Use Incus backups']"), "the feature picker")
+    await until(() => !!namedSwitch(flow(), "Use Incus backups"), "the feature picker")
     // A feature brings what it needs before it.
     toggle(flow(), "Use Incus backups")
     await until(() => text(flow()).includes("Storage driver"), "incus/server's settings, added for the backups")
@@ -369,7 +386,7 @@ group("host", () => {
     button(d.el, "The whole system (/)").click()
     await until(() => (d.fake.called("Files.list").at(-1)?.input as { path?: string })?.path === "/", "the root /")
     // A rookeryd without the methods ending in As offers no other account.
-    expect(d.el.querySelector('select[aria-label="Act as"]')).toBeNull()
+    expect(selectNamed(d.el, "Act as")).toBeUndefined()
     expect(d.fake.called("Files.accounts")).toHaveLength(0)
   })
   test("files act as root for a manager, and remember it per host", async () => {
@@ -379,13 +396,11 @@ group("host", () => {
     const target = { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }
     const d = keep(draw((c) => hostViews(c, places).HostFiles, target, fake))
     await until(() => text(d.el).includes("README.txt"), "the agent's home")
-    const pick = () => document.querySelector<HTMLSelectElement>('select[aria-label="Act as"]')
+    const pick = () => selectNamed(document.body, "Act as")
     await until(() => !!pick(), "the account picker")
-    expect([...pick()!.options].map((o) => o.value)).toEqual(["agent", "root", "ada"])
-    expect(pick()!.value).toBe("agent")
+    expect(pick()!.textContent).toContain("The agent")
     expect(text(d.el)).toContain("As the host's agent account")
-    pick()!.value = "root"
-    pick()!.dispatchEvent(new Event("change", { bubbles: true }))
+    await choose(d.el, "Act as", "root")
     await until(() => fake.called("Files.listAs").length === 1, "a listing as root")
     expect(fake.called("Files.listAs")[0]?.input).toMatchObject({ account: "root", path: "/" })
     await until(() => text(d.el).includes("As root"), "the subtitle naming root")
@@ -398,8 +413,8 @@ group("host", () => {
     const again = keep(draw((c) => hostViews(c, places).HostFiles, target, fake))
     await until(() => fake.called("Files.listAs").length === 2, "a listing as root again")
     expect(fake.called("Files.list")).toHaveLength(1)
-    await until(() => pick()?.value === "root", "root picked")
-    expect(again.el.querySelector('select[aria-label="Act as"]')).not.toBeNull()
+    await until(() => !!pick()?.textContent?.includes("root"), "root picked")
+    expect(selectNamed(again.el, "Act as")).toBeDefined()
     localStorage.clear()
   })
   test("files offer no account to a caller with use", async () => {
@@ -410,7 +425,7 @@ group("host", () => {
       draw((c) => hostViews(c, places).HostFiles, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }, fake),
     )
     await until(() => text(d.el).includes("README.txt"), "the agent's home")
-    expect(d.el.querySelector('select[aria-label="Act as"]')).toBeNull()
+    expect(selectNamed(d.el, "Act as")).toBeUndefined()
     expect(fake.called("Files.accounts")).toHaveLength(0)
   })
   test("actions are the host's own: update runs as a session", async () => {
@@ -475,11 +490,11 @@ group("profile", () => {
     flush()
     await until(() => !!d.el.querySelector("[aria-label='Find a feature']"), "the feature picker")
     fill(d.el, "Find a feature", "backups")
-    await until(() => !d.el.querySelector("[aria-label='Use Incus server']"), "the search")
+    await until(() => !namedSwitch(d.el, "Use Incus server"), "the search")
     fill(d.el, "Find a feature", "server")
-    await until(() => !!d.el.querySelector("[aria-label='Use Incus server']"), "the search")
+    await until(() => !!namedSwitch(d.el, "Use Incus server"), "the search")
     // A nest's recommended feature comes on with the type.
-    expect((d.el.querySelector("[aria-label='Use Incus server']") as HTMLInputElement).checked).toBe(true)
+    expect(isOn(namedSwitch(d.el, "Use Incus server"))).toBe(true)
     await until(() => text(d.el).includes("Storage driver") && text(d.el).includes("Cluster"), "the feature's config")
     fill(d.el, "Pool size", "5")
     // Check is in the section's menu, beside Save.
