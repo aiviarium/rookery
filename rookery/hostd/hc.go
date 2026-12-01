@@ -296,7 +296,7 @@ func (c *hcConn) read(out *bufio.Reader) {
 			return
 		}
 		ch, kind, n := binary.LittleEndian.Uint32(h), h[4], binary.LittleEndian.Uint32(h[5:])
-		if n > 64<<20 {
+		if n > maxHCFrame {
 			c.fail(fmt.Errorf("a frame of %d bytes", n))
 			return
 		}
@@ -382,7 +382,13 @@ func (c *hcConn) alive() bool {
 	}
 }
 
+// maxHCFrame bounds a frame's payload either way.
+const maxHCFrame = 64 << 20
+
 func (c *hcConn) frame(ch uint32, kind byte, payload []byte) error {
+	if len(payload) > maxHCFrame {
+		return fmt.Errorf("a frame of %d bytes", len(payload))
+	}
 	b := make([]byte, 9+len(payload))
 	binary.LittleEndian.PutUint32(b, ch)
 	b[4] = kind
