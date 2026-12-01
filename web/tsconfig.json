@@ -14,9 +14,7 @@
     "resolveJsonModule": true,
     "types": ["bun"],
     "paths": {
-      "@aiviarium/sparrow-client": ["../../sparrow/client/src/index.ts"],
-      "@aiviarium/sparrow-client/ui": ["./.kit/ui/kit/index.ts"],
-      "@aiviarium/sparrow": ["../../sparrow/ts/src/index.ts"]
+      "@aiviarium/sparrow-client/ui": ["./node_modules/@aiviarium/sparrow-ui/dist/kit/index"]
     }
   },
   "include": ["src", "test", "tools", "e2e"]

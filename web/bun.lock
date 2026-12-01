@@ -5,6 +5,9 @@
     "": {
       "name": "@rookery/web",
       "dependencies": {
+        "@aiviarium/sparrow": "file:../vendor/sparrow/aiviarium-sparrow-0.1.0.tgz",
+        "@aiviarium/sparrow-client": "file:../vendor/sparrow/aiviarium-sparrow-client-0.1.0.tgz",
+        "@aiviarium/sparrow-ui": "file:../vendor/sparrow/aiviarium-sparrow-ui-0.1.0.tgz",
         "@codingame/monaco-vscode-api": "37.6.1",
         "@codingame/monaco-vscode-base-service-override": "37.6.1",
         "@codingame/monaco-vscode-configuration-service-override": "37.6.1",
@@ -80,7 +83,17 @@
       },
     },
   },
+  "overrides": {
+    "@aiviarium/sparrow": "file:../vendor/sparrow/aiviarium-sparrow-0.1.0.tgz",
+    "@aiviarium/sparrow-client": "file:../vendor/sparrow/aiviarium-sparrow-client-0.1.0.tgz",
+  },
   "packages": {
+    "@aiviarium/sparrow": ["@aiviarium/sparrow@../vendor/sparrow/aiviarium-sparrow-0.1.0.tgz", {}, "sha512-a2EQWNkBpFxTGhaXepqV2pvBGIuFwyPH1AsQEB8qA6nh+Nq3PugfBCdMc/FEU/0TQ5zaluqqAprgk6as9sb8gw=="],
+
+    "@aiviarium/sparrow-client": ["@aiviarium/sparrow-client@../vendor/sparrow/aiviarium-sparrow-client-0.1.0.tgz", { "dependencies": { "@aiviarium/sparrow": "0.1.0" } }, "sha512-ZM+DjQJ+jaT4HMuSTnRPDl0zzzXBFAUtGRDzpJW69amEH5CEILSK59L6RwG+G/+Lhfl5yHxjg/nsmKGQ8zcr2A=="],
+
+    "@aiviarium/sparrow-ui": ["@aiviarium/sparrow-ui@../vendor/sparrow/aiviarium-sparrow-ui-0.1.0.tgz", { "dependencies": { "@aiviarium/sparrow": "0.1.0", "@aiviarium/sparrow-client": "0.1.0" }, "peerDependencies": { "@solidjs/web": "2.0.3", "@ui-sdk/core": "0.1.0-beta.13", "@ui-sdk/solid": "0.1.0-beta.13", "@xterm/addon-fit": "0.11.0", "@xterm/addon-search": "0.16.0", "@xterm/addon-unicode-graphemes": "0.4.0", "@xterm/addon-webgl": "0.19.0", "@xterm/xterm": "6.0.0", "solid-js": "2.0.3" }, "bin": { "sparrow-lint-tokens": "scripts/lint-tokens.mjs" } }, "sha512-KvYTvLMJ8Nhql7mUPIYx4U69RwdeA85jE+pFw9MP/xkTGmaxqvh0buISvY64YuyVJ5fBxI2j7TQ0sz7xdo07MQ=="],
+
     "@biomejs/biome": ["@biomejs/biome@2.4.12", "", { "optionalDependencies": { "@biomejs/cli-darwin-arm64": "2.4.12", "@biomejs/cli-darwin-x64": "2.4.12", "@biomejs/cli-linux-arm64": "2.4.12", "@biomejs/cli-linux-arm64-musl": "2.4.12", "@biomejs/cli-linux-x64": "2.4.12", "@biomejs/cli-linux-x64-musl": "2.4.12", "@biomejs/cli-win32-arm64": "2.4.12", "@biomejs/cli-win32-x64": "2.4.12" }, "bin": { "biome": "bin/biome" } }, "sha512-Rro7adQl3NLq/zJCIL98eElXKI8eEiBtoeu5TbXF/U3qbjuSc7Jb5rjUbeHHcquDWeSf3HnGP7XI5qGrlRk/pA=="],
 
     "@biomejs/cli-darwin-arm64": ["@biomejs/cli-darwin-arm64@2.4.12", "", { "os": "darwin", "cpu": "arm64" }, "sha512-BnMU4Pc3ciEVteVpZ0BK33MLr7X57F5w1dwDLDn+/iy/yTrA4Q/N2yftidFtsA4vrDh0FMXDpacNV/Tl3fbmng=="],

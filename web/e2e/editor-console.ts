@@ -12,7 +12,7 @@ import { spawn } from "node:child_process"
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { type BrowserContextOptions, type BrowserType, chromium, type Locator, type Page, webkit } from "playwright-core"
-import { sparrowDir, webDir } from "../tools/solid"
+import { webDir } from "../tools/solid"
 
 const repo = resolve(webDir, "..")
 const out = join(webDir, "e2e", "out")
@@ -39,7 +39,6 @@ async function build(): Promise<string> {
 
 async function start(bin: string) {
   const child = spawn(bin, ["-postgres", pg!], {
-    env: { ...process.env, SPARROW_DIR: sparrowDir() },
     stdio: ["ignore", "pipe", "pipe"],
   })
   let err = ""

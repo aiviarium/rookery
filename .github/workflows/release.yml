@@ -20,8 +20,6 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-env:
-  SPARROW_REF: main
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,9 +28,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: release
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3

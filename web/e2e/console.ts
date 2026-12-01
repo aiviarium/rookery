@@ -10,7 +10,7 @@ import { spawn } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { type Browser, chromium, type Page } from "playwright-core"
-import { sparrowDir, webDir } from "../tools/solid"
+import { webDir } from "../tools/solid"
 
 const repo = resolve(webDir, "..")
 const out = join(webDir, "e2e", "out")
@@ -42,7 +42,7 @@ async function build(): Promise<string> {
 }
 
 async function start(bin: string): Promise<{ info: Info; stop: () => Promise<void>; stderr: () => string }> {
-  const child = spawn(bin, [], { env: { ...process.env, SPARROW_DIR: sparrowDir() }, stdio: ["ignore", "pipe", "pipe"] })
+  const child = spawn(bin, [], { stdio: ["ignore", "pipe", "pipe"] })
   let err = ""
   child.stderr.on("data", (b) => {
     err += String(b)

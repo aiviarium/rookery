@@ -74,7 +74,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the docs and the plugins' guides |
 | `make cli-reference` | Writes the docs' command reference from `rookery help --markdown`; `make cli-reference-check` checks it |
 
-Until Sparrow's `rookery-prereqs` branch is pushed, `go.work` takes Sparrow from `../sparrow/go`, and `web/` reads the UI kit from `../sparrow/client`.
+Go takes Sparrow from its Go module (`go.mod`). The TypeScript side (the SDK, `host/`, `web/`) installs Sparrow's packages from `vendor/sparrow`, packed from a Sparrow commit that `vendor/sparrow/SOURCE` names; `make sparrow-update` packs them again from `../sparrow` (or `SPARROW_DIR`). Nothing reads a Sparrow checkout otherwise.
 
 Budgets: `go test` of the workspace under 30 s warm, one end-to-end test under 20 s unless it makes real machines. Most behaviour is tested in one process, with a hub, `rookery serve` and fake hosts linked by Sparrow's in-memory binding and fakes of `platform/api`, the engines and Ansible.
 

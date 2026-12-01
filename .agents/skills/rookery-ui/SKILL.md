@@ -11,7 +11,7 @@ Three levels:
 
 | Level | Where | What |
 | --- | --- | --- |
-| Core | Sparrow, `client/src/ui/kit` | The kit: buttons, fields, forms, tables, dialogs, the part registry, the nav model |
+| Core | Sparrow, `packages/ui/src/kit` (here from `vendor/sparrow`) | The kit: buttons, fields, forms, tables, dialogs, the part registry, the nav model |
 | Mid | Rookery, `web/src` | The platform's places, and parts others build on: the rich-text editor, and later people and space pickers, activity and comments, a plugin's settings UI |
 | High | Crow | Feature packages: chat and agents, diffs, boards |
 

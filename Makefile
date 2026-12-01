@@ -28,7 +28,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-tokens web-bundle web-bundle-check web-e2e web-editor-e2e web-editor-console-e2e web-code-e2e web-dev \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-tokens sparrow-update web-bundle web-bundle-check web-e2e web-editor-e2e web-editor-console-e2e web-code-e2e web-dev \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
@@ -51,6 +51,7 @@ help:
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
 	@echo "web-check      biome, tsc, bun test and the token lint for web/, the console's module"
 	@echo "web-tokens     Sparrow's token lint over web/src: colours, radii and font sizes are --sp-* tokens"
+	@echo "sparrow-update Packs Sparrow's JS packages from ../sparrow (or SPARROW_DIR) into vendor/sparrow"
 	@echo "web-bundle     build the console's module into rookery/console/bundle"
 	@echo "web-e2e        the console in Sparrow's desktop page, in headless Chromium, against an in-process hub"
 	@echo "web-editor-e2e the rich-text editor in headless Chromium and WebKit, at desktop and phone size"
@@ -153,7 +154,7 @@ pg-down:
 	docker rm -f $(PG_NAME) >/dev/null 2>&1 || true
 
 # The plugin SDK and the extension host (TypeScript, on Bun). Sparrow's
-# TypeScript sources are read from ../sparrow/ts.
+# packages come from vendor/sparrow (make sparrow-update).
 BUN ?= bun
 
 # The TypeScript packages the host, the SDK and the fixture plugins
@@ -180,8 +181,8 @@ exthost-test: bun-deps
 	$(GO) test -race -timeout $(TEST_TIMEOUT) ./platform/exthost/... ./platform/plugins/...
 	$(GO) test -race -timeout $(TEST_TIMEOUT) -run 'TestFixturePluginThroughTheHub|TestBuiltinDefinitionsAreCurrent' ./rookery/cmd/rookery/
 
-# The console's web module (web/, Solid on Sparrow's UI kit). It reads the
-# kit's sources from ../sparrow/client; SPARROW_DIR overrides.
+# The console's web module (web/, Solid on Sparrow's UI kit). The kit comes
+# from vendor/sparrow, like the SDK's and the host's Sparrow.
 web-check:
 	cd web && $(BUN) install --frozen-lockfile
 	cd web && $(BUN) run lint
@@ -190,10 +191,15 @@ web-check:
 	$(MAKE) web-tokens
 
 # Colours, radii and font sizes in web/src are Sparrow's --sp-* tokens, as
-# Sparrow's token lint checks them (from Sparrow's checkout, as above).
-SPARROW_DIR ?= $(abspath ../sparrow)
+# Sparrow's token lint (in the kit's package) checks them.
 web-tokens:
-	cd web && node $(SPARROW_DIR)/client/scripts/lint-tokens.mjs src
+	cd web && $(BUN) run lint:tokens
+
+# Packs Sparrow's JavaScript packages from a checkout ($$SPARROW_DIR, else
+# ../sparrow) into vendor/sparrow and reinstalls. Commit vendor/sparrow and
+# both lockfiles afterwards.
+sparrow-update:
+	$(BUN) tools/sparrow-update.ts
 
 # rookery embeds the module's bundle; CI checks it matches the sources.
 web-bundle:

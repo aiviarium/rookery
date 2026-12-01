@@ -7,15 +7,19 @@
   "description": "Rookery's web module, rookery.console.web: the console the Sparrow client draws with its UI kit",
   "scripts": {
     "test": "bun --conditions=browser test",
-    "typecheck": "bun tools/kit.ts && tsc --noEmit -p .",
+    "typecheck": "tsc --noEmit -p .",
     "lint": "biome ci .",
     "build": "bun tools/bundle.ts",
     "e2e": "bun e2e/console.ts",
     "e2e:editor": "bun e2e/editor.ts",
     "e2e:editor-console": "bun e2e/editor-console.ts",
-    "e2e:code": "bun e2e/code.ts"
+    "e2e:code": "bun e2e/code.ts",
+    "lint:tokens": "sparrow-lint-tokens src"
   },
   "dependencies": {
+    "@aiviarium/sparrow": "file:../vendor/sparrow/aiviarium-sparrow-0.1.0.tgz",
+    "@aiviarium/sparrow-client": "file:../vendor/sparrow/aiviarium-sparrow-client-0.1.0.tgz",
+    "@aiviarium/sparrow-ui": "file:../vendor/sparrow/aiviarium-sparrow-ui-0.1.0.tgz",
     "@codingame/monaco-vscode-api": "37.6.1",
     "@codingame/monaco-vscode-base-service-override": "37.6.1",
     "@codingame/monaco-vscode-configuration-service-override": "37.6.1",
@@ -88,5 +92,9 @@
     "happy-dom": "21.0.4",
     "playwright-core": "1.65.1",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "@aiviarium/sparrow": "file:../vendor/sparrow/aiviarium-sparrow-0.1.0.tgz",
+    "@aiviarium/sparrow-client": "file:../vendor/sparrow/aiviarium-sparrow-client-0.1.0.tgz"
   }
 }
