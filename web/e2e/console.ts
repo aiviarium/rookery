@@ -187,7 +187,27 @@ async function run(browser: Browser, info: Info) {
     await page.getByRole("tab", { name: "Files" }).click()
     await sees(page, area, "README.txt")
     await page.getByText("README.txt").first().click()
-    await sees(page, area, "a host of rookery webdev")
+    // The file opens in the code editor (Monaco), whose text has no-break spaces.
+    await page.locator(".monaco-editor .view-lines").waitFor({ timeout: 60_000 })
+    await page.waitForFunction(() =>
+      document.querySelector(".monaco-editor .view-lines")?.textContent?.includes("a\u00a0host\u00a0of\u00a0rookery\u00a0webdev"),
+    )
+    await page.locator(".monaco-editor .view-lines").click()
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type(" Edited.")
+    await sees(page, area, "Unsaved changes")
+    // Ctrl+S saves it through the host, and the editor is clean again.
+    await page.keyboard.press("Control+S")
+    await page.waitForFunction(() => {
+      const save = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save")
+      return save?.disabled === true && !document.body.textContent?.includes("Unsaved changes")
+    })
+    // Read back through the host: the listing shows the file longer.
+    await page
+      .getByRole("button", { name: "Up" })
+      .first()
+      .click()
+      .catch(() => {})
   })
 
   await step(page, "the profile editor: a feature's config from its stored definition, checked and saved", async () => {

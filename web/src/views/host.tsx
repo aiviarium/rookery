@@ -6,7 +6,6 @@ import {
   Badge,
   Button,
   Callout,
-  CodeBlock,
   Dialog,
   Empty,
   Form,
@@ -41,6 +40,7 @@ import {
 import { load } from "../load"
 import { GrantsEditor } from "./access"
 import { type Ctx, kinds, Loading, Page, Section, useAction } from "./common"
+import { FileEditor } from "./fileeditor"
 import { HostRecord } from "./hosts"
 import { FacetMethods } from "./methods"
 import { SettingsPage } from "./settings"
@@ -606,7 +606,16 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
               {(s) => (
                 <Section title={s().info.path} sub={`${bytes(s().info.size)}, changed ${when(s().info.modifiedAt)}`}>
                   <Show when={s().text !== undefined} fallback={<div class="sp-muted">A binary file.</div>}>
-                    <CodeBlock code={s().text ?? ""} title={s().info.path.split("/").pop()} maxHeight="60vh" />
+                    <FileEditor
+                      ctx={ctx}
+                      path={s().info.path}
+                      writable={!!rootOf(roots(), s().info.path)?.writable}
+                      store={{
+                        read: () => h.read(s().info.path, undefined, as()),
+                        stat: () => h.stat(s().info.path, as()),
+                        write: (data, ifMatch) => h.write_(s().info.path, data, true, as(), ifMatch),
+                      }}
+                    />
                   </Show>
                 </Section>
               )}
