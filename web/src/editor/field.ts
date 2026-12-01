@@ -7,7 +7,7 @@ import { keymap } from "prosemirror-keymap"
 import { type Node, type Schema, Slice } from "prosemirror-model"
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state"
 import { EditorView } from "prosemirror-view"
-import { blockPlugins, blockViews, type ImageSource } from "./blocks"
+import { blockPlugins, blockViews, type ImageSource, imageUploads } from "./blocks"
 import { blockDrag, moveKeys } from "./drag"
 import { formattingKeys } from "./formatting"
 import { parseMarkdown, toMarkdown } from "./markdown"
@@ -137,6 +137,7 @@ export function pluginsFor(
   else out.push(history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }))
   // To-dos and tables take Enter and Tab before the lists do.
   if (schema.nodes.task_item) out.push(...blockPlugins(schema))
+  if (schema.nodes.image && opts.images?.upload) out.push(imageUploads(opts.images))
   if (f.formatting && f.drag) out.push(keymap(moveKeys), blockDrag())
   if (f.formatting) out.push(formattingKeys(schema))
   out.push(keymap(baseKeymap))
@@ -158,7 +159,7 @@ export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field 
     // A shared document's content comes from its fragment, once the sync plugin's view has started.
     state: stateFor(opts.collab ? "" : (opts.value ?? "")),
     editable: () => !readOnly,
-    nodeViews: blockViews(schema),
+    nodeViews: blockViews(schema, opts.images),
     attributes: () => ({
       class: "rk-editor",
       role: "textbox",

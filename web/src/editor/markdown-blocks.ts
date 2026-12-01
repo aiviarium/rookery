@@ -149,7 +149,12 @@ export const blockTokens = {
   image_block: {
     node: "image",
     noCloseToken: true,
-    getAttrs: (t: Token) => ({ src: t.attrGet("src") || "", alt: t.content || "", title: t.attrGet("title") || null }),
+    getAttrs: (t: Token) => {
+      const src = String(t.attrGet("src") || "")
+      // A blob the hub keeps, as the documents write it (/blobs/<id>), is blob://<id>.
+      const id = src.startsWith("/blobs/") ? src.slice(7).split(/[?#]/)[0] : ""
+      return { src, alt: t.content || "", title: t.attrGet("title") || null, blob: id ? `blob://${id}` : null }
+    },
   },
 }
 

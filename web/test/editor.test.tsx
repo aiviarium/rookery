@@ -13,6 +13,7 @@ import { createField, type Features, pasteSlice } from "../src/editor/field"
 import { parseMarkdown, toMarkdown } from "../src/editor/markdown"
 import { docFromText, textOf } from "../src/editor/plain"
 import { buildSchema, safeHref } from "../src/editor/schema"
+import { blobImage, imageProblem } from "../src/views/images"
 import { peopleSource } from "../src/views/people"
 import { RichText } from "../src/views/richtext"
 import { FakeRpc } from "./fake"
@@ -437,6 +438,35 @@ group("mentions", () => {
     const found = await src.search("ad")
     expect(found.map((m) => [m.uri, m.label, m.detail])).toEqual([["user://0123456789abcdef0123456789abcdef", "Ada", "@ada"]])
     expect(calls).toEqual([{ text: "ad", limit: 8 }])
+    expect(found[0]!.picture).toBeUndefined()
+  })
+
+  test("a person's picture comes from their avatar blob when the hub keeps blobs", async () => {
+    const fake = new FakeRpc(undefined, ["rookery.users", "rookery.blobs"])
+    fake.on("rookery.users", "Users.search", () => [
+      {
+        id: "01234567-89ab-cdef-0123-456789abcdef",
+        name: "Ada",
+        avatar: "av1",
+        disabled: false,
+        groups: [],
+        principal: "user:a",
+        createdAt: new Date(),
+      },
+    ])
+    fake.on("rookery.blobs", "Blobs.get", () => ({
+      id: "av1",
+      name: "a.svg",
+      contentType: "image/svg+xml",
+      size: 10,
+      sha256: new Uint8Array(),
+      createdAt: new Date(),
+      createdBy: "user:a",
+    }))
+    const [ada] = await peopleSource({ api: new Api(fake) } as never)!.search("ad")
+    expect(typeof ada!.picture).toBe("function")
+    // Not an image type a picture may be: initials stay.
+    expect(await ada!.picture!()).toBeUndefined()
   })
 })
 
@@ -710,5 +740,50 @@ group("a shared document in a view", () => {
     expect(loads).toBe(1)
     d.dispose()
     seed.done()
+  })
+})
+
+group("kept images", () => {
+  const md: Features = { formatting: true, markdown: true, blocks: true, slash: true }
+  const blocks = buildSchema({ formatting: true, blocks: true })
+
+  test("an image at /blobs/<id> is the blob blob://<id>, and keeps its address in Markdown", () => {
+    const doc = parseMarkdown(blocks, "![cat](/blobs/abc123)")
+    expect(doc.firstChild!.attrs).toMatchObject({ src: "/blobs/abc123", blob: "blob://abc123", alt: "cat" })
+    expect(toMarkdown(doc)).toBe("![cat](/blobs/abc123)")
+  })
+
+  test("a kept image is drawn from what the source resolves", async () => {
+    const asked: string[] = []
+    const images = {
+      pick: async () => undefined,
+      resolve: async (b: string) => {
+        asked.push(b)
+        return "data:image/png;base64,AA=="
+      },
+    }
+    const { el, done } = field("![cat](/blobs/abc123)", md, { images })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(asked).toEqual(["blob://abc123"])
+    expect(el.querySelector("figure.rk-image img")!.getAttribute("src")).toBe("data:image/png;base64,AA==")
+    done()
+  })
+
+  test("with uploads the menu offers Image and Image from address", () => {
+    const images = { pick: async () => undefined, upload: async () => undefined }
+    const { f, done } = field("", md, { images })
+    type(f.view, "/ima")
+    expect([...document.querySelectorAll(".rk-suggest [role=option]")].map((o) => (o as HTMLElement).dataset.key)).toEqual([
+      "image",
+      "image-url",
+    ])
+    done()
+  })
+
+  test("an uploaded file is written as the documents write a blob", () => {
+    expect(blobImage("abc", "garden.photo.png")).toEqual({ src: "/blobs/abc", alt: "garden.photo", blob: "blob://abc" })
+    expect(imageProblem({ type: "image/svg+xml", size: 10 })).toContain("PNG")
+    expect(imageProblem({ type: "image/png", size: 11 << 20 })).toContain("10 MB")
+    expect(imageProblem({ type: "image/PNG", size: 10 })).toBeUndefined()
   })
 })

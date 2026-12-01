@@ -10,7 +10,7 @@ import { ago, atLeast } from "../format"
 import { load } from "../load"
 import { GrantsEditor } from "./access"
 import { type Ctx, kinds, Loading, Missing, Page, Section, useAction, usePeople } from "./common"
-import { imageByAddress } from "./images"
+import { imageSource } from "./images"
 import { peopleSource } from "./people"
 import { RichText } from "./richtext"
 import { SettingsPage, spaceChain } from "./settings"
@@ -425,7 +425,7 @@ export function projectsPlace(ctx: Ctx) {
               drag: true,
             }}
             mentions={peopleSource(ctx)}
-            images={imageByAddress(ctx)}
+            images={imageSource(ctx)}
           />
         </Show>
       </Section>
