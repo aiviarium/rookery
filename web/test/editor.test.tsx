@@ -367,6 +367,36 @@ group("mentions", () => {
     done()
   })
 
+  test("Enter while the search is out waits for it and picks the first match", async () => {
+    // A search that answers when the test says so.
+    let answer = () => {}
+    const slow = { search: (q: string) => new Promise<typeof people>((r) => (answer = () => void source.search(q).then(r))) }
+    const { f, done } = field("", md, { mentions: slow })
+    type(f.view, "hi @ad")
+    expect(listbox()!.getAttribute("aria-busy")).toBe("true")
+    expect(key(f.view, "Enter")).toBe(true)
+    expect(f.view.state.doc.childCount).toBe(1)
+    answer()
+    await settle()
+    await settle()
+    expect(f.value()).toBe("hi [Ada Lovelace](user://0123456789abcdef0123456789abcdef) ")
+    expect(listbox()!.hidden).toBe(true)
+    done()
+  })
+
+  test("Enter while the search is out, then nothing matches: no new line", async () => {
+    let answer: () => void = () => {}
+    const slow = { search: () => new Promise<typeof people>((r) => (answer = () => r([]))) }
+    const { f, done } = field("", md, { mentions: slow })
+    type(f.view, "@zz")
+    expect(key(f.view, "Enter")).toBe(true)
+    answer()
+    await settle()
+    expect(f.value()).toBe("@zz")
+    expect(f.view.state.doc.childCount).toBe(1)
+    done()
+  })
+
   test("arrows move, Escape closes until the caret leaves", async () => {
     const { f, done } = field("", md, { mentions: source })
     type(f.view, "@a")
