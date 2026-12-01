@@ -60,6 +60,8 @@ A text field first: typing, selection, undo, paste, composition and the caret be
 | `blocks.ts`, `markdown-blocks.ts` | Callouts, to-dos, tables and images (`blocks`), and their Markdown as GitHub writes it |
 | `slash.ts` | The `/` menu of blocks (`slash`); Image only with an `ImageSource` (`views/images.ts` uploads to `rookery.blobs` (`/blobs/<id>`), or takes an address) |
 | `drag.ts` | A handle to drag blocks by mouse or finger, and Mod-Shift-Up/Down to move them (`drag`) |
+| `tables.ts` | Tables in `blocks`: Tab through cells (past the last adds a row), column resizing, a line kept below a final table, deleting a whole selected table, and the row and column commands |
+| `menu.ts` | The field's menu (`Field.menu(at)`): clipboard, select all, formatting, "Turn into", table commands; `RichText` draws it with the kit's `PointMenu` on a right-click or long press |
 | `collab.ts`, `collab-module.ts`, `shared.ts` | Optional shared editing on a Yjs fragment, in the lazy `rookery.console.collab` module, which uses the editor module's ProseMirror; `CollabModule.bind` makes a field's `collab` option, `ctx.collab()` loads it |
 | `placeholder.ts`, `style.ts` | The placeholder, and the look in the kit's tokens |
 | `module.ts`, `api.ts` | The lazy module's entry, and what the console knows of it without loading it |
@@ -115,6 +117,7 @@ Every part works at 375px wide when it lands: touch targets of at least 44px, no
 | Logic and screens in happy-dom | `web/test/*.test.ts(x)`, drawn with `draw()` from `test/render.ts` against `FakeRpc` | `cd web && bun --conditions=browser test` |
 | The console end to end, in Chromium against webdev | `web/e2e/console.ts` | `make web-e2e` |
 | The editor in Chromium and WebKit, desktop and phone | `web/e2e/editor.ts` | `make web-editor-e2e` |
+| The editor in the console in Sparrow's shell, real keys and its menu, on Postgres | `web/e2e/editor-console.ts` | `make web-editor-console-e2e` |
 | The code editor in Chromium | `web/e2e/code.ts` | `make web-code-e2e` |
 
 Caret, selection, composition (IME), paste and drag need a real browser: test them in `e2e/editor.ts`, not happy-dom. Then the checks:

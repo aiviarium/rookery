@@ -26,7 +26,17 @@ export function formattingKeys(schema: Schema): Plugin {
     dispatch?.(state.tr.replaceSelectionWith(n.hard_break!.create()).scrollIntoView())
     return true
   }
+  // Backspace in an empty heading or code block makes it a paragraph first, as a list item lifts out of its list,
+  // so a block that won't join the one before it (a code block's text is code, a table has no end to join) still goes.
+  const plainEmpty: Command = (state, dispatch) => {
+    const { $cursor } = state.selection as { $cursor?: import("prosemirror-model").ResolvedPos }
+    if (!$cursor || $cursor.parent.content.size > 0) return false
+    const parent = $cursor.parent
+    if (parent.type === n.paragraph || !parent.isTextblock) return false
+    return setBlockType(n.paragraph!)(state, dispatch)
+  }
   return keymap({
+    Backspace: plainEmpty,
     "Mod-b": toggleMark(m.strong!),
     "Mod-i": toggleMark(m.em!),
     "Mod-e": toggleMark(m.code!),

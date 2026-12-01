@@ -45,13 +45,24 @@ const CSS = `
 .rk-task__box input { width: 14px; height: 14px; margin: 0; accent-color: var(--sp-accent); cursor: pointer; }
 .rk-task__body { flex: 1; min-width: 0; }
 .rk-task[data-task=done] > .rk-task__body > p { color: var(--sp-text-3); text-decoration: line-through; }
-.rk-editor .tableWrapper { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
-.rk-editor table { border-collapse: collapse; table-layout: fixed; min-width: 100%; }
-.rk-editor td, .rk-editor th { position: relative; min-width: 80px; padding: 4px 8px; border: 1px solid var(--sp-line-strong); vertical-align: top; text-align: left; }
-.rk-editor th { background: var(--sp-raised); font-weight: 600; }
+.rk-editor .tableWrapper { overflow-x: auto; max-width: 100%; margin: 8px 0; border: 1px solid var(--sp-line); border-radius: var(--sp-radius-lg); -webkit-overflow-scrolling: touch; }
+.rk-editor table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0; font-size: var(--sp-fs-small); }
+.rk-editor td, .rk-editor th { position: relative; box-sizing: border-box; min-width: 80px; padding: 6px 12px; border: 0; border-bottom: 1px solid var(--sp-line);
+  border-right: 1px solid var(--sp-line); vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+.rk-editor tr > :last-child { border-right: 0; }
+.rk-editor tr:last-child > td, .rk-editor tr:last-child > th { border-bottom: 0; }
+.rk-editor th { height: var(--sp-row); padding: 4px 12px; background: var(--sp-fill-faint); color: var(--sp-text-3); font-size: var(--sp-fs-caption); font-weight: 500; vertical-align: middle; }
+.rk-editor td > p, .rk-editor th > p { margin: 0; }
 .rk-editor td > * + *, .rk-editor th > * + * { margin-top: 4px; }
-.rk-editor .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--sp-accent-soft); pointer-events: none; }
-.rk-editor .column-resize-handle { display: none; }
+.rk-editor .selectedCell { caret-color: transparent; }
+.rk-editor .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--sp-accent-soft); box-shadow: inset 0 0 0 1px var(--sp-accent); pointer-events: none; }
+.rk-editor .selectedCell ::selection { background: transparent; }
+.rk-editor .column-resize-handle { position: absolute; top: 0; bottom: -1px; right: -2px; z-index: 1; width: 3px; background: var(--sp-accent); pointer-events: none; }
+.rk-editor.resize-cursor, .rk-editor.resize-cursor * { cursor: col-resize; }
+.rk-editor .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
+.rk-editor .ProseMirror-gapcursor::after { content: ""; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--sp-text); animation: rk-gapcursor 1.1s steps(2, start) infinite; }
+.rk-editor.ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+@keyframes rk-gapcursor { to { visibility: hidden; } }
 .rk-image { margin: 0; }
 .rk-image img { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; object-fit: contain; border-radius: var(--sp-radius); }
 .rk-drag-box { position: relative; }

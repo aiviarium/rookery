@@ -2,6 +2,7 @@
 // what typing, selecting, pasting or composing does. Every feature on top is a plugin the field can leave out.
 
 import { baseKeymap } from "prosemirror-commands"
+import { gapCursor } from "prosemirror-gapcursor"
 import { history, redo, undo } from "prosemirror-history"
 import { keymap } from "prosemirror-keymap"
 import { type Node, type Schema, Slice } from "prosemirror-model"
@@ -12,6 +13,7 @@ import { blockDrag, moveKeys } from "./drag"
 import { formattingKeys } from "./formatting"
 import { parseMarkdown, toMarkdown } from "./markdown"
 import { type MentionSource, mentions } from "./mentions"
+import { type FieldMenuItem, fieldMenu, selectAt } from "./menu"
 import { placeholder } from "./placeholder"
 import { docFromText, textOf } from "./plain"
 import { buildSchema } from "./schema"
@@ -78,6 +80,11 @@ export interface Field {
   /** Replaces the content and starts a new undo history, without calling onChange; on a shared document, an edit. */
   setValue(value: string): void
   setReadOnly(readOnly: boolean): void
+  /**
+   * The field's menu for a right-click or long press at a point: the caret moves there first unless the point is in
+   * the selection. The view draws it with the kit's menu, so the browser's own never opens.
+   */
+  menu(at?: { x: number; y: number }): FieldMenuItem[]
   focus(): void
   destroy(): void
 }
@@ -141,8 +148,18 @@ export function pluginsFor(
   if (f.formatting && f.drag) out.push(keymap(moveKeys), blockDrag())
   if (f.formatting) out.push(formattingKeys(schema))
   out.push(keymap(baseKeymap))
+  // A caret beside a table, rule or image where no text can go, so there is a way past one at either end of the field.
+  if (f.formatting) out.push(gapCursor())
   if (opts.placeholder) out.push(placeholder(opts.placeholder))
   return out
+}
+
+/**
+ * Takes in a selection the browser has made that the view has not read yet: it reads the DOM's selection when the
+ * browser reports the change, which can come after a key and a click that follow at once.
+ */
+function readSelection(view: EditorView): void {
+  ;(view as unknown as { domObserver?: { flush(): void } }).domObserver?.flush()
 }
 
 /** Makes a field in `mount`. */
@@ -170,6 +187,19 @@ export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field 
       spellcheck: opts.spellcheck === false ? "false" : "true",
       ...(features.formatting ? { "data-formatting": "" } : {}),
     }),
+    handleDOMEvents: {
+      // A right-click inside the selection keeps it, so the menu acts on what was selected.
+      mousedown(view, e) {
+        if (e.button !== 2) return false
+        readSelection(view)
+        if (view.state.selection.empty) return false
+        const hit = view.posAtCoords({ left: e.clientX, top: e.clientY })
+        const { from, to } = view.state.selection
+        if (!hit || hit.pos < from || hit.pos > to) return false
+        e.preventDefault()
+        return true
+      },
+    },
     clipboardTextParser: (text) => codec.paste(text),
     clipboardTextSerializer: (slice) => codec.copy(slice),
     // Through `this`: a shared document's sync dispatches while the view is still being made.
@@ -179,6 +209,12 @@ export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field 
       if (tr.docChanged && !before.eq(this.state.doc)) opts.onChange?.(codec.serialize(this.state.doc))
     },
   })
+
+  // A key the field acted on is the field's: the page around it (a shell's Mod-B, Mod-K or Escape) must not act too.
+  const ownKeys = (e: KeyboardEvent) => {
+    if (e.defaultPrevented && (e.ctrlKey || e.metaKey || e.altKey || e.key === "Escape")) e.stopPropagation()
+  }
+  view.dom.addEventListener("keydown", ownKeys)
 
   return {
     view,
@@ -194,7 +230,15 @@ export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field 
       // Re-reads editable and attributes.
       view.setProps({})
     },
+    menu(at) {
+      readSelection(view)
+      if (at) selectAt(view, at)
+      return fieldMenu(view, { text: () => codec.copy(view.state.selection.content()) }, { formatting: !!features.formatting })
+    },
     focus: () => view.focus(),
-    destroy: () => view.destroy(),
+    destroy: () => {
+      view.dom.removeEventListener("keydown", ownKeys)
+      view.destroy()
+    },
   }
 }

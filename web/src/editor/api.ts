@@ -8,6 +8,7 @@ export type { ImageChoice, ImageSource } from "./blocks"
 export type { Collab } from "./collab"
 export type { CollabBinding, Features, Field, FieldOptions } from "./field"
 export type { Mentionable, MentionSource } from "./mentions"
+export type { FieldMenuItem } from "./menu"
 
 /** What the editor module provides. */
 export interface EditorModule {
