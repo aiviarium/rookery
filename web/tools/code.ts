@@ -3,6 +3,7 @@
 //   - the .css files the VS Code packages import become code that adds a <style> element
 //   - the files of the default extensions (grammars, language configurations, themes) become data: URLs: they
 //     are read from `new URL("./resources/x", import.meta.url)`, which is no place in a module that is one file
+//   - a fix to Monaco's focus tracking, which throws when the window it tracks loses focus (see codePatches)
 //   - the Oniguruma WebAssembly of the TextMate tokenizer is embedded and fetched from a Blob URL
 
 import { readFileSync } from "node:fs"
@@ -111,6 +112,30 @@ export function codeExtensionFiles(): BunPlugin {
           return JSON.stringify(`data:${type};base64,${bytes.toString("base64")}`)
         })
         return { contents: code, loader: "js" }
+      })
+    },
+  }
+}
+
+const FOCUS = "(isHTMLElement(element) ? getWindow(element) : element).setTimeout("
+
+/**
+ * Monaco's trackFocus asks isHTMLElement(element) before it picks the window to set its timer on, and for the window
+ * itself (which the standalone services track) that answer is no and getWindow(window) is undefined: every blur
+ * with focus in the window then throws. A window has setTimeout; so use it.
+ */
+export function codePatches(): BunPlugin {
+  return {
+    name: "rookery-code-patches",
+    setup(build) {
+      build.onLoad({ filter: /monaco-vscode-api[\\/]vscode[\\/]src[\\/]vs[\\/]base[\\/]browser[\\/]dom\.js$/ }, ({ path }) => {
+        const src = readFileSync(path, "utf8")
+        if (!src.includes(FOCUS))
+          throw new Error(`${path}: the focus tracker is not where the build expects it; has Monaco changed it?`)
+        return {
+          contents: src.replace(FOCUS, "(typeof element.setTimeout === 'function' ? element : getWindow(element)).setTimeout("),
+          loader: "js",
+        }
       })
     },
   }
