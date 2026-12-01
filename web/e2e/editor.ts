@@ -462,6 +462,105 @@ const tests: Test[] = [
     },
   },
   {
+    name: "@ opens the people list by the caret, or as a sheet on a phone",
+    async run(page, t) {
+      await reset(page, "mentions")
+      await page.keyboard.type("Ask @ad")
+      const list = page.getByRole("listbox", { name: "People" })
+      await list.getByRole("option", { name: /Ada Lovelace/ }).waitFor()
+      eq(await list.getByRole("option").count(), 1, "one match")
+      eq(await page.locator(editor("mentions")).getAttribute("aria-expanded"), "true", "the field says the list is open")
+      const box = (await list.boundingBox())!
+      const field = (await page.locator(editor("mentions")).boundingBox())!
+      const vw = t.ctx.viewport!.width
+      const vh = t.ctx.viewport!.height
+      if (t.phone) {
+        if (Math.abs(box.x) > 1 || Math.abs(box.width - vw) > 1)
+          throw new Error(`the sheet is not full width: ${JSON.stringify(box)}`)
+        if (Math.abs(box.y + box.height - vh) > 2) throw new Error(`the sheet is not at the bottom: ${JSON.stringify(box)}`)
+        const row = (await list.getByRole("option").first().boundingBox())!
+        if (row.height < 44) throw new Error(`a row is ${row.height}px high`)
+      } else if (box.y < field.y || box.y > field.y + field.height + 8)
+        throw new Error(`the list is not under the caret: ${JSON.stringify(box)}`)
+      await page.waitForFunction(() => document.querySelector(".rk-suggest img") !== null)
+      await page.keyboard.press("Escape")
+      await list.waitFor({ state: "hidden" })
+      eq(await value(page, "mentions"), "Ask @ad", "Escape leaves the text")
+    },
+  },
+  {
+    name: "the keys pick a person, and undo takes the mention back",
+    async run(page) {
+      await reset(page, "mentions")
+      await page.keyboard.type("@a")
+      const list = page.getByRole("listbox", { name: "People" })
+      await list.getByRole("option", { name: /Alan/ }).waitFor()
+      await page.keyboard.press("ArrowDown")
+      eq(
+        await list
+          .locator("[aria-selected=true]")
+          .innerText()
+          .then((s) => s.includes("Alan")),
+        true,
+        "ArrowDown selects Alan",
+      )
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("can help")
+      eq(await value(page, "mentions"), "[Alan Turing](user://fedcba9876543210fedcba9876543210) can help", "mentioned")
+      eq(await page.locator(`${editor("mentions")} .rk-mention`).innerText(), "@Alan Turing", "drawn as a mention")
+      await list.waitFor({ state: "hidden" })
+      await page.keyboard.press("ControlOrMeta+z")
+      await page.keyboard.press("ControlOrMeta+z")
+      eq(await value(page, "mentions"), "@a", "undo")
+    },
+  },
+  {
+    name: "a click or tap on a person picks them and keeps the keyboard up",
+    async run(page, t) {
+      await reset(page, "mentions")
+      await page.keyboard.type("@lov")
+      const opt = page.getByRole("listbox", { name: "People" }).getByRole("option", { name: /Ada/ })
+      await opt.waitFor()
+      const b = (await opt.boundingBox())!
+      if (t.phone) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+      else await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+      await page.waitForTimeout(50)
+      eq(await value(page, "mentions"), "[Ada Lovelace](user://0123456789abcdef0123456789abcdef) ", "picked")
+      const c = await caret(page, "mentions")
+      if (!c.focused) throw new Error("the field lost focus")
+      eq([c.from, c.domFrom], [3, 3], "the caret after the mention and its space")
+    },
+  },
+  {
+    name: "Backspace removes a mention whole",
+    async run(page) {
+      await reset(page, "mentions", "Hi [Ada](user://0123456789abcdef0123456789abcdef)")
+      await page.keyboard.press("Backspace")
+      eq(await value(page, "mentions"), "Hi ", "gone")
+    },
+  },
+  {
+    name: "a name composed through an input method finds the person",
+    async run(page) {
+      await reset(page, "mentions")
+      await page.keyboard.type("@")
+      await composeInPage(page, ["あ", "あい"])
+      const opt = page.getByRole("listbox", { name: "People" }).getByRole("option", { name: /あいこ/ })
+      await opt.waitFor()
+      await page.keyboard.press("Enter")
+      eq(await value(page, "mentions"), "[あいこ](user://00000000000000000000000000000003) ", "picked")
+    },
+  },
+  {
+    name: "no list for an @ inside a word",
+    async run(page) {
+      await reset(page, "mentions")
+      await page.keyboard.type("ada@lovelace")
+      await page.waitForTimeout(80)
+      eq(await page.getByRole("listbox", { name: "People" }).isVisible(), false, "closed")
+    },
+  },
+  {
     name: "a read-only field doesn't change",
     async run(page, t) {
       await touch(page, t, "readonly")
@@ -552,6 +651,12 @@ for (const t of targets) {
       )
     })
     await page.screenshot({ path: join(out, `${t.name.replace(/\W+/g, "-")}.png`), fullPage: true })
+    await reset(page, "mentions", "Ask")
+    await page.keyboard.type(" @a")
+    await page.getByRole("option", { name: /Ada/ }).waitFor()
+    await page.waitForTimeout(100)
+    await page.screenshot({ path: join(out, `${t.name.replace(/\W+/g, "-")}-mention.png`) })
+    await page.keyboard.press("Escape")
   }
   await browser.close()
 }

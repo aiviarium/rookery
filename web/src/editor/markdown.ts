@@ -1,13 +1,46 @@
 // Markdown in and out of a formatting schema: CommonMark with strikethrough, and no HTML, so pasted or stored
-// text can't bring markup the field doesn't draw.
+// text can't bring markup the field doesn't draw. A mention is a link to an entity URI, [Ada](user://…), as the
+// documents write it (host/src/documents/markdown.ts).
 
-import MarkdownIt from "markdown-it"
+import MarkdownIt, { type Token } from "markdown-it"
 import { defaultMarkdownSerializer, MarkdownParser, MarkdownSerializer } from "prosemirror-markdown"
 import type { Node, Schema } from "prosemirror-model"
-import { safeHref } from "./schema"
+import { entityUri, safeHref } from "./schema"
 
-const md = new MarkdownIt("commonmark", { html: false }).enable("strikethrough")
-md.validateLink = safeHref
+function markdownIt(mentions: boolean) {
+  const md = new MarkdownIt("commonmark", { html: false }).enable("strikethrough")
+  md.validateLink = (url) => safeHref(url) || (mentions && entityUri(url))
+  if (mentions)
+    md.core.ruler.push("mentions", (state) => {
+      for (const block of state.tokens) if (block.children) block.children = mentionTokens(block.children, state.Token)
+    })
+  return md
+}
+
+/** Folds each link to an entity URI, with its text, into one mention token. */
+function mentionTokens(children: Token[], Tok: typeof Token): Token[] {
+  const out: Token[] = []
+  for (let i = 0; i < children.length; i++) {
+    const t = children[i]!
+    const href = t.type === "link_open" ? String(t.attrGet("href") ?? "") : ""
+    if (!entityUri(href)) {
+      out.push(t)
+      continue
+    }
+    let label = ""
+    let j = i + 1
+    for (; j < children.length && children[j]!.type !== "link_close"; j++) label += children[j]!.content
+    const m = new Tok("mention", "", 0)
+    m.attrSet("href", href)
+    m.content = label.replace(/^@/, "")
+    out.push(m)
+    i = j
+  }
+  return out
+}
+
+const plainMd = markdownIt(false)
+const mentionMd = markdownIt(true)
 
 /** A list is tight when its paragraphs are hidden, as markdown-it marks them in a list without blank lines. */
 function tight(t: { type: string; hidden?: boolean }[], i: number) {
@@ -20,7 +53,8 @@ const parsers = new WeakMap<Schema, MarkdownParser>()
 function parser(schema: Schema): MarkdownParser {
   let p = parsers.get(schema)
   if (!p) {
-    p = new MarkdownParser(schema, md, {
+    const mentions = !!schema.nodes.mention
+    p = new MarkdownParser(schema, mentions ? mentionMd : plainMd, {
       blockquote: { block: "blockquote" },
       paragraph: { block: "paragraph" },
       list_item: { block: "list_item" },
@@ -31,7 +65,7 @@ function parser(schema: Schema): MarkdownParser {
       },
       heading: { block: "heading", getAttrs: (tok) => ({ level: Math.min(3, Number(tok.tag.slice(1))) }) },
       code_block: { block: "code_block", noCloseToken: true },
-      fence: { block: "code_block", getAttrs: (tok) => ({ params: tok.info || "" }), noCloseToken: true },
+      fence: { block: "code_block", getAttrs: (tok) => ({ language: tok.info || "" }), noCloseToken: true },
       hr: { node: "horizontal_rule" },
       // The field has no images: an image is kept as its text.
       image: { ignore: true, noCloseToken: true },
@@ -41,6 +75,15 @@ function parser(schema: Schema): MarkdownParser {
       s: { mark: "strike" },
       link: { mark: "link", getAttrs: (tok) => ({ href: tok.attrGet("href"), title: tok.attrGet("title") || null }) },
       code_inline: { mark: "code", noCloseToken: true },
+      ...(mentions
+        ? {
+            mention: {
+              node: "mention",
+              getAttrs: (tok) => ({ uri: tok.attrGet("href"), label: tok.content }),
+              noCloseToken: true,
+            },
+          }
+        : {}),
     })
     parsers.set(schema, p)
   }
@@ -57,6 +100,18 @@ const serializer = new MarkdownSerializer(
     ...defaultMarkdownSerializer.nodes,
     bullet_list(state, node) {
       state.renderList(node, "  ", () => "- ")
+    },
+    code_block(state, node) {
+      const ticks = node.textContent.match(/`{3,}/gm)
+      const fence = ticks ? `${ticks.sort().slice(-1)[0]}\`` : "```"
+      state.write(`${fence}${node.attrs.language || ""}\n`)
+      state.text(node.textContent, false)
+      state.write("\n")
+      state.write(fence)
+      state.closeBlock(node)
+    },
+    mention(state, node) {
+      state.write(`[${state.esc(node.attrs.label || node.attrs.uri)}](${node.attrs.uri})`)
     },
   },
   {

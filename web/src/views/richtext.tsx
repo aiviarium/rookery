@@ -3,7 +3,7 @@
 
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, onCleanup, onSettled, Show } from "solid-js"
-import type { Features, Field } from "../editor/api"
+import type { Features, Field, MentionSource } from "../editor/api"
 import type { Ctx } from "./common"
 
 export interface RichTextProps {
@@ -16,6 +16,8 @@ export interface RichTextProps {
   label: string
   readOnly?: boolean
   features?: Features
+  /** Who "@" offers, with the mentions feature. */
+  mentions?: MentionSource
 }
 
 export function RichText(p: RichTextProps): JSX.Element {
@@ -41,6 +43,7 @@ export function RichText(p: RichTextProps): JSX.Element {
           placeholder: p.placeholder,
           readOnly: p.readOnly,
           features: p.features,
+          mentions: p.mentions,
           onChange: (v) => {
             shown = v
             p.onChange?.(v)

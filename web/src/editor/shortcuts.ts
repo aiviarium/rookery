@@ -56,7 +56,7 @@ export function shortcuts(schema: Schema): Plugin[] {
       (match) => ({ order: Number(match[1]) }),
       (match, node) => node.childCount + node.attrs.order === Number(match[1]),
     ),
-    textblockTypeInputRule(/^```([\w+#-]*)\s$/, n.code_block!, (match) => ({ params: match[1] ?? "" })),
+    textblockTypeInputRule(/^```([\w+#-]*)\s$/, n.code_block!, (match) => ({ language: match[1] ?? "" })),
     ruleRule(schema),
     // Bold before italic: "**a**" must not end as italic "*a*" inside stars.
     markRule(/(?:^|[^*\w])(\*\*([^*\s](?:[^*]*[^*\s])?)\*\*)$/, m.strong!),

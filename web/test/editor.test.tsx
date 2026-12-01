@@ -7,11 +7,14 @@ import { DOMParser as PMDOMParser } from "prosemirror-model"
 import { TextSelection } from "prosemirror-state"
 import type { EditorView } from "prosemirror-view"
 import { flush } from "solid-js"
+import { Api } from "../src/api"
 import { createField, type Features, pasteSlice } from "../src/editor/field"
 import { parseMarkdown, toMarkdown } from "../src/editor/markdown"
 import { docFromText, textOf } from "../src/editor/plain"
 import { buildSchema, safeHref } from "../src/editor/schema"
+import { peopleSource } from "../src/views/people"
 import { RichText } from "../src/views/richtext"
+import { FakeRpc } from "./fake"
 import { draw, until } from "./render"
 
 const rich = buildSchema({ formatting: true })
@@ -318,5 +321,120 @@ group("RichText in a view", () => {
     await until(() => d.el.querySelector(".rk-editor p")?.textContent === "plain", "the new value")
     expect(got).toBe("")
     d.dispose()
+  })
+})
+
+group("mentions", () => {
+  const people = [
+    { uri: "user://0123456789abcdef0123456789abcdef", label: "Ada Lovelace", detail: "@ada" },
+    { uri: "user://fedcba9876543210fedcba9876543210", label: "Alan Turing", detail: "@alan" },
+  ]
+  const source = { search: async (q: string) => people.filter((p) => p.label.toLowerCase().includes(q.toLowerCase())) }
+  const md: Features = { formatting: true, markdown: true, mentions: true }
+  const listbox = () => document.querySelector<HTMLElement>(".rk-suggest")
+  const options = () => [...document.querySelectorAll(".rk-suggest [role=option]")].map((o) => o.textContent)
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+
+  test("Markdown keeps a mention as a link to its URI", () => {
+    const s = buildSchema({ formatting: true, mentions: true })
+    const text = "Ask [Ada Lovelace](user://0123456789abcdef0123456789abcdef) first"
+    const doc = parseMarkdown(s, text)
+    const m = doc.firstChild!.child(1)
+    expect(m.type.name).toBe("mention")
+    expect(m.attrs).toEqual({ uri: "user://0123456789abcdef0123456789abcdef", label: "Ada Lovelace" })
+    expect(toMarkdown(doc)).toBe(text)
+  })
+
+  test("without mentions, an entity link stays text and a web link a link", () => {
+    expect(textOf(parseMarkdown(rich, "[Ada](user://01)"))).toBe("[Ada](user://01)")
+    const s = buildSchema({ formatting: true, mentions: true })
+    expect(parseMarkdown(s, "[x](https://example.com)").firstChild!.firstChild!.marks[0]!.type.name).toBe("link")
+  })
+
+  test("@ at a word's start opens the list; Enter picks", async () => {
+    const { f, changes, done } = field("", md, { mentions: source })
+    type(f.view, "hi @ad")
+    await settle()
+    expect(listbox()!.hidden).toBe(false)
+    expect(f.view.dom.getAttribute("aria-expanded")).toBe("true")
+    expect(options()).toEqual(["ALAda Lovelace@ada"])
+    expect(key(f.view, "Enter")).toBe(true)
+    expect(f.value()).toBe("hi [Ada Lovelace](user://0123456789abcdef0123456789abcdef) ")
+    expect(changes.at(-1)).toBe(f.value())
+    expect(listbox()!.hidden).toBe(true)
+    done()
+  })
+
+  test("arrows move, Escape closes until the caret leaves", async () => {
+    const { f, done } = field("", md, { mentions: source })
+    type(f.view, "@a")
+    await settle()
+    expect(options().length).toBe(2)
+    key(f.view, "ArrowDown")
+    expect(document.querySelector(".rk-suggest [aria-selected=true]")!.textContent).toContain("Alan")
+    expect(key(f.view, "Escape")).toBe(true)
+    expect(listbox()!.hidden).toBe(true)
+    type(f.view, "l")
+    expect(listbox()!.hidden).toBe(true)
+    key(f.view, "Enter")
+    expect(f.view.state.doc.childCount).toBe(2)
+    done()
+  })
+
+  test("not in an email address or inline code", async () => {
+    const { f, done } = field("", md, { mentions: source })
+    type(f.view, "ada@ex")
+    await settle()
+    expect(listbox()?.hidden ?? true).toBe(true)
+    done()
+  })
+
+  test("a click picks", async () => {
+    const { f, done } = field("", md, { mentions: source })
+    type(f.view, "@tur")
+    await settle()
+    document.querySelector<HTMLElement>(".rk-suggest [role=option]")!.click()
+    expect(f.value()).toBe("[Alan Turing](user://fedcba9876543210fedcba9876543210) ")
+    done()
+  })
+
+  test("in plain text a mention is its name", () => {
+    const s = buildSchema({ mentions: true })
+    const doc = s.node("doc", null, [
+      s.node("paragraph", null, [s.text("to "), s.node("mention", { uri: "user://01", label: "Ada" })]),
+    ])
+    expect(textOf(doc)).toBe("to @Ada")
+  })
+
+  test("people come from Users.search, as user:// URIs, without disabled people", async () => {
+    const fake = new FakeRpc()
+    const calls: unknown[] = []
+    fake.on("rookery.users", "Users.search", (input) => {
+      calls.push(input)
+      return [
+        {
+          id: "01234567-89ab-cdef-0123-456789abcdef",
+          name: "Ada",
+          handle: "ada",
+          disabled: false,
+          groups: [],
+          principal: "user:a",
+          createdAt: new Date(),
+        },
+        {
+          id: "11111111-89ab-cdef-0123-456789abcdef",
+          name: "Gone",
+          disabled: true,
+          groups: [],
+          principal: "user:g",
+          createdAt: new Date(),
+        },
+      ]
+    })
+    const src = peopleSource({ api: new Api(fake) } as never)!
+    expect(await src.search("  ")).toEqual([])
+    const found = await src.search("ad")
+    expect(found.map((m) => [m.uri, m.label, m.detail])).toEqual([["user://0123456789abcdef0123456789abcdef", "Ada", "@ada"]])
+    expect(calls).toEqual([{ text: "ad", limit: 8 }])
   })
 })

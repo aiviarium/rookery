@@ -9,6 +9,7 @@ import { EditorState, type Plugin, type Transaction } from "prosemirror-state"
 import { EditorView } from "prosemirror-view"
 import { formattingKeys } from "./formatting"
 import { parseMarkdown, toMarkdown } from "./markdown"
+import { type MentionSource, mentions } from "./mentions"
 import { placeholder } from "./placeholder"
 import { docFromText, textOf } from "./plain"
 import { buildSchema } from "./schema"
@@ -23,6 +24,8 @@ export interface Features {
   shortcuts?: boolean
   /** The value is Markdown, and pasted plain text is read as Markdown. Needs formatting. */
   markdown?: boolean
+  /** "@" mentions from the field's mention source. Markdown keeps who was mentioned; plain text keeps "@name". */
+  mentions?: boolean
 }
 
 export interface FieldOptions {
@@ -39,6 +42,8 @@ export interface FieldOptions {
   /** On unless false. */
   spellcheck?: boolean
   features?: Features
+  /** Who the mentions feature offers. */
+  mentions?: MentionSource
   /** Extra plugins, after the field's own. */
   plugins?: Plugin[]
 }
@@ -95,8 +100,10 @@ function codecFor(schema: Schema, f: Features): Codec {
 }
 
 /** The plugins for a schema and features, in the order they take keys: features first, the base keymap last. */
-export function pluginsFor(schema: Schema, f: Features, opts: Pick<FieldOptions, "placeholder"> = {}): Plugin[] {
+export function pluginsFor(schema: Schema, f: Features, opts: Pick<FieldOptions, "placeholder" | "mentions"> = {}): Plugin[] {
   const out: Plugin[] = []
+  // Pickers first: while one is open, it takes the arrows, Enter and Escape.
+  if (f.mentions && opts.mentions && schema.nodes.mention) out.push(mentions(schema, opts.mentions))
   if (f.formatting && f.shortcuts) out.push(...shortcuts(schema))
   out.push(history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }))
   if (f.formatting) out.push(formattingKeys(schema))
@@ -109,7 +116,7 @@ export function pluginsFor(schema: Schema, f: Features, opts: Pick<FieldOptions,
 export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field {
   installStyle(mount.ownerDocument)
   const features = opts.features ?? {}
-  const schema = buildSchema({ formatting: features.formatting })
+  const schema = buildSchema({ formatting: features.formatting, mentions: features.mentions })
   const codec = codecFor(schema, features)
   const plugins = [...pluginsFor(schema, features, opts), ...(opts.plugins ?? [])]
   let readOnly = !!opts.readOnly
