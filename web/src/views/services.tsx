@@ -4,6 +4,7 @@
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
 import {
+  Actions,
   Badge,
   Button,
   Callout,
@@ -15,7 +16,6 @@ import {
   Flow,
   IconButton,
   LogViewer,
-  Menu,
   Props,
   Rows,
   State,
@@ -882,8 +882,9 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
                 title="Service"
                 sub={<ServiceStateCell svc={s} />}
                 end={
-                  <Menu
-                    label="Service actions"
+                  <Actions
+                    label={`${s.name} actions`}
+                    max={1}
                     items={serviceActions(ctx, s, {
                       act,
                       deploy: () => deploy.open(s),

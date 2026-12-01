@@ -12,6 +12,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -20,6 +21,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -429,6 +433,9 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err := os.WriteFile(filepath.Join(root, "notes", "todo.txt"), []byte("Water the plants.\n"), 0o644); err != nil {
 		return "", "", nil, err
 	}
+	if err := sampleFiles(root); err != nil {
+		return "", "", nil, err
+	}
 	// A Go project with a type error, for the editor's language server, and the gopls on this machine's PATH (or
 	// $GOPATH/bin) declared as the host's, since the host's home here is not where gopls was installed.
 	proj := filepath.Join(root, "proj")
@@ -562,4 +569,38 @@ func findGopls() string {
 func fileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// sampleFiles puts a few more kinds of file in the home, so the Files view has something of each to show: a hidden
+// file, a log, a picture, an archive, a link and a script.
+func sampleFiles(root string) error {
+	var pngData bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 160, 100))
+	for y := 0; y < 100; y++ {
+		for x := 0; x < 160; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(40 + x), G: uint8(120 + y), B: 200, A: 255})
+		}
+	}
+	if err := png.Encode(&pngData, img); err != nil {
+		return err
+	}
+	files := map[string][]byte{
+		".profile":      []byte("export EDITOR=vi\n"),
+		"server.log":    []byte(strings.Repeat("2026-12-01T06:00:00Z info the host is up and serving requests; this line goes on well past the width of a window so that it needs the wrap toggle to be read in full without scrolling sideways, and so it does, and so it does\n", 40)),
+		"logo.png":      pngData.Bytes(),
+		"backup.tar.gz": []byte("\x1f\x8b\x08\x00 not really an archive"),
+		"deploy.sh":     []byte("#!/bin/sh\nset -e\necho deploying\n"),
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(root, name), body, 0o644); err != nil {
+			return err
+		}
+	}
+	if err := os.Chmod(filepath.Join(root, "deploy.sh"), 0o755); err != nil {
+		return err
+	}
+	if err := os.Symlink("README.txt", filepath.Join(root, "latest")); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return nil
 }

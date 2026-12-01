@@ -136,6 +136,8 @@ class PickerView<I extends SuggestItem> {
   private query: string | undefined
   private loading = false
   private seq = 0
+  /** The search an Enter or Tab came during, whose first match is picked when it is back. */
+  private pickWhenLoaded: number | undefined
   private readonly onViewport = () => this.place()
 
   constructor(
@@ -188,6 +190,8 @@ class PickerView<I extends SuggestItem> {
     const mine = ++this.seq
     const done = (items: I[]) => {
       if (mine !== this.seq) return
+      const pickFirst = this.pickWhenLoaded === mine
+      this.pickWhenLoaded = undefined
       this.loading = false
       this.el.removeAttribute("aria-busy")
       this.items = items
@@ -195,6 +199,7 @@ class PickerView<I extends SuggestItem> {
       this.render()
       if (this.state.active) this.el.hidden = this.hiddenEmpty()
       this.place()
+      if (pickFirst && items[0]) this.pick(items[0])
     }
     let got: I[] | Promise<I[]>
     try {
@@ -216,9 +221,15 @@ class PickerView<I extends SuggestItem> {
     this.render()
   }
 
+  /** Picks the selected item; while a search is out, waits for it and picks its first match, so the key never
+   * reaches the field as a new line. */
   pickSelected(): boolean {
+    if (this.loading) {
+      this.pickWhenLoaded = this.seq
+      return true
+    }
     const item = this.items[this.selected]
-    if (!item || this.loading) return false
+    if (!item) return false
     this.pick(item)
     return true
   }
@@ -329,6 +340,7 @@ class PickerView<I extends SuggestItem> {
     this.query = undefined
     this.items = []
     this.loading = false
+    this.pickWhenLoaded = undefined
     this.el.removeAttribute("aria-busy")
     this.seq++
     this.view.dom.removeAttribute("aria-activedescendant")

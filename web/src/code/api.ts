@@ -38,6 +38,8 @@ export interface CodeEditor {
   value(): string
   setValue(value: string): void
   setReadOnly(readOnly: boolean): void
+  /** Monaco's own options, changed on the editor shown (wordWrap, fontSize...). */
+  setOptions(options: Record<string, unknown>): void
   /** Changes the language of the text on show. */
   setLanguage(id: string): void
   focus(): void

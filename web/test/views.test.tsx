@@ -18,7 +18,6 @@ import { ProcessOutput, Terminal } from "../src/views/session"
 import { FakeRpc, HOST_HEX, HOST_ID, hostFilesAsSchema, PROV_FACET } from "./fake"
 import {
   button,
-  choose,
   type Drawn,
   draw,
   fakeHost,
@@ -28,7 +27,6 @@ import {
   NS,
   namedSwitch,
   placed,
-  selectNamed,
   testUi,
   text,
   toggle,
@@ -392,24 +390,46 @@ group("plugins", () => {
 })
 
 group("host", () => {
+  /** Opens the Location popover as a person does. */
+  const openLocation = async (el: Element) => {
+    const trigger = button(el, "Location")
+    trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }))
+    trigger.click()
+    let where: HTMLElement | null = null
+    await until(() => {
+      where = document.body.querySelector<HTMLElement>(".rk-files__where")
+      return !!where
+    }, "the location popover")
+    return where as unknown as HTMLElement
+  }
+  /** Types a path in the path bar: a click on the bar makes it a field, Enter goes. */
+  const typePath = (el: Element, path: string) => {
+    el.querySelector<HTMLElement>(".rk-path__segs")!.click()
+    flush()
+    const input = el.querySelector<HTMLInputElement>("input[aria-label=Path]")!
+    input.value = path
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    flush()
+  }
   test("files open the first root, and go to any path or root", async () => {
     const d = keep(draw((c) => hostViews(c, places).HostFiles, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
     await until(() => text(d.el).includes("README.txt"), "the root's files")
-    expect(text(d.el)).toContain("The whole system (/)")
+    expect(text(button(d.el, "Location"))).toContain("The agent's home")
     expect(() => button(d.el, "Upload")).not.toThrow()
-    fill(d.el, "Path", "/etc/../etc/")
-    submit(d.el, "Go")
+    const where = await openLocation(d.el)
+    ;[...where.querySelectorAll<HTMLElement>(".rk-files__root")].find((x) => text(x).includes("The whole system"))!.click()
+    await until(() => (d.fake.called("Files.list").at(-1)?.input as { path?: string })?.path === "/", "the root /")
+    expect(document.body.querySelector("[role=radiogroup]")).toBeNull()
+    typePath(d.el, "/etc/../etc/")
     await until(() => text(d.el).includes("hostname"), "a folder outside the first root")
     expect(d.fake.called("Files.list").at(-1)?.input).toMatchObject({ path: "/etc" })
     // Read only there: no upload.
     expect(() => button(d.el, "Upload")).toThrow()
-    fill(d.el, "Path", "etc")
-    submit(d.el, "Go")
-    await until(() => text(d.el).includes("starts with /"), "a relative path refused")
-    button(d.el, "The whole system (/)").click()
-    await until(() => (d.fake.called("Files.list").at(-1)?.input as { path?: string })?.path === "/", "the root /")
+    // A path that is not absolute is not gone to: the bar says so.
+    typePath(d.el, "etc")
+    expect(d.el.querySelector("[data-bad]")).not.toBeNull()
     // A rookeryd without the methods ending in As offers no other account.
-    expect(selectNamed(d.el, "Act as")).toBeUndefined()
     expect(d.fake.called("Files.accounts")).toHaveLength(0)
   })
   test("files act as root for a manager, and remember it per host", async () => {
@@ -419,24 +439,24 @@ group("host", () => {
     const target = { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }
     const d = keep(draw((c) => hostViews(c, places).HostFiles, target, fake))
     await until(() => text(d.el).includes("README.txt"), "the agent's home")
-    const pick = () => selectNamed(document.body, "Act as")
-    await until(() => !!pick(), "the account picker")
-    expect(pick()!.textContent).toContain("The agent")
-    await choose(d.el, "Act as", "root")
+    const asRoot = () =>
+      [...document.body.querySelectorAll<HTMLElement>("[role=radio]")].find((x) =>
+        (x.closest("label")?.textContent ?? "").includes("root"),
+      )
+    await openLocation(d.el)
+    await until(() => !!asRoot(), "the account choice")
+    asRoot()!.click()
     await until(() => fake.called("Files.listAs").length === 1, "a listing as root")
     expect(fake.called("Files.listAs")[0]?.input).toMatchObject({ account: "root", path: "/" })
-    await until(() => text(d.el).includes("The whole system (/)"), "the root listing")
-    expect(text(d.el)).toContain("The whole system (/)")
+    await until(() => text(button(d.el, "Location")).includes("The whole system"), "the root listing")
     expect(() => button(d.el, "Upload")).not.toThrow()
     d.dispose()
     drawn = drawn.filter((x) => x !== d)
 
     // Drawn again, the host's Files act as root from the start.
-    const again = keep(draw((c) => hostViews(c, places).HostFiles, target, fake))
+    keep(draw((c) => hostViews(c, places).HostFiles, target, fake))
     await until(() => fake.called("Files.listAs").length === 2, "a listing as root again")
     expect(fake.called("Files.list")).toHaveLength(1)
-    await until(() => !!pick()?.textContent?.includes("root"), "root picked")
-    expect(selectNamed(again.el, "Act as")).toBeDefined()
     localStorage.clear()
   })
   test("files offer no account to a caller with use", async () => {
@@ -447,7 +467,8 @@ group("host", () => {
       draw((c) => hostViews(c, places).HostFiles, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }, fake),
     )
     await until(() => text(d.el).includes("README.txt"), "the agent's home")
-    expect(selectNamed(d.el, "Act as")).toBeUndefined()
+    await openLocation(d.el)
+    expect(document.body.querySelector("[role=radiogroup]")).toBeNull()
     expect(fake.called("Files.accounts")).toHaveLength(0)
   })
   test("actions are the host's own: update runs as a session", async () => {

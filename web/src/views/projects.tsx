@@ -3,7 +3,7 @@
 // set their own. Personal spaces are everyone's own and are not listed here.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Checkbox, Dialog, Empty, Form, Props, Rows, Table } from "@aiviarium/sparrow-client/ui"
+import { Actions, Badge, Button, Checkbox, Dialog, Empty, Form, Props, Rows, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { Space, SpaceKind, Tone } from "../api"
 import { ago, atLeast } from "../format"
@@ -265,22 +265,24 @@ export function projectsPlace(ctx: Ctx) {
                 title={kindLabel(s.kind)}
                 end={
                   <Show when={manage()}>
-                    <div class="rk-row rk-row--tight">
-                      <Button size="sm" onClick={() => setEditing(true)}>
-                        Edit
-                      </Button>
-                      <Show when={!s.personal}>
-                        <Button size="sm" onClick={() => void move(s)}>
-                          Move
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => void change(s.archived ? "Restoring" : "Archiving", { id: s.id, archived: !s.archived })}
-                        >
-                          {s.archived ? "Restore" : "Archive"}
-                        </Button>
-                      </Show>
-                    </div>
+                    <Actions
+                      label={`${s.name} actions`}
+                      max={1}
+                      items={[
+                        { label: "Edit", icon: "pencil", run: () => setEditing(true) },
+                        ...(s.personal
+                          ? []
+                          : [
+                              { label: "Move", icon: "folder", run: () => void move(s) },
+                              {
+                                label: s.archived ? "Restore" : "Archive",
+                                icon: "archive",
+                                run: () =>
+                                  void change(s.archived ? "Restoring" : "Archiving", { id: s.id, archived: !s.archived }),
+                              },
+                            ]),
+                      ]}
+                    />
                   </Show>
                 }
               >

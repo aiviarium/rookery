@@ -1,7 +1,7 @@
 // Jobs and the audit record: what Rookery is doing and has done, and who did what.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Badge, Button, Callout, Empty, Form, LogViewer, Props, Table } from "@aiviarium/sparrow-client/ui"
+import { Actions, Badge, Button, Callout, Empty, Form, LogViewer, Props, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { AuditEntry, Job, JobEvent, JobState, LogItem } from "../api"
 import { ago, jobDone, jobTone, when } from "../format"
@@ -94,32 +94,36 @@ export function jobView(ctx: Ctx) {
               title={j.kind}
               sub={<Badge tone={jobTone(j.state)}>{j.state}</Badge>}
               end={
-                <>
-                  <Show when={!jobDone(j.state)}>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      busy={act.busy()}
-                      onClick={() => void act.run("Cancelling", async () => job.set(await ctx.api.jobs.cancel(id)))}
-                    >
-                      Cancel
-                    </Button>
-                  </Show>
-                  <Show when={j.state === "failed" || j.state === "cancelled"}>
-                    <Button
-                      size="sm"
-                      busy={act.busy()}
-                      onClick={() =>
-                        void act.run("Retrying", async () => {
-                          const r = await ctx.api.jobs.retry(id)
-                          ctx.ui.nav.open({ kind: p.target.kind, id: r.id, label: r.kind }, { as: "replace" })
-                        })
-                      }
-                    >
-                      Retry
-                    </Button>
-                  </Show>
-                </>
+                <Actions
+                  label="Job actions"
+                  items={[
+                    ...(j.state === "failed" || j.state === "cancelled"
+                      ? [
+                          {
+                            label: "Retry",
+                            icon: "refresh",
+                            busy: act.busy(),
+                            run: () =>
+                              void act.run("Retrying", async () => {
+                                const r = await ctx.api.jobs.retry(id)
+                                ctx.ui.nav.open({ kind: p.target.kind, id: r.id, label: r.kind }, { as: "replace" })
+                              }),
+                          },
+                        ]
+                      : []),
+                    ...(jobDone(j.state)
+                      ? []
+                      : [
+                          {
+                            label: "Cancel",
+                            icon: "x",
+                            danger: true,
+                            busy: act.busy(),
+                            run: () => void act.run("Cancelling", async () => job.set(await ctx.api.jobs.cancel(id))),
+                          },
+                        ]),
+                  ]}
+                />
               }
             >
               <Show when={j.failure}>

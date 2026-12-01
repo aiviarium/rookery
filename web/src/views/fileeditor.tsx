@@ -3,12 +3,13 @@
 // overwrite. The file is watched with Files.stat while it is open: a clean editor follows a change on disk, a dirty
 // one says so. A file bigger than one read opens read-only (labelled), never cut.
 
-import { Badge, Button, Callout } from "@aiviarium/sparrow-client/ui"
+import { Badge, Button, Callout, IconButton } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, onCleanup, Show } from "solid-js"
 import type { FileInfo } from "../api"
 import { attachFor, type LspHost, type LspStatus } from "../lsp"
 import { Code, describe } from "../rpc"
+import { copyText } from "./clipboard"
 import { CodeEditor } from "./code"
 import type { Ctx } from "./common"
 
@@ -45,6 +46,8 @@ export interface FileEditorProps {
   watch?: number
   /** Language servers on the host: the file's own server runs in its workspace while it is open. */
   lsp?: { host: LspHost; key: string }
+  /** More buttons in the toolbar, before Save. */
+  actions?: JSX.Element
   /** Called when the file has been read or saved, for the view's size and date. */
   onInfo?: (info: FileInfo) => void
 }
@@ -137,8 +140,17 @@ export function FileEditor(p: FileEditorProps): JSX.Element {
     onCleanup(() => clearInterval(timer))
   }
 
+  const [wrap, setWrap] = createSignal(savedWrap())
+  const toggleWrap = () => {
+    const w = !wrap()
+    setWrap(w)
+    saveWrap(w)
+  }
+  const copy = async () =>
+    p.ctx.ui.toast((await copyText(text())) ? { title: "Copied", tone: "ok" } : { title: "Could not copy", tone: "danger" })
+
   return (
-    <div class="rk-stack rk-stack--snug" data-file={dirty() ? "dirty" : "clean"}>
+    <div class="rk-file" data-file={dirty() ? "dirty" : "clean"}>
       <Show when={error()}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
       <Show when={conflict()}>
         <Callout tone="warn" title="Changed on the host">
@@ -164,17 +176,12 @@ export function FileEditor(p: FileEditorProps): JSX.Element {
       <Show when={state()}>
         {(s) => (
           <>
-            <div class="rk-row rk-row--tight">
+            <div class="rk-file__bar">
               <Show when={dirty()} fallback={<Badge>Saved</Badge>}>
                 <Badge tone="warn">Unsaved changes</Badge>
               </Show>
-              <Show when={s().partial}>
+              <Show when={!p.writable || s().partial}>
                 <Badge>Read-only</Badge>
-              </Show>
-              <Show when={p.writable && !s().partial}>
-                <Button size="sm" variant="primary" icon="check" busy={busy()} disabled={!dirty()} onClick={() => void save()}>
-                  Save
-                </Button>
               </Show>
               <Show when={lspStatus()}>
                 {(l) => (
@@ -183,25 +190,60 @@ export function FileEditor(p: FileEditorProps): JSX.Element {
                   </Badge>
                 )}
               </Show>
+              <span class="rk-grow" />
+              <IconButton
+                icon="wrap-text"
+                label="Wrap lines"
+                size="sm"
+                variant={wrap() ? "primary" : "ghost"}
+                onClick={toggleWrap}
+              />
+              <IconButton icon="copy" label="Copy contents" size="sm" variant="ghost" onClick={() => void copy()} />
+              {p.actions}
               <Show when={dirty()}>
                 <Button size="sm" onClick={() => setText(s().saved)}>
                   Revert
                 </Button>
               </Show>
+              <Show when={p.writable && !s().partial}>
+                <Button size="sm" variant="primary" icon="check" busy={busy()} disabled={!dirty()} onClick={() => void save()}>
+                  Save
+                </Button>
+              </Show>
             </div>
-            <CodeEditor
-              ctx={p.ctx}
-              label={`Editing ${p.path}`}
-              path={p.path}
-              value={text()}
-              readOnly={!p.writable || s().partial}
-              onChange={setText}
-              onSave={() => void save()}
-              onReady={() => void startLsp()}
-            />
+            <div class="rk-file__body">
+              <CodeEditor
+                ctx={p.ctx}
+                bare
+                label={`Editing ${p.path}`}
+                path={p.path}
+                value={text()}
+                readOnly={!p.writable || s().partial}
+                options={{ wordWrap: wrap() ? "on" : "off" }}
+                onChange={setText}
+                onSave={() => void save()}
+                onReady={() => void startLsp()}
+              />
+            </div>
           </>
         )}
       </Show>
     </div>
   )
+}
+
+const wrapKey = "rookery.file.wrap"
+function savedWrap(): boolean {
+  try {
+    return localStorage.getItem(wrapKey) === "1"
+  } catch {
+    return false
+  }
+}
+function saveWrap(on: boolean): void {
+  try {
+    localStorage.setItem(wrapKey, on ? "1" : "0")
+  } catch {
+    // a per-viewer convenience only
+  }
 }
