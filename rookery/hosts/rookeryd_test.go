@@ -258,7 +258,12 @@ func TestUpdateRookerydPushesToAnOlderHost(t *testing.T) {
 		return err == nil && j.State.Done()
 	})
 	if j.State != api.JobSucceeded {
-		t.Fatalf("the update job %s: %+v", j.State, j.Failure)
+		var log []string
+		items, _ := o.Platform.Jobs().Log(ctx, jid, 0, 0)
+		for _, l := range items {
+			log = append(log, l.Level+": "+l.Text)
+		}
+		t.Fatalf("the update job %s: %+v\n%s", j.State, j.Failure, strings.Join(log, "\n"))
 	}
 	want, _ := os.ReadFile(prog)
 	sum := sha256.Sum256(want)
