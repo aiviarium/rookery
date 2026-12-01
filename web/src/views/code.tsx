@@ -28,6 +28,8 @@ export interface CodeEditorProps {
   view?: boolean
   /** Sizes it to its text, up to this many pixels. */
   maxHeight?: number
+  /** No frame of its own: it fills the surface it is on, which draws the edge. */
+  bare?: boolean
   /** Called once Monaco's editor is drawn, which is when its services (and so language servers) are there. */
   onReady?: (editor: Editor) => void
 }
@@ -91,12 +93,23 @@ export function CodeEditor(p: CodeEditorProps): JSX.Element {
     },
   )
   createEffect(
+    () => [editor(), p.options] as const,
+    ([e, o]) => {
+      if (e && o) e.setOptions(o)
+    },
+  )
+  createEffect(
     () => [editor(), !!p.readOnly] as const,
     ([e, r]) => e?.setReadOnly(r),
   )
 
   return (
-    <div class="rk-code" data-code={editor() ? "ready" : failed() ? "plain" : "loading"} data-fit={p.maxHeight ? "" : undefined}>
+    <div
+      class="rk-code"
+      data-code={editor() ? "ready" : failed() ? "plain" : "loading"}
+      data-fit={p.maxHeight ? "" : undefined}
+      data-bare={p.bare ? "" : undefined}
+    >
       <ContextMenu items={items()} label="Editor actions">
         <div
           class="rk-code__mount"

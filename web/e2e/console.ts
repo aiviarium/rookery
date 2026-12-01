@@ -210,33 +210,40 @@ async function run(browser: Browser, info: Info) {
     await page.getByRole("cell", { name: "web-1" }).first().click()
     await thingView(page, "Use", "Files")
     await sees(page, area, "README.txt")
-    // A file opens in the file panel, beside the folder.
-    await page.getByText("README.txt").first().click()
-    // The file opens in the code editor (Monaco), whose text has no-break spaces.
-    const side = ".sp-area__side"
-    await page.locator(`${side} .monaco-editor .view-lines`).waitFor({ timeout: 60_000 })
+    // A double-click opens a file as a segment of its own, the code editor (Monaco) filling the view; its text has
+    // no-break spaces.
+    await page.getByRole("cell", { name: "README.txt", exact: true }).dblclick()
+    await page.locator(".rk-file .monaco-editor .view-lines").waitFor({ timeout: 60_000 })
     await page.waitForFunction(() =>
       document
-        .querySelector(".sp-area__side .monaco-editor .view-lines")
+        .querySelector(".rk-file .monaco-editor .view-lines")
         ?.textContent?.includes("a\u00a0host\u00a0of\u00a0rookery\u00a0webdev"),
     )
-    await page.locator(`${side} .monaco-editor .view-lines`).click()
+    // The editor fills the view: not a box of a few lines.
+    const box = await page.locator(".rk-file .monaco-editor").boundingBox()
+    if (!box || box.height < 400 || box.width < 700) throw new Error(`the editor is ${box?.width}x${box?.height}`)
+    await page.locator(".rk-file .monaco-editor .view-lines").click()
     await page.keyboard.press("Control+End")
     await page.keyboard.type(" Edited.")
-    await sees(page, side, "Unsaved changes")
+    await sees(page, ".rk-file", "Unsaved changes")
     // Ctrl+S saves it through the host, and the editor is clean again.
     await page.keyboard.press("Control+S")
     await page.waitForFunction(() => {
-      const save = [...document.querySelectorAll<HTMLButtonElement>(".sp-area__side button")].find(
+      const save = [...document.querySelectorAll<HTMLButtonElement>(".rk-file button")].find(
         (b) => b.textContent?.trim() === "Save",
       )
-      return save?.disabled === true && !document.querySelector(".sp-area__side")?.textContent?.includes("Unsaved changes")
+      return save?.disabled === true && !document.querySelector(".rk-file")?.textContent?.includes("Unsaved changes")
     })
-    await page.locator(side).getByRole("button", { name: "Close" }).click()
+    // Up the trail, back to the folder; Preview opens the narrow panel beside it.
+    await page.locator(".sp-main__head").getByText("web-1", { exact: true }).first().click()
+    await page.getByRole("cell", { name: "README.txt", exact: true }).click({ button: "right" })
+    await page.getByRole("menuitem", { name: "Preview" }).click()
+    await page.locator(".sp-area__side .monaco-editor .view-lines").waitFor({ timeout: 60_000 })
+    await page.locator(".sp-area__side").getByRole("button", { name: "Close" }).click()
   })
 
   await step(page, "a folder drills in as a segment of the trail", async () => {
-    await page.getByRole("cell", { name: "notes/" }).first().click()
+    await page.getByRole("cell", { name: "notes", exact: true }).dblclick()
     await sees(page, ".sp-main__head", "web-1", "notes")
     await sees(page, area, "todo.txt")
     // Up the trail, back to the host's own Files.
@@ -250,14 +257,16 @@ async function run(browser: Browser, info: Info) {
   if (!gopls) log("skip a Go file's diagnostics from gopls: gopls is not installed")
   else {
     await step(page, "a Go file shows gopls's diagnostics", async () => {
+      // Ctrl+L makes the path bar a field to type a path in.
+      await page.keyboard.press("Control+L")
       await page.getByLabel("Path").fill(`${info.root}/proj`)
-      await page.getByRole("button", { name: "Go" }).click()
+      await page.keyboard.press("Enter")
       await sees(page, area, "go.mod", "main.go")
-      await page.getByRole("cell", { name: "main.go", exact: true }).click()
+      await page.getByRole("cell", { name: "main.go", exact: true }).dblclick()
       await page.locator(".monaco-editor .view-lines").waitFor({ timeout: 60_000 })
       await page.waitForFunction(() => document.body.textContent?.includes("gopls"), null, { timeout: 90_000 })
       await page.locator(".monaco-editor .squiggly-error").first().waitFor({ timeout: 90_000 })
-      await page.locator(".sp-area__side").getByRole("button", { name: "Close" }).click()
+      await page.locator(".sp-main__head").getByText("web-1", { exact: true }).first().click()
     })
   }
 

@@ -83,6 +83,7 @@ group("CodeEditor in a view", () => {
       value: () => "",
       setValue: (v) => values.push(v),
       setReadOnly: () => {},
+      setOptions: () => {},
       setLanguage: () => {},
       focus: () => {},
       layout: () => {},
