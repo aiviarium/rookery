@@ -1,6 +1,6 @@
 // Hosts: the list, adding one (the flow in addhost.tsx), and a host's record (rename, labels, apply, remove).
 
-import { Badge, Button, Callout, Empty, Props, State, Table } from "@aiviarium/sparrow-client/ui"
+import { type ActionItem, Actions, Badge, Button, Callout, Empty, Props, State, Table } from "@aiviarium/sparrow-client/ui"
 import { createSignal, Show } from "solid-js"
 import type { HostEvent, HostInfo, Release } from "../api"
 import { ago, atLeast, byProblems, hostTone, labelsText, parseLabels, when } from "../format"
@@ -258,31 +258,23 @@ export function HostRecord(p: { ctx: Ctx; host: HostInfo; onChanged: () => void;
   }
   const apply = () => act.run("Applying", () => p.ctx.api.hosts.apply(p.host.id), `Applying ${p.host.name}`)
   const update = () => updateRookeryd(p.ctx, act, [p.host], `Updating rookeryd on ${p.host.name}`)
+  // The one button is what the host needs, when it needs something; the rest are in the menu.
+  const actions = (): ActionItem[] => [
+    ...(updatable(p.host) && (p.host.behind || !p.host.build)
+      ? [{ label: "Update rookeryd", icon: "download", busy: act.busy(), run: () => void update() }]
+      : []),
+    ...(p.host.type !== "managed" ? [{ label: "Apply", icon: "refresh", busy: act.busy(), run: () => void apply() }] : []),
+    { label: "Rename", icon: "pencil", run: () => void rename() },
+    { label: "Labels", icon: "tag", run: () => void relabel() },
+    { label: "Remove", icon: "trash", danger: true, run: () => void remove() },
+  ]
   return (
     <Section
       title="Host"
       sub={<State tone={hostTone(p.host.state)}>{p.host.state}</State>}
       end={
         <Show when={manage()}>
-          <Button size="sm" onClick={() => void rename()}>
-            Rename
-          </Button>
-          <Button size="sm" onClick={() => void relabel()}>
-            Labels
-          </Button>
-          <Show when={p.host.type !== "managed"}>
-            <Button size="sm" busy={act.busy()} onClick={() => void apply()}>
-              Apply
-            </Button>
-          </Show>
-          <Show when={updatable(p.host) && (p.host.behind || !p.host.build)}>
-            <Button size="sm" busy={act.busy()} onClick={() => void update()}>
-              Update rookeryd
-            </Button>
-          </Show>
-          <Button size="sm" variant="danger" onClick={() => void remove()}>
-            Remove
-          </Button>
+          <Actions label={`${p.host.name} actions`} max={1} items={actions()} />
         </Show>
       }
     >

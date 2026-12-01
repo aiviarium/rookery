@@ -1,7 +1,7 @@
 // A session on a host: a terminal drawn from the host's screen, or a process's output.
 
 import type { Ref } from "@aiviarium/sparrow-client/ui"
-import { Button, Callout, LogViewer, State } from "@aiviarium/sparrow-client/ui"
+import { Actions, Callout, LogViewer, State } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, onCleanup, onSettled, Show } from "solid-js"
 import type { Screen, Session } from "../api"
 import type { host } from "../generated"
@@ -200,9 +200,10 @@ export function sessionView(ctx: Ctx) {
             </Show>
           }
           end={
-            <Button size="sm" variant="danger" busy={act.busy()} onClick={() => void close()}>
-              Close session
-            </Button>
+            <Actions
+              label="Session actions"
+              items={[{ label: "Close session", icon: "x", danger: true, busy: act.busy(), run: () => void close() }]}
+            />
           }
         >
           <Show when={info.value()?.kind === "process"} fallback={<Terminal ctx={ctx} host={host} session={id} />}>

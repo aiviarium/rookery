@@ -160,7 +160,7 @@ async function run(t: Target, url: string, webkitPath: string | undefined) {
     else await page.getByText("Projects", { exact: true }).first().click()
     const name = `About ${tag} ${Date.now() % 100000}`
     await page.getByRole("button", { name: "New project" }).first().click()
-    await page.getByLabel("Name").fill(name)
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill(name)
     await page.getByRole("button", { name: "Make it" }).click()
     // The new project opens on its page, or shows up in the list to open.
     const field = page.locator("[data-richtext]").first()
