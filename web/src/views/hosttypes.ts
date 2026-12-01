@@ -1,4 +1,4 @@
-// What each host type means, in one line, wherever a type is chosen: the profile, adding a host, making a machine.
+// The host types and their labels, wherever a type is chosen: the profile, adding a host, making a machine.
 
 import type { HostType } from "../api"
 
@@ -6,12 +6,6 @@ export const HOST_TYPE_LABEL: Record<HostType, string> = {
   workstation: "Workstation",
   managed: "Managed",
   nest: "Nest",
-}
-
-export const HOST_TYPE_TEXT: Record<HostType, string> = {
-  workstation: "Applies its whole profile: tools, desktop, settings",
-  managed: "Rookery reaches it (terminal, files, logs) but changes nothing on it",
-  nest: "Hosts machines: Incus or Docker run here and Rookery makes machines on it",
 }
 
 /** The types in the order they are offered. */

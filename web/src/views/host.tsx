@@ -55,11 +55,7 @@ function useHost(ctx: Ctx, id: string) {
 function Offline(p: { host?: HostInfo }) {
   return (
     <Empty icon="nodes" title="The host is not connected">
-      {p.host?.state === "pending"
-        ? "It has not joined yet."
-        : p.host?.lastSeenAt
-          ? `Last seen ${ago(p.host.lastSeenAt)}.`
-          : undefined}
+      {p.host?.state !== "pending" && p.host?.lastSeenAt ? `Last seen ${ago(p.host.lastSeenAt)}` : undefined}
     </Empty>
   )
 }
@@ -193,7 +189,6 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
   type Builtin = {
     name: string
     label: string
-    description?: string
     level: Level
     confirm?: string
     run: (h: ReturnType<typeof ctx.api.host>) => Promise<Session | undefined>
@@ -202,14 +197,12 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     {
       name: "update",
       label: "Update the system",
-      description: "Upgrades the system's packages with apt, as root, in a session you can watch.",
       level: "manage",
       run: (h) => h.update(),
     },
     {
       name: "reboot",
       label: "Reboot",
-      description: "Restarts the host.",
       level: "manage",
       confirm: "Reboot the host? Its sessions end.",
       run: async (h) => {
@@ -226,7 +219,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       if (s) openSession(p.host, s)
     }
     return (
-      <Dialog open onClose={p.onClose} title={p.action.label} description={p.action.description}>
+      <Dialog open onClose={p.onClose} title={p.action.label}>
         <Show when={p.action.confirm}>{(q) => <Callout tone="warn">{q()}</Callout>}</Show>
         <Form fields={[]} value={{}} submit="Run" onSubmit={run} />
       </Dialog>
@@ -249,7 +242,6 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                   return {
                     id: a.name,
                     label: a.label,
-                    sub: blocked ? `${a.description ?? ""} (${blocked})` : (a.description ?? ""),
                     end: (
                       <Button size="sm" disabled={!!blocked} onClick={() => setRunning(a)}>
                         Run
@@ -291,7 +283,6 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
           <Page label="Host sessions">
             <Section
               title="Sessions"
-              sub="They keep running when you leave"
               end={
                 <>
                   <Button size="sm" variant="primary" busy={act.busy()} onClick={() => void open(false)}>
@@ -342,7 +333,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                           }),
                       },
                     ]}
-                    empty={<Empty title="No sessions">Open a terminal to start one.</Empty>}
+                    empty={<Empty title="No sessions" />}
                   />
                 )}
               </Loading>
@@ -455,12 +446,6 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       go(d)
     }
     const roots = () => picked()?.roots ?? status.value()?.roots ?? []
-    const actsAs = () => {
-      const a = picked()
-      if (!a) return "As the host's agent account: anywhere it may read, and written only where a root allows it"
-      if (a.name === "root") return "As root: anywhere on the host, read and written"
-      return `As ${a.user}: anywhere it may read, and written in its home and where the system lets it`
-    }
     const writable = () => {
       const d = dir()
       return !!d && !!rootOf(roots(), d)?.writable
@@ -498,7 +483,6 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
               {() => (
                 <Section
                   title={dir() ?? "Files"}
-                  sub={actsAs()}
                   end={
                     <Show when={writable()}>
                       <Button size="sm" icon="plus" busy={act.busy()} onClick={() => picker?.click()}>
@@ -521,7 +505,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                 >
                   <div class="rk-row rk-row--tight">
                     <Show when={accounts().length > 0}>
-                      <span title="The account the file methods act as">
+                      <span>
                         <Select
                           label="Act as"
                           value={as() ?? "agent"}
@@ -571,7 +555,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                     </Button>
                   </form>
                   <Show when={pathError()}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
-                  <Show when={dir()} fallback={<Empty title="Pick a root">Or type a path above.</Empty>}>
+                  <Show when={dir()} fallback={<Empty title="Pick a root" />}>
                     <Loading data={listing} what="the folder">
                       {(l) => (
                         <Table
@@ -728,7 +712,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
   /** The unit panel: a unit's state and its journal, beside the host's units. */
   function UnitPanel(p: { target?: Ref }) {
     return (
-      <Show when={panelTarget(p)} keyed fallback={<Empty title="No unit">Open one from a host's Units.</Empty>}>
+      <Show when={panelTarget(p)} keyed fallback={<Empty title="No unit" />}>
         {(t) => {
           const { h } = useHost(ctx, t.params!.host!)
           const name = t.params!.name!
@@ -780,7 +764,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       <WhenReachable ctx={ctx} id={id}>
         {() => (
           <Page label="Host logs">
-            <Section title="Journal" sub="Needs manage on the host">
+            <Section title="Journal">
               <Form
                 fields={[
                   { key: "unit", kind: "text", title: "Unit", placeholder: "all units", mono: true },

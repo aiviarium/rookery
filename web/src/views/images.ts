@@ -50,7 +50,6 @@ export function imageSource(ctx: Ctx): ImageSource {
     async pick() {
       const src = await ctx.ui.prompt({
         title: "Add an image",
-        body: "The address of an image on the web (https://…) or on this hub (/…).",
         field: { key: "src", kind: "text", title: "Address", required: true, placeholder: "https://", mono: true },
         confirm: "Add",
       })

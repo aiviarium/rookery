@@ -28,7 +28,6 @@ export function peopleSource(ctx: Ctx, picture?: (blob: string) => Promise<strin
   picture ??= ctx.api.has("rookery.blobs") ? (blob) => avatarUrl(ctx.api, blob) : undefined
   return {
     name: "People",
-    hint: "Type a name or @handle",
     async search(query) {
       const q = query.trim()
       if (!q) return []
