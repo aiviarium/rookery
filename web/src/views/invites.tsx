@@ -126,8 +126,6 @@ export function MeshInviteFlow(p: { ctx: Ctx; open: boolean; onClose: () => void
     if (all()) return made()!.uses === 1 ? "It joined" : "They all joined"
     return "Run this on the machine"
   }
-  const description = () =>
-    s.is("who") ? undefined : all() ? "Its owner signs in with rookery login." : "With the rookery CLI installed."
   return (
     <Flow
       open={p.open}
@@ -136,7 +134,6 @@ export function MeshInviteFlow(p: { ctx: Ctx; open: boolean; onClose: () => void
       steps={s.flowSteps()}
       step={s.step()}
       heading={heading()}
-      description={description()}
       onBack={s.onBack()}
       closeLabel={s.closeLabel()}
       size="sm"
@@ -160,15 +157,7 @@ export function MeshInviteFlow(p: { ctx: Ctx; open: boolean; onClose: () => void
             onChange={setHours}
             error={errors().hours}
           />
-          <Text
-            id="mesh-invite-uses"
-            label="Machines"
-            kind="number"
-            value={uses()}
-            onChange={setUses}
-            error={errors().uses}
-            help="How many machines it lets join"
-          />
+          <Text id="mesh-invite-uses" label="Machines" kind="number" value={uses()} onChange={setUses} error={errors().uses} />
         </Match>
         <Match when={s.is("join")}>
           <Show when={made()}>
@@ -176,14 +165,13 @@ export function MeshInviteFlow(p: { ctx: Ctx; open: boolean; onClose: () => void
               <>
                 <Show when={!all()}>
                   <CopyBlock text={meshJoinCommand(inv())} label="Join command" />
-                  <div class="sp-small">It works until {when(inv().expiresAt)}. It is shown only now.</div>
                 </Show>
                 <div class="rk-row">
                   <State tone={all() ? "ok" : "info"}>
                     {all() ? "joined" : inv().uses > 1 ? `${joined()} of ${inv().uses} joined` : "waiting"}
                   </State>
                   <Show when={expired() && !all()}>
-                    <span class="sp-muted">The invite has expired.</span>
+                    <span class="sp-muted">Expired</span>
                   </Show>
                 </div>
               </>
@@ -267,15 +255,6 @@ export function AddPersonFlow(p: {
         heading={
           s.is("who") ? "Who are they?" : s.is("access") ? "What may they do?" : `${invited()?.account.name ?? ""} is invited`
         }
-        description={
-          s.is("who")
-            ? `They get an account at ${p.provider ?? "the identity provider"} and sign in with their email.`
-            : s.is("access")
-              ? undefined
-              : invited()?.link
-                ? "Pass this link on to set up their account. It works once."
-                : `${p.provider ?? "The identity provider"} emails ${invited()?.account.login ?? "them"} the invitation.`
-        }
         onBack={s.onBack()}
         closeLabel={s.closeLabel()}
         size="sm"
@@ -301,18 +280,10 @@ export function AddPersonFlow(p: {
         <Switch>
           <Match when={s.is("who")}>
             <Text id="add-person-name" label="Name" required value={name()} onChange={setName} error={errors().name} />
-            <Text
-              id="add-person-email"
-              label="Email"
-              required
-              value={email()}
-              onChange={setEmail}
-              error={errors().email}
-              help="Also how they sign in"
-            />
+            <Text id="add-person-email" label="Email" required value={email()} onChange={setEmail} error={errors().email} />
           </Match>
           <Match when={s.is("access")}>
-            <Show when={p.groups.length} fallback={<div class="sp-muted">No groups yet.</div>}>
+            <Show when={p.groups.length} fallback={null}>
               <div class="sp-section__title">Groups</div>
               <For each={p.groups}>
                 {(g) => (
@@ -326,13 +297,7 @@ export function AddPersonFlow(p: {
                 )}
               </For>
             </Show>
-            <Switchy
-              id="add-person-mail"
-              label="Email the invitation"
-              help="Needs mail (SMTP) set up at the identity provider. Otherwise you get a link to pass on."
-              value={mail()}
-              onChange={setMail}
-            />
+            <Switchy id="add-person-mail" label="Email the invitation" value={mail()} onChange={setMail} />
           </Match>
           <Match when={s.is("done")}>
             <Show when={invited()?.link}>{(l) => <CopyBlock text={l()} label="Link" />}</Show>

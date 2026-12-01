@@ -33,13 +33,12 @@ export function overviewPlace(ctx: Ctx, places: { hosts: string; jobs: string },
                   value={String(o.hostCounts.offline ?? 0)}
                   tone={(o.hostCounts.offline ?? 0) > 0 ? "danger" : undefined}
                 />
-                <Stat label="Pending" value={String(o.hostCounts.pending ?? 0)} hint="invited, not joined yet" />
+                <Stat label="Pending" value={String(o.hostCounts.pending ?? 0)} />
                 <Stat label="Jobs running" value={String(o.running.length)} />
                 <Stat label="Failed today" value={String(o.failed.length)} tone={o.failed.length > 0 ? "warn" : undefined} />
               </div>
               <Section
                 title="Hosts"
-                sub="Problems first"
                 end={
                   <Button size="sm" onClick={() => ctx.ui.nav.go(places.hosts)}>
                     All hosts
@@ -54,11 +53,7 @@ export function overviewPlace(ctx: Ctx, places: { hosts: string; jobs: string },
                     end: <State tone={hostTone(h.state)}>{h.state}</State>,
                     onOpen: () => openHost(h),
                   }))}
-                  empty={
-                    <Empty icon="nodes" title="No hosts yet">
-                      Add one under Hosts.
-                    </Empty>
-                  }
+                  empty={<Empty icon="nodes" title="No hosts yet" />}
                 />
               </Section>
               <Show when={o.running.length + o.failed.length > 0}>
@@ -74,16 +69,12 @@ export function overviewPlace(ctx: Ctx, places: { hosts: string; jobs: string },
                   />
                 </Section>
               </Show>
-              <Show when={o.unread > 0}>
-                <div class="sp-muted">You have {o.unread} unread notifications.</div>
-              </Show>
             </>
           )}
         </Loading>
         <Show when={hub && ctx.api.has("rookery.settings")}>
           <Section
             title="Name"
-            sub='What Sparrow calls this hub in place of "Sparrow"'
             end={
               <Button size="sm" onClick={() => void hub?.rename()}>
                 Rename

@@ -1,7 +1,7 @@
 // A text file on a host in the code editor: opened through the host's file methods, saved with the SHA-256 it was
 // read at (Files.write's ifMatch), so a file that changed on the host since is a conflict the person decides, not an
 // overwrite. The file is watched with Files.stat while it is open: a clean editor follows a change on disk, a dirty
-// one says so. A file bigger than one read is shown whole or not at all, never cut: it opens read-only.
+// one says so. A file bigger than one read opens read-only (labelled), never cut.
 
 import { Badge, Button, Callout } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
@@ -141,28 +141,25 @@ export function FileEditor(p: FileEditorProps): JSX.Element {
     <div class="rk-stack rk-stack--snug" data-file={dirty() ? "dirty" : "clean"}>
       <Show when={error()}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
       <Show when={conflict()}>
-        <Callout tone="warn" title="The file changed on the host since you opened it">
+        <Callout tone="warn" title="Changed on the host">
           <div class="rk-row rk-row--tight">
             <Button size="sm" variant="danger" onClick={() => void save(true)}>
               Overwrite
             </Button>
             <Button size="sm" onClick={() => void open()}>
-              Discard mine and reload
+              Reload
             </Button>
           </div>
         </Callout>
       </Show>
       <Show when={changed() && !conflict()}>
-        <Callout tone="info" title="The file changed on the host">
+        <Callout tone="info" title="Changed on the host">
           <div class="rk-row rk-row--tight">
             <Button size="sm" onClick={() => void open()}>
-              Discard mine and reload
+              Reload
             </Button>
           </div>
         </Callout>
-      </Show>
-      <Show when={state()?.partial}>
-        <Callout tone="info">This file is bigger than one read, so it is shown read-only.</Callout>
       </Show>
       <Show when={state()}>
         {(s) => (
@@ -170,6 +167,9 @@ export function FileEditor(p: FileEditorProps): JSX.Element {
             <div class="rk-row rk-row--tight">
               <Show when={dirty()} fallback={<Badge>Saved</Badge>}>
                 <Badge tone="warn">Unsaved changes</Badge>
+              </Show>
+              <Show when={s().partial}>
+                <Badge>Read-only</Badge>
               </Show>
               <Show when={p.writable && !s().partial}>
                 <Button size="sm" variant="primary" icon="check" busy={busy()} disabled={!dirty()} onClick={() => void save()}>

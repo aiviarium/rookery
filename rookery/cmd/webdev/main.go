@@ -422,6 +422,13 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err := os.WriteFile(filepath.Join(root, "README.txt"), []byte("Files on web-1, a host of rookery webdev.\n"), 0o644); err != nil {
 		return "", "", nil, err
 	}
+	// A folder to drill into.
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		return "", "", nil, err
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "todo.txt"), []byte("Water the plants.\n"), 0o644); err != nil {
+		return "", "", nil, err
+	}
 	// A Go project with a type error, for the editor's language server, and the gopls on this machine's PATH (or
 	// $GOPATH/bin) declared as the host's, since the host's home here is not where gopls was installed.
 	proj := filepath.Join(root, "proj")

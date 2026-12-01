@@ -46,7 +46,6 @@ export function RolloutFlow(p: { ctx: Ctx; open: boolean; hosts: HostInfo[]; onC
     if (j && !(st && jobDone(st)))
       p.ctx.ui.toast({
         title: "Rolling out",
-        description: "It goes on as a job.",
         tone: "info",
         action: { label: "Follow", run: () => p.ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }) },
       })
@@ -81,13 +80,6 @@ export function RolloutFlow(p: { ctx: Ctx; open: boolean; hosts: HostInfo[]; onC
       steps={s.flowSteps()}
       step={s.step()}
       heading={heading()}
-      description={
-        s.is("which")
-          ? "Applies each host's current profile, a batch at a time."
-          : s.is("review")
-            ? "Hosts that are offline when their turn comes fail their apply."
-            : "It runs as a job. You can close this and follow it in Jobs."
-      }
       onBack={s.onBack()}
       closeLabel={s.closeLabel()}
       footer={
@@ -154,7 +146,7 @@ export function RolloutFlow(p: { ctx: Ctx; open: boolean; hosts: HostInfo[]; onC
               )}
             </For>
           </Show>
-          <Field label="At a time" for="rollout-batch" help="1 to 4 hosts">
+          <Field label="At a time" for="rollout-batch">
             <Control
               id="rollout-batch"
               spec={{ key: "batch", kind: "number", title: "At a time", min: 1, max: 4, step: 1 }}
@@ -191,7 +183,6 @@ export function RolloutFlow(p: { ctx: Ctx; open: boolean; hosts: HostInfo[]; onC
                 .filter((h) => h.state !== "online")
                 .map((h) => h.name)
                 .join(", ")}
-              .
             </Callout>
           </Show>
         </Match>

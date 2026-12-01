@@ -219,20 +219,18 @@ export function FeaturePicker(p: FeaturePickerProps) {
       <div class="sp-option__body">
         <Show when={featureProblem(i())}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
         <Show when={missing(feature).length}>
-          <Callout tone="warn">It needs {missing(feature).map(label).join(", ")} before it.</Callout>
+          <Callout tone="warn">Needs {missing(feature).map(label).join(", ")}</Callout>
         </Show>
         <Show
           when={form}
           fallback={
-            <div class="sp-muted">
-              <Show when={info(feature)} fallback={<Badge tone="warn">not installed</Badge>}>
-                No plugin defines settings for it.
-              </Show>
-            </div>
+            <Show when={!info(feature)}>
+              <Badge tone="warn">not installed</Badge>
+            </Show>
           }
         >
           {(f) => (
-            <Show when={f().fields.length} fallback={<div class="sp-muted">It has no settings.</div>}>
+            <Show when={f().fields.length}>
               <SchemaForm
                 schema={f()}
                 value={p.draft.config(e.key)}
@@ -247,7 +245,6 @@ export function FeaturePicker(p: FeaturePickerProps) {
   }
   const body = (feature: string, f: FeatureInfo | undefined, tag: string, group: string) => {
     const on = () => p.draft.has(feature)
-    const by = () => neededBy(feature)
     return (
       <div class="rk-stack rk-stack--tight rk-grow">
         <div class="rk-strong">
@@ -260,13 +257,6 @@ export function FeaturePicker(p: FeaturePickerProps) {
         </div>
         <Show when={f?.description}>
           <div class="sp-small sp-muted">{f!.description}</div>
-        </Show>
-        <Show when={(f && (f.requires.length || f.offers.length)) || by().length}>
-          <div class="sp-small sp-faint">
-            <Show when={f?.requires.length}>Needs {f!.requires.map(label).join(", ")}. </Show>
-            <Show when={f?.offers.length}>Lets a nest make {f!.offers.join(", ")} machines. </Show>
-            <Show when={on() && by().length}>Needed by {by().join(", ")}.</Show>
-          </div>
         </Show>
         <Show when={on()}>{settings(feature)}</Show>
       </div>
@@ -322,11 +312,7 @@ export function FeaturePicker(p: FeaturePickerProps) {
             onChange={(v) => setOnlyOn(v === "on")}
           />
         }
-        empty={
-          <Empty icon="search" title={query() || onlyOn() ? "Nothing matches" : `No features for a ${p.type}`}>
-            {query() || onlyOn() ? undefined : "Install a plugin that brings some."}
-          </Empty>
-        }
+        empty={<Empty icon="search" title={query() || onlyOn() ? "Nothing matches" : `No features for a ${p.type}`} />}
         columns={[
           { key: "feature", title: "Feature", render: (r) => body(r.feature, r.f, r.tag, r.group) },
           { key: "use", title: "Use", width: "64px", align: "end", render: (r) => use(r.feature) },

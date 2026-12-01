@@ -96,9 +96,9 @@ group("FileEditor", () => {
     type(d.el, "mine")
     h.f.text = "three"
     h.f.at++
-    await until(() => d.el.textContent?.includes("The file changed on the host") ?? false, "the warning")
+    await until(() => d.el.textContent?.includes("Changed on the host") ?? false, "the warning")
     expect(area(d.el).value).toBe("mine")
-    button(d.el, "Discard mine and reload")!.click()
+    button(d.el, "Reload")!.click()
     await until(() => area(d.el).value === "three", "the reload on request")
     d.dispose()
   })
@@ -114,7 +114,7 @@ group("FileEditor", () => {
       read: async () => ({ info: info(10), sha256: new Uint8Array(32), data: enc.encode("one") }),
     }
     const e = draw((ctx) => () => <FileEditor ctx={ctx} store={long} path="/srv/a.txt" writable watch={0} />)
-    await until(() => e.el.textContent?.includes("bigger than one read") ?? false, "the notice")
+    await until(() => e.el.textContent?.includes("Read-only") ?? false, "the notice")
     expect(button(e.el, "Save")).toBeUndefined()
     e.dispose()
   })

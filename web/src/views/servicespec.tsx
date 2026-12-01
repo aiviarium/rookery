@@ -630,7 +630,6 @@ export function ImageEditor(p: { edit: DraftEdit; entrypoint?: boolean }) {
         label="Digest"
         mono
         placeholder="sha256:…"
-        help="Pins the image"
         value={d().digest}
         error={p.edit.problems().digest}
         onChange={(v) => set({ digest: v })}
@@ -895,14 +894,7 @@ export function RuntimeEditor(p: { edit: DraftEdit }) {
         value={d().restart}
         onChange={(v) => set({ restart: v as RestartPolicy })}
       />
-      <TextField
-        label="Health check"
-        mono
-        placeholder="From the image"
-        help="Runs in a shell in the container"
-        value={d().health}
-        onChange={(v) => set({ health: v })}
-      />
+      <TextField label="Health check" mono placeholder="From the image" value={d().health} onChange={(v) => set({ health: v })} />
       <Show when={d().health.trim()}>
         <div class="sp-form__pair">
           <TextField
@@ -987,7 +979,6 @@ export function ComposeEditor(p: { edit: DraftEdit }) {
     <>
       <SwitchField label="Use my own Compose file" value={d().useCompose} onChange={(v) => set({ useCompose: v })} />
       <Show when={d().useCompose}>
-        <Callout tone="warn">It replaces what the fields above render. Secrets reach it as ${"{NAME}"}.</Callout>
         <CodeField label="Compose" value={d().compose} error={p.edit.problems().compose} onChange={(v) => set({ compose: v })} />
       </Show>
     </>

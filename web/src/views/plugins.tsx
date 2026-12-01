@@ -130,7 +130,6 @@ export function InstallFlow(p: { ctx: Ctx; target: InstallTarget; onClose: () =>
     if (j && !(st && jobDone(st)))
       p.ctx.ui.toast({
         title: accepting() ? "Updating plugins" : "Installing plugins",
-        description: "It goes on as a job.",
         tone: "info",
         action: { label: "Follow", run: () => p.ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }) },
       })
@@ -177,13 +176,6 @@ export function InstallFlow(p: { ctx: Ctx; target: InstallTarget; onClose: () =>
       steps={s.flowSteps()}
       step={s.step()}
       heading={heading()}
-      description={
-        s.is("plugins")
-          ? `From ${p.target.source.location ?? ""}.`
-          : s.is("review")
-            ? "Each plugin's permissions and what it contributes."
-            : "It runs as a job. You can close this and follow it in Jobs."
-      }
       onBack={s.onBack()}
       closeLabel={s.closeLabel()}
       size="lg"
@@ -235,7 +227,7 @@ export function InstallFlow(p: { ctx: Ctx; target: InstallTarget; onClose: () =>
               <div class="rk-stack">
                 <For each={rs()}>{(r) => <Review r={r} />}</For>
                 <Show when={!rs().length}>
-                  <div class="sp-muted">No plugin is installed from this source.</div>
+                  <div class="sp-muted">No plugins</div>
                 </Show>
               </div>
             )}
@@ -261,7 +253,6 @@ export function pluginsPlace(ctx: Ctx) {
     const started = (what: string, j: JobRef) =>
       ctx.ui.toast({
         title: what,
-        description: "It runs as a job.",
         tone: "info",
         action: { label: "Follow", run: () => ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }) },
       })
@@ -285,8 +276,7 @@ export function pluginsPlace(ctx: Ctx) {
     const trust = async (s: PluginSource) => {
       const text = await ctx.ui.prompt<string>({
         title: `Keys ${s.location} trusts`,
-        body: "One ed25519:<base64> key a line. With keys, only plugins one of them signed install.",
-        field: { key: "keys", kind: "longtext", title: "Keys", mono: true },
+        field: { key: "keys", kind: "longtext", title: "Keys", mono: true, placeholder: "ed25519:<base64>" },
         value: (s.keys ?? []).join("\n"),
         confirm: "Save",
       })
@@ -301,7 +291,7 @@ export function pluginsPlace(ctx: Ctx) {
           await ctx.api.plugins.trust(s.id, keys)
           await sources.reload()
         },
-        keys.length ? "Only signed plugins install from it now" : "It trusts no keys",
+        "Saved",
       )
     }
     const uninstall = async (p: PluginInfo) => {
@@ -381,7 +371,7 @@ export function pluginsPlace(ctx: Ctx) {
                   { label: "Trusted keys", disabled: s.kind === "builtin", run: () => void trust(s) },
                   { label: "Remove", danger: true, disabled: s.kind === "builtin", run: () => void removeSource(s) },
                 ]}
-                empty={<Empty title="No sources">Add a git repository or a folder that holds plugins.</Empty>}
+                empty={<Empty title="No sources" />}
               />
             )}
           </Loading>
@@ -417,7 +407,7 @@ export function pluginsPlace(ctx: Ctx) {
                   },
                   { label: "Uninstall", danger: true, run: () => void uninstall(p) },
                 ]}
-                empty={<Empty title="No plugins installed">Install some from a source.</Empty>}
+                empty={<Empty title="No plugins installed" />}
               />
             )}
           </Loading>
@@ -515,10 +505,7 @@ export function pluginView(ctx: Ctx) {
         <Section title="Settings" sub={<span class="sp-mono">{id}</span>}>
           <Loading data={settings} what="the settings">
             {(list) => (
-              <Show
-                when={info.value() && settingsForm(info.value()!.definition)}
-                fallback={<div class="sp-muted">It has no settings.</div>}
-              >
+              <Show when={info.value() && settingsForm(info.value()!.definition)} fallback={<Empty title="No settings" />}>
                 {(form) => (
                   <SchemaForm
                     schema={form()}
@@ -541,7 +528,7 @@ export function pluginView(ctx: Ctx) {
             )}
           </Loading>
         </Section>
-        <Section title="Webhooks" sub="Each needs its shared secret">
+        <Section title="Webhooks">
           <Loading data={hooks} what="the webhooks">
             {(list) => (
               <Table
@@ -576,9 +563,7 @@ export function pluginView(ctx: Ctx) {
         </Section>
         <Dialog open={!!secretFor()} onClose={() => setSecretFor(undefined)} title={`The secret for ${secretFor()?.name ?? ""}`}>
           <Form
-            fields={[
-              { key: "secret", kind: "secret", title: "Secret", required: true, help: "The one the calling service signs with" },
-            ]}
+            fields={[{ key: "secret", kind: "secret", title: "Secret", required: true }]}
             submit="Set"
             onSubmit={async (v) => {
               const w = secretFor()
@@ -590,7 +575,7 @@ export function pluginView(ctx: Ctx) {
                   setSecretFor(undefined)
                   await hooks.reload()
                 },
-                "The secret is set",
+                "Saved",
               )
             }}
           />

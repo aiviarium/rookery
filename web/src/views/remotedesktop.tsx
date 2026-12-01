@@ -169,7 +169,6 @@ export function DesktopView(p: {
     if (text === undefined) {
       const typed = await p.ctx.ui.prompt({
         title: "Send text to the desktop's clipboard",
-        body: "The console may not read your clipboard here: paste the text below.",
         field: { key: "text", kind: "longtext" },
         confirm: "Send",
       })
@@ -185,9 +184,6 @@ export function DesktopView(p: {
   const controls = () => (
     <div class="rk-row">
       <State tone={STATE[state()].tone}>{STATE[state()].text}</State>
-      <Show when={live()}>
-        <span class="sp-muted sp-small">{focused() ? "Keys go to the desktop" : "Click the desktop to type"}</span>
-      </Show>
       <span class="rk-grow" />
       <Control
         id={`desktop-fit-${p.host}`}
@@ -213,14 +209,13 @@ export function DesktopView(p: {
       <Button size="sm" disabled={!live()} onClick={() => viewer.ctrlAltDel()}>
         Ctrl+Alt+Del
       </Button>
-      <Button size="sm" disabled={!live()} title="Puts your clipboard's text on the desktop's" onClick={() => void paste()}>
+      <Button size="sm" disabled={!live()} onClick={() => void paste()}>
         Paste
       </Button>
       <Button
         size="sm"
         icon="copy"
         disabled={!remoteClipboard()}
-        title="Copies what the desktop last put on its clipboard"
         onClick={() => void copyText(remoteClipboard() ?? "", "The desktop's clipboard is on yours")}
       >
         Copy
@@ -243,9 +238,7 @@ export function DesktopView(p: {
               Enter it
             </Button>
           }
-        >
-          The console could not read it from the host.
-        </Callout>
+        ></Callout>
       </Show>
       <Show when={(state() === "failed" || state() === "reconnecting") && v(() => viewer.message)}>
         {(m) => <Callout tone={state() === "failed" ? "danger" : "warn"}>{m()}</Callout>}
@@ -322,9 +315,6 @@ export function DesktopView(p: {
           class="rk-desk__tab"
           hidden={immersive()}
         />
-        <Show when={immersive()}>
-          <div class="sp-muted sp-pad">The desktop is open in the full window.</div>
-        </Show>
       </div>
       {/* size full is in Sparrow's kit from rookery-prereqs on; an older kit draws a column without a maximum width. */}
       <Flow open={immersive()} onClose={leave} closeLabel="Leave full window" title={`${p.name}: desktop`} size={"full" as never}>
@@ -375,7 +365,6 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
         const j = await addDesktop(ctx, id)
         ctx.ui.toast({
           title: "Applying the profile",
-          description: "The desktop shows here once the job is done.",
           tone: "info",
           action: { label: "Follow", run: () => ctx.ui.nav.open({ kind: kinds(ctx.ns).job, id: j.id, label: j.kind }) },
         })
@@ -390,10 +379,6 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
                 when={vnc()}
                 fallback={
                   <Empty icon="overview" title="No shared desktop">
-                    <p>
-                      The console draws the desktop of {DESKTOP_FEATURE}: one XFCE session as the agent, in TigerVNC on the host's
-                      loopback, which those with use on the host reach through the hub.
-                    </p>
                     <div class="rk-row rk-row--center">
                       <Button variant="primary" busy={act.busy()} disabled={!h.reachable()} onClick={() => void add()}>
                         Add it to the profile
@@ -416,7 +401,7 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
               </Show>
               {/* RDP and the ports are the console's detail: the immersive renderer shows the desktop only. */}
               <Show when={rdp() && !inImmersive(ctx)}>
-                <Section title="RDP" sub="A desktop session of its own, for a native RDP client (workstation/remote-desktop)">
+                <Section title="RDP">
                   <Show when={credential.value()}>
                     {(c) => (
                       <Props
@@ -432,8 +417,8 @@ export function remoteDesktopView(ctx: Ctx, opts: { rfb?: () => Promise<RfbFacto
               </Show>
               <Show when={list.length && !inImmersive(ctx)}>
                 <details>
-                  <summary class="sp-muted rk-summary">Ports the host's features declare</summary>
-                  <Section title="Ports" sub="rookery forward reaches any of them from a terminal">
+                  <summary class="sp-muted rk-summary">Ports</summary>
+                  <Section title="Ports">
                     <Table
                       rows={list}
                       key={(x) => String(x.port)}

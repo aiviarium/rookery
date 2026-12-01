@@ -14,7 +14,7 @@ import { describe } from "../rpc"
 import { type Ctx, kinds } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
 import { Choice, followJob, JobProgress, waitOnline } from "./flows"
-import { HOST_TYPE_LABEL, HOST_TYPE_TEXT, HOST_TYPES } from "./hosttypes"
+import { HOST_TYPE_LABEL, HOST_TYPES } from "./hosttypes"
 
 type Step = "how" | "host" | "features" | "connect" | "hostkey" | "review" | "progress"
 type Route = "ssh" | "invite" | "cloud"
@@ -67,13 +67,9 @@ function Text(p: {
 export function CloudInit(p: { ctx: Ctx; invited: HostInvited }) {
   return (
     <div class="rk-stack rk-stack--loose">
-      <Show
-        when={p.invited.cloudInit}
-        fallback={<Callout tone="warn">This server does not make cloud-init documents. Run the command instead.</Callout>}
-      >
+      <Show when={p.invited.cloudInit} fallback={<Callout tone="warn">The server makes no cloud-init documents</Callout>}>
         {(ud) => <CopyBlock text={ud()} label="User data" multiline />}
       </Show>
-      <div class="sp-small">The invite works once, until {when(p.invited.invite.expiresAt)}. It is shown only now.</div>
     </div>
   )
 }
@@ -83,11 +79,8 @@ export function InviteCommands(p: { ctx: Ctx; invited: HostInvited }) {
   const cmds = () => joinCommands(p.invited.invite)
   return (
     <div class="rk-stack rk-stack--loose">
-      <div class="sp-small">On a machine without Rookery:</div>
       <CopyBlock text={cmds().curl} label="Install command" />
-      <div class="sp-small">With rookery installed:</div>
       <CopyBlock text={cmds().shell} label="Join command" />
-      <div class="sp-small">The invite works once, until {when(p.invited.invite.expiresAt)}. It is shown only now.</div>
     </div>
   )
 }
@@ -209,7 +202,6 @@ export function AddHostFlow(p: {
     if (id && !finished())
       p.ctx.ui.toast({
         title: `Adding ${name()}`,
-        description: "It goes on as a job.",
         tone: "info",
         action: { label: "Follow", run: () => p.ctx.ui.nav.open({ kind: k.job, id, label: "hosts.add" }) },
       })
@@ -336,29 +328,6 @@ export function AddHostFlow(p: {
       }
     }
   }
-  const description = () => {
-    switch (s.step()) {
-      case "how":
-      case "host":
-      case "review":
-        return undefined
-      case "features":
-        return "Applied once it is online."
-      case "connect":
-        return "The server logs in, installs Rookery and joins it with a one-time invite."
-      case "hostkey":
-        return "The server refuses the host if its key ever changes."
-      case "progress":
-        switch (route()) {
-          case "invite":
-            return "Run the command on the host."
-          case "cloud":
-            return "Paste this into the provider's user data field when you make the VM."
-          default:
-            return "It runs as a job. You can close this and follow it in Jobs."
-        }
-    }
-  }
   const footer = () => {
     switch (s.step()) {
       case "how":
@@ -444,7 +413,6 @@ export function AddHostFlow(p: {
       steps={s.flowSteps()}
       step={s.step()}
       heading={heading()}
-      description={description()}
       onBack={s.onBack()}
       closeLabel={s.closeLabel()}
       footer={footer()}
@@ -453,24 +421,9 @@ export function AddHostFlow(p: {
       <Show when={s.error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
       <Switch>
         <Match when={s.is("how")}>
-          <Choice
-            title="Over SSH, from the server"
-            text="For a machine the server can reach. It logs in with its own key or a password you give once."
-            pressed={route() === "ssh"}
-            onPick={() => pick("ssh")}
-          />
-          <Choice
-            title="Run a command on it"
-            text="For a laptop, or a machine behind NAT."
-            pressed={route() === "invite"}
-            onPick={() => pick("invite")}
-          />
-          <Choice
-            title="Cloud-init, for a new VM"
-            text="User data to paste into a cloud provider when you make the VM."
-            pressed={route() === "cloud"}
-            onPick={() => pick("cloud")}
-          />
+          <Choice title="Over SSH, from the server" pressed={route() === "ssh"} onPick={() => pick("ssh")} />
+          <Choice title="Run a command on it" pressed={route() === "invite"} onPick={() => pick("invite")} />
+          <Choice title="Cloud-init, for a new VM" pressed={route() === "cloud"} onPick={() => pick("cloud")} />
         </Match>
         <Match when={s.is("host")}>
           <Text id="add-host-name" label="Name" required value={name()} onChange={setName} error={hostErrors().name} />
@@ -488,7 +441,6 @@ export function AddHostFlow(p: {
                         </Show>
                       </>
                     }
-                    text={HOST_TYPE_TEXT[x]}
                     pressed={type() === x}
                     onPick={() => chooseType(x)}
                   />
@@ -503,7 +455,7 @@ export function AddHostFlow(p: {
             value={labels()}
             onChange={setLabels}
             error={hostErrors().labels}
-            help="key=value, separated by commas"
+            placeholder="key=value, key=value"
           />
         </Match>
         <Match when={s.is("features")}>
@@ -553,7 +505,7 @@ export function AddHostFlow(p: {
             value={user()}
             onChange={setUser}
             error={connErrors().user}
-            help="root, or an account with sudo without a password"
+            placeholder="root"
           />
           <Field label="Log in with" for="add-host-auth">
             <Control
@@ -582,7 +534,6 @@ export function AddHostFlow(p: {
               value={password()}
               onChange={setPassword}
               error={connErrors().password}
-              help="Used once to install the server's key. It is not stored or logged."
             />
           </Show>
         </Match>
@@ -604,14 +555,8 @@ export function AddHostFlow(p: {
                       {hk().knownHostsFile} on the server, then try again.
                     </Callout>
                   </Match>
-                  <Match when={hk().known}>
-                    <Callout tone="ok">The server has logged in to this host before, with this key.</Callout>
-                  </Match>
-                  <Match when>
-                    <Callout tone="warn" title="The server has not seen this host before">
-                      Compare the fingerprint with the host's own, on its console: ssh-keygen -lf /etc/ssh/ssh_host_
-                      {hk().algorithm.replace(/^ssh-/, "")}_key.pub
-                    </Callout>
+                  <Match when={!hk().known}>
+                    <Callout tone="warn" title="The server has not seen this host before" />
                     <Field label="It matches" for="add-host-trust" inline>
                       <Control
                         id="add-host-trust"
@@ -673,7 +618,7 @@ export function AddHostFlow(p: {
                 <div class="rk-row">
                   <State tone={hostTone(online.host()?.state ?? "pending")}>{online.host()?.state ?? "pending"}</State>
                   <Show when={online.gaveUp()}>
-                    <span class="sp-muted">The invite has expired. Close this and add the host again.</span>
+                    <span class="sp-muted">The invite has expired</span>
                   </Show>
                 </div>
                 <Show when={applyJob()}>
@@ -706,7 +651,6 @@ const parseLabelsSafe = (s: string) => {
 /** The server's SSH key, to put in the host's authorized_keys before it logs in with it. */
 function ServerKey(p: { ctx: Ctx; user: string }) {
   const key = load(() => p.ctx.api.hosts.sshKey())
-  const home = () => (p.user === "root" ? "/root" : `~${p.user}`)
   return (
     <Show
       when={key.value()}
@@ -722,11 +666,7 @@ function ServerKey(p: { ctx: Ctx; user: string }) {
     >
       {(k) => (
         <div class="rk-stack">
-          <div class="sp-small">
-            Put the server's public key in {home()}/.ssh/authorized_keys on the host. Its fingerprint is {k().fingerprint}.
-          </div>
           <CopyBlock text={k().publicKey} label="Public key" />
-          <div class="sp-small">Or run this on the host as {p.user}:</div>
           <CopyBlock
             text={`mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '${k().publicKey}' >> ~/.ssh/authorized_keys`}
             label="Command"

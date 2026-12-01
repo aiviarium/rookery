@@ -57,7 +57,7 @@ export function meshPlace(ctx: Ctx) {
                 <Stat label="Members" value={certs.value() ? String(current().length) : "…"} />
                 <Stat label="Blocked until they expire" value={String(s.revoked)} />
               </div>
-              <Section title="Certificate authorities" sub="Every machine on the mesh trusts these">
+              <Section title="Certificate authorities">
                 <Table
                   rows={s.cas}
                   key={(c) => shortHex(c.fingerprint, 16)}
@@ -77,7 +77,7 @@ export function meshPlace(ctx: Ctx) {
             </>
           )}
         </Loading>
-        <Section title="Members" sub="The certificates in use now">
+        <Section title="Members">
           <Loading data={certs} what="the certificates">
             {() => (
               <Table
@@ -90,7 +90,7 @@ export function meshPlace(ctx: Ctx) {
                   { key: "notAfter", title: "Expires", value: (c: CertificateInfo) => when(c.notAfter) },
                 ]}
                 menu={(c: CertificateInfo) => [{ label: "Revoke", danger: true, run: () => void revokeCert(c) }]}
-                empty={<Empty title="No machines yet">Invite a person's machine, or add a host.</Empty>}
+                empty={<Empty title="No machines yet" />}
               />
             )}
           </Loading>
@@ -98,7 +98,6 @@ export function meshPlace(ctx: Ctx) {
         <Show when={revoked().length}>
           <Section
             title={`Revoked (${revoked().length})`}
-            sub="Superseded or withdrawn certificates. The mesh blocks each until it expires, then forgets it."
             end={
               <Button size="sm" onClick={() => setShowRevoked(!showRevoked())}>
                 {showRevoked() ? "Hide" : "Show"}

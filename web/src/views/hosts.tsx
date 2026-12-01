@@ -155,12 +155,7 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
             <>
               <Show when={release()}>
                 {(r) => (
-                  <Button
-                    size="sm"
-                    busy={auto.busy()}
-                    title={`The server offers rookery ${r().version}`}
-                    onClick={() => void toggleAuto(!r().autoUpdate)}
-                  >
+                  <Button size="sm" busy={auto.busy()} onClick={() => void toggleAuto(!r().autoUpdate)}>
                     {r().autoUpdate ? "Auto-update: on" : "Auto-update: off"}
                   </Button>
                 )}
@@ -213,11 +208,7 @@ export function hostsPlace(ctx: Ctx, store: ReturnType<typeof hostsStore>) {
                   },
                 ]}
                 menu={(h: HostInfo) => [{ label: "Open", run: () => open(h) }, ...menu(h)]}
-                empty={
-                  <Empty icon="nodes" title="No hosts yet">
-                    Add a host: Rookery makes an invite, and the host joins with rookery host join.
-                  </Empty>
-                }
+                empty={<Empty icon="nodes" title="No hosts yet" />}
               />
             )}
           </Loading>
@@ -246,8 +237,7 @@ export function HostRecord(p: { ctx: Ctx; host: HostInfo; onChanged: () => void;
   const relabel = async () => {
     const text = await p.ctx.ui.prompt<string>({
       title: `Labels of ${p.host.name}`,
-      body: "key=value, separated by commas. They replace the labels it has.",
-      field: { key: "labels", kind: "text", title: "Labels", mono: true },
+      field: { key: "labels", kind: "text", title: "Labels", mono: true, placeholder: "key=value, key=value" },
       value: labelsText(p.host.labels),
       confirm: "Save",
     })
@@ -270,7 +260,7 @@ export function HostRecord(p: { ctx: Ctx; host: HostInfo; onChanged: () => void;
   const update = () => updateRookeryd(p.ctx, act, [p.host], `Updating rookeryd on ${p.host.name}`)
   return (
     <Section
-      title={p.host.name}
+      title="Host"
       sub={<State tone={hostTone(p.host.state)}>{p.host.state}</State>}
       end={
         <Show when={manage()}>
