@@ -111,9 +111,13 @@ async function step(page: Page, name: string, f: () => Promise<void>) {
   }
 }
 
+/** The console sidebar's row for a place, by its label. */
+const sideRow = (page: Page, label: string) =>
+  page.locator(".sp-side__open", { has: page.locator(".sp-side__label", { hasText: new RegExp(`^${label}$`) }) }).first()
+
 /** Opens an app, and one of its tabs when it has them. */
 async function place(page: Page, label: string, tab?: string) {
-  await page.locator("[data-apps-list]").getByRole("button", { name: label, exact: false }).first().click()
+  await sideRow(page, label).click()
   // A view of a ref is a tab of the shell's; a screen of a place that holds several is a segment of its own.
   if (tab)
     await page
@@ -143,11 +147,11 @@ async function run(browser: Browser, info: Info) {
 
   await step(page, "the module loads, signed by the web root", async () => {
     await page.goto(info.url)
-    await page.locator("[data-apps-list]").getByText("Hosts").waitFor()
+    await sideRow(page, "Hosts").waitFor()
     const loaded = await page.evaluate(() => (window as any).__sparrowHull.loadedModules().map((m: { id: string }) => m.id))
     if (!loaded.includes("rookery.console.web")) throw new Error(`loaded: ${loaded}`)
     for (const p of ["Rookery", "Machines", "Projects", "Mesh", "Provisioners", "People", "Activity", "Plugins", "Settings"])
-      await page.locator("[data-apps-list]").getByText(p).first().waitFor()
+      await sideRow(page, p).waitFor()
   })
 
   await step(page, "the overview counts web-1 online", async () => {
@@ -313,8 +317,7 @@ async function wrongRoot(browser: Browser, info: Info) {
     await sees(page, "body", "rookery.console", "web.modules", "no signed web modules for the trusted root keys")
     const loaded = await page.evaluate(() => (window as any).__sparrowHull.loadedModules().length)
     if (loaded !== 0) throw new Error(`${loaded} modules loaded under a wrong root`)
-    if ((await page.locator("[data-apps-list]").getByText("Hosts").count()) !== 0)
-      throw new Error("the console's places are there")
+    if ((await sideRow(page, "Hosts").count()) !== 0) throw new Error("the console's places are there")
   })
   await ctx.close()
 }
