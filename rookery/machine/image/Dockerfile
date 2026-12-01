@@ -30,10 +30,12 @@ COPY 10-rookery-eth0.network /etc/systemd/network/
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 
+# Everything the e2e's applies install, gh for the workstation's github/cli
+# too.
 FROM machine AS apply
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      openssh-client ripgrep fd-find zip wget python3-venv python3-pip build-essential pkg-config \
+      openssh-client ripgrep fd-find zip wget python3-venv python3-pip build-essential pkg-config gh \
       docker.io docker-buildx docker-compose-v2 incus \
  && apt-get clean && rm -rf /var/lib/apt/lists/* \
  && systemctl disable docker.service docker.socket

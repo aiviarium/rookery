@@ -51,6 +51,8 @@ const UpdateBatch = 4
 const (
 	UpdateTimeout = 10 * time.Minute
 	ReturnTimeout = 2 * time.Minute
+	// FacetWait is how long an update waits for a linked host's facet.
+	FacetWait = 10 * time.Second
 )
 
 type releaseFacet struct {
@@ -322,7 +324,7 @@ func (a *applier) updateOne(ctx context.Context, run api.JobRun, x api.Host, for
 		return false, err
 	}
 	nodeID := NodeID(x.ID)
-	pf := peerFacet(n, nodeID)
+	pf := awaitFacet(ctx, n, nodeID)
 	if pf == nil {
 		return false, fmt.Errorf("its rookeryd is not connected")
 	}
@@ -359,6 +361,23 @@ func (a *applier) updateOne(ctx context.Context, run api.JobRun, x api.Host, for
 	}
 	logf(ctx, run, api.LogInfo, "%s is back on the new rookeryd", x.Name)
 	return true, nil
+}
+
+// awaitFacet is a host's facet on the hub node, waiting up to FacetWait
+// for it: a host that has just linked is online a moment before its facet
+// reaches this server.
+func awaitFacet(ctx context.Context, n *node.Node, name string) *schema.Facet {
+	deadline := time.Now().Add(FacetWait)
+	for {
+		if f := peerFacet(n, name); f != nil || time.Now().After(deadline) {
+			return f
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 func peerFacet(n *node.Node, name string) *schema.Facet {
