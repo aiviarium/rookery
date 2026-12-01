@@ -566,3 +566,55 @@ group("blocks", () => {
     done()
   })
 })
+
+group("moving blocks", () => {
+  const md: Features = { formatting: true, markdown: true, blocks: true, drag: true }
+  const at = (f: ReturnType<typeof field>["f"], text: string) => {
+    let pos = -1
+    f.view.state.doc.descendants((n, p) => {
+      if (pos < 0 && n.isText && n.text?.includes(text)) pos = p + n.text.indexOf(text)
+      return pos < 0
+    })
+    f.view.dispatch(f.view.state.tr.setSelection(TextSelection.create(f.view.state.doc, pos)))
+  }
+  const up = { ctrlKey: true, shiftKey: true }
+
+  test("Mod-Shift-Up and Down move the caret's block, and the caret goes with it", () => {
+    const { f, done } = field("one\n\ntwo\n\n# three", md)
+    at(f, "three")
+    expect(key(f.view, "ArrowUp", up)).toBe(true)
+    expect(f.value()).toBe("one\n\n# three\n\ntwo")
+    expect(key(f.view, "ArrowUp", up)).toBe(true)
+    expect(f.value()).toBe("# three\n\none\n\ntwo")
+    expect(f.view.state.selection.$from.parent.textContent).toBe("three")
+    expect(key(f.view, "ArrowUp", up)).toBe(false)
+    key(f.view, "ArrowDown", up)
+    expect(f.value()).toBe("one\n\n# three\n\ntwo")
+    done()
+  })
+
+  test("inside a list they move the list item", () => {
+    const { f, done } = field("- [ ] a\n- [x] b\n\nafter", md)
+    at(f, "b")
+    key(f.view, "ArrowUp", up)
+    expect(f.value()).toBe("- [x] b\n- [ ] a\n\nafter")
+    done()
+  })
+
+  test("undo puts a moved block back", () => {
+    const { f, done } = field("one\n\ntwo", md)
+    at(f, "two")
+    key(f.view, "ArrowUp", up)
+    key(f.view, "z", mod)
+    expect(f.value()).toBe("one\n\ntwo")
+    done()
+  })
+
+  test("off unless asked for", () => {
+    const { f, el, done } = field("one\n\ntwo", { formatting: true, markdown: true })
+    at(f, "two")
+    expect(key(f.view, "ArrowUp", up)).toBe(false)
+    expect(el.querySelector(".rk-drag-handle")).toBeNull()
+    done()
+  })
+})

@@ -8,6 +8,7 @@ import { type Node, type Schema, Slice } from "prosemirror-model"
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state"
 import { EditorView } from "prosemirror-view"
 import { blockPlugins, blockViews, type ImageSource } from "./blocks"
+import { blockDrag, moveKeys } from "./drag"
 import { formattingKeys } from "./formatting"
 import { parseMarkdown, toMarkdown } from "./markdown"
 import { type MentionSource, mentions } from "./mentions"
@@ -32,6 +33,8 @@ export interface Features {
   blocks?: boolean
   /** A "/" menu of the blocks the field can make. Needs formatting. */
   slash?: boolean
+  /** A handle to drag blocks with, and Mod-Shift-Up/Down to move them. Needs formatting. */
+  drag?: boolean
 }
 
 export interface FieldOptions {
@@ -121,6 +124,7 @@ export function pluginsFor(
   out.push(history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }))
   // To-dos and tables take Enter and Tab before the lists do.
   if (schema.nodes.task_item) out.push(...blockPlugins(schema))
+  if (f.formatting && f.drag) out.push(keymap(moveKeys), blockDrag())
   if (f.formatting) out.push(formattingKeys(schema))
   out.push(keymap(baseKeymap))
   if (opts.placeholder) out.push(placeholder(opts.placeholder))

@@ -170,6 +170,62 @@ async function composeIme(page: Page, steps: string[], commit: string) {
   await page.waitForTimeout(60)
 }
 
+/** The centre of the top-level block holding `text` in a field. */
+async function blockCentre(page: Page, id: string, text: string) {
+  const b = (await page
+    .locator(`${editor(id)} > *`, { hasText: text })
+    .first()
+    .boundingBox())!
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2, top: b.y }
+}
+
+/** A finger dragging from one point to another: real touches in Chromium, touch pointer events in WebKit. */
+async function fingerDrag(page: Page, t: Target, from: { x: number; y: number }, to: { x: number; y: number }) {
+  const steps = 8
+  if (t.type === chromium) {
+    const cdp = await page.context().newCDPSession(page)
+    const at = (x: number, y: number) => [{ x, y, id: 1 }]
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from.x, from.y) })
+    for (let i = 1; i <= steps; i++) {
+      const k = i / steps
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: at(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k),
+      })
+      await page.waitForTimeout(16)
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await cdp.detach()
+  } else {
+    await page.evaluate(
+      async ([from, to, steps]) => {
+        const target = document.elementFromPoint(from!.x, from!.y)!
+        const fire = (type: string, x: number, y: number) =>
+          target.dispatchEvent(
+            new PointerEvent(type, {
+              pointerId: 7,
+              pointerType: "touch",
+              isPrimary: true,
+              clientX: x,
+              clientY: y,
+              bubbles: true,
+              cancelable: true,
+            }),
+          )
+        fire("pointerdown", from!.x, from!.y)
+        for (let i = 1; i <= (steps as number); i++) {
+          const k = i / (steps as number)
+          fire("pointermove", from!.x + (to!.x - from!.x) * k, from!.y + (to!.y - from!.y) * k)
+          await new Promise((r) => setTimeout(r, 16))
+        }
+        fire("pointerup", to!.x, to!.y)
+      },
+      [from, to, steps] as const,
+    )
+  }
+  await page.waitForTimeout(50)
+}
+
 function eq<T>(got: T, want: T, what: string) {
   if (JSON.stringify(got) !== JSON.stringify(want))
     throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
@@ -657,6 +713,61 @@ const tests: Test[] = [
       await page.waitForTimeout(50)
       eq(await page.getByRole("listbox", { name: "Blocks" }).isVisible(), false, "closed")
       eq(await value(page, "blocks"), "and/or", "text")
+    },
+  },
+  {
+    name: "the mouse drags a block by its handle",
+    skip: (t) => (t.phone ? "a phone has no mouse to hover with" : undefined),
+    async run(page) {
+      await reset(page, "blocks", "one\n\ntwo\n\nthree")
+      const three = await blockCentre(page, "blocks", "three")
+      await page.mouse.move(three.x, three.y)
+      const handle = page.locator("#blocks .rk-drag-handle")
+      await handle.waitFor()
+      const h = (await handle.boundingBox())!
+      if (Math.abs(h.y + h.height / 2 - three.y) > 6) throw new Error(`the handle is not beside the block: ${JSON.stringify(h)}`)
+      const one = await blockCentre(page, "blocks", "one")
+      await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(h.x + h.width / 2, one.top + 2, { steps: 6 })
+      eq(await page.locator("#blocks .rk-drag-line").isVisible(), true, "a line shows where it lands")
+      await page.mouse.up()
+      eq(await value(page, "blocks"), "three\n\none\n\ntwo", "moved to the top")
+      await page.keyboard.press("ControlOrMeta+z")
+      eq(await value(page, "blocks"), "one\n\ntwo\n\nthree", "undo puts it back")
+    },
+  },
+  {
+    name: "a finger drags the caret's block by its handle",
+    skip: (t) => (t.phone ? undefined : "the touch handle follows the caret on a phone"),
+    async run(page, t) {
+      await reset(page, "blocks", "one\n\ntwo\n\nthree")
+      const one = await blockCentre(page, "blocks", "one")
+      await page.touchscreen.tap(one.x, one.y)
+      const handle = page.locator("#blocks .rk-drag-handle")
+      await handle.waitFor()
+      const h = (await handle.boundingBox())!
+      if (h.height < 44 || h.width < 24) throw new Error(`the handle is ${h.width}x${h.height}`)
+      const three = await blockCentre(page, "blocks", "three")
+      const scroll = await page.evaluate(() => scrollY)
+      await fingerDrag(page, t, { x: h.x + h.width / 2, y: h.y + h.height / 2 }, { x: h.x + h.width / 2, y: three.y + 8 })
+      eq(await value(page, "blocks"), "two\n\nthree\n\none", "moved to the bottom")
+      eq(await page.evaluate(() => scrollY), scroll, "the page didn't scroll")
+      const c = await caret(page, "blocks")
+      if (!c.focused) throw new Error("the field lost focus")
+    },
+  },
+  {
+    name: "Mod-Shift-Up and Down move the caret's block",
+    async run(page) {
+      await reset(page, "blocks", "one\n\n- [ ] a\n- [ ] b\n\nthree")
+      await page.keyboard.press("ControlOrMeta+Shift+ArrowUp")
+      eq(await value(page, "blocks"), "one\n\nthree\n\n- [ ] a\n- [ ] b", "up past the list")
+      await page.keyboard.press("ControlOrMeta+Shift+ArrowDown")
+      eq(await value(page, "blocks"), "one\n\n- [ ] a\n- [ ] b\n\nthree", "back down")
+      await page.keyboard.press("ArrowUp")
+      await page.keyboard.press("ControlOrMeta+Shift+ArrowUp")
+      eq(await value(page, "blocks"), "one\n\n- [ ] b\n- [ ] a\n\nthree", "a to-do moves inside its list")
     },
   },
   {
