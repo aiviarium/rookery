@@ -3,7 +3,7 @@
 // ServiceSpec only when it is saved, so a half-typed port or path never reaches the server.
 
 import type { FieldOption, FieldSpec } from "@aiviarium/sparrow-client/ui"
-import { Button, Callout, Control, Field, IconButton, TextArea } from "@aiviarium/sparrow-client/ui"
+import { Button, Callout, Control, Field, IconButton, RowEditor, TextArea } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createUniqueId, For, Show } from "solid-js"
 import type { MountKind, PortBind, RestartPolicy, ServiceSpec, Volume } from "../api"
@@ -498,6 +498,22 @@ function removeRow(e: DraftEdit, list: ListKey, key: number) {
   e.update((d) => ({ ...d, [list]: (d[list] as { key: number }[]).filter((r) => r.key !== key) }))
 }
 
+/** A list's problems as a RowEditor takes them: by "<index>.<field>" of the rows shown, from "<list>.<key>.<field>". */
+function rowProblems(e: DraftEdit, list: ListKey, rows: readonly { key: number }[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  const at = new Map(rows.map((r, i) => [r.key, i]))
+  for (const [k, v] of Object.entries(e.problems())) {
+    const [l, key, field] = k.split(".")
+    const i = at.get(Number(key))
+    if (l === list && i !== undefined && field) out[`${i}.${field}`] = v
+  }
+  return out
+}
+
+/** Rows as a RowEditor holds them, and back: the rows keep their keys, which the editor carries along. */
+const asRows = <R,>(rows: readonly R[]) => rows as unknown as Record<string, unknown>[]
+const fromRows = <R,>(rows: Record<string, unknown>[]) => rows as unknown as R[]
+
 /** A text, number or choice field with its label and its problem. */
 export function TextField(p: {
   label: string
@@ -633,53 +649,31 @@ export function ImageEditor(p: { edit: DraftEdit; entrypoint?: boolean }) {
   )
 }
 
+const PORT_COLUMNS: FieldSpec[] = [
+  { key: "container", kind: "text", title: "Container port", mono: true },
+  { key: "host", kind: "text", title: "Host port", mono: true, placeholder: "The container's" },
+  { key: "protocol", kind: "enum", title: "Protocol", required: true, segmented: true, options: PROTOCOLS },
+  { key: "bind", kind: "enum", title: "Bind", required: true, segmented: true, options: BINDS },
+]
+
 export function PortsEditor(p: { edit: DraftEdit }) {
-  const err = (key: number, f: string) => p.edit.problems()[`ports.${key}.${f}`]
+  const ports = () => p.edit.draft().ports
   return (
-    <RowList add="Add port" onAdd={() => addRow(p.edit, "ports", newPort())}>
-      <For each={p.edit.draft().ports} keyed={(r: PortRow) => r.key}>
-        {(r, i) => (
-          <RowCard title={`Port ${i() + 1}`} onRemove={() => removeRow(p.edit, "ports", r().key)}>
-            <div class="sp-form__pair">
-              <TextField
-                label="Container port"
-                mono
-                value={r().container}
-                error={err(r().key, "container")}
-                onChange={(v) => setRow(p.edit, "ports", r().key, { container: v })}
-              />
-              <TextField
-                label="Host port"
-                mono
-                placeholder={r().container || "The container's"}
-                value={r().host}
-                error={err(r().key, "host")}
-                onChange={(v) => setRow(p.edit, "ports", r().key, { host: v })}
-              />
-            </div>
-            <div class="sp-form__pair">
-              <ChoiceField
-                label="Protocol"
-                segmented
-                options={PROTOCOLS}
-                value={r().protocol}
-                onChange={(v) => setRow(p.edit, "ports", r().key, { protocol: v as Protocol })}
-              />
-              <ChoiceField
-                label="Bind"
-                segmented
-                options={BINDS}
-                value={r().bind}
-                onChange={(v) => setRow(p.edit, "ports", r().key, { bind: v as PortBind })}
-              />
-            </div>
-            <Show when={r().bind === "public"}>
-              <Callout tone="warn">Docker bypasses the host's firewall for public ports.</Callout>
-            </Show>
-          </RowCard>
-        )}
-      </For>
-    </RowList>
+    <>
+      <RowEditor
+        label="Ports"
+        add="Add port"
+        columns={PORT_COLUMNS}
+        value={asRows(ports())}
+        newRow={() => asRows([newPort()])[0]!}
+        title={(_, i) => `Port ${i + 1}`}
+        problems={rowProblems(p.edit, "ports", ports())}
+        onChange={(rows) => p.edit.update((d) => ({ ...d, ports: fromRows<PortRow>(rows) }))}
+      />
+      <Show when={ports().some((r) => r.bind === "public")}>
+        <Callout tone="warn">Docker bypasses the host's firewall for public ports.</Callout>
+      </Show>
+    </>
   )
 }
 
@@ -789,64 +783,69 @@ export function VolumesEditor(p: { edit: DraftEdit; volumes: readonly Volume[] }
   )
 }
 
+const ENV_COLUMNS: FieldSpec[] = [
+  { key: "name", kind: "text", title: "Name", mono: true },
+  { key: "value", kind: "text", title: "Value", mono: true },
+]
+
+/**
+ * The environment: variables with a value, and, where secrets are offered, variables whose value is a secret's.
+ * `onNewSecret` makes a secret for the last secret variable still without one, adding that variable if none is.
+ */
 export function EnvEditor(p: { edit: DraftEdit; secrets?: readonly string[]; onNewSecret?: (row: number) => void }) {
-  const err = (key: number, f: string) => p.edit.problems()[`env.${key}.${f}`]
-  const options = (r: EnvRow): FieldOption[] => {
-    const names = [...(p.secrets ?? [])]
-    if (r.value && !names.includes(r.value)) names.push(r.value)
-    return names.sort().map((n) => ({ value: n }))
+  const literal = () => p.edit.draft().env.filter((r) => !r.secret)
+  const secret = () => p.edit.draft().env.filter((r) => r.secret)
+  const secretColumns = (): FieldSpec[] => {
+    const names = new Set(p.secrets ?? [])
+    for (const r of secret()) if (r.value) names.add(r.value)
+    return [
+      { key: "name", kind: "text", title: "Name", mono: true },
+      { key: "value", kind: "enum", title: "Secret", options: [...names].sort().map((value) => ({ value })) },
+    ]
+  }
+  const setLiteral = (rows: EnvRow[]) => p.edit.update((d) => ({ ...d, env: [...rows, ...d.env.filter((r) => r.secret)] }))
+  const setSecret = (rows: EnvRow[]) =>
+    p.edit.update((d) => ({ ...d, env: [...d.env.filter((r) => !r.secret), ...rows.map((r) => ({ ...r, secret: true }))] }))
+  const newSecret = () => {
+    let row = secret().findLast((r) => !r.value)
+    if (!row) {
+      row = { ...newEnv(), secret: true }
+      setSecret([...secret(), row])
+    }
+    p.onNewSecret?.(row.key)
   }
   return (
-    <RowList add="Add variable" onAdd={() => addRow(p.edit, "env", newEnv())}>
-      <For each={p.edit.draft().env} keyed={(r: EnvRow) => r.key}>
-        {(r, i) => (
-          <RowCard title={r().name || `Variable ${i() + 1}`} onRemove={() => removeRow(p.edit, "env", r().key)}>
-            <TextField
-              label="Name"
-              mono
-              value={r().name}
-              error={err(r().key, "name")}
-              onChange={(v) => setRow(p.edit, "env", r().key, { name: v })}
-            />
-            <Show when={p.secrets}>
-              <ChoiceField
-                label="From"
-                segmented
-                options={[
-                  { value: "literal", label: "Value" },
-                  { value: "secret", label: "Secret" },
-                ]}
-                value={r().secret ? "secret" : "literal"}
-                onChange={(v) => setRow(p.edit, "env", r().key, { secret: v === "secret", value: "" })}
-              />
-            </Show>
-            <Show
-              when={r().secret}
-              fallback={
-                <TextField label="Value" mono value={r().value} onChange={(v) => setRow(p.edit, "env", r().key, { value: v })} />
-              }
-            >
-              <div class="sp-form__row">
-                <div class="rk-grow">
-                  <ChoiceField
-                    label="Secret"
-                    options={options(r())}
-                    value={r().value}
-                    error={err(r().key, "value")}
-                    onChange={(v) => setRow(p.edit, "env", r().key, { value: v })}
-                  />
-                </div>
-                <Show when={p.onNewSecret}>
-                  <Button size="sm" icon="plus" onClick={() => p.onNewSecret?.(r().key)}>
-                    New secret
-                  </Button>
-                </Show>
-              </div>
-            </Show>
-          </RowCard>
-        )}
-      </For>
-    </RowList>
+    <>
+      <RowEditor
+        label="Variables"
+        add="Add variable"
+        columns={ENV_COLUMNS}
+        value={asRows(literal())}
+        newRow={() => asRows([newEnv()])[0]!}
+        title={(r, i) => String(r.name || `Variable ${i + 1}`)}
+        problems={rowProblems(p.edit, "env", literal())}
+        onChange={(rows) => setLiteral(fromRows<EnvRow>(rows))}
+      />
+      <Show when={p.secrets}>
+        <RowEditor
+          label="Variables from secrets"
+          add="Add a variable from a secret"
+          columns={secretColumns()}
+          value={asRows(secret())}
+          newRow={() => asRows([{ ...newEnv(), secret: true }])[0]!}
+          title={(r, i) => String(r.name || `Secret variable ${i + 1}`)}
+          problems={rowProblems(p.edit, "env", secret())}
+          onChange={(rows) => setSecret(fromRows<EnvRow>(rows))}
+        />
+        <Show when={p.onNewSecret}>
+          <div>
+            <Button size="sm" icon="plus" onClick={newSecret}>
+              New secret
+            </Button>
+          </div>
+        </Show>
+      </Show>
+    </>
   )
 }
 
@@ -855,42 +854,25 @@ export function setEnvSecret(e: DraftEdit, row: number, name: string) {
   setRow(e, "env", row, { secret: true, value: name })
 }
 
+const FILE_COLUMNS: FieldSpec[] = [
+  { key: "path", kind: "text", title: "Path", mono: true, placeholder: "/etc/app.conf" },
+  { key: "mode", kind: "text", title: "Mode", mono: true, placeholder: "0644" },
+  { key: "content", kind: "longtext", title: "Content", mono: true },
+]
+
 export function FilesEditor(p: { edit: DraftEdit }) {
-  const err = (key: number, f: string) => p.edit.problems()[`files.${key}.${f}`]
+  const files = () => p.edit.draft().files
   return (
-    <RowList add="Add file" onAdd={() => addRow(p.edit, "files", newFile())}>
-      <For each={p.edit.draft().files} keyed={(r: FileRow) => r.key}>
-        {(r, i) => (
-          <RowCard title={r().path || `File ${i() + 1}`} onRemove={() => removeRow(p.edit, "files", r().key)}>
-            <div class="sp-form__pair">
-              <TextField
-                label="Path"
-                mono
-                placeholder="/etc/app.conf"
-                value={r().path}
-                error={err(r().key, "path")}
-                onChange={(v) => setRow(p.edit, "files", r().key, { path: v })}
-              />
-              <TextField
-                label="Mode"
-                mono
-                placeholder="0644"
-                value={r().mode}
-                error={err(r().key, "mode")}
-                onChange={(v) => setRow(p.edit, "files", r().key, { mode: v })}
-              />
-            </div>
-            <TextField
-              label="Content"
-              mono
-              long
-              value={r().content}
-              onChange={(v) => setRow(p.edit, "files", r().key, { content: v })}
-            />
-          </RowCard>
-        )}
-      </For>
-    </RowList>
+    <RowEditor
+      label="Files"
+      add="Add file"
+      columns={FILE_COLUMNS}
+      value={asRows(files())}
+      newRow={() => asRows([newFile()])[0]!}
+      title={(r, i) => String(r.path || `File ${i + 1}`)}
+      problems={rowProblems(p.edit, "files", files())}
+      onChange={(rows) => p.edit.update((d) => ({ ...d, files: fromRows<FileRow>(rows) }))}
+    />
   )
 }
 

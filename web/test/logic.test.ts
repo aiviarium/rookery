@@ -2,6 +2,7 @@ import { expect, describe as group, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { schema } from "@aiviarium/sparrow"
+import { grouped, problemsAt } from "@aiviarium/sparrow-client/ui"
 import { flush } from "solid-js"
 import type { HostInfo, Screen, Setting, SettingScope, Space } from "../src/api"
 import { Api } from "../src/api"
@@ -29,7 +30,7 @@ import {
 import { descriptors } from "../src/generated"
 import { newHostName } from "../src/names"
 import { Code, describe, hostRpc, prefixOf, RpcError } from "../src/rpc"
-import { decodeFacet, formOf, grouped, parseSize, problemsAt, startValues, structValue } from "../src/schema"
+import { decodeFacet, formOf, parseSize, startValues, structValue } from "../src/schema"
 import { fitSize, keyBytes, TerminalModel } from "../src/terminal"
 import { fromValue, toValue } from "../src/value"
 import { featureDraft } from "../src/views/features"
@@ -350,7 +351,7 @@ group("schema forms", () => {
       ],
       ["features", "0", "config"],
     )
-    expect(p).toEqual({ byField: { pool_size: "too small" }, other: ["whole"] })
+    expect(p.byField).toEqual({ pool_size: "too small" })
   })
   test("a facet's methods", () => {
     const m = methodsOf(incusServer)
