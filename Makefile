@@ -28,7 +28,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract sparrow-update dev-hub \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
@@ -49,7 +49,6 @@ help:
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
-	@echo "sparrow-update Packs Sparrow's JS packages from ../sparrow (or SPARROW_DIR) into vendor/sparrow"
 	@echo "dev-hub        a Rookery with fakes on loopback for developing clients (FRONTEND=dir serves a web build)"
 	@echo "media-iso      download Ubuntu Server's ISO for the boot test, checked against SHA256SUMS"
 	@echo "boot-test      the installer media in QEMU: USB and ISO install unattended and enrol (needs KVM)"
@@ -147,7 +146,8 @@ pg-down:
 	docker rm -f $(PG_NAME) >/dev/null 2>&1 || true
 
 # The plugin SDK and the extension host (TypeScript, on Bun). Sparrow's
-# packages come from vendor/sparrow (make sparrow-update).
+# protocol package is a workspace member from the deps/sparrow submodule,
+# built by bun install.
 BUN ?= bun
 
 # The TypeScript packages the host, the SDK and the fixture plugins
@@ -173,12 +173,6 @@ host-bundle-check: host-bundle
 exthost-test: bun-deps
 	$(GO) test -race -timeout $(TEST_TIMEOUT) ./platform/exthost/... ./platform/plugins/...
 	$(GO) test -race -timeout $(TEST_TIMEOUT) -run 'TestFixturePluginThroughTheHub|TestBuiltinDefinitionsAreCurrent' ./rookery/cmd/rookery/
-
-# Packs Sparrow's JavaScript packages from a checkout ($$SPARROW_DIR, else
-# ../sparrow) into vendor/sparrow and reinstalls. Commit vendor/sparrow and
-# both lockfiles afterwards.
-sparrow-update:
-	$(BUN) tools/sparrow-update.ts
 
 # A Rookery with fakes and a fake host, on loopback, for developing clients
 # against: it prints its address, tokens and the configuration a desktop page

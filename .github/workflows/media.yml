@@ -36,6 +36,8 @@ jobs:
       ROOKERY_BOOT_MEMORY: '3072'
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: media

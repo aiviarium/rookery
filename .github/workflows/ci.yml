@@ -35,6 +35,8 @@ jobs:
       scripts: ${{ steps.f.outputs.scripts }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: dorny/paths-filter@v3
         id: f
         with:
@@ -127,6 +129,8 @@ jobs:
       ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: check
@@ -150,6 +154,8 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - run: sudo apt-get install -y -q shellcheck
       - run: make sh-check
 
@@ -164,6 +170,8 @@ jobs:
     env: *postgres-env
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: platform
@@ -181,6 +189,8 @@ jobs:
     env: *postgres-env
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: integration
@@ -203,6 +213,8 @@ jobs:
     env: *postgres-env
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: exthost
@@ -237,6 +249,8 @@ jobs:
       MACHINE_IMAGE: rookery-machine
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: machines

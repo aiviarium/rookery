@@ -19,7 +19,7 @@
     "./value": "./src/value.ts"
   },
   "dependencies": {
-    "@aiviarium/sparrow": "file:../vendor/sparrow/aiviarium-sparrow-0.1.0.tgz"
+    "@aiviarium/sparrow": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.3.14"

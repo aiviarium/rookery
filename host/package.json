@@ -7,7 +7,7 @@
   "main": "src/main.ts",
   "description": "The Rookery extension host: rookery serve starts one for each plugin's host half. Its bundle is platform/exthost/bundle, which rookery embeds; bun run build writes it again",
   "dependencies": {
-    "@aiviarium/sparrow": "file:../vendor/sparrow/aiviarium-sparrow-0.1.0.tgz",
+    "@aiviarium/sparrow": "workspace:*",
     "@rookery/sdk": "workspace:*",
     "lib0": "0.2.114",
     "marked": "15.0.12",

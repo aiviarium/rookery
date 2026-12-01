@@ -4,14 +4,16 @@
   "type": "module",
   "workspaces": [
     "sdk",
-    "host"
+    "host",
+    "deps/sparrow/packages/sparrow"
   ],
   "scripts": {
     "lint": "biome ci sdk host rookery/plugins platform/plugins/testdata",
     "format": "biome format --write sdk host rookery/plugins platform/plugins/testdata",
     "typecheck": "tsc -p sdk/tsconfig.json --noEmit && tsc -p host/tsconfig.json --noEmit && tsc -p rookery/plugins/tsconfig.json --noEmit",
     "test": "bun test sdk/test host/test",
-    "check": "bun run lint && bun run typecheck && bun run test"
+    "check": "bun run lint && bun run typecheck && bun run test",
+    "postinstall": "bun run --cwd deps/sparrow/packages/sparrow build"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.12",
