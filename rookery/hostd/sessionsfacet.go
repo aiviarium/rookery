@@ -93,12 +93,24 @@ func strList(v any) []string {
 
 func (d *Daemon) listSessions(all bool) handler {
 	return func(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-		out := []any{}
-		for _, s := range d.sessions.list(c, all) {
-			out = append(out, d.sessionValue(s))
-		}
-		return out, nil
+		return d.visibleSessions(ctx, c, all), nil
 	}
+}
+
+// findSession finds a session the caller may use (any: whoever's it is):
+// one of rookeryd's own, or a lasting terminal.
+func (d *Daemon) findSession(ctx context.Context, v any, c *caller, any bool) (*hsession, *lterm, error) {
+	id, err := d.sessionID(v)
+	if err != nil {
+		return nil, nil, err
+	}
+	if s, err := d.sessions.get(id, c, any); err == nil {
+		return s, nil, nil
+	}
+	if l := d.terms.find(ctx, id); l != nil && (any || c.mayUse(l.core.role, l.t.participants())) {
+		return nil, l, nil
+	}
+	return nil, nil, fmt.Errorf("%w: no session %s", errNotFound, uuidString(id))
 }
 
 func (d *Daemon) getSession(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
@@ -106,13 +118,12 @@ func (d *Daemon) getSession(ctx context.Context, call *session.ServerCall, c *ca
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(in)
+	s, l, err := d.findSession(ctx, in, c, false)
 	if err != nil {
 		return nil, err
 	}
-	s, err := d.sessions.get(id, c, false)
-	if err != nil {
-		return nil, err
+	if l != nil {
+		return d.ltermValue(l), nil
 	}
 	return d.sessionValue(s), nil
 }
@@ -172,6 +183,17 @@ func (d *Daemon) openSession(privileged bool) handler {
 		if err != nil {
 			return nil, err
 		}
+		if sp.kind == "terminal" {
+			// A terminal lasts in the account's core; without one it ends
+			// with rookeryd.
+			l, err := d.openLasting(ctx, roleOf(account), sp, nil)
+			if err != nil {
+				return nil, err
+			}
+			if l != nil {
+				return d.ltermValue(l), nil
+			}
+		}
 		s, err := d.sessions.start(sp)
 		if err != nil {
 			return nil, err
@@ -193,13 +215,12 @@ func (d *Daemon) attach(ctx context.Context, call *session.ServerCall, c *caller
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(f["session"])
+	s, l, err := d.findSession(ctx, f["session"], c, false)
 	if err != nil {
 		return nil, err
 	}
-	s, err := d.sessions.get(id, c, false)
-	if err != nil {
-		return nil, err
+	if l != nil {
+		return d.attachLasting(ctx, call, f, l)
 	}
 	var from *uint64
 	if v, ok := f["from"].(uint64); ok {
@@ -277,13 +298,28 @@ func (d *Daemon) output(ctx context.Context, call *session.ServerCall, c *caller
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(f["session"])
+	s, l, err := d.findSession(ctx, f["session"], c, false)
 	if err != nil {
 		return nil, err
 	}
-	s, err := d.sessions.get(id, c, false)
-	if err != nil {
-		return nil, err
+	if l != nil {
+		// A lasting terminal keeps its screen and history, not its bytes.
+		lines := hcReadLines
+		if t := sval.Uint(f, "tailLines"); t > 0 {
+			lines = int(min(t, hcReadLines))
+		}
+		text, err := readLasting(ctx, l, lines)
+		if err != nil {
+			return nil, err
+		}
+		data := []byte(text)
+		if from := sval.Uint(f, "from"); from > 0 {
+			data = data[min(int(from), len(data)):]
+		}
+		if lim := sval.Uint(f, "limit"); lim > 0 && int(lim) < len(data) {
+			data = data[len(data)-int(lim):]
+		}
+		return d.t.MustStruct("Output", map[string]any{"data": nonNil(data), "from": uint64(0), "next": uint64(len(text)), "ended": !l.t.live()}), nil
 	}
 	var stream byte
 	switch d.t.EnumName(f["stream"]) {
@@ -347,13 +383,23 @@ func (d *Daemon) screen(ctx context.Context, call *session.ServerCall, c *caller
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(f["session"])
+	s, l, err := d.findSession(ctx, f["session"], c, false)
 	if err != nil {
 		return nil, err
 	}
-	s, err := d.sessions.get(id, c, false)
-	if err != nil {
-		return nil, err
+	if l != nil {
+		text, err := readLasting(ctx, l, int(min(sval.Uint(f, "history"), hcReadLines)))
+		if err != nil {
+			return nil, err
+		}
+		ls := []any{}
+		lines := strings.Split(text, "\n")
+		for _, x := range lines {
+			ls = append(ls, x)
+		}
+		last := lines[len(lines)-1]
+		return d.t.MustStruct("Screen", map[string]any{"lines": ls, "cursorRow": uint64(len(lines) - 1), "cursorCol": uint64(len(last)),
+			"size": d.termSize(l.t.Rows, l.t.Cols), "offset": uint64(0)}), nil
 	}
 	if s.kind != "terminal" {
 		return nil, fmt.Errorf("%w: only a terminal has a screen; read a process's output", errPrecondition)
@@ -376,15 +422,14 @@ func (d *Daemon) write(ctx context.Context, call *session.ServerCall, c *caller)
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(f["session"])
-	if err != nil {
-		return nil, err
-	}
-	s, err := d.sessions.get(id, c, false)
+	s, l, err := d.findSession(ctx, f["session"], c, false)
 	if err != nil {
 		return nil, err
 	}
 	data, _ := f["data"].([]byte)
+	if l != nil {
+		return nil, d.typeInto(ctx, l, data)
+	}
 	_, err = s.writeIn(data)
 	return nil, err
 }
@@ -394,15 +439,14 @@ func (d *Daemon) resize(ctx context.Context, call *session.ServerCall, c *caller
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(f["session"])
-	if err != nil {
-		return nil, err
-	}
-	s, err := d.sessions.get(id, c, false)
+	s, l, err := d.findSession(ctx, f["session"], c, false)
 	if err != nil {
 		return nil, err
 	}
 	tf, _ := d.t.Fields("TermSize", f["size"])
+	if l != nil {
+		return nil, d.resizeLasting(ctx, l, clampSize(sval.Uint(tf, "rows"), defaultRows), clampSize(sval.Uint(tf, "cols"), defaultCols))
+	}
 	return nil, s.resize(clampSize(sval.Uint(tf, "rows"), defaultRows), clampSize(sval.Uint(tf, "cols"), defaultCols))
 }
 
@@ -422,17 +466,16 @@ func (d *Daemon) signal(ctx context.Context, call *session.ServerCall, c *caller
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(f["session"])
-	if err != nil {
-		return nil, err
-	}
-	s, err := d.sessions.get(id, c, false)
+	s, l, err := d.findSession(ctx, f["session"], c, false)
 	if err != nil {
 		return nil, err
 	}
 	sig, err := d.signalOf(f["signal"])
 	if err != nil {
 		return nil, err
+	}
+	if l != nil {
+		return nil, signalLasting(l, sig)
 	}
 	return nil, s.signal(sig)
 }
@@ -442,16 +485,15 @@ func (d *Daemon) closeSession(ctx context.Context, call *session.ServerCall, c *
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(in)
-	if err != nil {
-		return nil, err
-	}
-	s, err := d.sessions.get(id, c, false)
+	s, l, err := d.findSession(ctx, in, c, false)
 	if errors.Is(err, errNotFound) {
 		return nil, nil // closing is idempotent
 	}
 	if err != nil {
 		return nil, err
+	}
+	if l != nil {
+		return nil, closeLasting(ctx, l)
 	}
 	d.sessions.close(s)
 	return nil, nil
@@ -462,13 +504,15 @@ func (d *Daemon) adopt(ctx context.Context, call *session.ServerCall, c *caller)
 	if err != nil {
 		return nil, err
 	}
-	id, err := d.sessionID(in)
+	s, l, err := d.findSession(ctx, in, c, true)
 	if err != nil {
 		return nil, err
 	}
-	s, err := d.sessions.get(id, c, true)
-	if err != nil {
-		return nil, err
+	if l != nil {
+		if err := adoptLasting(ctx, l, c.Principal); err != nil {
+			return nil, err
+		}
+		return d.ltermValue(l), nil
 	}
 	if !s.participant(c.Principal) {
 		s.mu.Lock()

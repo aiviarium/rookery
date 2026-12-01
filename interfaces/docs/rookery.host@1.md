@@ -2,11 +2,11 @@
 
 # rookery.host@1
 
-The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted.
+The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.
 
-- Version: 1.6.0
+- Version: 1.7.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `0144d06d302f97cb7273392a0e3f08e2d98aaa8e5f841eb07d4f401bcc88d06f88`
+- Hash: `01e2bfad61d6ddaac28139744e3e3d7ec1411a6c08e8151a5f3cbb13359a8ce51b`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -25,11 +25,11 @@ The host itself.
 
 ## Service 2: Sessions
 
-Terminals and processes. The per-session methods work on sessions the caller opened or adopted.
+Terminals and processes. Sessions of the agent account are shared with everyone who may use the host; those of other accounts are their opener's and of those who adopted them.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
-| 20 | `list` | unit | list<[Session](#session)> | use |  | The sessions the caller opened or adopted, running and ended. (idempotent) |
+| 20 | `list` | unit | list<[Session](#session)> | use |  | The sessions the caller may use, running and ended: every session of the agent account, and those of other accounts the caller opened or adopted. (idempotent) |
 | 21 | `listAll` | unit | list<[Session](#session)> | manage |  | Every session on the host. (idempotent) |
 | 22 | `open` | [OpenSession](#opensession) | [Session](#session) | use | invalid_argument, resource_exhausted, failed_precondition | Opens a terminal or a process as the agent account. |
 | 23 | `openPrivileged` | [OpenSessionAs](#opensessionas) | [Session](#session) | manage | invalid_argument, not_found, resource_exhausted, failed_precondition | Opens a terminal or a process as another account, such as root. |
@@ -41,9 +41,10 @@ Terminals and processes. The per-session methods work on sessions the caller ope
 | 29 | `resize` | [ResizeRequest](#resizerequest) | unit | use | not_found, failed_precondition | Gives a terminal a new size. (idempotent) |
 | 30 | `signal` | [SignalRequest](#signalrequest) | unit | use | not_found, failed_precondition | Sends a signal to a session's process group. |
 | 31 | `close` | [SessionId](#sessionid) | unit | use |  | Ends a session (HUP, then KILL after 5 seconds) and forgets it with its output. (idempotent) |
-| 32 | `adopt` | [SessionId](#sessionid) | [Session](#session) | manage | not_found | Makes the caller a participant of any session, such as another person's or an action's. |
+| 32 | `adopt` | [SessionId](#sessionid) | [Session](#session) | manage | not_found | Makes the caller a participant of a session of another account, such as root's or an action's. Sessions of the agent account need none. |
 | 33 | `exec` | [ExecRequest](#execrequest) | [ExecResult](#execresult) | use | invalid_argument, failed_precondition | Runs a command to its end as the agent account and answers its output. |
 | 34 | `execPrivileged` | [ExecAs](#execas) | [ExecResult](#execresult) | manage | invalid_argument, not_found, failed_precondition | Runs a command to its end as another account, such as root. |
+| 35 | `watch` | unit | stream<[SessionEvent](#sessionevent)> | use |  | The sessions the caller may use, then each change as it happens, until the caller ends the call. |
 
 ## Service 3: Files
 
@@ -148,11 +149,23 @@ Compose projects and volumes on the host's Docker engine, for rookery.services. 
 
 ## Service 41: Terminals
 
-Terminals that stay alive, run by herdr core (hc) on the host as the agent account. The core's socket never leaves the host.
+Lasting terminals: programs and coding agents in terminals that outlive rookeryd and the callers that attach to them. The per-terminal methods follow Sessions' rules of who may use what.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
-| 409 | `connect` | [TerminalsConnect](#terminalsconnect) | bytes stream | use | resource_exhausted, unavailable | Connects to the agent's herdr core (hc connect, session rookery) and relays its protocol unchanged as byte streams: JSON-RPC calls, attach streams and their frames (DATA, CREDIT, CLOSE, RESIZE, FOCUS, FACTS, AUTOMATIC_INPUT). The connection ends when the call does. |
+| 409 | `status` | unit | [TerminalsStatus](#terminalsstatus) | use |  | The terminal core: its version, what it lacks and what is wrong. (idempotent) |
+| 410 | `templates` | unit | list<[TerminalTemplate](#terminaltemplate)> | use | unavailable | The templates terminals can be started as. (idempotent) |
+| 411 | `run` | [TerminalRun](#terminalrun) | [Session](#session) | use | invalid_argument, resource_exhausted, unavailable | Starts a program, a coding agent or a template with its task in a lasting terminal as the agent account. |
+| 412 | `send` | [TerminalSend](#terminalsend) | [TerminalTurn](#terminalturn) | use | not_found, failed_precondition, unavailable | Pastes text into a terminal and presses Enter, once a person typing there has paused, and can wait for the turn it starts. |
+| 413 | `keys` | [TerminalKeys](#terminalkeys) | [TerminalTurn](#terminalturn) | use | invalid_argument, not_found, failed_precondition, unavailable | Presses named keys in a terminal, encoded for the program's keyboard modes. |
+| 414 | `wait` | [TerminalWait](#terminalwait) | [TerminalWaited](#terminalwaited) | use | not_found, unavailable | Waits until a terminal's program stops working, prints a text, or ends. (idempotent) |
+| 415 | `interrupt` | [TerminalInterrupt](#terminalinterrupt) | [TerminalInterrupted](#terminalinterrupted) | use | not_found, failed_precondition, unavailable | Presses the stop key in a terminal and tells what happened. It never escalates. |
+| 416 | `put` | [TerminalPut](#terminalput) | [TerminalPlaced](#terminalplaced) | use | invalid_argument, not_found, failed_precondition, unavailable | Puts a file beside a terminal, on its host, for its program to read. It types nothing. |
+| 417 | `label` | [TerminalLabels](#terminallabels) | [Session](#session) | use | invalid_argument, not_found, unavailable | Sets or removes a terminal's labels. (idempotent) |
+| 418 | `keep` | [TerminalKeep](#terminalkeep) | [Session](#session) | use | not_found, failed_precondition, unavailable | Sets whether a terminal replaces a lost program with a shell. (idempotent) |
+| 419 | `kill` | [SessionId](#sessionid) | [Session](#session) | use | not_found, unavailable | Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it. |
+| 420 | `update` | [TerminalsUpdate](#terminalsupdate) | [TerminalsStatus](#terminalsstatus) | manage | invalid_argument, unavailable | Updates the terminal core's program now, to the latest release or at least a version. Its terminals keep running. |
+| 421 | `connect` | [TerminalsConnect](#terminalsconnect) | bytes stream | manage | not_found, resource_exhausted, unavailable | Relays an account's terminal core's own protocol unchanged, for what the other methods do not cover yet: hc connect's hello line, then framed JSON-RPC and attach streams. The connection ends when the call does. |
 
 ## Types
 
@@ -517,14 +530,19 @@ struct 146. A terminal or a process on the host.
 | 4 | `cwd` | string, optional | The folder it started in. |
 | 5 | `account` | string | The account it runs as. |
 | 6 | `owner` | [Principal](#principal) | Who opened it. |
-| 7 | `participants` | list<[Principal](#principal)> | Who may use it: its owner and those who adopted it. |
+| 7 | `participants` | list<[Principal](#principal)> | Its owner and those who adopted it. Anyone with use on the host may use a session of the agent account. |
 | 8 | `action` | string, optional | The method that started it, such as Host.update. |
 | 9 | `state` | [SessionState](#sessionstate) | Whether it runs. |
 | 10 | `exitCode` | int, optional | How its program ended, once it has. |
 | 11 | `startedAt` | timestamp | When it started. |
 | 12 | `endedAt` | timestamp, optional | When its program ended. |
 | 13 | `size` | [TermSize](#termsize), optional | A terminal's size. |
-| 14 | `outputBytes` | uint | How many bytes it has written. An offset for attach and output. |
+| 14 | `outputBytes` | uint | How many bytes it has written. An offset for attach and output. 0 for a lasting terminal, which keeps a screen and history instead: read them with screen. |
+| 15 | `lasting` | bool, optional | Whether it outlives rookeryd: a terminal the host's terminal core keeps. The Terminals methods work on these. |
+| 16 | `labels` | map<string, string>, optional | Labels of a lasting terminal, key=value, for people and programs. |
+| 17 | `agent` | [TerminalAgent](#terminalagent), optional | What its program says it is doing, when it says: coding agents such as Claude Code and Codex do. |
+| 18 | `template` | string, optional | The template a lasting terminal was started from. |
+| 19 | `keep` | bool, optional | Whether a lasting terminal replaces a lost program with a shell. |
 
 ### OpenSession
 
@@ -560,6 +578,8 @@ struct 149. Joining a session.
 | 1 | `from` | uint, optional | Output from this byte offset. Absent: a terminal's current screen, a process's output from its start. |
 | 2 | `readOnly` | bool | Only watch; send no input. |
 | 3 | `input` | bytes stream | What the caller types, until it ends the call. Empty when read-only. |
+| 4 | `size` | [TermSize](#termsize), optional | The viewer's size, which a lasting terminal takes. Absent: the terminal keeps its size. |
+| 5 | `control` | bytes stream, optional | What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0), 3 replies its emulator made to the program's queries, which do not count as typing. |
 
 ### Attached
 
@@ -1331,13 +1351,210 @@ struct 412. Which volumes.
 | 0 | `all` | bool | Every volume, not only Rookery's. |
 | 1 | `sizes` | bool | Measure how much each holds, which takes longer. |
 
-### TerminalsConnect
+### TerminalAgent
 
-struct 413. A connection to the host's herdr core.
+struct 413. What a terminal's program says it is doing, in its own words.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `data` | bytes stream | What the client sends the core: its protocol (a hello line, then framed JSON-RPC and attach frames), until it ends the call. |
+| 0 | `state` | string | idle, working, done, blocked or error. |
+| 1 | `message` | string, optional | What it says about it. |
+| 2 | `title` | string, optional | What it works on. |
+| 3 | `app` | string, optional | The program that says it, such as claude. |
+| 4 | `blockedOn` | string, optional | When blocked: permission, question or auth. |
+| 5 | `progress` | uint, optional | From 0 to 100, when it says. |
+| 6 | `since` | timestamp, optional | When the state last changed. |
+
+### SessionEvent
+
+struct 414. A change to the sessions.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `kind` | [SessionEventKind](#sessioneventkind) | What it tells. |
+| 1 | `sessions` | list<[Session](#session)> | The sessions: all of them in a snapshot, the one that changed otherwise. |
+| 2 | `removed` | [SessionId](#sessionid), optional | The session that is gone. |
+| 3 | `change` | string, optional | What changed, such as created, status, title, labels, size, finished or keep. |
+
+### TerminalsStatus
+
+struct 415. The host's terminal core.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `available` | bool | Whether lasting terminals work. Without them, terminals end with rookeryd. |
+| 1 | `managed` | bool | Whether rookeryd installs and updates the core's program. |
+| 2 | `path` | string | The program rookeryd runs. |
+| 3 | `version` | string, optional | Its version. |
+| 4 | `generation` | uint, optional | The protocol generation it speaks. |
+| 5 | `missing` | list<string> | The methods and features rookeryd uses that this version lacks. The Terminals methods that need them fail. |
+| 6 | `minimum` | string, optional | The least version the hub asked for. |
+| 7 | `problem` | string, optional | What is wrong, when something is. |
+| 8 | `checkedAt` | timestamp, optional | When an update was last looked for. |
+
+### SessionEventKind
+
+enum 416. What a session event tells.
+
+| Sigil | Value | |
+|---|---|---|
+| 416 | `snapshot` | Every session the caller may use, now. |
+| 417 | `changed` | A session started or changed. |
+| 418 | `removed` | A session is gone. |
+
+### TerminalTemplate
+
+struct 417. A role a terminal can be started as, such as a reviewer: a command and the instructions sent first.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | Its name. |
+| 1 | `description` | string | What it is for. |
+| 2 | `command` | string | The command it runs. |
+| 3 | `error` | string, optional | Why it cannot be used, when it cannot. |
+
+### TerminalRun
+
+struct 418. A program or a template to run in a lasting terminal as the agent account.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `template` | string, optional | A template's name, from templates. |
+| 1 | `command` | list<string> | The program and its arguments, such as claude or codex. Empty, without a template: the agent's shell. |
+| 2 | `task` | string, optional | The first message: a template sends it with its instructions once the agent is ready; a command gets it as its last argument. |
+| 3 | `title` | string, optional | A title. |
+| 4 | `cwd` | string, optional | The folder to start in. The agent's home by default. |
+| 5 | `env` | map<string, string> | Variables to add to its environment. |
+| 6 | `labels` | map<string, string> | Labels to give it. |
+| 7 | `keep` | bool | Replace a lost program with a shell. |
+| 8 | `size` | [TermSize](#termsize), optional | Its size until a viewer attaches. |
+
+### TerminalWaited
+
+struct 419. How a wait ended.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `ended` | bool | False when the timeout came first: the program still works. |
+| 1 | `reason` | string | status, exit, output, timeout or not_started. |
+| 2 | `status` | string, optional | The program's word then. |
+| 3 | `exitCode` | int, optional | How the program ended, when it did. |
+| 4 | `turn` | uint | The program's turn: it goes up each time it stops working. |
+
+### TerminalTurn
+
+struct 420. What typing into a terminal did.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `turn` | uint | The program's turn when it went in. |
+| 1 | `status` | string, optional | The program's word when it went in. |
+| 2 | `started` | bool, optional | Whether it went to work within a few seconds. Absent: it does not say. |
+| 3 | `waited` | [TerminalWaited](#terminalwaited), optional | With wait: how that turn ended. |
+
+### TerminalSend
+
+struct 421. Text to paste into a terminal and submit with Enter.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `session` | [SessionId](#sessionid) | The terminal. |
+| 1 | `text` | string | The text. It is never recorded. |
+| 2 | `force` | bool | Type although the program is blocked, as on a dialog. |
+| 3 | `onlyIf` | string, optional | idle or working: type only when the program says exactly this. |
+| 4 | `wait` | bool | Then wait for the turn it started. |
+| 5 | `timeoutMs` | uint, optional | With wait: at most this long, 180 seconds by default. |
+
+### TerminalKeys
+
+struct 422. Keys to press in a terminal.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `session` | [SessionId](#sessionid) | The terminal. |
+| 1 | `keys` | list<string> | Key names: enter, esc, tab, up, ctrl+c, alt+x, f5, a. |
+
+### TerminalWait
+
+struct 423. Waiting on a terminal's program.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `session` | [SessionId](#sessionid) | The terminal. |
+| 1 | `output` | string, optional | For programs that are not agents: until what it prints next contains this text. |
+| 2 | `timeoutMs` | uint, optional | At most this long, 180 seconds by default. |
+
+### TerminalInterrupt
+
+struct 424. Stopping what a terminal's program does.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `session` | [SessionId](#sessionid) | The terminal. |
+| 1 | `timeoutMs` | uint, optional | How long to watch for an effect, 10 seconds by default. |
+
+### TerminalInterrupted
+
+struct 425. What pressing the stop key did.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `outcome` | string | stopped, exited, still_working or unknown. |
+| 1 | `key` | string | The key pressed: esc for a program that says what it does, else ctrl+c. |
+
+### TerminalPut
+
+struct 426. A file to put beside a terminal for its program to read, such as a pasted image.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `session` | [SessionId](#sessionid) | The terminal. |
+| 1 | `name` | string | The file's name, kept so its extension stays. |
+| 2 | `data` | bytes stream | Its content, at most 8 MiB. |
+
+### TerminalPlaced
+
+struct 427. Where a file landed.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `path` | string | Its path on the host. It is removed with the terminal. |
+| 1 | `bytes` | uint | Its size. |
+
+### TerminalLabels
+
+struct 428. Labels to set on a terminal.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `session` | [SessionId](#sessionid) | The terminal. |
+| 1 | `labels` | map<string, string> | key=value to set; an empty value removes the label. Keys starting with rookery. are rookeryd's. |
+
+### TerminalKeep
+
+struct 429. Whether a terminal replaces a lost program with a shell.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `session` | [SessionId](#sessionid) | The terminal. |
+| 1 | `keep` | bool | Whether it does. |
+
+### TerminalsUpdate
+
+struct 430. Updating the terminal core.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `atLeast` | string, optional | A version, such as 0.1.22, that rookeryd keeps as the least from now on. Absent: the latest release. |
+
+### TerminalsConnect
+
+struct 431. A raw connection to a terminal core.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `account` | string, optional | Whose core: the agent's by default. |
+| 1 | `data` | bytes stream | What the client sends the core: its protocol (a hello line, then framed JSON-RPC and attach frames), until it ends the call. |
 
 ### HostType
 

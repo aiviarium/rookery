@@ -239,7 +239,7 @@ export type PluginId = string
 
 // ---- rookery.host@1
 
-/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Per-session methods work on the sessions the caller opened or adopted. */
+/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd. */
 export namespace host {
   /** A terminal's size. */
   export interface TermSize {
@@ -429,7 +429,7 @@ export namespace host {
     account: string
     /** Who opened it. */
     owner: Principal
-    /** Who may use it: its owner and those who adopted it. */
+    /** Its owner and those who adopted it. Anyone with use on the host may use a session of the agent account. */
     participants: Principal[]
     /** The method that started it, such as Host.update. */
     action?: string
@@ -443,8 +443,18 @@ export namespace host {
     endedAt?: Date
     /** A terminal's size. */
     size?: TermSize
-    /** How many bytes it has written. An offset for attach and output. */
+    /** How many bytes it has written. An offset for attach and output. 0 for a lasting terminal, which keeps a screen and history instead: read them with screen. */
     outputBytes: number
+    /** Whether it outlives rookeryd: a terminal the host's terminal core keeps. The Terminals methods work on these. */
+    lasting?: boolean
+    /** Labels of a lasting terminal, key=value, for people and programs. */
+    labels?: Record<string, string>
+    /** What its program says it is doing, when it says: coding agents such as Claude Code and Codex do. */
+    agent?: TerminalAgent
+    /** The template a lasting terminal was started from. */
+    template?: string
+    /** Whether a lasting terminal replaces a lost program with a shell. */
+    keep?: boolean
   }
 
   /** A session to open. */
@@ -485,6 +495,10 @@ export namespace host {
     readOnly: boolean
     /** What the caller types, until it ends the call. Empty when read-only. */
     input: ByteToken
+    /** The viewer's size, which a lasting terminal takes. Absent: the terminal keeps its size. */
+    size?: TermSize
+    /** What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0), 3 replies its emulator made to the program's queries, which do not count as typing. */
+    control?: ByteToken
   }
 
   /** A session joined. */
@@ -1245,8 +1259,215 @@ export namespace host {
     sizes: boolean
   }
 
-  /** A connection to the host's herdr core. */
+  /** What a terminal's program says it is doing, in its own words. */
+  export interface TerminalAgent {
+    /** idle, working, done, blocked or error. */
+    state: string
+    /** What it says about it. */
+    message?: string
+    /** What it works on. */
+    title?: string
+    /** The program that says it, such as claude. */
+    app?: string
+    /** When blocked: permission, question or auth. */
+    blockedOn?: string
+    /** From 0 to 100, when it says. */
+    progress?: number
+    /** When the state last changed. */
+    since?: Date
+  }
+
+  /** A change to the sessions. */
+  export interface SessionEvent {
+    /** What it tells. */
+    kind: SessionEventKind
+    /** The sessions: all of them in a snapshot, the one that changed otherwise. */
+    sessions: Session[]
+    /** The session that is gone. */
+    removed?: SessionId
+    /** What changed, such as created, status, title, labels, size, finished or keep. */
+    change?: string
+  }
+
+  /** The host's terminal core. */
+  export interface TerminalsStatus {
+    /** Whether lasting terminals work. Without them, terminals end with rookeryd. */
+    available: boolean
+    /** Whether rookeryd installs and updates the core's program. */
+    managed: boolean
+    /** The program rookeryd runs. */
+    path: string
+    /** Its version. */
+    version?: string
+    /** The protocol generation it speaks. */
+    generation?: number
+    /** The methods and features rookeryd uses that this version lacks. The Terminals methods that need them fail. */
+    missing: string[]
+    /** The least version the hub asked for. */
+    minimum?: string
+    /** What is wrong, when something is. */
+    problem?: string
+    /** When an update was last looked for. */
+    checkedAt?: Date
+  }
+
+  /** What a session event tells. */
+  export type SessionEventKind = "snapshot" | "changed" | "removed"
+
+  /** A role a terminal can be started as, such as a reviewer: a command and the instructions sent first. */
+  export interface TerminalTemplate {
+    /** Its name. */
+    name: string
+    /** What it is for. */
+    description: string
+    /** The command it runs. */
+    command: string
+    /** Why it cannot be used, when it cannot. */
+    error?: string
+  }
+
+  /** A program or a template to run in a lasting terminal as the agent account. */
+  export interface TerminalRun {
+    /** A template's name, from templates. */
+    template?: string
+    /** The program and its arguments, such as claude or codex. Empty, without a template: the agent's shell. */
+    command: string[]
+    /** The first message: a template sends it with its instructions once the agent is ready; a command gets it as its last argument. */
+    task?: string
+    /** A title. */
+    title?: string
+    /** The folder to start in. The agent's home by default. */
+    cwd?: string
+    /** Variables to add to its environment. */
+    env: Record<string, string>
+    /** Labels to give it. */
+    labels: Record<string, string>
+    /** Replace a lost program with a shell. */
+    keep: boolean
+    /** Its size until a viewer attaches. */
+    size?: TermSize
+  }
+
+  /** How a wait ended. */
+  export interface TerminalWaited {
+    /** False when the timeout came first: the program still works. */
+    ended: boolean
+    /** status, exit, output, timeout or not_started. */
+    reason: string
+    /** The program's word then. */
+    status?: string
+    /** How the program ended, when it did. */
+    exitCode?: number
+    /** The program's turn: it goes up each time it stops working. */
+    turn: number
+  }
+
+  /** What typing into a terminal did. */
+  export interface TerminalTurn {
+    /** The program's turn when it went in. */
+    turn: number
+    /** The program's word when it went in. */
+    status?: string
+    /** Whether it went to work within a few seconds. Absent: it does not say. */
+    started?: boolean
+    /** With wait: how that turn ended. */
+    waited?: TerminalWaited
+  }
+
+  /** Text to paste into a terminal and submit with Enter. */
+  export interface TerminalSend {
+    /** The terminal. */
+    session: SessionId
+    /** The text. It is never recorded. */
+    text: string
+    /** Type although the program is blocked, as on a dialog. */
+    force: boolean
+    /** idle or working: type only when the program says exactly this. */
+    onlyIf?: string
+    /** Then wait for the turn it started. */
+    wait: boolean
+    /** With wait: at most this long, 180 seconds by default. */
+    timeoutMs?: number
+  }
+
+  /** Keys to press in a terminal. */
+  export interface TerminalKeys {
+    /** The terminal. */
+    session: SessionId
+    /** Key names: enter, esc, tab, up, ctrl+c, alt+x, f5, a. */
+    keys: string[]
+  }
+
+  /** Waiting on a terminal's program. */
+  export interface TerminalWait {
+    /** The terminal. */
+    session: SessionId
+    /** For programs that are not agents: until what it prints next contains this text. */
+    output?: string
+    /** At most this long, 180 seconds by default. */
+    timeoutMs?: number
+  }
+
+  /** Stopping what a terminal's program does. */
+  export interface TerminalInterrupt {
+    /** The terminal. */
+    session: SessionId
+    /** How long to watch for an effect, 10 seconds by default. */
+    timeoutMs?: number
+  }
+
+  /** What pressing the stop key did. */
+  export interface TerminalInterrupted {
+    /** stopped, exited, still_working or unknown. */
+    outcome: string
+    /** The key pressed: esc for a program that says what it does, else ctrl+c. */
+    key: string
+  }
+
+  /** A file to put beside a terminal for its program to read, such as a pasted image. */
+  export interface TerminalPut {
+    /** The terminal. */
+    session: SessionId
+    /** The file's name, kept so its extension stays. */
+    name: string
+    /** Its content, at most 8 MiB. */
+    data: ByteToken
+  }
+
+  /** Where a file landed. */
+  export interface TerminalPlaced {
+    /** Its path on the host. It is removed with the terminal. */
+    path: string
+    /** Its size. */
+    bytes: number
+  }
+
+  /** Labels to set on a terminal. */
+  export interface TerminalLabels {
+    /** The terminal. */
+    session: SessionId
+    /** key=value to set; an empty value removes the label. Keys starting with rookery. are rookeryd's. */
+    labels: Record<string, string>
+  }
+
+  /** Whether a terminal replaces a lost program with a shell. */
+  export interface TerminalKeep {
+    /** The terminal. */
+    session: SessionId
+    /** Whether it does. */
+    keep: boolean
+  }
+
+  /** Updating the terminal core. */
+  export interface TerminalsUpdate {
+    /** A version, such as 0.1.22, that rookeryd keeps as the least from now on. Absent: the latest release. */
+    atLeast?: string
+  }
+
+  /** A raw connection to a terminal core. */
   export interface TerminalsConnect {
+    /** Whose core: the agent's by default. */
+    account?: string
     /** What the client sends the core: its protocol (a hello line, then framed JSON-RPC and attach frames), until it ends the call. */
     data: ByteToken
   }
@@ -1320,7 +1541,7 @@ export namespace host {
     "Host.update": { input: null; output: Session; kind: "unary" }
     /** Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced. */
     "Host.updateRookeryd": { input: RookerydUpdate; output: RookerydUpdated; kind: "unary" }
-    /** The sessions the caller opened or adopted, running and ended. */
+    /** The sessions the caller may use, running and ended: every session of the agent account, and those of other accounts the caller opened or adopted. */
     "Sessions.list": { input: null; output: Session[]; kind: "unary" }
     /** Every session on the host. */
     "Sessions.listAll": { input: null; output: Session[]; kind: "unary" }
@@ -1344,12 +1565,14 @@ export namespace host {
     "Sessions.signal": { input: SignalRequest; output: null; kind: "unary" }
     /** Ends a session (HUP, then KILL after 5 seconds) and forgets it with its output. */
     "Sessions.close": { input: SessionId; output: null; kind: "unary" }
-    /** Makes the caller a participant of any session, such as another person's or an action's. */
+    /** Makes the caller a participant of a session of another account, such as root's or an action's. Sessions of the agent account need none. */
     "Sessions.adopt": { input: SessionId; output: Session; kind: "unary" }
     /** Runs a command to its end as the agent account and answers its output. */
     "Sessions.exec": { input: ExecRequest; output: ExecResult; kind: "unary" }
     /** Runs a command to its end as another account, such as root. */
     "Sessions.execPrivileged": { input: ExecAs; output: ExecResult; kind: "unary" }
+    /** The sessions the caller may use, then each change as it happens, until the caller ends the call. */
+    "Sessions.watch": { input: null; output: SessionEvent; kind: "serverStream" }
     /** What a path is, or nothing when nothing is there. */
     "Files.stat": { input: string; output: FileInfo | null; kind: "unary" }
     /** A page of what a folder holds. */
@@ -1426,7 +1649,31 @@ export namespace host {
     "Docker.createVolume": { input: VolumeCreate; output: DockerVolume; kind: "unary" }
     /** Removes a volume. Refused while a container mounts it. */
     "Docker.removeVolume": { input: string; output: null; kind: "unary" }
-    /** Connects to the agent's herdr core (hc connect, session rookery) and relays its protocol unchanged as byte streams: JSON-RPC calls, attach streams and their frames (DATA, CREDIT, CLOSE, RESIZE, FOCUS, FACTS, AUTOMATIC_INPUT). The connection ends when the call does. */
+    /** The terminal core: its version, what it lacks and what is wrong. */
+    "Terminals.status": { input: null; output: TerminalsStatus; kind: "unary" }
+    /** The templates terminals can be started as. */
+    "Terminals.templates": { input: null; output: TerminalTemplate[]; kind: "unary" }
+    /** Starts a program, a coding agent or a template with its task in a lasting terminal as the agent account. */
+    "Terminals.run": { input: TerminalRun; output: Session; kind: "unary" }
+    /** Pastes text into a terminal and presses Enter, once a person typing there has paused, and can wait for the turn it starts. */
+    "Terminals.send": { input: TerminalSend; output: TerminalTurn; kind: "unary" }
+    /** Presses named keys in a terminal, encoded for the program's keyboard modes. */
+    "Terminals.keys": { input: TerminalKeys; output: TerminalTurn; kind: "unary" }
+    /** Waits until a terminal's program stops working, prints a text, or ends. */
+    "Terminals.wait": { input: TerminalWait; output: TerminalWaited; kind: "unary" }
+    /** Presses the stop key in a terminal and tells what happened. It never escalates. */
+    "Terminals.interrupt": { input: TerminalInterrupt; output: TerminalInterrupted; kind: "unary" }
+    /** Puts a file beside a terminal, on its host, for its program to read. It types nothing. */
+    "Terminals.put": { input: TerminalPut; output: TerminalPlaced; kind: "unary" }
+    /** Sets or removes a terminal's labels. */
+    "Terminals.label": { input: TerminalLabels; output: Session; kind: "unary" }
+    /** Sets whether a terminal replaces a lost program with a shell. */
+    "Terminals.keep": { input: TerminalKeep; output: Session; kind: "unary" }
+    /** Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it. */
+    "Terminals.kill": { input: SessionId; output: Session; kind: "unary" }
+    /** Updates the terminal core's program now, to the latest release or at least a version. Its terminals keep running. */
+    "Terminals.update": { input: TerminalsUpdate; output: TerminalsStatus; kind: "unary" }
+    /** Relays an account's terminal core's own protocol unchanged, for what the other methods do not cover yet: hc connect's hello line, then framed JSON-RPC and attach streams. The connection ends when the call does. */
     "Terminals.connect": { input: TerminalsConnect; output: ByteToken; kind: "unary" }
   }
 }
@@ -6320,8 +6567,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.6.0",
-    hash: "0144d06d302f97cb7273392a0e3f08e2d98aaa8e5f841eb07d4f401bcc88d06f88",
+    version: "1.7.0",
+    hash: "01e2bfad61d6ddaac28139744e3e3d7ec1411a6c08e8151a5f3cbb13359a8ce51b",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6343,6 +6590,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Sessions.adopt": { kind: "unary", level: "manage", idempotent: false },
       "Sessions.exec": { kind: "unary", level: "use", idempotent: false },
       "Sessions.execPrivileged": { kind: "unary", level: "manage", idempotent: false },
+      "Sessions.watch": { kind: "serverStream", level: "use", idempotent: false },
       "Files.stat": { kind: "unary", level: "use", idempotent: true },
       "Files.list": { kind: "unary", level: "use", idempotent: true },
       "Files.read": { kind: "unary", level: "use", idempotent: true },
@@ -6381,7 +6629,19 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Docker.volume": { kind: "unary", level: "use", idempotent: true },
       "Docker.createVolume": { kind: "unary", level: "manage", idempotent: false },
       "Docker.removeVolume": { kind: "unary", level: "manage", idempotent: false },
-      "Terminals.connect": { kind: "unary", level: "use", idempotent: false },
+      "Terminals.status": { kind: "unary", level: "use", idempotent: true },
+      "Terminals.templates": { kind: "unary", level: "use", idempotent: true },
+      "Terminals.run": { kind: "unary", level: "use", idempotent: false },
+      "Terminals.send": { kind: "unary", level: "use", idempotent: false },
+      "Terminals.keys": { kind: "unary", level: "use", idempotent: false },
+      "Terminals.wait": { kind: "unary", level: "use", idempotent: true },
+      "Terminals.interrupt": { kind: "unary", level: "use", idempotent: false },
+      "Terminals.put": { kind: "unary", level: "use", idempotent: false },
+      "Terminals.label": { kind: "unary", level: "use", idempotent: true },
+      "Terminals.keep": { kind: "unary", level: "use", idempotent: true },
+      "Terminals.kill": { kind: "unary", level: "use", idempotent: false },
+      "Terminals.update": { kind: "unary", level: "manage", idempotent: false },
+      "Terminals.connect": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.provisioner": {

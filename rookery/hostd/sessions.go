@@ -70,6 +70,7 @@ type hsession struct {
 	command      []string
 	cwd          string
 	account      string
+	role         string // agent, operator or root
 	owner        string
 	participants []string
 	action       string
@@ -160,7 +161,7 @@ func (ss *sessions) start(sp spec) (*hsession, error) {
 	if len(title) > MaxTitle {
 		title = title[:MaxTitle]
 	}
-	s := &hsession{id: newID(), kind: sp.kind, title: title, command: sp.command, cwd: sp.cwd, account: sp.steps[0].account.Name,
+	s := &hsession{id: newID(), kind: sp.kind, title: title, command: sp.command, cwd: sp.cwd, account: sp.steps[0].account.Name, role: roleOf(sp.steps[0].role),
 		owner: sp.owner, participants: []string{sp.owner}, action: sp.action, running: true, startedAt: ss.d.o.Now(),
 		rows: sp.rows, cols: sp.cols, viewers: map[*viewer]struct{}{}, done: make(chan struct{})}
 	var outs []*os.File // the far ends, closed after the last step
@@ -252,6 +253,7 @@ func (ss *sessions) start(sp spec) (*hsession, error) {
 	ss.mu.Lock()
 	ss.m[s.id] = s
 	ss.mu.Unlock()
+	ss.d.localChanged(s, "changed", "created")
 	if len(sp.input) > 0 || sp.closeIn {
 		go func() {
 			if len(sp.input) > 0 {
@@ -297,6 +299,7 @@ func (ss *sessions) start(sp spec) (*hsession, error) {
 			_ = s.stdin.Close()
 		}
 		s.end(code, ss.d.o.Now())
+		ss.d.localChanged(s, "changed", "finished")
 	}()
 	return s, nil
 }
@@ -619,7 +622,7 @@ func (ss *sessions) get(id [16]byte, c *caller, any bool) (*hsession, error) {
 	ss.mu.Lock()
 	s := ss.m[id]
 	ss.mu.Unlock()
-	if s == nil || (!any && !c.root() && !s.participant(c.Principal)) {
+	if s == nil || (!any && !c.root() && !shared(s.role) && !s.participant(c.Principal)) {
 		return nil, fmt.Errorf("%w: no session %s", errNotFound, uuidString(id))
 	}
 	return s, nil
@@ -635,7 +638,7 @@ func (ss *sessions) list(c *caller, all bool) []*hsession {
 	if !all && !c.root() {
 		kept := out[:0]
 		for _, s := range out {
-			if s.participant(c.Principal) {
+			if shared(s.role) || s.participant(c.Principal) {
 				kept = append(kept, s)
 			}
 		}
@@ -655,6 +658,7 @@ func (ss *sessions) close(s *hsession) {
 	ss.mu.Lock()
 	delete(ss.m, s.id)
 	ss.mu.Unlock()
+	ss.d.localChanged(s, "removed", "removed")
 }
 
 // tidy forgets sessions that ended a week ago.
