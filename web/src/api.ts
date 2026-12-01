@@ -91,6 +91,7 @@ export type FileInfo = host.FileInfo
 export type Listing = host.Listing
 export type LocalAccount = host.LocalAccount
 export type FileRoot = host.FileRoot
+export type LspServer = host.LspServer
 export type SystemUnit = host.SystemUnit
 export type UnitVerb = host.UnitVerb
 export type JournalEntry = host.JournalEntry
@@ -345,6 +346,11 @@ export class Api {
       },
       remove: (path: string, recursive: boolean, account?: string) =>
         asAccount(account) ? c("Files.removeAs", { account, path, recursive }) : c("Files.remove", { path, recursive }),
+      /** The language servers the host offers, with whether each is installed. */
+      lspServers: () => c("Lsp.servers", null),
+      /** A language server in a workspace as a call: its stdout is byte token 0, what goes to its stdin token 1. */
+      lspConnect: (server: string, workspace: string): Call =>
+        this.open("rookery.host", f, "Lsp.connect", { server, workspace, data: 1 }),
       units: () => c("Units.list", null),
       unit: (name: string) => c("Units.get", name),
       unitAct: (unit: string, verb: UnitVerb) => c("Units.act", { unit, verb }),

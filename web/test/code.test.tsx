@@ -4,10 +4,10 @@
 
 import { expect, describe as group, test } from "bun:test"
 import { createSignal, flush } from "solid-js"
-import type { CodeOptions, CodeEditor as Editor } from "../src/code/api"
+import type { CodeOptions, DiffEditor, DiffOptions, CodeEditor as Editor } from "../src/code/api"
 import { reservedKeys } from "../src/code/keys"
 import { hex, themeConfiguration, tokenRules, workbenchColors } from "../src/code/theme"
-import { CodeEditor } from "../src/views/code"
+import { CodeDiff, CodeEditor } from "../src/views/code"
 import { draw, until } from "./render"
 
 group("colours", () => {
@@ -100,6 +100,9 @@ group("CodeEditor in a view", () => {
               made.push(o)
               return editor
             },
+            createDiffEditor: async () => {
+              throw new Error("no diffs here")
+            },
             attachLanguageServer: async () => ({ closed: Promise.resolve(), dispose: async () => {} }),
             webSocketChannel: async () => {
               throw new Error("no sockets in a test")
@@ -120,5 +123,62 @@ group("CodeEditor in a view", () => {
     await until(() => values.includes("fn other() {}"), "the new value")
     d.dispose()
     expect(values.at(-1)).toBe("destroyed")
+  })
+})
+
+group("CodeDiff in a view", () => {
+  test("shows the changed text in a code block where the module can't load", async () => {
+    const d = draw(() => () => <CodeDiff ctx={{} as never} label="Change" original="a" modified="let b = 2" path="/x/b.ts" />)
+    await until(() => d.el.querySelector("[data-code=plain]") !== null, "the plain fallback")
+    expect(d.el.textContent).toContain("let b = 2")
+    d.dispose()
+  })
+
+  test("draws the diff once the module loads, follows new texts and disposes with the view", async () => {
+    const made: DiffOptions[] = []
+    const calls: string[] = []
+    const diff: DiffEditor = {
+      value: () => "",
+      setSides: (o, m) => calls.push(`sides ${o}|${m}`),
+      setSideBySide: (b) => calls.push(`side ${b}`),
+      goToChange: () => {},
+      changes: () => 0,
+      focus: () => {},
+      layout: () => {},
+      menu: () => [{ label: "Next change", run: () => {} }],
+      destroy: () => calls.push("destroyed"),
+    }
+    const [modified, setModified] = createSignal("two")
+    const d = draw((ctx) => () => (
+      <CodeDiff
+        ctx={{
+          ...ctx,
+          code: async () => ({
+            createEditor: async () => {
+              throw new Error("no editors here")
+            },
+            createDiffEditor: async (_el, o) => {
+              made.push(o)
+              return diff
+            },
+            attachLanguageServer: async () => ({ closed: Promise.resolve(), dispose: async () => {} }),
+            webSocketChannel: async () => {
+              throw new Error("no sockets in a test")
+            },
+          }),
+        }}
+        label="Change"
+        path="/x/b.ts"
+        original="one"
+        modified={modified()}
+      />
+    ))
+    await until(() => d.el.querySelector("[data-code=ready]") !== null, "the diff")
+    flush()
+    expect(made[0]).toMatchObject({ original: "one", modified: "two", path: "/x/b.ts" })
+    setModified("three")
+    await until(() => calls.includes("sides one|three"), "the new text")
+    d.dispose()
+    expect(calls.at(-1)).toBe("destroyed")
   })
 })

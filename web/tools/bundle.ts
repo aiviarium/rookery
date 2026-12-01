@@ -6,7 +6,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { buildWorker, codeExtensionFiles, codeStyles, codeWasm, codeWorkers } from "./code"
+import { buildWorker, codeExtensionFiles, codePatches, codeStyles, codeWasm, codeWorkers } from "./code"
 import { sharedProsemirror } from "./shared"
 import { solidTsx, webDir } from "./solid"
 
@@ -58,5 +58,6 @@ await build("code/module.ts", "code.js", undefined, [
   codeStyles(),
   codeWasm(),
   codeExtensionFiles(),
+  codePatches(),
 ])
 writeFileSync(join(out, "version"), `${pkg.version}\n`)

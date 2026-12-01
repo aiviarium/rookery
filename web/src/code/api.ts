@@ -19,6 +19,13 @@ export interface CodeOptions {
   /** The accessible name. */
   label: string
   readOnly?: boolean
+  /**
+   * A way to show code, not to edit it: read-only, no cursor line, no folding, and the overview ruler off. Without
+   * `maxHeight` it fills its container.
+   */
+  view?: boolean
+  /** Sizes the editor to its text, in pixels, up to this much; it then scrolls. For code shown in a flow. */
+  maxHeight?: number
   /** Called with the whole text after each edit. */
   onChange?: (value: string) => void
   /** Ctrl/Cmd+S. */
@@ -40,6 +47,44 @@ export interface CodeEditor {
   menu(): CodeMenuItem[]
   /** Runs one of Monaco's actions by id, such as `editor.action.formatDocument`. */
   run(action: string): void
+  destroy(): void
+}
+
+export interface DiffOptions {
+  /** The text before. */
+  original: string
+  /** The text after: the side that is edited, when it is editable. */
+  modified: string
+  /** The file's path or name: the language comes from its extension. */
+  path?: string
+  /** A language id, when the path doesn't say. */
+  language?: string
+  /** The accessible name. */
+  label: string
+  /** Whether the modified side can be edited. Default false: a diff is shown. */
+  editable?: boolean
+  /** Side by side (default) or one column with the changes inline. */
+  sideBySide?: boolean
+  /** Sizes the editor to its text, in pixels, up to this much; it then scrolls. */
+  maxHeight?: number
+  /** Called with the modified side's text after each edit. */
+  onChange?: (value: string) => void
+}
+
+export interface DiffEditor {
+  /** The modified side's text. */
+  value(): string
+  /** Shows other texts, keeping the scroll where it can. */
+  setSides(original: string, modified: string): void
+  setSideBySide(sideBySide: boolean): void
+  /** Moves to the next or previous change. */
+  goToChange(which: "next" | "previous"): void
+  /** The changes now, as the diff counts them. */
+  changes(): number
+  focus(): void
+  layout(): void
+  /** Entries for a context menu opened now. */
+  menu(): CodeMenuItem[]
   destroy(): void
 }
 
@@ -66,10 +111,17 @@ export interface LanguageServerConfig {
   workspace?: string
   /** The server's own `initializationOptions`. */
   options?: unknown
+  /**
+   * Opens the connection again when it drops, with the documents still open sent again: `maxAttempts` in a row
+   * (default 6), waiting `delayMs` (default 1000) that doubles up to 15 s. Absent: a dropped connection stays closed.
+   */
+  reconnect?: { maxAttempts?: number; delayMs?: number }
+  /** Hears when the server is ready, when its connection dropped and it is being opened again, and when it is over. */
+  onState?: (state: "ready" | "reconnecting" | "stopped") => void
 }
 
 export interface LanguageServer {
-  /** Settles when the connection has closed, by `dispose` or from the other end. */
+  /** Settles when the server is over: by `dispose`, or from the other end with no reconnecting left to do. */
   closed: Promise<void>
   /** Stops the client and closes the connection. */
   dispose(): Promise<void>
@@ -79,6 +131,8 @@ export interface LanguageServer {
 export interface CodeModule {
   /** Starts Monaco's services the first time, then draws an editor in `mount`. */
   createEditor(mount: HTMLElement, options: CodeOptions): Promise<CodeEditor>
+  /** A diff of two texts in `mount`: read-only unless `editable`. */
+  createDiffEditor(mount: HTMLElement, options: DiffOptions): Promise<DiffEditor>
   /**
    * Attaches a language server to every editor of its languages, open now or later (files are matched by the
    * model's language). Needs an editor made first: the services start with it.

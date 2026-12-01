@@ -3,12 +3,13 @@
 
 import type { ModuleHost } from "@aiviarium/sparrow-client"
 import { type CodeModule, codeKey } from "./api"
-import { createEditor, whenStarted } from "./editor"
+import { createDiffEditor, createEditor, whenStarted } from "./editor"
 import { attachLanguageServer, webSocketChannel } from "./lsp"
 
 export default function register(host: ModuleHost): void {
   const module: CodeModule = {
     createEditor,
+    createDiffEditor,
     attachLanguageServer: async (config) => {
       await whenStarted()
       return attachLanguageServer(config)

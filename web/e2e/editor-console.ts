@@ -121,6 +121,8 @@ async function run(t: Target, url: string, webkitPath: string | undefined) {
   await ctx.addInitScript(() => localStorage.setItem("sparrow.ui.mode", "console"))
   if (t.type === chromium) await ctx.grantPermissions(["clipboard-read", "clipboard-write"])
   const page = await ctx.newPage()
+  // Chooser interception on before any key could open one (see editor.ts).
+  page.on("filechooser", () => {})
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
   page.setDefaultTimeout(15_000)
@@ -160,8 +162,10 @@ async function run(t: Target, url: string, webkitPath: string | undefined) {
     await page.getByRole("button", { name: "New project" }).first().click()
     await page.getByLabel("Name").fill(name)
     await page.getByRole("button", { name: "Make it" }).click()
-    await page.waitForTimeout(500)
-    if (!(await page.locator("[data-richtext]").count())) await page.getByRole("cell", { name }).first().click()
+    // The new project opens on its page, or shows up in the list to open.
+    const field = page.locator("[data-richtext]").first()
+    await field.or(page.getByRole("cell", { name }).first()).first().waitFor()
+    if (!(await field.isVisible())) await page.getByRole("cell", { name }).first().click()
     const pm = page.locator("[data-richtext='ready'] .ProseMirror").first()
     await pm.waitFor({ timeout: 20_000 })
     await runCases(page, pm, t, check, tag)
@@ -192,16 +196,22 @@ async function runCases(
     await key(`${mod}+a`)
     await key("Backspace")
   }
+  /** Waits for the field's text to be `want`, for up to two seconds. */
   const expectText = async (want: string | RegExp) => {
-    await page.waitForTimeout(60)
-    const got = await text()
-    if (typeof want === "string" ? got !== want : !want.test(got)) throw new Error(`text is ${JSON.stringify(got)}, want ${want}`)
+    const ok = (got: string) => (typeof want === "string" ? got === want : want.test(got))
+    const until = Date.now() + 2000
+    let got = await text()
+    while (!ok(got) && Date.now() < until) {
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+      got = await text()
+    }
+    if (!ok(got)) throw new Error(`text is ${JSON.stringify(got)}, want ${want}`)
   }
   const slash = async (q: string) => {
     await tp(`/${q}`)
     await page.locator(".rk-suggest:not([hidden])").waitFor()
     await key("Enter")
-    await page.waitForTimeout(150)
+    await page.locator(".rk-suggest:not([hidden])").waitFor({ state: "hidden" })
   }
   const tops = () => pm.evaluate((e: HTMLElement) => [...e.children].map((c) => c.tagName.toLowerCase()).join(" "))
   const menu = page.getByRole("menu")
@@ -311,8 +321,7 @@ async function runCases(
     await key("Shift+Home")
     const before = await pm.elementHandle()
     await key(`${mod}+b`)
-    await page.waitForTimeout(300)
-    if (!(await pm.locator("strong").count())) throw new Error("no bold")
+    await pm.locator("strong").waitFor()
     // The same editor, still mounted: the shell didn't swap renderers under it.
     const same = await before!.evaluate((e) => e.isConnected)
     if (!same) throw new Error("the editor was remounted")
@@ -328,16 +337,11 @@ async function runCases(
   await check("a mention, then Backspace removes it", async () => {
     await clear()
     await tp("hi @ad")
-    // The people load as the query grows: wait for the list of the whole query, then for the mention to land.
-    await page.locator(".rk-suggest:not([hidden]) [role=option][aria-selected=true]", { hasText: /ad/i }).first().waitFor()
+    // People come from the server: until the search for "ad" is back, the list still shows the rows for "a",
+    // and Enter is left to the field.
+    await page.locator(".rk-suggest:not([hidden]):not([aria-busy]) [role=option]").first().waitFor()
     await key("Enter")
-    await pm
-      .locator(".rk-mention")
-      .first()
-      .waitFor({ timeout: 3000 })
-      .catch(() => {
-        throw new Error("no mention")
-      })
+    await pm.locator(".rk-mention").waitFor()
     await key("Backspace", 2)
     await expectText(/^hi ?$/)
   })
