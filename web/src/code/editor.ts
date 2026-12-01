@@ -193,6 +193,7 @@ export async function createEditor(mount: HTMLElement, options: CodeOptions): Pr
       if (alive() && value !== model.getValue()) model.setValue(value)
     },
     setReadOnly: (readOnly) => editor.updateOptions({ readOnly }),
+    setOptions: (o) => editor.updateOptions(o),
     setLanguage: (id) => monaco.editor.setModelLanguage(model, id),
     focus: () => editor.focus(),
     layout: () => editor.layout(),

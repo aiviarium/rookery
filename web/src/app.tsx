@@ -295,8 +295,9 @@ export function registerConsole(
   hostLens("use", "Use", "monitor", "sky", 0, ["overview", "sessions", "files", "desktop"])
   hostLens("run", "Run", "zap", "teal", 1, ["services", "volumes", "units", "logs", "actions"])
   hostLens("setup", "Set up", "sliders", "amber", 2, ["profile", "access", "settings"])
-  // Folders drill in under a host's Files; a file and a unit open in panels beside the list.
+  // Folders drill in under a host's Files; a file is a segment of its own, and a unit opens in a panel beside the list.
   ui.view({ id: `${ns}.folder.files`, for: k.folder, label: "Files", icon: "folder", render: hv.FolderFiles })
+  ui.view({ id: `${ns}.file.edit`, for: k.file, label: "File", icon: "file-text", fill: true, render: hv.FileView })
   ui.panel({ id: `${ns}.file`, label: "File", icon: "file-text", render: hv.FilePanel })
   ui.panel({ id: `${ns}.unit`, label: "Unit", icon: "list", render: hv.UnitPanel })
   const sv = serviceViews(ctx, ids)
