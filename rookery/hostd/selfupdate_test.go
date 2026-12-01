@@ -195,7 +195,13 @@ func TestUpdateRookerydJob(t *testing.T) {
 		return err == nil && j.State.Done()
 	})
 	if j.State != api.JobSucceeded {
-		t.Fatalf("the update job %s: %+v", j.State, j.Failure)
+		// The job's log says what went wrong with each host.
+		var log []string
+		items, _ := p.Jobs().Log(ctx, jid, 0, 0)
+		for _, l := range items {
+			log = append(log, l.Level+": "+l.Text)
+		}
+		t.Fatalf("the update job %s: %+v\n%s", j.State, j.Failure, strings.Join(log, "\n"))
 	}
 	if !u.runs(t, "2.0.0") {
 		t.Fatal("the host's program was not replaced")
