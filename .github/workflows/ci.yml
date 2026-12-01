@@ -21,7 +21,7 @@ concurrency:
 env:
   # Until Sparrow's rookery-prereqs branch is merged and pushed, go.work
   # takes Sparrow from ../sparrow/go; the jobs check it out there.
-  SPARROW_REF: ds-shell-nav
+  SPARROW_REF: main
 jobs:
   changes:
     runs-on: ubuntu-latest
