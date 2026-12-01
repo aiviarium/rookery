@@ -278,7 +278,7 @@ async function run(browser: Browser, info: Info) {
     await dlg.getByRole("button", { name: "Close" }).click()
     await sees(page, area, "box-1", "running")
     await rowMenu(page, "box-1", "Delete")
-    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click()
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click()
     await sees(page, area, "No machines yet")
   })
 
