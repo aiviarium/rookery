@@ -1,12 +1,20 @@
 ---
 # What every host Rookery applies gets: the base packages, its time zone,
 # an English locale and Ubuntu's security updates without reboots.
+# An image that dropped its package lists (Docker's, and the machine image)
+# keeps the lists directory, and cache_valid_time goes by its mtime: touched
+# lately, it looks fresh though empty, and apt finds only what is installed.
+- name: Look for apt's package lists
+  ansible.builtin.find:
+    paths: /var/lib/apt/lists
+    patterns: "*_Packages*"
+  register: rookery_apt_lists
 - name: Install the base packages
   ansible.builtin.apt:
     name: "{{ rookery_base_packages + (rookery_packages if rookery_type == 'nest' else []) }}"
     state: present
     update_cache: true
-    cache_valid_time: 3600
+    cache_valid_time: "{{ 3600 if rookery_apt_lists.matched > 0 else 0 }}"
     lock_timeout: 300
   environment:
     DEBIAN_FRONTEND: noninteractive

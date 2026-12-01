@@ -31,8 +31,7 @@ STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 
 # Everything the e2e's applies install, gh for the workstation's github/cli
-# too: apt in the boxes finds only what is here, as the role skips its
-# update while the (emptied) lists look fresh to cache_valid_time.
+# too.
 FROM machine AS apply
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
