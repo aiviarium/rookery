@@ -1,0 +1,560 @@
+// The rich-text editor in real browsers: Chromium and WebKit, each at desktop size and as a 375x812 phone. It checks
+// what happy-dom can't: typing, the caret and selection, composition input (IME), paste and copy, undo, and the
+// Markdown shortcuts, against e2e/editor-page.ts served from this process.
+//
+// bun e2e/editor.ts [--shots] [--only=chromium|webkit]   (from web/; make web-editor-e2e)
+// PLAYWRIGHT_CHROMIUM names Chromium. WEBKIT_LIBS is a directory of libraries Playwright's WebKit needs and the
+// system lacks (on a distribution Playwright doesn't build for), put first on its library path.
+
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { type Browser, type BrowserContextOptions, type BrowserType, chromium, type Page, webkit } from "playwright-core"
+import { solidTsx, webDir } from "../tools/solid"
+
+const out = join(webDir, "e2e", "out")
+mkdirSync(out, { recursive: true })
+const shots = process.argv.includes("--shots")
+const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7)
+
+// The page: the editor module's code bundled with its harness, on the kit's dark tokens.
+const built = await Bun.build({ entrypoints: [join(webDir, "e2e", "editor-page.ts")], target: "browser", plugins: [solidTsx()] })
+if (!built.success) {
+  for (const l of built.logs) console.error(l)
+  process.exit(1)
+}
+const js = await built.outputs[0]!.text()
+// The page draws with Sparrow's tokens, as the console does inside Sparrow's shell.
+const tokens = await Bun.file(join(webDir, "e2e", "tokens.css")).text()
+const html = `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+${tokens}
+body { margin:0; background:var(--sp-bg); color:var(--sp-text); font-family:var(--sp-font); font-size:var(--sp-fs-body); color-scheme:dark; }
+main { max-width:640px; margin:0 auto; padding:16px; display:flex; flex-direction:column; gap:16px; }
+.row { display:flex; flex-direction:column; gap:6px; }
+</style></head><body class="sp-ui"><main></main><script type="module" src="/page.js"></script></body></html>`
+const server = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: (req) =>
+    new URL(req.url).pathname === "/page.js"
+      ? new Response(js, { headers: { "content-type": "text/javascript" } })
+      : new Response(html, { headers: { "content-type": "text/html" } }),
+})
+const url = `http://127.0.0.1:${server.port}/`
+
+type Target = { name: string; type: BrowserType; ctx: BrowserContextOptions; phone: boolean }
+const desktop: BrowserContextOptions = { viewport: { width: 1280, height: 800 } }
+const phone: BrowserContextOptions = {
+  viewport: { width: 375, height: 812 },
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true,
+}
+const targets: Target[] = [
+  { name: "chromium desktop", type: chromium, ctx: desktop, phone: false },
+  { name: "chromium phone", type: chromium, ctx: phone, phone: true },
+  { name: "webkit desktop", type: webkit, ctx: desktop, phone: false },
+  { name: "webkit phone", type: webkit, ctx: phone, phone: true },
+].filter((t) => !only || t.name.startsWith(only))
+
+// ---------------------------------------------------------------------------------------------------------------
+// What a test reads from the page
+// ---------------------------------------------------------------------------------------------------------------
+
+const value = (page: Page, id: string) => page.evaluate((id) => (window as any).__fields[id].value() as string, id)
+const changes = (page: Page, id: string) => page.evaluate((id) => (window as any).__changes[id] as string[], id)
+const editor = (id: string) => `#${id} .rk-editor`
+
+/** The editor's selection, and whether the DOM's selection is the same place. */
+async function caret(page: Page, id: string) {
+  // The browser reports a selection change after the key that made it; ProseMirror reads it then.
+  await page.waitForTimeout(30)
+  return page.evaluate((id) => {
+    const f = (window as any).__fields[id]
+    const { from, to } = f.view.state.selection
+    const dom = getSelection()!
+    const at = dom.rangeCount ? f.view.posAtDOM(dom.anchorNode!, dom.anchorOffset) : -1
+    const head = dom.rangeCount ? f.view.posAtDOM(dom.focusNode!, dom.focusOffset) : -1
+    return { from, to, domFrom: Math.min(at, head), domTo: Math.max(at, head), focused: f.view.hasFocus() }
+  }, id)
+}
+
+/** Sets the field's value, focuses it, and puts the caret at the end. */
+async function reset(page: Page, id: string, v = "") {
+  await page.evaluate(
+    ([id, v]) => {
+      const f = (window as any).__fields[id!]
+      f.setValue(v)
+      ;(window as any).__changes[id!].length = 0
+      f.focus()
+      const sel = getSelection()!
+      sel.selectAllChildren(f.view.dom)
+      sel.collapseToEnd()
+    },
+    [id, v],
+  )
+  // ProseMirror reads the DOM selection when it changes; give it that event.
+  await page.waitForTimeout(30)
+}
+
+/** Focuses a field as a person would: a click, or a tap on a phone. */
+async function touch(page: Page, t: Target, id: string, where: "end" | "start" = "end") {
+  const box = (await page.locator(editor(id)).boundingBox())!
+  const x = where === "end" ? box.x + box.width - 12 : box.x + 12
+  const y = where === "end" ? box.y + box.height - 12 : box.y + 12
+  if (t.phone) await page.touchscreen.tap(x, y)
+  else await page.mouse.click(x, y)
+  await page.waitForTimeout(50)
+}
+
+/** A paste event with this data, as the clipboard would send it. */
+async function paste(page: Page, id: string, data: Record<string, string>) {
+  await page.waitForTimeout(30)
+  await page.evaluate(
+    ([id, data]) => {
+      const dt = new DataTransfer()
+      for (const [k, v] of Object.entries(data as Record<string, string>)) dt.setData(k, v)
+      const ev = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })
+      document.querySelector(`#${id} .rk-editor`)!.dispatchEvent(ev)
+    },
+    [id, data] as const,
+  )
+}
+
+/** What a copy of the selection puts on the clipboard. */
+async function copy(page: Page, id: string) {
+  return page.evaluate((id) => {
+    const dt = new DataTransfer()
+    const ev = new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true })
+    document.querySelector(`#${id} .rk-editor`)!.dispatchEvent(ev)
+    return { text: dt.getData("text/plain"), html: dt.getData("text/html") }
+  }, id)
+}
+
+/**
+ * Composition as an input method does it, in the page: compositionstart, then each step replaces the text composed
+ * so far (beforeinput and input of insertCompositionText, through the browser's own editing), then compositionend.
+ * The same path in both engines; Chromium also gets its real IME below.
+ */
+async function composeInPage(page: Page, steps: string[]) {
+  await page.evaluate(async (steps) => {
+    const tick = () => new Promise((r) => setTimeout(r, 20))
+    const target = document.activeElement as HTMLElement
+    const sel = getSelection()!
+    target.dispatchEvent(new CompositionEvent("compositionstart", { data: "", bubbles: true }))
+    let composed = 0
+    for (const s of steps) {
+      // Select what was composed so far, so the step replaces it.
+      if (composed) for (let i = 0; i < composed; i++) sel.modify("extend", "backward", "character")
+      target.dispatchEvent(new CompositionEvent("compositionupdate", { data: s, bubbles: true }))
+      document.execCommand("insertText", false, s)
+      composed = s.length
+      await tick()
+    }
+    target.dispatchEvent(new CompositionEvent("compositionend", { data: steps[steps.length - 1], bubbles: true }))
+    await tick()
+  }, steps)
+  await page.waitForTimeout(60)
+}
+
+/** Chromium's own input-method path, through the DevTools protocol. */
+async function composeIme(page: Page, steps: string[], commit: string) {
+  const cdp = await page.context().newCDPSession(page)
+  for (const s of steps) {
+    await cdp.send("Input.imeSetComposition", { text: s, selectionStart: s.length, selectionEnd: s.length })
+    await page.waitForTimeout(20)
+  }
+  await cdp.send("Input.insertText", { text: commit })
+  await cdp.detach()
+  await page.waitForTimeout(60)
+}
+
+function eq<T>(got: T, want: T, what: string) {
+  if (JSON.stringify(got) !== JSON.stringify(want))
+    throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The tests
+// ---------------------------------------------------------------------------------------------------------------
+
+type Test = { name: string; skip?: (t: Target) => string | undefined; run: (page: Page, t: Target) => Promise<void> }
+
+const tests: Test[] = [
+  {
+    name: "it is a labelled, spellchecked textbox that fits a phone",
+    async run(page, t) {
+      const box = page.locator(editor("plain"))
+      eq(await box.getAttribute("role"), "textbox", "role")
+      eq(await box.getAttribute("spellcheck"), "true", "spellcheck")
+      eq(await page.getByRole("textbox", { name: "Plain" }).count(), 1, "named by its label")
+      const style = await box.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { size: Number.parseFloat(s.fontSize), height: el.getBoundingClientRect().height }
+      })
+      if (style.height < 44) throw new Error(`the field is ${style.height}px high, under a 44px touch target`)
+      // At 16px a phone doesn't zoom the page when the field takes focus.
+      if (t.phone && style.size < 16) throw new Error(`the text is ${style.size}px on a phone`)
+      const width = await page.evaluate(() => document.documentElement.scrollWidth)
+      if (width > (t.ctx.viewport?.width ?? 0)) throw new Error(`the page scrolls sideways: ${width}px`)
+    },
+  },
+  {
+    name: "a click or tap focuses it with the caret where it lands",
+    async run(page, t) {
+      await page.evaluate(() => (window as any).__fields.plain.setValue("hello"))
+      await touch(page, t, "plain", "end")
+      const c = await caret(page, "plain")
+      if (!c.focused) throw new Error("not focused")
+      eq([c.from, c.to], [6, 6], "the caret after the text")
+      eq([c.domFrom, c.domTo], [6, 6], "the DOM caret")
+      await page.keyboard.type(" there")
+      eq(await value(page, "plain"), "hello there", "typed at the caret")
+    },
+  },
+  {
+    name: "typing, Enter and Backspace",
+    async run(page) {
+      await reset(page, "plain")
+      await page.keyboard.type("one")
+      await page.keyboard.press("Enter")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("two")
+      eq(await value(page, "plain"), "one\n\ntwo", "lines")
+      await page.keyboard.press("Home")
+      await page.keyboard.press("Backspace")
+      eq(await value(page, "plain"), "one\ntwo", "Backspace joins lines")
+      const c = await caret(page, "plain")
+      eq([c.from, c.domFrom], [6, 6], "the caret at the join")
+      eq((await changes(page, "plain")).at(-1), "one\ntwo", "onChange")
+    },
+  },
+  {
+    name: "the caret moves by character, word and line, and Shift selects",
+    async run(page) {
+      await reset(page, "plain", "alpha beta")
+      await page.keyboard.press("ArrowLeft")
+      await page.keyboard.press("ArrowLeft")
+      await page.keyboard.type("X")
+      eq(await value(page, "plain"), "alpha beXta", "ArrowLeft")
+      await page.keyboard.press("Home")
+      await page.keyboard.type(">")
+      eq(await value(page, "plain"), ">alpha beXta", "Home")
+      await page.keyboard.press("End")
+      await page.keyboard.press("Shift+ArrowLeft")
+      await page.keyboard.press("Shift+ArrowLeft")
+      let c = await caret(page, "plain")
+      eq([c.from, c.to, c.domFrom, c.domTo], [11, 13, 11, 13], "Shift+ArrowLeft selects two characters")
+      await page.keyboard.type("x")
+      eq(await value(page, "plain"), ">alpha beXx", "typing replaces the selection")
+      await page.keyboard.press("Control+ArrowLeft")
+      c = await caret(page, "plain")
+      eq(c.from, 8, "Control+ArrowLeft goes to the word's start")
+      await page.keyboard.press("ControlOrMeta+a")
+      await page.keyboard.type("all new")
+      eq(await value(page, "plain"), "all new", "select all and type")
+    },
+  },
+  {
+    name: "ArrowUp and ArrowDown move between lines",
+    async run(page) {
+      await reset(page, "plain", "first\nsecond")
+      await page.keyboard.press("ArrowUp")
+      await page.keyboard.type("^")
+      const v = await value(page, "plain")
+      if (!v.startsWith("first") || v.split("\n")[0]!.length !== 6) throw new Error(`ArrowUp: ${JSON.stringify(v)}`)
+      await page.keyboard.press("ArrowDown")
+      await page.keyboard.type("v")
+      if ((await value(page, "plain")).split("\n")[1]!.length !== 7) throw new Error(`ArrowDown: ${await value(page, "plain")}`)
+    },
+  },
+  {
+    name: "undo and redo",
+    async run(page) {
+      await reset(page, "plain", "start")
+      await page.keyboard.type(" more")
+      eq(await value(page, "plain"), "start more", "typed")
+      await page.keyboard.press("ControlOrMeta+z")
+      eq(await value(page, "plain"), "start", "undo")
+      await page.keyboard.press("ControlOrMeta+Shift+z")
+      eq(await value(page, "plain"), "start more", "redo")
+      await page.keyboard.press("ControlOrMeta+z")
+      await page.keyboard.press("ControlOrMeta+y")
+      eq(await value(page, "plain"), "start more", "redo with y")
+      const c = await caret(page, "plain")
+      eq([c.from, c.domFrom], [11, 11], "the caret after redo")
+    },
+  },
+  {
+    name: "plain text pastes as lines, keeping empty ones, at the caret",
+    async run(page) {
+      await reset(page, "plain", "ab")
+      await page.keyboard.press("ArrowLeft")
+      await paste(page, "plain", { "text/plain": "1\n\n2" })
+      eq(await value(page, "plain"), "a1\n\n2b", "pasted")
+      const c = await caret(page, "plain")
+      eq([c.from, c.domFrom], [8, 8], "the caret after the paste")
+      await page.keyboard.press("ControlOrMeta+z")
+      eq(await value(page, "plain"), "ab", "undo the paste")
+    },
+  },
+  {
+    name: "a plain field takes pasted HTML as its text",
+    async run(page) {
+      await reset(page, "plain")
+      await paste(page, "plain", {
+        "text/html": "<h1>Title</h1><p><b>bold</b> <a href='javascript:alert(1)'>x</a></p><ul><li>item</li></ul>",
+        "text/plain": "Title\nbold x\nitem",
+      })
+      eq(await value(page, "plain"), "Title\nbold x\nitem", "the text only")
+      eq(
+        await page
+          .locator(`${editor("plain")} b, ${editor("plain")} strong, ${editor("plain")} a, ${editor("plain")} h1`)
+          .count(),
+        0,
+        "no markup",
+      )
+    },
+  },
+  {
+    name: "a rich field keeps pasted formatting and drops script links",
+    async run(page) {
+      await reset(page, "rich")
+      await paste(page, "rich", {
+        "text/html":
+          "<h2>Title</h2><p><strong>bold</strong> and <a href='javascript:alert(1)'>bad</a> <a href='https://example.com'>good</a></p>",
+        "text/plain": "Title\nbold and bad good",
+      })
+      eq(await value(page, "rich"), "## Title\n\n**bold** and bad [good](https://example.com)", "pasted")
+    },
+  },
+  {
+    name: "a rich field reads pasted plain text as Markdown",
+    async run(page) {
+      await reset(page, "rich", "before")
+      await page.keyboard.type(" ")
+      await paste(page, "rich", { "text/plain": "**bold** text" })
+      eq(await value(page, "rich"), "before **bold** text", "inline Markdown joins the line")
+      await reset(page, "rich")
+      await paste(page, "rich", { "text/plain": "# Head\n\n- a\n- b" })
+      eq(await value(page, "rich"), "# Head\n\n- a\n- b", "blocks")
+    },
+  },
+  {
+    name: "copy puts text, or Markdown, and HTML on the clipboard",
+    async run(page) {
+      await reset(page, "plain", "one\ntwo")
+      await page.keyboard.press("ControlOrMeta+a")
+      eq((await copy(page, "plain")).text, "one\ntwo", "plain text")
+      await reset(page, "rich", "**bold** word")
+      await page.keyboard.press("ControlOrMeta+a")
+      const c = await copy(page, "rich")
+      eq(c.text, "**bold** word", "Markdown")
+      if (!c.html.includes("<strong>bold</strong>")) throw new Error(`HTML: ${c.html}`)
+    },
+  },
+  {
+    name: "composition commits once, with the caret after it",
+    async run(page) {
+      await reset(page, "plain", "a")
+      await composeInPage(page, ["に", "にほ", "日本"])
+      eq(await value(page, "plain"), "a日本", "composed")
+      const c = await caret(page, "plain")
+      eq([c.from, c.domFrom], [4, 4], "the caret after the composed text")
+      await page.keyboard.type("!")
+      eq(await value(page, "plain"), "a日本!", "typing after it")
+      await page.keyboard.press("ControlOrMeta+z")
+      if ((await value(page, "plain")).includes("!")) throw new Error("undo kept the typed text")
+    },
+  },
+  {
+    name: "composition as a phone keyboard does it, word by word, with a correction",
+    async run(page) {
+      await reset(page, "plain", "")
+      await composeInPage(page, ["h", "he", "hel", "hell", "hello"])
+      await page.keyboard.type(" ")
+      await composeInPage(page, ["w", "wo", "wor", "wo", "wom"])
+      eq(await value(page, "plain"), "hello wom", "composed words")
+      const c = await caret(page, "plain")
+      eq([c.from, c.domFrom], [10, 10], "the caret at the end")
+    },
+  },
+  {
+    name: "composition inside bold text keeps the mark and the text whole",
+    async run(page) {
+      await reset(page, "rich", "**ab**")
+      await page.keyboard.press("ArrowLeft")
+      await composeInPage(page, ["か", "漢"])
+      eq(await value(page, "rich"), "**a漢b**", "composed inside the mark")
+    },
+  },
+  {
+    name: "Chromium's input method commits once",
+    skip: (t) => (t.type === chromium ? undefined : "the DevTools protocol's IME is Chromium's"),
+    async run(page) {
+      await reset(page, "plain", "x")
+      await composeIme(page, ["に", "にほ", "にほん"], "日本")
+      eq(await value(page, "plain"), "x日本", "committed")
+      const c = await caret(page, "plain")
+      eq([c.from, c.domFrom], [4, 4], "the caret after the commit")
+      await reset(page, "rich", "")
+      await composeIme(page, ["#"], "#")
+      await page.keyboard.type(" Head")
+      eq(await value(page, "rich"), "# Head", "a shortcut typed through the IME")
+    },
+  },
+  {
+    name: "Markdown shortcuts as you type, and Backspace takes one back",
+    async run(page) {
+      await reset(page, "rich")
+      await page.keyboard.type("# Title")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("some **bold** and `code`")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("- one")
+      await page.keyboard.press("Enter")
+      await page.keyboard.type("two")
+      eq(await value(page, "rich"), "# Title\n\nsome **bold** and `code`\n\n- one\n- two", "formatted")
+      eq(await page.locator(`${editor("rich")} h1`).innerText(), "Title", "drawn as a heading")
+      await reset(page, "rich")
+      await page.keyboard.type("> ")
+      await page.keyboard.press("Backspace")
+      eq(await value(page, "rich"), "\\> ", "Backspace undoes the quote")
+    },
+  },
+  {
+    name: "formatting keys",
+    async run(page) {
+      await reset(page, "rich", "word")
+      await page.keyboard.press("ControlOrMeta+a")
+      await page.keyboard.press("ControlOrMeta+b")
+      eq(await value(page, "rich"), "**word**", "bold")
+      await page.keyboard.press("ControlOrMeta+b")
+      eq(await value(page, "rich"), "word", "bold off")
+      await page.keyboard.press("ControlOrMeta+Alt+2")
+      eq(await value(page, "rich"), "## word", "heading")
+    },
+  },
+  {
+    name: "Tab leaves the field outside a list, and indents inside one",
+    skip: (t) => (t.phone ? "a phone keyboard has no Tab" : undefined),
+    async run(page) {
+      await reset(page, "rich", "text")
+      await page.keyboard.press("Tab")
+      if (await page.evaluate(() => (window as any).__fields.rich.view.hasFocus())) throw new Error("Tab stayed in the field")
+      await reset(page, "rich", "- a\n- b")
+      await page.keyboard.press("Tab")
+      eq(await value(page, "rich"), "- a\n  - b", "indented")
+    },
+  },
+  {
+    name: "the placeholder shows while empty and is never text",
+    async run(page) {
+      await reset(page, "plain", "")
+      const ph = page.locator(`${editor("plain")} [data-placeholder]`)
+      eq(await ph.count(), 1, "shown")
+      const c = await caret(page, "plain")
+      eq([c.from, c.domFrom], [1, 1], "the caret at the start")
+      await page.keyboard.type("x")
+      eq(await value(page, "plain"), "x", "the placeholder isn't in the value")
+      eq(await ph.count(), 0, "gone once there is text")
+    },
+  },
+  {
+    name: "a read-only field doesn't change",
+    async run(page, t) {
+      await touch(page, t, "readonly")
+      await page.keyboard.type("nope")
+      await paste(page, "readonly", { "text/plain": "nope" })
+      eq(await value(page, "readonly"), "Can't touch this", "unchanged")
+    },
+  },
+]
+
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * With WEBKIT_LIBS, WebKit starts through a wrapper that puts those libraries on its path: Playwright's own
+ * wrapper sets the path to its bundle alone. Playwright's check of the host's libraries is skipped, since it
+ * looks without them.
+ */
+function webkitWithLibs(): string | undefined {
+  const libs = process.env.WEBKIT_LIBS
+  if (!libs) return undefined
+  process.env.PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1"
+  const wpe = join(dirname(webkit.executablePath()), "minibrowser-wpe")
+  const file = join(out, "webkit-run.sh")
+  writeFileSync(
+    file,
+    [
+      "#!/bin/sh",
+      `export WEBKIT_EXEC_PATH="${wpe}/bin" WEBKIT_INJECTED_BUNDLE_PATH="${wpe}/lib" WEBKIT_INSPECTOR_RESOURCES_PATH="${wpe}/share"`,
+      `export LD_LIBRARY_PATH="${wpe}/lib:${wpe}/sys/lib:${libs}" WEBKIT_FORCE_COMPLEX_TEXT=1`,
+      `exec "${wpe}/bin/MiniBrowser" "$@"`,
+      "",
+    ].join("\n"),
+  )
+  chmodSync(file, 0o755)
+  return file
+}
+const webkitPath = webkitWithLibs()
+
+const t0 = Date.now()
+let failed = 0
+let passed = 0
+for (const t of targets) {
+  let browser: Browser
+  try {
+    browser = await t.type.launch({
+      headless: true,
+      executablePath: t.type === chromium ? process.env.PLAYWRIGHT_CHROMIUM || undefined : webkitPath,
+    })
+  } catch (e) {
+    console.log(`FAIL ${t.name}: the browser didn't start: ${String(e).slice(0, 1500)}`)
+    failed++
+    continue
+  }
+  const ctx = await browser.newContext(t.ctx)
+  const page = await ctx.newPage()
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  page.setDefaultTimeout(5000)
+  await page.goto(url)
+  await page.locator(editor("plain")).waitFor()
+  for (const test of tests) {
+    const why = test.skip?.(t)
+    if (why) {
+      console.log(`skip ${t.name}: ${test.name} (${why})`)
+      continue
+    }
+    const file = `${t.name}-${test.name}`.replace(/\W+/g, "-")
+    try {
+      await test.run(page, t)
+      passed++
+      console.log(`ok   ${t.name}: ${test.name}`)
+    } catch (e) {
+      failed++
+      console.log(`FAIL ${t.name}: ${test.name}: ${e}`)
+      await page.screenshot({ path: join(out, `${file}.png`) }).catch(() => {})
+    }
+  }
+  if (errors.length) {
+    failed++
+    console.log(`FAIL ${t.name}: errors on the page:\n${errors.join("\n")}`)
+  }
+  if (shots) {
+    await page.evaluate(() => {
+      const f = (window as any).__fields
+      f.plain.setValue("")
+      f.rich.setValue(
+        "# Notes\n\nSome **bold**, *italic* and `code`, with [a link](https://example.com).\n\n- one\n- two\n\n> quoted",
+      )
+    })
+    await page.screenshot({ path: join(out, `${t.name.replace(/\W+/g, "-")}.png`), fullPage: true })
+  }
+  await browser.close()
+}
+server.stop(true)
+console.log(`\n${passed} passed, ${failed} failed, in ${((Date.now() - t0) / 1000).toFixed(1)} s`)
+process.exit(failed ? 1 : 0)

@@ -34,10 +34,21 @@ func TestImplementsConsoleInterface(t *testing.T) {
 
 // The module is built and embedded: an ES module with a default export.
 func TestModuleIsEmbedded(t *testing.T) {
-	m := console.WebModule()
-	if m.ID != "rookery.console.web" || m.Version == "" || len(m.File) < 1000 {
-		t.Fatalf("module: %s %q, %d bytes; run make web-bundle", m.ID, m.Version, len(m.File))
+	for _, m := range []facet.WebModule{console.WebModule(), console.EditorModule()} {
+		if m.Version == "" || len(m.File) < 1000 {
+			t.Fatalf("module: %s %q, %d bytes; run make web-bundle", m.ID, m.Version, len(m.File))
+		}
 	}
+	if console.WebModule().ID != "rookery.console.web" || console.EditorModule().ID != "rookery.console.editor" {
+		t.Fatal("module ids")
+	}
+}
+
+func load(eager bool) string {
+	if eager {
+		return "eager"
+	}
+	return "lazy"
 }
 
 // rootSigner signs as the web root does (platform/plugins.Signer.SignOwn,
@@ -53,7 +64,7 @@ func (s *rootSigner) Publish(m facet.WebModule) (cbor.Raw, error) {
 	wm := &websign.Module{ID: m.ID, Version: m.Version, Hash: hash, Fields: map[string]cbor.Raw{
 		"id": cbor.AppendText(nil, m.ID), "version": cbor.AppendText(nil, m.Version), "hash": cbor.AppendBytes(nil, hash),
 		"url": cbor.AppendText(nil, web.FileName(hash, "js")), "deps": cbor.AppendArrayHead(nil, 0),
-		"hostApi": cbor.AppendText(nil, m.HostAPI), "load": cbor.AppendText(nil, "eager"),
+		"hostApi": cbor.AppendText(nil, m.HostAPI), "load": cbor.AppendText(nil, load(m.Eager)),
 	}}
 	if err := websign.SignModule(wm, s.root); err != nil {
 		return nil, err
@@ -88,12 +99,15 @@ func TestConsoleThroughTheHub(t *testing.T) {
 	e.Eventually("an admin sees rookery.console", func() bool { return testenv.Sees(ada, console.Name) })
 	f := ada.Session().PeerFacet(console.Name)
 	entries, err := web.FacetEntries(f)
-	if err != nil || len(entries) != 1 {
+	if err != nil || len(entries) != 2 {
 		t.Fatalf("web.modules: %v, %d entries", err, len(entries))
 	}
 	en := entries[0]
 	if en.ID() != console.ModuleID || en.Load != "eager" {
 		t.Fatalf("entry: %s %s", en.ID(), en.Load)
+	}
+	if ed := entries[1]; ed.ID() != console.EditorModuleID || ed.Load != "lazy" || !ed.Module.VerifyFile(console.EditorModule().File) {
+		t.Fatalf("the editor's entry: %s %s", ed.ID(), ed.Load)
 	}
 	v := &websign.Verifier{Roots: [][]byte{pub}, Now: time.Now().Unix()}
 	if r := v.Verify(en.Module); r != websign.ReasonOK {

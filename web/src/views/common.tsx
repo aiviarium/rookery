@@ -5,6 +5,7 @@ import { Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, For, Show } from "solid-js"
 import type { Api, JobRef } from "../api"
+import type { EditorModule } from "../editor/api"
 import { principalLabel } from "../format"
 import type { Loaded } from "../load"
 import { describe } from "../rpc"
@@ -19,6 +20,8 @@ export interface Ctx {
   caps?: Caps
   /** Tells the shell again who the person is, after they changed their profile (spec/ui.md 5.7). */
   describeMe?: () => void
+  /** Loads the rich-text editor's module, which is lazy; absent where the client can't load it. */
+  editor?: () => Promise<EditorModule>
 }
 
 /** What the console uses of the client's capability bus. */

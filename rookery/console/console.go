@@ -36,14 +36,20 @@ const Name = "rookery.console"
 // its places and parts are named rookery.console.* (spec/ui.md 2.3).
 const ModuleID = Name + ".web"
 
+// EditorModuleID is the rich-text editor's web module, lazy: the console
+// loads it the first time a view draws a rich-text field.
+const EditorModuleID = Name + ".editor"
+
 // HostAPI is the client host's API the module needs: the UI kit came
 // with 3.3.0.
 const HostAPI = "^3.3.0"
 
-// The module, built from web/ by make web-bundle.
+// The modules, built from web/ by make web-bundle.
 var (
 	//go:embed bundle/console.js
 	bundle []byte
+	//go:embed bundle/editor.js
+	editorBundle []byte
 	//go:embed bundle/version
 	bundleVersion string
 )
@@ -51,6 +57,11 @@ var (
 // WebModule is the console's web module, unsigned.
 func WebModule() facet.WebModule {
 	return facet.WebModule{ID: ModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, Eager: true, File: bundle}
+}
+
+// EditorModule is the editor's web module, unsigned.
+func EditorModule() facet.WebModule {
+	return facet.WebModule{ID: EditorModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, File: editorBundle}
 }
 
 // Module is the facet as rookery serve publishes it.
@@ -76,17 +87,22 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		return nil, err
 	}
 	if d.Web != nil {
-		entry, err := d.Web.Publish(WebModule())
-		if err != nil {
-			if d.Log != nil {
-				d.Log.Warn("the console's web module is not served", "err", err)
+		mods := []facet.WebModule{WebModule(), EditorModule()}
+		list := cbor.AppendArrayHead(nil, len(mods))
+		for _, m := range mods {
+			entry, err := d.Web.Publish(m)
+			if err != nil {
+				if d.Log != nil {
+					d.Log.Warn("the console's web modules are not served", "module", m.ID, "err", err)
+				}
+				return f, nil
 			}
-			return f, nil
+			list = cbor.AppendRaw(list, entry)
 		}
 		if f.Def.Annotations == nil {
 			f.Def.Annotations = schema.Annotations{}
 		}
-		f.Def.Annotations[web.AnnModules] = cbor.AppendRaw(cbor.AppendArrayHead(nil, 1), entry)
+		f.Def.Annotations[web.AnnModules] = list
 	}
 	return f, nil
 }

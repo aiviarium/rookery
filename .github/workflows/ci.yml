@@ -238,7 +238,8 @@ jobs:
   # The console's web module: biome, tsc and bun test in web/, the bundle
   # rookery embeds against its sources, and the end-to-end test, which
   # drives Sparrow's web client in headless Chromium against webdev (a
-  # hub, rookery serve with fakes and a rookeryd).
+  # hub, rookery serve with fakes and a rookeryd). Then the rich-text
+  # editor in Chromium and WebKit, at desktop and phone size.
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true' || github.event_name != 'pull_request'
@@ -259,10 +260,11 @@ jobs:
           node-version: '22'
       - run: make web-check
       - run: make web-bundle-check
-      - name: Chromium
+      - name: Chromium and WebKit
         working-directory: web
-        run: bunx playwright-core install --with-deps --only-shell chromium
+        run: bunx playwright-core install --with-deps --only-shell chromium webkit
       - run: make web-e2e
+      - run: make web-editor-e2e
 
   # Real machines (plan section 17): the engine fakes' contract against
   # Incus and Docker on the runner, and an e2e. A pull request that touches
