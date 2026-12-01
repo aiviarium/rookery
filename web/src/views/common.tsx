@@ -3,7 +3,7 @@
 import type { Ui } from "@aiviarium/sparrow-client/ui"
 import { Callout, Empty, IconButton, Segmented } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
-import { createSignal, Show } from "solid-js"
+import { createSignal, Errored, Loading as Pending, Show } from "solid-js"
 import type { Api, JobRef } from "../api"
 import type { CollabModule, EditorModule } from "../editor/api"
 import { principalLabel } from "../format"
@@ -84,35 +84,44 @@ export function Page(p: { children?: JSX.Element; label?: string; fill?: boolean
   )
 }
 
-/** Draws loaded data: a spinner while loading the first time, the error with a retry, or the content. */
+/**
+ * Draws loaded data inside Solid's boundaries: a line while it first loads, the failure with a retry, or the content.
+ * A reload keeps the content on screen until the new value is in.
+ */
 export function Loading<T>(p: { data: Loaded<T>; children: (v: T) => JSX.Element; what?: string }) {
+  const what = () => (p.what ? ` ${p.what}` : "")
   return (
-    <Show
-      when={p.data.value() !== undefined}
-      fallback={
-        <Show
-          when={p.data.error()}
-          fallback={
-            <div class="sp-muted sp-pad" role="status">
-              Loading{p.what ? ` ${p.what}` : ""}…
-            </div>
+    <Errored
+      fallback={(err, reset) => (
+        <Callout
+          tone="danger"
+          title={`Could not load${what()}`}
+          actions={
+            <IconButton
+              icon="refresh"
+              label="Try again"
+              size="sm"
+              onClick={() => {
+                void p.data.reload()
+                reset()
+              }}
+            />
           }
         >
-          {(err) => (
-            <Callout
-              tone="danger"
-              title={`Could not load${p.what ? ` ${p.what}` : ""}`}
-              actions={<IconButton icon="refresh" label="Try again" size="sm" onClick={() => void p.data.reload()} />}
-            >
-              {err()}
-            </Callout>
-          )}
-        </Show>
-      }
+          {describe((err() as { cause?: unknown })?.cause ?? err())}
+        </Callout>
+      )}
     >
-      <Show when={p.data.error()}>{(err) => <Callout tone="warn">{err()}</Callout>}</Show>
-      {p.children(p.data.value() as T)}
-    </Show>
+      <Pending
+        fallback={
+          <div class="sp-muted sp-pad" role="status">
+            Loading{what()}…
+          </div>
+        }
+      >
+        {p.children(p.data())}
+      </Pending>
+    </Errored>
   )
 }
 
