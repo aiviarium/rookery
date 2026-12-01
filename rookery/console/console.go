@@ -40,6 +40,11 @@ const ModuleID = Name + ".web"
 // loads it the first time a view draws a rich-text field.
 const EditorModuleID = Name + ".editor"
 
+// CollabModuleID is Yjs for editor fields on shared documents, lazy too:
+// loaded only for such a field, after the editor module, whose ProseMirror
+// it uses.
+const CollabModuleID = Name + ".collab"
+
 // HostAPI is the client host's API the module needs: the UI kit came
 // with 3.3.0.
 const HostAPI = "^3.3.0"
@@ -50,6 +55,8 @@ var (
 	bundle []byte
 	//go:embed bundle/editor.js
 	editorBundle []byte
+	//go:embed bundle/collab.js
+	collabBundle []byte
 	//go:embed bundle/version
 	bundleVersion string
 )
@@ -62,6 +69,11 @@ func WebModule() facet.WebModule {
 // EditorModule is the editor's web module, unsigned.
 func EditorModule() facet.WebModule {
 	return facet.WebModule{ID: EditorModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, File: editorBundle}
+}
+
+// CollabModule is the collab module, unsigned.
+func CollabModule() facet.WebModule {
+	return facet.WebModule{ID: CollabModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, File: collabBundle}
 }
 
 // Module is the facet as rookery serve publishes it.
@@ -87,7 +99,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		return nil, err
 	}
 	if d.Web != nil {
-		mods := []facet.WebModule{WebModule(), EditorModule()}
+		mods := []facet.WebModule{WebModule(), EditorModule(), CollabModule()}
 		list := cbor.AppendArrayHead(nil, len(mods))
 		for _, m := range mods {
 			entry, err := d.Web.Publish(m)

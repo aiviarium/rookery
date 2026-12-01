@@ -3,12 +3,12 @@
 
 import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, onCleanup, onSettled, Show } from "solid-js"
-import type { Features, Field, ImageSource, MentionSource } from "../editor/api"
+import type { Collab, Features, Field, ImageSource, MentionSource } from "../editor/api"
 import type { Ctx } from "./common"
 
 export interface RichTextProps {
   ctx: Ctx
-  /** The text, or Markdown with the markdown feature. A new value replaces what is shown. */
+  /** The text, or Markdown with the markdown feature. A new value replaces what is shown, except with `collab`. */
   value: string
   onChange?: (value: string) => void
   placeholder?: string
@@ -20,6 +20,8 @@ export interface RichTextProps {
   mentions?: MentionSource
   /** Where the "/" menu's Image gets an image. */
   images?: ImageSource
+  /** A shared document to edit instead of `value`, through the collab module; the field stays plain if it can't load. */
+  collab?: Collab
 }
 
 export function RichText(p: RichTextProps): JSX.Element {
@@ -35,9 +37,9 @@ export function RichText(p: RichTextProps): JSX.Element {
       setFailed(true)
       return
     }
-    p.ctx
-      .editor()
-      .then((m) => {
+    const collab = p.collab ? (p.ctx.collab?.() ?? Promise.reject(new Error("no collab module"))) : Promise.resolve(undefined)
+    Promise.all([p.ctx.editor(), collab])
+      .then(([m, c]) => {
         if (gone || !mount) return
         const f = m.createField(mount, {
           value: shown,
@@ -47,6 +49,7 @@ export function RichText(p: RichTextProps): JSX.Element {
           features: p.features,
           mentions: p.mentions,
           images: p.images,
+          collab: c && p.collab ? c.bind(p.collab) : undefined,
           onChange: (v) => {
             shown = v
             p.onChange?.(v)
@@ -66,7 +69,8 @@ export function RichText(p: RichTextProps): JSX.Element {
   createEffect(
     () => [field(), p.value] as const,
     ([f, v]) => {
-      if (!f || v === shown) return
+      // A shared document's content is the document's: a value from the view never replaces it.
+      if (!f || v === shown || p.collab) return
       shown = v
       f.setValue(v)
     },

@@ -64,6 +64,10 @@ const CSS = `
 .rk-dragging .rk-drag-handle { color: var(--sp-accent); }
 .rk-drag-line { position: absolute; z-index: 1; height: 2px; border-radius: var(--sp-radius-2xs); background: var(--sp-accent); pointer-events: none; }
 .rk-drag-line[hidden] { display: none; }
+.rk-collab-caret { position: relative; margin: 0 -1px; border-left: 2px solid; pointer-events: none; word-break: normal; }
+.rk-collab-caret__name { position: absolute; bottom: 100%; left: -2px; padding: 0 4px; border-radius: var(--sp-radius-xs) var(--sp-radius-xs) var(--sp-radius-xs) 0; color: var(--sp-on-accent);
+  font-size: var(--sp-fs-caption); font-weight: 600; line-height: 16px; white-space: nowrap; user-select: none; }
+.ProseMirror-yjs-selection { background: var(--sp-selection); }
 .rk-mention { padding: 0 3px; border-radius: var(--sp-radius-xs); background: var(--sp-accent-soft); color: var(--sp-accent); white-space: nowrap; }
 .rk-suggest { position: fixed; z-index: 2147483002; box-sizing: border-box; width: 280px; max-height: 280px; overflow-y: auto; padding: 4px;
   border-radius: var(--sp-radius-lg); background: var(--sp-raised); box-shadow: var(--sp-shadow);

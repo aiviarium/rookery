@@ -4,7 +4,7 @@ import type { ModuleHost } from "@aiviarium/sparrow-client"
 import { namespaceOf, uiFor } from "@aiviarium/sparrow-client/ui"
 import { Api } from "./api"
 import { registerConsole } from "./app"
-import { type EditorModule, editorKey, editorModuleId } from "./editor/api"
+import { type CollabModule, collabKey, collabModuleId, type EditorModule, editorKey, editorModuleId } from "./editor/api"
 import { hostRpc } from "./rpc"
 
 export default function register(host: ModuleHost): void {
@@ -22,23 +22,37 @@ export default function register(host: ModuleHost): void {
     on: <T,>(key: string, cb: (v: T | undefined) => void) => host.onCapability<T>(key, cb),
     provide: <T,>(key: string, v: T) => host.provide(key, v),
   }
-  // The editor's module is lazy: loaded once, the first time a view draws a rich-text field.
-  let editor: Promise<EditorModule> | undefined
-  const loadEditor = () => {
-    if (!editor) {
-      editor = host.loadLazy(editorModuleId(host.module.id)).then(() => {
-        const m = host.get<EditorModule>(editorKey(host.module.facet))
-        if (!m) throw new Error("the editor module loaded but offers no editor")
-        return m
-      })
-      // A failed load is tried again next time.
-      editor.catch(() => {
-        editor = undefined
-      })
+  // The editor's modules are lazy: each loaded once, the first time a view needs it, and tried again after a failure.
+  function lazy<T>(id: string, key: string, before?: () => Promise<unknown>) {
+    let p: Promise<T> | undefined
+    return () => {
+      if (!p) {
+        p = (async () => {
+          await before?.()
+          await host.loadLazy(id)
+          const m = host.get<T>(key)
+          if (!m) throw new Error(`the module ${id} loaded but offers nothing under ${key}`)
+          return m
+        })()
+        p.catch(() => {
+          p = undefined
+        })
+      }
+      return p
     }
-    return editor
   }
-  const stop = registerConsole(uiFor(host), new Api(hostRpc(host)), namespaceOf(host.module.facet), nameHub, caps, loadEditor)
+  const loadEditor = lazy<EditorModule>(editorModuleId(host.module.id), editorKey(host.module.facet))
+  // The collab module uses the editor module's ProseMirror, so the editor's loads first.
+  const loadCollab = lazy<CollabModule>(collabModuleId(host.module.id), collabKey(host.module.facet), loadEditor)
+  const stop = registerConsole(
+    uiFor(host),
+    new Api(hostRpc(host)),
+    namespaceOf(host.module.facet),
+    nameHub,
+    caps,
+    loadEditor,
+    loadCollab,
+  )
   host.onDispose(() => {
     named?.()
     stop()
