@@ -157,6 +157,12 @@ type Hub struct {
 	// (sparrow.hub.enroll); an administrator adopts them, or they bring an
 	// enrollment token one minted.
 	Enroll bool `json:"enroll,omitempty"`
+	// WebRootFile is where rookery serve keeps the web root's public key
+	// (WebRootFile in its directory). The hub names it in GET /sparrow/auth
+	// as the publisher of its web modules, so the desktop app can ask to
+	// trust it when someone links the hub. Set by the hub command, not in
+	// server.json.
+	WebRootFile string `json:"-"`
 	// WebClient serves Sparrow's web client at the hub's root, for people
 	// who open the hub in a browser; default on when sign-in is.
 	WebClient *bool `json:"webClient,omitempty"`
