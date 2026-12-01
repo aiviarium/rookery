@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/aiviarium/rookery/interfaces v0.0.0
 	github.com/aiviarium/rookery/platform v0.0.0
-	github.com/aiviarium/sparrow/go v0.0.0-20261201051058-dbb76299a706
+	github.com/aiviarium/sparrow/go v0.0.0-20261201061456-1aa898f43541
 	github.com/coder/websocket v1.8.14
 	github.com/creack/pty v1.1.24
 	github.com/hinshun/vt10x v0.0.0-20220301184237-5011da428d02
