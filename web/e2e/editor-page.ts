@@ -1,4 +1,4 @@
-// The page e2e/editor.ts drives: three fields made with the editor module's own createField, as the console makes
+// The page e2e/editor.ts drives: fields made with the editor module's own createField, as the console makes
 // them, and window.__fields to read their values back.
 
 import { createField, type Field } from "../src/editor/field"
@@ -38,6 +38,15 @@ add("mentions", "Mentions", {
       return q ? people.filter((p) => p.label.toLowerCase().includes(q.toLowerCase()) || p.detail.includes(q.toLowerCase())) : []
     },
   },
+})
+
+// Blocks and the "/" menu; Image takes a fixed picture at once, where the console asks for an address.
+const dot =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mO0+n+tHgAFbAJCz1UPrgAAAABJRU5ErkJggg=="
+add("blocks", "Blocks", {
+  placeholder: "Type / for blocks",
+  features: { formatting: true, shortcuts: true, markdown: true, blocks: true, slash: true },
+  images: { pick: async () => ({ src: dot, alt: "dot" }) },
 })
 
 Object.assign(window, { __fields: fields, __changes: changes })

@@ -438,3 +438,131 @@ group("mentions", () => {
     expect(calls).toEqual([{ text: "ad", limit: 8 }])
   })
 })
+
+group("blocks", () => {
+  const md: Features = { formatting: true, markdown: true, shortcuts: true, blocks: true, slash: true }
+  const blocks = buildSchema({ formatting: true, blocks: true })
+  const options = () => [...document.querySelectorAll(".rk-suggest [role=option]")].map((o) => (o as HTMLElement).dataset.key)
+  const shown = () => !(document.querySelector<HTMLElement>(".rk-suggest")?.hidden ?? true)
+
+  test("Markdown keeps callouts, to-dos, tables and images as GitHub writes them", () => {
+    const text = [
+      "> [!WARNING]",
+      "> Careful **now**",
+      "",
+      "- [ ] one",
+      "- [x] two",
+      "",
+      "| a | b |",
+      "| --- | --- |",
+      "| 1 | x \\| y |",
+      "",
+      "![cat](https://example.com/c.png)",
+    ].join("\n")
+    const doc = parseMarkdown(blocks, text)
+    expect(doc.content.content.map((n) => n.type.name)).toEqual(["callout", "task_list", "table", "image"])
+    expect(doc.child(0).attrs.tone).toBe("warning")
+    expect(doc.child(1).child(1).attrs.checked).toBe(true)
+    expect(toMarkdown(doc)).toBe(text)
+  })
+
+  test("without blocks, a to-do is a list item and an image its text", () => {
+    const doc = parseMarkdown(rich, "- [ ] one\n\n![cat](https://example.com/c.png)")
+    expect(doc.child(0).type.name).toBe("bullet_list")
+    expect(textOf(doc)).toContain("cat")
+    expect(rich.nodes.table).toBeUndefined()
+  })
+
+  test("an image from an unsafe address is left out", () => {
+    const doc = parseMarkdown(blocks, "![x](javascript:alert(1))")
+    expect(doc.firstChild?.type.name).not.toBe("image")
+  })
+
+  test("/ lists the blocks, a word narrows them, Enter makes one", () => {
+    const { f, done } = field("", md)
+    type(f.view, "/")
+    expect(shown()).toBe(true)
+    expect(options()).toEqual([
+      "text",
+      "h1",
+      "h2",
+      "h3",
+      "bullets",
+      "numbers",
+      "todo",
+      "quote",
+      "callout",
+      "warning",
+      "code",
+      "table",
+      "divider",
+    ])
+    type(f.view, "head")
+    expect(options()).toEqual(["h1", "h2", "h3"])
+    key(f.view, "ArrowDown")
+    expect(key(f.view, "Enter")).toBe(true)
+    type(f.view, "Plan")
+    expect(f.value()).toBe("## Plan")
+    done()
+  })
+
+  test("the menu hides when nothing matches and leaves Enter to the field", () => {
+    const { f, done } = field("", md)
+    type(f.view, "/zzz")
+    expect(shown()).toBe(false)
+    key(f.view, "Enter")
+    expect(f.view.state.doc.childCount).toBe(2)
+    expect(f.value()).toBe("/zzz")
+    done()
+  })
+
+  test("a / inside a word opens nothing", () => {
+    const { f, done } = field("", md)
+    type(f.view, "and/or")
+    expect(shown()).toBe(false)
+    done()
+  })
+
+  test("the menu makes a table with a header row, and Tab moves through its cells", () => {
+    const { f, done } = field("", md)
+    type(f.view, "/table")
+    key(f.view, "Enter")
+    type(f.view, "a")
+    key(f.view, "Tab")
+    type(f.view, "b")
+    expect(f.value().split("\n").slice(0, 2)).toEqual(["| a | b |   |", "| --- | --- | --- |"])
+    done()
+  })
+
+  test("a to-do: [] starts one, Enter makes the next, Mod-Enter ticks it, the box toggles it", () => {
+    const { f, el, done } = field("", md)
+    type(f.view, "[] one")
+    expect(f.value()).toBe("- [ ] one")
+    key(f.view, "Enter")
+    type(f.view, "two")
+    key(f.view, "Enter", mod)
+    expect(f.value()).toBe("- [ ] one\n- [x] two")
+    el.querySelector<HTMLInputElement>(".rk-task input")!.click()
+    expect(f.value()).toBe("- [x] one\n- [x] two")
+    done()
+  })
+
+  test("Image appears with an image source and inserts what it returns", async () => {
+    const images = { pick: async () => ({ src: "https://example.com/a.png", alt: "a" }) }
+    const { f, done } = field("", md, { images })
+    type(f.view, "/ima")
+    expect(options()).toEqual(["image"])
+    key(f.view, "Enter")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(f.value()).toBe("![a](https://example.com/a.png)")
+    done()
+  })
+
+  test("blocks and the menu are off unless asked for", () => {
+    const { f, done } = field("", { formatting: true, markdown: true })
+    type(f.view, "/")
+    expect(shown()).toBe(false)
+    expect(f.schema.nodes.task_list).toBeUndefined()
+    done()
+  })
+})

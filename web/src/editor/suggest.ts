@@ -38,6 +38,8 @@ export interface SuggestConfig<I extends SuggestItem> {
   maxQuery?: number
   /** Whether the query may hold spaces (a block menu's "bullet list"). */
   spaces?: boolean
+  /** Hide the list, and leave the keys to the field, while nothing matches (a "/" in "and/or"). */
+  hideEmpty?: boolean
 }
 
 interface State {
@@ -97,7 +99,7 @@ export function suggest<I extends SuggestItem>(config: SuggestConfig<I>): Plugin
     props: {
       handleKeyDown(view, ev) {
         const s = key.getState(view.state)
-        if (!s?.active || !ui || ev.isComposing) return false
+        if (!s?.active || !ui?.shown || ev.isComposing) return false
         if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
           ui.move(ev.key === "ArrowDown" ? 1 : -1)
           return true
@@ -158,6 +160,11 @@ class PickerView<I extends SuggestItem> {
     doc.defaultView?.visualViewport?.addEventListener("scroll", this.onViewport)
   }
 
+  /** Whether the list is on screen and takes the keys. */
+  get shown(): boolean {
+    return !this.el.hidden
+  }
+
   private get state(): State {
     return this.key.getState(this.view.state) ?? closed
   }
@@ -167,28 +174,38 @@ class PickerView<I extends SuggestItem> {
     if (!s.active || !this.view.editable) return this.hide()
     if (s.query !== this.query) {
       this.query = s.query
-      void this.load(s.query)
+      this.load(s.query)
     }
-    this.el.hidden = false
+    this.el.hidden = this.hiddenEmpty()
     this.place()
   }
 
-  private async load(query: string) {
+  private hiddenEmpty(): boolean {
+    return !!this.config.hideEmpty && !this.loading && !this.items.length
+  }
+
+  private load(query: string) {
     const mine = ++this.seq
+    const done = (items: I[]) => {
+      if (mine !== this.seq) return
+      this.loading = false
+      this.items = items
+      this.selected = 0
+      this.render()
+      if (this.state.active) this.el.hidden = this.hiddenEmpty()
+      this.place()
+    }
+    let got: I[] | Promise<I[]>
+    try {
+      got = this.config.items(query)
+    } catch {
+      got = []
+    }
+    // A list the source has at hand is drawn at once; one it fetches says it is searching meanwhile.
+    if (Array.isArray(got)) return done(got)
     this.loading = true
     this.render()
-    let items: I[] = []
-    try {
-      items = await this.config.items(query)
-    } catch {
-      items = []
-    }
-    if (mine !== this.seq) return
-    this.loading = false
-    this.items = items
-    this.selected = 0
-    this.render()
-    this.place()
+    got.then(done, () => done([]))
   }
 
   move(by: number) {

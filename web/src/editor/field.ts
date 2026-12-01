@@ -7,6 +7,7 @@ import { keymap } from "prosemirror-keymap"
 import { type Node, type Schema, Slice } from "prosemirror-model"
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state"
 import { EditorView } from "prosemirror-view"
+import { blockPlugins, blockViews, type ImageSource } from "./blocks"
 import { formattingKeys } from "./formatting"
 import { parseMarkdown, toMarkdown } from "./markdown"
 import { type MentionSource, mentions } from "./mentions"
@@ -14,6 +15,7 @@ import { placeholder } from "./placeholder"
 import { docFromText, textOf } from "./plain"
 import { buildSchema } from "./schema"
 import { shortcuts } from "./shortcuts"
+import { slashMenu } from "./slash"
 import { installStyle } from "./style"
 
 /** What a field offers beyond a plain multi-line text field. Each is off unless set. */
@@ -26,6 +28,10 @@ export interface Features {
   markdown?: boolean
   /** "@" mentions from the field's mention source. Markdown keeps who was mentioned; plain text keeps "@name". */
   mentions?: boolean
+  /** Callouts, to-do lists, tables and images. Needs formatting; Markdown keeps them as GitHub writes them. */
+  blocks?: boolean
+  /** A "/" menu of the blocks the field can make. Needs formatting. */
+  slash?: boolean
 }
 
 export interface FieldOptions {
@@ -44,6 +50,8 @@ export interface FieldOptions {
   features?: Features
   /** Who the mentions feature offers. */
   mentions?: MentionSource
+  /** Where the "/" menu's Image gets an image; without one the menu has no Image. */
+  images?: ImageSource
   /** Extra plugins, after the field's own. */
   plugins?: Plugin[]
 }
@@ -100,12 +108,19 @@ function codecFor(schema: Schema, f: Features): Codec {
 }
 
 /** The plugins for a schema and features, in the order they take keys: features first, the base keymap last. */
-export function pluginsFor(schema: Schema, f: Features, opts: Pick<FieldOptions, "placeholder" | "mentions"> = {}): Plugin[] {
+export function pluginsFor(
+  schema: Schema,
+  f: Features,
+  opts: Pick<FieldOptions, "placeholder" | "mentions" | "images"> = {},
+): Plugin[] {
   const out: Plugin[] = []
   // Pickers first: while one is open, it takes the arrows, Enter and Escape.
   if (f.mentions && opts.mentions && schema.nodes.mention) out.push(mentions(schema, opts.mentions))
+  if (f.formatting && f.slash) out.push(slashMenu(schema, opts.images))
   if (f.formatting && f.shortcuts) out.push(...shortcuts(schema))
   out.push(history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo }))
+  // To-dos and tables take Enter and Tab before the lists do.
+  if (schema.nodes.task_item) out.push(...blockPlugins(schema))
   if (f.formatting) out.push(formattingKeys(schema))
   out.push(keymap(baseKeymap))
   if (opts.placeholder) out.push(placeholder(opts.placeholder))
@@ -116,7 +131,7 @@ export function pluginsFor(schema: Schema, f: Features, opts: Pick<FieldOptions,
 export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field {
   installStyle(mount.ownerDocument)
   const features = opts.features ?? {}
-  const schema = buildSchema({ formatting: features.formatting, mentions: features.mentions })
+  const schema = buildSchema({ formatting: features.formatting, mentions: features.mentions, blocks: features.blocks })
   const codec = codecFor(schema, features)
   const plugins = [...pluginsFor(schema, features, opts), ...(opts.plugins ?? [])]
   let readOnly = !!opts.readOnly
@@ -125,6 +140,7 @@ export function createField(mount: HTMLElement, opts: FieldOptions = {}): Field 
   const view = new EditorView(mount, {
     state: stateFor(opts.value ?? ""),
     editable: () => !readOnly,
+    nodeViews: blockViews(schema),
     attributes: () => ({
       class: "rk-editor",
       role: "textbox",

@@ -2,6 +2,7 @@
 // breaks only, so pasted formatting it can't hold is dropped rather than kept out of sight.
 
 import { type MarkSpec, type NodeSpec, Schema } from "prosemirror-model"
+import { tableNodes } from "prosemirror-tables"
 
 /** What a field holds beyond plain text. */
 export interface SchemaFeatures {
@@ -9,6 +10,77 @@ export interface SchemaFeatures {
   formatting?: boolean
   /** Mentions of people and other entities, by URI. */
   mentions?: boolean
+  /** Callouts, to-do lists, tables and images. Needs formatting. */
+  blocks?: boolean
+}
+
+export const CALLOUT_TONES = ["info", "success", "warning", "danger"] as const
+
+/** Whether an image may be shown from this address: the web, a path on the hub, or an image's data. */
+export function safeImageSrc(src: string): boolean {
+  const s = src.trim()
+  return (
+    /^https?:\/\//i.test(s) ||
+    (s.startsWith("/") && !s.startsWith("//")) ||
+    /^data:image\/(png|jpeg|gif|webp);/i.test(s) ||
+    s.startsWith("blob:")
+  )
+}
+
+/**
+ * Callouts, to-dos, tables and images, with the documents' names and attributes (host/src/documents/schema.ts),
+ * so y-prosemirror and the index read them as they are.
+ */
+const richBlocks: Record<string, NodeSpec> = {
+  callout: {
+    content: "block+",
+    group: "block",
+    defining: true,
+    attrs: { tone: { default: "info", validate: "string" } },
+    parseDOM: [{ tag: "aside[data-callout]", getAttrs: (d) => ({ tone: (d as HTMLElement).dataset.callout || "info" }) }],
+    toDOM: (n) => ["aside", { class: "rk-callout", "data-callout": n.attrs.tone }, 0],
+  },
+  task_list: {
+    content: "task_item+",
+    group: "block",
+    parseDOM: [{ tag: "ul[data-tasks]", priority: 60 }],
+    toDOM: () => ["ul", { class: "rk-tasks", "data-tasks": "" }, 0],
+  },
+  task_item: {
+    content: "paragraph block*",
+    defining: true,
+    attrs: { checked: { default: false } },
+    parseDOM: [
+      {
+        tag: "li[data-task]",
+        priority: 60,
+        getAttrs: (d) => ({ checked: (d as HTMLElement).dataset.task === "done" }),
+      },
+    ],
+    toDOM: (n) => ["li", { "data-task": n.attrs.checked ? "done" : "open" }, 0],
+  },
+  image: {
+    group: "block",
+    atom: true,
+    draggable: true,
+    attrs: { src: { default: "" }, alt: { default: "" }, title: { default: null }, blob: { default: null } },
+    parseDOM: [
+      {
+        tag: "img[src]",
+        getAttrs: (d) => {
+          const el = d as HTMLImageElement
+          const src = el.getAttribute("src") ?? ""
+          return safeImageSrc(src) ? { src, alt: el.getAttribute("alt") ?? "", title: el.getAttribute("title") } : false
+        },
+      },
+    ],
+    toDOM: (n) => [
+      "figure",
+      { class: "rk-image" },
+      ["img", { src: safeImageSrc(n.attrs.src) ? n.attrs.src : "", alt: n.attrs.alt, title: n.attrs.title }],
+    ],
+  },
+  ...tableNodes({ tableGroup: "block", cellContent: "block+", cellAttributes: {} }),
 }
 
 /**
@@ -185,6 +257,7 @@ export function buildSchema(f: SchemaFeatures = {}): Schema {
     doc: doc!,
     paragraph: paragraph!,
     ...(f.formatting ? blocks : {}),
+    ...(f.formatting && f.blocks ? richBlocks : {}),
     text: text!,
     hard_break: hard_break!,
   }

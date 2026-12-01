@@ -32,6 +32,28 @@ const CSS = `
 .rk-editor a { color: var(--sp-accent); text-decoration: underline; text-underline-offset: 2px; }
 .rk-editor hr { margin: 10px 0; border: 0; border-top: 1px solid var(--sp-line-strong); }
 .rk-editor .rk-editor__empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--sp-text-4); pointer-events: none; }
+.rk-callout { margin: 0; padding: 8px 10px 8px 12px; border-left: 3px solid var(--rk-tone); border-radius: var(--sp-radius);
+  background: var(--rk-tone-soft); --rk-tone: var(--sp-info); --rk-tone-soft: var(--sp-info-soft); }
+.rk-callout[data-callout=success] { --rk-tone: var(--sp-ok); --rk-tone-soft: var(--sp-ok-soft); }
+.rk-callout[data-callout=warning] { --rk-tone: var(--sp-warn); --rk-tone-soft: var(--sp-warn-soft); }
+.rk-callout[data-callout=danger] { --rk-tone: var(--sp-danger); --rk-tone-soft: var(--sp-danger-soft); }
+.rk-callout > * + * { margin-top: 6px; }
+.rk-tasks { list-style: none; padding-left: 0 !important; }
+.rk-tasks .rk-tasks { padding-left: 26px !important; }
+.rk-task { display: flex; align-items: flex-start; gap: 6px; }
+.rk-task__box { flex: none; display: grid; place-items: center; width: 20px; height: 18px; cursor: pointer; user-select: none; }
+.rk-task__box input { width: 14px; height: 14px; margin: 0; accent-color: var(--sp-accent); cursor: pointer; }
+.rk-task__body { flex: 1; min-width: 0; }
+.rk-task[data-task=done] > .rk-task__body > p { color: var(--sp-text-3); text-decoration: line-through; }
+.rk-editor .tableWrapper { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.rk-editor table { border-collapse: collapse; table-layout: fixed; min-width: 100%; }
+.rk-editor td, .rk-editor th { position: relative; min-width: 80px; padding: 4px 8px; border: 1px solid var(--sp-line-strong); vertical-align: top; text-align: left; }
+.rk-editor th { background: var(--sp-raised); font-weight: 600; }
+.rk-editor td > * + *, .rk-editor th > * + * { margin-top: 4px; }
+.rk-editor .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--sp-accent-soft); pointer-events: none; }
+.rk-editor .column-resize-handle { display: none; }
+.rk-image { margin: 0; }
+.rk-image img { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; object-fit: contain; border-radius: var(--sp-radius); }
 .rk-mention { padding: 0 3px; border-radius: var(--sp-radius-xs); background: var(--sp-accent-soft); color: var(--sp-accent); white-space: nowrap; }
 .rk-suggest { position: fixed; z-index: 2147483002; box-sizing: border-box; width: 280px; max-height: 280px; overflow-y: auto; padding: 4px;
   border-radius: var(--sp-radius-lg); background: var(--sp-raised); box-shadow: var(--sp-shadow);
@@ -58,6 +80,9 @@ const CSS = `
 @media (pointer: coarse) {
   .rk-editor { min-height: 88px; font-size: var(--sp-fs-mark); line-height: 22px; padding: 10px 12px; }
   .rk-editor p { min-height: 22px; }
+  /* A to-do's box is a 44px target, centred on the first line. */
+  .rk-task__box { width: 28px; height: 22px; margin: -11px -4px -11px -6px; padding: 11px 4px 11px 6px; box-sizing: content-box; }
+  .rk-task__box input { width: 18px; height: 18px; }
 }
 `
 
