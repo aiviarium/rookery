@@ -72,6 +72,4 @@ replace (
 	github.com/aiviarium/rookery/interfaces => ../../interfaces
 	github.com/aiviarium/rookery/platform => ../../platform
 	github.com/aiviarium/rookery/rookery => ..
-	// Goes once Sparrow's rookery-prereqs branch is merged and pushed.
-	github.com/aiviarium/sparrow/go => ../../../sparrow/go
 )
