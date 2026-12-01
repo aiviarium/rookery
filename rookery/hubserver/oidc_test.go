@@ -142,9 +142,15 @@ func TestSignInThroughOIDC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A client's web build for the hub to serve at its root.
+	web := t.TempDir()
+	if err := os.WriteFile(filepath.Join(web, "index.html"), []byte("<!doctype html><html><title>client</title></html>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cfg := &config.Hub{Listen: []string{"127.0.0.1:0"},
 		Bootstrap: config.Bootstrap{Principal: "user:bootstrap", CredentialFile: cred, Keys: []string{admKey.Fingerprint()}},
-		OIDC:      &config.OIDC{Issuer: is.URL, ClientID: "cli", Audience: "p1", CAFile: ca}}
+		OIDC:      &config.OIDC{Issuer: is.URL, ClientID: "cli", Audience: "p1", CAFile: ca},
+		WebDir:    web}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -261,7 +267,7 @@ func TestSignInThroughOIDC(t *testing.T) {
 		t.Fatalf("a bad token: %v", err)
 	}
 
-	// The hub serves the web client at its root, and the gateway takes
+	// The hub serves the web build of WebDir at its root, and the gateway takes
 	// the same bearer token as /sparrow/connect.
 	pin, err := tlspin.Parse(eps.Pin)
 	if err != nil {

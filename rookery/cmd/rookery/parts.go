@@ -19,7 +19,6 @@ import (
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/platform/store"
 
-	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/facet"
@@ -65,13 +64,12 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 	o.Leader = append(o.Leader, parts.Leader()...)
 	o.Webhooks, o.StateDir = webhooks{parts.Hooks}, state
 
-	// Rookery's own web module (the console's), signed with the web root
-	// key, which the plugins' client halves share.
+	// The web root, which signs the plugins' client halves: the hub names
+	// its public key in GET /sparrow/auth.
 	signer, err := plugins.NewSigner(ctx, &plugins.PGStore{Pool: st.Pool()}, key)
 	if err != nil {
 		return err
 	}
-	o.Web = &webmod.Publisher{Signer: signer, Dir: modules}
 	if err := os.WriteFile(filepath.Join(state, config.WebRootFile), []byte(hex.EncodeToString(signer.RootPublic())+"\n"), 0o644); err != nil {
 		return fmt.Errorf("the web root's public key: %w", err)
 	}

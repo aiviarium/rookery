@@ -79,7 +79,7 @@ That needs two DNS records, both pointing at the edge: `hub.cloud.example.com A 
 
 On the edge, everyone signs in. Joining the mesh with an invite, which is anonymous, works only over the mesh and on loopback.
 
-Opening the hub's URL in a browser gives Sparrow's web client, which signs in through Zitadel and shows the console. Programs can call facets over HTTP at `POST /sparrow/call/<facet>/<method>` with a bearer token, and programs that sign in with a key can ask to become nodes: `sparrow node run` with the hub's `sparrow://node` link, adopted by an admin or let in by an enrollment token an admin minted. The hub section of `server.json` turns these off with `"webClient": false`, `"gateway": false` and `"enroll": false`, and `bootstrap.keys` lists key fingerprints of administrators who sign in with a key instead of the bootstrap credential.
+When the hub section of `server.json` names a `webDir`, the hub serves that client web build at its URL, such as Crow's, which signs in through Zitadel and shows the console. Programs can call facets over HTTP at `POST /sparrow/call/<facet>/<method>` with a bearer token, and programs that sign in with a key can ask to become nodes: `sparrow node run` with the hub's `sparrow://node` link, adopted by an admin or let in by an enrollment token an admin minted. The hub section of `server.json` turns these off with `"gateway": false` and `"enroll": false`, and `bootstrap.keys` lists key fingerprints of administrators who sign in with a key instead of the bootstrap credential.
 
 | Set-up | Flags | Certificates |
 | --- | --- | --- |

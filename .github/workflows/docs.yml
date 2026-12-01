@@ -22,9 +22,6 @@ permissions:
 concurrency:
   group: docs-${{ github.ref }}
   cancel-in-progress: true
-env:
-  # As in ci.yml: go.work takes Sparrow from ../sparrow/go.
-  SPARROW_REF: main
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -56,9 +53,7 @@ jobs:
       # The command reference is `rookery help --markdown`.
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: docs
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       - run: make cli-reference-check
       # The checks of the docs base.
       - name: Install and check

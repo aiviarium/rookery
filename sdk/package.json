@@ -18,6 +18,9 @@
     "./generated": "./src/generated.ts",
     "./value": "./src/value.ts"
   },
+  "dependencies": {
+    "@aiviarium/sparrow": "workspace:*"
+  },
   "devDependencies": {
     "@types/bun": "^1.3.14"
   }

@@ -22,13 +22,13 @@ The design is `plans/sparrow-rewrite.md`. The Rust system it replaced is at the 
 | `rookery/media/` | The installer media and their QEMU boot test |
 | `rookery/zitadel/` | Setting Zitadel up through its APIs |
 | `rookery/e2e/` | The end-to-end tests on real machines, a module of its own (chromedp needs a newer Go) |
-| `rookery/cmd/webdev/` | A hub with fakes and a rookeryd serving Sparrow's desktop page, for the console |
+| `rookery/cmd/webdev/` | A hub with fakes and a rookeryd, for a client's console (Crow's) to run against: `make dev-hub` |
 | `platform/` | Go module `github.com/aiviarium/rookery/platform`: store, data, documents, jobs, the facilities and the plugin runtime. `platform/api` (with `platform/api/plugindef`, what a plugin declares) is all the domain imports from it; `platform` never imports `rookery` |
 | `platform/exthost/bundle/` | The extension host's bundle, embedded and committed (`make host-bundle`) |
 | `interfaces/` | The Sparrow interface documents of Rookery's facets and their test vectors. Change them only through `go run ./cmd/gen` |
 | `sdk/` | `@rookery/sdk`: `definePlugin` and its builders for a plugin's definition (`plugin.ts`), `defineServer` for server halves, `defineClient` for client halves. `src/generated.ts` holds the wire types it names |
 | `host/` | `@rookery/host`, the extension host on Bun. `rookery serve` starts it and speaks Sparrow with it over a pipe |
-| `web/` | The console's web module (Solid on Sparrow's UI kit). Its bundle is `rookery/console/bundle`, embedded and committed (`make web-bundle`) |
+| `api/` | `@rookery/api`: the TypeScript types of every interface, generated (`cd interfaces && go run ./cmd/gen`). Rookery has no UI; Crow's Rookery integration draws the console from these |
 | `rookery/plugins/` | The plugins that come with Rookery (`backup`, `docker`, `github`, `host`, `incus`, `unity`, `workstation`), embedded: each `ID/` has `plugin.json`, `plugin.ts`, its tasks, scripts and `guide.md`. `definitions/` holds their evaluated definitions (`make plugin-definitions`) |
 | `recipes/` | `rescue-install`: Ubuntu from a provider's rescue system |
 | `install.sh`, `install.ps1` | Install the release's binary: the CLI, or `sh -s -- server` / `host INVITE` |
@@ -43,8 +43,6 @@ Skills for agents are in `.agents/skills/`, each a folder with a `SKILL.md`. `.c
 | Skill | Use it when |
 | --- | --- |
 | `install-rookery` | Someone asks you to install or set up Rookery, on their own machine, a server or a host |
-| `rookery-ui` | You change the console in `web/`: its places and views, or a mid-level part such as the rich-text editor |
-| `ui-sdk` | You use ui-sdk's behaviours or components (a link into `web/node_modules`, there after `bun install` in `web/`) |
 
 A new skill gets its own folder and a row here and in `.agents/skills/README.md`. Its text has to be true to the code and the docs.
 
@@ -65,8 +63,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make cross` | The CLI builds for macOS and Windows |
 | `make pg-up`, `make platform-test`, `make integration` | A local Postgres, the platform's tests on it, and the whole binary on it |
 | `make bun-check`, `make host-bundle-check`, `make exthost-test` | biome, tsc and bun test for `sdk/` and `host/`, the embedded bundle against its sources, and the real Bun host from Go |
-| `make web-check`, `make web-bundle-check`, `make web-e2e` | The console: checks, its bundle, and the end-to-end test in headless Chromium |
-| `make web-editor-e2e` | The rich-text editor in headless Chromium and WebKit, at desktop and phone size |
+| `make dev-hub` | The hub with fakes for a client's console; `FRONTEND=DIR` serves a web build at its root |
 | `make e2e` | `rookery server install root@ADDRESS` into a fresh Incus container, then hosts, a nest and its machines. `make e2e-machines` is the nest and its machines alone, from a server in the test's process. `ROOKERY_E2E_VM=0` leaves the Incus VM out. Needs Incus (`incus-admin`), Docker and Chrome |
 | `make engine-contract`, `make apply-contract` | The Incus and Docker fakes against the real engines, and the fake Ansible against `ansible-playbook` |
 | `make boot-test` | The installer media in QEMU (needs KVM). Weekly in `.github/workflows/media.yml` |
@@ -74,7 +71,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the docs and the plugins' guides |
 | `make cli-reference` | Writes the docs' command reference from `rookery help --markdown`; `make cli-reference-check` checks it |
 
-Until Sparrow's `rookery-prereqs` branch is pushed, `go.work` takes Sparrow from `../sparrow/go`, and `web/` reads the UI kit from `../sparrow/client`.
+Go takes Sparrow from its Go module (`go.mod`). The TypeScript side (the SDK and `host/`) takes `@aiviarium/sparrow` from the `deps/sparrow` submodule, a workspace member that `bun install` builds. Clone with `--recurse-submodules` or run `git submodule update --init`; to move to another Sparrow commit, check it out in `deps/sparrow` and commit the submodule.
 
 Budgets: `go test` of the workspace under 30 s warm, one end-to-end test under 20 s unless it makes real machines. Most behaviour is tested in one process, with a hub, `rookery serve` and fake hosts linked by Sparrow's in-memory binding and fakes of `platform/api`, the engines and Ansible.
 

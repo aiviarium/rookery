@@ -101,13 +101,17 @@ afterwards. A short account in your own words tells us more than a formatted pag
 
 ## Making the change
 
+Sparrow's TypeScript package comes from the `deps/sparrow` submodule, so
+clone with `--recurse-submodules` (or run `git submodule update --init`)
+before `bun install`.
+
 Everything runs through `make`, the same way as in CI. Go, Bun and Docker
 cover most of it; `make help` lists the targets:
 
 ```bash
 make go-check       # build, vet, lint, gofmt and the unit tests
 make pg-up && make platform-test integration   # the platform on Postgres
-make bun-check exthost-test web-check          # the TypeScript parts
+make bun-check exthost-test                    # the TypeScript parts
 make e2e-machines   # real machines in Incus and Docker, from a server in the test's process
 make e2e            # the install and real machines in Incus (needs Incus, Docker and Chrome)
 ```

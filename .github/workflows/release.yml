@@ -1,7 +1,7 @@
 name: Release
 # The rookery binary for every system, from one Linux runner: Go
 # cross-compiles it with no C, and it embeds the extension host's bundle,
-# the console's module, the Ansible role and the built-in plugins. A tag
+# the Ansible role and the built-in plugins. A tag
 # vX.Y.Z publishes the files as release X.Y.Z, where install.sh and
 # install.ps1 fetch them.
 on:
@@ -20,28 +20,25 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-env:
-  SPARROW_REF: main
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: release
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
       # What the binary embeds is what its sources build.
-      - name: The embedded bundles
+      - name: The embedded bundle
         run: |
           bun install --frozen-lockfile
-          (cd web && bun install --frozen-lockfile)
-          make host-bundle-check web-bundle-check
+          make host-bundle-check
       # A tag vX.Y.Z builds version X.Y.Z; any other build is a development one.
       - name: The version
         run: |
@@ -75,6 +72,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: actions/download-artifact@v4
         with:
           name: rookery-dist

@@ -86,10 +86,7 @@ type Options struct {
 	// to read their rookeryd and update it when it is behind (default
 	// hosts.AgentsEvery).
 	AgentsEvery time.Duration
-	// Web publishes the web modules of Rookery's own facets (the
-	// console's); nil ships none.
-	Web facet.WebModules
-	Log *slog.Logger
+	Log         *slog.Logger
 }
 
 // FacetsFunc builds facets for a published node.
@@ -188,7 +185,7 @@ func (s *Server) Deps() facet.Deps {
 		plugins = pluginsfacet.Available(s.o.Platform, s.o.PluginRecords)
 	}
 	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
-		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir, Web: s.o.Web,
+		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir,
 		Release: s.o.Release,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {

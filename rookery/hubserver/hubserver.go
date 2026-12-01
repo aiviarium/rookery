@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,7 +44,6 @@ import (
 	"github.com/aiviarium/sparrow/go/transport/websocket"
 	"github.com/aiviarium/sparrow/go/transport/webtransport"
 	"github.com/aiviarium/sparrow/go/web"
-	"github.com/aiviarium/sparrow/go/webclient"
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/config"
@@ -387,13 +387,8 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 		if webSrv != nil {
 			webSrv.Mount(mux)
-			if on(c.WebClient, true) {
-				mux.Handle("/", webclient.Handler())
-				mux.HandleFunc("/sparrow/webapp.zip", func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("Content-Type", "application/zip")
-					w.Header().Set("Content-Disposition", `attachment; filename="sparrow-web.zip"`)
-					_ = webclient.WriteZip(w)
-				})
+			if c.WebDir != "" {
+				mux.Handle("/", webDir(c.WebDir))
 			}
 		}
 		if gw != nil {
@@ -661,4 +656,24 @@ func ticketAuthenticator(t *web.Tickets) func(context.Context, *wire.Hello) (hub
 		}
 		return hub.Actor{Principal: c.Subject, Groups: c.Groups, LoginSession: c.LoginSession, Expires: c.SessionExpiresAt()}, nil
 	}
+}
+
+// webDir serves a client's web build from a directory (Hub.WebDir):
+// index.html is never cached, the rest is revalidated.
+func webDir(dir string) http.Handler {
+	files := http.FileServerFS(os.DirFS(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if p := path.Clean("/" + r.URL.Path); p == "/" || p == "/index.html" {
+			w.Header().Set("Cache-Control", "no-cache")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		files.ServeHTTP(w, r)
+	})
 }

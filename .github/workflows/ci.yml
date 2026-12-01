@@ -18,10 +18,6 @@ permissions:
 concurrency:
   group: go-${{ github.ref }}
   cancel-in-progress: true
-env:
-  # Until Sparrow's rookery-prereqs branch is merged and pushed, go.work
-  # takes Sparrow from ../sparrow/go; the jobs check it out there.
-  SPARROW_REF: main
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -34,12 +30,13 @@ jobs:
       platform: ${{ steps.f.outputs.platform }}
       integration: ${{ steps.f.outputs.integration }}
       exthost: ${{ steps.f.outputs.exthost }}
-      web: ${{ steps.f.outputs.web }}
       machines: ${{ steps.f.outputs.machines }}
       apply: ${{ steps.f.outputs.apply }}
       scripts: ${{ steps.f.outputs.scripts }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: dorny/paths-filter@v3
         id: f
         with:
@@ -70,17 +67,6 @@ jobs:
               - 'bun.lock'
               - 'tsconfig.base.json'
               - 'biome.json'
-              - 'Makefile'
-              - '.github/workflows/ci.yml'
-            web:
-              - 'web/**'
-              - 'rookery/console/**'
-              - 'rookery/cmd/webdev/**'
-              - 'rookery/cmd/internal/webmod/**'
-              - 'platform/plugins/**'
-              - 'interfaces/**'
-              - 'go.work'
-              - 'go.work.sum'
               - 'Makefile'
               - '.github/workflows/ci.yml'
             machines:
@@ -143,11 +129,11 @@ jobs:
       ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: check
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       # Built with the workspace's Go: a release binary built with an
       # older Go refuses a module that needs a newer one (Nebula needs
       # 1.27.3).
@@ -168,6 +154,8 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - run: sudo apt-get install -y -q shellcheck
       - run: make sh-check
 
@@ -182,11 +170,11 @@ jobs:
     env: *postgres-env
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: platform
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       - run: make platform-test
 
   # The whole binary with the platform on Postgres. It also runs on main
@@ -201,11 +189,11 @@ jobs:
     env: *postgres-env
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: integration
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       # The fixture plugin on Postgres runs the real Bun host.
       - uses: oven-sh/setup-bun@v2
         with:
@@ -225,11 +213,11 @@ jobs:
     env: *postgres-env
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: exthost
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
@@ -237,43 +225,6 @@ jobs:
       - run: make bun-check
       - run: make host-bundle-check
       - run: make exthost-test
-
-  # The console's web module: biome, tsc and bun test in web/, the bundle
-  # rookery embeds against its sources, and the end-to-end test, which
-  # drives Sparrow's web client in headless Chromium against webdev (a
-  # hub, rookery serve with fakes and a rookeryd). Then the rich-text
-  # editor in Chromium and WebKit, at desktop and phone size, on a page of
-  # its own and in the console on Postgres, and the code editor (Monaco) in
-  # Chromium.
-  web:
-    needs: changes
-    if: needs.changes.outputs.web == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
-    services: *postgres
-    env: *postgres-env
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/go
-        with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
-          cache: web
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: make web-check
-      - run: make web-bundle-check
-      - name: Chromium and WebKit
-        working-directory: web
-        run: bunx playwright-core install --with-deps --only-shell chromium webkit
-      - run: make web-e2e
-      - run: make web-editor-e2e
-      - run: make web-editor-console-e2e
-      - run: make web-code-e2e
 
   # Real machines (plan section 17): the engine fakes' contract against
   # Incus and Docker on the runner, and an e2e. A pull request that touches
@@ -298,11 +249,11 @@ jobs:
       MACHINE_IMAGE: rookery-machine
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: machines
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       - name: KVM for the runner's user
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -364,7 +315,7 @@ jobs:
   # and passes when the paths skipped them.
   ci:
     if: always()
-    needs: [check, scripts, platform, integration, exthost, web, machines]
+    needs: [check, scripts, platform, integration, exthost, machines]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

@@ -24,4 +24,4 @@ export default defineClient((rk) => {
 
 The web root key is made when `rookery serve` first starts, and sealed in Postgres. The publisher keys go into the hub's `ref.web` only while the hub has its Web Profile on, which it does when sign-in goes through an OpenID provider. The module's files go into the hub's modules directory, `/var/lib/rookery/hub/modules`.
 
-Rookery's own console is a module of the same kind, `rookery.console.web`, signed with the web root key itself. Its sources are in `web/` of the repository.
+Rookery itself has no UI. The console is part of Crow, which draws it for every `rookery.console` facet it finds; plugins' client halves load inside it.

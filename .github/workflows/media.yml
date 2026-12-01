@@ -23,8 +23,6 @@ permissions:
 concurrency:
   group: media-${{ github.ref }}
   cancel-in-progress: true
-env:
-  SPARROW_REF: main
 jobs:
   boot:
     runs-on: ubuntu-latest
@@ -38,11 +36,11 @@ jobs:
       ROOKERY_BOOT_MEMORY: '3072'
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
       - uses: ./.github/actions/go
         with:
-          sparrow-ref: ${{ env.SPARROW_REF }}
           cache: media
-          sparrow-token: ${{ secrets.SPARROW_TOKEN || github.token }}
       - name: Let the runner's user open /dev/kvm
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
