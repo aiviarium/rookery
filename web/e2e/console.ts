@@ -115,16 +115,20 @@ async function step(page: Page, name: string, f: () => Promise<void>) {
 const sideRow = (page: Page, label: string) =>
   page.locator(".sp-side__open", { has: page.locator(".sp-side__label", { hasText: new RegExp(`^${label}$`) }) }).first()
 
-/** Opens an app, and one of its tabs when it has them. */
-async function place(page: Page, label: string, tab?: string) {
+/** A lens of the place's root or of the thing entered, from the shell's head (spec/ui.md 5.9). */
+const lens = (page: Page, label: string) =>
+  page.locator(".sp-main__head").getByRole("radio", { name: label, exact: true }).click()
+
+/** Opens an app, and one of its root's lenses when it has them. */
+async function place(page: Page, label: string, view?: string) {
   await sideRow(page, label).click()
-  // A view of a ref is a tab of the shell's; a screen of a place that holds several is a segment of its own.
-  if (tab)
-    await page
-      .getByRole("tab", { name: tab, exact: true })
-      .or(page.getByRole("radio", { name: tab, exact: true }))
-      .first()
-      .click()
+  if (view) await lens(page, view)
+}
+
+/** A view of the thing entered, through its lens: the sidebar lists the lens's views. */
+async function thingView(page: Page, lensLabel: string, view: string) {
+  await lens(page, lensLabel)
+  await sideRow(page, view).click()
 }
 
 const area = "main, body"
@@ -166,7 +170,7 @@ async function run(browser: Browser, info: Info) {
 
   await step(page, "a terminal on web-1 runs a command", async () => {
     await page.getByRole("cell", { name: "web-1" }).first().click()
-    await page.getByRole("tab", { name: "Sessions" }).click()
+    await thingView(page, "Use", "Sessions")
     await page.getByRole("button", { name: "New terminal" }).click()
     const term = page.locator("[data-terminal]").first()
     await term.waitFor()
@@ -184,14 +188,23 @@ async function run(browser: Browser, info: Info) {
   await step(page, "files on web-1", async () => {
     await place(page, "Hosts")
     await page.getByRole("cell", { name: "web-1" }).first().click()
-    await page.getByRole("tab", { name: "Files" }).click()
+    await thingView(page, "Use", "Files")
     await sees(page, area, "README.txt")
+    // A file opens in the file panel, beside the folder.
     await page.getByText("README.txt").first().click()
-    await sees(page, area, "a host of rookery webdev")
+    await sees(page, ".sp-area__side", "a host of rookery webdev")
+  })
+
+  await step(page, "a folder drills in as a segment of the trail", async () => {
+    await page.getByRole("cell", { name: ".cache/" }).first().click()
+    await sees(page, ".sp-main__head", "web-1", ".cache")
+    // Up the trail, back to the host's own Files.
+    await page.locator(".sp-main__head").getByText("web-1", { exact: true }).first().click()
+    await sees(page, area, "README.txt")
   })
 
   await step(page, "the profile editor: a feature's config from its stored definition, checked and saved", async () => {
-    await page.getByRole("tab", { name: "Profile" }).click()
+    await thingView(page, "Set up", "Profile")
     // webdev stores web-1's profile (docker/engine) as revision 1.
     await sees(page, area, "Revision 1")
     await page.getByRole("radio", { name: "Workstation" }).click()
@@ -210,7 +223,7 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "a grant on web-1", async () => {
-    await page.getByRole("tab", { name: "Access" }).click()
+    await thingView(page, "Set up", "Access")
     await page.getByRole("button", { name: "Grant", exact: true }).click()
     const dlg = page.getByRole("dialog")
     await dlg.getByLabel("Who").fill("mo")

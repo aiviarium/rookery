@@ -1,7 +1,7 @@
 // What every screen of the console shares: the context it runs in, sections, and loaded data with its states.
 
 import type { Ui } from "@aiviarium/sparrow-client/ui"
-import { Callout, Empty, IconButton, Segmented } from "@aiviarium/sparrow-client/ui"
+import { Callout, Empty, IconButton } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import { createSignal, Errored, Loading as Pending, Show } from "solid-js"
 import type { Api, JobRef } from "../api"
@@ -47,6 +47,8 @@ export const kinds = (ns: string) => ({
   group: `${ns}.group`,
   plugin: `${ns}.plugin`,
   file: `${ns}.file`,
+  folder: `${ns}.folder`,
+  unit: `${ns}.unit`,
   service: `${ns}.service`,
   machine: `${ns}.machine`,
   space: `${ns}.space`,
@@ -181,56 +183,4 @@ export function jobStarted(ctx: Ctx, what: string, j: JobRef) {
     tone: "info",
     action: { label: "Follow", run: () => ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }) },
   })
-}
-
-/** One of the screens of a place that holds several. */
-export interface Tab {
-  id: string
-  label: string
-  /** Leave the screen out, such as when its facet is missing. */
-  hidden?: () => boolean
-  view: () => JSX.Element
-}
-
-const chosenTabs = new Map<string, ReturnType<typeof createSignal<string>>>()
-
-/** Picks a screen of a place that holds several, for the next time it is drawn and while it is. */
-export function chooseTab(id: string, tab: string) {
-  const pick = chosenTabs.get(id)
-  if (pick) pick[1](tab)
-  else chosenTabs.set(id, createSignal(tab))
-}
-
-/**
- * A place made of several screens, with a segmented control over the chosen one. The choice is kept per place while
- * the console runs, so coming back opens the same screen.
- */
-export function tabbed(id: string, tabs: Tab[]): () => JSX.Element {
-  return function Tabbed() {
-    let pick = chosenTabs.get(id)
-    if (!pick) {
-      pick = createSignal(tabs[0]?.id ?? "")
-      chosenTabs.set(id, pick)
-    }
-    const [chosen, choose] = pick
-    const shown = () => tabs.filter((t) => !t.hidden?.())
-    const current = () => shown().find((t) => t.id === chosen()) ?? shown()[0]
-    return (
-      <div class="sp-view-stack">
-        <Show when={shown().length > 1}>
-          <div>
-            <Segmented
-              label="Screen"
-              value={current()?.id}
-              options={shown().map((t) => ({ value: t.id, label: t.label }))}
-              onChange={choose}
-            />
-          </div>
-        </Show>
-        <Show when={current()} keyed>
-          {(t) => t.view()}
-        </Show>
-      </div>
-    )
-  }
 }
