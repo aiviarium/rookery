@@ -1329,7 +1329,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
     const act = useAction(ctx)
     const status = load(() => ctx.api.services.status(id).catch(() => undefined as ServiceStatus | undefined))
     const [container, setContainer] = createSignal("")
-    const [session, setSession] = createSignal<{ host: string; id: string }>()
+    const [session, setSession] = createSignal<{ host: string; id: string; lasting: boolean }>()
     const running = () => (status.value()?.containers ?? []).filter((c) => c.state === "running")
     const close = async () => {
       const s = session()
@@ -1347,7 +1347,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
         const h = ctx.api.host(t.host)
         if (!h.reachable()) throw new RpcError(Code.unavailable, "the host is not connected")
         const s = await h.open({ kind: "terminal", command: t.command, size: { cols: 120, rows: 32 }, title: t.container })
-        setSession({ host: t.host, id: s.id })
+        setSession({ host: t.host, id: s.id, lasting: !!s.lasting })
       })
     onCleanup(() => void close())
     return (
@@ -1382,7 +1382,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
           }
         >
           <Show when={session()} keyed fallback={<Empty title="No shell open" />}>
-            {(s) => <Terminal ctx={ctx} host={s.host} session={s.id} />}
+            {(s) => <Terminal ctx={ctx} host={s.host} session={s.id} lasting={s.lasting} />}
           </Show>
         </Section>
       </Page>

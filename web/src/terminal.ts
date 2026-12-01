@@ -1,192 +1,104 @@
-// A terminal session drawn from the host's own screen (rookery.host@1 Sessions.screen): rookeryd keeps the
-// terminal's state, so the console needs no emulator of its own. It reads the screen when the output moved, and
-// sends keystrokes with Sessions.write, a few at a time.
+// A session's attach (rookery.host@1 Sessions.attach) as sparrow.terminal@1's stream: the output token's bytes are
+// what it draws, typing goes on the input token, and resizes, focus and the emulator's replies go as control frames
+// (one byte kind, a 16-bit little-endian length, the payload).
 
-import type { Screen, Session, TermSize } from "./api"
+import type { TerminalStream } from "@aiviarium/sparrow-client/ui"
+import type { Call } from "./rpc"
 
-const enc = new TextEncoder()
+/** The token rookeryd writes an attach's output on (Attached.output). */
+export const OUTPUT = 1
+/** The tokens the console gives an attach's input and control streams. */
+export const INPUT = 2
+export const CONTROL = 3
 
-export interface KeyLike {
-  key: string
-  ctrlKey?: boolean
-  altKey?: boolean
-  metaKey?: boolean
-  shiftKey?: boolean
+export const CONTROL_KIND = { resize: 1, focus: 2, reply: 3 } as const
+
+/** One control frame. */
+export function controlFrame(kind: number, payload: Uint8Array = new Uint8Array()): Uint8Array {
+  const out = new Uint8Array(3 + payload.length)
+  const v = new DataView(out.buffer)
+  v.setUint8(0, kind)
+  v.setUint16(1, payload.length, true)
+  out.set(payload, 3)
+  return out
 }
 
-const SPECIAL: Record<string, string> = {
-  Enter: "\r",
-  Backspace: "\x7f",
-  Tab: "\t",
-  Escape: "\x1b",
-  ArrowUp: "\x1b[A",
-  ArrowDown: "\x1b[B",
-  ArrowRight: "\x1b[C",
-  ArrowLeft: "\x1b[D",
-  Home: "\x1b[H",
-  End: "\x1b[F",
-  Delete: "\x1b[3~",
-  PageUp: "\x1b[5~",
-  PageDown: "\x1b[6~",
-  Insert: "\x1b[2~",
+export function sizePayload(cols: number, rows: number): Uint8Array {
+  const b = new Uint8Array(4)
+  const v = new DataView(b.buffer)
+  v.setUint16(0, cols, true)
+  v.setUint16(2, rows, true)
+  return b
 }
 
-/** The bytes a key sends to a terminal, or undefined for one that sends nothing (a lone Shift, say). */
-export function keyBytes(ev: KeyLike): Uint8Array | undefined {
-  if (ev.metaKey) return undefined
-  if (ev.shiftKey && ev.key === "Tab") return enc.encode("\x1b[Z")
-  const special = SPECIAL[ev.key]
-  if (special) return enc.encode(ev.altKey ? `\x1b${special}` : special)
-  if (ev.key.length !== 1) return undefined
-  if (ev.ctrlKey) {
-    const c = ev.key.toLowerCase().charCodeAt(0)
-    if (c >= 97 && c <= 122) return new Uint8Array([c - 96]) // ^A … ^Z
-    const ctl: Record<string, number> = { "@": 0, " ": 0, "[": 27, "\\": 28, "]": 29, "^": 30, _: 31, "?": 127 }
-    if (ev.key in ctl) return new Uint8Array([ctl[ev.key]!])
-    return undefined
+export interface StreamOptions {
+  observe?: boolean
+  /** Also called on each resize: a rookeryd older than control frames takes its size by Sessions.resize. */
+  resize?: (cols: number, rows: number) => void
+}
+
+/** A TerminalStream over an attach call. */
+export function sessionStream(call: Call, o: StreamOptions = {}): TerminalStream {
+  const data = new Set<(b: Uint8Array) => void>()
+  const closes = new Set<(r?: string) => void>()
+  let held: Uint8Array[] | undefined = []
+  let ended: { reason?: string } | undefined
+  // Each token keeps its own order, so a host that never reads control frames doesn't hold up typing.
+  const sending = new Map<number, Promise<unknown>>()
+  const end = (reason?: string) => {
+    if (ended) return
+    ended = { reason }
+    for (const f of closes) f(reason)
   }
-  return enc.encode(ev.altKey ? `\x1b${ev.key}` : ev.key)
-}
-
-/** The size of a terminal that fits a box, given one cell's size in pixels. */
-export function fitSize(width: number, height: number, cellW: number, cellH: number): TermSize {
-  const cols = Math.max(20, Math.min(400, Math.floor(width / Math.max(1, cellW))))
-  const rows = Math.max(5, Math.min(200, Math.floor(height / Math.max(1, cellH))))
-  return { cols, rows }
-}
-
-/** What a terminal needs from the host. */
-export interface TerminalHost {
-  screen(session: string): Promise<Screen>
-  write(session: string, data: Uint8Array): Promise<unknown>
-  resize(session: string, size: TermSize): Promise<unknown>
-  get(session: string): Promise<Session | undefined>
-}
-
-export interface TerminalOptions {
-  /** How often to look at the screen while nothing is typed, and right after typing. */
-  idleMs?: number
-  busyMs?: number
-  /** How long keystrokes gather before they are sent together. */
-  batchMs?: number
-  setTimer?: (f: () => void, ms: number) => unknown
-  clearTimer?: (t: unknown) => void
-}
-
-/** One terminal session, followed while it is shown. */
-export class TerminalModel {
-  screen: Screen | undefined
-  ended = false
-  error: string | undefined
-  private pending: Uint8Array[] = []
-  private flushing: Promise<void> | undefined
-  private timer: unknown
-  private batch: unknown
-  private stopped = false
-  private fast = 0
-  private readonly o: Required<TerminalOptions>
-
-  constructor(
-    readonly session: string,
-    private readonly host: TerminalHost,
-    private readonly onChange: () => void,
-    o: TerminalOptions = {},
-  ) {
-    this.o = {
-      idleMs: o.idleMs ?? 600,
-      busyMs: o.busyMs ?? 60,
-      batchMs: o.batchMs ?? 8,
-      setTimer: o.setTimer ?? ((f, ms) => setTimeout(f, ms)),
-      clearTimer: o.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>)),
-    }
+  const send = (token: number, b: Uint8Array) => {
+    if (ended) return
+    const prev = sending.get(token) ?? Promise.resolve()
+    sending.set(
+      token,
+      prev.then(() => call.sendBytes(token, b, false)).catch(() => {}),
+    )
   }
-
-  /** Starts following the screen. */
-  start(): void {
-    void this.poll()
-  }
-
-  stop(): void {
-    this.stopped = true
-    if (this.timer !== undefined) this.o.clearTimer(this.timer)
-    if (this.batch !== undefined) this.o.clearTimer(this.batch)
-  }
-
-  /** Reads the screen now; schedules the next read. */
-  async poll(): Promise<void> {
-    if (this.stopped) return
-    this.timer = undefined
+  void (async () => {
     try {
-      const s = await this.host.screen(this.session)
-      const changed = !this.screen || s.offset !== this.screen.offset || s.cursorCol !== this.screen.cursorCol
-      this.screen = s
-      this.error = undefined
-      if (changed) this.fast = 10 // keep looking closely while output moves
-      this.onChange()
-    } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e)
-      const info = await this.host.get(this.session).catch(() => undefined)
-      if (info?.state === "exited" || !info) this.ended = true
-      this.onChange()
-      if (this.ended) return
-    }
-    this.schedule()
-  }
-
-  private schedule(): void {
-    if (this.stopped || this.timer !== undefined) return
-    const ms = this.fast > 0 ? this.o.busyMs : this.o.idleMs
-    if (this.fast > 0) this.fast--
-    this.timer = this.o.setTimer(() => void this.poll(), ms)
-  }
-
-  /** Types bytes into the session. */
-  type(data: Uint8Array): void {
-    if (this.ended || this.stopped) return
-    this.pending.push(data)
-    if (this.batch === undefined) this.batch = this.o.setTimer(() => void this.flush(), this.o.batchMs)
-  }
-
-  /** Sends what was typed, in order. */
-  async flush(): Promise<void> {
-    this.batch = undefined
-    while (this.flushing) await this.flushing
-    if (this.pending.length === 0) return
-    const parts = this.pending
-    this.pending = []
-    const n = parts.reduce((a, p) => a + p.length, 0)
-    const all = new Uint8Array(n)
-    let o = 0
-    for (const p of parts) {
-      all.set(p, o)
-      o += p.length
-    }
-    this.flushing = (async () => {
-      try {
-        await this.host.write(this.session, all)
-      } catch (e) {
-        this.error = e instanceof Error ? e.message : String(e)
-        this.onChange()
+      // Not after the result: an output with a byte token resolves its result only when the call ends.
+      for await (const chunk of call.byteChunks(OUTPUT)) {
+        if (held) held.push(chunk)
+        else for (const f of data) f(chunk)
       }
-    })()
-    await this.flushing
-    this.flushing = undefined
-    // Look at the screen again soon: the program answers what was typed.
-    this.fast = 10
-    if (this.timer !== undefined) this.o.clearTimer(this.timer)
-    this.timer = undefined
-    this.schedule()
-  }
-
-  async resize(size: TermSize): Promise<void> {
-    if (this.ended) return
-    const cur = this.screen?.size
-    if (cur && cur.cols === size.cols && cur.rows === size.rows) return
-    try {
-      await this.host.resize(this.session, size)
+      end()
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e)
-      this.onChange()
+      end(e instanceof Error ? e.message : String(e))
     }
+  })()
+  let last = ""
+  return {
+    observe: o.observe,
+    onData(fn) {
+      data.add(fn)
+      const h = held
+      held = undefined
+      for (const b of h ?? []) fn(b)
+      return () => void data.delete(fn)
+    },
+    onClose(fn) {
+      closes.add(fn)
+      if (ended) fn(ended.reason)
+      return () => void closes.delete(fn)
+    },
+    input(bytes, automatic) {
+      if (o.observe) return
+      if (automatic) send(CONTROL, controlFrame(CONTROL_KIND.reply, bytes))
+      else send(INPUT, bytes)
+    },
+    credit() {},
+    resize(cols, rows) {
+      if (o.observe || `${cols}x${rows}` === last) return
+      last = `${cols}x${rows}`
+      send(CONTROL, controlFrame(CONTROL_KIND.resize, sizePayload(cols, rows)))
+      o.resize?.(cols, rows)
+    },
+    focus(on) {
+      send(CONTROL, controlFrame(CONTROL_KIND.focus, new Uint8Array([on ? 1 : 0])))
+    },
   }
 }

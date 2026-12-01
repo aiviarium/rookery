@@ -55,7 +55,7 @@ func (d *Daemon) status(ctx context.Context, call *session.ServerCall, c *caller
 		roots = append(roots, d.t.MustStruct("FileRoot", map[string]any{"path": r.path, "writable": r.writable, "label": r.label}))
 	}
 	f := map[string]any{"id": id, "hostname": hostname(), "version": d.o.Version, "os": d.osInfo(), "bootedAt": bootedAt(),
-		"type": d.t.Enum("HostType." + typ), "features": features, "roots": roots, "sessions": uint64(d.sessions.running())}
+		"type": d.t.Enum("HostType." + typ), "features": features, "roots": roots, "sessions": uint64(d.sessions.running() + d.terms.running())}
 	if a := d.lastApplied(); a != nil {
 		f["applied"] = a
 	}
@@ -325,7 +325,7 @@ func (d *Daemon) power(ctx context.Context, call *session.ServerCall, c *caller)
 		return nil, fmt.Errorf("%w: no power verb %q", errInvalid, verb)
 	}
 	force, _ := f["force"].(bool)
-	if n := d.sessions.running(); n > 0 && !force {
+	if n := d.sessions.running() + d.terms.running(); n > 0 && !force {
 		return nil, d.precondition("host.sessions_running", fmt.Sprintf("%d sessions run on the host", n), "close them, or force it")
 	}
 	if !d.systemd() {

@@ -14,7 +14,7 @@ import { FacetMethods } from "../src/views/methods"
 import { overviewPlace } from "../src/views/overview"
 import { pluginsPlace, pluginView } from "../src/views/plugins"
 import { profileView } from "../src/views/profile"
-import { ProcessOutput, Terminal } from "../src/views/session"
+import { HostTerminals, ProcessOutput } from "../src/views/session"
 import { FakeRpc, HOST_HEX, HOST_ID, hostFilesAsSchema, PROV_FACET } from "./fake"
 import {
   button,
@@ -492,29 +492,39 @@ group("host", () => {
   })
 })
 
-group("terminal", () => {
-  test("draws the screen and types into the session", async () => {
+group("terminals", () => {
+  test("lists a host's terminals live, with an agent's state, and starts an agent with a task", async () => {
     const fake = new FakeRpc()
     fake.w.sessions.push({
       id: "sess-1",
       kind: "terminal",
-      command: ["bash"],
-      account: "ada",
+      title: "review",
+      command: ["claude"],
+      account: "agent",
       owner: "user:ada",
       participants: ["user:ada"],
       state: "running",
       startedAt: new Date(),
       outputBytes: 0,
+      lasting: true,
+      labels: { team: "blue" },
+      agent: { state: "working" },
     })
-    const d = keep(draw((c) => () => <Terminal ctx={c} host={HOST_ID} session="sess-1" />, {}, fake))
-    await until(() => text(d.el).includes("$"), "the prompt")
-    const term = d.el.querySelector("[data-terminal]") as HTMLElement
-    for (const key of ["l", "s", "Enter"])
-      term.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
-    await until(() => fake.w.typed.length > 0, "the keys sent")
-    expect(new TextDecoder().decode(fake.w.typed[0])).toBe("ls\r")
-    await until(() => text(d.el).includes("ls"), "the screen read again", 3000)
+    const opened: string[] = []
+    const d = keep(
+      draw((c) => () => <HostTerminals ctx={c} host={HOST_ID} manage={false} open={(s) => opened.push(s.id)} />, {}, fake),
+    )
+    await until(() => text(d.el).includes("review") && text(d.el).includes("working"), "the terminal and its state")
+    expect(text(d.el)).toContain("team=blue")
+    expect(fake.called("Sessions.watch")).toHaveLength(1)
+    const start = [...d.el.querySelectorAll("button")].find((b) => text(b) === "Start an agent") as HTMLElement
+    start.click()
     flush()
+    await until(() => !!document.body.querySelector(".sp-dialog form"), "the agent dialog")
+    fill(document.body, "Task", "fix the test")
+    submit(document.body.querySelector(".sp-dialog") as Element)
+    await until(() => opened.length === 1, "the new terminal opened")
+    expect(fake.called("Terminals.run")[0]?.input).toMatchObject({ command: ["claude"], task: "fix the test" })
   })
 })
 

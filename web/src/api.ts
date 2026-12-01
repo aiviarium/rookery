@@ -85,6 +85,9 @@ export type ForwardPort = host.ForwardPort
 export type Memory = host.Memory
 export type Stats = host.Stats
 export type Session = host.Session
+export type SessionEvent = host.SessionEvent
+export type TerminalTemplate = host.TerminalTemplate
+export type TerminalsStatus = host.TerminalsStatus
 export type Screen = host.Screen
 export type Output = host.Output
 export type FileInfo = host.FileInfo
@@ -351,6 +354,44 @@ export class Api {
       /** A language server in a workspace as a call: its stdout is byte token 0, what goes to its stdin token 1. */
       lspConnect: (server: string, workspace: string): Call =>
         this.open("rookery.host", f, "Lsp.connect", { server, workspace, data: 1 }),
+      /** Joins a terminal: output on the token its result names, typing on INPUT, control frames on CONTROL. */
+      join: (session: string, o: { readOnly?: boolean; size?: TermSize } = {}): Call =>
+        this.open("rookery.host", f, "Sessions.attach", {
+          session,
+          readOnly: !!o.readOnly,
+          input: 2,
+          control: 3,
+          size: o.size,
+        }),
+      /** The sessions, then each change: a snapshot first, and again after falling behind. */
+      watch: (): Call => this.open("rookery.host", f, "Sessions.watch", null),
+      terminals: {
+        status: () => c("Terminals.status", null),
+        templates: () => c("Terminals.templates", null),
+        run: (o: { template?: string; command?: string[]; task?: string; title?: string; cwd?: string; size?: TermSize }) =>
+          c("Terminals.run", {
+            template: o.template || undefined,
+            command: o.command ?? [],
+            task: o.task || undefined,
+            title: o.title || undefined,
+            cwd: o.cwd || undefined,
+            env: {},
+            labels: {},
+            keep: false,
+            size: o.size,
+          }),
+        send: (session: string, text: string) => c("Terminals.send", { session, text, force: false, wait: false }),
+        keys: (session: string, keys: string[]) => c("Terminals.keys", { session, keys }),
+        interrupt: (session: string) => c("Terminals.interrupt", { session }),
+        label: (session: string, labels: Record<string, string>) => c("Terminals.label", { session, labels }),
+        keep: (session: string, keep: boolean) => c("Terminals.keep", { session, keep }),
+        kill: (session: string) => c("Terminals.kill", session),
+        put: async (session: string, name: string, data: Uint8Array) => {
+          const call = this.open("rookery.host", f, "Terminals.put", { session, name, data: 1 })
+          await call.sendBytes(1, data, true)
+          return (await call.result()) as host.TerminalPlaced
+        },
+      },
       units: () => c("Units.list", null),
       unit: (name: string) => c("Units.get", name),
       unitAct: (unit: string, verb: UnitVerb) => c("Units.act", { unit, verb }),

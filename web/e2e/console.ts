@@ -179,17 +179,14 @@ async function run(browser: Browser, info: Info) {
     await page.getByRole("cell", { name: "web-1" }).first().click()
     await thingView(page, "Use", "Sessions")
     await page.getByRole("button", { name: "New terminal" }).click()
-    const term = page.locator("[data-terminal]").first()
-    await term.waitFor()
-    // The shell's prompt, whatever it is: the screen has more than "Connecting…".
-    await page.waitForFunction(() => {
-      const t = document.querySelector("[data-terminal]")?.textContent ?? ""
-      return t.trim().length > 0 && !t.includes("Connecting")
-    })
-    await term.click()
+    // The emulator's rows (headless Chromium draws with xterm's DOM renderer): the shell's prompt, whatever it is.
+    const rows = "[data-terminal] .xterm-rows"
+    await page.locator(rows).first().waitFor()
+    await page.waitForFunction((sel) => (document.querySelector(sel)?.textContent ?? "").trim().length > 0, rows)
+    await page.locator("[data-terminal]").first().click()
     await page.keyboard.type("echo rk6-$((6*7))")
     await page.keyboard.press("Enter")
-    await sees(page, "[data-terminal]", "rk6-42")
+    await sees(page, rows, "rk6-42")
   })
 
   await step(page, "web-1's head: one button, the rest in its menu, Remove last", async () => {

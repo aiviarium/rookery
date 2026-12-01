@@ -47,6 +47,17 @@ type Options struct {
 	Dial func(ctx context.Context) (transport.Conn, error)
 	// LspDir, if set, replaces LspDir, where more language servers are declared (tests).
 	LspDir string
+	// HC, if set, is the hc program the terminal cores run, which rookeryd
+	// then neither installs nor updates (tests).
+	HC string
+	// HCReleases, if set, replaces herdr's releases, where rookeryd gets
+	// hc and its updates (tests).
+	HCReleases string
+	// HCUpdateEvery is how often hc is updated (default a day; negative:
+	// never).
+	HCUpdateEvery time.Duration
+	// HCEnv is added to the environment of hc (tests: scratch XDG folders).
+	HCEnv map[string]string
 	// Credential, if set, replaces the credential file (tests).
 	Credential []byte
 	// Identity, if set, replaces host.json (tests).
@@ -100,6 +111,8 @@ type Daemon struct {
 	hub      *node.Node
 	started  time.Time
 	sessions *sessions
+	terms    *terminals
+	hcp      hcProgramState
 	mesh     *meshState
 	cpu      cpuSample
 	apl      applyState
@@ -147,6 +160,7 @@ func New(o Options) (*Daemon, error) {
 	}
 	d.apl.rec = rec
 	d.sessions = newSessions(d)
+	d.terms = newTerminals(d)
 	d.mesh = newMeshState(d)
 	return d, nil
 }
@@ -189,12 +203,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.serveLocal(ctx, ln)
 	}
 	go d.sessions.tidy(ctx)
+	go d.keepHCUpdated(ctx)
 	go func() { _, _ = d.build() }() // Host.status reports it
 	d.mesh.mu.Lock()
 	d.mesh.ctx = ctx
 	d.mesh.mu.Unlock()
 	go d.mesh.run(ctx)
 	defer d.sessions.shutdown()
+	defer d.terms.shutdown()
 	return d.link(ctx, hub)
 }
 
@@ -346,6 +362,7 @@ func (d *Daemon) handlers() map[string]handler {
 		"Sessions.adopt":          d.adopt,
 		"Sessions.exec":           d.exec(false),
 		"Sessions.execPrivileged": d.exec(true),
+		"Sessions.watch":          d.watchSessions,
 
 		"Files.stat":     d.fileStat(false),
 		"Files.list":     d.fileList(false),
@@ -383,6 +400,20 @@ func (d *Daemon) handlers() map[string]handler {
 
 		"Lsp.servers": d.lspServers,
 		"Lsp.connect": d.connectLsp,
+
+		"Terminals.status":    d.terminalsStatus,
+		"Terminals.templates": d.terminalTemplates,
+		"Terminals.run":       d.terminalRun,
+		"Terminals.send":      d.terminalSend,
+		"Terminals.keys":      d.terminalKeys,
+		"Terminals.wait":      d.terminalWait,
+		"Terminals.interrupt": d.terminalInterrupt,
+		"Terminals.put":       d.terminalPut,
+		"Terminals.label":     d.terminalLabel,
+		"Terminals.keep":      d.terminalKeep,
+		"Terminals.kill":      d.terminalKill,
+		"Terminals.update":    d.terminalsUpdate,
+		"Terminals.connect":   d.connectTerminals,
 
 		"Docker.deploy":       d.dockerDeploy,
 		"Docker.act":          d.dockerAct,
