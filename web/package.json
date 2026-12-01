@@ -10,20 +10,37 @@
     "typecheck": "bun tools/kit.ts && tsc --noEmit -p .",
     "lint": "biome ci .",
     "build": "bun tools/bundle.ts",
-    "e2e": "bun e2e/console.ts"
+    "e2e": "bun e2e/console.ts",
+    "e2e:editor": "bun e2e/editor.ts"
   },
   "dependencies": {
     "@novnc/novnc": "1.4.0",
     "@solidjs/web": "2.0.3",
     "@ui-sdk/core": "0.1.0-beta.13",
     "@ui-sdk/solid": "0.1.0-beta.13",
-    "solid-js": "2.0.3"
+    "markdown-it": "15.0.3",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.2",
+    "prosemirror-inputrules": "1.7.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-markdown": "1.14.0",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.1",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-tables": "1.8.5",
+    "prosemirror-transform": "1.12.7",
+    "prosemirror-view": "1.44.0",
+    "solid-js": "2.0.3",
+    "y-prosemirror": "1.3.7",
+    "y-protocols": "1.0.6",
+    "yjs": "13.6.27"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.12",
     "@happy-dom/global-registrator": "21.0.4",
     "@solidjs/compiler": "2.0.2",
     "@types/bun": "1.3.14",
+    "@types/markdown-it": "14.2.0",
     "happy-dom": "21.0.4",
     "playwright-core": "1.65.1",
     "typescript": "5.9.3"

@@ -28,7 +28,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-tokens web-bundle web-bundle-check web-e2e web-dev \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-tokens web-bundle web-bundle-check web-e2e web-editor-e2e web-dev \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
@@ -53,6 +53,7 @@ help:
 	@echo "web-tokens     Sparrow's token lint over web/src: colours, radii and font sizes are --sp-* tokens"
 	@echo "web-bundle     build the console's module into rookery/console/bundle"
 	@echo "web-e2e        the console in Sparrow's desktop page, in headless Chromium, against an in-process hub"
+	@echo "web-editor-e2e the rich-text editor in headless Chromium and WebKit, at desktop and phone size"
 	@echo "web-dev        a hub with fakes and a fake host serving the desktop page, to try the console in a browser"
 	@echo "media-iso      download Ubuntu Server's ISO for the boot test, checked against SHA256SUMS"
 	@echo "boot-test      the installer media in QEMU: USB and ISO install unattended and enrol (needs KVM)"
@@ -205,6 +206,12 @@ web-bundle-check: web-bundle
 # PLAYWRIGHT_CHROMIUM names the browser; else playwright's own download.
 web-e2e: web-bundle
 	cd web && timeout 300 $(BUN) run e2e
+
+# The rich-text editor on a page of its own, in headless Chromium and WebKit, each at desktop size and as a phone:
+# typing, caret, selection, composition, paste and undo. WEBKIT_LIBS adds libraries Playwright's WebKit needs on a
+# distribution it doesn't build for.
+web-editor-e2e:
+	cd web && timeout 300 $(BUN) run e2e:editor
 
 # The same server for a person: it prints the page's address.
 web-dev: web-bundle
