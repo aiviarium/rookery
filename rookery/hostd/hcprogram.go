@@ -411,7 +411,10 @@ func (d *Daemon) ensureLinger(a *Account) {
 	if _, done := d.hcp.lingers.LoadOrStore(a.Name, true); done {
 		return
 	}
+	run := filepath.Join("/run/user", strconv.FormatUint(uint64(a.UID), 10))
+	bus := filepath.Join(run, "bus")
 	if _, err := os.Stat(filepath.Join("/var/lib/systemd/linger", a.Name)); err == nil {
+		waitFor(bus)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -420,8 +423,16 @@ func (d *Daemon) ensureLinger(a *Account) {
 		d.log.Warn("could not keep a user manager for the terminal core; its terminals end with rookeryd", "account", a.Name, "err", err, "out", strings.TrimSpace(string(out)))
 		return
 	}
-	run := filepath.Join("/run/user", strconv.FormatUint(uint64(a.UID), 10))
-	for i := 0; i < 50 && !dirExists(run); i++ {
+	waitFor(bus)
+}
+
+// waitFor waits up to 10 s for a path to exist: the user manager's bus,
+// without which hc runs its core as rookeryd's child, so it ends with it.
+func waitFor(p string) {
+	for i := 0; i < 50; i++ {
+		if _, err := os.Stat(p); err == nil {
+			return
+		}
 		time.Sleep(200 * time.Millisecond)
 	}
 }
