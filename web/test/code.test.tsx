@@ -100,6 +100,10 @@ group("CodeEditor in a view", () => {
               made.push(o)
               return editor
             },
+            attachLanguageServer: async () => ({ closed: Promise.resolve(), dispose: async () => {} }),
+            webSocketChannel: async () => {
+              throw new Error("no sockets in a test")
+            },
           }),
         }}
         label="Source"

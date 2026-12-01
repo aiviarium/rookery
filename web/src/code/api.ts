@@ -43,10 +43,49 @@ export interface CodeEditor {
   destroy(): void
 }
 
+/**
+ * A connection to a language server: one JSON-RPC message per `send` and per message received, as a WebSocket
+ * carries them. The host-side runner relays the server's stdio into one of these.
+ */
+export interface LspChannel {
+  send(content: string): void
+  onMessage(cb: (data: string) => void): void
+  onError(cb: (reason: unknown) => void): void
+  onClose(cb: (code: number, reason: string) => void): void
+  dispose(): void
+}
+
+export interface LanguageServerConfig {
+  /** Names the server, such as "gopls". */
+  name: string
+  /** The language ids whose files the server handles: "go", "typescript", "typescriptreact"... */
+  languages: string[]
+  /** Opens the connection when the server is attached. */
+  open: () => Promise<LspChannel>
+  /** The workspace's folder on the host, which the server is rooted in. */
+  workspace?: string
+  /** The server's own `initializationOptions`. */
+  options?: unknown
+}
+
+export interface LanguageServer {
+  /** Settles when the connection has closed, by `dispose` or from the other end. */
+  closed: Promise<void>
+  /** Stops the client and closes the connection. */
+  dispose(): Promise<void>
+}
+
 /** What the code module provides. */
 export interface CodeModule {
   /** Starts Monaco's services the first time, then draws an editor in `mount`. */
   createEditor(mount: HTMLElement, options: CodeOptions): Promise<CodeEditor>
+  /**
+   * Attaches a language server to every editor of its languages, open now or later (files are matched by the
+   * model's language). Needs an editor made first: the services start with it.
+   */
+  attachLanguageServer(config: LanguageServerConfig): Promise<LanguageServer>
+  /** A channel on a language server behind a WebSocket. */
+  webSocketChannel(url: string): Promise<LspChannel>
 }
 
 /** The code module's id, next to the console module's (rookery.console.web → rookery.console.code). */

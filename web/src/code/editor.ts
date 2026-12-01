@@ -44,6 +44,11 @@ function configurationFor(at: HTMLElement): string {
   return JSON.stringify({ ...baseSettings, ...themeConfiguration(reader(at), isDark(at)) })
 }
 
+/** Resolves once the services have started; rejects when no editor has been made to start them. */
+export function whenStarted(): Promise<void> {
+  return starting ?? Promise.reject(new Error("make an editor first: the code module's services start with it"))
+}
+
 /** Starts Monaco's services once; every editor waits for the same start. */
 function start(at: HTMLElement): Promise<void> {
   starting ??= (async () => {
