@@ -1,4 +1,4 @@
-/* A copy of Sparrow's client/src/ui/tokens.css (main, after Sparrow #15), for the editor's test page only: the console gets the tokens from Sparrow's shell. */
+/* A copy of Sparrow's client/src/ui/tokens.css (Sparrow main), for the editor's test page only: the console gets the tokens from Sparrow's shell. */
 /* Sparrow's tokens (spec/ui.md section 8): the colours of each theme, the accent, and the scales every part is
    drawn with. sparrow-ui.css imports this file into the `tokens` layer.
 
@@ -42,6 +42,22 @@
   --sp-selection: rgba(255, 255, 255, 0.18);
   /* How much black goes into the accent where it is text, an edge or a ring: none on dark. */
   --sp-accent-ink: 0%;
+  /* Label hues, for things told apart by colour alone: avatars, identicons, chips. Not tones: they mean nothing. */
+  --sp-hue-sky: #6cb6ff;
+  --sp-hue-teal: #3cc9c0;
+  --sp-hue-mint: #7fd88f;
+  --sp-hue-amber: #f2b33d;
+  --sp-hue-ember: #ff8a5c;
+  --sp-hue-rose: #ff7aa8;
+  --sp-hue-orchid: #c49bff;
+  /* Code colours (CodeBlock, JsonView): keyword, string, function, type, number, comment, punctuation. */
+  --sp-syn-k: #a5a5ff;
+  --sp-syn-s: #7ee2b0;
+  --sp-syn-f: #7dbbff;
+  --sp-syn-t: #e9a2f5;
+  --sp-syn-n: #f2c46d;
+  --sp-syn-c: #8a8a8a;
+  --sp-syn-p: #a3a3a3;
   --sp-scheme: dark;
 }
 
@@ -72,7 +88,21 @@
   --sp-shadow-drop: rgba(12, 12, 12, 0.12);
   --sp-shadow-soft-drop: rgba(12, 12, 12, 0.08);
   --sp-selection: rgba(23, 23, 23, 0.16);
-  --sp-accent-ink: 45%;
+  --sp-accent-ink: 60%;
+  --sp-hue-sky: #1f6fc4;
+  --sp-hue-teal: #0f827b;
+  --sp-hue-mint: #2b8a3e;
+  --sp-hue-amber: #9a6200;
+  --sp-hue-ember: #c24e1c;
+  --sp-hue-rose: #c22d68;
+  --sp-hue-orchid: #7c4dcc;
+  --sp-syn-k: #4a4ac8;
+  --sp-syn-s: #0f7a50;
+  --sp-syn-f: #1c68c4;
+  --sp-syn-t: #9d2bb0;
+  --sp-syn-n: #8f5a00;
+  --sp-syn-c: #6b6b6b;
+  --sp-syn-p: #555555;
   --sp-scheme: light;
 }
 
@@ -138,4 +168,54 @@
   --sp-shadow: 0 0 0 1px var(--sp-line-faint), 0 12px 32px var(--sp-shadow-drop);
   --sp-shadow-soft: 0 12px 32px var(--sp-shadow-soft-drop);
   --sp-selection-text: var(--sp-text);
+}
+
+/* ---------- The phone scale ----------
+   The same numbers are PHONE_SCALE in kit/phone.ts; change both together. kit/phone.ts sets data-phone on the
+   document element while the window is a phone, and the density and type tokens take the phone's values: a phone is
+   read at arm's length and tapped, so rows are taller and body text is 15px. Safe areas come from here only, so a
+   preview can set them to a device's values. */
+:root {
+  --sp-phone-bar: 44px;
+  --sp-phone-tabbar: 50px;
+  --sp-phone-hit: 44px;
+  --sp-phone-control: 32px;
+  --sp-phone-row: 44px;
+  --sp-phone-row-2: 58px;
+  --sp-phone-gutter: 16px;
+  --sp-phone-fs-large-title: 26px;
+  --sp-phone-fs-bar-title: 15px;
+  --sp-phone-fs-body: 15px;
+  --sp-phone-fs-secondary: 13px;
+  --sp-phone-fs-caption: 11px;
+  --sp-phone-fs-tab: 10px;
+  --sp-phone-fs-input: 16px;
+  --sp-safe-top: env(safe-area-inset-top, 0px);
+  --sp-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --sp-safe-left: env(safe-area-inset-left, 0px);
+  --sp-safe-right: env(safe-area-inset-right, 0px);
+}
+:root[data-phone] {
+  --sp-control-sm: 28px;
+  --sp-control: var(--sp-phone-control);
+  --sp-control-lg: 46px;
+  --sp-input: 40px;
+  --sp-input-lg: 46px;
+  --sp-row-sm: 36px;
+  --sp-row: var(--sp-phone-row);
+  --sp-row-lg: 48px;
+  --sp-fs-meta: 12px;
+  --sp-fs-label: 13px;
+  --sp-fs-small: 14px;
+  --sp-fs-body: var(--sp-phone-fs-body);
+  --sp-fs-item: var(--sp-phone-fs-body);
+  --sp-fs-large: 16px;
+  --sp-fs-heading: 17px;
+  --sp-lh-body: 22px;
+}
+@media (max-height: 500px) {
+  :root[data-phone] {
+    --sp-phone-bar: 36px;
+    --sp-phone-tabbar: 36px;
+  }
 }

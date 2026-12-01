@@ -34,7 +34,7 @@ func TestImplementsConsoleInterface(t *testing.T) {
 
 // The module is built and embedded: an ES module with a default export.
 func TestModuleIsEmbedded(t *testing.T) {
-	for _, m := range []facet.WebModule{console.WebModule(), console.EditorModule(), console.CollabModule()} {
+	for _, m := range []facet.WebModule{console.WebModule(), console.EditorModule(), console.CollabModule(), console.CodeModule()} {
 		if m.Version == "" || len(m.File) < 1000 {
 			t.Fatalf("module: %s %q, %d bytes; run make web-bundle", m.ID, m.Version, len(m.File))
 		}
@@ -99,7 +99,7 @@ func TestConsoleThroughTheHub(t *testing.T) {
 	e.Eventually("an admin sees rookery.console", func() bool { return testenv.Sees(ada, console.Name) })
 	f := ada.Session().PeerFacet(console.Name)
 	entries, err := web.FacetEntries(f)
-	if err != nil || len(entries) != 3 {
+	if err != nil || len(entries) != 4 {
 		t.Fatalf("web.modules: %v, %d entries", err, len(entries))
 	}
 	en := entries[0]
@@ -108,6 +108,9 @@ func TestConsoleThroughTheHub(t *testing.T) {
 	}
 	if co := entries[2]; co.ID() != console.CollabModuleID || co.Load != "lazy" || !co.Module.VerifyFile(console.CollabModule().File) {
 		t.Fatalf("collab module: %s %s", co.ID(), co.Load)
+	}
+	if cd := entries[3]; cd.ID() != console.CodeModuleID || cd.Load != "lazy" || !cd.Module.VerifyFile(console.CodeModule().File) {
+		t.Fatalf("the code module's entry: %s %s", cd.ID(), cd.Load)
 	}
 	if ed := entries[1]; ed.ID() != console.EditorModuleID || ed.Load != "lazy" || !ed.Module.VerifyFile(console.EditorModule().File) {
 		t.Fatalf("the editor's entry: %s %s", ed.ID(), ed.Load)

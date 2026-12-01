@@ -4,6 +4,7 @@ import type { ModuleHost } from "@aiviarium/sparrow-client"
 import { namespaceOf, uiFor } from "@aiviarium/sparrow-client/ui"
 import { Api } from "./api"
 import { registerConsole } from "./app"
+import { type CodeModule, codeKey, codeModuleId } from "./code/api"
 import { type CollabModule, collabKey, collabModuleId, type EditorModule, editorKey, editorModuleId } from "./editor/api"
 import { hostRpc } from "./rpc"
 import { installStyle } from "./style"
@@ -46,6 +47,7 @@ export default function register(host: ModuleHost): void {
   const loadEditor = lazy<EditorModule>(editorModuleId(host.module.id), editorKey(host.module.facet))
   // The collab module uses the editor module's ProseMirror, so the editor's loads first.
   const loadCollab = lazy<CollabModule>(collabModuleId(host.module.id), collabKey(host.module.facet), loadEditor)
+  const loadCode = lazy<CodeModule>(codeModuleId(host.module.id), codeKey(host.module.facet))
   const stop = registerConsole(
     uiFor(host),
     new Api(hostRpc(host)),
@@ -54,6 +56,7 @@ export default function register(host: ModuleHost): void {
     caps,
     loadEditor,
     loadCollab,
+    loadCode,
   )
   host.onDispose(() => {
     named?.()

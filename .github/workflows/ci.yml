@@ -239,12 +239,13 @@ jobs:
   # rookery embeds against its sources, and the end-to-end test, which
   # drives Sparrow's web client in headless Chromium against webdev (a
   # hub, rookery serve with fakes and a rookeryd). Then the rich-text
-  # editor in Chromium and WebKit, at desktop and phone size.
+  # editor in Chromium and WebKit, at desktop and phone size, and the
+  # code editor (Monaco) in Chromium.
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -265,6 +266,7 @@ jobs:
         run: bunx playwright-core install --with-deps --only-shell chromium webkit
       - run: make web-e2e
       - run: make web-editor-e2e
+      - run: make web-code-e2e
 
   # Real machines (plan section 17): the engine fakes' contract against
   # Incus and Docker on the runner, and an e2e. A pull request that touches

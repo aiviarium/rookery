@@ -42,6 +42,10 @@ const css = `
   .rk-desk__tab { height: min(72vh, 900px); min-height: 320px; border-radius: var(--sp-radius); overflow: hidden; }
   .rk-desk__tab[hidden] { display: none; }
   .rk-desk__full { flex: 1; min-height: calc(100vh - 140px); border-radius: var(--sp-radius); overflow: hidden; }
+  .rk-code { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 240px; }
+  .rk-code > .sp-context { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 0; }
+  .rk-code__mount { flex: 1; min-width: 0; min-height: 240px; overflow: hidden; border: 1px solid var(--sp-line); border-radius: var(--sp-radius); }
+  .rk-code:not([data-code="ready"]) .rk-code__mount { position: absolute; inset: 0; visibility: hidden; }
 }
 `
 
