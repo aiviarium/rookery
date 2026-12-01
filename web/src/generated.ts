@@ -495,7 +495,7 @@ export namespace host {
     readOnly: boolean
     /** What the caller types, until it ends the call. Empty when read-only. */
     input: ByteToken
-    /** The viewer's size, which a lasting terminal takes. Absent: the terminal keeps its size. */
+    /** The viewer's size, which the terminal takes. Absent: the terminal keeps its size. */
     size?: TermSize
     /** What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0), 3 replies its emulator made to the program's queries, which do not count as typing. */
     control?: ByteToken
@@ -6568,7 +6568,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.7.0",
-    hash: "01e2bfad61d6ddaac28139744e3e3d7ec1411a6c08e8151a5f3cbb13359a8ce51b",
+    hash: "01ad9b0b8e9444bf20ceea36a93f5af5b8ca4481952f9c1b5a2379c15f4a90b75c",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },

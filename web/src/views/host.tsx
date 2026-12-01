@@ -25,7 +25,7 @@ import { type Ctx, kinds, Loading, Page, Section, useAction } from "./common"
 import { filesViews } from "./files"
 import { HostRecord } from "./hosts"
 import { FacetMethods } from "./methods"
-import { HerdrTerminals } from "./session"
+import { HostTerminals } from "./session"
 import { SettingsPage } from "./settings"
 
 type Target = { target: Ref }
@@ -234,78 +234,17 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
 
   function HostSessions(p: Target) {
     const id = p.target.id
-    const { host, h } = useHost(ctx, id)
-    const manage = () => atLeast(host.value()?.level, "manage")
-    const sessions = load(() => h.sessions(manage()))
-    const act = useAction(ctx)
-    const open = (root: boolean) =>
-      act.run("Opening a terminal", async () => {
-        const size = { cols: 120, rows: 32 }
-        const s = root ? await h.openAs({ account: "root", size, title: "root" }) : await h.open({ kind: "terminal", size })
-        openSession(id, s)
-      })
+    const { host } = useHost(ctx, id)
     return (
       <WhenReachable ctx={ctx} id={id}>
         {() => (
-          <Page label="Host sessions">
-            <Section
-              title="Sessions"
-              end={
-                <>
-                  <Button size="sm" variant="primary" busy={act.busy()} onClick={() => void open(false)}>
-                    New terminal
-                  </Button>
-                  <Show when={manage()}>
-                    <Button size="sm" busy={act.busy()} onClick={() => void open(true)}>
-                      Root terminal
-                    </Button>
-                  </Show>
-                  <Button size="sm" icon="refresh" onClick={() => void sessions.reload()}>
-                    Refresh
-                  </Button>
-                </>
-              }
-            >
-              <Loading data={sessions} what="the sessions">
-                {(list) => (
-                  <Table
-                    rows={list}
-                    key={(s: Session) => s.id}
-                    onOpen={(s: Session) => openSession(id, s)}
-                    columns={[
-                      { key: "title", title: "Session", value: (s: Session) => s.title || s.command.join(" ") || s.kind },
-                      { key: "kind", title: "Kind" },
-                      { key: "account", title: "As" },
-                      {
-                        key: "state",
-                        title: "State",
-                        render: (s: Session) => (
-                          <State tone={s.state === "running" ? "ok" : "neutral"}>
-                            {s.state === "exited" ? `exited ${s.exitCode ?? ""}` : s.state}
-                          </State>
-                        ),
-                      },
-                      { key: "startedAt", title: "Started", value: (s: Session) => ago(s.startedAt) },
-                    ]}
-                    menu={(s: Session) => [
-                      { label: "Open", run: () => openSession(id, s) },
-                      { label: "Open beside", run: () => openSession(id, s, "side") },
-                      {
-                        label: "Close",
-                        danger: true,
-                        run: () =>
-                          void act.run("Closing", async () => {
-                            await h.close(s.id)
-                            await sessions.reload()
-                          }),
-                      },
-                    ]}
-                    empty={<Empty title="No sessions" />}
-                  />
-                )}
-              </Loading>
-            </Section>
-            <HerdrTerminals ctx={ctx} host={id} />
+          <Page label="Host terminals">
+            <HostTerminals
+              ctx={ctx}
+              host={id}
+              manage={atLeast(host.value()?.level, "manage")}
+              open={(s, as) => openSession(id, s, as)}
+            />
           </Page>
         )}
       </WhenReachable>

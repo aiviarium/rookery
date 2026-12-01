@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { schema } from "@aiviarium/sparrow"
 import { grouped, problemsAt } from "@aiviarium/sparrow-client/ui"
 import { flush } from "solid-js"
-import type { HostInfo, Screen, Setting, SettingScope, Space } from "../src/api"
+import type { HostInfo, Setting, SettingScope, Space } from "../src/api"
 import { Api } from "../src/api"
 import { avatarProblem } from "../src/avatar"
 import {
@@ -29,9 +29,9 @@ import {
 } from "../src/format"
 import { descriptors } from "../src/generated"
 import { newHostName } from "../src/names"
-import { Code, describe, hostRpc, prefixOf, RpcError } from "../src/rpc"
+import { type Call, Code, describe, hostRpc, prefixOf, RpcError } from "../src/rpc"
 import { decodeFacet, formOf, parseSize, startValues, structValue } from "../src/schema"
-import { fitSize, keyBytes, TerminalModel } from "../src/terminal"
+import { CONTROL, CONTROL_KIND, INPUT, OUTPUT, sessionStream, sizePayload } from "../src/terminal"
 import { fromValue, toValue } from "../src/value"
 import { featureDraft } from "../src/views/features"
 import { hubName } from "../src/views/hubname"
@@ -40,8 +40,6 @@ import { spaceResource, spaceTree } from "../src/views/projects"
 import { fieldOf, layerChoices, layerName, spaceChain, winner } from "../src/views/settings"
 import { facetBytes, facetOf, incusServer } from "./facets"
 import { FakeRpc, HOST_HEX, HOST_ID } from "./fake"
-
-const dec = (b?: Uint8Array) => (b ? [...b] : undefined)
 
 group("format", () => {
   test("bytes and ago", () => {
@@ -228,65 +226,79 @@ group("api", () => {
 })
 
 group("terminal", () => {
-  test("keys", () => {
-    const k = (key: string, m: Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }> = {}) =>
-      dec(keyBytes({ key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...m }))
-    expect(k("a")).toEqual([97])
-    expect(k("Enter")).toEqual([13])
-    expect(k("Backspace")).toEqual([127])
-    expect(k("ArrowUp")).toEqual([27, 91, 65])
-    expect(k("c", { ctrlKey: true })).toEqual([3])
-    expect(k("x", { altKey: true })).toEqual([27, 120])
-    expect(k("Shift")).toBeUndefined()
-  })
-  test("fit", () => {
-    expect(fitSize(840, 408, 8.4, 17)).toEqual({ cols: 100, rows: 24 })
-    expect(fitSize(1, 1, 8.4, 17).cols).toBeGreaterThan(1)
-  })
-  test("types in batches and reads the screen again", async () => {
-    const written: number[][] = []
-    let screen: Screen = { lines: [""], cursorRow: 0, cursorCol: 0, size: { cols: 80, rows: 24 }, offset: 0 }
-    let changes = 0
-    const m = new TerminalModel(
-      "s",
-      {
-        screen: async () => screen,
-        write: async (_s, d) => {
-          written.push([...d])
-          screen = { ...screen, offset: screen.offset + 1, lines: ["hi"], cursorCol: 2 }
-        },
-        resize: async () => null,
-        get: async () => undefined,
+  test("an attach as the terminal's stream: output, typing, and control frames", async () => {
+    const sent: [number, number[]][] = []
+    let push: (b: Uint8Array) => void = () => {}
+    let finish: () => void = () => {}
+    const call = {
+      // As the real client: an output with a byte token has no result until the call ends.
+      result: () => new Promise(() => {}),
+      async *byteChunks(token: number) {
+        if (token !== OUTPUT) return
+        const q: Uint8Array[] = []
+        let wake: (() => void) | undefined
+        let done = false
+        push = (b) => {
+          q.push(b)
+          wake?.()
+        }
+        finish = () => {
+          done = true
+          wake?.()
+        }
+        for (;;) {
+          while (q.length) yield q.shift()!
+          if (done) return
+          await new Promise<void>((ok) => (wake = ok))
+        }
       },
-      () => changes++,
-      { setTimer: () => 0, clearTimer: () => {} },
-    )
-    await m.poll()
-    expect(m.screen?.lines).toEqual([""])
-    m.type(new Uint8Array([104]))
-    m.type(new Uint8Array([105]))
-    await m.flush()
-    expect(written).toEqual([[104, 105]])
-    await m.poll()
-    expect(m.screen?.lines).toEqual(["hi"])
-    expect(changes).toBeGreaterThan(1)
+      sendBytes: async (token: number, data: Uint8Array) => void sent.push([token, [...data]]),
+      cancel() {},
+      bytes: async () => new Uint8Array(),
+      [Symbol.asyncIterator]: async function* () {},
+    } as unknown as Call
+    const s = sessionStream(call)
+    await new Promise((ok) => setTimeout(ok, 0))
+    push(new Uint8Array([104]))
+    await new Promise((ok) => setTimeout(ok, 0))
+    const got: number[] = []
+    s.onData((b) => got.push(...b))
+    expect(got).toEqual([104])
+    s.input(new Uint8Array([97]), false)
+    s.input(new Uint8Array([27]), true)
+    s.resize(100, 30)
+    s.resize(100, 30)
+    s.focus(true)
+    let closed = false
+    s.onClose?.(() => (closed = true))
+    finish()
+    await new Promise((ok) => setTimeout(ok, 0))
+    expect(closed).toBe(true)
+    expect(sent).toEqual([
+      [INPUT, [97]],
+      [CONTROL, [CONTROL_KIND.reply, 1, 0, 27]],
+      [CONTROL, [CONTROL_KIND.resize, 4, 0, ...sizePayload(100, 30)]],
+      [CONTROL, [CONTROL_KIND.focus, 1, 0, 1]],
+    ])
   })
-  test("a session gone ends the terminal", async () => {
-    const m = new TerminalModel(
-      "s",
-      {
-        screen: async () => {
-          throw new Error("no such session")
-        },
-        write: async () => null,
-        resize: async () => null,
-        get: async () => undefined,
+  test("a host that never reads control frames still gets typing and Sessions.resize", async () => {
+    const sizes: string[] = []
+    const typed: number[][] = []
+    const call = {
+      result: () => new Promise(() => {}),
+      sendBytes: (token: number, b: Uint8Array) => {
+        if (token === CONTROL) return new Promise(() => {})
+        typed.push([...b])
+        return Promise.resolve()
       },
-      () => {},
-      { setTimer: () => 0, clearTimer: () => {} },
-    )
-    await m.poll()
-    expect(m.ended).toBe(true)
+      byteChunks: async function* () {},
+    } as unknown as Call
+    const s = sessionStream(call, { resize: (c, r) => sizes.push(`${c}x${r}`) })
+    s.resize(80, 24)
+    s.input(new Uint8Array([104, 105]), false)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sizes).toEqual(["80x24"])
+    expect(typed).toEqual([[104, 105]])
   })
 })
 

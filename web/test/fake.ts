@@ -463,6 +463,12 @@ export class FakeRpc implements Rpc {
       this.watches.push(c)
       return c
     }
+    if (method === "Sessions.watch") {
+      this.calls.push({ facet, method, input })
+      const c = liveCall([{ kind: "snapshot", sessions: structuredClone(this.w.sessions) }])
+      this.watches.push(c)
+      return c
+    }
     if (method === "Sessions.attach") {
       // A process's output, all of it, on byte token 1; then the stream ends, as when its program has ended.
       this.calls.push({ facet, method, input })
@@ -953,6 +959,31 @@ export class FakeRpc implements Rpc {
       return null
     })
     this.onHost("Sessions.resize", () => null)
+    this.onHost("Terminals.status", () => ({
+      available: true,
+      managed: true,
+      path: "/var/lib/rookery-hc/hc",
+      version: "0.1.22",
+      missing: [],
+    }))
+    this.onHost("Terminals.templates", () => [{ name: "reviewer", description: "Reviews a change", command: "claude" }])
+    this.onHost("Terminals.run", (r) => {
+      const s: Session = {
+        id: `sess-${w.sessions.length + 1}`,
+        kind: "terminal",
+        command: [...r.command, ...(r.template ? [r.template] : []), ...(r.task ? [r.task] : [])],
+        account: "agent",
+        owner: "user:ada",
+        participants: ["user:ada"],
+        state: "running",
+        startedAt: t0,
+        outputBytes: 0,
+        lasting: true,
+      }
+      w.sessions.push(s)
+      return s
+    })
+    this.onHost("Terminals.interrupt", () => ({ outcome: "stopped", key: "esc" }))
     this.onHost("Sessions.close", () => null)
     this.onHost("Files.accounts", () => [
       { name: "root", user: "root", uid: 0, home: "/root", roots: [{ path: "/", writable: true, label: "The whole system" }] },

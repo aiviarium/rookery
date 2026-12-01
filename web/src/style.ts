@@ -27,12 +27,8 @@ const css = `
   [hidden].rk-stack, [hidden].rk-full { display: none; }
   .rk-picture { width: 64px; height: 64px; border-radius: var(--sp-radius-full); object-fit: cover; }
   .rk-picture--none { border: 1px dashed currentColor; }
-  .rk-term {
-    flex: 1; min-height: 320px; padding: 8px; overflow: auto; outline: none; white-space: pre;
-    background: var(--sp-field); color: var(--sp-text); border-radius: var(--sp-radius);
-    font-size: var(--sp-fs-large); line-height: 17px;
-  }
-  .rk-term__cursor { background: var(--sp-text); color: var(--sp-bg); }
+  .rk-term-pane { height: calc(100dvh - 200px); min-height: 320px; display: flex; flex-direction: column; }
+  .rk-term-pane > * { flex: 1; min-height: 0; }
   .rk-desk { display: flex; flex: 1; min-height: 0; }
   .rk-desk__stage {
     position: relative; flex: 1; min-width: 0; overflow: hidden;
@@ -55,6 +51,7 @@ const css = `
   .rk-files tbody tr[data-key]:focus { outline: none; background: var(--sp-active); }
   .sp-main__inner:has(.rk-file-view) { max-width: none; display: flex; flex-direction: column; min-height: 100%; padding-block: 16px; }
   .sp-main__inner:has(.rk-file-view) > .sp-view-stack { flex: 1; min-height: 0; }
+  .sp-main__inner:has(.rk-term-view) { max-width: none; }
   .rk-file-view { flex: 1; display: flex; flex-direction: column; min-height: calc(100vh - 100px); }
   .rk-files__heading { margin-bottom: 4px; color: var(--sp-text-3); font-size: var(--sp-fs-caption); }
   .rk-files__where-btn { max-width: 220px; gap: 6px; }
