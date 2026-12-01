@@ -189,6 +189,7 @@ class PickerView<I extends SuggestItem> {
     const done = (items: I[]) => {
       if (mine !== this.seq) return
       this.loading = false
+      this.el.removeAttribute("aria-busy")
       this.items = items
       this.selected = 0
       this.render()
@@ -204,6 +205,7 @@ class PickerView<I extends SuggestItem> {
     // A list the source has at hand is drawn at once; one it fetches says it is searching meanwhile.
     if (Array.isArray(got)) return done(got)
     this.loading = true
+    this.el.setAttribute("aria-busy", "true")
     this.render()
     got.then(done, () => done([]))
   }
@@ -326,6 +328,8 @@ class PickerView<I extends SuggestItem> {
     this.el.hidden = true
     this.query = undefined
     this.items = []
+    this.loading = false
+    this.el.removeAttribute("aria-busy")
     this.seq++
     this.view.dom.removeAttribute("aria-activedescendant")
   }
