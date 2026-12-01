@@ -4,8 +4,8 @@ import { Badge, Button, Callout, Empty, Props, State, Table } from "@aiviarium/s
 import { createSignal, Show } from "solid-js"
 import type { HostEvent, HostInfo, Release } from "../api"
 import { ago, atLeast, byProblems, hostTone, labelsText, parseLabels, when } from "../format"
-import type { Loaded } from "../load"
-import { type Call, describe } from "../rpc"
+import { type Loaded, loaded } from "../load"
+import type { Call } from "../rpc"
 import { AddHostFlow } from "./addhost"
 import { type Ctx, jobStarted, kinds, Loading, Missing, Page, Section, useAction } from "./common"
 import { RolloutFlow } from "./rollout"
@@ -18,17 +18,24 @@ export const HOSTS_RETRY_MS = 3_000
  * they are and then each change. It starts on the first reload and starts again when it ends or fails.
  */
 export function hostsStore(ctx: Ctx): Loaded<HostInfo[]> & { byId: (id: string) => HostInfo | undefined; stop: () => void } {
-  const [value, setValue] = createSignal<HostInfo[] | undefined>(undefined)
-  const [loading, setLoading] = createSignal(true)
-  const [error, setError] = createSignal<string | undefined>(undefined)
+  // The first full list settles the signal; later changes write it.
+  let settle: { ok: (v: HostInfo[]) => void; fail: (e: unknown) => void } | undefined
+  const first = new Promise<HostInfo[]>((ok, fail) => {
+    settle = { ok, fail }
+  })
+  const [data, setData] = createSignal<HostInfo[]>(() => first)
+  const show = (v: HostInfo[]) => {
+    if (settle) settle.ok(v)
+    else setData(() => v)
+    settle = undefined
+  }
   let call: Call | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   const watch = async () => {
     if (call || stopped) return
     if (!ctx.api.has("rookery.hosts")) {
-      setValue([])
-      setLoading(false)
+      show([])
       return
     }
     const c = ctx.api.hosts.watch()
@@ -40,33 +47,28 @@ export function hostsStore(ctx: Ctx): Loaded<HostInfo[]> & { byId: (id: string) 
         if (ev.variant === "changed") hosts.set(ev.value.id, ev.value)
         else if (ev.variant === "removed") hosts.delete(ev.value)
         else synced = true
-        if (synced) {
-          setValue(() => byProblems([...hosts.values()]))
-          setLoading(false)
-          setError(undefined)
-        }
+        if (synced) show(byProblems([...hosts.values()]))
       }
     } catch (e) {
-      if (call === c) setError(describe(e))
+      // Before the first list the view says why; after it, the last list stays while the watch starts again.
+      if (call === c && settle) {
+        settle.fail(e)
+        settle = undefined
+      }
     }
     if (call !== c) return
     call = undefined
-    setLoading(false)
     if (!stopped) retry = setTimeout(() => void watch(), HOSTS_RETRY_MS)
   }
   const off = ctx.api.rpc.onChange(() => void watch())
-  return {
-    value,
-    loading,
-    error,
-    reload: async () => {
-      if (retry) clearTimeout(retry)
-      retry = undefined
-      await Promise.resolve()
-      void watch()
-    },
-    set: (v) => setValue(() => v),
-    byId: (id: string) => value()?.find((h) => h.id === id),
+  const store = loaded(data, setData, async () => {
+    if (retry) clearTimeout(retry)
+    retry = undefined
+    await Promise.resolve()
+    void watch()
+  })
+  return Object.assign(store, {
+    byId: (id: string) => store.value()?.find((h) => h.id === id),
     stop: () => {
       stopped = true
       off()
@@ -74,7 +76,7 @@ export function hostsStore(ctx: Ctx): Loaded<HostInfo[]> & { byId: (id: string) 
       call?.cancel()
       call = undefined
     },
-  }
+  })
 }
 
 /** rookeryd's version on a host, and whether it is another build than the server's. */
