@@ -8,7 +8,7 @@ import { avatarUrl } from "./avatar"
 import type { CodeModule } from "./code/api"
 import type { CollabModule, EditorModule } from "./editor/api"
 import { accessPlace, groupView } from "./views/access"
-import { type Caps, type Ctx, kinds, tabbed } from "./views/common"
+import { type Caps, type Ctx, kinds } from "./views/common"
 import { hostViews } from "./views/host"
 import { hostsPlace, hostsStore } from "./views/hosts"
 import { hubName } from "./views/hubname"
@@ -21,7 +21,7 @@ import { pluginsPlace, pluginView } from "./views/plugins"
 import { profileView } from "./views/profile"
 import { projectsPlace } from "./views/projects"
 import { remoteDesktopView } from "./views/remotedesktop"
-import { hostServicesView, servicesPlace, serviceViews } from "./views/services"
+import { hostServicesView, servicesPlace, servicesStore, serviceViews } from "./views/services"
 import { sessionView } from "./views/session"
 import { SettingsPage, showAppLevel } from "./views/settings"
 import { hostVolumesView } from "./views/volumes"
@@ -102,6 +102,8 @@ export function registerConsole(
         view: hp.view,
         layer: hp.layer,
         actions: hp.actions,
+        noun: "host",
+        enters: true,
         count: () => hosts.value()?.length,
         records: () =>
           (hosts.value() ?? []).map((h) => ({
@@ -117,16 +119,50 @@ export function registerConsole(
       { extends: "nodes" },
     ),
   )
+  const services = servicesStore(ctx)
+  if (api.has("rookery.services"))
+    ui.place(
+      extending(
+        {
+          id: ids.services,
+          label: "Services",
+          icon: "box",
+          group: GROUP,
+          order: 2,
+          view: servicesPlace(ctx, services),
+          noun: "service",
+          enters: true,
+          count: () => services.list()?.length,
+          records: () =>
+            (services.list() ?? []).map((v) => ({
+              id: v.id,
+              label: v.name,
+              icon: "box",
+              meta: v.state,
+              ref: { kind: k.service, id: v.id, label: v.name },
+            })),
+        },
+        { extends: "nodes" },
+      ),
+    )
   const infra: [string, string, string, string, () => JSX.Element][] = [
-    [ids.services, "Services", "box", "rookery.services", servicesPlace(ctx)],
     [ids.provisioners, "Provisioners", "server", "rookery.provisioners", provisionersPlace(ctx)],
     [ids.mesh, "Mesh", "nodes", "rookery.mesh", meshPlace(ctx)],
   ]
   infra.forEach(([id, label, icon, facet, view], i) => {
-    if (api.has(facet)) ui.place(extending({ id, label, icon, group: GROUP, order: 2 + i, view }, { extends: "nodes" }))
+    if (api.has(facet)) ui.place(extending({ id, label, icon, group: GROUP, order: 3 + i, view }, { extends: "nodes" }))
   })
   const mp = machinesPlace(ctx)
-  ui.place({ id: ids.machines, label: "Machines", icon: "overview", group: GROUP, order: 2, ...mp })
+  ui.place({
+    id: ids.machines,
+    label: "Machines",
+    icon: "overview",
+    group: GROUP,
+    order: 2,
+    noun: "machine",
+    enters: true,
+    ...mp,
+  })
   const pp = projectsPlace(ctx)
   ui.place({
     id: ids.projects,
@@ -139,19 +175,23 @@ export function registerConsole(
     actions: pp.actions,
     records: pp.records,
     count: pp.count,
+    noun: "project",
+    enters: true,
   })
+  // People and Activity are each several screens, which the shell draws as the place's lenses (spec/ui.md 5.9).
+  const users = () => api.has("rookery.users")
   ui.place({
     id: ids.people,
     label: "People",
     icon: "users",
     group: GROUP,
     order: 5,
-    view: tabbed(ids.people, [
-      { id: "people", label: "People", view: accessPlace(ctx, "people") },
-      { id: "groups", label: "Groups", view: accessPlace(ctx, "groups") },
-      { id: "grants", label: "Grants", view: accessPlace(ctx, "grants") },
-      { id: "you", label: "You", view: () => MeView({ ctx }) },
-    ]),
+    views: [
+      { id: `${ids.people}.people`, label: "People", icon: "users", render: accessPlace(ctx, "people") },
+      { id: `${ids.people}.groups`, label: "Groups", icon: "users", when: users, render: accessPlace(ctx, "groups") },
+      { id: `${ids.people}.grants`, label: "Grants", icon: "key", when: users, render: accessPlace(ctx, "grants") },
+      { id: `${ids.people}.you`, label: "You", icon: "user", when: users, render: () => MeView({ ctx }) },
+    ],
   })
   // What happened is listed with the hub's own screens.
   ui.place(
@@ -162,10 +202,16 @@ export function registerConsole(
         icon: "activity",
         group: GROUP,
         order: 6,
-        view: tabbed(ids.activity, [
-          { id: "jobs", label: "Jobs", view: jobsPlace(ctx) },
-          { id: "audit", label: "Audit", view: auditPlace(ctx) },
-        ]),
+        views: [
+          { id: `${ids.activity}.jobs`, label: "Jobs", icon: "zap", render: jobsPlace(ctx) },
+          {
+            id: `${ids.activity}.audit`,
+            label: "Audit",
+            icon: "shield",
+            when: () => api.has("rookery.audit"),
+            render: auditPlace(ctx),
+          },
+        ],
       },
       { section: "manage" },
     ),
@@ -243,6 +289,16 @@ export function registerConsole(
   host.forEach(([id, label, icon, render], order) => {
     ui.view({ id: `${ns}.host.${id}`, for: k.host, label, icon, order, fill: fills.has(id), render })
   })
+  // A host's twelve views under three lenses: using it, running what is on it, and setting it up.
+  const hostLens = (id: string, label: string, icon: string, hue: string, order: number, views: string[]) =>
+    ui.lens({ id: `${ns}.host.lens.${id}`, for: k.host, label, icon, hue, order, views: views.map((v) => `${ns}.host.${v}`) })
+  hostLens("use", "Use", "monitor", "sky", 0, ["overview", "sessions", "files", "desktop"])
+  hostLens("run", "Run", "zap", "teal", 1, ["services", "volumes", "units", "logs", "actions"])
+  hostLens("setup", "Set up", "sliders", "amber", 2, ["profile", "access", "settings"])
+  // Folders drill in under a host's Files; a file and a unit open in panels beside the list.
+  ui.view({ id: `${ns}.folder.files`, for: k.folder, label: "Files", icon: "folder", render: hv.FolderFiles })
+  ui.panel({ id: `${ns}.file`, label: "File", icon: "file-text", render: hv.FilePanel })
+  ui.panel({ id: `${ns}.unit`, label: "Unit", icon: "list", render: hv.UnitPanel })
   const sv = serviceViews(ctx, ids)
   const service = [
     ["overview", "Overview", "activity", sv.ServiceOverview],
@@ -267,19 +323,10 @@ export function registerConsole(
     ui.view({ id: `${ns}.space.${id}`, for: k.space, label, icon, order, render })
   })
 
-  const go = (id: string, label: string, place: string) =>
-    ui.command({ id: `${ns}.go.${id}`, label: `Rookery: ${label}`, group: GROUP, run: () => ui.nav.go(place) })
-  go("hosts", "hosts", ids.hosts)
-  go("machines", "machines", ids.machines)
-  go("projects", "projects", ids.projects)
-  go("infrastructure", "services, provisioners and the mesh", ids.infrastructure)
-  go("people", "people and access", ids.people)
-  go("activity", "jobs and audit", ids.activity)
-  go("settings", "settings and plugins", ids.settings)
-
   // The hosts list feeds the place's count and records even before the place is opened.
   if (api.has("rookery.hosts")) void hosts.reload()
   if (api.has("rookery.spaces")) pp.reload()
+  if (api.has("rookery.services")) void services.reload()
   return () => {
     hosts.stop()
     pp.stop()

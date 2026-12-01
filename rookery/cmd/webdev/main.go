@@ -421,6 +421,13 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err := os.WriteFile(filepath.Join(root, "README.txt"), []byte("Files on web-1, a host of rookery webdev.\n"), 0o644); err != nil {
 		return "", "", nil, err
 	}
+	// A folder to drill into.
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		return "", "", nil, err
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "todo.txt"), []byte("Water the plants.\n"), 0o644); err != nil {
+		return "", "", nil, err
+	}
 	id = strings.TrimPrefix(nodeID, "host.")
 	// docker/engine as if applied, on a fake engine, so the console's
 	// services have a host to run on without Docker on this machine.

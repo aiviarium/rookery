@@ -12,6 +12,7 @@ export const Code = {
   deadlineExceeded: 4,
   notFound: 5,
   alreadyExists: 6,
+  aborted: 10,
   permissionDenied: 7,
   failedPrecondition: 9,
   unimplemented: 12,

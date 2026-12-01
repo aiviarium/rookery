@@ -9,10 +9,6 @@ github.com/DefinedNet/netlink v1.3.2-dn.1 h1:Md2PsUE1Xuy1Zxs/Bm6356n1kt5bq2HspXl
 github.com/DefinedNet/netlink v1.3.2-dn.1/go.mod h1:o4YSn8Jw7zoDcYXDmV77TRd4eS5sSLuE+vu2zAN67C8=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
-github.com/aiviarium/sparrow/go v0.0.0-20261130235138-1a299fb33740 h1:a2C+oFt4twUzQhRLTwabyuHDyozjwOdPqt3mZTikVKE=
-github.com/aiviarium/sparrow/go v0.0.0-20261130235138-1a299fb33740/go.mod h1:/Iv94COKpXjWG68zwO8TKr4CGGb+exy5HrcmamQYX4M=
-github.com/aiviarium/sparrow/go v0.0.0-20261201015851-d634835782a9 h1:hxo42ioo/SEocyMfuUywCGSEIPE1GYpsjhH+n1llR0s=
-github.com/aiviarium/sparrow/go v0.0.0-20261201015851-d634835782a9/go.mod h1:/Iv94COKpXjWG68zwO8TKr4CGGb+exy5HrcmamQYX4M=
 github.com/aiviarium/sparrow/go v0.0.0-20261201035029-01fad5f1f7ad h1:zApQpmqvBsFxAHDesvu7q8DtNFwHZK+rMvWcnLkZMvs=
 github.com/aiviarium/sparrow/go v0.0.0-20261201035029-01fad5f1f7ad/go.mod h1:/Iv94COKpXjWG68zwO8TKr4CGGb+exy5HrcmamQYX4M=
 github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=

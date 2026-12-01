@@ -117,9 +117,9 @@ function RunMethod(p: { ctx: Ctx; facet: string; method: MethodInfo; all: Method
     }
   }
   return (
-    <Dialog open onClose={close} title={p.method.label} description={p.method.help} size="lg">
+    <Dialog open onClose={close} title={p.method.label} size="lg">
       <Show when={p.method.confirm}>{(q) => <Callout tone="warn">{q()}</Callout>}</Show>
-      <Show when={form()} fallback={<Callout tone="warn">The console cannot draw its input.</Callout>}>
+      <Show when={form()} fallback={<Callout tone="warn">The input cannot be drawn</Callout>}>
         {(f) => <SchemaForm schema={f()} submit={running() ? "Running…" : "Run"} onSubmit={run} />}
       </Show>
       <Show when={error()}>{(e) => <Callout tone="danger">{e()}</Callout>}</Show>
@@ -135,7 +135,7 @@ export function FacetMethods(p: { ctx: Ctx; facet: string; level?: "view" | "use
   const [running, setRunning] = createSignal<MethodInfo>()
   const f = () => p.ctx.api.rpc.schema(p.facet)
   return (
-    <Show when={f()} fallback={<Empty title="Not offered">The hub does not offer {p.facet} to you.</Empty>}>
+    <Show when={f()} fallback={<Empty title="Not offered" />}>
       {(facet) => (
         <>
           <Rows
@@ -144,7 +144,7 @@ export function FacetMethods(p: { ctx: Ctx; facet: string; level?: "view" | "use
               return {
                 id: m.name,
                 label: m.label,
-                sub: [m.help, blocked].filter(Boolean).join(" ") || m.name,
+                sub: m.name,
                 end: (
                   <Button size="sm" disabled={!!blocked} onClick={() => setRunning(m)}>
                     Run

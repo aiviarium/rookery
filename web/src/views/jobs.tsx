@@ -160,7 +160,7 @@ export function jobView(ctx: Ctx) {
             entries={log().map((l) => ({ id: l.seq, text: l.text, at: l.at, level: l.level }))}
             timestamps
             height="60vh"
-            empty="Nothing logged yet."
+            empty="No log lines"
           />
         </Section>
       </Page>
@@ -182,7 +182,7 @@ export function auditPlace(ctx: Ctx) {
     )
     return (
       <Page label="Audit">
-        <Section title="Audit" sub="Administrators only">
+        <Section title="Audit">
           <Form
             fields={[
               { key: "actor", kind: "text", title: "Who", placeholder: "user:ada", mono: true },

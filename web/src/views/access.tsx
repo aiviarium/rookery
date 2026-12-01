@@ -70,7 +70,7 @@ export function GrantsEditor(p: { ctx: Ctx; resource: string; title?: string }) 
               menu={(g: Grant & { inherited?: boolean }) => [
                 { label: "Take away", danger: true, disabled: !!g.inherited, run: () => void revoke(g) },
               ]}
-              empty={<Empty title="No grants">Only administrators and the owner reach it.</Empty>}
+              empty={<Empty title="No grants" />}
             />
           </>
         )}
@@ -83,7 +83,6 @@ export function GrantsEditor(p: { ctx: Ctx; resource: string; title?: string }) 
               kind: "text",
               title: "Who",
               required: true,
-              help: "A person's sign-in name, group:<name>, or * for everyone signed in",
               mono: true,
             },
             {
@@ -137,7 +136,7 @@ function People(p: {
   const act = useAction(ctx)
   const [adding, setAdding] = createSignal(false)
   const [resetting, setResetting] = createSignal<Account>()
-  const [link, setLink] = createSignal<{ title: string; body: string; link: string }>()
+  const [link, setLink] = createSignal<{ title: string; link: string }>()
   const reload = async () => {
     await people.reload()
     await p.users.reload()
@@ -176,7 +175,7 @@ function People(p: {
         <Show
           when={d.available}
           fallback={
-            <Section title="People" sub="Everyone who has signed in">
+            <Section title="People">
               <Show when={d.reason}>{(r) => <Callout tone="info">{r()}</Callout>}</Show>
               <Loading data={p.users} what="the people">
                 {(list) => (
@@ -207,7 +206,7 @@ function People(p: {
         >
           <Section
             title="People"
-            sub={`The accounts at ${d.provider ?? "the identity provider"}`}
+            sub={d.provider}
             end={
               <Button size="sm" icon="plus" onClick={() => setAdding(true)}>
                 Add person
@@ -268,7 +267,6 @@ function People(p: {
                   key: "mail",
                   kind: "boolean",
                   title: "Email them the link",
-                  help: "Needs mail (SMTP) set up at the identity provider. Otherwise you get a link to pass on.",
                 },
               ]}
               value={{ mail: false }}
@@ -278,8 +276,7 @@ function People(p: {
                 if (!a) return
                 const r = await ctx.api.users.resetPassword(a.subject, v.mail === true)
                 setResetting(undefined)
-                if (r.link)
-                  setLink({ title: `A new password for ${a.name}`, body: "Pass this link on. It works once.", link: r.link })
+                if (r.link) setLink({ title: `A new password for ${a.name}`, link: r.link })
                 else ctx.ui.toast({ title: `The provider emails ${a.login} a link`, tone: "ok" })
               }}
             />
@@ -288,7 +285,6 @@ function People(p: {
             <Show when={link()}>
               {(l) => (
                 <div class="rk-stack rk-stack--loose">
-                  <div class="sp-small">{l().body}</div>
                   <CopyBlock text={l().link} label="Link" />
                 </div>
               )}
@@ -348,7 +344,6 @@ export function accessPlace(ctx: Ctx, only?: "people" | "groups" | "grants") {
         <Show when={part("groups")}>
           <Section
             title="Groups"
-            sub="Grants name groups as group:<name>"
             end={
               <Button size="sm" icon="plus" onClick={() => setNewGroup(true)}>
                 New group
@@ -377,7 +372,7 @@ export function accessPlace(ctx: Ctx, only?: "people" | "groups" | "grants") {
           </Section>
         </Show>
         <Show when={part("grants")}>
-          <Section title="Grants on a resource" sub="Such as host://<id>, provisioner://<id> or a plugin's records">
+          <Section title="Grants on a resource">
             <Form
               fields={[{ key: "resource", kind: "text", title: "Resource", required: true, mono: true, placeholder: "host://…" }]}
               submit="Show grants"
@@ -395,7 +390,7 @@ export function accessPlace(ctx: Ctx, only?: "people" | "groups" | "grants") {
           <Form
             fields={[
               { key: "name", kind: "text", title: "Name", required: true },
-              { key: "description", kind: "text", title: "What it is for" },
+              { key: "description", kind: "text", title: "Description" },
             ]}
             submit="Make the group"
             onSubmit={async (v) => {
@@ -456,7 +451,7 @@ export function groupView(ctx: Ctx) {
           </Loading>
         </Section>
         <Dialog open={adding()} onClose={() => setAdding(false)} title="Add someone">
-          <Show when={others().length} fallback={<Callout>Everyone who has signed in is in it already.</Callout>}>
+          <Show when={others().length} fallback={<Empty title="Nobody left to add" />}>
             <Form
               fields={[
                 {

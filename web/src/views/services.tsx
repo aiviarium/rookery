@@ -137,7 +137,6 @@ async function newSecret(ctx: Ctx, service: string, variable: string): Promise<s
   const name = secretName(service || "service", variable || "secret")
   const value = await ctx.ui.prompt<string>({
     title: `Secret for ${variable || "the variable"}`,
-    body: `Kept as ${name}.`,
     field: { key: "value", kind: "secret", title: "Value", required: true },
     confirm: "Set",
   })
@@ -386,7 +385,7 @@ export function NewServiceFlow(p: { ctx: Ctx; open: boolean; host?: string; onCl
           <TextField label="Name" required mono value={name()} error={nameError()} onChange={setName} />
           <Loading data={hosts} what="the hosts">
             {(list) => (
-              <Show when={list.length} fallback={<Empty title="No host runs Docker">Apply docker/engine to a host first.</Empty>}>
+              <Show when={list.length} fallback={<Empty title="No host runs Docker" />}>
                 <div class="sp-field">
                   <span class="sp-field__label">Host</span>
                   <For each={list}>
@@ -696,12 +695,30 @@ function ServicesTable(p: {
   )
 }
 
+/** The services the caller may view, kept for the place's records and count. */
+export function servicesStore(ctx: Ctx) {
+  const [list, setList] = createSignal<Service[]>()
+  return {
+    list,
+    set: (v: Service[]) => setList(() => v),
+    reload: () =>
+      ctx.api.services
+        .list()
+        .then((v) => setList(() => v))
+        .catch(() => {}),
+  }
+}
+
 /** The Services place: every service the caller may view, by host. */
-export function servicesPlace(ctx: Ctx) {
+export function servicesPlace(ctx: Ctx, store?: ReturnType<typeof servicesStore>) {
   return function Services() {
     if (!ctx.api.has("rookery.services")) return <Missing facet="rookery.services" what="Services" />
     const [host, setHost] = createSignal("")
-    const services = load(() => ctx.api.services.list())
+    const services = load(async () => {
+      const v = await ctx.api.services.list()
+      store?.set(v)
+      return v
+    })
     const hosts = load(() => (ctx.api.has("rookery.hosts") ? ctx.api.hosts.list() : Promise.resolve([] as HostInfo[])))
     const timer = setInterval(() => void services.reload(), SERVICES_EVERY_MS)
     onCleanup(() => clearInterval(timer))
@@ -742,7 +759,7 @@ export function servicesPlace(ctx: Ctx) {
                 hostName={hostName}
                 onChanged={() => void services.reload()}
                 onDeploy={deploy.open}
-                empty={<Empty title="No services">Make one to run a container on a host with Docker.</Empty>}
+                empty={<Empty title="No services" />}
               />
             )}
           </Loading>
@@ -802,7 +819,7 @@ export function hostServicesView(ctx: Ctx) {
 }
 
 export function NoDocker() {
-  return <Empty title="No Docker on this host">Apply docker/engine in its profile to run services.</Empty>
+  return <Empty title="No Docker on this host" />
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -862,7 +879,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
           {(s) => (
             <>
               <Section
-                title={s.name}
+                title="Service"
                 sub={<ServiceStateCell svc={s} />}
                 end={
                   <Menu
@@ -953,7 +970,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
                 ),
               },
             ]}
-            empty={<Empty title="No containers">{svc.value()?.deployed ? "" : "Deploy it to start one."}</Empty>}
+            empty={<Empty title="No containers" />}
           />
         </Section>
         <Show when={spec.value()?.mounts.length}>
@@ -1298,7 +1315,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
             entries={lines().map((l) => ({ id: l.seq, text: line(l), at: l.at, level: l.level }))}
             wrap
             height="65vh"
-            empty={live() ? "Waiting for lines…" : "No lines."}
+            empty={live() ? "Waiting for lines…" : "No lines"}
           />
         </Section>
       </Page>

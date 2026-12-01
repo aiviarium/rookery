@@ -14,7 +14,6 @@ import { type Ctx, Loading, Missing, Page, Section, useAction } from "./common"
 /** A layer the picker offers, with what it is called and who it reaches. */
 export interface LayerChoice extends SettingLayerRef {
   label: string
-  sub: string
 }
 
 const LOCKABLE: SettingScope[] = ["default", "global", "host", "space"]
@@ -93,7 +92,7 @@ function AppRow(p: { ctx: Ctx; app: AppSettings; s: AppSetting }) {
         await p.app.set(p.s.key, v)
         setDraft(undefined)
       },
-      p.s.restart ? "Saved; it takes effect after a restart" : "Saved",
+      "Saved",
     )
   return (
     <SettingRow
@@ -115,7 +114,7 @@ function AppRow(p: { ctx: Ctx; app: AppSettings; s: AppSetting }) {
             <span class="sp-small sp-muted">{p.s.description} </span>
           </Show>
           <span class="sp-small sp-faint">
-            <span class="sp-mono">{p.s.key}</span> · on this device
+            <span class="sp-mono">{p.s.key}</span>
           </span>
         </>
       }
@@ -156,13 +155,11 @@ export function spaceChain(spaces: readonly Space[], id: string | undefined): Sp
 export function layerChoices(place: SettingPlace, chain: readonly Space[], hostName?: string): LayerChoice[] {
   const out: LayerChoice[] = []
   const leaf = chain[chain.length - 1]
-  if (place.space && leaf)
-    out.push({ scope: "member", space: place.space, label: `You in ${leaf.name}`, sub: "Only you, only here" })
-  out.push({ scope: "user", label: "You", sub: "Only you, everywhere" })
-  for (const s of [...chain].reverse())
-    out.push({ scope: "space", space: s.id, label: s.name, sub: s.personal ? "Your personal space" : `Everyone in ${s.name}` })
-  if (place.host) out.push({ scope: "host", host: place.host, label: hostName ?? "This machine", sub: "This machine" })
-  out.push({ scope: "global", label: "Server", sub: "Everyone on this server · administrators change it" })
+  if (place.space && leaf) out.push({ scope: "member", space: place.space, label: `You in ${leaf.name}` })
+  out.push({ scope: "user", label: "You" })
+  for (const s of [...chain].reverse()) out.push({ scope: "space", space: s.id, label: s.name })
+  if (place.host) out.push({ scope: "host", host: place.host, label: hostName ?? "This machine" })
+  out.push({ scope: "global", label: "Server" })
   return out
 }
 
@@ -310,15 +307,8 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
       }
     >
       <div class="rk-stack">
-        <Show when={allowed()} fallback={<span class="sp-small sp-faint">Not set at this level.</span>}>
-          <Show
-            when={editable() && !lockedAbove()}
-            fallback={
-              <span class="sp-small sp-faint">
-                {lockedAbove() ? "Locked above" : "Only those who manage this level change it"}
-              </span>
-            }
-          >
+        <Show when={allowed()}>
+          <Show when={editable() && !lockedAbove()}>
             <Control
               id={controlId()}
               spec={{ ...fieldOf(p.s), stored: secret() && !!here()?.set }}
@@ -327,9 +317,7 @@ function Row(p: { ctx: Ctx; s: Setting; layer: LayerChoice; choices: LayerChoice
             />
             <div class="rk-row rk-row--tight">
               <Show when={canLock()}>
-                <span title="Keep the levels below from changing it">
-                  <Checkbox checked={locking()} onChange={setLock} label="Lock" />
-                </span>
+                <Checkbox checked={locking()} onChange={setLock} label="Lock" />
               </Show>
               <span class="rk-grow" />
               <Show when={here()?.set}>
@@ -403,7 +391,7 @@ export function SettingsPage(p: {
     )
   }
   const levelPicker = (current: string) => (
-    <span title={onApp() ? "Only this device" : layer().sub}>
+    <span>
       <Select
         id="settings-level"
         label="Level"
@@ -426,10 +414,7 @@ export function SettingsPage(p: {
   const groupName = (ns: string) => (ns === "rookery" ? "Rookery" : ns)
   return (
     <Page label={p.title ?? "Settings"}>
-      <Section
-        title={p.title ?? "Settings"}
-        sub="A value covers the levels below it, unless one of them locked it. You change one level at a time."
-      />
+      <Section title={p.title ?? "Settings"} />
       <Show when={onApp() && app()}>
         {(a) => (
           <Table
@@ -447,10 +432,7 @@ export function SettingsPage(p: {
       <Show when={!onApp()}>
         <Loading data={all} what="the settings">
           {(groups) => (
-            <Show
-              when={groups.some((g) => g.settings.length)}
-              fallback={<Empty title="No settings">Rookery and its plugins declare settings; none are declared yet.</Empty>}
-            >
+            <Show when={groups.some((g) => g.settings.length)} fallback={<Empty title="No settings" />}>
               <Show when={layer()} keyed>
                 {(l) => (
                   <Table

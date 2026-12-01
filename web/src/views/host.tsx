@@ -6,7 +6,6 @@ import {
   Badge,
   Button,
   Callout,
-  CodeBlock,
   Dialog,
   Empty,
   Form,
@@ -30,8 +29,6 @@ import {
   duration,
   joinPath,
   looksLikeText,
-  parentPath,
-  pathSteps,
   priorityLevel,
   priorityName,
   rootOf,
@@ -41,6 +38,7 @@ import {
 import { load } from "../load"
 import { GrantsEditor } from "./access"
 import { type Ctx, kinds, Loading, Page, Section, useAction } from "./common"
+import { FileEditor } from "./fileeditor"
 import { HostRecord } from "./hosts"
 import { FacetMethods } from "./methods"
 import { SettingsPage } from "./settings"
@@ -57,11 +55,7 @@ function useHost(ctx: Ctx, id: string) {
 function Offline(p: { host?: HostInfo }) {
   return (
     <Empty icon="nodes" title="The host is not connected">
-      {p.host?.state === "pending"
-        ? "It has not joined yet."
-        : p.host?.lastSeenAt
-          ? `Last seen ${ago(p.host.lastSeenAt)}.`
-          : undefined}
+      {p.host?.state !== "pending" && p.host?.lastSeenAt ? `Last seen ${ago(p.host.lastSeenAt)}` : undefined}
     </Empty>
   )
 }
@@ -195,7 +189,6 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
   type Builtin = {
     name: string
     label: string
-    description?: string
     level: Level
     confirm?: string
     run: (h: ReturnType<typeof ctx.api.host>) => Promise<Session | undefined>
@@ -204,14 +197,12 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     {
       name: "update",
       label: "Update the system",
-      description: "Upgrades the system's packages with apt, as root, in a session you can watch.",
       level: "manage",
       run: (h) => h.update(),
     },
     {
       name: "reboot",
       label: "Reboot",
-      description: "Restarts the host.",
       level: "manage",
       confirm: "Reboot the host? Its sessions end.",
       run: async (h) => {
@@ -228,7 +219,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       if (s) openSession(p.host, s)
     }
     return (
-      <Dialog open onClose={p.onClose} title={p.action.label} description={p.action.description}>
+      <Dialog open onClose={p.onClose} title={p.action.label}>
         <Show when={p.action.confirm}>{(q) => <Callout tone="warn">{q()}</Callout>}</Show>
         <Form fields={[]} value={{}} submit="Run" onSubmit={run} />
       </Dialog>
@@ -251,7 +242,6 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                   return {
                     id: a.name,
                     label: a.label,
-                    sub: blocked ? `${a.description ?? ""} (${blocked})` : (a.description ?? ""),
                     end: (
                       <Button size="sm" disabled={!!blocked} onClick={() => setRunning(a)}>
                         Run
@@ -293,7 +283,6 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
           <Page label="Host sessions">
             <Section
               title="Sessions"
-              sub="They keep running when you leave"
               end={
                 <>
                   <Button size="sm" variant="primary" busy={act.busy()} onClick={() => void open(false)}>
@@ -344,7 +333,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                           }),
                       },
                     ]}
-                    empty={<Empty title="No sessions">Open a terminal to start one.</Empty>}
+                    empty={<Empty title="No sessions" />}
                   />
                 )}
               </Loading>
@@ -355,11 +344,42 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     )
   }
 
+  /** A folder of a host, as a segment under the host: the trail shows the folders drilled through. */
+  const folderRef = (host: string, path: string): Ref => ({
+    kind: k.folder,
+    id: `${host}:${path}`,
+    label: path === "/" ? "/" : path.slice(path.lastIndexOf("/") + 1),
+    params: { host, path },
+  })
+  /** A file of a host, which the file panel shows. */
+  const fileRef = (host: string, path: string, as?: string): Ref => ({
+    kind: k.file,
+    id: `${host}:${path}`,
+    label: path.slice(path.lastIndexOf("/") + 1),
+    params: { host, path, ...(as ? { as } : {}) },
+  })
+
+  /** The host's Files view: its roots, and the first one's folder; a folder opened from it drills in. */
   function HostFiles(p: Target) {
-    const id = p.target.id
+    return <FilesBrowser host={p.target.id} />
+  }
+
+  /** A folder drilled into from Files, or from the folder above it. */
+  function FolderFiles(p: Target) {
+    return (
+      <Show when={p.target.params?.host} keyed>
+        {(host) => <FilesBrowser host={host} dir={p.target.params?.path ?? "/"} />}
+      </Show>
+    )
+  }
+
+  function FilesBrowser(p: { host: string; dir?: string }) {
+    const id = p.host
     const { h } = useHost(ctx, id)
-    const [dir, setDir] = createSignal<string>()
-    const [typed, setTyped] = createSignal("")
+    // The host's Files view browses here until a folder is opened; a folder segment shows its own path.
+    const [local, setLocal] = createSignal<string>()
+    const dir = () => p.dir ?? local()
+    const [typed, setTyped] = createSignal(p.dir ?? "")
     const [pathError, setPathError] = createSignal<string>()
     // Who the methods act as: the agent, or for a manager root or another of the host's accounts, through the
     // methods ending in As, which an older rookeryd lacks. The choice is kept per host.
@@ -379,32 +399,40 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
         return []
       }
     }
-    // The first root opens by itself: the account's home, or the whole system for root, which rookeryd lists first.
+    // The host's view opens the first root by itself: the account's home, or the whole system for root, which
+    // rookeryd lists first.
     const status = load(async () => {
       const [s, list] = await Promise.all([h.status(), readAccounts()])
       setAccounts(list)
       const first = (find(list, account())?.roots ?? s.roots)[0]
-      if (!dir() && first) queueMicrotask(() => go(first.path))
+      if (!dir() && first) queueMicrotask(() => browse(first.path))
       return s
     })
-    const [shown, setShown] = createSignal<{ info: FileInfo; text?: string }>()
     const act = useAction(ctx)
     const listing = load(async () => {
       const d = dir()
       return d ? h.list(d, as()) : null
     })
+    /** Shows a folder here, without drilling: the host's own view picking a root. */
+    const browse = (d: string) => {
+      setLocal(d)
+      setTyped(d)
+      setPathError(undefined)
+      void listing.reload()
+    }
+    /** Opens a folder: in from the one shown, or in place of it when it is not under it (a root, a typed path). */
+    const go = (d: string) => {
+      const here = dir()
+      const under = !!here && d !== here && (here === "/" ? d.startsWith("/") : d.startsWith(`${here}/`))
+      if (!p.dir && !under && d !== here) return browse(d)
+      ctx.ui.nav.open(folderRef(id, d), { place: places.hosts, as: under ? "push" : "replace" })
+    }
     const pick = (a: string) => {
       setAccount(a)
       saveFilesAccount(id, a)
       const first = (find(accounts(), a)?.roots ?? status.value()?.roots ?? [])[0]
       if (first) go(first.path)
-    }
-    const go = (d: string) => {
-      setDir(d)
-      setTyped(d)
-      setPathError(undefined)
-      setShown(undefined)
-      void listing.reload()
+      else void listing.reload()
     }
     const pathId = createUniqueId()
     // The field's own value: what was typed last may not be in the signal yet when Enter comes.
@@ -414,24 +442,16 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
         setPathError("A path starts with /.")
         return
       }
+      setPathError(undefined)
       go(d)
     }
     const roots = () => picked()?.roots ?? status.value()?.roots ?? []
-    const actsAs = () => {
-      const a = picked()
-      if (!a) return "As the host's agent account: anywhere it may read, and written only where a root allows it"
-      if (a.name === "root") return "As root: anywhere on the host, read and written"
-      return `As ${a.user}: anywhere it may read, and written in its home and where the system lets it`
-    }
     const writable = () => {
       const d = dir()
       return !!d && !!rootOf(roots(), d)?.writable
     }
-    const openFile = (f: FileInfo) =>
-      act.run("Reading the file", async () => {
-        const { info, data } = await h.read(f.path, undefined, as())
-        setShown({ info, text: looksLikeText(data) ? new TextDecoder().decode(data) : undefined })
-      })
+    // A file opens in the file panel beside the folder, which stays where it is.
+    const openFile = (f: FileInfo) => ctx.ui.nav.openPanel(`${ctx.ns}.file`, fileRef(id, f.path, as()))
     const upload = (file: File) =>
       act.run(
         "Uploading",
@@ -462,38 +482,30 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
             <Loading data={status} what="the file roots">
               {() => (
                 <Section
-                  title="Files"
-                  sub={actsAs()}
+                  title={dir() ?? "Files"}
                   end={
-                    <>
-                      <Show when={dir() && dir() !== "/"}>
-                        <Button size="sm" icon="arrow-up" onClick={() => go(parentPath(dir()!))}>
-                          Up
-                        </Button>
-                      </Show>
-                      <Show when={writable()}>
-                        <Button size="sm" icon="plus" busy={act.busy()} onClick={() => picker?.click()}>
-                          Upload
-                        </Button>
-                        <input
-                          ref={(el: HTMLInputElement) => {
-                            picker = el
-                          }}
-                          type="file"
-                          hidden
-                          aria-label="File to upload"
-                          onChange={(ev: Event) => {
-                            const f = (ev.currentTarget as HTMLInputElement).files?.[0]
-                            if (f) void upload(f)
-                          }}
-                        />
-                      </Show>
-                    </>
+                    <Show when={writable()}>
+                      <Button size="sm" icon="plus" busy={act.busy()} onClick={() => picker?.click()}>
+                        Upload
+                      </Button>
+                      <input
+                        ref={(el: HTMLInputElement) => {
+                          picker = el
+                        }}
+                        type="file"
+                        hidden
+                        aria-label="File to upload"
+                        onChange={(ev: Event) => {
+                          const f = (ev.currentTarget as HTMLInputElement).files?.[0]
+                          if (f) void upload(f)
+                        }}
+                      />
+                    </Show>
                   }
                 >
                   <div class="rk-row rk-row--tight">
                     <Show when={accounts().length > 0}>
-                      <span title="The account the file methods act as">
+                      <span>
                         <Select
                           label="Act as"
                           value={as() ?? "agent"}
@@ -543,33 +555,13 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                     </Button>
                   </form>
                   <Show when={pathError()}>{(m) => <Callout tone="danger">{m()}</Callout>}</Show>
-                  <Show when={dir()}>
-                    {(d) => (
-                      <nav class="sp-trail" aria-label="Folder">
-                        <For each={pathSteps(d())}>
-                          {(s, i) => (
-                            <>
-                              <Show when={i() > 1}>
-                                <span class="sp-muted">/</span>
-                              </Show>
-                              <Show when={s.path !== d()} fallback={<span class="sp-trail__here">{s.name}</span>}>
-                                <button type="button" class="sp-trail__step" onClick={() => go(s.path)}>
-                                  {s.name}
-                                </button>
-                              </Show>
-                            </>
-                          )}
-                        </For>
-                      </nav>
-                    )}
-                  </Show>
-                  <Show when={dir()} fallback={<Empty title="Pick a root">Or type a path above.</Empty>}>
+                  <Show when={dir()} fallback={<Empty title="Pick a root" />}>
                     <Loading data={listing} what="the folder">
                       {(l) => (
                         <Table
                           rows={l?.entries ?? []}
                           key={(f: FileInfo) => f.path}
-                          onOpen={(f: FileInfo) => (f.kind === "directory" ? go(f.path) : void openFile(f))}
+                          onOpen={(f: FileInfo) => (f.kind === "directory" ? go(f.path) : openFile(f))}
                           columns={[
                             {
                               key: "name",
@@ -590,9 +582,10 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                           menu={(f: FileInfo) => [
                             {
                               label: f.kind === "directory" ? "Open" : "Show",
-                              run: () => (f.kind === "directory" ? go(f.path) : void openFile(f)),
+                              icon: f.kind === "directory" ? "folder-open" : "file-text",
+                              run: () => (f.kind === "directory" ? go(f.path) : openFile(f)),
                             },
-                            { label: "Delete", danger: true, disabled: !writable(), run: () => void remove(f) },
+                            { label: "Delete", icon: "trash", danger: true, disabled: !writable(), run: () => void remove(f) },
                           ]}
                           empty={<Empty title="Empty folder" />}
                         />
@@ -602,26 +595,75 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                 </Section>
               )}
             </Loading>
-            <Show when={shown()}>
-              {(s) => (
-                <Section title={s().info.path} sub={`${bytes(s().info.size)}, changed ${when(s().info.modifiedAt)}`}>
-                  <Show when={s().text !== undefined} fallback={<div class="sp-muted">A binary file.</div>}>
-                    <CodeBlock code={s().text ?? ""} title={s().info.path.split("/").pop()} maxHeight="60vh" />
-                  </Show>
-                </Section>
-              )}
-            </Show>
           </Page>
         )}
       </WhenReachable>
     )
   }
 
+  /** What a panel shows: the target it is given, else the one the panel has drilled to (spec/ui.md 5.13). */
+  const panelTarget = (p: { target?: Ref }) => {
+    const t = p.target ?? ctx.ui.nav.panelTarget()
+    return t?.params?.host ? t : undefined
+  }
+
+  /** The file panel: a file of a host in the code editor, beside the folder it was opened from. */
+  function FilePanel(p: { target?: Ref }) {
+    return (
+      <Show when={panelTarget(p)} keyed fallback={<Empty title="No file">Open one from a host's Files.</Empty>}>
+        {(t) => {
+          const { h } = useHost(ctx, t.params!.host!)
+          const path = t.params!.path!
+          const account = t.params?.as
+          const file = load(async () => {
+            const { info, data } = await h.read(path, undefined, account)
+            return { info, text: looksLikeText(data) ? new TextDecoder().decode(data) : undefined }
+          })
+          // Where the file may be written: the roots of the account it is opened as.
+          const roots = load(async () =>
+            account ? ((await h.fileAccounts()).find((a) => a.name === account)?.roots ?? []) : (await h.status()).roots,
+          )
+          return (
+            <Loading data={file} what="the file">
+              {(f) => (
+                <Section title={f.info.path} sub={`${bytes(f.info.size)}, changed ${when(f.info.modifiedAt)}`}>
+                  <Show when={f.text !== undefined} fallback={<div class="sp-muted">A binary file.</div>}>
+                    <Loading data={roots} what="where the file may be written">
+                      {(rs) => (
+                        <FileEditor
+                          ctx={ctx}
+                          path={f.info.path}
+                          writable={!!rootOf(rs, f.info.path)?.writable}
+                          store={{
+                            read: () => h.read(path, undefined, account),
+                            stat: () => h.stat(path, account),
+                            write: (data, ifMatch) => h.write_(path, data, true, account, ifMatch),
+                          }}
+                        />
+                      )}
+                    </Loading>
+                  </Show>
+                </Section>
+              )}
+            </Loading>
+          )
+        }}
+      </Show>
+    )
+  }
+
+  /** A unit of a host, which the unit panel shows. */
+  const unitRef = (host: string, name: string): Ref => ({
+    kind: k.unit,
+    id: `${host}:${name}`,
+    label: name,
+    params: { host, name },
+  })
+
   function HostUnits(p: Target) {
     const id = p.target.id
     const { host, h } = useHost(ctx, id)
     const units = load(() => h.units())
-    const [shown, setShown] = createSignal<string>()
     const act = useAction(ctx)
     const manage = () => atLeast(host.value()?.level, "manage")
     const verb = (u: SystemUnit, v: UnitVerb) =>
@@ -633,13 +675,8 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
         },
         `${u.name}: ${v}`,
       )
-    const detail = load(async () => (shown() ? h.unit(shown()!) : undefined))
-    const logs = load(async () => (shown() ? (await h.logs({ unit: shown(), limit: 100 })).entries : []))
-    const show = (name: string) => {
-      setShown(name)
-      void detail.reload()
-      void logs.reload()
-    }
+    // A unit's detail and journal open in the unit panel beside the list.
+    const show = (name: string) => ctx.ui.nav.openPanel(`${ctx.ns}.unit`, unitRef(id, name))
     return (
       <WhenReachable ctx={ctx} id={id}>
         {() => (
@@ -671,38 +708,51 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
                       { key: "enabled", title: "At boot", value: (u: SystemUnit) => u.enabled ?? "" },
                       { key: "description", title: "Description" },
                     ]}
-                    menu={(u: SystemUnit) =>
-                      (["start", "stop", "restart", "reload", "enable", "disable"] as UnitVerb[]).map((v) => ({
+                    menu={(u: SystemUnit) => [
+                      { label: "Details", icon: "info", run: () => show(u.name) },
+                      ...(["start", "stop", "restart", "reload", "enable", "disable"] as UnitVerb[]).map((v) => ({
                         label: v[0]!.toUpperCase() + v.slice(1),
                         disabled: !manage(),
                         danger: v === "stop" || v === "disable",
                         run: () => void verb(u, v),
-                      }))
-                    }
+                      })),
+                    ]}
                     empty={<Empty title="No units" />}
                   />
                 )}
               </Loading>
             </Section>
-            <Show when={shown()}>
-              {(name) => (
-                <Section title={name()}>
-                  <Show when={detail.value()}>
-                    {(d) => (
-                      <Props
-                        items={["ActiveEnterTimestamp", "MainPID", "ExecMainStatus", "FragmentPath", "MemoryCurrent"]
-                          .filter((k) => d().properties[k])
-                          .map((k) => ({ label: k, value: d().properties[k]!, mono: true }))}
-                      />
-                    )}
-                  </Show>
-                  <Journal entries={logs.value() ?? []} />
-                </Section>
-              )}
-            </Show>
           </Page>
         )}
       </WhenReachable>
+    )
+  }
+
+  /** The unit panel: a unit's state and its journal, beside the host's units. */
+  function UnitPanel(p: { target?: Ref }) {
+    return (
+      <Show when={panelTarget(p)} keyed fallback={<Empty title="No unit" />}>
+        {(t) => {
+          const { h } = useHost(ctx, t.params!.host!)
+          const name = t.params!.name!
+          const detail = load(() => h.unit(name))
+          const logs = load(async () => (await h.logs({ unit: name, limit: 100 })).entries)
+          return (
+            <Section title={name}>
+              <Show when={detail.value()}>
+                {(d) => (
+                  <Props
+                    items={["ActiveEnterTimestamp", "MainPID", "ExecMainStatus", "FragmentPath", "MemoryCurrent"]
+                      .filter((key) => d().properties[key])
+                      .map((key) => ({ label: key, value: d().properties[key]!, mono: true }))}
+                  />
+                )}
+              </Show>
+              <Journal entries={logs.value() ?? []} />
+            </Section>
+          )
+        }}
+      </Show>
     )
   }
 
@@ -733,7 +783,7 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
       <WhenReachable ctx={ctx} id={id}>
         {() => (
           <Page label="Host logs">
-            <Section title="Journal" sub="Needs manage on the host">
+            <Section title="Journal">
               <Form
                 fields={[
                   { key: "unit", kind: "text", title: "Unit", placeholder: "all units", mono: true },
@@ -781,5 +831,18 @@ export function hostViews(ctx: Ctx, places: { hosts: string }) {
     )
   }
 
-  return { HostOverview, HostActions, HostSessions, HostFiles, HostUnits, HostLogs, HostAccess, HostSettings, openSession }
+  return {
+    HostOverview,
+    HostActions,
+    HostSessions,
+    HostFiles,
+    FolderFiles,
+    FilePanel,
+    HostUnits,
+    UnitPanel,
+    HostLogs,
+    HostAccess,
+    HostSettings,
+    openSession,
+  }
 }

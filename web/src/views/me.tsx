@@ -19,7 +19,7 @@ export function MeView(p: { ctx: Ctx }) {
         <Page label="You">
           <Section
             title={m.user.name}
-            sub={m.user.handle ? `@${m.user.handle}` : "No handle yet: people cannot @mention you"}
+            sub={m.user.handle ? `@${m.user.handle}` : undefined}
             end={
               <Show when={m.admin}>
                 <Badge tone="warn">administrator</Badge>
@@ -34,19 +34,17 @@ export function MeView(p: { ctx: Ctx }) {
                 { label: "Since", value: ago(m.user.createdAt) },
               ]}
             />
-            <div class="sp-small sp-muted">Your name and email address come from the identity provider.</div>
           </Section>
-          <Section title="Picture" sub="Shown beside your name, to everyone on this server">
+          <Section title="Picture">
             <Picture ctx={ctx} avatar={m.user.avatar} onChange={() => void me.reload().then(() => ctx.describeMe?.())} />
           </Section>
-          <Section title="How others see you" sub="What @mentions call you, and how you would like to be referred to">
+          <Section title="How others see you">
             <Form
               fields={[
                 {
                   key: "handle",
                   kind: "text",
                   title: "Handle",
-                  help: "2 to 32 lowercase letters, digits, dots, dashes and underscores",
                   mono: true,
                   placeholder: "ada",
                 },
@@ -70,7 +68,7 @@ export function MeView(p: { ctx: Ctx }) {
               }
             />
           </Section>
-          <Section title="Your settings" sub="Settings you set for yourself follow you on every device">
+          <Section title="Your settings">
             <div>
               <Button size="sm" onClick={() => ctx.ui.nav.go(`${ctx.ns}.settings`)}>
                 Open settings
@@ -141,7 +139,6 @@ function Picture(p: { ctx: Ctx; avatar?: string; onChange: () => void }) {
           Remove
         </Button>
       </Show>
-      <span class="sp-small sp-faint">PNG, JPEG, WebP or GIF, at most 1 MiB</span>
     </div>
   )
 }
