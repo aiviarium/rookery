@@ -294,7 +294,7 @@ async function run(browser: Browser, info: Info) {
     await page.getByRole("button", { name: "Add host" }).click()
     const dlg = page.getByRole("dialog")
     await dlg.getByText("Run a command on it").click()
-    await dlg.getByLabel("Name").fill("db-2")
+    await dlg.getByRole("textbox", { name: "Name", exact: true }).fill("db-2")
     await dlg.getByText("Managed", { exact: true }).click()
     await dlg.getByRole("button", { name: "Next" }).click()
     await dlg.getByRole("button", { name: "Make the invite" }).click()
