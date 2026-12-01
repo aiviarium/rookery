@@ -270,7 +270,7 @@ export function HostRecord(p: { ctx: Ctx; host: HostInfo; onChanged: () => void;
   const update = () => updateRookeryd(p.ctx, act, [p.host], `Updating rookeryd on ${p.host.name}`)
   return (
     <Section
-      title={p.host.name}
+      title="Host"
       sub={<State tone={hostTone(p.host.state)}>{p.host.state}</State>}
       end={
         <Show when={manage()}>

@@ -275,7 +275,7 @@ export function projectsPlace(ctx: Ctx) {
           return (
             <Page label={s.name}>
               <Section
-                title={s.name}
+                title={kindLabel(s.kind)}
                 end={
                   <Show when={manage()}>
                     <div class="rk-row rk-row--tight">

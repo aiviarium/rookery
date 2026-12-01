@@ -696,12 +696,30 @@ function ServicesTable(p: {
   )
 }
 
+/** The services the caller may view, kept for the place's records and count. */
+export function servicesStore(ctx: Ctx) {
+  const [list, setList] = createSignal<Service[]>()
+  return {
+    list,
+    set: (v: Service[]) => setList(() => v),
+    reload: () =>
+      ctx.api.services
+        .list()
+        .then((v) => setList(() => v))
+        .catch(() => {}),
+  }
+}
+
 /** The Services place: every service the caller may view, by host. */
-export function servicesPlace(ctx: Ctx) {
+export function servicesPlace(ctx: Ctx, store?: ReturnType<typeof servicesStore>) {
   return function Services() {
     if (!ctx.api.has("rookery.services")) return <Missing facet="rookery.services" what="Services" />
     const [host, setHost] = createSignal("")
-    const services = load(() => ctx.api.services.list())
+    const services = load(async () => {
+      const v = await ctx.api.services.list()
+      store?.set(v)
+      return v
+    })
     const hosts = load(() => (ctx.api.has("rookery.hosts") ? ctx.api.hosts.list() : Promise.resolve([] as HostInfo[])))
     const timer = setInterval(() => void services.reload(), SERVICES_EVERY_MS)
     onCleanup(() => clearInterval(timer))
@@ -862,7 +880,7 @@ export function serviceViews(ctx: Ctx, places: { services: string }) {
           {(s) => (
             <>
               <Section
-                title={s.name}
+                title="Service"
                 sub={<ServiceStateCell svc={s} />}
                 end={
                   <Menu
