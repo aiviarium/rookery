@@ -328,9 +328,16 @@ async function runCases(
   await check("a mention, then Backspace removes it", async () => {
     await clear()
     await tp("hi @ad")
-    await page.locator(".rk-suggest:not([hidden]) [role=option]").first().waitFor()
+    // The people load as the query grows: wait for the list of the whole query, then for the mention to land.
+    await page.locator(".rk-suggest:not([hidden]) [role=option][aria-selected=true]", { hasText: /ad/i }).first().waitFor()
     await key("Enter")
-    if (!(await pm.locator(".rk-mention").count())) throw new Error("no mention")
+    await pm
+      .locator(".rk-mention")
+      .first()
+      .waitFor({ timeout: 3000 })
+      .catch(() => {
+        throw new Error("no mention")
+      })
     await key("Backspace", 2)
     await expectText(/^hi ?$/)
   })
