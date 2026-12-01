@@ -461,6 +461,21 @@ func hostDef(b *Builder) {
 		Method(93, "ports", Unit, List(forwardPort), "The ports Network.connect reaches: those the applied features declare.", idem).
 		Method(92, "dial", endpointDial, ByteStream(), "A TCP connection to an address on the host's own networks, for Rookery to reach the endpoints of resources.", manage, errs(invalid, denied, unavailable))
 
+	lspServer := b.Struct(212, "LspServer", "A language server rookeryd can run for the editor.",
+		F("name", String, "Its name, such as gopls."),
+		F("languages", List(String), "The language ids it serves: go, typescript, rust..."),
+		F("extensions", List(String), "The file extensions it serves, with the dot, to pick a server for a file."),
+		F("rootMarkers", List(String), "File names that mark a project's root, such as go.mod: the workspace is the nearest folder above a file that has one."),
+		F("source", String, "builtin, or config for one a file in /etc/rookery/lsp.d declares."),
+		F("available", Bool, "Whether its program is on the agent's PATH."))
+	lspConnect := b.Struct(213, "LspConnect", "A language server to run, and the stream to it.",
+		F("server", String, "A server's name from Lsp.servers."),
+		F("workspace", String, "The project's folder: an absolute path, where the server runs."),
+		F("data", ByteStream(), "What the client sends the server, as LSP frames (Content-Length headers), until it ends the call."))
+	b.Service(13, "Lsp", "Language servers for the code editor, run as the agent account next to the files.").
+		Method(100, "servers", Unit, List(lspServer), "The servers the host offers: the built-in gopls, typescript-language-server and rust-analyzer, and those declared in /etc/rookery/lsp.d/*.json, with whether each is installed.", idem).
+		Method(101, "connect", lspConnect, ByteStream(), "Starts a server in a workspace as the agent account and relays its stdin and stdout, which carry LSP frames unchanged, as byte streams. The server ends when the call does.", errs(invalid, notFound, unavailable, exhausted))
+
 	dockerDef(b)
 }
 

@@ -81,18 +81,28 @@ function flagged(uri: string) {
   }
   return diagnostics
 }
+const sockets = new Set<{ close(): void }>()
+const stats = { initialize: 0, didOpen: 0 }
 const serverSocket = {
+  open(ws: { close(): void }) {
+    sockets.add(ws)
+  },
+  close(ws: { close(): void }) {
+    sockets.delete(ws)
+  },
   message(ws: { send(s: string): void }, raw: string | Buffer) {
     const msg = JSON.parse(String(raw)) as { id?: number; method?: string; params?: any }
     const reply = (result: unknown) => ws.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }))
     const notify = (method: string, params: unknown) => ws.send(JSON.stringify({ jsonrpc: "2.0", method, params }))
     switch (msg.method) {
       case "initialize":
+        stats.initialize++
         return reply({
           capabilities: { textDocumentSync: 1, hoverProvider: true, completionProvider: { triggerCharacters: ["."] } },
           serverInfo: { name: "fake" },
         })
       case "textDocument/didOpen": {
+        stats.didOpen++
         const d = msg.params.textDocument
         documents.set(d.uri, d.text)
         return notify("textDocument/publishDiagnostics", { uri: d.uri, diagnostics: flagged(d.uri) })
@@ -118,6 +128,11 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   fetch(req, srv) {
     const path = new URL(req.url).pathname
+    if (path === "/drop") {
+      for (const ws of sockets) ws.close()
+      return new Response(JSON.stringify(stats))
+    }
+    if (path === "/stats") return new Response(JSON.stringify(stats))
     if (path === "/lsp") return srv.upgrade(req) ? undefined : new Response("upgrade", { status: 400 })
     if (path === "/code.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } })
     return new Response(page, { headers: { "content-type": "text/html" } })
@@ -180,6 +195,25 @@ const cases: Case[] = [
               getComputedStyle(s).color !== getComputedStyle(document.querySelector(".view-lines")!).color,
           ),
         null,
+        { timeout: 15000 },
+      )
+      // The lines are tokenized one after another: wait for the comment and the string too.
+      await p.waitForFunction(
+        () => {
+          const texts = [...document.querySelectorAll(".view-line span span")].map((s) =>
+            (s.textContent ?? "").replace(/\u00a0/g, " "),
+          )
+          return texts.some((t) => t.startsWith("// a")) && texts.some((t) => t.includes('"text"'))
+        },
+        null,
+        { timeout: 15000 },
+      )
+      await p.waitForFunction(
+        (want) =>
+          [...document.querySelectorAll<HTMLElement>(".view-line span span")].some(
+            (s) => (s.textContent ?? "").replace(/\u00a0/g, " ").startsWith("// a") && getComputedStyle(s).color === want,
+          ),
+        await css(p, "var(--sp-syn-c)"),
         { timeout: 15000 },
       )
       expect(
@@ -350,6 +384,7 @@ const cases: Case[] = [
         "not two sides",
       )
       // The inserted lines take the colour of --sp-ok at 10%, from the tokens.
+      await p.locator("#diff .line-insert").first().waitFor({ timeout: 15000 })
       const bg = await p.evaluate(() => {
         const el = document.querySelector<HTMLElement>("#diff .line-insert")
         return el ? getComputedStyle(el).backgroundColor : ""
@@ -369,6 +404,34 @@ const cases: Case[] = [
         document.getElementById("diff")!.remove()
         ;(window as any).__diff.destroy()
       })
+    },
+  },
+  {
+    name: "a dropped connection to the language server is opened again, with the documents sent again",
+    async run(p) {
+      const before = { ...stats }
+      await p.evaluate(async (port) => {
+        const m = (window as any).__module
+        ;(window as any).__states = []
+        ;(window as any).__server = await m.attachLanguageServer({
+          name: "fake",
+          languages: ["typescript"],
+          open: () => m.webSocketChannel(`ws://127.0.0.1:${port}/lsp`),
+          reconnect: { delayMs: 50 },
+          onState: (s: string) => (window as any).__states.push(s),
+        })
+      }, server.port)
+      await p.waitForFunction(() => (window as any).__states.includes("ready"))
+      expect(
+        stats.initialize === before.initialize + 1 && stats.didOpen > before.didOpen,
+        "the server was not started with the open file",
+      )
+      const opened = stats.didOpen
+      for (const ws of sockets) ws.close()
+      await p.waitForFunction(() => (window as any).__states.join() === "ready,reconnecting,ready", null, { timeout: 15000 })
+      expect(stats.initialize === before.initialize + 2, `initialize ran ${stats.initialize - before.initialize} times`)
+      expect(stats.didOpen > opened, "the open file was not sent again")
+      await p.evaluate(() => (window as any).__server.dispose())
     },
   },
   {

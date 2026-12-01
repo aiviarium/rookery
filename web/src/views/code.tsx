@@ -28,6 +28,8 @@ export interface CodeEditorProps {
   view?: boolean
   /** Sizes it to its text, up to this many pixels. */
   maxHeight?: number
+  /** Called once Monaco's editor is drawn, which is when its services (and so language servers) are there. */
+  onReady?: (editor: Editor) => void
 }
 
 export function CodeEditor(p: CodeEditorProps): JSX.Element {
@@ -67,6 +69,7 @@ export function CodeEditor(p: CodeEditorProps): JSX.Element {
       .then((e) => {
         if (gone) return e.destroy()
         setEditor(() => e)
+        p.onReady?.(e)
       })
       .catch(() => {
         if (!gone) setFailed(true)
