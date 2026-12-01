@@ -50,6 +50,7 @@ body { margin:0; background:var(--sp-bg); color:var(--sp-text); font-family:var(
     let module
     const { default: register } = await import("/code.js")
     register({ module: { facet: "e2e" }, provide: (_key, m) => (module = m) })
+    window.__module = module
     window.__editor = await module.createEditor(document.getElementById("mount"), {
       value: ${JSON.stringify(source)},
       path: "/src/answer.ts",
@@ -63,13 +64,65 @@ body { margin:0; background:var(--sp-bg); color:var(--sp-text); font-family:var(
   }
 </script></body></html>`
 
+// A language server that is only a script: it answers initialize, hover and completion, and flags every "BAD" in
+// the text it is shown. It talks as a server behind a WebSocket does, one JSON-RPC message in each frame.
+const documents = new Map<string, string>()
+function flagged(uri: string) {
+  const diagnostics: unknown[] = []
+  for (const [line, text] of (documents.get(uri) ?? "").split("\n").entries()) {
+    for (const m of text.matchAll(/BAD/g)) {
+      diagnostics.push({
+        range: { start: { line, character: m.index }, end: { line, character: m.index + 3 } },
+        severity: 1,
+        message: "no BAD here",
+        source: "fake",
+      })
+    }
+  }
+  return diagnostics
+}
+const serverSocket = {
+  message(ws: { send(s: string): void }, raw: string | Buffer) {
+    const msg = JSON.parse(String(raw)) as { id?: number; method?: string; params?: any }
+    const reply = (result: unknown) => ws.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }))
+    const notify = (method: string, params: unknown) => ws.send(JSON.stringify({ jsonrpc: "2.0", method, params }))
+    switch (msg.method) {
+      case "initialize":
+        return reply({
+          capabilities: { textDocumentSync: 1, hoverProvider: true, completionProvider: { triggerCharacters: ["."] } },
+          serverInfo: { name: "fake" },
+        })
+      case "textDocument/didOpen": {
+        const d = msg.params.textDocument
+        documents.set(d.uri, d.text)
+        return notify("textDocument/publishDiagnostics", { uri: d.uri, diagnostics: flagged(d.uri) })
+      }
+      case "textDocument/didChange": {
+        const uri = msg.params.textDocument.uri
+        documents.set(uri, msg.params.contentChanges.at(-1).text)
+        return notify("textDocument/publishDiagnostics", { uri, diagnostics: flagged(uri) })
+      }
+      case "textDocument/hover":
+        return reply({ contents: { kind: "markdown", value: "**answer** from the fake server" } })
+      case "textDocument/completion":
+        return reply({ isIncomplete: false, items: [{ label: "fakeCompletion", kind: 3, insertText: "fakeCompletion" }] })
+      case "shutdown":
+        return reply(null)
+      default:
+        if (msg.id !== undefined) reply(null)
+    }
+  },
+}
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
-  fetch(req) {
-    if (new URL(req.url).pathname === "/code.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } })
+  fetch(req, srv) {
+    const path = new URL(req.url).pathname
+    if (path === "/lsp") return srv.upgrade(req) ? undefined : new Response("upgrade", { status: 400 })
+    if (path === "/code.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } })
     return new Response(page, { headers: { "content-type": "text/html" } })
   },
+  websocket: serverSocket,
 })
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined })
@@ -99,11 +152,6 @@ const tokenColor = (p: Page, text: string) =>
     const s = spans.find((x) => (x.textContent ?? "").replace(/\u00a0/g, " ").startsWith(text))
     return s ? getComputedStyle(s).color : null
   }, text)
-const background = (p: Page) =>
-  p.evaluate(() =>
-    getComputedStyle(document.querySelector(".monaco-editor")!).getPropertyValue("--vscode-editor-background").trim(),
-  )
-
 const cases: Case[] = [
   {
     name: "opens the file with its text",
@@ -209,6 +257,35 @@ const cases: Case[] = [
         "onSave wasn't called with the text",
       )
       expect(!(await shell(p)).includes("save-leaked"), "Ctrl+S reached the shell")
+    },
+  },
+  {
+    name: "a language server over a WebSocket gives diagnostics, hover and completion",
+    async run(p) {
+      await p.evaluate(async (port) => {
+        const m = (window as any).__module
+        ;(window as any).__server = await m.attachLanguageServer({
+          name: "fake",
+          languages: ["typescript"],
+          open: () => m.webSocketChannel(`ws://127.0.0.1:${port}/lsp`),
+        })
+      }, server.port)
+      await p.locator(".monaco-editor .view-lines").click()
+      await p.keyboard.press("Control+End")
+      await p.keyboard.type("\nconst BAD = 1")
+      await p.locator(".monaco-editor .squiggly-error").first().waitFor()
+      // Hover over the answer token on line two.
+      await p.evaluate(() => (window as any).__editor.run("editor.action.showHover"))
+      await p.locator(".monaco-hover").first().waitFor()
+      await p.keyboard.press("Escape")
+      await p.mouse.move(150, 70)
+      await p.locator(".monaco-hover:visible", { hasText: "answer from the fake server" }).first().waitFor()
+      await p.keyboard.press("End")
+      await p.keyboard.press("Enter")
+      await p.keyboard.press("Control+Space")
+      await p.locator(".suggest-widget:visible", { hasText: "fakeCompletion" }).waitFor()
+      await p.keyboard.press("Escape")
+      await p.evaluate(() => (window as any).__server.dispose())
     },
   },
   {

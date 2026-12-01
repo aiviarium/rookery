@@ -91,6 +91,7 @@ Monaco through `@codingame/monaco-vscode-api`: VS Code's own services (models, l
 | `theme.ts` | Monaco's colours and TextMate rules from `--sp-*` tokens, read as computed on the page (light and dark, the accent, a hub's changes); `--sp-syn-*` colour the syntax. No literal colours |
 | `keys.ts` | The keys Monaco gives up to the shell |
 | `grammars.ts` | The languages, as VS Code's default extensions |
+| `lsp.ts` | Language servers: `attachLanguageServer` runs monaco-languageclient on an `LspChannel` (one JSON-RPC message per frame, as a WebSocket carries it), `webSocketChannel(url)` opens one |
 | `workers.ts`, `*.worker.ts` | Monaco's workers, built into the module as text and started from Blobs |
 | `views/code.tsx` | `CodeEditor` for views: a text area until the module loads (and where it can't), the kit's `ContextMenu` around the editor |
 
@@ -100,7 +101,8 @@ Rules:
 - Context menu: Monaco's own is off (`contextmenu: false`); the kit's `ContextMenu` opens on right-click, long-press and the menu key, with items from `editor.menu()` made as it opens.
 - The look comes from tokens only: add a Monaco colour to `workbenchColors` from a `--sp-*` token, never a literal.
 - The module is one file: `web/tools/code.ts` embeds the workers, the default extensions' files (as `data:` URLs) and the Oniguruma wasm, and turns the packages' CSS into a `<style>`. A build inside a Bun plugin hangs: workers are built before the module (`buildWorker`).
-- Test it in a real browser: `make web-code-e2e` (`web/e2e/code.ts`, Chromium) opens a file, types, checks the highlighting colours against the tokens in both themes, and checks the keys.
+- LSP: a server attaches to every model of its `languages`, open now or later; the models' URIs are `file://` paths on the host. The host-side runner (the server as an hc terminal or a rookeryd process, its stdio relayed over a hub stream) is not built yet: it will hand `attachLanguageServer` an `LspChannel`. The e2e runs a scripted server behind a WebSocket.
+- Test it in a real browser: `make web-code-e2e` (`web/e2e/code.ts`, Chromium) opens a file, types, checks the highlighting colours against the tokens in both themes, and checks the keys and a language server over a WebSocket (diagnostics, hover, completion).
 
 ## Lazy modules
 
