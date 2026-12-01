@@ -4,7 +4,7 @@
 import { updateUserConfiguration } from "@codingame/monaco-vscode-configuration-service-override"
 import * as monaco from "@codingame/monaco-vscode-editor-api"
 import { MonacoVscodeApiWrapper } from "monaco-languageclient/vscodeApiWrapper"
-import type { CodeEditor, CodeMenuItem, CodeOptions } from "./api"
+import type { CodeEditor, CodeMenuItem, CodeOptions, DiffEditor, DiffOptions } from "./api"
 import { reservedKeys } from "./keys"
 import { themeConfiguration } from "./theme"
 import { workerFactory } from "./workers"
@@ -124,6 +124,33 @@ function fontOf(at: HTMLElement) {
   return { family: style.getPropertyValue("--sp-mono").trim() || "monospace", size }
 }
 
+/** What a view of code (not an editor) turns off. */
+const viewOptions = {
+  readOnly: true,
+  renderLineHighlight: "none",
+  folding: false,
+  occurrencesHighlight: "off",
+  selectionHighlight: false,
+  overviewRulerLanes: 0,
+  hideCursorInOverviewRuler: true,
+  overviewRulerBorder: false,
+  scrollBeyondLastLine: false,
+  guides: { indentation: false },
+} as const
+
+/** Keeps the mount as tall as the text, up to a limit. */
+function fitHeight(
+  mount: HTMLElement,
+  editor: { getContentHeight(): number; onDidContentSizeChange: monaco.editor.IStandaloneCodeEditor["onDidContentSizeChange"] },
+  max: number,
+) {
+  const fit = () => {
+    mount.style.height = `${Math.min(Math.max(editor.getContentHeight(), 0), max)}px`
+  }
+  fit()
+  return editor.onDidContentSizeChange(fit)
+}
+
 export async function createEditor(mount: HTMLElement, options: CodeOptions): Promise<CodeEditor> {
   await start(mount)
   mounts.add(mount)
@@ -132,7 +159,6 @@ export async function createEditor(mount: HTMLElement, options: CodeOptions): Pr
   const editor = monaco.editor.create(mount, {
     model,
     ariaLabel: options.label,
-    readOnly: options.readOnly ?? false,
     automaticLayout: true,
     contextmenu: false,
     fixedOverflowWidgets: true,
@@ -140,8 +166,11 @@ export async function createEditor(mount: HTMLElement, options: CodeOptions): Pr
     fontSize: font.size,
     lineHeight: Math.round(font.size * 1.55),
     padding: { top: 8, bottom: 8 },
+    ...(options.view ? viewOptions : {}),
+    ...(options.view ? {} : { readOnly: options.readOnly ?? false }),
     ...(options.options ?? {}),
   })
+  const fit = options.maxHeight ? fitHeight(mount, editor, options.maxHeight) : undefined
   const content = model.onDidChangeContent(() => options.onChange?.(model.getValue()))
   if (options.onSave) {
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => options.onSave?.(model.getValue()))
@@ -208,8 +237,101 @@ export async function createEditor(mount: HTMLElement, options: CodeOptions): Pr
     run: (action) => void editor.getAction(action)?.run(),
     destroy() {
       content.dispose()
+      fit?.dispose()
       editor.dispose()
       release()
+      mounts.delete(mount)
+    },
+  }
+}
+
+/** The language a file name says, from the extensions and names the loaded grammars declare. */
+function languageOfName(path: string): string | undefined {
+  const name = path.slice(path.lastIndexOf("/") + 1)
+  const dot = name.lastIndexOf(".")
+  const ext = dot > 0 ? name.slice(dot).toLowerCase() : undefined
+  const langs = monaco.languages.getLanguages()
+  return (
+    langs.find((l) => l.filenames?.includes(name))?.id ??
+    (ext ? langs.find((l) => l.extensions?.some((e) => e.toLowerCase() === ext))?.id : undefined)
+  )
+}
+
+/** The models of a diff: two texts under made-up addresses, so they never meet a file open elsewhere. */
+function diffModels(o: DiffOptions) {
+  const path = o.path ? (o.path.startsWith("/") ? o.path : `/${o.path}`) : "/text"
+  const n = ++anonymous
+  // The addresses are not files, so the language is not found by the model's address: it is looked up by name.
+  const language = o.language ?? languageOfName(path)
+  const make = (side: string, text: string) =>
+    monaco.editor.createModel(text, language, monaco.Uri.from({ scheme: "rookery-diff", path, query: `${side}-${n}` }))
+  return { original: make("original", o.original), modified: make("modified", o.modified) }
+}
+
+export async function createDiffEditor(mount: HTMLElement, options: DiffOptions): Promise<DiffEditor> {
+  await start(mount)
+  mounts.add(mount)
+  const font = fontOf(mount)
+  const models = diffModels(options)
+  const editor = monaco.editor.createDiffEditor(mount, {
+    ariaLabel: options.label,
+    automaticLayout: true,
+    contextmenu: false,
+    fixedOverflowWidgets: true,
+    fontFamily: font.family,
+    fontSize: font.size,
+    lineHeight: Math.round(font.size * 1.55),
+    renderSideBySide: options.sideBySide ?? true,
+    readOnly: !options.editable,
+    originalEditable: false,
+    ignoreTrimWhitespace: false,
+    renderOverviewRuler: false,
+    scrollBeyondLastLine: false,
+    enableSplitViewResizing: false,
+    // A narrow container shows the changes inline rather than squeezing two columns.
+    useInlineViewWhenSpaceIsLimited: true,
+  })
+  editor.setModel(models)
+  let sideBySide = options.sideBySide ?? true
+  const setSide = (on: boolean) => {
+    sideBySide = on
+    editor.updateOptions({ renderSideBySide: on })
+  }
+  const modified = editor.getModifiedEditor()
+  const content = models.modified.onDidChangeContent(() => options.onChange?.(models.modified.getValue()))
+  const fit = options.maxHeight ? fitHeight(mount, modified, options.maxHeight) : undefined
+  const selection = () => {
+    const s = modified.getSelection() ?? editor.getOriginalEditor().getSelection()
+    return s && !s.isEmpty() ? models.modified.getValueInRange(s) : ""
+  }
+  const alive = () => !models.modified.isDisposed()
+  return {
+    value: () => models.modified.getValue(),
+    setSides(original, modifiedText) {
+      if (!alive()) return
+      if (models.original.getValue() !== original) models.original.setValue(original)
+      if (models.modified.getValue() !== modifiedText) models.modified.setValue(modifiedText)
+    },
+    setSideBySide: setSide,
+    goToChange: (which) => editor.goToDiff(which === "next" ? "next" : "previous"),
+    changes: () => editor.getLineChanges()?.length ?? 0,
+    focus: () => modified.focus(),
+    layout: () => editor.layout(),
+    menu(): CodeMenuItem[] {
+      return [
+        { label: "Copy", disabled: selection() === "", run: () => void navigator.clipboard?.writeText(selection()) },
+        { label: "Next change", run: () => editor.goToDiff("next") },
+        { label: "Previous change", run: () => editor.goToDiff("previous") },
+        { label: sideBySide ? "Inline" : "Side by side", run: () => setSide(!sideBySide) },
+      ]
+    },
+    destroy() {
+      content.dispose()
+      fit?.dispose()
+      editor.setModel(null)
+      editor.dispose()
+      models.original.dispose()
+      models.modified.dispose()
       mounts.delete(mount)
     },
   }

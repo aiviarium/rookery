@@ -45,6 +45,8 @@ const css = `
   .rk-code { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 240px; }
   .rk-code > .sp-context { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 0; }
   .rk-code__mount { flex: 1; min-width: 0; min-height: 240px; overflow: hidden; border: 1px solid var(--sp-line); border-radius: var(--sp-radius); }
+  .rk-code[data-fit] { flex: none; min-height: 0; }
+  .rk-code[data-fit] .rk-code__mount { flex: none; min-height: 0; }
   .rk-code:not([data-code="ready"]) .rk-code__mount { position: absolute; inset: 0; visibility: hidden; }
 }
 `
