@@ -15,6 +15,8 @@ Three levels:
 | Mid | Rookery, `web/src` | The platform's places, and parts others build on: the rich-text editor, and later people and space pickers, activity and comments, a plugin's settings UI |
 | High | Crow | Feature packages: chat and agents, diffs, boards |
 
+No explanatory prose in views: labels, titles and errors only. Express a constraint in the UI (don't offer what isn't allowed), not in a sentence.
+
 Use the kit first. Before you write a widget, look for it in the kit (`@aiviarium/sparrow-client/ui`). A generic widget Rookery is missing belongs in Sparrow's kit, not here. The `sparrow-ui` skill covers the kit itself, once it is in Sparrow; the `ui-sdk` skill covers the behaviours under it.
 
 ## How the module starts
