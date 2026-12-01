@@ -152,7 +152,7 @@ group("access", () => {
   test("people from the identity provider", async () => {
     const d = keep(draw((c) => accessPlace(c)))
     await until(() => text(d.el).includes("eve@example.com"), "the accounts")
-    expect(text(d.el)).toContain("The accounts at Zitadel")
+    expect(text(d.el)).toContain("Zitadel")
     expect(text(d.el)).toContain("invited")
     expect(text(d.el)).toContain("ada@example.com")
     expect(() => button(d.el, "Add person")).not.toThrow()
@@ -277,7 +277,7 @@ group("machines", () => {
     // A feature brings what it needs before it.
     toggle(flow(), "Use Incus backups")
     await until(() => text(flow()).includes("Storage driver"), "incus/server's settings, added for the backups")
-    expect(text(flow())).toContain("Needed by Incus backups")
+    expect(isOn(namedSwitch(flow(), "Use Incus server"))).toBe(true)
     fill(flow(), "Pool size", "5")
     button(flow(), "Next").click()
     await until(() => text(flow()).includes("at least 10 GB"), "the check's problem")
@@ -323,9 +323,7 @@ group("machines", () => {
       "Managed",
       "None",
     ])
-    // Each says what it means, and a workstation is the default.
-    expect(text(flow())).toContain("Applies its whole profile")
-    expect(text(flow())).toContain("changes nothing on it")
+    // A workstation is the default.
     expect(choices()[0]!.getAttribute("aria-pressed")).toBe("true")
     fill(flow(), "Name", "ct-3")
     choices()[1]!.click()
@@ -354,7 +352,7 @@ group("machines", () => {
   })
   test("without rookery.machines it says so", () => {
     const d = keep(draw((c) => placed(machinesPlace(c)), {}, new FakeRpc(undefined, ["rookery.hosts"])))
-    expect(text(d.el)).toContain("rookery.machines")
+    expect(text(d.el)).toContain("Machines are not available")
   })
 })
 
@@ -376,7 +374,7 @@ group("plugins", () => {
   })
   test("without rookery.plugins it says so", () => {
     const d = keep(draw((c) => pluginsPlace(c), {}, new FakeRpc(undefined, ["rookery.hosts"])))
-    expect(text(d.el)).toContain("rookery.plugins")
+    expect(text(d.el)).toContain("Plugins are not available")
   })
   test("a plugin's settings and webhook", async () => {
     const fake = new FakeRpc()
@@ -424,11 +422,10 @@ group("host", () => {
     const pick = () => selectNamed(document.body, "Act as")
     await until(() => !!pick(), "the account picker")
     expect(pick()!.textContent).toContain("The agent")
-    expect(text(d.el)).toContain("As the host's agent account")
     await choose(d.el, "Act as", "root")
     await until(() => fake.called("Files.listAs").length === 1, "a listing as root")
     expect(fake.called("Files.listAs")[0]?.input).toMatchObject({ account: "root", path: "/" })
-    await until(() => text(d.el).includes("As root"), "the subtitle naming root")
+    await until(() => text(d.el).includes("The whole system (/)"), "the root listing")
     expect(text(d.el)).toContain("The whole system (/)")
     expect(() => button(d.el, "Upload")).not.toThrow()
     d.dispose()
@@ -464,10 +461,7 @@ group("host", () => {
   })
   test("actions list the host's features and their methods", async () => {
     const d = keep(draw((c) => hostViews(c, places).HostActions, { target: { kind: `${NS}.host`, id: HOST_ID, label: "web-1" } }))
-    await until(
-      () => text(d.el).includes("docker/engine") && text(d.el).includes("The version of the Docker engine"),
-      "the methods",
-    )
+    await until(() => text(d.el).includes("docker/engine"), "the methods")
     const runs = [...d.el.querySelectorAll("button")].filter((b) => text(b) === "Run")
     runs.at(-1)?.click()
     await until(() => !!document.body.querySelector(".sp-dialog form"), "its run dialog")
@@ -559,7 +553,6 @@ group("profile", () => {
     expect(() => button(d.el, "Save")).toThrow()
     ;([...d.el.querySelectorAll("[role=radio]")].find((b) => text(b) === "Workstation") as HTMLElement).click()
     flush()
-    expect(text(d.el)).toContain("Applies its whole profile")
     button(d.el, "Save").click()
     await until(() => text(document.body).includes("Apply it now?"), "the offer")
     button(document.body, "Later").click()

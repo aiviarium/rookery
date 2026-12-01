@@ -41,7 +41,7 @@ import { show } from "../value"
 import { type Ctx, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction } from "./common"
 import { type FeatureDraft, FeaturePicker, featureDraft } from "./features"
 import { Choice, followJob, JobProgress, waitOnline } from "./flows"
-import { HOST_TYPE_LABEL, HOST_TYPE_TEXT, NESTING_PROVISIONERS } from "./hosttypes"
+import { HOST_TYPE_LABEL, NESTING_PROVISIONERS } from "./hosttypes"
 import { SchemaForm } from "./schemaform"
 
 /** How often the machine list is read again while it is shown: their jobs move it on. */
@@ -68,13 +68,13 @@ const STEP_LABELS: Record<Step, string> = {
 }
 
 /** What a machine's host can be. A nest only on a provisioner whose machines can host machines (NESTING_PROVISIONERS). */
-function hostChoices(provisioner?: string): { value: HostType | "none"; title: string; text: string }[] {
-  const t = (x: HostType) => ({ value: x, title: HOST_TYPE_LABEL[x], text: HOST_TYPE_TEXT[x] })
+function hostChoices(provisioner?: string): { value: HostType | "none"; title: string }[] {
+  const t = (x: HostType) => ({ value: x, title: HOST_TYPE_LABEL[x] })
   return [
     t("workstation"),
     t("managed"),
     ...(provisioner && NESTING_PROVISIONERS.has(provisioner) ? [t("nest")] : []),
-    { value: "none", title: "None", text: "Only the machine. It does not join as a host" },
+    { value: "none", title: "None" },
   ]
 }
 
@@ -303,21 +303,6 @@ function MakeMachine(p: {
       }
     }
   }
-  const description = () => {
-    switch (s.step()) {
-      case "where":
-      case "provisioner":
-      case "name":
-      case "review":
-        return undefined
-      case "arguments":
-        return prov()?.description
-      case "features":
-        return "Applied when it joins."
-      case "progress":
-        return "It runs as a job. You can close this and follow it in Jobs."
-    }
-  }
   const footer = () => {
     switch (s.step()) {
       case "where":
@@ -391,7 +376,6 @@ function MakeMachine(p: {
       steps={s.flowSteps()}
       step={s.step()}
       heading={heading()}
-      description={description()}
       onBack={s.onBack()}
       closeLabel={s.closeLabel()}
       footer={footer()}
@@ -406,7 +390,7 @@ function MakeMachine(p: {
             fallback={
               <Show when={!p.loading} fallback={<Empty title="Looking for provisioners…" />}>
                 <Show when={!p.loadError}>
-                  <Empty title="No provisioners">Apply a nest with the docker/engine or incus/server feature.</Empty>
+                  <Empty title="No provisioners" />
                 </Show>
               </Show>
             }
@@ -427,9 +411,7 @@ function MakeMachine(p: {
                         {x.label} <Badge>{x.type}</Badge>
                       </span>
                       <span class="sp-flow__choice-text">
-                        {usable(x)
-                          ? `${x.description ?? `Makes ${x.type} machines`}. ${x.machines === 1 ? "1 machine" : `${x.machines} machines`} so far.`
-                          : "You may not use it."}
+                        {usable(x) ? (x.machines === 1 ? "1 machine" : `${x.machines} machines`) : ""}
                       </span>
                     </button>
                   )}
@@ -446,9 +428,7 @@ function MakeMachine(p: {
                     onClick={() => pickWhere(g.key)}
                   >
                     <span class="sp-flow__choice-title">{g.title}</span>
-                    <span class="sp-flow__choice-text">
-                      {g.items.some(usable) ? g.items.map((x) => x.label).join(", ") : "You may not use its provisioners."}
-                    </span>
+                    <span class="sp-flow__choice-text">{g.items.some(usable) ? g.items.map((x) => x.label).join(", ") : ""}</span>
                   </button>
                 )}
               </For>
@@ -456,7 +436,7 @@ function MakeMachine(p: {
           </Show>
         </Match>
         <Match when={s.step() === "arguments"}>
-          <Show when={form()} keyed fallback={<Callout tone="warn">{prov()?.label} makes no machines.</Callout>}>
+          <Show when={form()} keyed fallback={<Callout tone="warn">{prov()?.label} makes no machines</Callout>}>
             {(f) => <SchemaForm schema={f} value={args()} problems={argProblems()} onChange={(v) => setArgs(v)} />}
           </Show>
         </Match>
@@ -476,9 +456,7 @@ function MakeMachine(p: {
           <Field label="Host">
             <div class="rk-stack rk-stack--snug">
               <For each={hostChoices(prov()?.type)}>
-                {(c) => (
-                  <Choice title={c.title} text={c.text} pressed={hostType() === c.value} onPick={() => chooseType(c.value)} />
-                )}
+                {(c) => <Choice title={c.title} pressed={hostType() === c.value} onPick={() => chooseType(c.value)} />}
               </For>
             </div>
           </Field>
@@ -604,7 +582,6 @@ export function machinesPlace(ctx: Ctx) {
   const exec = async (r: Machine) => {
     const command = await ctx.ui.prompt<string>({
       title: `Run a command in ${r.name}`,
-      body: "As root, through the engine, with sh -c.",
       field: { key: "command", kind: "text", title: "Command", required: true, mono: true },
       confirm: "Run",
     })
@@ -704,11 +681,7 @@ export function machinesPlace(ctx: Ctx) {
                   { key: "createdAt", title: "Made", value: (r: Machine) => ago(r.createdAt) },
                 ]}
                 menu={(r: Machine) => [{ label: "Open its host", disabled: !r.host, run: () => openHost(r) }, ...menu(r)]}
-                empty={
-                  <Empty icon="nodes" title="No machines yet">
-                    Make one with a provisioner: an Incus container or VM, or a Docker container on a nest.
-                  </Empty>
-                }
+                empty={<Empty icon="nodes" title="No machines yet" />}
               />
             )}
           </Loading>
@@ -751,7 +724,7 @@ export function provisionersPlace(ctx: Ctx) {
                   { key: "facet", title: "Facet", render: (x: ProvisionerInfo) => <span class="sp-mono">{x.facet}</span> },
                 ]}
                 menu={(x: ProvisionerInfo) => [{ label: "Check", run: () => check(x) }]}
-                empty={<Empty title="No provisioners">Apply a nest with the docker/engine or incus/server feature.</Empty>}
+                empty={<Empty title="No provisioners" />}
               />
             )}
           </Loading>

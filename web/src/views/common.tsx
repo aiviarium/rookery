@@ -132,11 +132,7 @@ export function Loading<T>(p: { data: Loaded<T>; children: (v: T) => JSX.Element
 
 /** What to draw when the server has no such facet: what is missing, and that it is not the person's fault. */
 export function Missing(p: { facet: string; what: string }) {
-  return (
-    <Empty icon="info" title={`${p.what} are not available`}>
-      This server does not offer {p.facet} to you.
-    </Empty>
-  )
+  return <Empty icon="info" title={`${p.what} are not available`} />
 }
 
 const peopleCache = new WeakMap<Api, () => ReadonlyMap<string, string>>()
@@ -182,7 +178,6 @@ export function jobStarted(ctx: Ctx, what: string, j: JobRef) {
   const k = kinds(ctx.ns)
   ctx.ui.toast({
     title: what,
-    description: "It runs as a job.",
     tone: "info",
     action: { label: "Follow", run: () => ctx.ui.nav.open({ kind: k.job, id: j.id, label: j.kind }) },
   })

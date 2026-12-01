@@ -66,12 +66,7 @@ function NewSpace(p: {
     (p.store.kinds.value() ?? []).filter((k) => k.kind !== "personal").map((k) => ({ value: k.kind, label: k.label }))
   const parents = () => (p.store.spaces.value() ?? []).filter((s) => !s.personal && !s.archived && atLeast(s.level, "manage"))
   return (
-    <Dialog
-      open={!!p.open}
-      onClose={p.onClose}
-      title={p.open?.kind === "team" ? "New team" : "New project"}
-      description="You own it, and can add members and change its settings."
-    >
+    <Dialog open={!!p.open} onClose={p.onClose} title={p.open?.kind === "team" ? "New team" : "New project"}>
       <Show when={p.open} keyed>
         {(o) => (
           <Form
@@ -82,16 +77,15 @@ function NewSpace(p: {
                 key: "key",
                 kind: "text",
                 title: "Key",
-                help: "Starts references such as ROOK-12: 2 to 10 capital letters and digits. Made from the name if left empty, and never changes",
+                placeholder: "ROOK",
               },
               {
                 key: "parent",
                 kind: "enum",
                 title: "In",
-                help: "A space inside another gets its members and settings, unless it sets its own",
                 options: [{ value: "", label: "Top level" }, ...parents().map((s) => ({ value: s.id, label: s.name }))],
               },
-              { key: "description", kind: "longtext", title: "What it is for" },
+              { key: "description", kind: "longtext", title: "Description" },
             ]}
             value={{ kind: o.kind, parent: o.parent ?? "" }}
             submit="Make it"
@@ -169,7 +163,6 @@ export function projectsPlace(ctx: Ctx) {
       <Page label="Projects">
         <Section
           title="Teams and projects"
-          sub="Each has its own members and settings, and passes both on to the spaces in it"
           end={
             <div class="rk-row">
               <Checkbox checked={archived()} onChange={setArchived} label="Archived" />
@@ -208,12 +201,7 @@ export function projectsPlace(ctx: Ctx) {
                   { key: "created", title: "Made", value: (r: { space: Space }) => ago(r.space.createdAt) },
                 ]}
                 menu={(r: { space: Space }) => menu(r.space)}
-                empty={
-                  <Empty icon="folder" title="No projects yet">
-                    Make a team for the people who work together, and projects in it. Everything a plugin keeps can live in a
-                    project.
-                  </Empty>
-                }
+                empty={<Empty icon="folder" title="No projects yet" />}
               />
             )}
           </Loading>
@@ -252,7 +240,6 @@ export function projectsPlace(ctx: Ctx) {
       )
       const to = await ctx.ui.prompt<string>({
         title: `Move ${s.name}`,
-        body: "It takes on the members and settings of the space it moves into.",
         field: {
           key: "parent",
           kind: "enum",
@@ -316,14 +303,13 @@ export function projectsPlace(ctx: Ctx) {
                   ]}
                 />
                 <Show when={s.archived}>
-                  <div class="sp-small sp-muted">Archived: kept as it is, out of the lists.</div>
+                  <div class="sp-small sp-muted">Archived</div>
                 </Show>
               </Section>
               <About space={s} editable={manage() && !s.archived} />
               <Show when={!s.personal}>
                 <Section
                   title="Inside"
-                  sub="Spaces in this one get its members and settings"
                   end={
                     <Show when={manage() && !s.archived}>
                       <Button size="sm" icon="plus" onClick={() => setMakingHere({ kind: "project", parent: s.id })}>
@@ -335,7 +321,7 @@ export function projectsPlace(ctx: Ctx) {
                   <Rows
                     label="Inside"
                     items={inside().map((x) => ({ id: x.id, label: x.name, sub: x.kind, onOpen: () => open(x) }))}
-                    empty={<div class="sp-small sp-muted">Nothing inside yet.</div>}
+                    empty={<Empty title="Nothing inside" />}
                   />
                 </Section>
               </Show>
@@ -384,7 +370,6 @@ export function projectsPlace(ctx: Ctx) {
     return (
       <Section
         title="About"
-        sub={p.editable ? "What it is for. Markdown works, / adds a block, and @ mentions someone" : undefined}
         end={
           <Show when={p.editable && changed()}>
             <div class="rk-row rk-row--tight">
@@ -398,13 +383,13 @@ export function projectsPlace(ctx: Ctx) {
           </Show>
         }
       >
-        <Show when={p.editable || base()} fallback={<div class="sp-small sp-muted">No description yet.</div>}>
+        <Show when={p.editable || base()} fallback={<div class="sp-small sp-muted">No description</div>}>
           <RichText
             ctx={ctx}
             label={`About ${p.space.name}`}
             value={draft()}
             onChange={setDraft}
-            placeholder="What it is for"
+            placeholder="Description"
             readOnly={!p.editable}
             features={{
               formatting: true,
@@ -427,10 +412,6 @@ export function projectsPlace(ctx: Ctx) {
     inSpace(p.target.id)
     return (
       <Page label="Members">
-        <div class="sp-small sp-muted">
-          Members are the grants on this space: view to read, use to take part, manage to change members and settings. Grants on
-          the spaces it sits in count here too.
-        </div>
         <GrantsEditor ctx={ctx} resource={spaceResource(p.target.id)} title="Members" />
       </Page>
     )

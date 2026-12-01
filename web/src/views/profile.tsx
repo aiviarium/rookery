@@ -12,7 +12,7 @@ import { load } from "../load"
 import { type Ctx, kinds, Loading, Missing, Page, Section, jobStarted as started, useAction } from "./common"
 import { FeaturePicker, featureDraft } from "./features"
 import { followJob, JobProgress } from "./flows"
-import { HOST_TYPE_LABEL, HOST_TYPE_TEXT, HOST_TYPES } from "./hosttypes"
+import { HOST_TYPE_LABEL, HOST_TYPES } from "./hosttypes"
 
 const TYPES = HOST_TYPES.map((x) => ({ value: x, label: HOST_TYPE_LABEL[x] }))
 
@@ -75,14 +75,7 @@ function ApplyDialog(p: { ctx: Ctx; host: string; revision: number; again: boole
         </Show>
       }
     >
-      <Show
-        when={started_()}
-        fallback={
-          <p class="sp-muted">
-            {p.again ? "It runs the saved profile on the host once more, as a job." : "It runs as a job. Later keeps it saved."}
-          </p>
-        }
-      >
+      <Show when={started_()}>
         <JobProgress job={job.state()} />
       </Show>
     </Dialog>
@@ -152,7 +145,7 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
           </>
         }
       >
-        <Field label="Type" for="profile-type" help={HOST_TYPE_TEXT[type()]}>
+        <Field label="Type" for="profile-type">
           <Control
             id="profile-type"
             spec={typeSpec}
