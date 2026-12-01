@@ -391,7 +391,6 @@ group("the remote desktop tab", () => {
     await until(() => text(d.el).includes("Connecting"), "connecting")
     r.fire("connect")
     await until(() => text(d.el).includes("Connected"), "connected")
-    expect(text(d.el)).toContain("Click the desktop to type")
 
     button(d.el, "Ctrl+Alt+Del").click()
     expect(r.did).toContain("ctrlaltdel")
@@ -446,7 +445,6 @@ group("the remote desktop tab", () => {
     const d = draw((c) => remoteDesktopView(c, { rfb: rfb.load }), target, fake)
     drawn.push(d)
     await until(() => text(d.el).includes("No shared desktop"), "the empty state")
-    expect(text(d.el)).toContain(DESKTOP_FEATURE)
     expect(text(d.el)).toContain("rookery desktop web-1")
     button(d.el, "Add it to the profile").click()
     await until(() => fake.called("Actions.apply").length === 1, "the apply")

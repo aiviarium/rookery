@@ -78,9 +78,7 @@ export function Terminal(p: { ctx: Ctx; host: string; session: string }) {
         <Callout tone="warn">{error()}</Callout>
       </Show>
       <Show when={ended()}>
-        <Callout tone="info" title="The session ended">
-          Its program exited; the last screen stays here.
-        </Callout>
+        <Callout tone="info" title="The session ended" />
       </Show>
       {/* biome-ignore lint/a11y/useSemanticElements: a terminal draws its screen itself, so it is no input */}
       {/* biome-ignore lint/a11y/useFocusableInteractive: it has tabindex; biome reads Solid's lowercase name as none */}

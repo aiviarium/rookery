@@ -52,7 +52,7 @@ function settingsOf(d: PluginDefinition): string[] {
 
 export function Permissions(p: { permissions: readonly string[] }) {
   return (
-    <Show when={p.permissions.length} fallback={<div class="sp-muted">It asks for no permissions.</div>}>
+    <Show when={p.permissions.length} fallback={<div class="sp-muted">None</div>}>
       <ul class="rk-list" aria-label="Permissions">
         <For each={p.permissions}>
           {(x) => (

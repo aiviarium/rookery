@@ -38,7 +38,6 @@ export function hubName(ctx: Ctx, nameHub?: (name: string) => void) {
     async rename() {
       const name = await ctx.ui.prompt<string>({
         title: "Name this hub",
-        body: 'Sparrow shows this name in place of "Sparrow". Leave it empty to go back to that.',
         field: { key: "name", kind: "text", title: "Name" },
         value: current(),
         confirm: "Save",
