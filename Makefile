@@ -28,7 +28,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-tokens web-bundle web-bundle-check web-e2e web-editor-e2e web-editor-console-e2e web-dev \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-tokens web-bundle web-bundle-check web-e2e web-editor-e2e web-editor-console-e2e web-code-e2e web-dev \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
@@ -55,6 +55,7 @@ help:
 	@echo "web-e2e        the console in Sparrow's desktop page, in headless Chromium, against an in-process hub"
 	@echo "web-editor-e2e the rich-text editor in headless Chromium and WebKit, at desktop and phone size"
 	@echo "web-editor-console-e2e  the editor in the console in Sparrow's shell, on Postgres (make pg-up first)"
+	@echo "web-code-e2e   the code editor (Monaco) in headless Chromium: highlighting, theme and keys"
 	@echo "web-dev        a hub with fakes and a fake host serving the desktop page, to try the console in a browser"
 	@echo "media-iso      download Ubuntu Server's ISO for the boot test, checked against SHA256SUMS"
 	@echo "boot-test      the installer media in QEMU: USB and ISO install unattended and enrol (needs KVM)"
@@ -218,6 +219,10 @@ web-editor-e2e:
 # (ROOKERY_TEST_POSTGRES), with real keys in Chromium and WebKit at desktop and phone size, and its kit menu.
 web-editor-console-e2e: web-bundle
 	cd web && ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} timeout 400 $(BUN) run e2e:editor-console
+
+# The code editor's module as it ships (rookery/console/bundle/code.js) on a page of its own, in headless Chromium.
+web-code-e2e: web-bundle
+	cd web && timeout 300 $(BUN) run e2e:code
 
 # The same server for a person: it prints the page's address.
 web-dev: web-bundle

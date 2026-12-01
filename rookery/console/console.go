@@ -45,6 +45,10 @@ const EditorModuleID = Name + ".editor"
 // it uses.
 const CollabModuleID = Name + ".collab"
 
+// CodeModuleID is the code editor, Monaco on monaco-vscode-api, lazy: the
+// console loads it the first time a view draws a code editor.
+const CodeModuleID = Name + ".code"
+
 // HostAPI is the client host's API the module needs: the UI kit came
 // with 3.3.0.
 const HostAPI = "^3.3.0"
@@ -57,6 +61,8 @@ var (
 	editorBundle []byte
 	//go:embed bundle/collab.js
 	collabBundle []byte
+	//go:embed bundle/code.js
+	codeBundle []byte
 	//go:embed bundle/version
 	bundleVersion string
 )
@@ -74,6 +80,11 @@ func EditorModule() facet.WebModule {
 // CollabModule is the collab module, unsigned.
 func CollabModule() facet.WebModule {
 	return facet.WebModule{ID: CollabModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, File: collabBundle}
+}
+
+// CodeModule is the code editor's web module, unsigned.
+func CodeModule() facet.WebModule {
+	return facet.WebModule{ID: CodeModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, File: codeBundle}
 }
 
 // Module is the facet as rookery serve publishes it.
@@ -99,7 +110,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		return nil, err
 	}
 	if d.Web != nil {
-		mods := []facet.WebModule{WebModule(), EditorModule(), CollabModule()}
+		mods := []facet.WebModule{WebModule(), EditorModule(), CollabModule(), CodeModule()}
 		list := cbor.AppendArrayHead(nil, len(mods))
 		for _, m := range mods {
 			entry, err := d.Web.Publish(m)

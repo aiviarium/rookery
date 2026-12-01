@@ -40,6 +40,8 @@ Use the kit first. Before you write a widget, look for it in the kit (`@aiviariu
 | A place and its views | `web/src/views/<place>.tsx` |
 | The rich-text editor | `web/src/editor/` (lazy module `rookery.console.editor`) |
 | The editor in a view | `web/src/views/richtext.tsx` (`RichText`) |
+| The code editor | `web/src/code/` (lazy module `rookery.console.code`) |
+| The code editor in a view | `web/src/views/code.tsx` (`CodeEditor`) |
 
 ## The rich-text editor
 
@@ -76,7 +78,29 @@ Rules for the editor:
 
 - A new feature is a plugin of its own in `web/src/editor/`, off unless the field asks for it.
 - Never import from `web/src/editor/` in the console except types and `api.ts`: that would pull ProseMirror into the eager bundle. Check the size `bun run build` prints for `console.js`.
-- Don't add a code editor; code editing is Crow's.
+- Code is not edited here: use the code editor below.
+
+## The code editor
+
+Monaco through `@codingame/monaco-vscode-api`: VS Code's own services (models, languages, TextMate grammars, themes, configuration) around standalone editors, started by `monaco-languageclient`'s `MonacoVscodeApiWrapper`. Not plain `monaco-editor`, not Theia. It is one lazy module, `rookery.console.code`, about 14 MB (3.5 MB gzipped), so the console's bundle must not import from `web/src/code/` except `api.ts` (types, ids).
+
+| File | What it is |
+| --- | --- |
+| `api.ts` | `CodeModule.createEditor(mount, options)`, `CodeEditor`, ids; all the console knows of the module |
+| `module.ts`, `editor.ts` | The entry, and the services and editors: one shared start, models by file path, `menu()` for the context menu |
+| `theme.ts` | Monaco's colours and TextMate rules from `--sp-*` tokens, read as computed on the page (light and dark, the accent, a hub's changes); `--sp-syn-*` colour the syntax. No literal colours |
+| `keys.ts` | The keys Monaco gives up to the shell |
+| `grammars.ts` | The languages, as VS Code's default extensions |
+| `workers.ts`, `*.worker.ts` | Monaco's workers, built into the module as text and started from Blobs |
+| `views/code.tsx` | `CodeEditor` for views: a text area until the module loads (and where it can't), the kit's `ContextMenu` around the editor |
+
+Rules:
+
+- Keys (spec/ui.md 5.14): the shell listens on the window in the bubble phase. Monaco claims the keys it handles (it prevents the default and stops the event), so a key the shell owns must be one Monaco doesn't handle. `keys.ts` removes Ctrl/Cmd+Shift+P and F1 (Monaco's palette) and Ctrl/Cmd+K (its chord prefix) from Monaco's table. Everything else Monaco binds is the editor's.
+- Context menu: Monaco's own is off (`contextmenu: false`); the kit's `ContextMenu` opens on right-click, long-press and the menu key, with items from `editor.menu()` made as it opens.
+- The look comes from tokens only: add a Monaco colour to `workbenchColors` from a `--sp-*` token, never a literal.
+- The module is one file: `web/tools/code.ts` embeds the workers, the default extensions' files (as `data:` URLs) and the Oniguruma wasm, and turns the packages' CSS into a `<style>`. A build inside a Bun plugin hangs: workers are built before the module (`buildWorker`).
+- Test it in a real browser: `make web-code-e2e` (`web/e2e/code.ts`, Chromium) opens a file, types, checks the highlighting colours against the tokens in both themes, and checks the keys.
 
 ## Lazy modules
 
@@ -94,6 +118,7 @@ Every part works at 375px wide when it lands: touch targets of at least 44px, no
 | The console end to end, in Chromium against webdev | `web/e2e/console.ts` | `make web-e2e` |
 | The editor in Chromium and WebKit, desktop and phone | `web/e2e/editor.ts` | `make web-editor-e2e` |
 | The editor in the console in Sparrow's shell, real keys and its menu, on Postgres | `web/e2e/editor-console.ts` | `make web-editor-console-e2e` |
+| The code editor in Chromium | `web/e2e/code.ts` | `make web-code-e2e` |
 
 Caret, selection, composition (IME), paste and drag need a real browser: test them in `e2e/editor.ts`, not happy-dom. Then the checks:
 

@@ -240,12 +240,13 @@ jobs:
   # drives Sparrow's web client in headless Chromium against webdev (a
   # hub, rookery serve with fakes and a rookeryd). Then the rich-text
   # editor in Chromium and WebKit, at desktop and phone size, on a page of
-  # its own and in the console on Postgres.
+  # its own and in the console on Postgres, and the code editor (Monaco) in
+  # Chromium.
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 18
     services: *postgres
     env: *postgres-env
     steps:
@@ -269,6 +270,7 @@ jobs:
       - run: make web-e2e
       - run: make web-editor-e2e
       - run: make web-editor-console-e2e
+      - run: make web-code-e2e
 
   # Real machines (plan section 17): the engine fakes' contract against
   # Incus and Docker on the runner, and an e2e. A pull request that touches
