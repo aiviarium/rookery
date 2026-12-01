@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
@@ -40,9 +39,6 @@ type Deps struct {
 	// Plugins are the plugins profiles can use, by id: the built-in ones
 	// and those installed from sources. Nil: the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
-	// Web publishes the web modules Rookery's facets ship (the console's),
-	// or is nil on a server that serves none.
-	Web WebModules
 	// Runtime evaluates plugins and runs their halves; nil when it is
 	// off.
 	Runtime PluginRuntime
@@ -86,23 +82,6 @@ func (d Deps) HubNode() (*node.Node, error) {
 		}
 	}
 	return nil, api.Fail(14, "rookery.not_leading", "this server does not hold the hub link; try again")
-}
-
-// WebModules signs Rookery's own web modules and puts their files where
-// the hub serves them.
-type WebModules interface {
-	// Publish returns the signed web-module entry of a module, for a
-	// facet's web.modules.
-	Publish(m WebModule) (cbor.Raw, error)
-}
-
-// WebModule is one of Rookery's web modules.
-type WebModule struct {
-	ID      string
-	Version string
-	HostAPI string
-	Eager   bool
-	File    []byte
 }
 
 // NodeStates reports nodes' states at the hub.

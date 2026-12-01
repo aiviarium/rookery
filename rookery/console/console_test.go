@@ -1,15 +1,11 @@
 package console_test
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"testing"
-	"time"
 
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/value"
 	"github.com/aiviarium/sparrow/go/web"
-	"github.com/aiviarium/sparrow/go/websign"
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
@@ -28,53 +24,12 @@ func TestImplementsConsoleInterface(t *testing.T) {
 	}
 	conform.AssertImplements(t, f, interfaces.Console)
 	if _, ok := f.Def.Annotations[web.AnnModules]; ok {
-		t.Fatal("web.modules without a publisher")
+		t.Fatal("web.modules: Rookery ships no UI")
 	}
 }
 
-// The module is built and embedded: an ES module with a default export.
-func TestModuleIsEmbedded(t *testing.T) {
-	for _, m := range []facet.WebModule{console.WebModule(), console.EditorModule(), console.CollabModule(), console.CodeModule()} {
-		if m.Version == "" || len(m.File) < 1000 {
-			t.Fatalf("module: %s %q, %d bytes; run make web-bundle", m.ID, m.Version, len(m.File))
-		}
-	}
-	if console.WebModule().ID != "rookery.console.web" || console.EditorModule().ID != "rookery.console.editor" {
-		t.Fatal("module ids")
-	}
-}
-
-func load(eager bool) string {
-	if eager {
-		return "eager"
-	}
-	return "lazy"
-}
-
-// rootSigner signs as the web root does (platform/plugins.Signer.SignOwn,
-// which webmod's test covers), with a key of its own.
-type rootSigner struct {
-	root ed25519.PrivateKey
-	got  []facet.WebModule
-}
-
-func (s *rootSigner) Publish(m facet.WebModule) (cbor.Raw, error) {
-	s.got = append(s.got, m)
-	hash := websign.FileHash(m.File)
-	wm := &websign.Module{ID: m.ID, Version: m.Version, Hash: hash, Fields: map[string]cbor.Raw{
-		"id": cbor.AppendText(nil, m.ID), "version": cbor.AppendText(nil, m.Version), "hash": cbor.AppendBytes(nil, hash),
-		"url": cbor.AppendText(nil, web.FileName(hash, "js")), "deps": cbor.AppendArrayHead(nil, 0),
-		"hostApi": cbor.AppendText(nil, m.HostAPI), "load": cbor.AppendText(nil, load(m.Eager)),
-	}}
-	if err := websign.SignModule(wm, s.root); err != nil {
-		return nil, err
-	}
-	return wm.Encode()
-}
-
-// Through the hub, a client sees rookery.console with the module in
-// web.modules, signed by the root key, and the overview of its hosts and
-// jobs.
+// Through the hub, a client sees rookery.console and the overview of its
+// hosts and jobs.
 func TestConsoleThroughTheHub(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
@@ -86,46 +41,11 @@ func TestConsoleThroughTheHub(t *testing.T) {
 	if _, err := p.Jobs().Enqueue(e.Ctx, api.NewJob{Kind: "test.waits"}); err != nil {
 		t.Fatal(err)
 	}
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer := &rootSigner{root: priv}
 	o := e.ServeOptions()
-	o.Web = signer
 	e.Serve(o, true)
 
 	ada := e.Client(testenv.AdminToken)
 	e.Eventually("an admin sees rookery.console", func() bool { return testenv.Sees(ada, console.Name) })
-	f := ada.Session().PeerFacet(console.Name)
-	entries, err := web.FacetEntries(f)
-	if err != nil || len(entries) != 4 {
-		t.Fatalf("web.modules: %v, %d entries", err, len(entries))
-	}
-	en := entries[0]
-	if en.ID() != console.ModuleID || en.Load != "eager" {
-		t.Fatalf("entry: %s %s", en.ID(), en.Load)
-	}
-	if co := entries[2]; co.ID() != console.CollabModuleID || co.Load != "lazy" || !co.Module.VerifyFile(console.CollabModule().File) {
-		t.Fatalf("collab module: %s %s", co.ID(), co.Load)
-	}
-	if cd := entries[3]; cd.ID() != console.CodeModuleID || cd.Load != "lazy" || !cd.Module.VerifyFile(console.CodeModule().File) {
-		t.Fatalf("the code module's entry: %s %s", cd.ID(), cd.Load)
-	}
-	if ed := entries[1]; ed.ID() != console.EditorModuleID || ed.Load != "lazy" || !ed.Module.VerifyFile(console.EditorModule().File) {
-		t.Fatalf("the editor's entry: %s %s", ed.ID(), ed.Load)
-	}
-	v := &websign.Verifier{Roots: [][]byte{pub}, Now: time.Now().Unix()}
-	if r := v.Verify(en.Module); r != websign.ReasonOK {
-		t.Fatalf("the module's signature: %s", r)
-	}
-	if len(signer.got) == 0 || !en.Module.VerifyFile(signer.got[0].File) || !en.Module.VerifyFile(console.WebModule().File) {
-		t.Fatal("the signed hash is not the embedded module's")
-	}
-	other, _, _ := ed25519.GenerateKey(rand.Reader)
-	if r := (&websign.Verifier{Roots: [][]byte{other}, Now: time.Now().Unix()}).Verify(en.Module); r == websign.ReasonOK {
-		t.Fatal("accepted under another root")
-	}
 
 	ty := sval.New(conform.Facet(interfaces.Console, console.Name))
 	out, err := ada.Call(e.Ctx, console.Name, "Console.overview", nil)

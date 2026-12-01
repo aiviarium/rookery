@@ -18,7 +18,7 @@ The reference of every interface is in [docs/](docs/README.md).
 | `internal/gen/`, `cmd/gen/` | The generator. |
 | `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list the hub takes as `ref.interfaces`. |
 | `docs/` | Generated. One reference page per interface. |
-| `../sdk/src/generated.ts`, `../web/src/generated.ts` | Generated. The TypeScript types and method descriptors of the SDK (the platform's interfaces and the internal ones) and of the console (every published interface). |
+| `../sdk/src/generated.ts`, `../api/src/index.ts` | Generated. The TypeScript types and method descriptors of the SDK (the platform's interfaces and the internal ones) and of `@rookery/api` (every published interface, for clients such as Crow's Rookery integration). |
 
 Run `go test ./...` here to check the definitions, the conformance helpers
 and that the generated files are up to date.

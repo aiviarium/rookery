@@ -1,5 +1,5 @@
 # Rookery: rookery/ (the domain, the CLI, cmd/), platform/ and interfaces/
-# in one Go workspace (go.work), with sdk/, host/ and web/ in TypeScript.
+# in one Go workspace (go.work), with sdk/, host/ and api/ in TypeScript.
 # Every job of .github/workflows/ci.yml is one target here, and runs the
 # same way on a laptop.
 
@@ -28,7 +28,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
 .PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract web-check web-tokens sparrow-update web-bundle web-bundle-check web-e2e web-editor-e2e web-editor-console-e2e web-code-e2e web-dev \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract sparrow-update dev-hub \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
@@ -49,15 +49,8 @@ help:
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
-	@echo "web-check      biome, tsc, bun test and the token lint for web/, the console's module"
-	@echo "web-tokens     Sparrow's token lint over web/src: colours, radii and font sizes are --sp-* tokens"
 	@echo "sparrow-update Packs Sparrow's JS packages from ../sparrow (or SPARROW_DIR) into vendor/sparrow"
-	@echo "web-bundle     build the console's module into rookery/console/bundle"
-	@echo "web-e2e        the console in Sparrow's desktop page, in headless Chromium, against an in-process hub"
-	@echo "web-editor-e2e the rich-text editor in headless Chromium and WebKit, at desktop and phone size"
-	@echo "web-editor-console-e2e  the editor in the console in Sparrow's shell, on Postgres (make pg-up first)"
-	@echo "web-code-e2e   the code editor (Monaco) in headless Chromium: highlighting, theme and keys"
-	@echo "web-dev        a hub with fakes and a fake host serving the desktop page, to try the console in a browser"
+	@echo "dev-hub        a Rookery with fakes on loopback for developing clients (FRONTEND=dir serves a web build)"
 	@echo "media-iso      download Ubuntu Server's ISO for the boot test, checked against SHA256SUMS"
 	@echo "boot-test      the installer media in QEMU: USB and ISO install unattended and enrol (needs KVM)"
 	@echo "cross          build the CLI for macOS and Windows, as a check"
@@ -181,58 +174,18 @@ exthost-test: bun-deps
 	$(GO) test -race -timeout $(TEST_TIMEOUT) ./platform/exthost/... ./platform/plugins/...
 	$(GO) test -race -timeout $(TEST_TIMEOUT) -run 'TestFixturePluginThroughTheHub|TestBuiltinDefinitionsAreCurrent' ./rookery/cmd/rookery/
 
-# The console's web module (web/, Solid on Sparrow's UI kit). The kit comes
-# from vendor/sparrow, like the SDK's and the host's Sparrow.
-web-check:
-	cd web && $(BUN) install --frozen-lockfile
-	cd web && $(BUN) run lint
-	cd web && $(BUN) run typecheck
-	cd web && $(BUN) run test
-	$(MAKE) web-tokens
-
-# Colours, radii and font sizes in web/src are Sparrow's --sp-* tokens, as
-# Sparrow's token lint (in the kit's package) checks them.
-web-tokens:
-	cd web && $(BUN) run lint:tokens
-
 # Packs Sparrow's JavaScript packages from a checkout ($$SPARROW_DIR, else
 # ../sparrow) into vendor/sparrow and reinstalls. Commit vendor/sparrow and
 # both lockfiles afterwards.
 sparrow-update:
 	$(BUN) tools/sparrow-update.ts
 
-# rookery embeds the module's bundle; CI checks it matches the sources.
-web-bundle:
-	cd web && $(BUN) run build
-
-web-bundle-check: web-bundle
-	@out=$$(git status --porcelain -- rookery/console/bundle); if [ -n "$$out" ]; then \
-	  echo "rookery/console/bundle is out of date; run make web-bundle:"; echo "$$out"; exit 1; fi
-
-# The console in Sparrow's web client (embedded in its webclient package), in
-# headless Chromium driven by playwright-core, against rookery/cmd/webdev.
-# PLAYWRIGHT_CHROMIUM names the browser; else playwright's own download.
-web-e2e: web-bundle
-	cd web && timeout 300 $(BUN) run e2e
-
-# The rich-text editor on a page of its own, in headless Chromium and WebKit, each at desktop size and as a phone:
-# typing, caret, selection, composition, paste and undo. WEBKIT_LIBS adds libraries Playwright's WebKit needs on a
-# distribution it doesn't build for.
-web-editor-e2e:
-	cd web && timeout 300 $(BUN) run e2e:editor
-
-# The editor where people use it: a project's About in the console, in Sparrow's shell, against webdev on Postgres
-# (ROOKERY_TEST_POSTGRES), with real keys in Chromium and WebKit at desktop and phone size, and its kit menu.
-web-editor-console-e2e: web-bundle
-	cd web && ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} timeout 400 $(BUN) run e2e:editor-console
-
-# The code editor's module as it ships (rookery/console/bundle/code.js) on a page of its own, in headless Chromium.
-web-code-e2e: web-bundle
-	cd web && timeout 300 $(BUN) run e2e:code
-
-# The same server for a person: it prints the page's address.
-web-dev: web-bundle
-	$(GO) run ./rookery/cmd/webdev
+# A Rookery with fakes and a fake host, on loopback, for developing clients
+# against: it prints its address, tokens and the configuration a desktop page
+# gets. Rookery has no UI; FRONTEND serves a client's web build at its root,
+# such as Crow's packages/web/dist.
+dev-hub:
+	$(GO) run ./rookery/cmd/webdev $(if $(FRONTEND),-frontend $(FRONTEND))
 
 # The installer media. The boot test builds the USB image and the
 # ISO from Ubuntu's ISO, boots each in QEMU on a blank disk, and waits until
@@ -250,7 +203,7 @@ boot-test:
 	ROOKERY_BOOT_CACHE=$${ROOKERY_BOOT_CACHE:-$(BOOT_CACHE)} $(GO) test -tags boot -timeout $(BOOT_TIMEOUT) -count=1 -v -run TestBoot ./rookery/media/boottest/
 
 # The release (.github/workflows/release.yml): one static binary for each
-# system, which embeds the extension host's bundle, the console's module,
+# system, which embeds the extension host's bundle,
 # the Ansible role and the built-in plugins, named as install.sh and
 # install.ps1 fetch them, and SHA256SUMS. VERSION is a tag without its v.
 DIST    ?= dist

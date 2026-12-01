@@ -1,25 +1,21 @@
 // Package console is the facet rookery.console (interface
-// rookery.console@1): views a screen of the console needs in one call, and
-// the console's web module, which the facet ships in web.modules. Nothing
-// outside the module depends on it; everything it answers can also be had
-// from the other facets.
+// rookery.console@1): views a screen of a console needs in one call. Rookery
+// ships no UI; Crow's Rookery integration draws the console for every
+// rookery.console facet it finds. Everything the facet answers can also be
+// had from the other facets.
 package console
 
 import (
 	"context"
-	_ "embed"
 	"encoding/hex"
 	"errors"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
-	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/value"
-	"github.com/aiviarium/sparrow/go/web"
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
@@ -32,61 +28,6 @@ import (
 // Name is the facet's name.
 const Name = "rookery.console"
 
-// ModuleID is the console's web module. Its namespace is the facet's, so
-// its places and parts are named rookery.console.* (spec/ui.md 2.3).
-const ModuleID = Name + ".web"
-
-// EditorModuleID is the rich-text editor's web module, lazy: the console
-// loads it the first time a view draws a rich-text field.
-const EditorModuleID = Name + ".editor"
-
-// CollabModuleID is Yjs for editor fields on shared documents, lazy too:
-// loaded only for such a field, after the editor module, whose ProseMirror
-// it uses.
-const CollabModuleID = Name + ".collab"
-
-// CodeModuleID is the code editor, Monaco on monaco-vscode-api, lazy: the
-// console loads it the first time a view draws a code editor.
-const CodeModuleID = Name + ".code"
-
-// HostAPI is the client host's API the module needs: the UI kit came
-// with 3.3.0.
-const HostAPI = "^3.3.0"
-
-// The modules, built from web/ by make web-bundle.
-var (
-	//go:embed bundle/console.js
-	bundle []byte
-	//go:embed bundle/editor.js
-	editorBundle []byte
-	//go:embed bundle/collab.js
-	collabBundle []byte
-	//go:embed bundle/code.js
-	codeBundle []byte
-	//go:embed bundle/version
-	bundleVersion string
-)
-
-// WebModule is the console's web module, unsigned.
-func WebModule() facet.WebModule {
-	return facet.WebModule{ID: ModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, Eager: true, File: bundle}
-}
-
-// EditorModule is the editor's web module, unsigned.
-func EditorModule() facet.WebModule {
-	return facet.WebModule{ID: EditorModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, File: editorBundle}
-}
-
-// CollabModule is the collab module, unsigned.
-func CollabModule() facet.WebModule {
-	return facet.WebModule{ID: CollabModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, File: collabBundle}
-}
-
-// CodeModule is the code editor's web module, unsigned.
-func CodeModule() facet.WebModule {
-	return facet.WebModule{ID: CodeModuleID, Version: strings.TrimSpace(bundleVersion), HostAPI: HostAPI, File: codeBundle}
-}
-
 // Module is the facet as rookery serve publishes it.
 var Module = facet.Module{Name: Name, Build: Build}
 
@@ -98,8 +39,7 @@ type consoleFacet struct {
 	t *sval.Types
 }
 
-// Build makes the facet, with the module in web.modules when d.Web is
-// set.
+// Build makes the facet.
 func Build(d facet.Deps) (*node.Facet, error) {
 	c := &consoleFacet{d: d, t: sval.New(conform.Facet(interfaces.Console, Name))}
 	f, err := conform.Bind(interfaces.Console, Name, map[string]session.Handler{
@@ -108,24 +48,6 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	})
 	if err != nil {
 		return nil, err
-	}
-	if d.Web != nil {
-		mods := []facet.WebModule{WebModule(), EditorModule(), CollabModule(), CodeModule()}
-		list := cbor.AppendArrayHead(nil, len(mods))
-		for _, m := range mods {
-			entry, err := d.Web.Publish(m)
-			if err != nil {
-				if d.Log != nil {
-					d.Log.Warn("the console's web modules are not served", "module", m.ID, "err", err)
-				}
-				return f, nil
-			}
-			list = cbor.AppendRaw(list, entry)
-		}
-		if f.Def.Annotations == nil {
-			f.Def.Annotations = schema.Annotations{}
-		}
-		f.Def.Annotations[web.AnnModules] = list
 	}
 	return f, nil
 }

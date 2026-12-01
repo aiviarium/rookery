@@ -13,7 +13,7 @@ icon: Hammer
 | `interfaces/` | The interface documents of every facet, with test vectors and their generator |
 | `sdk/` | `@rookery/sdk`, the plugin API in TypeScript |
 | `host/` | The extension host, on Bun. Its bundle is embedded in the program |
-| `web/` | The console, a Solid web module. Its bundle is embedded in the program |
+| `api/` | `@rookery/api`, the TypeScript types of every interface. The console that uses them is Crow's |
 | `rookery/plugins/` | The built-in plugins, embedded in the program with their evaluated definitions |
 | `rookery/provision/ansible/` | The Ansible role an apply runs on a host, embedded in the program |
 | `recipes/rescue-install/` | Installing Ubuntu from a provider's rescue system |
@@ -22,21 +22,20 @@ icon: Hammer
 
 ## Build
 
-Building needs Go, at the version `go.work` names, and Bun for `sdk/`, `host/` and `web/`.
+Building needs Go, at the version `go.work` names, and Bun for `sdk/` and `host/`.
 
 ```bash
 go build -o rookery ./rookery/cmd/rookery
 ./rookery version
 ```
 
-The program embeds the role, the built-in plugins, the extension host's bundle and the console's bundle, all of which are committed. A release sets the version with `-ldflags "-X main.version=v0.5.0"`. Without it, `rookery version` prints `dev`.
+The program embeds the role, the built-in plugins, and the extension host's bundle, all of which are committed. A release sets the version with `-ldflags "-X main.version=v0.5.0"`. Without it, `rookery version` prints `dev`.
 
-After changing a built-in plugin's `plugin.ts`, `host/` or `web/`, write the generated copies again:
+After changing a built-in plugin's `plugin.ts` or `host/`, write the generated copies again:
 
 ```bash
 make plugin-definitions
 make host-bundle
-make web-bundle
 ```
 
 ## Check
@@ -49,7 +48,6 @@ make web-bundle
 | `make platform-test` | The platform's tests on Postgres. `make pg-up` starts one on `127.0.0.1:55433` |
 | `make integration` | The whole program with the platform on Postgres |
 | `make bun-check` | Biome, tsc and `bun test` for `sdk/` and `host/` |
-| `make web-check` | The same for `web/` |
 | `make exthost-test` | The extension host and the test plugins on real Bun, from Go |
 
 Unit tests have a 60 s budget and must not need Postgres, Incus or Docker.

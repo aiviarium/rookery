@@ -163,9 +163,10 @@ type Hub struct {
 	// trust it when someone links the hub. Set by the hub command, not in
 	// server.json.
 	WebRootFile string `json:"-"`
-	// WebClient serves Sparrow's web client at the hub's root, for people
-	// who open the hub in a browser; default on when sign-in is.
-	WebClient *bool `json:"webClient,omitempty"`
+	// WebDir is a directory the hub serves at its root when sign-in is
+	// on, for people who open the hub in a browser: a client's web build,
+	// such as Crow's. Rookery has none of its own; "" serves nothing there.
+	WebDir string `json:"webDir,omitempty"`
 	// Gateway serves Sparrow's HTTP gateway (POST /sparrow/call/…) for
 	// callers with a bearer token; default on when sign-in is.
 	Gateway *bool `json:"gateway,omitempty"`

@@ -1,14 +1,15 @@
-// Command webdev runs the console the way Sparrow's desktop app shows it,
-// in one process on loopback, for development and for web/e2e: a hub with
-// the Web Profile, `rookery serve` on the in-memory platform with the mesh
-// and a folder of plugins as a source, a rookeryd in single mode as host web-1, a
-// node forge-1 whose provisioners are the Incus and Docker fakes, and
-// Sparrow's web client (package webclient) with the desktop's Go bindings stubbed
-// so that it connects to this hub as the owner.
+// Command webdev runs a Rookery to develop and test clients against, in one
+// process on loopback: a hub with the Web Profile, `rookery serve` on the
+// in-memory platform with the mesh and a folder of plugins as a source, a
+// rookeryd in single mode as host web-1, and a node forge-1 whose
+// provisioners are the Incus and Docker fakes. Rookery has no UI; Crow's
+// Rookery integration runs its end-to-end tests against this, with Crow's
+// web build as -frontend.
 //
-// Tokens are made at start and printed, with the page's address, as one
-// line of JSON on stdout. Nothing is kept: the state is a temporary
-// directory, removed on exit.
+// Tokens are made at start and printed, with the hub's address and the
+// configuration a desktop page would get (Info), as one line of JSON on
+// stdout. Nothing is kept: the state is a temporary directory, removed on
+// exit.
 package main
 
 import (
@@ -48,7 +49,6 @@ import (
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/transport/mem"
 	"github.com/aiviarium/sparrow/go/web"
-	"github.com/aiviarium/sparrow/go/webclient"
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
@@ -58,7 +58,6 @@ import (
 	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
 	pgstore "github.com/aiviarium/rookery/platform/store"
-	"github.com/aiviarium/rookery/rookery/cmd/internal/webmod"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
@@ -76,18 +75,22 @@ import (
 
 // Info is the line webdev prints when it is ready.
 type Info struct {
-	URL     string `json:"url"`     // the desktop page, signed in as the owner
+	URL     string `json:"url"`     // the hub, which serves -frontend at /
 	Owner   string `json:"owner"`   // the owner's bearer token: user:ada in group:admin
 	Member  string `json:"member"`  // a member's: user:mo in group:member
 	RootKey string `json:"rootKey"` // the web root's public key, hex
 	Host    string `json:"host"`    // web-1's id, 32 hex digits
 	Root    string `json:"root"`    // web-1's files root
 	Plugins string `json:"plugins"` // the folder source, which holds the plugin caddy
+	// Config is what a desktop app's Go side would give its page
+	// (window.sparrowHost.HubConfig): this hub, signed in as the owner,
+	// with the web root to trust.
+	Config map[string]any `json:"config"`
 }
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "address of the page and the hub (loopback only)")
-	frontend := flag.String("frontend", "", "a directory with Sparrow's web client, such as a fresh build of sparrow/go/webclient/dist (default: the one in Sparrow's module)")
+	frontend := flag.String("frontend", "", "a directory to serve at the hub's root, such as Crow's web build (packages/web/dist); none by default")
 	verbose := flag.Bool("v", false, "log to stderr")
 	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people; without it, on the in-memory platform")
 	settingsFile := flag.String("settings", "", `with -postgres, a JSON file of settings the deployment sets, as server.json's settings: {"defaults": {...}, "fixed": {...}}`)
@@ -106,13 +109,13 @@ func token() string {
 	return hex.EncodeToString(b)
 }
 
-// frontend is the web client in dir, or the one built into Sparrow's module.
+// frontend is the directory to serve at /, or nil for none.
 func frontend(dir string) (fs.FS, error) {
 	if dir == "" {
-		return webclient.FS(), nil
+		return nil, nil
 	}
 	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
-		return nil, fmt.Errorf("no web client in %s: %w", dir, err)
+		return nil, fmt.Errorf("no index.html in %s: %w", dir, err)
 	}
 	return os.DirFS(dir), nil
 }
@@ -131,7 +134,7 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		return err
 	}
 	if ip, err := netip.ParseAddr(host); err != nil || !ip.IsLoopback() {
-		return errors.New("webdev listens on loopback only: its tokens are in the page")
+		return errors.New("webdev listens on loopback only: it prints its tokens")
 	}
 	dir, err := os.MkdirTemp("", "rookery-webdev-")
 	if err != nil {
@@ -177,7 +180,8 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		return c, nil
 	}
 
-	// The web root signs the console's module, as `rookery serve` does.
+	// The web root, which a page trusts for the plugins' client halves, as
+	// with `rookery serve`.
 	key, err := seal.ParseKey(seal.Generate())
 	if err != nil {
 		return err
@@ -218,7 +222,6 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		BootstrapCredential: bootstrap,
 		Hub:                 hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second, Timeout: 3 * time.Second},
 		Mesh:                mesh,
-		Web:                 &webmod.Publisher{Signer: signer, Dir: mods},
 		SocketPath:          sock,
 		LocalUIDs:           []uint32{uint32(os.Getuid())},
 		PluginRuntime:       rt,
@@ -289,7 +292,9 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 	mux := http.NewServeMux()
 	mux.Handle("/sparrow/ws", h.WebSocketHandler(func(*http.Request) bool { return true }))
 	ws.Mount(mux)
-	mux.Handle("/", page(dist, cfg))
+	if dist != nil {
+		mux.Handle("/", static(dist))
+	}
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	defer func() {
@@ -299,7 +304,7 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 	}()
 
 	line, _ := json.Marshal(Info{URL: origin + "/", Owner: owner, Member: member,
-		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root, Plugins: pluginsDir})
+		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root, Plugins: pluginsDir, Config: cfg})
 	fmt.Println(string(line))
 	select {
 	case <-ctx.Done():
