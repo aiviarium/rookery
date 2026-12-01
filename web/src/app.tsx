@@ -5,6 +5,7 @@ import type { Ui } from "@aiviarium/sparrow-client/ui"
 import type { JSX } from "@solidjs/web"
 import type { Api } from "./api"
 import { avatarUrl } from "./avatar"
+import type { CodeModule } from "./code/api"
 import type { CollabModule, EditorModule } from "./editor/api"
 import { accessPlace, groupView } from "./views/access"
 import { type Caps, type Ctx, kinds, tabbed } from "./views/common"
@@ -65,8 +66,9 @@ export function registerConsole(
   caps?: Caps,
   editor?: () => Promise<EditorModule>,
   collab?: () => Promise<CollabModule>,
+  code?: () => Promise<CodeModule>,
 ): () => void {
-  const ctx: Ctx = { api, ui, ns, caps, editor, collab }
+  const ctx: Ctx = { api, ui, ns, caps, editor, collab, code }
   const ids = placeIds(ns)
   const k = kinds(ns)
   const hosts = hostsStore(ctx)

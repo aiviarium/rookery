@@ -6,6 +6,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { buildWorker, codeExtensionFiles, codeStyles, codeWasm, codeWorkers } from "./code"
 import { sharedProsemirror } from "./shared"
 import { solidTsx, webDir } from "./solid"
 
@@ -52,4 +53,10 @@ async function build(entry: string, file: string, banner?: string, more: import(
 await build("index.tsx", "console.js", banner)
 await build("editor/module.ts", "editor.js")
 await build("editor/collab-module.ts", "collab.js", undefined, [sharedProsemirror()])
+await build("code/module.ts", "code.js", undefined, [
+  codeWorkers({ editor: await buildWorker("editor"), textmate: await buildWorker("textmate") }),
+  codeStyles(),
+  codeWasm(),
+  codeExtensionFiles(),
+])
 writeFileSync(join(out, "version"), `${pkg.version}\n`)
