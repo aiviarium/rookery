@@ -119,7 +119,7 @@ func (h *host) lspRefused(ctx context.Context, server, workspace string) error {
 	if err != nil {
 		return err
 	}
-	defer c.cc.Cancel(status.Cancelled)
+	defer func() { _ = c.cc.Cancel(status.Cancelled) }()
 	_, err = c.out.ReadByte()
 	return err
 }
