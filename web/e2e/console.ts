@@ -196,8 +196,9 @@ async function run(browser: Browser, info: Info) {
   })
 
   await step(page, "a folder drills in as a segment of the trail", async () => {
-    await page.getByRole("cell", { name: ".cache/" }).first().click()
-    await sees(page, ".sp-main__head", "web-1", ".cache")
+    await page.getByRole("cell", { name: "notes/" }).first().click()
+    await sees(page, ".sp-main__head", "web-1", "notes")
+    await sees(page, area, "todo.txt")
     // Up the trail, back to the host's own Files.
     await page.locator(".sp-main__head").getByText("web-1", { exact: true }).first().click()
     await sees(page, area, "README.txt")
