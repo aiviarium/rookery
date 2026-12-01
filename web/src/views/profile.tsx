@@ -4,7 +4,7 @@
 // the saved revision again are in the section's menu.
 
 import type { FieldSpec } from "@aiviarium/sparrow-client/ui"
-import { Button, Callout, Control, Dialog, Field, Menu } from "@aiviarium/sparrow-client/ui"
+import { Actions, Button, Callout, Control, Dialog, Field } from "@aiviarium/sparrow-client/ui"
 import { createSignal, For, Show } from "solid-js"
 import type { Catalogue, HostType, JobRef, PluginInfo, Problem, Profile, ProfileDraft } from "../api"
 import { atLeast, jobDone } from "../format"
@@ -126,13 +126,14 @@ function Editor(p: { ctx: Ctx; host: string; profile: Profile; catalogue: Catalo
           <>
             <Show when={dirty()}>
               <span class="sp-muted">Unsaved changes</span>
-              <Button size="sm" variant="primary" busy={act.busy()} disabled={!manage()} onClick={() => void save()}>
-                Save
-              </Button>
             </Show>
-            <Menu
+            <Actions
               label="Profile actions"
+              max={1}
               items={[
+                ...(dirty()
+                  ? [{ label: "Save", primary: true, busy: act.busy(), disabled: !manage(), run: () => void save() }]
+                  : []),
                 { label: "Check", icon: "check", disabled: act.busy(), run: () => void check() },
                 {
                   label: "Apply again",

@@ -115,20 +115,26 @@ async function step(page: Page, name: string, f: () => Promise<void>) {
 const sideRow = (page: Page, label: string) =>
   page.locator(".sp-side__open", { has: page.locator(".sp-side__label", { hasText: new RegExp(`^${label}$`) }) }).first()
 
-/** A lens of the place's root or of the thing entered, from the shell's head (spec/ui.md 5.9). */
-const lens = (page: Page, label: string) =>
-  page.locator(".sp-main__head").getByRole("radio", { name: label, exact: true }).click()
+/** A view in the sidebar: a place's root views, or the views of the thing entered, grouped under their lenses. */
+const viewRow = (page: Page, label: string) =>
+  page.locator(".sp-side__open", { has: page.locator(".sp-side__label", { hasText: new RegExp(`^${label}$`) }) }).last()
 
-/** Opens an app, and one of its root's lenses when it has them. */
+/** Opens an app, and one of its root's views when it has them. */
 async function place(page: Page, label: string, view?: string) {
+  // Inside a thing the sidebar lists its views: go back up until the app's row shows.
+  for (let i = 0; i < 4 && !(await sideRow(page, label).isVisible()); i++) {
+    const up = page.locator(".sp-side__up")
+    if (!(await up.isVisible())) break
+    await up.click()
+  }
   await sideRow(page, label).click()
-  if (view) await lens(page, view)
+  if (view) await viewRow(page, view).click()
 }
 
-/** A view of the thing entered, through its lens: the sidebar lists the lens's views. */
+/** A view of the thing entered, from the sidebar, where it sits under its lens's heading. */
 async function thingView(page: Page, lensLabel: string, view: string) {
-  await lens(page, lensLabel)
-  await sideRow(page, view).click()
+  await page.locator(".sp-side").getByText(lensLabel, { exact: true }).first().waitFor()
+  await viewRow(page, view).click()
 }
 
 const area = "main, body"
@@ -184,6 +190,19 @@ async function run(browser: Browser, info: Info) {
     await page.keyboard.type("echo rk6-$((6*7))")
     await page.keyboard.press("Enter")
     await sees(page, "[data-terminal]", "rk6-42")
+  })
+
+  await step(page, "web-1's head: one button, the rest in its menu, Remove last", async () => {
+    await place(page, "Hosts")
+    await page.getByRole("cell", { name: "web-1" }).first().click()
+    await thingView(page, "Use", "Overview")
+    // webdev's rookeryd has no build, so updating it is the one button.
+    await page.getByRole("button", { name: "Update rookeryd" }).waitFor()
+    await page.getByRole("button", { name: "web-1 actions" }).click()
+    const items = await page.getByRole("menuitem").allTextContents()
+    if (items.map((t) => t.trim()).join(",") !== "Rename,Labels,Remove") throw new Error(`the menu is ${items}`)
+    await page.keyboard.press("Escape")
+    await page.getByRole("menu").waitFor({ state: "hidden" })
   })
 
   await step(page, "files on web-1", async () => {
