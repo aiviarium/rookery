@@ -16,10 +16,13 @@ import (
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/blobs"
 	"github.com/aiviarium/rookery/platform/internal/ids"
+	"github.com/aiviarium/rookery/platform/messages"
 )
 
 // rookery.blobs: whoever put a blob reads and deletes it, and so do
-// administrators. A plugin's host half reaches the blobs it put, for
+// administrators, who don't read the files of direct and group
+// conversations they aren't in. Whoever may read a message reads the
+// files attached to it. A plugin's host half reaches the blobs it put, for
 // whomever it served.
 type blobsFacet struct{ base }
 
@@ -73,19 +76,49 @@ func (f *blobsFacet) readable(ctx context.Context, c caller, v any) (blobs.Blob,
 		return blobs.Blob{}, invalid("a blob's id is a UUID")
 	}
 	b, err := f.d.Blobs.Get(ctx, id)
-	if err == nil && !c.mayReadBlob(b) && !f.isAvatar(ctx, c, id) {
+	if err == nil && !f.mayRead(ctx, c, b) {
 		err = f.t.NotFound("blob", ids.Hex(id))
 	}
 	return b, err
 }
 
+// mayRead reports whether the caller may read a blob: one they put,
+// someone's picture, or a file attached to a message they may read.
+// Administrators read the others too, except files attached to a direct
+// or group conversation, which its members alone read.
+func (b base) mayRead(ctx context.Context, c caller, bl blobs.Blob) bool {
+	if c.admin && bl.CreatedBy != c.by() && b.privatelyAttached(ctx, bl.ID) {
+		return b.attachedReadable(ctx, c, bl.ID)
+	}
+	return c.mayReadBlob(bl) || b.isAvatar(ctx, c, bl.ID) || b.attachedReadable(ctx, c, bl.ID)
+}
+
+// privatelyAttached reports whether a blob is attached to a message of a
+// direct or group conversation; when that can't be told, it is.
+func (b base) privatelyAttached(ctx context.Context, blob [16]byte) bool {
+	if b.d.Messages == nil {
+		return false
+	}
+	convs, err := b.d.Messages.Attached(ctx, blob)
+	if err != nil {
+		b.d.Log.Warn("cannot read which messages a blob is attached to", "blob", ids.Hex(blob), "err", err)
+		return true
+	}
+	for _, conv := range convs {
+		if conv.Kind != messages.KindChannel {
+			return true
+		}
+	}
+	return false
+}
+
 // isAvatar reports whether a blob is someone's picture, which the server's
 // people may see.
-func (f *blobsFacet) isAvatar(ctx context.Context, c caller, id [16]byte) bool {
+func (b base) isAvatar(ctx context.Context, c caller, id [16]byte) bool {
 	if c.Plugin != "" || !strings.HasPrefix(c.Principal, "user:") {
 		return false
 	}
-	ok, err := f.d.Platform.Users().IsAvatar(ctx, id)
+	ok, err := b.d.Platform.Users().IsAvatar(ctx, id)
 	return err == nil && ok
 }
 

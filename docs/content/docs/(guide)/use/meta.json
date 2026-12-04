@@ -10,6 +10,7 @@
     "services",
     "documents",
     "issues",
+    "messages",
     "plugins",
     "access",
     "console",
