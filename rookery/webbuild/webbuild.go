@@ -355,6 +355,11 @@ func Unpack(archive, dir string, l Limits) (int, int64, error) {
 			continue
 		}
 		dst := filepath.Join(dir, filepath.FromSlash(name))
+		// The names were checked in scan and cleanName; this is the check
+		// at the point of use.
+		if !strings.HasPrefix(dst, filepath.Clean(dir)+string(filepath.Separator)) {
+			return 0, 0, fmt.Errorf("%q leaves the build's folder", name)
+		}
 		if h.Typeflag == tar.TypeDir {
 			if err := os.MkdirAll(dst, 0o755); err != nil {
 				return 0, 0, err
