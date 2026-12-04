@@ -6,6 +6,8 @@
 // Rookery integration runs its end-to-end tests against this, with Crow's
 // web build as -frontend.
 //
+// With -postgres, it also seeds a project, Launch Pad (LP), with issues to try.
+//
 // Tokens are made at start and printed, with the hub's address and the
 // configuration a desktop page would get (Info), as one line of JSON on
 // stdout. Nothing is kept: the state is a temporary directory, removed on
@@ -95,7 +97,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "address of the page and the hub (loopback only)")
 	frontend := flag.String("frontend", "", "a directory to serve at the hub's root, such as Crow's web build (packages/web/dist); none by default")
 	verbose := flag.Bool("v", false, "log to stderr")
-	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people; without it, on the in-memory platform")
+	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people, and the project Launch Pad with a few issues; without it, on the in-memory platform")
 	settingsFile := flag.String("settings", "", `with -postgres, a JSON file of settings the deployment sets, as server.json's settings: {"defaults": {...}, "fixed": {...}}`)
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -263,6 +265,9 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 
 	pluginsDir, err := addPluginSource(sctx, sock, dir)
 	if err != nil {
+		return err
+	}
+	if err := seedIssues(sctx, parts); err != nil {
 		return err
 	}
 	hostID, root, hostDone, err := startHost(sctx, p, dir, dial, log)
