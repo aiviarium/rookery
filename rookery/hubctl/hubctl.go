@@ -5,7 +5,10 @@
 //
 // Every commit is made with confirmWithinMs and confirmed only after the
 // link it was made on still works and a new session reaches the hub, so a
-// commit that cuts Rookery off rolls back by itself. Commits are batched to
+// commit that cuts Rookery off rolls back by itself. The window covers
+// the whole confirmation, which is retried within it, since the hub rolls
+// back a revision that is still being confirmed, and rolling back one that
+// added a host's node cuts off a host that has already linked. Commits are batched to
 // at most one per MinInterval, and a watch on the hub brings back the
 // computed document whenever someone else commits.
 package hubctl
@@ -47,7 +50,9 @@ type Options struct {
 	// while it is dialed in (the plugins'), and document extensions that
 	// go with them (ref.web).
 	Dynamic Dynamic
-	// ConfirmWithin is the confirmWithinMs of every commit (default 10 s).
+	// ConfirmWithin is the confirmWithinMs of every commit: at least
+	// ConfirmSteps times Timeout, the most a confirmation takes (default
+	// that).
 	ConfirmWithin time.Duration
 	// MinInterval is the least time between two commits (default 1 s).
 	MinInterval time.Duration
@@ -97,19 +102,26 @@ type nodeState struct {
 	lastSeen time.Time
 }
 
+// ConfirmSteps is how many calls a confirmation makes, each bounded by
+// Timeout: a read of the document on node rookery's session, a new
+// session, and the confirm.
+const ConfirmSteps = 3
+
 // New makes a controller. Run starts it.
 func New(o Options) *Controller {
-	if o.ConfirmWithin <= 0 {
-		o.ConfirmWithin = 10 * time.Second
+	if o.Timeout <= 0 {
+		o.Timeout = 10 * time.Second
+	}
+	// A shorter window would have the hub roll back a revision the
+	// controller is still confirming in time.
+	if least := ConfirmSteps * o.Timeout; o.ConfirmWithin < least {
+		o.ConfirmWithin = least
 	}
 	if o.MinInterval <= 0 {
 		o.MinInterval = time.Second
 	}
 	if o.Resync <= 0 {
 		o.Resync = 30 * time.Second
-	}
-	if o.Timeout <= 0 {
-		o.Timeout = 10 * time.Second
 	}
 	log := o.Log
 	if log == nil {
@@ -347,6 +359,56 @@ func (c *Controller) Bootstrap(ctx context.Context) error {
 	return err
 }
 
+// confirmBy confirms revision rev before deadline, trying again after a
+// failure that may pass, such as a dial or call that ran out of time.
+func (c *Controller) confirmBy(ctx context.Context, deadline time.Time, rev uint64, confirm func(context.Context, uint64) error) error {
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	for {
+		err := confirm(ctx, rev)
+		if err == nil || !mayPass(err) {
+			return err
+		}
+		c.log.Debug("confirming again", "revision", rev, "err", err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// mayPass reports whether a failed confirmation may succeed if tried
+// again: one that ran out of time or found the hub busy, not one refused.
+func mayPass(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	switch session.Code(err) {
+	case status.DeadlineExceeded, status.Unavailable, status.ResourceExhausted:
+		return true
+	}
+	return false
+}
+
+// rollback rolls a revision that failed its confirmation back now, as the
+// bootstrap administrator, rather than leaving it in place until its
+// window ends. The hub rolls it back by itself anyway, so a failure here
+// is only logged.
+func (c *Controller) rollback(ctx context.Context, rev uint64) {
+	n, ac, err := c.adminSession(ctx)
+	if err != nil {
+		c.log.Warn("cannot roll back an unconfirmed revision; the hub will at its deadline", "revision", rev, "err", err)
+		return
+	}
+	defer n.Close()
+	cctx, cancel := c.call(ctx)
+	defer cancel()
+	if _, err := ac.Rollback(cctx, rev); err != nil && session.Code(err) != status.NotFound {
+		c.log.Warn("cannot roll back an unconfirmed revision; the hub will at its deadline", "revision", rev, "err", err)
+	}
+}
+
 // errPending means the hub holds a pending commit; try again soon.
 var errPending = errors.New("the hub has a pending commit")
 
@@ -390,6 +452,8 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	if err := c.ensureSecrets(ctx, ac); err != nil {
 		return 0, err
 	}
+	// The hub's window starts when it takes the commit, after this.
+	deadline := time.Now().Add(c.o.ConfirmWithin)
 	rev, err := ac.Commit(cctx, snap.Revision, want, uint64(c.o.ConfirmWithin/time.Millisecond))
 	if err != nil {
 		if ps := admin.ProblemsOf(err); len(ps) > 0 {
@@ -404,7 +468,8 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	c.ours[rev] = true
 	c.commits++
 	c.mu.Unlock()
-	if err := confirm(ctx, rev); err != nil {
+	if err := c.confirmBy(ctx, deadline, rev, confirm); err != nil {
+		c.rollback(ctx, rev)
 		return rev, fmt.Errorf("revision %d was not confirmed and rolls back: %w", rev, err)
 	}
 	c.setRevision(rev)
