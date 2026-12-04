@@ -4,9 +4,9 @@
 
 What Rookery keeps about code, whichever provider holds it: repositories registered as a rookery.vcs@1 facet and a locator, change requests, statuses any plugin sets, actions plugins offer and people run, and a timeline of events. Workflows such as merge queues are plugins built on these.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: rookery.sources on node rookery
-- Hash: `01de82d9d453e0d80893a1be3eebbcfecac55eb08dcbd1f52e615595375dd98266`
+- Hash: `010da85388ee72fa14dba1421b314e01e3e6c857db6fcdc21362c59e641fc62df4`
 - Vectors: [vectors/rookery.sources@1.json](../vectors/rookery.sources@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -59,6 +59,7 @@ Actions plugins offer, which clients draw and people run.
 | 63 | `invoke` | [Invoke](#invoke) | [Invocation](#invocation) | use | invalid_argument, not_found, permission_denied | Runs an action: records the run for its plugin, which answers with resolve. Needs use on the repository. |
 | 64 | `invocations` | unit | stream<[Invocation](#invocation)> | use |  | The runs of the caller's actions waiting for an answer, then each new one, until the caller ends the call. |
 | 65 | `resolve` | [Resolve](#resolve) | [Invocation](#invocation) | use | not_found, failed_precondition | Answers a run of one of the caller's actions. (idempotent) |
+| 66 | `get` | uuid | [Invocation](#invocation) | use | not_found | One run of an action, by its id. Needs view on the repository it ran on. (idempotent) |
 
 ## Service 4: Timeline
 
