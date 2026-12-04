@@ -1206,6 +1206,8 @@ export namespace documents {
     updatedAt: Date
     /** The caller's level on it. */
     level: Level
+    /** Its place among the documents attached to the same entity, which lists sort by: compare ranks byte by byte. Rookery always sends it. */
+    rank?: string
   }
 
   /** A document's content in one format. */
@@ -1229,12 +1231,18 @@ export namespace documents {
     content?: Content
   }
 
-  /** Changes to a document's record. */
+  /** Changes to a document's record, and moves. */
   export interface UpdateDocument {
     /** The document. */
     id: DocumentId
     /** A new title. */
     title?: string
+    /** A space or document to move a page to. A page is a document attached to a space or a document; others stay with their entity. */
+    parent?: Uri
+    /** Puts it right after this document of the same parent. */
+    after?: DocumentId
+    /** Puts it right before this document of the same parent. With after, between the two. With neither, a page moved to a new parent goes last. */
+    before?: DocumentId
   }
 
   /** A document's content to read. */
@@ -1363,9 +1371,9 @@ export namespace documents {
     "Documents.create": { input: CreateDocument; output: DocumentInfo; kind: "unary" }
     /** A document's record and the caller's level on it. */
     "Documents.get": { input: DocumentId; output: DocumentInfo; kind: "unary" }
-    /** The documents attached to an entity. */
+    /** The documents attached to an entity, in their order. */
     "Documents.list": { input: Uri; output: DocumentInfo[]; kind: "unary" }
-    /** Changes a document's title. Needs use on it. */
+    /** Changes a document's title or place. Needs use on it; moving a page to another parent needs use there too, and manage on the page when the parent is in another space. */
     "Documents.update": { input: UpdateDocument; output: DocumentInfo; kind: "unary" }
     /** Deletes a document. Needs manage on it. */
     "Documents.delete": { input: DocumentId; output: null; kind: "unary" }
@@ -4128,7 +4136,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.documents": {
     name: "rookery.documents",
     version: "1.0.0",
-    hash: "013bc7cfecd374ee64f04f5ae98f695f55a24b9e6be361ff12ab59303237ee399d",
+    hash: "01288e6b42d2f1eb89a391141ae0e11a03dc97b3386ac9143f3643aa68e2351c0b",
     methods: {
       "Documents.create": { kind: "unary", level: "use", idempotent: false },
       "Documents.get": { kind: "unary", level: "use", idempotent: true },

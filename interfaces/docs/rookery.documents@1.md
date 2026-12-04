@@ -6,7 +6,7 @@ Documents people edit together: records, content as Markdown, ProseMirror JSON o
 
 - Version: 1.0.0
 - Implemented by: rookery.documents on node rookery
-- Hash: `013bc7cfecd374ee64f04f5ae98f695f55a24b9e6be361ff12ab59303237ee399d`
+- Hash: `01288e6b42d2f1eb89a391141ae0e11a03dc97b3386ac9143f3643aa68e2351c0b`
 - Vectors: [vectors/rookery.documents@1.json](../vectors/rookery.documents@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -19,8 +19,8 @@ Documents and their content.
 |---|---|---|---|---|---|---|
 | 0 | `create` | [CreateDocument](#createdocument) | [DocumentInfo](#documentinfo) | use | invalid_argument, not_found, permission_denied | Makes a document attached to an entity. |
 | 1 | `get` | [DocumentId](#documentid) | [DocumentInfo](#documentinfo) | use | not_found | A document's record and the caller's level on it. (idempotent) |
-| 2 | `list` | [Uri](#uri) | list<[DocumentInfo](#documentinfo)> | use |  | The documents attached to an entity. (idempotent) |
-| 3 | `update` | [UpdateDocument](#updatedocument) | [DocumentInfo](#documentinfo) | use | not_found, permission_denied | Changes a document's title. Needs use on it. |
+| 2 | `list` | [Uri](#uri) | list<[DocumentInfo](#documentinfo)> | use |  | The documents attached to an entity, in their order. (idempotent) |
+| 3 | `update` | [UpdateDocument](#updatedocument) | [DocumentInfo](#documentinfo) | use | invalid_argument, not_found, permission_denied | Changes a document's title or place. Needs use on it; moving a page to another parent needs use there too, and manage on the page when the parent is in another space. |
 | 4 | `delete` | [DocumentId](#documentid) | unit | use | permission_denied | Deletes a document. Needs manage on it. (idempotent) |
 | 5 | `read` | [ReadDocument](#readdocument) | [DocumentContent](#documentcontent) | use | not_found | A document's content as Markdown, ProseMirror JSON or text. (idempotent) |
 | 6 | `edit` | [EditDocument](#editdocument) | [Edited](#edited) | use | invalid_argument, not_found, permission_denied | Edits a document on the server, merged with live edits. |
@@ -104,6 +104,7 @@ struct 129. A document's record.
 | 6 | `createdBy` | [Principal](#principal) | Who made it. |
 | 7 | `updatedAt` | timestamp | When it last changed. |
 | 8 | `level` | [Level](#level) | The caller's level on it. |
+| 9 | `rank` | string, optional | Its place among the documents attached to the same entity, which lists sort by: compare ranks byte by byte. Rookery always sends it. |
 
 ### Content
 
@@ -138,12 +139,15 @@ struct 132. A document to make.
 
 ### UpdateDocument
 
-struct 133. Changes to a document's record.
+struct 133. Changes to a document's record, and moves.
 
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `id` | [DocumentId](#documentid) | The document. |
 | 1 | `title` | string, optional | A new title. |
+| 2 | `parent` | [Uri](#uri), optional | A space or document to move a page to. A page is a document attached to a space or a document; others stay with their entity. |
+| 3 | `after` | [DocumentId](#documentid), optional | Puts it right after this document of the same parent. |
+| 4 | `before` | [DocumentId](#documentid), optional | Puts it right before this document of the same parent. With after, between the two. With neither, a page moved to a new parent goes last. |
 
 ### ReadDocument
 

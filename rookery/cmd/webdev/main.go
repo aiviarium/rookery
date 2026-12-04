@@ -44,6 +44,7 @@ import (
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
@@ -54,6 +55,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
@@ -217,7 +219,7 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		return err
 	}
 	sock := filepath.Join(dir, "rookery.sock")
-	s := serve.New(wiring.ServeOptions(serve.Options{
+	so := wiring.ServeOptions(serve.Options{
 		Platform:            p,
 		Dial:                dial,
 		BootstrapCredential: bootstrap,
@@ -231,7 +233,19 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		Version:             "webdev",
 		Log:                 log,
 		Leader:              leaders(parts),
-	}, parts))
+	}, parts)
+	if parts != nil {
+		nodes := &wiring.Nodes{}
+		so = nodes.Capture(so)
+		hostRun, err := documentsHost(ctx, p, parts, filepath.Join(dir, "exthost"), nodes, log)
+		if err != nil {
+			return err
+		}
+		if hostRun != nil {
+			so.Leader = append(so.Leader, hostRun)
+		}
+	}
+	s := serve.New(so)
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	served, servedDone := make(chan error, 1), make(chan struct{})
@@ -507,6 +521,44 @@ func holders(ctx context.Context, log *slog.Logger) func(role, dir, build string
 		go func() { _ = s.Serve(ctx) }()
 		return nil
 	}
+}
+
+// documentsHost is the real extension host, so documents have their live
+// replica, as `rookery serve` runs it (cmd/rookery/parts.go). Plugins stay
+// with the fake runtime: the host keeps no plugins and serves no client
+// halves. Without Bun it returns nil and says why on stderr, since a page
+// without live documents is otherwise a puzzle.
+func documentsHost(ctx context.Context, p api.Platform, parts *runtime.Parts, dir string, nodes *wiring.Nodes, log *slog.Logger) (func(context.Context) error, error) {
+	bun, err := exthost.FindBun()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "webdev: live documents are off: "+err.Error())
+		return nil, nil
+	}
+	rt, err := runtime.New(ctx, runtime.Options{
+		Platform: p,
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
+			return wiring.PipeFacets(p, parts, log, caller, nodes)
+		},
+		ServeFacets: func() ([]*node.Facet, error) {
+			f, err := parts.Documents.TableFacet()
+			if err != nil {
+				return nil, err
+			}
+			return []*node.Facet{f}, nil
+		},
+		Bun:      bun,
+		StateDir: dir,
+		Caller: func(_ context.Context, call *session.ServerCall) api.Actor {
+			pr, _ := call.Principal()
+			return api.Actor{Principal: pr}
+		},
+		Log: log,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("the extension host: %w", err)
+	}
+	parts.Documents.SetLink(rt.Link())
+	return rt.Run, nil
 }
 
 func leaders(parts *runtime.Parts) []func(context.Context) error {
