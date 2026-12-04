@@ -30,7 +30,7 @@ var previousCBOR []byte
 
 // HostSide are the interfaces rookeryd implements, whose earlier versions
 // the hub keeps accepting.
-func HostSide() []*Def { return []*Def{Host, Provisioner, Feature} }
+func HostSide() []*Def { return []*Def{Host, Provisioner, Feature, Vcs} }
 
 var previous struct {
 	once   sync.Once
