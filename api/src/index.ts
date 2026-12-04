@@ -6507,6 +6507,8 @@ export namespace sources {
     "Actions.invocations": { input: null; output: Invocation; kind: "serverStream" }
     /** Answers a run of one of the caller's actions. */
     "Actions.resolve": { input: Resolve; output: Invocation; kind: "unary" }
+    /** One run of an action, by its id. Needs view on the repository it ran on. */
+    "Actions.get": { input: string; output: Invocation; kind: "unary" }
     /** Adds an event of the caller's namespace. Needs use. */
     "Timeline.appendEvent": { input: AppendEvent; output: Event; kind: "unary" }
     /** A timeline, oldest first. */
@@ -9021,8 +9023,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.sources": {
     name: "rookery.sources",
-    version: "1.1.0",
-    hash: "01dbf72933f7fb83ccc5b011ee17f892d36c143b5d97850f161f2f06c9cebc94f1",
+    version: "1.2.0",
+    hash: "010f1d5011e6f8cac6cb64942dfdb194b77867da7184e87fe0e77be9c7487ec018",
     methods: {
       "Repositories.register": { kind: "unary", level: "use", idempotent: false },
       "Repositories.repository": { kind: "unary", level: "use", idempotent: true },
@@ -9044,6 +9046,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Actions.invoke": { kind: "unary", level: "use", idempotent: false },
       "Actions.invocations": { kind: "serverStream", level: "use", idempotent: false },
       "Actions.resolve": { kind: "unary", level: "use", idempotent: true },
+      "Actions.get": { kind: "unary", level: "use", idempotent: true },
       "Timeline.appendEvent": { kind: "unary", level: "use", idempotent: false },
       "Timeline.events": { kind: "unary", level: "use", idempotent: true },
       "Timeline.watchEvents": { kind: "serverStream", level: "use", idempotent: false },
