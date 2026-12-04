@@ -277,12 +277,21 @@ func runProfileShow(ctx context.Context, e *Env, args []string) error {
 	for _, x := range anyList(p["features"]) {
 		f, _ := x.(map[string]any)
 		cfg, _ := f["config"].(map[string]any)
-		fmt.Fprintf(e.Stdout, "  feature %s%s\n", f["feature"], kv(cfg))
+		fmt.Fprintf(e.Stdout, "  feature %s%s%s\n", f["feature"], kv(cfg), setSecrets(f["secrets"]))
 	}
 	if st, _ := p["settings"].(map[string]any); len(st) > 0 {
 		fmt.Fprintf(e.Stdout, "  settings%s\n", kv(st))
 	}
 	return nil
+}
+
+// setSecrets shows which secret fields have a value, never the value.
+func setSecrets(v any) string {
+	var b strings.Builder
+	for _, x := range anyList(v) {
+		fmt.Fprintf(&b, " %v=(set)", x)
+	}
+	return b.String()
 }
 
 func kv(m map[string]any) string {
@@ -375,6 +384,12 @@ func parseFeature(c *catalogue, s string) (map[string]any, error) {
 		if st == nil {
 			return nil, fmt.Errorf("%s's facet has no struct Config", id)
 		}
+		secret := secretFieldsOf(f)
+		for _, w := range ws {
+			if k, _, _ := strings.Cut(w, "="); secret[k] {
+				return nil, usagef("%s is a secret, which is never on the command line; use --secret %s:%s and give it on standard input or at the prompt", k, id, k)
+			}
+		}
 		m, err := parseFields(f, st, ws)
 		if err != nil {
 			return nil, err
@@ -391,6 +406,9 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 	var features, settings listFlag
 	fs.Var(&features, "feature", "a plugin feature, plugin/feature[:name=value,...] (repeatable, in the order they apply)")
 	fs.Var(&settings, "setting", "a setting of the role, name=value (repeatable)")
+	var secrets, clears listFlag
+	fs.Var(&secrets, "secret", "set a secret field, plugin/feature:field; its value is read from standard input (a line each) or asked for (repeatable)")
+	fs.Var(&clears, "clear-secret", "remove a secret field's value, plugin/feature:field (repeatable)")
 	asJSON := fs.Bool("json", false, "print the profile stored as JSON")
 	name, err := hostArg(fs, args, "profile set")
 	if err != nil {
@@ -463,6 +481,58 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 	case "managed", "nest", "workstation":
 	default:
 		return usagef("--type is managed, nest or workstation, not %s", nextType)
+	}
+	// A secret not named here is kept as the profile has it; the profile
+	// read never carried a value to send back.
+	var setRefs, clearRefs []secretRef
+	for _, s := range secrets {
+		r, err := parseSecretRef(s)
+		if err != nil {
+			return err
+		}
+		setRefs = append(setRefs, r)
+	}
+	for _, s := range clears {
+		r, err := parseSecretRef(s)
+		if err != nil {
+			return err
+		}
+		clearRefs = append(clearRefs, r)
+	}
+	for _, r := range append(append([]secretRef(nil), setRefs...), clearRefs...) {
+		if err := checkSecretRef(c, r); err != nil {
+			return err
+		}
+		listed := false
+		for _, u := range nextFeatures {
+			listed = listed || u["feature"] == r.feature
+		}
+		if !listed {
+			return usagef("%s is not among the features of the profile; add it with --feature (or --keep)", r.feature)
+		}
+	}
+	values, err := readSecrets(e, setRefs)
+	if err != nil {
+		return err
+	}
+	for i := range nextFeatures {
+		u := nextFeatures[i]
+		cfg := map[string]any{}
+		old, _ := u["config"].(map[string]any)
+		for k, v := range old {
+			cfg[k] = v
+		}
+		for j, r := range setRefs {
+			if r.feature == u["feature"] {
+				cfg[r.field] = values[j]
+			}
+		}
+		for _, r := range clearRefs {
+			if r.feature == u["feature"] {
+				cfg[r.field] = ""
+			}
+		}
+		nextFeatures[i] = map[string]any{"feature": u["feature"], "config": cfg}
 	}
 	fl := []any{}
 	for _, u := range nextFeatures {

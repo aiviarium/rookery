@@ -26,6 +26,10 @@ type Profile struct {
 type FeatureUse struct {
 	Feature string         `json:"feature"`
 	Config  map[string]any `json:"config,omitempty"`
+	// Secrets names the fields marked rookery.ui.secret that have a value.
+	// The values are not in Config: the store keeps them sealed, and an
+	// apply puts them back.
+	Secrets []string `json:"secrets,omitempty"`
 }
 
 // FeatureIDs are the profile's features, in order.
@@ -109,7 +113,7 @@ func Check(p Profile, c Catalogue) []Problem {
 				out = append(out, problem("requires", fmt.Sprintf("%s needs %s listed before it", u.Feature, r), append(at, "feature")...))
 			}
 		}
-		out = append(out, checkConfig(f.Facet, plugindef.ConfigType(f.Facet), u.Feature, u.Config, append(at, "config"))...)
+		out = append(out, checkConfig(f.Facet, plugindef.ConfigType(f.Facet), u.Feature, withSecrets(u), append(at, "config"))...)
 	}
 	return out
 }

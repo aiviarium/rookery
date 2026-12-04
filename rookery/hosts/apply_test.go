@@ -24,6 +24,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 // world is a rookery serve with hosts whose rookeryd runs in this
@@ -37,9 +38,18 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldWith(t, nil)
+}
+
+// newWorldWith is newWorld with the serve options changed first.
+func newWorldWith(t *testing.T, change func(*serve.Options)) *world {
+	t.Helper()
 	t.Parallel()
 	e := testenv.New(t)
 	o := e.ServeOptions()
+	if change != nil {
+		change(&o)
+	}
 	e.Serve(o, true)
 	return &world{e: e, p: o.Platform, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}
 }

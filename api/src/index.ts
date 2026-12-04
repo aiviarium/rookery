@@ -2431,8 +2431,10 @@ export namespace profiles {
   export interface FeatureUse {
     /** The feature, as plugin/feature. */
     feature: string
-    /** Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. */
+    /** Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. A field marked rookery.ui.secret is not read back: a write sets it with a value, clears it with an empty one and keeps it when it is left out, and secrets lists the ones that have a value. */
     config: ValueMap
+    /** The fields of its config marked rookery.ui.secret that have a value, never the values. Set by Rookery; a write ignores it. */
+    secrets?: string[]
   }
 
   /** A host's profile at one revision. */
@@ -8786,8 +8788,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.profiles": {
     name: "rookery.profiles",
-    version: "1.1.0",
-    hash: "012ed9b143cac8b118c858edb91ca9f34c3c328e3e79fb874003dee8132ed5a83a",
+    version: "1.2.0",
+    hash: "01538c9244b5a8eb2c51f9bd2a42a3a626f0ab4f238883b66bdb2f07e93633e93c",
     methods: {
       "Profiles.get": { kind: "unary", level: "use", idempotent: true },
       "Profiles.getRevision": { kind: "unary", level: "use", idempotent: true },

@@ -12,7 +12,8 @@ func profilesDef(b *Builder) {
 	hostTypesLib(b)
 	featureUse := b.Struct(128, "FeatureUse", "A plugin feature a profile applies.",
 		F("feature", String, "The feature, as plugin/feature."),
-		F("config", ValueMap, "Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default."))
+		F("config", ValueMap, "Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. A field marked rookery.ui.secret is not read back: a write sets it with a value, clears it with an empty one and keeps it when it is left out, and secrets lists the ones that have a value."),
+		O("secrets", List(String), "The fields of its config marked rookery.ui.secret that have a value, never the values. Set by Rookery; a write ignores it."))
 	profile := b.Struct(129, "Profile", "A host's profile at one revision.",
 		F("host", HostId, "The host."),
 		F("revision", Uint, "Its revision. The first is 1."),

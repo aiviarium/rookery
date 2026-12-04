@@ -4,9 +4,9 @@
 
 Hosts' profiles, with revisions: what an apply makes of a host. And the catalogue of host types, role settings and plugin features a profile can hold.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.profiles on node rookery
-- Hash: `012ed9b143cac8b118c858edb91ca9f34c3c328e3e79fb874003dee8132ed5a83a`
+- Hash: `01538c9244b5a8eb2c51f9bd2a42a3a626f0ab4f238883b66bdb2f07e93633e93c`
 - Vectors: [vectors/rookery.profiles@1.json](../vectors/rookery.profiles@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -84,7 +84,8 @@ struct 128. A plugin feature a profile applies.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `feature` | string | The feature, as plugin/feature. |
-| 1 | `config` | [ValueMap](#valuemap) | Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. |
+| 1 | `config` | [ValueMap](#valuemap) | Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. A field marked rookery.ui.secret is not read back: a write sets it with a value, clears it with an empty one and keeps it when it is left out, and secrets lists the ones that have a value. |
+| 2 | `secrets` | list<string>, optional | The fields of its config marked rookery.ui.secret that have a value, never the values. Set by Rookery; a write ignores it. |
 
 ### Profile
 

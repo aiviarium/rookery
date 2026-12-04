@@ -68,3 +68,39 @@ func TestStore(t *testing.T) {
 		t.Fatal("forgotten")
 	}
 }
+
+func TestStoreSecrets(t *testing.T) {
+	ctx := context.Background()
+	p := platformfake.New().Open()
+	h, err := p.Hosts().Create(ctx, api.Host{Name: "forge", Type: api.HostNest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := profiles.Store{P: p}
+	one := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{}, Secrets: []string{"token"}}}}
+	set := provision.SecretChange{Feature: "demo/thing", Field: "token", Value: "made-up-token"}
+	if _, err := s.Put(ctx, h, 0, one, "user:ada", set); err != nil {
+		t.Fatal(err)
+	}
+	// The record holds the name, and Unseal alone brings the value back.
+	cur, err := s.Current(ctx, h)
+	if err != nil || cur.Profile.Features[0].Config["token"] != nil {
+		t.Fatalf("the stored profile: %+v %v", cur, err)
+	}
+	full, err := s.Unseal(ctx, h, cur.Profile)
+	if err != nil || full.Features[0].Config["token"] != "made-up-token" {
+		t.Fatalf("unseal: %+v %v", full, err)
+	}
+	// Another host does not see it.
+	other, _ := p.Hosts().Create(ctx, api.Host{Name: "anvil", Type: api.HostNest})
+	if _, err := s.Unseal(ctx, other, cur.Profile); err == nil {
+		t.Fatal("another host's profile unsealed this host's secret")
+	}
+	// Forgetting the host forgets its secrets.
+	if err := s.Forget(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Unseal(ctx, h, cur.Profile); err == nil {
+		t.Fatal("a forgotten host's secret is still there")
+	}
+}

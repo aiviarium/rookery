@@ -213,7 +213,12 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 	if err != nil {
 		return nil, err
 	}
-	b, err := provision.Build(rec.Profile, rec.Revision, plugins)
+	// Secret fields come out of the seal only here, for this request to the host.
+	full, err := a.s.Unseal(ctx, x, rec.Profile)
+	if err != nil {
+		return nil, api.Fail(9, "hosts.secret", err.Error())
+	}
+	b, err := provision.Build(full, rec.Revision, plugins)
 	if err != nil {
 		return nil, api.Fail(9, "hosts.profile", err.Error())
 	}

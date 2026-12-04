@@ -232,14 +232,16 @@ rookery profile show HOST [--json]
 Store a new revision of a host's profile.
 
 ```text
-rookery profile set HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--keep]
+rookery profile set HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--secret F:FIELD] [--clear-secret F:FIELD] [--keep]
 ```
 
 | Flag | Meaning |
 | --- | --- |
+| `--clear-secret VALUE` | remove a secret field's value, plugin/feature:field (repeatable) |
 | `--feature VALUE` | a plugin feature, plugin/feature[:name=value,...] (repeatable, in the order they apply) |
 | `--json` | print the profile stored as JSON |
 | `--keep` | keep the features and settings the profile has, and add these |
+| `--secret VALUE` | set a secret field, plugin/feature:field; its value is read from standard input (a line each) or asked for (repeatable) |
 | `--setting VALUE` | a setting of the role, name=value (repeatable) |
 | `--type VALUE` | managed, nest or workstation (default: as it is) |
 
