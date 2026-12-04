@@ -228,7 +228,7 @@ export namespace access {
   export interface GrantRequest {
     /** The resource, such as host://<hex> or provisioner://<hex>. */
     resource: Uri
-    /** Who gets it: a user, a group, a node, or * for everyone signed in. */
+    /** Who gets it: a user, a group, a node, a plugin as plugin:<id>, or * for everyone signed in. */
     principal: Principal
     /** The level. It replaces a level the principal held there. */
     level: Level
@@ -3006,6 +3006,557 @@ export namespace settings {
   }
 }
 
+// ---- rookery.sources@1
+
+/** What Rookery keeps about code, whichever provider holds it: repositories registered as a rookery.vcs@1 facet and a locator, change requests, statuses any plugin sets, actions plugins offer and people run, and a timeline of events. Workflows such as merge queues are plugins built on these. */
+export namespace sources {
+  /** A registered repository's id, a UUIDv7. */
+  export type RepositoryId = string
+
+  /** A change request's id, a UUIDv7. */
+  export type ChangeId = string
+
+  /** A registered repository. */
+  export interface Repository {
+    /** Its id. */
+    id: RepositoryId
+    /** Its URI, as an entity: repository://<id>. */
+    uri: Uri
+    /** Its name for people. */
+    name: string
+    /** The space it belongs to, such as a project. */
+    space?: SpaceId
+    /** The rookery.vcs@1 facet that holds it, such as host.<id>.vcs. */
+    provider: string
+    /** The provider's locator of it: the repo of every call to the provider. */
+    locator: string
+    /** What it is. */
+    description: string
+    /** When it was registered. */
+    createdAt: Date
+    /** Who registered it. */
+    createdBy: Principal
+    /** The caller's level on it. */
+    level?: Level
+  }
+
+  /** A repository to register. */
+  export interface RegisterRepository {
+    /** Its name for people. */
+    name: string
+    /** Its space. Absent: none, and it is the caller's. */
+    space?: SpaceId
+    /** The rookery.vcs@1 facet that holds it. */
+    provider: string
+    /** The provider's locator of it. */
+    locator: string
+    /** What it is. */
+    description?: string
+  }
+
+  /** Changes to a registered repository. */
+  export interface UpdateRepository {
+    /** The repository. */
+    id: RepositoryId
+    /** A new name. */
+    name?: string
+    /** A new description. */
+    description?: string
+    /** A new locator, as when it moved. */
+    locator?: string
+  }
+
+  /** Which repositories. */
+  export interface RepositoryQuery {
+    /** Only those of these spaces. Empty: all the caller may view. */
+    spaces: SpaceId[]
+  }
+
+  /** Where a change request stands, whatever its state is called. */
+  export type ChangeCategory = "open" | "merged" | "closed"
+
+  /** What a review says. */
+  export type Verdict = "approved" | "changesRequested" | "commented"
+
+  /** Someone asked to review, or who reviewed. */
+  export interface Reviewer {
+    /** Who. */
+    principal: Principal
+    /** Their latest verdict. */
+    verdict?: Verdict
+    /** When they gave it. */
+    at?: Date
+  }
+
+  /** Where a change request lives outside Rookery, as a plugin mirrors it. */
+  export interface External {
+    /** The system, such as the plugin's id. */
+    system: string
+    /** Its id there. */
+    id: string
+    /** Where people see it. */
+    url?: string
+  }
+
+  /** A change request: a proposal to land one branch or revision onto another. */
+  export interface Change {
+    /** Its id. */
+    id: ChangeId
+    /** Its URI, as an entity: change://<id>. */
+    uri: Uri
+    /** Its repository. */
+    repository: RepositoryId
+    /** Its number in the repository, from 1. */
+    number: number
+    /** One line. */
+    title: string
+    /** What it does, Markdown. */
+    description: string
+    /** Who proposed it. */
+    author: Principal
+    /** The branch or revision proposed. */
+    source: string
+    /** The branch it would land on. */
+    target: string
+    /** The source's revision when last told. */
+    sourceRevision?: string
+    /** Its state as its provider or plugin names it, such as open, draft, queued or merged. */
+    state: string
+    /** Where it stands. */
+    category: ChangeCategory
+    /** Whether it is still a draft. */
+    draft: boolean
+    /** Who was asked to review, and who reviewed. */
+    reviewers: Reviewer[]
+    /** How many reviewers' latest verdict is approved. */
+    approvals: number
+    /** Where it lives outside Rookery. */
+    external?: External
+    /** The revision it landed as. */
+    mergedRevision?: string
+    /** When it was proposed. */
+    createdAt: Date
+    /** When it last changed. */
+    updatedAt: Date
+    /** When it was merged or closed. */
+    closedAt?: Date
+  }
+
+  /** A change request to propose, or to mirror from elsewhere. */
+  export interface CreateChange {
+    /** The repository. */
+    repository: RepositoryId
+    /** One line. */
+    title: string
+    /** What it does, Markdown. */
+    description?: string
+    /** The branch or revision proposed. */
+    source: string
+    /** The branch it would land on. */
+    target: string
+    /** The source's revision now. */
+    sourceRevision?: string
+    /** Who to ask to review. */
+    reviewers: Principal[]
+    /** Whether it is a draft. */
+    draft: boolean
+    /** Its state. Absent: draft or open. */
+    state?: string
+    /** Where it stands. Absent: open. */
+    category?: ChangeCategory
+    /** Where it lives outside Rookery. With one, the change request already mirrored from there is updated instead of a new one made. */
+    external?: External
+  }
+
+  /** Changes to a change request. Absent fields stay. */
+  export interface UpdateChange {
+    /** The change request. */
+    id: ChangeId
+    /** A new title. */
+    title?: string
+    /** A new description. */
+    description?: string
+    /** A new source. */
+    source?: string
+    /** A new target. */
+    target?: string
+    /** The source's new revision. */
+    sourceRevision?: string
+    /** A new state. */
+    state?: string
+    /** Where it now stands. */
+    category?: ChangeCategory
+    /** Whether it is a draft. */
+    draft?: boolean
+    /** Who is asked to review, replacing the list. Verdicts of those who stay are kept. */
+    reviewers?: Principal[]
+    /** The revision it landed as. */
+    mergedRevision?: string
+  }
+
+  /** Which change requests, the most recently changed first. */
+  export interface ChangeQuery {
+    /** The repository. */
+    repository: RepositoryId
+    /** Only these. Empty: all. */
+    categories: ChangeCategory[]
+    /** Only this person's. */
+    author?: Principal
+    /** Only those this person is asked to review. */
+    reviewer?: Principal
+    /** At most this many items. The callee may give fewer, and caps it. */
+    limit?: number
+    /** Go on after this position, from next of the previous page. */
+    after?: Cursor
+  }
+
+  /** A page of change requests. */
+  export interface ChangePage {
+    /** The change requests. */
+    changes: Change[]
+    /** Where the next page starts. Absent on the last page. */
+    next?: Cursor
+  }
+
+  /** A review of a change request. */
+  export interface Review {
+    /** The change request. */
+    change: ChangeId
+    /** What it says. */
+    verdict: Verdict
+    /** Why, Markdown. */
+    body?: string
+  }
+
+  /** A comment on a change request. */
+  export interface PostComment {
+    /** The change request. */
+    change: ChangeId
+    /** Markdown. */
+    body: string
+    /** The file it is about. */
+    path?: string
+    /** The line of that file, from 1. */
+    line?: number
+    /** The revision the line is in. */
+    revision?: string
+  }
+
+  /** A comment on a change request. */
+  export interface Comment {
+    /** Its id. */
+    id: string
+    /** The change request. */
+    change: ChangeId
+    /** Who wrote it. */
+    author: Principal
+    /** Markdown. */
+    body: string
+    /** The file it is about. */
+    path?: string
+    /** The line of that file. */
+    line?: number
+    /** The revision the line is in. */
+    revision?: string
+    /** The review it came with. */
+    verdict?: Verdict
+    /** When it was written. */
+    createdAt: Date
+  }
+
+  /** What a status, action or event is about. */
+  export type TargetKind = "repository" | "revision" | "branch" | "change"
+
+  /** What a status, action or event is about. */
+  export interface Target {
+    /** The repository. */
+    repository: RepositoryId
+    /** What in it. */
+    kind: TargetKind
+    /** The revision or branch, for those kinds. */
+    ref?: string
+    /** The change request, for that kind. */
+    change?: ChangeId
+  }
+
+  /** Where a status stands. */
+  export type StatusState = "pending" | "running" | "success" | "failure" | "error" | "skipped" | "neutral"
+
+  /** A status to set. The caller's status of the same name on the same target is replaced. */
+  export interface PostStatus {
+    /** What it is about. */
+    target: Target
+    /** Its name in the caller's namespace, such as build or queue. */
+    name: string
+    /** Where it stands. */
+    state: StatusState
+    /** One line for people. */
+    summary: string
+    /** Where to read more. */
+    detailsUrl?: string
+    /** Its output, at most 64 KiB, the end kept. */
+    log?: string
+    /** Anything else, for the plugin's own use. */
+    data?: Value
+  }
+
+  /** A status a plugin or person set. */
+  export interface Status {
+    /** What it is about. */
+    target: Target
+    /** Whose it is: a plugin's id, or user.<id>. */
+    namespace: string
+    /** Its name in that namespace. */
+    name: string
+    /** Where it stands. */
+    state: StatusState
+    /** One line for people. */
+    summary: string
+    /** Where to read more. */
+    detailsUrl?: string
+    /** Its output. */
+    log?: string
+    /** Anything else. */
+    data?: Value
+    /** Who set it. */
+    by: Principal
+    /** When it was set. */
+    at: Date
+  }
+
+  /** What a form field takes. */
+  export type FieldKind = "text" | "multiline" | "number" | "boolean" | "choice" | "principal" | "branch" | "revision"
+
+  /** A field of an action's form, which a client draws as it draws any form. */
+  export interface FormField {
+    /** Its key in the input. */
+    name: string
+    /** What it is called. */
+    label: string
+    /** What it takes. */
+    kind: FieldKind
+    /** A line on what to put. */
+    help?: string
+    /** Whether it must be given. */
+    required: boolean
+    /** A choice field's choices. */
+    choices: string[]
+    /** What it holds at first. */
+    default?: Value
+  }
+
+  /** An action of the caller's namespace to offer. Declaring it again replaces it. */
+  export interface DeclareAction {
+    /** Its id in the namespace. */
+    id: string
+    /** What a button or menu entry says. */
+    label: string
+    /** What it does, for people. */
+    help?: string
+    /** What it is offered on. */
+    appliesTo: TargetKind[]
+    /** Only on these repositories. Empty: all. */
+    repositories: RepositoryId[]
+    /** On change requests, only in these categories. Empty: all. */
+    categories: ChangeCategory[]
+    /** Only where the provider has all these rookery.vcs abilities, which a client reads from it. */
+    abilities: string[]
+    /** What it asks before it runs. Empty: nothing. */
+    form: FormField[]
+    /** A question to confirm before it runs. */
+    confirm?: string
+    /** A group of related actions, for menus. */
+    group?: string
+  }
+
+  /** An action a plugin offers. */
+  export interface Action {
+    /** Whose it is. */
+    namespace: string
+    /** Its id in the namespace. */
+    id: string
+    /** What a button or menu entry says. */
+    label: string
+    /** What it does. */
+    help?: string
+    /** What it is offered on. */
+    appliesTo: TargetKind[]
+    /** Only on these repositories. Empty: all. */
+    repositories: RepositoryId[]
+    /** On change requests, only in these categories. */
+    categories: ChangeCategory[]
+    /** Only where the provider has these abilities. */
+    abilities: string[]
+    /** What it asks before it runs. */
+    form: FormField[]
+    /** A question to confirm first. */
+    confirm?: string
+    /** Its group. */
+    group?: string
+  }
+
+  /** One of the caller's actions. */
+  export interface ActionRef {
+    /** Its id in the caller's namespace. */
+    id: string
+  }
+
+  /** Running an action. */
+  export interface Invoke {
+    /** Whose action. */
+    namespace: string
+    /** Its id. */
+    action: string
+    /** What it runs on. */
+    target: Target
+    /** The form's values. */
+    input: ValueMap
+  }
+
+  /** Where a run of an action stands. */
+  export type InvocationState = "pending" | "succeeded" | "failed"
+
+  /** A run of an action. */
+  export interface Invocation {
+    /** Its id. */
+    id: string
+    /** Whose action. */
+    namespace: string
+    /** Its id. */
+    action: string
+    /** What it runs on. */
+    target: Target
+    /** The form's values. */
+    input: ValueMap
+    /** Who asked. */
+    by: Principal
+    /** Where it stands. */
+    state: InvocationState
+    /** What the plugin said. */
+    message?: string
+    /** When it was asked for. */
+    at: Date
+    /** When the plugin answered. */
+    resolvedAt?: Date
+  }
+
+  /** A plugin's answer to a run of its action. */
+  export interface Resolve {
+    /** The run. */
+    invocation: string
+    /** Whether it did it. */
+    succeeded: boolean
+    /** What to tell who asked. */
+    message?: string
+  }
+
+  /** An event to add to a timeline. */
+  export interface AppendEvent {
+    /** Its timeline: the repository's, or a change request's. A revision or branch goes on the repository's. */
+    target: Target
+    /** What happened, in the caller's namespace, such as queue.entered. */
+    kind: string
+    /** One line for people. */
+    summary: string
+    /** Where to read more. */
+    link?: string
+    /** Anything else. */
+    data?: Value
+  }
+
+  /** Something that happened, on a repository's timeline and a change request's. */
+  export interface Event {
+    /** Its place among every event, from 1. */
+    seq: number
+    /** What it is about. */
+    target: Target
+    /** What happened. Rookery's own start with rookery.: rookery.change.opened, .updated, .reviewed, .commented, rookery.status, rookery.action.invoked and .resolved. */
+    kind: string
+    /** Whose it is. */
+    namespace: string
+    /** Who did it. */
+    actor: Principal
+    /** When. */
+    at: Date
+    /** One line for people. */
+    summary: string
+    /** Where to read more. */
+    link?: string
+    /** Anything else. */
+    data?: Value
+  }
+
+  /** A timeline, oldest first. */
+  export interface EventQuery {
+    /** The repository's timeline, every change request's included. */
+    repository: RepositoryId
+    /** Only this change request's. */
+    change?: ChangeId
+    /** After this seq. */
+    after?: number
+    /** At most this many (default 100, at most 500). */
+    limit?: number
+  }
+
+  /** A page of a timeline. */
+  export interface EventPage {
+    /** Oldest first. */
+    events: Event[]
+    /** Whether more follow. */
+    more: boolean
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** Registers a repository. Needs use on its space. */
+    "Repositories.register": { input: RegisterRepository; output: Repository; kind: "unary" }
+    /** One repository. */
+    "Repositories.repository": { input: RepositoryId; output: Repository; kind: "unary" }
+    /** The repositories the caller may view, by name. */
+    "Repositories.repositories": { input: RepositoryQuery; output: Repository[]; kind: "unary" }
+    /** Changes a repository. Needs manage on it. */
+    "Repositories.updateRepository": { input: UpdateRepository; output: Repository; kind: "unary" }
+    /** Forgets a repository, with its change requests, statuses and timeline. The provider keeps the repository. Needs manage on it. */
+    "Repositories.removeRepository": { input: RepositoryId; output: null; kind: "unary" }
+    /** Proposes a change, or updates the one mirrored from the same external place. Needs use. */
+    "Changes.createChange": { input: CreateChange; output: Change; kind: "unary" }
+    /** One change request. */
+    "Changes.change": { input: ChangeId; output: Change; kind: "unary" }
+    /** A repository's change requests, the most recently changed first. */
+    "Changes.changes": { input: ChangeQuery; output: ChangePage; kind: "unary" }
+    /** Changes a change request: its author, or manage on the repository; a plugin with use sets state, category and revisions. */
+    "Changes.updateChange": { input: UpdateChange; output: Change; kind: "unary" }
+    /** Reviews a change request. Needs use. */
+    "Changes.review": { input: Review; output: Change; kind: "unary" }
+    /** Comments on a change request. Needs use. */
+    "Changes.comment": { input: PostComment; output: Comment; kind: "unary" }
+    /** A change request's comments and reviews, oldest first. */
+    "Changes.comments": { input: ChangeId; output: Comment[]; kind: "unary" }
+    /** Sets one of the caller's statuses. Needs use. */
+    "Statuses.postStatus": { input: PostStatus; output: Status; kind: "unary" }
+    /** The statuses on a target, by namespace and name. */
+    "Statuses.statuses": { input: Target; output: Status[]; kind: "unary" }
+    /** Offers an action of the caller's namespace. */
+    "Actions.declareAction": { input: DeclareAction; output: Action; kind: "unary" }
+    /** Takes one of the caller's actions away. */
+    "Actions.removeAction": { input: ActionRef; output: null; kind: "unary" }
+    /** The actions offered on a target, as far as Rookery can tell: a client still checks abilities against the provider. */
+    "Actions.actions": { input: Target; output: Action[]; kind: "unary" }
+    /** Runs an action: records the run for its plugin, which answers with resolve. Needs use on the repository. */
+    "Actions.invoke": { input: Invoke; output: Invocation; kind: "unary" }
+    /** The runs of the caller's actions waiting for an answer, then each new one, until the caller ends the call. */
+    "Actions.invocations": { input: null; output: Invocation; kind: "serverStream" }
+    /** Answers a run of one of the caller's actions. */
+    "Actions.resolve": { input: Resolve; output: Invocation; kind: "unary" }
+    /** Adds an event of the caller's namespace. Needs use. */
+    "Timeline.appendEvent": { input: AppendEvent; output: Event; kind: "unary" }
+    /** A timeline, oldest first. */
+    "Timeline.events": { input: EventQuery; output: EventPage; kind: "unary" }
+    /** A timeline's events after a seq, then each new one, until the caller ends the call or loses access. */
+    "Timeline.watchEvents": { input: EventQuery; output: Event; kind: "serverStream" }
+  }
+}
+
 // ---- rookery.spaces@1
 
 /** Spaces, the shared places rows, documents and entities live in, and the kinds plugins contribute. */
@@ -4303,6 +4854,7 @@ export interface Interfaces {
   "rookery.schedules": schedules.Methods
   "rookery.secrets": secrets.Methods
   "rookery.settings": settings.Methods
+  "rookery.sources": sources.Methods
   "rookery.spaces": spaces.Methods
   "rookery.storage": storage.Methods
   "rookery.topics": topics.Methods
@@ -4332,7 +4884,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.access": {
     name: "rookery.access",
     version: "1.0.0",
-    hash: "01ad8baf06a7d37c0798bd2cedf28fdf904312033a9ea96941d7ac9a66e65ec24e",
+    hash: "014d97a2070ba4e6c10da65e493cca9f88dbb44e1fbded229bc54eb481dc7e46a9",
     methods: {
       "Access.grant": { kind: "unary", level: "use", idempotent: false },
       "Access.revoke": { kind: "unary", level: "use", idempotent: true },
@@ -4574,6 +5126,36 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Settings.set": { kind: "unary", level: "use", idempotent: false },
       "Settings.reset": { kind: "unary", level: "use", idempotent: true },
       "Settings.namespaces": { kind: "unary", level: "use", idempotent: true },
+    },
+  },
+  "rookery.sources": {
+    name: "rookery.sources",
+    version: "1.0.0",
+    hash: "01b6669fa904be36325045a4361d53c1200c29a44d8cf233d9b7063df9ccf7ce5c",
+    methods: {
+      "Repositories.register": { kind: "unary", level: "use", idempotent: false },
+      "Repositories.repository": { kind: "unary", level: "use", idempotent: true },
+      "Repositories.repositories": { kind: "unary", level: "use", idempotent: true },
+      "Repositories.updateRepository": { kind: "unary", level: "use", idempotent: false },
+      "Repositories.removeRepository": { kind: "unary", level: "use", idempotent: true },
+      "Changes.createChange": { kind: "unary", level: "use", idempotent: false },
+      "Changes.change": { kind: "unary", level: "use", idempotent: true },
+      "Changes.changes": { kind: "unary", level: "use", idempotent: true },
+      "Changes.updateChange": { kind: "unary", level: "use", idempotent: false },
+      "Changes.review": { kind: "unary", level: "use", idempotent: false },
+      "Changes.comment": { kind: "unary", level: "use", idempotent: false },
+      "Changes.comments": { kind: "unary", level: "use", idempotent: true },
+      "Statuses.postStatus": { kind: "unary", level: "use", idempotent: false },
+      "Statuses.statuses": { kind: "unary", level: "use", idempotent: true },
+      "Actions.declareAction": { kind: "unary", level: "use", idempotent: false },
+      "Actions.removeAction": { kind: "unary", level: "use", idempotent: true },
+      "Actions.actions": { kind: "unary", level: "use", idempotent: true },
+      "Actions.invoke": { kind: "unary", level: "use", idempotent: false },
+      "Actions.invocations": { kind: "serverStream", level: "use", idempotent: false },
+      "Actions.resolve": { kind: "unary", level: "use", idempotent: true },
+      "Timeline.appendEvent": { kind: "unary", level: "use", idempotent: false },
+      "Timeline.events": { kind: "unary", level: "use", idempotent: true },
+      "Timeline.watchEvents": { kind: "serverStream", level: "use", idempotent: false },
     },
   },
   "rookery.spaces": {

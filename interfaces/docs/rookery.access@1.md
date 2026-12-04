@@ -6,7 +6,7 @@ Grants of view, use and manage on resources and records, with inheritance, and t
 
 - Version: 1.0.0
 - Implemented by: rookery.access on node rookery
-- Hash: `01ad8baf06a7d37c0798bd2cedf28fdf904312033a9ea96941d7ac9a66e65ec24e`
+- Hash: `014d97a2070ba4e6c10da65e493cca9f88dbb44e1fbded229bc54eb481dc7e46a9`
 - Vectors: [vectors/rookery.access@1.json](../vectors/rookery.access@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -67,7 +67,7 @@ struct 128. A level to grant.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `resource` | [Uri](#uri) | The resource, such as host://<hex> or provisioner://<hex>. |
-| 1 | `principal` | [Principal](#principal) | Who gets it: a user, a group, a node, or * for everyone signed in. |
+| 1 | `principal` | [Principal](#principal) | Who gets it: a user, a group, a node, a plugin as plugin:<id>, or * for everyone signed in. |
 | 2 | `level` | [Level](#level) | The level. It replaces a level the principal held there. |
 
 ### RevokeRequest
