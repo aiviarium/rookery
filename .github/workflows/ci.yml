@@ -8,6 +8,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # labeled: adding the machines label runs the machines job.
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   # Nightly: the real-machines job, whatever changed, with the full e2e
   # and the apply contract.
@@ -227,22 +229,26 @@ jobs:
       - run: make exthost-test
 
   # Real machines (plan section 17): the engine fakes' contract against
-  # Incus and Docker on the runner, and an e2e. A pull request that touches
-  # provisioning runs the machines alone (make e2e-machines): a node in an
-  # Incus container, joined to a server in the test's process, makes an
-  # Incus container, a Docker container and an Incus VM that join and are
-  # applied. Nightly, on main and by hand the full e2e runs instead: the
-  # install over SSH, then hosts, applies and the same machines. The apply
-  # contract (the fake Ansible against ansible-playbook) runs when what an
-  # apply runs changes, and nightly. The machine images are cached by their
-  # recipe and the week, so they are rebuilt when the recipe changes and
-  # once a week for Ubuntu's updates.
+  # Incus and Docker on the runner, and an e2e. They take 15 minutes and
+  # more, so they are not on a pull request's path: they run nightly, on
+  # main and by hand, and on a pull request labelled machines. There, a
+  # change to provisioning runs the machines alone (make e2e-machines): a
+  # node in an Incus container, joined to a server in the test's process,
+  # makes an Incus container, a Docker container and an Incus VM that join
+  # and are applied. Nightly, on main and by hand the full e2e runs
+  # instead: the install over SSH, then hosts, applies and the same
+  # machines. The apply contract (the fake Ansible against
+  # ansible-playbook) runs when what an apply runs changes, and nightly.
+  # The machine images are cached by their recipe and the week, so they
+  # are rebuilt when the recipe changes and once a week for Ubuntu's
+  # updates.
   machines:
     needs: [changes, check]
     if: >-
-      needs.changes.outputs.machines == 'true' || needs.changes.outputs.apply == 'true' ||
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && needs.changes.outputs.go == 'true')
+      (github.event_name == 'push' && (needs.changes.outputs.go == 'true' ||
+        needs.changes.outputs.machines == 'true' || needs.changes.outputs.apply == 'true')) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'machines'))
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 70 }}
     env:

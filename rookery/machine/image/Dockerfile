@@ -31,11 +31,22 @@ STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 
 # Everything the e2e's applies install, gh for the workstation's github/cli
-# too.
+# too, and the workstation desktop's packages (the desktop list in
+# rookery/plugins/workstation/plugin.ts), which are hundreds of megabytes
+# and slow to unpack: the apply contract then checks them, not downloads
+# them. They come with their recommends, as the role installs them.
 FROM machine AS apply
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       openssh-client ripgrep fd-find zip wget python3-venv python3-pip build-essential pkg-config gh \
       docker.io docker-buildx docker-compose-v2 incus \
  && apt-get clean && rm -rf /var/lib/apt/lists/* \
- && systemctl disable docker.service docker.socket
+ && systemctl disable docker.service docker.socket \
+ && apt-get update \
+ && apt-get install -y \
+      dbus-user-session dbus-x11 xfce4 xfce4-terminal tigervnc-standalone-server tigervnc-tools \
+      novnc websockify xauth x11-utils x11-xserver-utils xdotool wmctrl xclip scrot \
+      xdg-utils xdg-user-dirs xdg-desktop-portal-gtk gnome-keyring libsecret-tools \
+      libgl1-mesa-dri libgl1 libglu1-mesa libegl1 libgbm1 libvulkan1 mesa-vulkan-drivers \
+      mesa-utils vulkan-tools xvfb imagemagick fonts-dejavu \
+ && apt-get clean && rm -rf /var/lib/apt/lists/*
