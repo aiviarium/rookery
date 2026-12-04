@@ -7,6 +7,13 @@
     rookery_user: "{{ rookery_agent if rookery_type == 'workstation' else 'root' }}"
     rookery_level: "{{ rookery_type }}"
     rookery_plugin_features: "{{ rookery_features | map(attribute='id') | list }}"
+- name: Read the account the features install for
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ rookery_user }}"
+- name: Set that account's home
+  ansible.builtin.set_fact:
+    rookery_home: "{{ ansible_facts.getent_passwd[rookery_user][4] }}"
 - name: Create the directory for the features' guides
   ansible.builtin.file:
     path: "{{ rookery_etc }}/guides"
