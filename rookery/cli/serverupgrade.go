@@ -1,0 +1,242 @@
+package cli
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/install"
+	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/upgrade"
+)
+
+// upgradeState is rookery.server's Upgrade as the CLI prints it.
+type upgradeState struct {
+	ID      string     `json:"id"`
+	State   string     `json:"state"`
+	From    string     `json:"from"`
+	To      string     `json:"to"`
+	At      *time.Time `json:"at,omitempty"`
+	Message string     `json:"message,omitempty"`
+	Job     string     `json:"job,omitempty"`
+}
+
+func readUpgradeState(t *sval.Types, info map[string]any) *upgradeState {
+	v, ok := info["upgrade"]
+	if !ok || v == nil {
+		return nil
+	}
+	f, err := t.Fields("Upgrade", v)
+	if err != nil {
+		return nil
+	}
+	u := &upgradeState{ID: sval.String(f, "id"), State: t.EnumName(f["state"]), From: sval.String(f, "from"), To: sval.String(f, "to"), Message: sval.String(f, "message")}
+	if at := timeOf(f["at"]); !at.IsZero() {
+		u.At = &at
+	}
+	if id, ok := f["job"].(value.UUID); ok {
+		u.Job = hex.EncodeToString(id[:])
+	}
+	return u
+}
+
+func (u *upgradeState) print(e *Env) {
+	line := fmt.Sprintf("last upgrade: %s, from %s to %s", u.State, u.From, u.To)
+	if u.At != nil {
+		line += " at " + u.At.Local().Format("2006-01-02 15:04")
+	}
+	fmt.Fprintln(e.Stdout, line)
+	if u.Message != "" {
+		fmt.Fprintf(e.Stdout, "  %s\n", u.Message)
+	}
+}
+
+// upgradePoll is how often the CLI asks how an upgrade came out while the
+// server restarts, and upgradeWait how long it waits for that.
+var (
+	upgradePoll = 2 * time.Second
+	upgradeWait = 10 * time.Minute
+)
+
+func runServerUpgrade(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server upgrade")
+	to := fs.String("to", "", "a release's version, such as 0.9.1 (default: the newest, which has to be newer than the one that runs)")
+	viaHub := fs.Bool("via-hub", false, "on the server as root too, ask the server to upgrade itself through the hub, as from another machine")
+	noFollow := fs.Bool("no-follow", false, "do not stream the job's log; wait for the server to say how the upgrade came out")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	if *to != "" && !upgrade.ValidVersion(*to) {
+		return usagef("%q is not a release's version, such as 0.9.1", *to)
+	}
+	if onServer() && os.Geteuid() == 0 && !*viaHub && e.Hub == nil {
+		return upgradeHere(ctx, e, *to)
+	}
+	return upgradeThroughHub(ctx, e, *to, *noFollow)
+}
+
+// upgradeHere upgrades the server this is run on as root, without the hub
+// or rookery serve: what to run when they are what is broken.
+func upgradeHere(ctx context.Context, e *Env, to string) error {
+	c, err := config.ReadServer(config.ServerFile)
+	if err != nil {
+		return err
+	}
+	o := upgrade.Options{Layout: upgrade.DefaultLayout(), Version: e.Version, Request: upgrade.Request{Version: to, By: "root"},
+		Log: func(level, text string) {
+			prefix := ""
+			if level == "warn" || level == "error" {
+				prefix = level + ": "
+			}
+			fmt.Fprintf(e.Stdout, "%s %s%s\n", time.Now().Format("15:04:05"), prefix, text)
+		}}
+	if c.Release != nil {
+		o.Source = release.Source{Repo: c.Release.Repo, URL: c.Release.URL}
+	}
+	st, err := upgrade.Apply(ctx, o)
+	if err != nil {
+		return err
+	}
+	return upgradeResult(e, st.State, st.To, st.Message)
+}
+
+func upgradeResult(e *Env, state, to, message string) error {
+	switch state {
+	case upgrade.Done:
+		fmt.Fprintf(e.Stderr, "done: %s\n", message)
+		return nil
+	case upgrade.RolledBack:
+		return fmt.Errorf("the upgrade to %s did not hold: %s", to, message)
+	default:
+		return fmt.Errorf("the upgrade to %s failed: %s", to, message)
+	}
+}
+
+func upgradeThroughHub(ctx context.Context, e *Env, to string, noFollow bool) error {
+	n, err := connect(ctx, e, false)
+	if err != nil {
+		return err
+	}
+	t, err := facetTypes(n, serverFacet, false)
+	if err != nil {
+		n.Close()
+		return err
+	}
+	req := map[string]any{}
+	if to != "" {
+		req["version"] = to
+	}
+	in, err := t.Struct("UpgradeRequest", req)
+	if err != nil {
+		n.Close()
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*CallTimeout)
+	res, err := n.Call(cctx, serverFacet, "Server.upgrade", in)
+	cancel()
+	if err != nil {
+		n.Close()
+		return callError("upgrade the server", err)
+	}
+	ref, err := t.Fields("JobRef", res)
+	if err != nil {
+		n.Close()
+		return err
+	}
+	jobID, _ := ref["id"].(value.UUID)
+	job := hex.EncodeToString(jobID[:])
+	fmt.Fprintf(e.Stderr, "job %s (%s)\n", job, sval.String(ref, "kind"))
+	// The job ends when the server is about to restart, and the
+	// connection with it, so a stream that is cut is not yet a failure.
+	var followErr error
+	if !noFollow {
+		followErr = followJob(ctx, e, n, jobID)
+	}
+	n.Close()
+	return waitUpgrade(ctx, e, job, followErr)
+}
+
+// waitUpgrade reads how the upgrade the job asked for came out, once the
+// server is back.
+func waitUpgrade(ctx context.Context, e *Env, job string, followErr error) error {
+	if followErr == nil {
+		fmt.Fprintln(e.Stderr, "waiting for the server to come back on the new program")
+	}
+	ctx, cancel := context.WithTimeout(ctx, upgradeWait)
+	defer cancel()
+	tries := 0
+	for {
+		i, err := serverCall(ctx, e, false, "the server's status", "Server.status", nil)
+		switch {
+		case err == nil && i.Upgrade != nil && i.Upgrade.Job == job && i.Upgrade.isEnded():
+			return upgradeResult(e, i.Upgrade.State, i.Upgrade.To, i.Upgrade.Message)
+		case err == nil && followErr != nil:
+			// The server answers, and holds no upgrade of this job: the
+			// job failed before one started.
+			return followErr
+		}
+		tries++
+		if ctx.Err() != nil || followErr != nil && tries > 30 {
+			if followErr != nil {
+				return followErr
+			}
+			return errors.New("the server did not report how the upgrade came out in time; `rookery server status` says when it does")
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(upgradePoll):
+		}
+	}
+}
+
+func (u *upgradeState) isEnded() bool {
+	return u.State == upgrade.Done || u.State == upgrade.RolledBack || u.State == upgrade.Failed
+}
+
+// runServerUpgradeApply is what rookery-upgrade.service runs: the upgrade
+// rookery serve asked for.
+func runServerUpgradeApply(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server upgrade-apply")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	req, err := upgrade.ReadRequest()
+	if err != nil {
+		return fmt.Errorf("the request for an upgrade: %w", err)
+	}
+	c, err := config.ReadServer(config.ServerFile)
+	if err != nil {
+		return err
+	}
+	o := upgrade.Options{Layout: upgrade.DefaultLayout(), Version: e.Version, Request: req,
+		Log: func(level, text string) { fmt.Fprintf(e.Stdout, "%s: %s\n", level, text) }}
+	if c.Release != nil {
+		o.Source = release.Source{Repo: c.Release.Repo, URL: c.Release.URL}
+	}
+	st, err := upgrade.Apply(ctx, o)
+	if err != nil {
+		return err
+	}
+	if st.State != upgrade.Done {
+		return fmt.Errorf("the upgrade %s: %s", st.State, strings.TrimSpace(st.Message))
+	}
+	return nil
+}
+
+// runServerRefresh brings the units and Bun in step with this program,
+// after an upgrade replaced it.
+func runServerRefresh(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server refresh")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	return install.Refresh(ctx, nil, e.Stdout)
+}

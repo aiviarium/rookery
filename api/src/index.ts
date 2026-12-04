@@ -8491,7 +8491,7 @@ export namespace release {
 
 // ---- rookery.server@1
 
-/** The server itself: the version of the rookery program it runs, the newest release its release source offers, and whether it upgrades itself. */
+/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it. */
 export namespace server {
   /** What the last look at the release source found. */
   export interface ReleaseCheck {
@@ -8521,6 +8521,37 @@ export namespace server {
     release: ReleaseCheck
     /** Whether the server upgrades itself to a newer release when it finds one. Off unless an admin turns it on. */
     autoUpgrade: boolean
+    /** The last upgrade of the server. Absent when no upgrade ran. */
+    upgrade?: Upgrade
+    /** Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once. */
+    canUpgrade?: boolean
+  }
+
+  /** How the last upgrade of the server is. Readers treat values they don't know as failed. */
+  export type UpgradeState = "running" | "restarting" | "done" | "rolledBack" | "failed"
+
+  /** The last upgrade of the server, which goes on across the restart it makes. */
+  export interface Upgrade {
+    /** Its id, which names it in the upgrade unit's log. */
+    id: string
+    /** How it is. */
+    state: UpgradeState
+    /** The version the server ran before. */
+    from: string
+    /** The version it moved, or tried to move, to. */
+    to: string
+    /** When the state last changed. */
+    at: Date
+    /** What went wrong, or what happened last. */
+    message?: string
+    /** The job that asked for it, when a call did. */
+    job?: JobId
+  }
+
+  /** Which release to upgrade to. */
+  export interface UpgradeRequest {
+    /** A release's version, such as 0.9.1 or v0.9.1. Without one, the newest release, which has to be newer than the version that runs. A version is taken even when it is older: that is how to go back. */
+    version?: string
   }
 
   /** Every method, by Service.method. */
@@ -8531,6 +8562,8 @@ export namespace server {
     "Server.checkRelease": { input: null; output: ServerInfo; kind: "unary" }
     /** Turns upgrading the server by itself on or off. */
     "Server.setAutoUpgrade": { input: boolean; output: ServerInfo; kind: "unary" }
+    /** Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. */
+    "Server.upgrade": { input: UpgradeRequest; output: JobRef; kind: "unary" }
   }
 }
 
@@ -9327,12 +9360,13 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.0.0",
-    hash: "0124b06866ce0d74c235367b8a2b0cd81b724362297ed8d1f0bde938f07322bff9",
+    version: "1.1.0",
+    hash: "016adcb3091e175c539cbd7c3bee4c7162529dc4e86febb7f6ece299c169727945",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
       "Server.setAutoUpgrade": { kind: "unary", level: "manage", idempotent: false },
+      "Server.upgrade": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.console": {
