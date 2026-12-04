@@ -1,0 +1,5 @@
+---
+- name: Print the greeting
+  ansible.builtin.debug:
+    msg: "{{ rookery_greeter_greeting }}"
+  when: rookery_greeter_enabled | bool

@@ -11,6 +11,10 @@
 // With -service, web-1 also runs a program as the service of a feature, as rookeryd runs one after an
 // apply (service.go).
 //
+// With -plugin DIR (repeatable), webdev evaluates local plugin folders in
+// the extension-host sandbox, installs them as dev plugins, and puts their
+// features in the catalogue; fake hosts record applies with fakeansible.
+//
 // With -postgres, it also seeds a project, Launch Pad (LP), with issues to try,
 // and runs a demo plugin whose action on change requests answers its runs.
 //
@@ -81,6 +85,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/term/holder"
 )
@@ -112,7 +117,9 @@ func main() {
 	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people, and the project Launch Pad with a few issues; without it, on the in-memory platform")
 	settingsFile := flag.String("settings", "", `with -postgres, a JSON file of settings the deployment sets, as server.json's settings: {"defaults": {...}, "fixed": {...}}`)
 	var svc devServiceFlags
+	var pluginDirs fileList
 	agentDir := flag.String("agent-dir", "", "the folder to link fake-agent in, so its path (DIR/fake-agent) is known before start, such as for -service-config or a -service command; by default a folder of web-1's state")
+	flag.Var(&pluginDirs, "plugin", "a local plugin folder holding plugin.json and its definition entry (for example plugin.ts), evaluated in the sandbox and installed for development; may repeat")
 	flag.StringVar(&svc.command, "service", "", "a program to run on web-1 as the service of a feature, as rookeryd runs one. The command is split at spaces, with no quoting, so no path in it may hold a space. It speaks Sparrow on its standard input and output and gets ROOKERY_FEATURE, ROOKERY_NODE and ROOKERY_CONFIG. For trying a client's own service on a real host")
 	flag.StringVar(&svc.facets, "service-facets", "", "with -service, the names of the facets it publishes, separated by commas")
 	flag.StringVar(&svc.config, "service-config", "", `with -service, the feature's config as a JSON object of strings, booleans and lists of strings; the service reads it from ROOKERY_CONFIG`)
@@ -125,7 +132,21 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *listen, *frontend, *pg, *settingsFile, *verbose, service, *agentDir); err != nil {
+	err = run(ctx, options{
+		listen:       *listen,
+		frontend:     *frontend,
+		postgres:     *pg,
+		settingsFile: *settingsFile,
+		verbose:      *verbose,
+		service:      service,
+		agentDir:     *agentDir,
+		plugins:      pluginDirs,
+		ready: func(info Info) {
+			line, _ := json.Marshal(info)
+			fmt.Println(string(line))
+		},
+	})
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "webdev:", err)
 		os.Exit(1)
 	}
@@ -148,16 +169,28 @@ func frontend(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose bool, service *devService, agentDir string) error {
-	dist, err := frontend(pageDir)
+type options struct {
+	listen       string
+	frontend     string
+	postgres     string
+	settingsFile string
+	verbose      bool
+	service      *devService
+	agentDir     string
+	plugins      []string
+	ready        func(Info)
+}
+
+func run(ctx context.Context, opts options) error {
+	dist, err := frontend(opts.frontend)
 	if err != nil {
 		return err
 	}
 	log := slog.New(slog.DiscardHandler)
-	if verbose {
+	if opts.verbose {
 		log = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	}
-	host, _, err := net.SplitHostPort(listen)
+	host, _, err := net.SplitHostPort(opts.listen)
 	if err != nil {
 		return err
 	}
@@ -170,7 +203,7 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 	}
 	defer os.RemoveAll(dir)
 
-	ln, err := net.Listen("tcp", listen)
+	ln, err := net.Listen("tcp", opts.listen)
 	if err != nil {
 		return err
 	}
@@ -225,8 +258,8 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 
 	p := platformfake.New().Open()
 	var parts *runtime.Parts
-	if pg != "" {
-		st, ps, closeDB, err := postgresPlatform(ctx, pg, settingsFile, key, filepath.Join(dir, "parts"), log)
+	if opts.postgres != "" {
+		st, ps, closeDB, err := postgresPlatform(ctx, opts.postgres, opts.settingsFile, key, filepath.Join(dir, "parts"), log)
 		if err != nil {
 			return err
 		}
@@ -234,11 +267,16 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		p, parts = st, ps
 	}
 	// Plugins are evaluated by a fake runtime: caddy is what its plugin.ts
-	// would evaluate to.
+	// would evaluate to. Local -plugin folders are evaluated in the real
+	// sandbox and installed into recs/rt before rookery serve starts.
 	recs := platformfake.NewPluginRecords()
 	rt := platformfake.NewPluginRuntime(recs)
 	rt.Define("caddy", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "server", Label: "Caddy", HostTypes: []string{"nest", "workstation"},
 		Packages: []string{"caddy"}, Facet: plugindef.FeatureFacet("caddy.server", "1.0.0")}}})
+	pluginIfaces, err := loadDevPlugins(ctx, p, recs, rt, dir, opts.plugins)
+	if err != nil {
+		return err
+	}
 	mesh, err := meshOptions(dir)
 	if err != nil {
 		return err
@@ -259,8 +297,8 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		Log:                 log,
 		Leader:              leaders(parts),
 	}, parts)
-	if service != nil && len(service.interfaces) > 0 {
-		so.Hub.Dynamic = interfaceDocs(service.interfaces)
+	if docs := collectInterfaceDocs(opts.service, pluginIfaces); len(docs) > 0 {
+		so.Hub.Dynamic = interfaceDocs(docs)
 	}
 	if parts != nil {
 		nodes := &wiring.Nodes{}
@@ -301,7 +339,7 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 			return err
 		}
 	}
-	hostID, root, fakeAgent, hostDone, err := startHost(sctx, p, dir, dial, log, service, agentDir)
+	hostID, root, fakeAgent, hostDone, err := startHost(sctx, p, dir, dial, log, opts.service, opts.agentDir)
 	if err != nil {
 		return err
 	}
@@ -323,6 +361,9 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 	for end := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if st, _, ok := s.Node("host." + hostID); ok && st == "connected" {
 			break
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if time.Now().After(end) {
 			return errors.New("web-1's rookeryd did not connect within 15 s")
@@ -354,9 +395,11 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		_ = srv.Shutdown(c)
 	}()
 
-	line, _ := json.Marshal(Info{URL: origin + "/", Owner: owner, Member: member,
-		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root, Plugins: pluginsDir, FakeAgent: fakeAgent, Config: cfg})
-	fmt.Println(string(line))
+	info := Info{URL: origin + "/", Owner: owner, Member: member,
+		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root, Plugins: pluginsDir, FakeAgent: fakeAgent, Config: cfg}
+	if opts.ready != nil {
+		opts.ready(info)
+	}
 	select {
 	case <-ctx.Done():
 	case err := <-served:
@@ -531,10 +574,16 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err := hostd.WriteAppliedRecord(l, provision.TypeManaged, "docker/engine"); err != nil {
 		return "", "", "", nil, err
 	}
+	var extraApplied []hostd.FeatureRecord
 	if service != nil {
+		rec, err := service.record()
+		if err != nil {
+			return "", "", "", nil, err
+		}
 		if err := service.addTo(l); err != nil {
 			return "", "", "", nil, err
 		}
+		extraApplied = append(extraApplied, rec)
 	}
 	// A scripted coding agent and the profile that reads it, in the folders a host keeps its profiles in.
 	exe, err := os.Executable()
@@ -551,7 +600,8 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		return "", "", "", nil, err
 	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
-		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir, ProfileDir: profileDir,
+		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Ansible: &fakeansible.Ansible{}, ExtraApplied: extraApplied,
+		Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir, ProfileDir: profileDir,
 		Holder: holders(ctx, log)})
 	if err != nil {
 		return "", "", "", nil, err

@@ -4,9 +4,9 @@
 
 Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, the installed plugins with their stored definitions, and the webhooks they declare.
 
-- Version: 1.3.0
+- Version: 1.4.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `01b378588a89cc1ba41e5086f412990481de1b8ad7f9d5115a648f868febf3b4e2`
+- Hash: `0133f38d68a614df1c99c62eccefa63fb04bbcdc08b12cc2626705ee7bc189c51e`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -209,6 +209,7 @@ enum 129. Where a source's plugins come from.
 | 128 | `builtin` | Built into this release of Rookery. |
 | 129 | `folder` | A folder on the server's machine. |
 | 130 | `git` | A git repository. |
+| 135 | `dev` | A local plugin folder loaded in development. |
 
 ### PluginSource
 
