@@ -10,6 +10,7 @@ import (
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/plugins"
 
+	"github.com/aiviarium/rookery/rookery/install"
 	builtin "github.com/aiviarium/rookery/rookery/plugins"
 )
 
@@ -42,5 +43,12 @@ func TestBuiltinDefinitionsAreCurrent(t *testing.T) {
 		if !bytes.Equal(have, d.Encoded) {
 			t.Errorf("%s: %s is stale; run make plugin-definitions", id, builtin.DefinitionFile(id))
 		}
+	}
+}
+
+// The Bun the install puts in place is the one the extension host needs.
+func TestBunVersionsAgree(t *testing.T) {
+	if install.BunVersion != exthost.BunVersion {
+		t.Fatalf("install.BunVersion %s, exthost.BunVersion %s", install.BunVersion, exthost.BunVersion)
 	}
 }
