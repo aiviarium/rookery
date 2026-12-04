@@ -297,6 +297,9 @@ func TestKeepKillRemove(t *testing.T) {
 		i := do(t, c, &holder.Request{Op: "get", ID: id}).Info
 		return i.Running() && i.Foreground != nil && i.Foreground.Name == "sh" && i.PID != r.Info.PID
 	})
+	// Type only once the shell shows its prompt: until then it may still be
+	// setting up the terminal, and what is typed can be lost, as for a person.
+	shows(t, c, id, "$")
 	do(t, c, &holder.Request{Op: "write", ID: id, Data: []byte("echo kept-$((1+1))\r")})
 	shows(t, c, id, "kept-2")
 	l := do(t, c, &holder.Request{Op: "label", ID: id, Labels: map[string]string{"team": "", "job": "x"}}).Info
