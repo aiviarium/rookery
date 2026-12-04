@@ -3506,6 +3506,70 @@ export namespace sources {
     more: boolean
   }
 
+  /** A space's source's id, a UUIDv7. */
+  export type SourceId = string
+
+  /** What a space's source is. */
+  export type SourceKind = "repository" | "folder" | "document"
+
+  /** Something a space, such as a project, works from: code, files or documents. */
+  export interface Source {
+    /** Its id. */
+    id: SourceId
+    /** Its space. */
+    space: SpaceId
+    /** What it is. */
+    kind: SourceKind
+    /** Its name in the space, which may differ from the source's own. */
+    label: string
+    /** A repository's id. */
+    repository?: RepositoryId
+    /** A folder's host. */
+    host?: HostId
+    /** A folder's host's node, host.<hex>, whose Files methods serve it. */
+    node?: string
+    /** A folder's absolute path on its host. */
+    path?: string
+    /** A document's entity URI, or a repository's. */
+    uri?: Uri
+    /** The source's own name, as the caller may see it. */
+    title?: string
+    /** Whether the caller may view the source itself, not only the space. A folder is visible to who may use the host. */
+    visible: boolean
+    /** When it was added. */
+    createdAt: Date
+    /** Who added it. */
+    createdBy: Principal
+  }
+
+  /** A source to add to a space. A repository registered in a space is added to it by itself. */
+  export interface AddSource {
+    /** The space. */
+    space: SpaceId
+    /** What it is. */
+    kind: SourceKind
+    /** Its name in the space. Absent: the source's own. */
+    label?: string
+    /** A repository, which the caller may view. */
+    repository?: RepositoryId
+    /** A folder's host, which the caller may use. */
+    host?: HostId
+    /** A folder's absolute path on its host. */
+    path?: string
+    /** A document's entity URI, which the caller may view. */
+    uri?: Uri
+  }
+
+  /** Changes to a space's source. */
+  export interface UpdateSource {
+    /** The source. */
+    id: SourceId
+    /** A new label. */
+    label?: string
+    /** A new place in the space's list, from 0. */
+    position?: number
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Registers a repository. Needs use on its space. */
@@ -3554,6 +3618,14 @@ export namespace sources {
     "Timeline.events": { input: EventQuery; output: EventPage; kind: "unary" }
     /** A timeline's events after a seq, then each new one, until the caller ends the call or loses access. */
     "Timeline.watchEvents": { input: EventQuery; output: Event; kind: "serverStream" }
+    /** Adds a source to a space. Needs use on the space and access to the source. */
+    "Spaces.addSource": { input: AddSource; output: Source; kind: "unary" }
+    /** A space's sources, in the space's order. */
+    "Spaces.sources": { input: SpaceId; output: Source[]; kind: "unary" }
+    /** Relabels or moves a source. Needs use on its space. */
+    "Spaces.updateSource": { input: UpdateSource; output: Source; kind: "unary" }
+    /** Takes a source out of its space. The source itself stays. Needs use on its space. */
+    "Spaces.removeSource": { input: SourceId; output: null; kind: "unary" }
   }
 }
 
@@ -5130,8 +5202,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.sources": {
     name: "rookery.sources",
-    version: "1.0.0",
-    hash: "01b6669fa904be36325045a4361d53c1200c29a44d8cf233d9b7063df9ccf7ce5c",
+    version: "1.1.0",
+    hash: "01f40d4c9ef24e5f015a2d50529789fe1abec2d56e131072ff1ba5e8a326b1b25b",
     methods: {
       "Repositories.register": { kind: "unary", level: "use", idempotent: false },
       "Repositories.repository": { kind: "unary", level: "use", idempotent: true },
@@ -5156,6 +5228,10 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Timeline.appendEvent": { kind: "unary", level: "use", idempotent: false },
       "Timeline.events": { kind: "unary", level: "use", idempotent: true },
       "Timeline.watchEvents": { kind: "serverStream", level: "use", idempotent: false },
+      "Spaces.addSource": { kind: "unary", level: "use", idempotent: false },
+      "Spaces.sources": { kind: "unary", level: "use", idempotent: true },
+      "Spaces.updateSource": { kind: "unary", level: "use", idempotent: false },
+      "Spaces.removeSource": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.spaces": {
