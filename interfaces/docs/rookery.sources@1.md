@@ -4,9 +4,9 @@
 
 What Rookery keeps about code, whichever provider holds it: repositories registered as a rookery.vcs@1 facet and a locator, change requests, statuses any plugin sets, actions plugins offer and people run, and a timeline of events. Workflows such as merge queues are plugins built on these.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.sources on node rookery
-- Hash: `01b6669fa904be36325045a4361d53c1200c29a44d8cf233d9b7063df9ccf7ce5c`
+- Hash: `01dbf72933f7fb83ccc5b011ee17f892d36c143b5d97850f161f2f06c9cebc94f1`
 - Vectors: [vectors/rookery.sources@1.json](../vectors/rookery.sources@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -69,6 +69,17 @@ What happened, as Rookery and plugins record it.
 | 81 | `events` | [EventQuery](#eventquery) | [EventPage](#eventpage) | use | invalid_argument, not_found | A timeline, oldest first. (idempotent) |
 | 82 | `watchEvents` | [EventQuery](#eventquery) | stream<[Event](#event)> | use | invalid_argument, not_found | A timeline's events after a seq, then each new one, until the caller ends the call or loses access. |
 
+## Service 5: Spaces
+
+What spaces such as projects work from: repositories, folders on hosts and documents. View on the space reads the list; use changes it.
+
+| ID | Method | Input | Output | Level | Errors | |
+|---|---|---|---|---|---|---|
+| 100 | `addSource` | [AddSource](#addsource) | [Source](#source) | use | invalid_argument, not_found, already_exists, permission_denied | Adds a source to a space. Needs use on the space and access to the source. |
+| 101 | `sources` | [SpaceId](#spaceid) | list<[Source](#source)> | use | not_found | A space's sources, in the space's order. (idempotent) |
+| 102 | `updateSource` | [UpdateSource](#updatesource) | [Source](#source) | use | invalid_argument, not_found, permission_denied | Relabels or moves a source. Needs use on its space. |
+| 103 | `removeSource` | [SourceId](#sourceid) | unit | use | permission_denied | Takes a source out of its space. The source itself stays. Needs use on its space. (idempotent) |
+
 ## Types
 
 ### Principal
@@ -88,6 +99,12 @@ Encoded as string.
 alias 66. An opaque position in a list or a stream. Pass it back as it is.
 
 Encoded as bytes.
+
+### HostId
+
+alias 68. A host's id, a UUIDv7. Its 32 hex digits name the host's node, host.<hex>.
+
+Encoded as uuid.
 
 ### SpaceId
 
@@ -585,4 +602,64 @@ struct 163. A page of a timeline.
 |---|---|---|---|
 | 0 | `events` | list<[Event](#event)> | Oldest first. |
 | 1 | `more` | bool | Whether more follow. |
+
+### SourceId
+
+alias 164. A space's source's id, a UUIDv7.
+
+Encoded as uuid.
+
+### SourceKind
+
+enum 165. What a space's source is.
+
+| Sigil | Value | |
+|---|---|---|
+| 156 | `repository` | A registered repository: the space's code. |
+| 157 | `folder` | A folder on a host, read and written through the host's file methods. |
+| 158 | `document` | An entity, such as a document or a page a plugin keeps. |
+
+### Source
+
+struct 166. Something a space, such as a project, works from: code, files or documents.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | [SourceId](#sourceid) | Its id. |
+| 1 | `space` | [SpaceId](#spaceid) | Its space. |
+| 2 | `kind` | [SourceKind](#sourcekind) | What it is. |
+| 3 | `label` | string, optional | The name a member gave it in the space, which everyone who views the space sees. |
+| 4 | `repository` | [RepositoryId](#repositoryid), optional | A repository's id, when visible. |
+| 5 | `host` | [HostId](#hostid), optional | A folder's host, when visible. |
+| 6 | `node` | string, optional | A folder's host's node, host.<hex>, whose Files methods serve it, when visible. |
+| 7 | `path` | string, optional | A folder's absolute path on its host, when visible. |
+| 8 | `uri` | [Uri](#uri), optional | A document's entity URI, or a repository's, when visible. |
+| 9 | `title` | string, optional | The source's own name, when visible. |
+| 10 | `visible` | bool | Whether the caller may reach the source itself, not only the space: view on a repository or an entity, use on a folder's host. A source that isn't visible shows only its kind and label. |
+| 11 | `createdAt` | timestamp | When it was added. |
+| 12 | `createdBy` | [Principal](#principal) | Who added it. |
+
+### AddSource
+
+struct 167. A source to add to a space. A repository registered in a space is added to it by itself.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `space` | [SpaceId](#spaceid) | The space. |
+| 1 | `kind` | [SourceKind](#sourcekind) | What it is. |
+| 2 | `label` | string, optional | Its name in the space, for everyone who views it. Absent: none, and callers who may see the source see its own name. |
+| 3 | `repository` | [RepositoryId](#repositoryid), optional | A repository, which the caller may view. |
+| 4 | `host` | [HostId](#hostid), optional | A folder's host, which the caller may use. |
+| 5 | `path` | string, optional | A folder's absolute path on its host. |
+| 6 | `uri` | [Uri](#uri), optional | A document's entity URI, which the caller may view. |
+
+### UpdateSource
+
+struct 168. Changes to a space's source.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | [SourceId](#sourceid) | The source. |
+| 1 | `label` | string, optional | A new label. Empty: none. |
+| 2 | `position` | uint, optional | A new place in the space's list, from 0. |
 

@@ -24,6 +24,29 @@ A plugin acting on its own gets only what it was granted. To let a build or queu
 
 Each repository is an entity, `repository://<id>`, and each change request is one too, `change://<id>`, so both show up in search.
 
+## A project's sources
+
+A space, such as a project, keeps a list of what it works from. `Spaces.sources` answers it in the order people set, and `Spaces.updateSource` moves an entry or renames it.
+
+| Kind | What it is | The caller needs |
+| --- | --- | --- |
+| `repository` | A registered repository | View on the repository |
+| `folder` | A host and an absolute path on it | Use on the host |
+| `document` | Any entity's URI, such as a document or a plugin's page | View on the entity |
+
+Registering a repository in a space adds it to the list. Removing the repository, or its host for a folder, takes the entry away too.
+
+Anyone with view on the space reads the list. Use on the space adds, moves and removes entries. Reaching an entry takes the level in the table above.
+
+| The caller | Sees of an entry |
+| --- | --- |
+| Can reach it | Its title, its reference and its label |
+| Can't reach it | Its kind and its label. `visible` is false |
+
+A label is optional. Whoever gives one chooses what everyone who views the space reads. Without a label, an entry's name is its own title, shown only to people who can reach it.
+
+A folder's entry gives the host's node, `host.<id>`. A client reads and writes the folder through that host's file methods.
+
 ## Providers
 
 A provider is a facet with the interface `rookery.vcs@1`. One facet serves many repositories, told apart by the locator. Clients call the provider directly, at the facet name the repository records.

@@ -6385,6 +6385,70 @@ export namespace sources {
     more: boolean
   }
 
+  /** A space's source's id, a UUIDv7. */
+  export type SourceId = string
+
+  /** What a space's source is. */
+  export type SourceKind = "repository" | "folder" | "document"
+
+  /** Something a space, such as a project, works from: code, files or documents. */
+  export interface Source {
+    /** Its id. */
+    id: SourceId
+    /** Its space. */
+    space: SpaceId
+    /** What it is. */
+    kind: SourceKind
+    /** The name a member gave it in the space, which everyone who views the space sees. */
+    label?: string
+    /** A repository's id, when visible. */
+    repository?: RepositoryId
+    /** A folder's host, when visible. */
+    host?: HostId
+    /** A folder's host's node, host.<hex>, whose Files methods serve it, when visible. */
+    node?: string
+    /** A folder's absolute path on its host, when visible. */
+    path?: string
+    /** A document's entity URI, or a repository's, when visible. */
+    uri?: Uri
+    /** The source's own name, when visible. */
+    title?: string
+    /** Whether the caller may reach the source itself, not only the space: view on a repository or an entity, use on a folder's host. A source that isn't visible shows only its kind and label. */
+    visible: boolean
+    /** When it was added. */
+    createdAt: Date
+    /** Who added it. */
+    createdBy: Principal
+  }
+
+  /** A source to add to a space. A repository registered in a space is added to it by itself. */
+  export interface AddSource {
+    /** The space. */
+    space: SpaceId
+    /** What it is. */
+    kind: SourceKind
+    /** Its name in the space, for everyone who views it. Absent: none, and callers who may see the source see its own name. */
+    label?: string
+    /** A repository, which the caller may view. */
+    repository?: RepositoryId
+    /** A folder's host, which the caller may use. */
+    host?: HostId
+    /** A folder's absolute path on its host. */
+    path?: string
+    /** A document's entity URI, which the caller may view. */
+    uri?: Uri
+  }
+
+  /** Changes to a space's source. */
+  export interface UpdateSource {
+    /** The source. */
+    id: SourceId
+    /** A new label. Empty: none. */
+    label?: string
+    /** A new place in the space's list, from 0. */
+    position?: number
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Registers a repository. Needs use on its space. */
@@ -6433,6 +6497,14 @@ export namespace sources {
     "Timeline.events": { input: EventQuery; output: EventPage; kind: "unary" }
     /** A timeline's events after a seq, then each new one, until the caller ends the call or loses access. */
     "Timeline.watchEvents": { input: EventQuery; output: Event; kind: "serverStream" }
+    /** Adds a source to a space. Needs use on the space and access to the source. */
+    "Spaces.addSource": { input: AddSource; output: Source; kind: "unary" }
+    /** A space's sources, in the space's order. */
+    "Spaces.sources": { input: SpaceId; output: Source[]; kind: "unary" }
+    /** Relabels or moves a source. Needs use on its space. */
+    "Spaces.updateSource": { input: UpdateSource; output: Source; kind: "unary" }
+    /** Takes a source out of its space. The source itself stays. Needs use on its space. */
+    "Spaces.removeSource": { input: SourceId; output: null; kind: "unary" }
   }
 }
 
@@ -8889,8 +8961,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.sources": {
     name: "rookery.sources",
-    version: "1.0.0",
-    hash: "01b6669fa904be36325045a4361d53c1200c29a44d8cf233d9b7063df9ccf7ce5c",
+    version: "1.1.0",
+    hash: "01dbf72933f7fb83ccc5b011ee17f892d36c143b5d97850f161f2f06c9cebc94f1",
     methods: {
       "Repositories.register": { kind: "unary", level: "use", idempotent: false },
       "Repositories.repository": { kind: "unary", level: "use", idempotent: true },
@@ -8915,6 +8987,10 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Timeline.appendEvent": { kind: "unary", level: "use", idempotent: false },
       "Timeline.events": { kind: "unary", level: "use", idempotent: true },
       "Timeline.watchEvents": { kind: "serverStream", level: "use", idempotent: false },
+      "Spaces.addSource": { kind: "unary", level: "use", idempotent: false },
+      "Spaces.sources": { kind: "unary", level: "use", idempotent: true },
+      "Spaces.updateSource": { kind: "unary", level: "use", idempotent: false },
+      "Spaces.removeSource": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.vcs": {
