@@ -48,6 +48,33 @@ A provider declares its abilities in `Repository.info`. A method that needs an a
 
 Diffs are unified, one per file, and mark binary files and renames. The status of a checkout is a list of changed paths, which a provider may sort into groups such as staged and unstaged, or changelists.
 
+## Git checkouts on hosts
+
+Every host serves its git checkouts as the provider `host.<id>.vcs`. A repository's locator is the absolute path of a checkout's top folder on the host, such as `/home/agent/game`. To register one:
+
+```json
+{"name": "Game", "provider": "host.<id>.vcs", "locator": "/home/agent/game", "space": "<project id>"}
+```
+
+| `host.<id>.vcs` | |
+| --- | --- |
+| Who can call it | Anyone with use on the host, for reading too. View on the host isn't enough |
+| Where | Checkouts inside the agent's file roots: its home, and the folders the host's file browser shows |
+| As whom | Git runs as the agent account, with that account's configuration and keys |
+| Groups of changes | `staged` and `unstaged` |
+| Abilities | Every one but `serverCommits`, `locks` and `stacks` |
+
+A revision's id is its full commit hash, and its label is the short hash. A commit counts as a draft until a remote branch contains it.
+
+| Method | In git |
+| --- | --- |
+| `merge` onto the checkout's branch | Runs in the checkout. Its files follow the branch |
+| `merge` onto another branch | Leaves the checkout alone |
+| `merge` with a conflict | Aborts. The branch stays where it was |
+| `push` | Sends the branch to its remote, else `origin`. A refusal is `Unavailable` |
+
+When the agent account has no name or email address for git, commits name `Rookery <rookery@localhost>`.
+
 ## Change requests
 
 A change request proposes merging a source branch into a target branch. Each one has a number, counted per repository from 1. A number is never given twice.
