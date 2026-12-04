@@ -2287,6 +2287,278 @@ export namespace jobs {
   }
 }
 
+// ---- rookery.messages@1
+
+/** Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities and a live watch. */
+export namespace messages {
+  /** A conversation's id, a UUIDv7. */
+  export type ConversationId = string
+
+  /** A message's id, a UUIDv7. */
+  export type MessageId = string
+
+  /** What a conversation is. */
+  export type ConversationKind = "channel" | "direct" | "group"
+
+  /** A conversation, as the caller sees it. */
+  export interface Conversation {
+    /** Its id. */
+    id: ConversationId
+    /** Its URI, as an entity: conversation://<id>. */
+    uri: Uri
+    /** What it is. */
+    kind: ConversationKind
+    /** A channel's space. */
+    space?: SpaceId
+    /** Its name: a channel's, or a group's if it has one. */
+    name: string
+    /** What it is for. */
+    topic: string
+    /** Who is in a direct or group conversation, in the order they joined. Empty for a channel. */
+    members: Principal[]
+    /** Whether it is archived: read only. */
+    archived: boolean
+    /** When it was made. */
+    createdAt: Date
+    /** Who made it. */
+    createdBy: Principal
+    /** When its last message was posted. */
+    lastMessageAt?: Date
+    /** The seq of its last message. */
+    lastSeq: number
+    /** The seq of the last message the caller has read. */
+    readSeq: number
+    /** Messages outside threads after readSeq, by others. */
+    unread: number
+    /** Messages after readSeq, in threads too, that mention the caller. */
+    mentions: number
+    /** Its latest change, for Messages.watch. */
+    version: number
+    /** The caller's level on it; absent once they have left it. */
+    level?: Level
+  }
+
+  /** A channel to make. */
+  export interface CreateChannel {
+    /** Its space. */
+    space: SpaceId
+    /** Its name, unique in the space. */
+    name: string
+    /** What it is for. */
+    topic?: string
+  }
+
+  /** A direct or group conversation to open: the one these people have, or a new one. */
+  export interface OpenConversation {
+    /** The others: none for one with oneself, one for a direct conversation, two to 49 for a group. */
+    members: Principal[]
+    /** A name: with one, a new group is made, even for two people or for people who have one. */
+    name?: string
+  }
+
+  /** Changes to a conversation. */
+  export interface UpdateConversation {
+    /** The conversation. */
+    id: ConversationId
+    /** A new name. */
+    name?: string
+    /** A new topic. */
+    topic?: string
+    /** Archive it, or bring it back. */
+    archived?: boolean
+  }
+
+  /** People to add to a group, or to take out of it. */
+  export interface Members {
+    /** The group. */
+    conversation: ConversationId
+    /** The people. */
+    members: Principal[]
+  }
+
+  /** Which conversations. */
+  export interface ConversationQuery {
+    /** Only these kinds. Empty: all. */
+    kinds: ConversationKind[]
+    /** Only channels of these spaces, with direct and group ones left out. Empty: all. */
+    spaces: SpaceId[]
+    /** Archived ones too. */
+    archived: boolean
+  }
+
+  /** A file attached to a message. */
+  export interface Attachment {
+    /** The blob, which whoever may read the message may read. */
+    blob: BlobId
+    /** Its file name. */
+    name: string
+    /** Its media type. */
+    contentType: string
+    /** Its size in bytes. */
+    size: number
+  }
+
+  /** People who reacted to a message the same way. */
+  export interface Reaction {
+    /** The reaction. */
+    emoji: string
+    /** How many reacted. */
+    count: number
+    /** Whether the caller is one of them. */
+    mine: boolean
+    /** The first of them, at most 20. */
+    by: Principal[]
+  }
+
+  /** A message. */
+  export interface Message {
+    /** Its id. */
+    id: MessageId
+    /** Its URI, as an entity: message://<id>. */
+    uri: Uri
+    /** Its conversation. */
+    conversation: ConversationId
+    /** Its place in the conversation, from 1. */
+    seq: number
+    /** The message whose thread it answers. */
+    thread?: MessageId
+    /** Who wrote it. */
+    author: Principal
+    /** Its text, Markdown. Empty once deleted. */
+    body: string
+    /** Its files. */
+    attachments: Attachment[]
+    /** Its reactions, the first first. */
+    reactions: Reaction[]
+    /** The entities it links to, such as user://, issue:// and document://, in order. */
+    mentions: Uri[]
+    /** How many answers its thread has. */
+    replies: number
+    /** When its thread was last answered. */
+    lastReplyAt?: Date
+    /** When it was posted. */
+    createdAt: Date
+    /** When it was last edited. */
+    editedAt?: Date
+    /** Whether it was deleted: its place stays, for its thread. */
+    deleted: boolean
+    /** Its latest change. */
+    version: number
+  }
+
+  /** A message to post. */
+  export interface PostMessage {
+    /** Where. */
+    conversation: ConversationId
+    /** Its text, Markdown: a link to an entity, such as [Ada](user://<id>), mentions it. */
+    body: string
+    /** A message to answer in its thread. An answer to an answer joins the same thread. */
+    thread?: MessageId
+    /** Blobs the caller put, to attach. */
+    attachments: BlobId[]
+  }
+
+  /** A message's new text. */
+  export interface EditMessage {
+    /** The message. */
+    id: MessageId
+    /** Its new text. */
+    body: string
+  }
+
+  /** A reaction to add or take away. */
+  export interface React {
+    /** The message. */
+    message: MessageId
+    /** The reaction: an emoji, or a short name such as :ship:. */
+    emoji: string
+  }
+
+  /** Messages of a conversation, newest first back from a point. */
+  export interface MessageQuery {
+    /** The conversation. */
+    conversation: ConversationId
+    /** Only this thread's answers. Absent: the messages outside threads. */
+    thread?: MessageId
+    /** Only those with a seq before this. */
+    before?: number
+    /** Only those with a seq after this; then oldest first. */
+    after?: number
+    /** At most this many (default 50, at most 200). */
+    limit?: number
+  }
+
+  /** A page of messages. */
+  export interface MessagePage {
+    /** The messages, oldest first. */
+    messages: Message[]
+    /** Whether there are more beyond the page. */
+    more: boolean
+    /** The conversation's latest change when the page was read, to watch from. */
+    version: number
+  }
+
+  /** How far the caller has read. */
+  export interface MarkRead {
+    /** The conversation. */
+    conversation: ConversationId
+    /** The seq of the last message read. Read state only moves forward. */
+    seq: number
+  }
+
+  /** A conversation to watch, and from which change. */
+  export interface WatchFrom {
+    /** The conversation. */
+    conversation: ConversationId
+    /** After this change, such as a page's version. Absent: from now. */
+    version?: number
+  }
+
+  /** A change in a watched conversation. */
+  export type ConversationEvent =
+    | { variant: "message"; value: Message }
+    | { variant: "conversation"; value: Conversation }
+    | { variant: "removed"; value: MessageId }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** Makes a channel in a space. Needs use on it. */
+    "Conversations.createChannel": { input: CreateChannel; output: Conversation; kind: "unary" }
+    /** The direct conversation, or the unnamed group, of the caller and these people, made if it is new. */
+    "Conversations.open": { input: OpenConversation; output: Conversation; kind: "unary" }
+    /** One conversation. */
+    "Conversations.conversation": { input: ConversationId; output: Conversation; kind: "unary" }
+    /** The conversations the caller may read, the latest message first. */
+    "Conversations.conversations": { input: ConversationQuery; output: Conversation[]; kind: "unary" }
+    /** Renames a conversation, sets its topic or archives it: manage on a channel's space, or a member of a direct or group conversation. A direct conversation has no name. */
+    "Conversations.updateConversation": { input: UpdateConversation; output: Conversation; kind: "unary" }
+    /** Adds people to a group. Needs to be in it. */
+    "Conversations.addMembers": { input: Members; output: Conversation; kind: "unary" }
+    /** Takes people out of a group: oneself, or anyone for who made it. */
+    "Conversations.removeMembers": { input: Members; output: Conversation; kind: "unary" }
+    /** Records how far the caller has read. */
+    "Conversations.markRead": { input: MarkRead; output: Conversation; kind: "unary" }
+    /** Deletes a channel or a group with its messages: manage on a channel's space, or who made a group. */
+    "Conversations.deleteConversation": { input: ConversationId; output: null; kind: "unary" }
+    /** Posts a message, and tells the people it mentions, and in a direct or group conversation the others. */
+    "Messages.post": { input: PostMessage; output: Message; kind: "unary" }
+    /** Changes a message's text. Only its author. */
+    "Messages.editMessage": { input: EditMessage; output: Message; kind: "unary" }
+    /** Deletes a message: its author, or manage on the conversation (a channel's space, or who made a group). */
+    "Messages.deleteMessage": { input: MessageId; output: null; kind: "unary" }
+    /** Adds the caller's reaction. */
+    "Messages.react": { input: React; output: Message; kind: "unary" }
+    /** Takes the caller's reaction away. */
+    "Messages.unreact": { input: React; output: Message; kind: "unary" }
+    /** A conversation's messages, a page at a time. */
+    "Messages.messages": { input: MessageQuery; output: MessagePage; kind: "unary" }
+    /** One message. */
+    "Messages.message": { input: MessageId; output: Message; kind: "unary" }
+    /** Each change in up to 50 conversations, until the caller ends the call or loses access to one of them. */
+    "Messages.watch": { input: WatchFrom[]; output: ConversationEvent; kind: "serverStream" }
+  }
+}
+
 // ---- rookery.notify@1
 
 /** Notifications in a person's inbox, answers, preferences, and a stream of new ones. */
@@ -4026,6 +4298,7 @@ export interface Interfaces {
   "rookery.events": events.Methods
   "rookery.issues": issues.Methods
   "rookery.jobs": jobs.Methods
+  "rookery.messages": messages.Methods
   "rookery.notify": notify.Methods
   "rookery.schedules": schedules.Methods
   "rookery.secrets": secrets.Methods
@@ -4226,6 +4499,30 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Leases.renew": { kind: "unary", level: "use", idempotent: false },
       "Leases.release": { kind: "unary", level: "use", idempotent: true },
       "Leases.inspect": { kind: "unary", level: "use", idempotent: true },
+    },
+  },
+  "rookery.messages": {
+    name: "rookery.messages",
+    version: "1.0.0",
+    hash: "014bb2787107bf34a423c5cec84163b135627b13ff203115e551366b1cbbc736fd",
+    methods: {
+      "Conversations.createChannel": { kind: "unary", level: "use", idempotent: false },
+      "Conversations.open": { kind: "unary", level: "use", idempotent: false },
+      "Conversations.conversation": { kind: "unary", level: "use", idempotent: true },
+      "Conversations.conversations": { kind: "unary", level: "use", idempotent: true },
+      "Conversations.updateConversation": { kind: "unary", level: "use", idempotent: false },
+      "Conversations.addMembers": { kind: "unary", level: "use", idempotent: false },
+      "Conversations.removeMembers": { kind: "unary", level: "use", idempotent: false },
+      "Conversations.markRead": { kind: "unary", level: "use", idempotent: true },
+      "Conversations.deleteConversation": { kind: "unary", level: "use", idempotent: true },
+      "Messages.post": { kind: "unary", level: "use", idempotent: false },
+      "Messages.editMessage": { kind: "unary", level: "use", idempotent: false },
+      "Messages.deleteMessage": { kind: "unary", level: "use", idempotent: true },
+      "Messages.react": { kind: "unary", level: "use", idempotent: true },
+      "Messages.unreact": { kind: "unary", level: "use", idempotent: true },
+      "Messages.messages": { kind: "unary", level: "use", idempotent: true },
+      "Messages.message": { kind: "unary", level: "use", idempotent: true },
+      "Messages.watch": { kind: "serverStream", level: "use", idempotent: false },
     },
   },
   "rookery.notify": {
