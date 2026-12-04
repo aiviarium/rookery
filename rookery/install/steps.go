@@ -215,6 +215,9 @@ func (i *Installer) directories(ctx context.Context) (string, error) {
 		}
 		changed = changed || c
 	}
+	if err := i.upgradeDirs(); err != nil {
+		return "", err
+	}
 	if changed {
 		return "made", nil
 	}

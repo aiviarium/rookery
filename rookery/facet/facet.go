@@ -18,6 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/upgrade"
 )
 
 // Deps is what a facet may use. New fields are added as facets need them;
@@ -56,6 +57,9 @@ type Deps struct {
 	Release *release.Release
 	// ReleaseSource is where newer releases of the program come from.
 	ReleaseSource release.Source
+	// Upgrade is how an upgrade of the server is asked for and followed;
+	// nil: this server cannot upgrade itself.
+	Upgrade *upgrade.Channel
 	// ReleaseCheckEvery is how often the leader reads it (tests).
 	ReleaseCheckEvery time.Duration
 	// AgentsEvery is how often the leader checks linked hosts (tests).

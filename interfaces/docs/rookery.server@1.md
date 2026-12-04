@@ -2,11 +2,11 @@
 
 # rookery.server@1
 
-The server itself: the version of the rookery program it runs, the newest release its release source offers, and whether it upgrades itself.
+The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.server on node rookery
-- Hash: `0124b06866ce0d74c235367b8a2b0cd81b724362297ed8d1f0bde938f07322bff9`
+- Hash: `016adcb3091e175c539cbd7c3bee4c7162529dc4e86febb7f6ece299c169727945`
 - Vectors: [vectors/rookery.server@1.json](../vectors/rookery.server@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -20,8 +20,31 @@ The server itself.
 | 0 | `status` | unit | [ServerInfo](#serverinfo) | use |  | The version the server runs, and what the last release check found. (idempotent) |
 | 1 | `checkRelease` | unit | [ServerInfo](#serverinfo) | manage | unavailable | Reads the release source now, and answers what it found. |
 | 2 | `setAutoUpgrade` | bool | [ServerInfo](#serverinfo) | manage |  | Turns upgrading the server by itself on or off. |
+| 3 | `upgrade` | [UpgradeRequest](#upgraderequest) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. |
 
 ## Types
+
+### Uri
+
+alias 65. A resource or an entity, as scheme://id, such as host://<32 hex digits> or notes.note://<id>.
+
+Encoded as string.
+
+### JobId
+
+alias 69. A job's id, a UUIDv7.
+
+Encoded as uuid.
+
+### JobRef
+
+struct 78. A job that a method started. Follow it with rookery.jobs Jobs.watch.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | [JobId](#jobid) | The job's id. |
+| 1 | `kind` | string | What the job does, such as apply or resource.create. |
+| 2 | `subject` | [Uri](#uri), optional | What the job works on, such as host://<hex>. |
 
 ### ReleaseCheck
 
@@ -47,4 +70,40 @@ struct 129. The server and what is newer than it.
 | 2 | `arch` | string | Its architecture, such as amd64 or arm64. |
 | 3 | `release` | [ReleaseCheck](#releasecheck) | The newest release its release source offers. Checked on a schedule, and on request. |
 | 4 | `autoUpgrade` | bool | Whether the server upgrades itself to a newer release when it finds one. Off unless an admin turns it on. |
+| 5 | `upgrade` | [Upgrade](#upgrade), optional | The last upgrade of the server. Absent when no upgrade ran. |
+| 6 | `canUpgrade` | bool, optional | Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once. |
+
+### UpgradeState
+
+enum 130. How the last upgrade of the server is. Readers treat values they don't know as failed.
+
+| Sigil | Value | |
+|---|---|---|
+| 128 | `running` | It is being made ready: the release is fetched and checked. |
+| 129 | `restarting` | The new program is in place and the server restarts on it. It rolls back if the new one does not come up. |
+| 130 | `done` | The server runs the release. |
+| 131 | `rolledBack` | The new program did not come up healthy, and the server runs the one before again. |
+| 132 | `failed` | It stopped before anything was replaced, or it could not roll back: the message says what to do. |
+
+### Upgrade
+
+struct 131. The last upgrade of the server, which goes on across the restart it makes.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | string | Its id, which names it in the upgrade unit's log. |
+| 1 | `state` | [UpgradeState](#upgradestate) | How it is. |
+| 2 | `from` | string | The version the server ran before. |
+| 3 | `to` | string | The version it moved, or tried to move, to. |
+| 4 | `at` | timestamp | When the state last changed. |
+| 5 | `message` | string, optional | What went wrong, or what happened last. |
+| 6 | `job` | [JobId](#jobid), optional | The job that asked for it, when a call did. |
+
+### UpgradeRequest
+
+struct 132. Which release to upgrade to.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `version` | string, optional | A release's version, such as 0.9.1 or v0.9.1. Without one, the newest release, which has to be newer than the version that runs. A version is taken even when it is older: that is how to go back. |
 

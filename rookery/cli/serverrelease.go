@@ -25,6 +25,9 @@ type serverInfo struct {
 	Arch        string       `json:"arch"`
 	Release     releaseCheck `json:"release"`
 	AutoUpgrade bool         `json:"autoUpgrade"`
+	CanUpgrade  bool         `json:"canUpgrade"`
+	// Upgrade is the last upgrade of the server, if one ran.
+	Upgrade *upgradeState `json:"upgrade,omitempty"`
 }
 
 type releaseCheck struct {
@@ -47,6 +50,8 @@ func readServerInfo(t *sval.Types, res any) (serverInfo, error) {
 	}
 	i := serverInfo{Version: sval.String(f, "version"), OS: sval.String(f, "os"), Arch: sval.String(f, "arch")}
 	i.AutoUpgrade, _ = f["autoUpgrade"].(bool)
+	i.CanUpgrade, _ = f["canUpgrade"].(bool)
+	i.Upgrade = readUpgradeState(t, f)
 	i.Release = releaseCheck{Source: sval.String(rf, "source"), Latest: sval.String(rf, "latest"), Notes: sval.String(rf, "notes"),
 		Problem: sval.String(rf, "problem")}
 	i.Release.Newer, _ = rf["newer"].(bool)
@@ -98,6 +103,12 @@ func (i serverInfo) print(e *Env) {
 		state = "on"
 	}
 	fmt.Fprintf(e.Stdout, "upgrading by itself: %s\n", state)
+	if !i.CanUpgrade {
+		fmt.Fprintln(e.Stdout, "upgrading by call: not possible yet, because this server was installed by an earlier release; run `rookery server install` on it once")
+	}
+	if i.Upgrade != nil {
+		i.Upgrade.print(e)
+	}
 }
 
 // printRemoteStatus is `server status` from a machine that is not the

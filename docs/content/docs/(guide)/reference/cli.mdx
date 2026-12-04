@@ -1317,6 +1317,35 @@ rookery server check [--local]
 | --- | --- |
 | `--local` | use the local socket on the server (root or the rookery account), not the hub |
 
+### `rookery server upgrade`
+
+Upgrade the server to a release, through the hub from here, or on the server as root.
+
+```text
+rookery server upgrade [--to VERSION] [--via-hub]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--to VALUE` | a release's version, such as 0.9.1 (default: the newest, which has to be newer than the one that runs) |
+| `--via-hub` | on the server as root too, ask the server to upgrade itself through the hub, as from another machine |
+
+### `rookery server upgrade-apply`
+
+The upgrade rookery serve asked for (the rookery-upgrade unit runs this).
+
+```text
+rookery server upgrade-apply
+```
+
+### `rookery server refresh`
+
+Bring the units and Bun in step with this program, after an upgrade replaced it.
+
+```text
+rookery server refresh
+```
+
 ### `rookery server auto-upgrade`
 
 Whether the server upgrades itself to a newer release (off unless turned on).

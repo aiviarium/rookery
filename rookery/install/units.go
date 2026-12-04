@@ -3,10 +3,13 @@ package install
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 )
 
@@ -51,7 +54,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + hubserver.ModulesDir(config.HubDir(config.DataDir)) + `
+ReadWritePaths=` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + hubserver.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + `
 
 [Install]
 WantedBy=multi-user.target
@@ -60,7 +63,7 @@ WantedBy=multi-user.target
 
 func (i *Installer) units(ctx context.Context) (string, error) {
 	changed := false
-	for _, u := range []struct{ name, text string }{{HubUnit, hubUnit()}, {ServeUnit, serveUnit()}} {
+	for _, u := range []struct{ name, text string }{{HubUnit, hubUnit()}, {ServeUnit, serveUnit()}, {UpgradeUnit, upgradeUnit()}, {UpgradePath, upgradePath()}} {
 		p := filepath.Join(UnitDir, u.name)
 		if cur, err := os.ReadFile(p); err == nil && bytes.Equal(cur, []byte(u.text)) {
 			continue
@@ -78,6 +81,9 @@ func (i *Installer) units(ctx context.Context) (string, error) {
 	if _, err := i.run(ctx, "systemctl", "enable", HubUnit, ServeUnit); err != nil {
 		return "", err
 	}
+	if _, err := i.run(ctx, "systemctl", "enable", "--now", UpgradePath); err != nil {
+		return "", err
+	}
 	if changed || i.binaryChanged || i.unitsChanged {
 		if _, err := i.run(ctx, "systemctl", "restart", HubUnit, ServeUnit); err != nil {
 			return "", err
@@ -88,4 +94,105 @@ func (i *Installer) units(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return "running", nil
+}
+
+// The upgrade of the server: rookery serve runs as the rookery account
+// and cannot replace the program, so it asks for an upgrade by putting a
+// request in a directory that only it and root enter, and root's
+// rookery-upgrade.path starts rookery-upgrade.service, which does it.
+const (
+	UpgradeUnit = "rookery-upgrade.service"
+	UpgradePath = "rookery-upgrade.path"
+	// UpgradeRequestFile is the request's name in config.UpgradeRequestDir.
+	UpgradeRequestFile = "request.json"
+)
+
+func upgradeUnit() string {
+	return `[Unit]
+Description=Upgrade Rookery to the release rookery serve asked for
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=` + BinaryPath + ` server upgrade-apply
+TimeoutStartSec=30min
+`
+}
+
+func upgradePath() string {
+	return `[Unit]
+Description=Upgrade Rookery when rookery serve asks
+
+[Path]
+PathExists=` + config.UpgradeRequestDir + `/` + UpgradeRequestFile + `
+Unit=` + UpgradeUnit + `
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+// Refresh brings the files that go with the program in step with it
+// after an upgrade replaced it, for the program that was just put in
+// place: the units, and Bun at the version it wants. It restarts nothing.
+func Refresh(ctx context.Context, sys System, out io.Writer) error {
+	if sys == nil {
+		sys = Exec{}
+	}
+	if out == nil {
+		out = io.Discard
+	}
+	i := &Installer{sys: sys, out: out}
+	units := []struct{ name, text string }{{HubUnit, hubUnit()}, {ServeUnit, serveUnit()}, {UpgradeUnit, upgradeUnit()}, {UpgradePath, upgradePath()}}
+	// A server that is a nest of its own runs rookeryd too.
+	if _, err := os.Stat(hostd.IdentityFile); err == nil {
+		units = append(units, struct{ name, text string }{HostdUnit, hostdUnit()})
+	}
+	changed := false
+	for _, u := range units {
+		c, err := writeIfChanged(filepath.Join(UnitDir, u.name), []byte(u.text), 0o644)
+		if err != nil {
+			return err
+		}
+		if c {
+			fmt.Fprintf(out, "the unit %s is new\n", u.name)
+		}
+		changed = changed || c
+	}
+	if err := i.upgradeDirs(); err != nil {
+		return err
+	}
+	if changed {
+		if _, err := i.run(ctx, "systemctl", "daemon-reload"); err != nil {
+			return err
+		}
+	}
+	if _, err := i.run(ctx, "systemctl", "enable", "--now", UpgradePath); err != nil {
+		return err
+	}
+	detail, err := i.bunStep(ctx)
+	if err != nil {
+		return fmt.Errorf("bun: %w", err)
+	}
+	fmt.Fprintf(out, "bun: %s\n", detail)
+	return nil
+}
+
+// upgradeDirs makes the upgrade's directories: root's, and the one where
+// rookery serve asks.
+func (i *Installer) upgradeDirs() error {
+	uid, gid, err := i.ids()
+	if err != nil {
+		return err
+	}
+	for _, d := range []struct {
+		path     string
+		mode     os.FileMode
+		uid, gid int
+	}{{config.UpgradeDir, 0o755, 0, 0}, {config.UpgradeRequestDir, 0o750, uid, gid}} {
+		if _, err := ensureDir(d.path, d.mode, d.uid, d.gid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
