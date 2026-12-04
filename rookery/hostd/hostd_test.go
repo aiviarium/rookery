@@ -540,10 +540,14 @@ func TestFilesAsAccount(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		if err := cc.Writer(ctx, 1).WriteAll([]byte("as root")); err != nil {
-			return nil, err
+		// A callee that refuses the write may end the call before the data
+		// is sent; its response carries why, not the writer's "call ended".
+		werr := cc.Writer(ctx, 1).WriteAll([]byte("as root"))
+		out, err := cc.Response(ctx)
+		if err == nil && werr != nil {
+			return nil, werr
 		}
-		return cc.Response(ctx)
+		return out, err
 	}
 	target := filepath.Join(browse, "etc", "motd")
 
