@@ -1690,6 +1690,12 @@ export namespace host {
     variables: string[]
   }
 
+  /** Which sessions to watch. */
+  export interface WatchSessions {
+    /** The sessions, at least one. Events come only for these, and the snapshot holds those of them that exist and the caller may use. A session that doesn't exist yet is heard of when it appears. */
+    sessions: SessionId[]
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -1805,6 +1811,8 @@ export namespace host {
     "Sessions.execPrivileged": { input: ExecAs; output: ExecResult; kind: "unary" }
     /** The sessions the caller may use, then each change as it happens, until the caller ends the call. */
     "Sessions.watch": { input: null; output: SessionEvent; kind: "serverStream" }
+    /** Like watch, for the sessions the caller names: the snapshot and the changes of those alone, until the caller ends the call. */
+    "Sessions.watchOnly": { input: WatchSessions; output: SessionEvent; kind: "serverStream" }
     /** What a path is, or nothing when nothing is there. */
     "Files.stat": { input: string; output: FileInfo | null; kind: "unary" }
     /** A page of what a folder holds. */
@@ -8634,8 +8642,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.9.0",
-    hash: "01dee9e3ebba54310d6de4773c95defb4ef353864f245720ac0989bd084c7c9329",
+    version: "1.10.0",
+    hash: "0111bdd3f2453c9b4fe530767d99d062bb5ad0d896758aac2427c333fdb81b4077",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -8658,6 +8666,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Sessions.exec": { kind: "unary", level: "use", idempotent: false },
       "Sessions.execPrivileged": { kind: "unary", level: "manage", idempotent: false },
       "Sessions.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Sessions.watchOnly": { kind: "serverStream", level: "use", idempotent: false },
       "Files.stat": { kind: "unary", level: "use", idempotent: true },
       "Files.list": { kind: "unary", level: "use", idempotent: true },
       "Files.read": { kind: "unary", level: "use", idempotent: true },

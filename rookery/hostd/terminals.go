@@ -23,6 +23,8 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
+
 	"github.com/aiviarium/rookery/rookery/term/holder"
 	"github.com/aiviarium/rookery/rookery/term/tui"
 )
@@ -799,9 +801,24 @@ type sessionEvent struct {
 	participants []string
 }
 
+// session is the session a change is about, which a snapshot has none of.
+func (ev sessionEvent) session() ([16]byte, bool) {
+	switch {
+	case ev.term != nil:
+		return ev.term.id(), true
+	case ev.local != nil:
+		return ev.local.id, true
+	case ev.kind == "removed":
+		return ev.id, true
+	}
+	return [16]byte{}, false
+}
+
 type watcher struct {
 	c  *caller
 	ch chan sessionEvent
+	// only is the sessions a watcher asked for, or nil for every one it may use.
+	only map[[16]byte]bool
 	// lost is set when the watcher fell behind; it gets a new snapshot.
 	lost bool
 }
@@ -811,6 +828,9 @@ func (ts *terminals) publish(ev sessionEvent) {
 	defer ts.wmu.Unlock()
 	for w := range ts.watchers {
 		if !w.c.mayUse(ev.role, ev.participants) {
+			continue
+		}
+		if id, ok := ev.session(); ok && w.only != nil && !w.only[id] {
 			continue
 		}
 		select {
@@ -845,7 +865,32 @@ func (d *Daemon) localChanged(s *hsession, kind, change string) {
 }
 
 func (d *Daemon) watchSessions(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
-	w := &watcher{c: c, ch: make(chan sessionEvent, 256)}
+	return d.watch(ctx, call, c, nil)
+}
+
+// watchOnly is watchSessions for the sessions the caller names.
+func (d *Daemon) watchOnly(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+	f, err := d.input(call, "WatchSessions")
+	if err != nil {
+		return nil, err
+	}
+	only := map[[16]byte]bool{}
+	for _, v := range sval.List(f, "sessions") {
+		id, err := d.sessionID(v)
+		if err != nil {
+			return nil, err
+		}
+		only[id] = true
+	}
+	if len(only) == 0 {
+		return nil, fmt.Errorf("%w: name at least one session to watch", errInvalid)
+	}
+	return d.watch(ctx, call, c, only)
+}
+
+// watch sends the sessions the caller may use, all or only those named, then each change.
+func (d *Daemon) watch(ctx context.Context, call *session.ServerCall, c *caller, only map[[16]byte]bool) (any, error) {
+	w := &watcher{c: c, ch: make(chan sessionEvent, 256), only: only}
 	ts := d.terms
 	ts.wmu.Lock()
 	ts.watchers[w] = struct{}{}
@@ -860,6 +905,13 @@ func (d *Daemon) watchSessions(ctx context.Context, call *session.ServerCall, c 
 		w.lost = false
 		ts.wmu.Unlock()
 		all := d.visibleSessions(ctx, c, false)
+		if only != nil {
+			all = slices.DeleteFunc(all, func(v any) bool {
+				f, _ := d.t.Fields("Session", v)
+				id, _ := f["id"].(value.UUID)
+				return !only[id]
+			})
+		}
 		return call.Send(ctx, d.t.MustStruct("SessionEvent", map[string]any{"kind": d.t.Enum("SessionEventKind.snapshot"), "sessions": all}))
 	}
 	if err := snapshot(); err != nil {

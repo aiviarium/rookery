@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.
 
-- Version: 1.9.0
+- Version: 1.10.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01dee9e3ebba54310d6de4773c95defb4ef353864f245720ac0989bd084c7c9329`
+- Hash: `0111bdd3f2453c9b4fe530767d99d062bb5ad0d896758aac2427c333fdb81b4077`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -45,6 +45,7 @@ Terminals and processes. Sessions of the agent account are shared with everyone 
 | 33 | `exec` | [ExecRequest](#execrequest) | [ExecResult](#execresult) | use | invalid_argument, failed_precondition | Runs a command to its end as the agent account and answers its output. |
 | 34 | `execPrivileged` | [ExecAs](#execas) | [ExecResult](#execresult) | manage | invalid_argument, not_found, failed_precondition | Runs a command to its end as another account, such as root. |
 | 35 | `watch` | unit | stream<[SessionEvent](#sessionevent)> | use |  | The sessions the caller may use, then each change as it happens, until the caller ends the call. |
+| 36 | `watchOnly` | [WatchSessions](#watchsessions) | stream<[SessionEvent](#sessionevent)> | use | invalid_argument | Like watch, for the sessions the caller names: the snapshot and the changes of those alone, until the caller ends the call. |
 
 ## Service 3: Files
 
@@ -1730,6 +1731,14 @@ struct 445. An action of a profile.
 | 0 | `name` | string | Its name. |
 | 1 | `description` | string, optional | What it does. |
 | 2 | `variables` | list<string> | The variables it takes. |
+
+### WatchSessions
+
+struct 446. Which sessions to watch.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `sessions` | list<[SessionId](#sessionid)> | The sessions, at least one. Events come only for these, and the snapshot holds those of them that exist and the caller may use. A session that doesn't exist yet is heard of when it appears. |
 
 ### HostType
 

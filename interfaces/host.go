@@ -229,6 +229,9 @@ func hostDef(b *Builder) {
 		O("removed", sessionId, "The session that is gone."),
 		O("change", String, "What changed, such as created, status, title, labels, size, finished or keep."))
 
+	watchOnly := b.Struct(446, "WatchSessions", "Which sessions to watch.",
+		F("sessions", List(sessionId), "The sessions, at least one. Events come only for these, and the snapshot holds those of them that exist and the caller may use. A session that doesn't exist yet is heard of when it appears."))
+
 	b.Service(2, "Sessions", "Terminals and processes. Sessions of the agent account are shared with everyone who may use the host; those of other accounts are their opener's and of those who adopted them.").
 		Method(20, "list", Unit, List(session), "The sessions the caller may use, running and ended: every session of the agent account, and those of other accounts the caller opened or adopted.", idem).
 		Method(21, "listAll", Unit, List(session), "Every session on the host.", manage, idem).
@@ -245,7 +248,8 @@ func hostDef(b *Builder) {
 		Method(32, "adopt", sessionId, session, "Makes the caller a participant of a session of another account, such as root's or an action's. Sessions of the agent account need none.", manage, errs(notFound)).
 		Method(33, "exec", execReq, execResult, "Runs a command to its end as the agent account and answers its output.", errs(invalid, precondition)).
 		Method(34, "execPrivileged", execAs, execResult, "Runs a command to its end as another account, such as root.", manage, errs(invalid, notFound, precondition)).
-		Method(35, "watch", Unit, Stream(sessionEvent), "The sessions the caller may use, then each change as it happens, until the caller ends the call.")
+		Method(35, "watch", Unit, Stream(sessionEvent), "The sessions the caller may use, then each change as it happens, until the caller ends the call.").
+		Method(36, "watchOnly", watchOnly, Stream(sessionEvent), "Like watch, for the sessions the caller names: the snapshot and the changes of those alone, until the caller ends the call.", errs(invalid))
 
 	// Files
 	fileKind := b.Enum(163, "FileKind", "What a path is.",
