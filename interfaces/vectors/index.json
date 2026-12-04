@@ -326,7 +326,7 @@
   {
     "interface": "rookery.notify@1",
     "version": "1.0.0",
-    "hash": "019c0930c4552cbba63633f33c490c7fa2ca220002f286e14421153f74d94115e9",
+    "hash": "0142d5aecafcfbba86b361d080959ffc12757f7415f3f998e234cc1f1af4642a89",
     "implementers": "rookery.notify on node rookery",
     "vectors": "vectors/rookery.notify@1.json",
     "docs": "docs/rookery.notify@1.md",

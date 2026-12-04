@@ -6,7 +6,7 @@ Notifications in a person's inbox, answers, preferences, and a stream of new one
 
 - Version: 1.0.0
 - Implemented by: rookery.notify on node rookery
-- Hash: `019c0930c4552cbba63633f33c490c7fa2ca220002f286e14421153f74d94115e9`
+- Hash: `0142d5aecafcfbba86b361d080959ffc12757f7415f3f998e234cc1f1af4642a89`
 - Vectors: [vectors/rookery.notify@1.json](../vectors/rookery.notify@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -86,7 +86,7 @@ struct 129. A notification to send.
 | 0 | `to` | [Principal](#principal) | The person. |
 | 1 | `kind` | string | Its kind, which people can mute, such as notes.mention. |
 | 2 | `title` | string | Its title. |
-| 3 | `body` | string, optional | Its text. |
+| 3 | `body` | string, optional | Its text, plain: a client shows it as it is, so a sender gives no markup. |
 | 4 | `link` | [Uri](#uri), optional | What it is about. |
 | 5 | `data` | [ValueMap](#valuemap) | Data for the sender's own client. |
 | 6 | `actions` | list<[NotifyAction](#notifyaction)> | Answers it offers. |
@@ -100,7 +100,7 @@ struct 130. A notification in a person's inbox.
 | 0 | `id` | uuid | Its id. |
 | 1 | `kind` | string | Its kind. |
 | 2 | `title` | string | Its title. |
-| 3 | `body` | string, optional | Its text. |
+| 3 | `body` | string, optional | Its text, plain: there is no markup to render. |
 | 4 | `link` | [Uri](#uri), optional | What it is about. |
 | 5 | `data` | [ValueMap](#valuemap) | The sender's data. |
 | 6 | `actions` | list<[NotifyAction](#notifyaction)> | Answers it offers. |
