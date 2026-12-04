@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -110,10 +111,14 @@ type Local struct {
 }
 
 func (l Local) Locate(locator string) (string, error) {
-	if !strings.HasPrefix(locator, "/") || !within(locator, l.Root) {
+	if !strings.HasPrefix(locator, "/") || strings.ContainsRune(locator, 0) {
+		return "", fmt.Errorf("%q is not an absolute path: %w", locator, os.ErrInvalid)
+	}
+	clean := filepath.Clean(locator)
+	if !within(clean, filepath.Clean(l.Root)) {
 		return "", fmt.Errorf("%s is outside %s: %w", locator, l.Root, os.ErrNotExist)
 	}
-	return locator, nil
+	return clean, nil
 }
 
 func (l Local) Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
@@ -190,5 +195,5 @@ func ReadAt(f interface {
 
 func within(p, dir string) bool {
 	dir = strings.TrimSuffix(dir, "/")
-	return p == dir || strings.HasPrefix(p, dir+"/")
+	return p == dir || dir == "" || strings.HasPrefix(p, dir+"/")
 }

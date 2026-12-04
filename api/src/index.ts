@@ -6518,10 +6518,10 @@ export namespace sources {
 
 // ---- rookery.vcs@1
 
-/** A version control provider: a repository's branches, tags, revisions, diffs, trees and files, and, as the provider's abilities allow, its working copy, staging, commits, pushes, branches, merges, rewriting, stacks, locks and sparse workspaces. Revisions and branches are opaque ids. */
+/** A version control provider: a repository's branches, tags, revisions, diffs, trees and files, and, as the provider's abilities allow, its working copy, staging, commits, pushes, branches, merges, rewriting, stacks, locks, sparse workspaces and linked working copies. Revisions and branches are opaque ids. */
 export namespace vcs {
   /** Something a provider can do beyond reading. */
-  export type Ability = "workingCopy" | "staging" | "localCommits" | "serverCommits" | "locks" | "sparse" | "stacks" | "rewrite" | "branches" | "merge" | "tags"
+  export type Ability = "workingCopy" | "staging" | "localCommits" | "serverCommits" | "locks" | "sparse" | "stacks" | "rewrite" | "branches" | "merge" | "tags" | "worktrees"
 
   /** A repository of the provider. */
   export interface Repo {
@@ -6829,6 +6829,42 @@ export namespace vcs {
     paths: string[]
   }
 
+  /** A working copy of a repository, such as a git worktree. */
+  export interface Worktree {
+    /** Its locator, such as a path on the host. */
+    path: string
+    /** The branch it is on. */
+    branch?: string
+    /** The revision it is at. */
+    head?: string
+    /** Whether this is the repository's main working copy. */
+    main: boolean
+  }
+
+  /** A linked working copy to add. */
+  export interface NewWorktree {
+    /** The repository. */
+    repo: string
+    /** Its locator, such as a path on the host. */
+    path: string
+    /** The branch to check out, or the new branch to make when create is set. */
+    branch: string
+    /** Make a new branch instead of checking out an existing one. */
+    create: boolean
+    /** Start the new branch at this revision or branch. Absent: the current revision. */
+    from?: string
+  }
+
+  /** A linked working copy to remove. */
+  export interface RemoveWorktree {
+    /** The repository. */
+    repo: string
+    /** The linked working copy's locator. */
+    path: string
+    /** Remove it even when it has uncommitted changes. */
+    force: boolean
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** What a repository is and what the provider can do with it. */
@@ -6877,6 +6913,12 @@ export namespace vcs {
     "WorkingCopy.unlock": { input: Paths; output: null; kind: "unary" }
     /** Sets the paths a workspace holds. Needs sparse. */
     "WorkingCopy.setSparse": { input: Sparse; output: RepoInfo; kind: "unary" }
+    /** The repository's working copies, the main one first. Needs worktrees. */
+    "WorkingCopy.worktrees": { input: Repo; output: Worktree[]; kind: "unary" }
+    /** Adds a linked working copy at a path, usable as a repository of its own. Needs worktrees. */
+    "WorkingCopy.addWorktree": { input: NewWorktree; output: Worktree; kind: "unary" }
+    /** Removes a linked working copy. Refused when it has uncommitted changes unless force is set. Needs worktrees. */
+    "WorkingCopy.removeWorktree": { input: RemoveWorktree; output: null; kind: "unary" }
   }
 }
 
@@ -9004,8 +9046,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.vcs": {
     name: "rookery.vcs",
-    version: "1.0.0",
-    hash: "0199bd9cce4e98b186b3e40ea3109fa7e906ba36b9c6695469d9e0ec214f76140e",
+    version: "1.1.0",
+    hash: "01ab5d2e57e2c929aaa8d6f0f8e6197a2a0e7b825006bc2bbaa0d7e810e7ab3a53",
     methods: {
       "Repository.info": { kind: "unary", level: "use", idempotent: true },
       "Repository.branches": { kind: "unary", level: "use", idempotent: true },
@@ -9030,6 +9072,9 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "WorkingCopy.lock": { kind: "unary", level: "use", idempotent: false },
       "WorkingCopy.unlock": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.setSparse": { kind: "unary", level: "use", idempotent: false },
+      "WorkingCopy.worktrees": { kind: "unary", level: "use", idempotent: true },
+      "WorkingCopy.addWorktree": { kind: "unary", level: "use", idempotent: false },
+      "WorkingCopy.removeWorktree": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.storage": {

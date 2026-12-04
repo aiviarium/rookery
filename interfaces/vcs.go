@@ -25,7 +25,8 @@ func vcsDef(b *Builder) {
 		E(135, "rewrite", "History can be rewritten: amend."),
 		E(136, "branches", "Branches are made and deleted here: createBranch, deleteBranch."),
 		E(137, "merge", "One branch is merged onto another here: merge."),
-		E(138, "tags", "Revisions have tags: tags."))
+		E(138, "tags", "Revisions have tags: tags."),
+		E(151, "worktrees", "A repository can have linked working copies at other paths: worktrees, addWorktree, removeWorktree."))
 	repo := b.Struct(129, "Repo", "A repository of the provider.",
 		F("repo", String, "The provider's locator of it, as rookery.sources holds it."))
 	info := b.Struct(130, "RepoInfo", "What a repository is.",
@@ -164,6 +165,21 @@ func vcsDef(b *Builder) {
 	sparse := b.Struct(155, "Sparse", "The paths a workspace holds.",
 		F("repo", String, "The repository."),
 		F("paths", List(String), "The paths. Empty: all of them."))
+	worktree := b.Struct(156, "Worktree", "A working copy of a repository, such as a git worktree.",
+		F("path", String, "Its locator, such as a path on the host."),
+		O("branch", String, "The branch it is on."),
+		O("head", String, "The revision it is at."),
+		F("main", Bool, "Whether this is the repository's main working copy."))
+	newWorktree := b.Struct(157, "NewWorktree", "A linked working copy to add.",
+		F("repo", String, "The repository."),
+		F("path", String, "Its locator, such as a path on the host."),
+		F("branch", String, "The branch to check out, or the new branch to make when create is set."),
+		F("create", Bool, "Make a new branch instead of checking out an existing one."),
+		O("from", String, "Start the new branch at this revision or branch. Absent: the current revision."))
+	removeWorktree := b.Struct(158, "RemoveWorktree", "A linked working copy to remove.",
+		F("repo", String, "The repository."),
+		F("path", String, "The linked working copy's locator."),
+		F("force", Bool, "Remove it even when it has uncommitted changes."))
 	b.Service(0, "Repository", "Reading a repository.").
 		Method(0, "info", repo, info, "What a repository is and what the provider can do with it.", idem, errs(notFound)).
 		Method(1, "branches", repo, List(branch), "Its branches.", idem, errs(notFound)).
@@ -188,5 +204,8 @@ func vcsDef(b *Builder) {
 		Method(31, "locks", repo, List(lock), "The files locked. Needs locks.", idem, errs(notFound, precondition)).
 		Method(32, "lock", paths, List(lock), "Locks files for the caller. Needs locks.", errs(invalid, notFound, precondition, aborted)).
 		Method(33, "unlock", paths, Unit, "Unlocks files the caller holds. Needs locks.", idem, errs(invalid, precondition)).
-		Method(34, "setSparse", sparse, info, "Sets the paths a workspace holds. Needs sparse.", errs(invalid, notFound, precondition))
+		Method(34, "setSparse", sparse, info, "Sets the paths a workspace holds. Needs sparse.", errs(invalid, notFound, precondition)).
+		Method(35, "worktrees", repo, List(worktree), "The repository's working copies, the main one first. Needs worktrees.", idem, errs(notFound, precondition)).
+		Method(36, "addWorktree", newWorktree, worktree, "Adds a linked working copy at a path, usable as a repository of its own. Needs worktrees.", errs(invalid, exists, notFound, denied, precondition)).
+		Method(37, "removeWorktree", removeWorktree, Unit, "Removes a linked working copy. Refused when it has uncommitted changes unless force is set. Needs worktrees.", errs(invalid, notFound, denied, precondition))
 }

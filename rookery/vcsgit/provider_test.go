@@ -112,7 +112,8 @@ func (h *harness) must(method, typ string, in map[string]any) map[string]any {
 var answers = map[string]string{"Repository.info": "RepoInfo", "Repository.revision": "Revision", "Repository.log": "LogPage",
 	"WorkingCopy.status": "WorkingState", "WorkingCopy.stage": "WorkingState", "WorkingCopy.unstage": "WorkingState",
 	"WorkingCopy.switchBranch": "WorkingState", "WorkingCopy.commit": "Revision", "WorkingCopy.amend": "Revision",
-	"WorkingCopy.merge": "Revision", "WorkingCopy.createBranch": "Branch", "WorkingCopy.setSparse": "RepoInfo"}
+	"WorkingCopy.merge": "Revision", "WorkingCopy.createBranch": "Branch", "WorkingCopy.setSparse": "RepoInfo",
+	"WorkingCopy.addWorktree": "Worktree"}
 
 func (h *harness) fields(method string, v any) map[string]any {
 	h.t.Helper()
@@ -136,7 +137,8 @@ func TestGitKeepsTheContract(t *testing.T) {
 	root, dir := newRepo(t)
 	h := serve(t, root, dir)
 	vcstest.Contract(t, vcstest.Harness{Ctx: context.Background(), Call: h.call, Repo: dir,
-		Write: func(p string, data []byte) { write(t, dir, p, data) }})
+		Write:   func(p string, data []byte) { write(t, dir, p, data) },
+		WriteAt: func(repo, p string, data []byte) { write(t, repo, p, data) }})
 }
 
 func TestGit(t *testing.T) {
@@ -306,21 +308,78 @@ func TestGit(t *testing.T) {
 		t.Fatalf("sparse after disabling: %v", info)
 	}
 
+	// Linked working copies: commit inside one, refuse dirty removal, refuse escapes.
+	wtDir := filepath.Join(root, "wt-work")
+	wt := h.must("WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": wtDir, "branch": "wt-branch", "create": true})
+	if wt["path"] != wtDir || wt["branch"] != "wt-branch" || wt["main"] != false {
+		t.Fatalf("addWorktree: %v", wt)
+	}
+	write(t, wtDir, "WT", []byte("from worktree\n"))
+	if _, err := h.call("WorkingCopy.stage", h.ty.MustStruct("Paths", map[string]any{"repo": wtDir, "paths": []any{}})); err != nil {
+		t.Fatalf("stage in worktree: %v", err)
+	}
+	if _, err := h.call("WorkingCopy.commit", h.ty.MustStruct("Commit", map[string]any{"repo": wtDir, "message": "In worktree", "paths": []any{}})); err != nil {
+		t.Fatalf("commit in worktree: %v", err)
+	}
+	// Dirty by modification and by untracked file are both refused without force.
+	write(t, wtDir, "WT", []byte("edited\n"))
+	if _, err := h.call("WorkingCopy.removeWorktree", h.ty.MustStruct("RemoveWorktree", map[string]any{"repo": dir, "path": wtDir, "force": false})); code(err) != status.FailedPrecondition {
+		t.Fatalf("remove modified worktree: %v", err)
+	}
+	h.must("WorkingCopy.removeWorktree", "RemoveWorktree", map[string]any{"path": wtDir, "force": true})
+
+	wt2Dir := filepath.Join(root, "wt-untracked")
+	h.must("WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": wt2Dir, "branch": "wt-branch", "create": false})
+	write(t, wt2Dir, "UNTRACKED", []byte("untracked\n"))
+	if _, err := h.call("WorkingCopy.removeWorktree", h.ty.MustStruct("RemoveWorktree", map[string]any{"repo": dir, "path": wt2Dir, "force": false})); code(err) != status.FailedPrecondition {
+		t.Fatalf("remove untracked worktree: %v", err)
+	}
+	// Branch already checked out in wt2Dir cannot be checked out again elsewhere.
+	if _, err := h.call("WorkingCopy.addWorktree", h.ty.MustStruct("NewWorktree", map[string]any{"repo": dir, "path": filepath.Join(root, "wt-dup-branch"), "branch": "wt-branch", "create": false})); code(err) != status.FailedPrecondition {
+		t.Fatalf("duplicate branch checkout: %v", err)
+	}
+	h.must("WorkingCopy.removeWorktree", "RemoveWorktree", map[string]any{"path": wt2Dir, "force": true})
+
 	// What it refuses.
 	for what, in := range map[string]struct {
 		method, typ string
 		m           map[string]any
 	}{
-		"a path out":        {"Repository.read", "ReadFile", map[string]any{"path": "../secret"}},
-		"a bad branch":      {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": "-f", "switch": false}},
-		"an unknown group":  {"Repository.diff", "DiffQuery", map[string]any{"paths": []any{}, "group": "shelved"}},
-		"an absolute path":  {"Repository.tree", "TreeQuery", map[string]any{"path": "/etc"}},
-		"a branch twice":    {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": "hotfix", "switch": false}},
-		"an unknown branch": {"WorkingCopy.switchBranch", "BranchRef", map[string]any{"branch": "nowhere"}},
+		"a path out":               {"Repository.read", "ReadFile", map[string]any{"path": "../secret"}},
+		"a bad branch":             {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": "-f", "switch": false}},
+		"an unknown group":         {"Repository.diff", "DiffQuery", map[string]any{"paths": []any{}, "group": "shelved"}},
+		"an absolute path":         {"Repository.tree", "TreeQuery", map[string]any{"path": "/etc"}},
+		"a branch twice":           {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": "hotfix", "switch": false}},
+		"an unknown branch":        {"WorkingCopy.switchBranch", "BranchRef", map[string]any{"branch": "nowhere"}},
+		"worktree relative path":   {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": "wt-rel", "branch": "wt-rel", "create": true}},
+		"worktree dotdot rel":      {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": "../escape", "branch": "wt-rel", "create": true}},
+		"worktree outside root":    {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": "/etc/wt", "branch": "wt-out", "create": true}},
+		"worktree escape via ..":   {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": filepath.Join(dir, "..", "..", "escape"), "branch": "wt-esc", "create": true}},
+		"worktree nul path":        {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": filepath.Join(root, "wt\x00bad"), "branch": "wt-nul", "create": true}},
+		"worktree bad branch":      {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": filepath.Join(root, "wt-badb"), "branch": "-f", "create": true}},
+		"worktree from no create":  {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": filepath.Join(root, "wt-from"), "branch": "main", "create": false, "from": "main"}},
+		"worktree branch exists":   {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": filepath.Join(root, "wt-ex"), "branch": "hotfix", "create": true}},
+		"worktree path exists":     {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": dir, "branch": "wt-dup-path", "create": true}},
+		"worktree missing branch":  {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": filepath.Join(root, "wt-miss"), "branch": "nowhere", "create": false}},
+		"remove missing worktree":  {"WorkingCopy.removeWorktree", "RemoveWorktree", map[string]any{"path": filepath.Join(root, "wt-missing"), "force": false}},
+		"remove outside root":      {"WorkingCopy.removeWorktree", "RemoveWorktree", map[string]any{"path": "/etc/wt", "force": false}},
+		"remove escape via ..":     {"WorkingCopy.removeWorktree", "RemoveWorktree", map[string]any{"path": filepath.Join(dir, "..", "..", "escape"), "force": false}},
+		"remove relative worktree": {"WorkingCopy.removeWorktree", "RemoveWorktree", map[string]any{"path": "../escape", "force": false}},
 	} {
 		in.m["repo"] = dir
 		_, err := h.call(in.method, h.ty.MustStruct(in.typ, in.m))
-		want := map[string]status.Code{"a branch twice": status.AlreadyExists, "an unknown branch": status.NotFound}[what]
+		want := map[string]status.Code{
+			"a branch twice":          status.AlreadyExists,
+			"worktree branch exists":  status.AlreadyExists,
+			"worktree path exists":    status.AlreadyExists,
+			"an unknown branch":       status.NotFound,
+			"worktree outside root":   status.NotFound,
+			"worktree escape via ..":  status.NotFound,
+			"worktree missing branch": status.NotFound,
+			"remove missing worktree": status.NotFound,
+			"remove outside root":     status.NotFound,
+			"remove escape via ..":    status.NotFound,
+		}[what]
 		if want == 0 {
 			want = status.InvalidArgument
 		}
@@ -381,20 +440,24 @@ func TestRefusesOptions(t *testing.T) {
 		method, typ string
 		m           map[string]any
 	}{
-		"log from":           {"Repository.log", "LogQuery", map[string]any{"from": opt}},
-		"revision":           {"Repository.revision", "RevisionRef", map[string]any{"revision": opt}},
-		"diff from":          {"Repository.diff", "DiffQuery", map[string]any{"from": opt, "paths": []any{}}},
-		"diff to":            {"Repository.diff", "DiffQuery", map[string]any{"to": opt, "paths": []any{}}},
-		"tree revision":      {"Repository.tree", "TreeQuery", map[string]any{"revision": opt}},
-		"read revision":      {"Repository.read", "ReadFile", map[string]any{"revision": opt, "path": "README"}},
-		"push branch":        {"WorkingCopy.push", "Push", map[string]any{"branch": opt}},
-		"switch branch":      {"WorkingCopy.switchBranch", "BranchRef", map[string]any{"branch": opt}},
-		"create branch name": {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": opt, "switch": false}},
-		"create branch from": {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": "other", "from": opt, "switch": false}},
-		"delete branch":      {"WorkingCopy.deleteBranch", "BranchRef", map[string]any{"branch": opt}},
-		"merge source":       {"WorkingCopy.merge", "Merge", map[string]any{"source": opt, "target": "feature"}},
-		"merge target":       {"WorkingCopy.merge", "Merge", map[string]any{"source": "main", "target": opt}},
-		"a path":             {"Repository.read", "ReadFile", map[string]any{"path": "-p"}},
+		"log from":             {"Repository.log", "LogQuery", map[string]any{"from": opt}},
+		"revision":             {"Repository.revision", "RevisionRef", map[string]any{"revision": opt}},
+		"diff from":            {"Repository.diff", "DiffQuery", map[string]any{"from": opt, "paths": []any{}}},
+		"diff to":              {"Repository.diff", "DiffQuery", map[string]any{"to": opt, "paths": []any{}}},
+		"tree revision":        {"Repository.tree", "TreeQuery", map[string]any{"revision": opt}},
+		"read revision":        {"Repository.read", "ReadFile", map[string]any{"revision": opt, "path": "README"}},
+		"push branch":          {"WorkingCopy.push", "Push", map[string]any{"branch": opt}},
+		"switch branch":        {"WorkingCopy.switchBranch", "BranchRef", map[string]any{"branch": opt}},
+		"create branch name":   {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": opt, "switch": false}},
+		"create branch from":   {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": "other", "from": opt, "switch": false}},
+		"delete branch":        {"WorkingCopy.deleteBranch", "BranchRef", map[string]any{"branch": opt}},
+		"merge source":         {"WorkingCopy.merge", "Merge", map[string]any{"source": opt, "target": "feature"}},
+		"merge target":         {"WorkingCopy.merge", "Merge", map[string]any{"source": "main", "target": opt}},
+		"add worktree path":    {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": opt, "branch": "wt", "create": true}},
+		"add worktree branch":  {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": filepath.Join(root, "wt-opt"), "branch": opt, "create": true}},
+		"add worktree from":    {"WorkingCopy.addWorktree", "NewWorktree", map[string]any{"path": filepath.Join(root, "wt-opt"), "branch": "wt-opt", "create": true, "from": opt}},
+		"remove worktree path": {"WorkingCopy.removeWorktree", "RemoveWorktree", map[string]any{"path": opt, "force": false}},
+		"a path":               {"Repository.read", "ReadFile", map[string]any{"path": "-p"}},
 	} {
 		in.m["repo"] = dir
 		_, err := h.call(in.method, h.ty.MustStruct(in.typ, in.m))
