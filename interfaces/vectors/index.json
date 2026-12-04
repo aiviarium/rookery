@@ -180,6 +180,18 @@
     "sigils": 9
   },
   {
+    "interface": "rookery.issues@1",
+    "version": "1.0.0",
+    "hash": "010a3bca464f9c29bf9496c574a7e73a960b7a02406c76c28d1528ee01c8abaaf5",
+    "implementers": "rookery.issues on node rookery",
+    "vectors": "vectors/rookery.issues@1.json",
+    "docs": "docs/rookery.issues@1.md",
+    "types": 39,
+    "services": 5,
+    "methods": 28,
+    "sigils": 23
+  },
+  {
     "interface": "rookery.storage@1",
     "version": "1.0.0",
     "hash": "0189d91698de8c1bef231cbcd8a15e87e396d1bef7587707e654c2a9fe14396e1c",

@@ -1599,6 +1599,488 @@ export namespace events {
   }
 }
 
+// ---- rookery.issues@1
+
+/** The issues of spaces with a key, such as projects and teams: numbered by the key, with workflow states from the space's settings, priorities, assignees, labels, estimates, due dates, cycles, sub-issues and relations, a manual order for boards, saved views, comments, activity, descriptions as documents, issue:// entities, notifications and a live watch. */
+export namespace issues {
+  /** An issue's id, a UUIDv7. */
+  export type IssueId = string
+
+  /** An issue, by id or by key. */
+  export type IssueRef =
+    | { variant: "id"; value: IssueId }
+    | { variant: "key"; value: string }
+
+  /** What a workflow state means, whatever it is called. */
+  export type StateCategory = "backlog" | "unstarted" | "started" | "completed" | "canceled"
+
+  /** How urgent an issue is. */
+  export type Priority = "none" | "urgent" | "high" | "medium" | "low"
+
+  /** How one issue relates to another, seen from the first. */
+  export type RelationKind = "blocks" | "blockedBy" | "related" | "duplicates" | "duplicatedBy"
+
+  /** A relation to another issue. */
+  export interface Relation {
+    /** How it relates, seen from this issue. */
+    kind: RelationKind
+    /** The other issue. */
+    issue: IssueId
+    /** The other issue's key. */
+    key: string
+  }
+
+  /** A state of a space's workflow, from the setting rookery.issues.states. */
+  export interface WorkflowState {
+    /** Its id, which issues store. */
+    id: string
+    /** Its name. */
+    name: string
+    /** What it means. */
+    category: StateCategory
+    /** Its colour, such as #4c9aff. */
+    color?: string
+  }
+
+  /** An issue. */
+  export interface Issue {
+    /** Its id. */
+    id: IssueId
+    /** Its URI as an entity: issue://<32 hex>. issue://<key> resolves to it too. */
+    uri: Uri
+    /** Its key: the space's key and its number, such as ROOK-12. */
+    key: string
+    /** Its number in the space, from 1, never reused. */
+    number: number
+    /** Its space. */
+    space: SpaceId
+    /** Its title. */
+    title: string
+    /** Its workflow state's id. */
+    state: string
+    /** Its state's category. A state the workflow no longer has counts as unstarted. */
+    category: StateCategory
+    /** Its priority. */
+    priority: Priority
+    /** Its estimate, in the space's own unit, such as points. */
+    estimate?: number
+    /** When it is due: a date, YYYY-MM-DD. */
+    due?: string
+    /** The cycle it is planned for. */
+    cycle?: string
+    /** The issue it is a sub-issue of. */
+    parent?: IssueId
+    /** Its place in the space's manual order: issues sort by rank, as text, byte by byte. */
+    rank: string
+    /** Who works on it. */
+    assignees: Principal[]
+    /** Its labels. */
+    labels: string[]
+    /** Its relations to other issues. */
+    relations: Relation[]
+    /** The document that holds its description, in rookery.documents, attached to the issue. */
+    description?: string
+    /** Whether the caller is told of its changes. */
+    subscribed: boolean
+    /** Who made it. */
+    createdBy: Principal
+    /** When it was made. */
+    createdAt: Date
+    /** When it last changed. */
+    updatedAt: Date
+    /** When it first moved to a started state. */
+    startedAt?: Date
+    /** When it moved to a completed state, while it is in one. */
+    completedAt?: Date
+    /** When it moved to a canceled state, while it is in one. */
+    canceledAt?: Date
+    /** The caller's level on it, which is that on its space. */
+    level: Level
+  }
+
+  /** An issue to make. Needs use on the space. */
+  export interface CreateIssue {
+    /** Its space, which needs a key. */
+    space: SpaceId
+    /** Its title. */
+    title: string
+    /** Its description, as Markdown. It needs the documents' replica. */
+    description?: string
+    /** Its state. The workflow's first state by default. */
+    state?: string
+    /** Its priority. None by default. */
+    priority?: Priority
+    /** Its estimate. */
+    estimate?: number
+    /** When it is due: YYYY-MM-DD. */
+    due?: string
+    /** Its cycle, in the same space. */
+    cycle?: string
+    /** The issue it is a sub-issue of, in the same space. */
+    parent?: IssueId
+    /** Who works on it. */
+    assignees: Principal[]
+    /** Its labels, of the same space. */
+    labels: string[]
+  }
+
+  /** Changes to an issue. Absent fields stay. Needs use on its space. */
+  export interface UpdateIssue {
+    /** The issue. */
+    id: IssueId
+    /** A new title. */
+    title?: string
+    /** A new state. */
+    state?: string
+    /** A new priority. */
+    priority?: Priority
+    /** A new estimate. */
+    estimate?: number
+    /** A new due date: YYYY-MM-DD. */
+    due?: string
+    /** A new cycle. */
+    cycle?: string
+    /** A new parent. */
+    parent?: IssueId
+    /** Who works on it now, in place of who did. */
+    assignees?: Principal[]
+    /** Its labels now. */
+    labels?: string[]
+    /** Fields to empty: estimate, due, cycle or parent. */
+    clear: string[]
+  }
+
+  /** A new place in the manual order, as on a board. Needs use on its space. */
+  export interface MoveIssue {
+    /** The issue. */
+    id: IssueId
+    /** Put it right after this issue. */
+    after?: IssueId
+    /** Put it right before this issue. With after, between the two. Neither: at the top. */
+    before?: IssueId
+    /** Also move it to this state, as when it is dragged to another column. */
+    state?: string
+  }
+
+  /** The order of a list. */
+  export type IssueSort = "manual" | "created" | "updated" | "priority" | "due"
+
+  /** Which issues. Each list that is not empty must match; an empty one matches all. */
+  export interface IssueFilter {
+    /** In these spaces. Empty: every space the caller may view. */
+    spaces: SpaceId[]
+    /** In these states. */
+    states: string[]
+    /** In states of these categories. */
+    categories: StateCategory[]
+    /** Of these priorities. */
+    priorities: Priority[]
+    /** Assigned to one of these people. user:me is the caller; none is no one. */
+    assignees: Principal[]
+    /** With one of these labels. */
+    labels: string[]
+    /** Planned for one of these cycles. */
+    cycles: string[]
+    /** Sub-issues of this issue. */
+    parent?: IssueId
+    /** With these words in the title or key. */
+    text?: string
+  }
+
+  /** Issues to list. */
+  export interface IssueQuery {
+    /** Which. */
+    filter: IssueFilter
+    /** In this order. Manual by default. */
+    sort?: IssueSort
+    /** At most this many items. The callee may give fewer, and caps it. */
+    limit?: number
+    /** Go on after this position, from next of the previous page. */
+    after?: Cursor
+  }
+
+  /** A page of issues. */
+  export interface IssuePage {
+    /** The issues. */
+    issues: Issue[]
+    /** Where the next page starts. Absent on the last page. */
+    next?: Cursor
+  }
+
+  /** A relation to add or take away. Needs use on both issues' spaces. */
+  export interface Relate {
+    /** The issue. */
+    issue: IssueId
+    /** How it relates. */
+    kind: RelationKind
+    /** The other issue. */
+    other: IssueId
+  }
+
+  /** One thing that happened to an issue. */
+  export interface Activity {
+    /** Its place among all issues' activity. */
+    seq: number
+    /** The issue. */
+    issue: IssueId
+    /** When. */
+    at: Date
+    /** Who. */
+    by: Principal
+    /** What: created, title, state, priority, estimate, due, cycle, parent, assignees, labels, relation, comment or moved. */
+    kind: string
+    /** The value before, for a change of a field. */
+    from?: Value
+    /** The value after. */
+    to?: Value
+  }
+
+  /** An issue's activity, oldest first. */
+  export interface HistoryQuery {
+    /** The issue. */
+    issue: IssueId
+    /** At most this many items. The callee may give fewer, and caps it. */
+    limit?: number
+    /** Go on after this position, from next of the previous page. */
+    after?: Cursor
+  }
+
+  /** A page of an issue's activity. */
+  export interface HistoryPage {
+    /** The activity. */
+    activity: Activity[]
+    /** Where the next page starts. Absent on the last page. */
+    next?: Cursor
+  }
+
+  /** What a watch sends. */
+  export type IssueEvent =
+    | { variant: "snapshot"; value: IssuePage }
+    | { variant: "changed"; value: Issue }
+    | { variant: "removed"; value: IssueId }
+
+  /** A comment's id, a UUIDv7. */
+  export type CommentId = string
+
+  /** A comment on an issue. */
+  export interface Comment {
+    /** Its id. */
+    id: CommentId
+    /** The issue. */
+    issue: IssueId
+    /** The comment it answers, in a thread. */
+    parent?: CommentId
+    /** Its text, as Markdown. Mentions are links to user://<id>. */
+    body: string
+    /** Who wrote it. */
+    createdBy: Principal
+    /** When. */
+    createdAt: Date
+    /** When it was last edited. */
+    editedAt?: Date
+  }
+
+  /** A comment to write. Needs use on the issue's space. */
+  export interface AddComment {
+    /** The issue. */
+    issue: IssueId
+    /** The comment it answers. Threads are one level deep. */
+    parent?: CommentId
+    /** Its text, as Markdown. */
+    body: string
+  }
+
+  /** A comment's new text. Only its writer edits it. */
+  export interface EditComment {
+    /** The comment. */
+    id: CommentId
+    /** Its new text. */
+    body: string
+  }
+
+  /** A label of a space's issues. */
+  export interface Label {
+    /** Its id. */
+    id: string
+    /** Its space. */
+    space: SpaceId
+    /** Its name, unique in the space whatever its case. */
+    name: string
+    /** Its colour. */
+    color?: string
+    /** What it is for. */
+    description?: string
+  }
+
+  /** A label to make. Needs manage on the space. */
+  export interface CreateLabel {
+    /** Its space. */
+    space: SpaceId
+    /** Its name. */
+    name: string
+    /** Its colour. */
+    color?: string
+    /** What it is for. */
+    description?: string
+  }
+
+  /** Changes to a label. Needs manage on its space. */
+  export interface UpdateLabel {
+    /** The label. */
+    id: string
+    /** A new name. */
+    name?: string
+    /** A new colour. */
+    color?: string
+    /** A new description. */
+    description?: string
+  }
+
+  /** A span of time a space plans issues for. */
+  export interface Cycle {
+    /** Its id. */
+    id: string
+    /** Its space. */
+    space: SpaceId
+    /** Its number in the space, from 1. */
+    number: number
+    /** Its name. */
+    name?: string
+    /** Its first day: YYYY-MM-DD. */
+    starts: string
+    /** The day after its last: YYYY-MM-DD. */
+    ends: string
+    /** How many issues it holds. */
+    issues: number
+    /** How many of them are completed. */
+    completed: number
+  }
+
+  /** A cycle to make. Needs manage on the space. */
+  export interface CreateCycle {
+    /** Its space. */
+    space: SpaceId
+    /** Its name. */
+    name?: string
+    /** Its first day: YYYY-MM-DD. */
+    starts: string
+    /** The day after its last: YYYY-MM-DD, after starts. */
+    ends: string
+  }
+
+  /** Changes to a cycle. Needs manage on its space. */
+  export interface UpdateCycle {
+    /** The cycle. */
+    id: string
+    /** A new name. */
+    name?: string
+    /** A new first day. */
+    starts?: string
+    /** A new end. */
+    ends?: string
+  }
+
+  /** A saved filter of a space's issues. */
+  export interface View {
+    /** Its id. */
+    id: string
+    /** Its space. */
+    space: SpaceId
+    /** Its name. */
+    name: string
+    /** Who saved it. */
+    owner: Principal
+    /** Whether everyone who may view the space sees it, or only its owner. */
+    shared: boolean
+    /** Which issues. Its spaces are ignored: a view is of its own space. */
+    filter: IssueFilter
+    /** Their order. */
+    sort?: IssueSort
+    /** How a client shows it, such as a board grouped by state. Rookery keeps it as it is. */
+    display: ValueMap
+    /** When it last changed. */
+    updatedAt: Date
+  }
+
+  /** A view to save. A shared one needs manage on the space, a personal one view. */
+  export interface SaveView {
+    /** The view to change. Absent: a new one. */
+    id?: string
+    /** Its space. */
+    space: SpaceId
+    /** Its name. */
+    name: string
+    /** Share it with everyone who may view the space. */
+    shared: boolean
+    /** Which issues. */
+    filter: IssueFilter
+    /** Their order. */
+    sort?: IssueSort
+    /** How a client shows it. */
+    display: ValueMap
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** Makes an issue, numbered in its space. */
+    "Issues.create": { input: CreateIssue; output: Issue; kind: "unary" }
+    /** One issue. */
+    "Issues.get": { input: IssueRef; output: Issue; kind: "unary" }
+    /** Changes an issue. */
+    "Issues.update": { input: UpdateIssue; output: Issue; kind: "unary" }
+    /** Moves an issue in the manual order, and to a state. */
+    "Issues.move": { input: MoveIssue; output: Issue; kind: "unary" }
+    /** Deletes an issue with its comments, activity and description. Needs manage on its space. */
+    "Issues.delete": { input: IssueId; output: null; kind: "unary" }
+    /** The issues that match, in an order. */
+    "Issues.list": { input: IssueQuery; output: IssuePage; kind: "unary" }
+    /** The issues that match, then each change to them, until the caller ends the call. A grant that changes what the caller may view starts it over. */
+    "Issues.watch": { input: IssueFilter; output: IssueEvent; kind: "serverStream" }
+    /** Adds a relation between two issues. */
+    "Issues.relate": { input: Relate; output: Issue; kind: "unary" }
+    /** Takes a relation away. */
+    "Issues.unrelate": { input: Relate; output: Issue; kind: "unary" }
+    /** Tells the caller of the issue's changes from now on. Who makes an issue, works on it, comments or is mentioned is subscribed already. */
+    "Issues.subscribe": { input: IssueId; output: Issue; kind: "unary" }
+    /** Stops telling the caller of the issue's changes. */
+    "Issues.unsubscribe": { input: IssueId; output: Issue; kind: "unary" }
+    /** What happened to an issue, oldest first. */
+    "Issues.history": { input: HistoryQuery; output: HistoryPage; kind: "unary" }
+    /** A space's workflow states, in order, from its settings. */
+    "Issues.states": { input: SpaceId; output: WorkflowState[]; kind: "unary" }
+    /** Writes a comment, and tells those subscribed and those it mentions. */
+    "Comments.comment": { input: AddComment; output: Comment; kind: "unary" }
+    /** Changes a comment's text. */
+    "Comments.editComment": { input: EditComment; output: Comment; kind: "unary" }
+    /** Deletes a comment and its answers. Its writer, or manage on the space. */
+    "Comments.deleteComment": { input: CommentId; output: null; kind: "unary" }
+    /** An issue's comments, oldest first. */
+    "Comments.comments": { input: IssueId; output: Comment[]; kind: "unary" }
+    /** A space's labels, by name. */
+    "Labels.labels": { input: SpaceId; output: Label[]; kind: "unary" }
+    /** Makes a label. */
+    "Labels.createLabel": { input: CreateLabel; output: Label; kind: "unary" }
+    /** Changes a label. */
+    "Labels.updateLabel": { input: UpdateLabel; output: Label; kind: "unary" }
+    /** Deletes a label and takes it off its issues. */
+    "Labels.deleteLabel": { input: string; output: null; kind: "unary" }
+    /** A space's cycles, by number. */
+    "Cycles.cycles": { input: SpaceId; output: Cycle[]; kind: "unary" }
+    /** Makes a cycle, numbered in its space. */
+    "Cycles.createCycle": { input: CreateCycle; output: Cycle; kind: "unary" }
+    /** Changes a cycle. */
+    "Cycles.updateCycle": { input: UpdateCycle; output: Cycle; kind: "unary" }
+    /** Deletes a cycle; its issues keep going without one. */
+    "Cycles.deleteCycle": { input: string; output: null; kind: "unary" }
+    /** A space's shared views and the caller's own, by name. */
+    "Views.views": { input: SpaceId; output: View[]; kind: "unary" }
+    /** Saves a view, new or changed. */
+    "Views.saveView": { input: SaveView; output: View; kind: "unary" }
+    /** Deletes a view: its owner, or manage on the space for a shared one. */
+    "Views.deleteView": { input: string; output: null; kind: "unary" }
+  }
+}
+
 // ---- rookery.jobs@1
 
 /** Jobs and how to follow them, and leases with fences. */
@@ -3534,6 +4016,7 @@ export interface Interfaces {
   "rookery.documents": documents.Methods
   "rookery.entities": entities.Methods
   "rookery.events": events.Methods
+  "rookery.issues": issues.Methods
   "rookery.jobs": jobs.Methods
   "rookery.notify": notify.Methods
   "rookery.schedules": schedules.Methods
@@ -3682,6 +4165,41 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
     methods: {
       "Events.publish": { kind: "unary", level: "use", idempotent: false },
       "Events.subscribe": { kind: "serverStream", level: "use", idempotent: false },
+    },
+  },
+  "rookery.issues": {
+    name: "rookery.issues",
+    version: "1.0.0",
+    hash: "010a3bca464f9c29bf9496c574a7e73a960b7a02406c76c28d1528ee01c8abaaf5",
+    methods: {
+      "Issues.create": { kind: "unary", level: "use", idempotent: false },
+      "Issues.get": { kind: "unary", level: "use", idempotent: true },
+      "Issues.update": { kind: "unary", level: "use", idempotent: false },
+      "Issues.move": { kind: "unary", level: "use", idempotent: false },
+      "Issues.delete": { kind: "unary", level: "use", idempotent: true },
+      "Issues.list": { kind: "unary", level: "use", idempotent: true },
+      "Issues.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Issues.relate": { kind: "unary", level: "use", idempotent: false },
+      "Issues.unrelate": { kind: "unary", level: "use", idempotent: true },
+      "Issues.subscribe": { kind: "unary", level: "use", idempotent: true },
+      "Issues.unsubscribe": { kind: "unary", level: "use", idempotent: true },
+      "Issues.history": { kind: "unary", level: "use", idempotent: true },
+      "Issues.states": { kind: "unary", level: "use", idempotent: true },
+      "Comments.comment": { kind: "unary", level: "use", idempotent: false },
+      "Comments.editComment": { kind: "unary", level: "use", idempotent: false },
+      "Comments.deleteComment": { kind: "unary", level: "use", idempotent: true },
+      "Comments.comments": { kind: "unary", level: "use", idempotent: true },
+      "Labels.labels": { kind: "unary", level: "use", idempotent: true },
+      "Labels.createLabel": { kind: "unary", level: "use", idempotent: false },
+      "Labels.updateLabel": { kind: "unary", level: "use", idempotent: false },
+      "Labels.deleteLabel": { kind: "unary", level: "use", idempotent: true },
+      "Cycles.cycles": { kind: "unary", level: "use", idempotent: true },
+      "Cycles.createCycle": { kind: "unary", level: "use", idempotent: false },
+      "Cycles.updateCycle": { kind: "unary", level: "use", idempotent: false },
+      "Cycles.deleteCycle": { kind: "unary", level: "use", idempotent: true },
+      "Views.views": { kind: "unary", level: "use", idempotent: true },
+      "Views.saveView": { kind: "unary", level: "use", idempotent: false },
+      "Views.deleteView": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.jobs": {
