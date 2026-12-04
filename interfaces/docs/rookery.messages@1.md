@@ -2,11 +2,11 @@
 
 # rookery.messages@1
 
-Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities and a live watch.
+Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.messages on node rookery
-- Hash: `014bb2787107bf34a423c5cec84163b135627b13ff203115e551366b1cbbc736fd`
+- Hash: `01ad638b5589544ba808c4786a6271bf6f0f99458c80ac590971c9c9ec62585fb2`
 - Vectors: [vectors/rookery.messages@1.json](../vectors/rookery.messages@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -41,6 +41,7 @@ Messages in conversations.
 | 25 | `messages` | [MessageQuery](#messagequery) | [MessagePage](#messagepage) | use | invalid_argument, not_found | A conversation's messages, a page at a time. (idempotent) |
 | 26 | `message` | [MessageId](#messageid) | [Message](#message) | use | not_found | One message. (idempotent) |
 | 27 | `watch` | list<[WatchFrom](#watchfrom)> | stream<[ConversationEvent](#conversationevent)> | use | invalid_argument, not_found | Each change in up to 50 conversations, until the caller ends the call or loses access to one of them. |
+| 28 | `inbox` | unit | stream<[InboxEvent](#inboxevent)> | use |  | Every conversation the caller may read, then each summary change and removal, until the caller ends the call. |
 
 ## Types
 
@@ -296,4 +297,14 @@ union 147. A change in a watched conversation.
 | 0 | `message` | [Message](#message) | A message posted, edited, deleted or reacted to. |
 | 1 | `conversation` | [Conversation](#conversation) | The conversation changed, or how far the caller has read it. |
 | 2 | `removed` | [MessageId](#messageid) | A message removed for good, by retention. |
+
+### InboxEvent
+
+union 148. A change in the caller's conversations.
+
+| Tag | Variant | Type | |
+|---|---|---|---|
+| 0 | `snapshot` | list<[Conversation](#conversation)> | Every conversation the caller may read when the stream starts. |
+| 1 | `changed` | [Conversation](#conversation) | A conversation that changed, is new, or whose read state moved. |
+| 2 | `removed` | [ConversationId](#conversationid) | A conversation that was deleted, or that the caller may no longer read. |
 

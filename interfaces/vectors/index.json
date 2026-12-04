@@ -193,14 +193,14 @@
   },
   {
     "interface": "rookery.messages@1",
-    "version": "1.0.0",
-    "hash": "014bb2787107bf34a423c5cec84163b135627b13ff203115e551366b1cbbc736fd",
+    "version": "1.1.0",
+    "hash": "01ad638b5589544ba808c4786a6271bf6f0f99458c80ac590971c9c9ec62585fb2",
     "implementers": "rookery.messages on node rookery",
     "vectors": "vectors/rookery.messages@1.json",
     "docs": "docs/rookery.messages@1.md",
-    "types": 25,
+    "types": 26,
     "services": 2,
-    "methods": 17,
+    "methods": 18,
     "sigils": 6
   },
   {
