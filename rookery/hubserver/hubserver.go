@@ -48,6 +48,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
+	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 // AnonymousPrincipal is who a client with no credential is.
@@ -94,6 +95,11 @@ func on(b *bool, def bool) bool {
 // (plugins' client halves and the console's, which rookery serve writes
 // there, named by their hash).
 func ModulesDir(dir string) string { return filepath.Join(dir, "modules") }
+
+// WebBuildsDir is the directory of the web builds the hub in dir serves
+// when Hub.WebDir is not set: rookery serve keeps them there (webbuild),
+// and the hub serves the one its current link names.
+func WebBuildsDir(dir string) string { return filepath.Join(dir, "web") }
 
 const selfSignedKeyFile = config.HubKeyFile
 
@@ -387,9 +393,7 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 		if webSrv != nil {
 			webSrv.Mount(mux)
-			if c.WebDir != "" {
-				mux.Handle("/", webDir(c.WebDir))
-			}
+			mux.Handle("/", webDir(webServeDir(c, dir)))
 		}
 		if gw != nil {
 			mux.Handle(gateway.Path, gw)
@@ -656,6 +660,16 @@ func ticketAuthenticator(t *web.Tickets) func(context.Context, *wire.Hello) (hub
 		}
 		return hub.Actor{Principal: c.Subject, Groups: c.Groups, LoginSession: c.LoginSession, Expires: c.SessionExpiresAt()}, nil
 	}
+}
+
+// webServeDir is the folder the hub serves at its root: Hub.WebDir, or
+// the build the web builds' current link names. The link is followed at
+// every request, so switching builds needs no restart.
+func webServeDir(c *config.Hub, dir string) string {
+	if c.WebDir != "" {
+		return c.WebDir
+	}
+	return filepath.Join(WebBuildsDir(dir), webbuild.CurrentLink)
 }
 
 // webDir serves a client's web build from a directory (Hub.WebDir):

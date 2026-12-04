@@ -823,6 +823,83 @@ rookery plugin source list [--json]
 | --- | --- |
 | `--json` | print JSON |
 
+### `rookery web status`
+
+The web build the hub serves, its source and the versions kept.
+
+```text
+rookery web status [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery web source set`
+
+Set where the web build is fetched from.
+
+```text
+rookery web source set URL [--sha256 HEX] [--sha256-url URL]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--sha256 VALUE` | the archive's SHA-256 in hex: a fetch that does not match is refused |
+| `--sha256-url VALUE` | the address of a file with the SHA-256 (default: the archive's address with .sha256 added, when that exists) |
+
+### `rookery web source remove`
+
+Remove the web source.
+
+```text
+rookery web source remove
+```
+
+### `rookery web check`
+
+Fetch the web source's archive and keep it as the candidate.
+
+```text
+rookery web check [--json]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+
+### `rookery web accept`
+
+Unpack the candidate as a new version and serve it.
+
+```text
+rookery web accept DIGEST | --yes
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--yes` | accept the candidate the last check fetched, without naming its digest |
+
+### `rookery web upload`
+
+Unpack a tar.gz archive from here as a new version and serve it.
+
+```text
+rookery web upload FILE|- [--sha256 HEX]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--sha256 VALUE` | the archive's SHA-256 in hex, checked when it has arrived |
+
+### `rookery web use`
+
+Serve a version the server keeps, such as the one before.
+
+```text
+rookery web use VERSION
+```
+
 ### `rookery plugin source add`
 
 Add a plugin source and read it.
