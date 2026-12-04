@@ -100,10 +100,20 @@ type Server struct {
 	// Settings are values of settings the deployment sets, which no one
 	// changes in the app.
 	Settings *ServerSettings `json:"settings,omitempty"`
+	// Release is where newer releases of rookery come from; nil is
+	// Rookery's own repository on GitHub.
+	Release *ReleaseSource `json:"release,omitempty"`
 	// Install is what `rookery server install` was given, so that an
 	// upgrade or an install again needs no flags. Nothing reads it but
 	// the install.
 	Install *Install `json:"install,omitempty"`
+}
+
+// ReleaseSource names where releases come from: a GitHub repository, or a
+// mirror (see release.Source).
+type ReleaseSource struct {
+	Repo string `json:"repo,omitempty"`
+	URL  string `json:"url,omitempty"`
 }
 
 // Install is the answers of an install that it repeats: its flags,

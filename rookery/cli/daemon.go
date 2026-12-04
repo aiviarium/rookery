@@ -84,6 +84,9 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 	o := serve.Options{Platform: p, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
 		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Release: release.New(e.Version, "", "")}
+	if c.Release != nil {
+		o.ReleaseSource = release.Source{Repo: c.Release.Repo, URL: c.Release.URL}
+	}
 	if c.Mesh != nil {
 		if o.Mesh, err = meshOptions(c); err != nil {
 			return err

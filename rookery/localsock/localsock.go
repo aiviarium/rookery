@@ -75,6 +75,19 @@ type Status struct {
 	Commits     uint64     `json:"commits"`
 	Version     string     `json:"version"`
 	LeaderSince *time.Time `json:"leaderSince,omitempty"`
+	// Release is what the last release check found; nil when rookery
+	// serve is older than rookery.server.
+	Release *Release `json:"release,omitempty"`
+}
+
+// Release is rookery.server's ReleaseCheck.
+type Release struct {
+	Source      string     `json:"source"`
+	Latest      string     `json:"latest,omitempty"`
+	Newer       bool       `json:"newer"`
+	CheckedAt   *time.Time `json:"checkedAt,omitempty"`
+	Problem     string     `json:"problem,omitempty"`
+	AutoUpgrade bool       `json:"autoUpgrade"`
 }
 
 // GetStatus asks rookery serve on the local socket for its status.
@@ -109,6 +122,7 @@ func GetStatus(ctx context.Context, path string) (*Status, error) {
 	case time.Time:
 		s.LeaderSince = &v
 	}
+	s.Release = releaseOf(ctx, n)
 	return s, nil
 }
 
@@ -165,4 +179,38 @@ func NewInvite(ctx context.Context, path, name string) (*Invite, error) {
 	}
 	defer n.Close()
 	return MakeInvite(ctx, n, name, 0, 0)
+}
+
+// releaseOf is what rookery.server says of the release check, or nil.
+func releaseOf(ctx context.Context, n *node.Node) *Release {
+	f := n.Session().PeerFacet("rookery.server")
+	if f == nil {
+		return nil
+	}
+	t := sval.New(f)
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	out, err := n.Call(ctx, "rookery.server", "Server.status", nil)
+	if err != nil {
+		return nil
+	}
+	info, err := t.Fields("ServerInfo", out)
+	if err != nil {
+		return nil
+	}
+	rf, err := t.Fields("ReleaseCheck", info["release"])
+	if err != nil {
+		return nil
+	}
+	r := &Release{Source: sval.String(rf, "source"), Latest: sval.String(rf, "latest"), Problem: sval.String(rf, "problem")}
+	r.Newer, _ = rf["newer"].(bool)
+	r.AutoUpgrade, _ = info["autoUpgrade"].(bool)
+	switch v := rf["checkedAt"].(type) {
+	case cbor.Time:
+		at := v.Time()
+		r.CheckedAt = &at
+	case time.Time:
+		r.CheckedAt = &v
+	}
+	return r
 }

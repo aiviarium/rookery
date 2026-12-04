@@ -1081,6 +1081,13 @@ func writeConfig(path string, v any, mode os.FileMode) (bool, error) {
 	return true, os.Rename(tmp, path)
 }
 
+// keepEdits carries over what an admin set in server.json by hand and
+// the install has no flag for, so that installing again does not undo it.
+func keepEdits(c, cur *config.Server) {
+	c.Hooks, c.Log, c.Settings, c.Release = cur.Hooks, cur.Log, cur.Settings, cur.Release
+	c.Hub.WebDir = cur.Hub.WebDir
+}
+
 func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	n := i.a.Network()
 	h := config.Hub{
@@ -1121,6 +1128,9 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		Hub: h, Mesh: i.serverMesh(), Install: i.saved}
 	if i.a.Zitadel() {
 		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: secretPath(usersKeyFile)}
+	}
+	if cur, err := config.ReadServer(config.ServerFile); err == nil {
+		keepEdits(&c, cur)
 	}
 	changed, err := writeConfig(config.ServerFile, c, 0o644)
 	if err != nil {

@@ -32,6 +32,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/serverfacet"
 	"github.com/aiviarium/rookery/rookery/services"
 )
 
@@ -82,6 +83,10 @@ type Options struct {
 	// Release is the program hosts update their rookeryd to; nil offers
 	// none and updates no host.
 	Release *release.Release
+	// ReleaseSource is where newer releases come from, and
+	// ReleaseCheckEvery how often it is read (default serverfacet.CheckEvery).
+	ReleaseSource     release.Source
+	ReleaseCheckEvery time.Duration
 	// AgentsEvery is how often the leader looks for hosts that linked,
 	// to read their rookeryd and update it when it is behind (default
 	// hosts.AgentsEvery).
@@ -116,7 +121,7 @@ func New(o Options) *Server {
 
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
-	return []facet.Module{console.Module, hosts.Module, hosts.ReleaseModule, meshfacet.Module, pluginsfacet.Module, profiles.Module,
+	return []facet.Module{console.Module, hosts.Module, hosts.ReleaseModule, serverfacet.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module,
 		provisioners.Module, machines.Module, services.Module}
 }
 
@@ -186,7 +191,7 @@ func (s *Server) Deps() facet.Deps {
 	}
 	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir,
-		Release: s.o.Release, AgentsEvery: s.o.AgentsEvery,
+		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()
@@ -266,7 +271,7 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	// Only the leader runs jobs: it holds the hub link that the domain's
 	// jobs need, and it first ends what a stopped leader left running.
 	var work sync.WaitGroup
-	work.Add(3)
+	work.Add(4)
 	go func() {
 		defer work.Done()
 		if err := s.o.Platform.Jobs().Work(lctx); err != nil && lctx.Err() == nil {
@@ -280,6 +285,12 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	go func() {
 		defer work.Done()
 		hosts.Agents(lctx, s.Deps(), s.o.AgentsEvery)
+	}()
+	go func() {
+		defer work.Done()
+		if s.o.Release != nil {
+			serverfacet.Watch(lctx, s.Deps(), s.o.ReleaseCheckEvery)
+		}
 	}()
 	for _, run := range s.o.Leader {
 		work.Add(1)
