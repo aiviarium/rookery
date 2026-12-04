@@ -2587,7 +2587,7 @@ export namespace notify {
     kind: string
     /** Its title. */
     title: string
-    /** Its text. */
+    /** Its text, plain: a client shows it as it is, so a sender gives no markup. */
     body?: string
     /** What it is about. */
     link?: Uri
@@ -2605,7 +2605,7 @@ export namespace notify {
     kind: string
     /** Its title. */
     title: string
-    /** Its text. */
+    /** Its text, plain: there is no markup to render. */
     body?: string
     /** What it is about. */
     link?: Uri
@@ -5177,7 +5177,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.notify": {
     name: "rookery.notify",
     version: "1.0.0",
-    hash: "019c0930c4552cbba63633f33c490c7fa2ca220002f286e14421153f74d94115e9",
+    hash: "0142d5aecafcfbba86b361d080959ffc12757f7415f3f998e234cc1f1af4642a89",
     methods: {
       "Notify.send": { kind: "unary", level: "use", idempotent: false },
       "Notify.list": { kind: "unary", level: "use", idempotent: true },
