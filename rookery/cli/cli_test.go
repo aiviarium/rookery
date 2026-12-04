@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,5 +147,31 @@ func TestWho(t *testing.T) {
 	}
 	if who("") != "you" {
 		t.Fatal("empty token")
+	}
+}
+
+// An install again on the server starts from what the first one was
+// given; a flag changes one answer, and a target is another machine,
+// which has its own.
+func TestInstallFlagsOverSaved(t *testing.T) {
+	saved := &config.Install{Address: "192.0.2.10", Overlay: "10.42.0.0/16", AdminEmail: "ada@example.com", Domain: "example.net", HubPort: 7444,
+		Nest: true, NestFeatures: []string{"incus/server", "docker/engine"}}
+	e := &Env{Stderr: io.Discard}
+	f, target, err := parseInstall(e, []string{"--yes"}, saved)
+	if err != nil || target != "" || f.a.Domain != "example.net" || f.a.HubPort != 7444 || !f.a.Nest || len(f.a.NestFeatures) != 2 || !f.yes {
+		t.Fatalf("saved answers: %+v %q %v", f, target, err)
+	}
+	f, _, err = parseInstall(e, []string{"--domain", "example.org", "--nest-feature", "docker/engine", "--nest=false"}, saved)
+	if err != nil || f.a.Domain != "example.org" || f.a.Nest || f.a.HubPort != 7444 || !slices.Equal(f.a.NestFeatures, []string{"docker/engine"}) {
+		t.Fatalf("flags over saved: %+v %v", f.a, err)
+	}
+	for _, args := range [][]string{{"root@192.0.2.20", "--yes"}, {"--yes", "root@192.0.2.20"}} {
+		f, target, err = parseInstall(e, args, saved)
+		if err != nil || target != "root@192.0.2.20" || f.a.Domain != "" || f.a.Nest || !f.yes {
+			t.Fatalf("%v: %+v %q %v", args, f, target, err)
+		}
+	}
+	if _, _, err = parseInstall(e, []string{"a", "b"}, saved); err == nil {
+		t.Fatal("two targets")
 	}
 }

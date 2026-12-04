@@ -1118,7 +1118,7 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		h.OIDC = &config.OIDC{Issuer: i.a.Issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
 	}
 	c := config.Server{DataDir: config.DataDir, DatabaseURLFile: secretPath(databaseURLFile), SecretKeyFile: secretPath(sealKeyFile),
-		Hub: h, Mesh: i.serverMesh()}
+		Hub: h, Mesh: i.serverMesh(), Install: i.saved}
 	if i.a.Zitadel() {
 		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: secretPath(usersKeyFile)}
 	}
