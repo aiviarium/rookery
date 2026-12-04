@@ -7,8 +7,10 @@ GO        ?= go
 GOFLAGS   ?=
 LINT      ?= golangci-lint
 LINT_VERSION ?= v2.14.0
-# Unit tests are bounded: nothing may stall.
-TEST_TIMEOUT ?= 60s
+# Unit tests are bounded: nothing may stall. The bound is per test
+# binary, and CI runs many at once on a few cores, which stretches a
+# package's wall time several times over: the bound is for hangs, not speed.
+TEST_TIMEOUT ?= 3m
 E2E_TIMEOUT  ?= 5m
 # The apply contract installs a desktop for real.
 CONTRACT_TIMEOUT ?= 15m
