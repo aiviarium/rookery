@@ -1,9 +1,9 @@
 name: CI
 # Rookery's CI (plans/sparrow-rewrite.md, section 17): each job is one make
-# target, chosen by the paths a change touches. The first job is
-# build, vet, lint and the unit tests; the others wait for it, so a change
-# that fails there costs nothing more. Go's build and test caches are kept
-# between runs, so unchanged packages do not run again.
+# target, chosen by the paths a change touches. The jobs of a pull request
+# run side by side, so it waits for the slowest of them, not their sum.
+# Go's build and test caches are kept between runs, so unchanged packages
+# do not run again.
 on:
   push:
     branches: [main]
@@ -109,10 +109,32 @@ jobs:
               - 'go.work.sum'
               - '.github/workflows/ci.yml'
 
-  # Build, vet, lint, gofmt, the generated documents and the unit tests.
-  # The domain runs against fakes of platform/api, but some of the tests
-  # it runs (platform/facets, rookery/cmd/rookery) use Postgres.
+  # Build, vet, lint, gofmt, the generated documents, and the CLI for
+  # macOS and Windows.
   check:
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: ./.github/actions/go
+        with:
+          cache: check
+      # Built with the workspace's Go: a release binary built with an
+      # older Go refuses a module that needs a newer one (Nebula needs
+      # 1.27.3).
+      - name: golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+      - run: make build vet fmt-check lint gen-check
+      - run: make cross
+
+  # The unit tests, beside check. The domain runs against fakes of
+  # platform/api, but some of the tests it runs (platform/facets,
+  # rookery/cmd/rookery) use Postgres.
+  test:
     needs: changes
     if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -135,18 +157,11 @@ jobs:
           submodules: true
       - uses: ./.github/actions/go
         with:
-          cache: check
-      # Built with the workspace's Go: a release binary built with an
-      # older Go refuses a module that needs a newer one (Nebula needs
-      # 1.27.3).
-      - name: golangci-lint
-        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+          cache: test
       # The host's language-server tests run the real gopls.
       - name: gopls
         run: go install golang.org/x/tools/gopls@v0.24.0
-      - run: make go-check
-      # The CLI builds for macOS and Windows too.
-      - run: make cross
+      - run: make test
 
   # The install script and the recipes' scripts parse.
   scripts:
@@ -164,7 +179,7 @@ jobs:
   # The platform's tests on Postgres: one service container, a database
   # cloned from a template per test.
   platform:
-    needs: [changes, check]
+    needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -183,7 +198,7 @@ jobs:
   # after every merge, so a platform change that breaks the domain shows
   # up even when the pull request did not touch platform/api.
   integration:
-    needs: [changes, check]
+    needs: changes
     if: needs.changes.outputs.integration == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -243,7 +258,7 @@ jobs:
   # are rebuilt when the recipe changes and once a week for Ubuntu's
   # updates.
   machines:
-    needs: [changes, check]
+    needs: [changes, check, test]
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && (needs.changes.outputs.go == 'true' ||
@@ -321,7 +336,7 @@ jobs:
   # and passes when the paths skipped them.
   ci:
     if: always()
-    needs: [check, scripts, platform, integration, exthost, machines]
+    needs: [check, test, scripts, platform, integration, exthost, machines]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
