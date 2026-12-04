@@ -68,6 +68,7 @@ A provider declares its abilities in `Repository.info`. A method that needs an a
 | `branches` | Has branches |
 | `merge` | Can merge one branch into another |
 | `tags` | Has tags |
+| `worktrees` | Can keep linked working copies at other paths, such as git worktrees |
 
 Diffs are unified, one per file, and mark binary files and renames. The status of a checkout is a list of changed paths, which a provider may sort into groups such as staged and unstaged, or changelists.
 
@@ -95,6 +96,8 @@ A revision's id is its full commit hash, and its label is the short hash. A comm
 | `merge` onto another branch | Leaves the checkout alone |
 | `merge` with a conflict | Aborts. The branch stays where it was |
 | `push` | Sends the branch to its remote, else `origin`. A refusal is `Unavailable` |
+| `addWorktree` | Adds a git worktree inside the agent's file roots. Its path works as a repository locator |
+| `removeWorktree` | Removes a linked git worktree. Uncommitted changes need `force` |
 
 When the agent account has no name or email address for git, commits name `Rookery <rookery@localhost>`.
 

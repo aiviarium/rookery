@@ -2,11 +2,11 @@
 
 # rookery.vcs@1
 
-A version control provider: a repository's branches, tags, revisions, diffs, trees and files, and, as the provider's abilities allow, its working copy, staging, commits, pushes, branches, merges, rewriting, stacks, locks and sparse workspaces. Revisions and branches are opaque ids.
+A version control provider: a repository's branches, tags, revisions, diffs, trees and files, and, as the provider's abilities allow, its working copy, staging, commits, pushes, branches, merges, rewriting, stacks, locks, sparse workspaces and linked working copies. Revisions and branches are opaque ids.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: a provider's facet, such as host.<id>.vcs, published by rookeryd for the git checkouts on a host, or by a plugin
-- Hash: `0199bd9cce4e98b186b3e40ea3109fa7e906ba36b9c6695469d9e0ec214f76140e`
+- Hash: `01ab5d2e57e2c929aaa8d6f0f8e6197a2a0e7b825006bc2bbaa0d7e810e7ab3a53`
 - Vectors: [vectors/rookery.vcs@1.json](../vectors/rookery.vcs@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -47,6 +47,9 @@ Changing a repository, as its abilities allow.
 | 32 | `lock` | [Paths](#paths) | list<[Lock](#lock)> | use | invalid_argument, not_found, failed_precondition, aborted | Locks files for the caller. Needs locks. |
 | 33 | `unlock` | [Paths](#paths) | unit | use | invalid_argument, failed_precondition | Unlocks files the caller holds. Needs locks. (idempotent) |
 | 34 | `setSparse` | [Sparse](#sparse) | [RepoInfo](#repoinfo) | use | invalid_argument, not_found, failed_precondition | Sets the paths a workspace holds. Needs sparse. |
+| 35 | `worktrees` | [Repo](#repo) | list<[Worktree](#worktree)> | use | not_found, failed_precondition | The repository's working copies, the main one first. Needs worktrees. (idempotent) |
+| 36 | `addWorktree` | [NewWorktree](#newworktree) | [Worktree](#worktree) | use | invalid_argument, not_found, already_exists, permission_denied, failed_precondition | Adds a linked working copy at a path, usable as a repository of its own. Needs worktrees. |
+| 37 | `removeWorktree` | [RemoveWorktree](#removeworktree) | unit | use | invalid_argument, not_found, permission_denied, failed_precondition | Removes a linked working copy. Refused when it has uncommitted changes unless force is set. Needs worktrees. |
 
 ## Types
 
@@ -79,6 +82,7 @@ enum 128. Something a provider can do beyond reading.
 | 136 | `branches` | Branches are made and deleted here: createBranch, deleteBranch. |
 | 137 | `merge` | One branch is merged onto another here: merge. |
 | 138 | `tags` | Revisions have tags: tags. |
+| 151 | `worktrees` | A repository can have linked working copies at other paths: worktrees, addWorktree, removeWorktree. |
 
 ### Repo
 
@@ -380,4 +384,37 @@ struct 155. The paths a workspace holds.
 |---|---|---|---|
 | 0 | `repo` | string | The repository. |
 | 1 | `paths` | list<string> | The paths. Empty: all of them. |
+
+### Worktree
+
+struct 156. A working copy of a repository, such as a git worktree.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `path` | string | Its locator, such as a path on the host. |
+| 1 | `branch` | string, optional | The branch it is on. |
+| 2 | `head` | string, optional | The revision it is at. |
+| 3 | `main` | bool | Whether this is the repository's main working copy. |
+
+### NewWorktree
+
+struct 157. A linked working copy to add.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `repo` | string | The repository. |
+| 1 | `path` | string | Its locator, such as a path on the host. |
+| 2 | `branch` | string | The branch to check out, or the new branch to make when create is set. |
+| 3 | `create` | bool | Make a new branch instead of checking out an existing one. |
+| 4 | `from` | string, optional | Start the new branch at this revision or branch. Absent: the current revision. |
+
+### RemoveWorktree
+
+struct 158. A linked working copy to remove.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `repo` | string | The repository. |
+| 1 | `path` | string | The linked working copy's locator. |
+| 2 | `force` | bool | Remove it even when it has uncommitted changes. |
 

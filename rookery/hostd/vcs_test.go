@@ -43,8 +43,8 @@ func TestVcs(t *testing.T) {
 		defer cancel()
 		return h.ada.Call(ctx, facet, method, in)
 	}
-	vcstest.Contract(t, vcstest.Harness{Ctx: h.e.Ctx, Call: call, Repo: repo, Write: func(p string, data []byte) {
-		full := filepath.Join(repo, filepath.FromSlash(p))
+	write := func(dir, p string, data []byte) {
+		full := filepath.Join(dir, filepath.FromSlash(p))
 		if data == nil {
 			if err := os.Remove(full); err != nil {
 				t.Fatal(err)
@@ -57,10 +57,34 @@ func TestVcs(t *testing.T) {
 		if err := os.WriteFile(full, data, 0o644); err != nil {
 			t.Fatal(err)
 		}
-	}})
+	}
+	vcstest.Contract(t, vcstest.Harness{Ctx: h.e.Ctx, Call: call, Repo: repo,
+		Write:   func(p string, data []byte) { write(repo, p, data) },
+		WriteAt: func(dir, p string, data []byte) { write(dir, p, data) }})
 	// A locator outside the agent's file roots is refused.
 	ty := sval.New(conform.Facet(interfaces.Vcs, facet))
 	if _, err := call("Repository.info", ty.MustStruct("Repo", map[string]any{"repo": "/etc"})); session.Code(err) != status.PermissionDenied {
 		t.Fatalf("a repository outside the roots: %v", err)
+	}
+	// A linked working copy outside the agent's file roots or relative is refused.
+	for what, loc := range map[string]string{
+		"outside": "/etc/wt",
+		"escape":  filepath.Join(h.root, "..", "escape"),
+	} {
+		if _, err := call("WorkingCopy.addWorktree", ty.MustStruct("NewWorktree", map[string]any{
+			"repo": repo, "path": loc, "branch": "wt-escape", "create": true,
+		})); session.Code(err) != status.PermissionDenied {
+			t.Fatalf("addWorktree %s: %v", what, err)
+		}
+		if _, err := call("WorkingCopy.removeWorktree", ty.MustStruct("RemoveWorktree", map[string]any{
+			"repo": repo, "path": loc, "force": false,
+		})); session.Code(err) != status.PermissionDenied {
+			t.Fatalf("removeWorktree %s: %v", what, err)
+		}
+	}
+	if _, err := call("WorkingCopy.addWorktree", ty.MustStruct("NewWorktree", map[string]any{
+		"repo": repo, "path": "../escape", "branch": "wt-rel", "create": true,
+	})); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("addWorktree relative: %v", err)
 	}
 }
