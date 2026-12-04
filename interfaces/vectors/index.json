@@ -193,8 +193,8 @@
   },
   {
     "interface": "rookery.settings@1",
-    "version": "1.0.0",
-    "hash": "01f3d40edf57be31fe7f37bcfd15edbbeed88df553beb86b07d91c4eb2417aef66",
+    "version": "1.1.0",
+    "hash": "011aa79e454f322a0c7be5cb8ae51ee079965343573cf2dd9ff3bbdcd78c8b0daf",
     "implementers": "rookery.settings on node rookery",
     "vectors": "vectors/rookery.settings@1.json",
     "docs": "docs/rookery.settings@1.md",

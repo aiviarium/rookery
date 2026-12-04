@@ -4,9 +4,9 @@
 
 Settings that plugins and Rookery declare, resolving from the person, the space, the installation and the default.
 
-- Version: 1.0.0
+- Version: 1.1.0
 - Implemented by: rookery.settings on node rookery
-- Hash: `01f3d40edf57be31fe7f37bcfd15edbbeed88df553beb86b07d91c4eb2417aef66`
+- Hash: `011aa79e454f322a0c7be5cb8ae51ee079965343573cf2dd9ff3bbdcd78c8b0daf`
 - Vectors: [vectors/rookery.settings@1.json](../vectors/rookery.settings@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -17,10 +17,10 @@ Settings.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
-| 0 | `get` | [SettingKey](#settingkey) | [Setting](#setting) | use | not_found | A setting as it resolves for the caller. (idempotent) |
+| 0 | `get` | [SettingKey](#settingkey) | [Setting](#setting) | use | invalid_argument, not_found | A setting as it resolves for the caller. (idempotent) |
 | 1 | `list` | [SettingsQuery](#settingsquery) | list<[Setting](#setting)> | use | not_found | Every setting of a namespace as it resolves for the caller. (idempotent) |
 | 2 | `set` | [SetSetting](#setsetting) | unit | use | invalid_argument, not_found, permission_denied | Sets a value at a layer. |
-| 3 | `reset` | [ResetSetting](#resetsetting) | unit | use | not_found, permission_denied | Takes a value at a layer away. (idempotent) |
+| 3 | `reset` | [ResetSetting](#resetsetting) | unit | use | invalid_argument, not_found, permission_denied | Takes a value at a layer away. (idempotent) |
 | 4 | `namespaces` | unit | list<[SettingNamespace](#settingnamespace)> | use |  | The namespaces that declare settings, Rookery's first. (idempotent) |
 
 ## Types
@@ -76,7 +76,7 @@ struct 129. A setting.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `namespace` | string | The plugin, or rookery. |
-| 1 | `key` | string | The setting: <plugin>.<field> for a plugin's. |
+| 1 | `key` | string | The setting: <plugin>.<field> for a plugin's, or client.<app>.<name> for a client's own value in namespace rookery. |
 | 2 | `space` | [SpaceId](#spaceid), optional | Resolve it for this space. |
 | 3 | `host` | string, optional | Resolve it for this machine, by the host's id. |
 

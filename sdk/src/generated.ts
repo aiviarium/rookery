@@ -2111,7 +2111,7 @@ export namespace settings {
   export interface SettingKey {
     /** The plugin, or rookery. */
     namespace: string
-    /** The setting: <plugin>.<field> for a plugin's. */
+    /** The setting: <plugin>.<field> for a plugin's, or client.<app>.<name> for a client's own value in namespace rookery. */
     key: string
     /** Resolve it for this space. */
     space?: SpaceId
@@ -3721,8 +3721,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.settings": {
     name: "rookery.settings",
-    version: "1.0.0",
-    hash: "01f3d40edf57be31fe7f37bcfd15edbbeed88df553beb86b07d91c4eb2417aef66",
+    version: "1.1.0",
+    hash: "011aa79e454f322a0c7be5cb8ae51ee079965343573cf2dd9ff3bbdcd78c8b0daf",
     methods: {
       "Settings.get": { kind: "unary", level: "use", idempotent: true },
       "Settings.list": { kind: "unary", level: "use", idempotent: true },

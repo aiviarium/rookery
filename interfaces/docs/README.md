@@ -22,7 +22,7 @@ The reference of every interface, generated from the definitions. See [../README
 | [rookery.entities@1](rookery.entities@1.md) | 1.0.0 | rookery.entities on node rookery | The things plugins register by URI so others can resolve, search, read and reference them. |
 | [rookery.documents@1](rookery.documents@1.md) | 1.0.0 | rookery.documents on node rookery | Documents people edit together: records, content as Markdown, ProseMirror JSON or text, server-side edits, live Yjs sync as byte streams, and saved versions. |
 | [rookery.storage@1](rookery.storage@1.md) | 1.0.0 | rookery.storage on node rookery | Values by key with revisions, for a namespace's own state, globally, per space or per person. |
-| [rookery.settings@1](rookery.settings@1.md) | 1.0.0 | rookery.settings on node rookery | Settings that plugins and Rookery declare, resolving from the person, the space, the installation and the default. |
+| [rookery.settings@1](rookery.settings@1.md) | 1.1.0 | rookery.settings on node rookery | Settings that plugins and Rookery declare, resolving from the person, the space, the installation and the default. |
 | [rookery.secrets@1](rookery.secrets@1.md) | 1.0.0 | rookery.secrets on node rookery | Secrets sealed at rest, globally for a namespace or for one person. |
 | [rookery.blobs@1](rookery.blobs@1.md) | 1.0.0 | rookery.blobs on node rookery | Files kept by id and hash, sent and read as byte streams. |
 | [rookery.jobs@1](rookery.jobs@1.md) | 1.0.0 | rookery.jobs on node rookery | Jobs and how to follow them, and leases with fences. |

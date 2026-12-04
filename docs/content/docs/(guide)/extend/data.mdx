@@ -59,6 +59,22 @@ The collections live in Postgres, in the schema `p_<plugin>`. The server half re
 
 `settings` is one struct: each field is a setting, `<plugin>.<field>`. A string with `secret` is a secret, and one with `choices` takes one of them. Booleans and numbers are themselves. `scopes` says where a value may be set: `global` (the server), `host` (one machine), `space`, `user` (a person) or `member` (a person in one space). Without it, every one but `host`. A setting resolves through layers, from the weakest: the default, the server, the machine, each space from the outermost to the one read in (a project in a team gets the team's values), the person, the person in that space. A value covers the ones before it, and a server, machine or space value can be locked, so the layers after it cannot change it. The server half reads them with `ctx.settings.get("field")`, as they resolve for the person the call serves in the call's space (`ctx.space`), or names another place with `ctx.settings.get("field", { space, host })`; or with `rk.settings` when it serves no one; `all()` gives every field. A secret never comes back. When a value is set or taken away, `rookery.events` carries `rookery.settings.changed` with the namespace, key and layer, to those it may concern; read the setting again, since its value depends on who asks.
 
+### Values a client keeps
+
+A client stores values of its own, such as how a person arranged its navigation or a dashboard, in `rookery.settings` under the namespace `rookery` and keys starting with `client.`. The client picks the rest of the key, as `client.<app>.<name>`, with names of letters, digits, `-` and `_`, up to 200 characters in all. Rookery declares none of these keys and doesn't read the values: each is any JSON value of up to 64 KiB. `Settings.list` leaves them out, and a settings page built on it doesn't show them.
+
+They are set at three scopes, and resolve like any setting:
+
+| Scope | Whose | Who writes it |
+| --- | --- | --- |
+| `space` | A space's, shared with everyone in it | Those who manage the space |
+| `user` | The person's own | The person |
+| `member` | The person's in one space | The person, if they can view the space |
+
+`Settings.get` with a `space` gives the caller's value there: of the rows of the table, the last one that is set. The space's own value is in `layers`, the layer with scope `space` and that space. `Settings.reset` takes a value away, and the next one shows through. `rookery.settings.changed` tells the person, or the space's members, when one changes.
+
+A value is sent as the core `Value`, with JSON's objects and arrays as its `map` and `list`. A plugin's host half can't reach these keys, since it reaches only its own namespace.
+
 ## Types of connection
 
 A type of connection is `<plugin>.<name>`, and its `config` is a struct. The fields marked `secret` are the connection's secrets, which are sent apart and sealed. The other fields are its plain config. `scopes` says who may make one, and `testable` that the server half tests it. People make connections in the console; the server half reads one with its secrets through `rookery.connections`, which answers only for the plugin that declares the type.

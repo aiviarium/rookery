@@ -44,3 +44,6 @@ the earlier releases: install a new server and enrol the hosts again.
   Claude Code, Codex and what plugins add (`terminalProfiles`):
   `Terminals.tree`, `locate`, `waitFor`, `act` and `select`, and an agent's
   state, blocked on a person included.
+- Clients keep their own values in `rookery.settings` under `client.` keys
+  they pick: JSON at user, space and member scope, which Rookery declares
+  nothing for and doesn't read.
