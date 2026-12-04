@@ -88,7 +88,14 @@ rookery exec dev-1 --as root --cwd /etc -- ls
 
 ## Terminals and sessions
 
-Sessions are terminals and processes that keep running on the host while you are away. They live in rookeryd's memory, and end when rookeryd restarts.
+Sessions are terminals and processes that keep running on the host while you are away.
+
+| Kind | Where it lives | Across a restart or an update of rookeryd |
+| --- | --- | --- |
+| Terminal | The account's terminal holder, a process rookeryd starts as its own systemd unit, `rookery-terminals-ACCOUNT` | Keeps running, with its screen and scrollback |
+| Process | rookeryd's memory | Ends |
+
+A terminal holder runs the program it started from until its last terminal is removed. Then rookeryd starts one of its own build. Stopping a holder's unit ends its terminals.
 
 ```bash
 rookery session open dev-1 --terminal --title build   # prints the session's id
@@ -100,7 +107,15 @@ rookery session output dev-1 ID
 rookery session close dev-1 ID
 ```
 
-`open` without `--terminal` starts a process, given after the host: `rookery session open dev-1 -- make build`. `--as root` opens one as another account. `attach --read-only` only watches. `attach` has no detach key yet. End the `rookery` process, and the session keeps running.
+`open` without `--terminal` starts a process, given after the host: `rookery session open dev-1 -- make build`. `--as root` opens one as another account. `attach --read-only` only watches. `attach` has no detach key yet. End the `rookery` process, and the session keeps running. Attaching to a terminal draws its screen as it is, full-screen programs included, then follows it.
+
+Templates start a terminal as a role, such as a reviewer agent. Each is a file in `/etc/rookery/templates.d/NAME.json` on the host:
+
+```json
+{"description": "Reviews the branch", "command": ["claude"], "instructions": "Review the changes on this branch."}
+```
+
+Once the program has drawn its screen and stopped writing for 2 seconds, rookeryd types its instructions and the task in as one message.
 
 ## Files
 

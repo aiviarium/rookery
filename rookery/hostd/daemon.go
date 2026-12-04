@@ -47,17 +47,17 @@ type Options struct {
 	Dial func(ctx context.Context) (transport.Conn, error)
 	// LspDir, if set, replaces LspDir, where more language servers are declared (tests).
 	LspDir string
-	// HC, if set, is the hc program the terminal cores run, which rookeryd
-	// then neither installs nor updates (tests).
-	HC string
-	// HCReleases, if set, replaces herdr's releases, where rookeryd gets
-	// hc and its updates (tests).
-	HCReleases string
-	// HCUpdateEvery is how often hc is updated (default a day; negative:
-	// never).
-	HCUpdateEvery time.Duration
-	// HCEnv is added to the environment of hc (tests: scratch XDG folders).
-	HCEnv map[string]string
+	// Holder, if set, starts a role's terminal holder of a build serving
+	// in dir instead of the rookery program as the account: tests and
+	// webdev serve one in their own process, where terminals outlive the
+	// Daemon but not the process.
+	Holder func(role, dir, build string) error
+	// TemplateDir, if set, replaces TemplateDir, where the templates
+	// terminals start as are declared (tests).
+	TemplateDir string
+	// Settle, if set, replaces SettleAfter: how long a terminal is quiet
+	// before its program counts as idle (tests).
+	Settle time.Duration
 	// Credential, if set, replaces the credential file (tests).
 	Credential []byte
 	// Identity, if set, replaces host.json (tests).
@@ -112,7 +112,6 @@ type Daemon struct {
 	started  time.Time
 	sessions *sessions
 	terms    *terminals
-	hcp      hcProgramState
 	mesh     *meshState
 	cpu      cpuSample
 	apl      applyState
@@ -203,7 +202,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.serveLocal(ctx, ln)
 	}
 	go d.sessions.tidy(ctx)
-	go d.keepHCUpdated(ctx)
 	go func() { _, _ = d.build() }() // Host.status reports it
 	d.mesh.mu.Lock()
 	d.mesh.ctx = ctx
@@ -412,8 +410,6 @@ func (d *Daemon) handlers() map[string]handler {
 		"Terminals.label":     d.terminalLabel,
 		"Terminals.keep":      d.terminalKeep,
 		"Terminals.kill":      d.terminalKill,
-		"Terminals.update":    d.terminalsUpdate,
-		"Terminals.connect":   d.connectTerminals,
 
 		"Docker.deploy":       d.dockerDeploy,
 		"Docker.act":          d.dockerAct,

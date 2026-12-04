@@ -207,7 +207,7 @@ Nebula decides who can reach whom; Sparrow decides who is who and who may call w
 
 Host types are `managed`, `nest` and `workstation`. A nest is the host where machines are made. The type was called `node` until the owner renamed it, because "node" collided with Sparrow's node, which every host is.
 
-- rookeryd keeps sessions in memory; they end when it restarts. Files act as the agent through per-thread file-system credentials; the methods ending in `As`, at manage, act as root (no switch, anywhere under `/`) or another account of the host, with that account's roots. `Processes` and `Network` serve the console and other callers.
+- rookeryd keeps processes in memory; they end when it restarts. Terminals live in each account's terminal holder and outlive it (`plans/terminals-and-agents.md`). Files act as the agent through per-thread file-system credentials; the methods ending in `As`, at manage, act as root (no switch, anywhere under `/`) or another account of the host, with that account's roots. `Processes` and `Network` serve the console and other callers.
 - Built-in operations are typed methods of `rookery.host@1`: `Host.status`, `Host.update` (apt upgrade as root, returned as a `Session` the caller follows), `Host.power` (which covers reboot).
 - Files on the host: `host.json` (`id`, `name`, `hub`, `pin`), the credential and the mesh files. Nothing else is configuration.
 - **rookeryd's own state** is `/var/lib/rookeryd/record.json`: the agent and operator accounts (`agent` until a workstation's apply names them, or the `--agent` of `host join`), the last apply, the last one that succeeded, and its type and features (each feature's definition, the plugin's version and its config without secrets). rookeryd writes it from the request and the run's result, and hands the role its own facts in `local.json` beside the bundle's vars. The agent's home is the root for files.
@@ -472,4 +472,4 @@ Built: plugin signatures over the review's digest, with keys trusted per source 
 
 ### Dropped
 
-`local` and `connector` host types; `ext.<id>` nodes and remote Incus over HTTPS; plugins as nodes or in other languages; host services, `actions.json`, and the `Secrets`, `Registries` and `Channel` host services; `rookery server upgrade`; `server install --answers`; Hatchery's signatures and `--min-age`; Parrot (herdr core replaces it); `make e2e-mesh`; the separate apply image.
+`local` and `connector` host types; `ext.<id>` nodes and remote Incus over HTTPS; plugins as nodes or in other languages; host services, `actions.json`, and the `Secrets`, `Registries` and `Channel` host services; `rookery server upgrade`; `server install --answers`; Hatchery's signatures and `--min-age`; Parrot (rookeryd runs terminals itself); `make e2e-mesh`; the separate apply image.

@@ -73,7 +73,7 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 		Identity:     &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "forge-1"},
 		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, docker.Type: dp},
 		// Never the docker command of the machine running webdev.
-		Docker: dockerfake.New(filepath.Join(hdir, "dockerd"))})
+		Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), Holder: holders(ctx, log)})
 	if err != nil {
 		return nil, err
 	}

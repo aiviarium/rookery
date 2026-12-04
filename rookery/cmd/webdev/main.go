@@ -71,6 +71,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/term/holder"
 )
 
 // Info is the line webdev prints when it is ready.
@@ -480,23 +481,9 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err := hostd.WriteAppliedRecord(l, provision.TypeManaged, "docker/engine"); err != nil {
 		return "", "", nil, err
 	}
-	// $ROOKERY_WEBDEV_HC: the hc program web-1's lasting terminals run, in scratch folders of their own (short ones:
-	// the core's socket is under them), so they never meet a core of this machine's user.
-	hc := os.Getenv("ROOKERY_WEBDEV_HC")
-	var hcEnv map[string]string
-	if hc != "" {
-		dir, err := os.MkdirTemp("", "rk-webdev-hc-")
-		if err != nil {
-			return "", "", nil, err
-		}
-		if err := os.MkdirAll(filepath.Join(dir, "run"), 0o700); err != nil {
-			return "", "", nil, err
-		}
-		hcEnv = map[string]string{"XDG_STATE_HOME": dir + "/state", "XDG_CONFIG_HOME": dir + "/config", "XDG_RUNTIME_DIR": dir + "/run"}
-	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
 		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir,
-		HC: hc, HCEnv: hcEnv})
+		Holder: holders(ctx, log)})
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -504,25 +491,22 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 	go func() {
 		defer close(stopped)
 		_ = d.Run(ctx)
-		if hc != "" {
-			// The scratch core outlives rookeryd, as lasting terminals do: stop it with webdev.
-			stopScratchHC(hc, hcEnv)
-		}
 	}()
 	return id, root, stopped, nil
 }
 
-// stopScratchHC stops the hc core of webdev's scratch folders and removes them.
-func stopScratchHC(hc string, env map[string]string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, hc, "server", "stop")
-	cmd.Env = append(os.Environ(), "HC_SESSION=rookery")
-	for k, v := range env {
-		cmd.Env = append(cmd.Env, k+"="+v)
+// holders serves web-1's terminal holders in webdev's process, which
+// is not the rookery program: its terminals outlive rookeryd, as on a
+// host, and end with webdev.
+func holders(ctx context.Context, log *slog.Logger) func(role, dir, build string) error {
+	return func(role, dir, build string) error {
+		s, err := holder.Listen(holder.Options{Dir: dir, Version: "webdev", Build: build, Log: log})
+		if err != nil {
+			return err
+		}
+		go func() { _ = s.Serve(ctx) }()
+		return nil
 	}
-	_ = cmd.Run()
-	_ = os.RemoveAll(filepath.Dir(env["XDG_RUNTIME_DIR"]))
 }
 
 func leaders(parts *runtime.Parts) []func(context.Context) error {

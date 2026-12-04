@@ -443,17 +443,17 @@ export namespace host {
     endedAt?: Date
     /** A terminal's size. */
     size?: TermSize
-    /** How many bytes it has written. An offset for attach and output. 0 for a lasting terminal, which keeps a screen and history instead: read them with screen. */
+    /** How many bytes it has written. An offset for attach and output: a terminal keeps its last 2 MiB, a process 16 MiB. */
     outputBytes: number
-    /** Whether it outlives rookeryd: a terminal the host's terminal core keeps. The Terminals methods work on these. */
+    /** Whether it outlives rookeryd: set on terminals, which the account's terminal holder keeps. The Terminals methods work on these. */
     lasting?: boolean
-    /** Labels of a lasting terminal, key=value, for people and programs. */
+    /** Labels of a terminal, key=value, for people and programs. */
     labels?: Record<string, string>
-    /** What its program says it is doing, when it says: coding agents such as Claude Code and Codex do. */
+    /** What a coding agent in the terminal's foreground, such as Claude Code or Codex, is doing. */
     agent?: TerminalAgent
-    /** The template a lasting terminal was started from. */
+    /** The template a terminal was started from. */
     template?: string
-    /** Whether a lasting terminal replaces a lost program with a shell. */
+    /** Whether a terminal replaces a lost program with a shell. */
     keep?: boolean
   }
 
@@ -489,7 +489,7 @@ export namespace host {
   export interface AttachRequest {
     /** The session. */
     session: SessionId
-    /** Output from this byte offset. Absent: a terminal's current screen, a process's output from its start. */
+    /** Output from this byte offset, or the oldest kept. Absent: a terminal's current screen drawn with its modes and scrollback, then its output; a process's output from its start. */
     from?: number
     /** Only watch; send no input. */
     readOnly: boolean
@@ -497,7 +497,7 @@ export namespace host {
     input: ByteToken
     /** The viewer's size, which the terminal takes. Absent: the terminal keeps its size. */
     size?: TermSize
-    /** What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0), 3 replies its emulator made to the program's queries, which do not count as typing. */
+    /** What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0; the viewer's emulator reports focus to the program itself), 3 replies its emulator made to the program's queries, which do not count as typing. While a viewer that types is attached, its emulator answers the program's queries; with none, the host's does. */
     control?: ByteToken
   }
 
@@ -507,7 +507,7 @@ export namespace host {
     session: Session
     /** The output offset the stream starts at. */
     offset: number
-    /** What the session writes, until its program ends or the caller leaves. */
+    /** What the session writes, until its program ends or the caller leaves. A viewer that falls more than 1 MiB behind gets the terminal reset (ESC c) and drawn again instead of what it missed. */
     output: ByteToken
   }
 
@@ -546,7 +546,7 @@ export namespace host {
     session: SessionId
     /** Keep colours and attributes as escape sequences. */
     ansi: boolean
-    /** Also this many lines of scrollback. */
+    /** Also this many lines of scrollback, above the screen's lines. A terminal keeps 5000. */
     history?: number
   }
 
@@ -1008,7 +1008,7 @@ export namespace host {
     to: Uint8Array
     /** The version in place now. */
     version: string
-    /** Whether the program was replaced. rookeryd then restarts, which ends the host's sessions. */
+    /** Whether the program was replaced. rookeryd then restarts, which ends the host's processes; its terminals keep running. */
     updated: boolean
   }
 
@@ -1259,17 +1259,17 @@ export namespace host {
     sizes: boolean
   }
 
-  /** What a terminal's program says it is doing, in its own words. */
+  /** What a coding agent in a terminal is doing. */
   export interface TerminalAgent {
-    /** idle, working, done, blocked or error. */
+    /** working while it writes to the terminal, idle once it has been quiet for 2 seconds. Readers treat other words as working. */
     state: string
     /** What it says about it. */
     message?: string
-    /** What it works on. */
+    /** What it works on: the terminal's title, which agents set. */
     title?: string
-    /** The program that says it, such as claude. */
+    /** The agent, by the name of the program in the terminal's foreground, such as claude or codex. */
     app?: string
-    /** When blocked: permission, question or auth. */
+    /** When it waits on a person: permission, question or auth. */
     blockedOn?: string
     /** From 0 to 100, when it says. */
     progress?: number
@@ -1289,32 +1289,28 @@ export namespace host {
     change?: string
   }
 
-  /** The host's terminal core. */
+  /** The host's terminal holder, for the agent's terminals. */
   export interface TerminalsStatus {
-    /** Whether lasting terminals work. Without them, terminals end with rookeryd. */
+    /** Whether terminals work: the holder runs or started. */
     available: boolean
-    /** Whether rookeryd installs and updates the core's program. */
+    /** Always set: rookeryd starts the holder from its own program. */
     managed: boolean
-    /** The program rookeryd runs. */
+    /** The program rookeryd starts holders from. */
     path: string
-    /** Its version. */
+    /** The version of the program the holder runs. A holder keeps it until it holds no terminals. */
     version?: string
-    /** The protocol generation it speaks. */
+    /** The version of the protocol rookeryd and the holder speak. */
     generation?: number
-    /** The methods and features rookeryd uses that this version lacks. The Terminals methods that need them fail. */
+    /** Always empty. */
     missing: string[]
-    /** The least version the hub asked for. */
-    minimum?: string
     /** What is wrong, when something is. */
     problem?: string
-    /** When an update was last looked for. */
-    checkedAt?: Date
   }
 
   /** What a session event tells. */
   export type SessionEventKind = "snapshot" | "changed" | "removed"
 
-  /** A role a terminal can be started as, such as a reviewer: a command and the instructions sent first. */
+  /** A role a terminal can be started as, such as a reviewer: a command and the instructions sent first. A host declares them in /etc/rookery/templates.d. */
   export interface TerminalTemplate {
     /** Its name. */
     name: string
@@ -1326,13 +1322,13 @@ export namespace host {
     error?: string
   }
 
-  /** A program or a template to run in a lasting terminal as the agent account. */
+  /** A program or a template to run in a terminal as the agent account. */
   export interface TerminalRun {
     /** A template's name, from templates. */
     template?: string
     /** The program and its arguments, such as claude or codex. Empty, without a template: the agent's shell. */
     command: string[]
-    /** The first message: a template sends it with its instructions once the agent is ready; a command gets it as its last argument. */
+    /** The first message: a template sends it after its instructions once its program has drawn itself and gone quiet; a command gets it as its last argument. */
     task?: string
     /** A title. */
     title?: string
@@ -1352,13 +1348,13 @@ export namespace host {
   export interface TerminalWaited {
     /** False when the timeout came first: the program still works. */
     ended: boolean
-    /** status, exit, output, timeout or not_started. */
+    /** status (it went quiet), exit, output, timeout or not_started. */
     reason: string
-    /** The program's word then. */
+    /** working or idle then. */
     status?: string
     /** How the program ended, when it did. */
     exitCode?: number
-    /** The program's turn: it goes up each time it stops working. */
+    /** The program's turn: it goes up each time the program goes quiet after writing. */
     turn: number
   }
 
@@ -1366,9 +1362,9 @@ export namespace host {
   export interface TerminalTurn {
     /** The program's turn when it went in. */
     turn: number
-    /** The program's word when it went in. */
+    /** working or idle when it went in. */
     status?: string
-    /** Whether it went to work within a few seconds. Absent: it does not say. */
+    /** Whether the program wrote within 5 seconds. */
     started?: boolean
     /** With wait: how that turn ended. */
     waited?: TerminalWaited
@@ -1380,9 +1376,9 @@ export namespace host {
     session: SessionId
     /** The text. It is never recorded. */
     text: string
-    /** Type although the program is blocked, as on a dialog. */
+    /** Type although the program waits on a person, as on a dialog. */
     force: boolean
-    /** idle or working: type only when the program says exactly this. */
+    /** idle or working: type only when the program is exactly this. */
     onlyIf?: string
     /** Then wait for the turn it started. */
     wait: boolean
@@ -1402,7 +1398,7 @@ export namespace host {
   export interface TerminalWait {
     /** The terminal. */
     session: SessionId
-    /** For programs that are not agents: until what it prints next contains this text. */
+    /** Until what it prints from now on, without escape sequences, contains this text. Absent: until it goes quiet. */
     output?: string
     /** At most this long, 180 seconds by default. */
     timeoutMs?: number
@@ -1420,7 +1416,7 @@ export namespace host {
   export interface TerminalInterrupted {
     /** stopped, exited, still_working or unknown. */
     outcome: string
-    /** The key pressed: esc for a program that says what it does, else ctrl+c. */
+    /** The key pressed: esc for a coding agent, else ctrl+c. */
     key: string
   }
 
@@ -1456,20 +1452,6 @@ export namespace host {
     session: SessionId
     /** Whether it does. */
     keep: boolean
-  }
-
-  /** Updating the terminal core. */
-  export interface TerminalsUpdate {
-    /** A version, such as 0.1.22, that rookeryd keeps as the least from now on. Absent: the latest release. */
-    atLeast?: string
-  }
-
-  /** A raw connection to a terminal core. */
-  export interface TerminalsConnect {
-    /** Whose core: the agent's by default. */
-    account?: string
-    /** What the client sends the core: its protocol (a hello line, then framed JSON-RPC and attach frames), until it ends the call. */
-    data: ByteToken
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
@@ -1563,7 +1545,7 @@ export namespace host {
     "Sessions.resize": { input: ResizeRequest; output: null; kind: "unary" }
     /** Sends a signal to a session's process group. */
     "Sessions.signal": { input: SignalRequest; output: null; kind: "unary" }
-    /** Ends a session (HUP, then KILL after 5 seconds) and forgets it with its output. */
+    /** Ends a session (HUP, then TERM and KILL for a terminal, KILL after 5 seconds for a process) and forgets it with its output. */
     "Sessions.close": { input: SessionId; output: null; kind: "unary" }
     /** Makes the caller a participant of a session of another account, such as root's or an action's. Sessions of the agent account need none. */
     "Sessions.adopt": { input: SessionId; output: Session; kind: "unary" }
@@ -1649,17 +1631,17 @@ export namespace host {
     "Docker.createVolume": { input: VolumeCreate; output: DockerVolume; kind: "unary" }
     /** Removes a volume. Refused while a container mounts it. */
     "Docker.removeVolume": { input: string; output: null; kind: "unary" }
-    /** The terminal core: its version, what it lacks and what is wrong. */
+    /** The terminal holder of the agent's terminals, started when it does not run. */
     "Terminals.status": { input: null; output: TerminalsStatus; kind: "unary" }
     /** The templates terminals can be started as. */
     "Terminals.templates": { input: null; output: TerminalTemplate[]; kind: "unary" }
-    /** Starts a program, a coding agent or a template with its task in a lasting terminal as the agent account. */
+    /** Starts a program, a coding agent or a template with its task in a terminal as the agent account. */
     "Terminals.run": { input: TerminalRun; output: Session; kind: "unary" }
     /** Pastes text into a terminal and presses Enter, once a person typing there has paused, and can wait for the turn it starts. */
     "Terminals.send": { input: TerminalSend; output: TerminalTurn; kind: "unary" }
     /** Presses named keys in a terminal, encoded for the program's keyboard modes. */
     "Terminals.keys": { input: TerminalKeys; output: TerminalTurn; kind: "unary" }
-    /** Waits until a terminal's program stops working, prints a text, or ends. */
+    /** Waits until a terminal's program goes quiet, prints a text, or ends. */
     "Terminals.wait": { input: TerminalWait; output: TerminalWaited; kind: "unary" }
     /** Presses the stop key in a terminal and tells what happened. It never escalates. */
     "Terminals.interrupt": { input: TerminalInterrupt; output: TerminalInterrupted; kind: "unary" }
@@ -1671,10 +1653,6 @@ export namespace host {
     "Terminals.keep": { input: TerminalKeep; output: Session; kind: "unary" }
     /** Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it. */
     "Terminals.kill": { input: SessionId; output: Session; kind: "unary" }
-    /** Updates the terminal core's program now, to the latest release or at least a version. Its terminals keep running. */
-    "Terminals.update": { input: TerminalsUpdate; output: TerminalsStatus; kind: "unary" }
-    /** Relays an account's terminal core's own protocol unchanged, for what the other methods do not cover yet: hc connect's hello line, then framed JSON-RPC and attach streams. The connection ends when the call does. */
-    "Terminals.connect": { input: TerminalsConnect; output: ByteToken; kind: "unary" }
   }
 }
 
@@ -6567,8 +6545,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.7.0",
-    hash: "01ad9b0b8e9444bf20ceea36a93f5af5b8ca4481952f9c1b5a2379c15f4a90b75c",
+    version: "1.8.0",
+    hash: "012706f3650875cfbd430ec2f35eb33c269c8bc71e296b47d8de69e065cedf3be1",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6640,8 +6618,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Terminals.label": { kind: "unary", level: "use", idempotent: true },
       "Terminals.keep": { kind: "unary", level: "use", idempotent: true },
       "Terminals.kill": { kind: "unary", level: "use", idempotent: false },
-      "Terminals.update": { kind: "unary", level: "manage", idempotent: false },
-      "Terminals.connect": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.provisioner": {

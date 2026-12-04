@@ -15,9 +15,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/creack/pty"
-	"github.com/hinshun/vt10x"
 )
 
 // Limits of sessions (as rookeryd has always had them).
@@ -62,10 +59,11 @@ type viewer struct {
 	dropped bool
 }
 
-// hsession is a terminal or a process.
+// hsession is a process. Terminals are the holders' (terminals.go); a
+// process ends with rookeryd.
 type hsession struct {
 	id           [16]byte
-	kind         string // terminal or process
+	kind         string // process
 	title        string
 	command      []string
 	cwd          string
@@ -80,19 +78,15 @@ type hsession struct {
 	exitCode  *int
 	startedAt time.Time
 	endedAt   *time.Time
-	rows      int
-	cols      int
 	records   []record
 	kept      int
 	total     uint64
 	viewers   map[*viewer]struct{}
 	done      chan struct{}
-	ptmx      *os.File       // a terminal's master
-	stdin     io.WriteCloser // a process's standard input
+	stdin     io.WriteCloser // the process's standard input
 	pgid      int
 	pending   syscall.Signal // sent before the step started
 	cancelled bool
-	vt        vt10x.Terminal
 }
 
 type sessions struct {
@@ -163,51 +157,35 @@ func (ss *sessions) start(sp spec) (*hsession, error) {
 	}
 	s := &hsession{id: newID(), kind: sp.kind, title: title, command: sp.command, cwd: sp.cwd, account: sp.steps[0].account.Name, role: roleOf(sp.steps[0].role),
 		owner: sp.owner, participants: []string{sp.owner}, action: sp.action, running: true, startedAt: ss.d.o.Now(),
-		rows: sp.rows, cols: sp.cols, viewers: map[*viewer]struct{}{}, done: make(chan struct{})}
+		viewers: map[*viewer]struct{}{}, done: make(chan struct{})}
 	var outs []*os.File // the far ends, closed after the last step
 	var readers []struct {
 		f      *os.File
 		stream byte
 	}
 	var stdio [3]*os.File
-	if s.kind == "terminal" {
-		ptmx, tty, err := pty.Open()
-		if err != nil {
-			return nil, fmt.Errorf("a terminal: %w", err)
-		}
-		_ = pty.Setsize(ptmx, &pty.Winsize{Rows: uint16(s.rows), Cols: uint16(s.cols)})
-		s.ptmx = ptmx
-		s.vt = vt10x.New(vt10x.WithSize(s.cols, s.rows), vt10x.WithWriter(cursorReplies{s}))
-		stdio = [3]*os.File{tty, tty, tty}
-		outs = append(outs, tty)
-		readers = append(readers, struct {
-			f      *os.File
-			stream byte
-		}{ptmx, stdoutStream})
-	} else {
-		inR, inW, err := os.Pipe()
-		if err != nil {
-			return nil, err
-		}
-		outR, outW, err := os.Pipe()
-		if err != nil {
-			return nil, err
-		}
-		errR, errW, err := os.Pipe()
-		if err != nil {
-			return nil, err
-		}
-		s.stdin = inW
-		stdio = [3]*os.File{inR, outW, errW}
-		outs = append(outs, inR, outW, errW)
-		readers = append(readers, struct {
-			f      *os.File
-			stream byte
-		}{outR, stdoutStream}, struct {
-			f      *os.File
-			stream byte
-		}{errR, stderrStream})
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		return nil, err
 	}
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	s.stdin = inW
+	stdio = [3]*os.File{inR, outW, errW}
+	outs = append(outs, inR, outW, errW)
+	readers = append(readers, struct {
+		f      *os.File
+		stream byte
+	}{outR, stdoutStream}, struct {
+		f      *os.File
+		stream byte
+	}{errR, stderrStream})
 	cmds := make([]*exec.Cmd, len(sp.steps))
 	for i, st := range sp.steps {
 		env := map[string]string{}
@@ -215,9 +193,6 @@ func (ss *sessions) start(sp spec) (*hsession, error) {
 			env[k] = v
 		}
 		env["ROOKERY_SESSION"] = uuidString(s.id)
-		if s.kind == "terminal" {
-			env["TERM"] = "xterm-256color"
-		}
 		c, err := ss.d.command(st.account, st.role, st.argv, st.cwd, env)
 		if err != nil {
 			for _, f := range outs {
@@ -226,11 +201,7 @@ func (ss *sessions) start(sp spec) (*hsession, error) {
 			return nil, err
 		}
 		c.Stdin, c.Stdout, c.Stderr = stdio[0], stdio[1], stdio[2]
-		if s.kind == "terminal" {
-			c.SysProcAttr.Setsid, c.SysProcAttr.Setctty, c.SysProcAttr.Ctty = true, true, 0
-		} else {
-			c.SysProcAttr.Setpgid = true
-		}
+		c.SysProcAttr.Setpgid = true
 		cmds[i] = c
 	}
 	var wg sync.WaitGroup
@@ -292,9 +263,6 @@ func (ss *sessions) start(sp spec) (*hsession, error) {
 		case <-drained:
 		case <-time.After(drainAfterExit):
 		}
-		if s.ptmx != nil {
-			_ = s.ptmx.Close()
-		}
 		if s.stdin != nil {
 			_ = s.stdin.Close()
 		}
@@ -341,9 +309,6 @@ func (s *hsession) out(stream byte, b []byte) {
 	data := append([]byte(nil), b...)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.vt != nil {
-		_, _ = s.vt.Write(data)
-	}
 	s.records = append(s.records, record{stream: stream, off: s.total, data: data})
 	s.total += uint64(len(data))
 	s.kept += len(data)
@@ -377,29 +342,13 @@ func (s *hsession) end(code int, at time.Time) {
 	close(s.done)
 }
 
-// cursorReplies answers a program's cursor position queries while no one
-// is attached, so programs that ask do not hang; an attached terminal
-// answers for itself.
-type cursorReplies struct{ s *hsession }
-
-func (c cursorReplies) Write(p []byte) (int, error) {
-	// Called by the emulator with s.mu held.
-	if len(c.s.viewers) == 0 && c.s.ptmx != nil {
-		go func() { _, _ = c.s.ptmx.Write(p) }()
-	}
-	return len(p), nil
-}
-
-// writeIn types into a terminal or writes to a process's input.
+// writeIn writes to the process's input.
 func (s *hsession) writeIn(b []byte) (int, error) {
 	s.mu.Lock()
-	running, ptmx, stdin := s.running, s.ptmx, s.stdin
+	running, stdin := s.running, s.stdin
 	s.mu.Unlock()
 	if !running {
 		return 0, fmt.Errorf("%w: the session has ended", errPrecondition)
-	}
-	if ptmx != nil {
-		return ptmx.Write(b)
 	}
 	return stdin.Write(b)
 }
@@ -444,20 +393,6 @@ func (s *hsession) stop(sig syscall.Signal) {
 	}
 }
 
-func (s *hsession) resize(rows, cols int) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.kind != "terminal" {
-		return fmt.Errorf("%w: only a terminal has a size", errPrecondition)
-	}
-	if !s.running {
-		return fmt.Errorf("%w: the session has ended", errPrecondition)
-	}
-	s.rows, s.cols = rows, cols
-	s.vt.Resize(cols, rows)
-	return pty.Setsize(s.ptmx, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)})
-}
-
 // since returns the kept output from off (or the first kept byte), of a
 // stream or every stream (0), at most limit bytes (0: all), with the
 // offset it starts at and the offset after it.
@@ -489,105 +424,16 @@ func (s *hsession) since(off uint64, stream byte, limit int) (data []byte, start
 	return data, start, next
 }
 
-// screen renders a terminal's screen: plain lines, or with escape
-// sequences for colours and attributes.
-func (s *hsession) screen(ansi bool) (lines []string, row, col int) {
-	s.vt.Lock()
-	defer s.vt.Unlock()
-	cols, rows := s.vt.Size()
-	for y := 0; y < rows; y++ {
-		var b strings.Builder
-		fg, bg := vt10x.DefaultFG, vt10x.DefaultBG
-		var mode int16
-		for x := 0; x < cols; x++ {
-			g := s.vt.Cell(x, y)
-			if ansi && (g.FG != fg || g.BG != bg || g.Mode != mode) {
-				b.WriteString(sgr(g))
-				fg, bg, mode = g.FG, g.BG, g.Mode
-			}
-			ch := g.Char
-			if ch == 0 {
-				ch = ' '
-			}
-			b.WriteRune(ch)
-		}
-		line := b.String()
-		if ansi {
-			if fg != vt10x.DefaultFG || bg != vt10x.DefaultBG || mode != 0 {
-				line += "\x1b[0m"
-			}
-		} else {
-			line = strings.TrimRight(line, " ")
-		}
-		lines = append(lines, line)
-	}
-	c := s.vt.Cursor()
-	return lines, c.Y, c.X
-}
-
-// snapshot is the screen as bytes a terminal draws, for an attach that
-// starts at the current screen.
-func (s *hsession) snapshot() []byte {
-	lines, row, col := s.screen(true)
-	var b strings.Builder
-	b.WriteString("\x1b[0m\x1b[H\x1b[2J")
-	for i, l := range lines {
-		if i > 0 {
-			b.WriteString("\r\n")
-		}
-		b.WriteString(l)
-	}
-	fmt.Fprintf(&b, "\x1b[0m\x1b[%d;%dH", row+1, col+1)
-	return []byte(b.String())
-}
-
-func sgr(g vt10x.Glyph) string {
-	parts := []string{"0"}
-	const (
-		attrReverse   = 1 << 0
-		attrUnderline = 1 << 1
-		attrBold      = 1 << 2
-		attrItalic    = 1 << 4
-	)
-	if g.Mode&attrBold != 0 {
-		parts = append(parts, "1")
-	}
-	if g.Mode&attrItalic != 0 {
-		parts = append(parts, "3")
-	}
-	if g.Mode&attrUnderline != 0 {
-		parts = append(parts, "4")
-	}
-	if g.Mode&attrReverse != 0 {
-		parts = append(parts, "7")
-	}
-	if g.FG != vt10x.DefaultFG && g.FG < 256 {
-		parts = append(parts, fmt.Sprintf("38;5;%d", g.FG))
-	}
-	if g.BG != vt10x.DefaultBG && g.BG < 256 {
-		parts = append(parts, fmt.Sprintf("48;5;%d", g.BG))
-	}
-	return "\x1b[" + strings.Join(parts, ";") + "m"
-}
-
-// subscribe registers a viewer and returns what was written from off (or
-// the screen, for a terminal with no offset), atomically with it, so no
-// output is lost or repeated.
+// subscribe registers a viewer and returns what was written from off,
+// atomically with it, so no output is lost or repeated.
 func (s *hsession) subscribe(from *uint64) (*viewer, []byte, uint64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var replay []byte
-	off := s.total
-	switch {
-	case from == nil && s.kind == "terminal":
-		replay = s.snapshot()
-	default:
-		f := uint64(0)
-		if from != nil {
-			f = *from
-		}
-		replay, off, _ = s.since(f, 0, 0)
+	f := uint64(0)
+	if from != nil {
+		f = *from
 	}
+	replay, off, _ := s.since(f, 0, 0)
 	if !s.running {
 		return nil, replay, off, false
 	}

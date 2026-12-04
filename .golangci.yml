@@ -10,6 +10,10 @@ linters:
       dot-import-whitelist:
         - github.com/aiviarium/rookery/interfaces/idl
   exclusions:
+    # A copy of charmbracelet/x/vt, kept as close to upstream as its
+    # README's changes allow.
+    paths:
+      - rookery/term/vt/
     presets:
       # Close, Fprint and friends, whose errors nothing can act on.
       - std-error-handling

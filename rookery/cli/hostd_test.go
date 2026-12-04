@@ -33,7 +33,7 @@ func hostEnv(t *testing.T) (*Env, string) {
 	}
 	id := &hostd.Identity{ID: strings.TrimPrefix(authority.HostNode(h.ID), "host."), Name: "anvil"}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: te.Log, Identity: id, Credential: link.Credential, Dial: te.Dial,
-		Update: `echo "Upgraded 0 packages"`})
+		Update: `echo "Upgraded 0 packages"`, Holder: testenv.Holders(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

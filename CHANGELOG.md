@@ -34,3 +34,9 @@ the earlier releases: install a new server and enrol the hosts again.
 - `rookery media` builds installer media that install Ubuntu unattended and
   enrol on first boot. The release assets are `rookery-<os>-<arch>` with
   `SHA256SUMS`.
+- rookeryd runs terminals itself, on a headless emulator in Go, and they outlive
+  rookeryd: each account's terminals live in a terminal holder that a restart
+  or an update of rookeryd leaves running. A viewer that attaches gets the
+  screen drawn as it is, full-screen programs included. The outside terminal
+  core rookeryd installed is gone, with `Terminals.connect` and
+  `Terminals.update`.

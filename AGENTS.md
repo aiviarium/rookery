@@ -15,6 +15,7 @@ The design is `plans/sparrow-rewrite.md`. The Rust system it replaced is at the 
 | `rookery/serve/`, `rookery/hubctl/`, `rookery/hubclient/`, `rookery/hubserver/` | `rookery serve`, Rookery as the hub's controller and only writer of its document, how everything dials the hub, and `rookery hub` |
 | `rookery/hosts/`, `profiles/`, `provisioners/`, `machines/`, `meshfacet/`, `pluginsfacet/`, `console/` | The facets of node `rookery`: `rookery.hosts`, `.profiles`, `.provisioners`, `.machines`, `.mesh`, `.plugins` and `.console`. `serve.Modules` lists them |
 | `rookery/hostd/`, `rookery/hostadd/` | rookeryd, and enrolling a host over SSH |
+| `rookery/term/` | Terminals: the headless emulator (`vt/`, a copy of charmbracelet/x/vt with the changes its README lists), drawing a screen again for a viewer that joins, key encoding and recorded casts (`testdata/`). `holder/` is the terminal holder, `rookery terminals-holder`, which keeps an account's terminals across rookeryd's restarts and updates |
 | `rookery/mesh/` | Nebula: the CAs and signer (`authority`), certificates (`pki`), config files (`nebcfg`), the TUN daemon, Nebula in user space (`meshnet`, `usnet`), and an in-process mesh for tests (`meshtest`) |
 | `rookery/meshclient/`, `rookery/oidc/`, `rookery/hubclient/` | A person's machine on the mesh, signing in, and the CLI's hub connection |
 | `rookery/machine/` | `rookery.provisioner@1` in Go: Incus and Docker clients and their fakes, held to the real engines by `make engine-contract`, the machine image (`image/`) and cloud-init seeds (`seed/`) |

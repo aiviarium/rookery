@@ -17,6 +17,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/media"
 	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
+	"github.com/aiviarium/rookery/rookery/term/holder"
 )
 
 // BoxSocket is rookeryd's socket; ROOKERY_SOCKET overrides it.
@@ -112,6 +113,19 @@ func runHostd(ctx context.Context, e *Env, args []string) error {
 	}
 	log.Info("rookeryd starts", "node", d.Node(), "version", e.Version)
 	return d.Run(ctx)
+}
+
+func runTerminalsHolder(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "terminals-holder")
+	dir := fs.String("dir", "", "the holder's folder, for its socket and the files put beside terminals")
+	build := fs.String("build", "", "the SHA-256 of the program, in hex, as rookeryd knows it")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	if *dir == "" {
+		return usagef("rookery terminals-holder --dir DIR [--build SHA256]")
+	}
+	return holder.Run(ctx, holder.Options{Dir: *dir, Version: e.Version, Build: *build, Log: logger(e.Stderr, "info")})
 }
 
 func runMediaEnrol(ctx context.Context, e *Env, args []string) error {
