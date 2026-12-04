@@ -384,3 +384,29 @@ func TestEvents(t *testing.T) {
 	do(t, c, &holder.Request{Op: "remove", ID: id})
 	waitFor("removed")
 }
+
+// A program that leaves something running on its terminal does not keep
+// the terminal from closing: once its output has drained, the terminal
+// closes, the viewer hears the end, and remove does not wait on it.
+func TestBackgroundProgramsDoNotHoldATerminal(t *testing.T) {
+	c, _ := start(t)
+	// The program it leaves ignores the hangup closing the terminal sends,
+	// and would hold the terminal for 12 seconds.
+	started := time.Now()
+	id := run(t, c, "/bin/sh", "-c", "trap '' HUP; sleep 12 & echo left-behind")
+	a, err := c.Attach(ctx(t), &holder.Request{ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if read(t, a, emulator(t, 80, 24), func(*term.Emulator) bool { return false }) {
+		t.Fatal("the viewer saw no end")
+	}
+	if took := time.Since(started); took > 8*time.Second {
+		t.Fatalf("the terminal closed after %s, when what was left behind ended", took)
+	}
+	if i := do(t, c, &holder.Request{Op: "get", ID: id}).Info; i.Running() {
+		t.Fatalf("still running: %+v", i)
+	}
+	do(t, c, &holder.Request{Op: "remove", ID: id})
+}

@@ -19,7 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 
 	"github.com/aiviarium/rookery/rookery/term"
@@ -96,14 +95,14 @@ func clamp(v, def int) int {
 // start opens the PTY and starts the program; a program that does not
 // start ends the terminal at once, with why on its screen.
 func (t *terminal) start() {
-	ptmx, tty, err := pty.Open()
+	ptmx, tty, err := openPTY()
 	if err != nil {
 		t.output([]byte(fmt.Sprintf("rookery: no terminal: %v\r\n", err)))
 		t.finish(127, nil)
 		close(t.outputDone)
 		return
 	}
-	_ = pty.Setsize(ptmx, &pty.Winsize{Cols: uint16(t.cols), Rows: uint16(t.rows)})
+	_ = setSize(ptmx, t.cols, t.rows)
 	t.mu.Lock()
 	t.ptmx, t.ttyName = ptmx, tty.Name()
 	t.mu.Unlock()
@@ -340,7 +339,7 @@ func (t *terminal) resizeLocked(cols, rows int) {
 	t.emu.Resize(cols, rows)
 	if t.ptmx != nil {
 		// The program hears of it by SIGWINCH.
-		_ = pty.Setsize(t.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+		_ = setSize(t.ptmx, cols, rows)
 	}
 	// Told from another goroutine: info takes the lock held here.
 	go func() { t.s.publish(Event{Kind: "changed", Change: "size", ID: t.id, Info: t.info()}) }()
