@@ -60,7 +60,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 
 | Target | What it runs |
 | --- | --- |
-| `make go-check` | Build, vet, golangci-lint, gofmt, the unit tests (with `-race`) and the generated files' check. CI's first job |
+| `make go-check` | Build, vet, golangci-lint, gofmt, the unit tests (with `-race`) and the generated files' check. CI runs it as two jobs side by side, check and test |
 | `make cross` | The CLI builds for macOS and Windows |
 | `make pg-up`, `make platform-test`, `make integration` | A local Postgres, the platform's tests on it, and the whole binary on it |
 | `make bun-check`, `make host-bundle-check`, `make exthost-test` | biome, tsc and bun test for `sdk/` and `host/`, the embedded bundle against its sources, and the real Bun host from Go |
