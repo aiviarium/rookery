@@ -95,7 +95,7 @@ The log of every task goes back to Rookery as the apply's log. `rookery apply HO
 
 ## Offering provisioners
 
-A nest's feature can make machines. List the provisioner types in the feature's `offers`, each with its label. After an apply that succeeds, rookeryd checks the engine of each type it has, and publishes a facet `host.<id>.prov.<plugin>-<type>` for those that answer. Rookery registers each as a provisioner named `<host>-<plugin>-<type>`.
+A nest's feature can make machines. List the provisioner types in the feature's `offers`, each with its label. After an apply that succeeds, rookeryd checks the engine of each type it has, and publishes a facet `host.<id>.prov.<plugin>.<type>` for those that answer. Rookery registers each as a provisioner named `<host>-<plugin>-<type>`.
 
 This version has engines only for Incus and Docker, the ones built into Rookery. A provisioner for another engine is a Sparrow node of its own, `ext.<id>`, with a facet of the interface `rookery.provisioner@1`.
 
