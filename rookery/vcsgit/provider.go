@@ -25,7 +25,7 @@ import (
 )
 
 // Abilities are what git does: no locks, stacks or server-side commits.
-var Abilities = []string{"workingCopy", "staging", "localCommits", "rewrite", "branches", "merge", "tags", "sparse"}
+var Abilities = []string{"workingCopy", "staging", "localCommits", "rewrite", "branches", "merge", "tags", "sparse", "worktrees"}
 
 const (
 	logDefault  = 50
@@ -64,29 +64,32 @@ func Facet(name string, o Options) (*node.Facet, error) {
 		})
 	}
 	return conform.Bind(interfaces.Vcs, name, map[string]session.Handler{
-		"Repository.info":          p.h("Repo", p.info),
-		"Repository.branches":      p.h("Repo", p.branches),
-		"Repository.tags":          p.h("Repo", p.tags),
-		"Repository.log":           p.h("LogQuery", p.log),
-		"Repository.revision":      p.h("RevisionRef", p.revision),
-		"Repository.diff":          p.h("DiffQuery", p.diff),
-		"Repository.tree":          p.h("TreeQuery", p.tree),
-		"Repository.read":          p.h("ReadFile", p.read),
-		"WorkingCopy.status":       p.h("Repo", func(ctx context.Context, r *repo, _ map[string]any) (any, error) { return p.status(ctx, r) }),
-		"WorkingCopy.stage":        p.h("Paths", p.stage),
-		"WorkingCopy.unstage":      p.h("Paths", p.unstage),
-		"WorkingCopy.commit":       p.h("Commit", func(ctx context.Context, r *repo, in map[string]any) (any, error) { return p.commit(ctx, r, in, false) }),
-		"WorkingCopy.push":         p.h("Push", p.push),
-		"WorkingCopy.switchBranch": p.h("BranchRef", p.switchBranch),
-		"WorkingCopy.createBranch": p.h("NewBranch", p.createBranch),
-		"WorkingCopy.deleteBranch": p.h("BranchRef", p.deleteBranch),
-		"WorkingCopy.merge":        p.h("Merge", p.merge),
-		"WorkingCopy.amend":        p.h("Commit", func(ctx context.Context, r *repo, in map[string]any) (any, error) { return p.commit(ctx, r, in, true) }),
-		"WorkingCopy.stack":        unable("Repo", "stacks"),
-		"WorkingCopy.locks":        unable("Repo", "locks"),
-		"WorkingCopy.lock":         unable("Paths", "locks"),
-		"WorkingCopy.unlock":       unable("Paths", "locks"),
-		"WorkingCopy.setSparse":    p.h("Sparse", p.setSparse),
+		"Repository.info":            p.h("Repo", p.info),
+		"Repository.branches":        p.h("Repo", p.branches),
+		"Repository.tags":            p.h("Repo", p.tags),
+		"Repository.log":             p.h("LogQuery", p.log),
+		"Repository.revision":        p.h("RevisionRef", p.revision),
+		"Repository.diff":            p.h("DiffQuery", p.diff),
+		"Repository.tree":            p.h("TreeQuery", p.tree),
+		"Repository.read":            p.h("ReadFile", p.read),
+		"WorkingCopy.status":         p.h("Repo", func(ctx context.Context, r *repo, _ map[string]any) (any, error) { return p.status(ctx, r) }),
+		"WorkingCopy.stage":          p.h("Paths", p.stage),
+		"WorkingCopy.unstage":        p.h("Paths", p.unstage),
+		"WorkingCopy.commit":         p.h("Commit", func(ctx context.Context, r *repo, in map[string]any) (any, error) { return p.commit(ctx, r, in, false) }),
+		"WorkingCopy.push":           p.h("Push", p.push),
+		"WorkingCopy.switchBranch":   p.h("BranchRef", p.switchBranch),
+		"WorkingCopy.createBranch":   p.h("NewBranch", p.createBranch),
+		"WorkingCopy.deleteBranch":   p.h("BranchRef", p.deleteBranch),
+		"WorkingCopy.merge":          p.h("Merge", p.merge),
+		"WorkingCopy.amend":          p.h("Commit", func(ctx context.Context, r *repo, in map[string]any) (any, error) { return p.commit(ctx, r, in, true) }),
+		"WorkingCopy.stack":          unable("Repo", "stacks"),
+		"WorkingCopy.locks":          unable("Repo", "locks"),
+		"WorkingCopy.lock":           unable("Paths", "locks"),
+		"WorkingCopy.unlock":         unable("Paths", "locks"),
+		"WorkingCopy.setSparse":      p.h("Sparse", p.setSparse),
+		"WorkingCopy.worktrees":      p.h("Repo", p.worktrees),
+		"WorkingCopy.addWorktree":    p.h("NewWorktree", p.addWorktree),
+		"WorkingCopy.removeWorktree": p.h("RemoveWorktree", p.removeWorktree),
 	})
 }
 
@@ -143,6 +146,8 @@ func (p *provider) wire(err error) error {
 		return session.Errorf(status.FailedPrecondition, "%s", ge.Message())
 	}
 	switch {
+	case errors.Is(err, fs.ErrInvalid):
+		return session.Errorf(status.InvalidArgument, "%v", err)
 	case errors.Is(err, fs.ErrNotExist):
 		return session.Errorf(status.NotFound, "%v", err)
 	case errors.Is(err, fs.ErrPermission):
@@ -1193,4 +1198,179 @@ func (p *provider) setSparse(ctx context.Context, r *repo, in map[string]any) (a
 		return nil, err
 	}
 	return p.info(ctx, r, nil)
+}
+
+// ---- linked working copies
+
+func (p *provider) locatePath(locator string) (string, error) {
+	if locator == "" || !strings.HasPrefix(locator, "/") || strings.ContainsRune(locator, 0) {
+		return "", session.Errorf(status.InvalidArgument, "%q is not an absolute path", locator)
+	}
+	dir, err := p.o.Host.Locate(locator)
+	if err != nil {
+		return "", p.wire(err)
+	}
+	return filepath.Clean(dir), nil
+}
+
+type worktreeInfo struct {
+	path, branch, head string
+	main               bool
+}
+
+func (r *repo) worktreeList(ctx context.Context) ([]worktreeInfo, error) {
+	out, err := r.git(ctx, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var list []worktreeInfo
+	var cur *worktreeInfo
+	flush := func() {
+		if cur != nil {
+			cur.main = len(list) == 0
+			list = append(list, *cur)
+			cur = nil
+		}
+	}
+	for _, rec := range strings.Split(string(out), "\x00") {
+		if rec == "" {
+			flush()
+			continue
+		}
+		k, v, hasVal := strings.Cut(rec, " ")
+		switch k {
+		case "worktree":
+			flush()
+			cur = &worktreeInfo{path: filepath.Clean(v)}
+		case "HEAD":
+			if cur != nil && hasVal {
+				if id, ok := parseOID(v); ok && strings.Trim(string(id), "0") != "" {
+					cur.head = string(id)
+				}
+			}
+		case "branch":
+			if cur != nil && hasVal {
+				cur.branch = strings.TrimPrefix(v, "refs/heads/")
+			}
+		}
+	}
+	flush()
+	return list, nil
+}
+
+func (p *provider) worktreeOut(w worktreeInfo) any {
+	m := map[string]any{"path": w.path, "main": w.main}
+	if w.branch != "" {
+		m["branch"] = w.branch
+	}
+	if w.head != "" {
+		m["head"] = w.head
+	}
+	return p.t.MustStruct("Worktree", m)
+}
+
+func (p *provider) worktrees(ctx context.Context, r *repo, _ map[string]any) (any, error) {
+	list, err := r.worktreeList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]any, 0, len(list))
+	for _, w := range list {
+		out = append(out, p.worktreeOut(w))
+	}
+	return out, nil
+}
+
+func (p *provider) addWorktree(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	wtPath, err := p.locatePath(sval.String(in, "path"))
+	if err != nil {
+		return nil, err
+	}
+	branch := sval.String(in, "branch")
+	if err := p.branchName(branch); err != nil {
+		return nil, err
+	}
+	create, _ := in["create"].(bool)
+	from := sval.String(in, "from")
+	if !create && from != "" {
+		return nil, session.Errorf(status.InvalidArgument, "from is only for a new branch")
+	}
+	list, err := r.worktreeList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range list {
+		if w.path == wtPath {
+			return nil, session.Errorf(status.AlreadyExists, "there is a working copy at %s already", wtPath)
+		}
+	}
+	if create {
+		if r.isBranch(ctx, branch) {
+			return nil, session.Errorf(status.AlreadyExists, "the branch %s is there already", branch)
+		}
+		start := r.head(ctx)
+		if from != "" {
+			id, err := r.resolve(ctx, from)
+			if err != nil {
+				return nil, err
+			}
+			start = id
+		}
+		if start == "" {
+			return nil, session.Errorf(status.FailedPrecondition, "there is no commit to start a branch at")
+		}
+		if _, err := r.git(ctx, "worktree", "add", "-q", "--no-track", "-b", branch, "--", wtPath, string(start)); err != nil {
+			var ge *GitError
+			if errors.As(err, &ge) && strings.Contains(ge.Message(), "already exists") {
+				return nil, session.Errorf(status.AlreadyExists, "%s", ge.Message())
+			}
+			return nil, err
+		}
+	} else {
+		if !r.isBranch(ctx, branch) && r.line(ctx, "for-each-ref", "--count=1", "--format=x", "refs/remotes/*/"+branch) == "" {
+			return nil, p.t.NotFound("branch", branch)
+		}
+		if _, err := r.git(ctx, "worktree", "add", "-q", "--", wtPath, branch); err != nil {
+			var ge *GitError
+			if errors.As(err, &ge) && strings.Contains(ge.Message(), "already exists") {
+				return nil, session.Errorf(status.AlreadyExists, "%s", ge.Message())
+			}
+			return nil, err
+		}
+	}
+	list, err = r.worktreeList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range list {
+		if w.path == wtPath {
+			return p.worktreeOut(w), nil
+		}
+	}
+	return nil, p.t.NotFound("worktree", wtPath)
+}
+
+func (p *provider) removeWorktree(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	wtPath, err := p.locatePath(sval.String(in, "path"))
+	if err != nil {
+		return nil, err
+	}
+	list, err := r.worktreeList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	idx := slices.IndexFunc(list, func(w worktreeInfo) bool { return w.path == wtPath })
+	if idx < 0 {
+		return nil, p.t.NotFound("worktree", wtPath)
+	}
+	if list[idx].main {
+		return nil, session.Errorf(status.FailedPrecondition, "cannot remove the main working copy")
+	}
+	args := []string{"worktree", "remove"}
+	if force, _ := in["force"].(bool); force {
+		args = append(args, "--force")
+	}
+	args = append(args, "--", wtPath)
+	_, err = r.git(ctx, args...)
+	return nil, err
 }
