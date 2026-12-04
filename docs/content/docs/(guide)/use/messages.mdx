@@ -76,7 +76,9 @@ Each person gets one notification for a message, and nobody is told of their own
 
 ## Watching
 
-`Messages.watch` follows up to 50 conversations. It sends each message as it's posted, edited, deleted or reacted to, and the conversation whenever it changes or the caller reads further on another device. Start it from the `version` of a page of messages, so nothing posted in between is missed. The watch ends when the caller can no longer read one of the conversations.
+`Messages.inbox` streams every conversation the caller may read, including archived ones. It starts with a `snapshot` of them. Then it sends `changed` when a conversation updates and `removed` when one is deleted or access is lost.
+
+`Messages.watch` follows messages in up to 50 conversations. It sends each message as it's posted, edited, deleted or reacted to, and the conversation whenever it changes or the caller reads further on another device. Start it from the `version` of a page of messages, so nothing posted in between is missed. The watch ends when the caller can no longer read one of the conversations.
 
 ## Retention
 

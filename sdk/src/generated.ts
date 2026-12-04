@@ -2289,7 +2289,7 @@ export namespace jobs {
 
 // ---- rookery.messages@1
 
-/** Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities and a live watch. */
+/** Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch. */
 export namespace messages {
   /** A conversation's id, a UUIDv7. */
   export type ConversationId = string
@@ -2520,6 +2520,12 @@ export namespace messages {
     | { variant: "conversation"; value: Conversation }
     | { variant: "removed"; value: MessageId }
 
+  /** A change in the caller's conversations. */
+  export type InboxEvent =
+    | { variant: "snapshot"; value: Conversation[] }
+    | { variant: "changed"; value: Conversation }
+    | { variant: "removed"; value: ConversationId }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Makes a channel in a space. Needs use on it. */
@@ -2556,6 +2562,8 @@ export namespace messages {
     "Messages.message": { input: MessageId; output: Message; kind: "unary" }
     /** Each change in up to 50 conversations, until the caller ends the call or loses access to one of them. */
     "Messages.watch": { input: WatchFrom[]; output: ConversationEvent; kind: "serverStream" }
+    /** Every conversation the caller may read, then each summary change and removal, until the caller ends the call. */
+    "Messages.inbox": { input: null; output: InboxEvent; kind: "serverStream" }
   }
 }
 
@@ -5127,8 +5135,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.messages": {
     name: "rookery.messages",
-    version: "1.0.0",
-    hash: "014bb2787107bf34a423c5cec84163b135627b13ff203115e551366b1cbbc736fd",
+    version: "1.1.0",
+    hash: "01ad638b5589544ba808c4786a6271bf6f0f99458c80ac590971c9c9ec62585fb2",
     methods: {
       "Conversations.createChannel": { kind: "unary", level: "use", idempotent: false },
       "Conversations.open": { kind: "unary", level: "use", idempotent: false },
@@ -5147,6 +5155,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Messages.messages": { kind: "unary", level: "use", idempotent: true },
       "Messages.message": { kind: "unary", level: "use", idempotent: true },
       "Messages.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Messages.inbox": { kind: "serverStream", level: "use", idempotent: false },
     },
   },
   "rookery.notify": {
