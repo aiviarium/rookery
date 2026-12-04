@@ -1,14 +1,14 @@
 [
   {
     "interface": "rookery.host@1",
-    "version": "1.7.0",
-    "hash": "01ad9b0b8e9444bf20ceea36a93f5af5b8ca4481952f9c1b5a2379c15f4a90b75c",
+    "version": "1.8.0",
+    "hash": "012706f3650875cfbd430ec2f35eb33c269c8bc71e296b47d8de69e065cedf3be1",
     "implementers": "host.<id>, published by rookeryd on every managed host",
     "vectors": "vectors/rookery.host@1.json",
     "docs": "docs/rookery.host@1.md",
-    "types": 131,
+    "types": 129,
     "services": 12,
-    "methods": 72,
+    "methods": 70,
     "sigils": 62
   },
   {

@@ -99,22 +99,22 @@ func hostDef(b *Builder) {
 		F("from", Bytes, "The SHA-256 of the program that ran."),
 		F("to", Bytes, "The SHA-256 of the program in place now."),
 		F("version", String, "The version in place now."),
-		F("updated", Bool, "Whether the program was replaced. rookeryd then restarts, which ends the host's sessions."))
+		F("updated", Bool, "Whether the program was replaced. rookeryd then restarts, which ends the host's processes; its terminals keep running."))
 
 	// Sessions
 	sessionId := b.Alias(143, "SessionId", "A session's id on its host.", UUID)
 	sessionKind := b.Enum(144, "SessionKind", "What a session runs.",
-		E(131, "terminal", "A program on a pseudo-terminal, kept with its screen."),
-		E(132, "process", "A program with piped standard input, output and error."))
+		E(131, "terminal", "A program on a pseudo-terminal, kept with its screen. It outlives rookeryd."),
+		E(132, "process", "A program with piped standard input, output and error. It ends with rookeryd."))
 	sessionState := b.Enum(145, "SessionState", "Whether a session runs.",
 		E(133, "running", "It runs."),
 		E(134, "exited", "Its program ended. Its output is kept until it is closed."))
-	terminalAgent := b.Struct(413, "TerminalAgent", "What a terminal's program says it is doing, in its own words.",
-		F("state", String, "idle, working, done, blocked or error."),
+	terminalAgent := b.Struct(413, "TerminalAgent", "What a coding agent in a terminal is doing.",
+		F("state", String, "working while it writes to the terminal, idle once it has been quiet for 2 seconds. Readers treat other words as working."),
 		O("message", String, "What it says about it."),
-		O("title", String, "What it works on."),
-		O("app", String, "The program that says it, such as claude."),
-		O("blockedOn", String, "When blocked: permission, question or auth."),
+		O("title", String, "What it works on: the terminal's title, which agents set."),
+		O("app", String, "The agent, by the name of the program in the terminal's foreground, such as claude or codex."),
+		O("blockedOn", String, "When it waits on a person: permission, question or auth."),
 		O("progress", Uint, "From 0 to 100, when it says."),
 		O("since", Time, "When the state last changed."))
 	session := b.Struct(146, "Session", "A terminal or a process on the host.",
@@ -132,12 +132,12 @@ func hostDef(b *Builder) {
 		F("startedAt", Time, "When it started."),
 		O("endedAt", Time, "When its program ended."),
 		O("size", termSize, "A terminal's size."),
-		F("outputBytes", Uint, "How many bytes it has written. An offset for attach and output. 0 for a lasting terminal, which keeps a screen and history instead: read them with screen."),
-		O("lasting", Bool, "Whether it outlives rookeryd: a terminal the host's terminal core keeps. The Terminals methods work on these."),
-		O("labels", Map(String, String), "Labels of a lasting terminal, key=value, for people and programs."),
-		O("agent", terminalAgent, "What its program says it is doing, when it says: coding agents such as Claude Code and Codex do."),
-		O("template", String, "The template a lasting terminal was started from."),
-		O("keep", Bool, "Whether a lasting terminal replaces a lost program with a shell."))
+		F("outputBytes", Uint, "How many bytes it has written. An offset for attach and output: a terminal keeps its last 2 MiB, a process 16 MiB."),
+		O("lasting", Bool, "Whether it outlives rookeryd: set on terminals, which the account's terminal holder keeps. The Terminals methods work on these."),
+		O("labels", Map(String, String), "Labels of a terminal, key=value, for people and programs."),
+		O("agent", terminalAgent, "What a coding agent in the terminal's foreground, such as Claude Code or Codex, is doing."),
+		O("template", String, "The template a terminal was started from."),
+		O("keep", Bool, "Whether a terminal replaces a lost program with a shell."))
 	openSession := b.Struct(147, "OpenSession", "A session to open.",
 		F("kind", sessionKind, "A terminal or a process."),
 		F("command", List(String), "The program and its arguments. Empty for the account's login shell."),
@@ -152,15 +152,15 @@ func hostDef(b *Builder) {
 		F("session", openSession, "The session."))
 	attachReq := b.Struct(149, "AttachRequest", "Joining a session.",
 		F("session", sessionId, "The session."),
-		O("from", Uint, "Output from this byte offset. Absent: a terminal's current screen, a process's output from its start."),
+		O("from", Uint, "Output from this byte offset, or the oldest kept. Absent: a terminal's current screen drawn with its modes and scrollback, then its output; a process's output from its start."),
 		F("readOnly", Bool, "Only watch; send no input."),
 		F("input", ByteStream(), "What the caller types, until it ends the call. Empty when read-only."),
 		O("size", termSize, "The viewer's size, which the terminal takes. Absent: the terminal keeps its size."),
-		O("control", ByteStream(), "What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0), 3 replies its emulator made to the program's queries, which do not count as typing."))
+		O("control", ByteStream(), "What a terminal's viewer reports besides typing, as frames of one byte kind, a 16-bit little-endian length and the payload: 1 resize (cols and rows, 16-bit little endian each), 2 focus (one byte, 1 or 0; the viewer's emulator reports focus to the program itself), 3 replies its emulator made to the program's queries, which do not count as typing. While a viewer that types is attached, its emulator answers the program's queries; with none, the host's does."))
 	attached := b.Struct(150, "Attached", "A session joined.",
 		F("session", session, "The session as it is now."),
 		F("offset", Uint, "The output offset the stream starts at."),
-		F("output", ByteStream(), "What the session writes, until its program ends or the caller leaves."))
+		F("output", ByteStream(), "What the session writes, until its program ends or the caller leaves. A viewer that falls more than 1 MiB behind gets the terminal reset (ESC c) and drawn again instead of what it missed."))
 	outputStream := b.Enum(151, "OutputStream", "Which output of a process.",
 		E(135, "merged", "Standard output and error as they came."),
 		E(136, "stdout", "Standard output."),
@@ -179,7 +179,7 @@ func hostDef(b *Builder) {
 	screenReq := b.Struct(154, "ScreenRequest", "A terminal's screen.",
 		F("session", sessionId, "The session."),
 		F("ansi", Bool, "Keep colours and attributes as escape sequences."),
-		O("history", Uint, "Also this many lines of scrollback."))
+		O("history", Uint, "Also this many lines of scrollback, above the screen's lines. A terminal keeps 5000."))
 	screen := b.Struct(155, "Screen", "A terminal as it looks now.",
 		F("lines", List(String), "Its lines, top first."),
 		F("cursorRow", Uint, "The cursor's row, from 0."),
@@ -241,7 +241,7 @@ func hostDef(b *Builder) {
 		Method(28, "write", writeReq, Unit, "Types into a terminal or writes to a process's input, without attaching.", errs(notFound, precondition)).
 		Method(29, "resize", resizeReq, Unit, "Gives a terminal a new size.", idem, errs(notFound, precondition)).
 		Method(30, "signal", signalReq, Unit, "Sends a signal to a session's process group.", errs(notFound, precondition)).
-		Method(31, "close", sessionId, Unit, "Ends a session (HUP, then KILL after 5 seconds) and forgets it with its output.", idem).
+		Method(31, "close", sessionId, Unit, "Ends a session (HUP, then TERM and KILL for a terminal, KILL after 5 seconds for a process) and forgets it with its output.", idem).
 		Method(32, "adopt", sessionId, session, "Makes the caller a participant of a session of another account, such as root's or an action's. Sessions of the agent account need none.", manage, errs(notFound)).
 		Method(33, "exec", execReq, execResult, "Runs a command to its end as the agent account and answers its output.", errs(invalid, precondition)).
 		Method(34, "execPrivileged", execAs, execResult, "Runs a command to its end as another account, such as root.", manage, errs(invalid, notFound, precondition)).
@@ -507,30 +507,31 @@ func hostDef(b *Builder) {
 	dockerDef(b)
 }
 
-// terminalsDef is the service Terminals: what lasting terminals do beyond a
-// session's methods. rookeryd keeps them in herdr core (hc), one core per
-// account, run from a program rookeryd installs and updates itself; hc's
-// socket and protocol stay on the host, but for connect.
+// terminalsDef is the service Terminals: what terminals do beyond a
+// session's methods. Each account's terminals live in its terminal holder,
+// the rookery program run as that account, which owns their PTYs and
+// emulators and outlives rookeryd's restarts and updates; rookeryd reaches
+// it on a private socket.
 func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
-	status := b.Struct(415, "TerminalsStatus", "The host's terminal core.",
-		F("available", Bool, "Whether lasting terminals work. Without them, terminals end with rookeryd."),
-		F("managed", Bool, "Whether rookeryd installs and updates the core's program."),
-		F("path", String, "The program rookeryd runs."),
-		O("version", String, "Its version."),
-		O("generation", Uint, "The protocol generation it speaks."),
-		F("missing", List(String), "The methods and features rookeryd uses that this version lacks. The Terminals methods that need them fail."),
-		O("minimum", String, "The least version the hub asked for."),
+	status := b.Struct(415, "TerminalsStatus", "The host's terminal holder, for the agent's terminals.",
+		F("available", Bool, "Whether terminals work: the holder runs or started."),
+		F("managed", Bool, "Always set: rookeryd starts the holder from its own program."),
+		F("path", String, "The program rookeryd starts holders from."),
+		O("version", String, "The version of the program the holder runs. A holder keeps it until it holds no terminals."),
+		O("generation", Uint, "The version of the protocol rookeryd and the holder speak."),
+		F("missing", List(String), "Always empty."),
+		Gone("minimum", String, "Removed: the least version of the earlier terminal core."),
 		O("problem", String, "What is wrong, when something is."),
-		O("checkedAt", Time, "When an update was last looked for."))
-	template := b.Struct(417, "TerminalTemplate", "A role a terminal can be started as, such as a reviewer: a command and the instructions sent first.",
+		Gone("checkedAt", Time, "Removed: when the earlier terminal core was last updated."))
+	template := b.Struct(417, "TerminalTemplate", "A role a terminal can be started as, such as a reviewer: a command and the instructions sent first. A host declares them in /etc/rookery/templates.d.",
 		F("name", String, "Its name."),
 		F("description", String, "What it is for."),
 		F("command", String, "The command it runs."),
 		O("error", String, "Why it cannot be used, when it cannot."))
-	run := b.Struct(418, "TerminalRun", "A program or a template to run in a lasting terminal as the agent account.",
+	run := b.Struct(418, "TerminalRun", "A program or a template to run in a terminal as the agent account.",
 		O("template", String, "A template's name, from templates."),
 		F("command", List(String), "The program and its arguments, such as claude or codex. Empty, without a template: the agent's shell."),
-		O("task", String, "The first message: a template sends it with its instructions once the agent is ready; a command gets it as its last argument."),
+		O("task", String, "The first message: a template sends it after its instructions once its program has drawn itself and gone quiet; a command gets it as its last argument."),
 		O("title", String, "A title."),
 		O("cwd", String, "The folder to start in. The agent's home by default."),
 		F("env", Map(String, String), "Variables to add to its environment."),
@@ -539,20 +540,20 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 		O("size", termSize, "Its size until a viewer attaches."))
 	waited := b.Struct(419, "TerminalWaited", "How a wait ended.",
 		F("ended", Bool, "False when the timeout came first: the program still works."),
-		F("reason", String, "status, exit, output, timeout or not_started."),
-		O("status", String, "The program's word then."),
+		F("reason", String, "status (it went quiet), exit, output, timeout or not_started."),
+		O("status", String, "working or idle then."),
 		O("exitCode", Int, "How the program ended, when it did."),
-		F("turn", Uint, "The program's turn: it goes up each time it stops working."))
+		F("turn", Uint, "The program's turn: it goes up each time the program goes quiet after writing."))
 	turn := b.Struct(420, "TerminalTurn", "What typing into a terminal did.",
 		F("turn", Uint, "The program's turn when it went in."),
-		O("status", String, "The program's word when it went in."),
-		O("started", Bool, "Whether it went to work within a few seconds. Absent: it does not say."),
+		O("status", String, "working or idle when it went in."),
+		O("started", Bool, "Whether the program wrote within 5 seconds."),
 		O("waited", waited, "With wait: how that turn ended."))
 	send := b.Struct(421, "TerminalSend", "Text to paste into a terminal and submit with Enter.",
 		F("session", sessionId, "The terminal."),
 		F("text", String, "The text. It is never recorded."),
-		F("force", Bool, "Type although the program is blocked, as on a dialog."),
-		O("onlyIf", String, "idle or working: type only when the program says exactly this."),
+		F("force", Bool, "Type although the program waits on a person, as on a dialog."),
+		O("onlyIf", String, "idle or working: type only when the program is exactly this."),
 		F("wait", Bool, "Then wait for the turn it started."),
 		O("timeoutMs", Uint, "With wait: at most this long, 180 seconds by default."))
 	keys := b.Struct(422, "TerminalKeys", "Keys to press in a terminal.",
@@ -560,14 +561,14 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 		F("keys", List(String), "Key names: enter, esc, tab, up, ctrl+c, alt+x, f5, a."))
 	wait := b.Struct(423, "TerminalWait", "Waiting on a terminal's program.",
 		F("session", sessionId, "The terminal."),
-		O("output", String, "For programs that are not agents: until what it prints next contains this text."),
+		O("output", String, "Until what it prints from now on, without escape sequences, contains this text. Absent: until it goes quiet."),
 		O("timeoutMs", Uint, "At most this long, 180 seconds by default."))
 	interrupt := b.Struct(424, "TerminalInterrupt", "Stopping what a terminal's program does.",
 		F("session", sessionId, "The terminal."),
 		O("timeoutMs", Uint, "How long to watch for an effect, 10 seconds by default."))
 	interrupted := b.Struct(425, "TerminalInterrupted", "What pressing the stop key did.",
 		F("outcome", String, "stopped, exited, still_working or unknown."),
-		F("key", String, "The key pressed: esc for a program that says what it does, else ctrl+c."))
+		F("key", String, "The key pressed: esc for a coding agent, else ctrl+c."))
 	put := b.Struct(426, "TerminalPut", "A file to put beside a terminal for its program to read, such as a pasted image.",
 		F("session", sessionId, "The terminal."),
 		F("name", String, "The file's name, kept so its extension stays."),
@@ -581,25 +582,22 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 	keep := b.Struct(429, "TerminalKeep", "Whether a terminal replaces a lost program with a shell.",
 		F("session", sessionId, "The terminal."),
 		F("keep", Bool, "Whether it does."))
-	update := b.Struct(430, "TerminalsUpdate", "Updating the terminal core.",
-		O("atLeast", String, "A version, such as 0.1.22, that rookeryd keeps as the least from now on. Absent: the latest release."))
-	connect := b.Struct(431, "TerminalsConnect", "A raw connection to a terminal core.",
-		O("account", String, "Whose core: the agent's by default."),
-		F("data", ByteStream(), "What the client sends the core: its protocol (a hello line, then framed JSON-RPC and attach frames), until it ends the call."))
-	b.Service(41, "Terminals", "Lasting terminals: programs and coding agents in terminals that outlive rookeryd and the callers that attach to them. The per-terminal methods follow Sessions' rules of who may use what.").
-		Method(409, "status", Unit, status, "The terminal core: its version, what it lacks and what is wrong.", idem).
+	// Terminals.update and Terminals.connect updated the earlier terminal
+	// core and relayed its protocol; rookeryd runs terminals itself now.
+	b.Retire(SpaceMethod, 420, 421)
+	b.Retire(SpaceType, 430, 431)
+	b.Service(41, "Terminals", "Terminals beyond a session's methods: programs and coding agents in terminals that outlive rookeryd and the callers that attach to them. The per-terminal methods follow Sessions' rules of who may use what.").
+		Method(409, "status", Unit, status, "The terminal holder of the agent's terminals, started when it does not run.", idem).
 		Method(410, "templates", Unit, List(template), "The templates terminals can be started as.", idem, errs(unavailable)).
-		Method(411, "run", run, session, "Starts a program, a coding agent or a template with its task in a lasting terminal as the agent account.", errs(invalid, unavailable, exhausted)).
-		Method(412, "send", send, turn, "Pastes text into a terminal and presses Enter, once a person typing there has paused, and can wait for the turn it starts.", errs(notFound, precondition, unavailable)).
+		Method(411, "run", run, session, "Starts a program, a coding agent or a template with its task in a terminal as the agent account.", errs(invalid, precondition, unavailable, exhausted)).
+		Method(412, "send", send, turn, "Pastes text into a terminal and presses Enter, once a person typing there has paused, and can wait for the turn it starts.", errs(invalid, notFound, precondition, unavailable)).
 		Method(413, "keys", keys, turn, "Presses named keys in a terminal, encoded for the program's keyboard modes.", errs(invalid, notFound, precondition, unavailable)).
-		Method(414, "wait", wait, waited, "Waits until a terminal's program stops working, prints a text, or ends.", idem, errs(notFound, unavailable)).
+		Method(414, "wait", wait, waited, "Waits until a terminal's program goes quiet, prints a text, or ends.", idem, errs(notFound, unavailable)).
 		Method(415, "interrupt", interrupt, interrupted, "Presses the stop key in a terminal and tells what happened. It never escalates.", errs(notFound, precondition, unavailable)).
 		Method(416, "put", put, placed, "Puts a file beside a terminal, on its host, for its program to read. It types nothing.", errs(invalid, notFound, precondition, unavailable)).
 		Method(417, "label", labels, session, "Sets or removes a terminal's labels.", idem, errs(invalid, notFound, unavailable)).
 		Method(418, "keep", keep, session, "Sets whether a terminal replaces a lost program with a shell.", idem, errs(notFound, precondition, unavailable)).
-		Method(419, "kill", sessionId, session, "Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it.", errs(notFound, unavailable)).
-		Method(420, "update", update, status, "Updates the terminal core's program now, to the latest release or at least a version. Its terminals keep running.", manage, errs(invalid, unavailable)).
-		Method(421, "connect", connect, ByteStream(), "Relays an account's terminal core's own protocol unchanged, for what the other methods do not cover yet: hc connect's hello line, then framed JSON-RPC and attach streams. The connection ends when the call does.", manage, errs(notFound, unavailable, exhausted))
+		Method(419, "kill", sessionId, session, "Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it.", errs(notFound, unavailable))
 }
 
 // dockerDef is the service Docker: Compose projects and volumes on the

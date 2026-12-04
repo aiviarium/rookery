@@ -135,6 +135,7 @@ func commands() []command {
 		{"unit", "list|show|start|stop|restart|... HOST [UNIT]", "a host's systemd units", runUnit},
 		{"logs", "HOST [--unit U] [-n N] [--follow]", "a host's journal", runLogs},
 		{"hostd", "[--single DIR]", "run rookeryd, the host's node (the rookeryd unit runs this)", runHostd},
+		{"terminals-holder", "--dir DIR [--build SHA256]", "keep an account's terminals for rookeryd, which starts this", runTerminalsHolder},
 		{"box", "status|exec", "on a host: reach rookeryd over its socket", runBox},
 		{"mesh join", "TOKEN [--system] [--no-login] [--device]", "join the mesh with an invite, and sign in", runMeshJoin},
 		{"mesh invite", "--name NAME [--uses N] [--expires D] [--local] [--json]", "make a one-time invite to the mesh", runMeshInvite},

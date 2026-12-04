@@ -1010,6 +1010,19 @@ rookery hostd [--single DIR]
 | --- | --- |
 | `--single VALUE` | run from DIR as this user, every account mapped to it (development) |
 
+### `rookery terminals-holder`
+
+Keep an account's terminals for rookeryd, which starts this.
+
+```text
+rookery terminals-holder --dir DIR [--build SHA256]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--build VALUE` | the SHA-256 of the program, in hex, as rookeryd knows it |
+| `--dir VALUE` | the holder's folder, for its socket and the files put beside terminals |
+
 ### `rookery box`
 
 On a host: reach rookeryd over its socket.

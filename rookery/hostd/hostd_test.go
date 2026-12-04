@@ -85,7 +85,10 @@ func startServing(t *testing.T, serveMod func(*serve.Options), mod func(*host, *
 		t.Fatal(err)
 	}
 	id := &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "web-1"}
-	ho := hostd.Options{Layout: l, Version: "test", Log: e.Log, Identity: id, Credential: link.Credential, Dial: e.Dial}
+	// Terminal holders serve in the test's process (TestHolderProcess runs
+	// a real one), and a program counts as idle soon.
+	ho := hostd.Options{Layout: l, Version: "test", Log: e.Log, Identity: id, Credential: link.Credential, Dial: e.Dial,
+		Holder: testenv.Holders(t), Settle: 300 * time.Millisecond}
 	hh := &host{e: e, dir: dir, root: root, name: nodeID}
 	if mod != nil {
 		mod(hh, &ho)

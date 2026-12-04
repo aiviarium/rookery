@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -17,16 +18,19 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/term/holder"
 )
 
 // Limits of the methods that answer output in one message, which holds 1
 // MiB.
 const (
-	ExecTimeout    = 60 * time.Second
-	ExecMaxTimeout = time.Hour
-	ExecOutputCap  = 256 << 10
-	OutputDefault  = 256 << 10
-	OutputMax      = 512 << 10
+	// screenHistoryMax bounds the scrollback Sessions.screen adds.
+	screenHistoryMax = 10000
+	ExecTimeout      = 60 * time.Second
+	ExecMaxTimeout   = time.Hour
+	ExecOutputCap    = 256 << 10
+	OutputDefault    = 256 << 10
+	OutputMax        = 512 << 10
 )
 
 func (d *Daemon) sessionValue(s *hsession) value.Struct {
@@ -62,9 +66,6 @@ func (d *Daemon) sessionValue(s *hsession) value.Struct {
 	if s.endedAt != nil {
 		f["endedAt"] = *s.endedAt
 	}
-	if s.kind == "terminal" {
-		f["size"] = d.termSize(s.rows, s.cols)
-	}
 	return d.t.MustStruct("Session", f)
 }
 
@@ -98,7 +99,7 @@ func (d *Daemon) listSessions(all bool) handler {
 }
 
 // findSession finds a session the caller may use (any: whoever's it is):
-// one of rookeryd's own, or a lasting terminal.
+// one of rookeryd's own processes, or a terminal of a holder.
 func (d *Daemon) findSession(ctx context.Context, v any, c *caller, any bool) (*hsession, *lterm, error) {
 	id, err := d.sessionID(v)
 	if err != nil {
@@ -107,7 +108,7 @@ func (d *Daemon) findSession(ctx context.Context, v any, c *caller, any bool) (*
 	if s, err := d.sessions.get(id, c, any); err == nil {
 		return s, nil, nil
 	}
-	if l := d.terms.find(ctx, id); l != nil && (any || c.mayUse(l.core.role, l.t.participants())) {
+	if l := d.terms.find(ctx, id); l != nil && (any || c.mayUse(l.role(), l.participants())) {
 		return nil, l, nil
 	}
 	return nil, nil, fmt.Errorf("%w: no session %s", errNotFound, uuidString(id))
@@ -184,15 +185,12 @@ func (d *Daemon) openSession(privileged bool) handler {
 			return nil, err
 		}
 		if sp.kind == "terminal" {
-			// A terminal lasts in the account's core; without one it ends
-			// with rookeryd.
-			l, err := d.openLasting(ctx, roleOf(account), sp, nil)
+			// A terminal lasts in the account's holder.
+			l, err := d.openTerminal(ctx, roleOf(account), sp, nil, false)
 			if err != nil {
 				return nil, err
 			}
-			if l != nil {
-				return d.ltermValue(l), nil
-			}
+			return d.ltermValue(l), nil
 		}
 		s, err := d.sessions.start(sp)
 		if err != nil {
@@ -220,17 +218,13 @@ func (d *Daemon) attach(ctx context.Context, call *session.ServerCall, c *caller
 		return nil, err
 	}
 	if l != nil {
-		return d.attachLasting(ctx, call, f, l)
+		return d.attachTerminal(ctx, call, f, l)
 	}
 	var from *uint64
 	if v, ok := f["from"].(uint64); ok {
 		from = &v
 	}
 	readOnly, _ := f["readOnly"].(bool)
-	if sz, ok := f["size"]; ok && sz != nil && !readOnly && s.kind == "terminal" {
-		tf, _ := d.t.Fields("TermSize", sz)
-		_ = s.resize(clampSize(sval.Uint(tf, "rows"), defaultRows), clampSize(sval.Uint(tf, "cols"), defaultCols))
-	}
 	v, replay, off, live := s.subscribe(from)
 	if v != nil {
 		defer s.unsubscribe(v)
@@ -240,9 +234,6 @@ func (d *Daemon) attach(ctx context.Context, call *session.ServerCall, c *caller
 	}
 	if tok, ok := f["input"].(value.Token); ok {
 		go d.pumpInput(ctx, call.Reader(uint64(tok)), s, readOnly)
-	}
-	if tok, ok := f["control"].(value.Token); ok && s.kind == "terminal" {
-		go pumpLocalControl(ctx, call.Reader(uint64(tok)), s, readOnly)
 	}
 	w := call.Writer(ctx, 1)
 	if len(replay) > 0 {
@@ -310,23 +301,7 @@ func (d *Daemon) output(ctx context.Context, call *session.ServerCall, c *caller
 		return nil, err
 	}
 	if l != nil {
-		// A lasting terminal keeps its screen and history, not its bytes.
-		lines := hcReadLines
-		if t := sval.Uint(f, "tailLines"); t > 0 {
-			lines = int(min(t, hcReadLines))
-		}
-		text, err := readLasting(ctx, l, lines)
-		if err != nil {
-			return nil, err
-		}
-		data := []byte(text)
-		if from := sval.Uint(f, "from"); from > 0 {
-			data = data[min(int(from), len(data)):]
-		}
-		if lim := sval.Uint(f, "limit"); lim > 0 && int(lim) < len(data) {
-			data = data[len(data)-int(lim):]
-		}
-		return d.t.MustStruct("Output", map[string]any{"data": nonNil(data), "from": uint64(0), "next": uint64(len(text)), "ended": !l.t.live()}), nil
+		return d.terminalOutput(ctx, f, l)
 	}
 	var stream byte
 	switch d.t.EnumName(f["stream"]) {
@@ -390,38 +365,19 @@ func (d *Daemon) screen(ctx context.Context, call *session.ServerCall, c *caller
 	if err != nil {
 		return nil, err
 	}
-	s, l, err := d.findSession(ctx, f["session"], c, false)
+	_, l, err := d.findSession(ctx, f["session"], c, false)
 	if err != nil {
 		return nil, err
 	}
-	if l != nil {
-		text, err := readLasting(ctx, l, int(min(sval.Uint(f, "history"), hcReadLines)))
-		if err != nil {
-			return nil, err
-		}
-		ls := []any{}
-		lines := strings.Split(text, "\n")
-		for _, x := range lines {
-			ls = append(ls, x)
-		}
-		last := lines[len(lines)-1]
-		return d.t.MustStruct("Screen", map[string]any{"lines": ls, "cursorRow": uint64(len(lines) - 1), "cursorCol": uint64(len(last)),
-			"size": d.termSize(l.t.Rows, l.t.Cols), "offset": uint64(0)}), nil
-	}
-	if s.kind != "terminal" {
+	if l == nil {
 		return nil, fmt.Errorf("%w: only a terminal has a screen; read a process's output", errPrecondition)
 	}
 	ansi, _ := f["ansi"].(bool)
-	s.mu.Lock()
-	lines, row, col := s.screen(ansi)
-	rows, cols, total := s.rows, s.cols, s.total
-	s.mu.Unlock()
-	ls := []any{}
-	for _, l := range lines {
-		ls = append(ls, l)
+	scr, err := d.screenOf(ctx, l, int(min(sval.Uint(f, "history"), screenHistoryMax)))
+	if err != nil {
+		return nil, err
 	}
-	return d.t.MustStruct("Screen", map[string]any{"lines": ls, "cursorRow": uint64(row), "cursorCol": uint64(col),
-		"size": d.termSize(rows, cols), "offset": total}), nil
+	return d.screenValue(scr, ansi), nil
 }
 
 func (d *Daemon) write(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
@@ -435,7 +391,8 @@ func (d *Daemon) write(ctx context.Context, call *session.ServerCall, c *caller)
 	}
 	data, _ := f["data"].([]byte)
 	if l != nil {
-		return nil, d.typeInto(ctx, l, data)
+		_, err := l.call(ctx, &holder.Request{Op: "write", Data: data})
+		return nil, err
 	}
 	_, err = s.writeIn(data)
 	return nil, err
@@ -446,15 +403,16 @@ func (d *Daemon) resize(ctx context.Context, call *session.ServerCall, c *caller
 	if err != nil {
 		return nil, err
 	}
-	s, l, err := d.findSession(ctx, f["session"], c, false)
+	_, l, err := d.findSession(ctx, f["session"], c, false)
 	if err != nil {
 		return nil, err
 	}
-	tf, _ := d.t.Fields("TermSize", f["size"])
-	if l != nil {
-		return nil, d.resizeLasting(ctx, l, clampSize(sval.Uint(tf, "rows"), defaultRows), clampSize(sval.Uint(tf, "cols"), defaultCols))
+	if l == nil {
+		return nil, fmt.Errorf("%w: only a terminal has a size", errPrecondition)
 	}
-	return nil, s.resize(clampSize(sval.Uint(tf, "rows"), defaultRows), clampSize(sval.Uint(tf, "cols"), defaultCols))
+	tf, _ := d.t.Fields("TermSize", f["size"])
+	_, err = l.call(ctx, &holder.Request{Op: "resize", Rows: clampSize(sval.Uint(tf, "rows"), defaultRows), Cols: clampSize(sval.Uint(tf, "cols"), defaultCols)})
+	return nil, err
 }
 
 var signals = map[string]syscall.Signal{"int": syscall.SIGINT, "term": syscall.SIGTERM, "hup": syscall.SIGHUP, "kill": syscall.SIGKILL,
@@ -482,7 +440,8 @@ func (d *Daemon) signal(ctx context.Context, call *session.ServerCall, c *caller
 		return nil, err
 	}
 	if l != nil {
-		return nil, signalLasting(l, sig)
+		_, err := l.call(ctx, &holder.Request{Op: "signal", Signal: int(sig)})
+		return nil, err
 	}
 	return nil, s.signal(sig)
 }
@@ -500,7 +459,8 @@ func (d *Daemon) closeSession(ctx context.Context, call *session.ServerCall, c *
 		return nil, err
 	}
 	if l != nil {
-		return nil, closeLasting(ctx, l)
+		_, err := l.call(ctx, &holder.Request{Op: "remove"})
+		return nil, err
 	}
 	d.sessions.close(s)
 	return nil, nil
@@ -516,8 +476,11 @@ func (d *Daemon) adopt(ctx context.Context, call *session.ServerCall, c *caller)
 		return nil, err
 	}
 	if l != nil {
-		if err := adoptLasting(ctx, l, c.Principal); err != nil {
-			return nil, err
+		if !slices.Contains(l.participants(), c.Principal) {
+			ps := strings.TrimSpace(l.info.Labels[labelParticipants] + " " + c.Principal)
+			if _, err := l.call(ctx, &holder.Request{Op: "label", Labels: map[string]string{labelParticipants: ps}}); err != nil {
+				return nil, err
+			}
 		}
 		return d.ltermValue(l), nil
 	}
