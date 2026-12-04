@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -299,6 +300,9 @@ func (ts *terminals) prepare(dir string, a *Account) error {
 		return err
 	}
 	if !ts.d.layout.Single && os.Getuid() == 0 {
+		if a.UID > math.MaxInt32 || a.GID > math.MaxInt32 {
+			return fmt.Errorf("%w: the account %s has the uid %d and gid %d", errInvalid, a.Name, a.UID, a.GID)
+		}
 		if err := os.Chown(dir, int(a.UID), int(a.GID)); err != nil {
 			return err
 		}
