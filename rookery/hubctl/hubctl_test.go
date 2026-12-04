@@ -398,3 +398,39 @@ func TestEnrolledNodesAreKept(t *testing.T) {
 		t.Fatal("the enrolled node was dropped")
 	}
 }
+
+func TestMemberBuiltinGrants(t *testing.T) {
+	e := testenv.New(t)
+	p := e.Backend.Open()
+	if err := p.HubLinks().Put(context.Background(), hubctl.NewLink(hubctl.RookeryNode)); err != nil {
+		t.Fatal(err)
+	}
+	gs := grantsOf(t, desired(t, e))
+	wantUse := []string{
+		"rookery.hosts", "rookery.provisioners", "rookery.machines", "rookery.services",
+		"rookery.p.*", "rookery.console",
+		"rookery.access", "rookery.blobs", "rookery.connections", "rookery.data",
+		"rookery.documents", "rookery.entities", "rookery.events", "rookery.issues",
+		"rookery.jobs", "rookery.messages", "rookery.notify", "rookery.schedules",
+		"rookery.secrets", "rookery.settings", "rookery.sources", "rookery.spaces",
+		"rookery.storage", "rookery.topics", "rookery.users",
+	}
+	for _, f := range wantUse {
+		if !hasGrant(gs, "group:member", f) {
+			t.Errorf("group:member lacks grant on %s", f)
+		}
+		for _, g := range gs {
+			if g.Principal == "group:member" && g.Facet == f && g.Level != hub.LevelUse {
+				t.Errorf("group:member on %s has level %v, want use", f, g.Level)
+			}
+		}
+	}
+	if !hasGrant(gs, "*", "rookery.mesh") {
+		t.Error("* lacks grant on rookery.mesh")
+	}
+	for _, excluded := range []string{"rookery.audit", "rookery.plugins", "rookery.profiles", "rookery.release", "rookery.*"} {
+		if hasGrant(gs, "group:member", excluded) {
+			t.Errorf("group:member unexpectedly granted %s", excluded)
+		}
+	}
+}
