@@ -2,7 +2,9 @@ package provision_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -147,6 +149,54 @@ func TestBundle(t *testing.T) {
 	}
 	if _, err := provision.Build(provision.Profile{Type: "managed"}, 1, builtin(t)); err == nil {
 		t.Fatal("a managed host's bundle")
+	}
+}
+
+// The bundle says where each plugin's code was accepted from, so that its
+// tasks deploy that commit; a newer commit changes the bundle's hash even
+// when the plugin's folder stays the same.
+func TestBundleSources(t *testing.T) {
+	p := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "incus/server"}}}
+	plugins := builtin(t)
+	a, err := provision.Build(p, 1, plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"incus": provision.Source{Kind: "builtin", Location: "rookery"}}
+	if !reflect.DeepEqual(a.Vars[provision.SourcesVar], want) {
+		t.Fatalf("the sources of the built-in plugins: %v", a.Vars[provision.SourcesVar])
+	}
+	plugins["incus"].Source = provision.Source{Kind: "git", Location: "https://git.example/tools.git", Commit: strings.Repeat("a", 40)}
+	b, err := provision.Build(p, 1, plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins["incus"].Source.Commit = strings.Repeat("b", 40)
+	c, err := provision.Build(p, 1, plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.SHA256 == b.SHA256 || b.SHA256 == c.SHA256 {
+		t.Fatal("a plugin's source or commit changed and the bundle did not")
+	}
+	var vars struct {
+		Sources map[string]map[string]string `json:"rookery_plugin_sources"`
+	}
+	err = provision.Unpack(bytes.NewReader(b.Data), b.SHA256[:], func(name string, _ int64, r io.Reader) error {
+		bb, err := io.ReadAll(r)
+		if name == provision.VarsFile {
+			err = json.Unmarshal(bb, &vars)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := vars.Sources["incus"]; got["kind"] != "git" || got["location"] != "https://git.example/tools.git" || got["commit"] != strings.Repeat("a", 40) {
+		t.Fatalf("vars.json: %v", vars.Sources)
+	}
+	if _, ok := vars.Sources["docker"]; ok {
+		t.Fatal("the sources of plugins the profile does not use")
 	}
 }
 

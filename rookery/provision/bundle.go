@@ -39,6 +39,11 @@ const (
 	// VarsFile and PlaybookFile are where the bundle keeps them.
 	VarsFile     = "vars.json"
 	PlaybookFile = "apply.yml"
+	// SourcesVar is the variable of vars.json that holds, by plugin id,
+	// the Source each plugin of the bundle was installed from. The role
+	// turns it into rookery_plugin_source_kind, _location and _commit for
+	// each feature's tasks.
+	SourcesVar = "rookery_plugin_sources"
 )
 
 // epoch is every entry's time, so a bundle depends on its contents only.
@@ -130,6 +135,7 @@ func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, err
 		return nil, err
 	}
 	used := map[string]bool{}
+	sources := map[string]any{}
 	for _, u := range p.Features {
 		id, _, _ := strings.Cut(u.Feature, "/")
 		if used[id] {
@@ -143,7 +149,11 @@ func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, err
 		if err := add("plugins/"+id, pl.Files); err != nil {
 			return nil, fmt.Errorf("the plugin %s: %w", id, err)
 		}
+		sources[id] = pl.Source
 	}
+	// In the vars, so that a newer accepted commit changes the bundle's
+	// hash even when the plugin's own folder is the same.
+	vars[SourcesVar] = sources
 	vb, err := json.MarshalIndent(vars, "", "  ")
 	if err != nil {
 		return nil, err

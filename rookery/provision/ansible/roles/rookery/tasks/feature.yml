@@ -2,13 +2,18 @@
 # One feature, as rookeryd hands it to the role in rookery_features: its
 # id (plugin/feature), what the plugin's definition says to install and
 # run, and its config as variables rookery_<plugin>_<field>. The bundle
-# holds the plugin's folder in plugins/<plugin>.
+# holds the plugin's folder in plugins/<plugin>, and in vars.json where the
+# plugin's code was accepted from (rookery_plugin_sources).
 # Facts outrank a task's vars, so these have names of their own: the
 # facts of the feature before would win otherwise.
 - name: Find the feature {{ rookery_feature.id }}
   ansible.builtin.set_fact:
     rookery_plugin_id: "{{ rookery_feature.plugin }}"
     rookery_plugin_dir: "{{ playbook_dir ~ '/plugins/' ~ rookery_feature.plugin }}"
+    # The source the admin accepted the plugin's code from, and its commit.
+    rookery_plugin_source_kind: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('kind', '') }}"
+    rookery_plugin_source_location: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('location', '') }}"
+    rookery_plugin_source_commit: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('commit', '') }}"
 - name: Take the feature's config
   ansible.builtin.set_fact:
     "{{ item.key }}": "{{ item.value }}"

@@ -544,7 +544,21 @@ func recordPlugin(ctx context.Context, s Store, r facet.PluginRecord) (*provisio
 		}
 		return sn.FS(r.ID), nil
 	}}
-	return provision.NewPlugin(m, d, files)
+	p, err := provision.NewPlugin(m, d, files)
+	if err != nil {
+		return nil, err
+	}
+	// Its code is the commit the admin accepted, which the tasks of its
+	// features read to fetch exactly that.
+	from, err := s.Source(ctx, src)
+	if err != nil {
+		return nil, fmt.Errorf("its source: %w", err)
+	}
+	p.Source = provision.Source{Kind: from.Kind, Location: from.Location, Commit: r.Commit}
+	if from.Kind == KindBuiltin {
+		p.Source.Commit = ""
+	}
+	return p, nil
 }
 
 func parseID(s string) ([16]byte, error) {

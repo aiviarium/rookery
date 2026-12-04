@@ -186,6 +186,25 @@ type Plugin struct {
 	Files      fs.FS
 	Manifest   *plugindef.Manifest
 	Definition *plugindef.Definition
+	// Source is where the accepted code came from; its tasks read it as
+	// rookery_plugin_source_*.
+	Source Source
+}
+
+// Source is the plugin source a plugin was installed from, and the commit
+// of it that an admin accepted. A feature's tasks deploy the code of that
+// commit and no other, so the commit is never a setting of the feature.
+type Source struct {
+	// Kind is builtin, folder or git.
+	Kind string `json:"kind"`
+	// Location is the repository's URL, or the folder's path on the
+	// server's machine (a host cannot read that one); "rookery" for the
+	// built-in plugins.
+	Location string `json:"location"`
+	// Commit is the accepted commit: a git commit, or sha256:HEX of a
+	// folder's files. The built-in plugins have none, as they come with
+	// the release.
+	Commit string `json:"commit,omitempty"`
 }
 
 // NewPlugin is the plugin of a manifest, its definition and its files.
@@ -238,6 +257,7 @@ func Builtin() (map[string]*Plugin, error) {
 		if err != nil {
 			return nil, err
 		}
+		p.Source = Source{Kind: "builtin", Location: "rookery"}
 		out[id] = p
 	}
 	return out, nil
