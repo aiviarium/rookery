@@ -178,8 +178,9 @@ func Refresh(ctx context.Context, sys System, out io.Writer) error {
 	return nil
 }
 
-// upgradeDirs makes the upgrade's directories: root's, and the one where
-// rookery serve asks.
+// upgradeDirs makes the directories a release adds to a server: the
+// upgrade's (root's, and the one where rookery serve asks) and the web
+// builds'. The install and the refresh after an upgrade both make them.
 func (i *Installer) upgradeDirs() error {
 	uid, gid, err := i.ids()
 	if err != nil {
@@ -189,7 +190,8 @@ func (i *Installer) upgradeDirs() error {
 		path     string
 		mode     os.FileMode
 		uid, gid int
-	}{{config.UpgradeDir, 0o755, 0, 0}, {config.UpgradeRequestDir, 0o750, uid, gid}} {
+	}{{config.UpgradeDir, 0o755, 0, 0}, {config.UpgradeRequestDir, 0o750, uid, gid},
+		{hubserver.WebBuildsDir(config.HubDir(config.DataDir)), 0o750, uid, gid}} {
 		if _, err := ensureDir(d.path, d.mode, d.uid, d.gid); err != nil {
 			return err
 		}

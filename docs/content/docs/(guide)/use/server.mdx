@@ -264,7 +264,7 @@ The server keeps the current version and the four before it. `rookery web status
 
 `webDir` in the hub section of `server.json` still works: when it is set, the hub serves that folder, `web status` says so, and the versions are kept but not served. Remove it to serve the versions.
 
-A server installed by an earlier release cannot write the folder of builds: run `rookery server install` on it once, which gives `rookery-serve` the folder.
+A server installed by an earlier release has no folder of builds yet. An upgrade to this release, or `rookery server install`, makes it and lets `rookery-serve` write it.
 
 The calls are `Web.status`, `Web.setSource`, `Web.removeSource`, `Web.check`, `Web.accept`, `Web.upload` and `Web.use`. All but `Web.status` need admin.
 
