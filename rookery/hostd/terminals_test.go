@@ -23,6 +23,7 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/cmd/webdev/agentfixture"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/serve"
@@ -35,6 +36,7 @@ import (
 // service (services_test.go), and, run by the name picker, a small
 // full-screen program (trees_test.go).
 func TestMain(m *testing.M) {
+	agentfixture.Main()
 	if filepath.Base(os.Args[0]) == "picker" {
 		picker()
 		os.Exit(0)
