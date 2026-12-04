@@ -289,6 +289,12 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if err != nil || avail["shelf"] == nil || avail["docker"] == nil {
 		t.Fatalf("the plugins profiles can use: %v", err)
 	}
+	if got, want := avail["shelf"].Source, (provision.Source{Kind: "folder", Location: dir, Commit: c1}); got != want {
+		t.Fatalf("shelf's source: %+v, want %+v", got, want)
+	}
+	if got, want := avail["docker"].Source, (provision.Source{Kind: "builtin", Location: "rookery"}); got != want {
+		t.Fatalf("a built-in plugin's source: %+v, want %+v", got, want)
+	}
 	if f, ok := provision.NewCatalogue(avail).Feature("shelf/books"); !ok || plugindef.ConfigType(f.Facet) == nil || plugindef.ConfigType(f.Facet).Fields[0].Name != "shelves" {
 		t.Fatalf("shelf/books: %+v", f)
 	}
@@ -442,6 +448,13 @@ func TestAGitSource(t *testing.T) {
 	w.succeeds(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{"source": value.UUID(srcID), "plugins": w.accepted(rs)})))
 	if ps := w.plugins(t); sval.String(ps["shelf"], "commit") != sval.String(src, "commit") {
 		t.Fatalf("shelf: %v", ps["shelf"])
+	}
+	avail, err := pluginsfacet.Available(w.p, w.recs)(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := avail["shelf"].Source, (provision.Source{Kind: "git", Location: "file://" + repo, Commit: sval.String(src, "commit")}); got != want {
+		t.Fatalf("shelf's source: %+v, want %+v", got, want)
 	}
 }
 

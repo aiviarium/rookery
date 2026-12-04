@@ -94,9 +94,35 @@ Variables the tasks can use:
 | `rookery_type` | The host's type |
 | `rookery_user`, `rookery_home` | The account the features install for, and its home: the agent on a workstation, else `root` |
 | `rookery_plugin_dir` | The plugin's folder inside the bundle, for files and templates |
+| `rookery_plugin_source_kind` | Where the plugin's code was accepted from: `git`, `folder` or `builtin` |
+| `rookery_plugin_source_location` | The repository's URL, the folder's path on the server, or `rookery` |
+| `rookery_plugin_source_commit` | The commit an admin accepted. For a folder it is `sha256:` and the hash of its files. A built-in plugin has none |
 | `rookery_<plugin>_<field>` | The feature's config |
 | `rookery_agent`, `rookery_operator` | The accounts, on a workstation |
 | `rookery_etc` | `/etc/rookery` |
+
+### Deploying the plugin's own code
+
+A feature's config holds installation choices only. It never holds a commit, a version, a branch or a credential. The code the tasks deploy is the plugin's, at the commit an admin accepted for its source (`Sources.check`, then `Sources.accept`). A host moves to a newer commit with the next apply.
+
+A plugin with its service in its source's git repository fetches that commit:
+
+```yaml title="tasks/agent.yml"
+- name: Fetch the service at the accepted commit
+  ansible.builtin.git:
+    repo: "{{ rookery_plugin_source_location }}"
+    dest: /opt/example-agent
+    version: "{{ rookery_plugin_source_commit }}"
+  when: rookery_plugin_source_kind == 'git'
+```
+
+| Source | What the tasks get |
+| --- | --- |
+| `git` | The URL and the accepted commit, to fetch from the host. A private repository needs a deploy key on the host, which the feature's tasks set up |
+| `folder` | The path on the server, which a host cannot read, and a hash of the folder's files. This is also what `webdev -plugin` adds. Put what the tasks need in the plugin's folder and read it from `rookery_plugin_dir` |
+| `builtin` | `rookery`, and no commit: the files are those of the release, in `rookery_plugin_dir` |
+
+The variables are set for each feature, so they hold the source of that feature's plugin. A new accepted commit changes the bundle. A host then shows as out of date even when the plugin's folder is the same.
 
 The log of every task goes back to Rookery as the apply's log. `rookery apply HOST --tag T` runs only the tasks with a tag.
 
