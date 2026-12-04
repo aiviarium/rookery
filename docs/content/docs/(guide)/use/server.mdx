@@ -188,7 +188,26 @@ To restart one, `sudo systemctl restart rookery-serve`. Hosts and their terminal
 
 ## Upgrading
 
-Run the install again with the new program. It replaces `/usr/local/bin/rookery` and restarts the units it changed. It needs no flags: see the next section. There is no `rookery server upgrade` yet.
+```bash
+rookery server upgrade
+rookery server upgrade --to 0.9.1
+```
+
+`rookery server upgrade` upgrades the server to the newest release, or to the one `--to` names. It works from any machine you are signed in on as an admin, with no shell on the server. On the server as root it works without the hub, which is what to use when the hub or `rookery serve` is what is broken. The console does the same through `Server.upgrade` on `rookery.server`.
+
+The upgrade follows these steps, and the command shows each as it happens:
+
+1. It fetches the program for the server's system from the release source and checks it against the release's `SHA256SUMS`. A release without a matching sum is refused.
+2. It runs the new program once with `--version`, to see that it starts here.
+3. It keeps the old program as `/usr/local/bin/rookery.previous`, and copies `server.json` and the units to `/var/lib/rookery/upgrade/before`.
+4. It replaces the program, rewrites the units and the Bun runtime the new release wants, refreshes the builds for the hosts that run another system, and restarts `rookery-hub` and `rookery-serve`.
+5. It waits for the server to run the new version and to be linked to the hub again. If it is not within a few minutes, it puts the old program, `server.json` and the units back, restarts the server, and reports that the upgrade did not hold.
+
+`rookery server status` says how the last upgrade came out, `done` or `rolledBack` or `failed`, with the reason. The command waits for that and exits with an error unless it is `done`. Hosts follow the server's version as they did before: they upgrade their own `rookeryd` to the server's once the server runs the new version.
+
+The server cannot replace its own program, since `rookery serve` runs as the `rookery` account. It asks for the upgrade by putting a request file in a folder only it can write. `rookery-upgrade.path` sees the file and starts `rookery-upgrade.service` as root. That service does not trust the file: it takes only the wanted version from it, and fetches and checks the release itself. A request that is not valid is deleted and ignored.
+
+A server installed by a release before this one has no `rookery-upgrade.path`, so `canUpgrade` is false in the status and `Server.upgrade` refuses. Run `rookery server install` on it once, with the new program, and the unit is there for every upgrade after that. Until then, run the install again to upgrade.
 
 ### The install's flags are kept
 
@@ -204,7 +223,7 @@ rookery server check
 rookery server auto-upgrade on
 ```
 
-The server upgrades itself only after an admin turns that on with `rookery server auto-upgrade on` or `Server.setAutoUpgrade`.
+The server upgrades itself only after an admin turns that on with `rookery server auto-upgrade on` or `Server.setAutoUpgrade`. It then upgrades when a check finds a newer release, once per release: a release that did not hold is not tried again until a newer one is out.
 
 Releases come from the `aiviarium/rookery` repository on GitHub. To use a mirror or another repository, set `release` in `/etc/rookery/server.json`:
 

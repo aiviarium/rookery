@@ -6,7 +6,8 @@ icon: CircleOff
 
 ## The server
 
-- **No `rookery server upgrade` or `uninstall`.** To upgrade, run `rookery server install` again with the new program. To remove Rookery, stop and disable its units and remove its containers by hand.
+- **No `rookery server uninstall`.** To remove Rookery, stop and disable its units and remove its containers by hand.
+- **Upgrades check a release's sums, not a signature.** `rookery server upgrade` checks the program against the release's `SHA256SUMS`, which come from the same source as the program.
 - **Ubuntu 24.04 only** for the server. Hosts take Ubuntu 24.04 or later.
 - **One lighthouse**, on the server. A lighthouse of its own on another host is not built.
 - **Renewing the server's certificate**, which the offline CA signs for a year, means running the install over SSH again from the machine with the offline CA.

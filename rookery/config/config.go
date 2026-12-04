@@ -55,6 +55,14 @@ const (
 	MeshOnlineKeyFile = "mesh-online-ca.key"
 )
 
+// UpgradeDir is where an upgrade of the server keeps its files, root's:
+// the state it reached, its log and what it replaces. UpgradeRequestDir in
+// it is the rookery account's, where rookery serve asks for one.
+const (
+	UpgradeDir        = DataDir + "/upgrade"
+	UpgradeRequestDir = UpgradeDir + "/request"
+)
+
 // SecretsDir is where generated secrets live, one file each, mode 0600 or
 // 0640 (group rookery), in a directory only root and rookery enter.
 func SecretsDir(data string) string { return filepath.Join(data, "secrets") }

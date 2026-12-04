@@ -19,6 +19,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/upgrade"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
@@ -58,6 +59,9 @@ type Deps struct {
 	Release *release.Release
 	// ReleaseSource is where newer releases of the program come from.
 	ReleaseSource release.Source
+	// Upgrade is how an upgrade of the server is asked for and followed;
+	// nil: this server cannot upgrade itself.
+	Upgrade *upgrade.Channel
 	// ReleaseCheckEvery is how often the leader reads it (tests).
 	ReleaseCheckEvery time.Duration
 	// Web keeps the web builds the hub serves (rookery.web); nil: none.
