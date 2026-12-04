@@ -306,7 +306,7 @@ A provisioner is a facet of the nest that offers it, implementing `rookery.provi
 2. Rookery connects as the bootstrap administrator and commits a document that registers node `rookery` and grants it `manage` on `sparrow.hub.admin`.
 3. It confirms over a new session, dials in as `node:rookery`, and does everything else as that node.
 
-Rookery is the only writer of the hub's document, computed from its Postgres state: nodes and links, `ref.policy`, `ref.interfaces`, `ref.web`. Every commit carries `confirmWithinMs` (10 s by default) and is confirmed, over a new bootstrap-administrator session, only once Rookery's own session still reaches `sparrow.hub.admin`, so a bad commit rolls back. Rookery watches the hub, shows node state in `rookery.hosts`, overwrites anyone else's commit, and groups commits to about one a second. The bootstrap credential stays for break-glass.
+Rookery is the only writer of the hub's document, computed from its Postgres state: nodes and links, `ref.policy`, `ref.interfaces`, `ref.web`. Every commit carries `confirmWithinMs` (30 s by default: three times the 10 s a call may take, since a confirmation is three calls) and is confirmed, over a new bootstrap-administrator session, only once Rookery's own session still reaches `sparrow.hub.admin`. A confirmation that runs out of time is tried again within the window. One that fails for good rolls back at once, so a bad commit is undone and a slow good one is not. Rookery watches the hub, shows node state in `rookery.hosts`, overwrites anyone else's commit, and groups commits to about one a second. The bootstrap credential stays for break-glass.
 
 ## 13. What Sparrow needs
 

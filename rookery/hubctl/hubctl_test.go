@@ -10,6 +10,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces"
@@ -143,6 +144,57 @@ func TestCommitThatCutsRookeryOffRollsBack(t *testing.T) {
 		return sn.State == admin.Confirmed && sn.Config.Equal(desired(t, e))
 	})
 	e.Eventually("node rookery is linked", func() bool { return s.Status().Linked })
+}
+
+// A confirmation slower than the window asked for, but within the
+// controller's own timeouts, is not rolled back. Rolled back, a revision
+// that added a host's node would cut off the host, which has linked.
+func TestSlowConfirmationIsNotRolledBack(t *testing.T) {
+	e := testenv.New(t)
+	o := e.ServeOptions()
+	o.Hub.ConfirmWithin, o.Hub.Timeout = 500*time.Millisecond, 2*time.Second
+	var slow atomic.Bool
+	o.Dial = func(ctx context.Context) (transport.Conn, error) {
+		if slow.Load() {
+			select {
+			case <-time.After(1500 * time.Millisecond):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return e.Dial(ctx)
+	}
+	e.Serve(o, true)
+	ac := e.Admin()
+	before := snapshot(t, ac)
+	w, err := ac.Watch(e.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	slow.Store(true)
+	const studio = "host.0123456789abcdef0123456789abcdef"
+	if _, err := hubctl.EnsureLink(e.Ctx, o.Platform, studio); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		ev, err := w.Next(e.Ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Revision == nil || ev.Revision.Revision <= before.Revision {
+			continue
+		}
+		if ev.Revision.State == admin.RolledBack {
+			t.Fatalf("revision %d was rolled back while it was being confirmed", ev.Revision.Revision)
+		}
+		if ev.Revision.State == admin.Confirmed {
+			if snapshot(t, ac).Config.Nodes[studio] == nil {
+				t.Fatalf("revision %d was confirmed without the host's node", ev.Revision.Revision)
+			}
+			return
+		}
+	}
 }
 
 // A document someone else commits is replaced by the computed one.
