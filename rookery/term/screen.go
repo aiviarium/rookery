@@ -65,6 +65,9 @@ type Modes struct {
 	Kitty int `json:"kitty,omitempty"`
 	// ModifyOtherKeys is xterm's modifyOtherKeys level, 0 when off.
 	ModifyOtherKeys int `json:"modifyOtherKeys,omitempty"`
+	// Synchronizing is set while the program is in a synchronized update
+	// (mode 2026): the screen is half drawn, and readers wait for its end.
+	Synchronizing bool `json:"synchronizing,omitempty"`
 }
 
 // Text is the line's text, without styles.

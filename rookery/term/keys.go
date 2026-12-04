@@ -9,7 +9,6 @@ import (
 
 // Key names and their encoding, after xterm's, with application cursor
 // keys and the kitty keyboard protocol when the program asked for them.
-// Ported from Parrot's parrot-term.
 
 // Mods are the modifiers held with a key.
 type Mods uint8

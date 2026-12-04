@@ -44,6 +44,7 @@ export default definePlugin({
 | `tasks` | An Ansible tasks file in the plugin, run after the packages |
 | `script` | A script in the plugin that the feature's actions run |
 | `guide` | A Markdown file, installed for agents as `/etc/rookery/guides/<plugin>-<feature>.md` |
+| `terminalProfiles` | YAML files in the plugin, installed in `/etc/rookery/tui.d` for programs the feature brings. See [Terminal profiles](/docs/extend/terminal-profiles) |
 | `config` | The values a profile gives the feature, a struct of Sparrow types |
 | `offers` | Provisioner types it can offer on a nest |
 | `units` | The systemd units whose state rookeryd reports once it is applied |

@@ -157,11 +157,16 @@ func (e *Emulator) kittyHandlers() {
 	})
 }
 
+// Synchronizing reports whether the program is in a synchronized update
+// (mode 2026): the screen is half drawn until it ends.
+func (e *Emulator) Synchronizing() bool { return e.vt.ModeSet(ansi.ModeSynchronizedOutput) }
+
 // Modes are the input modes the program set now.
 func (e *Emulator) Modes() Modes {
 	m := Modes{AppCursor: e.vt.ModeSet(ansi.ModeCursorKeys), AppKeypad: e.vt.ModeSet(ansi.ModeNumericKeypad),
 		BracketedPaste: e.vt.ModeSet(ansi.ModeBracketedPaste), Newline: e.vt.ModeSet(ansi.ModeLineFeedNewLine), MouseSGR: e.vt.ModeSet(ansi.ModeMouseExtSgr),
-		Focus: e.vt.ModeSet(ansi.ModeFocusEvent), Kitty: e.kittyFlags(), ModifyOtherKeys: e.modOther}
+		Focus: e.vt.ModeSet(ansi.ModeFocusEvent), Kitty: e.kittyFlags(), ModifyOtherKeys: e.modOther,
+		Synchronizing: e.Synchronizing()}
 	for _, mm := range []struct {
 		mode ansi.Mode
 		n    int

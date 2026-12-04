@@ -12,6 +12,11 @@
     path: "{{ rookery_etc }}/guides"
     state: directory
     mode: '0755'
+- name: Create the directory for the features' terminal profiles
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/tui.d"
+    state: directory
+    mode: '0755'
 - name: Create the directory for the features' scripts
   ansible.builtin.file:
     path: /usr/local/lib/rookery/features

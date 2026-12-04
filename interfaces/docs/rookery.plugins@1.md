@@ -4,9 +4,9 @@
 
 Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, the installed plugins with their stored definitions, and the webhooks they declare.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `01f5f30d68e893d4af6c0003e655547b4e492497dbc4467a61e57cf2fb7dc8975d`
+- Hash: `017d0a3c891772bffe0086eea3d4f3d48adee8507b464c767f1acc14731b31e848`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -440,6 +440,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
 | 12 | `ports` | list<[PortDefinition](#portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
 | 13 | `recommended` | list<[HostType](#hosttype)>, optional | The host types it is on by default for, in a new profile: some of hostTypes. |
+| 14 | `terminalProfiles` | list<string>, optional | Terminal profiles the apply installs in /etc/rookery/tui.d: YAML files in the plugin's folder, each for a program whose screen rookeryd reads as a tree (Terminals.tree). |
 
 ### Offer
 

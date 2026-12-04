@@ -1,8 +1,7 @@
-# Recorded terminals
+# Recordings
 
-`casts/` holds asciinema v2 recordings of real programs, copied from Parrot's `parrot-term` fixtures, where they were
-recorded on 2026-11-14 in throwaway folders with `TERM=xterm-256color`. Each has marker events (`"m"`) at the moments
-worth checking.
+`casts/` holds asciinema v2 recordings of real programs, recorded on 2026-11-14 in throwaway folders with
+`TERM=xterm-256color`. Each has marker events (`"m"`) at the moments worth checking.
 
 | Cast | What it shows |
 | --- | --- |

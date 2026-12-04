@@ -544,6 +544,14 @@ func (d *Daemon) terminalSend(ctx context.Context, call *session.ServerCall, c *
 	}
 	deadline := time.Now().Add(timeoutOf(f, waitDefault))
 	st, turn, _ := d.terms.state(l)
+	if force, _ := f["force"].(bool); !force {
+		if t := d.terms.treeOf(l.id()); t != nil {
+			switch s := d.agentState(t); s {
+			case "permission", "question", "auth":
+				return nil, fmt.Errorf("%w: the program waits on a person (%s, in state %s): answer it, or send with force", errPrecondition, s, t.auto.State())
+			}
+		}
+	}
 	if only := sval.String(f, "onlyIf"); only != "" {
 		if only != "idle" && only != "working" {
 			return nil, fmt.Errorf("%w: onlyIf is idle or working", errInvalid)
@@ -659,7 +667,7 @@ func (d *Daemon) terminalInterrupt(ctx context.Context, call *session.ServerCall
 	if !l.live() {
 		return nil, fmt.Errorf("%w: the session has ended", errPrecondition)
 	}
-	agent := isAgent(l.info)
+	agent := d.terms.isAgent(l.info)
 	key := "ctrl+c"
 	if agent {
 		key = "esc"

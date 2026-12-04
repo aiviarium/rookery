@@ -40,3 +40,7 @@ the earlier releases: install a new server and enrol the hosts again.
   screen drawn as it is, full-screen programs included. The outside terminal
   core rookeryd installed is gone, with `Terminals.connect` and
   `Terminals.update`.
+- rookeryd reads a terminal's screen as a labelled tree, through profiles for
+  Claude Code, Codex and what plugins add (`terminalProfiles`):
+  `Terminals.tree`, `locate`, `waitFor`, `act` and `select`, and an agent's
+  state, blocked on a person included.

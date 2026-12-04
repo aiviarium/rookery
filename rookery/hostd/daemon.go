@@ -52,6 +52,9 @@ type Options struct {
 	// webdev serve one in their own process, where terminals outlive the
 	// Daemon but not the process.
 	Holder func(role, dir, build string) error
+	// ProfileDir, if set, replaces ProfileDir, where more terminal
+	// profiles are declared (tests).
+	ProfileDir string
 	// TemplateDir, if set, replaces TemplateDir, where the templates
 	// terminals start as are declared (tests).
 	TemplateDir string
@@ -410,6 +413,12 @@ func (d *Daemon) handlers() map[string]handler {
 		"Terminals.label":     d.terminalLabel,
 		"Terminals.keep":      d.terminalKeep,
 		"Terminals.kill":      d.terminalKill,
+		"Terminals.tree":      d.terminalTree,
+		"Terminals.locate":    d.terminalLocate,
+		"Terminals.waitFor":   d.terminalWaitFor,
+		"Terminals.act":       d.terminalAct,
+		"Terminals.select":    d.terminalSelect,
+		"Terminals.profiles":  d.terminalProfiles,
 
 		"Docker.deploy":       d.dockerDeploy,
 		"Docker.act":          d.dockerAct,
