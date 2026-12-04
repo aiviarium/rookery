@@ -2,6 +2,7 @@ package vcsgit_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -344,5 +345,68 @@ func TestWebURL(t *testing.T) {
 		if got, _ := info["webUrl"].(string); got != want {
 			t.Fatalf("%s: %q, want %q", url, got, want)
 		}
+	}
+}
+
+// TestRefusesOptions holds that nothing a caller sends reaches git as an
+// option: not a made-up log cursor, nor a revision or branch that starts
+// with -.
+func TestRefusesOptions(t *testing.T) {
+	gitEnv(t)
+	root, dir := newRepo(t)
+	h := serve(t, root, dir)
+	write(t, dir, "README", []byte("A game\n"))
+	h.must("WorkingCopy.stage", "Paths", map[string]any{"paths": []any{}})
+	h.must("WorkingCopy.commit", "Commit", map[string]any{"message": "Start", "paths": []any{}})
+	h.must("WorkingCopy.createBranch", "NewBranch", map[string]any{"name": "feature", "switch": false})
+
+	target := filepath.Join(root, "written")
+	for _, cursor := range []string{"--output=" + target + " 0", "HEAD 0", "0123 0", strings.Repeat("a", 40) + " 0"} {
+		_, err := h.call("Repository.log", h.ty.MustStruct("LogQuery", map[string]any{"repo": dir,
+			"after": []byte(base64.RawURLEncoding.EncodeToString([]byte(cursor)))}))
+		want := status.InvalidArgument
+		if strings.HasPrefix(cursor, "aaaa") {
+			want = status.NotFound // a full id, of no commit here
+		}
+		if code(err) != want {
+			t.Fatalf("the cursor %q: %v, want %s", cursor, err, want)
+		}
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("a cursor made git write %s: %v", target, err)
+	}
+
+	opt := "--output=" + target
+	for what, in := range map[string]struct {
+		method, typ string
+		m           map[string]any
+	}{
+		"log from":           {"Repository.log", "LogQuery", map[string]any{"from": opt}},
+		"revision":           {"Repository.revision", "RevisionRef", map[string]any{"revision": opt}},
+		"diff from":          {"Repository.diff", "DiffQuery", map[string]any{"from": opt, "paths": []any{}}},
+		"diff to":            {"Repository.diff", "DiffQuery", map[string]any{"to": opt, "paths": []any{}}},
+		"tree revision":      {"Repository.tree", "TreeQuery", map[string]any{"revision": opt}},
+		"read revision":      {"Repository.read", "ReadFile", map[string]any{"revision": opt, "path": "README"}},
+		"push branch":        {"WorkingCopy.push", "Push", map[string]any{"branch": opt}},
+		"switch branch":      {"WorkingCopy.switchBranch", "BranchRef", map[string]any{"branch": opt}},
+		"create branch name": {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": opt, "switch": false}},
+		"create branch from": {"WorkingCopy.createBranch", "NewBranch", map[string]any{"name": "other", "from": opt, "switch": false}},
+		"delete branch":      {"WorkingCopy.deleteBranch", "BranchRef", map[string]any{"branch": opt}},
+		"merge source":       {"WorkingCopy.merge", "Merge", map[string]any{"source": opt, "target": "feature"}},
+		"merge target":       {"WorkingCopy.merge", "Merge", map[string]any{"source": "main", "target": opt}},
+		"a path":             {"Repository.read", "ReadFile", map[string]any{"path": "-p"}},
+	} {
+		in.m["repo"] = dir
+		_, err := h.call(in.method, h.ty.MustStruct(in.typ, in.m))
+		want := status.InvalidArgument
+		if what == "a path" {
+			want = status.NotFound // a file named -p, which isn't there
+		}
+		if code(err) != want {
+			t.Fatalf("%s: %v, want %s", what, err, want)
+		}
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("an option reached git and wrote %s: %v", target, err)
 	}
 }

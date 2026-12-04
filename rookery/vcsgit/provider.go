@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -152,6 +153,9 @@ func (p *provider) wire(err error) error {
 	return p.o.Wire(err)
 }
 
+// git runs git in the working copy. Whatever a caller sent goes after
+// --end-of-options or --, never among the options: revisions as oids,
+// names checked by branchName, and paths as literal pathspecs.
 func (r *repo) git(ctx context.Context, args ...string) ([]byte, error) {
 	return r.p.o.Host.Git(ctx, r.dir, args...)
 }
@@ -166,21 +170,46 @@ func (r *repo) line(ctx context.Context, args ...string) string {
 
 // ---- references
 
-// resolve turns a revision or branch into its commit's id.
-func (r *repo) resolve(ctx context.Context, ref string) (string, error) {
-	if ref == "" || strings.ContainsAny(ref, "\x00\n") {
-		return "", session.Errorf(status.InvalidArgument, "no revision %q", ref)
+// oid is a full object id: 40 hex digits, or 64 in a SHA-256 repository.
+// Only git's own answers make one, so an oid among git's arguments is
+// never an option, nor a name git would look up again.
+type oid string
+
+var oidPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+func parseOID(s string) (oid, bool) {
+	s = strings.TrimSpace(s)
+	if !oidPattern.MatchString(s) {
+		return "", false
 	}
-	id := r.line(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
-	if id == "" {
+	return oid(s), true
+}
+
+func oids(ids []oid) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = string(id)
+	}
+	return out
+}
+
+// resolve turns a revision or branch into its commit's id. A ref that
+// looks like an option is refused before git sees it.
+func (r *repo) resolve(ctx context.Context, ref string) (oid, error) {
+	if ref == "" || strings.HasPrefix(ref, "-") || strings.ContainsAny(ref, "\x00\n") {
+		return "", session.Errorf(status.InvalidArgument, "%q is not a revision", ref)
+	}
+	id, ok := parseOID(r.line(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"))
+	if !ok {
 		return "", r.p.t.NotFound("revision", ref)
 	}
 	return id, nil
 }
 
 // head is the current commit, or "" on a branch with no commits yet.
-func (r *repo) head(ctx context.Context) string {
-	return r.line(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
+func (r *repo) head(ctx context.Context) oid {
+	id, _ := parseOID(r.line(ctx, "rev-parse", "--verify", "--quiet", "HEAD"))
+	return id
 }
 
 func (r *repo) current(ctx context.Context) string {
@@ -202,7 +231,7 @@ func (p *provider) branchName(name string) error {
 
 // emptyTree is the id of the tree with nothing in it, in the repository's
 // object format.
-func (r *repo) emptyTree(ctx context.Context) string {
+func (r *repo) emptyTree(ctx context.Context) oid {
 	if r.line(ctx, "rev-parse", "--show-object-format") == "sha256" {
 		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
 	}
@@ -408,18 +437,19 @@ func parseLog(out []byte) []commitInfo {
 
 // drafts are those of ids no remote-tracking branch reaches: commits not
 // pushed anywhere.
-func (r *repo) drafts(ctx context.Context, ids []string) map[string]bool {
+func (r *repo) drafts(ctx context.Context, ids []oid) map[string]bool {
 	out := map[string]bool{}
 	if len(ids) == 0 {
 		return out
 	}
 	if r.line(ctx, "for-each-ref", "--count=1", "--format=x", "refs/remotes") == "" {
 		for _, id := range ids {
-			out[id] = true
+			out[string(id)] = true
 		}
 		return out
 	}
-	list, err := r.git(ctx, append(append([]string{"rev-list"}, ids...), "--not", "--remotes")...)
+	// The second --not makes the ids that follow count again.
+	list, err := r.git(ctx, append([]string{"rev-list", "--not", "--remotes", "--not", "--end-of-options"}, oids(ids)...)...)
 	if err != nil {
 		return out
 	}
@@ -447,18 +477,23 @@ func (p *provider) log(ctx context.Context, r *repo, in map[string]any) (any, er
 	if limit <= 0 || limit > logMax {
 		limit = logDefault
 	}
-	var start string
+	var start oid
 	skip := 0
 	if after, _ := in["after"].([]byte); len(after) > 0 {
 		// The cursor holds where the log started and how far it got, so
-		// a branch that moves doesn't shift the pages.
+		// a branch that moves doesn't shift the pages. A caller can make
+		// one up: only a commit's full id is taken from it.
 		raw, err := base64.RawURLEncoding.DecodeString(string(after))
-		id, n, ok := strings.Cut(string(raw), " ")
+		s, n, ok := strings.Cut(string(raw), " ")
 		k, kerr := strconv.Atoi(n)
-		if err != nil || !ok || kerr != nil || k < 0 {
+		id, isID := parseOID(s)
+		if err != nil || !ok || kerr != nil || k < 0 || !isID {
 			return nil, session.Errorf(status.InvalidArgument, "the cursor is not one this provider gave")
 		}
-		start, skip = id, k
+		if start, err = r.resolve(ctx, string(id)); err != nil {
+			return nil, err
+		}
+		skip = k
 	}
 	if start == "" {
 		from := sval.String(in, "from")
@@ -474,7 +509,7 @@ func (p *provider) log(ctx context.Context, r *repo, in map[string]any) (any, er
 			start = id
 		}
 	}
-	args := []string{"log", logFormat, "--skip=" + strconv.Itoa(skip), "-n", strconv.Itoa(limit + 1), start, "--"}
+	args := []string{"log", logFormat, "--skip=" + strconv.Itoa(skip), "-n", strconv.Itoa(limit + 1), "--end-of-options", string(start), "--"}
 	if ps := sval.String(in, "path"); ps != "" {
 		spec, err := pathspecs([]string{ps})
 		if err != nil {
@@ -490,11 +525,13 @@ func (p *provider) log(ctx context.Context, r *repo, in map[string]any) (any, er
 	page := map[string]any{}
 	if len(list) > limit {
 		list = list[:limit]
-		page["next"] = []byte(base64.RawURLEncoding.EncodeToString([]byte(start + " " + strconv.Itoa(skip+limit))))
+		page["next"] = []byte(base64.RawURLEncoding.EncodeToString([]byte(string(start) + " " + strconv.Itoa(skip+limit))))
 	}
-	ids := make([]string, len(list))
-	for i, c := range list {
-		ids[i] = c.id
+	var ids []oid
+	for _, c := range list {
+		if id, ok := parseOID(c.id); ok {
+			ids = append(ids, id)
+		}
 	}
 	drafts := r.drafts(ctx, ids)
 	revs := make([]any, len(list))
@@ -510,20 +547,22 @@ func (p *provider) revision(ctx context.Context, r *repo, in map[string]any) (an
 	if err != nil {
 		return nil, err
 	}
-	out, err := r.git(ctx, "log", "-1", logFormat, id, "--")
+	out, err := r.git(ctx, "log", "-1", logFormat, "--end-of-options", string(id), "--")
 	if err != nil {
 		return nil, err
 	}
 	list := parseLog(out)
 	if len(list) != 1 {
-		return nil, p.t.NotFound("revision", id)
+		return nil, p.t.NotFound("revision", string(id))
 	}
 	c := list[0]
 	from := r.emptyTree(ctx)
 	if len(c.parents) > 0 {
-		from = c.parents[0]
+		if pid, ok := parseOID(c.parents[0]); ok {
+			from = pid
+		}
 	}
-	files, err := r.files(ctx, []string{from, id}, nil)
+	files, err := r.files(ctx, diffOf{revs: []oid{from, id}}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -531,7 +570,7 @@ func (p *provider) revision(ctx context.Context, r *repo, in map[string]any) (an
 	for i, f := range files {
 		changes[i] = p.changeOut(f, "")
 	}
-	return p.revisionOut(c, r.drafts(ctx, []string{id})[id], changes), nil
+	return p.revisionOut(c, r.drafts(ctx, []oid{id})[string(id)], changes), nil
 }
 
 // fileChange is a file a diff names.
@@ -543,15 +582,30 @@ type fileChange struct {
 var statusKinds = map[byte]string{'A': "added", 'M': "modified", 'D': "deleted", 'R': "renamed", 'C': "copied", 'T': "typeChanged",
 	'U': "conflicted", '?': "untracked"}
 
-// files are the files a diff with args names, in git's order, with
-// whether each is binary.
-func (r *repo) files(ctx context.Context, revs, specs []string) ([]fileChange, error) {
-	base := append([]string{"diff", "--no-ext-diff", "--no-textconv", "-M", "-z"}, revs...)
-	names, err := r.git(ctx, append(append(slices.Clone(base), "--name-status", "--"), specs...)...)
+// diffOf is what a diff compares: revisions, with the index in place of
+// the working copy when cached; none is the index against the working copy.
+type diffOf struct {
+	cached bool
+	revs   []oid
+}
+
+// args are git diff's arguments for it, after flags.
+func (d diffOf) args(flags ...string) []string {
+	out := append([]string{"diff"}, flags...)
+	if d.cached {
+		out = append(out, "--cached")
+	}
+	return append(append(out, "--end-of-options"), oids(d.revs)...)
+}
+
+// files are the files a diff names, in git's order, with whether each is
+// binary.
+func (r *repo) files(ctx context.Context, d diffOf, specs []string) ([]fileChange, error) {
+	names, err := r.git(ctx, append(append(d.args("--no-ext-diff", "--no-textconv", "-M", "-z", "--name-status"), "--"), specs...)...)
 	if err != nil {
 		return nil, err
 	}
-	nums, err := r.git(ctx, append(append(slices.Clone(base), "--numstat", "--"), specs...)...)
+	nums, err := r.git(ctx, append(append(d.args("--no-ext-diff", "--no-textconv", "-M", "-z", "--numstat"), "--"), specs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -608,9 +662,9 @@ func (p *provider) diff(ctx context.Context, r *repo, in map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
-	var revs []string
+	var d diffOf
 	from, to, group := sval.String(in, "from"), sval.String(in, "to"), sval.String(in, "group")
-	base := func() (string, error) {
+	base := func() (oid, error) {
 		if from != "" {
 			return r.resolve(ctx, from)
 		}
@@ -628,21 +682,23 @@ func (p *provider) diff(ctx context.Context, r *repo, in map[string]any) (any, e
 		if err != nil {
 			return nil, err
 		}
-		f := ""
+		var f oid
 		if from != "" {
 			if f, err = r.resolve(ctx, from); err != nil {
 				return nil, err
 			}
-		} else if f = r.line(ctx, "rev-parse", "--verify", "--quiet", t+"^1"); f == "" {
+		} else if parent, ok := parseOID(r.line(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", string(t)+"^1")); ok {
+			f = parent
+		} else {
 			f = r.emptyTree(ctx)
 		}
-		revs = []string{f, t}
+		d.revs = []oid{f, t}
 	case group == staged:
 		b, err := base()
 		if err != nil {
 			return nil, err
 		}
-		revs = []string{"--cached", b}
+		d = diffOf{cached: true, revs: []oid{b}}
 	case group == unstaged:
 		if from != "" {
 			return nil, session.Errorf(status.InvalidArgument, "unstaged changes are against the index: leave from out")
@@ -654,9 +710,9 @@ func (p *provider) diff(ctx context.Context, r *repo, in map[string]any) (any, e
 		if err != nil {
 			return nil, err
 		}
-		revs = []string{b}
+		d.revs = []oid{b}
 	}
-	files, err := r.files(ctx, revs, specs)
+	files, err := r.files(ctx, d, specs)
 	if err != nil {
 		return nil, err
 	}
@@ -664,7 +720,7 @@ func (p *provider) diff(ctx context.Context, r *repo, in map[string]any) (any, e
 	if budget <= 0 || budget > diffMax {
 		budget = diffMax
 	}
-	patches, err := r.patches(ctx, revs, specs, len(files))
+	patches, err := r.patches(ctx, d, specs, len(files))
 	if err != nil {
 		return nil, err
 	}
@@ -691,11 +747,11 @@ func (p *provider) diff(ctx context.Context, r *repo, in map[string]any) (any, e
 
 // patches are the unified diffs of a diff's n files, in git's order, each
 // from its first hunk: nil when git's patch doesn't split into n files.
-func (r *repo) patches(ctx context.Context, revs, specs []string, n int) ([]string, error) {
+func (r *repo) patches(ctx context.Context, d diffOf, specs []string, n int) ([]string, error) {
 	if n == 0 {
 		return []string{}, nil
 	}
-	out, err := r.git(ctx, append(append(append([]string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M", "-U3"}, revs...), "--"), specs...)...)
+	out, err := r.git(ctx, append(append(d.args("--no-ext-diff", "--no-textconv", "--no-color", "-M", "-U3"), "--"), specs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -723,9 +779,9 @@ func (p *provider) tree(ctx context.Context, r *repo, in map[string]any) (any, e
 		if err != nil {
 			return nil, err
 		}
-		args := []string{"ls-tree", "-z", "-l", id}
+		args := []string{"ls-tree", "-z", "-l", "--end-of-options", string(id)}
 		if dir != "" {
-			if r.line(ctx, "cat-file", "-t", id+":"+dir) != "tree" {
+			if r.line(ctx, "cat-file", "-t", "--end-of-options", string(id)+":"+dir) != "tree" {
 				return nil, p.t.NotFound("folder", dir)
 			}
 			args = append(args, "--", ":(literal)"+dir+"/")
@@ -797,11 +853,12 @@ func (p *provider) read(ctx context.Context, r *repo, in map[string]any) (any, e
 		if err != nil {
 			return nil, err
 		}
-		obj := id + ":" + file
-		if r.line(ctx, "cat-file", "-t", obj) != "blob" {
+		obj := string(id) + ":" + file
+		if r.line(ctx, "cat-file", "-t", "--end-of-options", obj) != "blob" {
 			return nil, p.t.NotFound("file", file)
 		}
-		blob, err := r.git(ctx, "cat-file", "blob", obj)
+		// -p prints a blob as it is; the type was checked above.
+		blob, err := r.git(ctx, "cat-file", "-p", "--end-of-options", obj)
 		if err != nil {
 			return nil, err
 		}
@@ -952,6 +1009,9 @@ func (p *provider) push(ctx context.Context, r *repo, in map[string]any) (any, e
 			return nil, session.Errorf(status.FailedPrecondition, "the working copy is on no branch")
 		}
 	}
+	if err := p.branchName(b); err != nil {
+		return nil, err
+	}
 	if !r.isBranch(ctx, b) {
 		return nil, p.t.NotFound("branch", b)
 	}
@@ -983,7 +1043,7 @@ func (p *provider) switchBranch(ctx context.Context, r *repo, in map[string]any)
 	if !r.isBranch(ctx, b) && r.line(ctx, "for-each-ref", "--count=1", "--format=x", "refs/remotes/*/"+b) == "" {
 		return nil, p.t.NotFound("branch", b)
 	}
-	if _, err := r.git(ctx, "switch", "-q", b); err != nil {
+	if _, err := r.git(ctx, "switch", "-q", "--end-of-options", b); err != nil {
 		return nil, err
 	}
 	return p.status(ctx, r)
@@ -1008,11 +1068,11 @@ func (p *provider) createBranch(ctx context.Context, r *repo, in map[string]any)
 	if start == "" {
 		return nil, session.Errorf(status.FailedPrecondition, "there is no commit to start a branch at")
 	}
-	if _, err := r.git(ctx, "branch", "--no-track", name, start); err != nil {
+	if _, err := r.git(ctx, "branch", "--no-track", "--end-of-options", name, string(start)); err != nil {
 		return nil, err
 	}
 	if v, _ := in["switch"].(bool); v {
-		if _, err := r.git(ctx, "switch", "-q", name); err != nil {
+		if _, err := r.git(ctx, "switch", "-q", "--end-of-options", name); err != nil {
 			return nil, err
 		}
 	}
@@ -1039,7 +1099,7 @@ func (p *provider) deleteBranch(ctx context.Context, r *repo, in map[string]any)
 	if b == r.current(ctx) {
 		return nil, session.Errorf(status.FailedPrecondition, "the working copy is on %s", b)
 	}
-	_, err := r.git(ctx, "branch", "-q", "-D", b)
+	_, err := r.git(ctx, "branch", "-q", "-D", "--end-of-options", b)
 	return nil, err
 }
 
@@ -1065,7 +1125,7 @@ func (p *provider) merge(ctx context.Context, r *repo, in map[string]any) (any, 
 	}
 	if target == r.current(ctx) {
 		// The working copy is on the target: merge there, so it follows.
-		if _, err := r.git(ctx, append(r.identity(ctx), "merge", "-q", "--no-edit", "-m", msg, src)...); err != nil {
+		if _, err := r.git(ctx, append(r.identity(ctx), "merge", "-q", "--no-edit", "-m", msg, "--end-of-options", string(src))...); err != nil {
 			if r.line(ctx, "rev-parse", "--verify", "--quiet", "MERGE_HEAD") != "" {
 				_, _ = r.git(ctx, "merge", "--abort")
 				return nil, session.Errorf(status.Aborted, "merging %s into %s conflicts", sval.String(in, "source"), target)
@@ -1075,14 +1135,14 @@ func (p *provider) merge(ctx context.Context, r *repo, in map[string]any) (any, 
 		return p.revision(ctx, r, map[string]any{"revision": "HEAD"})
 	}
 	// Another branch: merge without touching the working copy.
-	next := ""
+	var next oid
 	switch {
 	case r.ancestor(ctx, src, head):
 		next = head
 	case r.ancestor(ctx, head, src):
 		next = src
 	default:
-		out, err := r.git(ctx, "merge-tree", "--write-tree", "--no-messages", head, src)
+		out, err := r.git(ctx, "merge-tree", "--write-tree", "--no-messages", "--end-of-options", string(head), string(src))
 		if err != nil {
 			var ge *GitError
 			if errors.As(err, &ge) && ge.Code == 1 {
@@ -1090,23 +1150,29 @@ func (p *provider) merge(ctx context.Context, r *repo, in map[string]any) (any, 
 			}
 			return nil, err
 		}
-		tree, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-		c, err := r.git(ctx, append(r.identity(ctx), "commit-tree", tree, "-p", head, "-p", src, "-m", msg)...)
+		line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+		tree, ok := parseOID(line)
+		if !ok {
+			return nil, fmt.Errorf("git merge-tree gave no tree: %q", line)
+		}
+		c, err := r.git(ctx, append(r.identity(ctx), "commit-tree", "-p", string(head), "-p", string(src), "-m", msg, "--end-of-options", string(tree))...)
 		if err != nil {
 			return nil, err
 		}
-		next = strings.TrimSpace(string(c))
+		if next, ok = parseOID(string(c)); !ok {
+			return nil, fmt.Errorf("git commit-tree gave no commit: %q", c)
+		}
 	}
 	if next != head {
-		if _, err := r.git(ctx, "update-ref", "-m", "merge "+sval.String(in, "source"), "refs/heads/"+target, next, head); err != nil {
+		if _, err := r.git(ctx, "update-ref", "-m", "merge", "--end-of-options", "refs/heads/"+target, string(next), string(head)); err != nil {
 			return nil, session.Errorf(status.Aborted, "%s moved while merging: try again", target)
 		}
 	}
-	return p.revision(ctx, r, map[string]any{"revision": next})
+	return p.revision(ctx, r, map[string]any{"revision": string(next)})
 }
 
-func (r *repo) ancestor(ctx context.Context, a, b string) bool {
-	_, err := r.git(ctx, "merge-base", "--is-ancestor", a, b)
+func (r *repo) ancestor(ctx context.Context, a, b oid) bool {
+	_, err := r.git(ctx, "merge-base", "--is-ancestor", "--end-of-options", string(a), string(b))
 	return err == nil
 }
 
