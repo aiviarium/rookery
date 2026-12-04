@@ -149,7 +149,7 @@ rookery server install root@203.0.113.10 --admin-email you@example.com --nest
 
 The install adds the server as the `nest` host named after its host name, on the local socket, with the features `incus/server` and `docker/engine`. It writes `/etc/rookery/host.json` and starts `rookeryd`, which uses the server's own Nebula: its certificate and the `rookery-mesh` unit stay the install's, and `rookeryd` takes the mesh configuration Rookery pushes without changing them. Then it applies the profile once and waits for the apply. An Incus that is set up already keeps its storage pools, networks and instances, and Docker is not restarted, so Postgres, Zitadel and the proxy keep running. Machines dial the lighthouse at the server's own address and reach the hub over the mesh. Change the nest's profile later with `rookery profile set` and `rookery apply`, as for any nest.
 
-A rerun without `--nest` keeps the nest as it is. To stop it being one, `rookery host remove NAME`, then run the install again: it stops `rookeryd` and removes `host.json`. The server's host is the control host, so whoever holds `use` on it acts as its agent there: grant it to admins only.
+A rerun keeps the nest as it is. To stop it being one, `rookery host remove NAME`, then run the install again with `--nest=false`: it stops `rookeryd` and removes `host.json`. The server's host is the control host, so whoever holds `use` on it acts as its agent there: grant it to admins only.
 
 ## The firewall
 
@@ -188,7 +188,11 @@ To restart one, `sudo systemctl restart rookery-serve`. Hosts and their terminal
 
 ## Upgrading
 
-Run the install again with the new program. It replaces `/usr/local/bin/rookery` and restarts the units it changed. There is no `rookery server upgrade` yet.
+Run the install again with the new program. It replaces `/usr/local/bin/rookery` and restarts the units it changed. It needs no flags: see the next section. There is no `rookery server upgrade` yet.
+
+### The install's flags are kept
+
+The install saves what it was given in `install` in `/etc/rookery/server.json`: the address, the admin's email address, the domain and names, the ports, the identity provider, `--private`, `--relay` and the nest. It leaves out what only matters the first time, which is `--images`, `--bun`, the offline CA, `--single` and the firewall's confirmation, and it holds no secret. Run on the server, `rookery server install` and `rookery server install --plan` start from those answers, and a flag changes one of them. `--domain ''` or `--nest=false` clears one. Run from another machine as `rookery server install root@ADDRESS`, the install on the server starts from its own saved answers in the same way. A server installed with an earlier release has none saved: give the flags once more.
 
 ### Seeing what is newer
 

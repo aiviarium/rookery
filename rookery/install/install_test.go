@@ -2,11 +2,16 @@ package install
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/aiviarium/rookery/rookery/config"
 )
 
 // noSystem fails every command: the plan and the questions run none.
@@ -292,5 +297,63 @@ func TestRelay(t *testing.T) {
 		if _, err := plan(t, Options{Answers: bad, Yes: true}); err == nil {
 			t.Errorf("%+v was taken", bad)
 		}
+	}
+}
+
+// An install keeps its flags in server.json, so that an upgrade or an
+// install again needs none: the address and overlay as they were
+// resolved, the rest as they were given, nothing that is for the first
+// time only.
+func TestSavedAnswers(t *testing.T) {
+	given := Answers{Address: "192.0.2.10", AdminEmail: "ada@example.com", Domain: "example.net", Nest: true, NestFeatures: []string{"incus/server"},
+		Images: "/tmp/images.tar", Bun: "/tmp/bun.zip", Single: true, NoInvite: true, NoFirewallConfirm: true, OfflineCAOut: "/tmp/ca"}
+	resolved := given
+	resolved.Defaults()
+	saved := Saved(given, resolved)
+	if saved.Address != "192.0.2.10" || saved.Overlay != DefaultOverlay || saved.Domain != "example.net" || saved.HubName != "" || saved.HubPort != 0 {
+		t.Fatalf("saved: %+v", saved)
+	}
+	b, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, first := range []string{"images", "bun", "single", "offline", "firewall", "invite"} {
+		if strings.Contains(strings.ToLower(string(b)), first) {
+			t.Errorf("saved keeps %q, which is for the first install only: %s", first, b)
+		}
+	}
+	back := FromSaved(saved)
+	back.Defaults()
+	if back.HubName != resolved.HubName || back.Address != resolved.Address || !slices.Equal(back.NestFeatures, given.NestFeatures) {
+		t.Fatalf("from saved: %+v, want %+v", back, resolved)
+	}
+	// A plan from the saved answers alone says what the install did.
+	again := FromSaved(saved)
+	again.Single = true // the test machine has no offline CA yet; a server has
+	out, err := plan(t, Options{Answers: again, Yes: true})
+	if err != nil || !strings.Contains(out, "hub.example.net") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	// server.json reads it back.
+	path := filepath.Join(t.TempDir(), "server.json")
+	c := config.Server{DataDir: "/d", Hub: config.Hub{Listen: []string{"127.0.0.1:1"}, Bootstrap: config.Bootstrap{Principal: "user:b", CredentialFile: "/c"}}, Install: saved}
+	if err := config.Write(path, c, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.ReadServer(path)
+	if err != nil || !reflect.DeepEqual(got.Install, saved) {
+		t.Fatalf("%v: %+v", err, got.Install)
+	}
+}
+
+// An install again writes server.json afresh, but not over what an admin
+// set by hand and the install has no flag for.
+func TestKeepEdits(t *testing.T) {
+	cur := &config.Server{Hooks: ":8444", Log: "debug", Settings: &config.ServerSettings{}, Release: &config.ReleaseSource{URL: "https://mirror.example/rookery"},
+		Hub: config.Hub{WebDir: "/srv/web"}}
+	var c config.Server
+	keepEdits(&c, cur)
+	if c.Hooks != ":8444" || c.Log != "debug" || c.Settings == nil || c.Release.URL != "https://mirror.example/rookery" || c.Hub.WebDir != "/srv/web" {
+		t.Fatalf("%+v", c)
 	}
 }
