@@ -31,7 +31,7 @@ The install makes a project named Rookery in Zitadel, with three roles. Zitadel 
 
 Rookery has one rule for who administers it: a person in `group:admin`, or in Rookery's own `admins` group. The `admins` group is for installations without Zitadel, and the first person to sign in joins it. Either way, they manage everything in Rookery, including every space and plugin method marked for administrators.
 
-The levels are `view`, `use` and `manage`. On a host, `use` acts as the agent account: sessions, files, `exec` and the actions the agent may run. `manage` also runs as root or another account, and runs the actions of level `manage`.
+Grants go to people, groups, nodes, and plugins as `plugin:<id>`. Plugins acting on their own get only what they were granted. The levels are `view`, `use` and `manage`. On a host, `use` acts as the agent account: sessions, files, `exec` and the actions the agent may run. `manage` also runs as root or another account, and runs the actions of level `manage`.
 
 The install makes the first admin, the user `admin` with the email address it was given, and gives it the role `admin`. Its password is in `/var/lib/rookery/secrets/zitadel-admin-password` on the server.
 

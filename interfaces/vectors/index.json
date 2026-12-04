@@ -122,7 +122,7 @@
   {
     "interface": "rookery.access@1",
     "version": "1.0.0",
-    "hash": "01ad8baf06a7d37c0798bd2cedf28fdf904312033a9ea96941d7ac9a66e65ec24e",
+    "hash": "014d97a2070ba4e6c10da65e493cca9f88dbb44e1fbded229bc54eb481dc7e46a9",
     "implementers": "rookery.access on node rookery",
     "vectors": "vectors/rookery.access@1.json",
     "docs": "docs/rookery.access@1.md",

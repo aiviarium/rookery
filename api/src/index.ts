@@ -4014,7 +4014,7 @@ export namespace access {
   export interface GrantRequest {
     /** The resource, such as host://<hex> or provisioner://<hex>. */
     resource: Uri
-    /** Who gets it: a user, a group, a node, or * for everyone signed in. */
+    /** Who gets it: a user, a group, a node, a plugin as plugin:<id>, or * for everyone signed in. */
     principal: Principal
     /** The level. It replaces a level the principal held there. */
     level: Level
@@ -8745,7 +8745,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.access": {
     name: "rookery.access",
     version: "1.0.0",
-    hash: "01ad8baf06a7d37c0798bd2cedf28fdf904312033a9ea96941d7ac9a66e65ec24e",
+    hash: "014d97a2070ba4e6c10da65e493cca9f88dbb44e1fbded229bc54eb481dc7e46a9",
     methods: {
       "Access.grant": { kind: "unary", level: "use", idempotent: false },
       "Access.revoke": { kind: "unary", level: "use", idempotent: true },

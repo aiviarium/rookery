@@ -20,7 +20,7 @@ A repository registered in a space takes the space's grants, and a project inher
 | use | Register repositories in the space, open and review change requests, comment, post statuses and events, and run actions |
 | manage | Change and remove the repository, and change anyone's change request |
 
-A plugin acting on its own holds use on every repository, so it can post statuses or run a queue wherever it was installed.
+A plugin acting on its own gets only what it was granted. To let a build or queue plugin post statuses in a project, grant `plugin:<id>` use on the project, like a person.
 
 Each repository is an entity, `repository://<id>`, and each change request is one too, `change://<id>`, so both show up in search.
 
