@@ -23,7 +23,7 @@ The design is `plans/sparrow-rewrite.md`. The Rust system it replaced is at the 
 | `rookery/media/` | The installer media and their QEMU boot test |
 | `rookery/zitadel/` | Setting Zitadel up through its APIs |
 | `rookery/e2e/` | The end-to-end tests on real machines, a module of its own (chromedp needs a newer Go) |
-| `rookery/cmd/webdev/` | A hub with fakes and a rookeryd, for a client's console (Crow's) to run against: `make dev-hub` |
+| `rookery/cmd/webdev/` | A hub with fakes and a rookeryd, for a client's console (Crow's) to run against: `make dev-hub`. With `-postgres`, the platform's parts run on a fresh database, with the extension host for live documents when Bun 1.4.3 is there |
 | `platform/` | Go module `github.com/aiviarium/rookery/platform`: store, data, documents, jobs, the facilities and the plugin runtime. `platform/api` (with `platform/api/plugindef`, what a plugin declares) is all the domain imports from it; `platform` never imports `rookery` |
 | `platform/exthost/bundle/` | The extension host's bundle, embedded and committed (`make host-bundle`) |
 | `interfaces/` | The Sparrow interface documents of Rookery's facets and their test vectors. Change them only through `go run ./cmd/gen` |

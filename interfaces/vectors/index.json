@@ -170,7 +170,7 @@
   {
     "interface": "rookery.documents@1",
     "version": "1.0.0",
-    "hash": "013bc7cfecd374ee64f04f5ae98f695f55a24b9e6be361ff12ab59303237ee399d",
+    "hash": "01288e6b42d2f1eb89a391141ae0e11a03dc97b3386ac9143f3643aa68e2351c0b",
     "implementers": "rookery.documents on node rookery",
     "vectors": "vectors/rookery.documents@1.json",
     "docs": "docs/rookery.documents@1.md",
