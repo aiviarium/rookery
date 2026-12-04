@@ -100,6 +100,37 @@ type Server struct {
 	// Settings are values of settings the deployment sets, which no one
 	// changes in the app.
 	Settings *ServerSettings `json:"settings,omitempty"`
+	// Install is what `rookery server install` was given, so that an
+	// upgrade or an install again needs no flags. Nothing reads it but
+	// the install.
+	Install *Install `json:"install,omitempty"`
+}
+
+// Install is the answers of an install that it repeats: its flags,
+// without those that only matter the first time (the offline CA, files to
+// load from, the firewall's confirmation) and without secrets. A flag
+// left out is a default that may change with the program; Address and
+// Overlay are always kept as they were resolved, because a server's
+// address is not something to change by accident.
+type Install struct {
+	Address      string   `json:"address"`
+	AdminEmail   string   `json:"adminEmail,omitempty"`
+	HubPort      int      `json:"hubPort,omitempty"`
+	IdentityPort int      `json:"identityPort,omitempty"`
+	PostgresPort int      `json:"postgresPort,omitempty"`
+	OIDCIssuer   string   `json:"oidcIssuer,omitempty"`
+	OIDCClient   string   `json:"oidcClient,omitempty"`
+	OIDCAudience string   `json:"oidcAudience,omitempty"`
+	Overlay      string   `json:"overlay"`
+	Private      bool     `json:"private,omitempty"`
+	EdgeAddress  string   `json:"edgeAddress,omitempty"`
+	Domain       string   `json:"domain,omitempty"`
+	HubName      string   `json:"hubName,omitempty"`
+	IdentityName string   `json:"identityName,omitempty"`
+	Relay        string   `json:"relay,omitempty"`
+	Nest         bool     `json:"nest,omitempty"`
+	NestName     string   `json:"nestName,omitempty"`
+	NestFeatures []string `json:"nestFeatures,omitempty"`
 }
 
 // ServerSettings are the settings server.json sets, by key such as

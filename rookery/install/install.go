@@ -125,6 +125,28 @@ type Answers struct {
 	NestFeatures []string
 }
 
+// Saved is what server.json keeps of the answers (config.Install). given
+// are the answers as the person gave them; resolved is the same after
+// Defaults and the question for the admin's email address.
+func Saved(given, resolved Answers) *config.Install {
+	return &config.Install{Address: resolved.Address, AdminEmail: resolved.AdminEmail, HubPort: given.HubPort, IdentityPort: given.IdentityPort,
+		PostgresPort: given.PostgresPort, OIDCIssuer: given.OIDCIssuer, OIDCClient: given.OIDCClient, OIDCAudience: given.OIDCAudience,
+		Overlay: resolved.Overlay, Private: given.Private, EdgeAddress: given.EdgeAddress, Domain: given.Domain, HubName: given.HubName,
+		IdentityName: given.IdentityName, Relay: given.Relay, Nest: given.Nest, NestName: given.NestName, NestFeatures: given.NestFeatures}
+}
+
+// FromSaved is the answers server.json kept: what an install again starts
+// from, over which the flags it is given are set.
+func FromSaved(c *config.Install) Answers {
+	if c == nil {
+		return Answers{}
+	}
+	return Answers{Address: c.Address, AdminEmail: c.AdminEmail, HubPort: c.HubPort, IdentityPort: c.IdentityPort, PostgresPort: c.PostgresPort,
+		OIDCIssuer: c.OIDCIssuer, OIDCClient: c.OIDCClient, OIDCAudience: c.OIDCAudience, Overlay: c.Overlay, Private: c.Private,
+		EdgeAddress: c.EdgeAddress, Domain: c.Domain, HubName: c.HubName, IdentityName: c.IdentityName, Relay: c.Relay, Nest: c.Nest,
+		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...)}
+}
+
 // Zitadel reports whether the install sets Zitadel up.
 func (a *Answers) Zitadel() bool { return a.OIDCIssuer == "" }
 
@@ -383,6 +405,9 @@ type Installer struct {
 	sys System
 	out io.Writer
 
+	// saved is what server.json keeps of the answers.
+	saved *config.Install
+
 	binaryChanged bool
 	certChanged   bool
 	unitsChanged  bool
@@ -428,6 +453,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := i.ask(); err != nil {
 		return err
 	}
+	i.saved = Saved(o.Answers, i.a)
 	steps := i.steps()
 	if o.Plan {
 		i.printPlan(steps)
