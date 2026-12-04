@@ -4,6 +4,7 @@ package hostd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -33,6 +34,10 @@ import (
 // passes each call on with the principal, groups and context the hub set.
 // The hub's grants on host.<id>.* decide who may call, as for every facet
 // of the host.
+//
+// The service gets the feature's config, without its secrets, as JSON in
+// ROOKERY_CONFIG: an object of the config's fields by name, with the values
+// the last good apply used. A config that changes starts the service again.
 //
 // On its session the service may call the host's own facet as the
 // account it runs as, as a program on the host's local socket does.
@@ -83,7 +88,20 @@ type service struct {
 // serviceKey is what a service runs as: another key starts it again.
 func serviceKey(a applied) string {
 	s := a.f.Service
-	return a.version + "\x00" + s.Account + "\x00" + strings.Join(s.Command, "\x00") + "\x00" + strings.Join(s.Facets, "\x00")
+	return a.version + "\x00" + s.Account + "\x00" + strings.Join(s.Command, "\x00") + "\x00" + strings.Join(s.Facets, "\x00") + "\x00" + serviceConfig(a)
+}
+
+// serviceConfig is the feature's config as ROOKERY_CONFIG holds it: JSON
+// with the fields by name, sorted so equal configs are equal text.
+func serviceConfig(a applied) string {
+	if a.config == nil {
+		return "{}"
+	}
+	b, err := json.Marshal(a.config)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
 }
 
 // syncServices runs the services of the last good apply's features and
@@ -180,7 +198,7 @@ func (s *service) runOnce(ctx context.Context) error {
 		return err
 	}
 	cmd, err := s.d.command(acct, svc.Account, slices.Clone(svc.Command), "", map[string]string{
-		"ROOKERY_FEATURE": s.a.id(), "ROOKERY_NODE": s.d.Node()})
+		"ROOKERY_FEATURE": s.a.id(), "ROOKERY_NODE": s.d.Node(), "ROOKERY_CONFIG": serviceConfig(s.a)})
 	if err != nil {
 		return err
 	}
