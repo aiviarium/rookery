@@ -13,7 +13,8 @@ func pluginsDef(b *Builder) {
 	sourceKind := b.Enum(129, "SourceKind", "Where a source's plugins come from.",
 		E(128, "builtin", "Built into this release of Rookery."),
 		E(129, "folder", "A folder on the server's machine."),
-		E(130, "git", "A git repository."))
+		E(130, "git", "A git repository."),
+		E(135, "dev", "A local plugin folder loaded in development."))
 	source := b.Struct(130, "PluginSource", "A place plugins are installed from, pinned to a commit.",
 		F("id", sourceId, "Its id."),
 		F("kind", sourceKind, "What it is."),

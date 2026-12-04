@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing/fstest"
 	"time"
@@ -128,7 +129,7 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 			plugin, _ := fm["plugin"].(string)
 			fv, _ := fm["vars"].(map[string]any)
 			status := write
-			if fail, _ := fv["rookery_"+plugin+"_fail"].(bool); fail {
+			if fail, _ := fv["rookery_"+strings.ReplaceAll(plugin, "-", "_")+"_fail"].(bool); fail {
 				status = "failed"
 			}
 			if !task("Run the feature's tasks "+id, status) {

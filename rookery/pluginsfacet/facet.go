@@ -96,7 +96,8 @@ func Jobs(d facet.Deps) []facet.Job {
 	}
 }
 
-func newID() [16]byte {
+// NewID returns a fresh UUIDv7 for a plugin source.
+func NewID() [16]byte {
 	var u [16]byte
 	_, _ = rand.Read(u[:])
 	ms := uint64(time.Now().UnixMilli())
@@ -239,7 +240,7 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 	if err != nil {
 		return nil, err
 	}
-	src := Source{ID: newID(), Kind: kind, Location: loc, Ref: ref, Plugins: []string{}, Keys: keys, CreatedAt: time.Now().UTC()}
+	src := Source{ID: NewID(), Kind: kind, Location: loc, Ref: ref, Plugins: []string{}, Keys: keys, CreatedAt: time.Now().UTC()}
 	if err := f.s.PutSource(ctx, src); err != nil {
 		return nil, err
 	}
@@ -281,6 +282,9 @@ func (f *pluginsFacet) trust(ctx context.Context, call *session.ServerCall) (any
 	}
 	if src.Kind == KindBuiltin {
 		return nil, f.precondition(status.FailedPrecondition, "plugins.builtin_source", "the built-in plugins come with Rookery and are not signed", "")
+	}
+	if src.Kind == KindDev {
+		return nil, f.precondition(status.FailedPrecondition, "plugins.dev_source", "a dev plugin is loaded from a local folder and is not signed", "")
 	}
 	if src.Keys, err = f.keys(sval.List(a, "keys")); err != nil {
 		return nil, err
@@ -356,6 +360,9 @@ func (f *pluginsFacet) accept(ctx context.Context, call *session.ServerCall) (an
 	commit := sval.String(a, "commit")
 	if src.Kind == KindBuiltin {
 		return nil, f.precondition(status.FailedPrecondition, "plugins.builtin_source", "the built-in source moves with Rookery's releases", "")
+	}
+	if src.Kind == KindDev {
+		return nil, f.precondition(status.FailedPrecondition, "plugins.dev_source", "a dev plugin is loaded from a local folder; restart to read it again", "")
 	}
 	if commit == "" || commit != src.Latest || commit == src.Commit {
 		msg := "the source has no newer commit " + commit
@@ -617,6 +624,9 @@ func (f *pluginsFacet) install(ctx context.Context, call *session.ServerCall) (a
 	if src.Kind == KindBuiltin {
 		return nil, f.t.Invalid([]string{"source"}, "the built-in plugins are there already")
 	}
+	if src.Kind == KindDev {
+		return nil, f.t.Invalid([]string{"source"}, "dev plugins are installed already")
+	}
 	digests, ids, err := f.accepted(sval.List(r, "plugins"))
 	if err != nil {
 		return nil, err
@@ -797,7 +807,7 @@ func (f *pluginsFacet) readJob(ctx context.Context, run api.JobRun) (api.Value, 
 	}
 	newer, failed := []any{}, 0
 	for _, src := range srcs {
-		if src.Kind == KindBuiltin {
+		if src.Kind == KindBuiltin || src.Kind == KindDev {
 			continue
 		}
 		now := time.Now().UTC()
