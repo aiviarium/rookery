@@ -42,7 +42,15 @@ func hostEnv(t *testing.T) (*Env, string) {
 	go func() { defer close(done); _ = d.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
 	probe := te.Client(testenv.AdminToken)
-	te.Eventually("anvil is online", func() bool { return testenv.Sees(probe, id.Node()) })
+	// Online as the commands check it: the hub lists the host's facet
+	// before its own record of the node says connected.
+	te.Eventually("anvil is online", func() bool {
+		if !testenv.Sees(probe, id.Node()) {
+			return false
+		}
+		_, err := hostFacetOf(te.Ctx, probe, "anvil")
+		return err == nil
+	})
 	return e, dir
 }
 
