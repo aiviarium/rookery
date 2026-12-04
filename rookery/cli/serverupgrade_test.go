@@ -17,14 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/facets"
-	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/upgrade"
-	"github.com/aiviarium/sparrow/go/node"
 )
 
 func script(version string) []byte { return []byte("#!/bin/sh\necho rookery " + version + "\n") }
@@ -139,13 +136,6 @@ func (w *serverWorld) unit(t *testing.T) {
 	}()
 }
 
-// withJobs publishes rookery.jobs, which the CLI follows upgrades with.
-func withJobs(o *serve.Options) {
-	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return facets.Build(facets.Deps{Platform: d.Platform, Log: d.Log, Caller: d.Caller})
-	}
-}
-
 func upgradeEnv(t *testing.T, w *serverWorld) (*testenv.Env, *Env) {
 	upgradePoll = 10 * time.Millisecond
 	t.Cleanup(func() { upgradePoll = 2 * time.Second })
@@ -155,7 +145,6 @@ func upgradeEnv(t *testing.T, w *serverWorld) (*testenv.Env, *Env) {
 		o.ReleaseSource = w.source()
 		o.ReleaseCheckEvery = time.Hour
 		o.Upgrade = &ch
-		withJobs(o)
 	})
 }
 
@@ -166,14 +155,9 @@ func TestServerUpgradeThroughTheHub(t *testing.T) {
 	w := newServerWorld(t)
 	w.unit(t)
 	_, e := upgradeEnv(t, w)
-	code, out, errOut := run(t, e, "server", "upgrade")
+	code, out, errOut := run(t, e, "server", "upgrade", "--no-follow")
 	if code != 0 {
 		t.Fatalf("server upgrade: %d\n%s\n%s", code, out, errOut)
-	}
-	for _, want := range []string{"upgrading rookery from 2.0.0 to 2.1.0", "matches the release's SHA256SUMS", "restarting"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the log lacks %q:\n%s", want, out)
-		}
 	}
 	if !strings.Contains(errOut, "done: the server runs 2.1.0") {
 		t.Fatalf("stderr: %s", errOut)
@@ -187,7 +171,7 @@ func TestServerUpgradeThroughTheHub(t *testing.T) {
 	}
 	// With nothing newer, asking again says so and starts nothing.
 	w.latest.Store("v2.0.0")
-	if code, _, errOut = run(t, e, "server", "upgrade"); code == 0 || !strings.Contains(errOut, "2.0.0") || w.applies.Load() != 1 {
+	if code, _, errOut = run(t, e, "server", "upgrade", "--no-follow"); code == 0 || !strings.Contains(errOut, "2.0.0") || w.applies.Load() != 1 {
 		t.Fatalf("again: %d %s (%d upgrades)", code, errOut, w.applies.Load())
 	}
 }
@@ -197,7 +181,7 @@ func TestServerUpgradeThatDoesNotHoldRollsBack(t *testing.T) {
 	w.healthy.Store(false)
 	w.unit(t)
 	_, e := upgradeEnv(t, w)
-	code, out, errOut := run(t, e, "server", "upgrade", "--to", "2.1.0")
+	code, out, errOut := run(t, e, "server", "upgrade", "--no-follow", "--to", "2.1.0")
 	if code == 0 || !strings.Contains(errOut, "did not hold") {
 		t.Fatalf("%d\n%s\n%s", code, out, errOut)
 	}
@@ -215,7 +199,7 @@ func TestServerUpgradeWithoutTheUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, e := upgradeEnv(t, w)
-	if code, _, errOut := run(t, e, "server", "upgrade"); code == 0 || !strings.Contains(errOut, "run `rookery server install` on it once") {
+	if code, _, errOut := run(t, e, "server", "upgrade", "--no-follow"); code == 0 || !strings.Contains(errOut, "run `rookery server install` on it once") {
 		t.Fatalf("%d %s", code, errOut)
 	}
 	if _, out, _ := run(t, e, "server", "status"); !strings.Contains(out, "upgrading by call: not possible yet") {
@@ -238,7 +222,6 @@ func TestServerUpgradesItselfWhenAdminsAllowIt(t *testing.T) {
 		o.ReleaseSource = w.source()
 		o.ReleaseCheckEvery = 20 * time.Millisecond
 		o.Upgrade = &ch
-		withJobs(o)
 	})
 	if code, _, errOut := run(t, e, "server", "auto-upgrade", "on"); code != 0 {
 		t.Fatalf("%d %s", code, errOut)

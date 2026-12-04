@@ -70,6 +70,7 @@ func runServerUpgrade(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server upgrade")
 	to := fs.String("to", "", "a release's version, such as 0.9.1 (default: the newest, which has to be newer than the one that runs)")
 	viaHub := fs.Bool("via-hub", false, "on the server as root too, ask the server to upgrade itself through the hub, as from another machine")
+	noFollow := fs.Bool("no-follow", false, "do not stream the job's log; wait for the server to say how the upgrade came out")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ func runServerUpgrade(ctx context.Context, e *Env, args []string) error {
 	if onServer() && os.Geteuid() == 0 && !*viaHub && e.Hub == nil {
 		return upgradeHere(ctx, e, *to)
 	}
-	return upgradeThroughHub(ctx, e, *to)
+	return upgradeThroughHub(ctx, e, *to, *noFollow)
 }
 
 // upgradeHere upgrades the server this is run on as root, without the hub
@@ -119,7 +120,7 @@ func upgradeResult(e *Env, state, to, message string) error {
 	}
 }
 
-func upgradeThroughHub(ctx context.Context, e *Env, to string) error {
+func upgradeThroughHub(ctx context.Context, e *Env, to string, noFollow bool) error {
 	n, err := connect(ctx, e, false)
 	if err != nil {
 		return err
@@ -155,7 +156,10 @@ func upgradeThroughHub(ctx context.Context, e *Env, to string) error {
 	fmt.Fprintf(e.Stderr, "job %s (%s)\n", job, sval.String(ref, "kind"))
 	// The job ends when the server is about to restart, and the
 	// connection with it, so a stream that is cut is not yet a failure.
-	followErr := followJob(ctx, e, n, jobID)
+	var followErr error
+	if !noFollow {
+		followErr = followJob(ctx, e, n, jobID)
+	}
 	n.Close()
 	return waitUpgrade(ctx, e, job, followErr)
 }
