@@ -204,6 +204,30 @@
     "sigils": 6
   },
   {
+    "interface": "rookery.sources@1",
+    "version": "1.0.0",
+    "hash": "01b6669fa904be36325045a4361d53c1200c29a44d8cf233d9b7063df9ccf7ce5c",
+    "implementers": "rookery.sources on node rookery",
+    "vectors": "vectors/rookery.sources@1.json",
+    "docs": "docs/rookery.sources@1.md",
+    "types": 43,
+    "services": 5,
+    "methods": 23,
+    "sigils": 31
+  },
+  {
+    "interface": "rookery.vcs@1",
+    "version": "1.0.0",
+    "hash": "0199bd9cce4e98b186b3e40ea3109fa7e906ba36b9c6695469d9e0ec214f76140e",
+    "implementers": "a provider's facet, such as host.<id>.vcs, published by rookeryd for the git checkouts on a host, or by a plugin",
+    "vectors": "vectors/rookery.vcs@1.json",
+    "docs": "docs/rookery.vcs@1.md",
+    "types": 30,
+    "services": 2,
+    "methods": 23,
+    "sigils": 23
+  },
+  {
     "interface": "rookery.storage@1",
     "version": "1.0.0",
     "hash": "0189d91698de8c1bef231cbcd8a15e87e396d1bef7587707e654c2a9fe14396e1c",
