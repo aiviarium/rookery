@@ -34,6 +34,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
 	"github.com/aiviarium/rookery/rookery/services"
+	"github.com/aiviarium/rookery/rookery/webbuild"
+	"github.com/aiviarium/rookery/rookery/webfacet"
 )
 
 // Options configure a Server.
@@ -87,6 +89,11 @@ type Options struct {
 	// ReleaseCheckEvery how often it is read (default serverfacet.CheckEvery).
 	ReleaseSource     release.Source
 	ReleaseCheckEvery time.Duration
+	// Web keeps the web builds the hub serves (rookery.web); nil keeps
+	// none. WebDir is the folder Hub.WebDir names, which the hub serves
+	// instead of them.
+	Web    *webbuild.Store
+	WebDir string
 	// AgentsEvery is how often the leader looks for hosts that linked,
 	// to read their rookeryd and update it when it is behind (default
 	// hosts.AgentsEvery).
@@ -122,7 +129,7 @@ func New(o Options) *Server {
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
 	return []facet.Module{console.Module, hosts.Module, hosts.ReleaseModule, serverfacet.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module,
-		provisioners.Module, machines.Module, services.Module}
+		provisioners.Module, machines.Module, services.Module, webfacet.Module}
 }
 
 // facets builds every facet of node rookery: the modules' and the
@@ -192,6 +199,7 @@ func (s *Server) Deps() facet.Deps {
 	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
+		Web: s.o.Web, WebDir: s.o.WebDir,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()

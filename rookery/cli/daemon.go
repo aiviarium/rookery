@@ -19,6 +19,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/webbuild"
 	"github.com/aiviarium/rookery/rookery/zitadel"
 )
 
@@ -84,6 +85,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 	o := serve.Options{Platform: p, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
 		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Release: release.New(e.Version, "", "")}
+	o.Web, o.WebDir = &webbuild.Store{Dir: hubserver.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if c.Release != nil {
 		o.ReleaseSource = release.Source{Repo: c.Release.Repo, URL: c.Release.URL}
 	}

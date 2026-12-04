@@ -51,7 +51,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + hubserver.ModulesDir(config.HubDir(config.DataDir)) + `
+ReadWritePaths=` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + hubserver.ModulesDir(config.HubDir(config.DataDir)) + ` ` + hubserver.WebBuildsDir(config.HubDir(config.DataDir)) + `
 
 [Install]
 WantedBy=multi-user.target

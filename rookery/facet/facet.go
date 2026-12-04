@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -18,6 +19,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 // Deps is what a facet may use. New fields are added as facets need them;
@@ -58,6 +60,13 @@ type Deps struct {
 	ReleaseSource release.Source
 	// ReleaseCheckEvery is how often the leader reads it (tests).
 	ReleaseCheckEvery time.Duration
+	// Web keeps the web builds the hub serves (rookery.web); nil: none.
+	Web *webbuild.Store
+	// WebDir is the folder server.json's hub.webDir names, which the hub
+	// serves instead of the builds in Web; "" when it is not set.
+	WebDir string
+	// WebClient fetches web sources (tests); nil: a client of its own.
+	WebClient *http.Client
 	// AgentsEvery is how often the leader checks linked hosts (tests).
 	AgentsEvery time.Duration
 }

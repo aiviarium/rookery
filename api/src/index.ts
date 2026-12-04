@@ -8534,6 +8534,109 @@ export namespace server {
   }
 }
 
+// ---- rookery.web@1
+
+/** The web build the hub serves in a browser: a source it is fetched from, which an admin checks and accepts, or an upload, kept in versions and switched atomically. */
+export namespace web {
+  /** Where a web build is fetched from. */
+  export interface WebSource {
+    /** The address of a tar.gz archive of the build, with an index.html at its top, or in the one folder that holds everything. https, or http with a checksum. */
+    url: string
+    /** The archive's SHA-256 in hex. A fetch that does not match is refused. */
+    sha256?: string
+    /** The address of a file that holds the SHA-256, either the bare hex or a line of sha256sum's output. Used when sha256 is not given. Default: the url with .sha256 added, when that exists. */
+    sha256Url?: string
+  }
+
+  /** A build the server keeps. */
+  export interface WebVersion {
+    /** Its id: the first twelve hex digits of its digest. */
+    id: string
+    /** The SHA-256 of its archive, in hex. */
+    digest: string
+    /** The archive's size in bytes. */
+    size: number
+    /** How many files it holds. */
+    files: number
+    /** Their size together. */
+    bytes: number
+    /** When it was unpacked. */
+    at: Date
+    /** Who put it there. */
+    by?: Principal
+    /** Where it came from: the source's address, or upload. */
+    origin?: string
+  }
+
+  /** What the last check fetched from the source and nobody accepted yet. */
+  export interface WebCandidate {
+    /** Its SHA-256 in hex. */
+    digest: string
+    /** Its size in bytes. */
+    size: number
+    /** When it was fetched. */
+    checkedAt: Date
+    /** Whether it matched a checksum the source gives. A candidate that is not verified is only what the address answered: accept it only if you know its digest. */
+    verified: boolean
+    /** Whether it is the build the hub serves already. */
+    current: boolean
+  }
+
+  /** The web build and where it comes from. */
+  export interface WebInfo {
+    /** The web source, when one is set. */
+    source?: WebSource
+    /** What the last check fetched, until it is accepted or another check replaces it. */
+    candidate?: WebCandidate
+    /** The id of the version the hub serves. Absent before the first. */
+    current?: string
+    /** The versions the server keeps, the newest first. */
+    versions: WebVersion[]
+    /** The folder that server.json's hub.webDir names. When it is set the hub serves that folder, and the versions here are kept but not served. */
+    webDir?: string
+  }
+
+  /** A web build to put on the hub. */
+  export interface WebUpload {
+    /** The archive's SHA-256 in hex, checked when it has arrived. */
+    sha256?: string
+    /** Its size in bytes, when known, so one over the limit is refused before it is sent. */
+    size?: number
+    /** The tar.gz archive of the build. */
+    data: ByteToken
+  }
+
+  /** A candidate to accept. */
+  export interface WebAccept {
+    /** The candidate's digest, as the last check showed it. */
+    digest: string
+  }
+
+  /** A kept version to serve. */
+  export interface WebUse {
+    /** Its id. */
+    id: string
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** The source, the candidate, the version the hub serves and the ones the server keeps. */
+    "Web.status": { input: null; output: WebInfo; kind: "unary" }
+    /** Sets the web source, replacing the one there. Fetches nothing: check does. */
+    "Web.setSource": { input: WebSource; output: WebInfo; kind: "unary" }
+    /** Removes the web source and its candidate. The versions stay. */
+    "Web.removeSource": { input: null; output: WebInfo; kind: "unary" }
+    /** Fetches the source's archive, checks it against the source's checksum and keeps it as the candidate. It serves nothing yet. */
+    "Web.check": { input: null; output: WebInfo; kind: "unary" }
+    /** Unpacks the candidate with that digest as a new version and switches the hub to it, in one step. */
+    "Web.accept": { input: WebAccept; output: WebInfo; kind: "unary" }
+    /** Unpacks an archive from a byte stream as a new version and switches the hub to it. The upload is the admin's acceptance. */
+    "Web.upload": { input: WebUpload; output: WebInfo; kind: "unary" }
+    /** Switches the hub to a version the server keeps, such as the one before. */
+    "Web.use": { input: WebUse; output: WebInfo; kind: "unary" }
+  }
+}
+
 // ---- rookery.console@1
 
 /** A sketch: views composed from several facets for the console's pages, one call each. */
@@ -8684,6 +8787,7 @@ export interface Interfaces {
   "rookery.users": users.Methods
   "rookery.release": release.Methods
   "rookery.server": server.Methods
+  "rookery.web": web.Methods
   "rookery.console": console.Methods
   "rookery.local": local.Methods
 }
@@ -9333,6 +9437,20 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
       "Server.setAutoUpgrade": { kind: "unary", level: "manage", idempotent: false },
+    },
+  },
+  "rookery.web": {
+    name: "rookery.web",
+    version: "1.0.0",
+    hash: "01645aec09feef9bb90234c9e63409e8358824df8309e12078699d0e1d5aa0a6da",
+    methods: {
+      "Web.status": { kind: "unary", level: "use", idempotent: true },
+      "Web.setSource": { kind: "unary", level: "manage", idempotent: false },
+      "Web.removeSource": { kind: "unary", level: "manage", idempotent: true },
+      "Web.check": { kind: "unary", level: "manage", idempotent: false },
+      "Web.accept": { kind: "unary", level: "manage", idempotent: false },
+      "Web.upload": { kind: "unary", level: "manage", idempotent: false },
+      "Web.use": { kind: "unary", level: "manage", idempotent: true },
     },
   },
   "rookery.console": {

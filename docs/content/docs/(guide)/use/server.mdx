@@ -213,6 +213,42 @@ Releases come from the `aiviarium/rookery` repository on GitHub. To use a mirror
 | `release.repo` | `OWNER/NAME` on GitHub |
 | `release.url` | A mirror: a folder with a file `latest` that holds the newest version, and a folder for each version, such as `v0.9.0`, with `SHA256SUMS` and the files `rookery-linux-amd64` and the like |
 
+## The web build
+
+The hub serves a client's web build at its address, for people who open the hub in a browser. Rookery has none of its own: it keeps the build of whichever client you give it, in versions, and switches between them in one step. Everything is a call of `rookery.web`, so an admin does it from any machine, with no shell on the server.
+
+A build is a `tar.gz` archive with an `index.html` at its top, or in the one folder that holds everything. The archive holds only files and folders: a link, a device or a name that leaves the build refuses it. It may be up to 256 MiB, unpack to 1 GiB, and hold 50,000 files.
+
+There are two ways to put a build on the hub. Each unpacks the archive as a version of its own under `/var/lib/rookery/hub/web/versions`, and then switches the hub to it. The hub follows the switch at its next request, with no restart.
+
+**From a web source.** The source is the address of the archive, and its checksum. It works as a plugin source does: you check it, review what it fetched, and accept that.
+
+```bash
+rookery web source set https://example.com/build/web.tar.gz
+rookery web check
+rookery web accept DIGEST
+```
+
+`web check` fetches the archive and keeps it as the candidate, and serves nothing. It shows the candidate's digest and whether it matched the source's checksum. The checksum is `--sha256 HEX` on `web source set`, or a file at `--sha256-url`, or when neither is given the archive's address with `.sha256` added, if there is a file there. It is either the bare hex or a line of `sha256sum`'s output. A fetch that does not match is refused and not kept. Without a checksum the candidate says it is not verified. An address with `http` needs a checksum, unless it is on this machine.
+
+`web accept DIGEST` unpacks the candidate with that digest. It refuses if the candidate changed since you looked. `web accept --yes` accepts the candidate there is. To update later, run `web check` again and accept what it finds. `Web.check` and `Web.accept` are the same calls for the console.
+
+**From an upload.** For a build made on your own machine, in a pipeline for example:
+
+```bash
+rookery web upload web.tar.gz --sha256 HEX
+```
+
+The upload is the acceptance, so it switches at once. `--sha256` is optional and checked when the archive has arrived. A file name of `-` reads standard input.
+
+The server keeps the current version and the four before it. `rookery web status` lists them, and `rookery web use VERSION` switches back to one.
+
+`webDir` in the hub section of `server.json` still works: when it is set, the hub serves that folder, `web status` says so, and the versions are kept but not served. Remove it to serve the versions.
+
+A server installed by an earlier release cannot write the folder of builds: run `rookery server install` on it once, which gives `rookery-serve` the folder.
+
+The calls are `Web.status`, `Web.setSource`, `Web.removeSource`, `Web.check`, `Web.accept`, `Web.upload` and `Web.use`. All but `Web.status` need admin.
+
 ## Webhooks
 
 Plugins can take webhooks on a small HTTP listener, which is off by default. It is the one public port besides Nebula's and the edge's. To turn it on, set `hooks` in `/etc/rookery/server.json` to an address such as `":8444"`, and restart `rookery-serve`. The firewall drops that port until you add a rule to `/etc/rookery/firewall.nft` and load it with `nft -f`. The next install writes that file again. `rookery webhook list` lists the webhooks, and `rookery webhook secret PLUGIN NAME < FILE` sets one's secret.
