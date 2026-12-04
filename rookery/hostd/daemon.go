@@ -75,6 +75,8 @@ type Options struct {
 	Now        func() time.Time
 	// Ansible, if set, replaces ansible-playbook (tests).
 	Ansible provision.Ansible
+	// ExtraApplied are feature records kept across applies (webdev's -service).
+	ExtraApplied []FeatureRecord
 	// Provisioners, if set, are the engines behind the provisioner types
 	// the nest offers, by type (tests, with fake engines); else Incus and
 	// Docker on their local sockets.

@@ -55,7 +55,12 @@ const (
 	KindBuiltin = "builtin"
 	KindFolder  = "folder"
 	KindGit     = "git"
+	KindDev     = "dev"
 )
+
+// DevCommit is the commit string recorded for plugins loaded from a local
+// folder in development.
+const DevCommit = "dev"
 
 // BuiltinSource is the id of the built-in source.
 var BuiltinSource = [16]byte{0x01, 0x93, 0x00, 0x00, 0x00, 0x00, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}
@@ -458,6 +463,8 @@ func fetch(ctx context.Context, src Source, commit string) (string, Snapshot, er
 		}
 		sn, err := readTree(dir)
 		return head, sn, err
+	case KindDev:
+		return "", nil, errors.New("a dev plugin is loaded from its folder at start")
 	}
 	return "", nil, errors.New("the built-in source is read from the release")
 }

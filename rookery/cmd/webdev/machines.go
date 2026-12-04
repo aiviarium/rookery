@@ -21,6 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 )
 
 // startNode adds forge-1, a nest whose rookeryd offers Incus containers
@@ -71,6 +72,7 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	dp.Connect = func() (docker.Engine, error) { return dk, nil }
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
 		Identity:     &hostd.Identity{ID: strings.TrimPrefix(nodeID, "host."), Name: "forge-1"},
+		Ansible:      &fakeansible.Ansible{},
 		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, docker.Type: dp},
 		// Never the docker command of the machine running webdev.
 		Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), Holder: holders(ctx, log)})

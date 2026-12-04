@@ -3570,7 +3570,7 @@ export namespace plugins {
   export type SourceId = string
 
   /** Where a source's plugins come from. */
-  export type SourceKind = "builtin" | "folder" | "git"
+  export type SourceKind = "builtin" | "folder" | "git" | "dev"
 
   /** A place plugins are installed from, pinned to a commit. */
   export interface PluginSource {
@@ -8872,8 +8872,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "1.3.0",
-    hash: "01b378588a89cc1ba41e5086f412990481de1b8ad7f9d5115a648f868febf3b4e2",
+    version: "1.4.0",
+    hash: "0133f38d68a614df1c99c62eccefa63fb04bbcdc08b12cc2626705ee7bc189c51e",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

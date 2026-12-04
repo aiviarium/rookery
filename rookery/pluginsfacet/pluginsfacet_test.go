@@ -536,3 +536,31 @@ func TestSignedPlugins(t *testing.T) {
 		t.Fatalf("keys for the built-in source: %v", err)
 	}
 }
+
+func TestDevSourceRestrictions(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.e.Ctx
+	st := pluginsfacet.Store{P: w.p}
+	srcID := pluginsfacet.NewID()
+	if err := st.PutSource(ctx, pluginsfacet.Source{
+		ID: srcID, Kind: pluginsfacet.KindDev, Location: "/tmp/dev-plugin", Commit: pluginsfacet.DevCommit, Plugins: []string{"shelf"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	src := w.source(t, srcID)
+	if w.t.EnumName(src["kind"]) != "dev" || sval.String(src, "commit") != pluginsfacet.DevCommit {
+		t.Fatalf("dev source = %v", src)
+	}
+	if _, err := w.call(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{"kind": w.t.Enum("SourceKind.dev"), "location": "/tmp/x"})); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("adding a dev source via API: %v", err)
+	}
+	if _, err := w.call(t, "Sources.trust", w.t.MustStruct("TrustKeys", map[string]any{"source": value.UUID(srcID), "keys": []any{}})); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("trusting a dev source: %v", err)
+	}
+	if _, err := w.call(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
+		"source": value.UUID(srcID), "plugins": []any{w.t.MustStruct("AcceptedPlugin", map[string]any{"plugin": "shelf", "digest": []byte{1}})},
+	})); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("installing from a dev source via API: %v", err)
+	}
+	w.succeeds(t, w.must(t, "Sources.check", w.t.MustStruct("CheckUpdates", map[string]any{"source": value.UUID(srcID)})))
+}
