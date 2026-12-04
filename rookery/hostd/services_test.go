@@ -4,7 +4,9 @@ package hostd_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"reflect"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -33,7 +35,8 @@ func echoInterface() *schema.Interface {
 	b.Service(0, "Echo", "A feature's service in a test.").
 		Method(0, "who", idl.Unit, idl.String, "The principal the call came with.").
 		Method(1, "host", idl.Unit, idl.String, "The host's name, read from the host's own facet as the service's account.").
-		Method(2, "exit", idl.Unit, idl.Unit, "Ends the service's process.")
+		Method(2, "exit", idl.Unit, idl.Unit, "Ends the service's process.").
+		Method(3, "config", idl.Unit, idl.String, "The feature's config, as the service got it in ROOKERY_CONFIG.")
 	i, err := b.Build()
 	if err != nil {
 		panic(err)
@@ -81,6 +84,9 @@ func featureService() {
 		}
 		return "reached " + os.Getenv("ROOKERY_FEATURE"), nil
 	})
+	method("Echo.config", func(context.Context, *session.ServerCall) (any, error) {
+		return os.Getenv("ROOKERY_CONFIG"), nil
+	})
 	method("Echo.exit", func(context.Context, *session.ServerCall) (any, error) {
 		os.Exit(3)
 		return nil, nil
@@ -116,7 +122,7 @@ func (d interfacesOf) Extensions(context.Context) (map[string][]byte, error) {
 
 // servicePlugin is a plugin whose feature echo runs this test binary as
 // its service.
-func servicePlugin(t *testing.T) *provision.Plugin {
+func servicePlugin(t *testing.T, fields ...schema.Field) *provision.Plugin {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -127,7 +133,7 @@ func servicePlugin(t *testing.T) *provision.Plugin {
 		t.Fatal(err)
 	}
 	d := &plugindef.Definition{Features: []plugindef.Feature{{ID: "echo", Label: "Echo", HostTypes: []string{"nest", "workstation"},
-		Facet:   plugindef.FeatureFacet("svcdemo.echo", "1.0.0"),
+		Facet:   plugindef.FeatureFacet("svcdemo.echo", "1.0.0", fields...),
 		Service: &plugindef.Service{Command: []string{exe, "feature-service"}, Account: "agent", Facets: []string{"echo"}}}}}
 	if _, err := d.Encode(); err != nil {
 		t.Fatal(err)
@@ -139,13 +145,13 @@ func servicePlugin(t *testing.T) *provision.Plugin {
 	return p
 }
 
-func serviceBundle(t *testing.T, features []provision.FeatureUse, rev uint64) *provision.Bundle {
+func serviceBundle(t *testing.T, features []provision.FeatureUse, rev uint64, fields ...schema.Field) *provision.Bundle {
 	t.Helper()
 	plugins, err := provision.Builtin()
 	if err != nil {
 		t.Fatal(err)
 	}
-	plugins["svcdemo"] = servicePlugin(t)
+	plugins["svcdemo"] = servicePlugin(t, fields...)
 	b, err := provision.Build(provision.Profile{Type: provision.TypeNest, Features: features}, rev, plugins)
 	if err != nil {
 		t.Fatal(err)
@@ -228,4 +234,61 @@ func TestFeatureServiceWithoutItsInterface(t *testing.T) {
 	if _, err := h.call("Host.status", nil); err != nil {
 		t.Fatalf("rookeryd stopped answering: %v", err)
 	}
+}
+
+func TestFeatureServiceConfig(t *testing.T) {
+	doc := echoDocument(t)
+	h := startServing(t, func(o *serve.Options) { o.Hub.Dynamic = interfacesOf{doc} },
+		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
+	str := schema.Named(schema.TypeString)
+	token := plugindef.ConfigField("token", schema.Optional(str), "Token", nil)
+	token.Annotations["rookery.ui.secret"] = cbor.AppendBool(nil, true)
+	fields := func() []schema.Field {
+		return []schema.Field{
+			plugindef.ConfigField("greeting", str, "Greeting", "hello"),
+			plugindef.ConfigField("names", schema.Optional(schema.List(str)), "Names", nil),
+			token,
+		}
+	}
+	apply := func(rev uint64, cfg map[string]any) {
+		t.Helper()
+		b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo", Config: cfg}}, rev, fields()...)
+		if res, err := h.applyBundle(t, b, b.Data, rev, false); err != nil || res.result["ok"] != true {
+			t.Fatalf("apply %d: %v %v", rev, res, err)
+		}
+	}
+	name := hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")
+	config := func() (map[string]any, error) {
+		ctx, cancel := context.WithTimeout(h.e.Ctx, 10*time.Second)
+		defer cancel()
+		out, err := h.ada.Call(ctx, name, "Echo.config", nil)
+		if err != nil {
+			return nil, err
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(out.(string)), &got); err != nil {
+			return nil, err
+		}
+		return got, nil
+	}
+	await := func(what string, want map[string]any) {
+		t.Helper()
+		var last map[string]any
+		h.e.Eventually(what, func() bool {
+			got, err := config()
+			last = got
+			return err == nil && reflect.DeepEqual(got, want)
+		})
+		_ = last
+	}
+
+	// The service gets the config the profile gave, and the defaults of the
+	// fields it left out, and never a secret.
+	apply(2, map[string]any{"greeting": "hi", "names": []any{"ada", "grace"}, "token": "made-up-secret"})
+	h.e.Eventually("ada sees "+name, func() bool { return testenv.Sees(h.ada, name) })
+	await("the service has the profile's config", map[string]any{"greeting": "hi", "names": []any{"ada", "grace"}})
+
+	// A config that changes starts the service again with the new one.
+	apply(3, map[string]any{"greeting": "bye"})
+	await("the service has the new config", map[string]any{"greeting": "bye"})
 }

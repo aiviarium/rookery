@@ -35,10 +35,22 @@ The feature's tasks install the program. rookeryd starts it once an apply that l
 
 | When | What rookeryd does |
 | --- | --- |
-| An apply lists the feature | Starts the service in a session of its account, with `ROOKERY_FEATURE` set to `plugin/feature` and `ROOKERY_NODE` to the host's node |
+| An apply lists the feature | Starts the service in a session of its account, with `ROOKERY_FEATURE` set to `plugin/feature`, `ROOKERY_NODE` to the host's node and `ROOKERY_CONFIG` to the feature's config |
 | The service exits | Withdraws its facets and starts it again after a pause, from one second up to a minute |
-| An apply changes the command, the account, the facets or the plugin's version | Stops the service and starts the new one |
+| An apply changes the command, the account, the facets, the feature's config or the plugin's version | Stops the service and starts the new one |
 | An apply no longer lists the feature, or rookeryd stops | Sends the service's process group `SIGTERM`, then `SIGKILL` after five seconds |
+
+## Its config
+
+`ROOKERY_CONFIG` holds the feature's [config](/docs/extend/features#config) as one JSON object, with a key for each field the last good apply recorded: the values the profile gave, and the defaults of the fields it left out. A field that is optional and has no value is left out. A list is a JSON array, a number a number, and a bool `true` or `false`. A change to the config, such as a profile that sets another value, starts the service again with the new object.
+
+A secret is never in it. A field marked `secret` is delivered with the apply for the tasks, and is not recorded.
+
+```ts
+const config = JSON.parse(process.env.ROOKERY_CONFIG ?? "{}") as { greeting?: string; names?: string[] }
+```
+
+The command is the same on every host. A service reads what differs from the config.
 
 The service is the Sparrow client on its pipe, and rookeryd the server. Its standard error goes to rookeryd's log, one line at a time.
 
