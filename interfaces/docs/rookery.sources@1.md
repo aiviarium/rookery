@@ -6,7 +6,7 @@ What Rookery keeps about code, whichever provider holds it: repositories registe
 
 - Version: 1.1.0
 - Implemented by: rookery.sources on node rookery
-- Hash: `01f40d4c9ef24e5f015a2d50529789fe1abec2d56e131072ff1ba5e8a326b1b25b`
+- Hash: `01dbf72933f7fb83ccc5b011ee17f892d36c143b5d97850f161f2f06c9cebc94f1`
 - Vectors: [vectors/rookery.sources@1.json](../vectors/rookery.sources@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -628,14 +628,14 @@ struct 166. Something a space, such as a project, works from: code, files or doc
 | 0 | `id` | [SourceId](#sourceid) | Its id. |
 | 1 | `space` | [SpaceId](#spaceid) | Its space. |
 | 2 | `kind` | [SourceKind](#sourcekind) | What it is. |
-| 3 | `label` | string | Its name in the space, which may differ from the source's own. |
-| 4 | `repository` | [RepositoryId](#repositoryid), optional | A repository's id. |
-| 5 | `host` | [HostId](#hostid), optional | A folder's host. |
-| 6 | `node` | string, optional | A folder's host's node, host.<hex>, whose Files methods serve it. |
-| 7 | `path` | string, optional | A folder's absolute path on its host. |
-| 8 | `uri` | [Uri](#uri), optional | A document's entity URI, or a repository's. |
-| 9 | `title` | string, optional | The source's own name, as the caller may see it. |
-| 10 | `visible` | bool | Whether the caller may view the source itself, not only the space. A folder is visible to who may use the host. |
+| 3 | `label` | string, optional | The name a member gave it in the space, which everyone who views the space sees. |
+| 4 | `repository` | [RepositoryId](#repositoryid), optional | A repository's id, when visible. |
+| 5 | `host` | [HostId](#hostid), optional | A folder's host, when visible. |
+| 6 | `node` | string, optional | A folder's host's node, host.<hex>, whose Files methods serve it, when visible. |
+| 7 | `path` | string, optional | A folder's absolute path on its host, when visible. |
+| 8 | `uri` | [Uri](#uri), optional | A document's entity URI, or a repository's, when visible. |
+| 9 | `title` | string, optional | The source's own name, when visible. |
+| 10 | `visible` | bool | Whether the caller may reach the source itself, not only the space: view on a repository or an entity, use on a folder's host. A source that isn't visible shows only its kind and label. |
 | 11 | `createdAt` | timestamp | When it was added. |
 | 12 | `createdBy` | [Principal](#principal) | Who added it. |
 
@@ -647,7 +647,7 @@ struct 167. A source to add to a space. A repository registered in a space is ad
 |---|---|---|---|
 | 0 | `space` | [SpaceId](#spaceid) | The space. |
 | 1 | `kind` | [SourceKind](#sourcekind) | What it is. |
-| 2 | `label` | string, optional | Its name in the space. Absent: the source's own. |
+| 2 | `label` | string, optional | Its name in the space, for everyone who views it. Absent: none, and callers who may see the source see its own name. |
 | 3 | `repository` | [RepositoryId](#repositoryid), optional | A repository, which the caller may view. |
 | 4 | `host` | [HostId](#hostid), optional | A folder's host, which the caller may use. |
 | 5 | `path` | string, optional | A folder's absolute path on its host. |
@@ -660,6 +660,6 @@ struct 168. Changes to a space's source.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `id` | [SourceId](#sourceid) | The source. |
-| 1 | `label` | string, optional | A new label. |
+| 1 | `label` | string, optional | A new label. Empty: none. |
 | 2 | `position` | uint, optional | A new place in the space's list, from 0. |
 

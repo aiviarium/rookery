@@ -3520,21 +3520,21 @@ export namespace sources {
     space: SpaceId
     /** What it is. */
     kind: SourceKind
-    /** Its name in the space, which may differ from the source's own. */
-    label: string
-    /** A repository's id. */
+    /** The name a member gave it in the space, which everyone who views the space sees. */
+    label?: string
+    /** A repository's id, when visible. */
     repository?: RepositoryId
-    /** A folder's host. */
+    /** A folder's host, when visible. */
     host?: HostId
-    /** A folder's host's node, host.<hex>, whose Files methods serve it. */
+    /** A folder's host's node, host.<hex>, whose Files methods serve it, when visible. */
     node?: string
-    /** A folder's absolute path on its host. */
+    /** A folder's absolute path on its host, when visible. */
     path?: string
-    /** A document's entity URI, or a repository's. */
+    /** A document's entity URI, or a repository's, when visible. */
     uri?: Uri
-    /** The source's own name, as the caller may see it. */
+    /** The source's own name, when visible. */
     title?: string
-    /** Whether the caller may view the source itself, not only the space. A folder is visible to who may use the host. */
+    /** Whether the caller may reach the source itself, not only the space: view on a repository or an entity, use on a folder's host. A source that isn't visible shows only its kind and label. */
     visible: boolean
     /** When it was added. */
     createdAt: Date
@@ -3548,7 +3548,7 @@ export namespace sources {
     space: SpaceId
     /** What it is. */
     kind: SourceKind
-    /** Its name in the space. Absent: the source's own. */
+    /** Its name in the space, for everyone who views it. Absent: none, and callers who may see the source see its own name. */
     label?: string
     /** A repository, which the caller may view. */
     repository?: RepositoryId
@@ -3564,7 +3564,7 @@ export namespace sources {
   export interface UpdateSource {
     /** The source. */
     id: SourceId
-    /** A new label. */
+    /** A new label. Empty: none. */
     label?: string
     /** A new place in the space's list, from 0. */
     position?: number
@@ -5203,7 +5203,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.sources": {
     name: "rookery.sources",
     version: "1.1.0",
-    hash: "01f40d4c9ef24e5f015a2d50529789fe1abec2d56e131072ff1ba5e8a326b1b25b",
+    hash: "01dbf72933f7fb83ccc5b011ee17f892d36c143b5d97850f161f2f06c9cebc94f1",
     methods: {
       "Repositories.register": { kind: "unary", level: "use", idempotent: false },
       "Repositories.repository": { kind: "unary", level: "use", idempotent: true },
