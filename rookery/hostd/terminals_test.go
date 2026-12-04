@@ -545,3 +545,72 @@ func TestStaleHolderIsReplaced(t *testing.T) {
 	}
 	h.must(t, "Sessions.close", last)
 }
+
+// watchOnly sends the snapshot and the changes of the sessions it names and
+// of no other, and refuses to watch none.
+func TestWatchOnly(t *testing.T) {
+	h := start(t)
+	ctx, cancel := context.WithTimeout(h.e.Ctx, 60*time.Second)
+	defer cancel()
+	a, b, c := h.terminal(t, h.ada, "/bin/sh"), h.terminal(t, h.ada, "/bin/sh"), h.terminal(t, h.ada, "/bin/sh")
+
+	empty := h.t.MustStruct("WatchSessions", map[string]any{"sessions": []any{}})
+	if _, err := h.call("Sessions.watchOnly", empty); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("watching none: %v", err)
+	}
+
+	wc, err := h.ada.Open(ctx, h.name, "Sessions.watchOnly", h.t.MustStruct("WatchSessions", map[string]any{"sessions": []any{a, value.UUID{1}}}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan map[string]any, 16)
+	go func() {
+		for {
+			v, err := wc.Recv(ctx)
+			if err != nil {
+				close(events)
+				return
+			}
+			f, _ := h.t.Fields("SessionEvent", v)
+			events <- f
+		}
+	}()
+	snap := <-events
+	rows := sval.List(snap, "sessions")
+	if h.t.EnumName(snap["kind"]) != "snapshot" || len(rows) != 1 || h.fields(t, "Session", rows[0])["id"] != a {
+		t.Fatalf("the snapshot holds the named session that exists: %v", snap)
+	}
+
+	// Changes of the others, and the end of one, are not heard.
+	label := func(id any, v string) {
+		h.must(t, "Terminals.label", h.t.MustStruct("TerminalLabels", map[string]any{"session": id, "labels": map[string]any{"step": v}}))
+	}
+	label(c, "1")
+	h.must(t, "Sessions.close", b)
+	label(a, "2")
+	ev, ok := <-events
+	if !ok {
+		t.Fatal("the watch ended")
+	}
+	got := sval.List(ev, "sessions")
+	if h.t.EnumName(ev["kind"]) != "changed" || len(got) != 1 || h.fields(t, "Session", got[0])["id"] != a {
+		t.Fatalf("the first change heard is the named session's: %v", ev)
+	}
+	h.must(t, "Sessions.close", a)
+	// It finishes, then goes: whatever comes before is about it alone.
+	for {
+		ev, ok := <-events
+		if !ok {
+			t.Fatal("the watch ended before the named session's end")
+		}
+		if h.t.EnumName(ev["kind"]) == "removed" {
+			if ev["removed"] != a {
+				t.Fatalf("a removal of another session: %v", ev)
+			}
+			return
+		}
+		if got := sval.List(ev, "sessions"); len(got) != 1 || h.fields(t, "Session", got[0])["id"] != a {
+			t.Fatalf("a change of another session: %v", ev)
+		}
+	}
+}

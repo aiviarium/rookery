@@ -400,6 +400,7 @@ func (d *Daemon) handlers() map[string]handler {
 		"Sessions.exec":           d.exec(false),
 		"Sessions.execPrivileged": d.exec(true),
 		"Sessions.watch":          d.watchSessions,
+		"Sessions.watchOnly":      d.watchOnly,
 
 		"Files.stat":     d.fileStat(false),
 		"Files.list":     d.fileList(false),

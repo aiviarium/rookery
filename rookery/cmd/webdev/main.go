@@ -11,7 +11,8 @@
 // With -service, web-1 also runs a program as the service of a feature, as rookeryd runs one after an
 // apply (service.go).
 //
-// With -postgres, it also seeds a project, Launch Pad (LP), with issues to try.
+// With -postgres, it also seeds a project, Launch Pad (LP), with issues to try,
+// and runs a demo plugin whose action on change requests answers its runs.
 //
 // Tokens are made at start and printed, with the hub's address and the
 // configuration a desktop page would get (Info), as one line of JSON on
@@ -294,6 +295,11 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 	}
 	if err := seedIssues(sctx, parts); err != nil {
 		return err
+	}
+	if parts != nil {
+		if err := startDemo(sctx, parts.Sources, log); err != nil {
+			return err
+		}
 	}
 	hostID, root, fakeAgent, hostDone, err := startHost(sctx, p, dir, dial, log, service, agentDir)
 	if err != nil {
