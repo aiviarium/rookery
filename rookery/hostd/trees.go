@@ -43,6 +43,7 @@ type tree struct {
 	auto *tui.Automation
 
 	mu        sync.Mutex
+	closed    bool
 	dirty     time.Time // the first output since the last screen read
 	lastOut   time.Time
 	syncSince time.Time
@@ -162,7 +163,7 @@ func (t *tree) output() {
 }
 
 func (t *tree) scheduleLocked() {
-	if t.dirty.IsZero() {
+	if t.closed || t.dirty.IsZero() {
 		return
 	}
 	at := t.lastOut.Add(settleQuiet)
@@ -187,7 +188,7 @@ func (t *tree) settle() {
 	defer cancel()
 	r, err := t.terminal().call(ctx, &holder.Request{Op: "screen"})
 	t.mu.Lock()
-	if err != nil {
+	if t.closed || err != nil {
 		t.dirty = time.Time{}
 		t.mu.Unlock()
 		return
@@ -207,6 +208,7 @@ func (t *tree) settle() {
 
 func (t *tree) close() {
 	t.mu.Lock()
+	t.closed = true
 	if t.timer != nil {
 		t.timer.Stop()
 	}

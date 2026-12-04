@@ -54,6 +54,8 @@ type Deps struct {
 	// Release is the program hosts update their rookeryd to, with what
 	// Rookery read of each host's; nil offers none.
 	Release *release.Release
+	// AgentsEvery is how often the leader checks linked hosts (tests).
+	AgentsEvery time.Duration
 }
 
 // AvailablePlugins are the plugins profiles can use.

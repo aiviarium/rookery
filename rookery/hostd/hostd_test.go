@@ -67,7 +67,6 @@ func startServing(t *testing.T, serveMod func(*serve.Options), mod func(*host, *
 	if serveMod != nil {
 		serveMod(&o)
 	}
-	e.Serve(o, true)
 	h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: "web-1", Type: api.HostManaged})
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +76,7 @@ func startServing(t *testing.T, serveMod func(*serve.Options), mod func(*host, *
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.Serve(o, true)
 	dir := t.TempDir()
 	l := hostd.SingleLayout(dir)
 	// The agent's home is the root of the file methods.
@@ -88,10 +88,20 @@ func startServing(t *testing.T, serveMod func(*serve.Options), mod func(*host, *
 	// Terminal holders serve in the test's process (TestHolderProcess runs
 	// a real one), and a program counts as idle soon.
 	ho := hostd.Options{Layout: l, Version: "test", Log: e.Log, Identity: id, Credential: link.Credential, Dial: e.Dial,
-		Holder: testenv.Holders(t), Settle: 300 * time.Millisecond}
+		Holder: testenv.Holders(t), Settle: 200 * time.Millisecond, BackoffMin: 10 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
+		ServiceBackoff: 20 * time.Millisecond, RestartDelay: 20 * time.Millisecond, PasteSettle: 20 * time.Millisecond,
+		TypingPause: 20 * time.Millisecond, CPUSample: 10 * time.Millisecond}
 	hh := &host{e: e, dir: dir, root: root, name: nodeID}
 	if mod != nil {
 		mod(hh, &ho)
+	}
+	if ho.Program == "" {
+		// Avoid hashing the 50+ MiB test binary in every test.
+		p := filepath.Join(t.TempDir(), "rookery")
+		if err := os.WriteFile(p, []byte("test"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ho.Program = p
 	}
 	var stop func()
 	run := func() *hostd.Daemon {

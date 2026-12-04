@@ -406,6 +406,10 @@ func hasMethod(f *schema.Facet, service, method string) bool {
 // updated to.
 func (a *applier) awaitBuild(ctx context.Context, n *node.Node, x api.Host, want []byte) error {
 	deadline := time.Now().Add(ReturnTimeout)
+	poll := time.Second
+	if a.d.AgentsEvery > 0 && a.d.AgentsEvery < poll {
+		poll = a.d.AgentsEvery
+	}
 	nodeID := NodeID(x.ID)
 	for {
 		ag, err := ReadAgent(ctx, n, nodeID)
@@ -424,7 +428,7 @@ func (a *applier) awaitBuild(ctx context.Context, n *node.Node, x api.Host, want
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(time.Second):
+		case <-time.After(poll):
 		}
 	}
 }

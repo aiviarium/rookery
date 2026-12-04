@@ -25,7 +25,7 @@ func Holders(t testing.TB) func(role, dir, build string) error {
 		}
 	})
 	return func(role, dir, build string) error {
-		s, err := holder.Listen(holder.Options{Dir: dir, Version: "test", Build: build, Log: Logger(t)})
+		s, err := holder.Listen(holder.Options{Dir: dir, Version: "test", Build: build, Log: Logger(t), KillWait: 20 * time.Millisecond})
 		if err != nil {
 			return err
 		}

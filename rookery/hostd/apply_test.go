@@ -251,7 +251,15 @@ func TestApply(t *testing.T) {
 }
 
 func TestApplyOneAtATime(t *testing.T) {
-	fake := &fakeansible.Ansible{Delay: 300 * time.Millisecond}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	fake := &fakeansible.Ansible{BeforeRun: func(ctx context.Context) {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}}
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = fake })
 	b := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 1)
 	first := make(chan error, 1)
@@ -259,10 +267,16 @@ func TestApplyOneAtATime(t *testing.T) {
 		_, err := h.applyBundle(t, b, b.Data, 1, false)
 		first <- err
 	}()
-	h.e.Eventually("the first apply runs", func() bool { return len(fake.Runs()) == 1 })
+	select {
+	case <-started:
+	case <-h.e.Ctx.Done():
+		t.Fatal("the first apply did not start")
+	}
 	if _, err := h.applyBundle(t, b, b.Data, 1, false); session.Code(err) != status.Aborted {
+		close(release)
 		t.Fatalf("a second apply at once: %v", err)
 	}
+	close(release)
 	if err := <-first; err != nil {
 		t.Fatal(err)
 	}

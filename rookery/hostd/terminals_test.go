@@ -47,7 +47,7 @@ func TestMain(m *testing.M) {
 		fs := flag.NewFlagSet("terminals-holder", flag.ExitOnError)
 		dir, build := fs.String("dir", "", ""), fs.String("build", "", "")
 		_ = fs.Parse(os.Args[2:])
-		if err := holder.Run(context.Background(), holder.Options{Dir: *dir, Version: "test", Build: *build}); err != nil {
+		if err := holder.Run(context.Background(), holder.Options{Dir: *dir, Version: "test", Build: *build, KillWait: 20 * time.Millisecond}); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -416,7 +416,8 @@ func TestTerminalAgents(t *testing.T) {
 	agent := `#!/bin/sh
 printf 'agent ready\r\n> '
 while IFS= read -r line; do
-  i=0; while [ $i -lt 8 ]; do printf '\rworking %s' "$i"; sleep 0.1; i=$((i+1)); done
+  case "$line" in "") continue ;; esac
+  i=0; while [ $i -lt 5 ]; do printf '\rworking %s' "$i"; sleep 0.02; i=$((i+1)); done
   printf '\r\ndone: %s\r\n> ' "$line"
 done
 `

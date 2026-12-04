@@ -103,6 +103,9 @@ func NewAutomation(p *Profile, write func(ctx context.Context, b []byte) error) 
 func (a *Automation) Update(s *term.Screen) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.closed {
+		return false
+	}
 	changed := a.tr.Update(time.Since(a.start), s)
 	a.screen = s
 	close(a.changed)

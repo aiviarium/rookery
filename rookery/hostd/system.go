@@ -162,7 +162,11 @@ func (d *Daemon) cpuUse() float64 {
 	d.mu.Unlock()
 	if last.total == 0 || now.total <= last.total {
 		// No reading yet: sample a short while.
-		time.Sleep(200 * time.Millisecond)
+		sample := 200 * time.Millisecond
+		if d.o.CPUSample > 0 {
+			sample = d.o.CPUSample
+		}
+		time.Sleep(sample)
 		last, now = now, readCPU()
 		d.mu.Lock()
 		d.cpu = now
