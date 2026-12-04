@@ -6,6 +6,11 @@
 // Rookery integration runs its end-to-end tests against this, with Crow's
 // web build as -frontend.
 //
+// web-1 has a scripted coding agent with a terminal screen, fake-agent, and the terminal profile that
+// reads it (agentfixture), for trying a client against a terminal and the agent states of its profile.
+// With -service, web-1 also runs a program as the service of a feature, as rookeryd runs one after an
+// apply (service.go).
+//
 // With -postgres, it also seeds a project, Launch Pad (LP), with issues to try,
 // and runs a demo plugin whose action on change requests answers its runs.
 //
@@ -68,6 +73,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -88,6 +94,9 @@ type Info struct {
 	Host    string `json:"host"`    // web-1's id, 32 hex digits
 	Root    string `json:"root"`    // web-1's files root
 	Plugins string `json:"plugins"` // the folder source, which holds the plugin caddy
+	// FakeAgent is the path of fake-agent on web-1, a scripted coding agent with a terminal screen that web-1's
+	// terminal profiles read: run it with Terminals.run to try a client against a terminal and its agent states.
+	FakeAgent string `json:"fakeAgent"`
 	// Config is what a desktop app's Go side would give its page
 	// (window.sparrowHost.HubConfig): this hub, signed in as the owner,
 	// with the web root to trust.
@@ -95,15 +104,28 @@ type Info struct {
 }
 
 func main() {
+	// Started as fake-agent (see agentfixture.Install), it is the scripted agent.
+	agentfixture.Main()
 	listen := flag.String("listen", "127.0.0.1:0", "address of the page and the hub (loopback only)")
 	frontend := flag.String("frontend", "", "a directory to serve at the hub's root, such as Crow's web build (packages/web/dist); none by default")
 	verbose := flag.Bool("v", false, "log to stderr")
 	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people, and the project Launch Pad with a few issues; without it, on the in-memory platform")
 	settingsFile := flag.String("settings", "", `with -postgres, a JSON file of settings the deployment sets, as server.json's settings: {"defaults": {...}, "fixed": {...}}`)
+	var svc devServiceFlags
+	agentDir := flag.String("agent-dir", "", "the folder to link fake-agent in, so its path (DIR/fake-agent) is known before start, such as for -service-config or a -service command; by default a folder of web-1's state")
+	flag.StringVar(&svc.command, "service", "", "a program to run on web-1 as the service of a feature, as rookeryd runs one. The command is split at spaces, with no quoting, so no path in it may hold a space. It speaks Sparrow on its standard input and output and gets ROOKERY_FEATURE, ROOKERY_NODE and ROOKERY_CONFIG. For trying a client's own service on a real host")
+	flag.StringVar(&svc.facets, "service-facets", "", "with -service, the names of the facets it publishes, separated by commas")
+	flag.StringVar(&svc.config, "service-config", "", `with -service, the feature's config as a JSON object of strings, booleans and lists of strings; the service reads it from ROOKERY_CONFIG`)
+	flag.Var(&svc.interfaces, "interface", "with -service, an interface document the hub holds for the service's facets to implement, as a plugin brings one; may repeat")
 	flag.Parse()
+	service, err := svc.parse()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "webdev:", err)
+		os.Exit(2)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *listen, *frontend, *pg, *settingsFile, *verbose); err != nil {
+	if err := run(ctx, *listen, *frontend, *pg, *settingsFile, *verbose, service, *agentDir); err != nil {
 		fmt.Fprintln(os.Stderr, "webdev:", err)
 		os.Exit(1)
 	}
@@ -126,7 +148,7 @@ func frontend(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose bool) error {
+func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose bool, service *devService, agentDir string) error {
 	dist, err := frontend(pageDir)
 	if err != nil {
 		return err
@@ -237,6 +259,9 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 		Log:                 log,
 		Leader:              leaders(parts),
 	}, parts)
+	if service != nil && len(service.interfaces) > 0 {
+		so.Hub.Dynamic = interfaceDocs(service.interfaces)
+	}
 	if parts != nil {
 		nodes := &wiring.Nodes{}
 		so = nodes.Capture(so)
@@ -276,7 +301,7 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 			return err
 		}
 	}
-	hostID, root, hostDone, err := startHost(sctx, p, dir, dial, log)
+	hostID, root, fakeAgent, hostDone, err := startHost(sctx, p, dir, dial, log, service, agentDir)
 	if err != nil {
 		return err
 	}
@@ -330,7 +355,7 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 	}()
 
 	line, _ := json.Marshal(Info{URL: origin + "/", Owner: owner, Member: member,
-		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root, Plugins: pluginsDir, Config: cfg})
+		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root, Plugins: pluginsDir, FakeAgent: fakeAgent, Config: cfg})
 	fmt.Println(string(line))
 	select {
 	case <-ctx.Done():
@@ -437,58 +462,58 @@ func meshOptions(dir string) (*serve.MeshOptions, error) {
 
 // startHost adds web-1 and runs its rookeryd in single mode, as the user
 // running webdev, with a files root in the state directory.
-func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (id, root string, done <-chan struct{}, err error) {
+func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger, service *devService, agentDir string) (id, root, fakeAgent string, done <-chan struct{}, err error) {
 	x, err := p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	nodeID := authority.HostNode(x.ID)
 	link, err := hubctl.EnsureLink(ctx, p, nodeID)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	hdir := filepath.Join(dir, "web-1")
 	l := hostd.SingleLayout(hdir)
 	// The agent's home is where the file methods go.
 	root = l.Home
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	if err := os.WriteFile(filepath.Join(root, "README.txt"), []byte("Files on web-1, a host of rookery webdev.\n"), 0o644); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	// A folder to drill into.
 	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	if err := os.WriteFile(filepath.Join(root, "notes", "todo.txt"), []byte("Water the plants.\n"), 0o644); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	if err := sampleFiles(root); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	// A Go project with a type error, for the editor's language server, and the gopls on this machine's PATH (or
 	// $GOPATH/bin) declared as the host's, since the host's home here is not where gopls was installed.
 	proj := filepath.Join(root, "proj")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	for name, body := range map[string]string{
 		"go.mod":  "module example.com/proj\n\ngo 1.21\n",
 		"main.go": "package main\n\nfunc main() {\n\tvar n int = \"not a number\"\n\t_ = n\n}\n",
 	} {
 		if err := os.WriteFile(filepath.Join(proj, name), []byte(body), 0o644); err != nil {
-			return "", "", nil, err
+			return "", "", "", nil, err
 		}
 	}
 	lspDir := filepath.Join(hdir, "lsp.d")
 	if gopls := findGopls(); gopls != "" {
 		if err := os.MkdirAll(lspDir, 0o755); err != nil {
-			return "", "", nil, err
+			return "", "", "", nil, err
 		}
 		decl := fmt.Sprintf(`{"name": "gopls", "languages": ["go", "gomod"], "extensions": [".go"], "rootMarkers": ["go.work", "go.mod"], "command": [%q]}`, gopls)
 		if err := os.WriteFile(filepath.Join(lspDir, "gopls.json"), []byte(decl), 0o644); err != nil {
-			return "", "", nil, err
+			return "", "", "", nil, err
 		}
 	}
 	id = strings.TrimPrefix(nodeID, "host.")
@@ -496,28 +521,47 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 	// services have a host to run on without Docker on this machine.
 	if _, err := (profiles.Store{P: p}).Put(ctx, x, 0, provision.Profile{Type: provision.TypeManaged,
 		Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "webdev"); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	// A mesh address on record, for the services' mesh ports.
 	if _, err := p.Mesh().Allocate(ctx, api.MeshOwner{Kind: api.MeshOwnerHost, ID: id},
 		api.MeshRange{First: netip.MustParseAddr("10.42.1.10"), Last: netip.MustParseAddr("10.42.1.10")}); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	if err := hostd.WriteAppliedRecord(l, provision.TypeManaged, "docker/engine"); err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
+	}
+	if service != nil {
+		if err := service.addTo(l); err != nil {
+			return "", "", "", nil, err
+		}
+	}
+	// A scripted coding agent and the profile that reads it, in the folders a host keeps its profiles in.
+	exe, err := os.Executable()
+	if err != nil {
+		return "", "", "", nil, err
+	}
+	profileDir := filepath.Join(hdir, "tui.d")
+	if agentDir == "" {
+		agentDir = filepath.Join(hdir, "bin")
+	} else if agentDir, err = filepath.Abs(agentDir); err != nil {
+		return "", "", "", nil, err
+	}
+	if fakeAgent, err = agentfixture.Install(profileDir, agentDir, exe); err != nil {
+		return "", "", "", nil, err
 	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
-		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir,
+		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir, ProfileDir: profileDir,
 		Holder: holders(ctx, log)})
 	if err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		_ = d.Run(ctx)
 	}()
-	return id, root, stopped, nil
+	return id, root, fakeAgent, stopped, nil
 }
 
 // holders serves web-1's terminal holders in webdev's process, which
