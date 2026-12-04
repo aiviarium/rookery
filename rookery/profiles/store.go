@@ -83,8 +83,10 @@ func (s Store) Revision(ctx context.Context, h api.Host, rev uint64) (Record, er
 }
 
 // Put stores a new revision made from base; api.ErrConflict when the
-// current revision is not base.
-func (s Store) Put(ctx context.Context, h api.Host, base uint64, p provision.Profile, by string) (Record, error) {
+// current revision is not base. The profile holds no secret values
+// (provision.SplitSecrets takes them out): the changes are the secrets to
+// set and clear once the revision is stored.
+func (s Store) Put(ctx context.Context, h api.Host, base uint64, p provision.Profile, by string, changes ...provision.SecretChange) (Record, error) {
 	var cur Record
 	e, err := s.read(ctx, key("current", h.ID), &cur)
 	if err != nil {
@@ -110,7 +112,10 @@ func (s Store) Put(ctx context.Context, h api.Host, base uint64, p provision.Pro
 		}
 		return Record{}, err
 	}
-	return r, s.write(ctx, revKey(h.ID, r.Revision), r, nil)
+	if err := s.write(ctx, revKey(h.ID, r.Revision), r, nil); err != nil {
+		return r, err
+	}
+	return r, s.applySecrets(ctx, h, by, changes)
 }
 
 // History lists revisions newest first, before a revision (0: all).
@@ -165,6 +170,9 @@ func (s Store) Forget(ctx context.Context, h api.Host) error {
 		if err := s.records().Delete(ctx, revKey(h.ID, rev)); err != nil {
 			return err
 		}
+	}
+	if err := s.forgetSecrets(ctx, h, cur); err != nil {
+		return err
 	}
 	for _, k := range []string{"current", "applied"} {
 		if err := s.records().Delete(ctx, key(k, h.ID)); err != nil {

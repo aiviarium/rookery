@@ -39,8 +39,17 @@ type Ansible struct {
 	// the invocation.
 	BeforeRun func(ctx context.Context)
 
-	mu   sync.Mutex
-	runs []provision.Invocation
+	mu    sync.Mutex
+	runs  []provision.Invocation
+	varss []map[string]any
+}
+
+// Vars are the variables each run was given, vars.json and local.json
+// together, in the order of the runs, as the tasks would read them.
+func (a *Ansible) Vars() []map[string]any {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]map[string]any(nil), a.varss...)
 }
 
 // Runs are the invocations so far.
@@ -74,6 +83,9 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 		}
 	}
 	vars["playbook_dir"] = inv.Dir
+	a.mu.Lock()
+	a.varss = append(a.varss, vars)
+	a.mu.Unlock()
 	if _, err := os.Stat(filepath.Join(inv.Dir, provision.PlaybookFile)); err != nil {
 		fmt.Fprintf(out, "ERROR! the playbook: %s could not be found\n", provision.PlaybookFile)
 		return 1, nil

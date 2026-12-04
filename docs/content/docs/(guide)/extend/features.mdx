@@ -60,10 +60,16 @@ export default definePlugin({
 | `label`, `help` | The field's name and what it is for |
 | `default` | The value a profile gets when it gives none. A field without one, and not optional, is required |
 | `choices` | The values a string can take. A string instead names an action of the same feature whose output lines are the choices, offered once the feature is applied; before that the field is free text |
-| `secret` | The value is a secret |
+| `secret` | The value is a secret: Rookery seals it on the hub, never returns it, and hands it to the feature's tasks only while an apply runs |
 | `group` | Where the console puts it |
 
 A profile sets them as `docker/engine:sysbox=true`. The tasks read them as `rookery_<plugin>_<name>`, here `rookery_docker_sysbox`, with `-` in the plugin's id written as `_`. Every field has a value: the profile's or its default.
+
+### Secret fields
+
+A string field marked `secret` is kept apart from the profile. The hub seals it with its own key, as it does other sealed values. A read of the profile, its revisions and a check answer only the names of the secrets that have a value (`FeatureUse.secrets`), never a value. A write sets a secret by giving it text, clears it with empty text, and keeps it when the field is left out; a profile that drops the feature forgets its secrets. The value reaches the host only in the apply's request, into the task variable `rookery_<plugin>_<name>` like any field. It is not in `ROOKERY_CONFIG`, in the host's records, in `Feature.state`, or in a job's log or result. A task that uses it sets `no_log: true`, writes it to a file only the account that needs it can read, and never puts it in a command line.
+
+`rookery profile set HOST --feature plugin/feature --secret plugin/feature:field` reads the value from standard input, a line for each `--secret`, or asks for it without echo at a terminal. It is refused on the command line, where the shell's history and the process list would keep it. `--clear-secret plugin/feature:field` removes it, and `rookery profile show` lists the secrets that are set as `field=(set)`.
 
 ## The feature's facet and actions
 

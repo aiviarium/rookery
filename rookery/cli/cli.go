@@ -73,7 +73,7 @@ func commands() []command {
 		{"host apply", "HOST [--check] [--tag T] [--no-follow]", "the same as apply", runApply},
 		{"rollout", "[--host H] [--type T] [--batch N] [--stop-on-failure]", "apply many hosts, a batch at a time", runRollout},
 		{"profile show", "HOST [--json]", "a host's profile", runProfileShow},
-		{"profile set", "HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--keep]", "store a new revision of a host's profile", runProfileSet},
+		{"profile set", "HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--secret F:FIELD] [--clear-secret F:FIELD] [--keep]", "store a new revision of a host's profile", runProfileSet},
 		{"profile features", "", "the features a profile can hold", runProfileFeatures},
 		{"provisioner list", "[--json]", "the provisioners nests offer, and how many machines each holds", runProvisionerList},
 		{"provisioner check", "PROVISIONER", "ask the engine whether the provisioner can be used", runProvisionerCheck},

@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 func TestProfileCommands(t *testing.T) {
@@ -50,5 +54,77 @@ func TestProfileCommands(t *testing.T) {
 	code, out, _ = run(t, e, "provisioner", "list")
 	if code != 0 || !strings.Contains(out, "No provisioners") {
 		t.Fatalf("provisioner list: %d %q", code, out)
+	}
+}
+
+func TestProfileSecrets(t *testing.T) {
+	demo, err := fakeansible.Demo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins, err := provision.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins["demo"] = demo
+	_, e := hubEnvWith(t, testenv.AdminToken, func(o *serve.Options) {
+		o.Plugins = func(context.Context) (map[string]*provision.Plugin, error) { return plugins, nil }
+	})
+	const secret = "made-up-token-1"
+
+	// A value on the command line is refused, whichever way it is given.
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--feature", "demo/thing:token="+secret); code != 2 ||
+		!strings.Contains(errOut, "never on the command line") || strings.Contains(errOut, secret) {
+		t.Fatalf("a secret in a feature's arguments: %d %s", code, errOut)
+	}
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--feature", "demo/thing", "--secret", "demo/thing:token="+secret); code != 2 ||
+		!strings.Contains(errOut, "never on the command line") || strings.Contains(errOut, secret) {
+		t.Fatalf("a secret in --secret: %d %s", code, errOut)
+	}
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--feature", "demo/thing", "--secret", "demo/thing:fail"); code != 2 || !strings.Contains(errOut, "no secret field fail") {
+		t.Fatalf("a field that is not a secret: %d %s", code, errOut)
+	}
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--secret", "demo/thing:token"); code != 2 || !strings.Contains(errOut, "not among the features") {
+		t.Fatalf("a secret of a feature the profile lacks: %d %s", code, errOut)
+	}
+
+	// It comes from standard input, and a read of the profile says only that it is set.
+	e.Stdin = strings.NewReader(secret + "\n")
+	if code, out, errOut := run(t, e, "profile", "set", "forge", "--feature", "demo/thing", "--secret", "demo/thing:token"); code != 0 || strings.Contains(out+errOut, secret) {
+		t.Fatalf("profile set: %d %s %s", code, out, errOut)
+	}
+	for _, args := range [][]string{{"profile", "show", "forge"}, {"profile", "show", "forge", "--json"}} {
+		code, out, errOut := run(t, e, args...)
+		if code != 0 || strings.Contains(out+errOut, secret) || !strings.Contains(out, "token") {
+			t.Fatalf("%v: %d %s %s", args, code, out, errOut)
+		}
+	}
+	if _, out, _ := run(t, e, "profile", "show", "forge"); !strings.Contains(out, "token=(set)") {
+		t.Fatalf("profile show:\n%s", out)
+	}
+
+	// A later write that does not name it keeps it; --clear-secret removes it.
+	e.Stdin = strings.NewReader("")
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--keep", "--feature", "demo/other"); code != 0 {
+		t.Fatalf("a write that leaves it out: %s", errOut)
+	}
+	if _, out, _ := run(t, e, "profile", "show", "forge"); !strings.Contains(out, "token=(set)") {
+		t.Fatalf("kept:\n%s", out)
+	}
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--keep", "--clear-secret", "demo/thing:token"); code != 0 {
+		t.Fatalf("clear: %s", errOut)
+	}
+	if _, out, _ := run(t, e, "profile", "show", "forge"); strings.Contains(out, "(set)") {
+		t.Fatalf("cleared:\n%s", out)
+	}
+
+	// An empty value is not a way to clear it.
+	e.Stdin = strings.NewReader("\n")
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--keep", "--secret", "demo/thing:token"); code != 2 || !strings.Contains(errOut, "--clear-secret") {
+		t.Fatalf("an empty secret: %d %s", code, errOut)
+	}
+	e.Stdin = strings.NewReader("")
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--keep", "--secret", "demo/thing:token"); code != 2 || !strings.Contains(errOut, "no value") {
+		t.Fatalf("no input: %d %s", code, errOut)
 	}
 }

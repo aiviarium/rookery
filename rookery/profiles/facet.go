@@ -121,10 +121,20 @@ func (f *profilesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
+	// The secrets of the profile now stand are the ones it had, changed by what
+	// this write gives; none of their values is stored with the profile.
+	cur, err := f.s.Current(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	p, changes, err := provision.SplitSecrets(p, cur.Profile, cat)
+	if err != nil {
+		return nil, f.t.Invalid([]string{"profile", "features"}, err.Error())
+	}
 	if probs := provision.Check(p, cat); len(probs) > 0 {
 		return nil, f.t.Invalid(append([]string{"profile"}, probs[0].Path...), probs[0].Message)
 	}
-	r, err := f.s.Put(ctx, h, sval.Uint(pp, "base"), p, c.Principal)
+	r, err := f.s.Put(ctx, h, sval.Uint(pp, "base"), p, c.Principal, changes...)
 	if errors.Is(err, api.ErrConflict) {
 		return nil, &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), api.ErrConflict.Error()+": ")}
 	}
@@ -155,6 +165,23 @@ func (f *profilesFacet) check(ctx context.Context, call *session.ServerCall) (an
 	cat, _, err := f.d.Catalogue(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// As a write would see it: a secret the host's profile already has counts
+	// as given. Nothing is stored, and a value given here is not kept.
+	var prev provision.Profile
+	if v, ok := cp["host"]; ok && v != nil {
+		h, err := f.host(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		cur, err := f.s.Current(ctx, h)
+		if err != nil {
+			return nil, err
+		}
+		prev = cur.Profile
+	}
+	if p, _, err = provision.SplitSecrets(p, prev, cat); err != nil {
+		return nil, f.t.Invalid([]string{"profile", "features"}, err.Error())
 	}
 	out := []any{}
 	for _, pr := range provision.Check(p, cat) {
@@ -274,7 +301,11 @@ func itoa(i int) string {
 func (f *profilesFacet) profileOut(h api.Host, r Record) (any, error) {
 	features := []any{}
 	for _, u := range r.Profile.Features {
-		features = append(features, f.t.MustStruct("FeatureUse", map[string]any{"feature": u.Feature, "config": sval.ValuesOut(f.t, u.Config)}))
+		fu := map[string]any{"feature": u.Feature, "config": sval.ValuesOut(f.t, u.Config)}
+		if len(u.Secrets) > 0 {
+			fu["secrets"] = strs(u.Secrets)
+		}
+		features = append(features, f.t.MustStruct("FeatureUse", fu))
 	}
 	by := r.By
 	if by == "" {
