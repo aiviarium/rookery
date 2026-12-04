@@ -393,10 +393,14 @@ func (t *terminal) kill() error {
 	}
 	t.killing, t.keep = true, false
 	t.mu.Unlock()
+	hupWait, termWait := time.Second, 2*time.Second
+	if t.s != nil && t.s.o.KillWait > 0 {
+		hupWait, termWait = t.s.o.KillWait, t.s.o.KillWait
+	}
 	for _, step := range []struct {
 		sig  syscall.Signal
 		wait time.Duration
-	}{{syscall.SIGHUP, time.Second}, {syscall.SIGTERM, 2 * time.Second}, {syscall.SIGKILL, 5 * time.Second}} {
+	}{{syscall.SIGHUP, hupWait}, {syscall.SIGTERM, termWait}, {syscall.SIGKILL, 5 * time.Second}} {
 		_ = syscall.Kill(-cmd.Process.Pid, step.sig)
 		select {
 		case <-done:

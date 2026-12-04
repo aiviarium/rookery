@@ -34,6 +34,9 @@ const Play = "Apply the profile"
 type Ansible struct {
 	// Delay is how long each task takes.
 	Delay time.Duration
+	// BeforeRun, if set, runs once at the start of Run after recording
+	// the invocation.
+	BeforeRun func(ctx context.Context)
 
 	mu   sync.Mutex
 	runs []provision.Invocation
@@ -51,6 +54,12 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 	a.mu.Lock()
 	a.runs = append(a.runs, inv)
 	a.mu.Unlock()
+	if a.BeforeRun != nil {
+		a.BeforeRun(ctx)
+		if ctx.Err() != nil {
+			return -1, ctx.Err()
+		}
+	}
 	vars := map[string]any{}
 	for _, f := range []string{provision.VarsFile, provision.LocalVarsFile} {
 		b, err := os.ReadFile(filepath.Join(inv.Dir, f))

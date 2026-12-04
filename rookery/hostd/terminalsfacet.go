@@ -454,8 +454,12 @@ func (d *Daemon) typeLine(ctx context.Context, l *lterm, text string) error {
 	if _, err := l.call(ctx, &holder.Request{Op: "write", Data: term.Paste(text, s.Modes)}); err != nil {
 		return err
 	}
+	settle := pasteSettle
+	if d.o.PasteSettle > 0 {
+		settle = d.o.PasteSettle
+	}
 	select {
-	case <-time.After(pasteSettle):
+	case <-time.After(settle):
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -561,9 +565,13 @@ func (d *Daemon) terminalSend(ctx context.Context, call *session.ServerCall, c *
 		}
 	}
 	// Someone typing there finishes first.
+	tp := typingPause
+	if d.o.TypingPause > 0 {
+		tp = d.o.TypingPause
+	}
 	pause := time.Now().Add(typingWait)
-	for time.Since(l.info.LastInput) < typingPause {
-		if !d.sleepUntil(ctx, nil, pause, typingPause-time.Since(l.info.LastInput)) {
+	for time.Since(l.info.LastInput) < tp {
+		if !d.sleepUntil(ctx, nil, pause, tp-time.Since(l.info.LastInput)) {
 			break
 		}
 		if _, err := l.call(ctx, &holder.Request{Op: "get"}); err != nil {

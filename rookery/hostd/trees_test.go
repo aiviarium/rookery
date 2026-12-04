@@ -88,9 +88,9 @@ state:
 action:
   - name: choose
     description: Pick a colour.
-    require: {state: choosing, hold: 100ms}
+    require: {state: choosing, hold: 20ms, within: 50ms}
     steps:
-      - select: {in: choices, option: $option}
+      - select: {in: choices, option: $option, hold: 20ms}
       - key: enter
     expect: {state: idle, within: 5s}
   - name: submit

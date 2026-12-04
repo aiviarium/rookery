@@ -52,6 +52,9 @@ type Options struct {
 	Log            *slog.Logger
 	// ViewerQueue, if set, replaces ViewerQueue (tests).
 	ViewerQueue int
+	// KillWait, if set, replaces how long kill waits after SIGHUP and
+	// SIGTERM before sending the next signal (tests).
+	KillWait time.Duration
 }
 
 // Server is a running holder.

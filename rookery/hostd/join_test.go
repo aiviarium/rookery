@@ -99,6 +99,7 @@ func TestJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: e.Log, ProbeAfter: 100 * time.Millisecond,
+		BackoffMin: 10 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 		Dial: func(ctx context.Context) (transport.Conn, error) { return hubclient.Dial(ctx, id.Hub, hubPin, mn) }})
 	if err != nil {
 		t.Fatal(err)

@@ -219,7 +219,11 @@ func (d *Daemon) SelfUpdate(ctx context.Context, force bool) (SelfUpdated, error
 		out.Version = sval.String(rf, "version")
 	}
 	d.log.Info("rookeryd is replaced; restarting", "from", hex.EncodeToString(own[:6]), "to", hex.EncodeToString(sum[:6]), "version", out.Version)
-	time.AfterFunc(time.Second, func() {
+	delay := time.Second
+	if d.o.RestartDelay > 0 {
+		delay = d.o.RestartDelay
+	}
+	time.AfterFunc(delay, func() {
 		if err := d.restart(); err != nil {
 			d.log.Error("cannot restart rookeryd after its update; it runs the old program until it restarts", "err", err)
 		}

@@ -186,7 +186,7 @@ func (s *Server) Deps() facet.Deps {
 	}
 	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir,
-		Release: s.o.Release,
+		Release: s.o.Release, AgentsEvery: s.o.AgentsEvery,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()

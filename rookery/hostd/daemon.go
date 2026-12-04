@@ -99,6 +99,23 @@ type Options struct {
 	// over the new configuration: the mesh daemon picks up changed files
 	// within its poll of 2 s. Default 3 s.
 	ProbeAfter time.Duration
+	// BackoffMin and BackoffMax, if set, replace BackoffMin and
+	// BackoffMax on the hub link's reconnects (tests).
+	BackoffMin time.Duration
+	BackoffMax time.Duration
+	// ServiceBackoff, if set, replaces ServiceBackoff before a feature's
+	// service restarts after exiting (tests).
+	ServiceBackoff time.Duration
+	// RestartDelay, if set, replaces how long SelfUpdate waits before
+	// calling Restart so the answer leaves first (tests).
+	RestartDelay time.Duration
+	// PasteSettle and TypingPause, if set, replace pasteSettle and
+	// typingPause on terminal input (tests).
+	PasteSettle time.Duration
+	TypingPause time.Duration
+	// CPUSample, if set, replaces how long cpuUse samples when no prior
+	// reading exists (tests).
+	CPUSample time.Duration
 }
 
 // Daemon is a running rookeryd.
@@ -242,22 +259,29 @@ func (d *Daemon) auth() (*wire.Auth, error) {
 
 // link keeps the hub link up, redialing with backoff.
 func (d *Daemon) link(ctx context.Context, n *node.Node) error {
-	backoff := BackoffMin
+	bmin, bmax := BackoffMin, BackoffMax
+	if d.o.BackoffMin > 0 {
+		bmin = d.o.BackoffMin
+	}
+	if d.o.BackoffMax > 0 {
+		bmax = d.o.BackoffMax
+	}
+	backoff := bmin
 	for ctx.Err() == nil {
 		start := time.Now()
 		err := d.connect(ctx, n)
 		if ctx.Err() != nil {
 			break
 		}
-		if time.Since(start) > BackoffMax {
-			backoff = BackoffMin
+		if time.Since(start) > bmax {
+			backoff = bmin
 		}
 		d.log.Warn("the hub link is down; dialing again", "in", backoff, "err", err)
 		select {
 		case <-ctx.Done():
 		case <-time.After(backoff):
 		}
-		backoff = min(backoff*2, BackoffMax)
+		backoff = min(backoff*2, bmax)
 	}
 	n.Close()
 	return nil

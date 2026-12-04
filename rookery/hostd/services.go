@@ -147,7 +147,11 @@ func (s *service) stop() {
 func (s *service) run(ctx context.Context) {
 	defer close(s.done)
 	log := s.d.log.With("feature", s.a.id())
-	backoff := ServiceBackoff
+	bmin := ServiceBackoff
+	if s.d.o.ServiceBackoff > 0 {
+		bmin = s.d.o.ServiceBackoff
+	}
+	backoff := bmin
 	for ctx.Err() == nil {
 		started := time.Now()
 		err := s.runOnce(ctx)
@@ -156,7 +160,7 @@ func (s *service) run(ctx context.Context) {
 			return
 		}
 		if time.Since(started) > time.Minute {
-			backoff = ServiceBackoff
+			backoff = bmin
 		}
 		log.Warn("a feature's service ended; it starts again", "err", err, "after", backoff)
 		select {
