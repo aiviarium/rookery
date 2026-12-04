@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/rookery/cmd/webdev/agentfixture"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
 )
 
 // The scripted agent of webdev is read by its profile through a real terminal and holder: its states

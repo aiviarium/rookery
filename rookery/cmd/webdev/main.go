@@ -68,11 +68,11 @@ import (
 	"github.com/aiviarium/rookery/platform/seal"
 	pgstore "github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
-	"github.com/aiviarium/rookery/rookery/cmd/webdev/agentfixture"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -111,7 +111,8 @@ func main() {
 	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people, and the project Launch Pad with a few issues; without it, on the in-memory platform")
 	settingsFile := flag.String("settings", "", `with -postgres, a JSON file of settings the deployment sets, as server.json's settings: {"defaults": {...}, "fixed": {...}}`)
 	var svc devServiceFlags
-	flag.StringVar(&svc.command, "service", "", "a program to run on web-1 as the service of a feature, as rookeryd runs one (split at spaces): it speaks Sparrow on its standard input and output and gets ROOKERY_FEATURE, ROOKERY_NODE and ROOKERY_CONFIG. For trying a client's own service on a real host")
+	agentDir := flag.String("agent-dir", "", "the folder to link fake-agent in, so its path (DIR/fake-agent) is known before start, such as for -service-config or a -service command; by default a folder of web-1's state")
+	flag.StringVar(&svc.command, "service", "", "a program to run on web-1 as the service of a feature, as rookeryd runs one. The command is split at spaces, with no quoting, so no path in it may hold a space. It speaks Sparrow on its standard input and output and gets ROOKERY_FEATURE, ROOKERY_NODE and ROOKERY_CONFIG. For trying a client's own service on a real host")
 	flag.StringVar(&svc.facets, "service-facets", "", "with -service, the names of the facets it publishes, separated by commas")
 	flag.StringVar(&svc.config, "service-config", "", `with -service, the feature's config as a JSON object of strings, booleans and lists of strings; the service reads it from ROOKERY_CONFIG`)
 	flag.Var(&svc.interfaces, "interface", "with -service, an interface document the hub holds for the service's facets to implement, as a plugin brings one; may repeat")
@@ -123,7 +124,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *listen, *frontend, *pg, *settingsFile, *verbose, service); err != nil {
+	if err := run(ctx, *listen, *frontend, *pg, *settingsFile, *verbose, service, *agentDir); err != nil {
 		fmt.Fprintln(os.Stderr, "webdev:", err)
 		os.Exit(1)
 	}
@@ -146,7 +147,7 @@ func frontend(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose bool, service *devService) error {
+func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose bool, service *devService, agentDir string) error {
 	dist, err := frontend(pageDir)
 	if err != nil {
 		return err
@@ -294,7 +295,7 @@ func run(ctx context.Context, listen, pageDir, pg, settingsFile string, verbose 
 	if err := seedIssues(sctx, parts); err != nil {
 		return err
 	}
-	hostID, root, fakeAgent, hostDone, err := startHost(sctx, p, dir, dial, log, service)
+	hostID, root, fakeAgent, hostDone, err := startHost(sctx, p, dir, dial, log, service, agentDir)
 	if err != nil {
 		return err
 	}
@@ -455,7 +456,7 @@ func meshOptions(dir string) (*serve.MeshOptions, error) {
 
 // startHost adds web-1 and runs its rookeryd in single mode, as the user
 // running webdev, with a files root in the state directory.
-func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger, service *devService) (id, root, fakeAgent string, done <-chan struct{}, err error) {
+func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger, service *devService, agentDir string) (id, root, fakeAgent string, done <-chan struct{}, err error) {
 	x, err := p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
 		return "", "", "", nil, err
@@ -535,7 +536,12 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		return "", "", "", nil, err
 	}
 	profileDir := filepath.Join(hdir, "tui.d")
-	if fakeAgent, err = agentfixture.Install(profileDir, filepath.Join(hdir, "bin"), exe); err != nil {
+	if agentDir == "" {
+		agentDir = filepath.Join(hdir, "bin")
+	} else if agentDir, err = filepath.Abs(agentDir); err != nil {
+		return "", "", "", nil, err
+	}
+	if fakeAgent, err = agentfixture.Install(profileDir, agentDir, exe); err != nil {
 		return "", "", "", nil, err
 	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
