@@ -97,6 +97,10 @@ func runServerStatus(ctx context.Context, e *Env, args []string) error {
 	if err := parse(fs, args); err != nil {
 		return err
 	}
+	if !onServer() {
+		// From another machine: what the server says of itself.
+		return printRemoteStatus(ctx, e, *asJSON)
+	}
 	s := install.Status(ctx, nil)
 	if *asJSON {
 		enc := json.NewEncoder(e.Stdout)

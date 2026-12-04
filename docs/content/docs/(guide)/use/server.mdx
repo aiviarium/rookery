@@ -190,6 +190,25 @@ To restart one, `sudo systemctl restart rookery-serve`. Hosts and their terminal
 
 Run the install again with the new program. It replaces `/usr/local/bin/rookery` and restarts the units it changed. There is no `rookery server upgrade` yet.
 
+### Seeing what is newer
+
+The server reads its release source every six hours and keeps what it found. From any machine you are signed in on, `rookery server status` shows the version the server runs and the newest release. `rookery server check` reads the source now. The console shows the same through `rookery.server`: `Server.status` answers the version, the newest release, when it was checked, why a check failed, and whether the server upgrades itself.
+
+```bash
+rookery server status
+rookery server check
+rookery server auto-upgrade on
+```
+
+The server upgrades itself only after an admin turns that on with `rookery server auto-upgrade on` or `Server.setAutoUpgrade`.
+
+Releases come from the `aiviarium/rookery` repository on GitHub. To use a mirror or another repository, set `release` in `/etc/rookery/server.json`:
+
+| Setting | Holds |
+| --- | --- |
+| `release.repo` | `OWNER/NAME` on GitHub |
+| `release.url` | A mirror: a folder with a file `latest` that holds the newest version, and a folder for each version, such as `v0.9.0`, with `SHA256SUMS` and the files `rookery-linux-amd64` and the like |
+
 ## Webhooks
 
 Plugins can take webhooks on a small HTTP listener, which is off by default. It is the one public port besides Nebula's and the edge's. To turn it on, set `hooks` in `/etc/rookery/server.json` to an address such as `":8444"`, and restart `rookery-serve`. The firewall drops that port until you add a rule to `/etc/rookery/firewall.nft` and load it with `nft -f`. The next install writes that file again. `rookery webhook list` lists the webhooks, and `rookery webhook secret PLUGIN NAME < FILE` sets one's secret.

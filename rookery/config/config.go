@@ -100,6 +100,16 @@ type Server struct {
 	// Settings are values of settings the deployment sets, which no one
 	// changes in the app.
 	Settings *ServerSettings `json:"settings,omitempty"`
+	// Release is where newer releases of rookery come from; nil is
+	// Rookery's own repository on GitHub.
+	Release *ReleaseSource `json:"release,omitempty"`
+}
+
+// ReleaseSource names where releases come from: a GitHub repository, or a
+// mirror (see release.Source).
+type ReleaseSource struct {
+	Repo string `json:"repo,omitempty"`
+	URL  string `json:"url,omitempty"`
 }
 
 // ServerSettings are the settings server.json sets, by key such as

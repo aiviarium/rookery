@@ -162,6 +162,9 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 			c.State, c.OK = "linked", true
 		}
 		add(c)
+		if r := st.Release; r != nil {
+			add(releaseComponent(st.Version, r))
+		}
 	}
 	if meshErr == nil {
 		add(i.meshComponent(ctx))
@@ -180,6 +183,24 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		add(c)
 	}
 	return s
+}
+
+// releaseComponent is the version that runs and the newest release. A
+// newer one is not a fault, so it is shown and does not make the server
+// unhealthy.
+func releaseComponent(version string, r *localsock.Release) Component {
+	c := Component{Name: "release", State: "current", OK: true, Detail: "version " + version}
+	switch {
+	case r.Newer:
+		c.State = "newer available"
+		c.Detail = fmt.Sprintf("version %s runs, %s is out (rookery server upgrade)", version, r.Latest)
+	case r.Latest != "":
+		c.Detail = fmt.Sprintf("version %s runs, the newest is %s", version, r.Latest)
+	}
+	if r.Problem != "" {
+		c.Detail += "; the last check failed: " + r.Problem
+	}
+	return c
 }
 
 // meshComponent is the control host's certificate and the firewall.

@@ -1295,7 +1295,7 @@ rookery server firewall confirm|revert
 
 ### `rookery server status`
 
-What runs on this server, and what is unhealthy.
+What runs on this server and what is unhealthy; from another machine, its version and the newest release.
 
 ```text
 rookery server status [--json]
@@ -1304,6 +1304,30 @@ rookery server status [--json]
 | Flag | Meaning |
 | --- | --- |
 | `--json` | print JSON |
+
+### `rookery server check`
+
+Look for a newer release now.
+
+```text
+rookery server check [--local]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+
+### `rookery server auto-upgrade`
+
+Whether the server upgrades itself to a newer release (off unless turned on).
+
+```text
+rookery server auto-upgrade [on|off] [--local]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
 
 ### `rookery server doctor`
 

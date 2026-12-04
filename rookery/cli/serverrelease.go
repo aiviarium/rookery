@@ -1,0 +1,163 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/config"
+)
+
+// The server's version and the newest release, through rookery.server:
+// from this machine through the hub, or on the server through its local
+// socket.
+
+const serverFacet = "rookery.server"
+
+// serverInfo is rookery.server's ServerInfo as the CLI prints it.
+type serverInfo struct {
+	Version     string       `json:"version"`
+	OS          string       `json:"os"`
+	Arch        string       `json:"arch"`
+	Release     releaseCheck `json:"release"`
+	AutoUpgrade bool         `json:"autoUpgrade"`
+}
+
+type releaseCheck struct {
+	Source    string     `json:"source"`
+	Latest    string     `json:"latest,omitempty"`
+	Notes     string     `json:"notes,omitempty"`
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	Problem   string     `json:"problem,omitempty"`
+	Newer     bool       `json:"newer"`
+}
+
+func readServerInfo(t *sval.Types, res any) (serverInfo, error) {
+	f, err := t.Fields("ServerInfo", res)
+	if err != nil {
+		return serverInfo{}, err
+	}
+	rf, err := t.Fields("ReleaseCheck", f["release"])
+	if err != nil {
+		return serverInfo{}, err
+	}
+	i := serverInfo{Version: sval.String(f, "version"), OS: sval.String(f, "os"), Arch: sval.String(f, "arch")}
+	i.AutoUpgrade, _ = f["autoUpgrade"].(bool)
+	i.Release = releaseCheck{Source: sval.String(rf, "source"), Latest: sval.String(rf, "latest"), Notes: sval.String(rf, "notes"),
+		Problem: sval.String(rf, "problem")}
+	i.Release.Newer, _ = rf["newer"].(bool)
+	if at := timeOf(rf["checkedAt"]); !at.IsZero() {
+		i.Release.CheckedAt = &at
+	}
+	return i, nil
+}
+
+// serverCall is a call on rookery.server.
+func serverCall(ctx context.Context, e *Env, local bool, what, method string, in any) (serverInfo, error) {
+	n, err := connect(ctx, e, local)
+	if err != nil {
+		return serverInfo{}, err
+	}
+	defer n.Close()
+	t, err := facetTypes(n, serverFacet, local)
+	if err != nil {
+		return serverInfo{}, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*CallTimeout)
+	defer cancel()
+	res, err := n.Call(cctx, serverFacet, method, in)
+	if err != nil {
+		return serverInfo{}, callError(what, err)
+	}
+	return readServerInfo(t, res)
+}
+
+func (i serverInfo) print(e *Env) {
+	fmt.Fprintf(e.Stdout, "rookery %s (%s/%s)\n", i.Version, i.OS, i.Arch)
+	r := i.Release
+	switch {
+	case r.Latest == "" && r.Problem == "":
+		fmt.Fprintf(e.Stdout, "release: not checked yet (%s)\n", r.Source)
+	case r.Newer:
+		fmt.Fprintf(e.Stdout, "release: %s is out, from %s; `rookery server upgrade` installs it\n", r.Latest, r.Source)
+	case r.Latest != "":
+		fmt.Fprintf(e.Stdout, "release: %s is the newest, from %s\n", r.Latest, r.Source)
+	}
+	if r.CheckedAt != nil {
+		fmt.Fprintf(e.Stdout, "release checked: %s\n", r.CheckedAt.Local().Format("2006-01-02 15:04"))
+	}
+	if r.Problem != "" {
+		fmt.Fprintf(e.Stdout, "release check failed: %s\n", r.Problem)
+	}
+	state := "off"
+	if i.AutoUpgrade {
+		state = "on"
+	}
+	fmt.Fprintf(e.Stdout, "upgrading by itself: %s\n", state)
+}
+
+// printRemoteStatus is `server status` from a machine that is not the
+// server: what rookery.server says.
+func printRemoteStatus(ctx context.Context, e *Env, asJSON bool) error {
+	i, err := serverCall(ctx, e, false, "the server's status", "Server.status", nil)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		enc := json.NewEncoder(e.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(i)
+	}
+	i.print(e)
+	return nil
+}
+
+// onServer reports whether this machine has the server's config.
+func onServer() bool {
+	_, err := os.Stat(config.ServerFile)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+func runServerCheck(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server check")
+	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	i, err := serverCall(ctx, e, *local, "the release check", "Server.checkRelease", nil)
+	if err != nil {
+		return err
+	}
+	i.print(e)
+	return nil
+}
+
+func runServerAutoUpgrade(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server auto-upgrade")
+	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
+	pos, err := leading(fs, args, 0, "server auto-upgrade [on|off]")
+	if err != nil {
+		return err
+	}
+	if len(pos) > 1 || len(pos) == 1 && pos[0] != "on" && pos[0] != "off" {
+		return usagef("rookery server auto-upgrade [on|off]")
+	}
+	method, in := "Server.status", any(nil)
+	if len(pos) == 1 {
+		method, in = "Server.setAutoUpgrade", pos[0] == "on"
+	}
+	i, err := serverCall(ctx, e, *local, "the server's upgrades", method, in)
+	if err != nil {
+		return err
+	}
+	if i.AutoUpgrade {
+		fmt.Fprintf(e.Stdout, "The server upgrades itself to a newer release when it finds one (it runs %s).\n", i.Version)
+	} else {
+		fmt.Fprintf(e.Stdout, "The server upgrades only when told to (it runs %s).\n", i.Version)
+	}
+	return nil
+}

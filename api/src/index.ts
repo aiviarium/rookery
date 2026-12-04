@@ -8489,6 +8489,51 @@ export namespace release {
   }
 }
 
+// ---- rookery.server@1
+
+/** The server itself: the version of the rookery program it runs, the newest release its release source offers, and whether it upgrades itself. */
+export namespace server {
+  /** What the last look at the release source found. */
+  export interface ReleaseCheck {
+    /** Where releases come from, such as github.com/aiviarium/rookery. */
+    source: string
+    /** The version of the newest release, such as 0.9.0. Absent before the first check, and when the last check failed. */
+    latest?: string
+    /** A link to that release's notes. */
+    notes?: string
+    /** When the source was last read. */
+    checkedAt?: Date
+    /** Why the last check failed, when it did. */
+    problem?: string
+    /** Whether latest is newer than the version the server runs. A version that is not a release, such as dev, is never behind. */
+    newer: boolean
+  }
+
+  /** The server and what is newer than it. */
+  export interface ServerInfo {
+    /** The version of the rookery program the server runs, such as 0.9.0, or dev. */
+    version: string
+    /** The operating system it runs on, such as linux. */
+    os: string
+    /** Its architecture, such as amd64 or arm64. */
+    arch: string
+    /** The newest release its release source offers. Checked on a schedule, and on request. */
+    release: ReleaseCheck
+    /** Whether the server upgrades itself to a newer release when it finds one. Off unless an admin turns it on. */
+    autoUpgrade: boolean
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** The version the server runs, and what the last release check found. */
+    "Server.status": { input: null; output: ServerInfo; kind: "unary" }
+    /** Reads the release source now, and answers what it found. */
+    "Server.checkRelease": { input: null; output: ServerInfo; kind: "unary" }
+    /** Turns upgrading the server by itself on or off. */
+    "Server.setAutoUpgrade": { input: boolean; output: ServerInfo; kind: "unary" }
+  }
+}
+
 // ---- rookery.console@1
 
 /** A sketch: views composed from several facets for the console's pages, one call each. */
@@ -8638,6 +8683,7 @@ export interface Interfaces {
   "rookery.audit": audit.Methods
   "rookery.users": users.Methods
   "rookery.release": release.Methods
+  "rookery.server": server.Methods
   "rookery.console": console.Methods
   "rookery.local": local.Methods
 }
@@ -9277,6 +9323,16 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Release.current": { kind: "unary", level: "use", idempotent: true },
       "Release.download": { kind: "unary", level: "use", idempotent: true },
       "Release.setAutoUpdate": { kind: "unary", level: "manage", idempotent: false },
+    },
+  },
+  "rookery.server": {
+    name: "rookery.server",
+    version: "1.0.0",
+    hash: "0124b06866ce0d74c235367b8a2b0cd81b724362297ed8d1f0bde938f07322bff9",
+    methods: {
+      "Server.status": { kind: "unary", level: "use", idempotent: true },
+      "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
+      "Server.setAutoUpgrade": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.console": {

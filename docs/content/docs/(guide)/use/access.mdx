@@ -27,7 +27,7 @@ The install makes a project named Rookery in Zitadel, with three roles. Zitadel 
 | --- | --- | --- |
 | `admin` | `manage` | `manage` |
 | `ops` | `use` | `manage` |
-| `member` | Every facet at `use` with per-resource checks, except `rookery.audit`, `rookery.plugins`, `rookery.profiles` and `rookery.release` | What their grants give |
+| `member` | Every facet at `use` with per-resource checks, except `rookery.audit`, `rookery.plugins`, `rookery.profiles`, `rookery.release` and `rookery.server` | What their grants give |
 
 Rookery has one rule for who administers it: a person in `group:admin`, or in Rookery's own `admins` group. The `admins` group is for installations without Zitadel, and the first person to sign in joins it. Either way, they manage everything in Rookery, including every space and plugin method marked for administrators.
 
