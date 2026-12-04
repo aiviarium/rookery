@@ -1,0 +1,22 @@
+# What a person sees on codex.cast: the state over time, and at each marker.
+# "*" is a redraw blip that is not scored; "none" is no state.
+profile: codex
+holdout: false
+spans:
+  - [0.000, "starting"]
+  - [0.092, "*"]
+  - [0.319, "onboarding"]
+  - [1.145, "idle"]
+  - [12.613, "awaiting-input"]
+  - [15.113, "idle"]
+  - [16.618, "none"]
+markers:
+  "idle": "idle"
+  "idle-settled": "idle"
+  "shortcuts": "idle"
+  "slash-menu": "idle"
+  "slash-menu-moved": "idle"
+  "slash-menu-closed": "idle"
+  "model-picker": "awaiting-input"
+  "model-picker-closed": "idle"
+  "exit": "none"

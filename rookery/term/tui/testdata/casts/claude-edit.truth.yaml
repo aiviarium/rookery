@@ -1,0 +1,19 @@
+# What a person sees on claude-edit.cast: the state over time, and at each marker.
+# "*" is a redraw blip that is not scored; "none" is no state.
+profile: claude-code
+holdout: false
+spans:
+  - [0.000, "starting"]
+  - [0.438, "idle"]
+  - [7.123, "working"]
+  - [9.172, "awaiting-approval"]
+  - [10.704, "working"]
+  - [12.962, "idle"]
+  - [15.808, "none"]
+markers:
+  "idle": "idle"
+  "working": "working"
+  "edit-approval": "awaiting-approval"
+  "approved": "working"
+  "done": "idle"
+  "exit-typed": "idle"

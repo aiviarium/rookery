@@ -110,11 +110,11 @@ func hostDef(b *Builder) {
 		E(133, "running", "It runs."),
 		E(134, "exited", "Its program ended. Its output is kept until it is closed."))
 	terminalAgent := b.Struct(413, "TerminalAgent", "What a coding agent in a terminal is doing.",
-		F("state", String, "working while it writes to the terminal, idle once it has been quiet for 2 seconds. Readers treat other words as working."),
+		F("state", String, "working, idle, or blocked while it waits on a person. From the profile of the program when one fits (see Terminals.tree), else working while it writes and idle once quiet for 2 seconds. Readers treat other words as working."),
 		O("message", String, "What it says about it."),
 		O("title", String, "What it works on: the terminal's title, which agents set."),
 		O("app", String, "The agent, by the name of the program in the terminal's foreground, such as claude or codex."),
-		O("blockedOn", String, "When it waits on a person: permission, question or auth."),
+		O("blockedOn", String, "When blocked: permission, question or auth."),
 		O("progress", Uint, "From 0 to 100, when it says."),
 		O("since", Time, "When the state last changed."))
 	session := b.Struct(146, "Session", "A terminal or a process on the host.",
@@ -552,7 +552,7 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 	send := b.Struct(421, "TerminalSend", "Text to paste into a terminal and submit with Enter.",
 		F("session", sessionId, "The terminal."),
 		F("text", String, "The text. It is never recorded."),
-		F("force", Bool, "Type although the program waits on a person, as on a dialog."),
+		F("force", Bool, "Type although the program waits on a person (blocked), as on a dialog. Without it, send refuses then."),
 		O("onlyIf", String, "idle or working: type only when the program is exactly this."),
 		F("wait", Bool, "Then wait for the turn it started."),
 		O("timeoutMs", Uint, "With wait: at most this long, 180 seconds by default."))
@@ -582,6 +582,110 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 	keep := b.Struct(429, "TerminalKeep", "Whether a terminal replaces a lost program with a shell.",
 		F("session", sessionId, "The terminal."),
 		F("keep", Bool, "Whether it does."))
+	rect := b.Struct(433, "TermRect", "A rectangle of a terminal's cells.",
+		F("row", Uint, "Its top row, from 0."),
+		F("col", Uint, "Its left column, from 0."),
+		F("rows", Uint, "Its height."),
+		F("cols", Uint, "Its width."))
+	node := b.Struct(432, "TerminalNode", "A node of a terminal's tree. The nodes come in document order, each after its parent.",
+		F("id", String, "Its id, which stays the same from screen to screen while the node does."),
+		O("parent", String, "Its parent's id. Absent for the root, the screen."),
+		F("role", String, "What it is: screen, pane, dialog, input, menu, menuitem, list, listitem, table, row, text, heading, status, progress, hint, scroll or separator. Readers treat roles they don't know as text."),
+		O("label", String, "Its label, from a title, a rule, a heading or the text near it."),
+		F("text", String, "The text in its bounds, rows joined with a newline."),
+		F("bounds", rect, "Where it is."),
+		F("states", List(String), "focused, selected, disabled, busy or checked."),
+		F("tags", List(String), "What the profile's rules tagged it, such as prompt or choices."),
+		F("source", String, "The rules that made and tagged it, such as auto:rule-input+profile:prompt."),
+		O("value", String, "An input's text, without its prompt glyph or placeholder."),
+		O("key", String, "An item's number or letter, as 1 in 1. Yes."),
+		O("shortcut", String, "An item's shortcut, as y in Yes, proceed (y)."),
+		F("columns", List(String), "The texts of an item's or a row's aligned columns."))
+	treeReq := b.Struct(434, "TerminalTreeRequest", "Which terminal's tree.",
+		F("session", sessionId, "The terminal."),
+		O("profile", String, "A profile's id. Absent: the profile of the program in the terminal's foreground, if one fits."))
+	tree := b.Struct(435, "TerminalTree", "A terminal's screen as a labelled tree.",
+		O("profile", String, "The profile that labelled it."),
+		O("version", String, "The program's version, read from its screen."),
+		O("state", String, "The profile's state that holds first, such as idle, working or awaiting-approval."),
+		F("states", List(String), "Every state of the profile that holds."),
+		F("unrecognised", Bool, "Whether no state has held for the profile's threshold."),
+		F("nodes", List(node), "The nodes, root first."),
+		O("cursorRow", Uint, "The visible cursor's row."),
+		O("cursorCol", Uint, "The visible cursor's column."),
+		O("title", String, "The window title."),
+		F("alt", Bool, "Whether the program draws on the alternate screen."),
+		F("size", termSize, "The terminal's size."),
+		F("offset", Uint, "The output offset of the screen read."))
+	textMatch := b.Struct(438, "TerminalTextMatch", "Text found on a screen.",
+		F("row", Uint, "Its row."),
+		F("col", Uint, "Its first column."),
+		F("width", Uint, "How many columns it covers."),
+		F("text", String, "The text."))
+	locate := b.Struct(436, "TerminalLocate", "What to find in a terminal. Every node field given must hold; the text fields find text on the screen.",
+		F("session", sessionId, "The terminal."),
+		O("profile", String, "A profile's id, as for tree."),
+		O("tag", String, "Nodes with this tag."),
+		O("role", String, "Nodes of this role."),
+		O("id", String, "The node with this id."),
+		O("text", String, "Nodes whose text or label holds this, in any case."),
+		O("exact", String, "Text that is a whole piece of a row: pieces are split on box-drawing characters and two or more spaces."),
+		O("contains", String, "Text anywhere in a row."),
+		O("regex", String, "A regular expression (RE2) anywhere in a row."))
+	located := b.Struct(437, "TerminalLocated", "What was found.",
+		F("nodes", List(node), "The nodes the node fields found, top first; empty when none was given."),
+		F("matches", List(textMatch), "The text found, top first, left to right."))
+	waitFor := b.Struct(439, "TerminalWaitFor", "A condition to wait for. Every field given must hold.",
+		F("session", sessionId, "The terminal."),
+		O("profile", String, "A profile's id, as for tree."),
+		O("state", String, "The profile's state."),
+		O("text", String, "The screen shows this text."),
+		O("gone", String, "The screen no longer shows this text."),
+		O("tag", String, "A node with this tag is there."),
+		F("settled", Bool, "The program has written nothing for 2 seconds."),
+		O("condition", String, "A condition in the profile's terms, in YAML or JSON, such as {exists: prompt, not: [working]}."),
+		O("holdMs", Uint, "It must hold this long without a break."),
+		O("timeoutMs", Uint, "At most this long, 30 seconds by default, an hour at most."))
+	condition := b.Struct(440, "TerminalCondition", "How a wait ended.",
+		F("met", Bool, "Whether the condition held. False when the timeout came first."),
+		O("why", String, "Why it did not hold, when it did not."),
+		O("state", String, "The profile's state then."),
+		F("states", List(String), "The states that held then."),
+		F("offset", Uint, "The output offset of the screen read last."))
+	act := b.Struct(441, "TerminalAct", "An action of a profile to run.",
+		F("session", sessionId, "The terminal."),
+		O("profile", String, "A profile's id, as for tree."),
+		F("action", String, "The action's name, such as submit, approve, deny, choose or interrupt."),
+		F("vars", Map(String, String), "Its variables, such as text for submit or option for choose."))
+	acted := b.Struct(442, "TerminalActed", "What an action did.",
+		F("action", String, "The action."),
+		O("stateBefore", String, "The state before it."),
+		O("stateAfter", String, "The state after it."),
+		F("steps", Uint, "How many steps it ran."),
+		F("tookMs", Uint, "How long it took."))
+	sel := b.Struct(443, "TerminalSelect", "An item of a menu to select. Give index, label or option.",
+		F("session", sessionId, "The terminal."),
+		O("profile", String, "A profile's id, as for tree."),
+		F("menu", String, "The menu: a tag, such as choices, or a node's id."),
+		O("index", Int, "The item's position from 0; from the end when negative."),
+		O("label", String, "A part of the item's label, in any case."),
+		O("option", String, "The item's key (1), its shortcut (y), or a part of its label."),
+		F("confirm", Bool, "Press Enter once it is selected."),
+		O("timeoutMs", Uint, "At most this long, 5 seconds by default."))
+	profileAction := b.Struct(445, "TerminalProfileAction", "An action of a profile.",
+		F("name", String, "Its name."),
+		O("description", String, "What it does."),
+		F("variables", List(String), "The variables it takes."))
+	profile := b.Struct(444, "TerminalProfile", "A profile: how to read and drive one program's screen.",
+		F("id", String, "Its id, or the file it would be read from when it cannot be."),
+		O("name", String, "The program's name."),
+		O("description", String, "What it is for."),
+		O("command", String, "The program it is for, by the name of its process."),
+		O("version", String, "The versions of the program it is for, such as >=2.1."),
+		F("source", String, "Where it is from: builtin, or its file."),
+		F("states", List(String), "Its states, first to last."),
+		F("actions", List(profileAction), "Its actions."),
+		O("error", String, "Why it cannot be used, when it cannot."))
 	// Terminals.update and Terminals.connect updated the earlier terminal
 	// core and relayed its protocol; rookeryd runs terminals itself now.
 	b.Retire(SpaceMethod, 420, 421)
@@ -597,7 +701,13 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 		Method(416, "put", put, placed, "Puts a file beside a terminal, on its host, for its program to read. It types nothing.", errs(invalid, notFound, precondition, unavailable)).
 		Method(417, "label", labels, session, "Sets or removes a terminal's labels.", idem, errs(invalid, notFound, unavailable)).
 		Method(418, "keep", keep, session, "Sets whether a terminal replaces a lost program with a shell.", idem, errs(notFound, precondition, unavailable)).
-		Method(419, "kill", sessionId, session, "Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it.", errs(notFound, unavailable))
+		Method(419, "kill", sessionId, session, "Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it.", errs(notFound, unavailable)).
+		Method(422, "tree", treeReq, tree, "The terminal's screen as a labelled tree: regions, dialogs, inputs, menus and their items, lists, tables, hints, progress and status lines, with ids that stay the same from screen to screen, tagged by the profile of the program in the foreground, with its state.", idem, errs(invalid, notFound, unavailable)).
+		Method(423, "locate", locate, located, "Finds nodes of the tree, and text on the screen.", idem, errs(invalid, notFound, unavailable)).
+		Method(424, "waitFor", waitFor, condition, "Waits until a condition holds on the terminal's screen, for a hold if one is given, at most a timeout: a state, text shown or gone, a tagged node, a quiet screen, or a condition in the profile's terms.", idem, errs(invalid, notFound, unavailable)).
+		Method(425, "act", act, acted, "Runs an action of the profile of the program in the foreground, such as submit or approve: it checks the screen is as the action requires, types, waits on the tree, and checks the screen is as it expects.", errs(invalid, notFound, precondition, unavailable)).
+		Method(426, "select", sel, tree, "Moves the selection of a menu onto an item, one arrow key at a time, then presses Enter if asked.", errs(invalid, notFound, precondition, unavailable)).
+		Method(427, "profiles", Unit, List(profile), "The profiles the host knows: Rookery's own, and those features put in /etc/rookery/tui.d.", idem)
 }
 
 // dockerDef is the service Docker: Compose projects and volumes on the

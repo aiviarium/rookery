@@ -15,7 +15,7 @@ The design is `plans/sparrow-rewrite.md`. The Rust system it replaced is at the 
 | `rookery/serve/`, `rookery/hubctl/`, `rookery/hubclient/`, `rookery/hubserver/` | `rookery serve`, Rookery as the hub's controller and only writer of its document, how everything dials the hub, and `rookery hub` |
 | `rookery/hosts/`, `profiles/`, `provisioners/`, `machines/`, `meshfacet/`, `pluginsfacet/`, `console/` | The facets of node `rookery`: `rookery.hosts`, `.profiles`, `.provisioners`, `.machines`, `.mesh`, `.plugins` and `.console`. `serve.Modules` lists them |
 | `rookery/hostd/`, `rookery/hostadd/` | rookeryd, and enrolling a host over SSH |
-| `rookery/term/` | Terminals: the headless emulator (`vt/`, a copy of charmbracelet/x/vt with the changes its README lists), drawing a screen again for a viewer that joins, key encoding and recorded casts (`testdata/`). `holder/` is the terminal holder, `rookery terminals-holder`, which keeps an account's terminals across rookeryd's restarts and updates |
+| `rookery/term/` | Terminals: the headless emulator (`vt/`, a copy of charmbracelet/x/vt with the changes its README lists), drawing a screen again for a viewer that joins, key encoding and recorded casts (`testdata/`). `holder/` is the terminal holder, `rookery terminals-holder`, which keeps an account's terminals across rookeryd's restarts and updates. `tui/` reads a screen as a labelled tree, with the YAML profiles of Claude Code and Codex (`tui/profiles/`) and labelled recordings it is scored on |
 | `rookery/mesh/` | Nebula: the CAs and signer (`authority`), certificates (`pki`), config files (`nebcfg`), the TUN daemon, Nebula in user space (`meshnet`, `usnet`), and an in-process mesh for tests (`meshtest`) |
 | `rookery/meshclient/`, `rookery/oidc/`, `rookery/hubclient/` | A person's machine on the mesh, signing in, and the CLI's hub connection |
 | `rookery/machine/` | `rookery.provisioner@1` in Go: Incus and Docker clients and their fakes, held to the real engines by `make engine-contract`, the machine image (`image/`) and cloud-init seeds (`seed/`) |
@@ -71,6 +71,8 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make dist` | The release's files: `rookery-<os>-<arch>` for each system and `SHA256SUMS` |
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the docs and the plugins' guides |
 | `make cli-reference` | Writes the docs' command reference from `rookery help --markdown`; `make cli-reference-check` checks it |
+
+The tests that run Bun need Bun 1.4.3 (`exthost.BunVersion`), the version the install puts in place. With an older one, or none, they skip and say so. `ROOKERY_BUN` points at another Bun.
 
 Go takes Sparrow from its Go module (`go.mod`). The TypeScript side (the SDK and `host/`) takes `@aiviarium/sparrow` from the `deps/sparrow` submodule, a workspace member that `bun install` builds. Clone with `--recurse-submodules` or run `git submodule update --init`; to move to another Sparrow commit, check it out in `deps/sparrow` and commit the submodule.
 

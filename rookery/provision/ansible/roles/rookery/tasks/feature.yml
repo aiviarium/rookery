@@ -38,3 +38,9 @@
     dest: "{{ rookery_etc }}/guides/{{ rookery_feature.id | replace('/', '-') }}.md"
     mode: '0644'
   when: rookery_feature.guide | length > 0
+- name: Install the feature's terminal profiles, which rookeryd reads screens with
+  ansible.builtin.copy:
+    src: "{{ rookery_plugin_dir }}/{{ item }}"
+    dest: "{{ rookery_etc }}/tui.d/{{ rookery_feature.id | replace('/', '-') }}-{{ item | basename }}"
+    mode: '0644'
+  loop: "{{ rookery_feature.terminal_profiles | default([]) }}"

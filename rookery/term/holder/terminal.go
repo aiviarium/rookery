@@ -19,7 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 
 	"github.com/aiviarium/rookery/rookery/term"
@@ -49,7 +48,8 @@ type terminal struct {
 	signum   *int
 	cmd      *exec.Cmd
 	// progDone is closed once the program that runs now has ended and
-	// the terminal has either finished or started the shell it keeps.
+	// the terminal has either finished or started the shell it keeps. It
+	// exists from the start, so the reader always has one to wait on.
 	progDone   chan struct{}
 	ptmx       *os.File
 	ttyName    string
@@ -73,7 +73,7 @@ type terminal struct {
 func newTerminal(s *Server, id string, spec RunSpec) *terminal {
 	t := &terminal{s: s, id: id, spec: spec, created: time.Now(), labels: map[string]string{}, keep: spec.Keep,
 		cols: clamp(spec.Cols, 80), rows: clamp(spec.Rows, 24), ring: term.NewRing(RingBytes), viewers: map[*viewer]struct{}{},
-		replies: make(chan []byte, 64), outputDone: make(chan struct{})}
+		replies: make(chan []byte, 64), outputDone: make(chan struct{}), progDone: make(chan struct{})}
 	maps.Copy(t.labels, spec.Labels)
 	t.emu = term.NewEmulator(t.cols, t.rows, func(p []byte) {
 		if t.writers.Load() == 0 {
@@ -96,33 +96,35 @@ func clamp(v, def int) int {
 // start opens the PTY and starts the program; a program that does not
 // start ends the terminal at once, with why on its screen.
 func (t *terminal) start() {
-	ptmx, tty, err := pty.Open()
+	ptmx, tty, err := openPTY()
 	if err != nil {
 		t.output([]byte(fmt.Sprintf("rookery: no terminal: %v\r\n", err)))
 		t.finish(127, nil)
 		close(t.outputDone)
 		return
 	}
-	_ = pty.Setsize(ptmx, &pty.Winsize{Cols: uint16(t.cols), Rows: uint16(t.rows)})
+	_ = setSize(ptmx, t.cols, t.rows)
 	t.mu.Lock()
 	t.ptmx, t.ttyName = ptmx, tty.Name()
 	t.mu.Unlock()
 	go t.read()
 	go t.answer()
 	t.mu.Lock()
-	err = t.spawnLocked(tty, t.spec.Argv)
+	done := t.progDone
+	err = t.spawnLocked(tty, t.spec.Argv, done)
 	t.mu.Unlock()
 	_ = tty.Close()
 	if err != nil {
 		t.output([]byte(fmt.Sprintf("rookery: could not start %s: %v\r\n", t.spec.Argv[0], err)))
 		t.finish(127, nil)
+		close(done)
 		t.closePTY()
 	}
 }
 
 // spawnLocked starts a program on the terminal's PTY and a goroutine that
-// waits for it.
-func (t *terminal) spawnLocked(tty *os.File, argv []string) error {
+// waits for it and closes done once it has ended.
+func (t *terminal) spawnLocked(tty *os.File, argv []string, done chan struct{}) error {
 	path, err := lookPath(argv[0], t.spec.Env)
 	if err != nil {
 		return err
@@ -132,8 +134,8 @@ func (t *terminal) spawnLocked(tty *os.File, argv []string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	t.cmd, t.progDone = cmd, make(chan struct{})
-	go t.wait(cmd, t.progDone)
+	t.cmd, t.progDone = cmd, done
+	go t.wait(cmd, done)
 	return nil
 }
 
@@ -182,7 +184,7 @@ func (t *terminal) wait(cmd *exec.Cmd, done chan struct{}) {
 	if t.keep && !t.killing && len(t.spec.Shell) > 0 {
 		tty, err := os.OpenFile(t.ttyName, os.O_RDWR|syscall.O_NOCTTY, 0)
 		if err == nil {
-			err = t.spawnLocked(tty, t.spec.Shell)
+			err = t.spawnLocked(tty, t.spec.Shell, make(chan struct{}))
 			_ = tty.Close()
 		}
 		t.mu.Unlock()
@@ -239,6 +241,11 @@ func (t *terminal) read() {
 	defer close(t.outputDone)
 	buf := make([]byte, 32<<10)
 	for {
+		// The program that may end while this read waits: its end, not
+		// that of a shell started after it, says whether to read on.
+		t.mu.Lock()
+		done := t.progDone
+		t.mu.Unlock()
 		n, err := t.ptmx.Read(buf)
 		if n > 0 {
 			t.output(buf[:n])
@@ -247,12 +254,6 @@ func (t *terminal) read() {
 			continue
 		}
 		if !errors.Is(err, syscall.EIO) {
-			return
-		}
-		t.mu.Lock()
-		done := t.progDone
-		t.mu.Unlock()
-		if done == nil {
 			return
 		}
 		<-done
@@ -340,7 +341,7 @@ func (t *terminal) resizeLocked(cols, rows int) {
 	t.emu.Resize(cols, rows)
 	if t.ptmx != nil {
 		// The program hears of it by SIGWINCH.
-		_ = pty.Setsize(t.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+		_ = setSize(t.ptmx, cols, rows)
 	}
 	// Told from another goroutine: info takes the lock held here.
 	go func() { t.s.publish(Event{Kind: "changed", Change: "size", ID: t.id, Info: t.info()}) }()
