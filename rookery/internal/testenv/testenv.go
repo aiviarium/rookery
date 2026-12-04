@@ -157,8 +157,10 @@ func (e *Env) Serve(o serve.Options, wait bool) (s *serve.Server, stop func()) {
 	if wait {
 		select {
 		case <-s.Ready():
-		case <-time.After(10 * time.Second):
-			e.T.Fatal("rookery serve did not lead and reconcile within 10 s")
+		// Under -race on a shared CI runner, with every package's tests
+		// running at once, leading can take well over 10 s.
+		case <-time.After(30 * time.Second):
+			e.T.Fatal("rookery serve did not lead and reconcile within 30 s")
 		}
 	}
 	return s, stop

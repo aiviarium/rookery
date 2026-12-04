@@ -82,11 +82,12 @@ type agent struct {
 
 func (a *agent) write(s string) { _, _ = io.WriteString(a.out, s) }
 
-// draw repaints the whole screen, so nothing of an earlier frame is left behind.
+// draw repaints the whole screen as one synchronized update, writing over the last frame: a screen that is
+// cleared and drawn again shows a blank one between, as a profile can read as a program that is starting.
 func (a *agent) draw() {
 	var b strings.Builder
-	b.WriteString("\x1b[2J\x1b[H")
-	line := func(s string) { b.WriteString(s + "\r\n") }
+	b.WriteString("\x1b[?2026h\x1b[H")
+	line := func(s string) { b.WriteString(s + "\x1b[K\r\n") }
 	line(Name + " v1.0.0")
 	line("")
 	t := a.transcript
@@ -122,6 +123,7 @@ func (a *agent) draw() {
 		line(rule)
 		line("  ? for shortcuts")
 	}
+	b.WriteString("\x1b[J\x1b[?2026l")
 	a.write(b.String())
 }
 
@@ -131,7 +133,7 @@ func (a *agent) menu(b *strings.Builder) {
 		if i == a.selected {
 			mark = "❯ "
 		}
-		fmt.Fprintf(b, " %s%d. %s\r\n", mark, i+1, o)
+		fmt.Fprintf(b, " %s%d. %s\x1b[K\r\n", mark, i+1, o)
 	}
 }
 

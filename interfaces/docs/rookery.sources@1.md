@@ -4,9 +4,9 @@
 
 What Rookery keeps about code, whichever provider holds it: repositories registered as a rookery.vcs@1 facet and a locator, change requests, statuses any plugin sets, actions plugins offer and people run, and a timeline of events. Workflows such as merge queues are plugins built on these.
 
-- Version: 1.1.0
+- Version: 1.3.0
 - Implemented by: rookery.sources on node rookery
-- Hash: `01dbf72933f7fb83ccc5b011ee17f892d36c143b5d97850f161f2f06c9cebc94f1`
+- Hash: `010da85388ee72fa14dba1421b314e01e3e6c857db6fcdc21362c59e641fc62df4`
 - Vectors: [vectors/rookery.sources@1.json](../vectors/rookery.sources@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -22,6 +22,7 @@ Registered repositories.
 | 2 | `repositories` | [RepositoryQuery](#repositoryquery) | list<[Repository](#repository)> | use | invalid_argument | The repositories the caller may view, by name. (idempotent) |
 | 3 | `updateRepository` | [UpdateRepository](#updaterepository) | [Repository](#repository) | use | invalid_argument, not_found, permission_denied | Changes a repository. Needs manage on it. |
 | 4 | `removeRepository` | [RepositoryId](#repositoryid) | unit | use | permission_denied | Forgets a repository, with its change requests, statuses and timeline. The provider keeps the repository. Needs manage on it. (idempotent) |
+| 5 | `providers` | unit | list<[Provider](#provider)> | use |  | The providers the caller may register a repository with: each host whose version control the caller may use, by name. (idempotent) |
 
 ## Service 1: Changes
 
@@ -58,6 +59,7 @@ Actions plugins offer, which clients draw and people run.
 | 63 | `invoke` | [Invoke](#invoke) | [Invocation](#invocation) | use | invalid_argument, not_found, permission_denied | Runs an action: records the run for its plugin, which answers with resolve. Needs use on the repository. |
 | 64 | `invocations` | unit | stream<[Invocation](#invocation)> | use |  | The runs of the caller's actions waiting for an answer, then each new one, until the caller ends the call. |
 | 65 | `resolve` | [Resolve](#resolve) | [Invocation](#invocation) | use | not_found, failed_precondition | Answers a run of one of the caller's actions. (idempotent) |
+| 66 | `get` | uuid | [Invocation](#invocation) | use | not_found | One run of an action, by its id. Needs view on the repository it ran on. (idempotent) |
 
 ## Service 4: Timeline
 
@@ -662,4 +664,15 @@ struct 168. Changes to a space's source.
 | 0 | `id` | [SourceId](#sourceid) | The source. |
 | 1 | `label` | string, optional | A new label. Empty: none. |
 | 2 | `position` | uint, optional | A new place in the space's list, from 0. |
+
+### Provider
+
+struct 169. A version control provider a repository can be registered with.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `id` | string | Its rookery.vcs@1 facet, which RegisterRepository takes as provider. |
+| 1 | `label` | string | What people call it, such as a host's name. |
+| 2 | `help` | string, optional | What it holds, and where. |
+| 3 | `locator` | string | What its locators are, as a label for the field that takes one, such as Folder. |
 

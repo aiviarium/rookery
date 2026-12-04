@@ -6465,6 +6465,18 @@ export namespace sources {
     position?: number
   }
 
+  /** A version control provider a repository can be registered with. */
+  export interface Provider {
+    /** Its rookery.vcs@1 facet, which RegisterRepository takes as provider. */
+    id: string
+    /** What people call it, such as a host's name. */
+    label: string
+    /** What it holds, and where. */
+    help?: string
+    /** What its locators are, as a label for the field that takes one, such as Folder. */
+    locator: string
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Registers a repository. Needs use on its space. */
@@ -6477,6 +6489,8 @@ export namespace sources {
     "Repositories.updateRepository": { input: UpdateRepository; output: Repository; kind: "unary" }
     /** Forgets a repository, with its change requests, statuses and timeline. The provider keeps the repository. Needs manage on it. */
     "Repositories.removeRepository": { input: RepositoryId; output: null; kind: "unary" }
+    /** The providers the caller may register a repository with: each host whose version control the caller may use, by name. */
+    "Repositories.providers": { input: null; output: Provider[]; kind: "unary" }
     /** Proposes a change, or updates the one mirrored from the same external place. Needs use. */
     "Changes.createChange": { input: CreateChange; output: Change; kind: "unary" }
     /** One change request. */
@@ -6507,6 +6521,8 @@ export namespace sources {
     "Actions.invocations": { input: null; output: Invocation; kind: "serverStream" }
     /** Answers a run of one of the caller's actions. */
     "Actions.resolve": { input: Resolve; output: Invocation; kind: "unary" }
+    /** One run of an action, by its id. Needs view on the repository it ran on. */
+    "Actions.get": { input: string; output: Invocation; kind: "unary" }
     /** Adds an event of the caller's namespace. Needs use. */
     "Timeline.appendEvent": { input: AppendEvent; output: Event; kind: "unary" }
     /** A timeline, oldest first. */
@@ -9021,14 +9037,15 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.sources": {
     name: "rookery.sources",
-    version: "1.1.0",
-    hash: "01dbf72933f7fb83ccc5b011ee17f892d36c143b5d97850f161f2f06c9cebc94f1",
+    version: "1.3.0",
+    hash: "010da85388ee72fa14dba1421b314e01e3e6c857db6fcdc21362c59e641fc62df4",
     methods: {
       "Repositories.register": { kind: "unary", level: "use", idempotent: false },
       "Repositories.repository": { kind: "unary", level: "use", idempotent: true },
       "Repositories.repositories": { kind: "unary", level: "use", idempotent: true },
       "Repositories.updateRepository": { kind: "unary", level: "use", idempotent: false },
       "Repositories.removeRepository": { kind: "unary", level: "use", idempotent: true },
+      "Repositories.providers": { kind: "unary", level: "use", idempotent: true },
       "Changes.createChange": { kind: "unary", level: "use", idempotent: false },
       "Changes.change": { kind: "unary", level: "use", idempotent: true },
       "Changes.changes": { kind: "unary", level: "use", idempotent: true },
@@ -9044,6 +9061,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Actions.invoke": { kind: "unary", level: "use", idempotent: false },
       "Actions.invocations": { kind: "serverStream", level: "use", idempotent: false },
       "Actions.resolve": { kind: "unary", level: "use", idempotent: true },
+      "Actions.get": { kind: "unary", level: "use", idempotent: true },
       "Timeline.appendEvent": { kind: "unary", level: "use", idempotent: false },
       "Timeline.events": { kind: "unary", level: "use", idempotent: true },
       "Timeline.watchEvents": { kind: "serverStream", level: "use", idempotent: false },
