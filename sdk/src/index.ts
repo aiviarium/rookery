@@ -52,6 +52,7 @@ export {
   type PluginSpec,
   type Port,
   type Schedule,
+  type Service,
   type SpaceKind,
   schedule,
   scopes,

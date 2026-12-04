@@ -1,0 +1,69 @@
+---
+title: Host services
+description: A program a feature keeps running on its hosts, which speaks Sparrow, and the interface documents a plugin brings for it.
+icon: Plug
+---
+
+A feature can bring a service, which is a program rookeryd keeps running on each host the feature is applied to. The program speaks Sparrow on its standard input and output. rookeryd publishes the facets it names under the host's node, so people and other nodes call it through the hub like any facet of the host.
+
+## Declaring a service
+
+```ts title="plugin.ts"
+import { definePlugin, feature } from "@rookery/sdk"
+
+export default definePlugin({
+  features: [
+    feature("agents", {
+      label: "Agents",
+      tasks: "tasks/agents.yml",
+      service: { command: ["demo-agents", "serve", "--stdio"], facets: ["agents"] },
+    }),
+  ],
+  interfaces: ["interfaces/demo.agents.cbor"],
+})
+```
+
+| Field | Meaning |
+| --- | --- |
+| `command` | The program and its arguments. The program is an absolute path, or a name on the account's `PATH` |
+| `account` | The account it runs as: `agent`, the default, or `root` |
+| `facets` | The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, `-` and `_` |
+
+The feature's tasks install the program. rookeryd starts it once an apply that lists the feature succeeds, and again when rookeryd restarts.
+
+## How rookeryd runs it
+
+| When | What rookeryd does |
+| --- | --- |
+| An apply lists the feature | Starts the service in a session of its account, with `ROOKERY_FEATURE` set to `plugin/feature` and `ROOKERY_NODE` to the host's node |
+| The service exits | Withdraws its facets and starts it again after a pause, from one second up to a minute |
+| An apply changes the command, the account, the facets or the plugin's version | Stops the service and starts the new one |
+| An apply no longer lists the feature, or rookeryd stops | Sends the service's process group `SIGTERM`, then `SIGKILL` after five seconds |
+
+The service is the Sparrow client on its pipe, and rookeryd the server. Its standard error goes to rookeryd's log, one line at a time.
+
+## Its facets
+
+Each facet named in `facets` is published as `host.<id>.svc.<plugin>.<feature>.<name>`, such as `host.<id>.svc.demo.agents.agents`. The host's grants cover it, so whoever may use the host may call it. rookeryd forwards each call to the service with the caller's principal, groups and context as the hub set them. The service reads them as on any trusted link, and makes its own checks for anything finer.
+
+On the same pipe, the service can call the host's own facet, `host.<id>`, as its account, as a program on the host can through rookeryd's local socket.
+
+A facet that claims an interface is published only once the hub has that interface's document. Without it the hub refuses the claim, and rookeryd logs it and carries on with the rest.
+
+## Interface documents
+
+`interfaces` lists Sparrow interface documents in the plugin's folder, each a file in Sparrow's CBOR encoding. `plugin.ts` can't read files, so Rookery reads them when it evaluates the definition. They are reviewed and stored with it. The hub keeps them for as long as the plugin is installed and enabled. It then accepts the services' claims to those interfaces, and clients can look the interfaces up.
+
+```ts title="scripts/interfaces.ts"
+import { schema } from "@aiviarium/sparrow"
+import { agents } from "../src/interface"
+
+await Bun.write("interfaces/demo.agents.cbor", schema.encodeInterface(schema.canonicalInterface(agents)))
+```
+
+| Rule | Why |
+| --- | --- |
+| At most 16 documents, each up to 256 KiB | They travel in the hub's document |
+| Names under `rookery.` and `sparrow.` are refused | Those are Rookery's and Sparrow's own |
+| No two documents of one name and version | The hub keys them so |
+| The file is inside the plugin's folder | The definition is reviewed with what it brings |

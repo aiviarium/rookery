@@ -364,9 +364,17 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 			return 0, fmt.Errorf("document extensions: %w", err)
 		}
 		for k, v := range ext {
-			if v != nil {
-				want.Extensions[k] = v
+			if v == nil {
+				continue
 			}
+			if k == hub.InterfacesExtension {
+				merged, err := MergeInterfaces(want.Extensions[k], v)
+				if err != nil {
+					return 0, fmt.Errorf("the plugins' interface documents: %w", err)
+				}
+				v = merged
+			}
+			want.Extensions[k] = v
 		}
 	}
 	if c.o.Mutate != nil {

@@ -31,11 +31,16 @@ import (
 )
 
 // TestMain lets the test binary be the terminal holder rookeryd starts,
-// as the rookery program is on a host (TestHolderProcess), and, run by the
-// name picker, a small full-screen program (trees_test.go).
+// as the rookery program is on a host (TestHolderProcess), a feature's
+// service (services_test.go), and, run by the name picker, a small
+// full-screen program (trees_test.go).
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "picker" {
 		picker()
+		os.Exit(0)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "feature-service" {
+		featureService()
 		os.Exit(0)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "terminals-holder" {

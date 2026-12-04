@@ -119,6 +119,7 @@ type Daemon struct {
 	cpu      cpuSample
 	apl      applyState
 	self     selfState
+	svcs     services
 
 	dockerOnce sync.Once
 	docker     *dockerhost.Engine
@@ -195,6 +196,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Unlock()
 	// Before the link: a facet added while the node connects can miss
 	// the session's schema.
+	d.svcs.mu.Lock()
+	d.svcs.ctx = ctx
+	d.svcs.mu.Unlock()
+	defer d.stopServices()
 	d.publishFeatures(ctx)
 	if d.layout.Socket != "" {
 		ln, err := d.listenLocal()

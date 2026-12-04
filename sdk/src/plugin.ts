@@ -90,6 +90,21 @@ export type Offer = plugin.Offer
  */
 export type Port = plugin.PortDefinition
 
+/**
+ * A program rookeryd keeps running on each host the feature is applied to. It speaks Sparrow on its standard input
+ * and output, as the client, and rookeryd publishes the facets it names as host.<id>.svc.<plugin>.<feature>.<name>.
+ * Calls reach it with the caller's principal, groups and context. A facet that implements an interface needs that
+ * interface's document among the plugin's interfaces.
+ */
+export interface Service {
+  /** The program and its arguments: an absolute path, or a name on the account's PATH. */
+  command: readonly string[]
+  /** The account it runs as; agent when absent. */
+  account?: "agent" | "root"
+  /** The facets of its Hello that rookeryd publishes, by name. */
+  facets: readonly string[]
+}
+
 export interface FeatureSpec<C extends Struct = Struct> {
   label: string
   description?: string
@@ -117,6 +132,8 @@ export interface FeatureSpec<C extends Struct = Struct> {
   ports?: readonly Port[]
   /** Its actions by name, lowerCamelCase. */
   actions?: Record<string, Action>
+  /** A program rookeryd keeps running while the feature is applied, whose facets it publishes. */
+  service?: Service
 }
 
 /** A host feature. */
@@ -215,6 +232,11 @@ export interface PluginSpec {
   connections?: readonly Connection[]
   schedules?: readonly Schedule[]
   spaceKinds?: readonly SpaceKind[]
+  /**
+   * Sparrow interface documents its features' services implement: files in the plugin's folder, each a document in
+   * Sparrow's canonical CBOR encoding. The hub holds them while the plugin is enabled.
+   */
+  interfaces?: readonly string[]
 }
 
 /** A plugin's definition, the default export of plugin.ts. */
@@ -337,6 +359,15 @@ export function toDefinition(
       offers: [...(f.offers ?? [])],
       facet: featureFacet(pluginId, version, f),
       ...(f.ports?.length ? { ports: [...f.ports] } : {}),
+      ...(f.service
+        ? {
+            service: {
+              command: [...f.service.command],
+              account: f.service.account ?? "agent",
+              facets: [...f.service.facets],
+            },
+          }
+        : {}),
       ...recommendedOf(f),
     })),
     collections,
@@ -347,6 +378,8 @@ export function toDefinition(
     schedules,
     spaceKinds: [...(def.spaceKinds ?? [])],
     migratesData: exports.migrateData,
+    // The sandbox may not read files: Rookery reads each document after evaluating plugin.ts.
+    ...(def.interfaces?.length ? { interfaces: def.interfaces.map((file) => ({ file })) } : {}),
   }
   if (Object.keys(types).length)
     out.types = schema.encodeFacet(compileFacet(pluginId, version, "", [], types))

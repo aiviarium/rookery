@@ -1725,6 +1725,8 @@ export namespace host {
     recommended?: HostType[]
     /** Terminal profiles the apply installs in /etc/rookery/tui.d: YAML files in the plugin's folder, each for a program whose screen rookeryd reads as a tree (Terminals.tree). */
     terminalProfiles?: string[]
+    /** A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. */
+    service?: ServiceDefinition
   }
 
   /** A provisioner type a feature offers. */
@@ -1747,6 +1749,16 @@ export namespace host {
     label: string
     /** What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent. */
     protocol?: string
+  }
+
+  /** A feature's service: a program rookeryd starts as an account, restarts when it ends, and stops when the feature is no longer applied. It is the Sparrow client on its standard input and output. */
+  export interface ServiceDefinition {
+    /** The program and its arguments. The program is an absolute path, or a name looked up on the account's PATH. */
+    command: string[]
+    /** The account it runs as: agent (the default) or root. */
+    account?: string
+    /** The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, - and _. Each is published as host.<id>.svc.<plugin>.<feature>.<name>, and calls reach it with the caller's principal, groups and context as the hub set them. */
+    facets: string[]
   }
 
   /** Every method, by Service.method. */
@@ -3772,6 +3784,8 @@ export namespace plugins {
     spaceKinds: SpaceKindDefinition[]
     /** Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. */
     migratesData: boolean
+    /** Sparrow interface documents that its features' services implement. The hub holds them while the plugin is installed and enabled, so it accepts the services' implements claims. */
+    interfaces?: InterfaceDocument[]
   }
 
   /** A host feature: what an apply installs and runs on a host that lists it, and the actions it brings. */
@@ -3806,6 +3820,8 @@ export namespace plugins {
     recommended?: HostType[]
     /** Terminal profiles the apply installs in /etc/rookery/tui.d: YAML files in the plugin's folder, each for a program whose screen rookeryd reads as a tree (Terminals.tree). */
     terminalProfiles?: string[]
+    /** A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. */
+    service?: ServiceDefinition
   }
 
   /** A provisioner type a feature offers. */
@@ -3937,6 +3953,24 @@ export namespace plugins {
     label: string
     /** What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent. */
     protocol?: string
+  }
+
+  /** A feature's service: a program rookeryd starts as an account, restarts when it ends, and stops when the feature is no longer applied. It is the Sparrow client on its standard input and output. */
+  export interface ServiceDefinition {
+    /** The program and its arguments. The program is an absolute path, or a name looked up on the account's PATH. */
+    command: string[]
+    /** The account it runs as: agent (the default) or root. */
+    account?: string
+    /** The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, - and _. Each is published as host.<id>.svc.<plugin>.<feature>.<name>, and calls reach it with the caller's principal, groups and context as the hub set them. */
+    facets: string[]
+  }
+
+  /** A Sparrow interface document a plugin brings. */
+  export interface InterfaceDocument {
+    /** Its file in the plugin's folder: the document in Sparrow's canonical CBOR encoding. */
+    file: string
+    /** The document, read from file when the plugin is evaluated. */
+    document?: Uint8Array
   }
 
   /** Every method, by Service.method. */
@@ -6798,7 +6832,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.9.0",
-    hash: "01e38df20eaeb39b387f06534f32400cc802e6b8c0c9186aa75751e1db1fbd3438",
+    hash: "01dee9e3ebba54310d6de4773c95defb4ef353864f245720ac0989bd084c7c9329",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -7009,7 +7043,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "1.3.0",
-    hash: "017d0a3c891772bffe0086eea3d4f3d48adee8507b464c767f1acc14731b31e848",
+    hash: "01b378588a89cc1ba41e5086f412990481de1b8ad7f9d5115a648f868febf3b4e2",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
