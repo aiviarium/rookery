@@ -211,7 +211,7 @@ func parseVersion(s string) (nums [3]int, pre string, ok bool) {
 		nums[i] = n
 	}
 	for _, c := range pre {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-') {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '.' && c != '-' {
 			return nums, "", false
 		}
 	}
