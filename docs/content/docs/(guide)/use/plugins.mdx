@@ -52,6 +52,22 @@ Accepting a newer commit reviews the installed plugins again. When a profile's v
 
 With several Rookery servers, a plugin's halves run only on the one that installed it.
 
+## From a new server to a plugin of your own
+
+Each step is a call of `rookery.plugins`, so a client does all of it from anywhere, and none needs a shell on the server. A git source needs nothing on the server but the network, which is what a third-party plugin usually is.
+
+| Step | Command | Call |
+| --- | --- | --- |
+| Sign in as an admin | `rookery login` | |
+| Add the source, pinned to its commit | `rookery plugin source add git URL --trust KEY` | `Sources.add` |
+| Look for newer commits | `rookery plugin source check` | `Sources.check`, a job |
+| Review a commit and move the source to it | `rookery plugin source accept SOURCE COMMIT` | `Plugins.review`, then `Sources.accept`, a job |
+| Review the plugin and install it | `rookery plugin install SOURCE PLUGIN` | `Plugins.review`, then `Plugins.install`, a job |
+| Put its features in a host's profile | `rookery profile set HOST` | `Profiles.put` |
+| Apply the profile | `rookery apply HOST` | `Hosts.apply`, a job |
+
+The plugin runs the code of the commit you accepted: its feature tasks get that commit as `rookery_plugin_source_commit`, as [Features](/docs/extend/features) describes.
+
 ## The built-in plugins
 
 The built-in plugins are there without installing them, at the commit of this release. Installing a plugin of the same id from another source takes its place.
