@@ -210,6 +210,40 @@ func InterfaceList() []byte {
 	return b
 }
 
+// MergeInterfaces adds the documents of the CBOR list more to the list
+// base (both of the form of ref.interfaces), leaving out each one base
+// holds already. More comes from plugins, which never bring rookery.* or
+// sparrow.* (plugindef checks it when a plugin is evaluated).
+func MergeInterfaces(base, more []byte) ([]byte, error) {
+	var docs [][]byte
+	seen := map[string]bool{}
+	for _, l := range [][]byte{base, more} {
+		if len(l) == 0 {
+			continue
+		}
+		d := cbor.NewDecoder(l)
+		n, err := d.ArrayHead()
+		if err != nil {
+			return nil, err
+		}
+		for range n {
+			b, err := d.Bytes()
+			if err != nil {
+				return nil, err
+			}
+			if !seen[string(b)] {
+				seen[string(b)] = true
+				docs = append(docs, b)
+			}
+		}
+	}
+	out := cbor.AppendArrayHead(nil, len(docs))
+	for _, b := range docs {
+		out = cbor.AppendBytes(out, b)
+	}
+	return out, nil
+}
+
 // EnsureLink returns a node's hub link, making one with a new credential
 // when there is none.
 func EnsureLink(ctx context.Context, p api.Platform, nodeID string) (api.HubLink, error) {

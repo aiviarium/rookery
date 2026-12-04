@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { SparrowError, schema } from "@aiviarium/sparrow"
-import { defineServer, disposable, RookeryError, t } from "@rookery/sdk"
+import { definePlugin, defineServer, disposable, feature, RookeryError, t } from "@rookery/sdk"
+import { toDefinition } from "@rookery/sdk/plugin"
 import { makeApi } from "../src/api"
 import { rowOf, whereOf } from "../src/data"
 import { compileFacet, fromWire, toWire } from "../src/facet"
@@ -286,5 +287,31 @@ describe("the host runtime", () => {
     await expect(new HostRuntime("demo", {}, fakeHost().transport).activate({ default: {} })).rejects.toThrow(
       /defineServer/,
     )
+  })
+})
+
+describe("plugin definitions", () => {
+  test("carry a feature's service and the files of the plugin's interface documents", () => {
+    const def = definePlugin({
+      features: [
+        feature("agents", {
+          label: "Agents",
+          service: { command: ["/opt/demo/bin/agents", "--stdio"], facets: ["agents"] },
+        }),
+        feature("plain", { label: "Plain" }),
+      ],
+      interfaces: ["interfaces/agents.cbor"],
+    })
+    const out = toDefinition("demo", "1.0.0", def, { migrate: false, migrateData: false })
+    expect(out.features[0].service).toEqual({
+      command: ["/opt/demo/bin/agents", "--stdio"],
+      account: "agent",
+      facets: ["agents"],
+    })
+    expect(out.features[1].service).toBeUndefined()
+    expect(out.interfaces).toEqual([{ file: "interfaces/agents.cbor" }])
+    expect(
+      toDefinition("demo", "1.0.0", definePlugin({}), { migrate: false, migrateData: false }).interfaces,
+    ).toBeUndefined()
   })
 })

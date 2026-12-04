@@ -1,0 +1,231 @@
+//go:build linux
+
+package hostd_test
+
+import (
+	"context"
+	"os"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/transport/pipe"
+
+	"github.com/aiviarium/rookery/interfaces/idl"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/serve"
+)
+
+// echoInterface is the interface a test plugin brings for its feature's
+// service: who calls, whether the service reaches the host, and a way to
+// make it exit.
+func echoInterface() *schema.Interface {
+	b := idl.New("demo.echo", "1.0.0")
+	b.Service(0, "Echo", "A feature's service in a test.").
+		Method(0, "who", idl.Unit, idl.String, "The principal the call came with.").
+		Method(1, "host", idl.Unit, idl.String, "The host's name, read from the host's own facet as the service's account.").
+		Method(2, "exit", idl.Unit, idl.Unit, "Ends the service's process.")
+	i, err := b.Build()
+	if err != nil {
+		panic(err)
+	}
+	return i
+}
+
+func echoDocument(t *testing.T) []byte {
+	b, err := echoInterface().CanonicalBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// featureService is the test binary as a feature's service: it serves
+// facet echo, implementing demo.echo, on its standard input and output.
+func featureService() {
+	i := echoInterface()
+	hash, err := i.Hash()
+	if err != nil {
+		panic(err)
+	}
+	def := (&schema.Facet{Name: "echo", Version: i.Version, Types: i.Types, Services: i.Services, Sigils: i.Sigils,
+		Implements: hash, Annotations: schema.Annotations{}}).Canonical()
+	ids := map[string]uint64{}
+	for _, s := range def.Services {
+		for _, m := range s.Methods {
+			ids[s.Name+"."+m.Name] = m.ID
+		}
+	}
+	n := node.New(node.Options{SchemaName: "echo-service", Version: "1"})
+	b := node.NewFacet("echo", def.Version)
+	svc := b.Service("echo")
+	method := func(name string, h session.HandlerFunc) {
+		svc.RawMethod(name, idl.Unit, idl.Unit, h, node.MethodID(ids[name]))
+	}
+	method("Echo.who", func(_ context.Context, call *session.ServerCall) (any, error) {
+		p, _ := n.Principal(call)
+		return p, nil
+	})
+	method("Echo.host", func(ctx context.Context, _ *session.ServerCall) (any, error) {
+		if _, err := n.Call(ctx, os.Getenv("ROOKERY_NODE"), "Host.status", nil); err != nil {
+			return nil, err
+		}
+		return "reached " + os.Getenv("ROOKERY_FEATURE"), nil
+	})
+	method("Echo.exit", func(context.Context, *session.ServerCall) (any, error) {
+		os.Exit(3)
+		return nil, nil
+	})
+	f, err := b.Build()
+	if err != nil {
+		panic(err)
+	}
+	f.Def = *def
+	ctx := context.Background()
+	if _, err := n.Add(ctx, f); err != nil {
+		panic(err)
+	}
+	if err := n.Connect(ctx, pipe.Stdio(nil), true); err != nil {
+		panic(err)
+	}
+	<-n.Session().Done()
+}
+
+// interfacesOf is a hubctl.Dynamic that adds interface documents, as the
+// plugin runtime does for the enabled plugins.
+type interfacesOf [][]byte
+
+func (interfacesOf) Facets() []*node.Facet    { return nil }
+func (interfacesOf) Changed() <-chan struct{} { return make(chan struct{}) }
+func (d interfacesOf) Extensions(context.Context) (map[string][]byte, error) {
+	l := cbor.AppendArrayHead(nil, len(d))
+	for _, b := range d {
+		l = cbor.AppendBytes(l, b)
+	}
+	return map[string][]byte{hub.InterfacesExtension: l}, nil
+}
+
+// servicePlugin is a plugin whose feature echo runs this test binary as
+// its service.
+func servicePlugin(t *testing.T) *provision.Plugin {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := plugindef.ParseManifest([]byte(`{"id":"svcdemo","version":"1.0.0","name":"Service demo","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &plugindef.Definition{Features: []plugindef.Feature{{ID: "echo", Label: "Echo", HostTypes: []string{"nest", "workstation"},
+		Facet:   plugindef.FeatureFacet("svcdemo.echo", "1.0.0"),
+		Service: &plugindef.Service{Command: []string{exe, "feature-service"}, Account: "agent", Facets: []string{"echo"}}}}}
+	if _, err := d.Encode(); err != nil {
+		t.Fatal(err)
+	}
+	p, err := provision.NewPlugin(m, d, fstest.MapFS{"plugin.json": {Data: m.Raw}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func serviceBundle(t *testing.T, features []provision.FeatureUse, rev uint64) *provision.Bundle {
+	t.Helper()
+	plugins, err := provision.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins["svcdemo"] = servicePlugin(t)
+	b, err := provision.Build(provision.Profile{Type: provision.TypeNest, Features: features}, rev, plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestFeatureServices(t *testing.T) {
+	doc := echoDocument(t)
+	h := startServing(t, func(o *serve.Options) { o.Hub.Dynamic = interfacesOf{doc} },
+		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
+	b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2)
+	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	name := hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")
+	if want := h.name + ".svc.svcdemo.echo.echo"; name != want {
+		t.Fatalf("the facet is named %s, not %s", name, want)
+	}
+	h.e.Eventually("ada sees "+name, func() bool { return testenv.Sees(h.ada, name) })
+
+	// The hub took the service's claim: the interface document came
+	// with the document's extensions.
+	hash, _ := echoInterface().Hash()
+	if pf := h.ada.Session().PeerFacet(name); pf == nil || string(pf.Implements) != string(hash) {
+		t.Fatal("the service's facet does not claim demo.echo")
+	}
+
+	call := func(method string) (any, error) {
+		ctx, cancel := context.WithTimeout(h.e.Ctx, 10*time.Second)
+		defer cancel()
+		return h.ada.Call(ctx, name, method, nil)
+	}
+	who, err := call("Echo.who")
+	if err != nil || who != "user:ada" {
+		t.Fatalf("the service saw %v (%v), not user:ada", who, err)
+	}
+	// On its session the service calls the host's own facet, as its account.
+	if out, err := call("Echo.host"); err != nil || out != "reached svcdemo/echo" {
+		t.Fatalf("Echo.host: %v %v", out, err)
+	}
+
+	// A service that ends is withdrawn, and comes back.
+	_, _ = call("Echo.exit")
+	h.e.Eventually("the service comes back", func() bool {
+		who, err := call("Echo.who")
+		return err == nil && who == "user:ada"
+	})
+
+	// rookeryd stops its services when it stops, and starts them again
+	// from the record of the last good apply.
+	h.restart()
+	h.back(t)
+	h.e.Eventually("the service runs again after rookeryd's restart", func() bool {
+		who, err := call("Echo.who")
+		return err == nil && who == "user:ada"
+	})
+
+	// A profile without the feature stops the service and withdraws its facet.
+	b = serviceBundle(t, nil, 3)
+	if res, err := h.applyBundle(t, b, b.Data, 3, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	h.e.Eventually("the facet is withdrawn", func() bool { return !testenv.Sees(h.ada, name) })
+}
+
+func TestFeatureServiceWithoutItsInterface(t *testing.T) {
+	// No plugin brings demo.echo: the hub refuses the claim, so the facet
+	// is not published, and rookeryd and its other facets carry on.
+	h := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
+	b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2)
+	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	feature := hostd.FeatureFacet(h.name, "svcdemo/echo")
+	h.e.Eventually("ada sees "+feature, func() bool { return testenv.Sees(h.ada, feature) })
+	if testenv.Sees(h.ada, hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")) {
+		t.Fatal("the hub took a claim to an interface it does not hold")
+	}
+	if _, err := h.call("Host.status", nil); err != nil {
+		t.Fatalf("rookeryd stopped answering: %v", err)
+	}
+}

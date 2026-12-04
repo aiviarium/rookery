@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.9.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01e38df20eaeb39b387f06534f32400cc802e6b8c0c9186aa75751e1db1fbd3438`
+- Hash: `01dee9e3ebba54310d6de4773c95defb4ef353864f245720ac0989bd084c7c9329`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -1762,6 +1762,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 12 | `ports` | list<[PortDefinition](#portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
 | 13 | `recommended` | list<[HostType](#hosttype)>, optional | The host types it is on by default for, in a new profile: some of hostTypes. |
 | 14 | `terminalProfiles` | list<string>, optional | Terminal profiles the apply installs in /etc/rookery/tui.d: YAML files in the plugin's folder, each for a program whose screen rookeryd reads as a tree (Terminals.tree). |
+| 15 | `service` | [ServiceDefinition](#servicedefinition), optional | A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. |
 
 ### Offer
 
@@ -1783,4 +1784,14 @@ struct 587. A port on the host's loopback a feature's service listens on.
 | 1 | `name` | string | Its name within the feature, such as rdp: lowercase letters, digits and -. |
 | 2 | `label` | string | Its name for people. |
 | 3 | `protocol` | string, optional | What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent. |
+
+### ServiceDefinition
+
+struct 588. A feature's service: a program rookeryd starts as an account, restarts when it ends, and stops when the feature is no longer applied. It is the Sparrow client on its standard input and output.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `command` | list<string> | The program and its arguments. The program is an absolute path, or a name looked up on the account's PATH. |
+| 1 | `account` | string, optional | The account it runs as: agent (the default) or root. |
+| 2 | `facets` | list<string> | The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, - and _. Each is published as host.<id>.svc.<plugin>.<feature>.<name>, and calls reach it with the caller's principal, groups and context as the hub set them. |
 

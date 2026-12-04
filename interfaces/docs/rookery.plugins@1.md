@@ -6,7 +6,7 @@ Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, ins
 
 - Version: 1.3.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `017d0a3c891772bffe0086eea3d4f3d48adee8507b464c767f1acc14731b31e848`
+- Hash: `01b378588a89cc1ba41e5086f412990481de1b8ad7f9d5115a648f868febf3b4e2`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -419,6 +419,7 @@ struct 576. What a plugin contributes, as its plugin.ts evaluates in the sandbox
 | 7 | `schedules` | list<[ScheduleDefinition](#scheduledefinition)> | The schedules it starts jobs on. |
 | 8 | `spaceKinds` | list<[SpaceKindDefinition](#spacekinddefinition)> | The kinds of space it brings. |
 | 9 | `migratesData` | bool | Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. |
+| 10 | `interfaces` | list<[InterfaceDocument](#interfacedocument)>, optional | Sparrow interface documents that its features' services implement. The hub holds them while the plugin is installed and enabled, so it accepts the services' implements claims. |
 
 ### FeatureDefinition
 
@@ -441,6 +442,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 12 | `ports` | list<[PortDefinition](#portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
 | 13 | `recommended` | list<[HostType](#hosttype)>, optional | The host types it is on by default for, in a new profile: some of hostTypes. |
 | 14 | `terminalProfiles` | list<string>, optional | Terminal profiles the apply installs in /etc/rookery/tui.d: YAML files in the plugin's folder, each for a program whose screen rookeryd reads as a tree (Terminals.tree). |
+| 15 | `service` | [ServiceDefinition](#servicedefinition), optional | A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. |
 
 ### Offer
 
@@ -560,4 +562,23 @@ struct 587. A port on the host's loopback a feature's service listens on.
 | 1 | `name` | string | Its name within the feature, such as rdp: lowercase letters, digits and -. |
 | 2 | `label` | string | Its name for people. |
 | 3 | `protocol` | string, optional | What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent. |
+
+### ServiceDefinition
+
+struct 588. A feature's service: a program rookeryd starts as an account, restarts when it ends, and stops when the feature is no longer applied. It is the Sparrow client on its standard input and output.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `command` | list<string> | The program and its arguments. The program is an absolute path, or a name looked up on the account's PATH. |
+| 1 | `account` | string, optional | The account it runs as: agent (the default) or root. |
+| 2 | `facets` | list<string> | The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, - and _. Each is published as host.<id>.svc.<plugin>.<feature>.<name>, and calls reach it with the caller's principal, groups and context as the hub set them. |
+
+### InterfaceDocument
+
+struct 589. A Sparrow interface document a plugin brings.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `file` | string | Its file in the plugin's folder: the document in Sparrow's canonical CBOR encoding. |
+| 1 | `document` | bytes, optional | The document, read from file when the plugin is evaluated. |
 

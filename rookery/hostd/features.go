@@ -200,7 +200,9 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 	defer d.apl.pub.Unlock()
 	want := map[string]*node.Facet{}
 	r := d.record()
-	for _, a := range d.appliedFeatures() {
+	list := d.appliedFeatures()
+	defer d.syncServices(list)
+	for _, a := range list {
 		name := FeatureFacet(d.Node(), a.id())
 		f, err := d.featureFacet(name, a)
 		if err != nil {
