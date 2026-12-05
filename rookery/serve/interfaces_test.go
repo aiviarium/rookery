@@ -56,7 +56,7 @@ func TestOlderHostInterfaceLinks(t *testing.T) {
 	}
 
 	e := testenv.New(t)
-	p := e.Backend.Open()
+	p := e.State
 	link := func(name string) (string, []byte) {
 		h, err := p.Hosts().Create(e.Ctx, rk.Host{Name: name, Type: rk.HostManaged})
 		if err != nil {

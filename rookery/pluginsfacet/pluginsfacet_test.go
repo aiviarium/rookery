@@ -22,16 +22,17 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func TestImplementsPluginsInterface(t *testing.T) {
-	f, err := pluginsfacet.Build(facet.Deps{State: platformfake.New().Open()})
+	f, err := pluginsfacet.Build(facet.Deps{State: statetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ type world struct {
 	p    rk.State
 	ada  *node.Node
 	t    *sval.Types
-	rt   *platformfake.PluginRuntime
+	rt   *pluginfake.PluginRuntime
 	recs facet.PluginRecords
 }
 
@@ -52,8 +53,8 @@ func newWorld(t *testing.T) *world {
 	t.Parallel()
 	e := testenv.New(t)
 	o := e.ServeOptions()
-	recs := platformfake.NewPluginRecords()
-	rt := platformfake.NewPluginRuntime(recs)
+	recs := pluginfake.NewPluginRecords()
+	rt := pluginfake.NewPluginRuntime(recs)
 	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
 	e.Serve(o, true)
 	ada := e.Client(testenv.AdminToken)

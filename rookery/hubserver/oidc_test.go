@@ -26,10 +26,10 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/hubserver"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 // issuer is an OpenID provider in the shape of Zitadel's: Ed25519-signed
@@ -167,7 +167,7 @@ func TestSignInThroughOIDC(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("hub not ready")
 	}
-	s := serve.New(serve.Options{State: platformfake.New().Open(), Modules: serve.Modules(), Dial: hubclient.Local(hubDir),
+	s := serve.New(serve.Options{State: statetest.New(t), Modules: serve.Modules(), Dial: hubclient.Local(hubDir),
 		BootstrapCredential: "bootstrap-secret", Log: testenv.Logger(t),
 		Hub: hubctl.Options{ConfirmWithin: 3 * time.Second, MinInterval: 50 * time.Millisecond, Timeout: 5 * time.Second}})
 	sctx, scancel := context.WithCancel(ctx)

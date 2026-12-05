@@ -21,7 +21,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -32,10 +31,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/meshfacet"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func TestImplementsMeshInterface(t *testing.T) {
-	f, err := meshfacet.Build(facet.Deps{State: platformfake.New().Open()})
+	f, err := meshfacet.Build(facet.Deps{State: statetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

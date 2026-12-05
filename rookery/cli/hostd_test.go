@@ -29,7 +29,7 @@ import (
 // hostEnv is hubEnv with a rookeryd in single mode linked as anvil.
 func hostEnv(t *testing.T) (*Env, string) {
 	te, e := hubEnv(t, testenv.AdminToken)
-	p := te.Backend.Open()
+	p := te.State
 	h, err := p.Hosts().GetByName(te.Ctx, "anvil")
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestHostJoinFlagsFirst(t *testing.T) {
 
 func TestHostQuarantinedShownInListAndStatus(t *testing.T) {
 	te, e := hubEnv(t, testenv.AdminToken)
-	p := te.Backend.Open()
+	p := te.State
 	stHost, err := p.Hosts().Create(te.Ctx, rk.Host{Name: "studio", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)

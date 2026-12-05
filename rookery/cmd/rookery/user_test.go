@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/aiviarium/rookery/rookery/internal/platformshim"
 	"strings"
 	"testing"
 
@@ -33,8 +34,8 @@ func run(t *testing.T, e *cli.Env, args ...string) (int, string, string) {
 func userEnv(t *testing.T, idp rk.IdentityProvider) *cli.Env {
 	te := testenv.New(t)
 	o := te.ServeOptions()
-	p := te.Backend.Open()
-	o.State = p
+	p := platformshim.New(te.State)
+	o.State = te.State
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
 		return facets.Build(facets.Deps{Platform: p, Caller: d.Caller, Log: d.Log, Identity: idp})
 	}

@@ -6,12 +6,12 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func TestImplementsProvisionersInterface(t *testing.T) {
-	f, err := provisioners.Build(facet.Deps{State: platformfake.New().Open()})
+	f, err := provisioners.Build(facet.Deps{State: statetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

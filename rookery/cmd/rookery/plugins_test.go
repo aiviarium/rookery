@@ -38,10 +38,11 @@ import (
 	pstore "github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/platformshim"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func repoRoot() string {
@@ -116,7 +117,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		}
 		e.p, parts, e.parts = st, ps.Install(), ps
 	} else {
-		e.p = platformfake.New().Open()
+		e.p = platformshim.New(statetest.New(t))
 	}
 	// The first person seen is the platform's administrator.
 	if _, err := e.p.Users().Seen(ctx, "user:ada"); err != nil {

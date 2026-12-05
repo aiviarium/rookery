@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/meshnet"
@@ -18,6 +17,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 type env struct {
@@ -50,7 +50,7 @@ func newEnv(t *testing.T) *env {
 	files := authority.ImportFiles{OnlineCert: write("online.crt", online.CertPEM()), OnlineKey: write("online.key", online.KeyPEM()),
 		OfflineCert: write("offline.crt", offline.CertPEM())}
 	m := meshtest.With(t, online, offline)
-	e := &env{t: t, ctx: ctx, p: platformfake.New().Open(), m: m}
+	e := &env{t: t, ctx: ctx, p: statetest.New(t), m: m}
 	cfg := authority.Config{Network: meshtest.Network, Lighthouses: m.Lighthouses(), HubPort: meshtest.HubPort,
 		Hub: func() (authority.HubAccess, error) {
 			return authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: []byte{1, 2, 3}}, nil

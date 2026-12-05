@@ -78,7 +78,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/platformshim"
+	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
@@ -88,6 +89,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/term/holder"
 )
 
@@ -257,7 +259,12 @@ func run(ctx context.Context, opts options) error {
 		return err
 	}
 
-	p := platformfake.New().Open()
+	st0, err := state.Open(ctx, state.Options{Path: filepath.Join(dir, "state.db"), Key: key, Log: log})
+	if err != nil {
+		return err
+	}
+	defer st0.Close()
+	var p api.Platform = platformshim.New(st0)
 	var parts *runtime.Parts
 	if opts.postgres != "" {
 		st, ps, closeDB, err := postgresPlatform(ctx, opts.postgres, opts.settingsFile, key, filepath.Join(dir, "parts"), log)
@@ -270,8 +277,8 @@ func run(ctx context.Context, opts options) error {
 	// Plugins are evaluated by a fake runtime: caddy is what its plugin.ts
 	// would evaluate to. Local -plugin folders are evaluated in the real
 	// sandbox and installed into recs/rt before rookery serve starts.
-	recs := platformfake.NewPluginRecords()
-	rt := platformfake.NewPluginRuntime(recs)
+	recs := pluginfake.NewPluginRecords()
+	rt := pluginfake.NewPluginRuntime(recs)
 	rt.Define("caddy", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "server", Label: "Caddy", HostTypes: []string{"nest", "workstation"},
 		Packages: []string{"caddy"}, Facet: plugindef.FeatureFacet("caddy.server", "1.0.0")}}})
 	pluginIfaces, err := loadDevPlugins(ctx, p, recs, rt, dir, opts.plugins)

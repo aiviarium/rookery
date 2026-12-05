@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/aiviarium/rookery/rookery/internal/platformshim"
 	"io"
 	"net/netip"
 	"os"
@@ -64,8 +65,8 @@ func TestNestStep(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 	sock := filepath.Join(sockDir, "local.sock")
 	o := e.ServeOptions()
-	p := e.Backend.Open()
-	o.State = p
+	p := platformshim.New(e.State)
+	o.State = e.State
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: bytes.Repeat([]byte{7}, 32)})
 	o.SocketPath, o.LocalUIDs = sock, []uint32{uint32(os.Getuid())}
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {

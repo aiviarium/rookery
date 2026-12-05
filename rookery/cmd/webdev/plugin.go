@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
@@ -23,7 +23,7 @@ import (
 // sandbox, validates it, stores its dev source and snapshot, and installs it
 // into recs/rt so its features appear in the catalogue. It returns any
 // interface documents the loaded plugins declare.
-func loadDevPlugins(ctx context.Context, p api.Platform, recs facet.PluginRecords, rt *platformfake.PluginRuntime, stateDir string, dirs []string) ([][]byte, error) {
+func loadDevPlugins(ctx context.Context, p api.Platform, recs facet.PluginRecords, rt *pluginfake.PluginRuntime, stateDir string, dirs []string) ([][]byte, error) {
 	if len(dirs) == 0 {
 		return nil, nil
 	}

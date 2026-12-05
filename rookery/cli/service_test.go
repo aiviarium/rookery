@@ -54,7 +54,7 @@ func TestServiceCommands(t *testing.T) {
 	if code, out, errOut := run(t, e, "service", "secret", "web-token"); code != 0 {
 		t.Fatalf("secret: %d %q %s", code, out, errOut)
 	}
-	if v, err := te.Backend.Open().Secrets().Get(te.Ctx, rk.SecretKey{Namespace: services.SecretNamespace, Name: "web-token"}); err != nil || string(v) != "s3cret" {
+	if v, err := te.State.Secrets().Get(te.Ctx, rk.SecretKey{Namespace: services.SecretNamespace, Name: "web-token"}); err != nil || string(v) != "s3cret" {
 		t.Fatalf("the stored secret: %q, %v", v, err)
 	}
 	if code, _, errOut := run(t, e, "service", "deploy", "web"); code == 0 || !strings.Contains(errOut, "not connected") {

@@ -7,11 +7,11 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func TestImplementsHostsInterface(t *testing.T) {
-	f, err := hosts.Build(facet.Deps{State: platformfake.New().Open()})
+	f, err := hosts.Build(facet.Deps{State: statetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

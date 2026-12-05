@@ -52,7 +52,7 @@ func startFixture(t *testing.T, public string, life time.Duration) *fixture {
 	}
 	pin := e.ServeOver(ln, pc, nebcfg.HubName)
 	o := e.ServeOptions()
-	p := e.Backend.Open()
+	p := e.State
 	o.State = p
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://" + nebcfg.HubName + ":7443/sparrow/wt", Pin: pin})
 	o.Mesh.Config.Lighthouses = []nebcfg.Lighthouse{{Overlay: meshtest.ControlAddr.String(), Public: []string{public}}}

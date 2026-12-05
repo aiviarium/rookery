@@ -1,4 +1,4 @@
-// Package testenv runs a hub, `rookery serve` on a fake platform, and
+// Package testenv runs a hub, `rookery serve` on a the real SQLite state, and
 // clients in one process, linked by Sparrow's in-memory binding: no
 // network, no containers, no Postgres. Most of Rookery's behaviour is
 // tested on it.
@@ -29,11 +29,12 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 // The test environment's credentials.
@@ -49,11 +50,11 @@ const (
 
 // Env is one environment.
 type Env struct {
-	T       testing.TB
-	Hub     *hub.Hub
-	Backend *platformfake.Backend
-	Ctx     context.Context
-	Log     *slog.Logger
+	T     testing.TB
+	Hub   *hub.Hub
+	State *state.Store
+	Ctx   context.Context
+	Log   *slog.Logger
 }
 
 // Logger logs to the test when ROOKERY_TEST_LOG is set.
@@ -104,7 +105,7 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { h.Close(2 * time.Second) })
-	return &Env{T: t, Hub: h, Backend: platformfake.New(), Ctx: ctx, Log: log}
+	return &Env{T: t, Hub: h, State: statetest.New(t), Ctx: ctx, Log: log}
 }
 
 // Dial connects to the hub in memory.
@@ -118,7 +119,7 @@ func (e *Env) Dial(ctx context.Context) (transport.Conn, error) {
 // with short intervals for tests.
 func (e *Env) ServeOptions() serve.Options {
 	return serve.Options{
-		State:               e.Backend.Open(),
+		State:               e.State,
 		Modules:             serve.Modules(),
 		Dial:                e.Dial,
 		BootstrapCredential: BootstrapCredential,
