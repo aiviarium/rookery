@@ -70,10 +70,6 @@ const (
 // 0640 (group rookery), in a directory only root and rookery enter.
 func SecretsDir(data string) string { return filepath.Join(data, "secrets") }
 
-// WebRootFile is the web root's public key in hex, in rookery serve's
-// directory: clients that embed it accept Rookery's web modules.
-const WebRootFile = "web-root.pub"
-
 // HubKeyFile is the hub's TLS key in its directory. Its public key is
 // the pin, so it stays across certificates.
 const HubKeyFile = "selfsigned.key"
@@ -223,12 +219,6 @@ type Hub struct {
 	// (sparrow.hub.enroll); an administrator adopts them, or they bring an
 	// enrollment token one minted.
 	Enroll bool `json:"enroll,omitempty"`
-	// WebRootFile is where rookery serve keeps the web root's public key
-	// (WebRootFile in its directory). The hub names it in GET /sparrow/auth
-	// as the publisher of its web modules, so the desktop app can ask to
-	// trust it when someone links the hub. Set by the hub command, not in
-	// server.json.
-	WebRootFile string `json:"-"`
 	// WebDir is a directory the hub serves at its root when sign-in is
 	// on, for people who open the hub in a browser: a client's web build.
 	// Rookery has none of its own; "" serves nothing there.

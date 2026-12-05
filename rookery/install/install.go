@@ -22,7 +22,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -479,27 +478,19 @@ func Run(ctx context.Context, o Options) error {
 }
 
 // desktopLink is the Sparrow desktop app's link to the edge, "" without
-// an edge or before rookery serve wrote the web root's key.
+// an edge.
 func (i *Installer) desktopLink() string {
 	n := i.a.Network()
 	if n.Edge == "" {
 		return ""
 	}
-	b, err := os.ReadFile(filepath.Join(config.ServeDir(config.DataDir), config.WebRootFile))
-	if err != nil {
-		return ""
-	}
-	return DesktopLink(n.HubWeb(), n.HubName, strings.TrimSpace(string(b)))
+	return DesktopLink(n.HubWeb(), n.HubName)
 }
 
-// DesktopLink is the link that adds the hub to the Sparrow desktop app:
-// it reads the hub's sign-in from GET /sparrow/auth, and trusts web
-// modules signed with the web root's key.
-func DesktopLink(hub, name, webRoot string) string {
+// DesktopLink is the link that adds the hub to the Sparrow desktop app,
+// which reads the hub's sign-in from GET /sparrow/auth.
+func DesktopLink(hub, name string) string {
 	q := url.Values{"url": {hub}, "name": {name}, "auth": {"oidc"}}
-	if webRoot != "" {
-		q.Set("rk", webRoot)
-	}
 	return "sparrow://connect?" + q.Encode()
 }
 

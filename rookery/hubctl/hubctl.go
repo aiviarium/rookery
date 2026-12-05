@@ -81,11 +81,8 @@ type Dynamic interface {
 	// Facets are the facets now. One that did not change is the same
 	// *node.Facet as before.
 	Facets() []*node.Facet
-	// Changed is closed when Facets or Extensions change.
+	// Changed is closed when Facets change.
 	Changed() <-chan struct{}
-	// Extensions are document extensions to add to the computed
-	// document, such as ref.web; nil values are left out.
-	Extensions(ctx context.Context) (map[string][]byte, error)
 }
 
 // Controller runs the hub link.
@@ -450,21 +447,6 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	want, err := Desired(ctx, c.o.State, c.o.IssuerID)
 	if err != nil {
 		return 0, err
-	}
-	if c.o.Dynamic != nil {
-		ext, err := c.o.Dynamic.Extensions(ctx)
-		if err != nil {
-			return 0, fmt.Errorf("document extensions: %w", err)
-		}
-		for k, v := range ext {
-			if v == nil {
-				continue
-			}
-			if want.Extensions == nil {
-				want.Extensions = map[string][]byte{}
-			}
-			want.Extensions[k] = v
-		}
 	}
 	if c.o.Mutate != nil {
 		c.o.Mutate(want)

@@ -34,14 +34,8 @@ type Options struct {
 	// State runs the plugins' jobs; nil runs none.
 	State interface{ Jobs() rk.Jobs }
 	Store Store
-	// Signer signs client halves; nil serves none.
-	Signer *Signer
-	// WebKeys puts the plugins' certificates in the hub document's
-	// ref.web. Set it only for a hub with the Web Profile on (hubserver
-	// with OIDC): any other refuses ref.web.
-	WebKeys bool
 	// ModulesDir is where client halves' files go for the hub's web
-	// server (hubserver's modules directory).
+	// server (hubserver's modules directory); "" serves none.
 	ModulesDir string
 	// Bun builds a client half that is TypeScript into a single-file
 	// module; "" takes only client halves that are .js already.
@@ -89,7 +83,7 @@ type Manager struct {
 	closed   bool
 	active   map[string]*running // by plugin id
 	facets   map[string]*published
-	modules  map[string]*Module         // signed client halves, by plugin id
+	modules  map[string]*Module         // client halves, by plugin id
 	kinds    map[string]map[string]bool // the job kinds each plugin handles, by plugin id
 	session  *session.Session           // the host session the plugins were activated on
 	changed  chan struct{}
@@ -787,10 +781,10 @@ func jobFailure(err error) error {
 	return err
 }
 
-// buildClient makes a plugin's client half a signed single-file module
-// and writes its file where the hub serves it.
+// buildClient makes a plugin's client half a single-file module and
+// writes its file where the hub serves it.
 func (m *Manager) buildClient(ctx context.Context, man *plugindef.Manifest, dir string) (*Module, error) {
-	if m.o.Signer == nil {
+	if m.o.ModulesDir == "" {
 		return nil, nil
 	}
 	entry := filepath.Join(dir, man.Entry.Client)
@@ -805,7 +799,7 @@ func (m *Manager) buildClient(ctx context.Context, man *plugindef.Manifest, dir 
 	if err != nil {
 		return nil, err
 	}
-	mod, err := m.o.Signer.Sign(ctx, man.ID, man.Version, file)
+	mod, err := NewModule(man.ID, man.Version, file)
 	if err != nil {
 		return nil, err
 	}
@@ -837,29 +831,9 @@ func bundleClient(ctx context.Context, bun, entry string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(out, "client.js"))
 }
 
-// ModuleOf is a plugin's signed client half, or nil.
+// ModuleOf is a plugin's client half, or nil.
 func (m *Manager) ModuleOf(id string) *Module {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.modules[id]
-}
-
-// WebExtension is the hub document's ref.web: the certificates of the
-// plugins whose client halves are served. Nil when there are none.
-func (m *Manager) WebExtension(ctx context.Context) ([]byte, error) {
-	if m.o.Signer == nil || !m.o.WebKeys {
-		return nil, nil
-	}
-	m.mu.Lock()
-	var ids []string
-	for id, mod := range m.modules {
-		if mod != nil {
-			ids = append(ids, id)
-		}
-	}
-	m.mu.Unlock()
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	return m.o.Signer.WebExtension(ctx, ids)
 }

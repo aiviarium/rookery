@@ -78,30 +78,3 @@ func (p pluginStore) SetProblem(ctx context.Context, id, problem string) error {
 		return err
 	})
 }
-
-func (p pluginStore) Key(ctx context.Context, name string) ([]byte, bool, error) {
-	return key(ctx, p.s.r, name)
-}
-
-func key(ctx context.Context, q querier, name string) ([]byte, bool, error) {
-	var b []byte
-	err := q.QueryRowContext(ctx, "SELECT sealed FROM web_keys WHERE name = ?", name).Scan(&b)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-	return b, err == nil, err
-}
-
-func (p pluginStore) AddKey(ctx context.Context, name string, sealed []byte) ([]byte, error) {
-	var out []byte
-	err := p.s.write(ctx, func(tx *sql.Tx, _ *notes) error {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO web_keys (name, sealed, created_at) VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING",
-			name, sealed, toDB(now())); err != nil {
-			return err
-		}
-		var err error
-		out, _, err = key(ctx, tx, name)
-		return err
-	})
-	return out, err
-}

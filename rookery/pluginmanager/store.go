@@ -43,7 +43,7 @@ func (r Record) Decode() (*plugindef.Manifest, *plugindef.Definition, error) {
 	return m, d, nil
 }
 
-// Store keeps the installed plugins and the Web Profile's sealed keys.
+// Store keeps the installed plugins.
 type Store interface {
 	List(ctx context.Context) ([]Record, error)
 	Get(ctx context.Context, id string) (Record, error) // rk.ErrNotFound
@@ -51,23 +51,17 @@ type Store interface {
 	Delete(ctx context.Context, id string) error
 	// SetProblem records why a plugin does not run ("" clears it).
 	SetProblem(ctx context.Context, id, problem string) error
-	// Key returns a sealed key by name; ok false when there is none.
-	Key(ctx context.Context, name string) (sealed []byte, ok bool, err error)
-	// AddKey stores a sealed key unless one of the name is there, and
-	// returns the one stored, so two servers starting at once agree.
-	AddKey(ctx context.Context, name string, sealed []byte) ([]byte, error)
 }
 
 // MemoryStore is a Store in memory, for tests.
 type MemoryStore struct {
 	mu      sync.Mutex
 	plugins map[string]Record
-	keys    map[string][]byte
 }
 
 // NewMemoryStore makes an empty one.
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{plugins: map[string]Record{}, keys: map[string][]byte{}}
+	return &MemoryStore{plugins: map[string]Record{}}
 }
 
 func (m *MemoryStore) List(context.Context) ([]Record, error) {
@@ -124,21 +118,4 @@ func (m *MemoryStore) SetProblem(_ context.Context, id, problem string) error {
 		m.plugins[id] = r
 	}
 	return nil
-}
-
-func (m *MemoryStore) Key(_ context.Context, name string) ([]byte, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	k, ok := m.keys[name]
-	return k, ok, nil
-}
-
-func (m *MemoryStore) AddKey(_ context.Context, name string, sealed []byte) ([]byte, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if k, ok := m.keys[name]; ok {
-		return k, nil
-	}
-	m.keys[name] = sealed
-	return sealed, nil
 }

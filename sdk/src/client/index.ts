@@ -1,4 +1,4 @@
-// @rookery/sdk/client: a plugin's client half, which Rookery builds into one signed ES module that
+// @rookery/sdk/client: a plugin's client half, which Rookery builds into one ES module that
 // the console loads beside the plugin's facet. It calls the plugin's facets and the platform's
 // through the console's session, with the generated types.
 //

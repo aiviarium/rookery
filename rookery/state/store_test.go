@@ -246,6 +246,8 @@ func TestNewerSchemaRefused(t *testing.T) {
 	statetest.NewAt(t, path).Close()
 	db, err := sql.Open("sqlite3", "file:"+path)
 	must(t, err)
+	var applied int
+	must(t, db.QueryRow("SELECT count(*) FROM schema_migrations").Scan(&applied))
 	_, err = db.Exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (9999, 'from_the_future', 0)")
 	must(t, err)
 	must(t, db.Close())
@@ -259,8 +261,8 @@ func TestNewerSchemaRefused(t *testing.T) {
 	defer db.Close()
 	var n int
 	must(t, db.QueryRow("SELECT count(*) FROM schema_migrations").Scan(&n))
-	if n != 2 {
-		t.Fatalf("%d migrations recorded after a refusal, want 2", n)
+	if n != applied+1 {
+		t.Fatalf("%d migrations recorded after a refusal, want %d", n, applied+1)
 	}
 	_, err = db.Exec("DELETE FROM schema_migrations WHERE version = 9999")
 	must(t, err)
@@ -313,20 +315,6 @@ func TestPluginStore(t *testing.T) {
 	}
 	_, err = st.Get(c, "none")
 	is(t, err, rk.ErrNotFound, "a missing plugin")
-	a, err := st.AddKey(c, "root", []byte("one"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := st.AddKey(c, "root", []byte("two"))
-	if string(a) != "one" || string(b) != "one" {
-		t.Fatalf("keys %q %q", a, b)
-	}
-	if k, ok, err := st.Key(c, "root"); err != nil || !ok || string(k) != "one" {
-		t.Fatalf("key %q %v %v", k, ok, err)
-	}
-	if _, ok, err := st.Key(c, "other"); err != nil || ok {
-		t.Fatalf("a missing key: %v %v", ok, err)
-	}
 	if err := st.Put(c, pluginmanager.Record{ID: "fixture", Dir: "/p", Version: "1.0.1", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}

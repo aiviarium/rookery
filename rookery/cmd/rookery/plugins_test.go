@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -23,7 +24,6 @@ import (
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/transport/mem"
 	"github.com/aiviarium/sparrow/go/web"
-	"github.com/aiviarium/sparrow/go/websign"
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
@@ -33,7 +33,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	prt "github.com/aiviarium/rookery/rookery/pluginruntime"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
@@ -90,10 +89,6 @@ func startPlugins(t *testing.T) *pluginEnv {
 	}
 	t.Cleanup(func() { h.Close(2 * time.Second) })
 	e := &pluginEnv{t: t, ctx: ctx, hub: h, modules: t.TempDir()}
-	key, err := seal.ParseKey(seal.Generate())
-	if err != nil {
-		t.Fatal(err)
-	}
 	e.p = statetest.New(t)
 	nodes := &wiring.Nodes{}
 	e.rt, err = prt.New(ctx, prt.Options{
@@ -101,11 +96,9 @@ func startPlugins(t *testing.T) *pluginEnv {
 		Facets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
 			return wiring.PipeFacets(e.p, log, caller, nodes)
 		},
-		SealKey:       key,
 		Bun:           bun,
 		HostCommand:   exthost.SourceCommand(bun, filepath.Join(repoRoot(), "host", "src", "main.ts")),
 		ModulesDir:    e.modules,
-		WebKeys:       true,
 		ServerRuntime: true,
 		Builtin:       []string{filepath.Join(repoRoot(), "rookery", "pluginmanager", "testdata", "fixture")},
 		Caller:        func(ctx context.Context, call *session.ServerCall) rk.Actor { return e.srv.Caller(ctx, call) },
@@ -343,34 +336,15 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 		t.Errorf("the job's progress: %+v", j.Progress)
 	}
 
-	// The client half: a signed web module in the facet's web.modules,
-	// in the plugin's namespace, certified by Rookery's root key.
+	// The client half: a web module in the facet's web.modules, in the
+	// plugin's namespace.
 	f := ada.PeerFacet("rookery.p.fixture")
 	es, err := web.FacetEntries(f)
 	if err != nil || len(es) != 1 {
 		t.Fatalf("web.modules: %v, %v", es, err)
 	}
-	if es[0].ID() != "rookery.p.fixture.client" || es[0].Version() != "2.0.0" {
-		t.Fatalf("the module: %s %s", es[0].ID(), es[0].Version())
-	}
-	var certs []*websign.Certificate
-	eventually(t, "the schema carries web.keys", func() bool {
-		raw, ok := ada.PeerSchema().Schema().Annotations[web.AnnKeys]
-		if !ok {
-			return false
-		}
-		certs = decodeCerts(t, raw)
-		return len(certs) > 0
-	})
-	v := &websign.Verifier{Roots: [][]byte{e.rt.Signer.RootPublic()}, Certificates: certs, Now: time.Now().Unix()}
-	if r := v.Verify(es[0].Module); r != websign.ReasonOK {
-		t.Fatalf("the client half's signature: %s", r)
-	}
-	// A module outside the plugin's namespace would be refused.
-	other := *es[0].Module
-	other.ID = "rookery.p.other.client"
-	if r := v.Verify(&other); r == websign.ReasonOK {
-		t.Fatal("a certificate of fixture covers another plugin's module")
+	if es[0].ID != "rookery.p.fixture.client" || es[0].Version != "2.0.0" {
+		t.Fatalf("the module: %s %s", es[0].ID, es[0].Version)
 	}
 
 	// The hub's web server serves the file by its hash.
@@ -387,32 +361,14 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	}
 	hs := httptest.NewServer(ws)
 	defer hs.Close()
-	resp, err := http.Get(hs.URL + web.FileName(es[0].Hash(), "js"))
+	resp, err := http.Get(hs.URL + web.FileName(es[0].Hash, "js"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || !es[0].Module.VerifyFile(body) {
-		t.Fatalf("GET the module: %d, hash ok %v", resp.StatusCode, es[0].Module.VerifyFile(body))
+	if resp.StatusCode != 200 || !bytes.Equal(web.FileHash(body), es[0].Hash) {
+		t.Fatalf("GET the module: %d, hash ok %v", resp.StatusCode, bytes.Equal(web.FileHash(body), es[0].Hash))
 	}
 	t.Logf("client half: %d bytes", len(body))
-}
-
-func decodeCerts(t *testing.T, raw []byte) []*websign.Certificate {
-	d := cbor.NewDecoder(raw)
-	n, err := d.ArrayHead()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []*websign.Certificate
-	for i := 0; i < n; i++ {
-		r, _ := d.Raw()
-		c, err := websign.DecodeCertificate(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, c)
-	}
-	return out
 }

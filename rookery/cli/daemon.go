@@ -49,7 +49,6 @@ func runHub(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	c.Hub.WebRootFile = filepath.Join(config.ServeDir(c.DataDir), config.WebRootFile)
 	return hubserver.Run(ctx, config.HubDir(c.DataDir), &c.Hub, logger(e.Stderr, c.Log), nil)
 }
 

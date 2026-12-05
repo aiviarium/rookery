@@ -312,10 +312,8 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 	}
 	var webSrv *web.Server
 	var gw *gateway.Gateway
-	var authInfo *web.AuthDiscovery
 	if c.OIDC != nil {
 		auth, info, err := oidcAuth(c.OIDC)
-		authInfo = info
 		if err != nil {
 			h.Close(time.Second)
 			closeAll()
@@ -385,7 +383,7 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		if webSrv != nil {
 			webSrv.Mount(mux)
 		}
-		srv.WT.H3.Handler = withPublisher(mux, authInfo, c.WebRootFile)
+		srv.WT.H3.Handler = mux
 		go func(pc net.PacketConn) { errc <- srv.Serve(pc) }(l.pc)
 		closers = append(closers, func() { _ = srv.Close() })
 	}
@@ -406,7 +404,7 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 		if gw != nil {
 			mux.Handle(gateway.Path, gw)
 		}
-		return withPublisher(mux, authInfo, c.WebRootFile)
+		return mux
 	}
 	for _, edge := range []bool{false, true} {
 		hs := &http.Server{Handler: httpMux(edge), ReadHeaderTimeout: 10 * time.Second, TLSConfig: tlsConf.Clone()}

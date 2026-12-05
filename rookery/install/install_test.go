@@ -283,8 +283,8 @@ func TestCaddyfile(t *testing.T) {
 }
 
 func TestDesktopLink(t *testing.T) {
-	got := DesktopLink("https://hub.example.com:7443", "hub.example.com", "ab12")
-	if got != "sparrow://connect?auth=oidc&name=hub.example.com&rk=ab12&url=https%3A%2F%2Fhub.example.com%3A7443" {
+	got := DesktopLink("https://hub.example.com:7443", "hub.example.com")
+	if got != "sparrow://connect?auth=oidc&name=hub.example.com&url=https%3A%2F%2Fhub.example.com%3A7443" {
 		t.Fatal(got)
 	}
 }
