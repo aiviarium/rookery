@@ -150,7 +150,7 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - run: scripts/spec-check.sh
+      - run: bash scripts/spec-check.sh
 
   # The CLI for macOS and Windows, beside check, with a cache of its own:
   # each system is a whole set of build outputs.
