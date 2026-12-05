@@ -159,7 +159,7 @@ func commands() []command {
 		{"server firewall", "confirm|revert", "keep or remove the host firewall the install applied", runServerFirewall},
 		{"server status", "[--json]", "what runs on this server and what is unhealthy; from another machine, its version and the newest release", runServerStatus},
 		{"server check", "[--local]", "look for a newer release now", runServerCheck},
-		{"server upgrade", "[--to VERSION] [--via-hub] [--no-follow]", "upgrade the server to a release, through the hub from here, or on the server as root", runServerUpgrade},
+		{"server upgrade", "[--to VERSION] [--force] [--via-hub] [--no-follow]", "upgrade the server to a release, through the hub from here, or on the server as root", runServerUpgrade},
 		{"server upgrade-apply", "", "the upgrade rookery serve asked for (the rookery-upgrade unit runs this)", runServerUpgradeApply},
 		{"server refresh", "", "bring the units and Bun in step with this program, after an upgrade replaced it", runServerRefresh},
 		{"server backup", "--out FILE [--local]", "write a backup of the server (its state, the mesh's CA certificates and the keys that open them); it holds secrets", runServerBackup},

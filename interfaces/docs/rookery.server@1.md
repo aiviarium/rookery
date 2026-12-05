@@ -4,9 +4,9 @@
 
 The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.server on node rookery
-- Hash: `018d3afd934c2c2082e462b373a711b4723333f426e830ceb74f13d8969c31f315`
+- Hash: `014cad4795419934fbe46dc33885c974afa7d3f7a7e6e47037b7a64db031415a9a`
 - Vectors: [vectors/rookery.server@1.json](../vectors/rookery.server@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -20,7 +20,7 @@ The server itself.
 | 0 | `status` | unit | [ServerInfo](#serverinfo) | use |  | The version the server runs, and what the last release check found. (idempotent) |
 | 1 | `checkRelease` | unit | [ServerInfo](#serverinfo) | manage | unavailable | Reads the release source now, and answers what it found. |
 | 2 | `setAutoUpgrade` | bool | [ServerInfo](#serverinfo) | manage |  | Turns upgrading the server by itself on or off. |
-| 3 | `upgrade` | [UpgradeRequest](#upgraderequest) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. |
+| 3 | `upgrade` | [UpgradeRequest](#upgraderequest) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set. |
 | 4 | `backup` | unit | [ServerBackup](#serverbackup) | manage | unavailable | A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. |
 
 ## Types
@@ -59,6 +59,7 @@ struct 128. What the last look at the release source found.
 | 3 | `checkedAt` | timestamp, optional | When the source was last read. |
 | 4 | `problem` | string, optional | Why the last check failed, when it did. |
 | 5 | `newer` | bool | Whether latest is newer than the version the server runs. A version that is not a release, such as dev, is never behind. |
+| 6 | `blockers` | list<[ReleaseBlocker](#releaseblocker)>, optional | When latest is newer: what refuses an upgrade to it without force. Checked against the installed plugins whenever the server answers, from the release manifest read when the release was checked. |
 
 ### ServerInfo
 
@@ -107,6 +108,7 @@ struct 132. Which release to upgrade to.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `version` | string, optional | A release's version, such as 0.9.1 or v0.9.1. Without one, the newest release, which has to be newer than the version that runs. A version is taken even when it is older: that is how to go back. |
+| 1 | `force` | bool, optional | Upgrade even when the release has blockers: installed plugins that would stop working on it, or no manifest to check them against. |
 
 ### ServerBackup
 
@@ -118,4 +120,14 @@ struct 133. A backup of the server, as a byte stream.
 | 1 | `sha256` | bytes | The SHA-256 of the archive. |
 | 2 | `size` | uint | Its size in bytes. |
 | 3 | `data` | bytes stream | The tar.gz archive: manifest.json, which lists each file with its SHA-256 and what the archive leaves out, and the files. |
+
+### ReleaseBlocker
+
+struct 134. Why an upgrade to a release would be refused without force: an installed plugin that would stop working on it, or a release whose manifest is missing, so nothing can be checked.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `message` | string | What would break and what to do, in a sentence for people. |
+| 1 | `plugin` | string, optional | The installed plugin's id. Absent when the release's manifest is missing. |
+| 2 | `version` | string, optional | The installed plugin's version. |
 

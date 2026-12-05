@@ -36,7 +36,7 @@ The reference of every interface, generated from the definitions. See [../README
 | [rookery.audit@1](rookery.audit@1.md) | 1.0.0 | rookery.audit on node rookery | The record of what was done, by whom, to what. |
 | [rookery.users@1](rookery.users@1.md) | 1.1.0 | rookery.users on node rookery | The people who sign in, and the groups grants can name. |
 | [rookery.release@1](rookery.release@1.md) | 1.0.0 | rookery.release on node rookery | The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link. |
-| [rookery.server@1](rookery.server@1.md) | 1.1.0 | rookery.server on node rookery | The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it. |
+| [rookery.server@1](rookery.server@1.md) | 1.2.0 | rookery.server on node rookery | The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it. |
 | [rookery.web@1](rookery.web@1.md) | 1.0.0 | rookery.web on node rookery | The web build the hub serves in a browser: a source it is fetched from, which an admin checks and accepts, or an upload, kept in versions and switched atomically. |
 | [rookery.console@1](rookery.console@1.md) | 1.1.0 | rookery.console on node rookery | A sketch: views composed from several facets for the console's pages, one call each. |
 | [rookery.local@1](rookery.local@1.md) | 1.1.0 | rookery.local on rookery serve's local socket | This rookery serve's own state, on the local socket only, for the CLI on the same machine. |

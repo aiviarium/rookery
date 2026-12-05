@@ -8,10 +8,12 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/compat"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -20,8 +22,10 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/install"
+	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/upgrade"
@@ -53,13 +57,25 @@ type serverFacet struct {
 
 // Build makes rookery.server.
 func Build(d facet.Deps) (*node.Facet, error) {
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
 	f := &serverFacet{d: d, t: sval.New(conform.Facet(interfaces.Server, Name))}
 	return conform.Bind(interfaces.Server, Name, map[string]session.Handler{
-		"Server.status":         session.HandlerFunc(f.status),
-		"Server.checkRelease":   session.HandlerFunc(f.checkRelease),
-		"Server.setAutoUpgrade": session.HandlerFunc(f.setAutoUpgrade),
-		"Server.upgrade":        session.HandlerFunc(f.upgrade),
-		"Server.backup":         session.HandlerFunc(f.backup),
+		"Server.status":         wired(f.status),
+		"Server.checkRelease":   wired(f.checkRelease),
+		"Server.setAutoUpgrade": wired(f.setAutoUpgrade),
+		"Server.upgrade":        wired(f.upgrade),
+		"Server.backup":         wired(f.backup),
+	})
+}
+
+// wired answers a failure with its own status code, such as
+// failed_precondition, rather than unknown.
+func wired(h func(context.Context, *session.ServerCall) (any, error)) session.Handler {
+	return session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+		out, err := h(ctx, call)
+		return out, facet.Wire(err)
 	})
 }
 
@@ -87,6 +103,23 @@ func (f *serverFacet) value(ctx context.Context) (any, error) {
 	}
 	if c.Problem != "" {
 		rel["problem"] = c.Problem
+	}
+	if c.Newer(f.version()) {
+		bs, err := f.blockers(ctx, c.Latest, c)
+		if err != nil {
+			return nil, err
+		}
+		if len(bs) > 0 {
+			list := make([]any, 0, len(bs))
+			for _, b := range bs {
+				v := map[string]any{"message": b.Message}
+				if b.Plugin != "" {
+					v["plugin"], v["version"] = b.Plugin, b.Version
+				}
+				list = append(list, f.t.MustStruct("ReleaseBlocker", v))
+			}
+			rel["blockers"] = list
+		}
 	}
 	auto, err := release.AutoUpgrade(ctx, f.d.State)
 	if err != nil {
@@ -210,16 +243,19 @@ func (f *serverFacet) upgrade(ctx context.Context, call *session.ServerCall) (an
 		return nil, err
 	}
 	version := sval.String(r, "version")
+	force, _ := r["force"].(bool)
 	if version != "" && !upgrade.ValidVersion(version) {
 		return nil, f.t.Invalid([]string{"version"}, "a release's version, such as 0.9.1")
 	}
 	if err := canStart(f.d); err != nil {
 		return nil, err
 	}
+	target := version
+	var c release.Check
 	if version == "" {
 		// The newest release, which has to be newer: read the source now,
 		// so an admin who just saw a release in the console gets it.
-		c, err := release.Look(ctx, f.d.State, f.d.ReleaseSource, time.Now())
+		c, err = release.Look(ctx, f.d.State, f.d.ReleaseSource, time.Now())
 		switch {
 		case err != nil:
 			return nil, err
@@ -228,8 +264,77 @@ func (f *serverFacet) upgrade(ctx context.Context, call *session.ServerCall) (an
 		case !c.Newer(f.version()):
 			return nil, rk.Fail(9, "server.current", fmt.Sprintf("the server runs %s and the newest release is %s; name a version to go to another", f.version(), c.Latest))
 		}
+		target = c.Latest
+	} else if c, err = release.LastCheck(ctx, f.d.State); err != nil {
+		return nil, err
 	}
-	return f.enqueue(ctx, f.d.Caller(ctx, call).Principal, version)
+	bs, err := f.blockers(ctx, target, c)
+	if err != nil {
+		return nil, err
+	}
+	by := f.d.Caller(ctx, call).Principal
+	if len(bs) > 0 {
+		if !force {
+			msgs := make([]string, len(bs))
+			for i, b := range bs {
+				msgs[i] = b.Message
+			}
+			return nil, rk.Fail(9, "server.blocked", strings.Join(msgs, "\n"))
+		}
+		f.d.Log.Warn("upgrading with force past the release's blockers", "to", target, "by", by, "blockers", len(bs))
+	}
+	// The release that was checked, not whatever is newest when the upgrade
+	// unit gets to it.
+	return f.enqueue(ctx, by, strings.TrimPrefix(target, "v"))
+}
+
+// blockers are what refuses an upgrade to the release target without
+// force: the installed plugins whose requires its manifest doesn't meet,
+// or its manifest that is missing. The manifest is the one the last check
+// read when target is that check's newest release, else it is read now.
+func (f *serverFacet) blockers(ctx context.Context, target string, c release.Check) ([]release.Blocker, error) {
+	var m *compat.Manifest
+	var missing string
+	if strings.TrimPrefix(target, "v") == strings.TrimPrefix(c.Latest, "v") && len(c.Manifest) > 0 {
+		m, missing = c.ReleaseManifest()
+	} else {
+		var err error
+		if _, m, err = f.d.ReleaseSource.Manifest(ctx, "v"+strings.TrimPrefix(target, "v")); err != nil {
+			missing = err.Error()
+		}
+	}
+	plugins, err := f.installedPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return release.Blockers(target, m, missing, plugins), nil
+}
+
+// installedPlugins are the manifests of the plugins installed from
+// sources. The built-in ones follow the program, so no upgrade breaks
+// them.
+func (f *serverFacet) installedPlugins(ctx context.Context) ([]*plugindef.Manifest, error) {
+	if f.d.PluginRecords == nil {
+		return nil, nil
+	}
+	recs, err := f.d.PluginRecords.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	builtin := hex.EncodeToString(pluginsfacet.BuiltinSource[:])
+	var out []*plugindef.Manifest
+	for _, r := range recs {
+		if r.Source == builtin {
+			continue
+		}
+		m, err := plugindef.ParseManifestSyntax(r.Manifest)
+		if err != nil {
+			f.d.Log.Warn("an installed plugin's manifest doesn't read; an upgrade can't check it", "plugin", r.ID, "err", err)
+			continue
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 func (f *serverFacet) enqueue(ctx context.Context, by, version string) (any, error) {
@@ -326,6 +431,13 @@ func autoUpgrade(ctx context.Context, d facet.Deps, f *serverFacet, c release.Ch
 		return
 	}
 	if st, err := d.Upgrade.State(); err == nil && st != nil && st.Ended() && st.State != upgrade.Done && strings.TrimPrefix(st.To, "v") == strings.TrimPrefix(c.Latest, "v") {
+		return
+	}
+	// An upgrade by itself is never forced.
+	if bs, err := f.blockers(ctx, c.Latest, c); err != nil || len(bs) > 0 {
+		if err == nil {
+			d.Log.Warn("not upgrading by itself: the newest release has blockers", "to", c.Latest, "blocker", bs[0].Message)
+		}
 		return
 	}
 	if _, err := f.enqueue(ctx, "system", c.Latest); err != nil {

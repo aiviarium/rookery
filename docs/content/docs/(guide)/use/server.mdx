@@ -203,6 +203,14 @@ The upgrade follows these steps, and the command shows each as it happens:
 4. It replaces the program, rewrites the units and the Bun runtime the new release wants, refreshes the builds for the hosts that run another system, and restarts `rookery-hub` and `rookery-serve`.
 5. It waits for the server to run the new version and to be linked to the hub again. If it is not within a few minutes, it puts the old program, `server.json` and the units back, restarts the server, and reports that the upgrade did not hold.
 
+Before it starts, the server reads the release's `release.json`, checked against its `SHA256SUMS`, and checks every plugin installed from a source against it: the plugin's `requires.rookery` against the release's plugin API, and each of its `requires.capabilities` against the capabilities the release offers. A plugin that would stop working blocks the upgrade, and so does a release without `release.json`, since nothing can be checked against it. The command, and `Server.upgrade`, then refuse and name each blocker, for example:
+
+```
+Rookery 0.4.0 has plugin API 2.0.0, and the installed plugin shelf 1.2.0 needs ^1.1.0: it would stop working. Update the plugin's source first, or upgrade with force.
+```
+
+Accept a newer release of the plugin first, or run `rookery server upgrade --force` to go ahead anyway. `rookery server status` and the console show the newest release's blockers before anyone asks for the upgrade. Built-in plugins follow the program, so they never block one. An upgrade on the server as root, without the hub, can't read the installed plugins and doesn't check them.
+
 `rookery server status` says how the last upgrade came out, `done` or `rolledBack` or `failed`, with the reason. The command waits for that and exits with an error unless it is `done`. Hosts follow the server's version as they did before: they upgrade their own `rookeryd` to the server's once the server runs the new version.
 
 The server cannot replace its own program, since `rookery serve` runs as the `rookery` account. It asks for the upgrade by putting a request file in a folder only it can write. `rookery-upgrade.path` sees the file and starts `rookery-upgrade.service` as root. That service does not trust the file: it takes only the wanted version from it, and fetches and checks the release itself. A request that is not valid is deleted and ignored.
@@ -223,7 +231,7 @@ rookery server check
 rookery server auto-upgrade on
 ```
 
-The server upgrades itself only after an admin turns that on with `rookery server auto-upgrade on` or `Server.setAutoUpgrade`. It then upgrades when a check finds a newer release, once per release: a release that did not hold is not tried again until a newer one is out.
+The server upgrades itself only after an admin turns that on with `rookery server auto-upgrade on` or `Server.setAutoUpgrade`. It then upgrades when a check finds a newer release, once per release: a release that did not hold is not tried again until a newer one is out. It never upgrades by itself past a blocker.
 
 Releases come from the `aiviarium/rookery` repository on GitHub. To use a mirror or another repository, set `release` in `/etc/rookery/server.json`:
 

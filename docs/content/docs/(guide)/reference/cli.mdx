@@ -1383,11 +1383,12 @@ rookery server check [--local]
 Upgrade the server to a release, through the hub from here, or on the server as root.
 
 ```text
-rookery server upgrade [--to VERSION] [--via-hub] [--no-follow]
+rookery server upgrade [--to VERSION] [--force] [--via-hub] [--no-follow]
 ```
 
 | Flag | Meaning |
 | --- | --- |
+| `--force` | upgrade even when installed plugins would stop working on the release, or it has no manifest to check them against |
 | `--no-follow` | do not stream the job's log; wait for the server to say how the upgrade came out |
 | `--to VALUE` | a release's version, such as 0.9.1 (default: the newest, which has to be newer than the one that runs) |
 | `--via-hub` | on the server as root too, ask the server to upgrade itself through the hub, as from another machine |

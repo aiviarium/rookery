@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,9 +18,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 )
@@ -57,6 +61,15 @@ type serverWorld struct {
 	healthy atomic.Bool
 	sys     *recordingSystem
 	applies atomic.Int32
+	// pluginAPI is the plugin API every release's manifest provides.
+	pluginAPI atomic.Value
+}
+
+// manifest is the release.json of a release.
+func (w *serverWorld) manifest(tag string) []byte {
+	b, _ := json.Marshal(map[string]any{"schema": 1, "component": "rookery", "version": strings.TrimPrefix(tag, "v"), "commit": strings.Repeat("ab", 20),
+		"provides": map[string]string{"rookery.plugin-api": w.pluginAPI.Load().(string), "rookery.capability.plugin-sources": "1.0.0"}, "requires": map[string]string{}})
+	return b
 }
 
 func newServerWorld(t *testing.T) *serverWorld {
@@ -65,6 +78,7 @@ func newServerWorld(t *testing.T) *serverWorld {
 	w.latest.Store("v2.1.0")
 	w.running.Store("2.0.0")
 	w.healthy.Store(true)
+	w.pluginAPI.Store(plugindef.APIVersion)
 	w.l = upgrade.Layout{Binary: filepath.Join(root, "bin", "rookery"), Previous: filepath.Join(root, "bin", "rookery.previous"), ReleaseDir: filepath.Join(root, "release"),
 		Dir: filepath.Join(root, "upgrade"), RequestDir: filepath.Join(root, "upgrade", "request"), ServerFile: filepath.Join(root, "server.json"), UnitDir: filepath.Join(root, "units")}
 	for p, b := range map[string][]byte{w.l.Binary: script("2.0.0"), w.l.ServerFile: []byte("{}"), filepath.Join(w.l.UnitDir, install.UpgradePath): nil,
@@ -84,9 +98,16 @@ func newServerWorld(t *testing.T) *serverWorld {
 	mux.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) {
 		tag, name, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		prog := script(strings.TrimPrefix(tag, "v"))
+		manifest := w.manifest(tag)
 		if name == "SHA256SUMS" {
 			sum := sha256.Sum256(prog)
 			fmt.Fprintf(rw, "%s  rookery-linux-amd64\n", hex.EncodeToString(sum[:]))
+			msum := sha256.Sum256(manifest)
+			fmt.Fprintf(rw, "%s  release.json\n", hex.EncodeToString(msum[:]))
+			return
+		}
+		if name == "release.json" {
+			_, _ = rw.Write(manifest)
 			return
 		}
 		if name == "rookery-linux-amd64" {
@@ -241,4 +262,75 @@ func TestServerUpgradesItselfWhenAdminsAllowIt(t *testing.T) {
 	// The hub of this test cannot restart on the new program, so it keeps
 	// finding the release newer; the program the unit installed is the proof.
 	te.Eventually("the server upgrades to the newer release", func() bool { return w.running.Load() == "2.2.0" })
+}
+
+// records are installed plugins' records, in memory.
+type records struct {
+	mu sync.Mutex
+	m  map[string]facet.PluginRecord
+}
+
+func (r *records) List(context.Context) ([]facet.PluginRecord, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []facet.PluginRecord
+	for _, v := range r.m {
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (r *records) Get(_ context.Context, id string) (facet.PluginRecord, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v, ok := r.m[id]
+	if !ok {
+		return v, rk.ErrNotFound
+	}
+	return v, nil
+}
+
+func (r *records) Put(_ context.Context, v facet.PluginRecord) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.m[v.ID] = v
+	return nil
+}
+
+func (r *records) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.m, id)
+	return nil
+}
+
+// A release whose plugin API an installed plugin doesn't take: status
+// shows the blocker, an upgrade is refused with it, and goes ahead with
+// --force.
+func TestServerUpgradeBlockedByAPlugin(t *testing.T) {
+	w := newServerWorld(t)
+	w.pluginAPI.Store("9.0.0")
+	w.unit(t)
+	recs := &records{m: map[string]facet.PluginRecord{"shelf": {ID: "shelf", Source: strings.Repeat("0", 32), Version: "1.2.0", Enabled: true,
+		Manifest: []byte(`{"id":"shelf","name":"Shelf","version":"1.2.0","entry":{"definition":"plugin.ts"},"requires":{"rookery":"^1.1.0"}}`)}}}
+	upgradePoll = 10 * time.Millisecond
+	t.Cleanup(func() { upgradePoll = 2 * time.Second })
+	ch := upgrade.Channel{L: w.l}
+	_, e := hubEnvWith(t, testenv.AdminToken, func(o *serve.Options) {
+		o.Release = release.New("2.0.0", "", t.TempDir())
+		o.ReleaseSource = w.source()
+		o.ReleaseCheckEvery = time.Hour
+		o.Upgrade = &ch
+		o.PluginRecords = recs
+	})
+	want := "Rookery 2.1.0 has plugin API 9.0.0, and the installed plugin shelf 1.2.0 needs ^1.1.0: it would stop working. Update the plugin's source first, or upgrade with force."
+	if code, out, errOut := run(t, e, "server", "check"); code != 0 || !strings.Contains(out, "blocked") || !strings.Contains(out, want) {
+		t.Fatalf("check: %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut := run(t, e, "server", "upgrade", "--no-follow"); code == 0 || !strings.Contains(errOut, want) || w.applies.Load() != 0 {
+		t.Fatalf("upgrade: %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut := run(t, e, "server", "upgrade", "--no-follow", "--force"); code != 0 || !strings.Contains(errOut, "done: the server runs 2.1.0") {
+		t.Fatalf("forced: %d\n%s\n%s", code, out, errOut)
+	}
 }

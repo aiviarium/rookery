@@ -63,3 +63,9 @@ the earlier releases: install a new server and enrol the hosts again.
   has to be updated, before a command fails on a method it doesn't know.
   `rookery update [--to VERSION]` replaces the command line with a release,
   checked against its `SHA256SUMS`.
+- An upgrade of the server checks the installed plugins against the target
+  release's `release.json` first, and refuses one that would stop a plugin from
+  working, or a release without a manifest, unless forced (`rookery server
+  upgrade --force`, `UpgradeRequest.force`). `ReleaseCheck.blockers` and
+  `rookery server status` show them beforehand, and the server never upgrades
+  by itself past one.

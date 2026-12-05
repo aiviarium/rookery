@@ -37,6 +37,14 @@ type releaseCheck struct {
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
 	Problem   string     `json:"problem,omitempty"`
 	Newer     bool       `json:"newer"`
+	// Blockers refuse an upgrade to Latest without force.
+	Blockers []releaseBlocker `json:"blockers,omitempty"`
+}
+
+type releaseBlocker struct {
+	Message string `json:"message"`
+	Plugin  string `json:"plugin,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 func readServerInfo(t *sval.Types, res any) (serverInfo, error) {
@@ -55,6 +63,14 @@ func readServerInfo(t *sval.Types, res any) (serverInfo, error) {
 	i.Release = releaseCheck{Source: sval.String(rf, "source"), Latest: sval.String(rf, "latest"), Notes: sval.String(rf, "notes"),
 		Problem: sval.String(rf, "problem")}
 	i.Release.Newer, _ = rf["newer"].(bool)
+	list, _ := rf["blockers"].([]any)
+	for _, b := range list {
+		bf, err := t.Fields("ReleaseBlocker", b)
+		if err != nil {
+			return serverInfo{}, err
+		}
+		i.Release.Blockers = append(i.Release.Blockers, releaseBlocker{Message: sval.String(bf, "message"), Plugin: sval.String(bf, "plugin"), Version: sval.String(bf, "version")})
+	}
 	if at := timeOf(rf["checkedAt"]); !at.IsZero() {
 		i.Release.CheckedAt = &at
 	}
@@ -87,6 +103,11 @@ func (i serverInfo) print(e *Env) {
 	switch {
 	case r.Latest == "" && r.Problem == "":
 		fmt.Fprintf(e.Stdout, "release: not checked yet (%s)\n", r.Source)
+	case r.Newer && len(r.Blockers) > 0:
+		fmt.Fprintf(e.Stdout, "release: %s is out, from %s, and an upgrade to it is blocked:\n", r.Latest, r.Source)
+		for _, b := range r.Blockers {
+			fmt.Fprintf(e.Stdout, "  %s\n", b.Message)
+		}
 	case r.Newer:
 		fmt.Fprintf(e.Stdout, "release: %s is out, from %s; `rookery server upgrade` installs it\n", r.Latest, r.Source)
 	case r.Latest != "":
