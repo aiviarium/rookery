@@ -21,8 +21,8 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
@@ -1108,7 +1108,7 @@ func forgetGrants(ctx context.Context, p rk.State, id string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	// platform/plugins.FacetPrefix, which the domain does not import.
+	// pluginmanager.FacetPrefix, which this package does not import.
 	facet := "rookery.p." + id
 	n := 0
 	for _, g := range gs {

@@ -40,7 +40,7 @@ PLATFORM_UNIT = ./platform/seal/... ./platform/api/... ./platform/jobs/... ./pla
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
 	@echo "test           the unit tests of rookery/ and interfaces/ (no Postgres)"
-	@echo "dep-direction  the dependency checks alone: no client's name in what Rookery ships, the platform apart from the domain, no Postgres in the domain"
+	@echo "dep-direction  the dependency checks alone: no client's name in what Rookery ships, the platform and Rookery apart, no Postgres in Rookery"
 	@echo "platform-test  the platform's tests on Postgres (make pg-up first)"
 	@echo "integration    the whole binary on its SQLite state"
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
@@ -49,7 +49,7 @@ help:
 	@echo "e2e-nest       rookery server install --nest over SSH: the server is a nest of its own and makes a machine"
 	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT))"
 	@echo "bun-check      biome, tsc and bun test for sdk/ and host/"
-	@echo "host-bundle    build the extension host into platform/exthost/bundle"
+	@echo "host-bundle    build the extension host into rookery/exthost/bundle"
 	@echo "bun-deps       bun install, for the tests that run plugins from the checkout"
 	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
 	@echo "plugin-definitions evaluate the built-in plugins' plugin.ts into rookery/plugins/definitions"
@@ -95,7 +95,7 @@ test:
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
 
 # Rookery names none of the projects that depend on it (the dependency direction), the platform
-# never imports the domain, and the domain never reaches Postgres. They are among the unit tests
+# and Rookery never import each other, and Rookery never reaches Postgres. They are among the unit tests
 # of `make test`, so CI's test job runs them; this runs them alone.
 dep-direction:
 	$(GO) test -count=1 ./rookery/internal/deprule
@@ -173,7 +173,7 @@ bun-deps:
 	@test -e node_modules/@rookery/sdk/package.json || $(BUN) install --frozen-lockfile
 
 bun-check: bun-deps
-	$(BUN)x biome ci sdk host rookery/plugins platform/plugins/testdata
+	$(BUN)x biome ci sdk host rookery/plugins rookery/pluginmanager/testdata
 	$(BUN)x tsc -p sdk/tsconfig.json --noEmit
 	$(BUN)x tsc -p host/tsconfig.json --noEmit
 	$(BUN)x tsc -p rookery/plugins/tsconfig.json --noEmit
@@ -184,11 +184,11 @@ host-bundle: bun-deps
 	cd host && $(BUN) run build
 
 host-bundle-check: host-bundle
-	@out=$$(git status --porcelain -- platform/exthost/bundle); if [ -n "$$out" ]; then \
-	  echo "platform/exthost/bundle is out of date; run make host-bundle:"; echo "$$out"; exit 1; fi
+	@out=$$(git status --porcelain -- rookery/exthost/bundle); if [ -n "$$out" ]; then \
+	  echo "rookery/exthost/bundle is out of date; run make host-bundle:"; echo "$$out"; exit 1; fi
 
 exthost-test: bun-deps
-	$(GO) test -race -timeout $(TEST_TIMEOUT) ./platform/exthost/... ./platform/plugins/...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) ./rookery/exthost/... ./rookery/pluginmanager/...
 	$(GO) test -race -timeout $(TEST_TIMEOUT) -run 'TestFixturePluginThroughTheHub|TestBuiltinDefinitionsAreCurrent' ./rookery/cmd/rookery/
 
 # A Rookery with fakes and a fake host, on loopback, for developing clients

@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/aiviarium/rookery/platform/plugins"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
@@ -40,7 +40,7 @@ func TestPersistenceAcrossReopen(t *testing.T) {
 	must(t, a.Access().SetOwner(c, "host://ab", "user:bob"))
 	seq, err := a.Audit().Record(c, rk.AuditEntry{Actor: "user:ada", Action: "hosts.add"})
 	must(t, err)
-	must(t, a.Plugins().Put(c, plugins.Record{ID: "fixture", Version: "1.0.0", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}))
+	must(t, a.Plugins().Put(c, pluginmanager.Record{ID: "fixture", Version: "1.0.0", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}))
 	a.Close()
 
 	// The sealed values are not in the file as they were written.
@@ -294,12 +294,12 @@ func TestMigrationsApplyOnce(t *testing.T) {
 	}
 }
 
-// The plugin store is the one platform/plugins keeps on Postgres.
+// The plugin store is the one the plugin manager keeps (pluginmanager.Store).
 func TestPluginStore(t *testing.T) {
 	t.Parallel()
 	c := ctx(t)
 	st := statetest.New(t).Plugins()
-	if err := st.Put(c, plugins.Record{ID: "fixture", Dir: "/p", Version: "1.0.0", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}); err != nil {
+	if err := st.Put(c, pluginmanager.Record{ID: "fixture", Dir: "/p", Version: "1.0.0", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	first, err := st.Get(c, "fixture")
@@ -327,13 +327,13 @@ func TestPluginStore(t *testing.T) {
 	if _, ok, err := st.Key(c, "other"); err != nil || ok {
 		t.Fatalf("a missing key: %v %v", ok, err)
 	}
-	if err := st.Put(c, plugins.Record{ID: "fixture", Dir: "/p", Version: "1.0.1", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}); err != nil {
+	if err := st.Put(c, pluginmanager.Record{ID: "fixture", Dir: "/p", Version: "1.0.1", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	if r, _ := st.Get(c, "fixture"); r.Version != "1.0.1" || r.Problem != "" || !r.InstalledAt.Equal(first.InstalledAt) {
 		t.Fatalf("saved: %+v", r)
 	}
-	must(t, st.Put(c, plugins.Record{ID: "other", Version: "1.0.0", Manifest: []byte(`{}`), Definition: []byte{0xa0}}))
+	must(t, st.Put(c, pluginmanager.Record{ID: "other", Version: "1.0.0", Manifest: []byte(`{}`), Definition: []byte{0xa0}}))
 	if rs, _ := st.List(c); len(rs) != 2 || rs[0].ID != "fixture" || rs[1].ID != "other" {
 		t.Fatalf("list: %+v", rs)
 	}

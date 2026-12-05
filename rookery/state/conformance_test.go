@@ -15,7 +15,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
-// These are the checks of platform/api/apitest, as they hold for the
+// These began as the checks of the platform's apitest, as they hold for the
 // store on SQLite: the same behaviour of hosts, hub links, grants, the mesh,
 // jobs, stored values, secrets, grants on resources and the audit record,
 // with what Rookery's own state leaves out (leases, topics, people,

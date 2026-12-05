@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/jobs"
-	"github.com/aiviarium/rookery/platform/seal"
+	"github.com/aiviarium/rookery/rookery/jobs"
+	"github.com/aiviarium/rookery/rookery/seal"
 	"github.com/aiviarium/rookery/rookery/state"
 )
 

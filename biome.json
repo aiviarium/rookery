@@ -9,7 +9,7 @@
       "sdk/**",
       "host/**",
       "rookery/plugins/**",
-      "platform/plugins/testdata/**",
+      "rookery/pluginmanager/testdata/**",
       "!sdk/src/generated.ts",
       "!**/dist/**",
       "!**/node_modules/**",

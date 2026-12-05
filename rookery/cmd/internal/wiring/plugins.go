@@ -5,19 +5,19 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// PluginRecords are the platform's plugin records as rookery.plugins
+// PluginRecords are the plugin manager's records as rookery.plugins
 // reads them.
-func PluginRecords(st plugins.Store) facet.PluginRecords { return records{st} }
+func PluginRecords(st pluginmanager.Store) facet.PluginRecords { return records{st} }
 
-type records struct{ st plugins.Store }
+type records struct{ st pluginmanager.Store }
 
-func recordOut(r plugins.Record) facet.PluginRecord {
+func recordOut(r pluginmanager.Record) facet.PluginRecord {
 	return facet.PluginRecord{ID: r.ID, Source: r.Source, Commit: r.Commit, Version: r.Version, Manifest: r.Manifest,
 		Definition: r.Definition, Dir: r.Dir, Enabled: r.Enabled, Problem: r.Problem, InstalledAt: r.InstalledAt, UpdatedAt: r.UpdatedAt}
 }
@@ -40,7 +40,7 @@ func (r records) Get(ctx context.Context, id string) (facet.PluginRecord, error)
 }
 
 func (r records) Put(ctx context.Context, x facet.PluginRecord) error {
-	return r.st.Put(ctx, plugins.Record{ID: x.ID, Source: x.Source, Commit: x.Commit, Version: x.Version, Manifest: x.Manifest,
+	return r.st.Put(ctx, pluginmanager.Record{ID: x.ID, Source: x.Source, Commit: x.Commit, Version: x.Version, Manifest: x.Manifest,
 		Definition: x.Definition, Dir: x.Dir, Enabled: x.Enabled, Problem: x.Problem, InstalledAt: x.InstalledAt, UpdatedAt: x.UpdatedAt})
 }
 
@@ -48,14 +48,14 @@ func (r records) Delete(ctx context.Context, id string) error { return r.st.Dele
 
 // PluginRuntime is the plugin manager and the sandbox as rookery.plugins
 // uses them.
-func PluginRuntime(m *plugins.Manager, sb plugins.Sandbox, st plugins.Store) facet.PluginRuntime {
+func PluginRuntime(m *pluginmanager.Manager, sb pluginmanager.Sandbox, st pluginmanager.Store) facet.PluginRuntime {
 	return pluginRuntime{m: m, sb: sb, st: st}
 }
 
 type pluginRuntime struct {
-	m  *plugins.Manager
-	sb plugins.Sandbox
-	st plugins.Store
+	m  *pluginmanager.Manager
+	sb pluginmanager.Sandbox
+	st pluginmanager.Store
 }
 
 func (r pluginRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error) {
@@ -67,7 +67,7 @@ func (r pluginRuntime) Migrate(ctx context.Context, dir string, m *plugindef.Man
 }
 
 func (r pluginRuntime) Install(ctx context.Context, in facet.PluginInstall) error {
-	_, err := r.m.Install(ctx, plugins.Install{Dir: in.Dir, Source: in.Source, Commit: in.Commit, Manifest: in.Manifest, Definition: in.Definition})
+	_, err := r.m.Install(ctx, pluginmanager.Install{Dir: in.Dir, Source: in.Source, Commit: in.Commit, Manifest: in.Manifest, Definition: in.Definition})
 	return err
 }
 

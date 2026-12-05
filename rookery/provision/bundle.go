@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // Bundle is what one apply streams to a host: a gzipped tar of the

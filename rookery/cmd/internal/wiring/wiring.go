@@ -1,6 +1,6 @@
 // Package wiring builds rookery serve's options the one way the rookery
-// binary, webdev and the tests in cmd share: Rookery's modules and the
-// platform's facets on node rookery.
+// binary, webdev and the tests in cmd share: Rookery's modules on node
+// rookery, and the facets on the extension host's pipe.
 package wiring
 
 import (

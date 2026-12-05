@@ -27,13 +27,13 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/exthost"
-	prt "github.com/aiviarium/rookery/platform/runtime"
-	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
+	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	prt "github.com/aiviarium/rookery/rookery/pluginruntime"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
@@ -107,7 +107,7 @@ func startPlugins(t *testing.T) *pluginEnv {
 		ModulesDir:    e.modules,
 		WebKeys:       true,
 		ServerRuntime: true,
-		Builtin:       []string{filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture")},
+		Builtin:       []string{filepath.Join(repoRoot(), "rookery", "pluginmanager", "testdata", "fixture")},
 		Caller:        func(ctx context.Context, call *session.ServerCall) rk.Actor { return e.srv.Caller(ctx, call) },
 		Log:           log,
 	})

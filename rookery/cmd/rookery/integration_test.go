@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/seal"
 
 	"github.com/aiviarium/rookery/rookery/cli"
 	"github.com/aiviarium/rookery/rookery/config"

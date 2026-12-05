@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/platform/jobs"
 	"github.com/aiviarium/rookery/rookery/internal/signal"
+	"github.com/aiviarium/rookery/rookery/jobs"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 

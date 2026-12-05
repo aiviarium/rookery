@@ -1,6 +1,6 @@
 // The extension host on an in-memory pipe, with a TypeScript stand-in for rookery serve: it serves
 // rookery.exthost and rookery.storage from their interfaces, records the tokens calls carry, and
-// calls the host's facets as Go does. The real Go side is tested from platform/exthost.
+// calls the host's facets as Go does. The real Go side is tested from rookery/exthost.
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"

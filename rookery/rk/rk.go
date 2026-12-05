@@ -1,6 +1,6 @@
-// Package rk is the contract between Rookery's domain and its state. The
-// hosts, hub links, hub grants, mesh and changes are defined here; the rest
-// is aliases of platform/api until mono#139 moves it.
+// Package rk is the contract between Rookery's domain and its state: the
+// hosts, hub links, hub grants, mesh, changes, jobs, stored values, secrets,
+// grants on resources and the audit record, and the plain types they carry.
 package rk
 
 import (
@@ -8,8 +8,6 @@ import (
 	"errors"
 	"net/netip"
 	"time"
-
-	"github.com/aiviarium/rookery/platform/api"
 )
 
 // State is everything the domain keeps: one part per concern, so a part
@@ -28,92 +26,16 @@ type State interface {
 	Close()
 }
 
-// Types.
-type (
-	Access           = api.Access
-	Account          = api.Account
-	Actor            = api.Actor
-	Audit            = api.Audit
-	AuditEntry       = api.AuditEntry
-	AuditPage        = api.AuditPage
-	AuditQuery       = api.AuditQuery
-	Claimed          = api.Claimed
-	Entry            = api.Entry
-	Failure          = api.Failure
-	FailureError     = api.FailureError
-	HandlerOptions   = api.HandlerOptions
-	IdentityProvider = api.IdentityProvider
-	Invite           = api.Invite
-	Invited          = api.Invited
-	Job              = api.Job
-	JobHandler       = api.JobHandler
-	JobHandlerFunc   = api.JobHandlerFunc
-	JobPage          = api.JobPage
-	JobQuery         = api.JobQuery
-	JobRun           = api.JobRun
-	JobState         = api.JobState
-	Jobs             = api.Jobs
-	Level            = api.Level
-	LogItem          = api.LogItem
-	LogLine          = api.LogLine
-	NewJob           = api.NewJob
-	Progress         = api.Progress
-	Reported         = api.Reported
-	ResourceGrant    = api.ResourceGrant
-	ResourceGrants   = api.ResourceGrants
-	SecretInfo       = api.SecretInfo
-	SecretKey        = api.SecretKey
-	SecretQuery      = api.SecretQuery
-	Secrets          = api.Secrets
-	Storage          = api.Storage
-	StorageKey       = api.StorageKey
-	StorageList      = api.StorageList
-	UUID             = api.UUID
-	Value            = api.Value
-	Values           = api.Values
-)
-
-// Constants.
-const (
-	AccountActive    = api.AccountActive
-	AccountInactive  = api.AccountInactive
-	AccountInitial   = api.AccountInitial
-	AccountLocked    = api.AccountLocked
-	JobCancelled     = api.JobCancelled
-	JobFailed        = api.JobFailed
-	JobQueued        = api.JobQueued
-	JobRunning       = api.JobRunning
-	JobSucceeded     = api.JobSucceeded
-	LevelManage      = api.LevelManage
-	LevelNone        = api.LevelNone
-	LevelUse         = api.LevelUse
-	LevelView        = api.LevelView
-	LogError         = api.LogError
-	LogInfo          = api.LogInfo
-	LogWarn          = api.LogWarn
-	MaxSecret        = api.MaxSecret
-	RookeryNamespace = api.RookeryNamespace
-	StorageGlobal    = api.StorageGlobal
-	StorageSpace     = api.StorageSpace
-	StorageUser      = api.StorageUser
-)
-
-// Errors and functions.
+// Errors every implementation returns, wrapped or not; test with errors.Is.
 var (
-	ErrClosed       = api.ErrClosed
-	ErrConflict     = api.ErrConflict
-	ErrDenied       = api.ErrDenied
-	ErrExists       = api.ErrExists
-	ErrInvalid      = api.ErrInvalid
-	ErrNotFound     = api.ErrNotFound
-	ErrPrecondition = api.ErrPrecondition
-	AdminGroup      = api.AdminGroup
-	Fail            = api.Fail
-	InAdminGroup    = api.InAdminGroup
-	UserNamespace   = api.UserNamespace
-	ParseLevel      = api.ParseLevel
-	PersonSubject   = api.PersonSubject
-	System          = api.System
+	// ErrNotFound means the thing asked for does not exist.
+	ErrNotFound = errors.New("not found")
+	// ErrExists means a create or rename collides with what exists.
+	ErrExists = errors.New("already exists")
+	// ErrInvalid means the input breaks a rule the state keeps.
+	ErrInvalid = errors.New("invalid")
+	// ErrClosed means the state was closed.
+	ErrClosed = errors.New("state closed")
 )
 
 // Changes tells of changes to the desired state.

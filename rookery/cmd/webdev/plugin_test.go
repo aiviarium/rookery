@@ -26,10 +26,9 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/interfaces/idl"
-	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/rookery/internal/platformshim"
+	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
@@ -290,7 +289,7 @@ func hostUUID(t *testing.T, hexID string) value.UUID {
 
 func TestLoadDevPluginsValidation(t *testing.T) {
 	ctx := context.Background()
-	p := platformshim.New(statetest.New(t))
+	p := statetest.New(t)
 	recs := pluginfake.NewPluginRecords()
 	rt := pluginfake.NewPluginRuntime(recs)
 

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/jobs"
 	"github.com/aiviarium/rookery/rookery/internal/dyn"
 	"github.com/aiviarium/rookery/rookery/internal/signal"
+	"github.com/aiviarium/rookery/rookery/jobs"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 

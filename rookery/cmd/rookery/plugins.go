@@ -11,11 +11,11 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/plugins"
-	"github.com/aiviarium/rookery/platform/runtime"
-	"github.com/aiviarium/rookery/platform/seal"
+	"github.com/aiviarium/rookery/rookery/exthost"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
+	"github.com/aiviarium/rookery/rookery/pluginruntime"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/seal"
 
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/config"
@@ -50,7 +50,7 @@ func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *ser
 	// The web root, which signs the plugins' client halves: the hub names
 	// its public key in GET /sparrow/auth.
 	pstore := st.Plugins()
-	signer, err := plugins.NewSigner(ctx, pstore, key)
+	signer, err := pluginmanager.NewSigner(ctx, pstore, key)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *ser
 		log.Warn("the server-side plugin runtime is off: "+err.Error(), "err", err)
 		serverRuntime = false
 	}
-	rt, err := runtime.New(ctx, runtime.Options{
+	rt, err := pluginruntime.New(ctx, pluginruntime.Options{
 		ServerRuntime: serverRuntime,
 		Platform:      st,
 		// Rookery's own facets on the extension host's pipe, for plugins'

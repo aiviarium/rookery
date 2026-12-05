@@ -14,10 +14,10 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -173,7 +173,7 @@ func (d Deps) HostLevel(ctx context.Context, id [16]byte, c rk.Actor) rk.Level {
 }
 
 // PluginRecords keep the one record Rookery holds of each installed
-// plugin (platform/plugins.Store): where it came from, and the manifest
+// plugin (pluginmanager.Store): where it came from, and the manifest
 // and definition it was accepted with. A built-in plugin has a record
 // only while it is turned off.
 type PluginRecords interface {

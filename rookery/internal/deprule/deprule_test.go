@@ -1,7 +1,8 @@
-// Package deprule checks the dependency rules: the platform never imports
-// the domain, the domain imports only the platform's interfaces
-// (platform/api and below) and never Postgres; only rookery/cmd wires an
-// implementation in.
+// Package deprule checks the dependency rules: the platform and Rookery
+// never import each other, and Rookery never reaches Postgres. Rookery's
+// plugin system, its state's contract (rookery/rk) and the value types both
+// sides use are Rookery's own; the platform keeps its own copies, so that it
+// can move to aiviarium/magpie as it is (mono#136).
 package deprule
 
 import (
@@ -15,8 +16,6 @@ import (
 const (
 	domain   = "github.com/aiviarium/rookery/rookery"
 	platform = "github.com/aiviarium/rookery/platform"
-	api      = platform + "/api"
-	cmd      = domain + "/cmd/"
 )
 
 // deps lists each package matched by pattern with its dependencies, tests
@@ -51,31 +50,9 @@ func TestPlatformNeverImportsTheDomain(t *testing.T) {
 	}
 }
 
-// stateUses are what the state on SQLite takes from the platform besides its
-// interfaces: the job runner it gives a queue, the sealing key, and the
-// plugin store it implements. They stay until mono#139 moves them.
-var stateUses = map[string]bool{platform + "/jobs": true, platform + "/seal": true, platform + "/plugins": true}
-
-func TestDomainImportsOnlyThePlatformAPI(t *testing.T) {
-	for pkg, imps := range deps(t, "./rookery/...") {
-		if strings.HasPrefix(pkg, cmd) {
-			continue // the wiring
-		}
-		isState := strings.HasPrefix(pkg, domain+"/state")
-		for _, i := range imps {
-			if isState && stateUses[i] {
-				continue
-			}
-			if strings.HasPrefix(i, platform+"/") && i != api && !strings.HasPrefix(i, api+"/") {
-				t.Errorf("%s imports %s: the domain uses only platform/api; wire implementations in rookery/cmd", strings.Fields(pkg)[0], i)
-			}
-		}
-	}
-}
-
-// The domain's state is SQLite. Nothing in it, tests included, may reach
-// Postgres: not the platform's store and not a Postgres driver.
-func TestDomainNeverImportsPostgres(t *testing.T) {
+// Rookery, its commands and its tests included, depends on nothing of the
+// platform's, directly or not, and never on Postgres: its state is SQLite.
+func TestDomainNeverImportsThePlatformOrPostgres(t *testing.T) {
 	c := exec.Command("go", "list", "-test", "-deps", "-f", "{{.ImportPath}}", "./rookery/...")
 	c.Dir = "../../.."
 	var out, errb bytes.Buffer
@@ -84,8 +61,11 @@ func TestDomainNeverImportsPostgres(t *testing.T) {
 		t.Fatalf("go list: %v\n%s", err, errb.String())
 	}
 	for _, p := range strings.Fields(out.String()) {
-		if strings.HasPrefix(p, "github.com/jackc/") || p == platform+"/store" || strings.HasPrefix(p, "github.com/lib/pq") {
-			t.Errorf("the domain depends on %s: Rookery's state is SQLite", p)
+		switch {
+		case p == platform || strings.HasPrefix(p, platform+"/"):
+			t.Errorf("Rookery depends on %s: the platform moves to aiviarium/magpie (mono#136); keep a copy in rookery/", p)
+		case strings.HasPrefix(p, "github.com/jackc/") || strings.HasPrefix(p, "github.com/lib/pq"):
+			t.Errorf("Rookery depends on %s: Rookery's state is SQLite", p)
 		}
 	}
 }
