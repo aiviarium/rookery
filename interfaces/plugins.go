@@ -2,7 +2,7 @@ package interfaces
 
 import . "github.com/aiviarium/rookery/interfaces/idl"
 
-// rookery.plugins@2: plugin sources and the plugins installed from them.
+// rookery.plugins@1: plugin sources and the plugins installed from them.
 // A source is a folder or a git repository, recorded by the commit Rookery
 // read; a newer commit is installed only when someone accepts it.
 // Plugins' own methods are not here: a plugin's host half publishes its

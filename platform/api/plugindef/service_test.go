@@ -109,8 +109,8 @@ func TestReadInterfaces(t *testing.T) {
 		for _, f := range files {
 			docs = append(docs, tt.MustStruct("InterfaceDocument", map[string]any{"file": f}))
 		}
-		return tt.MustStruct("PluginDefinition", map[string]any{"features": []any{}, "collections": []any{},
-			"migrates": false, "spaceKinds": []any{}, "migratesData": false, "interfaces": docs})
+		return tt.MustStruct("PluginDefinition", map[string]any{"features": []any{}, "collections": []any{}, "webhooks": []any{},
+			"migrates": false, "connections": []any{}, "schedules": []any{}, "spaceKinds": []any{}, "migratesData": false, "interfaces": docs})
 	}
 	folder := fstest.MapFS{"interfaces/agents.cbor": {Data: doc}, "notes.txt": {Data: []byte("not a document")}}
 	v, err := plugindef.ReadInterfaces(tt, evaluated("interfaces/agents.cbor"), folder)

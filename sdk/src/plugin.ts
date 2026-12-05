@@ -314,8 +314,12 @@ export function toDefinition(
       ...recommendedOf(f),
     })),
     collections,
+    // Gone, but still required fields of the definition.
+    webhooks: [],
     migrates: exports.migrate,
     ...(settings ? { settings } : {}),
+    connections: [],
+    schedules: [],
     spaceKinds: [...(def.spaceKinds ?? [])],
     migratesData: exports.migrateData,
     // The sandbox may not read files: Rookery reads each document after evaluating plugin.ts.

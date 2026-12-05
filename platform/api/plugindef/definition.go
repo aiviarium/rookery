@@ -472,7 +472,9 @@ func (d *Definition) Encode() ([]byte, error) {
 		kinds = append(kinds, t.MustStruct("SpaceKindDefinition", km))
 	}
 	m := map[string]any{"features": features, "collections": cols, "migrates": d.Migrates,
-		"spaceKinds": kinds, "migratesData": d.MigratesData}
+		// Webhooks, connections and schedules are gone, but the definition still
+		// carries their required fields, always empty.
+		"webhooks": []any{}, "connections": []any{}, "schedules": []any{}, "spaceKinds": kinds, "migratesData": d.MigratesData}
 	if d.Settings != "" {
 		m["settings"] = d.Settings
 	}

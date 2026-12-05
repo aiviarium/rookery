@@ -81,6 +81,10 @@ func pluginDefinitionLib(b *Builder) {
 		offer := Named(578)
 		collection := Named(579)
 		scope := Named(580)
+		webhook := Named(581)
+		verify := Named(582)
+		connType := Named(583)
+		sched := Named(584)
 		spaceKind := Named(585)
 		entity := Named(586)
 		port := Named(587)
@@ -89,12 +93,12 @@ func pluginDefinitionLib(b *Builder) {
 		b.Struct(576, "PluginDefinition", "What a plugin contributes, as its plugin.ts evaluates in the sandbox.",
 			F("features", List(feature), "The host features it brings."),
 			F("collections", List(collection), "The collections of rows it keeps."),
-			Gone("webhooks", List(Unit), "Removed: webhooks."),
+			F("webhooks", List(webhook), "No longer used: always empty. Required, so earlier readers still decode the definition."),
 			O("types", Bytes, "Its own types, such as its collections' rows: a Sparrow facet document holding them."),
 			F("migrates", Bool, "Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one."),
 			O("settings", String, "The struct type in types whose fields are its settings. Fields carry rookery.ui.* annotations, and rookery.settings.scopes (global, space, user) where a value may be set; without it, all three."),
-			Gone("connections", List(Unit), "Removed: types of connection."),
-			Gone("schedules", List(Unit), "Removed: schedules."),
+			F("connections", List(connType), "No longer used: always empty."),
+			F("schedules", List(sched), "No longer used: always empty."),
 			F("spaceKinds", List(spaceKind), "The kinds of space it brings."),
 			F("migratesData", Bool, "Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones."),
 			O("interfaces", List(ifaceDoc), "Sparrow interface documents that its features' services implement. The hub holds them while the plugin is installed and enabled, so it accepts the services' implements claims."))
@@ -137,6 +141,35 @@ func pluginDefinitionLib(b *Builder) {
 			E(576, "space", "A space."),
 			E(577, "user", "The person who wrote them."),
 			E(578, "global", "Everyone, with grants on the rows."))
+		b.Struct(581, "WebhookDefinition", "A webhook: each delivery enqueues a job of the plugin.",
+			F("name", String, "Its name within the plugin; it is served at /hooks/<plugin>/<name>."),
+			F("job", String, "The kind of job each delivery enqueues, <plugin>.<name>."),
+			F("verify", verify, "How a delivery is checked."),
+			O("maxBytes", Uint, "The largest body it takes."))
+		b.Struct(582, "WebhookVerify", "How a webhook checks a delivery.",
+			F("scheme", String, "none, github, stripe, slack, standard or hmac."),
+			O("algorithm", String, "hmac: sha256 (the default), sha1 or sha512."),
+			O("header", String, "The header with the signature or the token."),
+			O("prefix", String, "hmac: text before the signature, such as sha256=."),
+			O("encoding", String, "hmac: hex (the default) or base64."),
+			O("timestampHeader", String, "hmac: a header with a unix timestamp, signed with the body."),
+			O("deliveryHeader", String, "A header with the delivery's id, told to the job."),
+			O("toleranceSecs", Uint, "How old a timestamp may be, in seconds."))
+		b.Struct(583, "ConnectionTypeDefinition", "A type of connection, <plugin>.<name>.",
+			F("name", String, "Its name within the plugin."),
+			F("label", String, "Its name for people."),
+			F("config", String, "The struct type in types a connection's config is. Fields with rookery.ui.secret are its secrets: they are sent apart, sealed, and reach only the plugin."),
+			F("scopes", List(String), "Where a connection may be made: global, space or user. Empty: all."),
+			F("testable", Bool, "Whether the plugin's server half tests a connection."))
+		b.Struct(584, "ScheduleDefinition", "A schedule that starts a job of the plugin.",
+			F("name", String, "Its name within the plugin."),
+			F("job", String, "The kind of job it starts, <plugin>.<name>."),
+			O("cron", String, "A cron expression; this or everySecs."),
+			O("everySecs", Uint, "Every so many seconds."),
+			O("timezone", String, "The time zone cron is read in. UTC when absent."),
+			O("missed", String, "What to do about runs missed while the server was down: skip (the default) or once."),
+			F("params", ValueMap, "The job's parameters."),
+			O("enabled", Bool, "Whether it starts out on. True when absent."))
 		b.Struct(585, "SpaceKindDefinition", "A kind of space.",
 			F("id", String, "Its id within the plugin."),
 			F("label", String, "Its name for people."),
@@ -152,7 +185,5 @@ func pluginDefinitionLib(b *Builder) {
 			F("name", String, "Its name within the feature, such as rdp: lowercase letters, digits and -."),
 			F("label", String, "Its name for people."),
 			O("protocol", String, "What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent."))
-		// Webhooks, types of connection and schedules are gone: nothing used them.
-		b.Retire(SpaceType, 581, 582, 583, 584)
 	})
 }
