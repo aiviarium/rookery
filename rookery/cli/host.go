@@ -89,7 +89,8 @@ func runHostList(ctx context.Context, e *Env, args []string) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tTYPE\tSTATE\tLAST SEEN\tROOKERYD\tLABELS")
+	fmt.Fprintln(tw, "NAME\tTYPE\tSTATE\tLAST SEEN\tROOKERYD\tLABELS\tQUARANTINED")
+	var quarantinedLines []string
 	for _, h := range hosts {
 		seen := "-"
 		if at, ok := h["lastSeenAt"].(time.Time); ok {
@@ -102,9 +103,48 @@ func runHostList(ctx context.Context, e *Env, args []string) error {
 		if b, _ := h["behind"].(bool); b {
 			agent += " (out of date)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", h["name"], h["type"], h["state"], seen, agent, labels(h["labels"]))
+		qs := quarantinedSummary(h["quarantined"])
+		for _, msg := range qs {
+			quarantinedLines = append(quarantinedLines, fmt.Sprintf("%s  %s", h["name"], msg))
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", h["name"], h["type"], h["state"], seen, agent, labels(h["labels"]), quarantinedCount(len(qs)))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if len(quarantinedLines) > 0 {
+		fmt.Fprintln(e.Stdout, "\nQuarantined facets:")
+		for _, line := range quarantinedLines {
+			fmt.Fprintln(e.Stdout, line)
+		}
+	}
+	return nil
+}
+
+func quarantinedSummary(v any) []string {
+	l, _ := v.([]any)
+	if len(l) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(l))
+	for _, x := range l {
+		m, _ := x.(map[string]any)
+		if f := str(m["facet"]); f != "" {
+			out = append(out, fmt.Sprintf("facet %s: %s", f, str(m["reason"])))
+		}
+	}
+	return out
+}
+
+func quarantinedCount(n int) string {
+	switch n {
+	case 0:
+		return "-"
+	case 1:
+		return "1 facet"
+	default:
+		return fmt.Sprintf("%d facets", n)
+	}
 }
 
 func labels(v any) string {

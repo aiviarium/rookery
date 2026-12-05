@@ -380,6 +380,10 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 			continue
 		}
 		names = append(names, name)
+		if reason, quarantined := hub.Quarantined()[name]; quarantined {
+			d.log.Warn("a facet was quarantined by the hub", "facet", name, "reason", reason)
+			continue
+		}
 		if !had[name] {
 			d.log.Info("a facet is published", "facet", name)
 		}

@@ -312,12 +312,14 @@ func (s *service) publish(ctx context.Context, ss *session.Session) {
 			continue
 		}
 		if _, err := hub.Add(ctx, nf); err != nil {
-			// The hub refuses a claim to an interface it does not hold:
-			// the plugin that brings it may not be enabled.
 			s.d.log.Warn("a service facet cannot be published", "facet", name, "err", err)
 			continue
 		}
 		s.published[name] = string(key)
+		if reason, quarantined := hub.Quarantined()[name]; quarantined {
+			s.d.log.Warn("a service facet was quarantined by the hub", "facet", name, "reason", reason)
+			continue
+		}
 		s.d.log.Info("a service facet is published", "facet", name)
 	}
 }

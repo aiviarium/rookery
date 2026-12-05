@@ -17,6 +17,7 @@ import (
 	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -83,6 +84,17 @@ func (n *Nodes) Node(id string) (string, time.Time, bool) {
 		return "", time.Time{}, false
 	}
 	return s.Node(id)
+}
+
+// Quarantined implements facet.NodeStates.
+func (n *Nodes) Quarantined(id string) []hubctl.QuarantinedFacet {
+	n.mu.Lock()
+	s := n.n
+	n.mu.Unlock()
+	if s == nil {
+		return nil
+	}
+	return s.Quarantined(id)
 }
 
 // Capture returns o with its PlatformFacets recording the node states

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -97,9 +98,17 @@ type Controller struct {
 	dynamic  []string // the dynamic facets the last dial published
 }
 
+// QuarantinedFacet is a facet of a node that the hub quarantined rather
+// than admitting, and why.
+type QuarantinedFacet struct {
+	Facet  string
+	Reason string
+}
+
 type nodeState struct {
-	state    string
-	lastSeen time.Time
+	state       string
+	lastSeen    time.Time
+	quarantined []QuarantinedFacet
 }
 
 // ConfirmSteps is how many calls a confirmation makes, each bounded by
@@ -144,6 +153,17 @@ func (c *Controller) Node(id string) (string, time.Time, bool) {
 	defer c.mu.Unlock()
 	s, ok := c.nodes[id]
 	return s.state, s.lastSeen, ok
+}
+
+// Quarantined returns the facets the hub currently quarantines for node id.
+func (c *Controller) Quarantined(id string) []QuarantinedFacet {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, ok := c.nodes[id]
+	if !ok || len(s.quarantined) == 0 {
+		return nil
+	}
+	return append([]QuarantinedFacet(nil), s.quarantined...)
 }
 
 // Status is what `rookery server status` shows of the hub link.
@@ -693,6 +713,16 @@ func (c *Controller) watch(ctx context.Context, ac *admin.Client) {
 			if e.Node.State == admin.Removed {
 				delete(c.nodes, e.Node.Node)
 			} else {
+				if len(e.Node.Quarantined) > 0 {
+					qs := make([]QuarantinedFacet, len(e.Node.Quarantined))
+					for i, q := range e.Node.Quarantined {
+						qs[i] = QuarantinedFacet{Facet: q.Facet, Reason: q.Reason}
+					}
+					sort.Slice(qs, func(i, j int) bool { return qs[i].Facet < qs[j].Facet })
+					s.quarantined = qs
+				} else {
+					s.quarantined = nil
+				}
 				c.nodes[e.Node.Node] = s
 			}
 			c.mu.Unlock()

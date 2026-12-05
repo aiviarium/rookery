@@ -79,8 +79,14 @@ func TestOlderHostInterfaceLinks(t *testing.T) {
 
 	unknown := sha256.Sum256([]byte("no release had this"))
 	claim := append([]byte{0x01}, unknown[:]...)
-	_, err = e.DialIn(badID, badCred, oldHostFacet(t, badID, old, claim))
-	if err == nil || !strings.Contains(err.Error(), "no interface document") {
-		t.Fatalf("a claim to an unknown document: %v", err)
+	badNode, err := e.DialIn(badID, badCred, oldHostFacet(t, badID, old, claim))
+	if err != nil {
+		t.Fatalf("a host with a quarantined claim was refused: %v", err)
+	}
+	if q := badNode.Quarantined()[badID]; !strings.Contains(q, "no interface document") {
+		t.Fatalf("a claim to an unknown document: %q", q)
+	}
+	if testenv.Sees(ada, badID) {
+		t.Fatal("the hub exposed a facet claiming an unknown document")
 	}
 }
