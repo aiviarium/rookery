@@ -63,7 +63,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 
 | Target | What it runs |
 | --- | --- |
-| `make go-check` | Build, vet, golangci-lint, gofmt, the unit tests (with `-race`) and the generated files' check. CI runs it as two jobs side by side, check and test |
+| `make go-check` | Build, vet, the key-exchange check (`kex-check`: nothing restricts TLS to classical groups), golangci-lint, gofmt, the unit tests (with `-race`) and the generated files' check. CI runs it as two jobs side by side, check and test |
 | `make dep-direction` | The dependency checks alone (they are also part of `make test`): no file Rookery ships names Crow or Parrot (`rookery/internal/deprule/names_test.go` says what it skips and why), Rookery and the platform never import each other, and Rookery never reaches Postgres |
 | `make cross` | The CLI builds for macOS and Windows |
 | `make pg-up`, `make platform-test`, `make integration` | A local Postgres, the platform's tests on it (including `platform/facets`), and the whole binary on its SQLite state, which needs no Postgres |

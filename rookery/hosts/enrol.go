@@ -390,6 +390,10 @@ func (w *jobWriter) Flush() {
 
 func (w *jobWriter) line(s string) {
 	if s = strings.TrimRight(s, "\r"); s != "" {
-		_ = w.run.Log(w.ctx, rk.LogLine{Level: rk.LogInfo, Text: s})
+		level := rk.LogInfo
+		if strings.HasPrefix(s, "Warning: ") {
+			level = rk.LogWarn
+		}
+		_ = w.run.Log(w.ctx, rk.LogLine{Level: level, Text: s})
 	}
 }
