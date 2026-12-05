@@ -33,12 +33,12 @@ type Options struct {
 	// records, client halves and interface documents, evaluates
 	// definitions in the sandbox, and refuses a plugin with a server half.
 	ServerRuntime bool
-	// Platform runs the plugins' jobs.
-	Platform interface{ Jobs() rk.Jobs }
-	// PlatformFacets builds the platform's facets that plugins call on
-	// the extension host's pipe, with the caller that reads the call's
-	// token: facets.Build(facets.Deps{..., Caller: caller}).
-	PlatformFacets func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error)
+	// State runs the plugins' jobs.
+	State interface{ Jobs() rk.Jobs }
+	// Facets builds the facets that plugins call on the extension host's
+	// pipe, with the caller that reads the call's token
+	// (wiring.PipeFacets).
+	Facets func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error)
 	// ServeFacets are more Go facets on the pipe, for the built-in host
 	// halves (the documents' rookery.doctable).
 	ServeFacets func() ([]*node.Facet, error)
@@ -80,8 +80,8 @@ type Runtime struct {
 
 // New assembles a runtime. It starts nothing.
 func New(ctx context.Context, o Options) (*Runtime, error) {
-	if o.Platform == nil {
-		return nil, errors.New("runtime: the facilities are required")
+	if o.State == nil {
+		return nil, errors.New("pluginruntime: the state is required")
 	}
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
@@ -108,7 +108,7 @@ func New(ctx context.Context, o Options) (*Runtime, error) {
 		}
 		r.Host = exthost.New(exthost.Options{
 			Command:     cmd,
-			Facets:      o.PlatformFacets,
+			Facets:      o.Facets,
 			ServeFacets: o.ServeFacets,
 			OnExited: func(plugin, message string) {
 				if mgr != nil {
@@ -141,7 +141,7 @@ func New(ctx context.Context, o Options) (*Runtime, error) {
 		sandboxDir = filepath.Join(o.StateDir, "exthost")
 	}
 	r.Sandbox = pluginmanager.Sandbox{Bun: o.Bun, Dir: sandboxDir}
-	mgr = pluginmanager.New(pluginmanager.Options{Host: r.Host, Platform: o.Platform, Store: o.Store,
+	mgr = pluginmanager.New(pluginmanager.Options{Host: r.Host, State: o.State, Store: o.Store,
 		Signer: r.Signer, WebKeys: o.WebKeys, ModulesDir: o.ModulesDir, Bun: o.Bun, Caller: o.Caller, Sandbox: r.Sandbox,
 		Log: o.Log.With("part", "plugins")})
 	r.Plugins = mgr

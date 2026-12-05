@@ -81,7 +81,7 @@ func (r *releases) serve(t *testing.T) *httptest.Server {
 // tagged commits the plugins at a version and tags it, annotated.
 func tagged(t *testing.T, repo, version string) string {
 	t.Helper()
-	writePlugins(t, repo, `{"id":"notes","version":"`+version+`","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["data"]}`,
+	writePlugins(t, repo, `{"id":"notes","version":"`+version+`","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["jobs"]}`,
 		`{"id":"shelf","version":"`+version+`","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`)
 	run := func(args ...string) string {
 		t.Helper()

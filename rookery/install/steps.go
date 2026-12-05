@@ -1015,7 +1015,7 @@ func writeConfig(path string, v any, mode os.FileMode) (bool, error) {
 // keepEdits carries over what an admin set in server.json by hand and
 // the install has no flag for, so that installing again does not undo it.
 func keepEdits(c, cur *config.Server) {
-	c.Hooks, c.Log, c.Settings, c.Release = cur.Hooks, cur.Log, cur.Settings, cur.Release
+	c.Log, c.Release = cur.Log, cur.Release
 	c.Hub.WebDir = cur.Hub.WebDir
 }
 

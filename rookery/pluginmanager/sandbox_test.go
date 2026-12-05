@@ -77,6 +77,26 @@ func TestSandboxEvaluatesADefinition(t *testing.T) {
 	}
 }
 
+// What the platform kept for plugins (collections, settings, kinds of
+// space, migrateData) is refused when plugin.ts still declares it.
+func TestSandboxRefusesPlatformParts(t *testing.T) {
+	s := sandbox(t)
+	for name, def := range map[string]string{
+		"collections": `import { definePlugin } from "@rookery/sdk"
+export default { ...definePlugin({}), collections: [{ name: "notes" }] }
+`,
+		"migrateData": `import { definePlugin } from "@rookery/sdk"
+export default definePlugin({})
+export const migrateData = () => {}
+`,
+	} {
+		_, _, err := s.Read(context.Background(), writePlugin(t, def))
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "plugins.platform_parts") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // A definition declares; one that reaches for the network or for files
 // fails, and one that never finishes is stopped.
 func TestSandboxRefusesWhatADefinitionMayNotDo(t *testing.T) {

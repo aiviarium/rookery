@@ -1,5 +1,5 @@
 // Package plugindef is what a plugin declares: its manifest (plugin.json)
-// and its definition (plugin.ts, rookery.plugin@1 PluginDefinition as
+// and its definition (plugin.ts, rookery.plugin@2 PluginDefinition as
 // the sandbox evaluates it). Both are data, which the domain reads too.
 package plugindef
 
@@ -19,7 +19,7 @@ import (
 
 // APIVersion is the version of Rookery's plugin API, which a manifest's
 // requires.rookery is a range of.
-const APIVersion = "1.3.0"
+const APIVersion = "1.4.0"
 
 // ErrIncompatibleRookery reports that a plugin manifest requires a newer
 // Rookery plugin API version or capability than this release supports.
@@ -75,12 +75,9 @@ type Entry struct {
 // Permissions a manifest may ask for, each in plain words for the review.
 var Permissions = map[string]string{
 	"machines:apply": "run its features as root on the hosts whose profiles list them",
-	"data":           "keep rows in its own collections",
-	"storage":        "keep values in its own storage",
 	"jobs":           "run jobs of its own kinds",
 	"secrets:read":   "read the secrets it is given",
 	"hosts:view":     "see the hosts and their state",
-	"people:view":    "see the installation's people and groups",
 }
 
 var (
@@ -236,27 +233,6 @@ func (m *Manifest) CheckDefinition(d *Definition) error {
 	if len(d.Features) > 0 {
 		if err := need("machines:apply", "host features"); err != nil {
 			return err
-		}
-	}
-	if len(d.Collections) > 0 {
-		if err := need("data", "collections"); err != nil {
-			return err
-		}
-	}
-	if len(d.SpaceKinds) > 0 {
-		if err := need("data", "kinds of space"); err != nil {
-			return err
-		}
-	}
-	own := func(kind string) bool { return strings.HasPrefix(kind, m.ID+".") && len(kind) > len(m.ID)+1 }
-	for _, c := range d.Collections {
-		if e := c.Entity; e != nil && e.Scheme != m.ID && !own(e.Scheme) {
-			return fmt.Errorf("plugin %s: collection %s's entities have the scheme %q, which is not %s or %s.<name>: %w", m.ID, c.Name, e.Scheme, m.ID, m.ID, rk.ErrInvalid)
-		}
-	}
-	if d.Settings != "" {
-		if _, err := Struct(d.Types, d.Settings); err != nil {
-			return fmt.Errorf("plugin %s: its settings: %w", m.ID, err)
 		}
 	}
 	for _, f := range d.Features {

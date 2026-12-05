@@ -21,7 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// Sandbox evaluates plugins' definitions (rookery.plugin@1): one run of
+// Sandbox evaluates plugins' definitions (rookery.plugin@2): one run of
 // bun per call, of the extension host's sandbox.js, with no environment,
 // a time cap and a memory cap, killed when its time is up.
 //

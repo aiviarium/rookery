@@ -10,18 +10,16 @@ import (
 )
 
 // Grant is what a token stands for: the plugin and the permissions its
-// manifest asks for, the person it serves ("" for none), for a job's
-// attempt the run its progress and log go to, and whether it is an
-// upgrade's migrateData, which may alter the plugin's collections.
+// manifest asks for, the person it serves ("" for none), and for a job's
+// attempt the run its progress and log go to.
 type Grant struct {
 	Plugin      string
 	Permissions []string
 	Principal   string
 	Job         rk.JobRun
-	Migrating   bool
 }
 
-// Actor is the grant as the actor of the platform's facets.
+// Actor is the grant as the actor of the facets on the pipe.
 func (g Grant) Actor() rk.Actor {
 	return rk.Actor{Plugin: g.Plugin, Principal: g.Principal, Permissions: g.Permissions}
 }

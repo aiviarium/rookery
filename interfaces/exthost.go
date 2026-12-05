@@ -8,12 +8,12 @@ import . "github.com/aiviarium/rookery/interfaces/idl"
 // rookery.token metadata, never in its input.
 var (
 	// Ext is what rookery serve asks of its extension host.
-	Ext = defineInternal("rookery.ext", "1.0.0", "the extension host, on its pipe session with rookery serve",
-		"Starting and stopping plugins' server halves, running one attempt of a job, and an upgrade's migrateData.",
+	Ext = defineInternal("rookery.ext", "1.1.0", "the extension host, on its pipe session with rookery serve",
+		"Starting and stopping plugins' server halves, and running one attempt of a job.",
 		extDef)
 	// ExtHost is what the extension host tells rookery serve.
-	ExtHost = defineInternal("rookery.exthost", "1.0.0", "rookery serve, on the extension host's pipe session",
-		"Logs, a job's progress and log, a worker that ended, the job kinds a plugin's server half handles, and collection changes during an upgrade.",
+	ExtHost = defineInternal("rookery.exthost", "1.1.0", "rookery serve, on the extension host's pipe session",
+		"Logs, a job's progress and log, a worker that ended, and the job kinds a plugin's server half handles.",
 		extHostDef)
 )
 
@@ -34,12 +34,6 @@ func extDef(b *Builder) {
 		O("subject", Uri, "What it works on."),
 		F("params", ValueMap, "Its parameters."),
 		F("token", String, "The attempt's token: its progress and log go to the job."))
-	migrate := b.Struct(131, "MigrateData", "An upgrade's run of plugin.ts's migrateData.",
-		F("plugin", PluginId, "The plugin."),
-		F("dir", String, "Its folder, at the new version."),
-		F("entry", String, "Its definition, relative to the folder."),
-		F("from", String, "The version it upgrades from."),
-		F("token", String, "The plugin's token for the run's calls."))
 	state := b.Struct(132, "PluginState", "A plugin the host runs.",
 		F("plugin", PluginId, "The plugin."),
 		F("facets", List(String), "The facets it publishes."))
@@ -47,8 +41,10 @@ func extDef(b *Builder) {
 		Method(0, "activate", activate, activated, "Starts a plugin's server half, or starts it again, and answers once its facets are published.", errs(invalid)).
 		Method(1, "deactivate", PluginId, Unit, "Stops a plugin's server half, after its cleanup.", idem).
 		Method(2, "job", job, ValueT, "Runs one attempt of a job and answers its result.", errs(notFound)).
-		Method(3, "migrateData", migrate, Unit, "Runs plugin.ts's migrateData in a worker of its own.", errs(invalid)).
 		Method(4, "status", Unit, List(state), "The plugins the host runs.", idem)
+	// An upgrade's migrateData is gone: Rookery keeps no collections for plugins.
+	b.Retire(SpaceMethod, 3)
+	b.Retire(SpaceType, 131)
 }
 
 func extHostDef(b *Builder) {
@@ -66,27 +62,23 @@ func extHostDef(b *Builder) {
 		F("kind", String, "The kind: the plugin's id, a dot and a name, such as notes.reindex."),
 		O("maxAttempts", Uint, "How many attempts a job of the kind gets, by default. 3 when absent."),
 		O("timeoutMs", Uint, "How long one attempt may run. An hour when absent, at most a day."))
-	alter := b.Struct(132, "AlterCollection", "A change to one of the plugin's collections that its new definition cannot make by growing.",
-		F("op", String, "renameField, dropField, renameCollection, dropCollection or purgeTrash."),
-		F("collection", String, "The collection; for renameCollection, its old name."),
-		O("from", String, "renameField: the field's old name."),
-		O("to", String, "renameField, renameCollection: the new name."),
-		O("field", String, "dropField: the field."))
 	b.Service(0, "ExtHost", "What the extension host tells rookery serve. The token in a call's metadata names the plugin, or the job for jobProgress and jobLog.").
 		Method(0, "log", entry, Unit, "Writes a line to rookery serve's log.", Notification()).
 		Method(1, "jobProgress", Progress, Unit, "Says how far the job of the call's token is.", errs(denied)).
 		Method(2, "jobLog", line, Unit, "Writes a line to the log of the job of the call's token.", errs(denied)).
 		Method(3, "exited", exited, Unit, "Says a plugin's worker ended by itself.", Notification()).
 		Method(4, "handle", kind, Unit, "Runs the jobs of a kind in the server half of the token's plugin, from now until it stops. The kind is under the plugin's own id.", errs(invalid, denied)).
-		Method(5, "unhandle", String, Unit, "Stops running the jobs of a kind the token's plugin handles. Its queued jobs wait.", idem, errs(denied)).
-		Method(6, "alter", alter, Unit, "Changes a collection of the token's plugin, during its migrateData only.", errs(invalid, denied, notFound))
+		Method(5, "unhandle", String, Unit, "Stops running the jobs of a kind the token's plugin handles. Its queued jobs wait.", idem, errs(denied))
+	// Altering collections during an upgrade's migrateData is gone with it.
+	b.Retire(SpaceMethod, 6)
+	b.Retire(SpaceType, 132)
 }
 
 // Plugin is the sandbox that evaluates a plugin's plugin.ts: a Bun worker
 // with no network, files, processes or environment, run once per call by
 // rookery/pluginmanager (one method per run: its name in argv, the encoded
 // input on stdin, the encoded output on stdout).
-var Plugin = defineInternal("rookery.plugin", "1.1.0", "the plugin sandbox, one run of bun per call",
+var Plugin = defineInternal("rookery.plugin", "2.0.0", "the plugin sandbox, one run of bun per call",
 	"Evaluating a plugin's definition, and carrying a feature's config values from an earlier version with the plugin's migrate.",
 	pluginDef)
 
@@ -106,4 +98,5 @@ func pluginDef(b *Builder) {
 	b.Service(0, "Sandbox", "The plugin sandbox.").
 		Method(0, "evaluate", evaluate, pluginDefinition, "Evaluates plugin.ts and answers its definition.", errs(invalid)).
 		Method(1, "migrate", migrate, ValueMap, "Calls plugin.ts's migrate on a feature's config value and answers the new value.", errs(invalid, precondition))
+	retirePlatformParts(b)
 }

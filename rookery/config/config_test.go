@@ -1,12 +1,54 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
 func TestStateFileIsInTheServeDirectory(t *testing.T) {
 	if got, want := StateFile("/srv/rookery"), filepath.Join(ServeDir("/srv/rookery"), "rookery.db"); got != want {
 		t.Fatalf("StateFile = %s, want %s", got, want)
+	}
+}
+
+const minimalServer = `"dataDir": "/srv/rookery", "hub": {"listen": ["192.0.2.10:8443"], "bootstrap": {"principal": "node:bootstrap", "credentialFile": "/srv/rookery/bootstrap"}}`
+
+func writeServer(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "server.json")
+	if err := os.WriteFile(p, []byte("{"+body+"}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A server.json an older release wrote still reads: the fields Rookery no
+// longer has are named in Ignored, for rookery serve to warn about.
+func TestReadServerReadsPastRemovedFields(t *testing.T) {
+	c, err := ReadServer(writeServer(t, minimalServer+`, "databaseUrlFile": "/srv/rookery/secrets/database-url", "hooks": ":8444",
+		"settings": {"defaults": {"rookery.timezone": "\"Europe/Berlin\""}}, "log": "debug"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"databaseUrlFile", "hooks", "settings"}; !slices.Equal(c.Ignored, want) {
+		t.Fatalf("Ignored = %v, want %v", c.Ignored, want)
+	}
+	if c.DataDir != "/srv/rookery" || c.Log != "debug" {
+		t.Fatalf("the other fields: %+v", c)
+	}
+
+	c, err = ReadServer(writeServer(t, minimalServer))
+	if err != nil || len(c.Ignored) != 0 {
+		t.Fatalf("a current server.json: %v, Ignored %v", err, c.Ignored)
+	}
+}
+
+// Fields no release ever had are refused as before.
+func TestReadServerRefusesUnknownFields(t *testing.T) {
+	if _, err := ReadServer(writeServer(t, minimalServer+`, "databaseUrl": "postgres://example.test/rookery"`)); err == nil || !strings.Contains(err.Error(), "databaseUrl") {
+		t.Fatalf("err = %v", err)
 	}
 }

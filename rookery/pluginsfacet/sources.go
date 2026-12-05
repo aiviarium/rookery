@@ -1,5 +1,5 @@
 // Package pluginsfacet is the facet rookery.plugins (interface
-// rookery.plugins@1): plugin sources pinned by commit, the plugins
+// rookery.plugins@2): plugin sources pinned by commit, the plugins
 // installed from them.
 //
 // A source is Rookery's built-in plugins, a folder on the server or a git

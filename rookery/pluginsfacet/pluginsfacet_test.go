@@ -137,8 +137,8 @@ func (w *world) source(t *testing.T, id [16]byte) map[string]any {
 }
 
 const (
-	notesV1 = `{"id":"notes","version":"1.0.0","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["data"]}`
-	notesV2 = `{"id":"notes","version":"1.1.0","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["data"]}`
+	notesV1 = `{"id":"notes","version":"1.0.0","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["jobs"]}`
+	notesV2 = `{"id":"notes","version":"1.1.0","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["jobs"]}`
 	shelfV1 = `{"id":"shelf","version":"1.0.0","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
 	shelfV2 = `{"id":"shelf","version":"2.0.0","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
 )
@@ -647,63 +647,6 @@ func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
 	}
 }
 
-func TestPlatformPartsAreRefused(t *testing.T) {
-	w := newWorld(t)
-	dir := t.TempDir()
-	kinds := map[string]*plugindef.Definition{
-		"collections": {Collections: []plugindef.CollectionDef{{Name: "notes", Row: "Note", Scope: "global"}}},
-		"spacekinds":  {SpaceKinds: []plugindef.SpaceKindDef{{ID: "board", Label: "Board"}}},
-		"migrates":    {MigratesData: true},
-		"plain":       {},
-	}
-	var ids []string
-	for id, def := range kinds {
-		ids = append(ids, id)
-		for name, data := range map[string]string{
-			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["data","jobs"]}`,
-			id + "/plugin.ts":   "// evaluated by the test's runtime\n",
-		} {
-			p := filepath.Join(dir, name)
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		w.rt.Define(id, "1.0.0", def)
-	}
-	added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
-		"kind": w.t.Enum("SourceKind.folder"), "location": dir,
-	})))
-	w.succeeds(t, added["job"])
-	srcID := [16]byte(added["source"].(value.UUID))
-
-	rs := w.review(t, srcID, "", ids...)
-	for id := range kinds {
-		why, _ := rs[id]["refused"].(string)
-		if id == "plain" {
-			if why != "" {
-				t.Errorf("a plugin with no platform parts was refused: %q", why)
-			}
-			continue
-		}
-		if !strings.Contains(why, "plugins.platform_parts") {
-			t.Errorf("%s: review refused = %q", id, why)
-			continue
-		}
-		w.jobFails(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
-			"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{id: rs[id]}),
-		})), "plugins.platform_parts")
-		if _, ok := w.plugins(t)[id]; ok {
-			t.Errorf("%s was installed", id)
-		}
-	}
-}
-
-// While the server-side plugin runtime is off, a plugin with a server half is
-// refused at review and at install, and one installed earlier shows as failed
-// with the reason; a plugin with no server half is not affected.
 func TestServerHalvesAreRefusedWhileTheRuntimeIsOff(t *testing.T) {
 	w := newWorld(t)
 	dir := t.TempDir()

@@ -39,28 +39,19 @@ export type {
   StorageOptions,
 } from "./host/types"
 export { isHostPlugin } from "./host/types"
-export type { MigrationTx } from "./migration"
 export {
   type Action,
   action,
-  type Collection as CollectionSpec,
-  type CollectionOptions,
-  collection,
-  data,
   definePlugin,
-  type Entity,
   type Feature,
   type FeatureSpec,
   feature,
   type Migrate,
-  type MigrateData,
   type Offer,
   type PluginDefinition,
   type PluginSpec,
   type Port,
   type Service,
-  type SpaceKind,
-  scopes,
   type Ui,
   ui,
 } from "./plugin"

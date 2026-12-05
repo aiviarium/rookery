@@ -41,12 +41,8 @@ import (
 const (
 	TokenKey     = "rookery.token"
 	PrincipalKey = "rookery.principal"
-	// SpaceKey is the space a call is made in, a UUID: the console sends
-	// it, and Go passes it on to a plugin's call once the caller may view
-	// that space.
-	SpaceKey  = "rookery.space"
-	ExtFacet  = "rookery.ext"
-	HostFacet = "rookery.exthost"
+	ExtFacet     = "rookery.ext"
+	HostFacet    = "rookery.exthost"
 )
 
 // Link reaches the extension host's session: the built-in host halves'
@@ -62,7 +58,7 @@ type Options struct {
 	// SourceCommand). Its standard input and output are the pipe; its
 	// standard error is the host's log, and is set to Log when nil.
 	Command func(ctx context.Context) (*exec.Cmd, error)
-	// Facets builds the platform's facets the host may call, with the
+	// Facets builds Rookery's facets the host may call, with the
 	// caller that reads the token. It is called once.
 	Facets func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error)
 	// ServeFacets adds facets of other parts on the pipe session (the
@@ -79,8 +75,6 @@ type Options struct {
 	// one.
 	OnHandle   func(plugin string, k JobKind) error
 	OnUnhandle func(plugin, kind string)
-	// OnAlter changes a collection of a plugin during its migrateData.
-	OnAlter func(ctx context.Context, plugin string, a Alter) error
 	// Backoff is the first wait before a restart (default 500ms), doubled
 	// up to BackoffMax (default 30s); a host that ran a minute starts
 	// over.

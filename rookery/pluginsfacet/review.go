@@ -159,9 +159,6 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, i
 		return value.Struct{}, err
 	}
 	refused := ev.untrusted
-	if refused == "" {
-		refused = platformParts(ev.plugin.Definition)
-	}
 	if refused == "" && f.serverRuntimeOff(ev.plugin.Manifest) {
 		refused = facet.ServerRuntimeOffMessage(id)
 	}
@@ -215,34 +212,6 @@ func (f *pluginsFacet) buildReview(ctx context.Context, id string, m *plugindef.
 		fields["refused"] = refused
 	}
 	return f.t.Struct("PluginReview", fields)
-}
-
-// PlatformPartsReason is why a plugin whose definition declares what the
-// platform keeps is refused, at review and at install.
-const PlatformPartsReason = "plugins.platform_parts"
-
-// platformParts says which declarations of a definition are the
-// platform's: collections, settings, kinds of space and migrateData. Rookery keeps none of them, so a plugin
-// that declares one is refused; "" when it declares none.
-func platformParts(d *plugindef.Definition) string {
-	var got []string
-	for _, x := range []struct {
-		name string
-		has  bool
-	}{
-		{"collections", len(d.Collections) > 0},
-		{"settings", d.Settings != ""},
-		{"kinds of space", len(d.SpaceKinds) > 0},
-		{"migrateData", d.MigratesData},
-	} {
-		if x.has {
-			got = append(got, x.name)
-		}
-	}
-	if len(got) == 0 {
-		return ""
-	}
-	return "it declares " + strings.Join(got, ", ") + ", which Rookery no longer keeps for plugins (" + PlatformPartsReason + ")"
 }
 
 // requiresProblem says which plugin a manifest requires is missing or

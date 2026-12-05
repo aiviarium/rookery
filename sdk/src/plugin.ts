@@ -17,15 +17,12 @@
 //   })
 //
 // A feature's config and its actions' inputs are Sparrow types (the t DSL); the definition carries
-// them as the feature's Sparrow facet document. Collections' rows and the plugin's settings are
-// struct types too, carried in the definition's own facet document.
+// them as the feature's Sparrow facet document.
 // plugin.ts runs with no network, files, processes or environment: it declares, it does nothing.
-// Its optional exports migrate (feature config values) and migrateData (collections) are code that
-// runs at an upgrade.
+// Its optional export migrate (feature config values) is code that runs at an upgrade.
 import { Codec, schema } from "@aiviarium/sparrow"
 import { annotate, compileFacet, type Desc, type MethodDesc, type StructOf, type Type, t } from "./facet"
 import { descriptors, type plugin } from "./generated"
-import type { MigrationTx } from "./migration"
 
 /** What the console draws a field with: rookery.ui.* annotations. */
 export interface Ui {
@@ -44,16 +41,6 @@ export interface Ui {
 export function ui<X extends Type<unknown>>(type: X, u: Ui): X {
   const ann: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(u)) if (v !== undefined) ann[`rookery.ui.${k}`] = v
-  return annotate(type, ann)
-}
-
-/** How a collection keeps a field: rookery.data.* annotations. */
-export function data<X extends Type<unknown>>(
-  type: X,
-  d: { search?: boolean; index?: boolean; unique?: boolean },
-): X {
-  const ann: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(d)) if (v) ann[`rookery.data.${k}`] = true
   return annotate(type, ann)
 }
 
@@ -146,47 +133,8 @@ export function feature<C extends Struct>(id: string, spec: FeatureSpec<C>): Fea
   return { id, ...spec }
 }
 
-/**
- * Where a setting's value may be set: rookery.settings.scopes. Without it: global, space, user and member (a person
- * in one space). host (one machine) is only for settings that list it.
- */
-export function scopes<X extends Type<unknown>>(
-  type: X,
-  s: readonly ("global" | "host" | "space" | "user" | "member")[],
-): X {
-  return annotate(type, { "rookery.settings.scopes": [...s] })
-}
-
-/** How a collection's rows are entities: a URI <scheme>://<row id>, titled by one of its fields. */
-export type Entity = plugin.EntityDefinition
-
-export interface CollectionOptions {
-  scope?: plugin.CollectionScope
-  history?: boolean
-  trash?: boolean
-  entity?: Entity
-}
-
-/** A collection of rows, each a value of row. */
-export interface Collection extends CollectionOptions {
-  readonly name: string
-  readonly row: Struct
-}
-
-/** Declares a collection. */
-export function collection<F extends Struct>(name: string, row: F, opts: CollectionOptions = {}): Collection {
-  return { name, row, ...opts }
-}
-
-/** A kind of space. */
-export type SpaceKind = plugin.SpaceKindDefinition
-
 export interface PluginSpec {
   features?: readonly Feature[]
-  collections?: readonly Collection[]
-  /** The plugin's settings: each field is one, <plugin>.<field>, with rookery.ui.* annotations. */
-  settings?: Struct
-  spaceKinds?: readonly SpaceKind[]
   /**
    * Sparrow interface documents its features' services implement: files in the plugin's folder, each a document in
    * Sparrow's canonical CBOR encoding. They go to a host with each feature that has a service,
@@ -217,13 +165,6 @@ export type Migrate = (
   config: Record<string, unknown>,
 ) => Record<string, unknown>
 
-/**
- * plugin.ts's optional migrateData: an upgrade from version from runs it before it applies the new
- * collections, which may only grow. Its steps (renameField, dropField and the rest) make the other
- * changes. A failed upgrade runs it again, so it is written to run twice.
- */
-export type MigrateData = (tx: MigrationTx, from: string) => Promise<void> | void
-
 const named = (d: Desc, name: string): Desc => (d.kind === "struct" ? { ...d, name } : d)
 
 /** The Sparrow facet document of a feature: Config and its actions in the service Actions. */
@@ -253,17 +194,21 @@ export function featureFacet(pluginId: string, version: string, f: Feature): Uin
   )
 }
 
-const pascal = (s: string) =>
-  s
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean)
-    .map((w) => w[0]!.toUpperCase() + w.slice(1))
-    .join("")
-
 /** What plugin.ts exports beside its definition. */
 export interface Exports {
   migrate: boolean
-  migrateData: boolean
+}
+
+/**
+ * What the platform kept for plugins and Rookery does not: a definition or a plugin.ts that still
+ * declares one is refused (plugins.platform_parts). Old plugins declared them with builders the SDK
+ * no longer has, so they are looked for by name.
+ */
+export function platformParts(def: object, exports: Record<string, unknown>): string[] {
+  const d = def as Record<string, unknown>
+  const got = ["collections", "settings", "spaceKinds"].filter((k) => d[k] !== undefined)
+  if (exports.migrateData !== undefined) got.push("migrateData")
+  return got
 }
 
 /** The definition as rookery.plugin's PluginDefinition. */
@@ -273,21 +218,6 @@ export function toDefinition(
   def: PluginDefinition,
   exports: Exports,
 ): plugin.PluginDefinition {
-  const types: Record<string, Desc> = {}
-  const typeOf = (d: Struct, fallback: string): string => {
-    const name = d.desc.kind === "struct" && d.desc.name ? d.desc.name : fallback
-    types[name] = named(d.desc, name)
-    return name
-  }
-  const collections = (def.collections ?? []).map((c) => ({
-    name: c.name,
-    row: typeOf(c.row, pascal(c.name)),
-    scope: c.scope ?? "user",
-    history: c.history ?? false,
-    trash: c.trash ?? false,
-    ...(c.entity ? { entity: c.entity } : {}),
-  }))
-  const settings = def.settings ? typeOf(def.settings, "Settings") : undefined
   const out: plugin.PluginDefinition = {
     features: (def.features ?? []).map((f) => ({
       id: f.id,
@@ -314,20 +244,10 @@ export function toDefinition(
         : {}),
       ...recommendedOf(f),
     })),
-    collections,
-    // Gone, but still required fields of the definition.
-    webhooks: [],
     migrates: exports.migrate,
-    ...(settings ? { settings } : {}),
-    connections: [],
-    schedules: [],
-    spaceKinds: [...(def.spaceKinds ?? [])],
-    migratesData: exports.migrateData,
     // The sandbox may not read files: Rookery reads each document after evaluating plugin.ts.
     ...(def.interfaces?.length ? { interfaces: def.interfaces.map((file) => ({ file })) } : {}),
   }
-  if (Object.keys(types).length)
-    out.types = schema.encodeFacet(compileFacet(pluginId, version, "", [], types))
   return out
 }
 

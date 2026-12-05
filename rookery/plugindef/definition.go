@@ -18,36 +18,17 @@ import (
 )
 
 // Definition is what a plugin's plugin.ts evaluates to, as Go reads it:
-// rookery.plugin@1 PluginDefinition. Encoded is the value as the sandbox
+// rookery.plugin@2 PluginDefinition. Encoded is the value as the sandbox
 // encoded it, which Rookery stores and hands on.
 type Definition struct {
-	Features    []Feature
-	Collections []CollectionDef
-	// Types is the facet document of the plugin's own types, or nil.
-	Types    *schema.Facet
+	Features []Feature
 	Migrates bool
-	// Settings names the struct of Types whose fields are the plugin's
-	// settings, or is "".
-	Settings   string
-	SpaceKinds []SpaceKindDef
-	// MigratesData is whether plugin.ts exports migrateData.
-	MigratesData bool
 	// Interfaces are the interface documents its services implement. They
 	// go to a host with the features that have a service, and the host's
 	// node brings them to the hub with the service's facets.
 	Interfaces []InterfaceDoc
 
 	Encoded []byte
-}
-
-// SpaceKindDef is a kind of space of a definition.
-type SpaceKindDef struct {
-	ID, Label, Description string
-}
-
-// EntityDef makes a collection's rows entities.
-type EntityDef struct {
-	Scheme, Title, Subtitle, Icon, Parent string
 }
 
 // Feature is a host feature of a definition.
@@ -92,14 +73,6 @@ var (
 	portName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	protocols = map[string]bool{"rdp": true, "vnc": true, "http": true, "tcp": true}
 )
-
-// CollectionDef is a collection of a definition; Row names a struct of
-// Definition.Types.
-type CollectionDef struct {
-	Name, Row, Scope string
-	History, Trash   bool
-	Entity           *EntityDef
-}
 
 var (
 	sandboxOnce  sync.Once
@@ -166,15 +139,6 @@ func definitionIn(t *sval.Types, v any) (*Definition, error) {
 	}
 	d := &Definition{}
 	d.Migrates, _ = m["migrates"].(bool)
-	d.MigratesData, _ = m["migratesData"].(bool)
-	d.Settings = sval.String(m, "settings")
-	if b, ok := m["types"].([]byte); ok && len(b) > 0 {
-		f, err := schema.DecodeFacet(b)
-		if err != nil {
-			return nil, fmt.Errorf("its types: %v", err)
-		}
-		d.Types = f
-	}
 	seen := map[string]bool{}
 	for _, x := range sval.List(m, "features") {
 		f, err := FeatureIn(t, x)
@@ -187,39 +151,14 @@ func definitionIn(t *sval.Types, v any) (*Definition, error) {
 		seen[f.ID] = true
 		d.Features = append(d.Features, f)
 	}
-	for _, x := range sval.List(m, "collections") {
-		cm, err := t.Fields("CollectionDefinition", x)
-		if err != nil {
-			return nil, err
-		}
-		col := CollectionDef{Name: sval.String(cm, "name"), Row: sval.String(cm, "row"), Scope: t.EnumName(cm["scope"])}
-		col.History, _ = cm["history"].(bool)
-		col.Trash, _ = cm["trash"].(bool)
-		if cm["entity"] != nil {
-			em, err := t.Fields("EntityDefinition", cm["entity"])
-			if err != nil {
-				return nil, err
-			}
-			col.Entity = &EntityDef{Scheme: sval.String(em, "scheme"), Title: sval.String(em, "title"), Subtitle: sval.String(em, "subtitle"),
-				Icon: sval.String(em, "icon"), Parent: sval.String(em, "parent")}
-		}
-		d.Collections = append(d.Collections, col)
-	}
 	if d.Interfaces, err = interfacesIn(t, sval.List(m, "interfaces")); err != nil {
 		return nil, err
-	}
-	for _, x := range sval.List(m, "spaceKinds") {
-		km, err := t.Fields("SpaceKindDefinition", x)
-		if err != nil {
-			return nil, err
-		}
-		d.SpaceKinds = append(d.SpaceKinds, SpaceKindDef{ID: sval.String(km, "id"), Label: sval.String(km, "label"), Description: sval.String(km, "description")})
 	}
 	return d, nil
 }
 
 // FeatureIn reads a FeatureDefinition value of a facet that has
-// rookery.plugin@1's library types, such as rookery.host@1's, and checks it.
+// rookery.plugin@2's library types, such as rookery.host@1's, and checks it.
 func FeatureIn(t *sval.Types, v any) (Feature, error) {
 	fm, err := t.Fields("FeatureDefinition", v)
 	if err != nil {
@@ -287,7 +226,7 @@ func FeatureIn(t *sval.Types, v any) (Feature, error) {
 }
 
 // Value is the feature as a FeatureDefinition value of a facet that has
-// rookery.plugin@1's library types.
+// rookery.plugin@2's library types.
 func (f Feature) Value(t *sval.Types) (value.Struct, error) {
 	fb, err := f.Facet.Encode()
 	if err != nil {
@@ -449,43 +388,7 @@ func (d *Definition) Encode() ([]byte, error) {
 		}
 		features = append(features, fs)
 	}
-	cols := []any{}
-	for _, col := range d.Collections {
-		cm := map[string]any{"name": col.Name, "row": col.Row,
-			"scope": t.Enum("CollectionScope." + col.Scope), "history": col.History, "trash": col.Trash}
-		if e := col.Entity; e != nil {
-			em := map[string]any{"scheme": e.Scheme, "title": e.Title}
-			for k, v := range map[string]string{"subtitle": e.Subtitle, "icon": e.Icon, "parent": e.Parent} {
-				if v != "" {
-					em[k] = v
-				}
-			}
-			cm["entity"] = t.MustStruct("EntityDefinition", em)
-		}
-		cols = append(cols, t.MustStruct("CollectionDefinition", cm))
-	}
-	kinds := []any{}
-	for _, k := range d.SpaceKinds {
-		km := map[string]any{"id": k.ID, "label": k.Label}
-		if k.Description != "" {
-			km["description"] = k.Description
-		}
-		kinds = append(kinds, t.MustStruct("SpaceKindDefinition", km))
-	}
-	m := map[string]any{"features": features, "collections": cols, "migrates": d.Migrates,
-		// Webhooks, connections and schedules are gone, but the definition still
-		// carries their required fields, always empty.
-		"webhooks": []any{}, "connections": []any{}, "schedules": []any{}, "spaceKinds": kinds, "migratesData": d.MigratesData}
-	if d.Settings != "" {
-		m["settings"] = d.Settings
-	}
-	if d.Types != nil {
-		b, err := d.Types.Encode()
-		if err != nil {
-			return nil, err
-		}
-		m["types"] = b
-	}
+	m := map[string]any{"features": features, "migrates": d.Migrates}
 	if len(d.Interfaces) > 0 {
 		docs := []any{}
 		for _, i := range d.Interfaces {

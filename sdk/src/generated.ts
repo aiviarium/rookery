@@ -4204,7 +4204,7 @@ export namespace hosts {
 
 // ---- rookery.ext@1
 
-/** Starting and stopping plugins' server halves, running one attempt of a job, and an upgrade's migrateData. */
+/** Starting and stopping plugins' server halves, and running one attempt of a job. */
 export namespace ext {
   /** A plugin to start. */
   export interface Activate {
@@ -4244,20 +4244,6 @@ export namespace ext {
     token: string
   }
 
-  /** An upgrade's run of plugin.ts's migrateData. */
-  export interface MigrateData {
-    /** The plugin. */
-    plugin: PluginId
-    /** Its folder, at the new version. */
-    dir: string
-    /** Its definition, relative to the folder. */
-    entry: string
-    /** The version it upgrades from. */
-    from: string
-    /** The plugin's token for the run's calls. */
-    token: string
-  }
-
   /** A plugin the host runs. */
   export interface PluginState {
     /** The plugin. */
@@ -4274,8 +4260,6 @@ export namespace ext {
     "Ext.deactivate": { input: PluginId; output: null; kind: "unary" }
     /** Runs one attempt of a job and answers its result. */
     "Ext.job": { input: JobCall; output: Value; kind: "unary" }
-    /** Runs plugin.ts's migrateData in a worker of its own. */
-    "Ext.migrateData": { input: MigrateData; output: null; kind: "unary" }
     /** The plugins the host runs. */
     "Ext.status": { input: null; output: PluginState[]; kind: "unary" }
   }
@@ -4283,7 +4267,7 @@ export namespace ext {
 
 // ---- rookery.exthost@1
 
-/** Logs, a job's progress and log, a worker that ended, the job kinds a plugin's server half handles, and collection changes during an upgrade. */
+/** Logs, a job's progress and log, a worker that ended, and the job kinds a plugin's server half handles. */
 export namespace exthost {
   /** A line of a plugin's log, or the host's. */
   export interface LogEntry {
@@ -4321,20 +4305,6 @@ export namespace exthost {
     timeoutMs?: number
   }
 
-  /** A change to one of the plugin's collections that its new definition cannot make by growing. */
-  export interface AlterCollection {
-    /** renameField, dropField, renameCollection, dropCollection or purgeTrash. */
-    op: string
-    /** The collection; for renameCollection, its old name. */
-    collection: string
-    /** renameField: the field's old name. */
-    from?: string
-    /** renameField, renameCollection: the new name. */
-    to?: string
-    /** dropField: the field. */
-    field?: string
-  }
-
   /** Every method, by Service.method. */
   export interface Methods {
     /** Writes a line to rookery serve's log. */
@@ -4349,12 +4319,10 @@ export namespace exthost {
     "ExtHost.handle": { input: JobKind; output: null; kind: "unary" }
     /** Stops running the jobs of a kind the token's plugin handles. Its queued jobs wait. */
     "ExtHost.unhandle": { input: string; output: null; kind: "unary" }
-    /** Changes a collection of the token's plugin, during its migrateData only. */
-    "ExtHost.alter": { input: AlterCollection; output: null; kind: "unary" }
   }
 }
 
-// ---- rookery.plugin@1
+// ---- rookery.plugin@2
 
 /** Evaluating a plugin's definition, and carrying a feature's config values from an earlier version with the plugin's migrate. */
 export namespace plugin {
@@ -4391,24 +4359,8 @@ export namespace plugin {
   export interface PluginDefinition {
     /** The host features it brings. */
     features: FeatureDefinition[]
-    /** The collections of rows it keeps. */
-    collections: CollectionDefinition[]
-    /** No longer used: always empty. Required, so earlier readers still decode the definition. */
-    webhooks: WebhookDefinition[]
-    /** Its own types, such as its collections' rows: a Sparrow facet document holding them. */
-    types?: Uint8Array
     /** Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. */
     migrates: boolean
-    /** The struct type in types whose fields are its settings. Fields carry rookery.ui.* annotations, and rookery.settings.scopes (global, space, user) where a value may be set; without it, all three. */
-    settings?: string
-    /** No longer used: always empty. */
-    connections: ConnectionTypeDefinition[]
-    /** No longer used: always empty. */
-    schedules: ScheduleDefinition[]
-    /** The kinds of space it brings. */
-    spaceKinds: SpaceKindDefinition[]
-    /** Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. */
-    migratesData: boolean
     /** Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims. */
     interfaces?: InterfaceDocument[]
   }
@@ -4455,115 +4407,6 @@ export namespace plugin {
     label: string
     /** What it makes. */
     description?: string
-  }
-
-  /** A collection of rows a plugin keeps. */
-  export interface CollectionDefinition {
-    /** Its name within the plugin. */
-    name: string
-    /** The struct type in types its rows are values of. Fields' rookery.data.* annotations (search, index, unique) say how they are kept. */
-    row: string
-    /** Whom its rows belong to. */
-    scope: CollectionScope
-    /** Whether earlier versions of a row are kept. */
-    history: boolean
-    /** Whether a deleted row goes to the trash first. */
-    trash: boolean
-    /** Its rows are entities, which rookery.entities indexes. */
-    entity?: EntityDefinition
-  }
-
-  /** Whom a collection's rows belong to. */
-  export type CollectionScope = "space" | "user" | "global"
-
-  /** A webhook: each delivery enqueues a job of the plugin. */
-  export interface WebhookDefinition {
-    /** Its name within the plugin; it is served at /hooks/<plugin>/<name>. */
-    name: string
-    /** The kind of job each delivery enqueues, <plugin>.<name>. */
-    job: string
-    /** How a delivery is checked. */
-    verify: WebhookVerify
-    /** The largest body it takes. */
-    maxBytes?: number
-  }
-
-  /** How a webhook checks a delivery. */
-  export interface WebhookVerify {
-    /** none, github, stripe, slack, standard or hmac. */
-    scheme: string
-    /** hmac: sha256 (the default), sha1 or sha512. */
-    algorithm?: string
-    /** The header with the signature or the token. */
-    header?: string
-    /** hmac: text before the signature, such as sha256=. */
-    prefix?: string
-    /** hmac: hex (the default) or base64. */
-    encoding?: string
-    /** hmac: a header with a unix timestamp, signed with the body. */
-    timestampHeader?: string
-    /** A header with the delivery's id, told to the job. */
-    deliveryHeader?: string
-    /** How old a timestamp may be, in seconds. */
-    toleranceSecs?: number
-  }
-
-  /** A type of connection, <plugin>.<name>. */
-  export interface ConnectionTypeDefinition {
-    /** Its name within the plugin. */
-    name: string
-    /** Its name for people. */
-    label: string
-    /** The struct type in types a connection's config is. Fields with rookery.ui.secret are its secrets: they are sent apart, sealed, and reach only the plugin. */
-    config: string
-    /** Where a connection may be made: global, space or user. Empty: all. */
-    scopes: string[]
-    /** Whether the plugin's server half tests a connection. */
-    testable: boolean
-  }
-
-  /** A schedule that starts a job of the plugin. */
-  export interface ScheduleDefinition {
-    /** Its name within the plugin. */
-    name: string
-    /** The kind of job it starts, <plugin>.<name>. */
-    job: string
-    /** A cron expression; this or everySecs. */
-    cron?: string
-    /** Every so many seconds. */
-    everySecs?: number
-    /** The time zone cron is read in. UTC when absent. */
-    timezone?: string
-    /** What to do about runs missed while the server was down: skip (the default) or once. */
-    missed?: string
-    /** The job's parameters. */
-    params: ValueMap
-    /** Whether it starts out on. True when absent. */
-    enabled?: boolean
-  }
-
-  /** A kind of space. */
-  export interface SpaceKindDefinition {
-    /** Its id within the plugin. */
-    id: string
-    /** Its name for people. */
-    label: string
-    /** What it is for. */
-    description?: string
-  }
-
-  /** How a collection's rows are entities: a URI <scheme>://<row id> and the fields that describe it. */
-  export interface EntityDefinition {
-    /** The URI scheme, <plugin> or <plugin>.<name>. */
-    scheme: string
-    /** The field that is its title. */
-    title: string
-    /** The field that is its subtitle. */
-    subtitle?: string
-    /** An icon name. */
-    icon?: string
-    /** The field that holds its parent's URI. */
-    parent?: string
   }
 
   /** A port on the host's loopback a feature's service listens on. */
@@ -4980,10 +4823,10 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.ext": {
     name: "rookery.ext",
-    version: "1.0.0",
-    hash: "01962180e67035221967880e2c0026773b40c74912d5913b115db5efd197b8e830",
+    version: "1.1.0",
+    hash: "012a4218d7a4ffacb9b0513081a02dd6b5643c351cf9ab67fb06ca58323b04b025",
     facet:
-      "iQBrcm9va2VyeS5leHRlMS4wLjCThQMYQGlQcmluY2lwYWwGoWNkb2N4Z1dobyBhY3RzIG9yIGlzIGdyYW50ZWQ6IHVzZXI6" +
+      "iQBrcm9va2VyeS5leHRlMS4xLjCShQMYQGlQcmluY2lwYWwGoWNkb2N4Z1dobyBhY3RzIG9yIGlzIGdyYW50ZWQ6IHVzZXI6" +
       "PHN1Yj4sIGdyb3VwOjxpZD4gb3Igbm9kZTo8aWQ+LCBhbmQgKiBmb3IgZXZlcnlvbmUgaW4gYSBncmFudCAoY29yZSAxMC40" +
       "KS6FAxhBY1VyaQahY2RvY3hdQSByZXNvdXJjZSBvciBhbiBlbnRpdHksIGFzIHNjaGVtZTovL2lkLCBzdWNoIGFzIGhvc3Q6" +
       "Ly88MzIgaGV4IGRpZ2l0cz4gb3Igbm90ZXMubm90ZTovLzxpZD4uhQMYRWVKb2JJZAmhY2RvY3VBIGpvYidzIGlkLCBhIFVV" +
@@ -5029,38 +4872,31 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "dHRlbXB0cyBpdCBnZXRzLoUFZ3N1YmplY3QYQQGhY2RvY3FXaGF0IGl0IHdvcmtzIG9uLoUGZnBhcmFtcxhQAKFjZG9jb0l0" +
       "cyBwYXJhbWV0ZXJzLoUHZXRva2VuBgChY2RvY3g4VGhlIGF0dGVtcHQncyB0b2tlbjogaXRzIHByb2dyZXNzIGFuZCBsb2cg" +
       "Z28gdG8gdGhlIGpvYi4AoWNkb2N4Mk9uZSBhdHRlbXB0IG9mIGEgam9iIG9mIGEga2luZCB0aGUgcGx1Z2luIGhhbmRsZXMu" +
-      "hgAYg2tNaWdyYXRlRGF0YYWFAGZwbHVnaW4YYgChY2RvY2tUaGUgcGx1Z2luLoUBY2RpcgYAoWNkb2N4H0l0cyBmb2xkZXIs" +
-      "IGF0IHRoZSBuZXcgdmVyc2lvbi6FAmVlbnRyeQYAoWNkb2N4J0l0cyBkZWZpbml0aW9uLCByZWxhdGl2ZSB0byB0aGUgZm9s" +
-      "ZGVyLoUDZGZyb20GAKFjZG9jeB1UaGUgdmVyc2lvbiBpdCB1cGdyYWRlcyBmcm9tLoUEZXRva2VuBgChY2RvY3gnVGhlIHBs" +
-      "dWdpbidzIHRva2VuIGZvciB0aGUgcnVuJ3MgY2FsbHMuAKFjZG9jeCxBbiB1cGdyYWRlJ3MgcnVuIG9mIHBsdWdpbi50cydz" +
-      "IG1pZ3JhdGVEYXRhLoYAGIRrUGx1Z2luU3RhdGWChQBmcGx1Z2luGGIAoWNkb2NrVGhlIHBsdWdpbi6FAWZmYWNldHOCAAYA" +
-      "oWNkb2N4GFRoZSBmYWNldHMgaXQgcHVibGlzaGVzLgChY2RvY3dBIHBsdWdpbiB0aGUgaG9zdCBydW5zLoGEAGNFeHSFhwBo" +
-      "YWN0aXZhdGUYgBiBgACjY2RvY3hdU3RhcnRzIGEgcGx1Z2luJ3Mgc2VydmVyIGhhbGYsIG9yIHN0YXJ0cyBpdCBhZ2Fpbiwg" +
-      "YW5kIGFuc3dlcnMgb25jZSBpdHMgZmFjZXRzIGFyZSBwdWJsaXNoZWQubXNwYXJyb3cubGV2ZWxjdXNlbnJvb2tlcnkuZXJy" +
-      "b3JzgXBpbnZhbGlkX2FyZ3VtZW50hwFqZGVhY3RpdmF0ZRhiAIABomNkb2N4MFN0b3BzIGEgcGx1Z2luJ3Mgc2VydmVyIGhh" +
-      "bGYsIGFmdGVyIGl0cyBjbGVhbnVwLm1zcGFycm93LmxldmVsY3VzZYcCY2pvYhiCGE+AAKNjZG9jeDFSdW5zIG9uZSBhdHRl" +
-      "bXB0IG9mIGEgam9iIGFuZCBhbnN3ZXJzIGl0cyByZXN1bHQubXNwYXJyb3cubGV2ZWxjdXNlbnJvb2tlcnkuZXJyb3JzgWlu" +
-      "b3RfZm91bmSHA2ttaWdyYXRlRGF0YRiDAIAAo2Nkb2N4NFJ1bnMgcGx1Z2luLnRzJ3MgbWlncmF0ZURhdGEgaW4gYSB3b3Jr" +
-      "ZXIgb2YgaXRzIG93bi5tc3BhcnJvdy5sZXZlbGN1c2Vucm9va2VyeS5lcnJvcnOBcGludmFsaWRfYXJndW1lbnSHBGZzdGF0" +
-      "dXMAggAYhIABomNkb2N4GlRoZSBwbHVnaW5zIHRoZSBob3N0IHJ1bnMubXNwYXJyb3cubGV2ZWxjdXNloWNkb2NzVGhlIGV4" +
-      "dGVuc2lvbiBob3N0LoOEGEBqTGV2ZWwudmlldwChY2RvY3VTZWUgaXQgYW5kIGl0cyBzdGF0ZS6EGEFpTGV2ZWwudXNlAKFj" +
-      "ZG9jeDVXb3JrIHdpdGggaXQ6IG9wZW4gc2Vzc2lvbnMsIHJlYWQgYW5kIHdyaXRlIGl0cyBkYXRhLoQYQmxMZXZlbC5tYW5h" +
-      "Z2UAoWNkb2N4NUNoYW5nZSBpdCwgYWN0IG9uIGl0IGFzIHJvb3QsIGFuZCBncmFudCBsZXZlbHMgb24gaXQuWCEBliGA5nA1" +
-      "IhlniA4sACZ3O0DHSRLVkTsRXbXv0Ze46DCAoA==",
+      "hgAYhGtQbHVnaW5TdGF0ZYKFAGZwbHVnaW4YYgChY2RvY2tUaGUgcGx1Z2luLoUBZmZhY2V0c4IABgChY2RvY3gYVGhlIGZh" +
+      "Y2V0cyBpdCBwdWJsaXNoZXMuAKFjZG9jd0EgcGx1Z2luIHRoZSBob3N0IHJ1bnMugYQAY0V4dISHAGhhY3RpdmF0ZRiAGIGA" +
+      "AKNjZG9jeF1TdGFydHMgYSBwbHVnaW4ncyBzZXJ2ZXIgaGFsZiwgb3Igc3RhcnRzIGl0IGFnYWluLCBhbmQgYW5zd2VycyBv" +
+      "bmNlIGl0cyBmYWNldHMgYXJlIHB1Ymxpc2hlZC5tc3BhcnJvdy5sZXZlbGN1c2Vucm9va2VyeS5lcnJvcnOBcGludmFsaWRf" +
+      "YXJndW1lbnSHAWpkZWFjdGl2YXRlGGIAgAGiY2RvY3gwU3RvcHMgYSBwbHVnaW4ncyBzZXJ2ZXIgaGFsZiwgYWZ0ZXIgaXRz" +
+      "IGNsZWFudXAubXNwYXJyb3cubGV2ZWxjdXNlhwJjam9iGIIYT4AAo2Nkb2N4MVJ1bnMgb25lIGF0dGVtcHQgb2YgYSBqb2Ig" +
+      "YW5kIGFuc3dlcnMgaXRzIHJlc3VsdC5tc3BhcnJvdy5sZXZlbGN1c2Vucm9va2VyeS5lcnJvcnOBaW5vdF9mb3VuZIcEZnN0" +
+      "YXR1cwCCABiEgAGiY2RvY3gaVGhlIHBsdWdpbnMgdGhlIGhvc3QgcnVucy5tc3BhcnJvdy5sZXZlbGN1c2WhY2RvY3NUaGUg" +
+      "ZXh0ZW5zaW9uIGhvc3Qug4QYQGpMZXZlbC52aWV3AKFjZG9jdVNlZSBpdCBhbmQgaXRzIHN0YXRlLoQYQWlMZXZlbC51c2UA" +
+      "oWNkb2N4NVdvcmsgd2l0aCBpdDogb3BlbiBzZXNzaW9ucywgcmVhZCBhbmQgd3JpdGUgaXRzIGRhdGEuhBhCbExldmVsLm1h" +
+      "bmFnZQChY2RvY3g1Q2hhbmdlIGl0LCBhY3Qgb24gaXQgYXMgcm9vdCwgYW5kIGdyYW50IGxldmVscyBvbiBpdC5YIQEqQhjX" +
+      "pP+subBRMIGgLda1ZDw1HPmrZ/sGylgyOwSwJYKCABiDggIDoA==",
     methods: {
       "Ext.activate": { kind: "unary", level: "use", idempotent: false },
       "Ext.deactivate": { kind: "unary", level: "use", idempotent: true },
       "Ext.job": { kind: "unary", level: "use", idempotent: false },
-      "Ext.migrateData": { kind: "unary", level: "use", idempotent: false },
       "Ext.status": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.exthost": {
     name: "rookery.exthost",
-    version: "1.0.0",
-    hash: "01e12f3f24761b8d06c263229d5f6d369ef4674e826974551e2da41ee486b14642",
+    version: "1.1.0",
+    hash: "01e105f741dabc6d2887aa61c051e12d8c9c2aa7a37941a4ad486a0ebf75f99a6b",
     facet:
-      "iQBvcm9va2VyeS5leHRob3N0ZTEuMC4wkoUDGEBpUHJpbmNpcGFsBqFjZG9jeGdXaG8gYWN0cyBvciBpcyBncmFudGVkOiB1" +
+      "iQBvcm9va2VyeS5leHRob3N0ZTEuMS4wkYUDGEBpUHJpbmNpcGFsBqFjZG9jeGdXaG8gYWN0cyBvciBpcyBncmFudGVkOiB1" +
       "c2VyOjxzdWI+LCBncm91cDo8aWQ+IG9yIG5vZGU6PGlkPiwgYW5kICogZm9yIGV2ZXJ5b25lIGluIGEgZ3JhbnQgKGNvcmUg" +
       "MTAuNCkuhQMYQWNVcmkGoWNkb2N4XUEgcmVzb3VyY2Ugb3IgYW4gZW50aXR5LCBhcyBzY2hlbWU6Ly9pZCwgc3VjaCBhcyBo" +
       "b3N0Oi8vPDMyIGhleCBkaWdpdHM+IG9yIG5vdGVzLm5vdGU6Ly88aWQ+LoUBGExlTGV2ZWyDGEAYQRhCoWNkb2N4OEEgbGV2" +
@@ -5102,34 +4938,26 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "bidzIGlkLCBhIGRvdCBhbmQgYSBuYW1lLCBzdWNoIGFzIG5vdGVzLnJlaW5kZXguhQFrbWF4QXR0ZW1wdHMDAaFjZG9jeERI" +
       "b3cgbWFueSBhdHRlbXB0cyBhIGpvYiBvZiB0aGUga2luZCBnZXRzLCBieSBkZWZhdWx0LiAzIHdoZW4gYWJzZW50LoUCaXRp" +
       "bWVvdXRNcwMBoWNkb2N4QUhvdyBsb25nIG9uZSBhdHRlbXB0IG1heSBydW4uIEFuIGhvdXIgd2hlbiBhYnNlbnQsIGF0IG1v" +
-      "c3QgYSBkYXkuAKFjZG9jeCpBIGtpbmQgb2Ygam9iIGEgcGx1Z2luJ3Mgc2VydmVyIGhhbGYgcnVucy6GABiEb0FsdGVyQ29s" +
-      "bGVjdGlvboWFAGJvcAYAoWNkb2N4R3JlbmFtZUZpZWxkLCBkcm9wRmllbGQsIHJlbmFtZUNvbGxlY3Rpb24sIGRyb3BDb2xs" +
-      "ZWN0aW9uIG9yIHB1cmdlVHJhc2guhQFqY29sbGVjdGlvbgYAoWNkb2N4M1RoZSBjb2xsZWN0aW9uOyBmb3IgcmVuYW1lQ29s" +
-      "bGVjdGlvbiwgaXRzIG9sZCBuYW1lLoUCZGZyb20GAaFjZG9jeCJyZW5hbWVGaWVsZDogdGhlIGZpZWxkJ3Mgb2xkIG5hbWUu" +
-      "hQNidG8GAaFjZG9jeCxyZW5hbWVGaWVsZCwgcmVuYW1lQ29sbGVjdGlvbjogdGhlIG5ldyBuYW1lLoUEZWZpZWxkBgGhY2Rv" +
-      "Y3Vkcm9wRmllbGQ6IHRoZSBmaWVsZC4AoWNkb2N4W0EgY2hhbmdlIHRvIG9uZSBvZiB0aGUgcGx1Z2luJ3MgY29sbGVjdGlv" +
-      "bnMgdGhhdCBpdHMgbmV3IGRlZmluaXRpb24gY2Fubm90IG1ha2UgYnkgZ3Jvd2luZy6BhABnRXh0SG9zdIeHAGNsb2cYgACA" +
-      "AqJjZG9jeCVXcml0ZXMgYSBsaW5lIHRvIHJvb2tlcnkgc2VydmUncyBsb2cubXNwYXJyb3cubGV2ZWxjdXNlhwFram9iUHJv" +
-      "Z3Jlc3MYYQCAAKNjZG9jeCxTYXlzIGhvdyBmYXIgdGhlIGpvYiBvZiB0aGUgY2FsbCdzIHRva2VuIGlzLm1zcGFycm93Lmxl" +
-      "dmVsY3VzZW5yb29rZXJ5LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWSHAmZqb2JMb2cYgQCAAKNjZG9jeDhXcml0ZXMgYSBs" +
-      "aW5lIHRvIHRoZSBsb2cgb2YgdGhlIGpvYiBvZiB0aGUgY2FsbCdzIHRva2VuLm1zcGFycm93LmxldmVsY3VzZW5yb29rZXJ5" +
-      "LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWSHA2ZleGl0ZWQYggCAAqJjZG9jeCdTYXlzIGEgcGx1Z2luJ3Mgd29ya2VyIGVu" +
-      "ZGVkIGJ5IGl0c2VsZi5tc3BhcnJvdy5sZXZlbGN1c2WHBGZoYW5kbGUYgwCAAKNjZG9jeIFSdW5zIHRoZSBqb2JzIG9mIGEg" +
-      "a2luZCBpbiB0aGUgc2VydmVyIGhhbGYgb2YgdGhlIHRva2VuJ3MgcGx1Z2luLCBmcm9tIG5vdyB1bnRpbCBpdCBzdG9wcy4g" +
-      "VGhlIGtpbmQgaXMgdW5kZXIgdGhlIHBsdWdpbidzIG93biBpZC5tc3BhcnJvdy5sZXZlbGN1c2Vucm9va2VyeS5lcnJvcnOC" +
-      "cGludmFsaWRfYXJndW1lbnRxcGVybWlzc2lvbl9kZW5pZWSHBWh1bmhhbmRsZQYAgAGjY2RvY3hSU3RvcHMgcnVubmluZyB0" +
-      "aGUgam9icyBvZiBhIGtpbmQgdGhlIHRva2VuJ3MgcGx1Z2luIGhhbmRsZXMuIEl0cyBxdWV1ZWQgam9icyB3YWl0Lm1zcGFy" +
-      "cm93LmxldmVsY3VzZW5yb29rZXJ5LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWSHBmVhbHRlchiEAIAAo2Nkb2N4SENoYW5n" +
-      "ZXMgYSBjb2xsZWN0aW9uIG9mIHRoZSB0b2tlbidzIHBsdWdpbiwgZHVyaW5nIGl0cyBtaWdyYXRlRGF0YSBvbmx5Lm1zcGFy" +
-      "cm93LmxldmVsY3VzZW5yb29rZXJ5LmVycm9yc4NwaW52YWxpZF9hcmd1bWVudGlub3RfZm91bmRxcGVybWlzc2lvbl9kZW5p" +
-      "ZWShY2RvY3iEV2hhdCB0aGUgZXh0ZW5zaW9uIGhvc3QgdGVsbHMgcm9va2VyeSBzZXJ2ZS4gVGhlIHRva2VuIGluIGEgY2Fs" +
-      "bCdzIG1ldGFkYXRhIG5hbWVzIHRoZSBwbHVnaW4sIG9yIHRoZSBqb2IgZm9yIGpvYlByb2dyZXNzIGFuZCBqb2JMb2cuh4QY" +
-      "QGpMZXZlbC52aWV3AKFjZG9jdVNlZSBpdCBhbmQgaXRzIHN0YXRlLoQYQWlMZXZlbC51c2UAoWNkb2N4NVdvcmsgd2l0aCBp" +
-      "dDogb3BlbiBzZXNzaW9ucywgcmVhZCBhbmQgd3JpdGUgaXRzIGRhdGEuhBhCbExldmVsLm1hbmFnZQChY2RvY3g1Q2hhbmdl" +
-      "IGl0LCBhY3Qgb24gaXQgYXMgcm9vdCwgYW5kIGdyYW50IGxldmVscyBvbiBpdC6EGENuTG9nTGV2ZWwuZGVidWcAoWNkb2N1" +
-      "RGV0YWlsIGZvciBkZWJ1Z2dpbmcuhBhEbUxvZ0xldmVsLmluZm8AoWNkb2NwTm9ybWFsIHByb2dyZXNzLoQYRW1Mb2dMZXZl" +
-      "bC53YXJuAKFjZG9jdVNvbWV0aGluZyB0byBsb29rIGF0LoQYRm5Mb2dMZXZlbC5lcnJvcgChY2RvY3FTb21ldGhpbmcgZmFp" +
-      "bGVkLlghAeEvPyR2G40GwmMinV9tNp70Z06CaXRVHi2kHuSGsUZCgKA=",
+      "c3QgYSBkYXkuAKFjZG9jeCpBIGtpbmQgb2Ygam9iIGEgcGx1Z2luJ3Mgc2VydmVyIGhhbGYgcnVucy6BhABnRXh0SG9zdIaH" +
+      "AGNsb2cYgACAAqJjZG9jeCVXcml0ZXMgYSBsaW5lIHRvIHJvb2tlcnkgc2VydmUncyBsb2cubXNwYXJyb3cubGV2ZWxjdXNl" +
+      "hwFram9iUHJvZ3Jlc3MYYQCAAKNjZG9jeCxTYXlzIGhvdyBmYXIgdGhlIGpvYiBvZiB0aGUgY2FsbCdzIHRva2VuIGlzLm1z" +
+      "cGFycm93LmxldmVsY3VzZW5yb29rZXJ5LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWSHAmZqb2JMb2cYgQCAAKNjZG9jeDhX" +
+      "cml0ZXMgYSBsaW5lIHRvIHRoZSBsb2cgb2YgdGhlIGpvYiBvZiB0aGUgY2FsbCdzIHRva2VuLm1zcGFycm93LmxldmVsY3Vz" +
+      "ZW5yb29rZXJ5LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWSHA2ZleGl0ZWQYggCAAqJjZG9jeCdTYXlzIGEgcGx1Z2luJ3Mg" +
+      "d29ya2VyIGVuZGVkIGJ5IGl0c2VsZi5tc3BhcnJvdy5sZXZlbGN1c2WHBGZoYW5kbGUYgwCAAKNjZG9jeIFSdW5zIHRoZSBq" +
+      "b2JzIG9mIGEga2luZCBpbiB0aGUgc2VydmVyIGhhbGYgb2YgdGhlIHRva2VuJ3MgcGx1Z2luLCBmcm9tIG5vdyB1bnRpbCBp" +
+      "dCBzdG9wcy4gVGhlIGtpbmQgaXMgdW5kZXIgdGhlIHBsdWdpbidzIG93biBpZC5tc3BhcnJvdy5sZXZlbGN1c2Vucm9va2Vy" +
+      "eS5lcnJvcnOCcGludmFsaWRfYXJndW1lbnRxcGVybWlzc2lvbl9kZW5pZWSHBWh1bmhhbmRsZQYAgAGjY2RvY3hSU3RvcHMg" +
+      "cnVubmluZyB0aGUgam9icyBvZiBhIGtpbmQgdGhlIHRva2VuJ3MgcGx1Z2luIGhhbmRsZXMuIEl0cyBxdWV1ZWQgam9icyB3" +
+      "YWl0Lm1zcGFycm93LmxldmVsY3VzZW5yb29rZXJ5LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWShY2RvY3iEV2hhdCB0aGUg" +
+      "ZXh0ZW5zaW9uIGhvc3QgdGVsbHMgcm9va2VyeSBzZXJ2ZS4gVGhlIHRva2VuIGluIGEgY2FsbCdzIG1ldGFkYXRhIG5hbWVz" +
+      "IHRoZSBwbHVnaW4sIG9yIHRoZSBqb2IgZm9yIGpvYlByb2dyZXNzIGFuZCBqb2JMb2cuh4QYQGpMZXZlbC52aWV3AKFjZG9j" +
+      "dVNlZSBpdCBhbmQgaXRzIHN0YXRlLoQYQWlMZXZlbC51c2UAoWNkb2N4NVdvcmsgd2l0aCBpdDogb3BlbiBzZXNzaW9ucywg" +
+      "cmVhZCBhbmQgd3JpdGUgaXRzIGRhdGEuhBhCbExldmVsLm1hbmFnZQChY2RvY3g1Q2hhbmdlIGl0LCBhY3Qgb24gaXQgYXMg" +
+      "cm9vdCwgYW5kIGdyYW50IGxldmVscyBvbiBpdC6EGENuTG9nTGV2ZWwuZGVidWcAoWNkb2N1RGV0YWlsIGZvciBkZWJ1Z2dp" +
+      "bmcuhBhEbUxvZ0xldmVsLmluZm8AoWNkb2NwTm9ybWFsIHByb2dyZXNzLoQYRW1Mb2dMZXZlbC53YXJuAKFjZG9jdVNvbWV0" +
+      "aGluZyB0byBsb29rIGF0LoQYRm5Mb2dMZXZlbC5lcnJvcgChY2RvY3FTb21ldGhpbmcgZmFpbGVkLlghAeEF90HavG0oh6ph" +
+      "wFHhLYycKqejeUGkrUhqDr91+ZprgoIAGISCAgag",
     methods: {
       "ExtHost.log": { kind: "unary", level: "use", idempotent: false },
       "ExtHost.jobProgress": { kind: "unary", level: "use", idempotent: false },
@@ -5137,180 +4965,131 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "ExtHost.exited": { kind: "unary", level: "use", idempotent: false },
       "ExtHost.handle": { kind: "unary", level: "use", idempotent: false },
       "ExtHost.unhandle": { kind: "unary", level: "use", idempotent: true },
-      "ExtHost.alter": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.plugin": {
     name: "rookery.plugin",
-    version: "1.1.0",
-    hash: "01b4bdf6553182a5c9de139b9e08efe1b377018600285726b1a224311c0523cbe2",
+    version: "2.0.0",
+    hash: "01c74e7e1a74f7aa1c33dfe9a099062043328f5b2750f878b5112c73d90ef2ebdb",
     facet:
-      "iQBucm9va2VyeS5wbHVnaW5lMS4xLjCYHoUDGEBpUHJpbmNpcGFsBqFjZG9jeGdXaG8gYWN0cyBvciBpcyBncmFudGVkOiB1" +
-      "c2VyOjxzdWI+LCBncm91cDo8aWQ+IG9yIG5vZGU6PGlkPiwgYW5kICogZm9yIGV2ZXJ5b25lIGluIGEgZ3JhbnQgKGNvcmUg" +
-      "MTAuNCkuhQMYQWNVcmkGoWNkb2N4XUEgcmVzb3VyY2Ugb3IgYW4gZW50aXR5LCBhcyBzY2hlbWU6Ly9pZCwgc3VjaCBhcyBo" +
-      "b3N0Oi8vPDMyIGhleCBkaWdpdHM+IG9yIG5vdGVzLm5vdGU6Ly88aWQ+LoUBGExlTGV2ZWyDGEAYQRhCoWNkb2N4OEEgbGV2" +
-      "ZWwgb24gYSByZXNvdXJjZS4gRWFjaCBpbmNsdWRlcyB0aGUgb25lcyBiZWZvcmUgaXQuhQIYT2VWYWx1ZYqFAGRudWxsAACh" +
-      "Y2RvY2lObyB2YWx1ZS6FAWRib29sAQChY2RvY250cnVlIG9yIGZhbHNlLoUCY2ludAIAoWNkb2N4GEEgc2lnbmVkIDY0LWJp" +
-      "dCBpbnRlZ2VyLoUDZWZsb2F0BQChY2RvY29BIDY0LWJpdCBmbG9hdC6FBGR0ZXh0BgChY2RvY25BIHRleHQgc3RyaW5nLoUF" +
-      "ZWJ5dGVzBwChY2RvY25BIGJ5dGUgc3RyaW5nLoUGZHRpbWUIAKFjZG9jcEEgcG9pbnQgaW4gdGltZS6FB2R1dWlkCQChY2Rv" +
-      "Y2dBIFVVSUQuhQhkbGlzdIIAGE8AoWNkb2NxQSBsaXN0IG9mIHZhbHVlcy6FCWNtYXAYUAChY2RvY29WYWx1ZXMgYnkgbmFt" +
-      "ZS6hY2RvY3hSQSB2YWx1ZSB3aG9zZSB0eXBlIGlzIGtub3duIG9ubHkgYXQgcnVuIHRpbWUsIGxpa2UgSlNPTiB3aXRoIGJ5" +
-      "dGVzLCB0aW1lcyBhbmQgaWRzLoUDGFBoVmFsdWVNYXCDAQYYT6FjZG9jb1ZhbHVlcyBieSBuYW1lLoYAGFFnUHJvYmxlbYOF" +
-      "AGRwYXRoggAGAKFjZG9jeGxXaGVyZSBpdCBpcywgYXMgZmllbGQgbmFtZXMgYW5kIGxpc3QgaW5kZXhlcyBmcm9tIHRoZSBp" +
-      "bnB1dCdzIHJvb3QsIHN1Y2ggYXMgWyJvcHMiLCAiMyIsICJ2YWx1ZXMiLCAidGl0bGUiXS6FAWdtZXNzYWdlBgChY2RvY3gi" +
-      "V2hhdCBpcyB3cm9uZywgYW5kIHdoYXQgdG8gY2hhbmdlLoUCZGNvZGUGAaFjZG9jeDlBIHN0YWJsZSBjb2RlIGZvciBwcm9n" +
-      "cmFtcywgc3VjaCBhcyByZXF1aXJlZCBvciB0b29fbG9uZy4AoWNkb2N4Hk9uZSB0aGluZyB3cm9uZyB3aXRoIGFuIGlucHV0" +
-      "LoUCGFJrRXJyb3JEZXRhaWyGhQBocHJvYmxlbXOCABhRAKFjZG9jeC9pbnZhbGlkX2FyZ3VtZW50OiB3aGF0IGlzIHdyb25n" +
-      "IHdpdGggdGhlIGlucHV0LoUBbHByZWNvbmRpdGlvbhhTAKFjZG9jeEVmYWlsZWRfcHJlY29uZGl0aW9uOiB0aGUgc3RhdGUg" +
-      "dGhhdCBpcyBtaXNzaW5nLCBhbmQgaG93IHRvIGdldCB0aGVyZS6FAmhjb25mbGljdBhUAKFjZG9jeDlhYm9ydGVkIG9yIGFs" +
-      "cmVhZHlfZXhpc3RzOiB3aGF0IHRoZSBpbnB1dCBjb25mbGljdHMgd2l0aC6FA2dtaXNzaW5nGFUAoWNkb2N4Hm5vdF9mb3Vu" +
-      "ZDogd2hhdCB3YXMgbm90IGZvdW5kLoUEZmRlbmllZBhWAKFjZG9jeCxwZXJtaXNzaW9uX2RlbmllZDogdGhlIGxldmVsIHRo" +
-      "YXQgaXMgbmVlZGVkLoUFZXJldHJ5GFcAoWNkb2N4NXJlc291cmNlX2V4aGF1c3RlZCBvciB1bmF2YWlsYWJsZTogd2hlbiB0" +
-      "byB0cnkgYWdhaW4uoWNkb2N4XVRoZSB0eXBlZCBkZXRhaWxzIG9mIGFuIGVycm9yLiBJdCB0cmF2ZWxzIGluIEVycm9yLmRl" +
-      "dGFpbHMgYXMgdGhlIGR5bmFtaWMgdmFsdWUgWzgyLCBkZXRhaWxdLoYAGFNsUHJlY29uZGl0aW9ug4UAZnJlYXNvbgYAoWNk" +
-      "b2N4SkEgc3RhYmxlIGRvdHRlZCBjb2RlLCBzdWNoIGFzIGhvc3Qub2ZmbGluZSBvciBwcm92aXNpb25lci5ob2xkc19yZXNv" +
-      "dXJjZXMuhQFnbWVzc2FnZQYAoWNkb2N4HFdoYXQgaXMgd3JvbmcsIGZvciBhIHBlcnNvbi6FAmNmaXgGAaFjZG9jeDJXaGF0" +
-      "IHRvIGRvIG5leHQ6IGEgY29tbWFuZCwgb3IgdGhlIG1ldGhvZCB0byBjYWxsLgChY2RvY3gwQSBzdGF0ZSB0aGF0IGEgY2Fs" +
-      "bCBuZWVkcyBhbmQgdGhhdCBpcyBub3QgdGhlcmUuhgAYVGhDb25mbGljdIOFAGhyZXZpc2lvbgMBoWNkb2N4IVRoZSByZXZp" +
-      "c2lvbiB0aGF0IGlzIGN1cnJlbnQgbm93LoUBZmhvbGRlchhAAaFjZG9jeBxXaG8gaG9sZHMgdGhlIGxvY2sgb3IgbGVhc2Uu" +
-      "hQJoZXhpc3RpbmcGAaFjZG9jeCZUaGUgaWQgb3IgbmFtZSBvZiB3aGF0IGFscmVhZHkgZXhpc3RzLgChY2RvY3gdV2hhdCBh" +
-      "biBpbnB1dCBjb25mbGljdHMgd2l0aC6GABhVZ01pc3NpbmeChQBka2luZAYAoWNkb2N4KFdoYXQga2luZCBvZiB0aGluZywg" +
-      "c3VjaCBhcyBob3N0IG9yIGpvYi6FAWJpZAYAoWNkb2N4IlRoZSBpZCBvciBuYW1lIHRoYXQgd2FzIGFza2VkIGZvci4AoWNk" +
-      "b2NzV2hhdCB3YXMgbm90IGZvdW5kLoYAGFZmRGVuaWVkgoUAaHJlc291cmNlGEEBoWNkb2N4HFRoZSByZXNvdXJjZSBpdCBu" +
-      "ZWVkcyBpdCBvbi6FAWRuZWVkGEwAoWNkb2NzVGhlIGxldmVsIGl0IG5lZWRzLgChY2RvY3dUaGUgbGV2ZWwgYSBjYWxsIG5l" +
-      "ZWRzLoYAGFdlUmV0cnmBhQBnYWZ0ZXJNcwMAoWNkb2N4G01pbGxpc2Vjb25kcyB0byB3YWl0IGZpcnN0LgChY2RvY3gfV2hl" +
-      "biBhIGNhbGwgbWF5IGJlIHRyaWVkIGFnYWluLoUDGGJoUGx1Z2luSWQGoWNkb2N4PkEgcGx1Z2luJ3MgaWQsIHN1Y2ggYXMg" +
-      "aW5jdXM6IGxvd2VyY2FzZSBsZXR0ZXJzLCBkaWdpdHMgYW5kIC0uhgAYgGhFdmFsdWF0ZYSFAGZwbHVnaW4YYgChY2RvY3gy" +
-      "VGhlIHBsdWdpbidzIGlkLCB3aGljaCBuYW1lcyBpdHMgZmVhdHVyZXMnIGZhY2V0cy6FAWd2ZXJzaW9uBgChY2RvY3gxSXRz" +
-      "IHZlcnNpb24sIHRoZSB2ZXJzaW9uIG9mIGl0cyBmZWF0dXJlcycgZmFjZXRzLoUCY2RpcgYAoWNkb2N0VGhlIHBsdWdpbidz" +
-      "IGZvbGRlci6FA2VlbnRyeQYAoWNkb2N4SEl0cyBkZWZpbml0aW9uLCByZWxhdGl2ZSB0byB0aGUgZm9sZGVyOiBlbnRyeS5k" +
-      "ZWZpbml0aW9uIG9mIHBsdWdpbi5qc29uLgChY2RvY3giQSBwbHVnaW4ncyBkZWZpbml0aW9uIHRvIGV2YWx1YXRlLoYAGIFn" +
-      "TWlncmF0ZYWFAGNkaXIGAKFjZG9jeChUaGUgcGx1Z2luJ3MgZm9sZGVyLCBhdCB0aGUgbmV3IHZlcnNpb24uhQFlZW50cnkG" +
-      "AKFjZG9jb0l0cyBkZWZpbml0aW9uLoUCZ2ZlYXR1cmUGAKFjZG9jeCNUaGUgZmVhdHVyZSdzIGlkIHdpdGhpbiB0aGUgcGx1" +
-      "Z2luLoUDZGZyb20GAKFjZG9jeC9UaGUgcGx1Z2luJ3MgdmVyc2lvbiB0aGUgdmFsdWUgd2FzIHdyaXR0ZW4gZm9yLoUEZmNv" +
-      "bmZpZxhQAKFjZG9jalRoZSB2YWx1ZS4AoWNkb2N4MkEgZmVhdHVyZSdzIGNvbmZpZyB2YWx1ZSB0byBjYXJyeSB0byB0aGlz" +
-      "IHZlcnNpb24uhQEZAjBoSG9zdFR5cGWDGQIwGQIxGQIyoWNkb2N4RVdoYXQgUm9va2VyeSBkb2VzIHdpdGggYSBob3N0LiBS" +
-      "ZWFkZXJzIGhhbmRsZSB2YWx1ZXMgdGhleSBkb24ndCBrbm93LoYAGQJAcFBsdWdpbkRlZmluaXRpb26LhQBoZmVhdHVyZXOC" +
-      "ABkCQQChY2RvY3gcVGhlIGhvc3QgZmVhdHVyZXMgaXQgYnJpbmdzLoUBa2NvbGxlY3Rpb25zggAZAkMAoWNkb2N4IVRoZSBj" +
-      "b2xsZWN0aW9ucyBvZiByb3dzIGl0IGtlZXBzLoUCaHdlYmhvb2tzggAZAkUAoWNkb2N4V05vIGxvbmdlciB1c2VkOiBhbHdh" +
-      "eXMgZW1wdHkuIFJlcXVpcmVkLCBzbyBlYXJsaWVyIHJlYWRlcnMgc3RpbGwgZGVjb2RlIHRoZSBkZWZpbml0aW9uLoUDZXR5" +
-      "cGVzBwGhY2RvY3hUSXRzIG93biB0eXBlcywgc3VjaCBhcyBpdHMgY29sbGVjdGlvbnMnIHJvd3M6IGEgU3BhcnJvdyBmYWNl" +
-      "dCBkb2N1bWVudCBob2xkaW5nIHRoZW0uhQRobWlncmF0ZXMBAKFjZG9jeG9XaGV0aGVyIHBsdWdpbi50cyBleHBvcnRzIG1p" +
-      "Z3JhdGUsIHdoaWNoIGNhcnJpZXMgYSBmZWF0dXJlJ3MgY29uZmlnIHZhbHVlcyBmcm9tIGFuIGVhcmxpZXIgdmVyc2lvbiB0" +
-      "byB0aGlzIG9uZS6FBWhzZXR0aW5ncwYBoWNkb2N4wVRoZSBzdHJ1Y3QgdHlwZSBpbiB0eXBlcyB3aG9zZSBmaWVsZHMgYXJl" +
-      "IGl0cyBzZXR0aW5ncy4gRmllbGRzIGNhcnJ5IHJvb2tlcnkudWkuKiBhbm5vdGF0aW9ucywgYW5kIHJvb2tlcnkuc2V0dGlu" +
-      "Z3Muc2NvcGVzIChnbG9iYWwsIHNwYWNlLCB1c2VyKSB3aGVyZSBhIHZhbHVlIG1heSBiZSBzZXQ7IHdpdGhvdXQgaXQsIGFs" +
-      "bCB0aHJlZS6FBmtjb25uZWN0aW9uc4IAGQJHAKFjZG9jeB1ObyBsb25nZXIgdXNlZDogYWx3YXlzIGVtcHR5LoUHaXNjaGVk" +
-      "dWxlc4IAGQJIAKFjZG9jeB1ObyBsb25nZXIgdXNlZDogYWx3YXlzIGVtcHR5LoUIanNwYWNlS2luZHOCABkCSQChY2RvY3gd" +
-      "VGhlIGtpbmRzIG9mIHNwYWNlIGl0IGJyaW5ncy6FCWxtaWdyYXRlc0RhdGEBAKFjZG9jeG9XaGV0aGVyIHBsdWdpbi50cyBl" +
-      "eHBvcnRzIG1pZ3JhdGVEYXRhLCB3aGljaCBhbiB1cGdyYWRlIHJ1bnMgb24gaXRzIGNvbGxlY3Rpb25zIGJlZm9yZSBpdCBh" +
-      "cHBsaWVzIHRoZSBuZXcgb25lcy6FCmppbnRlcmZhY2VzggAZAk0BoWNkb2N42lNwYXJyb3cgaW50ZXJmYWNlIGRvY3VtZW50" +
-      "cyB0aGF0IGl0cyBmZWF0dXJlcycgc2VydmljZXMgaW1wbGVtZW50LiBUaGV5IGdvIHRvIGEgaG9zdCB3aXRoIGVhY2ggZmVh" +
-      "dHVyZSB0aGF0IGhhcyBhIHNlcnZpY2UsIGFuZCB0aGUgaG9zdCdzIG5vZGUgYnJpbmdzIHRoZW0gdG8gdGhlIGh1Yiwgc28g" +
-      "dGhlIGh1YiBhY2NlcHRzIHRoZSBzZXJ2aWNlcycgaW1wbGVtZW50cyBjbGFpbXMuAKFjZG9jeEVXaGF0IGEgcGx1Z2luIGNv" +
-      "bnRyaWJ1dGVzLCBhcyBpdHMgcGx1Z2luLnRzIGV2YWx1YXRlcyBpbiB0aGUgc2FuZGJveC6GABkCQXFGZWF0dXJlRGVmaW5p" +
-      "dGlvbpCFAGJpZAYAoWNkb2N4TUl0cyBpZCB3aXRoaW4gdGhlIHBsdWdpbiwgc3VjaCBhcyBlbmdpbmU6IGxvd2VyY2FzZSBs" +
-      "ZXR0ZXJzLCBkaWdpdHMsIC0gYW5kIF8uhQFlbGFiZWwGAKFjZG9jdEl0cyBuYW1lIGZvciBwZW9wbGUuhQJrZGVzY3JpcHRp" +
-      "b24GAaFjZG9jbVdoYXQgaXQgZG9lcy6FA2lob3N0VHlwZXOCABkCMAChY2RvY3goVGhlIGhvc3QgdHlwZXMgYSBwcm9maWxl" +
-      "IG1heSBsaXN0IGl0IG9uLoUEaHJlcXVpcmVzggAGAKFjZG9jeDZGZWF0dXJlcyBhIHByb2ZpbGUgbGlzdHMgYmVmb3JlIGl0" +
-      "LCBhcyBwbHVnaW4vZmVhdHVyZS6FBWhwYWNrYWdlc4IABgChY2RvY3gjVWJ1bnR1IHBhY2thZ2VzIHRoZSBhcHBseSBpbnN0" +
-      "YWxscy6FBmV0YXNrcwYBoWNkb2N4QFRoZSBBbnNpYmxlIHRhc2tzIHRoZSBhcHBseSBydW5zLCBhIGZpbGUgaW4gdGhlIHBs" +
-      "dWdpbidzIGZvbGRlci6FB2ZzY3JpcHQGAaFjZG9jeGhUaGUgc2NyaXB0IGl0cyBhY3Rpb25zIHJ1biwgYSBmaWxlIGluIHRo" +
-      "ZSBwbHVnaW4ncyBmb2xkZXIsIHdpdGggdGhlIGFjdGlvbidzIG5hbWUgYXMgaXRzIGZpcnN0IGFyZ3VtZW50LoUIZXVuaXRz" +
-      "ggAGAKFjZG9jeBpUaGUgc3lzdGVtZCB1bml0cyBpdCBydW5zLoUJZWd1aWRlBgGhY2RvY3hZQSBndWlkZSBmb3IgYWdlbnRz" +
-      "IHRoZSBhcHBseSBpbnN0YWxscywgYSBmaWxlIG9yIGEgSmluamEgdGVtcGxhdGUgaW4gdGhlIHBsdWdpbidzIGZvbGRlci6F" +
-      "CmZvZmZlcnOCABkCQgChY2RvY3hAVGhlIHByb3Zpc2lvbmVyIHR5cGVzIGEgbmVzdCBvZmZlcnMgb25jZSB0aGUgZmVhdHVy" +
-      "ZSBpcyBhcHBsaWVkLoULZWZhY2V0BwChY2RvY3kBCEl0cyBTcGFycm93IGZhY2V0IGRvY3VtZW50OiB0aGUgc3RydWN0IHR5" +
-      "cGUgQ29uZmlnLCB3aGljaCBhIHByb2ZpbGUncyB2YWx1ZSBvZiB0aGUgZmVhdHVyZSBpcywgYW5kIGl0cyBhY3Rpb25zIGFz" +
-      "IG1ldGhvZHMgb2YgdGhlIHNlcnZpY2UgQWN0aW9ucy4gRmllbGRzIGNhcnJ5IHJvb2tlcnkudWkuKiBhbm5vdGF0aW9uczsg" +
-      "bWV0aG9kcyByb29rZXJ5LnVpLmxhYmVsLCByb29rZXJ5LmNvbmZpcm0sIHJvb2tlcnkuYWNjb3VudCBhbmQgcm9va2VyeS5l" +
-      "eHRlbmRzLoUMZXBvcnRzggAZAksBoWNkb2N4flRoZSBwb3J0cyBvbiB0aGUgaG9zdCdzIGxvb3BiYWNrIGl0cyBzZXJ2aWNl" +
-      "cyBsaXN0ZW4gb24sIHdoaWNoIGNhbGxlcnMgd2l0aCB1c2Ugb24gdGhlIGhvc3QgbWF5IHJlYWNoIHRocm91Z2ggTmV0d29y" +
-      "ay5jb25uZWN0LoUNa3JlY29tbWVuZGVkggAZAjABoWNkb2N4TFRoZSBob3N0IHR5cGVzIGl0IGlzIG9uIGJ5IGRlZmF1bHQg" +
-      "Zm9yLCBpbiBhIG5ldyBwcm9maWxlOiBzb21lIG9mIGhvc3RUeXBlcy6FDnB0ZXJtaW5hbFByb2ZpbGVzggAGBaFjZG9jeCxS" +
-      "ZW1vdmVkOiB0ZXJtaW5hbCBwcm9maWxlcyBmb3Igc2NyZWVuIHRyZWVzLoUPZ3NlcnZpY2UZAkwBoWNkb2N4tUEgcHJvZ3Jh" +
-      "bSByb29rZXJ5ZCBrZWVwcyBydW5uaW5nIG9uIGEgaG9zdCB3aGVyZSB0aGUgZmVhdHVyZSBpcyBhcHBsaWVkLiBJdCBzcGVh" +
-      "a3MgU3BhcnJvdyBvbiBpdHMgc3RhbmRhcmQgaW5wdXQgYW5kIG91dHB1dCwgYW5kIHJvb2tlcnlkIHB1Ymxpc2hlcyBpdHMg" +
-      "ZmFjZXRzIHVuZGVyIHRoZSBob3N0J3Mgbm9kZS4AoWNkb2N4Y0EgaG9zdCBmZWF0dXJlOiB3aGF0IGFuIGFwcGx5IGluc3Rh" +
-      "bGxzIGFuZCBydW5zIG9uIGEgaG9zdCB0aGF0IGxpc3RzIGl0LCBhbmQgdGhlIGFjdGlvbnMgaXQgYnJpbmdzLoYAGQJCZU9m" +
-      "ZmVyg4UAZHR5cGUGAKFjZG9jeExJdHMgbmFtZSB3aXRoaW4gdGhlIHBsdWdpbiwgc3VjaCBhcyB2bTogdGhlIHByb3Zpc2lv" +
-      "bmVyIHR5cGUgaXMgcGx1Z2luL3R5cGUuhQFlbGFiZWwGAKFjZG9jdEl0cyBuYW1lIGZvciBwZW9wbGUuhQJrZGVzY3JpcHRp" +
-      "b24GAaFjZG9jbldoYXQgaXQgbWFrZXMuAKFjZG9jeCRBIHByb3Zpc2lvbmVyIHR5cGUgYSBmZWF0dXJlIG9mZmVycy6GABkC" +
-      "Q3RDb2xsZWN0aW9uRGVmaW5pdGlvboaFAGRuYW1lBgChY2RvY3gbSXRzIG5hbWUgd2l0aGluIHRoZSBwbHVnaW4uhQFjcm93" +
-      "BgChY2RvY3iCVGhlIHN0cnVjdCB0eXBlIGluIHR5cGVzIGl0cyByb3dzIGFyZSB2YWx1ZXMgb2YuIEZpZWxkcycgcm9va2Vy" +
-      "eS5kYXRhLiogYW5ub3RhdGlvbnMgKHNlYXJjaCwgaW5kZXgsIHVuaXF1ZSkgc2F5IGhvdyB0aGV5IGFyZSBrZXB0LoUCZXNj" +
-      "b3BlGQJEAKFjZG9jeBhXaG9tIGl0cyByb3dzIGJlbG9uZyB0by6FA2doaXN0b3J5AQChY2RvY3grV2hldGhlciBlYXJsaWVy" +
-      "IHZlcnNpb25zIG9mIGEgcm93IGFyZSBrZXB0LoUEZXRyYXNoAQChY2RvY3guV2hldGhlciBhIGRlbGV0ZWQgcm93IGdvZXMg" +
-      "dG8gdGhlIHRyYXNoIGZpcnN0LoUFZmVudGl0eRkCSgGhY2RvY3g2SXRzIHJvd3MgYXJlIGVudGl0aWVzLCB3aGljaCByb29r" +
-      "ZXJ5LmVudGl0aWVzIGluZGV4ZXMuAKFjZG9jeCRBIGNvbGxlY3Rpb24gb2Ygcm93cyBhIHBsdWdpbiBrZWVwcy6FARkCRG9D" +
-      "b2xsZWN0aW9uU2NvcGWDGQJAGQJBGQJCoWNkb2N4I1dob20gYSBjb2xsZWN0aW9uJ3Mgcm93cyBiZWxvbmcgdG8uhgAZAkVx" +
-      "V2ViaG9va0RlZmluaXRpb26EhQBkbmFtZQYAoWNkb2N4Q0l0cyBuYW1lIHdpdGhpbiB0aGUgcGx1Z2luOyBpdCBpcyBzZXJ2" +
-      "ZWQgYXQgL2hvb2tzLzxwbHVnaW4+LzxuYW1lPi6FAWNqb2IGAKFjZG9jeDhUaGUga2luZCBvZiBqb2IgZWFjaCBkZWxpdmVy" +
-      "eSBlbnF1ZXVlcywgPHBsdWdpbj4uPG5hbWU+LoUCZnZlcmlmeRkCRgChY2RvY3gaSG93IGEgZGVsaXZlcnkgaXMgY2hlY2tl" +
-      "ZC6FA2htYXhCeXRlcwMBoWNkb2N4GlRoZSBsYXJnZXN0IGJvZHkgaXQgdGFrZXMuAKFjZG9jeDZBIHdlYmhvb2s6IGVhY2gg" +
-      "ZGVsaXZlcnkgZW5xdWV1ZXMgYSBqb2Igb2YgdGhlIHBsdWdpbi6GABkCRm1XZWJob29rVmVyaWZ5iIUAZnNjaGVtZQYAoWNk" +
-      "b2N4Lm5vbmUsIGdpdGh1Yiwgc3RyaXBlLCBzbGFjaywgc3RhbmRhcmQgb3IgaG1hYy6FAWlhbGdvcml0aG0GAaFjZG9jeCto" +
-      "bWFjOiBzaGEyNTYgKHRoZSBkZWZhdWx0KSwgc2hhMSBvciBzaGE1MTIuhQJmaGVhZGVyBgGhY2RvY3grVGhlIGhlYWRlciB3" +
-      "aXRoIHRoZSBzaWduYXR1cmUgb3IgdGhlIHRva2VuLoUDZnByZWZpeAYBoWNkb2N4MWhtYWM6IHRleHQgYmVmb3JlIHRoZSBz" +
-      "aWduYXR1cmUsIHN1Y2ggYXMgc2hhMjU2PS6FBGhlbmNvZGluZwYBoWNkb2N4ImhtYWM6IGhleCAodGhlIGRlZmF1bHQpIG9y" +
-      "IGJhc2U2NC6FBW90aW1lc3RhbXBIZWFkZXIGAaFjZG9jeDtobWFjOiBhIGhlYWRlciB3aXRoIGEgdW5peCB0aW1lc3RhbXAs" +
-      "IHNpZ25lZCB3aXRoIHRoZSBib2R5LoUGbmRlbGl2ZXJ5SGVhZGVyBgGhY2RvY3gxQSBoZWFkZXIgd2l0aCB0aGUgZGVsaXZl" +
-      "cnkncyBpZCwgdG9sZCB0byB0aGUgam9iLoUHbXRvbGVyYW5jZVNlY3MDAaFjZG9jeCdIb3cgb2xkIGEgdGltZXN0YW1wIG1h" +
-      "eSBiZSwgaW4gc2Vjb25kcy4AoWNkb2N4IEhvdyBhIHdlYmhvb2sgY2hlY2tzIGEgZGVsaXZlcnkuhgAZAkd4GENvbm5lY3Rp" +
-      "b25UeXBlRGVmaW5pdGlvboWFAGRuYW1lBgChY2RvY3gbSXRzIG5hbWUgd2l0aGluIHRoZSBwbHVnaW4uhQFlbGFiZWwGAKFj" +
-      "ZG9jdEl0cyBuYW1lIGZvciBwZW9wbGUuhQJmY29uZmlnBgChY2RvY3iZVGhlIHN0cnVjdCB0eXBlIGluIHR5cGVzIGEgY29u" +
-      "bmVjdGlvbidzIGNvbmZpZyBpcy4gRmllbGRzIHdpdGggcm9va2VyeS51aS5zZWNyZXQgYXJlIGl0cyBzZWNyZXRzOiB0aGV5" +
-      "IGFyZSBzZW50IGFwYXJ0LCBzZWFsZWQsIGFuZCByZWFjaCBvbmx5IHRoZSBwbHVnaW4uhQNmc2NvcGVzggAGAKFjZG9jeEJX" +
-      "aGVyZSBhIGNvbm5lY3Rpb24gbWF5IGJlIG1hZGU6IGdsb2JhbCwgc3BhY2Ugb3IgdXNlci4gRW1wdHk6IGFsbC6FBGh0ZXN0" +
-      "YWJsZQEAoWNkb2N4NFdoZXRoZXIgdGhlIHBsdWdpbidzIHNlcnZlciBoYWxmIHRlc3RzIGEgY29ubmVjdGlvbi4AoWNkb2N4" +
-      "JkEgdHlwZSBvZiBjb25uZWN0aW9uLCA8cGx1Z2luPi48bmFtZT4uhgAZAkhyU2NoZWR1bGVEZWZpbml0aW9uiIUAZG5hbWUG" +
-      "AKFjZG9jeBtJdHMgbmFtZSB3aXRoaW4gdGhlIHBsdWdpbi6FAWNqb2IGAKFjZG9jeCtUaGUga2luZCBvZiBqb2IgaXQgc3Rh" +
-      "cnRzLCA8cGx1Z2luPi48bmFtZT4uhQJkY3JvbgYBoWNkb2N4JUEgY3JvbiBleHByZXNzaW9uOyB0aGlzIG9yIGV2ZXJ5U2Vj" +
-      "cy6FA2lldmVyeVNlY3MDAaFjZG9jdkV2ZXJ5IHNvIG1hbnkgc2Vjb25kcy6FBGh0aW1lem9uZQYBoWNkb2N4L1RoZSB0aW1l" +
-      "IHpvbmUgY3JvbiBpcyByZWFkIGluLiBVVEMgd2hlbiBhYnNlbnQuhQVmbWlzc2VkBgGhY2RvY3hTV2hhdCB0byBkbyBhYm91" +
-      "dCBydW5zIG1pc3NlZCB3aGlsZSB0aGUgc2VydmVyIHdhcyBkb3duOiBza2lwICh0aGUgZGVmYXVsdCkgb3Igb25jZS6FBmZw" +
-      "YXJhbXMYUAChY2RvY3VUaGUgam9iJ3MgcGFyYW1ldGVycy6FB2dlbmFibGVkAQGhY2RvY3grV2hldGhlciBpdCBzdGFydHMg" +
-      "b3V0IG9uLiBUcnVlIHdoZW4gYWJzZW50LgChY2RvY3grQSBzY2hlZHVsZSB0aGF0IHN0YXJ0cyBhIGpvYiBvZiB0aGUgcGx1" +
-      "Z2luLoYAGQJJc1NwYWNlS2luZERlZmluaXRpb26DhQBiaWQGAKFjZG9jeBlJdHMgaWQgd2l0aGluIHRoZSBwbHVnaW4uhQFl" +
-      "bGFiZWwGAKFjZG9jdEl0cyBuYW1lIGZvciBwZW9wbGUuhQJrZGVzY3JpcHRpb24GAaFjZG9jb1doYXQgaXQgaXMgZm9yLgCh" +
-      "Y2RvY3BBIGtpbmQgb2Ygc3BhY2UuhgAZAkpwRW50aXR5RGVmaW5pdGlvboWFAGZzY2hlbWUGAKFjZG9jeCxUaGUgVVJJIHNj" +
-      "aGVtZSwgPHBsdWdpbj4gb3IgPHBsdWdpbj4uPG5hbWU+LoUBZXRpdGxlBgChY2RvY3gcVGhlIGZpZWxkIHRoYXQgaXMgaXRz" +
-      "IHRpdGxlLoUCaHN1YnRpdGxlBgGhY2RvY3gfVGhlIGZpZWxkIHRoYXQgaXMgaXRzIHN1YnRpdGxlLoUDZGljb24GAaFjZG9j" +
-      "bUFuIGljb24gbmFtZS6FBGZwYXJlbnQGAaFjZG9jeCZUaGUgZmllbGQgdGhhdCBob2xkcyBpdHMgcGFyZW50J3MgVVJJLgCh" +
-      "Y2RvY3hgSG93IGEgY29sbGVjdGlvbidzIHJvd3MgYXJlIGVudGl0aWVzOiBhIFVSSSA8c2NoZW1lPjovLzxyb3cgaWQ+IGFu" +
-      "ZCB0aGUgZmllbGRzIHRoYXQgZGVzY3JpYmUgaXQuhgAZAktuUG9ydERlZmluaXRpb26EhQBkcG9ydAMAoWNkb2N4GlRoZSBw" +
-      "b3J0LCBmcm9tIDEgdG8gNjU1MzUuhQFkbmFtZQYAoWNkb2N4Skl0cyBuYW1lIHdpdGhpbiB0aGUgZmVhdHVyZSwgc3VjaCBh" +
-      "cyByZHA6IGxvd2VyY2FzZSBsZXR0ZXJzLCBkaWdpdHMgYW5kIC0uhQJlbGFiZWwGAKFjZG9jdEl0cyBuYW1lIGZvciBwZW9w" +
-      "bGUuhQNocHJvdG9jb2wGAaFjZG9jeFZXaGF0IGl0IHNwZWFrcywgZm9yIGNsaWVudHMgdG8gcGljayBhIHByb2dyYW06IHJk" +
-      "cCwgdm5jLCBodHRwIG9yIHRjcC4gdGNwIHdoZW4gYWJzZW50LgChY2RvY3g9QSBwb3J0IG9uIHRoZSBob3N0J3MgbG9vcGJh" +
-      "Y2sgYSBmZWF0dXJlJ3Mgc2VydmljZSBsaXN0ZW5zIG9uLoYAGQJMcVNlcnZpY2VEZWZpbml0aW9ug4UAZ2NvbW1hbmSCAAYA" +
-      "oWNkb2N4alRoZSBwcm9ncmFtIGFuZCBpdHMgYXJndW1lbnRzLiBUaGUgcHJvZ3JhbSBpcyBhbiBhYnNvbHV0ZSBwYXRoLCBv" +
-      "ciBhIG5hbWUgbG9va2VkIHVwIG9uIHRoZSBhY2NvdW50J3MgUEFUSC6FAWdhY2NvdW50BgGhY2RvY3g0VGhlIGFjY291bnQg" +
-      "aXQgcnVucyBhczogYWdlbnQgKHRoZSBkZWZhdWx0KSBvciByb290LoUCZmZhY2V0c4IABgChY2RvY3jzVGhlIGZhY2V0cyBv" +
-      "ZiBpdHMgSGVsbG8gdGhhdCByb29rZXJ5ZCBwdWJsaXNoZXMsIGJ5IG5hbWU6IGxvd2VyY2FzZSBsZXR0ZXJzLCBkaWdpdHMs" +
-      "IC0gYW5kIF8uIEVhY2ggaXMgcHVibGlzaGVkIGFzIGhvc3QuPGlkPi5zdmMuPHBsdWdpbj4uPGZlYXR1cmU+LjxuYW1lPiwg" +
-      "YW5kIGNhbGxzIHJlYWNoIGl0IHdpdGggdGhlIGNhbGxlcidzIHByaW5jaXBhbCwgZ3JvdXBzIGFuZCBjb250ZXh0IGFzIHRo" +
-      "ZSBodWIgc2V0IHRoZW0uAKFjZG9jeMBBIGZlYXR1cmUncyBzZXJ2aWNlOiBhIHByb2dyYW0gcm9va2VyeWQgc3RhcnRzIGFz" +
-      "IGFuIGFjY291bnQsIHJlc3RhcnRzIHdoZW4gaXQgZW5kcywgYW5kIHN0b3BzIHdoZW4gdGhlIGZlYXR1cmUgaXMgbm8gbG9u" +
-      "Z2VyIGFwcGxpZWQuIEl0IGlzIHRoZSBTcGFycm93IGNsaWVudCBvbiBpdHMgc3RhbmRhcmQgaW5wdXQgYW5kIG91dHB1dC6G" +
-      "ABkCTXFJbnRlcmZhY2VEb2N1bWVudIKFAGRmaWxlBgChY2RvY3hTSXRzIGZpbGUgaW4gdGhlIHBsdWdpbidzIGZvbGRlcjog" +
-      "dGhlIGRvY3VtZW50IGluIFNwYXJyb3cncyBjYW5vbmljYWwgQ0JPUiBlbmNvZGluZy6FAWhkb2N1bWVudAcBoWNkb2N4OlRo" +
-      "ZSBkb2N1bWVudCwgcmVhZCBmcm9tIGZpbGUgd2hlbiB0aGUgcGx1Z2luIGlzIGV2YWx1YXRlZC4AoWNkb2N4LUEgU3BhcnJv" +
-      "dyBpbnRlcmZhY2UgZG9jdW1lbnQgYSBwbHVnaW4gYnJpbmdzLoGEAGdTYW5kYm94gocAaGV2YWx1YXRlGIAZAkCAAKNjZG9j" +
-      "eC9FdmFsdWF0ZXMgcGx1Z2luLnRzIGFuZCBhbnN3ZXJzIGl0cyBkZWZpbml0aW9uLm1zcGFycm93LmxldmVsY3VzZW5yb29r" +
-      "ZXJ5LmVycm9yc4FwaW52YWxpZF9hcmd1bWVudIcBZ21pZ3JhdGUYgRhQgACjY2RvY3hQQ2FsbHMgcGx1Z2luLnRzJ3MgbWln" +
-      "cmF0ZSBvbiBhIGZlYXR1cmUncyBjb25maWcgdmFsdWUgYW5kIGFuc3dlcnMgdGhlIG5ldyB2YWx1ZS5tc3BhcnJvdy5sZXZl" +
-      "bGN1c2Vucm9va2VyeS5lcnJvcnOCcGludmFsaWRfYXJndW1lbnRzZmFpbGVkX3ByZWNvbmRpdGlvbqFjZG9jc1RoZSBwbHVn" +
-      "aW4gc2FuZGJveC6JhBhAakxldmVsLnZpZXcAoWNkb2N1U2VlIGl0IGFuZCBpdHMgc3RhdGUuhBhBaUxldmVsLnVzZQChY2Rv" +
-      "Y3g1V29yayB3aXRoIGl0OiBvcGVuIHNlc3Npb25zLCByZWFkIGFuZCB3cml0ZSBpdHMgZGF0YS6EGEJsTGV2ZWwubWFuYWdl" +
-      "AKFjZG9jeDVDaGFuZ2UgaXQsIGFjdCBvbiBpdCBhcyByb290LCBhbmQgZ3JhbnQgbGV2ZWxzIG9uIGl0LoQZAjBwSG9zdFR5" +
-      "cGUubWFuYWdlZAChY2RvY3hEcm9va2VyeWQgYW5kIGJveDogc2Vzc2lvbnMsIGZpbGVzLCB1bml0cywgbG9ncywgYWN0aW9u" +
-      "cyBhbmQgc2VjcmV0cy6EGQIxbUhvc3RUeXBlLm5lc3QAoWNkb2N4UUFsc28gYXBwbHlpbmcsIHJvbGwtb3V0cyBhbmQgcGx1" +
-      "Z2luIGZlYXR1cmVzLCBzdWNoIGFzIGVuZ2luZXMgdGhhdCBob3N0IG1hY2hpbmVzLoQZAjJ0SG9zdFR5cGUud29ya3N0YXRp" +
-      "b24AoWNkb2N4QlRoZSB3aG9sZSBwcm9maWxlOiBhY2NvdW50cywgdGhlIGRlc2t0b3AgYW5kIHdoYXQgcGx1Z2lucyBpbnN0" +
-      "YWxsLoQZAkB1Q29sbGVjdGlvblNjb3BlLnNwYWNlAKFjZG9jaEEgc3BhY2UuhBkCQXRDb2xsZWN0aW9uU2NvcGUudXNlcgCh" +
-      "Y2RvY3gaVGhlIHBlcnNvbiB3aG8gd3JvdGUgdGhlbS6EGQJCdkNvbGxlY3Rpb25TY29wZS5nbG9iYWwAoWNkb2N4IkV2ZXJ5" +
-      "b25lLCB3aXRoIGdyYW50cyBvbiB0aGUgcm93cy5YIQG0vfZVMYKlyd4Tm54I7+GzdwGGAChXJrGiJDEcBSPL4oCg",
+      "iQBucm9va2VyeS5wbHVnaW5lMi4wLjCWhQMYQGlQcmluY2lwYWwGoWNkb2N4Z1dobyBhY3RzIG9yIGlzIGdyYW50ZWQ6IHVz" +
+      "ZXI6PHN1Yj4sIGdyb3VwOjxpZD4gb3Igbm9kZTo8aWQ+LCBhbmQgKiBmb3IgZXZlcnlvbmUgaW4gYSBncmFudCAoY29yZSAx" +
+      "MC40KS6FAxhBY1VyaQahY2RvY3hdQSByZXNvdXJjZSBvciBhbiBlbnRpdHksIGFzIHNjaGVtZTovL2lkLCBzdWNoIGFzIGhv" +
+      "c3Q6Ly88MzIgaGV4IGRpZ2l0cz4gb3Igbm90ZXMubm90ZTovLzxpZD4uhQEYTGVMZXZlbIMYQBhBGEKhY2RvY3g4QSBsZXZl" +
+      "bCBvbiBhIHJlc291cmNlLiBFYWNoIGluY2x1ZGVzIHRoZSBvbmVzIGJlZm9yZSBpdC6FAhhPZVZhbHVlioUAZG51bGwAAKFj" +
+      "ZG9jaU5vIHZhbHVlLoUBZGJvb2wBAKFjZG9jbnRydWUgb3IgZmFsc2UuhQJjaW50AgChY2RvY3gYQSBzaWduZWQgNjQtYml0" +
+      "IGludGVnZXIuhQNlZmxvYXQFAKFjZG9jb0EgNjQtYml0IGZsb2F0LoUEZHRleHQGAKFjZG9jbkEgdGV4dCBzdHJpbmcuhQVl" +
+      "Ynl0ZXMHAKFjZG9jbkEgYnl0ZSBzdHJpbmcuhQZkdGltZQgAoWNkb2NwQSBwb2ludCBpbiB0aW1lLoUHZHV1aWQJAKFjZG9j" +
+      "Z0EgVVVJRC6FCGRsaXN0ggAYTwChY2RvY3FBIGxpc3Qgb2YgdmFsdWVzLoUJY21hcBhQAKFjZG9jb1ZhbHVlcyBieSBuYW1l" +
+      "LqFjZG9jeFJBIHZhbHVlIHdob3NlIHR5cGUgaXMga25vd24gb25seSBhdCBydW4gdGltZSwgbGlrZSBKU09OIHdpdGggYnl0" +
+      "ZXMsIHRpbWVzIGFuZCBpZHMuhQMYUGhWYWx1ZU1hcIMBBhhPoWNkb2NvVmFsdWVzIGJ5IG5hbWUuhgAYUWdQcm9ibGVtg4UA" +
+      "ZHBhdGiCAAYAoWNkb2N4bFdoZXJlIGl0IGlzLCBhcyBmaWVsZCBuYW1lcyBhbmQgbGlzdCBpbmRleGVzIGZyb20gdGhlIGlu" +
+      "cHV0J3Mgcm9vdCwgc3VjaCBhcyBbIm9wcyIsICIzIiwgInZhbHVlcyIsICJ0aXRsZSJdLoUBZ21lc3NhZ2UGAKFjZG9jeCJX" +
+      "aGF0IGlzIHdyb25nLCBhbmQgd2hhdCB0byBjaGFuZ2UuhQJkY29kZQYBoWNkb2N4OUEgc3RhYmxlIGNvZGUgZm9yIHByb2dy" +
+      "YW1zLCBzdWNoIGFzIHJlcXVpcmVkIG9yIHRvb19sb25nLgChY2RvY3geT25lIHRoaW5nIHdyb25nIHdpdGggYW4gaW5wdXQu" +
+      "hQIYUmtFcnJvckRldGFpbIaFAGhwcm9ibGVtc4IAGFEAoWNkb2N4L2ludmFsaWRfYXJndW1lbnQ6IHdoYXQgaXMgd3Jvbmcg" +
+      "d2l0aCB0aGUgaW5wdXQuhQFscHJlY29uZGl0aW9uGFMAoWNkb2N4RWZhaWxlZF9wcmVjb25kaXRpb246IHRoZSBzdGF0ZSB0" +
+      "aGF0IGlzIG1pc3NpbmcsIGFuZCBob3cgdG8gZ2V0IHRoZXJlLoUCaGNvbmZsaWN0GFQAoWNkb2N4OWFib3J0ZWQgb3IgYWxy" +
+      "ZWFkeV9leGlzdHM6IHdoYXQgdGhlIGlucHV0IGNvbmZsaWN0cyB3aXRoLoUDZ21pc3NpbmcYVQChY2RvY3gebm90X2ZvdW5k" +
+      "OiB3aGF0IHdhcyBub3QgZm91bmQuhQRmZGVuaWVkGFYAoWNkb2N4LHBlcm1pc3Npb25fZGVuaWVkOiB0aGUgbGV2ZWwgdGhh" +
+      "dCBpcyBuZWVkZWQuhQVlcmV0cnkYVwChY2RvY3g1cmVzb3VyY2VfZXhoYXVzdGVkIG9yIHVuYXZhaWxhYmxlOiB3aGVuIHRv" +
+      "IHRyeSBhZ2Fpbi6hY2RvY3hdVGhlIHR5cGVkIGRldGFpbHMgb2YgYW4gZXJyb3IuIEl0IHRyYXZlbHMgaW4gRXJyb3IuZGV0" +
+      "YWlscyBhcyB0aGUgZHluYW1pYyB2YWx1ZSBbODIsIGRldGFpbF0uhgAYU2xQcmVjb25kaXRpb26DhQBmcmVhc29uBgChY2Rv" +
+      "Y3hKQSBzdGFibGUgZG90dGVkIGNvZGUsIHN1Y2ggYXMgaG9zdC5vZmZsaW5lIG9yIHByb3Zpc2lvbmVyLmhvbGRzX3Jlc291" +
+      "cmNlcy6FAWdtZXNzYWdlBgChY2RvY3gcV2hhdCBpcyB3cm9uZywgZm9yIGEgcGVyc29uLoUCY2ZpeAYBoWNkb2N4MldoYXQg" +
+      "dG8gZG8gbmV4dDogYSBjb21tYW5kLCBvciB0aGUgbWV0aG9kIHRvIGNhbGwuAKFjZG9jeDBBIHN0YXRlIHRoYXQgYSBjYWxs" +
+      "IG5lZWRzIGFuZCB0aGF0IGlzIG5vdCB0aGVyZS6GABhUaENvbmZsaWN0g4UAaHJldmlzaW9uAwGhY2RvY3ghVGhlIHJldmlz" +
+      "aW9uIHRoYXQgaXMgY3VycmVudCBub3cuhQFmaG9sZGVyGEABoWNkb2N4HFdobyBob2xkcyB0aGUgbG9jayBvciBsZWFzZS6F" +
+      "AmhleGlzdGluZwYBoWNkb2N4JlRoZSBpZCBvciBuYW1lIG9mIHdoYXQgYWxyZWFkeSBleGlzdHMuAKFjZG9jeB1XaGF0IGFu" +
+      "IGlucHV0IGNvbmZsaWN0cyB3aXRoLoYAGFVnTWlzc2luZ4KFAGRraW5kBgChY2RvY3goV2hhdCBraW5kIG9mIHRoaW5nLCBz" +
+      "dWNoIGFzIGhvc3Qgb3Igam9iLoUBYmlkBgChY2RvY3giVGhlIGlkIG9yIG5hbWUgdGhhdCB3YXMgYXNrZWQgZm9yLgChY2Rv" +
+      "Y3NXaGF0IHdhcyBub3QgZm91bmQuhgAYVmZEZW5pZWSChQBocmVzb3VyY2UYQQGhY2RvY3gcVGhlIHJlc291cmNlIGl0IG5l" +
+      "ZWRzIGl0IG9uLoUBZG5lZWQYTAChY2RvY3NUaGUgbGV2ZWwgaXQgbmVlZHMuAKFjZG9jd1RoZSBsZXZlbCBhIGNhbGwgbmVl" +
+      "ZHMuhgAYV2VSZXRyeYGFAGdhZnRlck1zAwChY2RvY3gbTWlsbGlzZWNvbmRzIHRvIHdhaXQgZmlyc3QuAKFjZG9jeB9XaGVu" +
+      "IGEgY2FsbCBtYXkgYmUgdHJpZWQgYWdhaW4uhQMYYmhQbHVnaW5JZAahY2RvY3g+QSBwbHVnaW4ncyBpZCwgc3VjaCBhcyBp" +
+      "bmN1czogbG93ZXJjYXNlIGxldHRlcnMsIGRpZ2l0cyBhbmQgLS6GABiAaEV2YWx1YXRlhIUAZnBsdWdpbhhiAKFjZG9jeDJU" +
+      "aGUgcGx1Z2luJ3MgaWQsIHdoaWNoIG5hbWVzIGl0cyBmZWF0dXJlcycgZmFjZXRzLoUBZ3ZlcnNpb24GAKFjZG9jeDFJdHMg" +
+      "dmVyc2lvbiwgdGhlIHZlcnNpb24gb2YgaXRzIGZlYXR1cmVzJyBmYWNldHMuhQJjZGlyBgChY2RvY3RUaGUgcGx1Z2luJ3Mg" +
+      "Zm9sZGVyLoUDZWVudHJ5BgChY2RvY3hISXRzIGRlZmluaXRpb24sIHJlbGF0aXZlIHRvIHRoZSBmb2xkZXI6IGVudHJ5LmRl" +
+      "ZmluaXRpb24gb2YgcGx1Z2luLmpzb24uAKFjZG9jeCJBIHBsdWdpbidzIGRlZmluaXRpb24gdG8gZXZhbHVhdGUuhgAYgWdN" +
+      "aWdyYXRlhYUAY2RpcgYAoWNkb2N4KFRoZSBwbHVnaW4ncyBmb2xkZXIsIGF0IHRoZSBuZXcgdmVyc2lvbi6FAWVlbnRyeQYA" +
+      "oWNkb2NvSXRzIGRlZmluaXRpb24uhQJnZmVhdHVyZQYAoWNkb2N4I1RoZSBmZWF0dXJlJ3MgaWQgd2l0aGluIHRoZSBwbHVn" +
+      "aW4uhQNkZnJvbQYAoWNkb2N4L1RoZSBwbHVnaW4ncyB2ZXJzaW9uIHRoZSB2YWx1ZSB3YXMgd3JpdHRlbiBmb3IuhQRmY29u" +
+      "ZmlnGFAAoWNkb2NqVGhlIHZhbHVlLgChY2RvY3gyQSBmZWF0dXJlJ3MgY29uZmlnIHZhbHVlIHRvIGNhcnJ5IHRvIHRoaXMg" +
+      "dmVyc2lvbi6FARkCMGhIb3N0VHlwZYMZAjAZAjEZAjKhY2RvY3hFV2hhdCBSb29rZXJ5IGRvZXMgd2l0aCBhIGhvc3QuIFJl" +
+      "YWRlcnMgaGFuZGxlIHZhbHVlcyB0aGV5IGRvbid0IGtub3cuhgAZAkBwUGx1Z2luRGVmaW5pdGlvbouFAGhmZWF0dXJlc4IA" +
+      "GQJBAKFjZG9jeBxUaGUgaG9zdCBmZWF0dXJlcyBpdCBicmluZ3MuhQFrY29sbGVjdGlvbnOCAAcFoWNkb2N4MlJlbW92ZWQ6" +
+      "IFJvb2tlcnkga2VlcHMgbm8gY29sbGVjdGlvbnMgZm9yIHBsdWdpbnMuhQJod2ViaG9va3OCAAcFoWNkb2N4G1JlbW92ZWQ6" +
+      "IHdlYmhvb2tzIGFyZSBnb25lLoUDZXR5cGVzBwWhY2RvY3gzUmVtb3ZlZDogdGhlIHR5cGVzIG9mIGl0cyBjb2xsZWN0aW9u" +
+      "cyBhbmQgc2V0dGluZ3MuhQRobWlncmF0ZXMBAKFjZG9jeG9XaGV0aGVyIHBsdWdpbi50cyBleHBvcnRzIG1pZ3JhdGUsIHdo" +
+      "aWNoIGNhcnJpZXMgYSBmZWF0dXJlJ3MgY29uZmlnIHZhbHVlcyBmcm9tIGFuIGVhcmxpZXIgdmVyc2lvbiB0byB0aGlzIG9u" +
+      "ZS6FBWhzZXR0aW5ncwYFoWNkb2N4L1JlbW92ZWQ6IFJvb2tlcnkga2VlcHMgbm8gc2V0dGluZ3MgZm9yIHBsdWdpbnMuhQZr" +
+      "Y29ubmVjdGlvbnOCAAcFoWNkb2N4HlJlbW92ZWQ6IGNvbm5lY3Rpb25zIGFyZSBnb25lLoUHaXNjaGVkdWxlc4IABwWhY2Rv" +
+      "Y3gcUmVtb3ZlZDogc2NoZWR1bGVzIGFyZSBnb25lLoUIanNwYWNlS2luZHOCAAcFoWNkb2N4IVJlbW92ZWQ6IFJvb2tlcnkg" +
+      "a2VlcHMgbm8gc3BhY2VzLoUJbG1pZ3JhdGVzRGF0YQEFoWNkb2N4KFJlbW92ZWQ6IGFuIHVwZ3JhZGUgcnVucyBubyBtaWdy" +
+      "YXRlRGF0YS6FCmppbnRlcmZhY2VzggAZAk0BoWNkb2N42lNwYXJyb3cgaW50ZXJmYWNlIGRvY3VtZW50cyB0aGF0IGl0cyBm" +
+      "ZWF0dXJlcycgc2VydmljZXMgaW1wbGVtZW50LiBUaGV5IGdvIHRvIGEgaG9zdCB3aXRoIGVhY2ggZmVhdHVyZSB0aGF0IGhh" +
+      "cyBhIHNlcnZpY2UsIGFuZCB0aGUgaG9zdCdzIG5vZGUgYnJpbmdzIHRoZW0gdG8gdGhlIGh1Yiwgc28gdGhlIGh1YiBhY2Nl" +
+      "cHRzIHRoZSBzZXJ2aWNlcycgaW1wbGVtZW50cyBjbGFpbXMuAKFjZG9jeEVXaGF0IGEgcGx1Z2luIGNvbnRyaWJ1dGVzLCBh" +
+      "cyBpdHMgcGx1Z2luLnRzIGV2YWx1YXRlcyBpbiB0aGUgc2FuZGJveC6GABkCQXFGZWF0dXJlRGVmaW5pdGlvbpCFAGJpZAYA" +
+      "oWNkb2N4TUl0cyBpZCB3aXRoaW4gdGhlIHBsdWdpbiwgc3VjaCBhcyBlbmdpbmU6IGxvd2VyY2FzZSBsZXR0ZXJzLCBkaWdp" +
+      "dHMsIC0gYW5kIF8uhQFlbGFiZWwGAKFjZG9jdEl0cyBuYW1lIGZvciBwZW9wbGUuhQJrZGVzY3JpcHRpb24GAaFjZG9jbVdo" +
+      "YXQgaXQgZG9lcy6FA2lob3N0VHlwZXOCABkCMAChY2RvY3goVGhlIGhvc3QgdHlwZXMgYSBwcm9maWxlIG1heSBsaXN0IGl0" +
+      "IG9uLoUEaHJlcXVpcmVzggAGAKFjZG9jeDZGZWF0dXJlcyBhIHByb2ZpbGUgbGlzdHMgYmVmb3JlIGl0LCBhcyBwbHVnaW4v" +
+      "ZmVhdHVyZS6FBWhwYWNrYWdlc4IABgChY2RvY3gjVWJ1bnR1IHBhY2thZ2VzIHRoZSBhcHBseSBpbnN0YWxscy6FBmV0YXNr" +
+      "cwYBoWNkb2N4QFRoZSBBbnNpYmxlIHRhc2tzIHRoZSBhcHBseSBydW5zLCBhIGZpbGUgaW4gdGhlIHBsdWdpbidzIGZvbGRl" +
+      "ci6FB2ZzY3JpcHQGAaFjZG9jeGhUaGUgc2NyaXB0IGl0cyBhY3Rpb25zIHJ1biwgYSBmaWxlIGluIHRoZSBwbHVnaW4ncyBm" +
+      "b2xkZXIsIHdpdGggdGhlIGFjdGlvbidzIG5hbWUgYXMgaXRzIGZpcnN0IGFyZ3VtZW50LoUIZXVuaXRzggAGAKFjZG9jeBpU" +
+      "aGUgc3lzdGVtZCB1bml0cyBpdCBydW5zLoUJZWd1aWRlBgGhY2RvY3hZQSBndWlkZSBmb3IgYWdlbnRzIHRoZSBhcHBseSBp" +
+      "bnN0YWxscywgYSBmaWxlIG9yIGEgSmluamEgdGVtcGxhdGUgaW4gdGhlIHBsdWdpbidzIGZvbGRlci6FCmZvZmZlcnOCABkC" +
+      "QgChY2RvY3hAVGhlIHByb3Zpc2lvbmVyIHR5cGVzIGEgbmVzdCBvZmZlcnMgb25jZSB0aGUgZmVhdHVyZSBpcyBhcHBsaWVk" +
+      "LoULZWZhY2V0BwChY2RvY3kBCEl0cyBTcGFycm93IGZhY2V0IGRvY3VtZW50OiB0aGUgc3RydWN0IHR5cGUgQ29uZmlnLCB3" +
+      "aGljaCBhIHByb2ZpbGUncyB2YWx1ZSBvZiB0aGUgZmVhdHVyZSBpcywgYW5kIGl0cyBhY3Rpb25zIGFzIG1ldGhvZHMgb2Yg" +
+      "dGhlIHNlcnZpY2UgQWN0aW9ucy4gRmllbGRzIGNhcnJ5IHJvb2tlcnkudWkuKiBhbm5vdGF0aW9uczsgbWV0aG9kcyByb29r" +
+      "ZXJ5LnVpLmxhYmVsLCByb29rZXJ5LmNvbmZpcm0sIHJvb2tlcnkuYWNjb3VudCBhbmQgcm9va2VyeS5leHRlbmRzLoUMZXBv" +
+      "cnRzggAZAksBoWNkb2N4flRoZSBwb3J0cyBvbiB0aGUgaG9zdCdzIGxvb3BiYWNrIGl0cyBzZXJ2aWNlcyBsaXN0ZW4gb24s" +
+      "IHdoaWNoIGNhbGxlcnMgd2l0aCB1c2Ugb24gdGhlIGhvc3QgbWF5IHJlYWNoIHRocm91Z2ggTmV0d29yay5jb25uZWN0LoUN" +
+      "a3JlY29tbWVuZGVkggAZAjABoWNkb2N4TFRoZSBob3N0IHR5cGVzIGl0IGlzIG9uIGJ5IGRlZmF1bHQgZm9yLCBpbiBhIG5l" +
+      "dyBwcm9maWxlOiBzb21lIG9mIGhvc3RUeXBlcy6FDnB0ZXJtaW5hbFByb2ZpbGVzggAGBaFjZG9jeCxSZW1vdmVkOiB0ZXJt" +
+      "aW5hbCBwcm9maWxlcyBmb3Igc2NyZWVuIHRyZWVzLoUPZ3NlcnZpY2UZAkwBoWNkb2N4tUEgcHJvZ3JhbSByb29rZXJ5ZCBr" +
+      "ZWVwcyBydW5uaW5nIG9uIGEgaG9zdCB3aGVyZSB0aGUgZmVhdHVyZSBpcyBhcHBsaWVkLiBJdCBzcGVha3MgU3BhcnJvdyBv" +
+      "biBpdHMgc3RhbmRhcmQgaW5wdXQgYW5kIG91dHB1dCwgYW5kIHJvb2tlcnlkIHB1Ymxpc2hlcyBpdHMgZmFjZXRzIHVuZGVy" +
+      "IHRoZSBob3N0J3Mgbm9kZS4AoWNkb2N4Y0EgaG9zdCBmZWF0dXJlOiB3aGF0IGFuIGFwcGx5IGluc3RhbGxzIGFuZCBydW5z" +
+      "IG9uIGEgaG9zdCB0aGF0IGxpc3RzIGl0LCBhbmQgdGhlIGFjdGlvbnMgaXQgYnJpbmdzLoYAGQJCZU9mZmVyg4UAZHR5cGUG" +
+      "AKFjZG9jeExJdHMgbmFtZSB3aXRoaW4gdGhlIHBsdWdpbiwgc3VjaCBhcyB2bTogdGhlIHByb3Zpc2lvbmVyIHR5cGUgaXMg" +
+      "cGx1Z2luL3R5cGUuhQFlbGFiZWwGAKFjZG9jdEl0cyBuYW1lIGZvciBwZW9wbGUuhQJrZGVzY3JpcHRpb24GAaFjZG9jbldo" +
+      "YXQgaXQgbWFrZXMuAKFjZG9jeCRBIHByb3Zpc2lvbmVyIHR5cGUgYSBmZWF0dXJlIG9mZmVycy6GABkCS25Qb3J0RGVmaW5p" +
+      "dGlvboSFAGRwb3J0AwChY2RvY3gaVGhlIHBvcnQsIGZyb20gMSB0byA2NTUzNS6FAWRuYW1lBgChY2RvY3hKSXRzIG5hbWUg" +
+      "d2l0aGluIHRoZSBmZWF0dXJlLCBzdWNoIGFzIHJkcDogbG93ZXJjYXNlIGxldHRlcnMsIGRpZ2l0cyBhbmQgLS6FAmVsYWJl" +
+      "bAYAoWNkb2N0SXRzIG5hbWUgZm9yIHBlb3BsZS6FA2hwcm90b2NvbAYBoWNkb2N4VldoYXQgaXQgc3BlYWtzLCBmb3IgY2xp" +
+      "ZW50cyB0byBwaWNrIGEgcHJvZ3JhbTogcmRwLCB2bmMsIGh0dHAgb3IgdGNwLiB0Y3Agd2hlbiBhYnNlbnQuAKFjZG9jeD1B" +
+      "IHBvcnQgb24gdGhlIGhvc3QncyBsb29wYmFjayBhIGZlYXR1cmUncyBzZXJ2aWNlIGxpc3RlbnMgb24uhgAZAkxxU2Vydmlj" +
+      "ZURlZmluaXRpb26DhQBnY29tbWFuZIIABgChY2RvY3hqVGhlIHByb2dyYW0gYW5kIGl0cyBhcmd1bWVudHMuIFRoZSBwcm9n" +
+      "cmFtIGlzIGFuIGFic29sdXRlIHBhdGgsIG9yIGEgbmFtZSBsb29rZWQgdXAgb24gdGhlIGFjY291bnQncyBQQVRILoUBZ2Fj" +
+      "Y291bnQGAaFjZG9jeDRUaGUgYWNjb3VudCBpdCBydW5zIGFzOiBhZ2VudCAodGhlIGRlZmF1bHQpIG9yIHJvb3QuhQJmZmFj" +
+      "ZXRzggAGAKFjZG9jePNUaGUgZmFjZXRzIG9mIGl0cyBIZWxsbyB0aGF0IHJvb2tlcnlkIHB1Ymxpc2hlcywgYnkgbmFtZTog" +
+      "bG93ZXJjYXNlIGxldHRlcnMsIGRpZ2l0cywgLSBhbmQgXy4gRWFjaCBpcyBwdWJsaXNoZWQgYXMgaG9zdC48aWQ+LnN2Yy48" +
+      "cGx1Z2luPi48ZmVhdHVyZT4uPG5hbWU+LCBhbmQgY2FsbHMgcmVhY2ggaXQgd2l0aCB0aGUgY2FsbGVyJ3MgcHJpbmNpcGFs" +
+      "LCBncm91cHMgYW5kIGNvbnRleHQgYXMgdGhlIGh1YiBzZXQgdGhlbS4AoWNkb2N4wEEgZmVhdHVyZSdzIHNlcnZpY2U6IGEg" +
+      "cHJvZ3JhbSByb29rZXJ5ZCBzdGFydHMgYXMgYW4gYWNjb3VudCwgcmVzdGFydHMgd2hlbiBpdCBlbmRzLCBhbmQgc3RvcHMg" +
+      "d2hlbiB0aGUgZmVhdHVyZSBpcyBubyBsb25nZXIgYXBwbGllZC4gSXQgaXMgdGhlIFNwYXJyb3cgY2xpZW50IG9uIGl0cyBz" +
+      "dGFuZGFyZCBpbnB1dCBhbmQgb3V0cHV0LoYAGQJNcUludGVyZmFjZURvY3VtZW50goUAZGZpbGUGAKFjZG9jeFNJdHMgZmls" +
+      "ZSBpbiB0aGUgcGx1Z2luJ3MgZm9sZGVyOiB0aGUgZG9jdW1lbnQgaW4gU3BhcnJvdydzIGNhbm9uaWNhbCBDQk9SIGVuY29k" +
+      "aW5nLoUBaGRvY3VtZW50BwGhY2RvY3g6VGhlIGRvY3VtZW50LCByZWFkIGZyb20gZmlsZSB3aGVuIHRoZSBwbHVnaW4gaXMg" +
+      "ZXZhbHVhdGVkLgChY2RvY3gtQSBTcGFycm93IGludGVyZmFjZSBkb2N1bWVudCBhIHBsdWdpbiBicmluZ3MugYQAZ1NhbmRi" +
+      "b3iChwBoZXZhbHVhdGUYgBkCQIAAo2Nkb2N4L0V2YWx1YXRlcyBwbHVnaW4udHMgYW5kIGFuc3dlcnMgaXRzIGRlZmluaXRp" +
+      "b24ubXNwYXJyb3cubGV2ZWxjdXNlbnJvb2tlcnkuZXJyb3JzgXBpbnZhbGlkX2FyZ3VtZW50hwFnbWlncmF0ZRiBGFCAAKNj" +
+      "ZG9jeFBDYWxscyBwbHVnaW4udHMncyBtaWdyYXRlIG9uIGEgZmVhdHVyZSdzIGNvbmZpZyB2YWx1ZSBhbmQgYW5zd2VycyB0" +
+      "aGUgbmV3IHZhbHVlLm1zcGFycm93LmxldmVsY3VzZW5yb29rZXJ5LmVycm9yc4JwaW52YWxpZF9hcmd1bWVudHNmYWlsZWRf" +
+      "cHJlY29uZGl0aW9uoWNkb2NzVGhlIHBsdWdpbiBzYW5kYm94LoaEGEBqTGV2ZWwudmlldwChY2RvY3VTZWUgaXQgYW5kIGl0" +
+      "cyBzdGF0ZS6EGEFpTGV2ZWwudXNlAKFjZG9jeDVXb3JrIHdpdGggaXQ6IG9wZW4gc2Vzc2lvbnMsIHJlYWQgYW5kIHdyaXRl" +
+      "IGl0cyBkYXRhLoQYQmxMZXZlbC5tYW5hZ2UAoWNkb2N4NUNoYW5nZSBpdCwgYWN0IG9uIGl0IGFzIHJvb3QsIGFuZCBncmFu" +
+      "dCBsZXZlbHMgb24gaXQuhBkCMHBIb3N0VHlwZS5tYW5hZ2VkAKFjZG9jeERyb29rZXJ5ZCBhbmQgYm94OiBzZXNzaW9ucywg" +
+      "ZmlsZXMsIHVuaXRzLCBsb2dzLCBhY3Rpb25zIGFuZCBzZWNyZXRzLoQZAjFtSG9zdFR5cGUubmVzdAChY2RvY3hRQWxzbyBh" +
+      "cHBseWluZywgcm9sbC1vdXRzIGFuZCBwbHVnaW4gZmVhdHVyZXMsIHN1Y2ggYXMgZW5naW5lcyB0aGF0IGhvc3QgbWFjaGlu" +
+      "ZXMuhBkCMnRIb3N0VHlwZS53b3Jrc3RhdGlvbgChY2RvY3hCVGhlIHdob2xlIHByb2ZpbGU6IGFjY291bnRzLCB0aGUgZGVz" +
+      "a3RvcCBhbmQgd2hhdCBwbHVnaW5zIGluc3RhbGwuWCEBx05+GnT3qhwz3+mgmQYgQzKPWydQ+Hi1ESxz2Q7y69uIggAZAkOC" +
+      "ABkCRIIAGQJFggAZAkaCABkCR4IAGQJIggAZAkmCABkCSqA=",
     methods: {
       "Sandbox.evaluate": { kind: "unary", level: "use", idempotent: false },
       "Sandbox.migrate": { kind: "unary", level: "use", idempotent: false },

@@ -24,7 +24,7 @@ import { ERROR_DETAIL_TYPE, type ErrorBody, RookeryError } from "@rookery/sdk/er
 import { descriptors, type ext } from "@rookery/sdk/generated"
 import type { Builtin, BuiltinLink } from "./builtins"
 import { bodyOf, errorOf } from "./port"
-import type { FromWorker, LogLevel, MigrateDataData, ToWorker, WorkerCall, WorkerData } from "./protocol"
+import type { FromWorker, LogLevel, ToWorker, WorkerCall, WorkerData } from "./protocol"
 
 /** The metadata key of the token Go issued: it names the plugin, and the person a call serves. */
 export const TOKEN = "rookery.token"
@@ -41,7 +41,6 @@ const WORKER_EXTHOST = new Set([
   "ExtHost.unhandle",
   "ExtHost.jobProgress",
   "ExtHost.jobLog",
-  "ExtHost.alter",
 ])
 
 /** A module beside this one: its source when the host runs from source, its bundle in `dist/`. */
@@ -129,7 +128,6 @@ export class Ext {
       return null
     })
     router.handle(EXT, "job", (input: ext.JobCall, ctx) => this.job(input, ctx))
-    router.handle(EXT, "migrateData", (input: ext.MigrateData) => this.migrateData(input))
     router.handle(EXT, "status", (): ext.PluginState[] =>
       [...this.slots.values()].map((s) => ({ plugin: s.plugin, facets: s.facets.map((f) => f.name) })),
     )
@@ -432,49 +430,6 @@ export class Ext {
         ...(ctx.deadline !== undefined ? { deadline: ctx.deadline } : {}),
       },
     }))
-  }
-
-  /** Ext.migrateData: an upgrade's run of plugin.ts's migrateData, in a worker of its own. */
-  async migrateData(t: ext.MigrateData): Promise<null> {
-    const worker = new Worker(sibling("migrate-data"), {
-      workerData: {
-        plugin: t.plugin,
-        dir: t.dir,
-        entry: t.entry,
-        from: t.from,
-      } satisfies MigrateDataData,
-    })
-    const slot: Slot = {
-      plugin: t.plugin,
-      worker,
-      token: t.token,
-      waiting: new Map(),
-      facets: [],
-      tokens: new Map(),
-      streams: new Map(),
-      calls: new Map(),
-      stopping: false,
-    }
-    try {
-      await new Promise<void>((resolve, reject) => {
-        worker.on("message", (m: FromWorker) => {
-          if (m.type === "done") {
-            if (m.error) reject(toSparrow(errorOf(m.error)))
-            else resolve()
-          } else if (m.type === "call") this.callFor(slot, m)
-          else if (m.type === "close") slot.calls.get(m.id)?.abort()
-          else if (m.type === "log") this.logTo(t.plugin, m.level, m.message)
-        })
-        worker.on("error", (e) => reject(toSparrow(e)))
-        worker.on("exit", (code) =>
-          reject(new SparrowError("unavailable", `the migrateData of ${t.plugin} ended (code ${code})`)),
-        )
-      })
-    } finally {
-      this.fail(slot, new RookeryError("unavailable", "migrateData ended"))
-      await worker.terminate()
-    }
-    return null
   }
 
   plugins(): string[] {

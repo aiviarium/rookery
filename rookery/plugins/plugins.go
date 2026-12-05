@@ -46,7 +46,7 @@ func FS() fs.FS {
 }
 
 // Definition is a built-in plugin's evaluated definition, encoded as
-// rookery.plugin@1 PluginDefinition.
+// rookery.plugin@2 PluginDefinition.
 func Definition(id string) ([]byte, error) {
 	return fs.ReadFile(files, DefinitionFile(id))
 }

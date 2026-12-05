@@ -183,13 +183,6 @@ func printReview(w io.Writer, r pluginReview) {
 			fmt.Fprintf(w, "    offers: %s\n", strings.Join(offers, ", "))
 		}
 	}
-	var cs []string
-	for _, c := range r.def.Collections {
-		cs = append(cs, c.Name+" ("+c.Scope+")")
-	}
-	if len(cs) > 0 {
-		fmt.Fprintf(w, "  collections: %s\n", strings.Join(cs, ", "))
-	}
 	if r.def.Migrates {
 		fmt.Fprintln(w, "  migrates the config of earlier versions")
 	}
