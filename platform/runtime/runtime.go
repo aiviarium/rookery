@@ -140,7 +140,7 @@ func New(ctx context.Context, o Options) (*Runtime, error) {
 	if o.StateDir != "" {
 		sandboxDir = filepath.Join(o.StateDir, "exthost")
 	}
-	r.Sandbox = plugins.Sandbox{Bun: o.Bun, Dir: sandboxDir}
+	r.Sandbox = plugins.Sandbox{Bun: o.Bun, Dir: sandboxDir, Unjailed: plugins.UnjailedFromEnv()}
 	mgr = plugins.New(plugins.Options{Host: r.Host, Platform: o.Platform, Store: o.Store, Parts: o.Parts,
 		Signer: r.Signer, WebKeys: o.WebKeys, ModulesDir: o.ModulesDir, Bun: o.Bun, Caller: o.Caller, Sandbox: r.Sandbox,
 		Log: o.Log.With("part", "plugins")})

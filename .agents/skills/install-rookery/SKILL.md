@@ -151,6 +151,8 @@ Tell the user before running it, and get their go-ahead:
   install over SSH does that for you. From the server's shell, confirm it from a
   second SSH session, or it reverts. `rookery server firewall revert` removes
   it. Anything else the server served publicly is cut off.
+- **bubblewrap** from Ubuntu's packages, when missing: plugin definitions are
+  evaluated in its jail.
 - **Docker** from Ubuntu's packages (`docker.io`), when missing, and the
   containers `rookery-postgres`, Zitadel, its login pages and a proxy.
 - **The system account `rookery`**, `/etc/rookery`, `/var/lib/rookery` and its

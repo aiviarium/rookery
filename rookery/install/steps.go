@@ -71,6 +71,7 @@ func (i *Installer) steps() []step {
 		{"directories", config.EtcDir + ", " + config.DataDir + " and its secrets directory", i.directories},
 		{"binary", "this binary as " + BinaryPath, i.binary},
 		{"bun", "Bun " + BunVersion + " as " + BunPath + ", for plugins and live documents", i.bunStep},
+		{"bubblewrap", "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", i.bubblewrap},
 		{"mesh", "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", i.meshStep},
 		{"docker", "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", i.docker},
 		{"images", "load --images, or pull the images that are missing", i.images},
@@ -253,6 +254,21 @@ func (i *Installer) binary(ctx context.Context) (string, error) {
 	}
 	i.binaryChanged = true
 	return "installed", nil
+}
+
+// bubblewrap installs the jail tool the plugin sandbox needs: a definition
+// is evaluated before anyone has reviewed the plugin, and never without it.
+func (i *Installer) bubblewrap(ctx context.Context) (string, error) {
+	if _, err := i.run(ctx, "sh", "-c", "command -v bwrap"); err == nil {
+		return "present", nil
+	}
+	if _, err := i.run(ctx, "apt-get", "update", "-q"); err != nil {
+		return "", fmt.Errorf("apt-get update: %w", err)
+	}
+	if _, err := i.run(ctx, "apt-get", "install", "-y", "-q", "--no-install-recommends", "bubblewrap"); err != nil {
+		return "", fmt.Errorf("installing bubblewrap: %w", err)
+	}
+	return "installed bubblewrap", nil
 }
 
 func (i *Installer) docker(ctx context.Context) (string, error) {

@@ -31,7 +31,7 @@ func loadDevPlugins(ctx context.Context, p api.Platform, recs facet.PluginRecord
 	if err != nil {
 		return nil, fmt.Errorf("-plugin: %w", err)
 	}
-	sb := plugins.Sandbox{Bun: bun, Dir: filepath.Join(stateDir, "sandbox")}
+	sb := plugins.Sandbox{Bun: bun, Dir: filepath.Join(stateDir, "sandbox"), Unjailed: plugins.UnjailedFromEnv()}
 	store := pluginsfacet.Store{P: p}
 	seen := map[string]string{}
 	var loaded []*plugindef.Manifest

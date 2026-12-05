@@ -73,7 +73,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the docs and the plugins' guides |
 | `make cli-reference` | Writes the docs' command reference from `rookery help --markdown`; `make cli-reference-check` checks it |
 
-The tests that run Bun need Bun 1.4.3 (`exthost.BunVersion`), the version the install puts in place. With an older one, or none, they skip and say so. `ROOKERY_BUN` points at another Bun.
+The tests that run Bun need Bun 1.4.3 (`exthost.BunVersion`), the version the install puts in place. With an older one, or none, they skip and say so. `ROOKERY_BUN` points at another Bun. Plugin definitions are evaluated in a bubblewrap jail (`platform/plugins/jail.go`), so the tests that evaluate one also need `bwrap` and unprivileged user namespaces (on Ubuntu 24.04 and later, `sysctl kernel.apparmor_restrict_unprivileged_userns=0`); they skip and say so without. `ROOKERY_SANDBOX_UNJAILED=1` runs the sandbox with no jail, for developing it only.
 
 Go takes Sparrow from its Go module (`go.mod`). The TypeScript side (the SDK and `host/`) takes `@aiviarium/sparrow` from the `deps/sparrow` submodule, a workspace member that `bun install` builds. Clone with `--recurse-submodules` or run `git submodule update --init`; to move to another Sparrow commit, check it out in `deps/sparrow` and commit the submodule.
 
