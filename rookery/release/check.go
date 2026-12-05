@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/compat"
+
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -17,6 +19,25 @@ type Check struct {
 	Checked time.Time
 	// Problem is why the last check failed; Latest is then the one before.
 	Problem string
+	// Manifest is the release.json of Latest, checked against its
+	// SHA256SUMS, and ManifestProblem why there is none.
+	Manifest        []byte
+	ManifestProblem string
+}
+
+// ReleaseManifest reads Manifest; nil when there is none, with why.
+func (c Check) ReleaseManifest() (*compat.Manifest, string) {
+	if len(c.Manifest) == 0 {
+		if c.ManifestProblem == "" {
+			return nil, "its release.json was not read yet"
+		}
+		return nil, c.ManifestProblem
+	}
+	m, err := compat.ParseManifest(c.Manifest)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return m, ""
 }
 
 // Newer reports whether the newest release is newer than the version that
@@ -36,14 +57,20 @@ func LastCheck(ctx context.Context, p rk.State) (Check, error) {
 	c.Latest, _ = v["latest"].(string)
 	c.Notes, _ = v["notes"].(string)
 	c.Problem, _ = v["problem"].(string)
+	if m, _ := v["manifest"].(string); m != "" {
+		c.Manifest = []byte(m)
+	}
+	c.ManifestProblem, _ = v["manifestProblem"].(string)
 	if ms, ok := v["checkedAt"].(int64); ok {
 		c.Checked = time.UnixMilli(ms).UTC()
 	}
 	return c, nil
 }
 
-// Look reads the source now and stores what it finds. A source that does
-// not answer is recorded as a problem, with the version found before.
+// Look reads the source now and stores what it finds, with the newest
+// release's manifest, which is read again until it has been read once. A
+// source that does not answer is recorded as a problem, with the version
+// found before.
 func Look(ctx context.Context, p rk.State, s Source, now time.Time) (Check, error) {
 	c, err := LastCheck(ctx, p)
 	if err != nil {
@@ -54,9 +81,18 @@ func Look(ctx context.Context, p rk.State, s Source, now time.Time) (Check, erro
 	if lerr != nil {
 		c.Problem = lerr.Error()
 	} else {
+		if tag != c.Latest || len(c.Manifest) == 0 {
+			c.Manifest, c.ManifestProblem = nil, ""
+			if b, _, err := s.Manifest(ctx, tag); err != nil {
+				c.ManifestProblem = err.Error()
+			} else {
+				c.Manifest = b
+			}
+		}
 		c.Latest, c.Notes, c.Problem = tag, notes, ""
 	}
-	_, err = p.Storage().Set(ctx, checkKey, rk.Values{"latest": c.Latest, "notes": c.Notes, "problem": c.Problem, "checkedAt": c.Checked.UnixMilli()}, nil)
+	_, err = p.Storage().Set(ctx, checkKey, rk.Values{"latest": c.Latest, "notes": c.Notes, "problem": c.Problem, "checkedAt": c.Checked.UnixMilli(),
+		"manifest": string(c.Manifest), "manifestProblem": c.ManifestProblem}, nil)
 	return c, err
 }
 

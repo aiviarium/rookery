@@ -7919,6 +7919,8 @@ export namespace server {
     problem?: string
     /** Whether latest is newer than the version the server runs. A version that is not a release, such as dev, is never behind. */
     newer: boolean
+    /** When latest is newer: what refuses an upgrade to it without force. Checked against the installed plugins whenever the server answers, from the release manifest read when the release was checked. */
+    blockers?: ReleaseBlocker[]
   }
 
   /** The server and what is newer than it. */
@@ -7964,6 +7966,8 @@ export namespace server {
   export interface UpgradeRequest {
     /** A release's version, such as 0.9.1 or v0.9.1. Without one, the newest release, which has to be newer than the version that runs. A version is taken even when it is older: that is how to go back. */
     version?: string
+    /** Upgrade even when the release has blockers: installed plugins that would stop working on it, or no manifest to check them against. */
+    force?: boolean
   }
 
   /** A backup of the server, as a byte stream. */
@@ -7978,6 +7982,16 @@ export namespace server {
     data: ByteToken
   }
 
+  /** Why an upgrade to a release would be refused without force: an installed plugin that would stop working on it, or a release whose manifest is missing, so nothing can be checked. */
+  export interface ReleaseBlocker {
+    /** What would break and what to do, in a sentence for people. */
+    message: string
+    /** The installed plugin's id. Absent when the release's manifest is missing. */
+    plugin?: string
+    /** The installed plugin's version. */
+    version?: string
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** The version the server runs, and what the last release check found. */
@@ -7986,7 +8000,7 @@ export namespace server {
     "Server.checkRelease": { input: null; output: ServerInfo; kind: "unary" }
     /** Turns upgrading the server by itself on or off. */
     "Server.setAutoUpgrade": { input: boolean; output: ServerInfo; kind: "unary" }
-    /** Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. */
+    /** Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set. */
     "Server.upgrade": { input: UpgradeRequest; output: JobRef; kind: "unary" }
     /** A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. */
     "Server.backup": { input: null; output: ServerBackup; kind: "unary" }
@@ -8848,8 +8862,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.1.0",
-    hash: "018d3afd934c2c2082e462b373a711b4723333f426e830ceb74f13d8969c31f315",
+    version: "1.2.0",
+    hash: "014cad4795419934fbe46dc33885c974afa7d3f7a7e6e47037b7a64db031415a9a",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
