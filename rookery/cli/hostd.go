@@ -762,7 +762,7 @@ func uuidText(u value.UUID) string {
 
 func runFile(ctx context.Context, e *Env, args []string) error {
 	if len(args) < 3 {
-		return usagef("rookery file put HOST LOCAL REMOTE | get HOST REMOTE LOCAL | ls HOST PATH | rm HOST PATH")
+		return usagef("rookery file put HOST LOCAL REMOTE | get HOST REMOTE LOCAL | ls HOST PATH | rm HOST PATH | mv HOST FROM TO")
 	}
 	verb, name, rest := args[0], args[1], args[2:]
 	fs := flags(e, "file "+verb)
@@ -796,8 +796,11 @@ func runFile(ctx context.Context, e *Env, args []string) error {
 	case verb == "rm" && len(p) == 1:
 		_, err := h.call(ctx, "Files.remove", h.t.MustStruct("RemoveRequest", map[string]any{"path": p[0], "recursive": *recursive}))
 		return err
+	case verb == "mv" && len(p) == 2:
+		_, err := h.call(ctx, "Files.rename", h.t.MustStruct("RenameRequest", map[string]any{"from": p[0], "to": p[1]}))
+		return err
 	}
-	return usagef("rookery file put HOST LOCAL REMOTE | get HOST REMOTE LOCAL | ls HOST PATH | rm HOST PATH")
+	return usagef("rookery file put HOST LOCAL REMOTE | get HOST REMOTE LOCAL | ls HOST PATH | rm HOST PATH | mv HOST FROM TO")
 }
 
 func (h *hostConn) put(ctx context.Context, e *Env, local, remote string, overwrite bool) error {

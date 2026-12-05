@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.
 
-- Version: 1.10.0
+- Version: 1.11.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `0111bdd3f2453c9b4fe530767d99d062bb5ad0d896758aac2427c333fdb81b4077`
+- Hash: `01176d7ea4170156deb439d0e89144f0e3b22a0a69b18796198c8a97b7d8a3d693`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -64,6 +64,8 @@ Files inside the host's roots: as the agent account, or with the methods ending 
 | 97 | `readAs` | [ReadAs](#readas) | [FileData](#filedata) | manage | invalid_argument, not_found, permission_denied, failed_precondition, out_of_range | A file's content as a byte stream, as an account. (idempotent) |
 | 98 | `writeAs` | [WriteAs](#writeas) | [FileInfo](#fileinfo) | manage | invalid_argument, already_exists, permission_denied, failed_precondition, aborted | Writes a file from a byte stream as an account, which owns what it makes. |
 | 99 | `removeAs` | [RemoveAs](#removeas) | unit | manage | invalid_argument, permission_denied, failed_precondition | Removes a file, or a folder with recursive, as an account. Nothing there is no error. (idempotent) |
+| 428 | `rename` | [RenameRequest](#renamerequest) | [FileInfo](#fileinfo) | use | not_found, already_exists, permission_denied, failed_precondition | Renames a file or folder, a link itself, atomically within one root. Refused while anything is at the new path. Missing folders are not made. |
+| 429 | `renameAs` | [RenameAs](#renameas) | [FileInfo](#fileinfo) | manage | invalid_argument, not_found, already_exists, permission_denied, failed_precondition | Renames a file or folder as an account, as rename does. |
 
 ## Service 4: Units
 
@@ -1739,6 +1741,25 @@ struct 446. Which sessions to watch.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `sessions` | list<[SessionId](#sessionid)> | The sessions, at least one. Events come only for these, and the snapshot holds those of them that exist and the caller may use. A session that doesn't exist yet is heard of when it appears. |
+
+### RenameRequest
+
+struct 447. A path to rename, or move within its root.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `from` | string | Its absolute path, inside a writable root, never a root itself. |
+| 1 | `to` | string | Where it goes: an absolute path in the same root, whose folder exists and which nothing is at. |
+
+### RenameAs
+
+struct 448. A path to rename as an account.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `account` | string | The account to act as: root, agent, operator or an account's own name. |
+| 1 | `from` | string | Its absolute path, inside a writable root of the account, never a root itself. |
+| 2 | `to` | string | Where it goes: an absolute path in the same root, whose folder exists and which nothing is at. |
 
 ### HostType
 

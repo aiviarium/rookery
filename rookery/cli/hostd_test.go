@@ -101,6 +101,14 @@ func TestHostCommands(t *testing.T) {
 		t.Fatalf("got back %q", b)
 	}
 
+	moved := filepath.Join(dir, "home", "work", "moved.txt")
+	if code, _, errOut := run(t, e, "file", "mv", "anvil", remote, moved); code != 0 {
+		t.Fatalf("file mv: %s", errOut)
+	}
+	if b, _ := os.ReadFile(moved); string(b) != "rookery\n" {
+		t.Fatalf("moved file holds %q", b)
+	}
+
 	// A terminal: open it, type into it, read its screen.
 	code, out, errOut = run(t, e, "session", "open", "anvil", "--terminal", "--", "/bin/sh")
 	if code != 0 {
