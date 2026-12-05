@@ -113,6 +113,7 @@ func main() {
 	var pluginDirs fileList
 	agentDir := flag.String("agent-dir", "", "the folder to link fake-agent in, so its path (DIR/fake-agent) is known before start, such as for -service-config or a -service command; by default a folder of web-1's state")
 	flag.Var(&pluginDirs, "plugin", "a local plugin folder holding plugin.json and its definition entry (for example plugin.ts), evaluated in the sandbox and installed for development; may repeat")
+	pluginServers := flag.Bool("plugin-servers", false, "run plugins' server halves, as server.json plugins.serverRuntime does; without it a plugin with a server half is refused, as on a server that leaves the server-side runtime off")
 	flag.StringVar(&svc.command, "service", "", "a program to run on web-1 as the service of a feature, as rookeryd runs one. The command is split at spaces, with no quoting, so no path in it may hold a space. It speaks Sparrow on its standard input and output and gets ROOKERY_FEATURE, ROOKERY_NODE and ROOKERY_CONFIG. For trying a client's own service on a real host")
 	flag.StringVar(&svc.facets, "service-facets", "", "with -service, the names of the facets it publishes, separated by commas")
 	flag.StringVar(&svc.config, "service-config", "", `with -service, the feature's config as a JSON object of strings, booleans and lists of strings; the service reads it from ROOKERY_CONFIG`)
@@ -126,12 +127,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err = run(ctx, options{
-		listen:   *listen,
-		frontend: *frontend,
-		verbose:  *verbose,
-		service:  service,
-		agentDir: *agentDir,
-		plugins:  pluginDirs,
+		listen:        *listen,
+		frontend:      *frontend,
+		verbose:       *verbose,
+		service:       service,
+		agentDir:      *agentDir,
+		plugins:       pluginDirs,
+		pluginServers: *pluginServers,
 		ready: func(info Info) {
 			line, _ := json.Marshal(info)
 			fmt.Println(string(line))
@@ -167,7 +169,10 @@ type options struct {
 	service  *devService
 	agentDir string
 	plugins  []string
-	ready    func(Info)
+	// pluginServers is plugins.serverRuntime: plugins with a server half
+	// are accepted.
+	pluginServers bool
+	ready         func(Info)
 }
 
 func run(ctx context.Context, opts options) error {
@@ -255,6 +260,7 @@ func run(ctx context.Context, opts options) error {
 	// sandbox and installed into recs/rt before rookery serve starts.
 	recs := pluginfake.NewPluginRecords()
 	rt := pluginfake.NewPluginRuntime(recs)
+	rt.SetServerRuntime(opts.pluginServers)
 	rt.Define("caddy", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "server", Label: "Caddy", HostTypes: []string{"nest", "workstation"},
 		Packages: []string{"caddy"}, Facet: plugindef.FeatureFacet("caddy.server", "1.0.0")}}})
 	err = loadDevPlugins(ctx, p, recs, rt, dir, opts.plugins)

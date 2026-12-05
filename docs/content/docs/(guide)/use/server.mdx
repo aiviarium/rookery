@@ -178,7 +178,7 @@ sudo rookery server doctor
 | --- | --- |
 | `rookery-mesh.service` | `rookery mesh daemon`, which is Nebula with its TUN device and the lighthouse |
 | `rookery-hub.service` | `rookery hub --config /etc/rookery/server.json`, as `rookery` |
-| `rookery-serve.service` | `rookery serve --config /etc/rookery/server.json`, as `rookery`, with the extension host as its child |
+| `rookery-serve.service` | `rookery serve --config /etc/rookery/server.json`, as `rookery`, with the extension host as its child when `plugins.serverRuntime` is on |
 | `rookery-firewall.service` | Loads the firewall at boot |
 | `rookeryd.service` | On a server that is a nest: the server's own host |
 

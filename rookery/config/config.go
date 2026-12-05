@@ -108,6 +108,8 @@ type Server struct {
 	// nil with another OIDC provider. rookery serve ignores it: it no
 	// longer manages people.
 	Zitadel *Zitadel `json:"zitadel,omitempty"`
+	// Plugins configures rookery serve's plugins. Nil is the default.
+	Plugins *ServerPlugins `json:"plugins,omitempty"`
 	// Hooks is ignored by rookery serve. It was the address of a listener
 	// that is gone, such as ":8444"; the field stays so that an existing
 	// server.json still reads.
@@ -125,6 +127,17 @@ type Server struct {
 	// the install.
 	Install *Install `json:"install,omitempty"`
 }
+
+// ServerPlugins is the plugins' part of server.json.
+type ServerPlugins struct {
+	// ServerRuntime runs plugins' server halves in the extension host, on
+	// Bun. It is experimental and off by default: off, rookery serve starts
+	// no extension host, and a plugin with a server half is refused.
+	ServerRuntime bool `json:"serverRuntime,omitempty"`
+}
+
+// ServerRuntime reports whether the server-side plugin runtime is on.
+func (c *Server) ServerRuntime() bool { return c.Plugins != nil && c.Plugins.ServerRuntime }
 
 // ReleaseSource names where releases come from: a GitHub repository, or a
 // mirror (see release.Source).

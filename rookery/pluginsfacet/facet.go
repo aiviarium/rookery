@@ -433,6 +433,12 @@ func (f *pluginsFacet) entries(ctx context.Context) ([]entry, error) {
 	return out, nil
 }
 
+// serverRuntimeOff says a plugin has a server half and this server's
+// server-side plugin runtime is off.
+func (f *pluginsFacet) serverRuntimeOff(m *plugindef.Manifest) bool {
+	return m.Entry.Server != "" && f.d.Runtime != nil && !f.d.Runtime.ServerRuntime()
+}
+
 // halves says a plugin needs the runtime: it has a server or client half,
 // collections or SQL.
 func halves(p *provision.Plugin) bool {
@@ -451,6 +457,8 @@ func (f *pluginsFacet) state(ctx context.Context, e entry) (st string, problem s
 		return "active", "", nil
 	case f.d.Runtime == nil:
 		return "failed", "the plugin runtime is off on this server: install Bun (rookery server install does)", nil
+	case e.plugin.Manifest.Entry.Server != "" && !f.d.Runtime.ServerRuntime():
+		return "failed", facet.ServerRuntimeOffMessage(e.rec.ID), nil
 	}
 	rs, ok, err := f.d.Runtime.State(ctx, e.rec.ID)
 	switch {
@@ -948,6 +956,9 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snap
 	}
 	if why := platformParts(ev.plugin.Definition); why != "" {
 		return nil, rk.Fail(9, PlatformPartsReason, id+": "+why)
+	}
+	if f.serverRuntimeOff(ev.plugin.Manifest) {
+		return nil, rk.Fail(9, facet.ServerRuntimeOffReason, facet.ServerRuntimeOffMessage(id))
 	}
 	if why := f.requiresProblem(ctx, ev.plugin.Manifest); why != "" {
 		return nil, rk.Fail(9, "plugins.requires", id+": "+why)

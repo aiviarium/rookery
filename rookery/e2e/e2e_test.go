@@ -404,8 +404,8 @@ func TestInstallOverSSH(t *testing.T) {
 		t.Fatalf("the offline CA's key is on the server: %v %q", err, o)
 	}
 
-	// Bun came with the install, and rookery serve runs the plugins.
-	if o, err := inside(t, 10*time.Second, "/usr/lib/rookery/bun --version; journalctl -u rookery-serve --no-pager | grep -E 'plugins and live documents are off' || true"); err != nil || strings.TrimSpace(o) != "1.4.3" {
+	// Bun came with the install; the server-side plugin runtime is off by default.
+	if o, err := inside(t, 10*time.Second, "/usr/lib/rookery/bun --version"); err != nil || strings.TrimSpace(o) != "1.4.3" {
 		t.Fatalf("Bun and the plugins on the server: %v\n%s", err, o)
 	}
 
