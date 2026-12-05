@@ -51,6 +51,37 @@ func TestPlanWithAnotherProvider(t *testing.T) {
 	}
 }
 
+func stepNames(i *Installer) []string {
+	var n []string
+	for _, s := range i.steps() {
+		n = append(n, s.name)
+	}
+	return n
+}
+
+func TestStepsPostgresOnlyForZitadel(t *testing.T) {
+	with := stepNames(&Installer{a: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true, PostgresPort: 5432}})
+	without := stepNames(&Installer{a: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com", OIDCClient: "cli", Single: true, Private: true, PostgresPort: 5432}})
+	has := func(l []string, n string) bool {
+		for _, x := range l {
+			if x == n {
+				return true
+			}
+		}
+		return false
+	}
+	for _, n := range []string{"postgres", "databases", "zitadel", "zitadel setup"} {
+		if !has(with, n) {
+			t.Errorf("with Zitadel, no %q step: %v", n, with)
+		}
+		if has(without, n) {
+			t.Errorf("without Zitadel, a %q step: %v", n, without)
+		}
+	}
+	t.Logf("with Zitadel: %v", with)
+	t.Logf("without Zitadel: %v", without)
+}
+
 func TestQuestions(t *testing.T) {
 	// --yes asks nothing and says what is missing.
 	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", Single: true}, Yes: true})

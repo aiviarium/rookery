@@ -10,7 +10,7 @@ icon: FolderTree
 | --- | --- |
 | `/usr/local/bin/rookery` | The program |
 | `/usr/lib/rookery/bun` | Bun, for the extension host |
-| `/etc/rookery/server.json` | Configures `rookery serve` and, in `hub`, the hub. It holds the data directory, the database URL's and the seal key's files, the mesh, the `hooks` listener, and the hub's listeners, names and OpenID settings. `rookery` on the server derives its client config from it |
+| `/etc/rookery/server.json` | Configures `rookery serve` and, in `hub`, the hub. It holds the data directory, the seal key's file, the mesh, the `hooks` listener, and the hub's listeners, names and OpenID settings. `rookery` on the server derives its client config from it |
 | `/etc/rookery/ca.pem` | Rookery's own CA, which signs the sign-in pages' certificate |
 | `/etc/rookery/mesh/` | The server's Nebula profile, CAs, certificate and key, readable by root |
 | `/etc/rookery/firewall.nft` | The firewall's rules |

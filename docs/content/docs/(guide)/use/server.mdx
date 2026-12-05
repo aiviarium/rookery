@@ -17,11 +17,11 @@ A Rookery server is one Ubuntu 24.04 or 26.04 machine with systemd. `rookery ser
 | Step | Installs |
 | --- | --- |
 | account, directories | The system account `rookery`, `/etc/rookery` and `/var/lib/rookery` with its `secrets` directory |
-| binary, bun | The program as `/usr/local/bin/rookery`, and Bun as `/usr/lib/rookery/bun` for plugins and live documents |
+| binary, bun | The program as `/usr/local/bin/rookery`, and Bun as `/usr/lib/rookery/bun`, for evaluating plugins and building their client halves |
 | mesh | The CAs, the server's certificate, the `rookery-mesh` unit, which is also the lighthouse, and the mesh's and the edge's names in `/etc/hosts` |
-| docker, images | Docker from Ubuntu's packages, and the images of Postgres, Zitadel, its login pages and the proxy in front of them |
+| docker, images | Docker from Ubuntu's packages, and the images of Zitadel and its database (Postgres), its login pages and the proxy in front of them |
 | secrets | Keys and passwords, one file each, readable by root or the `rookery` account only |
-| postgres, databases | `rookery-postgres` on `127.0.0.1:5433`, with the databases `rookery` and `zitadel` |
+| postgres, databases | Only with Zitadel: `rookery-postgres` on `127.0.0.1:5433`, with the database `zitadel`. `rookery serve` keeps its state in a SQLite file and uses no database server, so with `--oidc-issuer` the install makes no Postgres |
 | certificates | Rookery's own CA (`/etc/rookery/ca.pem`) and the hub's certificate for `hub.mesh.internal`, and the edge's names when Let's Encrypt can't reach the edge |
 | zitadel, login pages, proxy, zitadel setup | Zitadel at its name on the edge (`https://id.mesh.internal` with `--private`), with Rookery's project, its roles, the apps and the first admin. The proxy fetches the edge's certificates from Let's Encrypt |
 | server config, systemd units | `/etc/rookery/server.json`, and the units `rookery-hub` and `rookery-serve` |
@@ -44,7 +44,7 @@ A Rookery server is one Ubuntu 24.04 or 26.04 machine with systemd. `rookery ser
 | `--overlay CIDR` | `10.42.0.0/16` | The mesh's network, set once. At least a /22 |
 | `--hub-port N` | 7443 | The hub's port, TCP and UDP |
 | `--identity-port N` | 443 | Zitadel's HTTPS port |
-| `--postgres-port N` | 5433 | Postgres's port on `127.0.0.1` |
+| `--postgres-port N` | 5433 | Zitadel's Postgres port on `127.0.0.1`. Unused with `--oidc-issuer` |
 | `--single` | off | Keep both mesh CAs on the server, for a lab |
 | `--offline-ca-out PATH` | | From the server's shell: write the offline CA as `PATH.crt` and `PATH.key`, to move off the server |
 | `--offline-ca FILE`, `--control-cert FILE` | | Use an offline CA made elsewhere, with the server's certificate it signed |
@@ -182,7 +182,7 @@ sudo rookery server doctor
 | `rookery-firewall.service` | Loads the firewall at boot |
 | `rookeryd.service` | On a server that is a nest: the server's own host |
 
-The containers are `rookery-postgres`, `rookery-zitadel`, `rookery-login` and `rookery-proxy`, on the Docker network `rookery`. Their logs are `docker logs NAME`, and the units' logs are `journalctl -u UNIT`.
+The containers are `rookery-postgres` (Zitadel's database), `rookery-zitadel`, `rookery-login` and `rookery-proxy`, on the Docker network `rookery`. Without Zitadel only the proxy can run, and only for Let's Encrypt. Their logs are `docker logs NAME`, and the units' logs are `journalctl -u UNIT`.
 
 To restart one, `sudo systemctl restart rookery-serve`. Hosts and their terminals keep running while `rookery serve` restarts, since data paths go through the hub only.
 

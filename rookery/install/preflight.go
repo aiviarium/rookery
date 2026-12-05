@@ -81,7 +81,7 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 			}
 		}
 	}
-	if !ours[PostgresName] {
+	if i.a.Zitadel() && !ours[PostgresName] {
 		p = append(p, portFree("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(i.a.PostgresPort)), "--postgres-port")...)
 	}
 	return p

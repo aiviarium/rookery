@@ -55,4 +55,4 @@ sudo rookery host join INVITE     # on the host
 
 ## Secrets on the server
 
-The generated secrets are in `/var/lib/rookery/secrets`, one file each, readable only by root or the `rookery` account. They include the hub's bootstrap credential, `hub-bootstrap`, the key that seals secrets in Postgres, `seal.key`, the database's passwords and Zitadel's admin password. Back up that directory and the database together.
+The generated secrets are in `/var/lib/rookery/secrets`, one file each, readable only by root or the `rookery` account. They include the hub's bootstrap credential, `hub-bootstrap`, the key that seals secrets in the state file, `seal.key`, and, with Zitadel, its database's passwords and its admin password. Back up that directory and `/var/lib/rookery/serve/rookery.db` together.

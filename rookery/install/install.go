@@ -614,7 +614,9 @@ func (i *Installer) printPlan(steps []step) {
 	} else {
 		fmt.Fprintf(i.out, "  identity         %s, client %s (no Zitadel)\n", i.a.Issuer(), i.a.OIDCClient)
 	}
-	fmt.Fprintf(i.out, "  postgres         127.0.0.1:%d\n", i.a.PostgresPort)
+	if i.a.Zitadel() {
+		fmt.Fprintf(i.out, "  postgres         127.0.0.1:%d, for Zitadel only\n", i.a.PostgresPort)
+	}
 	if i.a.Nest {
 		fmt.Fprintf(i.out, "  nest             this server as the host %s, with %s\n", i.a.nestName(), strings.Join(i.a.nestFeatures(), ", "))
 	}
