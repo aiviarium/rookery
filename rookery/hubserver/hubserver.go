@@ -11,7 +11,6 @@ package hubserver
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -69,6 +68,8 @@ func Options(c *config.Hub, store *admin.Store, log *slog.Logger) (hub.Options, 
 		Bootstrap:  []hub.Credential{{Principal: c.Bootstrap.Principal, Token: cred}},
 		Keys:       true,
 	}
+	// Validated by config.Load; the hub rejects anything else.
+	o.ClassicalKeys = c.ClassicalKeys
 	if c.OIDC != nil {
 		id, err := c.OIDC.IssuerID()
 		if err != nil {
@@ -291,14 +292,14 @@ func Run(ctx context.Context, dir string, c *config.Hub, log *slog.Logger, ready
 	}
 	var tickets *web.Tickets
 	if c.OIDC != nil {
-		// Tickets live for under a minute, so a new key at each start
+		// Tickets live for under a minute, so a new secret at each start
 		// costs nothing.
-		_, tk, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
+		seed := make([]byte, 32)
+		if _, err := rand.Read(seed); err != nil {
 			closeAll()
 			return err
 		}
-		tickets = &web.Tickets{Key: tk, Audience: eps.WebTransport[webIdx]}
+		tickets = &web.Tickets{Secret: web.TicketSecret(seed), Audience: eps.WebTransport[webIdx]}
 		o.Authenticate = ticketAuthenticator(tickets)
 	}
 	if c.Anonymous {

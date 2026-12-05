@@ -236,6 +236,11 @@ type Hub struct {
 	// Gateway serves Sparrow's HTTP gateway (POST /sparrow/call/…) for
 	// callers with a bearer token; default on when sign-in is.
 	Gateway *bool `json:"gateway,omitempty"`
+	// ClassicalKeys is "accept" (the default) or "refuse": whether a
+	// program may sign in with an Ed25519 key, or only with a hybrid
+	// mldsa65-ed25519 one. The hub logs the classical sign-ins that are
+	// left, so an administrator sees what to rotate before refusing.
+	ClassicalKeys string `json:"classicalKeys,omitempty"`
 }
 
 // HubEdge is the hub's client edge: the listeners people reach it on
@@ -268,7 +273,8 @@ type Bootstrap struct {
 	CredentialFile string `json:"credentialFile"`
 	// Keys are further administrators who sign in with a key (package
 	// keyauth of Sparrow) instead of a credential: key:<fingerprint>, or
-	// the fingerprint alone.
+	// the fingerprint alone. A key is Ed25519 or the hybrid
+	// mldsa65-ed25519; the fingerprint names which.
 	Keys []string `json:"keys,omitempty"`
 }
 
@@ -344,6 +350,11 @@ func ReadServer(path string) (*Server, error) {
 		return nil, fmt.Errorf("%s: hub.listen needs at least one address", path)
 	case c.Hub.Bootstrap.Principal == "" || c.Hub.Bootstrap.CredentialFile == "":
 		return nil, fmt.Errorf("%s: hub.bootstrap needs a principal and a credentialFile", path)
+	}
+	switch c.Hub.ClassicalKeys {
+	case "", "accept", "refuse":
+	default:
+		return nil, fmt.Errorf("%s: hub.classicalKeys is \"accept\" or \"refuse\", not %q", path, c.Hub.ClassicalKeys)
 	}
 	if o := c.Hub.OIDC; o != nil {
 		if _, err := o.IssuerID(); err != nil {
