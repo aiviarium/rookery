@@ -14,7 +14,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -43,7 +42,6 @@ type step struct {
 const (
 	sealKeyFile         = "seal.key"
 	bootstrapFile       = "hub-bootstrap"
-	databaseURLFile     = "database-url"
 	postgresPassFile    = "postgres-password"
 	zitadelDBPassFile   = "postgres-zitadel-password"
 	masterkeyFile       = "zitadel-masterkey"
@@ -62,23 +60,22 @@ const (
 func secretPath(name string) string { return filepath.Join(config.SecretsDir(config.DataDir), name) }
 
 func (i *Installer) steps() []step {
-	dbs := "the database rookery"
-	if i.a.Zitadel() {
-		dbs = "the databases rookery and zitadel"
-	}
 	s := []step{
 		{"account", "the system account " + config.Account + ", which runs the hub and rookery serve", i.account},
 		{"directories", config.EtcDir + ", " + config.DataDir + " and its secrets directory", i.directories},
 		{"binary", "this binary as " + BinaryPath, i.binary},
-		{"bun", "Bun " + BunVersion + " as " + BunPath + ", for plugins and live documents", i.bunStep},
+		{"bun", "Bun " + BunVersion + " as " + BunPath + ", for evaluating plugins and building their client halves", i.bunStep},
 		{"bubblewrap", "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", i.bubblewrap},
 		{"mesh", "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", i.meshStep},
 		{"docker", "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", i.docker},
 		{"images", "load --images, or pull the images that are missing", i.images},
 		{"secrets", "generate the keys and passwords, into files only root or rookery can read", i.secrets},
 		{"docker network", "the Docker network " + Network, i.network},
-		{"postgres", PostgresImage + " as " + PostgresName + ", on 127.0.0.1:" + strconv.Itoa(i.a.PostgresPort), i.postgres},
-		{"databases", dbs, i.databases},
+	}
+	if i.a.Zitadel() {
+		s = append(s,
+			step{"postgres", PostgresImage + " as " + PostgresName + ", Zitadel's database, on 127.0.0.1:" + strconv.Itoa(i.a.PostgresPort), i.postgres},
+			step{"databases", "the database zitadel", i.databases})
 	}
 	if i.certified() {
 		s = append(s, step{"certificates", "a CA of Rookery's own (" + config.CAFile + "), and " + i.certPlan(), i.certificates})
@@ -378,7 +375,7 @@ func (i *Installer) secrets(ctx context.Context) (string, error) {
 	}{
 		{sealKeyFile, i.o.NewSecretKey, true, false},
 		{bootstrapFile, func() string { return randHex(32) }, true, false},
-		{postgresPassFile, func() string { return randHex(24) }, false, false},
+		{postgresPassFile, func() string { return randHex(24) }, false, true},
 		{zitadelDBPassFile, func() string { return randHex(24) }, false, true},
 		{masterkeyFile, func() string { return randHex(16) }, false, true},
 		{iamPasswordFile, password, false, true},
@@ -395,43 +392,10 @@ func (i *Installer) secrets(ctx context.Context) (string, error) {
 			n++
 		}
 	}
-	// The database URL holds the rookery role's password; a new port
-	// keeps the password.
-	pw, _ := rookeryPassword()
-	if pw == "" {
-		pw = randHex(24)
-	}
-	dbURL := fmt.Sprintf("postgres://rookery:%s@127.0.0.1:%d/rookery?sslmode=disable", pw, i.a.PostgresPort)
-	if cur, _ := readSecret(databaseURLFile); cur != dbURL {
-		if err := os.Remove(secretPath(databaseURLFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-		if _, err := i.ensureSecret(databaseURLFile, func() string { return dbURL }, true); err != nil {
-			return "", err
-		}
-		n++
-	}
 	if n == 0 {
 		return "exist", nil
 	}
 	return fmt.Sprintf("made %d in %s", n, config.SecretsDir(config.DataDir)), nil
-}
-
-// rookeryPassword is the rookery role's password, from the database URL.
-func rookeryPassword() (string, error) {
-	v, err := readSecret(databaseURLFile)
-	if err != nil {
-		return "", err
-	}
-	u, err := url.Parse(v)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", databaseURLFile, err)
-	}
-	pw, ok := u.User.Password()
-	if !ok || pw == "" {
-		return "", fmt.Errorf("%s holds no password", databaseURLFile)
-	}
-	return pw, nil
 }
 
 func (i *Installer) network(ctx context.Context) (string, error) {
@@ -539,10 +503,7 @@ func (i *Installer) databases(ctx context.Context) (string, error) {
 		name     string
 		password func() (string, error)
 	}
-	dbs := []db{{"rookery", rookeryPassword}}
-	if i.a.Zitadel() {
-		dbs = append(dbs, db{"zitadel", func() (string, error) { return readSecret(zitadelDBPassFile) }})
-	}
+	dbs := []db{{"zitadel", func() (string, error) { return readSecret(zitadelDBPassFile) }}}
 	var made []string
 	for _, d := range dbs {
 		pw, err := d.password()
@@ -1094,7 +1055,7 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	} else {
 		h.OIDC = &config.OIDC{Issuer: i.a.Issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
 	}
-	c := config.Server{DataDir: config.DataDir, DatabaseURLFile: secretPath(databaseURLFile), SecretKeyFile: secretPath(sealKeyFile),
+	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile),
 		Hub: h, Mesh: i.serverMesh(), Install: i.saved}
 	if i.a.Zitadel() {
 		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: secretPath(usersKeyFile)}

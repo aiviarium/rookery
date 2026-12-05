@@ -82,9 +82,9 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		}
 		add(c)
 	}
-	containers := []string{PostgresName}
+	var containers []string
 	if oidc != nil && oidc.IntrospectionClientSecretFile == secretPath(hubSecretFile) {
-		containers = append(containers, ZitadelName, LoginName, ProxyName)
+		containers = append(containers, PostgresName, ZitadelName, LoginName, ProxyName)
 	} else if e := sc.Hub.Edge; e != nil && e.CertFile != "" {
 		containers = append(containers, ProxyName)
 	}
