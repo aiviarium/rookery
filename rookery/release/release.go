@@ -1,5 +1,5 @@
 // Package release is the rookery program rookery serve offers its hosts
-// (rookery.release, plan section 8): its own executable for its own
+// (rookery.release, spec: rookery.hosts.updates): its own executable for its own
 // system, and the programs for other systems installed beside it, with
 // what Rookery last read of each host's rookeryd and whether hosts are
 // updated as they link.

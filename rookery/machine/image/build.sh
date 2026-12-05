@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The machine images of plan section 11, from one recipe (Dockerfile here),
+# The machine images (spec: rookery.machines), from one recipe (Dockerfile here),
 # in two variants: the target machine as $NAME, and the target apply (the
 # machine with what an apply installs, for the e2e's hosts) as
 # $NAME-apply. Each variant is

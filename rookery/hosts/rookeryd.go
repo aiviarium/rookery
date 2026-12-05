@@ -27,7 +27,7 @@ import (
 )
 
 // Updating hosts' rookeryd to the server's own program, from the console
-// and the CLI, never over SSH (plan section 8). rookery.release offers the
+// and the CLI, never over SSH (spec: rookery.hosts.updates). rookery.release offers the
 // program; Host.updateRookeryd has a host fetch it, check it and restart
 // on it. The server reads each host's build as it links (Agents) and,
 // unless it is turned off (Release.setAutoUpdate), updates a host that is

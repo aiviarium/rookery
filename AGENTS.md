@@ -2,7 +2,7 @@
 
 Rookery provisions and manages development machines. It is one Go program, `rookery`, on Sparrow and Nebula: the CLI, the hub (`rookery hub`), Rookery itself (`rookery serve`, node `rookery`), the daemon on every host (`rookery hostd`, node `host.<id>`), `box`, and the mesh (`rookery mesh daemon`). Hosts are applied with Ansible locally, from bundles Rookery builds. Plugins add features, host halves that run on Bun, and client halves that are web modules. This file is for coding agents working in this repository.
 
-The design is `plans/sparrow-rewrite.md`. The Rust system it replaced is at the local tag `rust-final`.
+What Rookery does is specified in [aiviarium/specs](https://github.com/aiviarium/specs), in `rookery/spec/`, published at https://aiviarium.helight.dev/rookery/. A change in behaviour starts there. The Rust system Rookery replaced is at the local tag `rust-final`.
 
 ## Layout
 
@@ -37,7 +37,6 @@ The design is `plans/sparrow-rewrite.md`. The Rust system it replaced is at the 
 | `install.sh`, `install.ps1` | Install the release's binary: the CLI, or `sh -s -- server` / `host INVITE` |
 | `docs/` | The documentation site (Fumadocs). `docs/AGENTS.md` says how it is built |
 | `.agents/skills/` | Skills for coding agents, such as installing Rookery. `.claude/skills` links here |
-| `plans/` | The design |
 
 ## Skills
 
@@ -79,7 +78,7 @@ The tests that run Bun need Bun 1.4.3 (`exthost.BunVersion`), the version the in
 
 Go takes Sparrow from its Go module (`go.mod`). The TypeScript side (the SDK and `host/`) takes `@aiviarium/sparrow` from the `deps/sparrow` submodule, a workspace member that `bun install` builds. Clone with `--recurse-submodules` or run `git submodule update --init`; to move to another Sparrow commit, check it out in `deps/sparrow` and commit the submodule.
 
-Budgets: `go test` of the workspace under 30 s warm, one end-to-end test under 20 s unless it makes real machines. Most behaviour is tested in one process, with a hub, `rookery serve` and fake hosts linked by Sparrow's in-memory binding and fakes of `platform/api`, the engines and Ansible.
+Budgets: a pull request's CI under 5 minutes from push to result, `go test` of the workspace under 30 s warm, one end-to-end test under 20 s unless it makes real machines. A pull request over budget says why or brings it back, and a flaky test is quarantined the day it is seen. Most behaviour is tested in one process, with a hub, `rookery serve` and fake hosts linked by Sparrow's in-memory binding and fakes of `platform/api`, the engines and Ansible.
 
 ## Changes that need a step more
 
@@ -96,6 +95,7 @@ Budgets: `go test` of the workspace under 30 s warm, one end-to-end test under 2
 
 ## Conventions
 
+- No plan files here. What a change decides goes into the spec, or its planning tree while open, and open work into an issue. CI fails on files such as `plans/`, `PLAN.md` or `STATUS.md`.
 - Commit subjects are short, plain and specific. Add a body only when it explains something the diff does not.
 - A comment gives the reason for the code in a sentence.
 - Documentation is written for people, in short sentences and with tables for lookups. It has to pass Vale.

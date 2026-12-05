@@ -1,4 +1,4 @@
-// Package provision is what an apply is made of (plan section 9): the
+// Package provision is what an apply is made of (spec: rookery.applying): the
 // Ansible role that rookeryd runs on the host with ansible-playbook -c
 // local, the plugins that come with Rookery, the catalogue of what a
 // profile can hold, the check of a profile, and the bundle Rookery builds

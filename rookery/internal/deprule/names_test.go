@@ -32,8 +32,6 @@ var skipped = []struct {
 }{
 	{func(r string) bool { return strings.HasPrefix(r, "docs/") },
 		"the documentation site: its prose still names Crow, and rewording it is a separate, deferred cleanup"},
-	{func(r string) bool { return strings.HasPrefix(r, "plans/") },
-		"the design notes are prose in the same deferred cleanup as docs/"},
 	{func(r string) bool { return path.Ext(r) == ".md" || path.Ext(r) == ".mdx" },
 		"Markdown is documentation prose (READMEs, AGENTS.md, guides, the generated interface docs): the same deferred cleanup as docs/"},
 	{func(r string) bool { return strings.HasSuffix(r, ".sum") || r == "bun.lock" },

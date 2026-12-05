@@ -1,7 +1,7 @@
 ---
 # One apply of a host's profile, run by rookeryd on the host itself:
 #   ansible-playbook -c local -i localhost, apply.yml -e @vars.json -e @local.json
-# Rookery builds vars.json from the profile (plan section 9); rookeryd adds
+# Rookery builds vars.json from the profile (spec: rookery.applying); rookeryd adds
 # local.json, where it keeps things on this host. Nothing here reaches
 # another machine.
 - name: Apply the profile

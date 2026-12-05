@@ -1,5 +1,5 @@
-// Package authority is Rookery as the mesh's certificate authority (plan
-// section 6, interface rookery.mesh@1): it holds the online CA, hands out
+// Package authority is Rookery as the mesh's certificate authority (spec:
+// rookery.mesh, interface rookery.mesh@1): it holds the online CA, hands out
 // overlay addresses from the store, signs certificates for invites and
 // renewals, and keeps the blocklist. It knows nothing of Sparrow; the facet
 // in package meshfacet calls it, and the distributor in package push sends
