@@ -2,9 +2,8 @@
 
 The Sparrow interface documents Rookery's facets implement: the host
 controller, provisioners, the domain facets of node `rookery`, the platform
-facets, and a sketch of the console's. Each is a Go definition on top of
-Sparrow's schema package. Everything else here is generated from those
-definitions.
+facets, and a sketch of the console's. Each is written in Heron, with
+`std/sparrow`. Everything else here is generated from that source.
 
 The reference of every interface is in [docs/](docs/README.md).
 
@@ -12,8 +11,10 @@ The reference of every interface is in [docs/](docs/README.md).
 
 | Path | What it is |
 | --- | --- |
-| `idl/` | The builder the definitions use, and the core library: types and sigils every interface shares, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`. |
-| `*.go` | One file per interface, such as `host.go` for `rookery.host@1`. `all.go` lists them in order. `exthost.go` holds the internal interfaces of the extension host's pipe, `rookery.ext@1` and `rookery.exthost@1`, which ship with Rookery and get no vectors or reference page. `libs.go` holds definitions a few interfaces share. `common.go` holds short names the definitions use. |
+| `heron/<name>/index.heron` | One Heron tree per interface, such as `heron/rookery.host/index.heron`. `heron/lib.heron` holds the library types every interface may reach, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`; `heron/lib/` those a few include. |
+| `heron/generate.sh` | Writes `documents/` from the trees with `heron generate sparrow`, at the heron version it pins; `--check` fails on a stale document. |
+| `documents/` | Generated. Each interface's canonical document, which the Go package embeds. |
+| `all.go` | The interfaces in order, with who implements them, their summaries and their retired ids. The internal interfaces, `rookery.ext@1`, `rookery.exthost@1` and `rookery.plugin@2`, ship with Rookery and get no vectors or reference page. |
 | `conform/` | Helpers for implementers: `Facet` derives a facet from an interface, `Bind` attaches handlers by method name, `AssertImplements` checks a facet in one line. |
 | `internal/gen/`, `cmd/gen/` | The generator. |
 | `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list of the current documents. |
@@ -36,14 +37,16 @@ IDs are part of the wire format, so every ID is written down.
 
 ## Adding or changing a method
 
-1. Edit the interface's file. Give the method an unused ID in its service's
-   block, a one-line description, its level (`manage` if it needs it), and
-   the core codes it answers with (`errs(...)`).
-2. Put new types in the same file, with IDs from 128. Use a core type when
-   one fits rather than defining another.
-3. Raise the minor version in `all.go` (1.0.0 to 1.1.0).
-4. Run `go run ./cmd/gen`, then `go test ./...`.
-5. Commit the definitions and the generated files together.
+1. Edit the interface's tree. Add the call to its service with a `///`
+   description, and its entry in the interface's service block with an
+   unused ID in the service's block, its level
+   (`annotation("sparrow.level", "manage")` if it needs it) and the core
+   codes it answers with (`annotation("rookery.errors", [...])`).
+2. Put new types in the same tree, with an entry and an ID from 128. Use a
+   library type when one fits rather than defining another.
+3. Raise the minor version in the tree and in `all.go` (1.0.0 to 1.1.0).
+4. Run `heron/generate.sh`, `go run ./cmd/gen`, then `go test ./...`.
+5. Commit the source and the generated files together.
 
 The generator refuses a breaking change to an interface that is already in
 `vectors/`. While the interfaces are unpublished, `-allow-breaking` lets a

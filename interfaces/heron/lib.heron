@@ -1,0 +1,369 @@
+// Library types of the interfaces beside it, written once. Generated from
+// their documents by heron's scripts/sparrow-import; edit it as source.
+
+/// Who acts or is granted: user:\<sub>, group:\<id> or node:\<id>, and * for everyone in a grant (core 10.4).
+Principal = String
+
+/// A resource or an entity, as scheme://id, such as host://\<32 hex digits> or notes.note://\<id>.
+Uri = String
+
+/// An opaque position in a list or a stream. Pass it back as it is.
+Cursor = Bytes
+
+/// Free key-value labels.
+Labels = Map(String, String)
+
+/// A host's id, a UUIDv7. Its 32 hex digits name the host's node, host.\<hex>.
+HostId = Uuid
+
+/// A job's id, a UUIDv7.
+JobId = Uuid
+
+/// The id of a machine a provisioner made, a UUIDv7.
+MachineId = Uuid
+
+/// A level on a resource. Each includes the ones before it.
+Level: enum {
+  /// See it and its state.
+  view: Self
+  /// Work with it: open sessions, read and write its data.
+  use: Self
+  /// Change it, act on it as root, and grant levels on it.
+  manage: Self
+}
+
+/// A level a principal holds on a resource.
+Grant: type {
+  /// Who holds it.
+  principal: Principal
+  /// What it is on.
+  resource: Uri
+  /// The level.
+  level: Level
+  /// When it was granted.
+  created_at: Timestamp
+  /// Who granted it.
+  created_by: Principal
+}
+
+/// A job that a method started. Follow it with rookery.jobs Jobs.watch.
+JobRef: type {
+  /// The job's id.
+  id: JobId
+  /// What the job does, such as apply or resource.create.
+  kind: String
+  /// What the job works on, such as host://\<hex>.
+  subject?: Uri
+}
+
+/// A value whose type is known only at run time, like JSON with bytes, times and ids.
+Value: union {
+  /// No value.
+  null: Null
+  /// true or false.
+  bool: Bool
+  /// A signed 64-bit integer.
+  int: Int
+  /// A 64-bit float.
+  float: Float
+  /// A text string.
+  text: String
+  /// A byte string.
+  bytes: Bytes
+  /// A point in time.
+  time: Timestamp
+  /// A UUID.
+  uuid: Uuid
+  /// A list of values.
+  list: List(Value)
+  /// Values by name.
+  map: ValueMap
+}
+
+/// Values by name.
+ValueMap = Map(String, Value)
+
+/// One thing wrong with an input.
+Problem: type {
+  /// Where it is, as field names and list indexes from the input's root, such as \["ops", "3", "values", "title"].
+  path: List(String)
+  /// What is wrong, and what to change.
+  message: String
+  /// A stable code for programs, such as required or too_long.
+  code?: String
+}
+
+/// The typed details of an error. It travels in Error.details as the dynamic value \[82, detail].
+ErrorDetail: union {
+  /// invalid_argument: what is wrong with the input.
+  problems: List(Problem)
+  /// failed_precondition: the state that is missing, and how to get there.
+  precondition: Precondition
+  /// aborted or already_exists: what the input conflicts with.
+  conflict: Conflict
+  /// not_found: what was not found.
+  missing: Missing
+  /// permission_denied: the level that is needed.
+  denied: Denied
+  /// resource_exhausted or unavailable: when to try again.
+  retry: Retry
+}
+
+/// A state that a call needs and that is not there.
+Precondition: type {
+  /// A stable dotted code, such as host.offline or provisioner.holds_resources.
+  reason: String
+  /// What is wrong, for a person.
+  message: String
+  /// What to do next: a command, or the method to call.
+  fix?: String
+}
+
+/// What an input conflicts with.
+Conflict: type {
+  /// The revision that is current now.
+  revision?: u64
+  /// Who holds the lock or lease.
+  holder?: Principal
+  /// The id or name of what already exists.
+  existing?: String
+}
+
+/// What was not found.
+Missing: type {
+  /// What kind of thing, such as host or job.
+  kind: String
+  /// The id or name that was asked for.
+  id: String
+}
+
+/// The level a call needs.
+Denied: type {
+  /// The resource it needs it on.
+  resource?: Uri
+  /// The level it needs.
+  need: Level
+}
+
+/// When a call may be tried again.
+Retry: type {
+  /// Milliseconds to wait first.
+  after_ms: u64
+}
+
+/// An error as data, for results that report failures, such as a job's or one item of a batch.
+Failure: type {
+  /// A core status code (core 8).
+  status: u64
+  /// What went wrong.
+  message: String
+  /// Typed details.
+  detail?: ErrorDetail
+}
+
+/// How much a log item matters.
+LogLevel: enum {
+  /// Detail for debugging.
+  debug: Self
+  /// Normal progress.
+  info: Self
+  /// Something to look at.
+  warn: Self
+  /// Something failed.
+  error: Self
+}
+
+/// One item of a log: a job's, an apply's, a provisioner's.
+LogItem: type {
+  /// Its position in the log, from 1. Pass it as after to read on from it.
+  seq: u64
+  /// When it was written.
+  at: Timestamp
+  /// How much it matters.
+  level: LogLevel
+  /// The line, without its newline.
+  text: String
+  /// Structured data that goes with it, such as the task of an apply.
+  fields?: ValueMap
+}
+
+/// Where something is reached on the network.
+Endpoint: type {
+  /// Unique within its resource: lowercase letters, digits, -, _ and ., up to 63.
+  name: String
+  /// An IP address or a DNS name, as the machine that dials sees it.
+  address: String
+  /// 1 to 65535.
+  port: u64
+  /// tcp or udp.
+  protocol: Protocol
+  /// What speaks there, such as http or postgres. For people.
+  hint?: String
+}
+
+/// A transport protocol.
+Protocol: enum {
+  /// TCP.
+  tcp: Self
+  /// UDP.
+  udp: Self
+}
+
+/// How far some work is.
+Progress: type {
+  /// Units done.
+  done: u64
+  /// Units in all, when known.
+  total?: u64
+  /// What it is doing now.
+  note?: String
+}
+
+/// A plugin's id, such as incus: lowercase letters, digits and -.
+PluginId = String
+
+/// What a machine is doing. Readers treat values they don't know as unknown.
+MachineState: enum {
+  /// Being made, or changing.
+  pending: Self
+  /// Made and running.
+  running: Self
+  /// Made and stopped.
+  stopped: Self
+  /// It exists but is broken.
+  failed: Self
+  /// It no longer exists.
+  gone: Self
+  /// The engine could not say.
+  unknown: Self
+}
+
+/// Whether a provisioner can be used now.
+ProvisionerState: enum {
+  /// It answers and can make machines.
+  ready: Self
+  /// It answers but something is wrong; see the message.
+  degraded: Self
+  /// Its engine does not answer.
+  unreachable: Self
+}
+
+/// A labelled value for people, such as a pool and how full it is.
+Detail: type {
+  /// The label.
+  label: String
+  /// The value.
+  value: String
+}
+
+/// Whether a provisioner can be used now.
+Health: type {
+  /// Whether it can be used.
+  state: ProvisionerState
+  /// Why, when it is not ready.
+  message?: String
+  /// What it says of its engine.
+  details: List(Detail)
+}
+
+/// Who an invite is for.
+InviteKind: enum {
+  /// A person's machine, which gets a user certificate.
+  person: Self
+  /// A host, which gets a host certificate and a link to the hub.
+  host: Self
+}
+
+/// What Rookery does with a host. Readers handle values they don't know.
+HostType: enum {
+  /// rookeryd and box: sessions, files, units, logs, actions and secrets.
+  managed: Self
+  /// Also applying, roll-outs and plugin features, such as engines that host machines.
+  nest: Self
+  /// The whole profile: accounts, the desktop and what plugins install.
+  workstation: Self
+}
+
+/// What a plugin contributes, as its plugin.ts evaluates in the sandbox.
+PluginDefinition: type {
+  /// The host features it brings.
+  features: List(FeatureDefinition)
+  /// Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one.
+  migrates: Bool
+  /// Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims.
+  interfaces?: List(InterfaceDocument)
+}
+
+/// A host feature: what an apply installs and runs on a host that lists it, and the actions it brings.
+FeatureDefinition: type {
+  /// Its id within the plugin, such as engine: lowercase letters, digits, - and _.
+  id: String
+  /// Its name for people.
+  label: String
+  /// What it does.
+  description?: String
+  /// The host types a profile may list it on.
+  host_types: List(HostType)
+  /// Features a profile lists before it, as plugin/feature.
+  requires: List(String)
+  /// Ubuntu packages the apply installs.
+  packages: List(String)
+  /// The Ansible tasks the apply runs, a file in the plugin's folder.
+  tasks?: String
+  /// The script its actions run, a file in the plugin's folder, with the action's name as its first argument.
+  script?: String
+  /// The systemd units it runs.
+  units: List(String)
+  /// A guide for agents the apply installs, a file or a Jinja template in the plugin's folder.
+  guide?: String
+  /// The provisioner types a nest offers once the feature is applied.
+  offers: List(Offer)
+  /// Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends.
+  facet: Bytes
+  /// The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect.
+  ports?: List(PortDefinition)
+  /// The host types it is on by default for, in a new profile: some of hostTypes.
+  recommended?: List(HostType)
+  /// A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node.
+  service?: ServiceDefinition
+}
+
+/// A provisioner type a feature offers.
+Offer: type {
+  /// Its name within the plugin, such as vm: the provisioner type is plugin/type.
+  type: String
+  /// Its name for people.
+  label: String
+  /// What it makes.
+  description?: String
+}
+
+/// A port on the host's loopback a feature's service listens on.
+PortDefinition: type {
+  /// The port, from 1 to 65535.
+  port: u64
+  /// Its name within the feature, such as rdp: lowercase letters, digits and -.
+  name: String
+  /// Its name for people.
+  label: String
+  /// What it speaks, for clients to pick a program: rdp, vnc, http or tcp. tcp when absent.
+  protocol?: String
+}
+
+/// A feature's service: a program rookeryd starts as an account, restarts when it ends, and stops when the feature is no longer applied. It is the Sparrow client on its standard input and output.
+ServiceDefinition: type {
+  /// The program and its arguments. The program is an absolute path, or a name looked up on the account's PATH.
+  command: List(String)
+  /// The account it runs as: agent (the default) or root.
+  account?: String
+  /// The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, - and _. Each is published as host.\<id>.svc.\<plugin>.\<feature>.\<name>, and calls reach it with the caller's principal, groups and context as the hub set them.
+  facets: List(String)
+}
+
+/// A Sparrow interface document a plugin brings.
+InterfaceDocument: type {
+  /// Its file in the plugin's folder: the document in Sparrow's canonical CBOR encoding.
+  file: String
+  /// The document, read from file when the plugin is evaluated.
+  document?: Bytes
+}

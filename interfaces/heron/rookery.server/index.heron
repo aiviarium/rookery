@@ -1,0 +1,169 @@
+// rookery.server 1.3.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/types@2", "std/sparrow@2")
+include("../lib.heron")
+
+/// The server itself.
+server: service {
+  /// The version the server runs, and what the last release check found.
+  status(): call(ServerInfo)
+  /// Reads the release source now, and answers what it found.
+  check_release(): call(ServerInfo)
+  /// Turns upgrading the server by itself on or off.
+  set_auto_upgrade(request: Bool): call(ServerInfo)
+  /// Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set.
+  upgrade(request: UpgradeRequest): call(JobRef)
+  /// A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256.
+  backup(): call(ServerBackup)
+  /// The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only.
+  problems(): call(List(ServerProblem))
+}
+
+/// What the last look at the release source found.
+ReleaseCheck: type {
+  /// Where releases come from, such as github.com/aiviarium/rookery.
+  source: String
+  /// The version of the newest release, such as 0.9.0. Absent before the first check, and when the last check failed.
+  latest?: String
+  /// A link to that release's notes.
+  notes?: String
+  /// When the source was last read.
+  checked_at?: Timestamp
+  /// Why the last check failed, when it did.
+  problem?: String
+  /// Whether latest is newer than the version the server runs. A version that is not a release, such as dev, is never behind.
+  newer: Bool
+  /// When latest is newer: what refuses an upgrade to it without force. Checked against the installed plugins whenever the server answers, from the release manifest read when the release was checked.
+  blockers?: List(ReleaseBlocker)
+}
+
+/// The server and what is newer than it.
+ServerInfo: type {
+  /// The version of the rookery program the server runs, such as 0.9.0, or dev.
+  version: String
+  /// The operating system it runs on, such as linux.
+  os: String
+  /// Its architecture, such as amd64 or arm64.
+  arch: String
+  /// The newest release its release source offers. Checked on a schedule, and on request.
+  release: ReleaseCheck
+  /// Whether the server upgrades itself to a newer release when it finds one. Off unless an admin turns it on.
+  auto_upgrade: Bool
+  /// The last upgrade of the server. Absent when no upgrade ran.
+  upgrade?: Upgrade
+  /// Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once.
+  can_upgrade?: Bool
+}
+
+/// How the last upgrade of the server is. Readers treat values they don't know as failed.
+UpgradeState: enum {
+  /// It is being made ready: the release is fetched and checked.
+  running: Self
+  /// The new program is in place and the server restarts on it. It rolls back if the new one does not come up.
+  restarting: Self
+  /// The server runs the release.
+  done: Self
+  /// The new program did not come up healthy, and the server runs the one before again.
+  rolled_back: Self
+  /// It stopped before anything was replaced, or it could not roll back: the message says what to do.
+  failed: Self
+}
+
+/// The last upgrade of the server, which goes on across the restart it makes.
+Upgrade: type {
+  /// Its id, which names it in the upgrade unit's log.
+  id: String
+  /// How it is.
+  state: UpgradeState
+  /// The version the server ran before.
+  from: String
+  /// The version it moved, or tried to move, to.
+  to: String
+  /// When the state last changed.
+  at: Timestamp
+  /// What went wrong, or what happened last.
+  message?: String
+  /// The job that asked for it, when a call did.
+  job?: JobId
+}
+
+/// Which release to upgrade to.
+UpgradeRequest: type {
+  /// A release's version, such as 0.9.1 or v0.9.1. Without one, the newest release, which has to be newer than the version that runs. A version is taken even when it is older: that is how to go back.
+  version?: String
+  /// Upgrade even when the release has blockers: installed plugins that would stop working on it, or no manifest to check them against.
+  force?: Bool
+}
+
+/// A backup of the server, as a byte stream.
+ServerBackup: type {
+  /// The archive's name, such as rookery-backup-20260102T150405Z.tar.gz.
+  name: String
+  /// The SHA-256 of the archive.
+  sha256: Bytes
+  /// Its size in bytes.
+  size: u64
+  /// The tar.gz archive: manifest.json, which lists each file with its SHA-256 and what the archive leaves out, and the files.
+  data: sparrow.ByteStream
+}
+
+/// Why an upgrade to a release would be refused without force: an installed plugin that would stop working on it, or a release whose manifest is missing, so nothing can be checked.
+ReleaseBlocker: type {
+  /// What would break and what to do, in a sentence for people.
+  message: String
+  /// The installed plugin's id. Absent when the release's manifest is missing.
+  plugin?: String
+  /// The installed plugin's version.
+  version?: String
+}
+
+/// A warning or error rookery serve logged.
+ServerProblem: type {
+  /// When it was logged.
+  at: Timestamp
+  /// warn or error.
+  level: String
+  /// What it logged.
+  message: String
+  /// Its attributes, such as host or err. Those whose name says they may hold a secret, such as token, password or key, read \[redacted].
+  attrs: Map(String, String)
+}
+
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.3.0", case = camel, doc_key = "doc") {
+  service(server, id = 0, name = "Server") {
+    status = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+    check_release = method(1) {
+      annotation("rookery.errors", ["unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    set_auto_upgrade = method<unwrap>(2) {
+      annotation("sparrow.level", "manage")
+    }
+    upgrade = method<unwrap>(3) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    backup = method(4) {
+      annotation("rookery.errors", ["unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    problems = method<idempotent>(5) {
+      annotation("sparrow.level", "manage")
+    }
+  }
+
+  Uri = alias(65)
+  JobId = alias(69)
+  JobRef = struct(78)
+  ReleaseCheck = struct(128)
+  ServerInfo = struct(129)
+  UpgradeState = enum(130, sigils = [128, 129, 130, 131, 132])
+  Upgrade = struct(131)
+  UpgradeRequest = struct(132)
+  ServerBackup = struct(133)
+  ReleaseBlocker = struct(134)
+  ServerProblem = struct(135)
+}

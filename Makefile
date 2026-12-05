@@ -102,6 +102,7 @@ dep-direction:
 	$(GO) test -count=1 ./rookery/internal/deprule
 
 gen-check:
+	interfaces/heron/generate.sh --check
 	cd interfaces && $(GO) run ./cmd/gen -check
 
 # The built-in plugins' definitions, evaluated by the sandbox, so a

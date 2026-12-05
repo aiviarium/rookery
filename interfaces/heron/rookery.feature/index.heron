@@ -1,0 +1,48 @@
+// rookery.feature 1.0.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/types@2", "std/sparrow@2")
+include("../lib.heron")
+
+/// The feature as applied.
+feature: service {
+  /// What the host's last apply made of the feature.
+  state(): call(FeatureState)
+}
+
+/// The apply that last applied the feature.
+FeatureApply: type {
+  /// The profile revision it applied.
+  revision: u64
+  /// When it ended.
+  at: Timestamp
+}
+
+/// What the host's last apply that succeeded made of the feature.
+FeatureState: type {
+  /// The plugin's id.
+  plugin: String
+  /// The feature's id within the plugin.
+  feature: String
+  /// The plugin's version.
+  version: String
+  /// The config it was applied with, by field, with every default filled in. Fields marked rookery.ui.secret are left out.
+  config: ValueMap
+  /// The systemd units it runs.
+  units: List(String)
+  /// The apply.
+  applied: FeatureApply
+}
+
+rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.0.0", case = camel, doc_key = "doc") {
+  service(feature, id = 0, name = "Feature") {
+    state = method<idempotent>(0) {
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  Value = union(79)
+  ValueMap = alias(80)
+  FeatureApply = struct(128)
+  FeatureState = struct(129)
+}

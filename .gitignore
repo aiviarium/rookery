@@ -12,3 +12,6 @@ secrets/
 .claude/*
 # The skills are a link to .agents/skills, which every agent reads.
 !.claude/skills
+
+# heron generate output of the interface trees, and its pinned binary.
+.heron/

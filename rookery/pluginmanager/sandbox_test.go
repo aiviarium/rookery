@@ -3,6 +3,7 @@ package pluginmanager_test
 import (
 	"bytes"
 	"context"
+	"github.com/aiviarium/sparrow/go/schema"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
@@ -161,12 +161,11 @@ func TestSandboxChecksPermissions(t *testing.T) {
 // after it, so they are kept and reviewed with the definition.
 func TestSandboxReadsInterfaceDocuments(t *testing.T) {
 	s := sandbox(t)
-	b := idl.New("demo.agents", "1.0.0")
-	b.Service(0, "Agents", "Agents on a host.").Method(0, "list", idl.Unit, idl.List(idl.String), "The agents' names.")
-	i, err := b.Build()
-	if err != nil {
-		t.Fatal(err)
-	}
+	i := &schema.Interface{Name: "demo.agents", Version: "1.0.0", Services: []schema.Service{{
+		ID: 0, Name: "Agents", Methods: []schema.Method{
+			{ID: 0, Name: "list", Input: schema.Named(schema.TypeUnit), Output: schema.List(schema.Named(schema.TypeString))},
+		},
+	}}}
 	doc, err := i.CanonicalBytes()
 	if err != nil {
 		t.Fatal(err)

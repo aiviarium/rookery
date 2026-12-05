@@ -10,7 +10,6 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
-	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/status"
 )
@@ -95,7 +94,7 @@ func TS(defs []*interfaces.Def) (string, error) {
 	// reaches, and the error details.
 	core := map[uint64]schema.TypeDef{}
 	coreSigils := map[uint64]schema.Sigil{}
-	ets, ess := idl.ErrorDetailTypes()
+	ets, ess := interfaces.ErrorDetailTypes()
 	for _, t := range ets {
 		core[t.ID] = t
 	}
@@ -156,7 +155,7 @@ func TS(defs []*interfaces.Def) (string, error) {
 		for _, s := range iface.Services {
 			for _, m := range s.Methods {
 				ie.indent = "    "
-				ie.doc(annText(m.Annotations, idl.DocKey))
+				ie.doc(annText(m.Annotations, interfaces.DocKey))
 				fmt.Fprintf(&b, "    %q: { input: %s; output: %s; kind: %q }\n", s.Name+"."+m.Name,
 					ie.ref(elem(m.Input)), ie.ref(elem(m.Output)), methodKind(m))
 			}
@@ -198,7 +197,7 @@ func TS(defs []*interfaces.Def) (string, error) {
 		for _, sv := range d.Interface().Services {
 			for _, m := range sv.Methods {
 				fmt.Fprintf(&b, "      %q: { kind: %q, level: %q, idempotent: %v },\n", sv.Name+"."+m.Name, methodKind(m),
-					annText(m.Annotations, idl.LevelKey), m.Flags&schema.MethodIdempotent != 0)
+					annText(m.Annotations, interfaces.LevelKey), m.Flags&schema.MethodIdempotent != 0)
 			}
 		}
 		b.WriteString("    },\n  },\n")
@@ -301,7 +300,7 @@ func (e *tsEmitter) ref(r schema.TypeRef) string {
 
 func (e *tsEmitter) typeDef(t *schema.TypeDef) {
 	in := e.indent
-	e.doc(annText(t.Annotations, idl.DocKey))
+	e.doc(annText(t.Annotations, interfaces.DocKey))
 	switch t.Kind {
 	case schema.KindAlias:
 		fmt.Fprintf(e.b, "%sexport type %s = %s\n\n", in, t.Name, e.ref(t.Target))
@@ -329,7 +328,7 @@ func (e *tsEmitter) typeDef(t *schema.TypeDef) {
 			if f.Removed() {
 				continue
 			}
-			e.doc(annText(f.Annotations, idl.DocKey))
+			e.doc(annText(f.Annotations, interfaces.DocKey))
 			opt := ""
 			if f.Optional() {
 				opt = "?"
