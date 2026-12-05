@@ -54,13 +54,14 @@ mesh and signs in. A host Rookery can't reach over SSH enrols itself with
 
 ## Documentation
 
-The documentation is at [rookery.helight.dev](https://rookery.helight.dev/). The site is built from [`docs/`](docs) (`cd docs && npm install && npm run dev`).
+The documentation is at [aiviarium.helight.dev/rookery](https://aiviarium.helight.dev/rookery/), built with the spec from [aiviarium/specs](https://github.com/aiviarium/specs) (`rookery/`).
 
-- [Getting started](docs/content/docs/%28guide%29/start/install.mdx) installs Rookery and brings up a first host.
-- [Using Rookery](docs/content/docs/%28guide%29/use/index.mdx): the server, the mesh, hosts, profiles, machines, plugins and access.
-- [Deploying](docs/content/docs/%28guide%29/deploy/index.mdx): enrolling over SSH, the join line and cloud-init.
-- [Extending](docs/content/docs/%28guide%29/extend/index.mdx): plugins, their features, data, and host and client halves.
-- [Reference](docs/content/docs/%28guide%29/reference/index.mdx): the CLI, `box`, paths and units, names, and building from source.
+- [Getting started](https://aiviarium.helight.dev/rookery/learn/start/install/) installs Rookery and brings up a first host.
+- [Using Rookery](https://aiviarium.helight.dev/rookery/learn/use/server/): the server, the mesh, hosts, profiles, machines, plugins and access.
+- [Deploying](https://aiviarium.helight.dev/rookery/learn/deploy/routes/): enrolling over SSH, the join line and cloud-init.
+- [Extending](https://aiviarium.helight.dev/rookery/learn/extend/plugins/): plugins, their features, data, and host and client halves.
+- [Reference](https://aiviarium.helight.dev/rookery/learn/reference/box/): `box`, paths and units, names, and building from source.
+- [Command line](docs/cli.md): every command and flag, generated from `rookery help --markdown`.
 
 Working on Rookery itself: [AGENTS.md](AGENTS.md) and `make help`.
 

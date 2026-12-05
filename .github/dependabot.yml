@@ -16,7 +16,7 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: npm
-    directories: [/, /web, /docs]
+    directories: [/, /web]
     labels: [dependencies]
     open-pull-requests-limit: 0
     schedule:

@@ -116,7 +116,7 @@ make e2e-machines   # real machines in Incus and Docker, from a server in the te
 make e2e            # the install and real machines in Incus (needs Incus, Docker and Chrome)
 ```
 
-The [building reference](../docs/content/docs/%28guide%29/reference/building.mdx)
+The [building reference](https://aiviarium.helight.dev/rookery/learn/reference/building/)
 has the rest. Most behaviour is tested in one process with fakes, which
 doesn't settle whether a change works on a real machine. Try a change that
 touches a host on one as well: a server, a node's machine or a laptop
@@ -127,8 +127,9 @@ A pull request is ready when:
 - The `make` targets of what it touches pass.
 - You ran the change on a real host, when it touches anything a host does.
 - Behaviour that changed has a test.
-- Documentation under `docs/content/docs/` is updated in the same pull
-  request, and `make vale` doesn't report warnings.
+- The guide in aiviarium/specs (`rookery/docs/`) is updated in a pull
+  request there, `docs/cli.md` is regenerated (`make cli-reference`), and
+  `make vale` doesn't report warnings.
 - What the command line does, another program can do through the same
   facets: a capability is a facet method first, and then a command.
 - Commits have a short subject that says what changed.

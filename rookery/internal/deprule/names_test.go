@@ -30,10 +30,8 @@ var skipped = []struct {
 	match  func(rel string) bool
 	reason string
 }{
-	{func(r string) bool { return strings.HasPrefix(r, "docs/") },
-		"the documentation site: its prose still names Crow, and rewording it is a separate, deferred cleanup"},
 	{func(r string) bool { return path.Ext(r) == ".md" || path.Ext(r) == ".mdx" },
-		"Markdown is documentation prose (READMEs, AGENTS.md, guides, the generated interface docs): the same deferred cleanup as docs/"},
+		"Markdown is documentation prose (READMEs, AGENTS.md, guides, the generated interface docs, the command reference): a separate, deferred cleanup"},
 	{func(r string) bool { return strings.HasSuffix(r, ".sum") || r == "bun.lock" },
 		"lock files hold hashes and other projects' module paths, not Rookery's own words"},
 }

@@ -21,15 +21,15 @@ units, the host daemon and the mesh. A set-up has these pieces:
 
 ## Where to look things up
 
-| Path | Answers |
+| Where | Answers |
 | --- | --- |
-| `docs/content/docs/(guide)/start/install.mdx` | Installing the CLI, a server or a host with `install.sh` |
-| `docs/content/docs/(guide)/start/quick-start.mdx` | A server and a first host, from a laptop |
-| `docs/content/docs/(guide)/use/server.mdx` | The install's steps and flags, the firewall, `server status` and `server doctor` |
-| `docs/content/docs/(guide)/use/mesh.mdx` | Invites, `mesh join`, the offline CA |
-| `docs/content/docs/(guide)/use/hosts.mdx` | `host add`, `host invite`, `host join` |
-| `docs/content/docs/(guide)/use/machines.mdx` | Nests, provisioners and machines |
-| `docs/content/docs/(guide)/use/break-glass.mdx` | Getting back in when the hub, Zitadel or the firewall is in the way |
+| [`start/install`](https://aiviarium.helight.dev/rookery/learn/start/install/) | Installing the CLI, a server or a host with `install.sh` |
+| [`start/quick-start`](https://aiviarium.helight.dev/rookery/learn/start/quick-start/) | A server and a first host, from a laptop |
+| [`use/server`](https://aiviarium.helight.dev/rookery/learn/use/server/) | The install's steps and flags, the firewall, `server status` and `server doctor` |
+| [`use/mesh`](https://aiviarium.helight.dev/rookery/learn/use/mesh/) | Invites, `mesh join`, the offline CA |
+| [`use/hosts`](https://aiviarium.helight.dev/rookery/learn/use/hosts/) | `host add`, `host invite`, `host join` |
+| [`use/machines`](https://aiviarium.helight.dev/rookery/learn/use/machines/) | Nests, provisioners and machines |
+| [`use/break-glass`](https://aiviarium.helight.dev/rookery/learn/use/break-glass/) | Getting back in when the hub, Zitadel or the firewall is in the way |
 | `recipes/rescue-install/README.md` | Ubuntu from a provider's rescue system |
 | `rookery/plugins/incus/guide.md`, `rookery/plugins/docker/guide.md` | The features `incus/server` and `docker/engine`, and the machines' arguments |
 | `rookery COMMAND --help` | Every flag, from the program itself |

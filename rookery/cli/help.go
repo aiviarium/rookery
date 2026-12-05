@@ -29,7 +29,7 @@ var sections = map[string]string{
 	"version":          "Other",
 }
 
-// markdown writes the command reference, docs/content/docs/(guide)/reference/cli.mdx
+// markdown writes the command reference, docs/cli.md
 // (`rookery help --markdown`, make cli-reference): every command with its
 // arguments and the flags its own flag set defines.
 func markdown(w io.Writer) error {
@@ -37,15 +37,11 @@ func markdown(w io.Writer) error {
 	if _, ok := sections[cmds[0].name]; !ok {
 		return fmt.Errorf("the first command, %s, starts no section", cmds[0].name)
 	}
-	fmt.Fprint(w, `---
-title: Command line
-description: Every rookery command with its arguments and flags, as the program's own help gives them.
-icon: SquareTerminal
----
+	fmt.Fprint(w, `# Command line
 
-{/* Written by `+"`rookery help --markdown`"+` (make cli-reference); the docs job checks it. */}
+<!-- Written by `+"`rookery help --markdown`"+` (make cli-reference); CI checks it. -->
 
-`+"`rookery help`"+` lists the commands, and `+"`rookery COMMAND --help`"+` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `+"`host.<id>`"+`.
+Every rookery command with its arguments and flags, as the program's own help gives them. `+"`rookery help`"+` lists the commands, and `+"`rookery COMMAND --help`"+` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `+"`host.<id>`"+`.
 `)
 	for _, c := range cmds {
 		if title, ok := sections[c.name]; ok {
