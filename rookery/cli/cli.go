@@ -102,6 +102,7 @@ func commands() []command {
 		{"volume remove", "NAME --host H", "remove a volume nothing mounts", runVolumeRemove},
 		{"volume prune", "--host H [--dry-run] [--json]", "remove Rookery's volumes that nothing mounts", runVolumePrune},
 		{"job watch", "ID", "follow a job's log until it ends", runJobWatch},
+		{"health", "[--json] [--bundle FILE]", "what is wrong with the server, its hosts and plugins, causes first; --bundle writes a redacted diagnostics bundle", runHealth},
 		{"plugin list", "[--json]", "the plugins, built in and installed, and whether they run", runPluginList},
 		{"plugin check", "DIR [--json]", "check a plugin's manifest, evaluate its definition and print what it contributes", runPluginCheck},
 		{"plugin key new", "FILE", "make a key to sign plugins with, and print its public key", runPluginKeyNew},

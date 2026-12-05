@@ -475,31 +475,31 @@ func halves(p *provision.Plugin) bool {
 }
 
 // state is whether a plugin runs, and why not.
-func (f *pluginsFacet) state(ctx context.Context, e entry) (st string, problem string, facets []string) {
+func (f *pluginsFacet) state(ctx context.Context, e entry) (st string, problem string, facets []string, restarts int) {
 	switch {
 	case !e.rec.Enabled:
-		return "disabled", "", nil
+		return "disabled", "", nil, 0
 	case e.plugin == nil:
-		return "failed", "its record or its snapshot could not be read", nil
+		return "failed", "its record or its snapshot could not be read", nil, 0
 	case e.builtin || !halves(e.plugin):
-		return "active", "", nil
+		return "active", "", nil, 0
 	case f.d.Runtime == nil:
-		return "failed", "the plugin runtime is off on this server: install Bun (rookery server install does)", nil
+		return "failed", "the plugin runtime is off on this server: install Bun (rookery server install does)", nil, 0
 	case e.plugin.Manifest.Entry.Server != "" && !f.d.Runtime.ServerRuntime():
-		return "failed", facet.ServerRuntimeOffMessage(e.rec.ID), nil
+		return "failed", facet.ServerRuntimeOffMessage(e.rec.ID), nil, 0
 	}
 	rs, ok, err := f.d.Runtime.State(ctx, e.rec.ID)
 	switch {
 	case err != nil:
-		return "failed", err.Error(), nil
+		return "failed", err.Error(), nil, 0
 	case !ok:
-		return "installing", "", nil
+		return "installing", "", nil, 0
 	case rs.Problem != "":
-		return "failed", rs.Problem, rs.Facets
+		return "failed", rs.Problem, rs.Facets, rs.Restarts
 	case rs.Active:
-		return "active", "", rs.Facets
+		return "active", "", rs.Facets, rs.Restarts
 	}
-	return "installing", "", rs.Facets
+	return "installing", "", rs.Facets, rs.Restarts
 }
 
 // definitionOut is a stored definition as rookery.plugins's
@@ -513,7 +513,7 @@ func definitionOut(b []byte) (any, error) {
 }
 
 func (f *pluginsFacet) pluginOut(ctx context.Context, e entry) (value.Struct, error) {
-	st, problem, facets := f.state(ctx, e)
+	st, problem, facets, restarts := f.state(ctx, e)
 	fs := []any{}
 	for _, x := range facets {
 		fs = append(fs, x)
@@ -546,6 +546,9 @@ func (f *pluginsFacet) pluginOut(ctx context.Context, e entry) (value.Struct, er
 		}
 	}
 	fields["definition"] = def
+	if restarts > 0 {
+		fields["restarts"] = uint64(restarts)
+	}
 	if problem != "" {
 		fields["problem"] = f.failure(9, problem)
 	}

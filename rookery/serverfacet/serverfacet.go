@@ -67,6 +67,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Server.setAutoUpgrade": wired(f.setAutoUpgrade),
 		"Server.upgrade":        wired(f.upgrade),
 		"Server.backup":         wired(f.backup),
+		"Server.problems":       wired(f.problems),
 	})
 }
 
@@ -445,4 +446,31 @@ func autoUpgrade(ctx context.Context, d facet.Deps, f *serverFacet, c release.Ch
 		return
 	}
 	d.Log.Info("upgrading the server to the newest release, as an admin turned that on", "to", c.Latest)
+}
+
+// problems answers the last warnings and errors rookery serve logged.
+func (f *serverFacet) problems(ctx context.Context, call *session.ServerCall) (any, error) {
+	who, err := f.d.Who(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	if err := facet.NeedAdmin(who); err != nil {
+		return nil, err
+	}
+	out := []any{}
+	if f.d.Problems == nil {
+		return out, nil
+	}
+	for _, e := range f.d.Problems.Entries() {
+		attrs := map[string]any{}
+		for k, v := range e.Attrs {
+			attrs[k] = v
+		}
+		level := "warn"
+		if e.Level >= slog.LevelError {
+			level = "error"
+		}
+		out = append(out, f.t.MustStruct("ServerProblem", map[string]any{"at": e.At, "level": level, "message": e.Message, "attrs": attrs}))
+	}
+	return out, nil
 }

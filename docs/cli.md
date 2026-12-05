@@ -630,6 +630,19 @@ Follow a job's log until it ends.
 rookery job watch ID
 ```
 
+### `rookery health`
+
+What is wrong with the server, its hosts and plugins, causes first; --bundle writes a redacted diagnostics bundle.
+
+```text
+rookery health [--json] [--bundle FILE]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--bundle VALUE` | also write a diagnostics bundle to this file, with secrets redacted |
+| `--json` | print JSON |
+
 ## Plugins
 
 ### `rookery plugin list`

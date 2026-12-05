@@ -65,7 +65,8 @@ func pluginsDef(b *Builder) {
 		F("facets", List(String), "The facets its server half publishes."),
 		F("installedAt", Time, "When it was installed."),
 		F("updatedAt", Time, "When it last changed."),
-		O("release", String, "The source's release it was installed from, when the source follows releases."))
+		O("release", String, "The source's release it was installed from, when the source follows releases."),
+		O("restarts", Uint, "How often its server half ended by itself in the last ten minutes and was started again. Past five it fails. Absent: none."))
 	accepted := b.Struct(139, "AcceptedPlugin", "A plugin as someone reviewed it.",
 		F("plugin", PluginId, "The plugin."),
 		F("digest", Bytes, "The digest its review showed. The install fails when the plugin evaluates to anything else."))

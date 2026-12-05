@@ -16,6 +16,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
+	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/release"
@@ -63,7 +64,8 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	log := logger(e.Stderr, c.Log)
+	problems := logring.New(200)
+	log := slog.New(problems.Handler(logger(e.Stderr, c.Log).Handler()))
 	cred, err := config.ReadSecret(c.Hub.Bootstrap.CredentialFile)
 	if err != nil {
 		return fmt.Errorf("the hub's bootstrap credential: %w", err)
@@ -88,7 +90,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		uids = append(uids, uid)
 	}
 	o := serve.Options{State: st, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
-		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Release: release.New(e.Version, "", "")}
+		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Problems: problems, Release: release.New(e.Version, "", "")}
 	if oc := c.Hub.OIDC; oc != nil {
 		if o.Hub.IssuerID, err = oc.IssuerID(); err != nil {
 			return err
