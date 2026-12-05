@@ -1,10 +1,10 @@
 ---
 title: Data and settings
-description: A plugin declares no collections, settings, webhooks, schedules, connections or kinds of space. What it can keep, and the values a client keeps.
+description: A plugin declares no collections, settings or kinds of space. What it can keep, and the values a client keeps.
 icon: Database
 ---
 
-A plugin's definition declares features and provisioners, and nothing that Rookery would keep for it. Rookery runs no database, schedules or webhooks for plugins, so a definition that declares any of these is refused: collections, webhooks, settings, types of connection, schedules, kinds of space or `migrateData`.
+A plugin's definition declares features and provisioners, and nothing that Rookery would keep for it. Rookery runs no database for plugins, so a definition that declares any of these is refused: collections, settings, kinds of space or `migrateData`.
 
 A review shows the refusal, and an install fails with the reason `plugins.platform_parts`. The built-in plugins and Parrot's declare none of them.
 

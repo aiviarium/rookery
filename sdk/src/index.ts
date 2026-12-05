@@ -45,9 +45,7 @@ export {
   action,
   type Collection as CollectionSpec,
   type CollectionOptions,
-  type Connection as ConnectionSpec,
   collection,
-  connection,
   data,
   definePlugin,
   type Entity,
@@ -60,14 +58,11 @@ export {
   type PluginDefinition,
   type PluginSpec,
   type Port,
-  type Schedule,
   type Service,
   type SpaceKind,
-  schedule,
   scopes,
   type Ui,
   ui,
-  type Webhook,
 } from "./plugin"
 export { makeSettings, type Settings, type SettingsAt } from "./settings"
 export { type Disposable, disposable } from "./types"

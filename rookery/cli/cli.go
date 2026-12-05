@@ -127,8 +127,6 @@ func commands() []command {
 		{"plugin source check", "[SOURCE]", "look for newer commits; installs nothing", runPluginSourceCheck},
 		{"plugin source accept", "SOURCE COMMIT [--yes]", "review a newer commit, move the source to it and update its plugins", runPluginSourceAccept},
 		{"plugin source remove", "SOURCE", "remove a source no plugin is installed from", runPluginSourceRemove},
-		{"webhook list", "", "the plugins' webhooks and whether they take deliveries", runWebhookList},
-		{"webhook secret", "PLUGIN NAME < SECRET", "set a webhook's secret from standard input", runWebhookSecret},
 		{"run", "HOST PLUGIN/FEATURE.ACTION [K=V...] [--json]", "call an action of a feature on a host", runRun},
 		{"exec", "HOST [--as ACCOUNT] -- COMMAND...", "run a command on a host to its end", runExec},
 		{"session", "list|open|attach|screen|write|output|close HOST ...", "terminals and processes on a host", runSession},

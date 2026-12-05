@@ -17,8 +17,8 @@
 //   })
 //
 // A feature's config and its actions' inputs are Sparrow types (the t DSL); the definition carries
-// them as the feature's Sparrow facet document. Collections' rows, the plugin's settings and its
-// types of connection are struct types too, carried in the definition's own facet document.
+// them as the feature's Sparrow facet document. Collections' rows and the plugin's settings are
+// struct types too, carried in the definition's own facet document.
 // plugin.ts runs with no network, files, processes or environment: it declares, it does nothing.
 // Its optional exports migrate (feature config values) and migrateData (collections) are code that
 // runs at an upgrade.
@@ -26,7 +26,6 @@ import { Codec, schema } from "@aiviarium/sparrow"
 import { annotate, compileFacet, type Desc, type MethodDesc, type StructOf, type Type, t } from "./facet"
 import { descriptors, type plugin } from "./generated"
 import type { MigrationTx } from "./migration"
-import { toValueMap } from "./value"
 
 /** What the console draws a field with: rookery.ui.* annotations. */
 export interface Ui {
@@ -179,53 +178,14 @@ export function collection<F extends Struct>(name: string, row: F, opts: Collect
   return { name, row, ...opts }
 }
 
-/** A type of connection, <plugin>.<name>: its config is a struct, whose rookery.ui.secret fields are its secrets. */
-export interface Connection {
-  readonly name: string
-  label: string
-  config: Struct
-  /** Where a connection may be made; all when absent. */
-  scopes?: readonly ("global" | "space" | "user")[]
-  /** The server half tests a connection. */
-  testable?: boolean
-}
-
-/** Declares a type of connection. */
-export function connection(name: string, c: Omit<Connection, "name">): Connection {
-  return { name, ...c }
-}
-
-/** A schedule that starts a job of the plugin, by cron or every so many seconds. */
-export interface Schedule {
-  readonly name: string
-  job: string
-  cron?: string
-  everySecs?: number
-  timezone?: string
-  missed?: "skip" | "once"
-  params?: Record<string, unknown>
-  enabled?: boolean
-}
-
-/** Declares a schedule. */
-export function schedule(name: string, s: Omit<Schedule, "name">): Schedule {
-  return { name, ...s }
-}
-
 /** A kind of space. */
 export type SpaceKind = plugin.SpaceKindDefinition
-
-/** A webhook: each delivery enqueues a job of kind job. */
-export type Webhook = plugin.WebhookDefinition
 
 export interface PluginSpec {
   features?: readonly Feature[]
   collections?: readonly Collection[]
-  webhooks?: readonly Webhook[]
   /** The plugin's settings: each field is one, <plugin>.<field>, with rookery.ui.* annotations. */
   settings?: Struct
-  connections?: readonly Connection[]
-  schedules?: readonly Schedule[]
   spaceKinds?: readonly SpaceKind[]
   /**
    * Sparrow interface documents its features' services implement: files in the plugin's folder, each a document in
@@ -326,18 +286,7 @@ export function toDefinition(
     trash: c.trash ?? false,
     ...(c.entity ? { entity: c.entity } : {}),
   }))
-  const connections = (def.connections ?? []).map((c) => ({
-    name: c.name,
-    label: c.label,
-    config: typeOf(c.config, `${pascal(c.name)}Connection`),
-    scopes: [...(c.scopes ?? [])],
-    testable: c.testable ?? false,
-  }))
   const settings = def.settings ? typeOf(def.settings, "Settings") : undefined
-  const schedules = (def.schedules ?? []).map(({ params, ...s }) => ({
-    ...s,
-    params: toValueMap(params ?? {}),
-  }))
   const out: plugin.PluginDefinition = {
     features: (def.features ?? []).map((f) => ({
       id: f.id,
@@ -365,11 +314,12 @@ export function toDefinition(
       ...recommendedOf(f),
     })),
     collections,
-    webhooks: [...(def.webhooks ?? [])],
+    // Gone, but still required fields of the definition.
+    webhooks: [],
     migrates: exports.migrate,
     ...(settings ? { settings } : {}),
-    connections,
-    schedules,
+    connections: [],
+    schedules: [],
     spaceKinds: [...(def.spaceKinds ?? [])],
     migratesData: exports.migrateData,
     // The sandbox may not read files: Rookery reads each document after evaluating plugin.ts.

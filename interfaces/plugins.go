@@ -89,20 +89,6 @@ func pluginsDef(b *Builder) {
 	trust := b.Struct(145, "TrustKeys", "The keys a source trusts.",
 		F("source", sourceId, "The source."),
 		F("keys", List(String), "The public keys, as ed25519:<base64>. None: any plugin someone reviewed installs, signed or not."))
-	delivery := b.Struct(141, "Delivery", "One delivery of a webhook.",
-		F("at", Time, "When it came."),
-		F("status", Uint, "The HTTP status it was answered with."))
-	webhook := b.Struct(142, "Webhook", "A webhook a plugin declares, served on the control host's /hooks listener.",
-		F("plugin", PluginId, "The plugin."),
-		F("name", String, "Its name."),
-		F("path", String, "Its path, /hooks/<plugin>/<name>."),
-		F("ready", Bool, "Whether it takes deliveries: the listener is on and the secret is set."),
-		F("hasSecret", Bool, "Whether its secret is set."),
-		F("deliveries", List(delivery), "Its last deliveries, newest first."))
-	webhookSecret := b.Struct(143, "WebhookSecret", "The secret a webhook checks deliveries with.",
-		F("plugin", PluginId, "The plugin."),
-		F("name", String, "The webhook."),
-		F("secret", Bytes, "The secret."))
 	b.Service(0, "Sources", "Plugin sources.").
 		Method(0, "list", Unit, List(source), "The plugin sources, with the commit each is pinned to and any newer one seen.", idem).
 		Method(1, "add", addSource, sourceAdded, "Adds a source and reads it, as a job.", manage, errs(invalid, exists)).
@@ -117,7 +103,8 @@ func pluginsDef(b *Builder) {
 		Method(13, "uninstall", PluginId, JobRef, "Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. Refused while a profile lists one of its features.", manage, errs(notFound, precondition)).
 		Method(14, "setEnabled", setEnabled, plugin, "Turns a plugin on or off.", manage, idem, errs(notFound)).
 		Method(15, "review", reviewIn, List(review), "Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing.", manage, errs(notFound, invalid))
-	b.Service(2, "Webhooks", "Webhooks plugins declare.").
-		Method(20, "list", Unit, List(webhook), "The webhooks, whether each is ready, and their last deliveries.", manage, idem).
-		Method(21, "setSecret", webhookSecret, Unit, "Sets the secret a webhook checks its deliveries with.", manage, idem, errs(notFound))
+	// Webhooks are gone: nothing used them.
+	b.Retire(SpaceService, 2)
+	b.Retire(SpaceMethod, 20, 21)
+	b.Retire(SpaceType, 141, 142, 143)
 }

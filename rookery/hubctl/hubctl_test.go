@@ -391,8 +391,8 @@ func TestMemberBuiltinGrants(t *testing.T) {
 	}
 	// The platform's facets are not Rookery's: the document grants nothing
 	// on them.
-	for _, gone := range []string{"rookery.blobs", "rookery.connections", "rookery.data", "rookery.documents", "rookery.entities",
-		"rookery.events", "rookery.issues", "rookery.messages", "rookery.notify", "rookery.schedules", "rookery.settings",
+	for _, gone := range []string{"rookery.blobs", "rookery.data", "rookery.documents", "rookery.entities",
+		"rookery.events", "rookery.issues", "rookery.messages", "rookery.notify", "rookery.settings",
 		"rookery.sources", "rookery.spaces", "rookery.storage", "rookery.topics", "rookery.users"} {
 		for _, g := range gs {
 			if g.Target == gone {

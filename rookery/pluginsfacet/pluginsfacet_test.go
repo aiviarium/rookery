@@ -409,14 +409,6 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if _, err := w.call(t, "Plugins.get", "shelf"); session.Code(err) != status.NotFound {
 		t.Fatalf("shelf after uninstall: %v", err)
 	}
-
-	// No webhooks without the platform's parts.
-	if ws := w.must(t, "Webhooks.list", nil).([]any); len(ws) != 0 {
-		t.Fatalf("webhooks: %v", ws)
-	}
-	if _, err := w.call(t, "Webhooks.setSecret", w.t.MustStruct("WebhookSecret", map[string]any{"plugin": "notes", "name": "push", "secret": []byte("s")})); session.Code(err) != status.NotFound {
-		t.Fatalf("a secret for no webhook: %v", err)
-	}
 }
 
 func TestAGitSource(t *testing.T) {
@@ -652,8 +644,6 @@ func TestPlatformPartsAreRefused(t *testing.T) {
 	dir := t.TempDir()
 	kinds := map[string]*plugindef.Definition{
 		"collections": {Collections: []plugindef.CollectionDef{{Name: "notes", Row: "Note", Scope: "global"}}},
-		"webhooks":    {Webhooks: []plugindef.WebhookDef{{Name: "push", Job: "webhooks.push", Verify: plugindef.WebhookVerify{Scheme: "none"}}}},
-		"schedules":   {Schedules: []plugindef.ScheduleDef{{Name: "nightly", Job: "schedules.run"}}},
 		"spacekinds":  {SpaceKinds: []plugindef.SpaceKindDef{{ID: "board", Label: "Board"}}},
 		"migrates":    {MigratesData: true},
 		"plain":       {},
@@ -662,7 +652,7 @@ func TestPlatformPartsAreRefused(t *testing.T) {
 	for id, def := range kinds {
 		ids = append(ids, id)
 		for name, data := range map[string]string{
-			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["data","webhooks","jobs"]}`,
+			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["data","jobs"]}`,
 			id + "/plugin.ts":   "// evaluated by the test's runtime\n",
 		} {
 			p := filepath.Join(dir, name)

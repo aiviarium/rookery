@@ -218,8 +218,7 @@ func (f *pluginsFacet) buildReview(ctx context.Context, id string, m *plugindef.
 const PlatformPartsReason = "plugins.platform_parts"
 
 // platformParts says which declarations of a definition are the
-// platform's: collections, webhooks, settings, connections, schedules,
-// kinds of space and migrateData. Rookery keeps none of them, so a plugin
+// platform's: collections, settings, kinds of space and migrateData. Rookery keeps none of them, so a plugin
 // that declares one is refused; "" when it declares none.
 func platformParts(d *plugindef.Definition) string {
 	var got []string
@@ -228,10 +227,7 @@ func platformParts(d *plugindef.Definition) string {
 		has  bool
 	}{
 		{"collections", len(d.Collections) > 0},
-		{"webhooks", len(d.Webhooks) > 0},
 		{"settings", d.Settings != ""},
-		{"connections", len(d.Connections) > 0},
-		{"schedules", len(d.Schedules) > 0},
 		{"kinds of space", len(d.SpaceKinds) > 0},
 		{"migrateData", d.MigratesData},
 	} {

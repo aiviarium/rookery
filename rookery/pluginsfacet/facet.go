@@ -77,8 +77,6 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Plugins.uninstall":  session.HandlerFunc(f.uninstall),
 		"Plugins.setEnabled": session.HandlerFunc(f.setEnabled),
 		"Plugins.review":     session.HandlerFunc(f.review),
-		"Webhooks.list":      session.HandlerFunc(f.listWebhooks),
-		"Webhooks.setSecret": session.HandlerFunc(f.setSecret),
 	})
 }
 
@@ -436,10 +434,10 @@ func (f *pluginsFacet) entries(ctx context.Context) ([]entry, error) {
 }
 
 // halves says a plugin needs the runtime: it has a server or client half,
-// collections, SQL or webhooks.
+// collections or SQL.
 func halves(p *provision.Plugin) bool {
 	m, d := p.Manifest, p.Definition
-	return m.Entry.Server != "" || m.Entry.Client != "" || len(d.Collections) > 0 || len(d.Webhooks) > 0 || m.Allows("sql")
+	return m.Entry.Server != "" || m.Entry.Client != "" || len(d.Collections) > 0 || m.Allows("sql")
 }
 
 // state is whether a plugin runs, and why not.
@@ -719,52 +717,6 @@ func (f *pluginsFacet) setEnabled(ctx context.Context, call *session.ServerCall)
 		return nil, err
 	}
 	return f.pluginOut(ctx, e)
-}
-
-// ---- webhooks
-
-func (f *pluginsFacet) listWebhooks(ctx context.Context, _ *session.ServerCall) (any, error) {
-	out := []any{}
-	if f.d.Webhooks == nil {
-		return out, nil
-	}
-	ws, err := f.d.Webhooks.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, w := range ws {
-		ds := []any{}
-		for _, d := range w.Deliveries {
-			ds = append(ds, f.t.MustStruct("Delivery", map[string]any{"at": d.At, "status": uint64(d.Status)}))
-		}
-		out = append(out, f.t.MustStruct("Webhook", map[string]any{"plugin": w.Plugin, "name": w.Name, "path": w.Path,
-			"ready": w.Ready, "hasSecret": w.HasSecret, "deliveries": ds}))
-	}
-	return out, nil
-}
-
-func (f *pluginsFacet) setSecret(ctx context.Context, call *session.ServerCall) (any, error) {
-	in, err := call.Input()
-	if err != nil {
-		return nil, err
-	}
-	r, err := f.t.Fields("WebhookSecret", in)
-	if err != nil {
-		return nil, err
-	}
-	plugin, name := sval.String(r, "plugin"), sval.String(r, "name")
-	if f.d.Webhooks == nil {
-		return nil, f.t.NotFound("webhook", plugin+"/"+name)
-	}
-	secret, _ := r["secret"].([]byte)
-	err = f.d.Webhooks.SetSecret(ctx, plugin, name, secret)
-	switch {
-	case errors.Is(err, rk.ErrNotFound):
-		return nil, f.t.NotFound("webhook", plugin+"/"+name)
-	case errors.Is(err, rk.ErrInvalid):
-		return nil, f.t.Invalid([]string{"secret"}, strings.TrimPrefix(err.Error(), rk.ErrInvalid.Error()+": "))
-	}
-	return nil, err
 }
 
 // ---- jobs

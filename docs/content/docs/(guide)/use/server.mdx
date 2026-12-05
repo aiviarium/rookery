@@ -272,4 +272,4 @@ The calls are `Web.status`, `Web.setSource`, `Web.removeSource`, `Web.check`, `W
 
 `rookery serve` keeps hosts, profiles, hub links and grants, the mesh, jobs, secrets, access, the audit log and the plugins' records in one SQLite file, `/var/lib/rookery/serve/rookery.db`, readable by the `rookery` account only. Two servers cannot open one file at once: the second fails at start and says so. Secrets in it are sealed with the key in `secretKeyFile`.
 
-`rookery serve` no longer runs the platform's parts: webhooks, settings, documents, issues, messages, spaces and people. These `server.json` fields are ignored, and the log warns when they are set: `databaseUrlFile`, `hooks`, `settings` and `zitadel`. `rookery user` says the server does not serve people, and `rookery webhook list` lists nothing.
+`rookery serve` no longer runs the platform's parts: settings, documents, issues, messages, spaces and people. These `server.json` fields are ignored, and the log warns when they are set: `databaseUrlFile`, `hooks`, `settings` and `zitadel`. `rookery user` says the server does not serve people.

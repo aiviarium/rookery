@@ -2,11 +2,11 @@
 
 # rookery.plugins@1
 
-Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, the installed plugins with their stored definitions, and the webhooks they declare.
+Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.
 
-- Version: 1.4.0
+- Version: 1.5.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `01e31450023c1874571f0da45287ee6c4e1d871df61548cde7ecbd05ac3e30c3c8`
+- Hash: `01acee7d4d14bd42de5bbe747685d6081ac8fbf9f0764b705e3f43cec7ff98511d`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -36,15 +36,6 @@ Installed plugins.
 | 13 | `uninstall` | [PluginId](#pluginid) | [JobRef](#jobref) | manage | not_found, failed_precondition | Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. Refused while a profile lists one of its features. |
 | 14 | `setEnabled` | [SetEnabled](#setenabled) | [PluginInfo](#plugininfo) | manage | not_found | Turns a plugin on or off. (idempotent) |
 | 15 | `review` | [ReviewPlugins](#reviewplugins) | list<[PluginReview](#pluginreview)> | manage | invalid_argument, not_found | Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing. |
-
-## Service 2: Webhooks
-
-Webhooks plugins declare.
-
-| ID | Method | Input | Output | Level | Errors | |
-|---|---|---|---|---|---|---|
-| 20 | `list` | unit | list<[Webhook](#webhook)> | manage |  | The webhooks, whether each is ready, and their last deliveries. (idempotent) |
-| 21 | `setSecret` | [WebhookSecret](#webhooksecret) | unit | manage | not_found | Sets the secret a webhook checks its deliveries with. (idempotent) |
 
 ## Types
 
@@ -334,38 +325,6 @@ struct 140. Plugins of a source to evaluate, before installing or upgrading them
 | 1 | `commit` | string, optional | The commit to evaluate them at: the source's, or the newer one check found. |
 | 2 | `plugins` | list<[PluginId](#pluginid)> | The plugins, by id. |
 
-### Delivery
-
-struct 141. One delivery of a webhook.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `at` | timestamp | When it came. |
-| 1 | `status` | uint | The HTTP status it was answered with. |
-
-### Webhook
-
-struct 142. A webhook a plugin declares, served on the control host's /hooks listener.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `plugin` | [PluginId](#pluginid) | The plugin. |
-| 1 | `name` | string | Its name. |
-| 2 | `path` | string | Its path, /hooks/<plugin>/<name>. |
-| 3 | `ready` | bool | Whether it takes deliveries: the listener is on and the secret is set. |
-| 4 | `hasSecret` | bool | Whether its secret is set. |
-| 5 | `deliveries` | list<[Delivery](#delivery)> | Its last deliveries, newest first. |
-
-### WebhookSecret
-
-struct 143. The secret a webhook checks deliveries with.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `plugin` | [PluginId](#pluginid) | The plugin. |
-| 1 | `name` | string | The webhook. |
-| 2 | `secret` | bytes | The secret. |
-
 ### PluginReview
 
 struct 144. What installing a plugin would accept: its manifest and its evaluated contributions together.
@@ -413,12 +372,12 @@ struct 576. What a plugin contributes, as its plugin.ts evaluates in the sandbox
 |---|---|---|---|
 | 0 | `features` | list<[FeatureDefinition](#featuredefinition)> | The host features it brings. |
 | 1 | `collections` | list<[CollectionDefinition](#collectiondefinition)> | The collections of rows it keeps. |
-| 2 | `webhooks` | list<[WebhookDefinition](#webhookdefinition)> | The webhooks it takes deliveries on. |
+| 2 | `webhooks` | list<[WebhookDefinition](#webhookdefinition)> | No longer used: always empty. Required, so earlier readers still decode the definition. |
 | 3 | `types` | bytes, optional | Its own types, such as its collections' rows: a Sparrow facet document holding them. |
 | 4 | `migrates` | bool | Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. |
 | 5 | `settings` | string, optional | The struct type in types whose fields are its settings. Fields carry rookery.ui.* annotations, and rookery.settings.scopes (global, space, user) where a value may be set; without it, all three. |
-| 6 | `connections` | list<[ConnectionTypeDefinition](#connectiontypedefinition)> | The types of connection it brings. |
-| 7 | `schedules` | list<[ScheduleDefinition](#scheduledefinition)> | The schedules it starts jobs on. |
+| 6 | `connections` | list<[ConnectionTypeDefinition](#connectiontypedefinition)> | No longer used: always empty. |
+| 7 | `schedules` | list<[ScheduleDefinition](#scheduledefinition)> | No longer used: always empty. |
 | 8 | `spaceKinds` | list<[SpaceKindDefinition](#spacekinddefinition)> | The kinds of space it brings. |
 | 9 | `migratesData` | bool | Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. |
 | 10 | `interfaces` | list<[InterfaceDocument](#interfacedocument)>, optional | Sparrow interface documents that its features' services implement. The hub holds them while the plugin is installed and enabled, so it accepts the services' implements claims. |

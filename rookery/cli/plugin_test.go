@@ -114,9 +114,6 @@ func TestPluginCommands(t *testing.T) {
 	if code, _, errOut = run(t, e, "plugin", "source", "remove", srcs[1].ID); code == 0 || !strings.Contains(errOut, "shelf") {
 		t.Fatalf("removing a source in use: %d %s", code, errOut)
 	}
-	if code, out, _ = run(t, e, "webhook", "list"); code != 0 || !strings.Contains(out, "No webhooks") {
-		t.Fatalf("webhook list: %q", out)
-	}
 }
 
 func TestPluginMinimumRookeryRefusedInCLI(t *testing.T) {
