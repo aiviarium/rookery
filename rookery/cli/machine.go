@@ -316,21 +316,26 @@ func runMachineCreate(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	def := c.n.Session().PeerFacet(facetName)
-	if def == nil {
-		return fmt.Errorf("the hub does not give you %s", facetName)
-	}
-	st := machine.ArgumentsOf(def)
-	if st == nil {
-		return fmt.Errorf("%s makes no machines", facetName)
-	}
-	vals, err := parseKVPlain(def, st, pos[1:])
-	if err != nil {
-		return err
-	}
-	m := map[string]any{"name": pos[0], "provisioner": facetName, "arguments": sval.ValuesOut(c.mt, vals)}
-	if m["arguments"] == nil {
-		m["arguments"] = map[string]any{}
+	m := map[string]any{"name": pos[0], "provisioner": facetName, "arguments": map[string]any{}}
+	// The arguments are typed by the provisioner's facet. Without any, the
+	// facet need not be in reach: over the local socket only rookery serve's
+	// are, and the machines facet checks the provisioner itself.
+	if len(pos) > 1 {
+		def := c.n.Session().PeerFacet(facetName)
+		if def == nil {
+			return fmt.Errorf("the hub does not give you %s", facetName)
+		}
+		st := machine.ArgumentsOf(def)
+		if st == nil {
+			return fmt.Errorf("%s makes no machines", facetName)
+		}
+		vals, err := parseKVPlain(def, st, pos[1:])
+		if err != nil {
+			return err
+		}
+		if a := sval.ValuesOut(c.mt, vals); a != nil {
+			m["arguments"] = a
+		}
 	}
 	if !*noHost {
 		fl := []any{}
