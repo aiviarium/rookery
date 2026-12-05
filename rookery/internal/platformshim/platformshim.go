@@ -6,8 +6,6 @@
 package platformshim
 
 import (
-	"context"
-	"errors"
 	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/apitest"
 	"github.com/aiviarium/rookery/rookery/state"
@@ -30,14 +28,5 @@ func (p *Platform) Storage() api.Storage { return p.Store.Storage() }
 func (p *Platform) Secrets() api.Secrets { return p.Store.Secrets() }
 func (p *Platform) Access() api.Access   { return p.Store.Access() }
 func (p *Platform) Audit() api.Audit     { return p.Store.Audit() }
-
-// Leader has no lock to give: nothing in Rookery takes it.
-func (p *Platform) Leader() api.Leader { return leader{} }
-
-type leader struct{}
-
-func (leader) Acquire(ctx context.Context) (api.Lease, error) {
-	return nil, errors.New("this platform has no leader lock")
-}
 
 var _ api.Platform = (*Platform)(nil)

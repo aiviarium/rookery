@@ -40,7 +40,7 @@ PLATFORM_UNIT = ./platform/seal/... ./platform/api/... ./platform/jobs/... ./pla
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
 	@echo "test           the unit tests of rookery/ and interfaces/ (no Postgres)"
-	@echo "dep-direction  the dependency-direction check alone: no client's name in what Rookery ships"
+	@echo "dep-direction  the dependency checks alone: no client's name in what Rookery ships, the platform apart from the domain, no Postgres in the domain"
 	@echo "platform-test  the platform's tests on Postgres (make pg-up first)"
 	@echo "integration    the whole binary on its SQLite state"
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
@@ -97,10 +97,11 @@ test:
 	$(GO) test -timeout $(TEST_TIMEOUT) -run '$(NEBULA_RUN)' $(NEBULA_TESTS)
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
 
-# Rookery names none of the projects that depend on it (the dependency direction). It is one of
-# the unit tests of `make test`, so CI's test job runs it; this runs it alone.
+# Rookery names none of the projects that depend on it (the dependency direction), the platform
+# never imports the domain, and the domain never reaches Postgres. They are among the unit tests
+# of `make test`, so CI's test job runs them; this runs them alone.
 dep-direction:
-	$(GO) test -count=1 -run TestNoClientNames ./rookery/internal/deprule
+	$(GO) test -count=1 ./rookery/internal/deprule
 
 gen-check:
 	cd interfaces && $(GO) run ./cmd/gen -check

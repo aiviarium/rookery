@@ -1,7 +1,7 @@
-// Package deprule checks the one dependency rule: the
-// platform never imports the domain, and the domain imports only the
-// platform's interfaces (platform/api and below); only rookery/cmd wires
-// the implementation in.
+// Package deprule checks the dependency rules: the platform never imports
+// the domain, the domain imports only the platform's interfaces
+// (platform/api and below) and never Postgres; only rookery/cmd wires an
+// implementation in.
 package deprule
 
 import (
@@ -69,6 +69,23 @@ func TestDomainImportsOnlyThePlatformAPI(t *testing.T) {
 			if strings.HasPrefix(i, platform+"/") && i != api && !strings.HasPrefix(i, api+"/") {
 				t.Errorf("%s imports %s: the domain uses only platform/api; wire implementations in rookery/cmd", strings.Fields(pkg)[0], i)
 			}
+		}
+	}
+}
+
+// The domain's state is SQLite. Nothing in it, tests included, may reach
+// Postgres: not the platform's store and not a Postgres driver.
+func TestDomainNeverImportsPostgres(t *testing.T) {
+	c := exec.Command("go", "list", "-test", "-deps", "-f", "{{.ImportPath}}", "./rookery/...")
+	c.Dir = "../../.."
+	var out, errb bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errb
+	if err := c.Run(); err != nil {
+		t.Fatalf("go list: %v\n%s", err, errb.String())
+	}
+	for _, p := range strings.Fields(out.String()) {
+		if strings.HasPrefix(p, "github.com/jackc/") || p == platform+"/store" || strings.HasPrefix(p, "github.com/lib/pq") {
+			t.Errorf("the domain depends on %s: Rookery's state is SQLite", p)
 		}
 	}
 }
