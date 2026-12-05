@@ -157,8 +157,16 @@ func runHostInvite(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	at, _ := inv.invite()["expiresAt"].(time.Time)
-	fmt.Fprintf(e.Stdout, "Invited %s until %s. On the host, as root:\n\n  rookery host join %s\n\nThe invite works once.\n",
-		name, at.Local().Format("15:04"), inv.token())
+	script := str(inv.v["joinScript"])
+	if script == "" {
+		if script, err = seed.JoinScript(inv.token()); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(e.Stdout, "Invited %s until %s. On any Linux machine, this installs Rookery and joins:\n\n  %s\n\n"+
+		"Where rookery is installed already, as root: rookery host join %s\n"+
+		"With --cloud-init, rookery host invite prints user-data that does the same on a machine's first boot. The invite works once.\n",
+		name, at.Local().Format("15:04"), script, inv.token())
 	return nil
 }
 

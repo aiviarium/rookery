@@ -1,7 +1,7 @@
 package cli
 
-// The commands that run on a host itself: rookeryd, joining, box's socket
-// and the media's first boot. rookeryd is Linux only.
+// The commands that run on a host itself: rookeryd, joining and box's
+// socket. rookeryd is Linux only.
 
 import (
 	"bufio"
@@ -15,7 +15,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/install"
-	"github.com/aiviarium/rookery/rookery/media"
 	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
 	"github.com/aiviarium/rookery/rookery/term/holder"
 )
@@ -126,32 +125,4 @@ func runTerminalsHolder(ctx context.Context, e *Env, args []string) error {
 		return usagef("rookery terminals-holder --dir DIR [--build SHA256]")
 	}
 	return holder.Run(ctx, holder.Options{Dir: *dir, Version: e.Version, Build: *build, Log: logger(e.Stderr, "info")})
-}
-
-func runMediaEnrol(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "media enrol")
-	dir := fs.String("dir", media.StateDir, "the enrolment's folder")
-	if err := parse(fs, args); err != nil {
-		return err
-	}
-	if os.Geteuid() != 0 {
-		return errors.New("rookery media enrol runs as root, from the rookery-enrol unit")
-	}
-	l := hostd.SystemLayout()
-	// The unit gives standard output to the console and standard error
-	// to the journal: both get everything.
-	out := io.MultiWriter(e.Stdout, e.Stderr)
-	return media.Enrol(ctx, media.EnrolOptions{Dir: *dir, In: e.Stdin, Out: out,
-		Enrolled: func() bool { _, err := os.Stat(l.Identity); return err == nil },
-		Join: func(ctx context.Context, invite string, en media.Enrolment) error {
-			// A join that got as far as host.json only needs the units.
-			if _, err := os.Stat(l.Identity); err != nil {
-				id, err := hostd.Join(ctx, invite, hostd.JoinOptions{Layout: l, Agent: en.Agent, Hostname: en.Name, Out: out, HostsFile: hostsfile.Path})
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(out, "rookery: joined the mesh as %s; the hub is %s\n", id.Node(), id.Hub)
-			}
-			return install.StartHost(ctx, nil)
-		}})
 }

@@ -71,15 +71,25 @@ runcmd:
 // InstallScript is the installer a host's user-data runs.
 const InstallScript = "https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh"
 
-// HostUserData is a #cloud-config for a new VM at a cloud provider: it
-// runs the installer, which installs Rookery and joins with the invite,
-// as `install.sh host INVITE` does from a shell.
+// JoinScript is the line that joins any Linux machine as a host from its
+// shell: the installer installs Rookery and joins with the invite.
+func JoinScript(invite string) (string, error) {
+	if err := checkInvite(invite); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("curl -fsSL %s | sudo sh -s -- host %s", InstallScript, invite), nil
+}
+
+// HostUserData is a #cloud-config for a new VM at a cloud provider, or
+// for any image that runs cloud-init on its first boot: it runs the
+// installer, which installs Rookery and joins with the invite, as
+// JoinScript does from a shell.
 func HostUserData(name, invite string) (string, error) {
 	if !nameRE.MatchString(name) {
 		return "", fmt.Errorf("a host's name is 1 to 63 letters, digits and -")
 	}
-	if invite == "" || strings.ContainsAny(invite, "\n'\"\\ ;&|$`") {
-		return "", fmt.Errorf("the invite is one word")
+	if err := checkInvite(invite); err != nil {
+		return "", err
 	}
 	return fmt.Sprintf(`#cloud-config
 # Installs Rookery and joins as the host %s. The invite works once: keep this private.
@@ -87,4 +97,13 @@ hostname: %s
 runcmd:
   - [sh, -c, 'curl -fsSL %s | sh -s -- host %s']
 `, name, name, InstallScript, invite), nil
+}
+
+// checkInvite refuses an invite that would not stay one word in a shell
+// line.
+func checkInvite(invite string) error {
+	if invite == "" || strings.ContainsAny(invite, "\n'\"\\ ;&|$`") {
+		return fmt.Errorf("the invite is one word")
+	}
+	return nil
 }

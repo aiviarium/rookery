@@ -35,7 +35,7 @@ PLATFORM_UNIT = ./platform/seal/... ./platform/api/... ./platform/jobs/... ./pla
 
 .PHONY: help go-check build vet lint fmt-check test dep-direction gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
-	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
+	cross dist sh-check vale cli-reference cli-reference-check
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -57,8 +57,6 @@ help:
 	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
 	@echo "dev-hub        a Rookery with fakes on loopback for developing clients (FRONTEND=dir serves a web build)"
-	@echo "media-iso      download Ubuntu Server's ISO for the boot test, checked against SHA256SUMS"
-	@echo "boot-test      the installer media in QEMU: USB and ISO install unattended and enrol (needs KVM)"
 	@echo "cross          build the CLI for macOS and Windows, as a check"
 	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, release.json and SHA256SUMS"
 	@echo "sh-check       the shell syntax of install.sh and the recipes"
@@ -73,7 +71,6 @@ build:
 
 vet:
 	$(GO) vet $(DOMAIN) $(PLATFORM)
-	$(GO) vet -tags boot ./rookery/media/boottest/
 
 fmt-check:
 	@out=$$(gofmt -l rookery platform interfaces); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
@@ -199,21 +196,6 @@ exthost-test: bun-deps
 # gets. Rookery has no UI; FRONTEND serves a client's web build at its root.
 dev-hub:
 	$(GO) run ./rookery/cmd/webdev $(if $(FRONTEND),-frontend $(FRONTEND))
-
-# The installer media. The boot test builds the USB image and the
-# ISO from Ubuntu's ISO, boots each in QEMU on a blank disk, and waits until
-# the installed machine shows online in `rookery host list` of a server in
-# the test's process. It needs KVM, qemu-system-x86_64, qemu-img, xorriso
-# and OVMF; ROOKERY_BOOT_ISO uses an ISO already here. It is not part of
-# pull requests (.github/workflows/media.yml runs it weekly).
-BOOT_CACHE   ?= $(HOME)/.cache/rookery-boot
-BOOT_TIMEOUT ?= 30m
-
-media-iso:
-	$(GO) run ./rookery/cmd/rookery media fetch --dir $(BOOT_CACHE)
-
-boot-test:
-	ROOKERY_BOOT_CACHE=$${ROOKERY_BOOT_CACHE:-$(BOOT_CACHE)} $(GO) test -tags boot -timeout $(BOOT_TIMEOUT) -count=1 -v -run TestBoot ./rookery/media/boottest/
 
 # The release (.github/workflows/release.yml): one static binary for each
 # system, which embeds the extension host's bundle,

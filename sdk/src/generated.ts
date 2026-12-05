@@ -4023,8 +4023,10 @@ export namespace hosts {
     host: HostInfo
     /** The invite for rookery host join. */
     invite: Invite
-    /** A #cloud-config user-data document that installs Rookery and joins with the invite, for a new VM at a cloud provider. A secret: it holds the invite. */
+    /** A #cloud-config user-data document that installs Rookery and joins with the invite, for a new VM at a cloud provider or any image that runs cloud-init. A secret: it holds the invite. */
     cloudInit?: string
+    /** A shell line that installs Rookery on any Linux machine and joins with the invite, run as root or with sudo. A secret: it holds the invite. */
+    joinScript?: string
   }
 
   /** Which hosts to watch. */
@@ -4958,8 +4960,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.hosts": {
     name: "rookery.hosts",
-    version: "1.4.0",
-    hash: "01d82287b8534c797d29bc83addbe11d69d781b9d4fa9f09c00ed68c80dc81662d",
+    version: "1.5.0",
+    hash: "01860f0850e0b61ebb5f43d45a0eb33d363b38c6e0257a0ffa946d52525da0309a",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },

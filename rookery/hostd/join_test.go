@@ -66,6 +66,9 @@ func TestJoin(t *testing.T) {
 	if ud := sval.String(inv, "cloudInit"); !strings.HasPrefix(ud, "#cloud-config\n") || !strings.Contains(ud, "sh -s -- host "+sval.String(iv, "token")+"'") {
 		t.Fatalf("cloudInit: %q", ud)
 	}
+	if js := sval.String(inv, "joinScript"); !strings.HasPrefix(js, "curl -fsSL ") || !strings.HasSuffix(js, " | sudo sh -s -- host "+sval.String(iv, "token")) {
+		t.Fatalf("joinScript: %q", js)
+	}
 	if _, err := ada.Call(ctx, "rookery.hosts", "Hosts.invite", ht.MustStruct("HostInviteRequest", map[string]any{"name": "web-2",
 		"type": ht.Enum("HostType.managed"), "features": []any{}, "labels": map[string]any{}})); err == nil {
 		t.Fatal("a second host of the same name was invited")

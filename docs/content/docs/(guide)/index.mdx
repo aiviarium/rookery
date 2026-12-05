@@ -4,7 +4,7 @@ description: Rookery sets up and manages Ubuntu hosts for coding agents, from on
 icon: House
 ---
 
-import { Cloud, Container, Server, Usb } from 'lucide-react';
+import { Cloud, Container, Server } from 'lucide-react';
 
 Rookery manages Ubuntu machines for coding agents. Each machine is a *host*: it runs `rookeryd`, which dials in to a Sparrow hub over a Nebula mesh. Through the hub you open terminals on a host, move files and read its logs. You run its actions and apply its profile the same way, without SSH once the host is enrolled.
 
@@ -30,15 +30,12 @@ A Rookery server is one Ubuntu machine. `rookery server install` puts everything
   <Card icon={<Cloud />} title="Cloud machine from a seed" href="/docs/deploy/cloud">
     cloud-init user data that downloads the program and joins with an invite.
   </Card>
-  <Card icon={<Usb />} title="Laptop from a USB stick" href="/docs/deploy/usb">
-    An unattended installer that erases one disk and enrols the machine on its first boot.
-  </Card>
 </Cards>
 
 ## Status
 
 <Callout type="warn" title="Early software">
-  [Not in this version](/docs/reference/not-in-this-version) lists what is missing. Try an install in a virtual machine first. **The USB installer erases the disk it selects.**
+  [Not in this version](/docs/reference/not-in-this-version) lists what is missing. Try an install in a virtual machine first.
 </Callout>
 
 ## Where to go next

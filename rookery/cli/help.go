@@ -24,7 +24,6 @@ var sections = map[string]string{
 	"exec":             "On a host, through the hub",
 	"hostd":            "On the host itself",
 	"mesh join":        "The mesh",
-	"media fetch":      "Installer media",
 	"server install":   "The server",
 	"hub":              "Services the units run",
 	"version":          "Other",

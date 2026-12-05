@@ -21,8 +21,7 @@ import (
 
 // The ready server of TestMachines, in this process: a hub, `rookery
 // serve` on the fake platform and the mesh's control host (the
-// lighthouse) in user space on 127.0.0.1, as the media's boot test runs
-// it. The containers cannot reach this machine (firewalld refuses the
+// lighthouse) in user space on 127.0.0.1. The containers cannot reach this machine (firewalld refuses the
 // bridge), so the nest carries the lighthouse's UDP port on every
 // address of its own with an Incus proxy device, and the invite names
 // the lighthouse at the nest's address: the nest, the machines in it and
