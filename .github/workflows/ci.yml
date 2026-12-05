@@ -139,6 +139,19 @@ jobs:
       - run: make build vet kex-check fmt-check lint gen-check
       - uses: ./.github/actions/go/save
 
+  # The tree in index.heron: Rookery's spec at the commit heron.lock pins,
+  # checked with heron.
+  spec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: scripts/spec-check.sh
+
   # The CLI for macOS and Windows, beside check, with a cache of its own:
   # each system is a whole set of build outputs.
   cross:
