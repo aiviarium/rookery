@@ -4125,9 +4125,9 @@ export namespace access {
   }
 }
 
-// ---- rookery.data@1
+// ---- rookery.data@2
 
-/** Rows of the collections plugins declare, queried with structured filters, aggregates, history and batches; live queries and change feeds as streams; SQL with a bidirectional transaction stream; and database credentials for direct access. */
+/** Rows of the collections plugins declare, queried with structured filters, aggregates, history and batches; live queries and change feeds as streams. */
 export namespace data {
   /** A collection: its namespace, which is the plugin or application that declares it, and its name. */
   export interface CollectionRef {
@@ -4595,67 +4595,6 @@ export namespace data {
     row?: Row
   }
 
-  /** A SQL statement with its parameters, $1 and on. */
-  export interface SqlStatement {
-    /** The statement. */
-    sql: string
-    /** Its parameters. */
-    params: Value[]
-  }
-
-  /** Rows of a statement. */
-  export interface SqlRows {
-    /** The columns. */
-    columns: string[]
-    /** The rows, at most 10,000. */
-    rows: Array<Value[]>
-    /** Whether there were more. */
-    truncated: boolean
-  }
-
-  /** One item of a streamed query. */
-  export type SqlItem =
-    | { variant: "columns"; value: string[] }
-    | { variant: "row"; value: Value[] }
-
-  /** A lease a transaction commits under. */
-  export interface LeaseFence {
-    /** The lease, from rookery.jobs Leases. */
-    name: string
-    /** Its fence. The commit fails with aborted once the lease moved on. */
-    fence: number
-  }
-
-  /** How a transaction starts. */
-  export interface TxBegin {
-    /** Commit only while this lease is held. */
-    lease?: LeaseFence
-  }
-
-  /** One step of a transaction. */
-  export type TxStep =
-    | { variant: "begin"; value: TxBegin }
-    | { variant: "query"; value: SqlStatement }
-    | { variant: "execute"; value: SqlStatement }
-    | { variant: "publish"; value: TopicPublish }
-    | { variant: "commit"; value: null }
-
-  /** What one step of a transaction gave, in the order of the steps. */
-  export type TxResult =
-    | { variant: "begun"; value: null }
-    | { variant: "rows"; value: SqlRows }
-    | { variant: "affected"; value: number }
-    | { variant: "published"; value: null }
-    | { variant: "committed"; value: null }
-
-  /** A connection string for a plugin's direct connections. */
-  export interface SqlCredential {
-    /** The connection string. A secret. */
-    url: string
-    /** The database role. */
-    role: string
-  }
-
   /** Every method, by Service.method. */
   export interface Methods {
     /** A page of the rows the caller may read that match. */
@@ -4688,18 +4627,6 @@ export namespace data {
     "Live.live": { input: Query; output: LiveEvent; kind: "serverStream" }
     /** Every change of the caller's own collections, from a position, until the caller ends the call. */
     "Live.changes": { input: FeedRequest; output: FeedEvent; kind: "serverStream" }
-    /** Rows of a statement. */
-    "Sql.query": { input: SqlStatement; output: SqlRows; kind: "unary" }
-    /** Runs a statement and answers how many rows it touched. */
-    "Sql.execute": { input: SqlStatement; output: number; kind: "unary" }
-    /** The rows of a statement, as they come. */
-    "Sql.stream": { input: SqlStatement; output: SqlItem; kind: "serverStream" }
-    /** A transaction as one call: steps in, results out. Cancelling or ending without commit rolls back. */
-    "Sql.transact": { input: TxStep; output: TxResult; kind: "bidi" }
-    /** The connection string of a plugin with direct connections. */
-    "Sql.credential": { input: PluginId; output: SqlCredential; kind: "unary" }
-    /** Gives a plugin's role a new password, which ends its connections. */
-    "Sql.rotateCredential": { input: PluginId; output: SqlCredential; kind: "unary" }
   }
 }
 
@@ -9126,8 +9053,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.data": {
     name: "rookery.data",
-    version: "1.0.0",
-    hash: "019cd1da0f70e2f357aa70ae2964d9b3d7ab353b1aa6cd8736096e2ac341e22df3",
+    version: "2.0.0",
+    hash: "013a873ea4e4ca7879c36410397c604889598335ecca11a4119e8f97574d4eb87e",
     methods: {
       "Rows.find": { kind: "unary", level: "use", idempotent: true },
       "Rows.count": { kind: "unary", level: "use", idempotent: true },
@@ -9144,12 +9071,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Rows.collections": { kind: "unary", level: "use", idempotent: true },
       "Live.live": { kind: "serverStream", level: "use", idempotent: false },
       "Live.changes": { kind: "serverStream", level: "use", idempotent: false },
-      "Sql.query": { kind: "unary", level: "use", idempotent: false },
-      "Sql.execute": { kind: "unary", level: "use", idempotent: false },
-      "Sql.stream": { kind: "serverStream", level: "use", idempotent: false },
-      "Sql.transact": { kind: "bidi", level: "use", idempotent: false },
-      "Sql.credential": { kind: "unary", level: "manage", idempotent: false },
-      "Sql.rotateCredential": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.spaces": {

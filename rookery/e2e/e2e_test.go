@@ -405,7 +405,7 @@ func TestInstallOverSSH(t *testing.T) {
 	}
 
 	// Bun came with the install, and rookery serve runs the plugins.
-	if o, err := inside(t, 10*time.Second, "/usr/lib/rookery/bun --version; journalctl -u rookery-serve --no-pager | grep -E 'plugins and live documents are off|raw SQL for plugins is off' || true"); err != nil || strings.TrimSpace(o) != "1.4.3" {
+	if o, err := inside(t, 10*time.Second, "/usr/lib/rookery/bun --version; journalctl -u rookery-serve --no-pager | grep -E 'plugins and live documents are off' || true"); err != nil || strings.TrimSpace(o) != "1.4.3" {
 		t.Fatalf("Bun and the plugins on the server: %v\n%s", err, o)
 	}
 
