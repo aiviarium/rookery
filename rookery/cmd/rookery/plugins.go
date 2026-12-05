@@ -72,11 +72,11 @@ func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *ser
 	}
 	rt, err := pluginruntime.New(ctx, pluginruntime.Options{
 		ServerRuntime: serverRuntime,
-		Platform:      st,
+		State:         st,
 		// Rookery's own facets on the extension host's pipe, for plugins'
 		// host halves, with the caller their tokens name, and a read-only
 		// rookery.hosts.
-		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
+		Facets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
 			return wiring.PipeFacets(st, log, caller, nodes)
 		},
 		Store:      pstore,

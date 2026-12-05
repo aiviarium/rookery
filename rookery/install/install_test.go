@@ -380,11 +380,11 @@ func TestSavedAnswers(t *testing.T) {
 // An install again writes server.json afresh, but not over what an admin
 // set by hand and the install has no flag for.
 func TestKeepEdits(t *testing.T) {
-	cur := &config.Server{Hooks: ":8444", Log: "debug", Settings: &config.ServerSettings{}, Release: &config.ReleaseSource{URL: "https://mirror.example/rookery"},
+	cur := &config.Server{Log: "debug", Release: &config.ReleaseSource{URL: "https://mirror.example/rookery"},
 		Hub: config.Hub{WebDir: "/srv/web"}}
 	var c config.Server
 	keepEdits(&c, cur)
-	if c.Hooks != ":8444" || c.Log != "debug" || c.Settings == nil || c.Release.URL != "https://mirror.example/rookery" || c.Hub.WebDir != "/srv/web" {
+	if c.Log != "debug" || c.Release.URL != "https://mirror.example/rookery" || c.Hub.WebDir != "/srv/web" {
 		t.Fatalf("%+v", c)
 	}
 }

@@ -31,9 +31,9 @@ import (
 // Options configure a Manager.
 type Options struct {
 	Host *exthost.Host
-	// Platform runs the plugins' jobs; nil runs none.
-	Platform interface{ Jobs() rk.Jobs }
-	Store    Store
+	// State runs the plugins' jobs; nil runs none.
+	State interface{ Jobs() rk.Jobs }
+	Store Store
 	// Signer signs client halves; nil serves none.
 	Signer *Signer
 	// WebKeys puts the plugins' certificates in the hub document's
@@ -226,6 +226,9 @@ func (m *Manager) Install(ctx context.Context, in Install) (Record, error) {
 	if err := man.CheckRookery(); err != nil {
 		return Record{}, err
 	}
+	if why := in.Definition.PlatformPartsProblem(); why != "" {
+		return Record{}, rk.Fail(3, "plugins.invalid", man.ID+": "+why)
+	}
 	if man.Entry.Server != "" && m.o.Host == nil {
 		return Record{}, rk.Fail(uint64(status.FailedPrecondition), ServerRuntimeOffReason, ServerRuntimeOffMessage(man.ID))
 	}
@@ -275,9 +278,8 @@ func (m *Manager) Install(ctx context.Context, in Install) (Record, error) {
 	return m.o.Store.Get(ctx, man.ID)
 }
 
-// Uninstall stops a plugin and removes it. A plugin keeps no data of the
-// platform's, so there is nothing for purge to drop.
-func (m *Manager) Uninstall(ctx context.Context, id string, _ bool) error {
+// Uninstall stops a plugin, fails its waiting jobs and removes it.
+func (m *Manager) Uninstall(ctx context.Context, id string) error {
 	if _, err := m.o.Store.Get(ctx, id); err != nil {
 		return err
 	}
@@ -292,8 +294,8 @@ func (m *Manager) Uninstall(ctx context.Context, id string, _ bool) error {
 		delete(m.active, id)
 		m.mu.Unlock()
 	}
-	if m.o.Platform != nil {
-		n, err := m.o.Platform.Jobs().FailQueued(ctx, id+".", rk.Failure{Code: uint64(status.FailedPrecondition),
+	if m.o.State != nil {
+		n, err := m.o.State.Jobs().FailQueued(ctx, id+".", rk.Failure{Code: uint64(status.FailedPrecondition),
 			Message: "plugin " + id + " was uninstalled", Reason: "plugin.uninstalled"})
 		if err != nil {
 			return fmt.Errorf("plugin %s: its waiting jobs: %w", id, err)
@@ -654,12 +656,12 @@ func (m *Manager) Exited(plugin, message string) {
 }
 
 // Handle registers a job kind a plugin's server half runs
-// (ExtHost.handle): from now until the plugin stops, the platform's jobs
+// (ExtHost.handle): from now until the plugin stops, Rookery's jobs
 // of the kind run in its host half. ExtHost.handle checks the permission
 // jobs.
 func (m *Manager) Handle(plugin string, k exthost.JobKind) error {
-	if m.o.Platform == nil {
-		return fmt.Errorf("no platform to run jobs on: %w", rk.ErrPrecondition)
+	if m.o.State == nil {
+		return fmt.Errorf("no state to run jobs on: %w", rk.ErrPrecondition)
 	}
 	if err := jobs.CheckKind(k.Kind); err != nil {
 		return err
@@ -678,7 +680,7 @@ func (m *Manager) Handle(plugin string, k exthost.JobKind) error {
 	}
 	m.kinds[plugin][k.Kind] = true
 	m.mu.Unlock()
-	m.o.Platform.Jobs().Handle(k.Kind, rk.JobHandlerFunc(func(ctx context.Context, run rk.JobRun) (rk.Value, error) {
+	m.o.State.Jobs().Handle(k.Kind, rk.JobHandlerFunc(func(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 		ctx, cancel := context.WithTimeout(ctx, min(timeout, 24*time.Hour))
 		defer cancel()
 		return m.runJob(ctx, plugin, run)
@@ -692,8 +694,8 @@ func (m *Manager) Unhandle(plugin, kind string) {
 	known := m.kinds[plugin][kind]
 	delete(m.kinds[plugin], kind)
 	m.mu.Unlock()
-	if known && m.o.Platform != nil {
-		m.o.Platform.Jobs().Unhandle(kind)
+	if known && m.o.State != nil {
+		m.o.State.Jobs().Unhandle(kind)
 	}
 }
 
@@ -703,11 +705,11 @@ func (m *Manager) unhandleAll(plugin string) {
 	ks := m.kinds[plugin]
 	delete(m.kinds, plugin)
 	m.mu.Unlock()
-	if m.o.Platform == nil {
+	if m.o.State == nil {
 		return
 	}
 	for k := range ks {
-		m.o.Platform.Jobs().Unhandle(k)
+		m.o.State.Jobs().Unhandle(k)
 	}
 }
 

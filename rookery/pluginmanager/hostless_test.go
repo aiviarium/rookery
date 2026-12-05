@@ -77,7 +77,7 @@ func TestHostlessManager(t *testing.T) {
 		t.Fatalf("a refused plugin left a record: %v", err)
 	}
 
-	if err := m.Uninstall(ctx, "board", false); err != nil || len(m.Active()) != 0 {
+	if err := m.Uninstall(ctx, "board"); err != nil || len(m.Active()) != 0 {
 		t.Fatalf("uninstall: %v, %v", m.Active(), err)
 	}
 }

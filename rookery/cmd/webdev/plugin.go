@@ -54,6 +54,9 @@ func loadDevPlugins(ctx context.Context, p rk.State, recs facet.PluginRecords, r
 		if err != nil {
 			return fmt.Errorf("-plugin %s: %w", rawDir, err)
 		}
+		if why := d.PlatformPartsProblem(); why != "" {
+			return fmt.Errorf("-plugin %s: %s", rawDir, why)
+		}
 		if prev, dup := seen[m.ID]; dup {
 			return fmt.Errorf("-plugin %s: plugin %s was already loaded from %s", rawDir, m.ID, prev)
 		}

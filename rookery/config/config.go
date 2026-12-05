@@ -94,10 +94,6 @@ type Server struct {
 	// DataDir is the data directory; HubDir, ServeDir and SecretsDir are
 	// in it.
 	DataDir string `json:"dataDir"`
-	// DatabaseURLFile holds the database URL with its password. rookery
-	// serve ignores it: its state is a SQLite file (StateFile). The
-	// install still writes it while Zitadel's database runs beside.
-	DatabaseURLFile string `json:"databaseUrlFile"`
 	// SecretKeyFile holds the key that seals secrets in the state.
 	SecretKeyFile string `json:"secretKeyFile"`
 	// Hub is `rookery hub`'s part.
@@ -110,15 +106,8 @@ type Server struct {
 	Zitadel *Zitadel `json:"zitadel,omitempty"`
 	// Plugins configures rookery serve's plugins. Nil is the default.
 	Plugins *ServerPlugins `json:"plugins,omitempty"`
-	// Hooks is ignored by rookery serve. It was the address of a listener
-	// that is gone, such as ":8444"; the field stays so that an existing
-	// server.json still reads.
-	Hooks string `json:"hooks,omitempty"`
 	// Log is debug, info, warn or error, for the hub and rookery serve.
 	Log string `json:"log,omitempty"`
-	// Settings are ignored by rookery serve, which runs no settings. They
-	// were values of settings the deployment sets.
-	Settings *ServerSettings `json:"settings,omitempty"`
 	// Release is where newer releases of rookery come from; nil is
 	// Rookery's own repository on GitHub.
 	Release *ReleaseSource `json:"release,omitempty"`
@@ -126,6 +115,22 @@ type Server struct {
 	// upgrade or an install again needs no flags. Nothing reads it but
 	// the install.
 	Install *Install `json:"install,omitempty"`
+
+	// Ignored are the fields of an older server.json that ReadServer
+	// read past: databaseUrlFile, hooks and settings.
+	Ignored []string `json:"-"`
+}
+
+// legacyServer reads server.json with the fields of older releases that
+// Rookery no longer has, so that an existing file still reads: the
+// database's URL (Rookery's state is a SQLite file, StateFile), the
+// address of a webhooks listener that is gone, and the platform's
+// settings.
+type legacyServer struct {
+	Server
+	DatabaseURLFile json.RawMessage `json:"databaseUrlFile"`
+	Hooks           json.RawMessage `json:"hooks"`
+	Settings        json.RawMessage `json:"settings"`
 }
 
 // ServerPlugins is the plugins' part of server.json.
@@ -171,16 +176,6 @@ type Install struct {
 	Nest         bool     `json:"nest,omitempty"`
 	NestName     string   `json:"nestName,omitempty"`
 	NestFeatures []string `json:"nestFeatures,omitempty"`
-}
-
-// ServerSettings are the settings server.json sets, by key such as
-// "rookery.timezone". They are read at start and never stored.
-type ServerSettings struct {
-	// Defaults cover the declared defaults; every layer set in the app
-	// covers them.
-	Defaults map[string]json.RawMessage `json:"defaults,omitempty"`
-	// Fixed hold over every layer, shown in the app as locked.
-	Fixed map[string]json.RawMessage `json:"fixed,omitempty"`
 }
 
 // Socket is rookery serve's local socket: SocketPath for the installed
@@ -329,9 +324,18 @@ type Zitadel struct {
 
 // ReadServer reads and checks server.json.
 func ReadServer(path string) (*Server, error) {
-	var c Server
-	if err := Read(path, &c); err != nil {
+	var l legacyServer
+	if err := Read(path, &l); err != nil {
 		return nil, err
+	}
+	c := l.Server
+	for _, f := range []struct {
+		v    json.RawMessage
+		name string
+	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.Settings, "settings"}} {
+		if f.v != nil {
+			c.Ignored = append(c.Ignored, f.name)
+		}
 	}
 	switch {
 	case c.DataDir == "":

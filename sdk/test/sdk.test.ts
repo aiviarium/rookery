@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { SparrowError, schema } from "@aiviarium/sparrow"
 import { definePlugin, defineServer, disposable, feature, RookeryError, t } from "@rookery/sdk"
-import { toDefinition } from "@rookery/sdk/plugin"
+import { platformParts, toDefinition } from "@rookery/sdk/plugin"
 import { makeApi } from "../src/api"
 import { rowOf, whereOf } from "../src/data"
 import { compileFacet, fromWire, toWire } from "../src/facet"
@@ -114,7 +114,7 @@ describe("facets", () => {
         "demo",
         "1.0.0",
         definePlugin({ features: [feature("thing", { label: "Thing", config: v1Cfg })] }),
-        { migrate: false, migrateData: false },
+        { migrate: false },
       ).features[0]!.facet,
     )
     const f2 = schema.decodeFacet(
@@ -122,7 +122,7 @@ describe("facets", () => {
         "demo",
         "1.1.0",
         definePlugin({ features: [feature("thing", { label: "Thing", config: v2Cfg })] }),
-        { migrate: false, migrateData: false },
+        { migrate: false },
       ).features[0]!.facet,
     )
     schema.checkCompatible({ ...f1, id: 16 }, { ...f2, id: 16 })
@@ -380,7 +380,7 @@ describe("plugin definitions", () => {
       ],
       interfaces: ["interfaces/agents.cbor"],
     })
-    const out = toDefinition("demo", "1.0.0", def, { migrate: false, migrateData: false })
+    const out = toDefinition("demo", "1.0.0", def, { migrate: false })
     expect(out.features[0].service).toEqual({
       command: ["/opt/demo/bin/agents", "--stdio"],
       account: "agent",
@@ -388,8 +388,17 @@ describe("plugin definitions", () => {
     })
     expect(out.features[1].service).toBeUndefined()
     expect(out.interfaces).toEqual([{ file: "interfaces/agents.cbor" }])
-    expect(
-      toDefinition("demo", "1.0.0", definePlugin({}), { migrate: false, migrateData: false }).interfaces,
-    ).toBeUndefined()
+    expect(toDefinition("demo", "1.0.0", definePlugin({}), { migrate: false }).interfaces).toBeUndefined()
+  })
+
+  test("what the platform kept for plugins is found by name, for the sandbox to refuse", () => {
+    const old = { ...definePlugin({}), collections: [{ name: "notes" }], settings: {}, spaceKinds: [] }
+    expect(platformParts(old, { migrateData: () => {} })).toEqual([
+      "collections",
+      "settings",
+      "spaceKinds",
+      "migrateData",
+    ])
+    expect(platformParts(definePlugin({}), { migrate: () => ({}) })).toEqual([])
   })
 })

@@ -183,13 +183,6 @@ func printReview(w io.Writer, r pluginReview) {
 			fmt.Fprintf(w, "    offers: %s\n", strings.Join(offers, ", "))
 		}
 	}
-	var cs []string
-	for _, c := range r.def.Collections {
-		cs = append(cs, c.Name+" ("+c.Scope+")")
-	}
-	if len(cs) > 0 {
-		fmt.Fprintf(w, "  collections: %s\n", strings.Join(cs, ", "))
-	}
 	if r.def.Migrates {
 		fmt.Fprintln(w, "  migrates the config of earlier versions")
 	}
@@ -239,6 +232,9 @@ func checkPlugin(ctx context.Context, e *Env, dir string) (pluginReview, map[str
 	m, d, err := e.Wiring.EvaluatePlugin(ctx, dir)
 	if err != nil {
 		return pluginReview{}, nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	if why := d.PlatformPartsProblem(); why != "" {
+		return pluginReview{}, nil, fmt.Errorf("%s: %s", dir, why)
 	}
 	r, err := reviewOf(m, d, files)
 	if err != nil {

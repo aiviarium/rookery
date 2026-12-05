@@ -97,8 +97,8 @@ func startPlugins(t *testing.T) *pluginEnv {
 	e.p = statetest.New(t)
 	nodes := &wiring.Nodes{}
 	e.rt, err = prt.New(ctx, prt.Options{
-		Platform: e.p,
-		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
+		State: e.p,
+		Facets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
 			return wiring.PipeFacets(e.p, log, caller, nodes)
 		},
 		SealKey:       key,

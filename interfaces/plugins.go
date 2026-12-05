@@ -2,7 +2,7 @@ package interfaces
 
 import . "github.com/aiviarium/rookery/interfaces/idl"
 
-// rookery.plugins@1: plugin sources and the plugins installed from them.
+// rookery.plugins@2: plugin sources and the plugins installed from them.
 // A source is a folder or a git repository, recorded by the commit Rookery
 // read; a newer commit is installed only when someone accepts it.
 // Plugins' own methods are not here: a plugin's host half publishes its
@@ -107,11 +107,12 @@ func pluginsDef(b *Builder) {
 		Method(10, "list", Unit, List(plugin), "The installed plugins.", idem).
 		Method(11, "get", PluginId, plugin, "One installed plugin.", idem, errs(notFound)).
 		Method(12, "install", install, JobRef, "Installs reviewed plugins from a source at its commit, as a job.", manage, errs(notFound, exists, invalid)).
-		Method(13, "uninstall", PluginId, JobRef, "Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. Refused while a profile lists one of its features.", manage, errs(notFound, precondition)).
+		Method(13, "uninstall", PluginId, JobRef, "Removes a plugin and its grants, and fails its waiting jobs, as a job. Refused while a profile lists one of its features.", manage, errs(notFound, precondition)).
 		Method(14, "setEnabled", setEnabled, plugin, "Turns a plugin on or off.", manage, idem, errs(notFound)).
 		Method(15, "review", reviewIn, List(review), "Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing.", manage, errs(notFound, invalid))
 	// Webhooks are gone: nothing used them.
 	b.Retire(SpaceService, 2)
 	b.Retire(SpaceMethod, 20, 21)
 	b.Retire(SpaceType, 141, 142, 143)
+	retirePlatformParts(b)
 }

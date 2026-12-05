@@ -72,7 +72,7 @@ func (r pluginRuntime) Install(ctx context.Context, in facet.PluginInstall) erro
 }
 
 func (r pluginRuntime) Uninstall(ctx context.Context, id string) error {
-	return r.m.Uninstall(ctx, id, false)
+	return r.m.Uninstall(ctx, id)
 }
 
 func (r pluginRuntime) SetEnabled(ctx context.Context, id string, on bool) error {

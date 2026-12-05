@@ -465,11 +465,10 @@ func (f *pluginsFacet) serverRuntimeOff(m *plugindef.Manifest) bool {
 	return m.Entry.Server != "" && f.d.Runtime != nil && !f.d.Runtime.ServerRuntime()
 }
 
-// halves says a plugin needs the runtime: it has a server or client half,
-// collections or SQL.
+// halves says a plugin needs the runtime: it has a server or client half.
 func halves(p *provision.Plugin) bool {
-	m, d := p.Manifest, p.Definition
-	return m.Entry.Server != "" || m.Entry.Client != "" || len(d.Collections) > 0 || m.Allows("sql")
+	m := p.Manifest
+	return m.Entry.Server != "" || m.Entry.Client != ""
 }
 
 // state is whether a plugin runs, and why not.
@@ -987,14 +986,14 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snap
 	case err != nil:
 		return nil, rk.Fail(3, "plugins.invalid", id+": "+err.Error())
 	}
+	if why := ev.plugin.Definition.PlatformPartsProblem(); why != "" {
+		return nil, rk.Fail(3, "plugins.invalid", id+": "+why)
+	}
 	if hex.EncodeToString(ev.digest) != want {
 		return nil, rk.Fail(3, "plugins.changed", id+" evaluates to something other than what was reviewed; review it again")
 	}
 	if ev.untrusted != "" {
 		return nil, rk.Fail(7, "plugins.untrusted", id+": "+ev.untrusted)
-	}
-	if why := platformParts(ev.plugin.Definition); why != "" {
-		return nil, rk.Fail(9, PlatformPartsReason, id+": "+why)
 	}
 	if f.serverRuntimeOff(ev.plugin.Manifest) {
 		return nil, rk.Fail(9, facet.ServerRuntimeOffReason, facet.ServerRuntimeOffMessage(id))

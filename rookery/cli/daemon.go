@@ -115,13 +115,12 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 // warnIgnored says which fields of server.json rookery serve no longer
 // reads, so an old file is not mistaken for one that works.
 func warnIgnored(log *slog.Logger, c *config.Server) {
-	for _, f := range []struct {
-		set  bool
-		name string
-	}{{c.DatabaseURLFile != "", "databaseUrlFile"}, {c.Hooks != "", "hooks"}, {c.Settings != nil, "settings"}, {c.Zitadel != nil, "zitadel"}} {
-		if f.set {
-			log.Warn("server.json " + f.name + " is ignored: rookery serve keeps its state in a file and runs none of the platform's parts")
-		}
+	ignored := c.Ignored
+	if c.Zitadel != nil {
+		ignored = append(ignored, "zitadel")
+	}
+	for _, name := range ignored {
+		log.Warn("server.json " + name + " is ignored: rookery serve keeps its state in a file and runs none of the platform's parts")
 	}
 }
 

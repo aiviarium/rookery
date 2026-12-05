@@ -2,7 +2,7 @@
 // the bundle of plugin.ts and answers its definition, or what its migrate makes of a config value.
 import { parentPort, workerData } from "node:worker_threads"
 import * as sdk from "@rookery/sdk"
-import { isDefinition, toDefinition } from "@rookery/sdk/plugin"
+import { isDefinition, platformParts, toDefinition } from "@rookery/sdk/plugin"
 import { fromValueMap, toValueMap } from "@rookery/sdk/value"
 import type { SandboxData } from "./protocol"
 
@@ -126,10 +126,11 @@ async function run() {
   if (!isDefinition(def)) throw new Error("plugin.ts must `export default definePlugin({ ... })`")
   if (data.method === "evaluate") {
     const i = data.input as { plugin: string; version: string }
-    return toDefinition(i.plugin, i.version, def, {
-      migrate: typeof mod.migrate === "function",
-      migrateData: typeof mod.migrateData === "function",
-    })
+    const definition = toDefinition(i.plugin, i.version, def, { migrate: typeof mod.migrate === "function" })
+    // Rookery refuses a plugin that still declares platform parts; that
+    // plugin alone, so the sandbox answers them rather than failing.
+    const parts = platformParts(def, mod)
+    return parts.length ? { definition, platformParts: parts } : { definition }
   }
   const i = data.input as { feature: string; from: string; config: unknown }
   if (typeof mod.migrate !== "function") throw new Error("plugin.ts exports no migrate")

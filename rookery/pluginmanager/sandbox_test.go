@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,30 @@ func TestSandboxEvaluatesADefinition(t *testing.T) {
 	out, err := s.Migrate(ctx, writePlugin(t, engine), m, "engine", "0.9.0", map[string]any{"sysbox": "yes"})
 	if err != nil || out["sysbox"] != true {
 		t.Fatalf("migrate: %v %v", out, err)
+	}
+}
+
+// What the platform kept for plugins (collections, settings, kinds of
+// space, migrateData) comes back beside the definition when plugin.ts
+// still declares it, for Rookery to refuse that plugin alone.
+func TestSandboxAnswersPlatformParts(t *testing.T) {
+	s := sandbox(t)
+	for name, def := range map[string]string{
+		"collections": `import { definePlugin } from "@rookery/sdk"
+export default { ...definePlugin({}), collections: [{ name: "notes" }] }
+`,
+		"migrateData": `import { definePlugin } from "@rookery/sdk"
+export default definePlugin({})
+export const migrateData = () => {}
+`,
+	} {
+		_, d, err := s.Read(context.Background(), writePlugin(t, def))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if why := d.PlatformPartsProblem(); !slices.Equal(d.PlatformParts, []string{name}) || !strings.Contains(why, plugindef.PlatformPartsReason) {
+			t.Errorf("%s: %v %q", name, d.PlatformParts, why)
+		}
 	}
 }
 

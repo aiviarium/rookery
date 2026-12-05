@@ -3352,7 +3352,7 @@ export namespace mesh {
   }
 }
 
-// ---- rookery.plugins@1
+// ---- rookery.plugins@2
 
 /** Plugin sources pinned by commit, which follow a ref or published releases, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
 export namespace plugins {
@@ -3548,24 +3548,8 @@ export namespace plugins {
   export interface PluginDefinition {
     /** The host features it brings. */
     features: FeatureDefinition[]
-    /** The collections of rows it keeps. */
-    collections: CollectionDefinition[]
-    /** No longer used: always empty. Required, so earlier readers still decode the definition. */
-    webhooks: WebhookDefinition[]
-    /** Its own types, such as its collections' rows: a Sparrow facet document holding them. */
-    types?: Uint8Array
     /** Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. */
     migrates: boolean
-    /** The struct type in types whose fields are its settings. Fields carry rookery.ui.* annotations, and rookery.settings.scopes (global, space, user) where a value may be set; without it, all three. */
-    settings?: string
-    /** No longer used: always empty. */
-    connections: ConnectionTypeDefinition[]
-    /** No longer used: always empty. */
-    schedules: ScheduleDefinition[]
-    /** The kinds of space it brings. */
-    spaceKinds: SpaceKindDefinition[]
-    /** Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. */
-    migratesData: boolean
     /** Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims. */
     interfaces?: InterfaceDocument[]
   }
@@ -3612,115 +3596,6 @@ export namespace plugins {
     label: string
     /** What it makes. */
     description?: string
-  }
-
-  /** A collection of rows a plugin keeps. */
-  export interface CollectionDefinition {
-    /** Its name within the plugin. */
-    name: string
-    /** The struct type in types its rows are values of. Fields' rookery.data.* annotations (search, index, unique) say how they are kept. */
-    row: string
-    /** Whom its rows belong to. */
-    scope: CollectionScope
-    /** Whether earlier versions of a row are kept. */
-    history: boolean
-    /** Whether a deleted row goes to the trash first. */
-    trash: boolean
-    /** Its rows are entities, which rookery.entities indexes. */
-    entity?: EntityDefinition
-  }
-
-  /** Whom a collection's rows belong to. */
-  export type CollectionScope = "space" | "user" | "global"
-
-  /** A webhook: each delivery enqueues a job of the plugin. */
-  export interface WebhookDefinition {
-    /** Its name within the plugin; it is served at /hooks/<plugin>/<name>. */
-    name: string
-    /** The kind of job each delivery enqueues, <plugin>.<name>. */
-    job: string
-    /** How a delivery is checked. */
-    verify: WebhookVerify
-    /** The largest body it takes. */
-    maxBytes?: number
-  }
-
-  /** How a webhook checks a delivery. */
-  export interface WebhookVerify {
-    /** none, github, stripe, slack, standard or hmac. */
-    scheme: string
-    /** hmac: sha256 (the default), sha1 or sha512. */
-    algorithm?: string
-    /** The header with the signature or the token. */
-    header?: string
-    /** hmac: text before the signature, such as sha256=. */
-    prefix?: string
-    /** hmac: hex (the default) or base64. */
-    encoding?: string
-    /** hmac: a header with a unix timestamp, signed with the body. */
-    timestampHeader?: string
-    /** A header with the delivery's id, told to the job. */
-    deliveryHeader?: string
-    /** How old a timestamp may be, in seconds. */
-    toleranceSecs?: number
-  }
-
-  /** A type of connection, <plugin>.<name>. */
-  export interface ConnectionTypeDefinition {
-    /** Its name within the plugin. */
-    name: string
-    /** Its name for people. */
-    label: string
-    /** The struct type in types a connection's config is. Fields with rookery.ui.secret are its secrets: they are sent apart, sealed, and reach only the plugin. */
-    config: string
-    /** Where a connection may be made: global, space or user. Empty: all. */
-    scopes: string[]
-    /** Whether the plugin's server half tests a connection. */
-    testable: boolean
-  }
-
-  /** A schedule that starts a job of the plugin. */
-  export interface ScheduleDefinition {
-    /** Its name within the plugin. */
-    name: string
-    /** The kind of job it starts, <plugin>.<name>. */
-    job: string
-    /** A cron expression; this or everySecs. */
-    cron?: string
-    /** Every so many seconds. */
-    everySecs?: number
-    /** The time zone cron is read in. UTC when absent. */
-    timezone?: string
-    /** What to do about runs missed while the server was down: skip (the default) or once. */
-    missed?: string
-    /** The job's parameters. */
-    params: ValueMap
-    /** Whether it starts out on. True when absent. */
-    enabled?: boolean
-  }
-
-  /** A kind of space. */
-  export interface SpaceKindDefinition {
-    /** Its id within the plugin. */
-    id: string
-    /** Its name for people. */
-    label: string
-    /** What it is for. */
-    description?: string
-  }
-
-  /** How a collection's rows are entities: a URI <scheme>://<row id> and the fields that describe it. */
-  export interface EntityDefinition {
-    /** The URI scheme, <plugin> or <plugin>.<name>. */
-    scheme: string
-    /** The field that is its title. */
-    title: string
-    /** The field that is its subtitle. */
-    subtitle?: string
-    /** An icon name. */
-    icon?: string
-    /** The field that holds its parent's URI. */
-    parent?: string
   }
 
   /** A port on the host's loopback a feature's service listens on. */
@@ -3773,7 +3648,7 @@ export namespace plugins {
     "Plugins.get": { input: PluginId; output: PluginInfo; kind: "unary" }
     /** Installs reviewed plugins from a source at its commit, as a job. */
     "Plugins.install": { input: InstallPlugins; output: JobRef; kind: "unary" }
-    /** Removes a plugin and its grants, as a job. Its data stays unless purged with rookery.data. Refused while a profile lists one of its features. */
+    /** Removes a plugin and its grants, and fails its waiting jobs, as a job. Refused while a profile lists one of its features. */
     "Plugins.uninstall": { input: PluginId; output: JobRef; kind: "unary" }
     /** Turns a plugin on or off. */
     "Plugins.setEnabled": { input: SetEnabled; output: PluginInfo; kind: "unary" }
@@ -8505,8 +8380,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "1.6.0",
-    hash: "01cc18d73624e1bc6f0a18e4106febbbc5966703e8bf3607f2d9230b53a37975fb",
+    version: "2.0.0",
+    hash: "0154cdb604fa0117da4e8bb9089b8d161371cdb1db0bd5e1fbb886c6d31086147a",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
