@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -25,7 +26,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -345,48 +345,50 @@ func TestFeatureServiceConfig(t *testing.T) {
 	await("the service has the new config", map[string]any{"greeting": "bye"})
 }
 
-type managerInterfaces struct{ m *plugins.Manager }
+type dynamicInterfaces struct {
+	mu      sync.Mutex
+	docs    [][]byte
+	changed chan struct{}
+}
 
-func (managerInterfaces) Facets() []*node.Facet      { return nil }
-func (d managerInterfaces) Changed() <-chan struct{} { return d.m.Changed() }
-func (d managerInterfaces) Extensions(ctx context.Context) (map[string][]byte, error) {
-	docs, err := d.m.Interfaces(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(docs) == 0 {
+func newDynamicInterfaces(docs ...[]byte) *dynamicInterfaces {
+	return &dynamicInterfaces{docs: docs, changed: make(chan struct{})}
+}
+
+func (*dynamicInterfaces) Facets() []*node.Facet { return nil }
+
+func (d *dynamicInterfaces) Changed() <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.changed
+}
+
+func (d *dynamicInterfaces) Extensions(context.Context) (map[string][]byte, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.docs) == 0 {
 		return nil, nil
 	}
-	l := cbor.AppendArrayHead(nil, len(docs))
-	for _, doc := range docs {
+	l := cbor.AppendArrayHead(nil, len(d.docs))
+	for _, doc := range d.docs {
 		l = cbor.AppendBytes(l, doc)
 	}
 	return map[string][]byte{hub.InterfacesExtension: l}, nil
 }
 
+func (d *dynamicInterfaces) append(doc []byte) {
+	d.mu.Lock()
+	d.docs = append(d.docs, doc)
+	close(d.changed)
+	d.changed = make(chan struct{})
+	d.mu.Unlock()
+}
+
 func TestPluginUpgradeDoesNotStrandOldService(t *testing.T) {
-	mgr := plugins.New(plugins.Options{Store: plugins.NewMemoryStore()})
-	install := func(version string, doc []byte) {
-		t.Helper()
-		def := &plugindef.Definition{
-			Interfaces: []plugindef.InterfaceDoc{{File: "interfaces/echo.cbor", Document: doc}},
-		}
-		if _, err := def.Encode(); err != nil {
-			t.Fatal(err)
-		}
-		man, err := plugindef.ParseManifest([]byte(`{"id":"svcdemo","version":"` + version + `","name":"Service demo","entry":{"definition":"plugin.ts"}}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := mgr.Install(context.Background(), plugins.Install{Manifest: man, Definition: def}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	docV1 := echoDocument(t)
-	install("1.0.0", docV1)
+	ifaces := newDynamicInterfaces(docV1)
 
-	h := startServing(t, func(o *serve.Options) { o.Hub.Dynamic = managerInterfaces{mgr} },
+	h := startServing(t, func(o *serve.Options) { o.Hub.Dynamic = ifaces },
 		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
 	b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2)
 	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
@@ -395,7 +397,8 @@ func TestPluginUpgradeDoesNotStrandOldService(t *testing.T) {
 	svc := hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")
 	h.e.Eventually("ada sees "+svc, func() bool { return testenv.Sees(h.ada, svc) })
 
-	// Upgrade the plugin to v2.0.0 replacing demo.echo@1.0.0 with demo.echo@2.0.0.
+	// Simulate an upgraded plugin adding demo.echo@2.0.0 alongside 1.0.0 in
+	// the hub's interface history.
 	b2 := idl.New("demo.echo", "2.0.0")
 	b2.Service(0, "Echo", "Updated.").Method(0, "who", idl.Unit, idl.String, "Caller.")
 	i2, err := b2.Build()
@@ -406,7 +409,7 @@ func TestPluginUpgradeDoesNotStrandOldService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	install("2.0.0", docV2)
+	ifaces.append(docV2)
 	ac := h.e.Admin()
 	h.e.Eventually("hub document carries upgraded docV2 alongside docV1", func() bool {
 		snap, err := ac.Get(h.e.Ctx)

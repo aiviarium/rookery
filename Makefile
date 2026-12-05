@@ -88,6 +88,7 @@ NEBULA_RUN = ^(TestJoin|TestReloadsTheBlocklist|TestQUICInitialPacketsFit|TestFi
 NORACE_TESTS = ./rookery/term/vt/ ./rookery/term/tui/
 
 test:
+	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule
 	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$') ./platform/seal/... ./platform/api/... ./platform/facets/... ./platform/internal/... ./platform/jobs/... ./platform/events/... ./platform/filter/...
 	$(GO) test -timeout $(TEST_TIMEOUT) -run '$(NEBULA_RUN)' $(NEBULA_TESTS)
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
