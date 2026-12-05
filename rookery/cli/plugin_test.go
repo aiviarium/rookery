@@ -60,16 +60,20 @@ func TestPluginCommands(t *testing.T) {
 	keyFile := filepath.Join(t.TempDir(), "plugins.key")
 	code, out, errOut = run(t, e, "plugin", "key", "new", keyFile)
 	pub := strings.TrimSpace(out)
-	if fi, err := os.Stat(keyFile); code != 0 || !strings.HasPrefix(pub, "ed25519:") || err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(keyFile); code != 0 || !strings.HasPrefix(pub, "mldsa65-ed25519:") || err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("plugin key new: %d %q %s", code, out, errOut)
 	}
 	if code, _, _ = run(t, e, "plugin", "key", "new", keyFile); code == 0 {
 		t.Fatal("plugin key new wrote over a key")
 	}
-	if code, out, errOut = run(t, e, "plugin", "sign", filepath.Join(dir, "shelf"), "--key", keyFile); code != 0 || !strings.Contains(out, "signed by "+pub) {
+	id, err := plugindef.KeyID(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut = run(t, e, "plugin", "sign", filepath.Join(dir, "shelf"), "--key", keyFile); code != 0 || !strings.Contains(out, "signed by "+id) {
 		t.Fatalf("plugin sign: %d %q %s", code, out, errOut)
 	}
-	if code, out, _ = run(t, e, "plugin", "check", filepath.Join(dir, "shelf")); code != 0 || !strings.Contains(out, "signed by: "+pub) {
+	if code, out, _ = run(t, e, "plugin", "check", filepath.Join(dir, "shelf")); code != 0 || !strings.Contains(out, "signed by: "+id) {
 		t.Fatalf("plugin check of a signed plugin: %q", out)
 	}
 	// This hub has no rookery.jobs to follow jobs with; the test polls.
@@ -85,10 +89,10 @@ func TestPluginCommands(t *testing.T) {
 		_, out, _ := run(t, e, "plugin", "source", "list", "--json")
 		return json.Unmarshal([]byte(out), &srcs) == nil && len(srcs) == 2 && len(srcs[1].Plugins) == 1 && srcs[1].Plugins[0] == "shelf"
 	})
-	if code, out, _ = run(t, e, "plugin", "review", srcs[1].ID, "shelf"); code != 0 || !strings.Contains(out, "digest: ") || !strings.Contains(out, "signed by: "+pub) {
+	if code, out, _ = run(t, e, "plugin", "review", srcs[1].ID, "shelf"); code != 0 || !strings.Contains(out, "digest: ") || !strings.Contains(out, "signed by: "+id) {
 		t.Fatalf("plugin review: %q", out)
 	}
-	_, other, _ := plugindef.NewKey()
+	_, other, _ := plugindef.NewKey(plugindef.Ed25519)
 	if code, out, errOut = run(t, e, "plugin", "source", "trust", srcs[1].ID, other); code != 0 || !strings.Contains(out, other) {
 		t.Fatalf("plugin source trust: %d %q %s", code, out, errOut)
 	}

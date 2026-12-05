@@ -156,7 +156,7 @@ func runPluginSourceAdd(ctx context.Context, e *Env, args []string) error {
 	releases := fs.Bool("releases", false, "follow the newest published release instead of a ref (git): GitHub's releases of the repository, or --release-url")
 	releaseURL := fs.String("release-url", "", "with --releases, a mirror of the release files: URL/latest holds the newest tag, URL/TAG/FILE the files")
 	var trust multiFlag
-	fs.Var(&trust, "trust", "install only plugins signed by this public key, ed25519:<base64> (repeatable)")
+	fs.Var(&trust, "trust", "install only plugins signed by this public key, ed25519:<base64>, mldsa65-ed25519:<base64> or mldsa65-ed25519:sha256:<hex> (repeatable)")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
 	pos, err := leading(fs, args, 2, "plugin source add folder|git LOCATION [--ref REF | --releases [--release-url URL]] [--trust KEY]...")
 	if err != nil {

@@ -479,12 +479,20 @@ func TestSignedPlugins(t *testing.T) {
 		w.succeeds(t, added["job"])
 		return [16]byte(added["source"].(value.UUID))
 	}
-	priv, pub, err := plugindef.NewKey()
+	priv, pub, err := plugindef.NewKey(plugindef.Hybrid)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key, _ := plugindef.ParsePrivateKey(priv)
-	_, other, _ := plugindef.NewKey()
+	id, _ := plugindef.KeyID(pub)
+	_, other, _ := plugindef.NewKey(plugindef.Ed25519)
+	sign := func(digest []byte) []byte {
+		sig, err := plugindef.Sign(key, digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sig
+	}
 
 	// What an author signs: the digest a review shows.
 	plain := t.TempDir()
@@ -496,22 +504,22 @@ func TestSignedPlugins(t *testing.T) {
 	}
 
 	if _, err := w.call(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{"kind": w.t.Enum("SourceKind.folder"),
-		"location": t.TempDir(), "keys": []any{"ed25519:nope"}})); session.Code(err) != status.InvalidArgument {
+		"location": t.TempDir(), "keys": []any{"mldsa65-ed25519:nope"}})); session.Code(err) != status.InvalidArgument {
 		t.Fatalf("a key that is not one: %v", err)
 	}
 
 	// The same files with notes signed, from a source that trusts the key.
 	dir := t.TempDir()
 	writePlugins(t, dir, notesV1, shelfV1)
-	if err := os.WriteFile(filepath.Join(dir, "notes", plugindef.SignatureFile), plugindef.Sign(key, digest), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "notes", plugindef.SignatureFile), sign(digest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	src := addFolder(dir, pub, pub)
+	src := addFolder(dir, pub, pub, id)
 	if keys := sval.List(w.source(t, src), "keys"); len(keys) != 1 || keys[0] != pub {
-		t.Fatalf("the source's keys: %v", keys)
+		t.Fatalf("the source's keys, once each however written: %v", keys)
 	}
 	rs := w.review(t, src, "", "notes", "shelf")
-	if n := rs["notes"]; n["signer"] != pub || n["refused"] != nil || !bytes.Equal(n["digest"].([]byte), digest) {
+	if n := rs["notes"]; n["signer"] != id || n["refused"] != nil || !bytes.Equal(n["digest"].([]byte), digest) {
 		t.Fatalf("signed notes: %v", n)
 	}
 	if why, _ := rs["shelf"]["refused"].(string); !strings.Contains(why, "not signed") {
@@ -531,7 +539,8 @@ func TestSignedPlugins(t *testing.T) {
 		t.Fatalf("notes signed by a key the source does not trust: %q", why)
 	}
 	w.jobFails(t, installs(map[string]map[string]any{"notes": rs["notes"]}), "plugins.untrusted")
-	w.must(t, "Sources.trust", w.t.MustStruct("TrustKeys", map[string]any{"source": value.UUID(src), "keys": []any{pub}}))
+	// The short form of the hybrid key trusts it as the whole key does.
+	w.must(t, "Sources.trust", w.t.MustStruct("TrustKeys", map[string]any{"source": value.UUID(src), "keys": []any{id}}))
 	w.succeeds(t, installs(map[string]map[string]any{"notes": rs["notes"]}))
 	if w.plugins(t)["notes"] == nil {
 		t.Fatal("signed notes did not install")
@@ -540,7 +549,7 @@ func TestSignedPlugins(t *testing.T) {
 	// A file changed after signing breaks the signature.
 	bent := t.TempDir()
 	writePlugins(t, bent, notesV1, shelfV1)
-	_ = os.WriteFile(filepath.Join(bent, "notes", plugindef.SignatureFile), plugindef.Sign(key, digest), 0o644)
+	_ = os.WriteFile(filepath.Join(bent, "notes", plugindef.SignatureFile), sign(digest), 0o644)
 	_ = os.WriteFile(filepath.Join(bent, "notes", "host.ts"), []byte("export default {changed: true}\n"), 0o644)
 	if r := w.review(t, addFolder(bent, pub), "", "notes")["notes"]; !strings.Contains(fmt.Sprint(r["refused"]), "does not match") || r["signer"] != nil {
 		t.Fatalf("notes changed after signing: %v", r)
