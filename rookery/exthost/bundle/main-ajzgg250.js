@@ -1,0 +1,3 @@
+// @bun
+import{h as z,i as B}from"./main-4ma1f22h.js";import{j as C,k as E,l as F,m as G,n as H,o as I,s as J,t as K,u as L,v as M}from"./main-64n4cxdq.js";import{A as N}from"./main-cf05hkj5.js";var P={};N(P,{ui:()=>J,toValueMap:()=>E,toValue:()=>C,t:()=>H,isStatus:()=>z,isHostPlugin:()=>q,fromValueMap:()=>G,fromValue:()=>F,feature:()=>L,disposable:()=>x,defineServer:()=>O,definePlugin:()=>M,annotate:()=>I,action:()=>K,RookeryError:()=>B});function q(j){return!!j&&typeof j==="object"&&j.__rookery==="host"&&typeof j.activate==="function"}function x(j){let k=!1;return{dispose(){if(k)return;k=!0,j()}}}function O(j){return Object.freeze({__rookery:"host",activate:j})}
+export{q as d,x as e,P as f};

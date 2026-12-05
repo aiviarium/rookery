@@ -1,3 +1,0 @@
-// @bun
-import{l,f,w,m,B,X,te,ne,se,ie}from"./main-2krtbp79.js";import{z,n}from"./main-e13c17fa.js";var r=Object.defineProperty;var i=(e)=>e;function p(e,t){this[e]=i.bind(null,t)}var s=(e,t)=>{for(var o in t)r(e,o,{get:t[o],enumerable:!0,configurable:!0,set:p.bind(t,o)})};var Z={};s(Z,{RookeryError:()=>n,action:()=>ne,annotate:()=>X,definePlugin:()=>ie,defineServer:()=>a,disposable:()=>S,feature:()=>se,fromValue:()=>w,fromValueMap:()=>m,isHostPlugin:()=>V,isStatus:()=>z,t:()=>B,toValue:()=>l,toValueMap:()=>f,ui:()=>te});function V(e){return!!e&&typeof e==="object"&&e.__rookery==="host"&&typeof e.activate==="function"}function S(e){let t=!1;return{dispose(){if(t)return;t=!0,e()}}}function a(e){return Object.freeze({__rookery:"host",activate:e})}
-export{V,S,Z};
