@@ -1408,6 +1408,19 @@ Bring the units and Bun in step with this program, after an upgrade replaced it.
 rookery server refresh
 ```
 
+### `rookery server backup`
+
+Write a backup of the server (its state, the mesh's CA certificates and the keys that open them); it holds secrets.
+
+```text
+rookery server backup --out FILE [--local]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+| `--out VALUE` | the file to write the backup to (a .tar.gz); it must not exist |
+
 ### `rookery server auto-upgrade`
 
 Whether the server upgrades itself to a newer release (off unless turned on).

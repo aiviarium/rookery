@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
@@ -92,6 +93,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 			return err
 		}
 	}
+	o.Backup = facet.BackupFor(c, *path)
 	o.Web, o.WebDir = &webbuild.Store{Dir: hubserver.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if ch := upgrade.DefaultChannel(); filepath.Clean(c.DataDir) == config.DataDir {
 		o.Upgrade = &ch

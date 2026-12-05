@@ -6,7 +6,7 @@ The server itself: the version of the rookery program it runs, the newest releas
 
 - Version: 1.1.0
 - Implemented by: rookery.server on node rookery
-- Hash: `016adcb3091e175c539cbd7c3bee4c7162529dc4e86febb7f6ece299c169727945`
+- Hash: `018d3afd934c2c2082e462b373a711b4723333f426e830ceb74f13d8969c31f315`
 - Vectors: [vectors/rookery.server@1.json](../vectors/rookery.server@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -21,6 +21,7 @@ The server itself.
 | 1 | `checkRelease` | unit | [ServerInfo](#serverinfo) | manage | unavailable | Reads the release source now, and answers what it found. |
 | 2 | `setAutoUpgrade` | bool | [ServerInfo](#serverinfo) | manage |  | Turns upgrading the server by itself on or off. |
 | 3 | `upgrade` | [UpgradeRequest](#upgraderequest) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. |
+| 4 | `backup` | unit | [ServerBackup](#serverbackup) | manage | unavailable | A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. |
 
 ## Types
 
@@ -106,4 +107,15 @@ struct 132. Which release to upgrade to.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `version` | string, optional | A release's version, such as 0.9.1 or v0.9.1. Without one, the newest release, which has to be newer than the version that runs. A version is taken even when it is older: that is how to go back. |
+
+### ServerBackup
+
+struct 133. A backup of the server, as a byte stream.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `name` | string | The archive's name, such as rookery-backup-20260102T150405Z.tar.gz. |
+| 1 | `sha256` | bytes | The SHA-256 of the archive. |
+| 2 | `size` | uint | Its size in bytes. |
+| 3 | `data` | bytes stream | The tar.gz archive: manifest.json, which lists each file with its SHA-256 and what the archive leaves out, and the files. |
 

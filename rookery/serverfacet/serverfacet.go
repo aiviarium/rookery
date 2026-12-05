@@ -59,6 +59,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Server.checkRelease":   session.HandlerFunc(f.checkRelease),
 		"Server.setAutoUpgrade": session.HandlerFunc(f.setAutoUpgrade),
 		"Server.upgrade":        session.HandlerFunc(f.upgrade),
+		"Server.backup":         session.HandlerFunc(f.backup),
 	})
 }
 
