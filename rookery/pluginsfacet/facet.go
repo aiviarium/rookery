@@ -72,6 +72,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Sources.check":      session.HandlerFunc(f.check),
 		"Sources.accept":     session.HandlerFunc(f.accept),
 		"Sources.trust":      session.HandlerFunc(f.trust),
+		"Sources.set":        session.HandlerFunc(f.setSource),
 		"Plugins.list":       session.HandlerFunc(f.listPlugins),
 		"Plugins.get":        session.HandlerFunc(f.getPlugin),
 		"Plugins.install":    session.HandlerFunc(f.install),
@@ -238,14 +239,9 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 		return nil, f.t.Invalid([]string{"ref"}, "a folder has no ref")
 	case kind == KindFolder && releases:
 		return nil, f.t.Invalid([]string{"releases"}, "a folder has no releases; a git source follows them")
-	case releaseURL != "" && !releases:
-		return nil, f.t.Invalid([]string{"releaseUrl"}, "a release address is for a source that follows releases")
-	case releases && ref != "":
-		return nil, f.t.Invalid([]string{"ref"}, "a source follows either a ref or releases, not both")
-	case releaseURL != "" && !strings.HasPrefix(releaseURL, "https://") && !strings.HasPrefix(releaseURL, "http://"):
-		return nil, f.t.Invalid([]string{"releaseUrl"}, "a release address is an http or https URL")
-	case releases && releaseURL == "" && release.GitHubRepo(loc) == "":
-		return nil, f.t.Invalid([]string{"releases"}, "a source that follows releases needs a GitHub repository or a release address")
+	}
+	if err := f.checkFollow(loc, ref, releases, releaseURL); err != nil {
+		return nil, err
 	}
 	if kind == KindFolder {
 		loc = filepath.Clean(loc)
@@ -273,6 +269,59 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 		return nil, err
 	}
 	return f.t.MustStruct("SourceAdded", map[string]any{"source": value.UUID(src.ID), "job": job}), nil
+}
+
+// checkFollow checks what a git source follows: a ref or its releases.
+func (f *pluginsFacet) checkFollow(loc, ref string, releases bool, releaseURL string) error {
+	switch {
+	case strings.HasPrefix(ref, "-") || strings.ContainsAny(ref, "\x00\n"):
+		return f.t.Invalid([]string{"ref"}, "a ref does not start with - or hold a line break")
+	case releaseURL != "" && !releases:
+		return f.t.Invalid([]string{"releaseUrl"}, "a release address is for a source that follows releases")
+	case releases && ref != "":
+		return f.t.Invalid([]string{"ref"}, "a source follows either a ref or releases, not both")
+	case releaseURL != "" && !strings.HasPrefix(releaseURL, "https://") && !strings.HasPrefix(releaseURL, "http://"):
+		return f.t.Invalid([]string{"releaseUrl"}, "a release address is an http or https URL")
+	case releases && releaseURL == "" && release.GitHubRepo(loc) == "":
+		return f.t.Invalid([]string{"releases"}, "a source that follows releases needs a GitHub repository or a release address")
+	}
+	return nil
+}
+
+// setSource changes what a git source follows and reads it again. The
+// installed plugins stay on their commit until someone accepts the one the
+// read finds, so their features and config are kept throughout.
+func (f *pluginsFacet) setSource(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	a, err := f.t.Fields("SetSource", in)
+	if err != nil {
+		return nil, err
+	}
+	src, err := f.source(ctx, a["source"])
+	if err != nil {
+		return nil, err
+	}
+	if src.Kind != KindGit {
+		return nil, f.precondition(status.FailedPrecondition, "plugins.not_git", "only a git source follows a ref or releases", "")
+	}
+	ref := strings.TrimSpace(sval.String(a, "ref"))
+	releases, _ := a["releases"].(bool)
+	releaseURL := strings.TrimRight(strings.TrimSpace(sval.String(a, "releaseUrl")), "/")
+	if err := f.checkFollow(src.Location, ref, releases, releaseURL); err != nil {
+		return nil, err
+	}
+	if src.Ref != ref || src.Releases != releases || src.ReleaseURL != releaseURL {
+		src.Ref, src.Releases, src.ReleaseURL = ref, releases, releaseURL
+		// The candidate and the release were the old way's.
+		src.Latest, src.LatestVersion, src.Version, src.Problem = "", "", "", ""
+		if err := f.s.PutSource(ctx, src); err != nil {
+			return nil, err
+		}
+	}
+	return f.enqueue(ctx, call, ReadKind, sourceURI(src.ID), rk.Values{"source": hexID(src.ID)})
 }
 
 // keys reads public keys, Ed25519 or hybrid and the latter in either form,

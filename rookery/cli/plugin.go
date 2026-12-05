@@ -271,6 +271,58 @@ func runPluginSourceAccept(ctx context.Context, e *Env, args []string) error {
 	}, func(n *node.Node, t *sval.Types, res any) error { return startedJob(ctx, e, n, t, res, *noFollow) })
 }
 
+func runPluginSourceSet(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "plugin source set")
+	ref := fs.String("ref", "", "follow this branch or tag")
+	releases := fs.Bool("releases", false, "follow the newest published release: GitHub's releases of the repository, or --release-url")
+	releaseURL := fs.String("release-url", "", "with --releases, a mirror of the release files: URL/latest holds the newest tag, URL/TAG/FILE the files")
+	yes := fs.Bool("yes", false, "accept the commit it finds without asking, after printing the reviews")
+	pos, err := leading(fs, args, 1, "plugin source set SOURCE --releases [--release-url URL] | --ref REF [--yes]")
+	if err != nil {
+		return err
+	}
+	id, err := sourceArg(pos[0])
+	if err != nil {
+		return err
+	}
+	if err := pluginsCall(ctx, e, "change the source", "Sources.set", func(t *sval.Types) (any, error) {
+		f := map[string]any{"source": id}
+		if *ref != "" {
+			f["ref"] = *ref
+		}
+		if *releases {
+			f["releases"] = true
+		}
+		if *releaseURL != "" {
+			f["releaseUrl"] = *releaseURL
+		}
+		return t.MustStruct("SetSource", f), nil
+	}, func(n *node.Node, t *sval.Types, res any) error { return startedJob(ctx, e, n, t, res, false) }); err != nil {
+		return err
+	}
+	// The read found the commit to move to, unless the plugins are on it.
+	var latest string
+	if err := pluginsCall(ctx, e, "list the plugin sources", "Sources.list", nil, func(_ *node.Node, t *sval.Types, res any) error {
+		for _, s := range plainList(t, "PluginSource", res) {
+			if s["id"] == hex.EncodeToString(id[:]) {
+				latest = str(s["latest"])
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if latest == "" {
+		fmt.Fprintln(e.Stdout, "its plugins are on the commit it follows now")
+		return nil
+	}
+	accept := []string{pos[0], latest}
+	if *yes {
+		accept = append(accept, "--yes")
+	}
+	return runPluginSourceAccept(ctx, e, accept)
+}
+
 func runPluginSourceTrust(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin source trust")
 	pos, err := leading(fs, args, 1, "plugin source trust SOURCE [KEY...]")

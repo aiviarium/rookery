@@ -142,7 +142,7 @@ func (f *pluginsFacet) readRelease(ctx context.Context, src *Source) error {
 	if err != nil {
 		return err
 	}
-	if src.Commit != "" && (commit == src.Commit || src.Version != "" && !release.Newer(info.Tag, src.Version)) {
+	if src.Commit != "" && src.Version != "" && (commit == src.Commit || !release.Newer(info.Tag, src.Version)) {
 		src.Latest, src.LatestVersion = "", ""
 		return nil
 	}
@@ -159,11 +159,15 @@ func (f *pluginsFacet) readRelease(ctx context.Context, src *Source) error {
 	if err := f.s.PutRelease(ctx, src.ID, commit, info); err != nil {
 		return err
 	}
-	if src.Commit == "" {
-		if err := f.pin(ctx, src, commit, sn); err != nil {
-			return err
+	// A new source is pinned to the release. One switched to releases in
+	// place whose commit already is the release only learns which it is.
+	if src.Commit == "" || commit == src.Commit {
+		if src.Commit == "" {
+			if err := f.pin(ctx, src, commit, sn); err != nil {
+				return err
+			}
 		}
-		src.Version = info.Version
+		src.Version, src.Latest, src.LatestVersion = info.Version, "", ""
 		return nil
 	}
 	src.Latest, src.LatestVersion = commit, info.Version

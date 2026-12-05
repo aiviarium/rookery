@@ -3531,6 +3531,18 @@ export namespace plugins {
     keys: string[]
   }
 
+  /** How a git source is fetched from now on. */
+  export interface SetSource {
+    /** The source. */
+    source: SourceId
+    /** The branch or tag to follow; with neither ref nor releases, the repository's default branch. */
+    ref?: string
+    /** Follow the newest published release instead of a ref. */
+    releases?: boolean
+    /** With releases, a mirror of the release files, as in AddSource. */
+    releaseUrl?: string
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -3632,6 +3644,8 @@ export namespace plugins {
     "Sources.accept": { input: AcceptUpdate; output: JobRef; kind: "unary" }
     /** Replaces the keys a source trusts. Installed plugins stay; the keys hold for every install and accept after. */
     "Sources.trust": { input: TrustKeys; output: PluginSource; kind: "unary" }
+    /** Changes whether a git source follows a ref or its releases, in place, and reads it again, as a job. Its installed plugins, their features and config stay; accepting the commit the read finds moves them to it. Setting what it already has reads it again. */
+    "Sources.set": { input: SetSource; output: JobRef; kind: "unary" }
     /** The installed plugins. */
     "Plugins.list": { input: null; output: PluginInfo[]; kind: "unary" }
     /** One installed plugin. */
@@ -5207,8 +5221,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.1.0",
-    hash: "0191fbd8cb2eac482514d6ed6933aab1e334356cf2be4179d1d9d0e05f0dd81e1d",
+    version: "2.2.0",
+    hash: "018a2b92509661ea10b8c6e84fb0256baf3189371e06d6237ceced1597e3e1c5a5",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -5216,6 +5230,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Sources.check": { kind: "unary", level: "manage", idempotent: false },
       "Sources.accept": { kind: "unary", level: "manage", idempotent: false },
       "Sources.trust": { kind: "unary", level: "manage", idempotent: true },
+      "Sources.set": { kind: "unary", level: "manage", idempotent: true },
       "Plugins.list": { kind: "unary", level: "use", idempotent: true },
       "Plugins.get": { kind: "unary", level: "use", idempotent: true },
       "Plugins.install": { kind: "unary", level: "manage", idempotent: false },

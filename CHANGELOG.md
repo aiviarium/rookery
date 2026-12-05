@@ -7,6 +7,7 @@ Notable changes, newest first. A release's notes on GitHub list every pull reque
 Rookery is rewritten in Go on Sparrow and Nebula. There is no migration from
 the earlier releases: install a new server and enrol the hosts again.
 
+- `rookery plugin source set SOURCE --releases [--release-url URL] | --ref REF` (`Sources.set`, `rookery.plugins` 2.2.0) switches a git source between a ref and its releases in place, then accepts the commit it finds: its plugins, their features and config stay installed throughout, and running it again picks up where it stopped.
 - The interface reference is on the documentation site; the generated `interfaces/docs/` and the `docs` field of `interfaces/vectors/index.json` are gone.
 - The command reference is a page of the guide, rendered from the release's `cli.json`; `docs/cli.md` and `rookery help --markdown` are gone.
 - Releases carry the client packages as `rookery-api-X.Y.Z.tgz` and `rookery-sdk-X.Y.Z.tgz`, listed in `SHA256SUMS`. The SDK and the host take `@aiviarium/sparrow` from Sparrow's release tarball; the `deps/sparrow` submodule is gone.

@@ -238,3 +238,47 @@ func TestAGitSourceThatFollowsAMirror(t *testing.T) {
 		t.Fatalf("after a pre-release: %v", src)
 	}
 }
+
+func TestAGitSourceSwitchesToReleasesInPlace(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/git"); err != nil {
+		t.Skip("no git")
+	}
+	w := newWorld(t)
+	w.defineReleases()
+	repo := t.TempDir()
+	rel := &releases{sums: map[string]string{}}
+	srv := rel.serve(t)
+	c1 := tagged(t, repo, "1.0.0")
+	res := w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{"kind": w.t.Enum("SourceKind.git"), "location": "file://" + repo}))
+	added, _ := w.t.Fields("SourceAdded", res)
+	srcID := [16]byte(added["source"].(value.UUID))
+	w.succeeds(t, added["job"])
+	set := func(f map[string]any) any {
+		f["source"] = value.UUID(srcID)
+		return w.must(t, "Sources.set", w.t.MustStruct("SetSource", f))
+	}
+	follow := map[string]any{"releases": true, "releaseUrl": srv.URL + "/mirror/"}
+
+	// Its commit already is the newest release: it only learns which.
+	rel.set("v1.0.0", true)
+	w.succeeds(t, set(follow))
+	src := w.source(t, srcID)
+	if sval.String(src, "commit") != c1 || sval.String(src, "version") != "1.0.0" || src["latest"] != nil || src["releases"] != true {
+		t.Fatalf("switched: %v", src)
+	}
+	// A newer release is a candidate to accept; setting the same again reads again.
+	c2 := tagged(t, repo, "1.1.0")
+	rel.set("v1.1.0", true)
+	w.succeeds(t, set(map[string]any{"releases": true, "releaseUrl": srv.URL + "/mirror"}))
+	if src := w.source(t, srcID); sval.String(src, "commit") != c1 || sval.String(src, "latest") != c2 || sval.String(src, "latestVersion") != "1.1.0" {
+		t.Fatalf("after a newer release: %v", src)
+	}
+	// Back to a ref: the release is forgotten, the commit stays.
+	w.succeeds(t, set(map[string]any{"ref": "main"}))
+	if src := w.source(t, srcID); sval.String(src, "commit") != c1 || src["releases"] != nil || src["version"] != nil || sval.String(src, "latest") != c2 {
+		t.Fatalf("back to a ref: %v", src)
+	}
+	if _, err := w.call(t, "Sources.set", w.t.MustStruct("SetSource", map[string]any{"source": value.UUID(srcID), "ref": "main", "releases": true})); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a ref and releases: %v", err)
+	}
+}

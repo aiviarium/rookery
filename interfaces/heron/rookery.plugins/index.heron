@@ -1,4 +1,4 @@
-// rookery.plugins 2.1.0, generated from its document by heron's
+// rookery.plugins 2.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -18,6 +18,8 @@ sources: service {
   accept(request: AcceptUpdate): call(JobRef)
   /// Replaces the keys a source trusts. Installed plugins stay; the keys hold for every install and accept after.
   trust(request: TrustKeys): call(PluginSource)
+  /// Changes whether a git source follows a ref or its releases, in place, and reads it again, as a job. Its installed plugins, their features and config stay; accepting the commit the read finds moves them to it. Setting what it already has reads it again.
+  set(request: SetSource): call(JobRef)
 }
 
 /// Installed plugins.
@@ -241,7 +243,19 @@ TrustKeys: type {
   keys: List(String)
 }
 
-rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.1.0", case = camel, doc_key = "doc") {
+/// How a git source is fetched from now on.
+SetSource: type {
+  /// The source.
+  source: SourceId
+  /// The branch or tag to follow; with neither ref nor releases, the repository's default branch.
+  ref?: String
+  /// Follow the newest published release instead of a ref.
+  releases?: Bool
+  /// With releases, a mirror of the release files, as in AddSource.
+  release_url?: String
+}
+
+rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.2.0", case = camel, doc_key = "doc") {
   service(sources, id = 0, name = "Sources") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -262,6 +276,10 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.1.0", case
       annotation("sparrow.level", "manage")
     }
     trust = method<idempotent, unwrap>(5) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "manage")
+    }
+    set = method<idempotent, unwrap>(6) {
       annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
       annotation("sparrow.level", "manage")
     }
@@ -321,6 +339,7 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.1.0", case
   ReviewPlugins = struct(140)
   PluginReview = struct(144)
   TrustKeys = struct(145)
+  SetSource = struct(146)
   HostType = enum(560, sigils = [560, 561, 562])
   PluginDefinition = struct(576) {
     /// Removed: Rookery keeps no collections for plugins.
