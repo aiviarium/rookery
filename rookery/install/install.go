@@ -79,6 +79,9 @@ type Answers struct {
 	// Bun is Bun's release archive (bun-linux-ARCH.zip) or a bun binary,
 	// for machines that cannot download it.
 	Bun string
+	// Sparrow is the sparrow program of the release this Rookery is built
+	// with (sparrow-linux-ARCH), for machines that cannot download it.
+	Sparrow string
 	// Overlay is the mesh's network (default 10.42.0.0/16).
 	Overlay string
 	// Where the offline CA comes from, the first time: Single keeps its

@@ -240,6 +240,27 @@ func build(t *testing.T) string {
 	return p
 }
 
+// sparrowBinary builds the hub's sparrow program beside the rookery
+// binary bin, from the Sparrow module the workspace builds Rookery with:
+// the server cannot reach GitHub for it.
+func sparrowBinary(t *testing.T, bin string) string {
+	p := filepath.Join(filepath.Dir(bin), "sparrow")
+	if _, err := os.Stat(p); err == nil {
+		return p
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "build", "-trimpath", "-o", p, "github.com/aiviarium/sparrow/go/cmd/sparrow")
+	cmd.Dir = filepath.Join(root, "rookery")
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOWORK="+filepath.Join(root, "go.work"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build sparrow: %v\n%s", err, out)
+	}
+	return p
+}
+
 func timed(t *testing.T, what string, f func()) {
 	t.Helper()
 	start := time.Now()
@@ -607,7 +628,7 @@ func installSignedIn(t *testing.T, ctx context.Context, bin, imgs, key, knownHos
 	go func() {
 		code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, append([]string{"server", "install", "root@" + address,
 			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin, "--images", imgs,
-			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t)}, extra...))
+			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t), "--sparrow", sparrowBinary(t, bin)}, extra...))
 	}()
 	var url string
 	timed(t, "rookery server install root@ADDRESS", func() {

@@ -47,6 +47,7 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&a.OIDCAudience, "oidc-audience", a.OIDCAudience, "with --oidc-issuer: the audience the hub expects (default: the client ID)")
 	fs.StringVar(&a.Images, "images", "", "load the container images from this file (docker save) instead of pulling them")
 	fs.StringVar(&a.Bun, "bun", "", "install Bun from this file (its release's bun-linux-ARCH.zip, or a bun binary) instead of downloading it")
+	fs.StringVar(&a.Sparrow, "sparrow", "", "install the hub's sparrow program from this file (the Sparrow release's sparrow-linux-ARCH) instead of downloading it")
 	fs.StringVar(&a.Overlay, "overlay", a.Overlay, "the mesh's overlay network (default "+install.DefaultOverlay+")")
 	fs.BoolVar(&a.Single, "single", false, "keep both mesh CAs on this server (a lab: whoever holds the server holds every identity on the mesh)")
 	fs.StringVar(&a.OfflineCAOut, "offline-ca-out", "", "make the offline CA as PATH.crt and PATH.key; move PATH.key off this server afterwards")
