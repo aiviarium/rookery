@@ -4192,6 +4192,94 @@ export namespace secrets {
   }
 }
 
+// ---- rookery.accounts@1
+
+/** The accounts at the identity provider Rookery installed: list, invite, deactivate, reactivate, remove and start a password reset, for administrators. */
+export namespace accounts {
+  /** Where an account at the identity provider is. Readers treat values they don't know as inactive. */
+  export type AccountState = "active" | "inactive" | "initial" | "locked"
+
+  /** A person or service account at the identity provider. */
+  export interface Account {
+    /** Their id there, the subject of their tokens. */
+    subject: string
+    /** Their display name. */
+    name: string
+    /** How they sign in, such as ada@example.com. */
+    login: string
+    /** Their email address. */
+    email?: string
+    /** Where the account is. */
+    state: AccountState
+    /** A service account, not a person. */
+    machine: boolean
+  }
+
+  /** Which accounts. */
+  export interface AccountQuery {
+    /** At most this many items. The callee may give fewer, and caps it. */
+    limit?: number
+    /** Go on after this position, from next of the previous page. */
+    after?: Cursor
+  }
+
+  /** A page of accounts. */
+  export interface AccountPage {
+    /** The accounts. */
+    accounts: Account[]
+    /** Where the next page starts. Absent on the last page. */
+    next?: Cursor
+  }
+
+  /** A person to add. */
+  export interface Invite {
+    /** Their email address, which is also how they sign in. */
+    email: string
+    /** Their name. */
+    name: string
+    /** Have the provider email the invitation; it needs mail set up there. Otherwise the answer holds a link to pass on. */
+    mail: boolean
+  }
+
+  /** A person added. */
+  export interface Invited {
+    /** Their account. */
+    account: Account
+    /** A one-time link that sets the account up, to pass on; absent when it was mailed. */
+    link?: string
+  }
+
+  /** A password reset to start. */
+  export interface PasswordReset {
+    /** The account. */
+    subject: string
+    /** Have the provider email the link. Otherwise the answer holds it. */
+    mail: boolean
+  }
+
+  /** A password reset started. */
+  export interface ResetStarted {
+    /** A one-time link that sets a new password, to pass on; absent when it was mailed. */
+    link?: string
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** The provider's accounts, those who never signed in too. */
+    "Accounts.list": { input: AccountQuery; output: AccountPage; kind: "unary" }
+    /** Adds a person at the provider. */
+    "Accounts.invite": { input: Invite; output: Invited; kind: "unary" }
+    /** Stops an account from signing in. An administrator may not deactivate their own. */
+    "Accounts.deactivate": { input: string; output: Account; kind: "unary" }
+    /** Lets a deactivated account sign in again. */
+    "Accounts.reactivate": { input: string; output: Account; kind: "unary" }
+    /** Removes an account at the provider. An administrator may not remove their own. */
+    "Accounts.remove": { input: string; output: null; kind: "unary" }
+    /** Starts a password reset. */
+    "Accounts.reset": { input: PasswordReset; output: ResetStarted; kind: "unary" }
+  }
+}
+
 // ---- rookery.jobs@1
 
 /** Jobs and how to follow them, and leases with fences. */
@@ -4867,6 +4955,7 @@ export interface Interfaces {
   "rookery.access": access.Methods
   "rookery.vcs": vcs.Methods
   "rookery.secrets": secrets.Methods
+  "rookery.accounts": accounts.Methods
   "rookery.jobs": jobs.Methods
   "rookery.audit": audit.Methods
   "rookery.release": release.Methods
@@ -5175,6 +5264,19 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Secrets.set": { kind: "unary", level: "use", idempotent: false },
       "Secrets.delete": { kind: "unary", level: "use", idempotent: true },
       "Secrets.rename": { kind: "unary", level: "use", idempotent: false },
+    },
+  },
+  "rookery.accounts": {
+    name: "rookery.accounts",
+    version: "1.0.0",
+    hash: "01b418a23c2ada65b65d6588082aa8cb6236f120e84a7fc914155acea2a7c065cc",
+    methods: {
+      "Accounts.list": { kind: "unary", level: "manage", idempotent: true },
+      "Accounts.invite": { kind: "unary", level: "manage", idempotent: false },
+      "Accounts.deactivate": { kind: "unary", level: "manage", idempotent: true },
+      "Accounts.reactivate": { kind: "unary", level: "manage", idempotent: true },
+      "Accounts.remove": { kind: "unary", level: "manage", idempotent: true },
+      "Accounts.reset": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.jobs": {

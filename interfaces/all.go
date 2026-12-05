@@ -54,6 +54,10 @@ var (
 	Secrets = define("rookery.secrets", "1.0.0", "rookery.secrets on node rookery",
 		"Secrets sealed at rest, globally for a namespace or for one person.",
 		secretsDef)
+	// Accounts is the identity provider's accounts.
+	Accounts = define("rookery.accounts", "1.0.0", "rookery.accounts on node rookery, on a server whose identity provider Rookery installed",
+		"The accounts at the identity provider Rookery installed: list, invite, deactivate, reactivate, remove and start a password reset, for administrators.",
+		accountsDef)
 	// Jobs is jobs and leases.
 	Jobs = define("rookery.jobs", "1.0.0", "rookery.jobs on node rookery",
 		"Jobs and how to follow them, and leases with fences.",

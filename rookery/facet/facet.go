@@ -66,6 +66,9 @@ type Deps struct {
 	Backup *Backup
 	// ReleaseCheckEvery is how often the server reads it (tests).
 	ReleaseCheckEvery time.Duration
+	// Identity manages the accounts of the identity provider Rookery
+	// installed (rookery.accounts); nil: none, and the facet is not served.
+	Identity rk.IdentityProvider
 	// Web keeps the web builds the hub serves (rookery.web); nil: none.
 	Web *webbuild.Store
 	// WebDir is the folder server.json's hub.webDir names, which the hub
@@ -141,7 +144,8 @@ type Module struct {
 	// Name is the facet's name, such as rookery.hosts.
 	Name string
 	// Build makes the facet, once; the hub link and the local socket
-	// publish the same one. It must not start anything.
+	// publish the same one; nil for none, such as without what it needs.
+	// It must not start anything.
 	Build func(d Deps) (*node.Facet, error)
 	// Jobs are the job kinds the facet's work runs as; nil: none.
 	Jobs func(d Deps) []Job

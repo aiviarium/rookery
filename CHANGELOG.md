@@ -7,6 +7,7 @@ Notable changes, newest first. A release's notes on GitHub list every pull reque
 Rookery is rewritten in Go on Sparrow and Nebula. There is no migration from
 the earlier releases: install a new server and enrol the hosts again.
 
+- `rookery.accounts` serves the accounts of the Zitadel that `rookery server install` set up (list, invite, deactivate, reactivate, remove, reset), for administrators, and `rookery user` calls it.
 - One program, `rookery`, is the CLI, the hub, `rookery serve`, rookeryd, box
   and the mesh daemon, for Linux, and the CLI for macOS and Windows.
 - Every call goes through a Sparrow hub. The JSON-RPC API, `/ws`, `/rpc` and
