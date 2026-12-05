@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // hostAddrs keeps the addresses hosts reported for themselves. An address
@@ -21,9 +21,9 @@ var hostAddrs sync.Map // [16]byte → netip.Addr
 // address), what its rookeryd says while it is connected. The zero Addr
 // when neither knows.
 func (d Deps) HostMeshAddress(ctx context.Context, id [16]byte) netip.Addr {
-	if d.Platform != nil {
-		owner := api.MeshOwner{Kind: api.MeshOwnerHost, ID: hex.EncodeToString(id[:])}
-		if a, err := d.Platform.Mesh().Address(ctx, owner); err == nil && a.Address.IsValid() {
+	if d.State != nil {
+		owner := rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: hex.EncodeToString(id[:])}
+		if a, err := d.State.Mesh().Address(ctx, owner); err == nil && a.Address.IsValid() {
 			return a.Address
 		}
 	}

@@ -13,7 +13,6 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
@@ -24,6 +23,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -31,7 +31,7 @@ import (
 // process, in single mode, with the fake Ansible.
 type world struct {
 	e    *testenv.Env
-	p    api.Platform
+	p    rk.State
 	ada  *node.Node
 	fake *fakeansible.Ansible
 }
@@ -51,13 +51,13 @@ func newWorldWith(t *testing.T, change func(*serve.Options)) *world {
 		change(&o)
 	}
 	e.Serve(o, true)
-	return &world{e: e, p: o.Platform, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}
+	return &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}
 }
 
 // host adds a host and starts its rookeryd.
-func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
+func (w *world) host(t *testing.T, name string, typ rk.HostType) rk.Host {
 	t.Helper()
-	h, err := w.p.Hosts().Create(w.e.Ctx, api.Host{Name: name, Type: typ})
+	h, err := w.p.Hosts().Create(w.e.Ctx, rk.Host{Name: name, Type: typ})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func (w *world) host(t *testing.T, name string, typ api.HostType) api.Host {
 }
 
 // start starts a rookeryd for a host Rookery has, as if it had joined.
-func (w *world) start(t *testing.T, h api.Host) {
+func (w *world) start(t *testing.T, h rk.Host) {
 	t.Helper()
 	name := h.Name
 	nodeID := hosts.NodeID(h.ID)
@@ -125,9 +125,9 @@ func draft(t *sval.Types, typ string, features ...string) value.Struct {
 }
 
 // waitJob waits for a job to end.
-func (w *world) waitJob(t *testing.T, id [16]byte) api.Job {
+func (w *world) waitJob(t *testing.T, id [16]byte) rk.Job {
 	t.Helper()
-	var j api.Job
+	var j rk.Job
 	w.e.Eventually("the job ends", func() bool {
 		var err error
 		j, err = w.p.Jobs().Get(w.e.Ctx, id)
@@ -147,13 +147,13 @@ func jobID(t *testing.T, ts *sval.Types, v any) [16]byte {
 
 func TestApplyThroughTheHub(t *testing.T) {
 	w := newWorld(t)
-	forge := w.host(t, "forge", api.HostNest)
-	desk := w.host(t, "desk", api.HostWorkstation)
+	forge := w.host(t, "forge", rk.HostNest)
+	desk := w.host(t, "desk", rk.HostWorkstation)
 	ht := sval.New(w.ada.Session().PeerFacet(hosts.Name))
 	pt := sval.New(w.ada.Session().PeerFacet("rookery.profiles"))
 
 	// A managed host is not applied.
-	spare, err := w.p.Hosts().Create(w.e.Ctx, api.Host{Name: "spare", Type: api.HostManaged})
+	spare, err := w.p.Hosts().Create(w.e.Ctx, rk.Host{Name: "spare", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestApplyThroughTheHub(t *testing.T) {
 	}
 
 	// Profiles: a nest with Docker and Incus, a workstation with GitHub's CLI.
-	put := func(h api.Host, base uint64, d func(t *sval.Types) value.Struct) (any, error) {
+	put := func(h rk.Host, base uint64, d func(t *sval.Types) value.Struct) (any, error) {
 		return w.call(w.ada, "rookery.profiles", "Profiles.put", func(t *sval.Types) any {
 			return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(h.ID), "base": base, "profile": d(t)})
 		})
@@ -194,7 +194,7 @@ func TestApplyThroughTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := w.waitJob(t, jobID(t, ht, v))
-	if j.State != api.JobSucceeded {
+	if j.State != rk.JobSucceeded {
 		t.Fatalf("the apply: %s %+v", j.State, j.Failure)
 	}
 	res := j.Result.(map[string]any)
@@ -217,17 +217,17 @@ func TestApplyThroughTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	j = w.waitJob(t, jobID(t, ht, v))
-	if j.State != api.JobSucceeded || j.Result.(map[string]any)["ok"] != int64(2) {
+	if j.State != rk.JobSucceeded || j.Result.(map[string]any)["ok"] != int64(2) {
 		t.Fatalf("the roll-out: %s %+v %v", j.State, j.Failure, j.Result)
 	}
 	parent := j.ID
-	kids, _ := w.p.Jobs().List(w.e.Ctx, api.JobQuery{Parent: &parent})
+	kids, _ := w.p.Jobs().List(w.e.Ctx, rk.JobQuery{Parent: &parent})
 	if len(kids.Jobs) != 2 {
 		t.Fatalf("%d child jobs", len(kids.Jobs))
 	}
 
 	// Rookery and the hosts agree on what was applied.
-	for _, h := range []api.Host{forge, desk} {
+	for _, h := range []rk.Host{forge, desk} {
 		out, err := w.call(w.ada, hosts.Name, "Hosts.get", func(*sval.Types) any { return value.UUID(h.ID) })
 		if err != nil {
 			t.Fatal(err)

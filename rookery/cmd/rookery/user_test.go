@@ -9,11 +9,11 @@ import (
 
 	"github.com/aiviarium/sparrow/go/node"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/apitest"
 	"github.com/aiviarium/rookery/platform/facets"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // userEnv is rookery serve with rookery.users on a fake identity
@@ -30,11 +30,13 @@ func run(t *testing.T, e *cli.Env, args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-func userEnv(t *testing.T, idp api.IdentityProvider) *cli.Env {
+func userEnv(t *testing.T, idp rk.IdentityProvider) *cli.Env {
 	te := testenv.New(t)
 	o := te.ServeOptions()
+	p := te.Backend.Open()
+	o.State = p
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return facets.Build(facets.Deps{Platform: d.Platform, Caller: d.Caller, Log: d.Log, Identity: idp})
+		return facets.Build(facets.Deps{Platform: p, Caller: d.Caller, Log: d.Log, Identity: idp})
 	}
 	te.Serve(o, true)
 	probe := te.Client(testenv.AdminToken)
@@ -44,8 +46,8 @@ func userEnv(t *testing.T, idp api.IdentityProvider) *cli.Env {
 
 func TestUserCommandsIntegration(t *testing.T) {
 	idp := apitest.NewFakeIdentity(
-		api.Account{Subject: "ada", Name: "Ada Lovelace", Login: "ada@example.com", Email: "ada@example.com", State: api.AccountActive},
-		api.Account{Subject: "mo", Name: "Mo", Login: "mo@example.com", Email: "mo@example.com", State: api.AccountActive})
+		rk.Account{Subject: "ada", Name: "Ada Lovelace", Login: "ada@example.com", Email: "ada@example.com", State: rk.AccountActive},
+		rk.Account{Subject: "mo", Name: "Mo", Login: "mo@example.com", Email: "mo@example.com", State: rk.AccountActive})
 	e := userEnv(t, idp)
 	code, out, errOut := run(t, e, "user", "list")
 	if code != 0 || !strings.Contains(out, "Ada Lovelace") || !strings.Contains(out, "mo@example.com") || !strings.Contains(out, "never") {
@@ -65,7 +67,7 @@ func TestUserCommandsIntegration(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "deactivated") {
 		t.Fatalf("deactivate: %d %s %s", code, out, errOut)
 	}
-	if a, _ := idp.Account(context.Background(), "mo"); a.State != api.AccountInactive {
+	if a, _ := idp.Account(context.Background(), "mo"); a.State != rk.AccountInactive {
 		t.Fatalf("mo: %+v", a)
 	}
 	if code, out, _ = run(t, e, "user", "list"); !strings.Contains(out, "inactive, disabled in Rookery") && !strings.Contains(out, "inactive") {

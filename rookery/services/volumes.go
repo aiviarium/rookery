@@ -12,7 +12,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Volumes are the hosts' engines' own: Rookery asks the host each time
@@ -21,7 +21,7 @@ import (
 
 // volumeHost finds a host and holds the caller to a level on it, then
 // dials it.
-func (f *servicesFacet) volumeHost(ctx context.Context, call *session.ServerCall, v any, need api.Level) (*hostConn, error) {
+func (f *servicesFacet) volumeHost(ctx context.Context, call *session.ServerCall, v any, need rk.Level) (*hostConn, error) {
 	id, ok := v.(value.UUID)
 	if !ok {
 		return nil, f.t.Invalid([]string{"host"}, "a host id is a UUID")
@@ -32,7 +32,7 @@ func (f *servicesFacet) volumeHost(ctx context.Context, call *session.ServerCall
 	}
 	c := f.d.Caller(ctx, call)
 	if l := max(f.facetLevel(c), f.hostLevel(ctx, c, h.ID)); l < need {
-		if l < api.LevelView {
+		if l < rk.LevelView {
 			return nil, f.t.NotFound("host", hex.EncodeToString(id[:]))
 		}
 		return nil, f.denied("host://"+hex.EncodeToString(h.ID[:]), h.Name, need)
@@ -102,7 +102,7 @@ func (f *servicesFacet) volumeList(ctx context.Context, call *session.ServerCall
 	if err != nil {
 		return nil, err
 	}
-	hc, err := f.volumeHost(ctx, call, q["host"], api.LevelUse)
+	hc, err := f.volumeHost(ctx, call, q["host"], rk.LevelUse)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +188,7 @@ func (f *servicesFacet) volumeGet(ctx context.Context, call *session.ServerCall)
 	if err != nil {
 		return nil, err
 	}
-	hc, err := f.volumeHost(ctx, call, m["host"], api.LevelUse)
+	hc, err := f.volumeHost(ctx, call, m["host"], rk.LevelUse)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +212,7 @@ func (f *servicesFacet) volumeCreate(ctx context.Context, call *session.ServerCa
 	if owner != "" && !ValidOwner(owner) {
 		return nil, f.t.Invalid([]string{"owner"}, "an owner is uid:gid, such as 1000:1000")
 	}
-	hc, err := f.volumeHost(ctx, call, m["host"], api.LevelManage)
+	hc, err := f.volumeHost(ctx, call, m["host"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +228,7 @@ func (f *servicesFacet) volumeCreate(ctx context.Context, call *session.ServerCa
 		vc["owner"] = owner
 	}
 	if _, err := hc.call(ctx, "Docker.createVolume", hc.t.MustStruct("VolumeCreate", vc)); err != nil {
-		var fe *api.FailureError
+		var fe *rk.FailureError
 		if asFailure(err, &fe) && fe.Failure.Code == uint64(status.AlreadyExists) {
 			return nil, &session.Error{Code: status.AlreadyExists, Message: hc.host.Name + " has a volume " + name}
 		}
@@ -253,7 +253,7 @@ func (f *servicesFacet) volumeUpdate(ctx context.Context, call *session.ServerCa
 	if err != nil {
 		return nil, err
 	}
-	hc, err := f.volumeHost(ctx, call, m["host"], api.LevelManage)
+	hc, err := f.volumeHost(ctx, call, m["host"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +286,7 @@ func (f *servicesFacet) volumeRemove(ctx context.Context, call *session.ServerCa
 	if err != nil {
 		return nil, err
 	}
-	hc, err := f.volumeHost(ctx, call, m["host"], api.LevelManage)
+	hc, err := f.volumeHost(ctx, call, m["host"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -309,8 +309,8 @@ func (f *servicesFacet) volumeRemove(ctx context.Context, call *session.ServerCa
 	if err := f.s.ForgetVolume(ctx, hc.host.ID, name); err != nil {
 		return nil, err
 	}
-	_, _ = f.d.Platform.Audit().Record(ctx, api.AuditEntry{Actor: f.d.Caller(ctx, call).Principal, Action: "services.volume_remove",
-		Subject: "host://" + hex.EncodeToString(hc.host.ID[:]), Details: api.Values{"volume": name}})
+	_, _ = f.d.State.Audit().Record(ctx, rk.AuditEntry{Actor: f.d.Caller(ctx, call).Principal, Action: "services.volume_remove",
+		Subject: "host://" + hex.EncodeToString(hc.host.ID[:]), Details: rk.Values{"volume": name}})
 	return nil, nil
 }
 
@@ -335,7 +335,7 @@ func (f *servicesFacet) volumePrune(ctx context.Context, call *session.ServerCal
 	if err != nil {
 		return nil, err
 	}
-	hc, err := f.volumeHost(ctx, call, m["host"], api.LevelManage)
+	hc, err := f.volumeHost(ctx, call, m["host"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -364,8 +364,8 @@ func (f *servicesFacet) volumePrune(ctx context.Context, call *session.ServerCal
 		out = append(out, v.name)
 	}
 	if !dry && len(out) > 0 {
-		_, _ = f.d.Platform.Audit().Record(ctx, api.AuditEntry{Actor: f.d.Caller(ctx, call).Principal, Action: "services.volume_prune",
-			Subject: "host://" + hex.EncodeToString(hc.host.ID[:]), Details: api.Values{"volumes": out}})
+		_, _ = f.d.State.Audit().Record(ctx, rk.AuditEntry{Actor: f.d.Caller(ctx, call).Principal, Action: "services.volume_prune",
+			Subject: "host://" + hex.EncodeToString(hc.host.ID[:]), Details: rk.Values{"volumes": out}})
 	}
 	return out, nil
 }

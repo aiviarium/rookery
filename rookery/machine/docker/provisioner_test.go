@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/docker"
 	"github.com/aiviarium/rookery/rookery/machine/docker/fakedocker"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
@@ -20,7 +20,7 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	req := machine.CreateRequest{Token: [16]byte{1}, Name: "dock",
-		Labels: map[string]string{machine.LabelMachine: "01"}, Arguments: api.Values{"memory": "512MiB"}}
+		Labels: map[string]string{machine.LabelMachine: "01"}, Arguments: rk.Values{"memory": "512MiB"}}
 	got, err := p.Create(ctx, req, machine.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 	if _, err := p.Create(ctx, req, machine.Discard); !errors.As(err, &me) || me.Reason != "machine.name_taken" {
 		t.Fatalf("a taken name: %v", err)
 	}
-	req.Name, req.Arguments = "other", api.Values{"image": "nowhere:1"}
+	req.Name, req.Arguments = "other", rk.Values{"image": "nowhere:1"}
 	if _, err := p.Create(ctx, req, machine.Discard); !errors.As(err, &me) || me.Reason != "machine.no_image" {
 		t.Fatalf("a missing image: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestTheNestBuildsTheMachineImage(t *testing.T) {
 	f.Images = []string{}
 	p := docker.New()
 	p.Connect = func() (docker.Engine, error) { return f, nil }
-	req := machine.CreateRequest{Name: "dock", Token: [16]byte{1}, Arguments: api.Values{"image": docker.DefaultImage},
+	req := machine.CreateRequest{Name: "dock", Token: [16]byte{1}, Arguments: rk.Values{"image": docker.DefaultImage},
 		Labels: map[string]string{machine.LabelMachine: "01"}}
 	if _, err := p.Create(context.Background(), req, machine.Discard); err != nil {
 		t.Fatal(err)

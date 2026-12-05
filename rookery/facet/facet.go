@@ -13,12 +13,12 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 )
@@ -26,13 +26,13 @@ import (
 // Deps is what a facet may use. New fields are added as facets need them;
 // a facet takes only what it uses.
 type Deps struct {
-	Platform api.Platform
-	Log      *slog.Logger
+	State rk.State
+	Log   *slog.Logger
 	// Nodes is the hub's view of the nodes Rookery registered, as its
 	// watch reports them.
 	Nodes NodeStates
 	// Caller says who a call acts for.
-	Caller func(ctx context.Context, call *session.ServerCall) api.Actor
+	Caller func(ctx context.Context, call *session.ServerCall) rk.Actor
 	// Mesh is the mesh's certificate authority, or nil before it is
 	// loaded (or on a server without a mesh).
 	Mesh func() *authority.Authority
@@ -100,7 +100,7 @@ func (d Deps) HubNode() (*node.Node, error) {
 			return n, nil
 		}
 	}
-	return nil, api.Fail(14, "rookery.not_leading", "this server does not hold the hub link; try again")
+	return nil, rk.Fail(14, "rookery.not_leading", "this server does not hold the hub link; try again")
 }
 
 // NodeStates reports nodes' states at the hub.
@@ -127,8 +127,8 @@ type Module struct {
 // Job is a job kind and its handler.
 type Job struct {
 	Kind    string
-	Handler api.JobHandler
-	Options api.HandlerOptions
+	Handler rk.JobHandler
+	Options rk.HandlerOptions
 }
 
 // HostResource is a host's resource for grants: host://<32 hex digits>.
@@ -138,15 +138,15 @@ func HostResource(id [16]byte) string { return "host://" + hex.EncodeToString(id
 // what the caller's groups give on host facets (hubctl.RoleLevel), else
 // the grants on host://<hex>, and at least view for whoever reaches the
 // facet that asks.
-func (d Deps) HostLevel(ctx context.Context, id [16]byte, c api.Actor) api.Level {
+func (d Deps) HostLevel(ctx context.Context, id [16]byte, c rk.Actor) rk.Level {
 	if c.Local {
-		return api.LevelManage
+		return rk.LevelManage
 	}
 	l := hubctl.RoleLevel(c.Groups, "host."+hex.EncodeToString(id[:]))
-	if g, err := d.Platform.Access().Level(ctx, c.Principal, HostResource(id)); err == nil && g > l {
+	if g, err := d.State.Access().Level(ctx, c.Principal, HostResource(id)); err == nil && g > l {
 		l = g
 	}
-	return max(l, api.LevelView)
+	return max(l, rk.LevelView)
 }
 
 // PluginRecords keep the one record Rookery holds of each installed
@@ -155,7 +155,7 @@ func (d Deps) HostLevel(ctx context.Context, id [16]byte, c api.Actor) api.Level
 // only while it is turned off.
 type PluginRecords interface {
 	List(ctx context.Context) ([]PluginRecord, error)
-	// Get finds a record; api.ErrNotFound when there is none.
+	// Get finds a record; rk.ErrNotFound when there is none.
 	Get(ctx context.Context, id string) (PluginRecord, error)
 	Put(ctx context.Context, r PluginRecord) error
 	Delete(ctx context.Context, id string) error
@@ -215,7 +215,7 @@ type RuntimePlugin struct {
 // Webhooks are the webhooks plugins declare, served on /hooks.
 type Webhooks interface {
 	List(ctx context.Context) ([]Webhook, error)
-	// SetSecret sets a webhook's secret; api.ErrNotFound for one not
+	// SetSecret sets a webhook's secret; rk.ErrNotFound for one not
 	// declared.
 	SetSecret(ctx context.Context, plugin, name string, secret []byte) error
 }

@@ -27,8 +27,8 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
@@ -39,8 +39,8 @@ const Name = "rookery.web"
 var Module = facet.Module{Name: Name, Build: Build}
 
 var (
-	sourceKey    = api.StorageKey{Namespace: api.RookeryNamespace, Scope: api.StorageGlobal, Key: "web/source"}
-	candidateKey = api.StorageKey{Namespace: api.RookeryNamespace, Scope: api.StorageGlobal, Key: "web/candidate"}
+	sourceKey    = rk.StorageKey{Namespace: rk.RookeryNamespace, Scope: rk.StorageGlobal, Key: "web/source"}
+	candidateKey = rk.StorageKey{Namespace: rk.RookeryNamespace, Scope: rk.StorageGlobal, Key: "web/candidate"}
 )
 
 // FetchTimeout is how long a fetch of the source may take.
@@ -88,11 +88,11 @@ type Source struct {
 }
 
 func (f *webFacet) source(ctx context.Context) (*Source, error) {
-	e, err := f.d.Platform.Storage().Get(ctx, sourceKey)
+	e, err := f.d.State.Storage().Get(ctx, sourceKey)
 	if err != nil || e == nil {
 		return nil, err
 	}
-	v, _ := e.Value.(api.Values)
+	v, _ := e.Value.(rk.Values)
 	s := &Source{}
 	s.URL, _ = v["url"].(string)
 	s.SHA256, _ = v["sha256"].(string)
@@ -111,11 +111,11 @@ type candidate struct {
 }
 
 func (f *webFacet) candidate(ctx context.Context) (*candidate, error) {
-	e, err := f.d.Platform.Storage().Get(ctx, candidateKey)
+	e, err := f.d.State.Storage().Get(ctx, candidateKey)
 	if err != nil || e == nil {
 		return nil, err
 	}
-	v, _ := e.Value.(api.Values)
+	v, _ := e.Value.(rk.Values)
 	c := &candidate{}
 	c.Digest, _ = v["digest"].(string)
 	if n, ok := v["size"].(int64); ok {
@@ -264,7 +264,7 @@ func (f *webFacet) setSource(ctx context.Context, call *session.ServerCall) (any
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if _, err := f.d.Platform.Storage().Set(ctx, sourceKey, api.Values{"url": s.URL, "sha256": s.SHA256, "sha256Url": s.SHA256URL}, nil); err != nil {
+	if _, err := f.d.State.Storage().Set(ctx, sourceKey, rk.Values{"url": s.URL, "sha256": s.SHA256, "sha256Url": s.SHA256URL}, nil); err != nil {
 		return nil, err
 	}
 	// What was fetched from the old source is not the new one's.
@@ -276,7 +276,7 @@ func (f *webFacet) setSource(ctx context.Context, call *session.ServerCall) (any
 
 func (f *webFacet) dropCandidate(ctx context.Context, st *webbuild.Store) error {
 	st.DropCandidate()
-	_, err := f.d.Platform.Storage().Delete(ctx, candidateKey, nil)
+	_, err := f.d.State.Storage().Delete(ctx, candidateKey, nil)
 	return err
 }
 
@@ -287,7 +287,7 @@ func (f *webFacet) removeSource(ctx context.Context, _ *session.ServerCall) (any
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if _, err := f.d.Platform.Storage().Delete(ctx, sourceKey, nil); err != nil {
+	if _, err := f.d.State.Storage().Delete(ctx, sourceKey, nil); err != nil {
 		return nil, err
 	}
 	if err := f.dropCandidate(ctx, st); err != nil {
@@ -438,7 +438,7 @@ func (f *webFacet) check(ctx context.Context, _ *session.ServerCall) (any, error
 	if err != nil {
 		return nil, err
 	}
-	if _, err := f.d.Platform.Storage().Set(ctx, candidateKey, api.Values{"digest": g.Digest, "size": g.Size, "checkedAt": time.Now().UnixMilli(), "verified": verified}, nil); err != nil {
+	if _, err := f.d.State.Storage().Set(ctx, candidateKey, rk.Values{"digest": g.Digest, "size": g.Size, "checkedAt": time.Now().UnixMilli(), "verified": verified}, nil); err != nil {
 		return nil, err
 	}
 	return f.value(ctx)
@@ -481,7 +481,7 @@ func (f *webFacet) accept(ctx context.Context, call *session.ServerCall) (any, e
 	if err := f.install(ctx, st, g, f.by(ctx, call), origin); err != nil {
 		return nil, err
 	}
-	if _, err := f.d.Platform.Storage().Delete(ctx, candidateKey, nil); err != nil {
+	if _, err := f.d.State.Storage().Delete(ctx, candidateKey, nil); err != nil {
 		return nil, err
 	}
 	return f.value(ctx)

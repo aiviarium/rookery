@@ -24,11 +24,11 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/interfaces/idl"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // bindRaw binds handlers by name to a facet definition, as conform.Bind
@@ -226,15 +226,15 @@ func TestUpdateRookerydPushesToAnOlderHost(t *testing.T) {
 	}
 	o := e.ServeOptions()
 	o.Release = release.New("2.0.0", prog, t.TempDir())
-	if err := release.SetAutoUpdate(e.Ctx, o.Platform, false); err != nil {
+	if err := release.SetAutoUpdate(e.Ctx, o.State, false); err != nil {
 		t.Fatal(err)
 	}
-	h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: "old", Type: api.HostManaged})
+	h, err := o.State.Hosts().Create(e.Ctx, rk.Host{Name: "old", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}
 	nodeID := hosts.NodeID(h.ID)
-	link, err := hubctl.EnsureLink(e.Ctx, o.Platform, nodeID)
+	link, err := hubctl.EnsureLink(e.Ctx, o.State, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,14 +252,14 @@ func TestUpdateRookerydPushesToAnOlderHost(t *testing.T) {
 	}
 	ref, _ := ht.Fields("JobRef", res)
 	jid, _ := ref["id"].(value.UUID)
-	var j api.Job
+	var j rk.Job
 	e.Eventually("the update job ends", func() bool {
-		j, err = o.Platform.Jobs().Get(ctx, jid)
+		j, err = o.State.Jobs().Get(ctx, jid)
 		return err == nil && j.State.Done()
 	})
-	if j.State != api.JobSucceeded {
+	if j.State != rk.JobSucceeded {
 		var log []string
-		items, _ := o.Platform.Jobs().Log(ctx, jid, 0, 0)
+		items, _ := o.State.Jobs().Log(ctx, jid, 0, 0)
 		for _, l := range items {
 			log = append(log, l.Level+": "+l.Text)
 		}
@@ -289,12 +289,12 @@ func TestAnOlderHostIsUpdatedWhenItLinks(t *testing.T) {
 	o := e.ServeOptions()
 	o.Release = release.New("2.0.0", prog, t.TempDir())
 	o.AgentsEvery = 50 * time.Millisecond
-	h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: "old", Type: api.HostManaged})
+	h, err := o.State.Hosts().Create(e.Ctx, rk.Host{Name: "old", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}
 	nodeID := hosts.NodeID(h.ID)
-	link, err := hubctl.EnsureLink(e.Ctx, o.Platform, nodeID)
+	link, err := hubctl.EnsureLink(e.Ctx, o.State, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,14 +302,14 @@ func TestAnOlderHostIsUpdatedWhenItLinks(t *testing.T) {
 	l := &legacyHost{t: t, e: e, nodeID: nodeID, cred: link.Credential}
 	l.link(t)
 
-	q := api.JobQuery{Kinds: []string{"hosts.updateRookeryd"}}
-	var jobs []api.Job
+	q := rk.JobQuery{Kinds: []string{"hosts.updateRookeryd"}}
+	var jobs []rk.Job
 	e.Eventually("the update job is queued and ends", func() bool {
-		page, err := o.Platform.Jobs().List(e.Ctx, q)
+		page, err := o.State.Jobs().List(e.Ctx, q)
 		jobs = page.Jobs
 		return err == nil && len(jobs) > 0 && jobs[0].State.Done()
 	})
-	if jobs[0].State != api.JobSucceeded {
+	if jobs[0].State != rk.JobSucceeded {
 		t.Fatalf("the update job %s: %+v", jobs[0].State, jobs[0].Failure)
 	}
 	want, _ := os.ReadFile(prog)
@@ -321,7 +321,7 @@ func TestAnOlderHostIsUpdatedWhenItLinks(t *testing.T) {
 	}
 	// Back on the new build, it is not updated again.
 	time.Sleep(500 * time.Millisecond)
-	page, err := o.Platform.Jobs().List(e.Ctx, q)
+	page, err := o.State.Jobs().List(e.Ctx, q)
 	if err != nil || len(page.Jobs) != 1 {
 		t.Fatalf("update jobs: %d, %v", len(page.Jobs), err)
 	}

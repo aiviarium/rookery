@@ -54,10 +54,12 @@ func startFixture(t *testing.T, public string, life time.Duration) *fixture {
 	}
 	pin := e.ServeOver(ln, pc, nebcfg.HubName)
 	o := e.ServeOptions()
+	p := e.Backend.Open()
+	o.State = p
 	// The platform's facets (rookery.jobs and the rest), as rookery serve
 	// builds them.
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return facets.Build(facets.Deps{Platform: d.Platform, Log: d.Log, Caller: d.Caller})
+		return facets.Build(facets.Deps{Platform: p, Log: d.Log, Caller: d.Caller})
 	}
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://" + nebcfg.HubName + ":7443/sparrow/wt", Pin: pin})
 	o.Mesh.Config.Lighthouses = []nebcfg.Lighthouse{{Overlay: meshtest.ControlAddr.String(), Public: []string{public}}}

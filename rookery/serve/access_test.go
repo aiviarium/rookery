@@ -11,10 +11,10 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // A member lists hosts, and a grant on a host reaches the hub at once,
@@ -22,7 +22,7 @@ import (
 func TestAccessReachesTheHub(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
-	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNest})
+	h, err := p.Hosts().Create(e.Ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestAccessReachesTheHub(t *testing.T) {
 	if testenv.Sees(mo, nodeID) {
 		t.Fatal("a member sees a host before any grant")
 	}
-	if _, err := p.Access().Grant(e.Ctx, api.ResourceGrant{Resource: "host://" + nodeID[len("host."):], Principal: "user:mo", Level: api.LevelView}); err != nil {
+	if _, err := p.Access().Grant(e.Ctx, rk.ResourceGrant{Resource: "host://" + nodeID[len("host."):], Principal: "user:mo", Level: rk.LevelView}); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()

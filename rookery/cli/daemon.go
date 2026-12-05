@@ -84,7 +84,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if uid, ok := localsock.AccountUID(); ok {
 		uids = append(uids, uid)
 	}
-	o := serve.Options{Platform: p, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
+	o := serve.Options{State: p, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
 		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Release: release.New(e.Version, "", "")}
 	o.Web, o.WebDir = &webbuild.Store{Dir: hubserver.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if ch := upgrade.DefaultChannel(); filepath.Clean(c.DataDir) == config.DataDir {

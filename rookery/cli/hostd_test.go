@@ -19,11 +19,11 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // hostEnv is hubEnv with a rookeryd in single mode linked as anvil.
@@ -169,7 +169,7 @@ func TestHostJoinFlagsFirst(t *testing.T) {
 func TestHostQuarantinedShownInListAndStatus(t *testing.T) {
 	te, e := hubEnv(t, testenv.AdminToken)
 	p := te.Backend.Open()
-	stHost, err := p.Hosts().Create(te.Ctx, api.Host{Name: "studio", Type: api.HostManaged})
+	stHost, err := p.Hosts().Create(te.Ctx, rk.Host{Name: "studio", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}

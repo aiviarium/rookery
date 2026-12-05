@@ -22,10 +22,10 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/term"
 	"github.com/aiviarium/rookery/rookery/term/holder"
@@ -181,8 +181,8 @@ func (a *attachment) shows(t *testing.T, text string) {
 // steered with the Terminals methods, and still there, with the same id
 // and screen, after rookeryd restarts.
 func TestTerminals(t *testing.T) {
-	var p api.Platform
-	h := startServing(t, func(o *serve.Options) { p = o.Platform }, nil)
+	var p rk.State
+	h := startServing(t, func(o *serve.Options) { p = o.State }, nil)
 	ctx, cancel := context.WithTimeout(h.e.Ctx, 90*time.Second)
 	defer cancel()
 
@@ -193,7 +193,7 @@ func TestTerminals(t *testing.T) {
 
 	// Ada opens a shell; mo, with use on the host, sees it and types in it.
 	id := h.terminal(t, h.ada, "/bin/sh")
-	if _, err := p.Access().Grant(h.e.Ctx, api.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: "user:mo", Level: api.LevelUse}); err != nil {
+	if _, err := p.Access().Grant(h.e.Ctx, rk.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: "user:mo", Level: rk.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
 	mo := h.e.Client(testenv.MemberToken)

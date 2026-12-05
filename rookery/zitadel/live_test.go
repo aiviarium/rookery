@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // TestLiveZitadel runs the setup and the people's management against a
@@ -44,19 +44,19 @@ func TestLiveZitadel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if admin.Email != "admin@example.com" || admin.Login == "" || admin.Name == "" || admin.Name == admin.Subject || admin.State != api.AccountActive {
+	if admin.Email != "admin@example.com" || admin.Login == "" || admin.Name == "" || admin.Name == admin.Subject || admin.State != rk.AccountActive {
 		t.Fatalf("the admin: %+v", admin)
 	}
 	email := fmt.Sprintf("ada-%d@example.com", time.Now().UnixNano())
-	inv, err := u.Invite(ctx, api.Invite{Email: email, Name: "Ada Lovelace"})
+	inv, err := u.Invite(ctx, rk.Invite{Email: email, Name: "Ada Lovelace"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inv.Account.Name != "Ada Lovelace" || inv.Account.Email != email || inv.Account.State != api.AccountInitial ||
+	if inv.Account.Name != "Ada Lovelace" || inv.Account.Email != email || inv.Account.State != rk.AccountInitial ||
 		!strings.HasPrefix(inv.Link, issuer+"/ui/v2/login/verify?") || !strings.Contains(inv.Link, "code=") {
 		t.Fatalf("invited: %+v", inv)
 	}
-	if _, err := u.Invite(ctx, api.Invite{Email: email, Name: "Ada Again"}); !errors.Is(err, api.ErrExists) {
+	if _, err := u.Invite(ctx, rk.Invite{Email: email, Name: "Ada Again"}); !errors.Is(err, rk.ErrExists) {
 		t.Fatalf("invited twice: %v", err)
 	}
 	var found bool
@@ -79,21 +79,21 @@ func TestLiveZitadel(t *testing.T) {
 	if !found {
 		t.Fatal("the invited person is not listed")
 	}
-	if a, err := u.SetActive(ctx, inv.Account.Subject, false); err != nil || a.State != api.AccountInactive {
+	if a, err := u.SetActive(ctx, inv.Account.Subject, false); err != nil || a.State != rk.AccountInactive {
 		t.Fatalf("deactivating someone who has not set up: %+v %v", a, err)
 	}
 	link, err := u.ResetPassword(ctx, r.AdminUserID, false)
 	if err != nil || !strings.Contains(link, "/ui/v2/login/password/set?") {
 		t.Fatalf("reset: %q %v", link, err)
 	}
-	if a, err := u.SetActive(ctx, r.AdminUserID, false); err != nil || a.State != api.AccountInactive {
+	if a, err := u.SetActive(ctx, r.AdminUserID, false); err != nil || a.State != rk.AccountInactive {
 		t.Fatalf("deactivate: %+v %v", a, err)
 	}
-	if a, err := u.SetActive(ctx, r.AdminUserID, true); err != nil || a.State != api.AccountActive {
+	if a, err := u.SetActive(ctx, r.AdminUserID, true); err != nil || a.State != rk.AccountActive {
 		t.Fatalf("reactivate: %+v %v", a, err)
 	}
 	// Mailed: Zitadel takes the template and answers no link.
-	mailed, err := u.Invite(ctx, api.Invite{Email: "m-" + email, Name: "Mo", Mail: true})
+	mailed, err := u.Invite(ctx, rk.Invite{Email: "m-" + email, Name: "Mo", Mail: true})
 	if err != nil || mailed.Link != "" {
 		t.Fatalf("a mailed invite: %+v %v", mailed, err)
 	}
@@ -106,7 +106,7 @@ func TestLiveZitadel(t *testing.T) {
 	if err := u.Remove(ctx, inv.Account.Subject); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := u.Account(ctx, inv.Account.Subject); !errors.Is(err, api.ErrNotFound) {
+	if _, err := u.Account(ctx, inv.Account.Subject); !errors.Is(err, rk.ErrNotFound) {
 		t.Fatalf("removed, still there: %v", err)
 	}
 }

@@ -117,7 +117,7 @@ func TestJoinAndRenewOverTheMesh(t *testing.T) {
 	if !meshclient.Claimed(dir) {
 		t.Fatal("the renewal did not claim the machine")
 	}
-	rec, err := o.Platform.Mesh().Certificate(ctx, fp)
+	rec, err := o.State.Mesh().Certificate(ctx, fp)
 	if err != nil || rec.Principal != "user:ada" {
 		t.Fatalf("the renewed certificate: %+v %v", rec, err)
 	}

@@ -21,7 +21,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hosts"
@@ -40,10 +39,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 func TestImplementsMachinesInterface(t *testing.T) {
-	f, err := machines.Build(facet.Deps{Platform: platformfake.New().Open()})
+	f, err := machines.Build(facet.Deps{State: platformfake.New().Open()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestImplementsMachinesInterface(t *testing.T) {
 // process: it redeems the invite at rookery.mesh and starts a rookeryd.
 type world struct {
 	e     *testenv.Env
-	p     api.Platform
+	p     rk.State
 	ada   *node.Node
 	fake  *fakeansible.Ansible
 	incus *fakeincus.Fake
@@ -84,7 +84,7 @@ func newWorld(t *testing.T) *world {
 	o := e.ServeOptions()
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: make([]byte, 32)})
 	e.Serve(o, true)
-	w := &world{e: e, p: o.Platform, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{},
+	w := &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{},
 		incus: fakeincus.New(t.TempDir()), dock: fakedocker.New(t.TempDir()), joined: map[string]string{}}
 	w.incus.Hook, w.dock.Hook = w.hook(t), w.hook(t)
 	machine.Self = func() ([]byte, error) { return []byte("#!/bin/sh\necho rookery-test\n"), nil }
@@ -149,7 +149,7 @@ func (w *world) join(t *testing.T, token, name string) error {
 }
 
 // start runs a host's rookeryd in this process.
-func (w *world) start(t *testing.T, x api.Host, credential []byte, provs map[string]machine.Provisioner) {
+func (w *world) start(t *testing.T, x rk.Host, credential []byte, provs map[string]machine.Provisioner) {
 	dir := t.TempDir()
 	l := hostd.SingleLayout(dir)
 	nodeID := hosts.NodeID(x.ID)
@@ -175,9 +175,9 @@ func (w *world) start(t *testing.T, x api.Host, credential []byte, provs map[str
 
 // forge is a nest with Incus and Docker, applied, so it offers their
 // provisioners.
-func (w *world) forge(t *testing.T) api.Host {
+func (w *world) forge(t *testing.T) rk.Host {
 	t.Helper()
-	x, err := w.p.Hosts().Create(w.e.Ctx, api.Host{Name: "forge", Type: api.HostNest})
+	x, err := w.p.Hosts().Create(w.e.Ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func (w *world) forge(t *testing.T) api.Host {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if j := w.waitJob(t, jobID(t, ht, v)); j.State != api.JobSucceeded {
+	if j := w.waitJob(t, jobID(t, ht, v)); j.State != rk.JobSucceeded {
 		t.Fatalf("forge's apply: %s %+v", j.State, j.Failure)
 	}
 	return x
@@ -228,9 +228,9 @@ func (w *world) call(n *node.Node, facetName, method string, in any) (any, error
 	return n.Call(ctx, facetName, method, in)
 }
 
-func (w *world) waitJob(t *testing.T, id [16]byte) api.Job {
+func (w *world) waitJob(t *testing.T, id [16]byte) rk.Job {
 	t.Helper()
-	var j api.Job
+	var j rk.Job
 	w.e.Eventually("the job ends", func() bool {
 		var err error
 		j, err = w.p.Jobs().Get(w.e.Ctx, id)
@@ -350,7 +350,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	}
 	for _, c := range []map[string]any{box, dock} {
 		jid := jobID(t, rt, c["job"])
-		if j := w.waitJob(t, jid); j.State != api.JobSucceeded {
+		if j := w.waitJob(t, jid); j.State != rk.JobSucceeded {
 			t.Fatalf("making a machine: %s %+v\n%s", j.State, j.Failure, w.jobLog(jid))
 		}
 	}
@@ -454,7 +454,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if j := w.waitJob(t, jobID(t, rt, sv)); j.State != api.JobSucceeded {
+	if j := w.waitJob(t, jobID(t, rt, sv)); j.State != rk.JobSucceeded {
 		t.Fatalf("stopping box: %s %+v", j.State, j.Failure)
 	}
 	for _, c := range []map[string]any{box, dock} {
@@ -463,10 +463,10 @@ func TestMachinesBecomeHosts(t *testing.T) {
 			t.Fatal(err)
 		}
 		jid := jobID(t, rt, dv)
-		if j := w.waitJob(t, jid); j.State != api.JobSucceeded {
+		if j := w.waitJob(t, jid); j.State != rk.JobSucceeded {
 			t.Fatalf("destroying: %s %+v\n%s", j.State, j.Failure, w.jobLog(jid))
 		}
-		if _, err := w.p.Hosts().Get(w.e.Ctx, [16]byte(c["host"].(value.UUID))); !errors.Is(err, api.ErrNotFound) {
+		if _, err := w.p.Hosts().Get(w.e.Ctx, [16]byte(c["host"].(value.UUID))); !errors.Is(err, rk.ErrNotFound) {
 			t.Fatalf("the host stays: %v", err)
 		}
 	}
@@ -479,7 +479,7 @@ func TestMachinesBecomeHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if j := w.waitJob(t, jobID(t, hst, av)); j.State != api.JobSucceeded {
+	if j := w.waitJob(t, jobID(t, hst, av)); j.State != rk.JobSucceeded {
 		t.Fatalf("forge's apply: %s %+v", j.State, j.Failure)
 	}
 	w.e.Eventually("forge's Incus provisioners go", func() bool {

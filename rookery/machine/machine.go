@@ -16,7 +16,7 @@ import (
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/schema"
 
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // CreateMethod is the method of a provisioner facet that makes a
@@ -61,7 +61,7 @@ type CreateRequest struct {
 	Token     [16]byte
 	Name      string
 	Labels    map[string]string
-	Arguments api.Values
+	Arguments rk.Values
 }
 
 // Endpoint is where a machine is reached.
@@ -201,7 +201,7 @@ func Unavailable(format string, args ...any) *Error {
 }
 
 // TextOf is an argument's value as text.
-func TextOf(v api.Values, name string) string {
+func TextOf(v rk.Values, name string) string {
 	switch x := v[name].(type) {
 	case string:
 		return x
@@ -213,7 +213,7 @@ func TextOf(v api.Values, name string) string {
 }
 
 // BoolOf is an argument's value as a boolean.
-func BoolOf(v api.Values, name string) bool { b, _ := v[name].(bool); return b }
+func BoolOf(v rk.Values, name string) bool { b, _ := v[name].(bool); return b }
 
 // Arg is an optional field of a provisioner's arguments struct, with
 // rookery.ui.label and rookery.ui.help, and rookery.ui.default unless def
@@ -284,7 +284,7 @@ func ChoiceArg(name, label, help, none string, choices []string) schema.Field {
 
 // SizeText is a size argument as text for an engine: a whole number of
 // TiB, GiB or MiB as 4GiB, other bytes as they are, text unchanged.
-func SizeText(v api.Values, name string) string {
+func SizeText(v rk.Values, name string) string {
 	s := TextOf(v, name)
 	n, err := strconv.ParseUint(s, 10, 64)
 	if err != nil || n == 0 {

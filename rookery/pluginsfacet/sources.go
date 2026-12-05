@@ -38,11 +38,11 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 
 	builtin "github.com/aiviarium/rookery/rookery/plugins"
 )
@@ -83,10 +83,10 @@ type Source struct {
 }
 
 // Store keeps sources and their snapshots in the platform's storage.
-type Store struct{ P api.Platform }
+type Store struct{ P rk.State }
 
-func skey(k string) api.StorageKey {
-	return api.StorageKey{Namespace: Namespace, Scope: api.StorageGlobal, Key: k}
+func skey(k string) rk.StorageKey {
+	return rk.StorageKey{Namespace: Namespace, Scope: rk.StorageGlobal, Key: k}
 }
 
 func (s Store) records() stored.Records {
@@ -122,7 +122,7 @@ func (s Store) Sources(ctx context.Context) ([]Source, error) {
 	return append(out, srcs...), err
 }
 
-// Source finds a source; api.ErrNotFound when there is none.
+// Source finds a source; rk.ErrNotFound when there is none.
 func (s Store) Source(ctx context.Context, id [16]byte) (Source, error) {
 	if id == BuiltinSource {
 		return Builtin()
@@ -130,7 +130,7 @@ func (s Store) Source(ctx context.Context, id [16]byte) (Source, error) {
 	var src Source
 	ok, err := s.get(ctx, "source/"+hexID(id), &src)
 	if err == nil && !ok {
-		err = api.ErrNotFound
+		err = rk.ErrNotFound
 	}
 	return src, err
 }
@@ -138,7 +138,7 @@ func (s Store) Source(ctx context.Context, id [16]byte) (Source, error) {
 // PutSource stores a source.
 func (s Store) PutSource(ctx context.Context, src Source) error {
 	if src.Kind == KindBuiltin {
-		return fmt.Errorf("%w: the built-in source is not stored", api.ErrInvalid)
+		return fmt.Errorf("%w: the built-in source is not stored", rk.ErrInvalid)
 	}
 	return s.records().Put(ctx, "source/"+hexID(src.ID), src, nil)
 }
@@ -148,7 +148,7 @@ func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
 	if err := s.records().Delete(ctx, "source/"+hexID(id)); err != nil {
 		return err
 	}
-	es, _, err := s.P.Storage().List(ctx, api.StorageList{Namespace: Namespace, Scope: api.StorageGlobal, Prefix: "snapshot/" + hexID(id) + "/", Limit: 1000})
+	es, _, err := s.P.Storage().List(ctx, rk.StorageList{Namespace: Namespace, Scope: rk.StorageGlobal, Prefix: "snapshot/" + hexID(id) + "/", Limit: 1000})
 	if err != nil {
 		return err
 	}
@@ -262,9 +262,9 @@ func (s Store) PutSnapshot(ctx context.Context, src [16]byte, commit string, sn 
 		return err
 	}
 	if len(b) > MaxSnapshot {
-		return fmt.Errorf("%w: the source's plugins are %d bytes, more than %d", api.ErrInvalid, len(b), MaxSnapshot)
+		return fmt.Errorf("%w: the source's plugins are %d bytes, more than %d", rk.ErrInvalid, len(b), MaxSnapshot)
 	}
-	_, err = s.P.Storage().Set(ctx, skey("snapshot/"+hexID(src)+"/"+commit), api.Values{"tar": b}, nil)
+	_, err = s.P.Storage().Set(ctx, skey("snapshot/"+hexID(src)+"/"+commit), rk.Values{"tar": b}, nil)
 	return err
 }
 
@@ -278,7 +278,7 @@ func (s Store) Snapshot(ctx context.Context, src [16]byte, commit string) (Snaps
 		return nil, err
 	}
 	if e == nil {
-		return nil, fmt.Errorf("%w: no snapshot of the source at %s", api.ErrNotFound, commit)
+		return nil, fmt.Errorf("%w: no snapshot of the source at %s", rk.ErrNotFound, commit)
 	}
 	m, _ := e.Value.(map[string]any)
 	b, _ := m["tar"].([]byte)
@@ -367,10 +367,10 @@ func readTree(dir string) (Snapshot, error) {
 		return nil, err
 	}
 	if len(sn) == 0 {
-		return nil, fmt.Errorf("%w: no plugin.json in %s or below it", api.ErrInvalid, dir)
+		return nil, fmt.Errorf("%w: no plugin.json in %s or below it", rk.ErrInvalid, dir)
 	}
 	if _, err := sn.Manifests(); err != nil {
-		return nil, fmt.Errorf("%w: %v", api.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %v", rk.ErrInvalid, err)
 	}
 	return sn, nil
 }
@@ -439,7 +439,7 @@ func fetch(ctx context.Context, src Source, commit string) (string, Snapshot, er
 			return "", nil, err
 		}
 		if commit != "" && c != commit {
-			return "", nil, fmt.Errorf("%w: the folder is at %s now, not %s; check it again", api.ErrPrecondition, c, commit)
+			return "", nil, fmt.Errorf("%w: the folder is at %s now, not %s; check it again", rk.ErrPrecondition, c, commit)
 		}
 		return c, sn, nil
 	case KindGit:
@@ -491,7 +491,7 @@ func extract(dir string, files map[string][]byte) error {
 // those installed from sources over them, without those turned off.
 // Each is read from its record, with the definition it was accepted
 // with; its files are read from its snapshot when a bundle needs them.
-func Available(p api.Platform, recs facet.PluginRecords) func(ctx context.Context) (map[string]*provision.Plugin, error) {
+func Available(p rk.State, recs facet.PluginRecords) func(ctx context.Context) (map[string]*provision.Plugin, error) {
 	return func(ctx context.Context) (map[string]*provision.Plugin, error) {
 		out, err := provision.Builtin()
 		if err != nil {
@@ -541,7 +541,7 @@ func recordPlugin(ctx context.Context, s Store, r facet.PluginRecord) (*provisio
 			return nil, err
 		}
 		if sn[r.ID] == nil {
-			return nil, fmt.Errorf("%w: the snapshot at %s has no %s", api.ErrNotFound, r.Commit, r.ID)
+			return nil, fmt.Errorf("%w: the snapshot at %s has no %s", rk.ErrNotFound, r.Commit, r.ID)
 		}
 		return sn.FS(r.ID), nil
 	}}
@@ -566,7 +566,7 @@ func parseID(s string) ([16]byte, error) {
 	var id [16]byte
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != 16 {
-		return id, fmt.Errorf("%w: %q is not a source id", api.ErrInvalid, s)
+		return id, fmt.Errorf("%w: %q is not a source id", rk.ErrInvalid, s)
 	}
 	copy(id[:], b)
 	return id, nil

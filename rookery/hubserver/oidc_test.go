@@ -167,7 +167,7 @@ func TestSignInThroughOIDC(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("hub not ready")
 	}
-	s := serve.New(serve.Options{Platform: platformfake.New().Open(), Modules: serve.Modules(), Dial: hubclient.Local(hubDir),
+	s := serve.New(serve.Options{State: platformfake.New().Open(), Modules: serve.Modules(), Dial: hubclient.Local(hubDir),
 		BootstrapCredential: "bootstrap-secret", Log: testenv.Logger(t),
 		Hub: hubctl.Options{ConfirmWithin: 3 * time.Second, MinInterval: 50 * time.Millisecond, Timeout: 5 * time.Second}})
 	sctx, scancel := context.WithCancel(ctx)

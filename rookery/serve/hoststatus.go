@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // DefaultHostStatusEvery is how often the leader records when each host's
@@ -38,9 +38,9 @@ func (s *Server) recordHostStatus(ctx context.Context, c *hubctl.Controller) {
 func (s *Server) hostStatus(ctx context.Context, c *hubctl.Controller) error {
 	now := time.Now().UTC()
 	seen := map[[16]byte]time.Time{}
-	q := api.HostQuery{Limit: 1000}
+	q := rk.HostQuery{Limit: 1000}
 	for {
-		page, err := s.o.Platform.Hosts().List(ctx, q)
+		page, err := s.o.State.Hosts().List(ctx, q)
 		if err != nil {
 			return err
 		}
@@ -59,6 +59,6 @@ func (s *Server) hostStatus(ctx context.Context, c *hubctl.Controller) error {
 		}
 		q.After = page.Next
 	}
-	_, err := s.o.Platform.Hosts().Seen(ctx, seen)
+	_, err := s.o.State.Hosts().Seen(ctx, seen)
 	return err
 }

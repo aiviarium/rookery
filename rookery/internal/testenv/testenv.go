@@ -118,7 +118,7 @@ func (e *Env) Dial(ctx context.Context) (transport.Conn, error) {
 // with short intervals for tests.
 func (e *Env) ServeOptions() serve.Options {
 	return serve.Options{
-		Platform:            e.Backend.Open(),
+		State:               e.Backend.Open(),
 		Modules:             serve.Modules(),
 		Dial:                e.Dial,
 		BootstrapCredential: BootstrapCredential,

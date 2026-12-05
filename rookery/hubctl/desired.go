@@ -15,7 +15,7 @@ import (
 	"github.com/aiviarium/sparrow/go/hub"
 
 	"github.com/aiviarium/rookery/interfaces"
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // RookeryNode is the node ID of `rookery serve`.
@@ -33,7 +33,7 @@ const SecretPrefix = "rk-"
 // the store. node:rookery administers the hub; the roles of the identity
 // provider's Rookery project become groups (group:admin, group:ops,
 // group:member) at the hub.
-var BuiltinGrants = []api.Grant{
+var BuiltinGrants = []rk.Grant{
 	{Principal: "node:rookery", Facet: "sparrow.hub.admin", Level: "manage"},
 	{Principal: "node:rookery", Facet: "host.*", Level: "manage"},
 	{Principal: "group:admin", Facet: "rookery.*", Level: "manage"},
@@ -91,14 +91,14 @@ var BuiltinGrants = []api.Grant{
 // blanket grants in BuiltinGrants (those on a prefix, name.*) that match
 // it. Rookery's own checks on hosts, provisioners and machines start
 // from it, so a role's levels are written down once, here.
-func RoleLevel(groups []string, facet string) api.Level {
-	l := api.LevelNone
+func RoleLevel(groups []string, facet string) rk.Level {
+	l := rk.LevelNone
 	for _, g := range BuiltinGrants {
 		prefix, blanket := strings.CutSuffix(g.Facet, "*")
 		if !blanket || prefix == "" || !strings.HasPrefix(facet, prefix) || !slices.Contains(groups, g.Principal) {
 			continue
 		}
-		if gl, ok := api.ParseLevel(g.Level); ok && gl > l {
+		if gl, ok := rk.ParseLevel(g.Level); ok && gl > l {
 			l = gl
 		}
 	}
@@ -109,7 +109,7 @@ func RoleLevel(groups []string, facet string) api.Level {
 // for every hub link, the grants, and the interfaces Rookery's facets
 // implement. It is a pure function of the state, so the same state always
 // gives the same document, and an unchanged document is never committed.
-func Desired(ctx context.Context, p api.Platform) (*admin.Config, error) {
+func Desired(ctx context.Context, p rk.State) (*admin.Config, error) {
 	links, err := p.HubLinks().List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("hub links: %w", err)
@@ -129,7 +129,7 @@ func Desired(ctx context.Context, p api.Platform) (*admin.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	gs, err := grants(append(append(append([]api.Grant{}, BuiltinGrants...), stored...), hostGrants...))
+	gs, err := grants(append(append(append([]rk.Grant{}, BuiltinGrants...), stored...), hostGrants...))
 	if err != nil {
 		return nil, err
 	}
@@ -143,33 +143,33 @@ func Desired(ctx context.Context, p api.Platform) (*admin.Config, error) {
 // HostGrants are the hub grants of each host's node, from the grants on
 // host://<hex>: the host's facet and its services' facets
 // (host.<hex>.svc.…), at the level granted, and manage for its owner.
-func HostGrants(ctx context.Context, p api.Platform, links []api.HubLink) ([]api.Grant, error) {
-	var out []api.Grant
+func HostGrants(ctx context.Context, p rk.State, links []rk.HubLink) ([]rk.Grant, error) {
+	var out []rk.Grant
 	for _, l := range links {
 		hexID, ok := strings.CutPrefix(l.Node, "host.")
 		if !ok {
 			continue
 		}
 		// Each host fetches the server's program to update its rookeryd.
-		out = append(out, api.Grant{Principal: "node:" + l.Node, Facet: ReleaseFacet, Level: "use"})
+		out = append(out, rk.Grant{Principal: "node:" + l.Node, Facet: ReleaseFacet, Level: "use"})
 		rg, err := p.Access().Grants(ctx, "host://"+hexID)
-		if errors.Is(err, api.ErrNotFound) {
+		if errors.Is(err, rk.ErrNotFound) {
 			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("grants of %s: %w", l.Node, err)
 		}
-		add := func(principal string, level api.Level) {
-			if principal == "" || level == api.LevelNone {
+		add := func(principal string, level rk.Level) {
+			if principal == "" || level == rk.LevelNone {
 				return
 			}
-			out = append(out, api.Grant{Principal: principal, Facet: l.Node, Level: level.String()},
-				api.Grant{Principal: principal, Facet: l.Node + ".*", Level: level.String()})
+			out = append(out, rk.Grant{Principal: principal, Facet: l.Node, Level: level.String()},
+				rk.Grant{Principal: principal, Facet: l.Node + ".*", Level: level.String()})
 		}
 		if rg.Owner != "" {
-			add(rg.Owner, api.LevelManage)
+			add(rg.Owner, rk.LevelManage)
 		}
-		for _, g := range append(append([]api.ResourceGrant{}, rg.Grants...), rg.Inherited...) {
+		for _, g := range append(append([]rk.ResourceGrant{}, rg.Grants...), rg.Inherited...) {
 			add(g.Principal, g.Level)
 		}
 	}
@@ -178,7 +178,7 @@ func HostGrants(ctx context.Context, p api.Platform, links []api.HubLink) ([]api
 
 // grants merges grants to the highest level per principal and facet, in
 // a stable order.
-func grants(in []api.Grant) ([]hub.Grant, error) {
+func grants(in []rk.Grant) ([]hub.Grant, error) {
 	best := map[[2]string]hub.Level{}
 	for _, g := range in {
 		l, err := hub.ParseLevel(g.Level)
@@ -268,12 +268,12 @@ func MergeInterfaces(base, more []byte) ([]byte, error) {
 
 // EnsureLink returns a node's hub link, making one with a new credential
 // when there is none.
-func EnsureLink(ctx context.Context, p api.Platform, nodeID string) (api.HubLink, error) {
+func EnsureLink(ctx context.Context, p rk.State, nodeID string) (rk.HubLink, error) {
 	l, err := p.HubLinks().Get(ctx, nodeID)
 	if err == nil {
 		return l, nil
 	}
-	if !errors.Is(err, api.ErrNotFound) {
+	if !errors.Is(err, rk.ErrNotFound) {
 		return l, err
 	}
 	l = NewLink(nodeID)
@@ -284,12 +284,12 @@ func EnsureLink(ctx context.Context, p api.Platform, nodeID string) (api.HubLink
 }
 
 // NewLink makes a link with a new random credential and secret name.
-func NewLink(nodeID string) api.HubLink {
+func NewLink(nodeID string) rk.HubLink {
 	cred := make([]byte, 32)
 	name := make([]byte, 6)
 	if _, err := rand.Read(cred); err != nil {
 		panic(err)
 	}
 	_, _ = rand.Read(name)
-	return api.HubLink{Node: nodeID, SecretName: SecretPrefix + hex.EncodeToString(name), Credential: []byte(hex.EncodeToString(cred))}
+	return rk.HubLink{Node: nodeID, SecretName: SecretPrefix + hex.EncodeToString(name), Credential: []byte(hex.EncodeToString(cred))}
 }

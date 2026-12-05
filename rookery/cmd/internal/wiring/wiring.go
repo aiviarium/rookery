@@ -18,17 +18,18 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 // ServeOptions returns o with node rookery's facets: serve.Modules() and
-// the platform's facets, with those of the parts when parts is not nil,
+// the platform's facets of p, with those of the parts when parts is not nil,
 // and o.Identity behind rookery.users.
-func ServeOptions(o serve.Options, parts *runtime.Parts) serve.Options {
+func ServeOptions(o serve.Options, p api.Platform, parts *runtime.Parts) serve.Options {
 	o.Modules = serve.Modules()
 	idp := o.Identity
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return platformFacets(d.Platform, parts, d.Log, d.Caller, idp)
+		return platformFacets(p, parts, d.Log, d.Caller, idp)
 	}
 	return o
 }
@@ -37,14 +38,14 @@ func ServeOptions(o serve.Options, parts *runtime.Parts) serve.Options {
 // the parts when parts is not nil: on node rookery, and on the extension
 // host's pipe for plugins' host halves.
 func PlatformFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
-	caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
+	caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
 	return platformFacets(p, parts, log, caller, nil)
 }
 
 // platformFacets is PlatformFacets with the identity provider, which only
 // node rookery's facets use: plugins never manage people.
 func platformFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
-	caller func(context.Context, *session.ServerCall) api.Actor, idp api.IdentityProvider) ([]*node.Facet, error) {
+	caller func(context.Context, *session.ServerCall) rk.Actor, idp rk.IdentityProvider) ([]*node.Facet, error) {
 	d := facets.Deps{Platform: p, Log: log, Caller: caller, Identity: idp}
 	if parts != nil {
 		d = parts.Deps(d)
@@ -56,12 +57,12 @@ func platformFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
 // and the read-only part of rookery.hosts, whose hosts' states nodes
 // gives.
 func PipeFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
-	caller func(context.Context, *session.ServerCall) api.Actor, nodes facet.NodeStates) ([]*node.Facet, error) {
+	caller func(context.Context, *session.ServerCall) rk.Actor, nodes facet.NodeStates) ([]*node.Facet, error) {
 	fs, err := PlatformFacets(p, parts, log, caller)
 	if err != nil {
 		return nil, err
 	}
-	hv, err := hosts.BuildView(facet.Deps{Platform: p, Log: log, Caller: caller, Nodes: nodes}, facets.PluginMay)
+	hv, err := hosts.BuildView(facet.Deps{State: p, Log: log, Caller: caller, Nodes: nodes}, facets.PluginMay)
 	if err != nil {
 		return nil, err
 	}

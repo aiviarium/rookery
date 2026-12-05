@@ -10,7 +10,6 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/apitest"
 	"github.com/aiviarium/rookery/platform/pgtest"
 	prt "github.com/aiviarium/rookery/platform/runtime"
@@ -18,6 +17,7 @@ import (
 	pstore "github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // TestIntegrationMemberPlatformAccess verifies through a real hub and
@@ -50,15 +50,15 @@ func TestIntegrationMemberPlatformAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	idp := apitest.NewFakeIdentity(
-		api.Account{Subject: "ada", Name: "Ada Lovelace", Login: "ada@secret.example", Email: "ada@secret.example", State: api.AccountActive},
-		api.Account{Subject: "mo", Name: "Mo Example", Login: "mo@secret.example", Email: "mo@secret.example", State: api.AccountActive},
+		rk.Account{Subject: "ada", Name: "Ada Lovelace", Login: "ada@secret.example", Email: "ada@secret.example", State: rk.AccountActive},
+		rk.Account{Subject: "mo", Name: "Mo Example", Login: "mo@secret.example", Email: "mo@secret.example", State: rk.AccountActive},
 	)
 
 	e := testenv.New(t)
 	o := e.ServeOptions()
-	o.Platform = st
+	o.State = st
 	o.Identity = idp
-	o = wiring.ServeOptions(o, ps)
+	o = wiring.ServeOptions(o, st, ps)
 	e.Serve(o, true)
 
 	ada := e.Client(testenv.AdminToken)

@@ -19,7 +19,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
@@ -31,11 +30,12 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/meshfacet"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
 func TestImplementsMeshInterface(t *testing.T) {
-	f, err := meshfacet.Build(facet.Deps{Platform: platformfake.New().Open()})
+	f, err := meshfacet.Build(facet.Deps{State: platformfake.New().Open()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestJoinRenewRevokeThroughTheHub(t *testing.T) {
 	}
 
 	// A host joins with its invite and dials in with the credential.
-	h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: "web-1", Type: api.HostManaged})
+	h, err := o.State.Hosts().Create(e.Ctx, rk.Host{Name: "web-1", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,12 +416,12 @@ func TestConfirmAfterTheHostReachesTheHub(t *testing.T) {
 	e.Serve(o, true)
 
 	host := func(name string, reach bool) *probeHost {
-		h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: name, Type: api.HostManaged})
+		h, err := o.State.Hosts().Create(e.Ctx, rk.Host{Name: name, Type: rk.HostManaged})
 		if err != nil {
 			t.Fatal(err)
 		}
 		id := authority.HostNode(h.ID)
-		l, err := hubctl.EnsureLink(e.Ctx, o.Platform, id)
+		l, err := hubctl.EnsureLink(e.Ctx, o.State, id)
 		if err != nil {
 			t.Fatal(err)
 		}

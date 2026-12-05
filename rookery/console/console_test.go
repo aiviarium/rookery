@@ -10,15 +10,15 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 func TestImplementsConsoleInterface(t *testing.T) {
-	f, err := console.Build(facet.Deps{Platform: platformfake.New().Open()})
+	f, err := console.Build(facet.Deps{State: platformfake.New().Open()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +34,11 @@ func TestConsoleThroughTheHub(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
 	for _, name := range []string{"zeta", "alpha"} {
-		if _, err := p.Hosts().Create(e.Ctx, api.Host{Name: name, Type: api.HostManaged}); err != nil {
+		if _, err := p.Hosts().Create(e.Ctx, rk.Host{Name: name, Type: rk.HostManaged}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := p.Jobs().Enqueue(e.Ctx, api.NewJob{Kind: "test.waits"}); err != nil {
+	if _, err := p.Jobs().Enqueue(e.Ctx, rk.NewJob{Kind: "test.waits"}); err != nil {
 		t.Fatal(err)
 	}
 	o := e.ServeOptions()

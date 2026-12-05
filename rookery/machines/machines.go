@@ -26,7 +26,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
@@ -36,6 +35,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Name is the facet's name.
@@ -52,7 +52,7 @@ type machinesFacet struct {
 
 // Build makes the facet.
 func Build(d facet.Deps) (*node.Facet, error) {
-	f := &machinesFacet{d: d, t: sval.New(conform.Facet(interfaces.Machines, Name)), s: store.Store{P: d.Platform}}
+	f := &machinesFacet{d: d, t: sval.New(conform.Facet(interfaces.Machines, Name)), s: store.Store{P: d.State}}
 	return conform.Bind(interfaces.Machines, Name, map[string]session.Handler{
 		"Machines.list":     session.HandlerFunc(f.list),
 		"Machines.get":      session.HandlerFunc(f.get),
@@ -69,17 +69,17 @@ func Build(d facet.Deps) (*node.Facet, error) {
 // level is a caller's level on a machine: manage on the local socket,
 // what the caller's groups give on rookery.machines, the grants on the
 // machine, and whatever the caller holds on its host.
-func (f *machinesFacet) level(ctx context.Context, c api.Actor, r store.Machine) api.Level {
+func (f *machinesFacet) level(ctx context.Context, c rk.Actor, r store.Machine) rk.Level {
 	if c.Local {
-		return api.LevelManage
+		return rk.LevelManage
 	}
 	l := hubctl.RoleLevel(c.Groups, Name)
-	if g, err := f.d.Platform.Access().Level(ctx, c.Principal, store.URI(r.ID)); err == nil && g > l {
+	if g, err := f.d.State.Access().Level(ctx, c.Principal, store.URI(r.ID)); err == nil && g > l {
 		l = g
 	}
 	if r.Host != nil {
 		// Whoever manages the host manages its machine.
-		if h := f.d.HostLevel(ctx, *r.Host, c); h >= api.LevelUse && h > l {
+		if h := f.d.HostLevel(ctx, *r.Host, c); h >= rk.LevelUse && h > l {
 			l = h
 		}
 	}
@@ -91,13 +91,13 @@ func (f *machinesFacet) level(ctx context.Context, c api.Actor, r store.Machine)
 // engine's; a host can be renamed after, and ids, not names, tie the two.
 // Only for showing: a shown record is never stored.
 func (f *machinesFacet) shown(ctx context.Context, r store.Machine) store.Machine {
-	r.Name = DisplayName(ctx, f.d.Platform, r)
+	r.Name = DisplayName(ctx, f.d.State, r)
 	return r
 }
 
 // DisplayName is a machine's name for people: its host's current name
 // when it has a host, else the name it was made with.
-func DisplayName(ctx context.Context, p api.Platform, r store.Machine) string {
+func DisplayName(ctx context.Context, p rk.State, r store.Machine) string {
 	if r.Host != nil {
 		if h, err := p.Hosts().Get(ctx, *r.Host); err == nil && h.Name != "" {
 			return h.Name
@@ -106,7 +106,7 @@ func DisplayName(ctx context.Context, p api.Platform, r store.Machine) string {
 	return r.Name
 }
 
-func (f *machinesFacet) info(ctx context.Context, r store.Machine, level api.Level) value.Struct {
+func (f *machinesFacet) info(ctx context.Context, r store.Machine, level rk.Level) value.Struct {
 	r = f.shown(ctx, r)
 	args := sval.ValuesOut(f.t, r.Arguments)
 	if args == nil {
@@ -181,7 +181,7 @@ func (f *machinesFacet) list(ctx context.Context, call *session.ServerCall) (any
 			continue
 		}
 		l := f.level(ctx, c, r)
-		if l < api.LevelView {
+		if l < rk.LevelView {
 			continue
 		}
 		if len(out) == limit {
@@ -198,29 +198,29 @@ func (f *machinesFacet) list(ctx context.Context, call *session.ServerCall) (any
 func pageKey(r store.Machine) string { return r.Name + "\x00" + hex.EncodeToString(r.ID[:]) }
 
 // lookup reads a machine id and holds the caller to a level on it.
-func (f *machinesFacet) lookup(ctx context.Context, call *session.ServerCall, v any, need api.Level) (store.Machine, api.Level, error) {
+func (f *machinesFacet) lookup(ctx context.Context, call *session.ServerCall, v any, need rk.Level) (store.Machine, rk.Level, error) {
 	id, ok := v.(value.UUID)
 	if !ok {
 		return store.Machine{}, 0, f.t.Invalid([]string{"id"}, "a machine id is a UUID")
 	}
 	r, err := f.s.Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return r, 0, f.t.NotFound("machine", hex.EncodeToString(id[:]))
 	}
 	if err != nil {
 		return r, 0, err
 	}
 	l := f.level(ctx, f.d.Caller(ctx, call), r)
-	if l < api.LevelView {
+	if l < rk.LevelView {
 		return r, l, f.t.NotFound("machine", hex.EncodeToString(id[:]))
 	}
 	if l < need {
-		return r, l, f.denied(store.URI(r.ID), DisplayName(ctx, f.d.Platform, r), need)
+		return r, l, f.denied(store.URI(r.ID), DisplayName(ctx, f.d.State, r), need)
 	}
 	return r, l, nil
 }
 
-func (f *machinesFacet) denied(uri, name string, need api.Level) error {
+func (f *machinesFacet) denied(uri, name string, need rk.Level) error {
 	return f.t.Error(status.PermissionDenied, "this needs "+need.String()+" on "+name, "denied", "Denied",
 		map[string]any{"resource": uri, "need": f.t.Enum("Level." + need.String())})
 }
@@ -238,7 +238,7 @@ func (f *machinesFacet) get(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	r, l, err := f.lookup(ctx, call, in, api.LevelView)
+	r, l, err := f.lookup(ctx, call, in, rk.LevelView)
 	if err != nil {
 		return nil, err
 	}
@@ -249,15 +249,15 @@ func (f *machinesFacet) get(ctx context.Context, call *session.ServerCall) (any,
 type request struct {
 	name      string
 	facet     string
-	args      api.Values
+	args      rk.Values
 	host      *newHost
 	client    *machine.Client
-	callerLvl api.Level
+	callerLvl rk.Level
 }
 
 type newHost struct {
 	name     string
-	typ      api.HostType
+	typ      rk.HostType
 	features []provision.FeatureUse
 	labels   map[string]string
 }
@@ -277,7 +277,7 @@ func (f *machinesFacet) read(ctx context.Context, call *session.ServerCall) (*re
 	}
 	c := f.d.Caller(ctx, call)
 	r.callerLvl = provisioners.Level(ctx, f.d, c, r.facet)
-	if r.callerLvl < api.LevelView {
+	if r.callerLvl < rk.LevelView {
 		return nil, f.t.NotFound("provisioner", r.facet)
 	}
 	if r.args, err = sval.ValuesIn(f.t, m["arguments"]); err != nil {
@@ -288,7 +288,7 @@ func (f *machinesFacet) read(ctx context.Context, call *session.ServerCall) (*re
 		if err != nil {
 			return nil, err
 		}
-		h := &newHost{name: strings.TrimSpace(sval.String(hm, "name")), typ: api.HostType(f.t.EnumName(hm["type"])), labels: sval.StringMap(hm["labels"])}
+		h := &newHost{name: strings.TrimSpace(sval.String(hm, "name")), typ: rk.HostType(f.t.EnumName(hm["type"])), labels: sval.StringMap(hm["labels"])}
 		if h.name == "" {
 			h.name = r.name
 		}
@@ -296,7 +296,7 @@ func (f *machinesFacet) read(ctx context.Context, call *session.ServerCall) (*re
 			return nil, f.t.Invalid([]string{"host", "name"}, "a host's name is 1 to 63 letters, digits and -, starting with a letter or digit")
 		}
 		switch h.typ {
-		case api.HostManaged, api.HostNest, api.HostWorkstation:
+		case rk.HostManaged, rk.HostNest, rk.HostWorkstation:
 		default:
 			return nil, f.t.Invalid([]string{"host", "type"}, "a host is managed, nest or workstation")
 		}
@@ -359,8 +359,8 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		return nil, err
 	}
 	c := f.d.Caller(ctx, call)
-	if r.callerLvl < api.LevelUse {
-		return nil, f.denied(r.facet, r.facet, api.LevelUse)
+	if r.callerLvl < rk.LevelUse {
+		return nil, f.denied(r.facet, r.facet, rk.LevelUse)
 	}
 	all, err := f.s.List(ctx)
 	if err != nil {
@@ -373,12 +373,12 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 	}
 	res := store.Machine{ID: store.NewID(), Name: r.name, Provisioner: r.facet, State: machine.StatePending,
 		Arguments: r.args, CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
-	var host *api.Host
+	var host *rk.Host
 	if r.host != nil {
 		if f.d.Mesh == nil || f.d.Mesh() == nil {
 			return nil, f.precondition(status.FailedPrecondition, "hosts.no_mesh", "this server has no mesh for the machine to join", "")
 		}
-		if _, err := f.d.Platform.Hosts().GetByName(ctx, r.host.name); err == nil {
+		if _, err := f.d.State.Hosts().GetByName(ctx, r.host.name); err == nil {
 			return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + r.host.name + " exists"}
 		}
 		draft := provision.Profile{Type: string(r.host.typ), Features: r.host.features}
@@ -399,16 +399,16 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		for k, v := range r.host.labels {
 			labels[k] = v
 		}
-		x, err := f.d.Platform.Hosts().Create(ctx, api.Host{Name: r.host.name, Type: r.host.typ, Labels: labels})
-		if errors.Is(err, api.ErrExists) {
+		x, err := f.d.State.Hosts().Create(ctx, rk.Host{Name: r.host.name, Type: r.host.typ, Labels: labels})
+		if errors.Is(err, rk.ErrExists) {
 			return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + r.host.name + " exists"}
 		}
 		if err != nil {
 			return nil, err
 		}
 		if len(r.host.features) > 0 {
-			if _, err := (profiles.Store{P: f.d.Platform}).Put(ctx, x, 0, draft, c.Principal, changes...); err != nil {
-				_ = f.d.Platform.Hosts().Remove(ctx, x.ID)
+			if _, err := (profiles.Store{P: f.d.State}).Put(ctx, x, 0, draft, c.Principal, changes...); err != nil {
+				_ = f.d.State.Hosts().Remove(ctx, x.ID)
 				return nil, err
 			}
 		}
@@ -418,10 +418,10 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 	}
 	// The record is there before any worker can start the job.
 	err = f.s.Put(ctx, res)
-	var j api.Job
+	var j rk.Job
 	if err == nil {
-		j, err = f.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: CreateKind, Subject: store.URI(res.ID), CreatedBy: c.Principal,
-			MaxAttempts: 1, Params: api.Values{"machine": hex.EncodeToString(res.ID[:])}})
+		j, err = f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: CreateKind, Subject: store.URI(res.ID), CreatedBy: c.Principal,
+			MaxAttempts: 1, Params: rk.Values{"machine": hex.EncodeToString(res.ID[:])}})
 	}
 	if err != nil {
 		_ = f.s.Delete(ctx, res.ID)
@@ -431,9 +431,9 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		return nil, err
 	}
 	if !c.Local && strings.HasPrefix(c.Principal, "user:") {
-		_ = f.d.Platform.Access().SetOwner(ctx, store.URI(res.ID), c.Principal)
+		_ = f.d.State.Access().SetOwner(ctx, store.URI(res.ID), c.Principal)
 		if host != nil {
-			_ = f.d.Platform.Access().SetOwner(ctx, hosts.Resource(host.ID), c.Principal)
+			_ = f.d.State.Access().SetOwner(ctx, hosts.Resource(host.ID), c.Principal)
 		}
 	}
 	out := map[string]any{"machine": value.UUID(res.ID), "job": f.jobRef(j)}
@@ -443,7 +443,7 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 	return f.t.Struct("Created", out)
 }
 
-func (f *machinesFacet) jobRef(j api.Job) value.Struct {
+func (f *machinesFacet) jobRef(j rk.Job) value.Struct {
 	m := map[string]any{"id": value.UUID(j.ID), "kind": j.Kind}
 	if j.Subject != "" {
 		m["subject"] = j.Subject
@@ -452,21 +452,21 @@ func (f *machinesFacet) jobRef(j api.Job) value.Struct {
 }
 
 // busy is the job working on a machine, if one is.
-func busy(ctx context.Context, d facet.Deps, id [16]byte) (api.Job, bool) {
-	page, err := d.Platform.Jobs().List(ctx, api.JobQuery{Subject: store.URI(id), States: []api.JobState{api.JobQueued, api.JobRunning}, Limit: 1})
+func busy(ctx context.Context, d facet.Deps, id [16]byte) (rk.Job, bool) {
+	page, err := d.State.Jobs().List(ctx, rk.JobQuery{Subject: store.URI(id), States: []rk.JobState{rk.JobQueued, rk.JobRunning}, Limit: 1})
 	if err != nil || len(page.Jobs) == 0 {
-		return api.Job{}, false
+		return rk.Job{}, false
 	}
 	return page.Jobs[0], true
 }
 
 // enqueue starts a job on a machine, unless one works on it.
-func (f *machinesFacet) enqueue(ctx context.Context, call *session.ServerCall, r store.Machine, kind string, params api.Values) (value.Struct, error) {
+func (f *machinesFacet) enqueue(ctx context.Context, call *session.ServerCall, r store.Machine, kind string, params rk.Values) (value.Struct, error) {
 	if j, ok := busy(ctx, f.d, r.ID); ok {
 		return value.Struct{}, f.precondition(status.FailedPrecondition, "machine.busy", r.Name+" has a job running: "+j.Kind, "")
 	}
 	params["machine"] = hex.EncodeToString(r.ID[:])
-	j, err := f.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: kind, Subject: store.URI(r.ID), CreatedBy: f.d.Caller(ctx, call).Principal,
+	j, err := f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: kind, Subject: store.URI(r.ID), CreatedBy: f.d.Caller(ctx, call).Principal,
 		MaxAttempts: 1, Params: params})
 	if err != nil {
 		return value.Struct{}, err
@@ -479,11 +479,11 @@ func (f *machinesFacet) destroy(ctx context.Context, call *session.ServerCall) (
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, in, api.LevelManage)
+	r, _, err := f.lookup(ctx, call, in, rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
-	return f.enqueue(ctx, call, r, DestroyKind, api.Values{})
+	return f.enqueue(ctx, call, r, DestroyKind, rk.Values{})
 }
 
 func (f *machinesFacet) setPower(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -495,7 +495,7 @@ func (f *machinesFacet) setPower(ctx context.Context, call *session.ServerCall) 
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelUse)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelUse)
 	if err != nil {
 		return nil, err
 	}
@@ -503,7 +503,7 @@ func (f *machinesFacet) setPower(ctx context.Context, call *session.ServerCall) 
 }
 
 func (f *machinesFacet) power(ctx context.Context, call *session.ServerCall, r store.Machine, running bool) (value.Struct, error) {
-	return f.enqueue(ctx, call, r, PowerKind, api.Values{"running": running})
+	return f.enqueue(ctx, call, r, PowerKind, rk.Values{"running": running})
 }
 
 func clientOf(d facet.Deps, r store.Machine) (*machine.Client, error) {
@@ -512,7 +512,7 @@ func clientOf(d facet.Deps, r store.Machine) (*machine.Client, error) {
 		return nil, err
 	}
 	if n.Session() == nil || n.Session().PeerFacet(r.Provisioner) == nil {
-		return nil, api.Fail(14, "provisioner.unreachable", r.Provisioner+" is not at the hub: its nest is offline or no longer offers it")
+		return nil, rk.Fail(14, "provisioner.unreachable", r.Provisioner+" is not at the hub: its nest is offline or no longer offers it")
 	}
 	return machine.NewClient(n, r.Provisioner), nil
 }
@@ -538,7 +538,7 @@ func Refresh(ctx context.Context, d facet.Deps, r store.Machine) (store.Machine,
 	if st.Endpoints != nil {
 		r.Endpoints = st.Endpoints
 	}
-	return r, store.Store{P: d.Platform}.Put(ctx, r)
+	return r, store.Store{P: d.State}.Put(ctx, r)
 }
 
 func (f *machinesFacet) refresh(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -546,7 +546,7 @@ func (f *machinesFacet) refresh(ctx context.Context, call *session.ServerCall) (
 	if err != nil {
 		return nil, err
 	}
-	r, l, err := f.lookup(ctx, call, in, api.LevelView)
+	r, l, err := f.lookup(ctx, call, in, rk.LevelView)
 	if err != nil {
 		return nil, err
 	}
@@ -563,7 +563,7 @@ func (f *machinesFacet) wire(err error) error {
 	if errors.As(err, &se) {
 		return err
 	}
-	var fe *api.FailureError
+	var fe *rk.FailureError
 	if errors.As(err, &fe) {
 		if fe.Failure.Code == 9 || fe.Failure.Code == 14 {
 			return f.precondition(status.Code(fe.Failure.Code), fe.Failure.Reason, fe.Failure.Message, "")
@@ -585,7 +585,7 @@ func (f *machinesFacet) exec(ctx context.Context, call *session.ServerCall) (any
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelManage)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -634,7 +634,7 @@ func (f *machinesFacet) logs(ctx context.Context, call *session.ServerCall) (any
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelUse)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelUse)
 	if err != nil {
 		return nil, err
 	}
@@ -673,7 +673,7 @@ func (f *machinesFacet) connect(ctx context.Context, call *session.ServerCall) (
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelUse)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelUse)
 	if err != nil {
 		return nil, err
 	}

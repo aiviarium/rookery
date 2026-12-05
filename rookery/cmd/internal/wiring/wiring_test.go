@@ -12,10 +12,10 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // The read-only rookery.hosts on the extension host's pipe: a plugin lists
@@ -27,13 +27,13 @@ func TestPipeHostsNeedHostsView(t *testing.T) {
 	if _, err := p.Users().Seen(ctx, "user:ada"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged}); err != nil {
+	if _, err := p.Hosts().Create(ctx, rk.Host{Name: "web-1", Type: rk.HostManaged}); err != nil {
 		t.Fatal(err)
 	}
 	// The principal names the plugin: "with" has hosts:view, "bare" none.
-	caller := func(_ context.Context, call *session.ServerCall) api.Actor {
+	caller := func(_ context.Context, call *session.ServerCall) rk.Actor {
 		pr, _ := call.Principal()
-		a := api.Actor{Plugin: pr, Principal: "user:ada"}
+		a := rk.Actor{Plugin: pr, Principal: "user:ada"}
 		if pr == "with" {
 			a.Permissions = []string{"hosts:view"}
 		}

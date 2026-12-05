@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/stored"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 type inner struct {
@@ -37,7 +37,7 @@ func TestRoundTrip(t *testing.T) {
 	at := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	in := record{ID: [16]byte{1, 2}, Name: "n", Count: -3, Ratio: 0.5, At: at, Data: []byte{9},
 		Inner: []inner{{Port: 22}, {Port: 80, Hint: "web"}}, Ptr: &inner{Port: 1},
-		Args:    map[string]any{"size": int64(10), "whole": 2.0, "id": api.UUID{3}, "at": at, "list": []any{int64(1), "x"}, "nested": map[string]any{"b": true}},
+		Args:    map[string]any{"size": int64(10), "whole": 2.0, "id": rk.UUID{3}, "at": at, "list": []any{int64(1), "x"}, "nested": map[string]any{"b": true}},
 		Skipped: "gone"}
 	if err := r.Put(ctx, "a/1", in, nil); err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 	// The stored value is structured: a map by field name, no JSON text.
 	m, _ := e.Value.(map[string]any)
-	if m["count"] != int64(-3) || m["id"] != (api.UUID{1, 2}) || m["seen"] != nil || m["Skipped"] != nil {
+	if m["count"] != int64(-3) || m["id"] != (rk.UUID{1, 2}) || m["seen"] != nil || m["Skipped"] != nil {
 		t.Fatalf("stored: %#v", m)
 	}
 	if _, has := m["ptr"]; !has {

@@ -16,12 +16,12 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Job kinds of applies.
@@ -40,17 +40,17 @@ const ApplyTimeout = time.Hour
 
 // Jobs are the facet's job kinds.
 func Jobs(d facet.Deps) []facet.Job {
-	a := &applier{d: d, s: profiles.Store{P: d.Platform}}
+	a := &applier{d: d, s: profiles.Store{P: d.State}}
 	return []facet.Job{
-		{Kind: ApplyKind, Handler: api.JobHandlerFunc(a.apply), Options: api.HandlerOptions{Once: true}},
-		{Kind: RolloutKind, Handler: api.JobHandlerFunc(a.rollout), Options: api.HandlerOptions{Once: true}},
-		{Kind: RemoveKind, Handler: api.JobHandlerFunc(a.remove), Options: api.HandlerOptions{Once: true}},
-		{Kind: UpdateKind, Handler: api.JobHandlerFunc(a.updateJob), Options: api.HandlerOptions{Once: true}},
-		{Kind: AddKind, Handler: api.JobHandlerFunc(a.enrol), Options: api.HandlerOptions{Once: true}},
+		{Kind: ApplyKind, Handler: rk.JobHandlerFunc(a.apply), Options: rk.HandlerOptions{Once: true}},
+		{Kind: RolloutKind, Handler: rk.JobHandlerFunc(a.rollout), Options: rk.HandlerOptions{Once: true}},
+		{Kind: RemoveKind, Handler: rk.JobHandlerFunc(a.remove), Options: rk.HandlerOptions{Once: true}},
+		{Kind: UpdateKind, Handler: rk.JobHandlerFunc(a.updateJob), Options: rk.HandlerOptions{Once: true}},
+		{Kind: AddKind, Handler: rk.JobHandlerFunc(a.enrol), Options: rk.HandlerOptions{Once: true}},
 	}
 }
 
-func (h *hostsFacet) jobRef(j api.Job) value.Struct {
+func (h *hostsFacet) jobRef(j rk.Job) value.Struct {
 	f := map[string]any{"id": value.UUID(j.ID), "kind": j.Kind}
 	if j.Subject != "" {
 		f["subject"] = j.Subject
@@ -72,18 +72,18 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 	if !ok {
 		return nil, h.t.Invalid([]string{"host"}, "a host id is a UUID")
 	}
-	x, err := h.d.Platform.Hosts().Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	x, err := h.d.State.Hosts().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil, h.t.NotFound("host", hex.EncodeToString(id[:]))
 	}
 	if err != nil {
 		return nil, err
 	}
 	c := h.d.Caller(ctx, call)
-	if h.level(ctx, x, c) < api.LevelManage {
+	if h.level(ctx, x, c) < rk.LevelManage {
 		return nil, &session.Error{Code: status.PermissionDenied, Message: "applying " + x.Name + " needs manage on it"}
 	}
-	rec, err := profiles.Store{P: h.d.Platform}.Current(ctx, x)
+	rec, err := profiles.Store{P: h.d.State}.Current(ctx, x)
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +95,8 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 	}
 	tags := append([]any{}, sval.List(r, "tags")...)
 	check, _ := r["check"].(bool)
-	j, err := h.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: c.Principal, MaxAttempts: 1,
-		Params: api.Values{"host": hex.EncodeToString(x.ID[:]), "check": check, "tags": tags}})
+	j, err := h.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: c.Principal, MaxAttempts: 1,
+		Params: rk.Values{"host": hex.EncodeToString(x.ID[:]), "check": check, "tags": tags}})
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 
 // strands refuses a profile that drops the feature behind a provisioner
 // of the nest that still holds machines.
-func (h *hostsFacet) strands(ctx context.Context, x api.Host, p provision.Profile) error {
+func (h *hostsFacet) strands(ctx context.Context, x rk.Host, p provision.Profile) error {
 	dropped, err := provisioners.Dropped(ctx, h.d, x.ID, p)
 	if err != nil || len(dropped) == 0 {
 		return err
@@ -115,11 +115,11 @@ func (h *hostsFacet) strands(ctx context.Context, x api.Host, p provision.Profil
 		"message": msg, "fix": "destroy its machines first (rookery machine list), or keep the feature"})
 }
 
-func strandsMessage(x api.Host, dropped []string) string {
+func strandsMessage(x rk.Host, dropped []string) string {
 	return x.Name + "'s profile no longer offers " + strings.Join(dropped, ", ") + ", which still holds machines"
 }
 
-func (h *hostsFacet) notApplied(x api.Host, typ string) error {
+func (h *hostsFacet) notApplied(x rk.Host, typ string) error {
 	msg := x.Name + " is a " + typ + " host, which is not applied: rookeryd only"
 	return h.t.Error(status.FailedPrecondition, msg, "precondition", "Precondition", map[string]any{"reason": "hosts.not_applied",
 		"message": msg, "fix": "make it a nest or a workstation with rookery.profiles first"})
@@ -141,7 +141,7 @@ func (h *hostsFacet) rollout(ctx context.Context, call *session.ServerCall) (any
 		if !ok {
 			return nil, h.t.Invalid([]string{"hosts"}, "a host id is a UUID")
 		}
-		if _, err := h.d.Platform.Hosts().Get(ctx, id); errors.Is(err, api.ErrNotFound) {
+		if _, err := h.d.State.Hosts().Get(ctx, id); errors.Is(err, rk.ErrNotFound) {
 			return nil, h.t.Invalid([]string{"hosts"}, "no host has the id "+hex.EncodeToString(id[:]))
 		} else if err != nil {
 			return nil, err
@@ -161,8 +161,8 @@ func (h *hostsFacet) rollout(ctx context.Context, call *session.ServerCall) (any
 	}
 	stop, _ := r["stopOnFailure"].(bool)
 	c := h.d.Caller(ctx, call)
-	j, err := h.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: RolloutKind, CreatedBy: c.Principal, MaxAttempts: 1,
-		Params: api.Values{"hosts": ids, "types": types, "batch": int64(batch), "stopOnFailure": stop}})
+	j, err := h.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: RolloutKind, CreatedBy: c.Principal, MaxAttempts: 1,
+		Params: rk.Values{"hosts": ids, "types": types, "batch": int64(batch), "stopOnFailure": stop}})
 	if err != nil {
 		return nil, err
 	}
@@ -174,26 +174,26 @@ type applier struct {
 	s profiles.Store
 }
 
-func hostParam(p api.Values) ([16]byte, error) {
+func hostParam(p rk.Values) ([16]byte, error) {
 	var id [16]byte
 	s, _ := p["host"].(string)
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != 16 {
-		return id, api.Fail(3, "hosts.params", "the job names no host")
+		return id, rk.Fail(3, "hosts.params", "the job names no host")
 	}
 	copy(id[:], b)
 	return id, nil
 }
 
 // apply is the apply job.
-func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	id, err := hostParam(job.Params)
 	if err != nil {
 		return nil, err
 	}
 	check, _ := job.Params["check"].(bool)
-	x, err := a.d.Platform.Hosts().Get(ctx, id)
+	x, err := a.d.State.Hosts().Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -202,12 +202,12 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 		return nil, err
 	}
 	if !rec.Profile.Applies() {
-		return nil, api.Fail(9, "hosts.not_applied", x.Name+" is a "+rec.Profile.Type+" host, which is not applied")
+		return nil, rk.Fail(9, "hosts.not_applied", x.Name+" is a "+rec.Profile.Type+" host, which is not applied")
 	}
 	if dropped, err := provisioners.Dropped(ctx, a.d, x.ID, rec.Profile); err != nil {
 		return nil, err
 	} else if len(dropped) > 0 && !check {
-		return nil, api.Fail(9, "hosts.strands_machines", strandsMessage(x, dropped))
+		return nil, rk.Fail(9, "hosts.strands_machines", strandsMessage(x, dropped))
 	}
 	_, plugins, err := a.d.Catalogue(ctx)
 	if err != nil {
@@ -216,11 +216,11 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 	// Secret fields come out of the seal only here, for this request to the host.
 	full, err := a.s.Unseal(ctx, x, rec.Profile)
 	if err != nil {
-		return nil, api.Fail(9, "hosts.secret", err.Error())
+		return nil, rk.Fail(9, "hosts.secret", err.Error())
 	}
 	b, err := provision.Build(full, rec.Revision, plugins)
 	if err != nil {
-		return nil, api.Fail(9, "hosts.profile", err.Error())
+		return nil, rk.Fail(9, "hosts.profile", err.Error())
 	}
 	n, err := a.d.HubNode()
 	if err != nil {
@@ -230,7 +230,7 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 	if check {
 		what = "checking"
 	}
-	logf(ctx, run, api.LogInfo, "%s %s at profile revision %d: %s with %s (%d KiB, sha256 %x)", what, x.Name, rec.Revision,
+	logf(ctx, run, rk.LogInfo, "%s %s at profile revision %d: %s with %s (%d KiB, sha256 %x)", what, x.Name, rec.Revision,
 		rec.Profile.Type, featureList(rec.Profile), len(b.Data)>>10, b.SHA256[:6])
 	node := NodeID(x.ID)
 	ht := sval.New(conform.Facet(interfaces.Host, node))
@@ -265,18 +265,18 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 		switch name {
 		case "log":
 			li, _ := ht.Fields("LogItem", ev)
-			_ = run.Log(ctx, api.LogLine{Level: ht.EnumName(li["level"]), Text: sval.String(li, "text")})
+			_ = run.Log(ctx, rk.LogLine{Level: ht.EnumName(li["level"]), Text: sval.String(li, "text")})
 		case "task":
 			te, _ := ht.Fields("TaskEvent", ev)
 			st := ht.EnumName(te["status"])
 			tasks++
-			level := api.LogInfo
+			level := rk.LogInfo
 			if st == "failed" {
-				level = api.LogError
+				level = rk.LogError
 			}
-			_ = run.Log(ctx, api.LogLine{Level: level, Text: st + ": " + sval.String(te, "task"),
-				Fields: api.Values{"task": sval.String(te, "task"), "status": st, "ms": int64(sval.Uint(te, "durationMs"))}})
-			_ = run.Progress(ctx, api.Progress{Done: tasks, Note: sval.String(te, "task")})
+			_ = run.Log(ctx, rk.LogLine{Level: level, Text: st + ": " + sval.String(te, "task"),
+				Fields: rk.Values{"task": sval.String(te, "task"), "status": st, "ms": int64(sval.Uint(te, "durationMs"))}})
+			_ = run.Progress(ctx, rk.Progress{Done: tasks, Note: sval.String(te, "task")})
 		case "result":
 			result, _ = ht.Fields("ApplyResult", ev)
 		}
@@ -288,7 +288,7 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 		return nil, hostError(x, err)
 	}
 	if result == nil {
-		return nil, api.Fail(13, "hosts.apply_ended", x.Name+"'s rookeryd ended the apply without a result")
+		return nil, rk.Fail(13, "hosts.apply_ended", x.Name+"'s rookeryd ended the apply without a result")
 	}
 	ok, _ := result["ok"].(bool)
 	sum := fmt.Sprintf("%x", b.SHA256[:])
@@ -298,7 +298,7 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 			return nil, err
 		}
 	}
-	out := api.Values{"host": x.Name, "ok": ok, "check": check, "revision": int64(rec.Revision), "sha256": sum,
+	out := rk.Values{"host": x.Name, "ok": ok, "check": check, "revision": int64(rec.Revision), "sha256": sum,
 		"changed": int64(sval.Uint(result, "changed")), "failed": int64(sval.Uint(result, "failed")), "skipped": int64(sval.Uint(result, "skipped"))}
 	if !ok {
 		msg := x.Name + ": the apply failed"
@@ -307,16 +307,16 @@ func (a *applier) apply(ctx context.Context, run api.JobRun) (api.Value, error) 
 				msg = x.Name + ": " + sval.String(ff, "message")
 			}
 		}
-		_ = run.Log(ctx, api.LogLine{Level: api.LogError, Text: msg})
-		return nil, api.Fail(9, "hosts.apply_failed", msg)
+		_ = run.Log(ctx, rk.LogLine{Level: rk.LogError, Text: msg})
+		return nil, rk.Fail(9, "hosts.apply_failed", msg)
 	}
-	logf(ctx, run, api.LogInfo, "%s %s: %d changed, %d skipped", x.Name, map[bool]string{true: "would change", false: "applied"}[check],
+	logf(ctx, run, rk.LogInfo, "%s %s: %d changed, %d skipped", x.Name, map[bool]string{true: "would change", false: "applied"}[check],
 		out["changed"], out["skipped"])
 	return out, nil
 }
 
-func logf(ctx context.Context, run api.JobRun, level, format string, args ...any) {
-	_ = run.Log(ctx, api.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
+func logf(ctx context.Context, run rk.JobRun, level, format string, args ...any) {
+	_ = run.Log(ctx, rk.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
 }
 
 func featureList(p provision.Profile) string {
@@ -327,22 +327,22 @@ func featureList(p provision.Profile) string {
 }
 
 // hostError says what went wrong talking to a host, keeping its code.
-func hostError(x api.Host, err error) error {
+func hostError(x rk.Host, err error) error {
 	var se *session.Error
 	if errors.As(err, &se) {
 		switch se.Code {
 		case status.NotFound, status.Unavailable:
-			return api.Fail(14, "hosts.offline", x.Name+"'s rookeryd is not connected: "+se.Message)
+			return rk.Fail(14, "hosts.offline", x.Name+"'s rookeryd is not connected: "+se.Message)
 		case status.Cancelled:
 			return err
 		}
-		return api.Fail(uint64(se.Code), "", x.Name+": "+se.Message)
+		return rk.Fail(uint64(se.Code), "", x.Name+": "+se.Message)
 	}
 	return err
 }
 
 // rollout is the roll-out job.
-func (a *applier) rollout(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (a *applier) rollout(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	var types []string
 	if l, ok := job.Params["types"].([]any); ok {
@@ -352,23 +352,23 @@ func (a *applier) rollout(ctx context.Context, run api.JobRun) (api.Value, error
 			}
 		}
 	}
-	var hosts []api.Host
+	var hosts []rk.Host
 	if l, ok := job.Params["hosts"].([]any); ok && len(l) > 0 {
 		for _, v := range l {
-			id, err := hostParam(api.Values{"host": v})
+			id, err := hostParam(rk.Values{"host": v})
 			if err != nil {
 				return nil, err
 			}
-			x, err := a.d.Platform.Hosts().Get(ctx, id)
+			x, err := a.d.State.Hosts().Get(ctx, id)
 			if err != nil {
 				return nil, err
 			}
 			hosts = append(hosts, x)
 		}
 	} else {
-		q := api.HostQuery{Limit: 1000}
+		q := rk.HostQuery{Limit: 1000}
 		for {
-			page, err := a.d.Platform.Hosts().List(ctx, q)
+			page, err := a.d.State.Hosts().List(ctx, q)
 			if err != nil {
 				return nil, err
 			}
@@ -379,14 +379,14 @@ func (a *applier) rollout(ctx context.Context, run api.JobRun) (api.Value, error
 			q.After = page.Next
 		}
 	}
-	var todo []api.Host
+	var todo []rk.Host
 	for _, x := range hosts {
 		rec, err := a.s.Current(ctx, x)
 		if err != nil {
 			return nil, err
 		}
 		if !rec.Profile.Applies() || len(types) > 0 && !contains(types, rec.Profile.Type) {
-			logf(ctx, run, api.LogInfo, "%s: skipped, a %s host", x.Name, rec.Profile.Type)
+			logf(ctx, run, rk.LogInfo, "%s: skipped, a %s host", x.Name, rec.Profile.Type)
 			continue
 		}
 		todo = append(todo, x)
@@ -396,16 +396,16 @@ func (a *applier) rollout(ctx context.Context, run api.JobRun) (api.Value, error
 		batch = int(b)
 	}
 	stop, _ := job.Params["stopOnFailure"].(bool)
-	logf(ctx, run, api.LogInfo, "applying %d hosts, %d at a time", len(todo), batch)
+	logf(ctx, run, rk.LogInfo, "applying %d hosts, %d at a time", len(todo), batch)
 	var okN, failedN int64
 	var failed []string
 	for i := 0; i < len(todo); i += batch {
 		end := min(i+batch, len(todo))
-		var children []api.Job
+		var children []rk.Job
 		for _, x := range todo[i:end] {
 			parent := job.ID
-			c, err := a.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: job.CreatedBy,
-				MaxAttempts: 1, Parent: &parent, Params: api.Values{"host": hex.EncodeToString(x.ID[:]), "check": false, "tags": []any{}}})
+			c, err := a.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: job.CreatedBy,
+				MaxAttempts: 1, Parent: &parent, Params: rk.Values{"host": hex.EncodeToString(x.ID[:]), "check": false, "tags": []any{}}})
 			if err != nil {
 				return nil, err
 			}
@@ -417,9 +417,9 @@ func (a *applier) rollout(ctx context.Context, run api.JobRun) (api.Value, error
 			if err != nil {
 				return nil, err
 			}
-			if done.State == api.JobSucceeded {
+			if done.State == rk.JobSucceeded {
 				okN++
-				logf(ctx, run, api.LogInfo, "%s: applied", x.Name)
+				logf(ctx, run, rk.LogInfo, "%s: applied", x.Name)
 			} else {
 				failedN++
 				failed = append(failed, x.Name)
@@ -427,28 +427,28 @@ func (a *applier) rollout(ctx context.Context, run api.JobRun) (api.Value, error
 				if done.Failure != nil {
 					why = done.Failure.Message
 				}
-				logf(ctx, run, api.LogError, "%s: %s", x.Name, why)
+				logf(ctx, run, rk.LogError, "%s: %s", x.Name, why)
 			}
 		}
-		_ = run.Progress(ctx, api.Progress{Done: uint64(end), Total: uint64(len(todo))})
+		_ = run.Progress(ctx, rk.Progress{Done: uint64(end), Total: uint64(len(todo))})
 		if stop && failedN > 0 {
-			logf(ctx, run, api.LogWarn, "stopping: %d hosts are not applied", len(todo)-end)
+			logf(ctx, run, rk.LogWarn, "stopping: %d hosts are not applied", len(todo)-end)
 			break
 		}
 	}
 	if failedN > 0 {
-		return nil, api.Fail(9, "hosts.rollout_failed", fmt.Sprintf("%d of %d hosts failed: %s", failedN, len(todo), strings.Join(failed, ", ")))
+		return nil, rk.Fail(9, "hosts.rollout_failed", fmt.Sprintf("%d of %d hosts failed: %s", failedN, len(todo), strings.Join(failed, ", ")))
 	}
-	return api.Values{"hosts": int64(len(todo)), "ok": okN, "failed": failedN}, nil
+	return rk.Values{"hosts": int64(len(todo)), "ok": okN, "failed": failedN}, nil
 }
 
 // wait waits for a job to end.
-func (a *applier) wait(ctx context.Context, id [16]byte) (api.Job, error) {
+func (a *applier) wait(ctx context.Context, id [16]byte) (rk.Job, error) {
 	ctx, cancel := context.WithTimeout(ctx, ApplyTimeout+time.Minute)
 	defer cancel()
-	changed := a.d.Platform.Jobs().Changed(ctx, id)
+	changed := a.d.State.Jobs().Changed(ctx, id)
 	for {
-		j, err := a.d.Platform.Jobs().Get(ctx, id)
+		j, err := a.d.State.Jobs().Get(ctx, id)
 		if err != nil {
 			return j, err
 		}

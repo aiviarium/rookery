@@ -11,13 +11,13 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/hooks"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/platform/store"
+	"github.com/aiviarium/rookery/rookery/rk"
 
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/config"
@@ -32,11 +32,12 @@ import (
 // facets, their background work on the leader, and the extension host
 // with the plugins. Without bun installed, everything but the plugins and
 // live documents runs.
-func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.Options) error {
+func serveParts(ctx context.Context, p rk.State, c *config.Server, o *serve.Options) error {
 	log := o.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	// The platform's parts need the full store, not only the domain's part of it.
 	st, ok := p.(*store.Store)
 	if !ok {
 		return fmt.Errorf("the platform's parts need the Postgres store")
@@ -50,7 +51,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
-	po := runtime.PartsOptions{Pool: st.Pool(), Platform: p, Key: key, Signals: st, DataDir: state, HooksAddr: c.Hooks, Log: log}
+	po := runtime.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: state, HooksAddr: c.Hooks, Log: log}
 	if c.Settings != nil {
 		po.SettingsDefaults, po.SettingsFixed = c.Settings.Defaults, c.Settings.Fixed
 	}
@@ -60,7 +61,7 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 	}
 	// The facets of node rookery, on the hub link and the local socket.
 	nodes := &wiring.Nodes{}
-	*o = nodes.Capture(wiring.ServeOptions(*o, parts))
+	*o = nodes.Capture(wiring.ServeOptions(*o, st, parts))
 	o.Leader = append(o.Leader, parts.Leader()...)
 	o.Webhooks, o.StateDir = webhooks{parts.Hooks}, state
 
@@ -84,12 +85,12 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 		return nil
 	}
 	rt, err := runtime.New(ctx, runtime.Options{
-		Platform: p,
+		Platform: st,
 		// The same facets on the extension host's pipe, for plugins'
 		// host halves, with the caller their tokens name, and a read-only
 		// rookery.hosts.
-		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
-			return wiring.PipeFacets(p, parts, log, caller, nodes)
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
+			return wiring.PipeFacets(st, parts, log, caller, nodes)
 		},
 		ServeFacets: func() ([]*node.Facet, error) {
 			f, err := parts.Documents.TableFacet()
@@ -108,9 +109,9 @@ func serveParts(ctx context.Context, p api.Platform, c *config.Server, o *serve.
 		WebKeys:    c.Hub.OIDC != nil,
 		// Plugin facets are published at the hub only, whose link names
 		// the caller.
-		Caller: func(_ context.Context, call *session.ServerCall) api.Actor {
+		Caller: func(_ context.Context, call *session.ServerCall) rk.Actor {
 			pr, _ := call.Principal()
-			return api.Actor{Principal: pr}
+			return rk.Actor{Principal: pr}
 		},
 		Log: log,
 	})

@@ -1,4 +1,4 @@
-// Package platformfake is an in-memory api.Platform for the domain's
+// Package platformfake is an in-memory rk.State for the domain's
 // tests. It runs the same checks (platform/api/apitest) as the store on
 // Postgres, so the two behave alike. Handles from Open share one backend,
 // as servers on one database do.
@@ -8,20 +8,21 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"github.com/aiviarium/rookery/platform/api"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/apitest"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Backend is the shared state, like one database.
 type Backend struct {
 	mu     sync.Mutex
-	hosts  map[[16]byte]api.Host
-	links  map[string]api.HubLink
+	hosts  map[[16]byte]rk.Host
+	links  map[string]rk.HubLink
 	grants map[[2]string]string
 	leader *lease
 	subs   map[chan struct{}]struct{}
@@ -35,7 +36,7 @@ type Backend struct {
 
 // New returns an empty backend.
 func New() *Backend {
-	return &Backend{hosts: map[[16]byte]api.Host{}, links: map[string]api.HubLink{}, grants: map[[2]string]string{}, subs: map[chan struct{}]struct{}{},
+	return &Backend{hosts: map[[16]byte]rk.Host{}, links: map[string]rk.HubLink{}, grants: map[[2]string]string{}, subs: map[chan struct{}]struct{}{},
 		Facilities: apitest.NewFake()}
 }
 
@@ -48,14 +49,14 @@ type Platform struct {
 	*apitest.Fake
 }
 
-func (p *Platform) Hosts() api.Hosts       { return hosts{p.b} }
-func (p *Platform) HubLinks() api.HubLinks { return links{p.b} }
-func (p *Platform) Grants() api.Grants     { return grants{p.b} }
-func (p *Platform) Leader() api.Leader     { return leader{p.b} }
-func (p *Platform) Changes() api.Changes   { return p.b }
-func (p *Platform) Close()                 {}
+func (p *Platform) Hosts() rk.Hosts       { return hosts{p.b} }
+func (p *Platform) HubLinks() rk.HubLinks { return links{p.b} }
+func (p *Platform) Grants() rk.Grants     { return grants{p.b} }
+func (p *Platform) Leader() rk.Leader     { return leader{p.b} }
+func (p *Platform) Changes() rk.Changes   { return p.b }
+func (p *Platform) Close()                {}
 
-// Subscribe implements api.Changes.
+// Subscribe implements rk.Changes.
 func (b *Backend) Subscribe(ctx context.Context) <-chan struct{} {
 	ch := make(chan struct{}, 1)
 	b.mu.Lock()
@@ -94,10 +95,10 @@ func (b *Backend) lock() (func(), error) {
 
 type hosts struct{ b *Backend }
 
-func (x hosts) List(_ context.Context, q api.HostQuery) (api.HostPage, error) {
+func (x hosts) List(_ context.Context, q rk.HostQuery) (rk.HostPage, error) {
 	x.b.mu.Lock()
 	defer x.b.mu.Unlock()
-	var all []api.Host
+	var all []rk.Host
 	for _, h := range x.b.hosts {
 		if q.Text != "" && !strings.Contains(strings.ToLower(h.Name), strings.ToLower(q.Text)) {
 			continue
@@ -115,7 +116,7 @@ func (x hosts) List(_ context.Context, q api.HostQuery) (api.HostPage, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	var p api.HostPage
+	var p rk.HostPage
 	if len(all) > limit {
 		all = all[:limit]
 		p.Next = all[limit-1].Name
@@ -124,7 +125,7 @@ func (x hosts) List(_ context.Context, q api.HostQuery) (api.HostPage, error) {
 	return p, nil
 }
 
-func hasType(ts []api.HostType, t api.HostType) bool {
+func hasType(ts []rk.HostType, t rk.HostType) bool {
 	for _, x := range ts {
 		if x == t {
 			return true
@@ -142,7 +143,7 @@ func hasLabels(have, want map[string]string) bool {
 	return true
 }
 
-func clone(h api.Host) api.Host {
+func clone(h rk.Host) rk.Host {
 	l := map[string]string{}
 	for k, v := range h.Labels {
 		l[k] = v
@@ -151,17 +152,17 @@ func clone(h api.Host) api.Host {
 	return h
 }
 
-func (x hosts) Get(_ context.Context, id [16]byte) (api.Host, error) {
+func (x hosts) Get(_ context.Context, id [16]byte) (rk.Host, error) {
 	x.b.mu.Lock()
 	defer x.b.mu.Unlock()
 	h, ok := x.b.hosts[id]
 	if !ok {
-		return h, fmt.Errorf("host: %w", api.ErrNotFound)
+		return h, fmt.Errorf("host: %w", rk.ErrNotFound)
 	}
 	return clone(h), nil
 }
 
-func (x hosts) GetByName(_ context.Context, name string) (api.Host, error) {
+func (x hosts) GetByName(_ context.Context, name string) (rk.Host, error) {
 	x.b.mu.Lock()
 	defer x.b.mu.Unlock()
 	for _, h := range x.b.hosts {
@@ -169,21 +170,21 @@ func (x hosts) GetByName(_ context.Context, name string) (api.Host, error) {
 			return clone(h), nil
 		}
 	}
-	return api.Host{}, fmt.Errorf("host %s: %w", name, api.ErrNotFound)
+	return rk.Host{}, fmt.Errorf("host %s: %w", name, rk.ErrNotFound)
 }
 
-func (x hosts) Create(_ context.Context, h api.Host) (api.Host, error) {
+func (x hosts) Create(_ context.Context, h rk.Host) (rk.Host, error) {
 	unlock, err := x.b.lock()
 	if err != nil {
 		return h, err
 	}
 	defer unlock()
 	if h.Name == "" || !h.Type.Valid() {
-		return h, fmt.Errorf("a host needs a name and a type: %w", api.ErrInvalid)
+		return h, fmt.Errorf("a host needs a name and a type: %w", rk.ErrInvalid)
 	}
 	for _, o := range x.b.hosts {
 		if o.Name == h.Name {
-			return h, fmt.Errorf("host %s: %w", h.Name, api.ErrExists)
+			return h, fmt.Errorf("host %s: %w", h.Name, rk.ErrExists)
 		}
 	}
 	if h.ID == ([16]byte{}) {
@@ -200,22 +201,22 @@ func (x hosts) Create(_ context.Context, h api.Host) (api.Host, error) {
 	return h, nil
 }
 
-func (x hosts) Update(_ context.Context, h api.Host) (api.Host, error) {
+func (x hosts) Update(_ context.Context, h rk.Host) (rk.Host, error) {
 	unlock, err := x.b.lock()
 	if err != nil {
 		return h, err
 	}
 	defer unlock()
 	if h.Name == "" {
-		return h, fmt.Errorf("a host needs a name: %w", api.ErrInvalid)
+		return h, fmt.Errorf("a host needs a name: %w", rk.ErrInvalid)
 	}
 	o, ok := x.b.hosts[h.ID]
 	if !ok {
-		return h, fmt.Errorf("host: %w", api.ErrNotFound)
+		return h, fmt.Errorf("host: %w", rk.ErrNotFound)
 	}
 	for id, other := range x.b.hosts {
 		if id != h.ID && other.Name == h.Name {
-			return h, fmt.Errorf("host %s: %w", h.Name, api.ErrExists)
+			return h, fmt.Errorf("host %s: %w", h.Name, rk.ErrExists)
 		}
 	}
 	o.Name, o.Labels = h.Name, h.Labels
@@ -234,7 +235,7 @@ func (x hosts) Remove(_ context.Context, id [16]byte) error {
 	}
 	defer unlock()
 	if _, ok := x.b.hosts[id]; !ok {
-		return fmt.Errorf("host: %w", api.ErrNotFound)
+		return fmt.Errorf("host: %w", rk.ErrNotFound)
 	}
 	delete(x.b.hosts, id)
 	x.b.changed()
@@ -280,10 +281,10 @@ func uuidV7() [16]byte {
 
 type links struct{ b *Backend }
 
-func (x links) List(_ context.Context) ([]api.HubLink, error) {
+func (x links) List(_ context.Context) ([]rk.HubLink, error) {
 	x.b.mu.Lock()
 	defer x.b.mu.Unlock()
-	out := []api.HubLink{}
+	out := []rk.HubLink{}
 	for _, l := range x.b.links {
 		out = append(out, l)
 	}
@@ -291,28 +292,28 @@ func (x links) List(_ context.Context) ([]api.HubLink, error) {
 	return out, nil
 }
 
-func (x links) Get(_ context.Context, n string) (api.HubLink, error) {
+func (x links) Get(_ context.Context, n string) (rk.HubLink, error) {
 	x.b.mu.Lock()
 	defer x.b.mu.Unlock()
 	l, ok := x.b.links[n]
 	if !ok {
-		return l, fmt.Errorf("hub link of %s: %w", n, api.ErrNotFound)
+		return l, fmt.Errorf("hub link of %s: %w", n, rk.ErrNotFound)
 	}
 	return l, nil
 }
 
-func (x links) Put(_ context.Context, l api.HubLink) error {
+func (x links) Put(_ context.Context, l rk.HubLink) error {
 	unlock, err := x.b.lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	if l.Node == "" || l.SecretName == "" || len(l.Credential) == 0 {
-		return fmt.Errorf("a hub link needs a node, a secret name and a credential: %w", api.ErrInvalid)
+		return fmt.Errorf("a hub link needs a node, a secret name and a credential: %w", rk.ErrInvalid)
 	}
 	for _, o := range x.b.links {
 		if o.SecretName == l.SecretName && o.Node != l.Node {
-			return fmt.Errorf("secret name %s is taken: %w", l.SecretName, api.ErrExists)
+			return fmt.Errorf("secret name %s is taken: %w", l.SecretName, rk.ErrExists)
 		}
 	}
 	l.Credential = append([]byte{}, l.Credential...)
@@ -329,7 +330,7 @@ func (x links) Remove(_ context.Context, n string) error {
 	}
 	defer unlock()
 	if _, ok := x.b.links[n]; !ok {
-		return fmt.Errorf("hub link of %s: %w", n, api.ErrNotFound)
+		return fmt.Errorf("hub link of %s: %w", n, rk.ErrNotFound)
 	}
 	delete(x.b.links, n)
 	x.b.changed()
@@ -340,12 +341,12 @@ func (x links) Remove(_ context.Context, n string) error {
 
 type grants struct{ b *Backend }
 
-func (x grants) List(_ context.Context) ([]api.Grant, error) {
+func (x grants) List(_ context.Context) ([]rk.Grant, error) {
 	x.b.mu.Lock()
 	defer x.b.mu.Unlock()
-	out := []api.Grant{}
+	out := []rk.Grant{}
 	for k, l := range x.b.grants {
-		out = append(out, api.Grant{Principal: k[0], Facet: k[1], Level: l})
+		out = append(out, rk.Grant{Principal: k[0], Facet: k[1], Level: l})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Principal != out[j].Principal {
@@ -356,26 +357,26 @@ func (x grants) List(_ context.Context) ([]api.Grant, error) {
 	return out, nil
 }
 
-func (x grants) Put(_ context.Context, g api.Grant) error {
+func (x grants) Put(_ context.Context, g rk.Grant) error {
 	unlock, err := x.b.lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	if g.Principal == "" || g.Facet == "" {
-		return fmt.Errorf("a grant needs a principal and a facet: %w", api.ErrInvalid)
+		return fmt.Errorf("a grant needs a principal and a facet: %w", rk.ErrInvalid)
 	}
 	switch g.Level {
 	case "view", "use", "manage":
 	default:
-		return fmt.Errorf("level %q is not view, use or manage: %w", g.Level, api.ErrInvalid)
+		return fmt.Errorf("level %q is not view, use or manage: %w", g.Level, rk.ErrInvalid)
 	}
 	x.b.grants[[2]string{g.Principal, g.Facet}] = g.Level
 	x.b.changed()
 	return nil
 }
 
-func (x grants) Remove(_ context.Context, g api.Grant) error {
+func (x grants) Remove(_ context.Context, g rk.Grant) error {
 	unlock, err := x.b.lock()
 	if err != nil {
 		return err
@@ -383,7 +384,7 @@ func (x grants) Remove(_ context.Context, g api.Grant) error {
 	defer unlock()
 	k := [2]string{g.Principal, g.Facet}
 	if _, ok := x.b.grants[k]; !ok {
-		return fmt.Errorf("grant of %s on %s: %w", g.Principal, g.Facet, api.ErrNotFound)
+		return fmt.Errorf("grant of %s on %s: %w", g.Principal, g.Facet, rk.ErrNotFound)
 	}
 	delete(x.b.grants, k)
 	x.b.changed()
@@ -414,7 +415,7 @@ func (ls *lease) Release() {
 }
 
 // Acquire polls every 10 ms, as a standby polls the database.
-func (x leader) Acquire(ctx context.Context) (api.Lease, error) {
+func (x leader) Acquire(ctx context.Context) (rk.Lease, error) {
 	for {
 		x.b.mu.Lock()
 		if x.b.leader == nil {
@@ -444,10 +445,10 @@ func (b *Backend) Depose() {
 
 // Access wraps the facilities' grants so that a change to them is a
 // change of the desired state, as the store's triggers make it.
-func (p *Platform) Access() api.Access { return access{Access: p.Fake.Access(), b: p.b} }
+func (p *Platform) Access() rk.Access { return access{Access: p.Fake.Access(), b: p.b} }
 
 type access struct {
-	api.Access
+	rk.Access
 	b *Backend
 }
 
@@ -460,7 +461,7 @@ func (a access) tell(err error) error {
 	return err
 }
 
-func (a access) Grant(ctx context.Context, g api.ResourceGrant) (api.ResourceGrant, error) {
+func (a access) Grant(ctx context.Context, g rk.ResourceGrant) (rk.ResourceGrant, error) {
 	out, err := a.Access.Grant(ctx, g)
 	return out, a.tell(err)
 }

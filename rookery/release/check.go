@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Check is what the last look at the release source found, kept in
@@ -23,15 +23,15 @@ type Check struct {
 // runs.
 func (c Check) Newer(running string) bool { return c.Latest != "" && Newer(c.Latest, running) }
 
-var checkKey = api.StorageKey{Namespace: api.RookeryNamespace, Scope: api.StorageGlobal, Key: "release/check"}
+var checkKey = rk.StorageKey{Namespace: rk.RookeryNamespace, Scope: rk.StorageGlobal, Key: "release/check"}
 
 // LastCheck reads the last check; the zero Check when there was none.
-func LastCheck(ctx context.Context, p api.Platform) (Check, error) {
+func LastCheck(ctx context.Context, p rk.State) (Check, error) {
 	e, err := p.Storage().Get(ctx, checkKey)
 	if err != nil || e == nil {
 		return Check{}, err
 	}
-	v, _ := e.Value.(api.Values)
+	v, _ := e.Value.(rk.Values)
 	var c Check
 	c.Latest, _ = v["latest"].(string)
 	c.Notes, _ = v["notes"].(string)
@@ -44,7 +44,7 @@ func LastCheck(ctx context.Context, p api.Platform) (Check, error) {
 
 // Look reads the source now and stores what it finds. A source that does
 // not answer is recorded as a problem, with the version found before.
-func Look(ctx context.Context, p api.Platform, s Source, now time.Time) (Check, error) {
+func Look(ctx context.Context, p rk.State, s Source, now time.Time) (Check, error) {
 	c, err := LastCheck(ctx, p)
 	if err != nil {
 		return c, err
@@ -56,28 +56,28 @@ func Look(ctx context.Context, p api.Platform, s Source, now time.Time) (Check, 
 	} else {
 		c.Latest, c.Notes, c.Problem = tag, notes, ""
 	}
-	_, err = p.Storage().Set(ctx, checkKey, api.Values{"latest": c.Latest, "notes": c.Notes, "problem": c.Problem, "checkedAt": c.Checked.UnixMilli()}, nil)
+	_, err = p.Storage().Set(ctx, checkKey, rk.Values{"latest": c.Latest, "notes": c.Notes, "problem": c.Problem, "checkedAt": c.Checked.UnixMilli()}, nil)
 	return c, err
 }
 
 // The upgrade switch, kept in Rookery's storage. Off unless an admin
 // turns it on.
-var autoUpgradeKey = api.StorageKey{Namespace: api.RookeryNamespace, Scope: api.StorageGlobal, Key: "release/autoUpgrade"}
+var autoUpgradeKey = rk.StorageKey{Namespace: rk.RookeryNamespace, Scope: rk.StorageGlobal, Key: "release/autoUpgrade"}
 
 // AutoUpgrade reports whether the server upgrades itself to a newer
 // release.
-func AutoUpgrade(ctx context.Context, p api.Platform) (bool, error) {
+func AutoUpgrade(ctx context.Context, p rk.State) (bool, error) {
 	e, err := p.Storage().Get(ctx, autoUpgradeKey)
 	if err != nil || e == nil {
 		return false, err
 	}
-	v, _ := e.Value.(api.Values)
+	v, _ := e.Value.(rk.Values)
 	on, _ := v["on"].(bool)
 	return on, nil
 }
 
 // SetAutoUpgrade turns upgrading by itself on or off.
-func SetAutoUpgrade(ctx context.Context, p api.Platform, on bool) error {
-	_, err := p.Storage().Set(ctx, autoUpgradeKey, api.Values{"on": on}, nil)
+func SetAutoUpgrade(ctx context.Context, p rk.State, on bool) error {
+	_, err := p.Storage().Set(ctx, autoUpgradeKey, rk.Values{"on": on}, nil)
 	return err
 }

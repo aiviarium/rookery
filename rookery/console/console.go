@@ -19,9 +19,9 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Name is the facet's name.
@@ -53,7 +53,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 
 // state is how a host is: online while its node is connected, offline
 // once it has been seen, pending before.
-func (c *consoleFacet) state(x api.Host) string {
+func (c *consoleFacet) state(x rk.Host) string {
 	if c.d.Nodes != nil {
 		if st, _, ok := c.d.Nodes.Node(nodeID(x.ID)); ok {
 			if st == "connected" {
@@ -68,7 +68,7 @@ func (c *consoleFacet) state(x api.Host) string {
 	return "pending"
 }
 
-func (c *consoleFacet) lastSeen(x api.Host) *time.Time {
+func (c *consoleFacet) lastSeen(x rk.Host) *time.Time {
 	if c.d.Nodes != nil {
 		if _, at, ok := c.d.Nodes.Node(nodeID(x.ID)); ok && !at.IsZero() {
 			return &at
@@ -81,16 +81,16 @@ func nodeID(id [16]byte) string { return "host." + hex.EncodeToString(id[:]) }
 
 // privileged is whether the caller sees everything: the local socket,
 // and the roles that manage every host (administrators and ops).
-func privileged(cl api.Actor) bool {
-	return cl.Local || hubctl.RoleLevel(cl.Groups, "host.*") >= api.LevelManage
+func privileged(cl rk.Actor) bool {
+	return cl.Local || hubctl.RoleLevel(cl.Groups, "host.*") >= rk.LevelManage
 }
 
 // level is the caller's level on a host, as rookery.hosts gives it.
-func (c *consoleFacet) level(ctx context.Context, x api.Host, cl api.Actor) api.Level {
+func (c *consoleFacet) level(ctx context.Context, x rk.Host, cl rk.Actor) rk.Level {
 	return c.d.HostLevel(ctx, x.ID, cl)
 }
 
-func (c *consoleFacet) summary(x api.Host) value.Struct {
+func (c *consoleFacet) summary(x rk.Host) value.Struct {
 	f := map[string]any{"id": value.UUID(x.ID), "name": x.Name, "state": c.t.Enum("HostState." + c.state(x))}
 	if at := c.lastSeen(x); at != nil {
 		f["lastSeenAt"] = *at
@@ -98,7 +98,7 @@ func (c *consoleFacet) summary(x api.Host) value.Struct {
 	return c.t.MustStruct("HostSummary", f)
 }
 
-func (c *consoleFacet) jobRef(j api.Job) value.Struct {
+func (c *consoleFacet) jobRef(j rk.Job) value.Struct {
 	f := map[string]any{"id": value.UUID(j.ID), "kind": j.Kind}
 	if j.Subject != "" {
 		f["subject"] = j.Subject
@@ -108,12 +108,12 @@ func (c *consoleFacet) jobRef(j api.Job) value.Struct {
 
 // jobs are the jobs in some states that the caller may see: every one
 // for the privileged, their own otherwise.
-func (c *consoleFacet) jobs(ctx context.Context, cl api.Actor, q api.JobQuery, keep func(api.Job) bool) ([]any, error) {
+func (c *consoleFacet) jobs(ctx context.Context, cl rk.Actor, q rk.JobQuery, keep func(rk.Job) bool) ([]any, error) {
 	if !privileged(cl) {
 		q.CreatedBy = cl.Principal
 	}
 	q.Limit = 100
-	page, err := c.d.Platform.Jobs().List(ctx, q)
+	page, err := c.d.State.Jobs().List(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -127,11 +127,11 @@ func (c *consoleFacet) jobs(ctx context.Context, cl api.Actor, q api.JobQuery, k
 }
 
 // allHosts reads every host, a page at a time.
-func (c *consoleFacet) allHosts(ctx context.Context) ([]api.Host, error) {
-	var out []api.Host
-	q := api.HostQuery{Limit: 500}
+func (c *consoleFacet) allHosts(ctx context.Context) ([]rk.Host, error) {
+	var out []rk.Host
+	q := rk.HostQuery{Limit: 500}
 	for {
-		page, err := c.d.Platform.Hosts().List(ctx, q)
+		page, err := c.d.State.Hosts().List(ctx, q)
 		if err != nil {
 			return nil, err
 		}
@@ -154,7 +154,7 @@ func (c *consoleFacet) overview(ctx context.Context, call *session.ServerCall) (
 	}
 	counts := map[string]any{}
 	type ranked struct {
-		h     api.Host
+		h     rk.Host
 		state string
 	}
 	rs := make([]ranked, 0, len(hosts))
@@ -177,12 +177,12 @@ func (c *consoleFacet) overview(ctx context.Context, call *session.ServerCall) (
 		}
 		list = append(list, c.summary(r.h))
 	}
-	running, err := c.jobs(ctx, cl, api.JobQuery{States: []api.JobState{api.JobQueued, api.JobRunning}}, nil)
+	running, err := c.jobs(ctx, cl, rk.JobQuery{States: []rk.JobState{rk.JobQueued, rk.JobRunning}}, nil)
 	if err != nil {
 		return nil, err
 	}
 	since := time.Now().Add(-24 * time.Hour)
-	failed, err := c.jobs(ctx, cl, api.JobQuery{States: []api.JobState{api.JobFailed}}, func(j api.Job) bool {
+	failed, err := c.jobs(ctx, cl, rk.JobQuery{States: []rk.JobState{rk.JobFailed}}, func(j rk.Job) bool {
 		return j.FinishedAt == nil || j.FinishedAt.After(since)
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ func (c *consoleFacet) overview(ctx context.Context, call *session.ServerCall) (
 	}
 	var unread uint64
 	if strings.HasPrefix(cl.Principal, "user:") {
-		if page, err := c.d.Platform.Notify().List(ctx, cl.Principal, api.NotifyQuery{UnreadOnly: true, Limit: 1}); err == nil {
+		if page, err := c.d.State.Notify().List(ctx, cl.Principal, rk.NotifyQuery{UnreadOnly: true, Limit: 1}); err == nil {
 			unread = page.Unread
 		}
 	}
@@ -206,15 +206,15 @@ func (c *consoleFacet) hostPage(ctx context.Context, call *session.ServerCall) (
 	if !ok {
 		return nil, c.t.Invalid(nil, "a host id is a UUID")
 	}
-	x, err := c.d.Platform.Hosts().Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	x, err := c.d.State.Hosts().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil, c.t.NotFound("host", hex.EncodeToString(id[:]))
 	}
 	if err != nil {
 		return nil, err
 	}
 	cl := c.d.Caller(ctx, call)
-	jobs, err := c.jobs(ctx, cl, api.JobQuery{Subject: facet.HostResource(x.ID), States: []api.JobState{api.JobQueued, api.JobRunning}}, nil)
+	jobs, err := c.jobs(ctx, cl, rk.JobQuery{Subject: facet.HostResource(x.ID), States: []rk.JobState{rk.JobQueued, rk.JobRunning}}, nil)
 	if err != nil {
 		return nil, err
 	}

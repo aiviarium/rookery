@@ -16,9 +16,9 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 func snapshot(t *testing.T, ac *admin.Client) *admin.Snapshot {
@@ -174,7 +174,7 @@ func TestSlowConfirmationIsNotRolledBack(t *testing.T) {
 	defer w.Close()
 	slow.Store(true)
 	const studio = "host.0123456789abcdef0123456789abcdef"
-	if _, err := hubctl.EnsureLink(e.Ctx, o.Platform, studio); err != nil {
+	if _, err := hubctl.EnsureLink(e.Ctx, o.State, studio); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -225,7 +225,7 @@ func TestCommitsAreBatched(t *testing.T) {
 	before := s.Status().Commits
 	p := e.Backend.Open()
 	for i := 0; i < 50; i++ {
-		if err := p.Grants().Put(e.Ctx, api.Grant{Principal: fmt.Sprintf("user:u%d", i), Facet: "rookery.hosts", Level: "view"}); err != nil {
+		if err := p.Grants().Put(e.Ctx, rk.Grant{Principal: fmt.Sprintf("user:u%d", i), Facet: "rookery.hosts", Level: "view"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -276,7 +276,7 @@ func TestLeaderHandoff(t *testing.T) {
 func TestHostsFacet(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
-	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNest, Labels: map[string]string{"site": "home"}})
+	h, err := p.Hosts().Create(e.Ctx, rk.Host{Name: "forge", Type: rk.HostNest, Labels: map[string]string{"site": "home"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestHostGrants(t *testing.T) {
 	if err := p.HubLinks().Put(ctx, hubctl.NewLink(hubctl.RookeryNode)); err != nil {
 		t.Fatal(err)
 	}
-	h, err := p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged})
+	h, err := p.Hosts().Create(ctx, rk.Host{Name: "web-1", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestHostGrants(t *testing.T) {
 	if err := p.HubLinks().Put(ctx, hubctl.NewLink("host."+hx)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Access().Grant(ctx, api.ResourceGrant{Resource: "host://" + hx, Principal: "user:mo", Level: api.LevelUse}); err != nil {
+	if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: "host://" + hx, Principal: "user:mo", Level: rk.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Access().SetOwner(ctx, "host://"+hx, "user:ola"); err != nil {
@@ -352,18 +352,18 @@ func TestRoleLevel(t *testing.T) {
 	for _, c := range []struct {
 		groups []string
 		facet  string
-		want   api.Level
+		want   rk.Level
 	}{
-		{[]string{"group:admin"}, "host.00ff", api.LevelManage},
-		{[]string{"group:ops"}, "host.00ff", api.LevelManage},
-		{[]string{"group:ops"}, "rookery.provisioners", api.LevelUse},
-		{[]string{"group:member", "group:ops"}, "rookery.provisioners", api.LevelUse},
-		{[]string{"group:admin"}, "rookery.provisioners", api.LevelManage},
+		{[]string{"group:admin"}, "host.00ff", rk.LevelManage},
+		{[]string{"group:ops"}, "host.00ff", rk.LevelManage},
+		{[]string{"group:ops"}, "rookery.provisioners", rk.LevelUse},
+		{[]string{"group:member", "group:ops"}, "rookery.provisioners", rk.LevelUse},
+		{[]string{"group:admin"}, "rookery.provisioners", rk.LevelManage},
 		// A member's grants are on single facets; Rookery checks their
 		// level on each record.
-		{[]string{"group:member"}, "rookery.provisioners", api.LevelNone},
-		{[]string{"group:member"}, "host.00ff", api.LevelNone},
-		{nil, "host.00ff", api.LevelNone},
+		{[]string{"group:member"}, "rookery.provisioners", rk.LevelNone},
+		{[]string{"group:member"}, "host.00ff", rk.LevelNone},
+		{nil, "host.00ff", rk.LevelNone},
 	} {
 		if got := hubctl.RoleLevel(c.groups, c.facet); got != c.want {
 			t.Errorf("RoleLevel(%v, %s) = %v, want %v", c.groups, c.facet, got, c.want)

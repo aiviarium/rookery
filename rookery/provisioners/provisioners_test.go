@@ -11,7 +11,7 @@ import (
 )
 
 func TestImplementsProvisionersInterface(t *testing.T) {
-	f, err := provisioners.Build(facet.Deps{Platform: platformfake.New().Open()})
+	f, err := provisioners.Build(facet.Deps{State: platformfake.New().Open()})
 	if err != nil {
 		t.Fatal(err)
 	}

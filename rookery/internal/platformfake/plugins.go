@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // PluginRecords are plugin records in memory, as platform/plugins'
@@ -40,7 +40,7 @@ func (p *PluginRecords) Get(_ context.Context, id string) (facet.PluginRecord, e
 	defer p.mu.Unlock()
 	r, ok := p.recs[id]
 	if !ok {
-		return r, api.ErrNotFound
+		return r, rk.ErrNotFound
 	}
 	return r, nil
 }
@@ -63,7 +63,7 @@ func (p *PluginRecords) Delete(_ context.Context, id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, ok := p.recs[id]; !ok {
-		return api.ErrNotFound
+		return rk.ErrNotFound
 	}
 	delete(p.recs, id)
 	return nil
@@ -105,7 +105,7 @@ func (r *PluginRuntime) Evaluate(_ context.Context, dir string) (*plugindef.Mani
 	defer r.mu.Unlock()
 	d := r.defs[m.ID+"@"+m.Version]
 	if d == nil {
-		return nil, nil, fmt.Errorf("%w: plugin.ts of %s %s does not evaluate", api.ErrInvalid, m.ID, m.Version)
+		return nil, nil, fmt.Errorf("%w: plugin.ts of %s %s does not evaluate", rk.ErrInvalid, m.ID, m.Version)
 	}
 	return m, d, m.CheckDefinition(d)
 }

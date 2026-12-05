@@ -21,12 +21,12 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/machine/seed"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Name is the facet's name.
@@ -68,7 +68,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 // halves call on the extension host's pipe: list, get and watch, for
 // plugins whose manifest asks for hosts:view. may is the platform's
 // check of a plugin's permissions (facets.PluginMay).
-func BuildView(d facet.Deps, may func(a api.Actor, facet, method string) error) (*node.Facet, error) {
+func BuildView(d facet.Deps, may func(a rk.Actor, facet, method string) error) (*node.Facet, error) {
 	h := &hostsFacet{d: d, t: sval.New(conform.Facet(interfaces.Hosts, Name))}
 	hs := map[string]session.Handler{}
 	for n, f := range map[string]session.HandlerFunc{"Hosts.list": h.list, "Hosts.get": h.get,
@@ -94,19 +94,19 @@ func (h *hostsFacet) list(ctx context.Context, call *session.ServerCall) (any, e
 	if err != nil {
 		return nil, err
 	}
-	aq := api.HostQuery{Text: sval.String(q, "text"), Limit: int(sval.Uint(q, "limit"))}
+	aq := rk.HostQuery{Text: sval.String(q, "text"), Limit: int(sval.Uint(q, "limit"))}
 	if after, ok := q["after"].([]byte); ok {
 		aq.After = string(after)
 	}
 	for _, t := range sval.List(q, "types") {
-		aq.Types = append(aq.Types, api.HostType(h.t.EnumName(t)))
+		aq.Types = append(aq.Types, rk.HostType(h.t.EnumName(t)))
 	}
 	aq.Labels = sval.StringMap(q["labels"])
 	var states []string
 	for _, s := range sval.List(q, "states") {
 		states = append(states, h.t.EnumName(s))
 	}
-	page, err := h.d.Platform.Hosts().List(ctx, aq)
+	page, err := h.d.State.Hosts().List(ctx, aq)
 	if err != nil {
 		return nil, err
 	}
@@ -135,8 +135,8 @@ func (h *hostsFacet) get(ctx context.Context, call *session.ServerCall) (any, er
 	if !ok {
 		return nil, h.t.Invalid(nil, "a host id is a UUID")
 	}
-	x, err := h.d.Platform.Hosts().Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	x, err := h.d.State.Hosts().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil, h.t.NotFound("host", hex.EncodeToString(id[:]))
 	}
 	if err != nil {
@@ -151,8 +151,8 @@ func (h *hostsFacet) getByName(ctx context.Context, call *session.ServerCall) (a
 		return nil, err
 	}
 	name, _ := in.(string)
-	x, err := h.d.Platform.Hosts().GetByName(ctx, name)
-	if errors.Is(err, api.ErrNotFound) {
+	x, err := h.d.State.Hosts().GetByName(ctx, name)
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil, h.t.NotFound("host", name)
 	}
 	if err != nil {
@@ -162,7 +162,7 @@ func (h *hostsFacet) getByName(ctx context.Context, call *session.ServerCall) (a
 }
 
 // state is pending until the host's node has been seen at the hub.
-func (h *hostsFacet) state(x api.Host) string {
+func (h *hostsFacet) state(x rk.Host) string {
 	if h.d.Nodes != nil {
 		if st, _, ok := h.d.Nodes.Node(NodeID(x.ID)); ok {
 			if st == "connected" {
@@ -177,25 +177,25 @@ func (h *hostsFacet) state(x api.Host) string {
 	return "pending"
 }
 
-func (h *hostsFacet) level(ctx context.Context, x api.Host, c api.Actor) api.Level {
+func (h *hostsFacet) level(ctx context.Context, x rk.Host, c rk.Actor) rk.Level {
 	return h.d.HostLevel(ctx, x.ID, c)
 }
 
 // Resource is a host's resource for grants: host://<32 hex digits>.
 func Resource(id [16]byte) string { return facet.HostResource(id) }
 
-func (h *hostsFacet) info(ctx context.Context, x api.Host, c api.Actor) value.Struct {
+func (h *hostsFacet) info(ctx context.Context, x rk.Host, c rk.Actor) value.Struct {
 	return h.t.MustStruct("HostInfo", h.infoFields(ctx, x, c))
 }
 
 // infoFields are a host's HostInfo, as fields.
-func (h *hostsFacet) infoFields(ctx context.Context, x api.Host, c api.Actor) map[string]any {
+func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[string]any {
 	labels := map[string]any{}
 	for k, v := range x.Labels {
 		labels[k] = v
 	}
 	level := "Level." + h.level(ctx, x, c).String()
-	ps := profiles.Store{P: h.d.Platform}
+	ps := profiles.Store{P: h.d.State}
 	typ, rev := string(x.Type), x.ProfileRevision
 	if rec, err := ps.Current(ctx, x); err == nil && rec.Revision > 0 {
 		typ, rev = rec.Profile.Type, rec.Revision
@@ -292,11 +292,11 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	id := x.ID
 	inv, err := mesh.NewInvite(ctx, authority.InviteRequest{Kind: "host", Label: x.Name, Host: &id, Life: life, By: c.Principal})
 	if err != nil {
-		_ = h.d.Platform.Hosts().Remove(ctx, x.ID)
+		_ = h.d.State.Hosts().Remove(ctx, x.ID)
 		return nil, err
 	}
 	if !c.Local && strings.HasPrefix(c.Principal, "user:") {
-		_ = h.d.Platform.Access().SetOwner(ctx, Resource(x.ID), c.Principal)
+		_ = h.d.State.Access().SetOwner(ctx, Resource(x.ID), c.Principal)
 	}
 	iv := h.t.MustStruct("Invite", map[string]any{"id": value.UUID(inv.ID), "kind": h.t.Enum("InviteKind.host"), "token": inv.Token,
 		"expiresAt": inv.ExpiresAt, "uses": uint64(inv.Uses)})
@@ -310,7 +310,7 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 // draft reads a host to add from a HostInviteRequest or a
 // HostAddRequest.
 func (h *hostsFacet) draft(r map[string]any, by string) (Draft, error) {
-	d := Draft{Name: sval.String(r, "name"), Type: api.HostType(h.t.EnumName(r["type"])), Labels: sval.StringMap(r["labels"]), By: by}
+	d := Draft{Name: sval.String(r, "name"), Type: rk.HostType(h.t.EnumName(r["type"])), Labels: sval.StringMap(r["labels"]), By: by}
 	for _, v := range sval.List(r, "features") {
 		if f, _ := v.(string); f != "" {
 			d.Features = append(d.Features, f)
@@ -333,7 +333,7 @@ func (h *hostsFacet) draft(r map[string]any, by string) (Draft, error) {
 }
 
 // add is Add with its problems as call errors.
-func (h *hostsFacet) add(ctx context.Context, dr Draft) (api.Host, error) {
+func (h *hostsFacet) add(ctx context.Context, dr Draft) (rk.Host, error) {
 	x, err := Add(ctx, h.d, dr)
 	var p *Problem
 	if errors.As(err, &p) {
@@ -348,7 +348,7 @@ func (h *hostsFacet) add(ctx context.Context, dr Draft) (api.Host, error) {
 // Draft is a host to add.
 type Draft struct {
 	Name     string
-	Type     api.HostType
+	Type     rk.HostType
 	Features []string
 	// Uses are features with their config, after Features.
 	Uses   []provision.FeatureUse
@@ -369,19 +369,19 @@ func (p *Problem) Error() string { return p.Message }
 
 // Add adds a host, pending, with a profile of its features when it names
 // any: what Hosts.invite and the local socket's Local.enrolNest share.
-func Add(ctx context.Context, d facet.Deps, x Draft) (api.Host, error) {
+func Add(ctx context.Context, d facet.Deps, x Draft) (rk.Host, error) {
 	name := strings.TrimSpace(x.Name)
 	if !validName(name) {
-		return api.Host{}, &Problem{status.InvalidArgument, []string{"name"}, "a host's name is 1 to 63 letters, digits and -, starting with a letter or digit"}
+		return rk.Host{}, &Problem{status.InvalidArgument, []string{"name"}, "a host's name is 1 to 63 letters, digits and -, starting with a letter or digit"}
 	}
 	switch x.Type {
-	case api.HostManaged, api.HostNest, api.HostWorkstation:
+	case rk.HostManaged, rk.HostNest, rk.HostWorkstation:
 	default:
-		return api.Host{}, &Problem{status.InvalidArgument, []string{"type"}, "a host is managed, nest or workstation"}
+		return rk.Host{}, &Problem{status.InvalidArgument, []string{"type"}, "a host is managed, nest or workstation"}
 	}
 	exists := &Problem{Code: status.AlreadyExists, Message: "a host named " + name + " exists"}
-	if _, err := d.Platform.Hosts().GetByName(ctx, name); err == nil {
-		return api.Host{}, exists
+	if _, err := d.State.Hosts().GetByName(ctx, name); err == nil {
+		return rk.Host{}, exists
 	}
 	var features []provision.FeatureUse
 	for _, f := range x.Features {
@@ -393,26 +393,26 @@ func Add(ctx context.Context, d facet.Deps, x Draft) (api.Host, error) {
 	if len(features) > 0 {
 		cat, _, err := d.Catalogue(ctx)
 		if err != nil {
-			return api.Host{}, err
+			return rk.Host{}, err
 		}
 		if draft, changes, err = provision.SplitSecrets(draft, provision.Profile{}, cat); err != nil {
-			return api.Host{}, &Problem{status.InvalidArgument, []string{"featureUses"}, err.Error()}
+			return rk.Host{}, &Problem{status.InvalidArgument, []string{"featureUses"}, err.Error()}
 		}
 		if probs := provision.Check(draft, cat); len(probs) > 0 {
-			return api.Host{}, &Problem{status.InvalidArgument, probs[0].Path, probs[0].Message}
+			return rk.Host{}, &Problem{status.InvalidArgument, probs[0].Path, probs[0].Message}
 		}
 	}
-	h, err := d.Platform.Hosts().Create(ctx, api.Host{Name: name, Type: x.Type, Labels: x.Labels})
-	if errors.Is(err, api.ErrExists) {
-		return api.Host{}, exists
+	h, err := d.State.Hosts().Create(ctx, rk.Host{Name: name, Type: x.Type, Labels: x.Labels})
+	if errors.Is(err, rk.ErrExists) {
+		return rk.Host{}, exists
 	}
 	if err != nil {
-		return api.Host{}, err
+		return rk.Host{}, err
 	}
 	if len(features) > 0 {
-		if _, err := (profiles.Store{P: d.Platform}).Put(ctx, h, 0, draft, x.By, changes...); err != nil {
-			_ = d.Platform.Hosts().Remove(ctx, h.ID)
-			return api.Host{}, err
+		if _, err := (profiles.Store{P: d.State}).Put(ctx, h, 0, draft, x.By, changes...); err != nil {
+			_ = d.State.Hosts().Remove(ctx, h.ID)
+			return rk.Host{}, err
 		}
 	}
 	return h, nil
@@ -435,8 +435,8 @@ func validName(s string) bool {
 // certificates (revoked), its hub link, its grants and its profile. A
 // host not there is no error.
 func Forget(ctx context.Context, d facet.Deps, id [16]byte, by string) error {
-	x, err := d.Platform.Hosts().Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	x, err := d.State.Hosts().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
@@ -449,14 +449,14 @@ func Forget(ctx context.Context, d facet.Deps, id [16]byte, by string) error {
 			}
 		}
 	}
-	if err := d.Platform.HubLinks().Remove(ctx, NodeID(id)); err != nil && !errors.Is(err, api.ErrNotFound) {
+	if err := d.State.HubLinks().Remove(ctx, NodeID(id)); err != nil && !errors.Is(err, rk.ErrNotFound) {
 		return err
 	}
-	if err := (profiles.Store{P: d.Platform}).Forget(ctx, x); err != nil {
+	if err := (profiles.Store{P: d.State}).Forget(ctx, x); err != nil {
 		return err
 	}
-	_ = d.Platform.Access().Forget(ctx, Resource(id))
-	if err := d.Platform.Hosts().Remove(ctx, id); err != nil && !errors.Is(err, api.ErrNotFound) {
+	_ = d.State.Access().Forget(ctx, Resource(id))
+	if err := d.State.Hosts().Remove(ctx, id); err != nil && !errors.Is(err, rk.ErrNotFound) {
 		return err
 	}
 	return nil

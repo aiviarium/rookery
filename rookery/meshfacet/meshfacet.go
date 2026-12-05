@@ -21,10 +21,10 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Name is the facet's name.
@@ -60,7 +60,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	return conform.Bind(interfaces.Mesh, Name, h)
 }
 
-type handler func(ctx context.Context, a *authority.Authority, c api.Actor, in any) (any, error)
+type handler func(ctx context.Context, a *authority.Authority, c rk.Actor, in any) (any, error)
 
 // guard finds the authority, refuses anonymous callers everywhere but
 // Join.join, and turns the authority's refusals into status codes.
@@ -73,7 +73,7 @@ func (m *meshFacet) guard(h handler) session.Handler {
 		if a == nil {
 			return nil, &session.Error{Code: status.Unavailable, Message: "this Rookery has no mesh yet"}
 		}
-		c := api.Actor{Principal: "local", Local: true}
+		c := rk.Actor{Principal: "local", Local: true}
 		if m.d.Caller != nil {
 			c = m.d.Caller(ctx, call)
 		}
@@ -112,7 +112,7 @@ func (m *meshFacet) refusal(err error) error {
 	return err
 }
 
-func (m *meshFacet) invite(ctx context.Context, a *authority.Authority, c api.Actor, in any) (any, error) {
+func (m *meshFacet) invite(ctx context.Context, a *authority.Authority, c rk.Actor, in any) (any, error) {
 	f, err := m.t.Fields("PersonInvite", in)
 	if err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ func (m *meshFacet) inviteValue(inv *authority.Invite) value.Struct {
 		"token": inv.Token, "expiresAt": inv.ExpiresAt, "uses": uint64(inv.Uses)})
 }
 
-func (m *meshFacet) listInvites(ctx context.Context, a *authority.Authority, _ api.Actor, _ any) (any, error) {
+func (m *meshFacet) listInvites(ctx context.Context, a *authority.Authority, _ rk.Actor, _ any) (any, error) {
 	list, err := a.Invites(ctx)
 	if err != nil {
 		return nil, err
@@ -148,7 +148,7 @@ func (m *meshFacet) listInvites(ctx context.Context, a *authority.Authority, _ a
 	return out, nil
 }
 
-func (m *meshFacet) revokeInvite(ctx context.Context, a *authority.Authority, c api.Actor, in any) (any, error) {
+func (m *meshFacet) revokeInvite(ctx context.Context, a *authority.Authority, c rk.Actor, in any) (any, error) {
 	id, ok := in.(value.UUID)
 	if !ok {
 		return nil, m.t.Invalid(nil, "an invite's id is a UUID")
@@ -156,7 +156,7 @@ func (m *meshFacet) revokeInvite(ctx context.Context, a *authority.Authority, c 
 	return nil, a.RevokeInvite(ctx, id, c.Principal)
 }
 
-func (m *meshFacet) join(ctx context.Context, a *authority.Authority, _ api.Actor, in any) (any, error) {
+func (m *meshFacet) join(ctx context.Context, a *authority.Authority, _ rk.Actor, in any) (any, error) {
 	f, err := m.t.Fields("JoinRequest", in)
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func (m *meshFacet) certificate(iss *authority.Issued) value.Struct {
 		"address": iss.Address.String(), "groups": groups, "notAfter": iss.Record.NotAfter})
 }
 
-func (m *meshFacet) renew(ctx context.Context, a *authority.Authority, c api.Actor, in any) (any, error) {
+func (m *meshFacet) renew(ctx context.Context, a *authority.Authority, c rk.Actor, in any) (any, error) {
 	if c.Local {
 		return nil, &session.Error{Code: status.PermissionDenied, Message: "the local socket has no certificate to renew"}
 	}
@@ -227,7 +227,7 @@ func (m *meshFacet) renew(ctx context.Context, a *authority.Authority, c api.Act
 	return m.certificate(iss), nil
 }
 
-func (m *meshFacet) status(ctx context.Context, a *authority.Authority, _ api.Actor, _ any) (any, error) {
+func (m *meshFacet) status(ctx context.Context, a *authority.Authority, _ rk.Actor, _ any) (any, error) {
 	st, err := a.Status(ctx)
 	if err != nil {
 		return nil, err
@@ -253,17 +253,17 @@ func (m *meshFacet) status(ctx context.Context, a *authority.Authority, _ api.Ac
 		"issued": uint64(st.Issued), "revoked": uint64(st.Revoked)})
 }
 
-func (m *meshFacet) certificates(ctx context.Context, a *authority.Authority, _ api.Actor, in any) (any, error) {
+func (m *meshFacet) certificates(ctx context.Context, a *authority.Authority, _ rk.Actor, in any) (any, error) {
 	f, err := m.t.Fields("CertificateQuery", in)
 	if err != nil {
 		return nil, err
 	}
-	q := api.MeshCertQuery{Principal: sval.String(f, "principal"), Limit: int(sval.Uint(f, "limit"))}
+	q := rk.MeshCertQuery{Principal: sval.String(f, "principal"), Limit: int(sval.Uint(f, "limit"))}
 	if e, ok := f["expired"].(bool); ok {
 		q.Expired = e
 	}
 	if h, ok := f["host"].(value.UUID); ok {
-		q.Owner = &api.MeshOwner{Kind: api.MeshOwnerHost, ID: hex.EncodeToString(h[:])}
+		q.Owner = &rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: hex.EncodeToString(h[:])}
 	}
 	if after, ok := f["after"].([]byte); ok {
 		q.After = string(after)
@@ -283,7 +283,7 @@ func (m *meshFacet) certificates(ctx context.Context, a *authority.Authority, _ 
 	return m.t.Struct("CertificatePage", res)
 }
 
-func (m *meshFacet) certInfo(c api.MeshCertificate) value.Struct {
+func (m *meshFacet) certInfo(c rk.MeshCertificate) value.Struct {
 	fp, _ := hex.DecodeString(c.Fingerprint)
 	groups := []any{}
 	for _, g := range c.Groups {
@@ -300,9 +300,9 @@ func (m *meshFacet) certInfo(c api.MeshCertificate) value.Struct {
 	return m.t.MustStruct("CertificateInfo", f)
 }
 
-func hostOf(o api.MeshOwner) ([16]byte, bool) {
+func hostOf(o rk.MeshOwner) ([16]byte, bool) {
 	var id [16]byte
-	if o.Kind != api.MeshOwnerHost {
+	if o.Kind != rk.MeshOwnerHost {
 		return id, false
 	}
 	b, err := hex.DecodeString(o.ID)
@@ -313,7 +313,7 @@ func hostOf(o api.MeshOwner) ([16]byte, bool) {
 	return id, true
 }
 
-func (m *meshFacet) revoke(ctx context.Context, a *authority.Authority, c api.Actor, in any) (any, error) {
+func (m *meshFacet) revoke(ctx context.Context, a *authority.Authority, c rk.Actor, in any) (any, error) {
 	f, err := m.t.Fields("RevokeRequest", in)
 	if err != nil {
 		return nil, err
@@ -362,7 +362,7 @@ func (m *meshFacet) variant(typ string, tag uint64) string {
 	return ""
 }
 
-func (m *meshFacet) revocation(c api.MeshCertificate) value.Struct {
+func (m *meshFacet) revocation(c rk.MeshCertificate) value.Struct {
 	fp, _ := hex.DecodeString(c.Fingerprint)
 	f := map[string]any{"fingerprint": fp, "by": c.RevokedBy, "notAfter": c.NotAfter}
 	if c.RevokedAt != nil {
@@ -380,7 +380,7 @@ func (m *meshFacet) revocation(c api.MeshCertificate) value.Struct {
 	return m.t.MustStruct("Revocation", f)
 }
 
-func (m *meshFacet) revocations(ctx context.Context, a *authority.Authority, _ api.Actor, _ any) (any, error) {
+func (m *meshFacet) revocations(ctx context.Context, a *authority.Authority, _ rk.Actor, _ any) (any, error) {
 	rs, err := a.Revocations(ctx)
 	if err != nil {
 		return nil, err
