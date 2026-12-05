@@ -4,7 +4,8 @@ name: Release
 # the Ansible role and the built-in plugins. A tag
 # vX.Y.Z publishes the files as release X.Y.Z, where install.sh and
 # install.ps1 fetch them, with webdev-linux-amd64 for clients' CI, the
-# release manifest release.json and SHA256SUMS over every file. Run by hand
+# release manifest release.json, the command reference cli.json and
+# SHA256SUMS over every file. Run by hand
 # (gh workflow run release.yml --ref BRANCH) it is a rehearsal: the files
 # are uploaded as a workflow artifact and nothing is published.
 on:

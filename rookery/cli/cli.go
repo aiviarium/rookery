@@ -178,8 +178,12 @@ func Run(ctx context.Context, e *Env, args []string) int {
 	if e.Stdin == nil {
 		e.Stdin = os.Stdin
 	}
-	if len(args) == 2 && args[0] == "help" && args[1] == "--markdown" {
-		if err := markdown(e.Stdout); err != nil {
+	if len(args) == 2 && args[0] == "help" && (args[1] == "--markdown" || args[1] == "--json") {
+		write := markdown
+		if args[1] == "--json" {
+			write = writeJSON
+		}
+		if err := write(e.Stdout); err != nil {
 			fmt.Fprintln(e.Stderr, "rookery:", err)
 			return 1
 		}
