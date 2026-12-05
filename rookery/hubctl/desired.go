@@ -13,6 +13,7 @@ import (
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/schema"
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -107,9 +108,10 @@ func RoleLevel(groups []string, facet string) rk.Level {
 
 // Desired computes the hub's document from the platform's state: a node
 // for every hub link, the grants, and the interfaces Rookery's facets
-// implement. It is a pure function of the state, so the same state always
-// gives the same document, and an unchanged document is never committed.
-func Desired(ctx context.Context, p rk.State) (*admin.Config, error) {
+// implement, with the earlier ones that nodes claim. It is a pure function
+// of the state and the claims, so the same input always gives the same
+// document, and an unchanged document is never committed.
+func Desired(ctx context.Context, p rk.State, claimed Claims) (*admin.Config, error) {
 	links, err := p.HubLinks().List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("hub links: %w", err)
@@ -135,7 +137,7 @@ func Desired(ctx context.Context, p rk.State) (*admin.Config, error) {
 	}
 	cfg.Extensions = map[string][]byte{
 		hub.PolicyExtension:     hub.EncodeGrants(gs),
-		hub.InterfacesExtension: InterfaceList(),
+		hub.InterfacesExtension: InterfaceList(claimed),
 	}
 	return cfg, nil
 }
@@ -203,33 +205,81 @@ func grants(in []rk.Grant) ([]hub.Grant, error) {
 	return out, nil
 }
 
+// Claims are the interface hashes that facets of nodes claim (implements),
+// as keys: the hashes a node's facet implements, verified or quarantined.
+type Claims map[string]struct{}
+
+// Add notes a claimed hash.
+func (c Claims) Add(hash []byte) {
+	if len(hash) > 0 {
+		c[string(hash)] = struct{}{}
+	}
+}
+
+// Equal reports whether two sets hold the same hashes.
+func (c Claims) Equal(o Claims) bool {
+	if len(c) != len(o) {
+		return false
+	}
+	for k := range c {
+		if _, ok := o[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // InterfaceList is the value of ref.interfaces: every interface document
 // in interfaces/, so the hub checks the implements claims of Rookery's
-// facets and of hosts' (core 10.3), and the earlier documents of the
-// interfaces hosts implement (interfaces.Previous), so a host whose
-// rookeryd predates an additive change still links and can be updated.
-func InterfaceList() []byte {
-	all := interfaces.All()
+// facets and of hosts' (core 10.3), and those earlier documents of the
+// interfaces hosts implement (interfaces.Previous) that a node's facet
+// claims, so a host whose rookeryd predates an additive change still
+// links and can be updated. A host that claims an earlier document the
+// hub does not hold is quarantined first; the controller sees the claim
+// and adds the document at its next reconcile. Only claimed documents go
+// in, as every earlier document together would outgrow a message.
+func InterfaceList(claimed Claims) []byte {
 	prev, err := interfaces.Previous()
 	if err != nil {
 		panic(fmt.Sprintf("the earlier interface documents: %v", err))
 	}
-	b := cbor.AppendArrayHead(nil, len(all)+len(prev))
+	b, err := publishedList(interfaces.All(), prev, claimed)
+	if err != nil {
+		panic(err.Error())
+	}
+	return b
+}
+
+// publishedList encodes the current documents and those of prev whose
+// hash is claimed.
+func publishedList(all []*interfaces.Def, prev []*schema.Interface, claimed Claims) ([]byte, error) {
+	var docs [][]byte
 	for _, d := range all {
 		enc, err := d.Interface().CanonicalBytes()
 		if err != nil {
-			panic(fmt.Sprintf("interface %s: %v", d.ID(), err))
+			return nil, fmt.Errorf("interface %s: %w", d.ID(), err)
 		}
-		b = cbor.AppendBytes(b, enc)
+		docs = append(docs, enc)
 	}
 	for _, p := range prev {
+		h, err := p.Hash()
+		if err != nil {
+			return nil, fmt.Errorf("interface %s %s: %w", p.Name, p.Version, err)
+		}
+		if _, ok := claimed[string(h)]; !ok {
+			continue
+		}
 		enc, err := p.CanonicalBytes()
 		if err != nil {
-			panic(fmt.Sprintf("interface %s %s: %v", p.Name, p.Version, err))
+			return nil, fmt.Errorf("interface %s %s: %w", p.Name, p.Version, err)
 		}
+		docs = append(docs, enc)
+	}
+	b := cbor.AppendArrayHead(nil, len(docs))
+	for _, enc := range docs {
 		b = cbor.AppendBytes(b, enc)
 	}
-	return b
+	return b, nil
 }
 
 // MergeInterfaces adds the documents of the CBOR list more to the list
