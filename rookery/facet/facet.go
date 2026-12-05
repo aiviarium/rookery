@@ -143,7 +143,7 @@ func (d Deps) HostLevel(ctx context.Context, id [16]byte, c rk.Actor) rk.Level {
 		return rk.LevelManage
 	}
 	l := hubctl.RoleLevel(c.Groups, "host."+hex.EncodeToString(id[:]))
-	if g, err := d.State.Access().Level(ctx, c.Principal, HostResource(id)); err == nil && g > l {
+	if g, err := d.AccessLevel(ctx, c, HostResource(id)); err == nil && g > l {
 		l = g
 	}
 	return max(l, rk.LevelView)

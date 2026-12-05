@@ -6,6 +6,7 @@ package wiring
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,14 +23,23 @@ import (
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
+// rookeryOwn are the facets Rookery serves itself (serve.Modules) from its
+// own state, so node rookery builds the platform's without them.
+var rookeryOwn = map[string]bool{"rookery.jobs": true, "rookery.access": true, "rookery.audit": true, "rookery.secrets": true}
+
 // ServeOptions returns o with node rookery's facets: serve.Modules() and
 // the platform's facets of p, with those of the parts when parts is not nil,
-// and o.Identity behind rookery.users.
+// except the four Rookery serves itself, and o.Identity behind
+// rookery.users.
 func ServeOptions(o serve.Options, p api.Platform, parts *runtime.Parts) serve.Options {
 	o.Modules = serve.Modules()
 	idp := o.Identity
 	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return platformFacets(p, parts, d.Log, d.Caller, idp)
+		fs, err := platformFacets(p, parts, d.Log, d.Caller, idp)
+		if err != nil {
+			return nil, err
+		}
+		return slices.DeleteFunc(fs, func(f *node.Facet) bool { return rookeryOwn[f.Def.Name] }), nil
 	}
 	return o
 }
@@ -53,8 +63,9 @@ func platformFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
 	return facets.Build(d)
 }
 
-// PipeFacets are the facets on the extension host's pipe: the platform's,
-// and the read-only part of rookery.hosts, whose hosts' states nodes
+// PipeFacets are the facets on the extension host's pipe: all the
+// platform's (plugins' host halves still call its jobs, secrets and the
+// rest until the runtime stops using the platform), and the read-only part of rookery.hosts, whose hosts' states nodes
 // gives.
 func PipeFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
 	caller func(context.Context, *session.ServerCall) rk.Actor, nodes facet.NodeStates) ([]*node.Facet, error) {
@@ -62,7 +73,7 @@ func PipeFacets(p api.Platform, parts *runtime.Parts, log *slog.Logger,
 	if err != nil {
 		return nil, err
 	}
-	hv, err := hosts.BuildView(facet.Deps{State: p, Log: log, Caller: caller, Nodes: nodes}, facets.PluginMay)
+	hv, err := hosts.BuildView(facet.Deps{State: p, Log: log, Caller: caller, Nodes: nodes}, facet.PluginMay)
 	if err != nil {
 		return nil, err
 	}
