@@ -16,14 +16,6 @@ import (
 // ManifestFile is the release manifest's name among a release's files.
 const ManifestFile = "release.json"
 
-// The contracts a release manifest of Rookery names for plugins: the plugin
-// API a plugin's requires.rookery is a range of, and each capability its
-// requires.capabilities names.
-const (
-	PluginAPIContract  = "rookery.plugin-api"
-	CapabilityContract = "rookery.capability."
-)
-
 // Manifest fetches a release's release.json, checks it against the
 // release's SHA256SUMS and reads it. It answers the file as it was read
 // too, so it can be kept.
