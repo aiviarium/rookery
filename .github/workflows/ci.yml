@@ -162,11 +162,17 @@ jobs:
 
   # The unit tests, beside check. Rookery's state is SQLite, so they need no
   # service.
+  # The race tests in four shards side by side, so the job stays within the
+  # 5-minute budget (mono#149).
   test:
     needs: changes
     if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -177,7 +183,7 @@ jobs:
       # The host's language-server tests run the real gopls.
       - name: gopls
         run: go install golang.org/x/tools/gopls@v0.24.0
-      - run: make test
+      - run: make test TEST_SHARDS=4 TEST_SHARD=${{ matrix.shard }}
       - uses: ./.github/actions/go/save
 
   # The install script and the recipes' scripts parse.
