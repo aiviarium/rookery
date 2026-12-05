@@ -397,6 +397,22 @@ func (m *Manager) FacetsOf(id string) []string {
 	return nil
 }
 
+// Restarts is how often the plugin's server half ended by itself within
+// the restart window, each followed by a start again or, past five, by
+// its failure.
+func (m *Manager) Restarts(id string) int {
+	cutoff := m.now().Add(-m.window)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, ts := range m.restarts[id] {
+		if ts.After(cutoff) {
+			n++
+		}
+	}
+	return n
+}
+
 // Run activates the enabled plugins on each host session, and keeps
 // the published facets in step with what the host publishes. Run it on
 // the leader, beside the Host's own Run.

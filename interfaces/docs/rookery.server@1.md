@@ -4,9 +4,9 @@
 
 The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it.
 
-- Version: 1.2.0
+- Version: 1.3.0
 - Implemented by: rookery.server on node rookery
-- Hash: `014cad4795419934fbe46dc33885c974afa7d3f7a7e6e47037b7a64db031415a9a`
+- Hash: `01dc241ca2639c06f3877058a2e22746c355203273bcb748af24645d97e63312c6`
 - Vectors: [vectors/rookery.server@1.json](../vectors/rookery.server@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -22,6 +22,7 @@ The server itself.
 | 2 | `setAutoUpgrade` | bool | [ServerInfo](#serverinfo) | manage |  | Turns upgrading the server by itself on or off. |
 | 3 | `upgrade` | [UpgradeRequest](#upgraderequest) | [JobRef](#jobref) | manage | invalid_argument, failed_precondition, unavailable | Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set. |
 | 4 | `backup` | unit | [ServerBackup](#serverbackup) | manage | unavailable | A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. |
+| 5 | `problems` | unit | list<[ServerProblem](#serverproblem)> | manage |  | The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only. (idempotent) |
 
 ## Types
 
@@ -130,4 +131,15 @@ struct 134. Why an upgrade to a release would be refused without force: an insta
 | 0 | `message` | string | What would break and what to do, in a sentence for people. |
 | 1 | `plugin` | string, optional | The installed plugin's id. Absent when the release's manifest is missing. |
 | 2 | `version` | string, optional | The installed plugin's version. |
+
+### ServerProblem
+
+struct 135. A warning or error rookery serve logged.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `at` | timestamp | When it was logged. |
+| 1 | `level` | string | warn or error. |
+| 2 | `message` | string | What it logged. |
+| 3 | `attrs` | map<string, string> | Its attributes, such as host or err. Those whose name says they may hold a secret, such as token, password or key, read [redacted]. |
 

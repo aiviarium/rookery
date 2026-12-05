@@ -39,7 +39,7 @@ var (
 		"Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation.",
 		meshDef)
 	// Plugins is plugin sources and installed plugins.
-	Plugins = define("rookery.plugins", "2.0.0", "rookery.plugins on node rookery",
+	Plugins = define("rookery.plugins", "2.1.0", "rookery.plugins on node rookery",
 		"Plugin sources pinned by commit, which follow a ref or published releases, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.",
 		pluginsDef)
 	// Access is grants on resources.
@@ -71,7 +71,7 @@ var (
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.",
 		releaseDef)
 	// Server is the server itself: its version and what is newer.
-	Server = define("rookery.server", "1.2.0", "rookery.server on node rookery",
+	Server = define("rookery.server", "1.3.0", "rookery.server on node rookery",
 		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it.",
 		serverDef)
 	// Web is the web build the hub serves.

@@ -47,10 +47,16 @@ func serverDef(b *Builder) {
 		F("sha256", Bytes, "The SHA-256 of the archive."),
 		F("size", Uint, "Its size in bytes."),
 		F("data", ByteStream(), "The tar.gz archive: manifest.json, which lists each file with its SHA-256 and what the archive leaves out, and the files."))
+	problem := b.Struct(135, "ServerProblem", "A warning or error rookery serve logged.",
+		F("at", Time, "When it was logged."),
+		F("level", String, "warn or error."),
+		F("message", String, "What it logged."),
+		F("attrs", Map(String, String), "Its attributes, such as host or err. Those whose name says they may hold a secret, such as token, password or key, read [redacted]."))
 	b.Service(0, "Server", "The server itself.").
 		Method(0, "status", Unit, info, "The version the server runs, and what the last release check found.", idem).
 		Method(1, "checkRelease", Unit, info, "Reads the release source now, and answers what it found.", manage, errs(unavailable)).
 		Method(2, "setAutoUpgrade", Bool, info, "Turns upgrading the server by itself on or off.", manage).
 		Method(3, "upgrade", upgradeRequest, JobRef, "Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set.", manage, errs(precondition, invalid, unavailable)).
-		Method(4, "backup", Unit, backup, "A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256.", manage, errs(unavailable))
+		Method(4, "backup", Unit, backup, "A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256.", manage, errs(unavailable)).
+		Method(5, "problems", Unit, List(problem), "The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only.", manage, idem)
 }

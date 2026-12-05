@@ -28,6 +28,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/jobsfacet"
+	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/machines"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/meshfacet"
@@ -105,6 +106,9 @@ type Options struct {
 	// hosts.AgentsEvery).
 	AgentsEvery time.Duration
 	Log         *slog.Logger
+	// Problems keeps the last warnings and errors Log wrote
+	// (rookery.server's problems); nil keeps none.
+	Problems *logring.Ring
 }
 
 // Server is a running `rookery serve`.
@@ -203,7 +207,7 @@ func (s *Server) Deps() facet.Deps {
 	}
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
-		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
+		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
 		Web: s.o.Web, WebDir: s.o.WebDir, Identity: s.o.Identity,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {

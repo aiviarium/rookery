@@ -16,6 +16,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -64,6 +65,9 @@ type Deps struct {
 	// Backup says where the files of a backup are; nil: the server cannot
 	// make one.
 	Backup *Backup
+	// Problems are the last warnings and errors rookery serve logged; nil
+	// keeps none.
+	Problems *logring.Ring
 	// ReleaseCheckEvery is how often the server reads it (tests).
 	ReleaseCheckEvery time.Duration
 	// Identity manages the accounts of the identity provider Rookery
@@ -250,4 +254,7 @@ type RuntimePlugin struct {
 	Active  bool
 	Problem string
 	Facets  []string
+	// Restarts is how often its server half ended by itself within the
+	// restart window.
+	Restarts int
 }

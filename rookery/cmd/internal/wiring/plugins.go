@@ -91,5 +91,5 @@ func (r pluginRuntime) State(ctx context.Context, id string) (facet.RuntimePlugi
 		return facet.RuntimePlugin{}, false, err
 	}
 	active := slices.Contains(r.m.Active(), id)
-	return facet.RuntimePlugin{Enabled: rec.Enabled, Active: active, Problem: rec.Problem, Facets: r.m.FacetsOf(id)}, true, nil
+	return facet.RuntimePlugin{Enabled: rec.Enabled, Active: active, Problem: rec.Problem, Facets: r.m.FacetsOf(id), Restarts: r.m.Restarts(id)}, true, nil
 }

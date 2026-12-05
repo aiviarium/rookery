@@ -4,9 +4,9 @@
 
 Plugin sources pinned by commit, which follow a ref or published releases, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.
 
-- Version: 2.0.0
+- Version: 2.1.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `012f3e9229dcffbfa8a69ddcdfac36f5a85530affcbc8fde4bf6f959292a2c7356`
+- Hash: `0191fbd8cb2eac482514d6ed6933aab1e334356cf2be4179d1d9d0e05f0dd81e1d`
 - Vectors: [vectors/rookery.plugins@2.json](../vectors/rookery.plugins@2.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -271,6 +271,7 @@ struct 136. An installed plugin: its manifest's identity and permissions, and th
 | 11 | `installedAt` | timestamp | When it was installed. |
 | 12 | `updatedAt` | timestamp | When it last changed. |
 | 13 | `release` | string, optional | The source's release it was installed from, when the source follows releases. |
+| 14 | `restarts` | uint, optional | How often its server half ended by itself in the last ten minutes and was started again. Past five it fails. Absent: none. |
 
 ### InstallPlugins
 

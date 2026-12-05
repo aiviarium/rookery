@@ -3455,6 +3455,8 @@ export namespace plugins {
     updatedAt: Date
     /** The source's release it was installed from, when the source follows releases. */
     release?: string
+    /** How often its server half ended by itself in the last ten minutes and was started again. Past five it fails. Absent: none. */
+    restarts?: number
   }
 
   /** Plugins to install from a source, as reviewed. */
@@ -4707,6 +4709,18 @@ export namespace server {
     version?: string
   }
 
+  /** A warning or error rookery serve logged. */
+  export interface ServerProblem {
+    /** When it was logged. */
+    at: Date
+    /** warn or error. */
+    level: string
+    /** What it logged. */
+    message: string
+    /** Its attributes, such as host or err. Those whose name says they may hold a secret, such as token, password or key, read [redacted]. */
+    attrs: Record<string, string>
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** The version the server runs, and what the last release check found. */
@@ -4719,6 +4733,8 @@ export namespace server {
     "Server.upgrade": { input: UpgradeRequest; output: JobRef; kind: "unary" }
     /** A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. */
     "Server.backup": { input: null; output: ServerBackup; kind: "unary" }
+    /** The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only. */
+    "Server.problems": { input: null; output: ServerProblem[]; kind: "unary" }
   }
 }
 
@@ -5191,8 +5207,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.0.0",
-    hash: "012f3e9229dcffbfa8a69ddcdfac36f5a85530affcbc8fde4bf6f959292a2c7356",
+    version: "2.1.0",
+    hash: "0191fbd8cb2eac482514d6ed6933aab1e334356cf2be4179d1d9d0e05f0dd81e1d",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -5319,14 +5335,15 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.2.0",
-    hash: "014cad4795419934fbe46dc33885c974afa7d3f7a7e6e47037b7a64db031415a9a",
+    version: "1.3.0",
+    hash: "01dc241ca2639c06f3877058a2e22746c355203273bcb748af24645d97e63312c6",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
       "Server.setAutoUpgrade": { kind: "unary", level: "manage", idempotent: false },
       "Server.upgrade": { kind: "unary", level: "manage", idempotent: false },
       "Server.backup": { kind: "unary", level: "manage", idempotent: false },
+      "Server.problems": { kind: "unary", level: "manage", idempotent: true },
     },
   },
   "rookery.web": {
