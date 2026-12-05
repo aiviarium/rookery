@@ -1,7 +1,7 @@
 // Package gen makes the files generated from the interface definitions:
 // vectors/ holds each interface's canonical encoding, hash and test
-// vectors, docs/ its reference, and the TypeScript files of the SDK and the
-// API package (SDKFile, APIFile) their types. cmd/gen writes them, and a test
+// vectors, and the TypeScript files of the SDK and the API package
+// (SDKFile, APIFile) their types. cmd/gen writes them, and a test
 // fails when the files on disk are stale.
 package gen
 
@@ -21,7 +21,7 @@ import (
 )
 
 // Dirs are the directories gen owns. Every file in them is generated.
-var Dirs = []string{"vectors", "docs"}
+var Dirs = []string{"vectors"}
 
 // Vector is one test vector, in the style of Sparrow's test-vectors.
 type Vector struct {
@@ -63,7 +63,6 @@ type IndexEntry struct {
 	Hash         string `json:"hash"`
 	Implementers string `json:"implementers"`
 	Vectors      string `json:"vectors"`
-	Docs         string `json:"docs"`
 	Types        int    `json:"types"`
 	Services     int    `json:"services"`
 	Methods      int    `json:"methods"`
@@ -73,7 +72,6 @@ type IndexEntry struct {
 const generator = "interfaces/cmd/gen"
 
 func vectorPath(d *interfaces.Def) string { return "vectors/" + d.ID() + ".json" }
-func docPath(d *interfaces.Def) string    { return "docs/" + d.ID() + ".md" }
 
 // Files returns every generated file by its path under interfaces/.
 func Files() (map[string][]byte, error) {
@@ -99,15 +97,14 @@ func Files() (map[string][]byte, error) {
 			return nil, err
 		}
 		out[vectorPath(d)] = b
-		out[docPath(d)] = []byte(Doc(d))
 		methods := 0
 		for _, s := range iface.Services {
 			methods += len(s.Methods)
 		}
 		index = append(index, IndexEntry{
 			Interface: d.ID(), Version: d.Version, Hash: hex.EncodeToString(d.Hash()), Implementers: d.Implementers,
-			Vectors: vectorPath(d), Docs: docPath(d),
-			Types: len(iface.Types), Services: len(iface.Services), Methods: methods, Sigils: len(iface.Sigils),
+			Vectors: vectorPath(d),
+			Types:   len(iface.Types), Services: len(iface.Services), Methods: methods, Sigils: len(iface.Sigils),
 		})
 	}
 	b, err := marshal(index)
@@ -116,7 +113,6 @@ func Files() (map[string][]byte, error) {
 	}
 	out["vectors/index.json"] = b
 	out["vectors/interfaces.cbor"] = list
-	out["docs/README.md"] = []byte(DocIndex())
 	ts, err := TSFiles()
 	if err != nil {
 		return nil, err

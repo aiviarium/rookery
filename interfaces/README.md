@@ -5,7 +5,8 @@ controller, provisioners, the domain facets of node `rookery`, the platform
 facets, and a sketch of the console's. Each is written in Heron, with
 `std/sparrow`. Everything else here is generated from that source.
 
-The reference of every interface is in [docs/](docs/README.md).
+The reference of every interface is on the
+[site](https://aiviarium.helight.dev/rookery/learn/reference/interfaces/).
 
 ## Layout
 
@@ -18,7 +19,6 @@ The reference of every interface is in [docs/](docs/README.md).
 | `conform/` | Helpers for implementers: `Facet` derives a facet from an interface, `Bind` attaches handlers by method name, `AssertImplements` checks a facet in one line. |
 | `internal/gen/`, `cmd/gen/` | The generator. |
 | `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list of the current documents. |
-| `docs/` | Generated. One reference page per interface. |
 | `../sdk/src/generated.ts`, `../api/src/index.ts` | Generated. The TypeScript types and method descriptors of the SDK (the platform's interfaces and the internal ones) and of `@rookery/api` (every published interface, for clients such as Crow's Rookery integration). |
 
 Run `go test ./...` here to check the definitions, the conformance helpers
