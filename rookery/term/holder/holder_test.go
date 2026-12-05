@@ -423,8 +423,7 @@ func TestBackgroundProgramsDoNotHoldATerminal(t *testing.T) {
 // was sent, not the start.
 func TestReattachFromOffset(t *testing.T) {
 	c, _ := start(t)
-	id := run(t, c, "/bin/cat")
-	do(t, c, &holder.Request{Op: "write", ID: id, Data: []byte("one\r")})
+	id := run(t, c, "/bin/sh", "-c", "echo one; read x; echo two; read y")
 	shows(t, c, id, "one")
 	zero := uint64(0)
 	a, err := c.Attach(ctx(t), &holder.Request{ID: id, From: &zero, Observe: true})
@@ -436,7 +435,7 @@ func TestReattachFromOffset(t *testing.T) {
 	if a.Offset < end || a.Offset == 0 {
 		t.Fatalf("the replay from 0 ends at %d, the output is %d long", a.Offset, end)
 	}
-	do(t, c, &holder.Request{Op: "write", ID: id, Data: []byte("two\r")})
+	do(t, c, &holder.Request{Op: "write", ID: id, Data: []byte("\r")})
 	shows(t, c, id, "two")
 	from := a.Offset
 	b, err := c.Attach(ctx(t), &holder.Request{ID: id, From: &from, Observe: true})
@@ -508,7 +507,7 @@ func serveOwn(t *testing.T, o holder.Options) (*holder.Client, context.CancelFun
 
 // A viewer that stops reading cannot keep the holder from stopping.
 func TestShutdownWithAViewerThatDoesNotRead(t *testing.T) {
-	c, stop, done := serveOwn(t, holder.Options{})
+	c, stop, done := serveOwn(t, holder.Options{ViewerQueue: 16 << 10})
 	id := run(t, c, "/bin/sh", "-c", "yes")
 	a, err := c.Attach(ctx(t), &holder.Request{ID: id})
 	if err != nil {
@@ -517,7 +516,7 @@ func TestShutdownWithAViewerThatDoesNotRead(t *testing.T) {
 	defer a.Close()
 	// The output grows past what the socket and the viewer's queue take.
 	eventually(t, "the output outgrows the viewer's queue", func() bool {
-		return do(t, c, &holder.Request{Op: "get", ID: id}).Info.Output > 4*holder.ViewerQueue
+		return do(t, c, &holder.Request{Op: "get", ID: id}).Info.Output > 1<<20
 	})
 	stop()
 	select {
