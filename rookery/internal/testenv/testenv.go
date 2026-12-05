@@ -103,11 +103,11 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 			{Token: MemberToken, Principal: MemberPrincipal, Groups: []string{MemberGroup}},
 			{Token: NobodyToken, Principal: NobodyPrincipal},
 		},
-		// A client with no credential is user:anonymous, as the real hub
+		// A client with no credential is anon:public, as the real hub
 		// makes it with server.json's hub.anonymous.
 		Authenticate: func(ctx context.Context, h *wire.Hello) (hub.Actor, error) {
 			if h.Auth == nil {
-				return hub.Actor{Principal: "user:anonymous"}, nil
+				return hub.Actor{Principal: hub.AnonymousPrincipal}, nil
 			}
 			return hub.Actor{}, &session.Error{Code: status.Unauthenticated, Message: "credential rejected"}
 		},

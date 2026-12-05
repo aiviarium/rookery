@@ -208,7 +208,7 @@ type Hub struct {
 	// OIDC is how people sign in; nil turns sign-in off.
 	OIDC *OIDC `json:"oidc,omitempty"`
 	// Anonymous lets a client with no credential in on the Listen
-	// addresses: it is user:anonymous, which the grants let only join the
+	// addresses: it is anon:public, which the grants let only join the
 	// mesh (rookery.mesh Join.join). Those are loopback and the overlay,
 	// where the invite's certificate is what got the machine this far. On
 	// the edge a client always signs in.

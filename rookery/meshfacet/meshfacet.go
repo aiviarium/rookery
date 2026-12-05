@@ -1,7 +1,7 @@
 // Package meshfacet is the facet rookery.mesh (interface rookery.mesh@1):
 // the mesh's certificate authority, package authority, on Sparrow. Join is
 // the one method a caller with no identity reaches (the hub grants use on
-// it to everyone, and names such callers user:anonymous): the invite in
+// it to everyone, and names such callers anon:public): the invite in
 // the request is the capability. Everything else acts for the caller the
 // hub named.
 package meshfacet
@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"github.com/aiviarium/sparrow/go/hub"
 	"strings"
 	"time"
 
@@ -32,7 +33,7 @@ const Name = "rookery.mesh"
 
 // Anonymous is the principal the hub gives a caller that presented no
 // credential: a machine joining over its invite's certificate.
-const Anonymous = "user:anonymous"
+const Anonymous = hub.AnonymousPrincipal
 
 // Module is the facet as rookery serve publishes it.
 var Module = facet.Module{Name: Name, Build: Build}
