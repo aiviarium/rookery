@@ -740,6 +740,85 @@ func (d *Daemon) fileRemoveAs(ctx context.Context, call *session.ServerCall, c *
 	return nil, nil
 }
 
+func (d *Daemon) fileRename(as bool) handler {
+	return func(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
+		typ := "RenameRequest"
+		if as {
+			typ = "RenameAs"
+		}
+		f, x, err := d.fileInput(call, typ, as)
+		if err != nil {
+			return nil, err
+		}
+		return d.fileRenameAs(c, f, x)
+	}
+}
+
+// fileRenameAs renames a path within one root with renameat2 and
+// RENAME_NOREPLACE, so nothing is copied and nothing at the target is lost.
+func (d *Daemon) fileRenameAs(c *caller, f map[string]any, x *actor) (any, error) {
+	from, to := sval.String(f, "from"), sval.String(f, "to")
+	fr, fromRel, err := x.place(from)
+	if err != nil {
+		return nil, err
+	}
+	tr, toRel, err := x.place(to)
+	if err != nil {
+		return nil, err
+	}
+	if fr.path != tr.path {
+		return nil, fmt.Errorf("%w: renaming across roots isn't supported", errPrecondition)
+	}
+	if !fr.writable {
+		return nil, fmt.Errorf("%w: %s is read only", errDenied, fr.path)
+	}
+	if fromRel == "." || toRel == "." {
+		return nil, fmt.Errorf("%w: %s is a root, which stays", errPrecondition, fr.path)
+	}
+	var out any
+	err = x.run(func() error {
+		oldDir, oldName, err := parentIn(fr, fromRel)
+		if err != nil {
+			return fmt.Errorf("from: %w", err)
+		}
+		defer oldDir.Close()
+		newDir, newName, err := parentIn(tr, toRel)
+		if err != nil {
+			if errors.Is(err, unix.ENOENT) {
+				return fmt.Errorf("%w: the folder of %s does not exist", errPrecondition, to)
+			}
+			return err
+		}
+		defer newDir.Close()
+		if err := unix.Renameat2(int(oldDir.Fd()), oldName, int(newDir.Fd()), newName, unix.RENAME_NOREPLACE); err != nil {
+			return err
+		}
+		st, target, err := d.lstat(tr, toRel)
+		if err != nil {
+			return err
+		}
+		out = d.fileInfo(filepath.Join(tr.path, toRel), st, target)
+		return nil
+	})
+	switch {
+	case err == nil:
+	case errors.Is(err, errPrecondition):
+		return nil, err
+	case errors.Is(err, unix.ENOENT):
+		return nil, fmt.Errorf("%w: nothing is at %s", errNotFound, from)
+	case errors.Is(err, unix.EEXIST), errors.Is(err, unix.ENOTEMPTY):
+		return nil, fmt.Errorf("%w: %s is taken", errExists, to)
+	case errors.Is(err, unix.EXDEV):
+		return nil, fmt.Errorf("%w: %s is on another filesystem", errPrecondition, to)
+	case errors.Is(err, unix.EINVAL):
+		return nil, fmt.Errorf("%w: %s can't go to %s: a folder can't move into itself, and the filesystem has to support renaming without replacing", errPrecondition, from, to)
+	default:
+		return nil, x.fsErr(from, err)
+	}
+	x.logChange("a path is renamed", from+" to "+to, c)
+	return out, nil
+}
+
 // removeIn removes rel beneath a root, a folder with what it holds when
 // recursive, never following a link.
 func removeIn(r root, rel string, recursive bool) error {

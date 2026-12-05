@@ -136,7 +136,7 @@ func commands() []command {
 		{"run", "HOST PLUGIN/FEATURE.ACTION [K=V...] [--json]", "call an action of a feature on a host", runRun},
 		{"exec", "HOST [--as ACCOUNT] -- COMMAND...", "run a command on a host to its end", runExec},
 		{"session", "list|open|attach|screen|write|output|close HOST ...", "terminals and processes on a host", runSession},
-		{"file", "put|get|ls|rm HOST ...", "files on a host", runFile},
+		{"file", "put|get|ls|rm|mv HOST ...", "files on a host", runFile},
 		{"forward", "HOST [PORT|NAME] [--listen ADDR]", "reach a port a host's features declare, from this machine through the hub; without a port, list them", runForward},
 		{"desktop", "HOST [--listen ADDR] [--print]", "open a host's remote desktop in this system's RDP client, through the hub", runDesktop},
 		{"unit", "list|show|start|stop|restart|... HOST [UNIT]", "a host's systemd units", runUnit},

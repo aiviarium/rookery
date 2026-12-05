@@ -1696,6 +1696,24 @@ export namespace host {
     sessions: SessionId[]
   }
 
+  /** A path to rename, or move within its root. */
+  export interface RenameRequest {
+    /** Its absolute path, inside a writable root, never a root itself. */
+    from: string
+    /** Where it goes: an absolute path in the same root, whose folder exists and which nothing is at. */
+    to: string
+  }
+
+  /** A path to rename as an account. */
+  export interface RenameAs {
+    /** The account to act as: root, agent, operator or an account's own name. */
+    account: string
+    /** Its absolute path, inside a writable root of the account, never a root itself. */
+    from: string
+    /** Where it goes: an absolute path in the same root, whose folder exists and which nothing is at. */
+    to: string
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -1835,6 +1853,10 @@ export namespace host {
     "Files.writeAs": { input: WriteAs; output: FileInfo; kind: "unary" }
     /** Removes a file, or a folder with recursive, as an account. Nothing there is no error. */
     "Files.removeAs": { input: RemoveAs; output: null; kind: "unary" }
+    /** Renames a file or folder, a link itself, atomically within one root. Refused while anything is at the new path. Missing folders are not made. */
+    "Files.rename": { input: RenameRequest; output: FileInfo; kind: "unary" }
+    /** Renames a file or folder as an account, as rename does. */
+    "Files.renameAs": { input: RenameAs; output: FileInfo; kind: "unary" }
     /** The units and their state. */
     "Units.list": { input: null; output: SystemUnit[]; kind: "unary" }
     /** One unit with its properties. */
@@ -8856,8 +8878,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.10.0",
-    hash: "0111bdd3f2453c9b4fe530767d99d062bb5ad0d896758aac2427c333fdb81b4077",
+    version: "1.11.0",
+    hash: "01176d7ea4170156deb439d0e89144f0e3b22a0a69b18796198c8a97b7d8a3d693",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -8892,6 +8914,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Files.readAs": { kind: "unary", level: "manage", idempotent: true },
       "Files.writeAs": { kind: "unary", level: "manage", idempotent: false },
       "Files.removeAs": { kind: "unary", level: "manage", idempotent: true },
+      "Files.rename": { kind: "unary", level: "use", idempotent: false },
+      "Files.renameAs": { kind: "unary", level: "manage", idempotent: false },
       "Units.list": { kind: "unary", level: "use", idempotent: true },
       "Units.get": { kind: "unary", level: "use", idempotent: true },
       "Units.act": { kind: "unary", level: "manage", idempotent: false },

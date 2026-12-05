@@ -288,6 +288,9 @@ func hostDef(b *Builder) {
 	removeReq := b.Struct(170, "RemoveRequest", "A path to remove.",
 		F("path", String, "Its absolute path, inside a writable root, never a root itself."),
 		F("recursive", Bool, "Also a folder with what it holds."))
+	renameReq := b.Struct(447, "RenameRequest", "A path to rename, or move within its root.",
+		F("from", String, "Its absolute path, inside a writable root, never a root itself."),
+		F("to", String, "Where it goes: an absolute path in the same root, whose folder exists and which nothing is at."))
 	// The same methods as another account, at manage: root, the operator or
 	// any account of the host. Their inputs are the agent's with the account.
 	acct := F("account", String, "The account to act as: root, agent, operator or an account's own name.")
@@ -309,6 +312,9 @@ func hostDef(b *Builder) {
 	removeAs := b.Struct(210, "RemoveAs", "A path to remove as an account.", acct,
 		F("path", String, "Its absolute path, inside a writable root of the account, never a root itself."),
 		F("recursive", Bool, "Also a folder with what it holds."))
+	renameAs := b.Struct(448, "RenameAs", "A path to rename as an account.", acct,
+		F("from", String, "Its absolute path, inside a writable root of the account, never a root itself."),
+		F("to", String, "Where it goes: an absolute path in the same root, whose folder exists and which nothing is at."))
 	localAccount := b.Struct(211, "LocalAccount", "An account the file methods may act as.",
 		F("name", String, "What to name it as: root, agent, operator or the account's own name."),
 		F("user", String, "Its system account."),
@@ -321,12 +327,14 @@ func hostDef(b *Builder) {
 		Method(42, "read", readReq, fileData, "A file's content as a byte stream.", idem, errs(notFound, precondition, denied, outOfRange)).
 		Method(43, "write", writeFile, fileInfo, "Writes a file from a byte stream.", errs(aborted, exists, precondition, denied)).
 		Method(44, "remove", removeReq, Unit, "Removes a file, or a folder with recursive. Nothing there is no error.", idem, errs(precondition, denied)).
+		Method(428, "rename", renameReq, fileInfo, "Renames a file or folder, a link itself, atomically within one root. Refused while anything is at the new path. Missing folders are not made.", errs(notFound, exists, precondition, denied)).
 		Method(94, "accounts", Unit, List(localAccount), "The accounts the file methods may act as, with their roots: root, the agent, the operator and the people's accounts.", manage, idem).
 		Method(95, "statAs", statAs, Opt(fileInfo), "What a path is, as an account.", manage, idem, errs(invalid, precondition, denied)).
 		Method(96, "listAs", listAs, listing, "A page of what a folder holds, as an account.", manage, idem, errs(invalid, notFound, precondition, denied)).
 		Method(97, "readAs", readAs, fileData, "A file's content as a byte stream, as an account.", manage, idem, errs(invalid, notFound, precondition, denied, outOfRange)).
 		Method(98, "writeAs", writeAs, fileInfo, "Writes a file from a byte stream as an account, which owns what it makes.", manage, errs(invalid, aborted, exists, precondition, denied)).
-		Method(99, "removeAs", removeAs, Unit, "Removes a file, or a folder with recursive, as an account. Nothing there is no error.", manage, idem, errs(invalid, precondition, denied))
+		Method(99, "removeAs", removeAs, Unit, "Removes a file, or a folder with recursive, as an account. Nothing there is no error.", manage, idem, errs(invalid, precondition, denied)).
+		Method(429, "renameAs", renameAs, fileInfo, "Renames a file or folder as an account, as rename does.", manage, errs(invalid, notFound, exists, precondition, denied))
 
 	// Units and logs
 	sysUnit := b.Struct(171, "SystemUnit", "A systemd unit and its state.",
