@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/services"
 )
 
 func TestServiceCommands(t *testing.T) {
-	_, e := hubEnv(t, testenv.AdminToken)
+	te, e := hubEnv(t, testenv.AdminToken)
 	if code, out, errOut := run(t, e, "service", "create", "web", "--host", "anvil", "--image", "nginx:1.27", "--port", "local:8080:80",
 		"--env", "GREETING=hi", "--secret", "TOKEN=web-token", "--mount", "web-data:/data", "--mount", "tmpfs:/tmp"); code != 0 || !strings.Contains(out, "revision 1") {
 		t.Fatalf("create: %d %q %s", code, out, errOut)
@@ -49,10 +50,12 @@ func TestServiceCommands(t *testing.T) {
 	if code, out, _ := run(t, e, "service", "revisions", "web"); code != 0 || strings.Count(out, "\n") != 4 || !strings.Contains(out, "newer") {
 		t.Fatalf("revisions: %q", out)
 	}
-	// The test's serve has no platform facets, so rookery.secrets is missing.
 	e.Stdin = strings.NewReader("s3cret\n")
-	if code, _, errOut := run(t, e, "service", "secret", "web-token"); code == 0 || !strings.Contains(errOut, "rookery.secrets") {
-		t.Fatalf("secret: %d %s", code, errOut)
+	if code, out, errOut := run(t, e, "service", "secret", "web-token"); code != 0 {
+		t.Fatalf("secret: %d %q %s", code, out, errOut)
+	}
+	if v, err := te.Backend.Open().Secrets().Get(te.Ctx, rk.SecretKey{Namespace: services.SecretNamespace, Name: "web-token"}); err != nil || string(v) != "s3cret" {
+		t.Fatalf("the stored secret: %q, %v", v, err)
 	}
 	if code, _, errOut := run(t, e, "service", "deploy", "web"); code == 0 || !strings.Contains(errOut, "not connected") {
 		t.Fatalf("deploy to an offline host: %d %s", code, errOut)

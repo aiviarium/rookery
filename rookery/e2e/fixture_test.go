@@ -13,8 +13,6 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/platform/facets"
-	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
@@ -22,7 +20,7 @@ import (
 )
 
 // The ready server of TestMachines, in this process: a hub, `rookery
-// serve` with the platform's facets on the fake platform and the mesh's control host (the
+// serve` on the fake platform and the mesh's control host (the
 // lighthouse) in user space on 127.0.0.1, as the media's boot test runs
 // it. The containers cannot reach this machine (firewalld refuses the
 // bridge), so the nest carries the lighthouse's UDP port on every
@@ -56,11 +54,6 @@ func startFixture(t *testing.T, public string, life time.Duration) *fixture {
 	o := e.ServeOptions()
 	p := e.Backend.Open()
 	o.State = p
-	// The platform's facets (rookery.jobs and the rest), as rookery serve
-	// builds them.
-	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return facets.Build(facets.Deps{Platform: p, Log: d.Log, Caller: d.Caller})
-	}
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://" + nebcfg.HubName + ":7443/sparrow/wt", Pin: pin})
 	o.Mesh.Config.Lighthouses = []nebcfg.Lighthouse{{Overlay: meshtest.ControlAddr.String(), Public: []string{public}}}
 	e.Serve(o, true)

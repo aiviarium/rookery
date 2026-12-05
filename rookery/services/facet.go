@@ -87,7 +87,7 @@ func (f *servicesFacet) hostLevel(ctx context.Context, c rk.Actor, host [16]byte
 // holds on its host.
 func (f *servicesFacet) level(ctx context.Context, c rk.Actor, r Service) rk.Level {
 	l := f.facetLevel(c)
-	if g, err := f.d.State.Access().Level(ctx, c.Principal, URI(r.ID)); err == nil && g > l {
+	if g, err := f.d.AccessLevel(ctx, c, URI(r.ID)); err == nil && g > l {
 		l = g
 	}
 	return max(l, f.hostLevel(ctx, c, r.Host))

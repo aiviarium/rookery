@@ -1,0 +1,369 @@
+// Package jobsfacet is the facet rookery.jobs (interface rookery.jobs@1):
+// the jobs Rookery keeps, as the people who made them or may view their
+// subject see them. Rookery keeps no leases: Leases answers unimplemented.
+package jobsfacet
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/rk"
+)
+
+type jobsFacet struct{ facet.Base }
+
+// Name is the facet's name.
+const Name = "rookery.jobs"
+
+// Module is the facet as rookery serve publishes it.
+var Module = facet.Module{Name: Name, Build: Build}
+
+// Build makes the facet.
+func Build(d facet.Deps) (*node.Facet, error) {
+	f := &jobsFacet{facet.NewBase(d, interfaces.Jobs, Name)}
+	return f.Bind(map[string]facet.Handler{
+		"Jobs.get":       f.get,
+		"Jobs.list":      f.list,
+		"Jobs.watch":     f.watch,
+		"Jobs.log":       f.log,
+		"Jobs.cancel":    f.cancel,
+		"Jobs.retry":     f.retry,
+		"Jobs.enqueue":   f.enqueue,
+		"Leases.acquire": unimplemented,
+		"Leases.renew":   unimplemented,
+		"Leases.release": unimplemented,
+		"Leases.inspect": unimplemented,
+	})
+}
+
+// unimplemented answers the Leases service: Rookery keeps no leases.
+func unimplemented(context.Context, *session.ServerCall, facet.Caller) (any, error) {
+	return nil, session.Errorf(status.Unimplemented, "leases are not kept by Rookery")
+}
+
+// progressOut is progress as the core type Progress; nil for none.
+func (f *jobsFacet) progressOut(p *rk.Progress) any {
+	if p == nil {
+		return nil
+	}
+	m := map[string]any{"done": p.Done}
+	if p.Total > 0 {
+		m["total"] = p.Total
+	}
+	if p.Note != "" {
+		m["note"] = p.Note
+	}
+	return f.Struct("Progress", m)
+}
+
+// logLevel is a log level's sigil; one this side does not know is info.
+func (f *jobsFacet) logLevel(l string) uint64 {
+	if id, ok := f.T.Sigil("LogLevel." + l); ok {
+		return id
+	}
+	return f.T.Enum("LogLevel.info")
+}
+
+func (f *jobsFacet) jobOut(j rk.Job) value.Struct {
+	m := map[string]any{
+		"id": value.UUID(j.ID), "kind": j.Kind, "subject": facet.Opt(j.Subject), "state": f.T.Enum("JobState." + string(j.State)),
+		"params": f.ValuesOut(j.Params), "failure": f.FailureOut(j.Failure), "progress": f.progressOut(j.Progress),
+		"attempt": uint64(j.Attempt), "maxAttempts": uint64(j.MaxAttempts), "cancelRequested": j.CancelRequested,
+		"logSize": j.LogSize, "createdAt": j.CreatedAt, "createdBy": j.CreatedBy,
+		"runAt": facet.OptTime(j.RunAt), "startedAt": facet.OptTime(j.StartedAt), "finishedAt": facet.OptTime(j.FinishedAt),
+	}
+	if j.State == rk.JobSucceeded {
+		m["result"] = f.ValueOut(j.Result)
+	}
+	if j.Parent != nil {
+		m["parent"] = value.UUID(*j.Parent)
+	}
+	return f.Struct("Job", m)
+}
+
+func (f *jobsFacet) refOut(j rk.Job) value.Struct {
+	return f.Struct("JobRef", map[string]any{"id": value.UUID(j.ID), "kind": j.Kind, "subject": facet.Opt(j.Subject)})
+}
+
+func (f *jobsFacet) logItemOut(it rk.LogItem) value.Struct {
+	m := map[string]any{"seq": it.Seq, "at": it.At, "level": f.logLevel(it.Level), "text": it.Text}
+	if len(it.Fields) > 0 {
+		m["fields"] = f.ValuesOut(it.Fields)
+	}
+	return f.Struct("LogItem", m)
+}
+
+// sees is whether the caller may see a job: their own, one on a subject
+// they may view, or any for an administrator.
+func (f *jobsFacet) sees(ctx context.Context, c facet.Caller, j rk.Job) (bool, error) {
+	if c.Admin || j.CreatedBy == c.Principal {
+		return true, nil
+	}
+	if j.Subject == "" {
+		return false, nil
+	}
+	l, err := f.Level(ctx, c, j.Subject)
+	return l >= rk.LevelView, err
+}
+
+// manages is whether the caller may cancel or retry a job.
+func (f *jobsFacet) manages(ctx context.Context, c facet.Caller, j rk.Job) (bool, error) {
+	if c.Admin || j.CreatedBy == c.Principal {
+		return true, nil
+	}
+	if j.Subject == "" {
+		return false, nil
+	}
+	l, err := f.Level(ctx, c, j.Subject)
+	return l >= rk.LevelManage, err
+}
+
+func (f *jobsFacet) notFound(id [16]byte) error {
+	return f.T.NotFound("job", hex.EncodeToString(id[:]))
+}
+
+// visible gets a job the caller may see; not_found for others, so as not
+// to tell what exists.
+func (f *jobsFacet) visible(ctx context.Context, c facet.Caller, id [16]byte) (rk.Job, error) {
+	j, err := f.D.State.Jobs().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
+		return j, f.notFound(id)
+	}
+	if err != nil {
+		return j, err
+	}
+	ok, err := f.sees(ctx, c, j)
+	if err != nil {
+		return j, err
+	}
+	if !ok {
+		return j, f.notFound(id)
+	}
+	return j, nil
+}
+
+func (f *jobsFacet) idInput(call *session.ServerCall) ([16]byte, error) {
+	in, err := call.Input()
+	if err != nil {
+		return [16]byte{}, err
+	}
+	id, ok := facet.UUIDIn(in)
+	if !ok {
+		return id, facet.Invalid("a job id is a UUID")
+	}
+	return id, nil
+}
+
+func (f *jobsFacet) get(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	id, err := f.idInput(call)
+	if err != nil {
+		return nil, err
+	}
+	j, err := f.visible(ctx, c, id)
+	if err != nil {
+		return nil, err
+	}
+	return f.jobOut(j), nil
+}
+
+func (f *jobsFacet) list(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	in, err := f.Input(call, "JobQuery")
+	if err != nil {
+		return nil, err
+	}
+	q := rk.JobQuery{Kinds: facet.Strings(sval.List(in, "kinds")), Subject: sval.String(in, "subject"),
+		CreatedBy: sval.String(in, "createdBy"), Limit: int(sval.Uint(in, "limit")), After: facet.CursorIn(in["after"])}
+	for _, s := range sval.List(in, "states") {
+		q.States = append(q.States, rk.JobState(f.T.EnumName(s)))
+	}
+	if p, ok := facet.UUIDIn(in["parent"]); ok {
+		q.Parent = &p
+	}
+	page, err := f.D.State.Jobs().List(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	jobs := []any{}
+	for _, j := range page.Jobs {
+		ok, err := f.sees(ctx, c, j)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			jobs = append(jobs, f.jobOut(j))
+		}
+	}
+	return f.Struct("JobPage", map[string]any{"jobs": jobs, "next": facet.CursorOut(page.Next)}), nil
+}
+
+func (f *jobsFacet) event(variant string, v any) value.Union {
+	return f.T.MustUnion("JobEvent", variant, v)
+}
+
+func (f *jobsFacet) watch(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	in, err := f.Input(call, "WatchJob")
+	if err != nil {
+		return nil, err
+	}
+	id, ok := facet.UUIDIn(in["id"])
+	if !ok {
+		return nil, facet.Invalid("a job id is a UUID")
+	}
+	withLog := in["log"] == true
+	after := sval.Uint(in, "after")
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// Subscribe before the first read, so no change falls between.
+	changed := f.D.State.Jobs().Changed(ctx, id)
+	j, err := f.visible(ctx, c, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := call.Send(ctx, f.event("state", f.jobOut(j))); err != nil {
+		return nil, err
+	}
+	last := j
+	for {
+		if withLog {
+			for {
+				items, err := f.D.State.Jobs().Log(ctx, id, after, 500)
+				if err != nil {
+					return nil, err
+				}
+				for _, it := range items {
+					if err := call.Send(ctx, f.event("log", f.logItemOut(it))); err != nil {
+						return nil, err
+					}
+					after = it.Seq
+				}
+				if len(items) < 500 {
+					break
+				}
+			}
+		}
+		if j.State.Done() {
+			return nil, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-changed:
+		}
+		if j, err = f.D.State.Jobs().Get(ctx, id); err != nil {
+			return nil, err
+		}
+		if j.State != last.State || j.Attempt != last.Attempt || j.CancelRequested != last.CancelRequested {
+			if err := call.Send(ctx, f.event("state", f.jobOut(j))); err != nil {
+				return nil, err
+			}
+		} else if j.Progress != nil && (last.Progress == nil || *j.Progress != *last.Progress) {
+			if err := call.Send(ctx, f.event("progress", f.progressOut(j.Progress))); err != nil {
+				return nil, err
+			}
+		}
+		last = j
+	}
+}
+
+func (f *jobsFacet) log(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	in, err := f.Input(call, "LogRequest")
+	if err != nil {
+		return nil, err
+	}
+	id, ok := facet.UUIDIn(in["id"])
+	if !ok {
+		return nil, facet.Invalid("a job id is a UUID")
+	}
+	j, err := f.visible(ctx, c, id)
+	if err != nil {
+		return nil, err
+	}
+	limit := int(min(sval.Uint(in, "limit"), 1000))
+	items, err := f.D.State.Jobs().Log(ctx, id, sval.Uint(in, "after"), limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]any, len(items))
+	for i, it := range items {
+		out[i] = f.logItemOut(it)
+	}
+	return f.Struct("LogPage", map[string]any{"items": out, "state": f.T.Enum("JobState." + string(j.State))}), nil
+}
+
+func (f *jobsFacet) managed(ctx context.Context, call *session.ServerCall, c facet.Caller) (rk.Job, error) {
+	id, err := f.idInput(call)
+	if err != nil {
+		return rk.Job{}, err
+	}
+	j, err := f.visible(ctx, c, id)
+	if err != nil {
+		return j, err
+	}
+	ok, err := f.manages(ctx, c, j)
+	if err != nil {
+		return j, err
+	}
+	if !ok {
+		return j, f.Denied(j.Subject, rk.LevelManage)
+	}
+	return j, nil
+}
+
+func (f *jobsFacet) cancel(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	j, err := f.managed(ctx, call, c)
+	if err != nil {
+		return nil, err
+	}
+	j, err = f.D.State.Jobs().Cancel(ctx, j.ID)
+	if err != nil {
+		return nil, err
+	}
+	return f.jobOut(j), nil
+}
+
+func (f *jobsFacet) retry(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	j, err := f.managed(ctx, call, c)
+	if err != nil {
+		return nil, err
+	}
+	j, err = f.D.State.Jobs().Retry(ctx, j.ID, c.Principal)
+	if err != nil {
+		return nil, err
+	}
+	return f.refOut(j), nil
+}
+
+func (f *jobsFacet) enqueue(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {
+	in, err := f.Input(call, "Enqueue")
+	if err != nil {
+		return nil, err
+	}
+	n := rk.NewJob{Kind: sval.String(in, "kind"), Subject: sval.String(in, "subject"),
+		IdempotencyKey: sval.String(in, "idempotencyKey"), RunAt: facet.TimeIn(in["runAt"]),
+		MaxAttempts: int(min(sval.Uint(in, "maxAttempts"), 1000)), CreatedBy: c.Principal}
+	if err := c.Own("job kind", n.Kind); err != nil {
+		return nil, err
+	}
+	if n.Params, err = f.ValuesIn(in["params"]); err != nil {
+		return nil, err
+	}
+	if n.Subject != "" {
+		if err := f.Need(ctx, c, n.Subject, rk.LevelUse); err != nil {
+			return nil, err
+		}
+	}
+	j, err := f.D.State.Jobs().Enqueue(ctx, n)
+	if err != nil {
+		return nil, err
+	}
+	return f.refOut(j), nil
+}

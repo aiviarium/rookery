@@ -19,11 +19,14 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 
+	"github.com/aiviarium/rookery/rookery/accessfacet"
+	"github.com/aiviarium/rookery/rookery/auditfacet"
 	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
+	"github.com/aiviarium/rookery/rookery/jobsfacet"
 	"github.com/aiviarium/rookery/rookery/machines"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/meshfacet"
@@ -33,6 +36,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/provisioners"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/secretsfacet"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
 	"github.com/aiviarium/rookery/rookery/services"
 	"github.com/aiviarium/rookery/rookery/upgrade"
@@ -60,7 +64,7 @@ type Options struct {
 	Version string
 	// Modules are Rookery's own facets of node rookery, usually Modules().
 	Modules []facet.Module
-	// PlatformFacets builds the platform's facets (rookery.jobs and the
+	// PlatformFacets builds the platform's facets (rookery.users and the
 	// rest), which rookery/cmd wires in; nil publishes none.
 	PlatformFacets FacetsFunc
 	// HostStatusEvery is how often the server records when hosts were
@@ -131,8 +135,8 @@ func New(o Options) *Server {
 
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
-	return []facet.Module{console.Module, hosts.Module, hosts.ReleaseModule, serverfacet.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module,
-		provisioners.Module, machines.Module, services.Module, webfacet.Module}
+	return []facet.Module{accessfacet.Module, auditfacet.Module, console.Module, hosts.Module, hosts.ReleaseModule, jobsfacet.Module, secretsfacet.Module,
+		serverfacet.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module, provisioners.Module, machines.Module, services.Module, webfacet.Module}
 }
 
 // facets builds every facet of node rookery: the modules' and the

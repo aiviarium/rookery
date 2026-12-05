@@ -74,7 +74,7 @@ func (f *machinesFacet) level(ctx context.Context, c rk.Actor, r store.Machine) 
 		return rk.LevelManage
 	}
 	l := hubctl.RoleLevel(c.Groups, Name)
-	if g, err := f.d.State.Access().Level(ctx, c.Principal, store.URI(r.ID)); err == nil && g > l {
+	if g, err := f.d.AccessLevel(ctx, c, store.URI(r.ID)); err == nil && g > l {
 		l = g
 	}
 	if r.Host != nil {

@@ -87,6 +87,7 @@ type (
 
 // Constants.
 const (
+	AdminGroup       = api.AdminGroup
 	AccountActive    = api.AccountActive
 	AccountInactive  = api.AccountInactive
 	AccountInitial   = api.AccountInitial
@@ -119,6 +120,7 @@ const (
 
 // Errors and functions.
 var (
+	ErrClosed       = api.ErrClosed
 	ErrConflict     = api.ErrConflict
 	ErrDenied       = api.ErrDenied
 	ErrExists       = api.ErrExists
