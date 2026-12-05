@@ -54,5 +54,18 @@ func (l Layout) logFile() string     { return filepath.Join(l.Dir, "upgrade.log"
 // the units, as they were.
 func (l Layout) beforeDir() string { return filepath.Join(l.Dir, "before") }
 
+// stateBefore is the copy of rookery serve's state an upgrade keeps.
+func (l Layout) stateBefore() string { return filepath.Join(l.beforeDir(), "rookery.db") }
+
+// statePath is rookery serve's state, in the data directory server.json
+// names; "" when it names none or cannot be read.
+func (l Layout) statePath() string {
+	var c config.Server
+	if err := config.Read(l.ServerFile, &c); err != nil || c.DataDir == "" {
+		return ""
+	}
+	return config.StateFile(c.DataDir)
+}
+
 // UnitNames are the units whose files an upgrade keeps and puts back.
 var unitFiles = []string{install.HubUnit, install.ServeUnit, install.UpgradeUnit, install.UpgradePath, install.HostdUnit}

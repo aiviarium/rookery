@@ -7964,6 +7964,18 @@ export namespace server {
     version?: string
   }
 
+  /** A backup of the server, as a byte stream. */
+  export interface ServerBackup {
+    /** The archive's name, such as rookery-backup-20260102T150405Z.tar.gz. */
+    name: string
+    /** The SHA-256 of the archive. */
+    sha256: Uint8Array
+    /** Its size in bytes. */
+    size: number
+    /** The tar.gz archive: manifest.json, which lists each file with its SHA-256 and what the archive leaves out, and the files. */
+    data: ByteToken
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** The version the server runs, and what the last release check found. */
@@ -7974,6 +7986,8 @@ export namespace server {
     "Server.setAutoUpgrade": { input: boolean; output: ServerInfo; kind: "unary" }
     /** Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. */
     "Server.upgrade": { input: UpgradeRequest; output: JobRef; kind: "unary" }
+    /** A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. */
+    "Server.backup": { input: null; output: ServerBackup; kind: "unary" }
   }
 }
 
@@ -8833,12 +8847,13 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.server": {
     name: "rookery.server",
     version: "1.1.0",
-    hash: "016adcb3091e175c539cbd7c3bee4c7162529dc4e86febb7f6ece299c169727945",
+    hash: "018d3afd934c2c2082e462b373a711b4723333f426e830ceb74f13d8969c31f315",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
       "Server.setAutoUpgrade": { kind: "unary", level: "manage", idempotent: false },
       "Server.upgrade": { kind: "unary", level: "manage", idempotent: false },
+      "Server.backup": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.web": {

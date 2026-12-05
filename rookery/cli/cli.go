@@ -159,6 +159,7 @@ func commands() []command {
 		{"server upgrade", "[--to VERSION] [--via-hub] [--no-follow]", "upgrade the server to a release, through the hub from here, or on the server as root", runServerUpgrade},
 		{"server upgrade-apply", "", "the upgrade rookery serve asked for (the rookery-upgrade unit runs this)", runServerUpgradeApply},
 		{"server refresh", "", "bring the units and Bun in step with this program, after an upgrade replaced it", runServerRefresh},
+		{"server backup", "--out FILE [--local]", "write a backup of the server (its state, the mesh's CA certificates and the keys that open them); it holds secrets", runServerBackup},
 		{"server auto-upgrade", "[on|off] [--local]", "whether the server upgrades itself to a newer release (off unless turned on)", runServerAutoUpgrade},
 		{"server doctor", "", "check this server and say how to fix each problem", runServerDoctor},
 		{"hub", "--config FILE", "run the hub (the rookery-hub unit runs this)", runHub},

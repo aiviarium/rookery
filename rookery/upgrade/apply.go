@@ -21,6 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/state"
 )
 
 // Options of one upgrade.
@@ -315,7 +316,64 @@ func (r *run) keepBefore() error {
 			return fmt.Errorf("the unit %s: %w", u, err)
 		}
 	}
+	// The state as it is: the new program may migrate it to a schema the
+	// old one refuses, so a rollback needs the copy.
+	if sp := l.statePath(); sp != "" {
+		switch err := state.Snapshot(context.Background(), sp, l.stateBefore()); {
+		case err == nil:
+			// It holds sealed values and credentials, and before/ is open.
+			if err := os.Chmod(l.stateBefore(), 0o600); err != nil {
+				return err
+			}
+			if uid, ok := localsock.AccountUID(); ok {
+				if err := os.Chown(l.stateBefore(), int(uid), -1); err != nil {
+					return fmt.Errorf("giving the kept state to %s: %w", config.Account, err)
+				}
+			}
+			r.log("info", "kept the state %s in %s", sp, l.stateBefore())
+		case errors.Is(err, os.ErrNotExist):
+			r.log("info", "there is no state at %s yet, so none is kept", sp)
+		default:
+			return fmt.Errorf("the state %s: %w", sp, err)
+		}
+	}
 	r.log("info", "kept the program as %s, and server.json and the units in %s", l.Previous, dir)
+	return nil
+}
+
+// restoreState puts the state kept before the upgrade back, with rookery
+// serve stopped: the new program may have migrated it past what the old
+// one reads. Nothing kept (no state existed) leaves the state alone.
+func (r *run) restoreState(ctx context.Context) error {
+	l := r.o.Layout
+	sp, kept := l.statePath(), l.stateBefore()
+	if _, err := os.Stat(kept); err != nil {
+		if errors.Is(err, os.ErrNotExist) || sp == "" {
+			return nil
+		}
+		return err
+	}
+	if sp == "" {
+		return nil
+	}
+	if err := r.systemctl(ctx, "stop", install.ServeUnit); err != nil {
+		return fmt.Errorf("stopping %s: %w", install.ServeUnit, err)
+	}
+	// The write-ahead log and its index belong to the database that goes.
+	for _, ext := range []string{"-wal", "-shm"} {
+		if err := os.Remove(sp + ext); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if err := copyFile(kept, sp, 0o600); err != nil {
+		return fmt.Errorf("putting the state back: %w", err)
+	}
+	if uid, ok := localsock.AccountUID(); ok {
+		if err := os.Chown(sp, int(uid), -1); err != nil {
+			return fmt.Errorf("giving the state to %s: %w", config.Account, err)
+		}
+	}
+	r.log("info", "put the state %s back as it was before the upgrade", sp)
 	return nil
 }
 
@@ -453,6 +511,9 @@ func (r *run) rollback(ctx context.Context) error {
 		}
 	}
 	if err := r.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	if err := r.restoreState(ctx); err != nil {
 		return err
 	}
 	if err := r.restart(ctx); err != nil {

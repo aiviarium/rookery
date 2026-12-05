@@ -36,9 +36,15 @@ func serverDef(b *Builder) {
 		F("autoUpgrade", Bool, "Whether the server upgrades itself to a newer release when it finds one. Off unless an admin turns it on."),
 		O("upgrade", upgrade, "The last upgrade of the server. Absent when no upgrade ran."),
 		O("canUpgrade", Bool, "Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once."))
+	backup := b.Struct(133, "ServerBackup", "A backup of the server, as a byte stream.",
+		F("name", String, "The archive's name, such as rookery-backup-20260102T150405Z.tar.gz."),
+		F("sha256", Bytes, "The SHA-256 of the archive."),
+		F("size", Uint, "Its size in bytes."),
+		F("data", ByteStream(), "The tar.gz archive: manifest.json, which lists each file with its SHA-256 and what the archive leaves out, and the files."))
 	b.Service(0, "Server", "The server itself.").
 		Method(0, "status", Unit, info, "The version the server runs, and what the last release check found.", idem).
 		Method(1, "checkRelease", Unit, info, "Reads the release source now, and answers what it found.", manage, errs(unavailable)).
 		Method(2, "setAutoUpgrade", Bool, info, "Turns upgrading the server by itself on or off.", manage).
-		Method(3, "upgrade", upgradeRequest, JobRef, "Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link.", manage, errs(precondition, invalid, unavailable))
+		Method(3, "upgrade", upgradeRequest, JobRef, "Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link.", manage, errs(precondition, invalid, unavailable)).
+		Method(4, "backup", Unit, backup, "A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256.", manage, errs(unavailable))
 }

@@ -16,8 +16,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 // program is a stand-in for the rookery program: a script that says its
@@ -370,5 +374,87 @@ func TestTheRequestChannel(t *testing.T) {
 	}
 	if _, err := readRequest(w.l); err == nil {
 		t.Fatal("a version that is not one was taken")
+	}
+}
+
+// A rollback puts the state back as it was before the upgrade, which the
+// new program may have migrated: rookery serve stops, the old database's
+// log files go, and the kept copy takes its place.
+func TestARollbackRestoresTheState(t *testing.T) {
+	w := newWorld(t)
+	data := t.TempDir()
+	if err := os.WriteFile(w.l.ServerFile, []byte(`{"dataDir":"`+data+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sp := config.StateFile(data)
+	if err := os.MkdirAll(filepath.Dir(sp), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := state.Open(context.Background(), statetest.Options(t, sp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Hosts().Create(context.Background(), rk.Host{Name: "forge", Type: rk.HostManaged}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	o := w.options(Request{})
+	o.Refresh = func(context.Context) error {
+		// The new program migrates the state, and leaves log files.
+		if err := os.WriteFile(sp, []byte("a schema the old program refuses"), 0o600); err != nil {
+			return err
+		}
+		return errors.Join(os.WriteFile(sp+"-wal", []byte("x"), 0o600), os.WriteFile(sp+"-shm", []byte("x"), 0o600))
+	}
+	st, err := Apply(context.Background(), o)
+	if err != nil || st.State != RolledBack {
+		t.Fatalf("%+v %v", st, err)
+	}
+	for _, ext := range []string{"-wal", "-shm"} {
+		if _, err := os.Stat(sp + ext); err == nil {
+			t.Fatalf("%s is still there", ext)
+		}
+	}
+	back, err := state.Open(context.Background(), statetest.Options(t, sp))
+	if err != nil {
+		t.Fatalf("the restored state does not open: %v", err)
+	}
+	defer back.Close()
+	if page, err := back.Hosts().List(context.Background(), rk.HostQuery{}); err != nil || len(page.Hosts) != 1 {
+		t.Fatalf("hosts: %+v %v", page, err)
+	}
+	if fi, err := os.Stat(sp); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode: %v %v", fi, err)
+	}
+	if fi, err := os.Stat(w.l.stateBefore()); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the kept state's mode: %v %v", fi, err)
+	}
+	got := w.sys.commands()
+	stop, restart := -1, -1
+	for i, c := range got {
+		if c == "stop "+install.ServeUnit && stop < 0 {
+			stop = i
+		}
+		if strings.HasPrefix(c, "restart ") && i > stop && stop >= 0 && restart < 0 {
+			restart = i
+		}
+	}
+	if stop < 0 || restart < 0 {
+		t.Fatalf("rookery serve was not stopped before the state went back: %v", got)
+	}
+}
+
+// An upgrade with no state yet keeps none and a rollback leaves it alone.
+func TestAnUpgradeWithoutStateKeepsNone(t *testing.T) {
+	w := newWorld(t)
+	st, err := Apply(context.Background(), w.options(Request{}))
+	if err != nil || st.State != RolledBack {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if _, err := os.Stat(w.l.stateBefore()); err == nil {
+		t.Fatal("a state was kept")
+	}
+	if contains(w.sys.commands(), "stop "+install.ServeUnit) {
+		t.Fatal("rookery serve was stopped for no state")
 	}
 }

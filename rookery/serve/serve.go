@@ -94,6 +94,8 @@ type Options struct {
 	WebDir string
 	// Upgrade is how the server asks to be upgraded; nil cannot.
 	Upgrade *upgrade.Channel
+	// Backup is where the files of a backup are; nil: none can be made.
+	Backup *facet.Backup
 	// AgentsEvery is how often the server looks for hosts that linked,
 	// to read their rookeryd and update it when it is behind (default
 	// hosts.AgentsEvery).
@@ -194,7 +196,7 @@ func (s *Server) Deps() facet.Deps {
 	}
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
-		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
+		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
 		Web: s.o.Web, WebDir: s.o.WebDir,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {

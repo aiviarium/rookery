@@ -8,12 +8,14 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -59,6 +61,9 @@ type Deps struct {
 	// Upgrade is how an upgrade of the server is asked for and followed;
 	// nil: this server cannot upgrade itself.
 	Upgrade *upgrade.Channel
+	// Backup says where the files of a backup are; nil: the server cannot
+	// make one.
+	Backup *Backup
 	// ReleaseCheckEvery is how often the server reads it (tests).
 	ReleaseCheckEvery time.Duration
 	// Web keeps the web builds the hub serves (rookery.web); nil: none.
@@ -70,6 +75,27 @@ type Deps struct {
 	WebClient *http.Client
 	// AgentsEvery is how often the server checks linked hosts (tests).
 	AgentsEvery time.Duration
+}
+
+// Backup is where the files of a backup of the server are, besides the
+// state's database: Server.backup puts them in its archive. The key to
+// seal values, the bootstrap credential, server.json and the hub's key are
+// needed; the mesh's CA certificates are kept when the rookery account can
+// read them.
+type Backup struct {
+	ServerFile    string
+	SecretKeyFile string
+	BootstrapFile string
+	HubKeyFile    string
+	// MeshCerts are the mesh's CA certificates.
+	MeshCerts []string
+}
+
+// BackupFor is where an installed server with this server.json (read from
+// serverFile) has its files.
+func BackupFor(c *config.Server, serverFile string) *Backup {
+	return &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
+		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert}}
 }
 
 // AvailablePlugins are the plugins profiles can use.
