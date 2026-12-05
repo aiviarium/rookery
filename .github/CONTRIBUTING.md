@@ -101,10 +101,6 @@ afterwards. A short account in your own words tells us more than a formatted pag
 
 ## Making the change
 
-Sparrow's TypeScript package comes from the `deps/sparrow` submodule, so
-clone with `--recurse-submodules` (or run `git submodule update --init`)
-before `bun install`.
-
 Everything runs through `make`, the same way as in CI. Go, Bun and Docker
 cover most of it; `make help` lists the targets:
 

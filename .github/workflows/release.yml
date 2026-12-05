@@ -30,8 +30,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: release

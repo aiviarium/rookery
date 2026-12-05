@@ -46,7 +46,7 @@ help:
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
 	@echo "dev-hub        a Rookery with fakes on loopback for developing clients (FRONTEND=dir serves a web build)"
 	@echo "cross          build the CLI for macOS and Windows, as a check"
-	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, release.json, cli.json and SHA256SUMS"
+	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, the JS packages, release.json, cli.json and SHA256SUMS"
 	@echo "sh-check       the shell syntax of install.sh and the recipes, and install.sh against signed releases"
 	@echo "vale           Vale on the plugins' guides"
 	@echo "cli-reference  write the command reference, docs/cli.md, from rookery help --markdown"
@@ -143,8 +143,8 @@ engine-contract: machine-images
 	ROOKERY_ENGINE_CONTRACT=1 ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) $(GO) test -timeout $(TEST_TIMEOUT) -count=1 -run 'TestReal' ./rookery/machine/enginetest/
 
 # The plugin SDK and the extension host (TypeScript, on Bun). Sparrow's
-# protocol package is a workspace member from the deps/sparrow submodule,
-# built by bun install.
+# protocol package is its release tarball, pinned by version in sdk/ and
+# host/package.json.
 BUN ?= bun
 
 # The TypeScript packages the host, the SDK and the fixture plugins
@@ -199,6 +199,7 @@ dist:
 	@echo webdev-linux-amd64
 	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "-s -w" -o $(DIST)/webdev-linux-amd64 ./rookery/cmd/webdev
 	cp install.sh install.ps1 $(DIST)/
+	scripts/pack-js.sh $(DIST) $(VERSION)
 	$(DIST)/rookery-$(HOST_TARGET) version --json > $(DIST)/release.json
 	$(DIST)/rookery-$(HOST_TARGET) help --json > $(DIST)/cli.json
 	cd $(DIST) && sha256sum rookery-* webdev-* install.sh install.ps1 release.json cli.json > SHA256SUMS

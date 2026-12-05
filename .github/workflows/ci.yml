@@ -41,8 +41,6 @@ jobs:
       scripts: ${{ steps.f.outputs.scripts }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       # Plans go into the spec (aiviarium/specs) or an issue, never here.
       - name: No plan files
         run: |
@@ -130,8 +128,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: check
@@ -152,8 +148,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: cross
@@ -169,8 +163,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: test
@@ -188,8 +180,6 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - run: sudo apt-get install -y -q shellcheck
       - run: make sh-check
       # Ubuntu's openssl is older than 3.5, which checks the signature;
@@ -206,8 +196,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: integration
@@ -234,8 +222,6 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: exthost
@@ -280,8 +266,6 @@ jobs:
       MACHINE_IMAGE: rookery-machine
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: ./.github/actions/go
         with:
           cache: machines
