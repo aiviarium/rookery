@@ -355,12 +355,12 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	done("for " + name)
 	r := &Remote{Invite: &inv, Dir: dir, Address: a.Address}
 	if !a.Private {
-		b, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(filepath.Join(config.HubDir(config.DataDir), config.EndpointsFile)))
+		b, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(filepath.Join(config.HubDir(config.DataDir), config.AddrsFile)))
 		if err != nil {
 			return nil, err
 		}
-		var eps config.Endpoints
-		if err := json.Unmarshal(b, &eps); err != nil || eps.Edge == "" {
+		eps, err := config.ParseEndpoints(b)
+		if err != nil || eps.Edge == "" {
 			return nil, fmt.Errorf("the hub lists no edge in its endpoints: %v: %q", err, b)
 		}
 		r.Edge = eps.Edge

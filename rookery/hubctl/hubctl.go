@@ -350,7 +350,7 @@ func (c *Controller) adminSession(ctx context.Context, facet string) (*node.Node
 	if err := n.Connect(dctx, conn, false); err != nil {
 		_ = conn.Close(status.Cancelled, "handshake failed")
 		if isUnauthenticated(err) {
-			return nil, nil, fmt.Errorf("the hub refuses the bootstrap credential; check that rookery serve and rookery hub read the same credential file: %w", err)
+			return nil, nil, fmt.Errorf("the hub refuses the bootstrap credential; check that rookery serve and the hub read the same credential file: %w", err)
 		}
 		return nil, nil, err
 	}

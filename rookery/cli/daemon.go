@@ -14,7 +14,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubclient"
-	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -40,9 +39,9 @@ func logger(w io.Writer, level string) *slog.Logger {
 	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: l}))
 }
 
-func runHub(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "hub")
-	path := fs.String("config", config.ServerFile, "the server's config file, whose hub section the hub reads")
+func runHubConfig(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "hub-config")
+	path := fs.String("config", config.ServerFile, "the server's config file, whose hub section the sparrow hub's config comes from")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -50,7 +49,7 @@ func runHub(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return hubserver.Run(ctx, config.HubDir(c.DataDir), &c.Hub, logger(e.Stderr, c.Log), nil)
+	return c.Hub.WriteSparrowConfig(config.HubDir(c.DataDir))
 }
 
 func runServe(ctx context.Context, e *Env, args []string) error {
@@ -103,7 +102,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	} else if idp != nil {
 		o.Identity = idp
 	}
-	o.Web, o.WebDir = &webbuild.Store{Dir: hubserver.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
+	o.Web, o.WebDir = &webbuild.Store{Dir: config.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if ch := upgrade.DefaultChannel(); filepath.Clean(c.DataDir) == config.DataDir {
 		o.Upgrade = &ch
 	}

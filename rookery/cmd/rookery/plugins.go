@@ -15,7 +15,6 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/state"
 )
@@ -30,7 +29,7 @@ func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *ser
 		log = slog.New(slog.DiscardHandler)
 	}
 	dir := config.ServeDir(c.DataDir)
-	modules := hubserver.ModulesDir(config.HubDir(c.DataDir))
+	modules := config.ModulesDir(config.HubDir(c.DataDir))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}

@@ -1,5 +1,5 @@
 // Package tlspin checks a server by the SHA-256 of its certificate's
-// SubjectPublicKeyInfo, the pin the hub writes to endpoints.json (and
+// SubjectPublicKeyInfo, the pin the hub writes to addrs.json (and
 // Sparrow's Dial.pin). The certificate is self-signed and remade at each
 // start; its key, and so the pin, stays.
 package tlspin

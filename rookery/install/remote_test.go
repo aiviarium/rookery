@@ -40,8 +40,8 @@ func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args
 		return nil, nil
 	case strings.Contains(cmd, "mesh invite"):
 		return []byte(`{"token": "rkinv1.x", "expiresAt": "2026-11-30T00:00:00Z", "uses": 1}`), nil
-	case strings.HasPrefix(cmd, "cat ") && strings.HasSuffix(cmd, "endpoints.json'"):
-		return []byte(`{"websocket": ["wss://hub.mesh.internal:7443/sparrow/ws"], "web": ["https://hub.mesh.internal:7443"], "pin": "00", "edge": "https://hub.example.com:7443"}`), nil
+	case strings.HasPrefix(cmd, "cat ") && strings.HasSuffix(cmd, "addrs.json'"):
+		return []byte(`{"websocket": "wss://hub.example.com:7443/sparrow/ws", "webtransport": "https://hub.example.com:7443/sparrow/wt", "pin": "00", "listeners": [{"websocket": "wss://hub.mesh.internal:7443/sparrow/ws", "webtransport": "https://hub.mesh.internal:7443/sparrow/wt"}]}`), nil
 	}
 	return nil, nil
 }

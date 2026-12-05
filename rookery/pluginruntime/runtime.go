@@ -52,7 +52,7 @@ type Options struct {
 	HostCommand func(ctx context.Context) (*exec.Cmd, error)
 	StateDir    string
 	// ModulesDir is where client halves' files go: the hub's modules
-	// directory (hubserver.Config.ModulesDir); "" serves none.
+	// directory (config.ModulesDir); "" serves none.
 	ModulesDir string
 	// Builtin are plugin folders installed (or updated) at every start.
 	Builtin []string
