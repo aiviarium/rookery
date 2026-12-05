@@ -4,13 +4,11 @@
 // for: the plugin itself, or the relayed call or job it serves; the host stamps the matching token.
 import type { schema } from "@aiviarium/sparrow"
 import { type Api, type CallOptions, makeApi } from "../api"
-import { makeData } from "../data"
 import { RookeryError } from "../errors"
 import { compileFacet, type Desc, fromWire, type MethodDesc, toWire } from "../facet"
 import type { exthost, jobs, ValueMap } from "../generated"
-import { makeSettings } from "../settings"
 import { type Disposable, disposable } from "../types"
-import { fromValue, fromValueMap, toValue, toValueMap } from "../value"
+import { fromValueMap, toValue, toValueMap } from "../value"
 import {
   type Ctx,
   type FacetBuilder,
@@ -133,9 +131,6 @@ export class HostRuntime {
       manifest,
       log: { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") },
       api,
-      storage: this.storage(api),
-      data: makeData(api, plugin),
-      settings: makeSettings(api, plugin),
       jobs: {
         handle: (kind: string, a: JobOptions | JobRun, b?: JobRun) =>
           typeof a === "function" ? this.handle(kind, {}, a) : this.handle(kind, a, b!),
@@ -162,49 +157,6 @@ export class HostRuntime {
       unary: (facet, method, input, opts) => this.transport.unary(as, facet, method, input, opts),
       stream: (facet, method, input, opts) => this.transport.stream(as, facet, method, input, opts),
     })
-  }
-
-  private storage(api: Api): Rookery["storage"] {
-    const key = (key: string, o: { scope?: string; space?: string } = {}) => ({
-      namespace: this.plugin,
-      scope: (o.scope ?? (o.space ? "space" : "global")) as "global" | "space" | "user",
-      ...(o.space ? { space: o.space } : {}),
-      key,
-    })
-    return {
-      get: async (k, o) => {
-        const e = await api.storage.get(key(k, o), o)
-        return e ? fromValue(e.value) : null
-      },
-      set: (k, value, o) =>
-        api.storage.set(
-          {
-            key: key(k, o),
-            value: toValue(value),
-            ...(o?.ifRevision !== undefined ? { ifRevision: o.ifRevision } : {}),
-          },
-          o,
-        ),
-      delete: (k, o) => api.storage.delete({ key: key(k, o) }, o),
-      list: async (prefix = "", o = {}) => {
-        const { namespace, scope, space } = { ...key("", o), space: o.space }
-        const p = await api.storage.list(
-          {
-            namespace,
-            scope,
-            ...(space ? { space } : {}),
-            prefix,
-            ...(o.after !== undefined ? { after: o.after } : {}),
-            ...(o.limit !== undefined ? { limit: o.limit } : {}),
-          },
-          o,
-        )
-        return {
-          entries: p.entries.map((e) => ({ key: e.key, value: fromValue(e.value), revision: e.revision })),
-          ...(p.next !== undefined ? { next: p.next } : {}),
-        }
-      },
-    }
   }
 
   private facet(name: string, build: (f: FacetBuilder) => void, opts: FacetOptions = {}): Disposable {
@@ -361,8 +313,6 @@ export class HostRuntime {
         space: inv.space ?? null,
         signal: ac.signal,
         api,
-        data: makeData(api, this.plugin),
-        settings: makeSettings(api, this.plugin, inv.space ? { space: inv.space } : undefined),
       }
       const input = fromWire(m.input, inv.input)
       if (!m.desc.stream) return toWire(m.output, await m.run(ctx, input))

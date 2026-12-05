@@ -142,7 +142,6 @@ func runServiceList(ctx context.Context, e *Env, args []string) error {
 	}
 	defer c.n.Close()
 	var host *value.UUID
-	names := map[string]string{}
 	if *hostName != "" {
 		h, err := c.hostID(ctx, *hostName)
 		if err != nil {
@@ -161,6 +160,7 @@ func runServiceList(ctx context.Context, e *Env, args []string) error {
 		fmt.Fprintln(e.Stdout, "No services: make one with `rookery service create NAME --host HOST --image IMAGE`.")
 		return nil
 	}
+	names := map[string]string{}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tHOST\tSTATE\tREVISION\tDEPLOYED\tIMAGE")
 	for _, s := range all {
@@ -673,7 +673,6 @@ func runServiceRevisions(ctx context.Context, e *Env, args []string) error {
 	if d, ok := s["deployed"].(map[string]any); ok {
 		deployed, _ = d["revision"].(uint64)
 	}
-	names := c.people(ctx)
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "REVISION\tAT\tBY\tIMAGE\tNOTE")
 	for _, r := range revs {
@@ -682,7 +681,7 @@ func runServiceRevisions(ctx context.Context, e *Env, args []string) error {
 			mark = " (deployed)"
 		}
 		spec, _ := r["spec"].(map[string]any)
-		fmt.Fprintf(tw, "%v%s\t%v\t%v\t%v\t%s\n", r["revision"], mark, whenOf(r["at"]), whoOf(names, r["by"]), spec["image"], orEmpty(r["note"]))
+		fmt.Fprintf(tw, "%v%s\t%v\t%v\t%v\t%s\n", r["revision"], mark, whenOf(r["at"]), r["by"], spec["image"], orEmpty(r["note"]))
 	}
 	return tw.Flush()
 }
@@ -980,45 +979,4 @@ func whenOf(v any) string {
 		return t.Local().Format("2006-01-02 15:04")
 	}
 	return fmt.Sprint(v)
-}
-
-// people are the installation's people by principal, or none when the
-// caller may not list them.
-func (c *svcConn) people(ctx context.Context) map[string]string {
-	out := map[string]string{}
-	t, err := facetTypes(c.n, usersFacet, false)
-	if err != nil {
-		return out
-	}
-	in, err := t.Struct("UserQuery", map[string]any{"includeDisabled": true, "limit": uint64(500)})
-	if err != nil {
-		return out
-	}
-	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
-	defer cancel()
-	res, err := c.n.Call(cctx, usersFacet, "Users.list", in)
-	if err != nil {
-		return out
-	}
-	page, err := t.Fields("UserPage", res)
-	if err != nil {
-		return out
-	}
-	for _, u := range plainList(t, "User", page["users"]) {
-		if p, _ := u["principal"].(string); p != "" {
-			if n, _ := u["name"].(string); n != "" {
-				out[p] = n
-			}
-		}
-	}
-	return out
-}
-
-// whoOf names a principal by the person's name when it is known.
-func whoOf(names map[string]string, p any) string {
-	s := fmt.Sprint(p)
-	if n, ok := names[s]; ok {
-		return n
-	}
-	return s
 }

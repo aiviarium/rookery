@@ -46,7 +46,7 @@ func TestImplementsRejects(t *testing.T) {
 		t.Fatal("a facet that claims nothing passes")
 	}
 	f = conform.Facet(d, "")
-	f.Implements = interfaces.Events.Hash()
+	f.Implements = interfaces.Audit.Hash()
 	if err := conform.Implements(f, d); err == nil {
 		t.Fatal("a facet claiming another interface passes")
 	}

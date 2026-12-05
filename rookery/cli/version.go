@@ -18,7 +18,7 @@ import (
 // built with, and it checks them against the server it connects to.
 var calls = []*interfaces.Def{
 	interfaces.Hosts, interfaces.Profiles, interfaces.Provisioners, interfaces.Machines, interfaces.Services,
-	interfaces.Mesh, interfaces.Plugins, interfaces.Secrets, interfaces.Jobs, interfaces.Users,
+	interfaces.Mesh, interfaces.Plugins, interfaces.Secrets, interfaces.Jobs,
 	interfaces.Release, interfaces.Server, interfaces.Web,
 }
 

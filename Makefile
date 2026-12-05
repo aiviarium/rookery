@@ -1,4 +1,4 @@
-# Rookery: rookery/ (the domain, the CLI, cmd/), platform/ and interfaces/
+# Rookery: rookery/ (the domain, the CLI, cmd/) and interfaces/
 # in one Go workspace (go.work), with sdk/, host/ and api/ in TypeScript.
 # Every job of .github/workflows/ci.yml is one target here, and runs the
 # same way on a laptop.
@@ -20,20 +20,9 @@ CONTRACT_TIMEOUT ?= 15m
 # INCUS="sg incus-admin -c".
 MACHINE_IMAGE ?= rookery-machine
 
-# The Postgres the platform's tests clone their databases from.
-PG_NAME  ?= rookery-go-pg
-PG_PORT  ?= 55433
-PG_IMAGE ?= postgres:17-alpine
-PG_URL   ?= postgres://rookery:rookery-test@127.0.0.1:$(PG_PORT)/postgres?sslmode=disable
-
 DOMAIN    = ./rookery/... ./interfaces/...
-PLATFORM  = ./platform/...
-# The platform's packages whose tests need no Postgres; dbtx's run in platform-test.
-PLATFORM_UNIT = ./platform/seal/... ./platform/api/... ./platform/jobs/... ./platform/events/... ./platform/filter/... \
-	./platform/internal/codes ./platform/internal/dyn ./platform/internal/ids ./platform/internal/names \
-	./platform/internal/plain ./platform/internal/rank ./platform/internal/signal
 
-.PHONY: help go-check build vet lint fmt-check test dep-direction gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
+.PHONY: help go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines go-test e2e-nest \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
 	cross dist sh-check vale cli-reference cli-reference-check
 
@@ -41,14 +30,12 @@ help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
 	@echo "kex-check      nothing outside tests restricts TLS key exchange to classical groups"
 	@echo "test           the unit tests of rookery/ and interfaces/ (no Postgres)"
-	@echo "dep-direction  the dependency checks alone: no client's name in what Rookery ships, the platform and Rookery apart, no Postgres in Rookery"
-	@echo "platform-test  the platform's tests on Postgres (make pg-up first)"
+	@echo "dep-direction  the dependency checks alone: no other project's name in what Rookery ships, no Postgres in Rookery"
 	@echo "integration    the whole binary on its SQLite state"
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
 	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container, then hosts, applies and machines"
 	@echo "e2e-machines   a node in an Incus container makes machines, from a server in the test's process"
 	@echo "e2e-nest       rookery server install --nest over SSH: the server is a nest of its own and makes a machine"
-	@echo "pg-up, pg-down a local Postgres for the tests ($(PG_NAME) on 127.0.0.1:$(PG_PORT))"
 	@echo "bun-check      biome, tsc and bun test for sdk/ and host/"
 	@echo "host-bundle    build the extension host into rookery/exthost/bundle"
 	@echo "bun-deps       bun install, for the tests that run plugins from the checkout"
@@ -68,24 +55,24 @@ help:
 go-check: build vet kex-check fmt-check lint test gen-check
 
 build:
-	$(GO) build $(DOMAIN) $(PLATFORM)
+	$(GO) build $(DOMAIN)
 
 vet:
-	$(GO) vet $(DOMAIN) $(PLATFORM)
+	$(GO) vet $(DOMAIN)
 
 # No code outside tests restricts TLS key exchange to classical groups: Go
 # offers the hybrid post-quantum X25519MLKEM768 by default (mono#153).
 kex-check:
-	@out=$$(grep -rn --include='*.go' --exclude='*_test.go' 'CurvePreferences' rookery platform interfaces | grep -v 'X25519MLKEM768'; \
+	@out=$$(grep -rn --include='*.go' --exclude='*_test.go' 'CurvePreferences' rookery interfaces | grep -v 'X25519MLKEM768'; \
 	  grep -rnE 'tls(secp)?mlkem=0' --include='*.go' --include='*.mod' --include='*.work' --include='*.yml' . | grep -v '^./Makefile:'); \
 	if [ -n "$$out" ]; then echo "key exchange restricted to classical groups; offer X25519MLKEM768:"; echo "$$out"; exit 1; fi
 
 fmt-check:
-	@out=$$(gofmt -l rookery platform interfaces); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+	@out=$$(gofmt -l rookery interfaces); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
 lint:
 	@if command -v $(LINT) >/dev/null 2>&1; then L=$(LINT); else L="$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(LINT_VERSION)"; fi; \
-	$$L run ./rookery/... ./platform/... ./interfaces/...
+	$$L run ./rookery/... ./interfaces/...
 
 # The tests of embedded Nebula skip themselves under -race (a data race in
 # Nebula 1.12.0, see rookery/internal/race), so they run again without it:
@@ -98,12 +85,12 @@ NORACE_TESTS = ./rookery/term/vt/
 
 test:
 	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule
-	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$') $(PLATFORM_UNIT)
+	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$')
 	$(GO) test -timeout $(TEST_TIMEOUT) -run '$(NEBULA_RUN)' $(NEBULA_TESTS)
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
 
-# Rookery names none of the projects that depend on it (the dependency direction), the platform
-# and Rookery never import each other, and Rookery never reaches Postgres. They are among the unit tests
+# Rookery names none of the projects that depend on it or sit beside it (the dependency
+# direction), and never reaches Postgres. They are among the unit tests
 # of `make test`, so CI's test job runs them; this runs them alone.
 dep-direction:
 	$(GO) test -count=1 ./rookery/internal/deprule
@@ -116,14 +103,11 @@ gen-check:
 plugin-definitions: host-bundle
 	ROOKERY_UPDATE_DEFINITIONS=1 $(GO) test -count=1 -run TestBuiltinDefinitionsAreCurrent ./rookery/cmd/rookery/
 
-platform-test:
-	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -race -timeout $(TEST_TIMEOUT) $(PLATFORM)
-
 integration:
 	$(GO) test -race -timeout $(TEST_TIMEOUT) -run Integration -count=1 ./rookery/cmd/...
 
 go-test:
-	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -timeout $(TEST_TIMEOUT) $(DOMAIN) $(PLATFORM)
+	$(GO) test -timeout $(TEST_TIMEOUT) $(DOMAIN)
 
 # rookery/e2e is its own module (chromedp), outside the workspace. It needs
 # Incus (a member of incus-admin) and Docker; e2e also Chrome. e2e is the
@@ -157,18 +141,6 @@ machine-images:
 # machine image (make machine-images).
 engine-contract: machine-images
 	ROOKERY_ENGINE_CONTRACT=1 ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) $(GO) test -timeout $(TEST_TIMEOUT) -count=1 -run 'TestReal' ./rookery/machine/enginetest/
-
-pg-up:
-	@if ! docker inspect $(PG_NAME) >/dev/null 2>&1; then \
-	  docker run -d --name $(PG_NAME) -e POSTGRES_USER=rookery -e POSTGRES_PASSWORD=rookery-test \
-	    -p 127.0.0.1:$(PG_PORT):5432 $(PG_IMAGE) -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null; \
-	else docker start $(PG_NAME) >/dev/null; fi
-	@for i in $$(seq 1 60); do docker exec $(PG_NAME) pg_isready -U rookery -q && break; sleep 0.5; done; \
-	docker exec $(PG_NAME) pg_isready -U rookery -q || { echo "Postgres did not start within 30 s; see docker logs $(PG_NAME)"; exit 1; }
-	@echo "export ROOKERY_TEST_POSTGRES='$(PG_URL)'"
-
-pg-down:
-	docker rm -f $(PG_NAME) >/dev/null 2>&1 || true
 
 # The plugin SDK and the extension host (TypeScript, on Bun). Sparrow's
 # protocol package is a workspace member from the deps/sparrow submodule,

@@ -16,10 +16,11 @@ export default defineServer((rk) => {
     f.method("reset", { level: "manage", input: t.unit, output: t.bool }, () => true)
     f.method(
       "remember",
-      { input: t.struct({ value: t.value }), output: t.struct({ stored: t.value }) },
+      { input: t.struct({ value: t.string }), output: t.struct({ stored: t.string }) },
       async (_, { value }) => {
-        await rk.storage.set("last", value)
-        return { stored: await rk.storage.get("last") }
+        const key = { namespace: rk.id, name: "last", scope: "global" as const }
+        await rk.api.secrets.set({ key, value: new TextEncoder().encode(value) })
+        return { stored: new TextDecoder().decode(await rk.api.secrets.get(key)) }
       },
     )
     f.method("slow", { input: t.unit, output: t.string }, (ctx) => {
@@ -60,6 +61,7 @@ export default defineServer((rk) => {
     return { built: Number(n) * 2, attempt: job.attempt, kind: job.kind }
   })
   rk.onDispose(async () => {
-    await rk.storage.set("disposed", true)
+    const key = { namespace: rk.id, name: "disposed", scope: "global" as const }
+    await rk.api.secrets.set({ key, value: new TextEncoder().encode("yes") })
   })
 })
