@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT OR Apache-2.0",
   "type": "module",
-  "description": "Rookery's published interfaces for clients: the TypeScript types and method descriptors of every interface, generated from interfaces/ (go run ./cmd/gen there). Crow's Rookery integration vendors it.",
+  "description": "Rookery's published interfaces for clients: the TypeScript types and method descriptors of every interface, generated from interfaces/ (go run ./cmd/gen there). Clients vendor it.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {

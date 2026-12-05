@@ -46,10 +46,16 @@ jobs:
         id: f
         with:
           filters: |
+            # sdk, host and api are here for the dependency-direction check
+            # (rookery/internal/deprule): it reads every tracked file but
+            # docs/, so a name in any of them has to run it.
             go:
               - 'rookery/**'
               - 'platform/**'
               - 'interfaces/**'
+              - 'sdk/**'
+              - 'host/**'
+              - 'api/**'
               - 'go.work'
               - 'go.work.sum'
               - 'Makefile'

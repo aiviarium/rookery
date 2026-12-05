@@ -29,13 +29,14 @@ PG_URL   ?= postgres://rookery:rookery-test@127.0.0.1:$(PG_PORT)/postgres?sslmod
 DOMAIN    = ./rookery/... ./interfaces/...
 PLATFORM  = ./platform/...
 
-.PHONY: help go-check build vet lint fmt-check test gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
+.PHONY: help go-check build vet lint fmt-check test dep-direction gen-check platform-test integration e2e e2e-machines pg-up pg-down go-test e2e-nest \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
 	media-iso boot-test cross dist sh-check vale cli-reference cli-reference-check
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
 	@echo "test           the unit tests of rookery/ and interfaces/ (no Postgres)"
+	@echo "dep-direction  the dependency-direction check alone: no client's name in what Rookery ships"
 	@echo "platform-test  the platform's tests on Postgres (make pg-up first)"
 	@echo "integration    the whole binary with the platform on Postgres"
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
@@ -92,6 +93,11 @@ test:
 	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$') ./platform/seal/... ./platform/api/... ./platform/facets/... ./platform/internal/... ./platform/jobs/... ./platform/events/... ./platform/filter/...
 	$(GO) test -timeout $(TEST_TIMEOUT) -run '$(NEBULA_RUN)' $(NEBULA_TESTS)
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
+
+# Rookery names none of the projects that depend on it (the dependency direction). It is one of
+# the unit tests of `make test`, so CI's test job runs it; this runs it alone.
+dep-direction:
+	$(GO) test -count=1 -run TestNoClientNames ./rookery/internal/deprule
 
 gen-check:
 	cd interfaces && $(GO) run ./cmd/gen -check
@@ -186,8 +192,7 @@ exthost-test: bun-deps
 
 # A Rookery with fakes and a fake host, on loopback, for developing clients
 # against: it prints its address, tokens and the configuration a desktop page
-# gets. Rookery has no UI; FRONTEND serves a client's web build at its root,
-# such as Crow's packages/web/dist.
+# gets. Rookery has no UI; FRONTEND serves a client's web build at its root.
 dev-hub:
 	$(GO) run ./rookery/cmd/webdev $(if $(FRONTEND),-frontend $(FRONTEND))
 
