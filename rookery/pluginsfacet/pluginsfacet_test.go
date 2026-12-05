@@ -692,3 +692,67 @@ func TestPlatformPartsAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// While the server-side plugin runtime is off, a plugin with a server half is
+// refused at review and at install, and one installed earlier shows as failed
+// with the reason; a plugin with no server half is not affected.
+func TestServerHalvesAreRefusedWhileTheRuntimeIsOff(t *testing.T) {
+	w := newWorld(t)
+	dir := t.TempDir()
+	for id, entry := range map[string]string{"sync": `,"server":"host.ts"`, "later": `,"server":"host.ts"`, "plain": ""} {
+		for name, data := range map[string]string{
+			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"` + entry + `},"permissions":["jobs"]}`,
+			id + "/plugin.ts":   "// evaluated by the test's runtime\n",
+		} {
+			p := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.rt.Define(id, "1.0.0", &plugindef.Definition{})
+	}
+	added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
+		"kind": w.t.Enum("SourceKind.folder"), "location": dir,
+	})))
+	w.succeeds(t, added["job"])
+	srcID := [16]byte(added["source"].(value.UUID))
+	install := func(rs map[string]map[string]any, id string) any {
+		return w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
+			"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{id: rs[id]}),
+		}))
+	}
+
+	// On, the plugin with a server half installs.
+	rs := w.review(t, srcID, "", "sync", "later", "plain")
+	w.succeeds(t, install(rs, "sync"))
+
+	// Off, a new review refuses it, and so does the install of what was reviewed on.
+	w.rt.SetServerRuntime(false)
+	rs2 := w.review(t, srcID, "", "sync", "later", "plain")
+	if why, _ := rs2["sync"]["refused"].(string); why != facet.ServerRuntimeOffMessage("sync") {
+		t.Errorf("sync's review is refused for %q", why)
+	}
+	if why, _ := rs2["plain"]["refused"].(string); why != "" {
+		t.Errorf("a plugin with no server half was refused: %q", why)
+	}
+	w.jobFails(t, install(rs, "later"), facet.ServerRuntimeOffReason)
+	if _, ok := w.plugins(t)["later"]; ok {
+		t.Error("later was installed")
+	}
+
+	// The one installed earlier is failed, and says why.
+	p := w.plugins(t)["sync"]
+	if w.t.EnumName(p["state"]) != "failed" {
+		t.Fatalf("sync's state: %v", p["state"])
+	}
+	if prob, _ := w.t.Fields("Failure", p["problem"]); sval.String(prob, "message") != facet.ServerRuntimeOffMessage("sync") {
+		t.Errorf("sync's problem: %v", p["problem"])
+	}
+	w.succeeds(t, install(rs2, "plain"))
+	if w.t.EnumName(w.plugins(t)["plain"]["state"]) != "active" {
+		t.Errorf("plain's state: %v", w.plugins(t)["plain"]["state"])
+	}
+}

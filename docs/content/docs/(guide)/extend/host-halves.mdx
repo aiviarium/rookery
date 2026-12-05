@@ -4,7 +4,7 @@ description: TypeScript that runs on the server in the extension host, with defi
 icon: Server
 ---
 
-A plugin's server half runs on the Rookery server, in the extension host: a child process of `rookery serve` on Bun. Each plugin runs in a worker of its own. Name the entry in `plugin.json` as `"entry": { "definition": "plugin.ts", "server": "host.ts" }`. Bun runs TypeScript as it is, so there is no build step. The extension host provides `@rookery/sdk` at run time; its sources are in `sdk/` of the repository, for types in your editor.
+A plugin's server half is experimental. It runs only where the server turned the server-side plugin runtime on (`"plugins": { "serverRuntime": true }` in `server.json`, off by default); where it is off, Rookery refuses to install a plugin with a server half (`plugins.server_runtime_off`). With the runtime on, the server half runs on the Rookery server, in the extension host: a child process of `rookery serve` on Bun. Each plugin runs in a worker of its own. Name the entry in `plugin.json` as `"entry": { "definition": "plugin.ts", "server": "host.ts" }`. Bun runs TypeScript as it is, so there is no build step. The extension host provides `@rookery/sdk` at run time; its sources are in `sdk/` of the repository, for types in your editor.
 
 ## A server half
 

@@ -25,9 +25,9 @@ import (
 )
 
 // servePlugins adds the plugin manager's pieces to `rookery serve`: the
-// web root that signs the plugins' client halves, the plugins' records and,
-// with Bun installed, the extension host with the plugins. Without Bun,
-// everything but the plugins runs.
+// web root that signs the plugins' client halves, the plugins' records and
+// the plugin manager. Their server halves run in the extension host only
+// with server.json plugins.serverRuntime and Bun installed.
 func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *serve.Options) error {
 	log := o.Log
 	if log == nil {
@@ -61,13 +61,18 @@ func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *ser
 	// The plugins' records, read without the runtime too.
 	o.PluginRecords = wiring.PluginRecords(pstore)
 
+	// Without the server-side runtime there is no extension host and no
+	// need for Bun to run it. The sandbox still evaluates definitions with
+	// Bun, and says so when Bun is missing.
+	serverRuntime := c.ServerRuntime()
 	bun, err := exthost.FindBun()
-	if err != nil {
-		log.Warn("plugins are off: "+err.Error(), "err", err)
-		return nil
+	if serverRuntime && err != nil {
+		log.Warn("the server-side plugin runtime is off: "+err.Error(), "err", err)
+		serverRuntime = false
 	}
 	rt, err := runtime.New(ctx, runtime.Options{
-		Platform: st,
+		ServerRuntime: serverRuntime,
+		Platform:      st,
 		// Rookery's own facets on the extension host's pipe, for plugins'
 		// host halves, with the caller their tokens name, and a read-only
 		// rookery.hosts.
@@ -89,7 +94,7 @@ func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *ser
 		Log: log,
 	})
 	if err != nil {
-		log.Warn("plugins are off: the extension host: "+err.Error(), "err", err)
+		log.Warn("plugins are off: the plugin runtime: "+err.Error(), "err", err)
 		return nil
 	}
 	o.Hub.Dynamic = rt

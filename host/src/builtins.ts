@@ -2,7 +2,6 @@
 // JavaScript, such as the documents' Yjs replica. Each publishes its own facets on the pipe session,
 // which rookery serve uses (and may republish), and calls Go's facets back through its link.
 import type { CallOptions, ClientCall, Facet, HandlerMap, Session } from "@aiviarium/sparrow"
-import { documents } from "./documents"
 
 /** What a built-in reaches of the pipe session. */
 export interface BuiltinLink {
@@ -26,5 +25,9 @@ export interface Builtin {
   handlers(link: BuiltinLink): HandlerMap
 }
 
-/** The built-ins this host runs. A part adds its entry here. */
-export const builtins: Builtin[] = [documents]
+/**
+ * The built-ins this host runs. A part adds its entry here. The documents' Yjs replica (documents/) is not
+ * registered: Rookery serves no documents, and the platform's parts return with Magpie (mono#136), which
+ * brings it back.
+ */
+export const builtins: Builtin[] = []

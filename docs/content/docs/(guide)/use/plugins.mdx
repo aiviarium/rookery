@@ -46,7 +46,7 @@ Installing starts with a review. Rookery evaluates each plugin's definition, its
 
 The review also says who signed the plugin. An author signs a plugin's digest, which covers its manifest, its definition and its files, into `plugin.sig` ([Sign it](/docs/extend#sign-it)). A source that trusts keys installs only plugins signed by one of them. Without keys, the review is what you trust.
 
-Rookery keeps one record of each installed plugin, with the definition it was accepted with. Its features show up in `rookery profile features`, and an apply copies its folder into the bundle. A plugin with a server half, a client half or data also runs in the plugin runtime on the server. Evaluating a definition needs Bun on the server, so installing does too.
+Rookery keeps one record of each installed plugin, with the definition it was accepted with. Its features show up in `rookery profile features`, and an apply copies its folder into the bundle. A plugin with a server half runs in the plugin runtime on the server only when that runtime is turned on (see below). Evaluating a definition needs Bun on the server, so installing does too.
 
 Accepting a newer commit reviews the installed plugins again. When a profile's values of a feature no longer fit the new version's config, Rookery refuses the upgrade unless the plugin brings a `migrate`, which carries the values over. A plugin can't be uninstalled while a profile lists one of its features. Uninstalling removes the grants the plugin had.
 
@@ -86,6 +86,12 @@ See [Profiles and applying](/docs/use/profiles#the-built-in-features) for what e
 
 ## Server halves and Bun
 
-Server halves run in the extension host, a child process of `rookery serve` on Bun. The install puts Bun at `/usr/lib/rookery/bun`. Without Bun, `rookery serve` runs without plugins' server halves and live documents, and logs a warning. Rookery publishes each plugin's methods at the hub as `rookery.p.<plugin>`. Each call from the plugin has a token for it, and Rookery answers a call outside the plugin's [permissions](/docs/extend#permissions) with `permission_denied`.
+The server-side plugin runtime is experimental and off by default. While it is off, `rookery serve` starts no extension host: a plugin without a server half installs and works as before, installing a plugin with a server half is refused with `plugins.server_runtime_off`, and an already installed plugin with a server half shows that message as its problem and stays idle. Turn the runtime on in `/etc/rookery/server.json` and restart `rookery-serve`:
+
+```json
+{ "plugins": { "serverRuntime": true } }
+```
+
+Server halves then run in the extension host, a child process of `rookery serve` on Bun. The install puts Bun at `/usr/lib/rookery/bun`. Without Bun, `rookery serve` logs a warning and runs with the runtime off. Rookery publishes each plugin's methods at the hub as `rookery.p.<plugin>`. Each call from the plugin has a token for it, and Rookery answers a call outside the plugin's [permissions](/docs/extend#permissions) with `permission_denied`.
 
 To write a plugin, see [Writing plugins](/docs/extend).

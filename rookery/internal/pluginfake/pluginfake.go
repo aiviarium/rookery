@@ -81,6 +81,23 @@ type PluginRuntime struct {
 	commits  map[string]string
 	defs     map[string]*plugindef.Definition
 	Migrates func(feature, from string, config map[string]any) map[string]any
+	noServer bool
+}
+
+// SetServerRuntime says whether plugins' server halves can run, as the
+// server-side runtime's flag does. A new runtime has it on; off, it refuses
+// plugins with a server half.
+func (r *PluginRuntime) SetServerRuntime(on bool) {
+	r.mu.Lock()
+	r.noServer = !on
+	r.mu.Unlock()
+}
+
+// ServerRuntime reports whether plugins' server halves can run.
+func (r *PluginRuntime) ServerRuntime() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.noServer
 }
 
 // NewPluginRuntime keeps its records in recs.
@@ -121,6 +138,9 @@ func (r *PluginRuntime) Migrate(_ context.Context, _ string, _ *plugindef.Manife
 
 func (r *PluginRuntime) Install(ctx context.Context, in facet.PluginInstall) error {
 	id := in.Manifest.ID
+	if in.Manifest.Entry.Server != "" && !r.ServerRuntime() {
+		return rk.Fail(9, facet.ServerRuntimeOffReason, facet.ServerRuntimeOffMessage(id))
+	}
 	rec := facet.PluginRecord{ID: id, Source: in.Source, Commit: in.Commit, Version: in.Manifest.Version, Manifest: in.Manifest.Raw,
 		Definition: in.Definition.Encoded, Dir: in.Dir, Enabled: true}
 	if old, err := r.recs.Get(ctx, id); err == nil {

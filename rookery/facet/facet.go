@@ -214,9 +214,22 @@ type PluginRuntime interface {
 	Install(ctx context.Context, in PluginInstall) error
 	Uninstall(ctx context.Context, id string) error
 	SetEnabled(ctx context.Context, id string, on bool) error
+	// ServerRuntime reports whether plugins' server halves can run. When
+	// it is false, plugins with a server half are refused and their
+	// records stay inactive.
+	ServerRuntime() bool
 	// State is a plugin's state in the runtime; ok is false for one it
 	// does not hold.
 	State(ctx context.Context, id string) (st RuntimePlugin, ok bool, err error)
+}
+
+// ServerRuntimeOffReason is why a plugin with a server half is refused while
+// the server-side plugin runtime is off.
+const ServerRuntimeOffReason = "plugins.server_runtime_off"
+
+// ServerRuntimeOffMessage says why the plugin id's server half does not run.
+func ServerRuntimeOffMessage(id string) string {
+	return id + " has a server half, and the server-side plugin runtime is off on this server (server.json plugins.serverRuntime)"
 }
 
 // PluginInstall is a plugin to install as reviewed: its folder, its

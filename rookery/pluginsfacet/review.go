@@ -14,6 +14,7 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -160,6 +161,9 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, i
 	refused := ev.untrusted
 	if refused == "" {
 		refused = platformParts(ev.plugin.Definition)
+	}
+	if refused == "" && f.serverRuntimeOff(ev.plugin.Manifest) {
+		refused = facet.ServerRuntimeOffMessage(id)
 	}
 	if refused == "" {
 		refused = f.requiresProblem(ctx, ev.plugin.Manifest)

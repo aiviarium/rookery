@@ -80,6 +80,8 @@ func (r pluginRuntime) SetEnabled(ctx context.Context, id string, on bool) error
 	return err
 }
 
+func (r pluginRuntime) ServerRuntime() bool { return r.m.ServerRuntime() }
+
 func (r pluginRuntime) State(ctx context.Context, id string) (facet.RuntimePlugin, bool, error) {
 	rec, err := r.st.Get(ctx, id)
 	if errors.Is(err, rk.ErrNotFound) {

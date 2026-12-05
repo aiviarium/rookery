@@ -101,14 +101,15 @@ func startPlugins(t *testing.T) *pluginEnv {
 		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
 			return wiring.PipeFacets(e.p, log, caller, nodes)
 		},
-		SealKey:     key,
-		Bun:         bun,
-		HostCommand: exthost.SourceCommand(bun, filepath.Join(repoRoot(), "host", "src", "main.ts")),
-		ModulesDir:  e.modules,
-		WebKeys:     true,
-		Builtin:     []string{filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture")},
-		Caller:      func(ctx context.Context, call *session.ServerCall) rk.Actor { return e.srv.Caller(ctx, call) },
-		Log:         log,
+		SealKey:       key,
+		Bun:           bun,
+		HostCommand:   exthost.SourceCommand(bun, filepath.Join(repoRoot(), "host", "src", "main.ts")),
+		ModulesDir:    e.modules,
+		WebKeys:       true,
+		ServerRuntime: true,
+		Builtin:       []string{filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture")},
+		Caller:        func(ctx context.Context, call *session.ServerCall) rk.Actor { return e.srv.Caller(ctx, call) },
+		Log:           log,
 	})
 	if err != nil {
 		t.Fatal(err)
