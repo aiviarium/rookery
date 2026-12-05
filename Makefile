@@ -22,7 +22,7 @@ MACHINE_IMAGE ?= rookery-machine
 
 DOMAIN    = ./rookery/... ./interfaces/...
 
-.PHONY: help go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines go-test e2e-nest \
+.PHONY: help e2e-mod-check go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines go-test e2e-nest \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
 	cross dist sh-check vale
 
@@ -60,6 +60,11 @@ vet:
 
 # No code outside tests restricts TLS key exchange to classical groups: Go
 # offers the hybrid post-quantum X25519MLKEM768 by default (mono#153).
+# The e2e module is its own (no PR job builds it): it must follow the
+# Sparrow and other versions the workspace moves to.
+e2e-mod-check:
+	@cd rookery/e2e && GOWORK=off $(GO) mod tidy -diff >/dev/null || { echo "rookery/e2e/go.mod is stale: run cd rookery/e2e && GOWORK=off go mod tidy"; exit 1; }
+
 kex-check:
 	@out=$$(grep -rn --include='*.go' --exclude='*_test.go' 'CurvePreferences' rookery interfaces | grep -v 'X25519MLKEM768'; \
 	  grep -rnE 'tls(secp)?mlkem=0' --include='*.go' --include='*.mod' --include='*.work' --include='*.yml' . | grep -v '^./Makefile:'); \
