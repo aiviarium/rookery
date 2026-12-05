@@ -29,6 +29,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/cbor"
 	oidc "github.com/aiviarium/sparrow/go/client"
+	"github.com/aiviarium/sparrow/go/compat"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -352,7 +353,11 @@ func (h *Hub) Connect(ctx context.Context) (*node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, cr.Ticket)}, Session: bulk.Configure})
+	// Named, a hub of another protocol version is refused in words that say
+	// which side to change.
+	self := compat.Self{Name: "rookery", Version: strings.TrimPrefix(h.Version, "v")}
+	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, cr.Ticket)},
+		Session: func(c *session.Config) { bulk.Configure(c); c.Client = self }})
 	if err := n.Connect(ctx, conn, false); err != nil {
 		_ = conn.Close(status.Cancelled, "handshake failed")
 		if session.Code(err) == status.Unauthenticated {
