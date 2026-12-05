@@ -189,7 +189,8 @@ export interface PluginSpec {
   spaceKinds?: readonly SpaceKind[]
   /**
    * Sparrow interface documents its features' services implement: files in the plugin's folder, each a document in
-   * Sparrow's canonical CBOR encoding. The hub holds them while the plugin is enabled.
+   * Sparrow's canonical CBOR encoding. They go to a host with each feature that has a service,
+   * and the host brings them to the hub with the service's facets.
    */
   interfaces?: readonly string[]
 }

@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -105,49 +104,4 @@ func (p pluginStore) AddKey(ctx context.Context, name string, sealed []byte) ([]
 		return err
 	})
 	return out, err
-}
-
-func (p pluginStore) Interfaces(ctx context.Context, plugin string) ([][]byte, error) {
-	rows, err := p.s.r.QueryContext(ctx, "SELECT document FROM plugin_interfaces WHERE plugin = ? ORDER BY seq", plugin)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out [][]byte
-	for rows.Next() {
-		var doc []byte
-		if err := rows.Scan(&doc); err != nil {
-			return nil, err
-		}
-		out = append(out, doc)
-	}
-	return out, rows.Err()
-}
-
-func addInterfaces(ctx context.Context, tx *sql.Tx, plugin string, docs [][]byte) error {
-	for _, doc := range docs {
-		if len(doc) == 0 {
-			continue
-		}
-		sum := sha256.Sum256(doc)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO plugin_interfaces (plugin, digest, document, seq, added_at)
-			VALUES (?, ?, ?, (SELECT coalesce(max(seq), 0) + 1 FROM plugin_interfaces), ?) ON CONFLICT (plugin, digest) DO NOTHING`,
-			plugin, sum[:], doc, toDB(now())); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (p pluginStore) AddInterfaces(ctx context.Context, plugin string, docs [][]byte) error {
-	return p.s.write(ctx, func(tx *sql.Tx, _ *notes) error { return addInterfaces(ctx, tx, plugin, docs) })
-}
-
-func (p pluginStore) Save(ctx context.Context, r plugins.Record, docs [][]byte) error {
-	return p.s.write(ctx, func(tx *sql.Tx, _ *notes) error {
-		if err := putRecord(ctx, tx, r); err != nil {
-			return err
-		}
-		return addInterfaces(ctx, tx, r.ID, docs)
-	})
 }

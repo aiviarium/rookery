@@ -116,7 +116,7 @@ func main() {
 	flag.StringVar(&svc.command, "service", "", "a program to run on web-1 as the service of a feature, as rookeryd runs one. The command is split at spaces, with no quoting, so no path in it may hold a space. It speaks Sparrow on its standard input and output and gets ROOKERY_FEATURE, ROOKERY_NODE and ROOKERY_CONFIG. For trying a client's own service on a real host")
 	flag.StringVar(&svc.facets, "service-facets", "", "with -service, the names of the facets it publishes, separated by commas")
 	flag.StringVar(&svc.config, "service-config", "", `with -service, the feature's config as a JSON object of strings, booleans and lists of strings; the service reads it from ROOKERY_CONFIG`)
-	flag.Var(&svc.interfaces, "interface", "with -service, an interface document the hub holds for the service's facets to implement, as a plugin brings one; may repeat")
+	flag.Var(&svc.interfaces, "interface", "with -service, an interface document for the service's facets to implement, as a plugin brings one; rookeryd's node brings it to the hub with the facets; may repeat")
 	flag.Parse()
 	service, err := svc.parse()
 	if err != nil {
@@ -257,7 +257,7 @@ func run(ctx context.Context, opts options) error {
 	rt := pluginfake.NewPluginRuntime(recs)
 	rt.Define("caddy", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "server", Label: "Caddy", HostTypes: []string{"nest", "workstation"},
 		Packages: []string{"caddy"}, Facet: plugindef.FeatureFacet("caddy.server", "1.0.0")}}})
-	pluginIfaces, err := loadDevPlugins(ctx, p, recs, rt, dir, opts.plugins)
+	err = loadDevPlugins(ctx, p, recs, rt, dir, opts.plugins)
 	if err != nil {
 		return err
 	}
@@ -280,9 +280,6 @@ func run(ctx context.Context, opts options) error {
 		Version:             "webdev",
 		Log:                 log,
 	})
-	if docs := collectInterfaceDocs(opts.service, pluginIfaces); len(docs) > 0 {
-		so.Hub.Dynamic = interfaceDocs(docs)
-	}
 	s := serve.New(so)
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()

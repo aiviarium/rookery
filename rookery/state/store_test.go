@@ -40,7 +40,7 @@ func TestPersistenceAcrossReopen(t *testing.T) {
 	must(t, a.Access().SetOwner(c, "host://ab", "user:bob"))
 	seq, err := a.Audit().Record(c, rk.AuditEntry{Actor: "user:ada", Action: "hosts.add"})
 	must(t, err)
-	must(t, a.Plugins().Save(c, plugins.Record{ID: "fixture", Version: "1.0.0", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}, [][]byte{[]byte("doc")}))
+	must(t, a.Plugins().Put(c, plugins.Record{ID: "fixture", Version: "1.0.0", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}))
 	a.Close()
 
 	// The sealed values are not in the file as they were written.
@@ -85,9 +85,6 @@ func TestPersistenceAcrossReopen(t *testing.T) {
 	}
 	if r, err := b.Plugins().Get(c, "fixture"); err != nil || r.Version != "1.0.0" {
 		t.Fatalf("plugin: %+v %v", r, err)
-	}
-	if docs, _ := b.Plugins().Interfaces(c, "fixture"); len(docs) != 1 {
-		t.Fatalf("interfaces: %q", docs)
 	}
 	// A seq is not used again once the record has been through a restart.
 	next, err := b.Audit().Record(c, rk.AuditEntry{Actor: "user:ada", Action: "hosts.remove"})
@@ -330,36 +327,18 @@ func TestPluginStore(t *testing.T) {
 	if _, ok, err := st.Key(c, "other"); err != nil || ok {
 		t.Fatalf("a missing key: %v %v", ok, err)
 	}
-	if err := st.Save(c, plugins.Record{ID: "fixture", Dir: "/p", Version: "1.0.1", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true},
-		[][]byte{[]byte("doc-a"), []byte("doc-b"), []byte("doc-a")}); err != nil {
+	if err := st.Put(c, plugins.Record{ID: "fixture", Dir: "/p", Version: "1.0.1", Manifest: []byte(`{"id":"fixture"}`), Definition: []byte{0xa0}, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	if r, _ := st.Get(c, "fixture"); r.Version != "1.0.1" || r.Problem != "" || !r.InstalledAt.Equal(first.InstalledAt) {
 		t.Fatalf("saved: %+v", r)
 	}
-	docs, err := st.Interfaces(c, "fixture")
-	if err != nil || len(docs) != 2 || !bytes.Equal(docs[0], []byte("doc-a")) || !bytes.Equal(docs[1], []byte("doc-b")) {
-		t.Fatalf("interfaces %q %v", docs, err)
-	}
-	// Documents come back in the order they came in, across plugins too.
 	must(t, st.Put(c, plugins.Record{ID: "other", Version: "1.0.0", Manifest: []byte(`{}`), Definition: []byte{0xa0}}))
-	must(t, st.AddInterfaces(c, "other", [][]byte{[]byte("doc-c")}))
-	must(t, st.AddInterfaces(c, "fixture", [][]byte{[]byte("doc-d"), nil, []byte("doc-b")}))
-	if docs, _ := st.Interfaces(c, "fixture"); len(docs) != 3 || string(docs[2]) != "doc-d" {
-		t.Fatalf("interfaces after adding: %q", docs)
-	}
-	// An interface of a plugin that is not installed is refused.
-	if err := st.AddInterfaces(c, "nobody", [][]byte{[]byte("x")}); err == nil {
-		t.Fatal("interfaces of no plugin")
-	}
 	if rs, _ := st.List(c); len(rs) != 2 || rs[0].ID != "fixture" || rs[1].ID != "other" {
 		t.Fatalf("list: %+v", rs)
 	}
 	if err := st.Delete(c, "fixture"); err != nil {
 		t.Fatal(err)
-	}
-	if docs, err := st.Interfaces(c, "fixture"); err != nil || len(docs) != 0 {
-		t.Fatalf("interfaces after delete %q %v", docs, err)
 	}
 	if rs, _ := st.List(c); len(rs) != 1 {
 		t.Fatal(rs)

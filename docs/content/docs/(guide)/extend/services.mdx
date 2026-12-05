@@ -60,11 +60,11 @@ Each facet named in `facets` is published as `host.<id>.svc.<plugin>.<feature>.<
 
 On the same pipe, the service can call the host's own facet, `host.<id>`, as its account, as a program on the host can through rookeryd's local socket.
 
-A facet that claims an interface is published only once the hub has that interface's document. Without it the hub refuses the claim, and rookeryd logs it and carries on with the rest.
+A facet that claims an interface is published only with that interface's document. rookeryd's node brings it, from the plugin's `interfaces` or, when the service lists its own documents in `sparrow.interfaceDocuments`, from the service. Without a document the hub refuses the claim, and rookeryd logs it and carries on with the rest.
 
 ## Interface documents
 
-`interfaces` lists Sparrow interface documents in the plugin's folder, each a file in Sparrow's CBOR encoding. `plugin.ts` can't read files, so Rookery reads them when it evaluates the definition. They are reviewed and stored with it. The hub keeps them for as long as the plugin is installed and enabled. It then accepts the services' claims to those interfaces, and clients can look the interfaces up.
+`interfaces` lists Sparrow interface documents in the plugin's folder, each a file in Sparrow's CBOR encoding. `plugin.ts` can't read files, so Rookery reads them when it evaluates the definition. They are reviewed and stored with it. An apply sends them to the host with each feature that has a service, and the host keeps them in its record. rookeryd's node lists them with the service's facets, so the hub accepts the claims and clients can look the interfaces up in the hub's `sparrow.interfaces`. The hub's own document holds none, however many plugins or releases link.
 
 ```ts title="scripts/interfaces.ts"
 import { schema } from "@aiviarium/sparrow"

@@ -11,9 +11,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/names"
-	"github.com/aiviarium/sparrow/go/schema"
 
-	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -113,11 +111,11 @@ func RoleLevel(groups []string, facet string) rk.Level {
 
 // Desired computes the hub's document from the platform's state: a node
 // for every hub link, the grants (issuerID is the identity provider's, which
-// names its groups), and the interfaces Rookery's facets
-// implement, with the earlier ones that nodes claim. It is a pure function
-// of the state and the claims, so the same input always gives the same
-// document, and an unchanged document is never committed.
-func Desired(ctx context.Context, p rk.State, claimed Claims, issuerID string) (*admin.Config, error) {
+// names its groups). Interface documents are not in it: each node brings
+// those of its facets (sparrow.interfaceDocuments). It is a pure function
+// of the state, so the same input always gives the same document, and an
+// unchanged document is never committed.
+func Desired(ctx context.Context, p rk.State, issuerID string) (*admin.Config, error) {
 	links, err := p.HubLinks().List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("hub links: %w", err)
@@ -142,7 +140,6 @@ func Desired(ctx context.Context, p rk.State, claimed Claims, issuerID string) (
 		return nil, err
 	}
 	cfg.Grants = gs
-	cfg.Interfaces = InterfaceList(claimed)
 	return cfg, nil
 }
 
@@ -207,96 +204,6 @@ func grants(in []rk.Grant) ([]admin.Grant, error) {
 		return out[i].Target < out[j].Target
 	})
 	return out, nil
-}
-
-// Claims are the interface hashes that facets of nodes claim (implements),
-// as keys: the hashes a node's facet implements, verified or quarantined.
-type Claims map[string]struct{}
-
-// Add notes a claimed hash.
-func (c Claims) Add(hash []byte) {
-	if len(hash) > 0 {
-		c[string(hash)] = struct{}{}
-	}
-}
-
-// Equal reports whether two sets hold the same hashes.
-func (c Claims) Equal(o Claims) bool {
-	if len(c) != len(o) {
-		return false
-	}
-	for k := range c {
-		if _, ok := o[k]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// InterfaceList is the hub document's interfaces: every interface document
-// in interfaces/, so the hub checks the implements claims of Rookery's
-// facets and of hosts' (core 10.3), and those earlier documents of the
-// interfaces hosts implement (interfaces.Previous) that a node's facet
-// claims, so a host whose rookeryd predates an additive change still
-// links and can be updated. A host that claims an earlier document the
-// hub does not hold is quarantined first; the controller sees the claim
-// and adds the document at its next reconcile. Only claimed documents go
-// in, as every earlier document together would outgrow a message.
-func InterfaceList(claimed Claims) [][]byte {
-	prev, err := interfaces.Previous()
-	if err != nil {
-		panic(fmt.Sprintf("the earlier interface documents: %v", err))
-	}
-	docs, err := publishedList(interfaces.All(), prev, claimed)
-	if err != nil {
-		panic(err.Error())
-	}
-	return docs
-}
-
-// publishedList encodes the current documents and those of prev whose
-// hash is claimed.
-func publishedList(all []*interfaces.Def, prev []*schema.Interface, claimed Claims) ([][]byte, error) {
-	var docs [][]byte
-	for _, d := range all {
-		enc, err := d.Interface().CanonicalBytes()
-		if err != nil {
-			return nil, fmt.Errorf("interface %s: %w", d.ID(), err)
-		}
-		docs = append(docs, enc)
-	}
-	for _, p := range prev {
-		h, err := p.Hash()
-		if err != nil {
-			return nil, fmt.Errorf("interface %s %s: %w", p.Name, p.Version, err)
-		}
-		if _, ok := claimed[string(h)]; !ok {
-			continue
-		}
-		enc, err := p.CanonicalBytes()
-		if err != nil {
-			return nil, fmt.Errorf("interface %s %s: %w", p.Name, p.Version, err)
-		}
-		docs = append(docs, enc)
-	}
-	return docs, nil
-}
-
-// MergeInterfaces is the union of two sets of interface documents, each
-// one once, base first. More comes from plugins, which never bring
-// rookery.* or sparrow.* (plugindef checks it when a plugin is evaluated).
-func MergeInterfaces(base, more [][]byte) [][]byte {
-	var docs [][]byte
-	seen := map[string]bool{}
-	for _, l := range [][][]byte{base, more} {
-		for _, b := range l {
-			if !seen[string(b)] {
-				seen[string(b)] = true
-				docs = append(docs, b)
-			}
-		}
-	}
-	return docs
 }
 
 // EnsureLink returns a node's hub link, making one with a new credential

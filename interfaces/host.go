@@ -413,7 +413,8 @@ func hostDef(b *Builder) {
 		F("plugin", String, "The plugin's id."),
 		F("version", String, "The plugin's version."),
 		F("definition", Named(577), "The feature, as the plugin's stored definition has it."),
-		F("config", Bytes, "The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets."))
+		F("config", Bytes, "The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets."),
+		O("interfaces", List(Bytes), "For a feature with a service: the canonical interface documents its plugin declares, which the service's facets may claim. rookeryd lists them in its node's sparrow.interfaceDocuments, so the hub holds none of them."))
 	taskStatus := b.Enum(188, "TaskStatus", "How a task of an apply went.",
 		E(159, "ok", "It changed nothing."),
 		E(160, "changed", "It changed something."),

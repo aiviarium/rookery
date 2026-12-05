@@ -89,7 +89,13 @@ func Features(p Profile, plugins map[string]*Plugin) ([]AppliedFeature, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", u.Feature, err)
 		}
-		out = append(out, AppliedFeature{Plugin: id, Version: pl.Version, Feature: f, Config: cfg})
+		a := AppliedFeature{Plugin: id, Version: pl.Version, Feature: f, Config: cfg}
+		if f.Service != nil {
+			for _, d := range pl.Definition.Interfaces {
+				a.Interfaces = append(a.Interfaces, d.Document)
+			}
+		}
+		out = append(out, a)
 	}
 	return out, nil
 }

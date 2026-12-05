@@ -294,7 +294,7 @@ func TestLoadDevPluginsValidation(t *testing.T) {
 	recs := pluginfake.NewPluginRecords()
 	rt := pluginfake.NewPluginRuntime(recs)
 
-	if _, err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{""}); err == nil {
+	if err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{""}); err == nil {
 		t.Fatal("expected error for empty -plugin path")
 	}
 
@@ -304,7 +304,7 @@ func TestLoadDevPluginsValidation(t *testing.T) {
 	}
 	_ = bun
 
-	if _, err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{filepath.Join(t.TempDir(), "missing")}); err == nil {
+	if err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Fatal("expected error for missing -plugin directory")
 	}
 
@@ -312,17 +312,17 @@ func TestLoadDevPluginsValidation(t *testing.T) {
 	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{f}); err == nil {
+	if err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{f}); err == nil {
 		t.Fatal("expected error for file passed to -plugin")
 	}
 
 	emptyDir := t.TempDir()
-	if _, err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{emptyDir}); err == nil {
+	if err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{emptyDir}); err == nil {
 		t.Fatal("expected error for directory without plugin.json")
 	}
 
 	greeterDir := filepath.Join("testdata", "greeter")
-	if _, err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{greeterDir, greeterDir}); err == nil || !strings.Contains(err.Error(), "already loaded") {
+	if err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{greeterDir, greeterDir}); err == nil || !strings.Contains(err.Error(), "already loaded") {
 		t.Fatalf("expected duplicate plugin error, got %v", err)
 	}
 }
