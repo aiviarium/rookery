@@ -62,7 +62,7 @@ type FlagRef struct {
 	Help    string `json:"help"`
 }
 
-const intro = "Every rookery command with its arguments and flags, as the program's own help gives them. `rookery help` lists the commands, and `rookery COMMAND --help` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `host.<id>`."
+const intro = "Every rookery command with its arguments and flags, as the program's own help gives them. `rookery help` lists the commands, and `rookery COMMAND --help` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `host.<id>`. On the server, `rookery --local COMMAND` runs any command over rookery serve's local socket, as root or the rookery account, instead of through the hub."
 
 func reference() (*Reference, error) {
 	cmds := commands()

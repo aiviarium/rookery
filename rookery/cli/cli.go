@@ -47,6 +47,9 @@ type Env struct {
 	// flagSet, if set, is given each flag set a command makes (the
 	// command reference, help.go).
 	flagSet func(*flag.FlagSet)
+	// local is the global --local: every command dials rookery serve's
+	// local socket instead of the hub.
+	local bool
 }
 
 type command struct {
@@ -196,6 +199,9 @@ func Run(ctx context.Context, e *Env, args []string) int {
 	if args[0] == "--version" {
 		args = []string{"version"}
 	}
+	if args[0] == "--local" && len(args) > 1 {
+		e.local, args = true, args[1:]
+	}
 	cmds := commands()
 	sort.SliceStable(cmds, func(i, j int) bool { return len(cmds[i].name) > len(cmds[j].name) })
 	line := strings.Join(args, " ")
@@ -233,6 +239,7 @@ func usage(w io.Writer) {
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run `rookery COMMAND --help` for a command's flags.")
+	fmt.Fprintln(w, "On the server, `rookery --local COMMAND` reaches rookery serve over its local socket (as root or the rookery account), not the hub.")
 }
 
 // usageError is a mistake on the command line.
