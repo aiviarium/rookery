@@ -14,14 +14,9 @@ import (
 // Component is Rookery's name in release manifests.
 const Component = "rookery"
 
-// The contracts Rookery defines besides its interfaces: the plugin API a
-// plugin's requires.rookery is a range of, and each capability a plugin's
-// requires.capabilities names, at 1.0.0 while the release offers it.
-const (
-	PluginAPIContract  = "rookery.plugin-api"
-	CapabilityContract = "rookery.capability."
-	capabilityVersion  = "1.0.0"
-)
+// capabilityVersion is each capability's version while the release offers
+// it.
+const capabilityVersion = "1.0.0"
 
 // devVersion stands in for a build that is not a release, such as one made
 // by go build, which says dev.
