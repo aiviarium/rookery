@@ -25,7 +25,7 @@ const (
 
 // NebulaProfile is the profile every container Rookery makes gets: the
 // host's /dev/net/tun, so the machine runs Nebula with a TUN device of its
-// own (plan section 6). Virtual machines have their own kernel's TUN and
+// own (spec: rookery.mesh). Virtual machines have their own kernel's TUN and
 // cannot take a unix-char device, so they do not get it.
 const NebulaProfile = "rookery-nebula"
 

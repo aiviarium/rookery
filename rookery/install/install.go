@@ -11,7 +11,7 @@
 // Encrypt. An edge on an address Let's Encrypt cannot reach (another
 // tunnel, --edge-address) gets Rookery's CA's certificates. --private
 // keeps both on the mesh only, as hub.mesh.internal and id.mesh.internal
-// (plan section 6).
+// (spec: rookery.mesh).
 package install
 
 import (

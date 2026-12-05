@@ -65,7 +65,7 @@ a new major version.
 
 ## Rules for every interface
 
-From section 11 of the plan. Check each one before a change is merged.
+They follow the [topology](https://aiviarium.helight.dev/rookery/) of Rookery's spec, `rookery.topology`. Check each one before a change is merged.
 
 - [ ] **No assumed client.** The method works the same from the CLI, the
   module, another server, a node acting for a person, a service account or

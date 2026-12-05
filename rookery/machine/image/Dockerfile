@@ -1,4 +1,4 @@
-# The machine image (plan section 8): Ubuntu 24.04 with systemd, what
+# The machine image (spec: rookery.machines): Ubuntu 24.04 with systemd, what
 # Nebula needs, ansible-core and the role's base packages, so a new
 # machine is a clone, a `rookery host join` and an apply that checks more
 # than it installs. One recipe for both engines: the Docker image is
