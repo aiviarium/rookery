@@ -6,7 +6,7 @@ Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, ins
 
 - Version: 1.4.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `0133f38d68a614df1c99c62eccefa63fb04bbcdc08b12cc2626705ee7bc189c51e`
+- Hash: `0191d9fa39580fec0d50c18b95ef77646b5ebae26564c122fc75e96552080a165f`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -384,6 +384,7 @@ struct 144. What installing a plugin would accept: its manifest and its evaluate
 | 9 | `signer` | string, optional | The key whose signature of the digest its plugin.sig holds, as ed25519:<base64>, when that signature is good. |
 | 10 | `installed` | string, optional | The version installed now, for an upgrade. |
 | 11 | `refused` | string, optional | Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config. |
+| 12 | `capabilities` | list<string>, optional | Rookery capabilities it needs, such as plugin-sources. |
 
 ### TrustKeys
 

@@ -119,6 +119,56 @@ func TestPluginCommands(t *testing.T) {
 	}
 }
 
+func TestPluginMinimumRookeryRefusedInCLI(t *testing.T) {
+	te := testenv.New(t)
+	recs := platformfake.NewPluginRecords()
+	rt := platformfake.NewPluginRuntime(recs)
+	o := te.ServeOptions()
+	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
+	te.Serve(o, true)
+	probe := te.Client(testenv.AdminToken)
+	te.Eventually("the hub lists rookery.plugins", func() bool { return testenv.Sees(probe, "rookery.plugins") })
+	e := &Env{Version: "test", Hub: connector(func(context.Context) (*node.Node, error) { return te.Client(testenv.AdminToken), nil }),
+		Wiring: Wiring{EvaluatePlugin: rt.Evaluate}}
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "future"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "future", "plugin.json"), []byte(`{
+		"id":"future","name":"Future","version":"1.0.0",
+		"requires":{"rookery":">=2.0.0","capabilities":["plugin-v2"]},
+		"entry":{"definition":"plugin.ts"}
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "future", "plugin.ts"), []byte("// newer rookery\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, e, "plugin", "source", "add", "folder", dir, "--no-follow"); code != 0 {
+		t.Fatalf("plugin source add: %d %q %s", code, out, errOut)
+	}
+	var srcs []struct {
+		ID      string
+		Plugins []string
+	}
+	eventually(t, "source with future plugin is read", func() bool {
+		_, out, _ := run(t, e, "plugin", "source", "list", "--json")
+		return json.Unmarshal([]byte(out), &srcs) == nil && len(srcs) == 2 && len(srcs[1].Plugins) == 1 && srcs[1].Plugins[0] == "future"
+	})
+
+	code, out, errOut := run(t, e, "plugin", "review", srcs[1].ID, "future")
+	if code != 0 || !strings.Contains(out, "requires: rookery >=2.0.0") || !strings.Contains(out, "capabilities: plugin-v2") ||
+		!strings.Contains(out, "refused:") || !strings.Contains(out, "plugin future needs Rookery's plugin API >=2.0.0") {
+		t.Fatalf("plugin review: %d %q %s", code, out, errOut)
+	}
+
+	code, out, errOut = run(t, e, "plugin", "install", srcs[1].ID, "future", "--yes", "--no-follow")
+	if code == 0 || !strings.Contains(out, "refused:") || !strings.Contains(errOut, "refused: install cannot go ahead") {
+		t.Fatalf("plugin install: %d %q %s", code, out, errOut)
+	}
+}
+
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

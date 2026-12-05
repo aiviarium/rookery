@@ -124,6 +124,23 @@ func (f *pluginsFacet) review(ctx context.Context, call *session.ServerCall) (an
 }
 
 func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, id string) (value.Struct, error) {
+	if files, ok := sn[id]; ok {
+		if m, err := plugindef.ParseManifestSyntax(files["plugin.json"]); err == nil {
+			if m.ID != id {
+				return value.Struct{}, f.t.Invalid([]string{"plugins"}, fmt.Sprintf("the folder of plugin %s says its id is %s", id, m.ID))
+			}
+			if reqErr := m.CheckRookery(); reqErr != nil {
+				empty := &plugindef.Definition{}
+				enc, err := empty.Encode()
+				if err != nil {
+					return value.Struct{}, err
+				}
+				digest := plugindef.Digest(m.Raw, enc, files)
+				signer, _ := plugindef.Trusted(src.Keys, files, digest)
+				return f.buildReview(ctx, id, m, empty, digest, signer, reqErr.Error(), nil)
+			}
+		}
+	}
 	dir, done, err := f.scratch()
 	if err != nil {
 		return value.Struct{}, err
@@ -131,6 +148,8 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, i
 	defer done()
 	ev, err := f.evaluate(ctx, src, sn, id, dir)
 	switch {
+	case errors.Is(err, plugindef.ErrIncompatibleRookery):
+		return value.Struct{}, f.precondition(status.FailedPrecondition, "plugins.requires", err.Error(), "upgrade Rookery before installing this plugin")
 	case errors.Is(err, api.ErrPrecondition):
 		return value.Struct{}, f.precondition(status.FailedPrecondition, "plugins.no_runtime", err.Error(), "")
 	case errors.Is(err, api.ErrInvalid), errors.Is(err, api.ErrNotFound):
@@ -138,8 +157,15 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, i
 	case err != nil:
 		return value.Struct{}, err
 	}
-	m := ev.plugin.Manifest
-	def, err := ev.plugin.Definition.Value()
+	refused := ev.untrusted
+	if refused == "" {
+		refused = f.requiresProblem(ctx, ev.plugin.Manifest)
+	}
+	return f.buildReview(ctx, id, ev.plugin.Manifest, ev.plugin.Definition, ev.digest, ev.signer, refused, ev)
+}
+
+func (f *pluginsFacet) buildReview(ctx context.Context, id string, m *plugindef.Manifest, d *plugindef.Definition, digest []byte, signer, refused string, ev *evaluated) (value.Struct, error) {
+	def, err := d.Value()
 	if err != nil {
 		return value.Struct{}, err
 	}
@@ -151,27 +177,26 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, i
 		requires[k] = v
 	}
 	fields := map[string]any{"plugin": id, "label": m.Name, "version": m.Version, "permissions": anyStrings(m.Permissions),
-		"requires": requires, "definition": def, "digest": ev.digest}
+		"requires": requires, "definition": def, "digest": digest}
+	if len(m.Requires.Capabilities) > 0 {
+		fields["capabilities"] = anyStrings(m.Requires.Capabilities)
+	}
 	if m.Description != "" {
 		fields["description"] = m.Description
 	}
 	if m.License != "" {
 		fields["license"] = m.License
 	}
-	if ev.signer != "" {
-		fields["signer"] = ev.signer
+	if signer != "" {
+		fields["signer"] = signer
 	}
 	old, err := f.installed(ctx, id)
 	if err != nil {
 		return value.Struct{}, err
 	}
-	refused := ev.untrusted
-	if refused == "" {
-		refused = f.requiresProblem(ctx, m)
-	}
 	if old != nil {
 		fields["installed"] = old.Version
-		if refused == "" {
+		if refused == "" && ev != nil {
 			if _, why, err := f.upgrade(ctx, ev, old.Version); err != nil {
 				return value.Struct{}, err
 			} else {
