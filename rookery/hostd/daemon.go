@@ -261,6 +261,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		SchemaName:   d.Node(),
 		Version:      d.o.Version,
 		OnQuarantine: d.setQuarantined,
+		// The hub holds no interface documents of its own for the host's
+		// facets: the node brings those of the interfaces it implements.
+		Interfaces: interfaces.Docs(interfaces.HostSide()...),
 	})
 	if _, err := hub.Add(ctx, hostFacet); err != nil {
 		return err

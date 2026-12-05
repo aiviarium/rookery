@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/value"
+	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
@@ -48,7 +50,7 @@ func hasGrant(gs []admin.Grant, p, f string) bool {
 }
 
 func desired(t *testing.T, e *testenv.Env) *admin.Config {
-	d, err := hubctl.Desired(context.Background(), e.State, nil, testenv.Issuer)
+	d, err := hubctl.Desired(context.Background(), e.State, testenv.Issuer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,5 +406,25 @@ func TestMemberBuiltinGrants(t *testing.T) {
 		if hasGrant(gs, testenv.MemberGroup, excluded) {
 			t.Errorf("the member group is unexpectedly granted %s", excluded)
 		}
+	}
+}
+
+// The document Rookery computes holds no interface documents (nodes bring
+// their own), so it stays far below the least message a peer must take,
+// however many releases of hosts link.
+func TestDesiredHoldsNoInterfaceDocuments(t *testing.T) {
+	e := testenv.New(t)
+	if _, err := hubctl.EnsureLink(e.Ctx, e.State, hubctl.RookeryNode); err != nil {
+		t.Fatal(err)
+	}
+	d := desired(t, e)
+	for k := range d.Extensions {
+		if strings.Contains(k, "interfaces") {
+			t.Fatalf("the document has the extension %s", k)
+		}
+	}
+	size := len(admin.EncodeValidateRequest(0, d))
+	if limit := wire.DefaultMaxMessageSize / 32; size > limit {
+		t.Fatalf("the bootstrap commit is %d bytes, over %d: it holds interface documents", size, limit)
 	}
 }

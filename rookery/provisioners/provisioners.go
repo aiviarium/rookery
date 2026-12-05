@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/compat"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/value"
@@ -81,16 +82,27 @@ func NodeOf(facetName string) *[16]byte {
 }
 
 // Facets are the facets at the hub that implement rookery.provisioner@1,
-// by name.
+// by name. A host built from an older release claims an earlier document
+// of the interface, which the hub lists by name and version in its
+// sparrow.interfaces annotation, so the claim is found by name.
 func Facets(n *node.Node) []string {
 	s := n.Session()
 	if s == nil || s.PeerSchema() == nil {
 		return nil
 	}
+	sc := s.PeerSchema().Schema()
+	known := []compat.KnownDocument{{Hash: interfaces.Provisioner.Hash(), Name: interfaces.Provisioner.Name, Version: interfaces.Provisioner.Version}}
+	res, err := compat.FacetsImplementing(sc, interfaces.Provisioner.Name, "^"+interfaces.Provisioner.Version, known)
+	if err != nil {
+		return nil
+	}
+	ids := map[uint64]bool{}
+	for _, m := range res.Matches {
+		ids[m.ID] = true
+	}
 	var names []string
-	for _, f := range s.PeerSchema().Schema().Facets {
-		// An older rookeryd claims an earlier document of the interface.
-		if interfaces.Provisioner.Claims(f.Implements) {
+	for _, f := range sc.Facets {
+		if ids[f.ID] {
 			names = append(names, f.Name)
 		}
 	}

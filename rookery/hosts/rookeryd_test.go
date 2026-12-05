@@ -79,32 +79,10 @@ type legacyHost struct {
 	old     *node.Node
 }
 
+// oldHostDoc is rookery.host@1 as a release before Host.updateRookeryd had it.
 func oldHostDoc(t *testing.T) *schema.Interface {
 	t.Helper()
-	prev, err := interfaces.Previous()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range prev {
-		if p.Name == interfaces.Host.Name && hasMethod(p, "Host", "status") && !hasMethod(p, "Host", "updateRookeryd") {
-			return p
-		}
-	}
-	t.Fatal("no earlier rookery.host@1 without Host.updateRookeryd")
-	return nil
-}
-
-func hasMethod(i *schema.Interface, svc, m string) bool {
-	for _, s := range i.Services {
-		if s.Name == svc {
-			for _, x := range s.Methods {
-				if x.Name == m {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return testenv.OlderInterface(t, interfaces.Host, "1.0.0", "Host.updateRookeryd")
 }
 
 func (l *legacyHost) status(ts *sval.Types, build []byte) session.Handler {
@@ -178,6 +156,7 @@ func (l *legacyHost) link(t *testing.T) {
 		}),
 		"Sessions.close": session.HandlerFunc(func(context.Context, *session.ServerCall) (any, error) { return nil, nil }),
 	})
+	f.Interface = iface // the older rookeryd brings its own document
 	n, err := l.e.DialIn(l.nodeID, l.cred, f)
 	if err != nil {
 		t.Fatalf("the older host does not link: %v", err)

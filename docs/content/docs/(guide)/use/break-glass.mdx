@@ -80,6 +80,16 @@ The archive holds secrets. Keep it like the offline CA: off the server, encrypte
 
 An upgrade keeps a copy of the state before it switches programs, and puts it back if it rolls back, so the old program doesn't meet a database that a newer one has changed.
 
+
+## A host whose rookeryd predates in-band interface documents
+
+Every rookeryd now brings the interface documents of its facets to the hub, so a host built from an older release still links. One built before that change brings none: the hub quarantines its facets, `rookery host list` shows them as quarantined, and the host can't be updated through its own facet. Enrol it again over SSH, which needs no shell on the server:
+
+```bash
+rookery host remove dev-1
+rookery host add dev-1 root@ADDRESS
+```
+
 ## Secrets on the server
 
 The generated secrets are in `/var/lib/rookery/secrets`, one file each, readable only by root or the `rookery` account. They include the hub's bootstrap credential, `hub-bootstrap`, the key that seals secrets in the state file, `seal.key`, and, with Zitadel, its database's passwords and its admin password. `rookery server backup` takes the secrets the server needs with the state. Zitadel's database is the one part it leaves out.

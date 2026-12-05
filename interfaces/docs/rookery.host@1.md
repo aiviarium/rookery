@@ -4,9 +4,9 @@
 
 The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.
 
-- Version: 1.11.0
+- Version: 1.12.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01b2123d6e6e21a592f993034ad6d0d1cda8dd69944f9c578fd82e469e3fd3b522`
+- Hash: `01a4dde45b65a5e3fe5558eeb91e2b9b7e777f815afc96b90ef5b04141913c223d`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -1074,6 +1074,7 @@ struct 202. A feature an apply applies.
 | 1 | `version` | string | The plugin's version. |
 | 2 | `definition` | [FeatureDefinition](#featuredefinition) | The feature, as the plugin's stored definition has it. |
 | 3 | `config` | bytes | The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets. |
+| 4 | `interfaces` | list<bytes>, optional | For a feature with a service: the canonical interface documents its plugin declares, which the service's facets may claim. rookeryd lists them in its node's sparrow.interfaceDocuments, so the hub holds none of them. |
 
 ### ForwardPort
 

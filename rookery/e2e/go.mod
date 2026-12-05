@@ -8,7 +8,7 @@ go 1.27.3
 
 require (
 	github.com/aiviarium/rookery/rookery v0.0.0
-	github.com/aiviarium/sparrow/go v0.0.0-20261205131651-638d3a36dfc9
+	github.com/aiviarium/sparrow/go v0.1.0
 	github.com/chromedp/chromedp v0.24.0
 )
 
@@ -41,10 +41,6 @@ require (
 	github.com/go-json-experiment/json v0.0.0-20260213210345-44df1a37e875 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/google/btree v1.1.2 // indirect
-	github.com/jackc/pgpassfile v1.0.0 // indirect
-	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/pgx/v5 v5.9.2 // indirect
-	github.com/jackc/puddle/v2 v2.2.2 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.0 // indirect
 	github.com/mattn/go-runewidth v0.0.23 // indirect
 	github.com/miekg/dns v1.1.73 // indirect

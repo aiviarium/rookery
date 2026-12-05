@@ -275,6 +275,11 @@ func (d *Daemon) requestFeatures(f map[string]any) ([]provision.AppliedFeature, 
 		}
 		cfg, _ := m["config"].([]byte)
 		a := provision.AppliedFeature{Plugin: sval.String(m, "plugin"), Version: sval.String(m, "version"), Feature: feat, Config: cfg}
+		for _, x := range sval.List(m, "interfaces") {
+			if b, ok := x.([]byte); ok {
+				a.Interfaces = append(a.Interfaces, b)
+			}
+		}
 		if err := plugindef.ValidID(a.Plugin); err != nil {
 			return nil, err
 		}
@@ -326,7 +331,7 @@ func FeatureRecords(features []provision.AppliedFeature) ([]FeatureRecord, error
 		if a.Config, err = provision.EncodeConfig(a.Feature, cfg); err != nil {
 			return nil, err
 		}
-		out = append(out, FeatureRecord{Plugin: a.Plugin, Version: a.Version, Definition: def, Config: a.Config})
+		out = append(out, FeatureRecord{Plugin: a.Plugin, Version: a.Version, Definition: def, Config: a.Config, Interfaces: a.Interfaces})
 	}
 	return out, nil
 }
