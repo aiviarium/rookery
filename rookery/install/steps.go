@@ -568,60 +568,11 @@ ALTER ROLE %[1]s PASSWORD '%[2]s';
 			made = append(made, d.name)
 		}
 	}
-	sealed, err := i.sealAdvisoryLocks(ctx)
-	if err != nil {
-		return "", err
-	}
 	detail := "exist"
 	if len(made) > 0 {
 		detail = "made " + strings.Join(made, ", ")
 	}
-	if sealed {
-		detail += "; sealed the advisory locks of rookery for raw SQL"
-	}
 	return detail, nil
-}
-
-// advisoryOpen counts the advisory lock functions of the rookery database
-// that PUBLIC may execute.
-const advisoryOpen = `SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace
-  AND p.proname LIKE '%advisory%' AND has_function_privilege('public', p.oid, 'EXECUTE');
-`
-
-// sealAdvisory revokes them from PUBLIC and grants them to Rookery's own
-// role, so the roles raw SQL gives plugins cannot take the platform's
-// locks. Only a superuser may; rookery serve checks it again.
-const sealAdvisory = `DO $seal$
-DECLARE f record;
-BEGIN
-  FOR f IN SELECT format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) AS sig
-           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-           WHERE n.nspname = 'pg_catalog' AND p.proname LIKE '%advisory%'
-  LOOP
-    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f.sig);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO rookery', f.sig);
-  END LOOP;
-END
-$seal$;
-`
-
-// sealAdvisoryLocks seals the rookery database's advisory locks as the
-// superuser, and reports whether it changed anything.
-func (i *Installer) sealAdvisoryLocks(ctx context.Context) (bool, error) {
-	psql := func(sql string) (string, error) {
-		return i.runIn(ctx, []byte(sql), "docker", "exec", "-i", PostgresName, "psql", "-q", "-At", "-U", "postgres", "-d", "rookery", "-v", "ON_ERROR_STOP=1")
-	}
-	out, err := psql(advisoryOpen)
-	if err != nil {
-		return false, err
-	}
-	if strings.TrimSpace(out) == "0" {
-		return false, nil
-	}
-	if _, err := psql(sealAdvisory); err != nil {
-		return false, fmt.Errorf("sealing the advisory locks: %w", err)
-	}
-	return true, nil
 }
 
 // certified says whether the install keeps Rookery's CA: for Zitadel, or

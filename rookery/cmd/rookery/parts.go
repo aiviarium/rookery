@@ -27,7 +27,7 @@ import (
 )
 
 // serveParts adds node rookery's facets to `rookery serve`, with the
-// platform's parts: data, raw SQL, entities, schedules, webhooks,
+// platform's parts: data, entities, schedules, webhooks,
 // settings, secrets, connections, blobs and documents behind their
 // facets, their background work on the leader, and the extension host
 // with the plugins. Without bun installed, everything but the plugins and
