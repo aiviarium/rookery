@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -382,8 +383,8 @@ func (t *terminal) signal(n int) error {
 	return syscall.Kill(-cmd.Process.Pid, syscall.Signal(n))
 }
 
-// kill ends the program, and what runs in its session: HUP, then TERM,
-// then KILL. A kept terminal is kept no more.
+// kill ends the program, and what runs in its session, the foreground
+// job's group and the program's own: HUP, then TERM, then KILL. A kept terminal is kept no more.
 func (t *terminal) kill() error {
 	t.mu.Lock()
 	cmd, done := t.cmd, t.progDone
@@ -397,18 +398,54 @@ func (t *terminal) kill() error {
 	if t.s != nil && t.s.o.KillWait > 0 {
 		hupWait, termWait = t.s.o.KillWait, t.s.o.KillWait
 	}
+	// The groups to end: the program's own, and the foreground job's under
+	// job control, which may outlive the program by ignoring its signals.
+	groups := []int{cmd.Process.Pid}
 	for _, step := range []struct {
 		sig  syscall.Signal
 		wait time.Duration
 	}{{syscall.SIGHUP, hupWait}, {syscall.SIGTERM, termWait}, {syscall.SIGKILL, 5 * time.Second}} {
-		_ = syscall.Kill(-cmd.Process.Pid, step.sig)
-		select {
-		case <-done:
+		if fg := t.foreground(); fg > 0 && !slices.Contains(groups, fg) {
+			groups = append(groups, fg)
+		}
+		for _, g := range groups {
+			_ = syscall.Kill(-g, step.sig)
+		}
+		if t.endedWithin(done, groups, step.wait) {
 			return nil
-		case <-time.After(step.wait):
 		}
 	}
 	return fmt.Errorf("the program %d did not end", cmd.Process.Pid)
+}
+
+// endedWithin waits until the program has ended and no process is left
+// in the groups, or the time is up.
+func (t *terminal) endedWithin(done chan struct{}, groups []int, d time.Duration) bool {
+	timeout := time.NewTimer(d)
+	defer timeout.Stop()
+	select {
+	case <-done:
+	case <-timeout.C:
+		return false
+	}
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		left := false
+		for _, g := range groups {
+			if syscall.Kill(-g, 0) == nil {
+				left = true
+			}
+		}
+		if !left {
+			return true
+		}
+		select {
+		case <-tick.C:
+		case <-timeout.C:
+			return false
+		}
+	}
 }
 
 func (t *terminal) label(l map[string]string) {
@@ -535,7 +572,8 @@ func (s *Server) attach(c *net.UnixConn, r *bufio.Reader, req *Request) {
 	if req.From == nil {
 		first, offset = t.emu.Serialize(PaintHistory), t.ring.Total()
 	} else {
-		first, offset, _ = t.ring.Since(*req.From, 0)
+		// The offset to go on from is the end of the replay, not its start.
+		first, _, offset = t.ring.Since(*req.From, 0)
 	}
 	if live {
 		t.viewers[v] = struct{}{}
@@ -554,6 +592,7 @@ func (s *Server) attach(c *net.UnixConn, r *bufio.Reader, req *Request) {
 		}
 		t.mu.Unlock()
 	}()
+	_ = c.SetWriteDeadline(time.Now().Add(s.writeTimeout()))
 	respond(c, &Response{Info: t.info(), Offset: offset}, nil)
 	if err := writeOutput(c, first); err != nil {
 		return
@@ -601,6 +640,7 @@ func (v *viewer) write() {
 		}
 		v.q, v.size, v.repaint = nil, 0, false
 		t.mu.Unlock()
+		_ = v.conn.SetWriteDeadline(time.Now().Add(t.s.writeTimeout()))
 		if err := writeOutput(v.conn, out); err != nil {
 			return
 		}
