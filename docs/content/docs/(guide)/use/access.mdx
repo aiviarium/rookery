@@ -21,7 +21,7 @@ On the server itself, `rookery login` finds the hub from the server's own files.
 
 ## Groups and levels
 
-The install makes a project named Rookery in Zitadel, with three roles. Zitadel writes a person's roles in that project, and only those, into a `groups` claim. The hub sees them as `group:admin`, `group:ops` and `group:member`.
+The install makes a project named Rookery in Zitadel, with three roles. Zitadel writes a person's roles in that project, and only those, into a `groups` claim. The hub names the provider by an issuer ID, the host of its URL (for login.example.com, that is `login.example.com`), and sees the roles as `group:admin@login.example.com`, `group:ops@login.example.com` and `group:member@login.example.com`. A person is `user:<sub>@login.example.com`. Set `id` in `hub.oidc` of `server.json` to name the issuer another way.
 
 | Group | On Rookery's facets | On hosts |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ The install makes a project named Rookery in Zitadel, with three roles. Zitadel 
 | `ops` | `use` | `manage` |
 | `member` | Every facet at `use` with per-resource checks, except `rookery.audit`, `rookery.plugins`, `rookery.profiles`, `rookery.release` and `rookery.server` | What their grants give |
 
-Rookery has one rule for who administers it: a person in `group:admin`, or in Rookery's own `admins` group. The `admins` group is for installations without Zitadel, and the first person to sign in joins it. Either way, they manage everything in Rookery, including every space and plugin method marked for administrators.
+Rookery has one rule for who administers it: a person in the admin group of their provider, or in Rookery's own `admins` group. The `admins` group is for installations without Zitadel, and the first person to sign in joins it. Either way, they manage everything in Rookery, including every space and plugin method marked for administrators.
 
 Grants go to people, groups, nodes, and plugins as `plugin:<id>`. Plugins acting on their own get only what they were granted. The levels are `view`, `use` and `manage`. On a host, `use` acts as the agent account: sessions, files, `exec` and the actions the agent may run. `manage` also runs as root or another account, and runs the actions of level `manage`.
 
@@ -77,7 +77,7 @@ People who can view such a space find its guests in search, shown as `name · hu
 
 ## Grants on one host
 
-Members get to a host only through a grant on it. Grants are made in the console's Access place and on each host's page, for a host, a provisioner or another resource. A grant can be to a person or a group, and grants are inherited from a resource's parents. Rookery writes grants on hosts into the hub's policy at once, as entries such as `[user:<sub>, host.<id>, use]`.
+Members get to a host only through a grant on it. Grants are made in the console's Access place and on each host's page, for a host, a provisioner or another resource. A grant can be to a person or a group, and grants are inherited from a resource's parents. Rookery writes grants on hosts into the hub's policy at once, as grants such as `[user:<sub>@<issuer ID>, host.<id>.*, use]`, which cover the host and its services.
 
 Access stays Rookery's: groups and grants, whatever the provider.
 
@@ -91,7 +91,7 @@ The install then leaves Zitadel out, and people are managed at the provider: the
 
 ## Automation
 
-Service accounts and personal access tokens come from the provider. Zitadel has both. The hub checks opaque tokens through introspection. A service account is a `user:<sub>` like a person and gets its access through roles and grants.
+Service accounts and personal access tokens come from the provider. Zitadel has both. The hub checks opaque tokens through introspection. A service account is a `user:<sub>@<issuer ID>` like a person and gets its access through roles and grants.
 
 ## Without the provider
 

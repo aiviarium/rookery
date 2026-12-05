@@ -6,13 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/admin"
-	"github.com/aiviarium/sparrow/go/cbor"
-	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/schema"
 
 	"github.com/aiviarium/rookery/interfaces"
@@ -30,71 +28,96 @@ const ReleaseFacet = "rookery.release"
 // can tell its own (and remove those no document refers to) from others.
 const SecretPrefix = "rk-"
 
+// Roles of the identity provider's Rookery project: they become groups
+// at the hub, group:<role>@<issuer ID>.
+const (
+	RoleAdmin  = "admin"
+	RoleOps    = "ops"
+	RoleMember = "member"
+)
+
 // BuiltinGrants are the grants every document carries, besides those in
 // the store. node:rookery administers the hub; the roles of the identity
-// provider's Rookery project become groups (group:admin, group:ops,
-// group:member) at the hub.
-var BuiltinGrants = []rk.Grant{
-	{Principal: "node:rookery", Facet: "sparrow.hub.admin", Level: "manage"},
-	{Principal: "node:rookery", Facet: "host.*", Level: "manage"},
-	{Principal: "group:admin", Facet: "rookery.*", Level: "manage"},
-	{Principal: "group:admin", Facet: "host.*", Level: "manage"},
-	// Admins adopt programs that ask to become nodes, and mint tokens
-	// that let them in without asking.
-	{Principal: "group:admin", Facet: "sparrow.hub.enroll", Level: "manage"},
-	{Principal: "group:ops", Facet: "rookery.*", Level: "use"},
-	{Principal: "group:ops", Facet: "host.*", Level: "manage"},
-	// Members list and read hosts (Hosts.list and get are use methods);
-	// Rookery checks their level on each host.
-	{Principal: "group:member", Facet: "rookery.hosts", Level: "use"},
-	// Members make machines with the provisioners of the hosts they were
-	// granted use on, and see only those and their own machines.
-	{Principal: "group:member", Facet: "rookery.provisioners", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.machines", Level: "use"},
-	// Members run services on the hosts they were granted manage on, and
-	// see only those.
-	{Principal: "group:member", Facet: "rookery.services", Level: "use"},
-	// Plugins' facets (rookery.p.<plugin>) are for everyone signed in;
-	// their methods of level admin are marked manage.
-	{Principal: "group:member", Facet: "rookery.p.*", Level: "use"},
-	// The console's views hold only what the caller may view, and the
-	// facet ships the console's web module.
-	{Principal: "group:member", Facet: "rookery.console", Level: "use"},
-	// Rookery's own facets that members use: each enforces per-resource
-	// access, ownership or admin gates on its own methods.
-	{Principal: "group:member", Facet: "rookery.access", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.jobs", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.secrets", Level: "use"},
-	// Joining the mesh works before anyone signs in: the invite is the
-	// capability, and the facet lets an anonymous caller only join.
-	{Principal: "*", Facet: "rookery.mesh", Level: "use"},
+// provider's Rookery project become groups at the hub, named for the
+// issuer (names.IssuerGroup). With no issuer (issuerID is empty: sign-in
+// is off) no group exists and the grants for groups are left out.
+func BuiltinGrants(issuerID string) []rk.Grant {
+	out := []rk.Grant{
+		{Principal: "node:rookery", Facet: "sparrow.hub.admin", Level: "manage"},
+		{Principal: "node:rookery", Facet: "host.*", Level: "manage"},
+		// Joining the mesh works before anyone signs in: the invite is the
+		// capability, and the facet lets an anonymous caller only join.
+		{Principal: "*", Facet: "rookery.mesh", Level: "use"},
+	}
+	if issuerID == "" {
+		return out
+	}
+	g := func(role string) string { return names.IssuerGroup(issuerID, role) }
+	return append(out, []rk.Grant{
+		{Principal: g(RoleAdmin), Facet: "rookery.*", Level: "manage"},
+		{Principal: g(RoleAdmin), Facet: "host.*", Level: "manage"},
+		// Admins adopt programs that ask to become nodes, and mint tokens
+		// that let them in without asking.
+		{Principal: g(RoleAdmin), Facet: "sparrow.hub.enroll", Level: "manage"},
+		{Principal: g(RoleOps), Facet: "rookery.*", Level: "use"},
+		{Principal: g(RoleOps), Facet: "host.*", Level: "manage"},
+		// Members list and read hosts (Hosts.list and get are use methods);
+		// Rookery checks their level on each host.
+		{Principal: g(RoleMember), Facet: "rookery.hosts", Level: "use"},
+		// Members make machines with the provisioners of the hosts they were
+		// granted use on, and see only those and their own machines.
+		{Principal: g(RoleMember), Facet: "rookery.provisioners", Level: "use"},
+		{Principal: g(RoleMember), Facet: "rookery.machines", Level: "use"},
+		// Members run services on the hosts they were granted manage on, and
+		// see only those.
+		{Principal: g(RoleMember), Facet: "rookery.services", Level: "use"},
+		// Plugins' facets (rookery.p.<plugin>) are for everyone signed in;
+		// their methods of level admin are marked manage.
+		{Principal: g(RoleMember), Facet: "rookery.p.*", Level: "use"},
+		// The console's views hold only what the caller may view, and the
+		// facet ships the console's web module.
+		{Principal: g(RoleMember), Facet: "rookery.console", Level: "use"},
+		// Rookery's own facets that members use: each enforces per-resource
+		// access, ownership or admin gates on its own methods.
+		{Principal: g(RoleMember), Facet: "rookery.access", Level: "use"},
+		{Principal: g(RoleMember), Facet: "rookery.jobs", Level: "use"},
+		{Principal: g(RoleMember), Facet: "rookery.secrets", Level: "use"},
+	}...)
 }
 
 // RoleLevel is the level a caller's groups give everywhere under a facet
 // name, such as host.<hex> or rookery.provisioners: the highest of the
 // blanket grants in BuiltinGrants (those on a prefix, name.*) that match
 // it. Rookery's own checks on hosts, provisioners and machines start
-// from it, so a role's levels are written down once, here.
+// from it, so a role's levels are written down once, here. A group counts
+// for the issuer it names.
 func RoleLevel(groups []string, facet string) rk.Level {
 	l := rk.LevelNone
-	for _, g := range BuiltinGrants {
-		prefix, blanket := strings.CutSuffix(g.Facet, "*")
-		if !blanket || prefix == "" || !strings.HasPrefix(facet, prefix) || !slices.Contains(groups, g.Principal) {
+	for _, grp := range groups {
+		issuer, ok := names.IssuerOf(grp)
+		if !ok {
 			continue
 		}
-		if gl, ok := rk.ParseLevel(g.Level); ok && gl > l {
-			l = gl
+		for _, g := range BuiltinGrants(issuer) {
+			prefix, blanket := strings.CutSuffix(g.Facet, "*")
+			if !blanket || prefix == "" || !strings.HasPrefix(facet, prefix) || g.Principal != grp {
+				continue
+			}
+			if gl, ok := rk.ParseLevel(g.Level); ok && gl > l {
+				l = gl
+			}
 		}
 	}
 	return l
 }
 
 // Desired computes the hub's document from the platform's state: a node
-// for every hub link, the grants, and the interfaces Rookery's facets
+// for every hub link, the grants (issuerID is the identity provider's, which
+// names its groups), and the interfaces Rookery's facets
 // implement, with the earlier ones that nodes claim. It is a pure function
 // of the state and the claims, so the same input always gives the same
 // document, and an unchanged document is never committed.
-func Desired(ctx context.Context, p rk.State, claimed Claims) (*admin.Config, error) {
+func Desired(ctx context.Context, p rk.State, claimed Claims, issuerID string) (*admin.Config, error) {
 	links, err := p.HubLinks().List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("hub links: %w", err)
@@ -114,14 +137,12 @@ func Desired(ctx context.Context, p rk.State, claimed Claims) (*admin.Config, er
 	if err != nil {
 		return nil, err
 	}
-	gs, err := grants(append(append(append([]rk.Grant{}, BuiltinGrants...), stored...), hostGrants...))
+	gs, err := grants(append(append(append([]rk.Grant{}, BuiltinGrants(issuerID)...), stored...), hostGrants...))
 	if err != nil {
 		return nil, err
 	}
-	cfg.Extensions = map[string][]byte{
-		hub.PolicyExtension:     hub.EncodeGrants(gs),
-		hub.InterfacesExtension: InterfaceList(claimed),
-	}
+	cfg.Grants = gs
+	cfg.Interfaces = InterfaceList(claimed)
 	return cfg, nil
 }
 
@@ -148,8 +169,8 @@ func HostGrants(ctx context.Context, p rk.State, links []rk.HubLink) ([]rk.Grant
 			if principal == "" || level == rk.LevelNone {
 				return
 			}
-			out = append(out, rk.Grant{Principal: principal, Facet: l.Node, Level: level.String()},
-				rk.Grant{Principal: principal, Facet: l.Node + ".*", Level: level.String()})
+			// host.<hex>.* covers host.<hex> itself.
+			out = append(out, rk.Grant{Principal: principal, Facet: l.Node + ".*", Level: level.String()})
 		}
 		if rg.Owner != "" {
 			add(rg.Owner, rk.LevelManage)
@@ -163,10 +184,10 @@ func HostGrants(ctx context.Context, p rk.State, links []rk.HubLink) ([]rk.Grant
 
 // grants merges grants to the highest level per principal and facet, in
 // a stable order.
-func grants(in []rk.Grant) ([]hub.Grant, error) {
-	best := map[[2]string]hub.Level{}
+func grants(in []rk.Grant) ([]admin.Grant, error) {
+	best := map[[2]string]admin.Level{}
 	for _, g := range in {
-		l, err := hub.ParseLevel(g.Level)
+		l, err := admin.ParseLevel(g.Level)
 		if err != nil {
 			return nil, fmt.Errorf("grant of %s on %s: %w", g.Principal, g.Facet, err)
 		}
@@ -175,15 +196,15 @@ func grants(in []rk.Grant) ([]hub.Grant, error) {
 			best[k] = l
 		}
 	}
-	out := make([]hub.Grant, 0, len(best))
+	out := make([]admin.Grant, 0, len(best))
 	for k, l := range best {
-		out = append(out, hub.Grant{Principal: k[0], Facet: k[1], Level: l})
+		out = append(out, admin.Grant{Principal: k[0], Target: k[1], Level: l})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Principal != out[j].Principal {
 			return out[i].Principal < out[j].Principal
 		}
-		return out[i].Facet < out[j].Facet
+		return out[i].Target < out[j].Target
 	})
 	return out, nil
 }
@@ -212,7 +233,7 @@ func (c Claims) Equal(o Claims) bool {
 	return true
 }
 
-// InterfaceList is the value of ref.interfaces: every interface document
+// InterfaceList is the hub document's interfaces: every interface document
 // in interfaces/, so the hub checks the implements claims of Rookery's
 // facets and of hosts' (core 10.3), and those earlier documents of the
 // interfaces hosts implement (interfaces.Previous) that a node's facet
@@ -221,21 +242,21 @@ func (c Claims) Equal(o Claims) bool {
 // hub does not hold is quarantined first; the controller sees the claim
 // and adds the document at its next reconcile. Only claimed documents go
 // in, as every earlier document together would outgrow a message.
-func InterfaceList(claimed Claims) []byte {
+func InterfaceList(claimed Claims) [][]byte {
 	prev, err := interfaces.Previous()
 	if err != nil {
 		panic(fmt.Sprintf("the earlier interface documents: %v", err))
 	}
-	b, err := publishedList(interfaces.All(), prev, claimed)
+	docs, err := publishedList(interfaces.All(), prev, claimed)
 	if err != nil {
 		panic(err.Error())
 	}
-	return b
+	return docs
 }
 
 // publishedList encodes the current documents and those of prev whose
 // hash is claimed.
-func publishedList(all []*interfaces.Def, prev []*schema.Interface, claimed Claims) ([]byte, error) {
+func publishedList(all []*interfaces.Def, prev []*schema.Interface, claimed Claims) ([][]byte, error) {
 	var docs [][]byte
 	for _, d := range all {
 		enc, err := d.Interface().CanonicalBytes()
@@ -258,45 +279,24 @@ func publishedList(all []*interfaces.Def, prev []*schema.Interface, claimed Clai
 		}
 		docs = append(docs, enc)
 	}
-	b := cbor.AppendArrayHead(nil, len(docs))
-	for _, enc := range docs {
-		b = cbor.AppendBytes(b, enc)
-	}
-	return b, nil
+	return docs, nil
 }
 
-// MergeInterfaces adds the documents of the CBOR list more to the list
-// base (both of the form of ref.interfaces), leaving out each one base
-// holds already. More comes from plugins, which never bring rookery.* or
-// sparrow.* (plugindef checks it when a plugin is evaluated).
-func MergeInterfaces(base, more []byte) ([]byte, error) {
+// MergeInterfaces is the union of two sets of interface documents, each
+// one once, base first. More comes from plugins, which never bring
+// rookery.* or sparrow.* (plugindef checks it when a plugin is evaluated).
+func MergeInterfaces(base, more [][]byte) [][]byte {
 	var docs [][]byte
 	seen := map[string]bool{}
-	for _, l := range [][]byte{base, more} {
-		if len(l) == 0 {
-			continue
-		}
-		d := cbor.NewDecoder(l)
-		n, err := d.ArrayHead()
-		if err != nil {
-			return nil, err
-		}
-		for range n {
-			b, err := d.Bytes()
-			if err != nil {
-				return nil, err
-			}
+	for _, l := range [][][]byte{base, more} {
+		for _, b := range l {
 			if !seen[string(b)] {
 				seen[string(b)] = true
 				docs = append(docs, b)
 			}
 		}
 	}
-	out := cbor.AppendArrayHead(nil, len(docs))
-	for _, b := range docs {
-		out = cbor.AppendBytes(out, b)
-	}
-	return out, nil
+	return docs
 }
 
 // EnsureLink returns a node's hub link, making one with a new credential

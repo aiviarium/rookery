@@ -69,6 +69,13 @@ func Options(c *config.Hub, store *admin.Store, log *slog.Logger) (hub.Options, 
 		Bootstrap:  []hub.Credential{{Principal: c.Bootstrap.Principal, Token: cred}},
 		Keys:       true,
 	}
+	if c.OIDC != nil {
+		id, err := c.OIDC.IssuerID()
+		if err != nil {
+			return hub.Options{}, err
+		}
+		o.TrustedIssuers = []string{id}
+	}
 	for _, k := range c.Bootstrap.Keys {
 		p := k
 		if keyauth.FingerprintOf(k) == "" {
@@ -627,7 +634,11 @@ func oidcAuth(o *config.OIDC) (web.Authenticator, *web.AuthDiscovery, error) {
 		}
 		hc.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}, TLSHandshakeTimeout: 10 * time.Second}
 	}
-	opts := web.OIDCOptions{Issuer: o.Issuer, ClientID: o.ClientID, Audience: o.Audience, Scopes: o.Scopes,
+	id, err := o.IssuerID()
+	if err != nil {
+		return nil, nil, err
+	}
+	opts := web.OIDCOptions{IssuerID: id, Issuer: o.Issuer, ClientID: o.ClientID, Audience: o.Audience, Scopes: o.Scopes,
 		IntrospectionURL: o.IntrospectionURL, IntrospectionClientID: o.IntrospectionClientID, HTTPClient: hc}
 	if o.IntrospectionClientSecretFile != "" {
 		v, err := config.ReadSecret(o.IntrospectionClientSecretFile)

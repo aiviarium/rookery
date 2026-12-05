@@ -35,7 +35,7 @@ const (
 // MemberRole is the role invited people get.
 const MemberRole = "member"
 
-// Roles are the project's roles; the hub sees them as group:<role>.
+// Roles are the project's roles; the hub sees them as group:<role>@<issuer ID>.
 var Roles = [][2]string{{"admin", "Rookery administrator"}, {"ops", "Operations"}, {"member", "Member"}}
 
 // Files in the secrets directory.

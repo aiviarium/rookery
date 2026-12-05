@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/cbor"
-	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
@@ -116,15 +116,10 @@ func featureService() {
 // plugin runtime does for the enabled plugins.
 type interfacesOf [][]byte
 
-func (interfacesOf) Facets() []*node.Facet    { return nil }
-func (interfacesOf) Changed() <-chan struct{} { return make(chan struct{}) }
-func (d interfacesOf) Extensions(context.Context) (map[string][]byte, error) {
-	l := cbor.AppendArrayHead(nil, len(d))
-	for _, b := range d {
-		l = cbor.AppendBytes(l, b)
-	}
-	return map[string][]byte{hub.InterfacesExtension: l}, nil
-}
+func (interfacesOf) Facets() []*node.Facet                                 { return nil }
+func (interfacesOf) Changed() <-chan struct{}                              { return make(chan struct{}) }
+func (interfacesOf) Extensions(context.Context) (map[string][]byte, error) { return nil, nil }
+func (d interfacesOf) Interfaces(context.Context) ([][]byte, error)        { return d, nil }
 
 // servicePlugin is a plugin whose feature echo runs this test binary as
 // its service.
@@ -192,7 +187,7 @@ func TestFeatureServices(t *testing.T) {
 		return h.ada.Call(ctx, name, method, nil)
 	}
 	who, err := call("Echo.who")
-	if err != nil || who != "user:ada" {
+	if err != nil || who != testenv.AdminPrincipal {
 		t.Fatalf("the service saw %v (%v), not user:ada", who, err)
 	}
 	// On its session the service calls the host's own facet, as its account.
@@ -204,7 +199,7 @@ func TestFeatureServices(t *testing.T) {
 	_, _ = call("Echo.exit")
 	h.e.Eventually("the service comes back", func() bool {
 		who, err := call("Echo.who")
-		return err == nil && who == "user:ada"
+		return err == nil && who == testenv.AdminPrincipal
 	})
 
 	// rookeryd stops its services when it stops, and starts them again
@@ -213,7 +208,7 @@ func TestFeatureServices(t *testing.T) {
 	h.back(t)
 	h.e.Eventually("the service runs again after rookeryd's restart", func() bool {
 		who, err := call("Echo.who")
-		return err == nil && who == "user:ada"
+		return err == nil && who == testenv.AdminPrincipal
 	})
 
 	// A profile without the feature stops the service and withdraws its facet.
@@ -237,7 +232,7 @@ func TestFeatureServiceWithoutItsInterface(t *testing.T) {
 	svc := hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")
 	h.e.Eventually("ada sees "+feature, func() bool { return testenv.Sees(h.ada, feature) })
 	h.e.Eventually("rookeryd reads quarantine report for "+svc, func() bool {
-		return strings.Contains(h.d.Quarantined()[svc], "holds no interface document")
+		return strings.Contains(h.d.Quarantined()[svc], "has an interface document")
 	})
 	if testenv.Sees(h.ada, svc) {
 		t.Fatal("the hub exposed a quarantined facet claiming an unknown interface")
@@ -256,7 +251,7 @@ func TestFeatureServiceWithoutItsInterface(t *testing.T) {
 			return false
 		}
 		qf, _ := ht.Fields("QuarantinedFacet", qs[0])
-		return qf["facet"] == svc && strings.Contains(sval.String(qf, "reason"), "holds no interface document")
+		return qf["facet"] == svc && strings.Contains(sval.String(qf, "reason"), "has an interface document")
 	}
 	var hostID any
 	h.e.Eventually("rookery.hosts reports quarantined facet with link state online", func() bool {
@@ -363,17 +358,12 @@ func (d *dynamicInterfaces) Changed() <-chan struct{} {
 	return d.changed
 }
 
-func (d *dynamicInterfaces) Extensions(context.Context) (map[string][]byte, error) {
+func (*dynamicInterfaces) Extensions(context.Context) (map[string][]byte, error) { return nil, nil }
+
+func (d *dynamicInterfaces) Interfaces(context.Context) ([][]byte, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.docs) == 0 {
-		return nil, nil
-	}
-	l := cbor.AppendArrayHead(nil, len(d.docs))
-	for _, doc := range d.docs {
-		l = cbor.AppendBytes(l, doc)
-	}
-	return map[string][]byte{hub.InterfacesExtension: l}, nil
+	return slices.Clone(d.docs), nil
 }
 
 func (d *dynamicInterfaces) append(doc []byte) {
@@ -416,8 +406,10 @@ func TestPluginUpgradeDoesNotStrandOldService(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		ext := snap.Config.Extensions[hub.InterfacesExtension]
-		return bytes.Contains(ext, docV1) && bytes.Contains(ext, docV2)
+		has := func(doc []byte) bool {
+			return slices.ContainsFunc(snap.Config.Interfaces, func(b []byte) bool { return bytes.Equal(b, doc) })
+		}
+		return has(docV1) && has(docV2)
 	})
 
 	// Without applying web-1, its existing service (and a reconnect from
@@ -428,6 +420,6 @@ func TestPluginUpgradeDoesNotStrandOldService(t *testing.T) {
 		ctx, cancel := context.WithTimeout(h.e.Ctx, 2*time.Second)
 		defer cancel()
 		who, err := h.ada.Call(ctx, svc, "Echo.who", nil)
-		return err == nil && who == "user:ada"
+		return err == nil && who == testenv.AdminPrincipal
 	})
 }

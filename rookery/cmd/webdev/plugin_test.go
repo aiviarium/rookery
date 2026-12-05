@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
@@ -594,7 +595,7 @@ export default definePlugin({
 	if got := c.mustCall(ctx, devSvcFacet, "Echo.config", nil); got != `{"enabled":true,"greeting":"hola"}` {
 		t.Fatalf("-service Echo.config after apply = %v", got)
 	}
-	if who := c.mustCall(ctx, devSvcFacet, "Echo.who", nil); who != "user:ada" {
+	if who := c.mustCall(ctx, devSvcFacet, "Echo.who", nil); who != names.PersonPrincipal(devIssuer, "ada") {
 		t.Fatalf("-service Echo.who = %v", who)
 	}
 

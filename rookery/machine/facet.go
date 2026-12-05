@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
@@ -557,7 +558,7 @@ func NodeOnly(n func() *node.Node) Authorize {
 			return nil
 		}
 		for _, g := range hn.Groups(call) {
-			if g == "group:admin" || g == "group:ops" {
+			if issuer, ok := names.IssuerOf(g); ok && (g == names.IssuerGroup(issuer, "admin") || g == names.IssuerGroup(issuer, "ops")) {
 				return nil
 			}
 		}

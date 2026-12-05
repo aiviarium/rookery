@@ -149,7 +149,7 @@ func TestSignInThroughOIDC(t *testing.T) {
 	}
 	cfg := &config.Hub{Listen: []string{"127.0.0.1:0"},
 		Bootstrap: config.Bootstrap{Principal: "user:bootstrap", CredentialFile: cred, Keys: []string{admKey.Fingerprint()}},
-		OIDC:      &config.OIDC{Issuer: is.URL, ClientID: "cli", Audience: "p1", CAFile: ca},
+		OIDC:      &config.OIDC{ID: testenv.Issuer, Issuer: is.URL, ClientID: "cli", Audience: "p1", CAFile: ca},
 		WebDir:    web}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -169,7 +169,7 @@ func TestSignInThroughOIDC(t *testing.T) {
 	}
 	s := serve.New(serve.Options{State: statetest.New(t), Modules: serve.Modules(), Dial: hubclient.Local(hubDir),
 		BootstrapCredential: "bootstrap-secret", Log: testenv.Logger(t),
-		Hub: hubctl.Options{ConfirmWithin: 3 * time.Second, MinInterval: 50 * time.Millisecond, Timeout: 5 * time.Second}})
+		Hub: hubctl.Options{IssuerID: testenv.Issuer, ConfirmWithin: 3 * time.Second, MinInterval: 50 * time.Millisecond, Timeout: 5 * time.Second}})
 	sctx, scancel := context.WithCancel(ctx)
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- s.Run(sctx) }()

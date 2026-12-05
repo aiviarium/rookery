@@ -42,8 +42,8 @@ The interfaces are in `interfaces/` of the repository, such as `rookery.host@1` 
 
 | Principal | Who |
 | --- | --- |
-| `user:<sub>` | A person or a service account, by the subject the identity provider gives |
-| `group:admin`, `group:ops`, `group:member` | The roles in Rookery's project at the provider |
+| `user:<sub>@<issuer ID>` | A person or a service account, by the subject the identity provider gives, with the issuer ID after the `@` |
+| `group:admin@<issuer ID>`, `group:ops@<issuer ID>`, `group:member@<issuer ID>` | The roles in Rookery's project at the provider |
 | `node:rookery` | `rookery serve` |
 | `node:host.<id>` | rookeryd on a host |
 | `local:<account>` | A program on a host, at rookeryd's socket |

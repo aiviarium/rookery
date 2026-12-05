@@ -60,7 +60,7 @@ func TestAccessReachesTheHub(t *testing.T) {
 	if testenv.Sees(mo, nodeID) {
 		t.Fatal("a member sees a host before any grant")
 	}
-	if _, err := p.Access().Grant(e.Ctx, rk.ResourceGrant{Resource: "host://" + nodeID[len("host."):], Principal: "user:mo", Level: rk.LevelView}); err != nil {
+	if _, err := p.Access().Grant(e.Ctx, rk.ResourceGrant{Resource: "host://" + nodeID[len("host."):], Principal: testenv.MemberPrincipal, Level: rk.LevelView}); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()

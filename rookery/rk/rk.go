@@ -87,7 +87,6 @@ type (
 
 // Constants.
 const (
-	AdminGroup       = api.AdminGroup
 	AccountActive    = api.AccountActive
 	AccountInactive  = api.AccountInactive
 	AccountInitial   = api.AccountInitial
@@ -128,8 +127,12 @@ var (
 	ErrInvalid      = api.ErrInvalid
 	ErrNotFound     = api.ErrNotFound
 	ErrPrecondition = api.ErrPrecondition
+	AdminGroup      = api.AdminGroup
 	Fail            = api.Fail
+	InAdminGroup    = api.InAdminGroup
+	UserNamespace   = api.UserNamespace
 	ParseLevel      = api.ParseLevel
+	PersonSubject   = api.PersonSubject
 	System          = api.System
 )
 

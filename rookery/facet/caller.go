@@ -17,7 +17,7 @@ import (
 // hub forwards in group:admin. A plugin's call never is, even for an
 // administrator.
 func IsAdmin(a rk.Actor) bool {
-	return a.Trusted() || (a.Plugin == "" && slices.Contains(a.Groups, rk.AdminGroup))
+	return a.Trusted() || (a.Plugin == "" && rk.InAdminGroup(a.Principal, a.Groups))
 }
 
 // Caller is who a call acts for, and whether they administer.
@@ -55,7 +55,7 @@ func (c Caller) Namespace() string {
 	if id, ok := strings.CutPrefix(c.Principal, "node:"); ok {
 		return id
 	}
-	return "user." + strings.TrimPrefix(c.Principal, "user:")
+	return rk.UserNamespace(c.Principal)
 }
 
 // Own checks that a name is the caller's: in the caller's namespace and a

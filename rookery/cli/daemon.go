@@ -87,6 +87,11 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 	o := serve.Options{State: st, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
 		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Release: release.New(e.Version, "", "")}
+	if oc := c.Hub.OIDC; oc != nil {
+		if o.Hub.IssuerID, err = oc.IssuerID(); err != nil {
+			return err
+		}
+	}
 	o.Web, o.WebDir = &webbuild.Store{Dir: hubserver.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if ch := upgrade.DefaultChannel(); filepath.Clean(c.DataDir) == config.DataDir {
 		o.Upgrade = &ch

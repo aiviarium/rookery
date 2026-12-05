@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 
@@ -80,11 +79,11 @@ func TestOlderHostInterfaceLinks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		docs, err := interfaces.DecodeList(snap.Config.Extensions[hub.InterfacesExtension])
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, d := range docs {
+		for _, enc := range snap.Config.Interfaces {
+			d, err := schema.DecodeInterface(enc)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if h, _ := d.Hash(); bytes.Equal(h, hash) {
 				return true
 			}
@@ -110,7 +109,7 @@ func TestOlderHostInterfaceLinks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a host with a quarantined claim was refused: %v", err)
 	}
-	if q := badNode.Quarantined()[badID]; !strings.Contains(q, "no interface document") {
+	if q := badNode.Quarantined()[badID]; !strings.Contains(q, "has an interface document") {
 		t.Fatalf("a claim to an unknown document: %q", q)
 	}
 	if testenv.Sees(ada, badID) {

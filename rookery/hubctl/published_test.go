@@ -15,15 +15,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 )
 
-func listLen(t *testing.T, b []byte) int {
-	t.Helper()
-	n, err := cbor.NewDecoder(b).ArrayHead()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
 // With a long history of earlier documents, the published list holds the
 // current ones and only the earlier ones a facet claims.
 func TestPublishedListHoldsOnlyClaimedEarlierDocuments(t *testing.T) {
@@ -46,7 +37,7 @@ func TestPublishedListHoldsOnlyClaimedEarlierDocuments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := listLen(t, none); n != len(all) {
+	if n := len(none); n != len(all) {
 		t.Fatalf("with no claims the list holds %d documents, want the %d current ones", n, len(all))
 	}
 
@@ -58,17 +49,11 @@ func TestPublishedListHoldsOnlyClaimedEarlierDocuments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := listLen(t, got); n != len(all)+2 {
+	if n := len(got); n != len(all)+2 {
 		t.Fatalf("the list holds %d documents, want the current ones and 2", n)
 	}
-	d := cbor.NewDecoder(got)
-	n, _ := d.ArrayHead()
 	versions := map[string]bool{}
-	for range n {
-		b, err := d.Bytes()
-		if err != nil {
-			t.Fatal(err)
-		}
+	for _, b := range got {
 		doc, err := interfaces.DecodeList(append(cbor.AppendArrayHead(nil, 1), cbor.AppendBytes(nil, b)...))
 		if err != nil {
 			t.Fatal(err)
@@ -88,7 +73,7 @@ func TestBootstrapCommitFitsAMessage(t *testing.T) {
 	if _, err := hubctl.EnsureLink(e.Ctx, p, hubctl.RookeryNode); err != nil {
 		t.Fatal(err)
 	}
-	d, err := hubctl.Desired(context.Background(), p, nil)
+	d, err := hubctl.Desired(context.Background(), p, nil, testenv.Issuer)
 	if err != nil {
 		t.Fatal(err)
 	}

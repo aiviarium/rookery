@@ -10,6 +10,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/value"
 
@@ -32,17 +33,14 @@ func snapshot(t *testing.T, ac *admin.Client) *admin.Snapshot {
 	return s
 }
 
-func grantsOf(t *testing.T, cfg *admin.Config) []hub.Grant {
-	gs, err := hub.ParseGrants(cfg.Extensions[hub.PolicyExtension])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return gs
+func grantsOf(t *testing.T, cfg *admin.Config) []admin.Grant {
+	t.Helper()
+	return cfg.Grants
 }
 
-func hasGrant(gs []hub.Grant, p, f string) bool {
+func hasGrant(gs []admin.Grant, p, f string) bool {
 	for _, g := range gs {
-		if g.Principal == p && g.Facet == f {
+		if g.Principal == p && g.Target == f {
 			return true
 		}
 	}
@@ -50,7 +48,7 @@ func hasGrant(gs []hub.Grant, p, f string) bool {
 }
 
 func desired(t *testing.T, e *testenv.Env) *admin.Config {
-	d, err := hubctl.Desired(context.Background(), e.State, nil)
+	d, err := hubctl.Desired(context.Background(), e.State, nil, testenv.Issuer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,14 +102,13 @@ func TestCommitThatCutsRookeryOffRollsBack(t *testing.T) {
 		if !cut.Load() {
 			return
 		}
-		gs, _ := hub.ParseGrants(c.Extensions[hub.PolicyExtension])
-		var keep []hub.Grant
-		for _, g := range gs {
-			if g.Facet != "sparrow.hub.admin" {
+		var keep []admin.Grant
+		for _, g := range c.Grants {
+			if g.Target != "sparrow.hub.admin" {
 				keep = append(keep, g)
 			}
 		}
-		c.Extensions[hub.PolicyExtension] = hub.EncodeGrants(keep)
+		c.Grants = keep
 	}
 	s, _ := e.Serve(o, true)
 	ac := e.Admin()
@@ -204,8 +201,7 @@ func TestForeignCommitIsOverwritten(t *testing.T) {
 	ac := e.Admin()
 	snap := snapshot(t, ac)
 	foreign := snap.Config.Clone()
-	foreign.Extensions[hub.PolicyExtension] = hub.EncodeGrants(append(grantsOf(t, foreign),
-		hub.Grant{Principal: "user:mallory", Facet: "*", Level: hub.LevelManage}))
+	foreign.Grants = append(foreign.Grants, admin.Grant{Principal: "user:mallory", Target: "*", Level: admin.LevelManage})
 	rev, err := ac.Commit(e.Ctx, snap.Revision, foreign, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -301,13 +297,13 @@ func TestHostGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	gs := grantsOf(t, desired(t, e))
-	for _, w := range []struct{ p, f string }{{"user:mo", "host." + hx}, {"user:mo", "host." + hx + ".*"}, {"user:ola", "host." + hx}} {
+	for _, w := range []struct{ p, f string }{{"user:mo", "host." + hx + ".*"}, {"user:ola", "host." + hx + ".*"}} {
 		if !hasGrant(gs, w.p, w.f) {
 			t.Fatalf("no grant of %s on %s in %v", w.p, w.f, gs)
 		}
 	}
 	for _, g := range gs {
-		if g.Principal == "user:ola" && g.Facet == "host."+hx && g.Level != hub.LevelManage {
+		if g.Principal == "user:ola" && g.Target == "host."+hx+".*" && g.Level != admin.LevelManage {
 			t.Fatalf("the owner holds %v", g.Level)
 		}
 	}
@@ -315,20 +311,21 @@ func TestHostGrants(t *testing.T) {
 
 // The roles' levels everywhere come from the blanket grants.
 func TestRoleLevel(t *testing.T) {
+	ops := names.IssuerGroup(testenv.Issuer, "ops")
 	for _, c := range []struct {
 		groups []string
 		facet  string
 		want   rk.Level
 	}{
-		{[]string{"group:admin"}, "host.00ff", rk.LevelManage},
-		{[]string{"group:ops"}, "host.00ff", rk.LevelManage},
-		{[]string{"group:ops"}, "rookery.provisioners", rk.LevelUse},
-		{[]string{"group:member", "group:ops"}, "rookery.provisioners", rk.LevelUse},
-		{[]string{"group:admin"}, "rookery.provisioners", rk.LevelManage},
+		{[]string{testenv.AdminGroup}, "host.00ff", rk.LevelManage},
+		{[]string{ops}, "host.00ff", rk.LevelManage},
+		{[]string{ops}, "rookery.provisioners", rk.LevelUse},
+		{[]string{testenv.MemberGroup, ops}, "rookery.provisioners", rk.LevelUse},
+		{[]string{testenv.AdminGroup}, "rookery.provisioners", rk.LevelManage},
 		// A member's grants are on single facets; Rookery checks their
 		// level on each record.
-		{[]string{"group:member"}, "rookery.provisioners", rk.LevelNone},
-		{[]string{"group:member"}, "host.00ff", rk.LevelNone},
+		{[]string{testenv.MemberGroup}, "rookery.provisioners", rk.LevelNone},
+		{[]string{testenv.MemberGroup}, "host.00ff", rk.LevelNone},
 		{nil, "host.00ff", rk.LevelNone},
 	} {
 		if got := hubctl.RoleLevel(c.groups, c.facet); got != c.want {
@@ -380,12 +377,12 @@ func TestMemberBuiltinGrants(t *testing.T) {
 		"rookery.access", "rookery.jobs", "rookery.secrets",
 	}
 	for _, f := range wantUse {
-		if !hasGrant(gs, "group:member", f) {
-			t.Errorf("group:member lacks grant on %s", f)
+		if !hasGrant(gs, testenv.MemberGroup, f) {
+			t.Errorf("the member group lacks grant on %s", f)
 		}
 		for _, g := range gs {
-			if g.Principal == "group:member" && g.Facet == f && g.Level != hub.LevelUse {
-				t.Errorf("group:member on %s has level %v, want use", f, g.Level)
+			if g.Principal == testenv.MemberGroup && g.Target == f && g.Level != admin.LevelUse {
+				t.Errorf("the member group on %s has level %v, want use", f, g.Level)
 			}
 		}
 	}
@@ -398,14 +395,14 @@ func TestMemberBuiltinGrants(t *testing.T) {
 		"rookery.events", "rookery.issues", "rookery.messages", "rookery.notify", "rookery.schedules", "rookery.settings",
 		"rookery.sources", "rookery.spaces", "rookery.storage", "rookery.topics", "rookery.users"} {
 		for _, g := range gs {
-			if g.Facet == gone {
+			if g.Target == gone {
 				t.Errorf("the document grants %s on %s, which Rookery no longer serves", g.Principal, gone)
 			}
 		}
 	}
 	for _, excluded := range []string{"rookery.audit", "rookery.plugins", "rookery.profiles", "rookery.release", "rookery.*"} {
-		if hasGrant(gs, "group:member", excluded) {
-			t.Errorf("group:member unexpectedly granted %s", excluded)
+		if hasGrant(gs, testenv.MemberGroup, excluded) {
+			t.Errorf("the member group is unexpectedly granted %s", excluded)
 		}
 	}
 }

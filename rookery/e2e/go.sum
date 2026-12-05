@@ -11,6 +11,8 @@ github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyU
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/aiviarium/sparrow/go v0.0.0-20261205120925-7b9e9d78e5e3 h1:e2C7qW6HwSeQnn/ueOLEB4OjAYyZTW5yaI/VlnPxFa0=
 github.com/aiviarium/sparrow/go v0.0.0-20261205120925-7b9e9d78e5e3/go.mod h1:/Iv94COKpXjWG68zwO8TKr4CGGb+exy5HrcmamQYX4M=
+github.com/aiviarium/sparrow/go v0.0.0-20261205131651-638d3a36dfc9 h1:UNSKc3w93NwVvrK9hFE4durW8GNYJh1e3c2rnBqDFOM=
+github.com/aiviarium/sparrow/go v0.0.0-20261205131651-638d3a36dfc9/go.mod h1:/Iv94COKpXjWG68zwO8TKr4CGGb+exy5HrcmamQYX4M=
 github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/units v0.0.0-20151022065526-2efee857e7cf/go.mod h1:ybxpYRFXyAe+OPACYpWeL0wqObRcbAqCMya13uyzqw0=
