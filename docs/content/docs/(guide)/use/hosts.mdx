@@ -39,7 +39,7 @@ Rookery logs in with its own key from `~/.config/rookery/ssh/`, your SSH agent's
 
 ### From the host's shell
 
-When Rookery can't reach the machine over SSH, such as a laptop behind NAT, make an invite and take it there:
+When Rookery can't reach the machine over SSH, such as a laptop behind NAT, make an invite and take it there. `rookery host invite` prints the line to run:
 
 ```bash
 rookery host invite garage-laptop --type workstation --expires 4h
@@ -65,7 +65,11 @@ rookery host invite web-3 --type nest --cloud-init > user-data.yml
 
 On first boot it sets the hostname and runs the installer with the invite, as the command above does. It holds the invite, so keep it private and boot the VM before the invite expires. The console's Add a host offers the same document.
 
-[Installer media](/docs/deploy/usb) and [cloud-init seeds](/docs/deploy/cloud) bring an invite to the machine for you. Machines made by a [provisioner](/docs/use/machines) are enrolled through their engine.
+### A blank machine
+
+Install Ubuntu Server or Debian from its own installer, then run the line above on it. In an Ubuntu autoinstall, put the keys of the `--cloud-init` document under `autoinstall.user-data`, and the installed system joins on its first boot.
+
+[Cloud-init seeds](/docs/deploy/cloud) bring an invite to the machine for you. Machines made by a [provisioner](/docs/use/machines) are enrolled through their engine.
 
 ## Finding hosts
 

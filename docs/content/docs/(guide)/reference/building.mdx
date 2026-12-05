@@ -8,7 +8,7 @@ icon: Hammer
 
 | Path | Holds |
 | --- | --- |
-| `rookery/` | The Go module of the domain. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning, machines and media have packages of their own |
+| `rookery/` | The Go module of the domain. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own |
 | `platform/` | The Go module of the platform. It has the store on Postgres, data, jobs, documents, secrets and the plugin runtime. `rookery serve` does not run it; it takes the plugin runtime only. Rookery's own state, SQLite, is `rookery/state` |
 | `interfaces/` | The interface documents of every facet, with test vectors and their generator |
 | `sdk/` | `@rookery/sdk`, the plugin API in TypeScript |
@@ -63,7 +63,6 @@ Unit tests have a 60 s budget and must not need Postgres, Incus or Docker.
 | `make engine-contract` | Incus and Docker | The fakes of Incus and Docker against the real engines |
 | `make machine-images` | Incus and Docker | Builds the machine image `rookery-machine` for both, and its variant `rookery-machine-apply` that the e2e's hosts start from |
 | `make web-e2e` | Chromium | The console in Sparrow's desktop page, against a hub in the same process |
-| `make boot-test` | QEMU with KVM | Boots the USB image and the ISO of the installer media, which install unattended and enrol. `make media-iso` downloads the ISO first |
 
 `make web-dev` serves the console against a hub with fakes and a fake host, to try it in a browser.
 

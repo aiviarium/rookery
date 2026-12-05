@@ -12,8 +12,8 @@ Sparrow desktop app.
 It's one program, `rookery`, written in Go: the CLI, the server's units, the
 host daemon and the mesh.
 
-Rookery is at an early stage. **The installer media erase the disk they
-select**, so try a profile on a machine from a nest before real hardware.
+Rookery is at an early stage, so try a profile on a machine from a nest before
+real hardware.
 
 ## Install
 
@@ -58,7 +58,7 @@ The documentation is at [rookery.helight.dev](https://rookery.helight.dev/). The
 
 - [Getting started](docs/content/docs/%28guide%29/start/install.mdx) installs Rookery and brings up a first host.
 - [Using Rookery](docs/content/docs/%28guide%29/use/index.mdx): the server, the mesh, hosts, profiles, machines, plugins and access.
-- [Deploying](docs/content/docs/%28guide%29/deploy/index.mdx): enrolling over SSH, cloud-init seeds and the installer media.
+- [Deploying](docs/content/docs/%28guide%29/deploy/index.mdx): enrolling over SSH, the join line and cloud-init.
 - [Extending](docs/content/docs/%28guide%29/extend/index.mdx): plugins, their features, data, and host and client halves.
 - [Reference](docs/content/docs/%28guide%29/reference/index.mdx): the CLI, `box`, paths and units, names, and building from source.
 

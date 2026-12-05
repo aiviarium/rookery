@@ -15,6 +15,4 @@ func runHostJoin(context.Context, *Env, []string) error { return errHostSide }
 
 func runHostd(context.Context, *Env, []string) error { return errHostSide }
 
-func runMediaEnrol(context.Context, *Env, []string) error { return errHostSide }
-
 func runTerminalsHolder(context.Context, *Env, []string) error { return errHostSide }

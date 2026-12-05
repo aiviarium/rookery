@@ -4,9 +4,9 @@
 
 The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying and roll-outs.
 
-- Version: 1.4.0
+- Version: 1.5.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `01d82287b8534c797d29bc83addbe11d69d781b9d4fa9f09c00ed68c80dc81662d`
+- Hash: `01860f0850e0b61ebb5f43d45a0eb33d363b38c6e0257a0ffa946d52525da0309a`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -239,7 +239,8 @@ struct 136. A host added, waiting to join.
 |---|---|---|---|
 | 0 | `host` | [HostInfo](#hostinfo) | The host, pending. |
 | 1 | `invite` | [Invite](#invite) | The invite for rookery host join. |
-| 2 | `cloudInit` | string, optional | A #cloud-config user-data document that installs Rookery and joins with the invite, for a new VM at a cloud provider. A secret: it holds the invite. |
+| 2 | `cloudInit` | string, optional | A #cloud-config user-data document that installs Rookery and joins with the invite, for a new VM at a cloud provider or any image that runs cloud-init. A secret: it holds the invite. |
+| 3 | `joinScript` | string, optional | A shell line that installs Rookery on any Linux machine and joins with the invite, run as root or with sudo. A secret: it holds the invite. |
 
 ### WatchHosts
 

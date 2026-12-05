@@ -1,6 +1,6 @@
 ---
 name: install-rookery
-description: "Use when installing or setting up Rookery: the rookery CLI, a Rookery server (over SSH or from the server's own shell), enrolling hosts and nests for Incus and Docker machines, joining a person's machine to the mesh, installer media, and a server installed from a provider's rescue system. Covers the exact commands, what is destructive, and how to hand the server over to the user."
+description: "Use when installing or setting up Rookery: the rookery CLI, a Rookery server (over SSH or from the server's own shell), enrolling hosts and nests for Incus and Docker machines, joining a person's machine to the mesh, a blank machine, and a server installed from a provider's rescue system. Covers the exact commands, what is destructive, and how to hand the server over to the user."
 ---
 
 # Install Rookery
@@ -29,7 +29,6 @@ units, the host daemon and the mesh. A set-up has these pieces:
 | `docs/content/docs/(guide)/use/mesh.mdx` | Invites, `mesh join`, the offline CA |
 | `docs/content/docs/(guide)/use/hosts.mdx` | `host add`, `host invite`, `host join` |
 | `docs/content/docs/(guide)/use/machines.mdx` | Nests, provisioners and machines |
-| `docs/content/docs/(guide)/deploy/usb.mdx` | The installer media |
 | `docs/content/docs/(guide)/use/break-glass.mdx` | Getting back in when the hub, Zitadel or the firewall is in the way |
 | `recipes/rescue-install/README.md` | Ubuntu from a provider's rescue system |
 | `rookery/plugins/incus/guide.md`, `rookery/plugins/docker/guide.md` | The features `incus/server` and `docker/engine`, and the machines' arguments |
@@ -45,7 +44,7 @@ units, the host daemon and the mesh. A set-up has these pieces:
 | A rented dedicated server whose installer fails | [`rescue-install`](#rescue-install) first |
 | A server for many machines | Enrol it as a [nest](#hosts-and-nests) of an existing server |
 | One machine that is the server and makes machines too | Add `--nest` to its `server install` (below) |
-| A laptop or desktop to install from scratch | [Installer media](#installer-media) |
+| A laptop or desktop to install from scratch | [A blank machine](#a-blank-machine) |
 
 `server install --nest` also makes the server a nest of its own, the host
 named by its host name (`--nest-name NAME`), with `incus/server` and
@@ -234,20 +233,20 @@ or `rookery host add NAME root@ADDRESS`. With `--invite FILE`, the server
 enrols itself as a host on its first boot; make the file with `rookery host
 invite NAME --type nest --expires 24h --json | jq -r .token > FILE`.
 
-## Installer media
+## A blank machine
+
+The user installs Ubuntu Server or Debian from its own installer. Then, on a
+signed-in machine:
 
 ```bash
-rookery media fetch --dir ~/iso
-rookery host invite garage-laptop --type workstation --expires 24h --json | jq -r .token > invite.txt
-rookery media build --source ~/iso/ubuntu-*.iso --out garage-laptop.iso --invite-file invite.txt
-rookery media flash garage-laptop.iso --device /dev/sdX
+rookery host invite garage-laptop --type workstation --expires 4h
 ```
 
-**`media flash` erases the stick, and the machine that boots the media erases
-one of its disks and installs without asking.** `flash` only writes to a whole
-removable disk with nothing mounted, and asks for the device's path to be
-typed; confirm the device with the user (`lsblk`), and never pass `--yes`.
-Confirm which machine will boot it, and that its disk may be erased.
+It prints the line to run on the new machine, as root or with sudo. For an
+Ubuntu autoinstall, `--cloud-init` prints a `#cloud-config` instead; its keys
+go under `autoinstall.user-data`, and the installed system joins on its first
+boot. The user runs the installer; never write an autoinstall that erases a
+disk without their word for that machine and that disk.
 
 ## Checking and fixing
 
@@ -289,7 +288,7 @@ Don't stop at "it is installed". Make sure the user can get in:
   beyond handing them to the user, or the offline CA's key. Keep secrets out of
   argv where a file or standard input works (`host join -`,
   `--password-stdin`), out of logs and out of the repository.
-- Ask before anything destructive: wiping disks, flashing media, the server
+- Ask before anything destructive: wiping disks, the server
   install's firewall on a server that serves other things, `--single`.
 - Verify before you report: `rookery server status` on the server, `rookery
   host list` from the user's machine.

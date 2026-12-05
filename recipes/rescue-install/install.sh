@@ -181,8 +181,7 @@ NET
 chmod 0600 "$target/etc/netplan/01-uplink.yaml"
 
 # Rookery on the first boot: install.sh host with the invite, until it has
-# joined, as the installer media's enrol unit does. The invite is removed
-# once the host has joined.
+# joined. The invite is removed once the host has joined.
 if [[ -n $invite ]]; then
   install -d -m 0700 "$target/etc/rookery"
   install -m 0600 "$invite" "$target/etc/rookery/invite"

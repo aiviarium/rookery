@@ -10,7 +10,7 @@ What Rookery does is specified in [aiviarium/specs](https://github.com/aiviarium
 | --- | --- |
 | `rookery/` | Go module `github.com/aiviarium/rookery/rookery`: the domain, the CLI and `cmd/` |
 | `rookery/cmd/rookery/` | `main`: wires the plugin runtime into the CLI (`plugins.go`). `-X main.version` sets the version |
-| `rookery/cli/` | The command line. `cli.go` has the table of commands. The commands that run on a host itself (rookeryd, `host join`, box's socket, the media's first boot) are in `hostside_linux.go`, with stubs elsewhere |
+| `rookery/cli/` | The command line. `cli.go` has the table of commands. The commands that run on a host itself (rookeryd, `host join`, box's socket) are in `hostside_linux.go`, with stubs elsewhere |
 | `rookery/install/` | `rookery server install`, here (`install.go`, `steps.go`) and over SSH (`remote.go`), `server status` and `doctor` (`status.go`), the host firewall, and the units |
 | `rookery/serve/`, `rookery/hubctl/`, `rookery/hubclient/`, `rookery/hubserver/` | `rookery serve`, Rookery as the hub's controller and only writer of its document, how everything dials the hub, and `rookery hub` |
 | `rookery/hosts/`, `profiles/`, `provisioners/`, `machines/`, `meshfacet/`, `pluginsfacet/`, `console/` | The facets of node `rookery`: `rookery.hosts`, `.profiles`, `.provisioners`, `.machines`, `.mesh`, `.plugins` and `.console`. `serve.Modules` lists them |
@@ -21,7 +21,6 @@ What Rookery does is specified in [aiviarium/specs](https://github.com/aiviarium
 | `rookery/meshclient/`, `rookery/oidc/`, `rookery/hubclient/` | A person's machine on the mesh, signing in, and the CLI's hub connection |
 | `rookery/machine/` | `rookery.provisioner@1` in Go: Incus and Docker clients and their fakes, held to the real engines by `make engine-contract`, the machine image (`image/`) and cloud-init seeds (`seed/`) |
 | `rookery/provision/` | Applying: the Ansible role (`ansible/`, embedded), bundles and a fake Ansible |
-| `rookery/media/` | The installer media and their QEMU boot test |
 | `rookery/zitadel/` | Setting Zitadel up through its APIs |
 | `rookery/e2e/` | The end-to-end tests on real machines, a module of its own (chromedp needs a newer Go) |
 | `rookery/cmd/webdev/` | A hub with fakes and a rookeryd, for a client's console to run against: `make dev-hub`. It runs on a SQLite state in a temporary folder and runs none of the platform's parts. `-plugin-servers` turns the server-side plugin runtime (the extension host on Bun) on, which is off by default as in `server.json` `plugins.serverRuntime`; a plugin with a server half needs it. `-plugin DIR` (repeatable) evaluates a local plugin folder (`plugin.json` and its definition entry) in the extension-host sandbox, installs it with a `dev` source, puts its features in the catalogue, and records applies on fake hosts with `fakeansible`. web-1 has a scripted coding agent with a terminal screen that reports its status, `fake-agent` (`internal/agentfixture/`; its path is `fakeAgent` in the startup line, and `-agent-dir DIR` links it as `DIR/fake-agent` so the path is known before start). `-service 'CMD ARGS' -service-facets NAME` runs a program on web-1 as a feature's service, with `-service-config JSON` for ROOKERY_CONFIG and `-interface FILE` for the interface documents rookeryd's node brings with the service's facets, so a client's own service can be tried on a real host |
@@ -51,7 +50,7 @@ A new skill gets its own folder and a row here and in `.agents/skills/README.md`
 ## Installing Rookery for someone
 
 - Follow the `install-rookery` skill.
-- Wiping disks (`rescue-install`, the installer media, `media flash`) needs the user's word first, for that machine and those disks.
+- Wiping disks (`rescue-install`) needs the user's word first, for that machine and those disks.
 - Never write an invite, enrolment token or password into a file in the repository.
 - Never read or print the files in `/var/lib/rookery/secrets` on a server, or the offline CA's key. Tell the user where the first admin's password is.
 
@@ -69,7 +68,6 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make dev-hub` | The hub with fakes for a client's console; `FRONTEND=DIR` serves a web build at its root |
 | `make e2e` | `rookery server install root@ADDRESS` into a fresh Incus container, then hosts, a nest and its machines. `make e2e-machines` is the nest and its machines alone, from a server in the test's process. `ROOKERY_E2E_VM=0` leaves the Incus VM out. Needs Incus (`incus-admin`), Docker and Chrome |
 | `make engine-contract`, `make apply-contract` | The Incus and Docker fakes against the real engines, and the fake Ansible against `ansible-playbook` |
-| `make boot-test` | The installer media in QEMU (needs KVM). Weekly in `.github/workflows/media.yml` |
 | `make dist` | The release's files: `rookery-<os>-<arch>` for each system, `webdev-linux-amd64`, `install.sh`, `install.ps1`, `release.json` and `SHA256SUMS` over them all |
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the docs and the plugins' guides |
 | `make cli-reference` | Writes the docs' command reference from `rookery help --markdown`; `make cli-reference-check` checks it |

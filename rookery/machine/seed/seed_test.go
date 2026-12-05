@@ -72,3 +72,18 @@ func TestHostUserData(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinScript(t *testing.T) {
+	line, err := seed.JoinScript("rk1.invite-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "curl -fsSL " + seed.InstallScript + " | sudo sh -s -- host rk1.invite-token"; line != want {
+		t.Fatalf("got %q, want %q", line, want)
+	}
+	for _, bad := range []string{"", "a b", "a'b", "a;b", "a$(b)"} {
+		if _, err := seed.JoinScript(bad); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+}

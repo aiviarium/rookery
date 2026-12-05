@@ -85,7 +85,7 @@ func New(t testing.TB) *Env {
 }
 
 // NewFor is New for an environment that lives longer than a unit test's,
-// such as one that real machines join (the media's boot tests).
+// such as one that real machines join (the machines e2e).
 func NewFor(t testing.TB, life time.Duration) *Env {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), life)

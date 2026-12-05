@@ -304,6 +304,9 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if ud, err := seed.HostUserData(x.Name, inv.Token); err == nil {
 		out["cloudInit"] = ud
 	}
+	if line, err := seed.JoinScript(inv.Token); err == nil {
+		out["joinScript"] = line
+	}
 	return h.t.Struct("HostInvited", out)
 }
 

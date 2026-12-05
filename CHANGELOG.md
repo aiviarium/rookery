@@ -36,9 +36,9 @@ the earlier releases: install a new server and enrol the hosts again.
   a native client.
 - The hub names Rookery's web root key in `GET /sparrow/auth`, so Sparrow's
   desktop app shows it and asks to trust it when someone links the hub.
-- `rookery media` builds installer media that install Ubuntu unattended and
-  enrol on first boot. The release assets are `rookery-<os>-<arch>` with
-  `SHA256SUMS`.
+- Any Linux machine joins with the line `rookery host invite` prints, or with
+  the `#cloud-config` that `--cloud-init` prints for its first boot. The
+  release assets are `rookery-<os>-<arch>` with `SHA256SUMS`.
 - rookeryd runs terminals itself, on a headless emulator in Go, and they outlive
   rookeryd: each account's terminals live in a terminal holder that a restart
   or an update of rookeryd leaves running. A viewer that attaches gets the
