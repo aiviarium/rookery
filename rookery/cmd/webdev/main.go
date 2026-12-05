@@ -69,7 +69,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/plugindef"
-	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
@@ -89,7 +88,6 @@ type Info struct {
 	URL     string `json:"url"`     // the hub, which serves -frontend at /
 	Owner   string `json:"owner"`   // the owner's bearer token: ada in the admin group
 	Member  string `json:"member"`  // a member's: mo in the member group
-	RootKey string `json:"rootKey"` // the web root's public key, hex
 	Host    string `json:"host"`    // web-1's id, 32 hex digits
 	Root    string `json:"root"`    // web-1's files root
 	Plugins string `json:"plugins"` // the folder source, which holds the plugin caddy
@@ -234,13 +232,7 @@ func run(ctx context.Context, opts options) error {
 		return c, nil
 	}
 
-	// The web root, which a page trusts for the plugins' client halves, as
-	// with `rookery serve`.
 	key, err := seal.ParseKey(seal.Generate())
-	if err != nil {
-		return err
-	}
-	signer, err := pluginmanager.NewSigner(ctx, pluginmanager.NewMemoryStore(), key)
 	if err != nil {
 		return err
 	}
@@ -346,7 +338,7 @@ func run(ctx context.Context, opts options) error {
 	if err != nil {
 		return err
 	}
-	cfg := desktopConfig(origin, owner, hex.EncodeToString(signer.RootPublic()))
+	cfg := desktopConfig(origin, owner)
 	mux := http.NewServeMux()
 	mux.Handle("/sparrow/ws", h.WebSocketHandler(func(*http.Request) bool { return true }))
 	ws.Mount(mux)
@@ -362,7 +354,7 @@ func run(ctx context.Context, opts options) error {
 	}()
 
 	info := Info{URL: origin + "/", Owner: owner, Member: member,
-		RootKey: hex.EncodeToString(signer.RootPublic()), Host: hostID, Root: root, Plugins: pluginsDir, FakeAgent: fakeAgent, Config: cfg}
+		Host: hostID, Root: root, Plugins: pluginsDir, FakeAgent: fakeAgent, Config: cfg}
 	if opts.ready != nil {
 		opts.ready(info)
 	}

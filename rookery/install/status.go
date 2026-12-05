@@ -136,15 +136,10 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		}
 		add(c)
 	}
-	// The web root's key, for clients such as the desktop app, and the
-	// desktop app's link to the edge.
-	if b, err := os.ReadFile(filepath.Join(config.ServeDir(config.DataDir), config.WebRootFile)); err == nil {
-		root := strings.TrimSpace(string(b))
-		add(Component{Name: "web root", State: "key", Detail: root, OK: true})
-		if s.Endpoints != nil && s.Endpoints.Edge != "" {
-			s.DesktopLink = DesktopLink(s.Endpoints.Edge, sc.Hub.Edge.Name, root)
-			add(Component{Name: "desktop link", State: "link", Detail: s.DesktopLink, OK: true})
-		}
+	// The desktop app's link to the edge.
+	if s.Endpoints != nil && s.Endpoints.Edge != "" {
+		s.DesktopLink = DesktopLink(s.Endpoints.Edge, sc.Hub.Edge.Name)
+		add(Component{Name: "desktop link", State: "link", Detail: s.DesktopLink, OK: true})
 	}
 	// rookery serve, on the local socket.
 	if st, err := localsock.GetStatus(ctx, config.SocketPath); err != nil {

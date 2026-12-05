@@ -12,7 +12,6 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/rookery/plugindef"
-	"github.com/aiviarium/rookery/rookery/seal"
 )
 
 type failSaveStore struct {
@@ -30,14 +29,6 @@ func (s *failSaveStore) Put(ctx context.Context, r Record) error {
 func TestFailedInstallDoesNotLeaveModuleInMemory(t *testing.T) {
 	ctx := context.Background()
 	st := NewMemoryStore()
-	key, err := seal.ParseKey(seal.Generate())
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := NewSigner(ctx, st, key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "client.js"), []byte("export default 1;\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -53,8 +44,6 @@ func TestFailedInstallDoesNotLeaveModuleInMemory(t *testing.T) {
 
 	m := New(Options{
 		Store:      st,
-		Signer:     signer,
-		WebKeys:    true,
 		ModulesDir: t.TempDir(),
 	})
 
@@ -62,8 +51,6 @@ func TestFailedInstallDoesNotLeaveModuleInMemory(t *testing.T) {
 	fs := &failSaveStore{Store: st, fail: errors.New("save failed")}
 	mSave := New(Options{
 		Store:      fs,
-		Signer:     signer,
-		WebKeys:    true,
 		ModulesDir: t.TempDir(),
 	})
 	if _, err := mSave.Install(ctx, Install{Dir: dir, Manifest: man, Definition: def}); err == nil {
@@ -72,9 +59,6 @@ func TestFailedInstallDoesNotLeaveModuleInMemory(t *testing.T) {
 	if got := mSave.ModuleOf("demo"); got != nil {
 		t.Fatalf("failed Store.Put left module in memory: %+v", got)
 	}
-	if ext, err := mSave.WebExtension(ctx); err != nil || ext != nil {
-		t.Fatalf("failed Store.Put leaked WebExtension: ext=%x err=%v", ext, err)
-	}
 
 	// Once install succeeds, the module is recorded.
 	if _, err := m.Install(ctx, Install{Dir: dir, Manifest: man, Definition: def}); err != nil {
@@ -82,9 +66,6 @@ func TestFailedInstallDoesNotLeaveModuleInMemory(t *testing.T) {
 	}
 	if m.ModuleOf("demo") == nil {
 		t.Fatal("ModuleOf is nil after successful Install")
-	}
-	if ext, err := m.WebExtension(ctx); err != nil || len(ext) == 0 {
-		t.Fatalf("WebExtension missing after successful Install: ext=%x err=%v", ext, err)
 	}
 }
 

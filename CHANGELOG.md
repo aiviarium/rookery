@@ -25,8 +25,8 @@ the earlier releases: install a new server and enrol the hosts again.
   streams to them. Incus and Docker provisioners are built in, and machines
   join as hosts through the engines' APIs.
 - Plugin sources are folders and git repositories pinned by commit, which
-  replace the packaged plugins and their registries. Client halves are signed web
-  modules; the console opens in the Sparrow desktop app.
+  replace the packaged plugins and their registries. Client halves are web
+  modules, checked by hash; the console opens in the Sparrow desktop app.
 - A git plugin source can follow its repository's published releases
   (`plugin source add --releases`, GitHub or a mirror) instead of a ref. Its
   plugins' tasks get the accepted release's address and `SHA256SUMS` as
@@ -36,8 +36,6 @@ the earlier releases: install a new server and enrol the hosts again.
   desktop (VNC, through the hub) in any Sparrow shell, with resizing, the
   clipboard and a full-window mode. `rookery desktop` opens the RDP session in
   a native client.
-- The hub names Rookery's web root key in `GET /sparrow/auth`, so Sparrow's
-  desktop app shows it and asks to trust it when someone links the hub.
 - Rookery keeps no shared data services of its own beyond grants, jobs,
   secrets and the audit log. The data, documents, issues, messages, settings,
   storage, people and their other services, which `rookery serve` had stopped

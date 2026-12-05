@@ -12,7 +12,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/seal"
 )
 
 func hostlessManifest(t *testing.T, id, entry string) *plugindef.Manifest {
@@ -24,23 +23,15 @@ func hostlessManifest(t *testing.T, id, entry string) *plugindef.Manifest {
 	return m
 }
 
-// Without an extension host the manager keeps records, builds and signs
+// Without an extension host the manager keeps records, builds
 // client halves, and counts a plugin with no server half as running; a
 // plugin with a server half is refused.
 func TestHostlessManager(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	st := pluginmanager.NewMemoryStore()
-	key, err := seal.ParseKey(seal.Generate())
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := pluginmanager.NewSigner(ctx, st, key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	modules := t.TempDir()
-	m := pluginmanager.New(pluginmanager.Options{Store: st, Signer: signer, ModulesDir: modules})
+	m := pluginmanager.New(pluginmanager.Options{Store: st, ModulesDir: modules})
 	if m.ServerRuntime() {
 		t.Fatal("a manager without a host has a server-side runtime")
 	}
@@ -68,7 +59,7 @@ func TestHostlessManager(t *testing.T) {
 
 	// A server half is refused, with the reason and the message.
 	srv := hostlessManifest(t, "sync", `,"server":"host.ts"`)
-	_, err = m.Install(ctx, pluginmanager.Install{Dir: t.TempDir(), Manifest: srv, Definition: &plugindef.Definition{}})
+	_, err := m.Install(ctx, pluginmanager.Install{Dir: t.TempDir(), Manifest: srv, Definition: &plugindef.Definition{}})
 	var f *rk.FailureError
 	if !errors.As(err, &f) || f.Failure.Reason != pluginmanager.ServerRuntimeOffReason || f.Failure.Message != pluginmanager.ServerRuntimeOffMessage("sync") {
 		t.Fatalf("a plugin with a server half: %v", err)

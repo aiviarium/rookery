@@ -16,14 +16,12 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/seal"
 )
 
 // Options configure a Runtime.
@@ -42,11 +40,9 @@ type Options struct {
 	// ServeFacets are more Go facets on the pipe, for the built-in host
 	// halves (the documents' rookery.doctable).
 	ServeFacets func() ([]*node.Facet, error)
-	// Store keeps the installed plugins and the web keys
-	// (pluginmanager.PGStore); nil keeps them in memory.
+	// Store keeps the installed plugins (pluginmanager.PGStore); nil
+	// keeps them in memory.
 	Store pluginmanager.Store
-	// SealKey seals the web keys. Nil serves no client halves.
-	SealKey *seal.Key
 	// Bun runs the extension host, the sandbox and the building of client
 	// halves; "" finds it (exthost.FindBun). Without it only the extension
 	// host is refused: evaluating a definition says Bun is missing.
@@ -56,11 +52,8 @@ type Options struct {
 	HostCommand func(ctx context.Context) (*exec.Cmd, error)
 	StateDir    string
 	// ModulesDir is where client halves' files go: the hub's modules
-	// directory (hubserver.Config.ModulesDir).
+	// directory (hubserver.Config.ModulesDir); "" serves none.
 	ModulesDir string
-	// WebKeys puts the plugins' certificates in ref.web; only for a hub
-	// with the Web Profile on.
-	WebKeys bool
 	// Builtin are plugin folders installed (or updated) at every start.
 	Builtin []string
 	// Caller says who a call through the hub acts for (serve's caller).
@@ -73,7 +66,6 @@ type Runtime struct {
 	o       Options
 	Host    *exthost.Host
 	Plugins *pluginmanager.Manager
-	Signer  *pluginmanager.Signer
 	// Sandbox evaluates plugins' definitions.
 	Sandbox pluginmanager.Sandbox
 }
@@ -129,20 +121,13 @@ func New(ctx context.Context, o Options) (*Runtime, error) {
 			Log: o.Log.With("part", "exthost"),
 		})
 	}
-	if o.SealKey != nil {
-		s, err := pluginmanager.NewSigner(ctx, o.Store, o.SealKey)
-		if err != nil {
-			return nil, err
-		}
-		r.Signer = s
-	}
 	sandboxDir := filepath.Join(os.TempDir(), "rookery-exthost")
 	if o.StateDir != "" {
 		sandboxDir = filepath.Join(o.StateDir, "exthost")
 	}
 	r.Sandbox = pluginmanager.Sandbox{Bun: o.Bun, Dir: sandboxDir}
 	mgr = pluginmanager.New(pluginmanager.Options{Host: r.Host, State: o.State, Store: o.Store,
-		Signer: r.Signer, WebKeys: o.WebKeys, ModulesDir: o.ModulesDir, Bun: o.Bun, Caller: o.Caller, Sandbox: r.Sandbox,
+		ModulesDir: o.ModulesDir, Bun: o.Bun, Caller: o.Caller, Sandbox: r.Sandbox,
 		Log: o.Log.With("part", "plugins")})
 	r.Plugins = mgr
 	return r, nil
@@ -193,17 +178,3 @@ func (r *Runtime) Facets() []*node.Facet { return r.Plugins.Facets() }
 
 // Changed implements hubctl.Dynamic.
 func (r *Runtime) Changed() <-chan struct{} { return r.Plugins.Changed() }
-
-// Extensions implements hubctl.Dynamic: ref.web with the plugins'
-// certificates.
-func (r *Runtime) Extensions(ctx context.Context) (map[string][]byte, error) {
-	out := map[string][]byte{}
-	b, err := r.Plugins.WebExtension(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if b != nil {
-		out[hub.WebExtension] = b
-	}
-	return out, nil
-}
