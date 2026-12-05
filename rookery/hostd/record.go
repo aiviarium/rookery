@@ -41,6 +41,9 @@ type FeatureRecord struct {
 	// Config is its Config, encoded, without the fields marked
 	// rookery.ui.secret.
 	Config []byte `json:"config"`
+	// Interfaces are the interface documents its plugin declares for the
+	// feature's service, canonical.
+	Interfaces [][]byte `json:"interfaces,omitempty"`
 }
 
 // LastApply is one apply as the record keeps it.

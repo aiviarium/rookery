@@ -188,18 +188,6 @@ CREATE TABLE plugins (
     updated_at    INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000000 AS INTEGER))
 ) STRICT;
 
--- Every canonical interface document an installed plugin has brought
--- across its versions, kept until it is uninstalled. seq is the order they
--- came in, taken as the greatest plus one inside the transaction.
-CREATE TABLE plugin_interfaces (
-    plugin   TEXT NOT NULL REFERENCES plugins (id) ON DELETE CASCADE,
-    digest   BLOB NOT NULL,
-    document BLOB NOT NULL,
-    seq      INTEGER NOT NULL UNIQUE,
-    added_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000000 AS INTEGER)),
-    PRIMARY KEY (plugin, digest)
-) STRICT;
-
 -- Ed25519 keys of the Web Profile, sealed: "root", made at the first
 -- start, and "plugin:<id>", each plugin's publisher key.
 CREATE TABLE web_keys (

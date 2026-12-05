@@ -30,7 +30,8 @@ import (
 // publishes facets in its Hello. rookeryd publishes those its definition
 // names under the host's node, as host.<id>.svc.<plugin>.<feature>.<name>,
 // with the service's own definitions (an implements claim included, which
-// the hub accepts when a plugin brought the interface document), and
+// the hub accepts because rookeryd's node lists the interface document,
+// from the plugin's declaration or the service's own), and
 // passes each call on with the principal, groups and context the hub set.
 // The hub's grants on host.<id>.* decide who may call, as for every facet
 // of the host.
@@ -282,6 +283,7 @@ func (s *service) publish(ctx context.Context, ss *session.Session) {
 	if s.session != ss && s.session != nil {
 		return
 	}
+	docs := s.documents(ss)
 	want := map[string]*schema.Facet{}
 	for _, name := range s.a.f.Service.Facets {
 		if f := ss.PeerFacet(name); f != nil {
@@ -311,6 +313,9 @@ func (s *service) publish(ctx context.Context, ss *session.Session) {
 			s.d.log.Warn("a service facet cannot be relayed", "facet", name, "err", err)
 			continue
 		}
+		// The host's node brings the document of the interface the facet
+		// claims, so the hub can check the claim without holding it.
+		nf.Interface = docs[string(def.Implements)]
 		if _, err := hub.Add(ctx, nf); err != nil {
 			s.d.log.Warn("a service facet cannot be published", "facet", name, "err", err)
 			continue
@@ -322,6 +327,37 @@ func (s *service) publish(ctx context.Context, ss *session.Session) {
 		}
 		s.d.log.Info("a service facet is published", "facet", name)
 	}
+}
+
+// documents are the interface documents the service's facets may claim, by
+// interface hash: those its plugin declares (recorded with the feature)
+// and those the service lists itself in sparrow.interfaceDocuments.
+func (s *service) documents(ss *session.Session) map[string]*schema.Interface {
+	out := map[string]*schema.Interface{}
+	add := func(b []byte) {
+		i, err := schema.DecodeInterface(b)
+		if err == nil {
+			err = i.Validate()
+		}
+		if err != nil {
+			s.d.log.Warn("an interface document of a service does not decode", "feature", s.a.id(), "err", err)
+			return
+		}
+		if h, err := i.Hash(); err == nil {
+			out[string(h)] = i
+		}
+	}
+	for _, b := range s.a.interfaces {
+		add(b)
+	}
+	if ps := ss.PeerSchema(); ps != nil {
+		if raw, ok := ps.Schema().Annotations[schema.InterfaceDocumentsAnnotation]; ok {
+			for _, b := range schema.DecodeInterfaceDocuments(raw) {
+				add(b)
+			}
+		}
+	}
+	return out
 }
 
 // withdraw takes the service's facets off the host node.

@@ -264,6 +264,7 @@ type applied struct {
 	plugin, version string
 	f               plugindef.Feature
 	config          map[string]any // without secrets
+	interfaces      [][]byte       // the plugin's documents, for the service's claims
 }
 
 func (a applied) id() string { return a.plugin + "/" + a.f.ID }
@@ -283,7 +284,7 @@ func (d *Daemon) appliedFeatures() []applied {
 			d.log.Warn("the record holds a config that does not decode", "feature", fr.Plugin+"/"+f.ID, "err", err)
 			continue
 		}
-		out = append(out, applied{plugin: fr.Plugin, version: fr.Version, f: f, config: cfg})
+		out = append(out, applied{plugin: fr.Plugin, version: fr.Version, f: f, config: cfg, interfaces: fr.Interfaces})
 	}
 	return out
 }

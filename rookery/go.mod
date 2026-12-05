@@ -5,13 +5,12 @@ go 1.27.3
 require (
 	github.com/aiviarium/rookery/interfaces v0.0.0
 	github.com/aiviarium/rookery/platform v0.0.0
-	github.com/aiviarium/sparrow/go v0.0.0-20261205131651-638d3a36dfc9
+	github.com/aiviarium/sparrow/go v0.1.0
 	github.com/charmbracelet/ultraviolet v0.0.0-20260303162955-0b88c25f3fff
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/charmbracelet/x/exp/ordered v0.1.0
 	github.com/coder/websocket v1.8.14
 	github.com/creack/pty v1.1.24
-	github.com/jackc/pgx/v5 v5.9.2
 	github.com/ncruces/go-sqlite3 v0.38.2
 	github.com/quic-go/quic-go v0.60.0
 	github.com/slackhq/nebula v1.12.0
@@ -43,9 +42,6 @@ require (
 	github.com/gaissmai/bart v0.30.0 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/google/btree v1.1.2 // indirect
-	github.com/jackc/pgpassfile v1.0.0 // indirect
-	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/puddle/v2 v2.2.2 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.0 // indirect
 	github.com/mattn/go-runewidth v0.0.23 // indirect
 	github.com/miekg/dns v1.1.73 // indirect

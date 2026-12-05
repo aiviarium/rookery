@@ -3,14 +3,11 @@
 package hostd_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"reflect"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -112,15 +109,6 @@ func featureService() {
 	<-n.Session().Done()
 }
 
-// interfacesOf is a hubctl.Dynamic that adds interface documents, as the
-// plugin runtime does for the enabled plugins.
-type interfacesOf [][]byte
-
-func (interfacesOf) Facets() []*node.Facet                                 { return nil }
-func (interfacesOf) Changed() <-chan struct{}                              { return make(chan struct{}) }
-func (interfacesOf) Extensions(context.Context) (map[string][]byte, error) { return nil, nil }
-func (d interfacesOf) Interfaces(context.Context) ([][]byte, error)        { return d, nil }
-
 // servicePlugin is a plugin whose feature echo runs this test binary as
 // its service.
 func servicePlugin(t *testing.T, fields ...schema.Field) *provision.Plugin {
@@ -133,7 +121,7 @@ func servicePlugin(t *testing.T, fields ...schema.Field) *provision.Plugin {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &plugindef.Definition{Features: []plugindef.Feature{{ID: "echo", Label: "Echo", HostTypes: []string{"nest", "workstation"},
+	d := &plugindef.Definition{Interfaces: []plugindef.InterfaceDoc{{File: "echo.cbor", Document: echoDocument(t)}}, Features: []plugindef.Feature{{ID: "echo", Label: "Echo", HostTypes: []string{"nest", "workstation"},
 		Facet:   plugindef.FeatureFacet("svcdemo.echo", "1.0.0", fields...),
 		Service: &plugindef.Service{Command: []string{exe, "feature-service"}, Account: "agent", Facets: []string{"echo"}}}}}
 	if _, err := d.Encode(); err != nil {
@@ -161,8 +149,7 @@ func serviceBundle(t *testing.T, features []provision.FeatureUse, rev uint64, fi
 }
 
 func TestFeatureServices(t *testing.T) {
-	doc := echoDocument(t)
-	h := startServing(t, func(o *serve.Options) { o.Hub.Dynamic = interfacesOf{doc} },
+	h := startServing(t, func(*serve.Options) {},
 		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
 	b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2)
 	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
@@ -220,11 +207,22 @@ func TestFeatureServices(t *testing.T) {
 }
 
 func TestFeatureServiceWithoutItsInterface(t *testing.T) {
-	// No plugin brings demo.echo: the hub quarantines the service facet
-	// while admitting the host and its other facets; rookeryd and
-	// rookery.hosts report the quarantined facet and why.
+	// The plugin declares no document for demo.echo: nobody brings it, so
+	// the hub quarantines the service facet while admitting the host and
+	// its other facets; rookeryd and rookery.hosts report the quarantined
+	// facet and why.
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
-	b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2)
+	plugins, err := provision.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := servicePlugin(t)
+	pl.Definition.Interfaces = nil
+	plugins["svcdemo"] = pl
+	b, err := provision.Build(provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "svcdemo/echo"}}}, 2, plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
 		t.Fatalf("apply: %v %v", res, err)
 	}
@@ -284,8 +282,7 @@ func TestFeatureServiceWithoutItsInterface(t *testing.T) {
 }
 
 func TestFeatureServiceConfig(t *testing.T) {
-	doc := echoDocument(t)
-	h := startServing(t, func(o *serve.Options) { o.Hub.Dynamic = interfacesOf{doc} },
+	h := startServing(t, func(*serve.Options) {},
 		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
 	str := schema.Named(schema.TypeString)
 	token := plugindef.ConfigField("token", schema.Optional(str), "Token", nil)
@@ -340,45 +337,12 @@ func TestFeatureServiceConfig(t *testing.T) {
 	await("the service has the new config", map[string]any{"greeting": "bye"})
 }
 
-type dynamicInterfaces struct {
-	mu      sync.Mutex
-	docs    [][]byte
-	changed chan struct{}
-}
-
-func newDynamicInterfaces(docs ...[]byte) *dynamicInterfaces {
-	return &dynamicInterfaces{docs: docs, changed: make(chan struct{})}
-}
-
-func (*dynamicInterfaces) Facets() []*node.Facet { return nil }
-
-func (d *dynamicInterfaces) Changed() <-chan struct{} {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.changed
-}
-
-func (*dynamicInterfaces) Extensions(context.Context) (map[string][]byte, error) { return nil, nil }
-
-func (d *dynamicInterfaces) Interfaces(context.Context) ([][]byte, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Clone(d.docs), nil
-}
-
-func (d *dynamicInterfaces) append(doc []byte) {
-	d.mu.Lock()
-	d.docs = append(d.docs, doc)
-	close(d.changed)
-	d.changed = make(chan struct{})
-	d.mu.Unlock()
-}
-
-func TestPluginUpgradeDoesNotStrandOldService(t *testing.T) {
-	docV1 := echoDocument(t)
-	ifaces := newDynamicInterfaces(docV1)
-
-	h := startServing(t, func(o *serve.Options) { o.Hub.Dynamic = ifaces },
+// A service's facets are admitted because rookeryd's node brings the
+// interface document its plugin declared, which the host recorded with the
+// feature: after a restart, with the plugin upgraded or gone on the server,
+// the hub still admits the service's claim and the service answers.
+func TestServiceFacetsKeepTheirDocumentsAcrossARestart(t *testing.T) {
+	h := startServing(t, func(*serve.Options) {},
 		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
 	b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2)
 	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
@@ -387,36 +351,9 @@ func TestPluginUpgradeDoesNotStrandOldService(t *testing.T) {
 	svc := hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")
 	h.e.Eventually("ada sees "+svc, func() bool { return testenv.Sees(h.ada, svc) })
 
-	// Simulate an upgraded plugin adding demo.echo@2.0.0 alongside 1.0.0 in
-	// the hub's interface history.
-	b2 := idl.New("demo.echo", "2.0.0")
-	b2.Service(0, "Echo", "Updated.").Method(0, "who", idl.Unit, idl.String, "Caller.")
-	i2, err := b2.Build()
-	if err != nil {
-		t.Fatal(err)
-	}
-	docV2, err := i2.CanonicalBytes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ifaces.append(docV2)
-	ac := h.e.Admin()
-	h.e.Eventually("hub document carries upgraded docV2 alongside docV1", func() bool {
-		snap, err := ac.Get(h.e.Ctx)
-		if err != nil {
-			return false
-		}
-		has := func(doc []byte) bool {
-			return slices.ContainsFunc(snap.Config.Interfaces, func(b []byte) bool { return bytes.Equal(b, doc) })
-		}
-		return has(docV1) && has(docV2)
-	})
-
-	// Without applying web-1, its existing service (and a reconnect from
-	// its v1 apply record) stays valid on the hub and answers calls.
 	h.restart()
 	h.back(t)
-	h.e.Eventually("service claiming old doc stays valid after plugin upgrade", func() bool {
+	h.e.Eventually("the service claiming its plugin's document is admitted again", func() bool {
 		ctx, cancel := context.WithTimeout(h.e.Ctx, 2*time.Second)
 		defer cancel()
 		who, err := h.ada.Call(ctx, svc, "Echo.who", nil)

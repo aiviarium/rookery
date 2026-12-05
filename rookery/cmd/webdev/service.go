@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 
 	"github.com/aiviarium/rookery/platform/api/plugindef"
@@ -28,8 +26,8 @@ type devService struct {
 	command []string
 	facets  []string
 	config  map[string]any
-	// interfaces are interface documents (the files plugins bring) the hub holds, so that it accepts the
-	// service's claim to implement them.
+	// interfaces are interface documents (the files plugins bring) that rookeryd's node brings to the hub,
+	// so that it accepts the service's claim to implement them.
 	interfaces [][]byte
 }
 
@@ -132,7 +130,7 @@ func (s *devService) record() (hostd.FeatureRecord, error) {
 	if err != nil {
 		return hostd.FeatureRecord{}, err
 	}
-	recs, err := hostd.FeatureRecords([]provision.AppliedFeature{{Plugin: devServicePlugin, Version: "dev", Feature: f, Config: cfg}})
+	recs, err := hostd.FeatureRecords([]provision.AppliedFeature{{Plugin: devServicePlugin, Version: "dev", Feature: f, Config: cfg, Interfaces: s.interfaces}})
 	if err != nil {
 		return hostd.FeatureRecord{}, err
 	}
@@ -152,11 +150,3 @@ func (s *devService) addTo(l hostd.Layout) error {
 	r.Applied = append(r.Applied, rec)
 	return hostd.WriteRecord(l, r)
 }
-
-// interfaceDocs adds interface documents to the hub's, as the plugin runtime does for enabled plugins.
-type interfaceDocs [][]byte
-
-func (interfaceDocs) Facets() []*node.Facet                                 { return nil }
-func (interfaceDocs) Changed() <-chan struct{}                              { return make(chan struct{}) }
-func (interfaceDocs) Extensions(context.Context) (map[string][]byte, error) { return nil, nil }
-func (d interfaceDocs) Interfaces(context.Context) ([][]byte, error)        { return d, nil }

@@ -6,7 +6,7 @@ Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, ins
 
 - Version: 1.5.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `01acee7d4d14bd42de5bbe747685d6081ac8fbf9f0764b705e3f43cec7ff98511d`
+- Hash: `01379810766a04126492d96bc57ef7dc9671e6b8a8aa9a2cb014eb06d0104c6ae8`
 - Vectors: [vectors/rookery.plugins@1.json](../vectors/rookery.plugins@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -380,7 +380,7 @@ struct 576. What a plugin contributes, as its plugin.ts evaluates in the sandbox
 | 7 | `schedules` | list<[ScheduleDefinition](#scheduledefinition)> | No longer used: always empty. |
 | 8 | `spaceKinds` | list<[SpaceKindDefinition](#spacekinddefinition)> | The kinds of space it brings. |
 | 9 | `migratesData` | bool | Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. |
-| 10 | `interfaces` | list<[InterfaceDocument](#interfacedocument)>, optional | Sparrow interface documents that its features' services implement. The hub holds them while the plugin is installed and enabled, so it accepts the services' implements claims. |
+| 10 | `interfaces` | list<[InterfaceDocument](#interfacedocument)>, optional | Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims. |
 
 ### FeatureDefinition
 

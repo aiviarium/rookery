@@ -20,6 +20,10 @@ type AppliedFeature struct {
 	Plugin, Version string
 	Feature         plugindef.Feature
 	Config          []byte
+	// Interfaces are the canonical interface documents the plugin
+	// declares, for a feature with a service: the host's node brings them
+	// to the hub with the service's facets.
+	Interfaces [][]byte
 }
 
 // Value is the feature as an AppliedFeature of rookery.host@1, whose
@@ -29,7 +33,15 @@ func (a AppliedFeature) Value(t *sval.Types) (value.Struct, error) {
 	if err != nil {
 		return nil, err
 	}
-	return t.Struct("AppliedFeature", map[string]any{"plugin": a.Plugin, "version": a.Version, "definition": def, "config": a.Config})
+	m := map[string]any{"plugin": a.Plugin, "version": a.Version, "definition": def, "config": a.Config}
+	if len(a.Interfaces) > 0 {
+		docs := make([]any, len(a.Interfaces))
+		for i, d := range a.Interfaces {
+			docs[i] = d
+		}
+		m["interfaces"] = docs
+	}
+	return t.Struct("AppliedFeature", m)
 }
 
 // Values are features as AppliedFeature values.

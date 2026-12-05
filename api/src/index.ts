@@ -978,6 +978,8 @@ export namespace host {
     definition: FeatureDefinition
     /** The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets. */
     config: Uint8Array
+    /** For a feature with a service: the canonical interface documents its plugin declares, which the service's facets may claim. rookeryd lists them in its node's sparrow.interfaceDocuments, so the hub holds none of them. */
+    interfaces?: Uint8Array[]
   }
 
   /** A port on the host's loopback that an applied feature declares. */
@@ -3548,7 +3550,7 @@ export namespace plugins {
     spaceKinds: SpaceKindDefinition[]
     /** Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. */
     migratesData: boolean
-    /** Sparrow interface documents that its features' services implement. The hub holds them while the plugin is installed and enabled, so it accepts the services' implements claims. */
+    /** Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims. */
     interfaces?: InterfaceDocument[]
   }
 
@@ -8251,8 +8253,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.11.0",
-    hash: "01b2123d6e6e21a592f993034ad6d0d1cda8dd69944f9c578fd82e469e3fd3b522",
+    version: "1.12.0",
+    hash: "01a4dde45b65a5e3fe5558eeb91e2b9b7e777f815afc96b90ef5b04141913c223d",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -8460,7 +8462,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "1.5.0",
-    hash: "01acee7d4d14bd42de5bbe747685d6081ac8fbf9f0764b705e3f43cec7ff98511d",
+    hash: "01379810766a04126492d96bc57ef7dc9671e6b8a8aa9a2cb014eb06d0104c6ae8",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

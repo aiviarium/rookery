@@ -32,6 +32,7 @@ import (
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/wire"
 
+	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -78,14 +79,11 @@ type Dynamic interface {
 	// Facets are the facets now. One that did not change is the same
 	// *node.Facet as before.
 	Facets() []*node.Facet
-	// Changed is closed when Facets, Extensions or Interfaces change.
+	// Changed is closed when Facets or Extensions change.
 	Changed() <-chan struct{}
 	// Extensions are document extensions to add to the computed
 	// document, such as ref.web; nil values are left out.
 	Extensions(ctx context.Context) (map[string][]byte, error)
-	// Interfaces are interface documents to add to the computed
-	// document's.
-	Interfaces(ctx context.Context) ([][]byte, error)
 }
 
 // Controller runs the hub link.
@@ -103,9 +101,6 @@ type Controller struct {
 	linked   bool
 	ready    chan struct{}
 	dynamic  []string // the dynamic facets the last dial published
-	// published are the claims the last computed document answers, which
-	// a watch compares the hub's reports with.
-	published Claims
 }
 
 // QuarantinedFacet is a facet of a node that the hub quarantined rather
@@ -308,7 +303,10 @@ func (c *Controller) runLink(ctx context.Context) error {
 
 func (c *Controller) dialNode(ctx context.Context, link rk.HubLink) (*node.Node, error) {
 	n := node.New(node.Options{ID: RookeryNode, Auth: &wire.Auth{Scheme: "link", Credentials: cbor.AppendText(nil, string(link.Credential))},
-		Session: c.o.Session, Logger: c.log})
+		Session: c.o.Session, Logger: c.log,
+		// The hub's document holds no interface documents: the node brings
+		// those of the facets it publishes.
+		Interfaces: interfaces.Docs(interfaces.All()...)})
 	for _, f := range c.o.Facets {
 		if _, err := n.Add(ctx, f); err != nil {
 			return nil, err
@@ -447,14 +445,10 @@ var errPending = errors.New("the hub has a pending commit")
 // confirms it with confirm. It returns the revision, or 0 when nothing
 // changed.
 func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(context.Context, uint64) error) (uint64, error) {
-	claimed := c.claims()
-	want, err := Desired(ctx, c.o.State, claimed, c.o.IssuerID)
+	want, err := Desired(ctx, c.o.State, c.o.IssuerID)
 	if err != nil {
 		return 0, err
 	}
-	c.mu.Lock()
-	c.published = claimed
-	c.mu.Unlock()
 	if c.o.Dynamic != nil {
 		ext, err := c.o.Dynamic.Extensions(ctx)
 		if err != nil {
@@ -469,11 +463,6 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 			}
 			want.Extensions[k] = v
 		}
-		docs, err := c.o.Dynamic.Interfaces(ctx)
-		if err != nil {
-			return 0, fmt.Errorf("the plugins' interface documents: %w", err)
-		}
-		want.Interfaces = MergeInterfaces(want.Interfaces, docs)
 	}
 	if c.o.Mutate != nil {
 		c.o.Mutate(want)
@@ -742,44 +731,8 @@ func (c *Controller) watch(ctx context.Context, ac *admin.Client) {
 				c.nodes[e.Node.Node] = s
 			}
 			c.mu.Unlock()
-			// A claim the document does not answer yet, or no longer: the
-			// interface documents it publishes change with it.
-			c.mu.Lock()
-			same := c.published.Equal(c.claimsLocked())
-			c.mu.Unlock()
-			if !same {
-				c.Kick()
-			}
 		}
 	}
-}
-
-// claims are the interface hashes that facets of the hub's nodes claim: of
-// the facets the hub verified, which node rookery's session lists with
-// their implements, and of those it quarantined, which its watch reports.
-func (c *Controller) claims() Claims {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.claimsLocked()
-}
-
-func (c *Controller) claimsLocked() Claims {
-	cl := Claims{}
-	for _, s := range c.nodes {
-		for _, q := range s.quarantined {
-			cl.Add(q.Implements)
-		}
-	}
-	if c.node != nil {
-		if sess := c.node.Session(); sess != nil {
-			if st := sess.PeerSchema(); st != nil {
-				for _, f := range st.Schema().Facets {
-					cl.Add(f.Implements)
-				}
-			}
-		}
-	}
-	return cl
 }
 
 func (c *Controller) foreign(rev uint64, st admin.RevisionState) {
