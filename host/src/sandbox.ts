@@ -9,6 +9,7 @@
 // bundle that imports anything at run time. A worker with no environment evaluates the bundle with
 // fetch, Bun's files, processes and sockets, and require taken away. It is stopped, and the run ends,
 // when it takes longer than TIMEOUT_MS or the process grows past MEMORY_MB.
+import { realpathSync } from "node:fs"
 import { dirname, isAbsolute, relative, resolve } from "node:path"
 import { Worker } from "node:worker_threads"
 import { sandboxCodec } from "@rookery/sdk/plugin"
@@ -35,11 +36,19 @@ const input = codec.decode(m!.input, new Uint8Array(await Bun.stdin.arrayBuffer(
   dir: string
   entry: string
 }
-const dir = resolve(input.dir)
-const entry = resolve(dir, input.entry)
+// Links are resolved first: a file counts as inside the folder only where it really is.
+const real = (p: string) => {
+  try {
+    return realpathSync(p)
+  } catch {
+    return p
+  }
+}
+const dir = real(resolve(input.dir))
+const entry = real(resolve(dir, input.entry))
 const inside = (p: string) => {
   const r = relative(dir, p)
-  return r !== "" && !r.startsWith("..") && !isAbsolute(r)
+  return r !== "" && r !== ".." && !r.startsWith("../") && !isAbsolute(r)
 }
 if (!inside(entry)) fail(1, `${input.entry} is outside the plugin's folder`)
 
@@ -48,8 +57,6 @@ const built = await Bun.build({
   target: "bun",
   format: "esm",
   external: ["@rookery/sdk"],
-  // Bun's own global cannot be changed: the bundle reaches the worker's stand-in for it instead.
-  define: { Bun: "globalThis.__sandboxBun", "globalThis.Bun": "globalThis.__sandboxBun" },
   throw: false,
   plugins: [
     {
@@ -59,10 +66,15 @@ const built = await Bun.build({
           if (a.path === "@rookery/sdk") return undefined
           if (a.path.startsWith(".") || isAbsolute(a.path)) {
             const p = resolve(a.importer ? dirname(a.importer) : dir, a.path)
-            if (a.importer && !inside(p)) return { path: a.path, namespace: "denied" }
+            if (a.importer && !inside(real(p))) return { path: a.path, namespace: "denied" }
             return undefined
           }
           return { path: a.path, namespace: "denied" }
+        })
+        // Every file the bundle takes in is checked again by its real path, whatever resolved to it.
+        build.onLoad({ filter: /.*/ }, (a) => {
+          if (!inside(real(a.path))) throw new Error(`${a.path} is outside the plugin's folder`)
+          return undefined
         })
         build.onLoad({ filter: /.*/, namespace: "denied" }, (a) => {
           throw new Error(`plugin.ts may import only @rookery/sdk and its own files, not ${a.path}`)
@@ -77,7 +89,14 @@ for (const imp of new Bun.Transpiler({ loader: "js" }).scanImports(code)) {
   if (imp.path !== "@rookery/sdk")
     fail(1, `plugin.ts may import only @rookery/sdk and its own files, not ${imp.path}`)
 }
-if (/\bimport\s*\(|\brequire\s*\(/.test(code)) fail(1, "plugin.ts may not import modules at run time")
+// Whitespace and comments are gone from the minified copy, so `import /* x */ (` is `import(`. The
+// check holds whatever the argument is built from, and `import.meta` has Bun's own require.
+const flat = new Bun.Transpiler({ loader: "js", minifyWhitespace: true }).transformSync(code)
+if (
+  /\bimport\s*\(|\brequire\s*\(|\bimport\s*\.\s*meta/.test(flat) ||
+  /\bimport\s*\(|\bimport\s*\.\s*meta/.test(code)
+)
+  fail(1, "plugin.ts may not import modules at run time")
 
 const worker = new Worker(
   new URL(import.meta.url.endsWith(".ts") ? "./sandbox-worker.ts" : "./sandbox-worker.js", import.meta.url),

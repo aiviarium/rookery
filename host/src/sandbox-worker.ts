@@ -22,9 +22,31 @@ const denied = (what: string) => () => {
   )
 }
 const g = globalThis as Record<string, unknown>
-for (const k of ["fetch", "WebSocket", "XMLHttpRequest", "EventSource", "require", "eval"]) g[k] = denied(k)
-// The bundle names Bun as __sandboxBun (sandbox.ts), which keeps what a definition may use of it.
-const bunDenied = new Set([
+const lock = (o: object, k: string, v: unknown) =>
+  Object.defineProperty(o, k, { value: v, writable: false, configurable: false })
+// The other ways to the Function constructor: every function reaches it through its prototype.
+const fnProtos = [
+  Function.prototype,
+  Object.getPrototypeOf(async () => {}),
+  Object.getPrototypeOf(function* () {}),
+  Object.getPrototypeOf(async function* () {}),
+]
+for (const p of fnProtos) lock(p, "constructor", denied("the Function constructor"))
+for (const k of [
+  "fetch",
+  "WebSocket",
+  "XMLHttpRequest",
+  "EventSource",
+  "require",
+  "eval",
+  "Worker",
+  "SharedWorker",
+  "Function",
+])
+  lock(g, k, denied(k))
+// Bun's global cannot be removed or replaced, so what a definition has no use for is taken out of
+// the object itself (the bundle may still say Bun, globalThis.Bun, self.Bun or globalThis["Bu"+"n"]).
+const bunDenied = [
   "spawn",
   "spawnSync",
   "file",
@@ -43,18 +65,59 @@ const bunDenied = new Set([
   "mmap",
   "dns",
   "s3",
+  "S3Client",
   "sql",
   "SQL",
+  "postgres",
   "redis",
+  "RedisClient",
+  "secrets",
   "Glob",
   "build",
-])
-g.__sandboxBun = new Proxy(Bun, {
-  get: (target, k) =>
-    typeof k === "string" && bunDenied.has(k) ? denied(`Bun.${k}`) : Reflect.get(target, k),
-})
+  "fetch",
+  "FFI",
+  "unsafe",
+  "cron",
+  "Terminal",
+  "WebView",
+  "Archive",
+  "FileSystemRouter",
+  "registerMacro",
+  "resolve",
+  "resolveSync",
+  "which",
+  "main",
+  "argv",
+  "cwd",
+  "gc",
+  "generateHeapSnapshot",
+  "embeddedFiles",
+]
+for (const k of bunDenied) {
+  try {
+    lock(Bun, k, denied(`Bun.${k}`))
+  } catch {
+    try {
+      delete (Bun as unknown as Record<string, unknown>)[k]
+    } catch {}
+  }
+}
 const proc = process as unknown as Record<string, unknown>
-for (const k of ["binding", "dlopen", "kill", "exit"]) proc[k] = denied(`process.${k}`)
+for (const k of [
+  "binding",
+  "dlopen",
+  "kill",
+  "exit",
+  "getBuiltinModule",
+  "_linkedBinding",
+  "openStdin",
+  "abort",
+  "chdir",
+  "reallyExit",
+  "_rawDebug",
+])
+  lock(proc, k, denied(`process.${k}`))
+for (const k of ["mainModule", "moduleLoadList"]) lock(proc, k, undefined)
 process.env = {}
 
 async function run() {

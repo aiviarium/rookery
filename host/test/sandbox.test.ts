@@ -1,5 +1,7 @@
 // The plugin sandbox (src/sandbox.ts) as rookery serve runs it: one run of bun per call.
 import { expect, test } from "bun:test"
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { schema } from "@aiviarium/sparrow"
 import { sandboxCodec } from "@rookery/sdk/plugin"
@@ -82,4 +84,53 @@ test("migrate carries a config value", async () => {
   const got =
     v instanceof Map ? v.get("sysbox") : (v as Record<string, { variant: string; value: unknown }>).sysbox
   expect(got).toEqual({ variant: "bool", value: true })
+})
+
+// What a definition may not do, tried the ways around the obvious checks. Each plugin tries to make
+// a feature of a host file's text or of a process, so a bypass that works shows as a success.
+const sdk = 'import { definePlugin } from "@rookery/sdk"\n'
+const tmp = () => mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "sandbox-"))
+async function evalSource(src: string, setup?: (dir: string) => void) {
+  const dir = tmp()
+  writeFileSync(join(dir, "plugin.ts"), src)
+  setup?.(dir)
+  return run("evaluate", { plugin: "demo", version: "1.0.0", dir, entry: "plugin.ts" })
+}
+const bypasses: Record<string, string> = {
+  "the Function constructor": `${sdk}const f = (() => {}).constructor("return 1")()\nexport default definePlugin({})`,
+  "Function by name": `${sdk}new Function("return 1")()\nexport default definePlugin({})`,
+  "an async function's constructor": `${sdk}const A = (async () => {}).constructor\nnew A("return 1")\nexport default definePlugin({})`,
+  "a computed Bun": `${sdk}const B = (globalThis as any)["Bu" + "n"]\nB.spawnSync(["true"])\nexport default definePlugin({})`,
+  "self.Bun": `${sdk}(self as any).Bun.file("/etc/hostname").text()\nexport default definePlugin({})`,
+  "process.getBuiltinModule": `${sdk}process.getBuiltinModule("node:child_process").spawnSync("true")\nexport default definePlugin({})`,
+  "a dynamic import built from strings": `${sdk}const m = await import("node:" + "child_process")\nm.spawnSync("true")\nexport default definePlugin({})`,
+  "import.meta.require": `${sdk}(import.meta as any).require("node:fs")\nexport default definePlugin({})`,
+}
+for (const [name, src] of Object.entries(bypasses)) {
+  test(`a definition cannot reach out through ${name}`, async () => {
+    const r = await evalSource(src)
+    expect(r.code).not.toBe(0)
+    expect(r.err).not.toBe("")
+  })
+}
+
+test("a link to a file outside the plugin's folder is refused", async () => {
+  const outside = tmp()
+  writeFileSync(join(outside, "secret.ts"), 'export const secret = "host file"')
+  const r = await evalSource(
+    `${sdk}import { secret } from "./linked"\nexport default definePlugin({ features: [{ id: "x", label: secret }] as never })`,
+    (dir) => symlinkSync(join(outside, "secret.ts"), join(dir, "linked.ts")),
+  )
+  expect(r.code).not.toBe(0)
+  expect(r.err).toContain("outside the plugin's folder")
+})
+
+test("a link as the entry is refused", async () => {
+  const outside = tmp()
+  writeFileSync(join(outside, "p.ts"), `${sdk}export default definePlugin({})`)
+  const dir = tmp()
+  symlinkSync(join(outside, "p.ts"), join(dir, "plugin.ts"))
+  const r = await run("evaluate", { plugin: "demo", version: "1.0.0", dir, entry: "plugin.ts" })
+  expect(r.code).not.toBe(0)
+  expect(r.err).toContain("outside the plugin's folder")
 })
