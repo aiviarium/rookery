@@ -116,12 +116,13 @@ func TestIntegrationServe(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	// The platform's facets answer on the local socket.
+	// Rookery's own rookery.jobs answers on the local socket: it keeps no
+	// leases, and says so.
 	n, err := localsock.Dial(ctx, sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", "rookery.none"); err != nil {
+	if _, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", "rookery.none"); err == nil || !strings.Contains(err.Error(), "leases are not kept by Rookery") {
 		t.Fatalf("rookery.jobs on the local socket: %v", err)
 	}
 	n.Close()
