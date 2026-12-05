@@ -205,7 +205,7 @@ func TestStatusAndUpdate(t *testing.T) {
 	// Host.update runs as a session the caller owns, as root (here
 	// rookeryd's own account).
 	s := h.fields(t, "Session", h.must(t, "Host.update", nil))
-	if s["action"] != "Host.update" || s["owner"] != "user:ada" {
+	if s["action"] != "Host.update" || s["owner"] != testenv.AdminPrincipal {
 		t.Fatalf("the update's session: %v", s)
 	}
 	out, end := h.output(t, s["id"])
@@ -557,7 +557,7 @@ func TestFilesAsAccount(t *testing.T) {
 	}
 
 	// A caller with use on the host may not name an account.
-	if _, err := p.Access().Grant(h.e.Ctx, rk.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: "user:mo", Level: rk.LevelUse}); err != nil {
+	if _, err := p.Access().Grant(h.e.Ctx, rk.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: testenv.MemberPrincipal, Level: rk.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
 	mo := h.e.Client(testenv.MemberToken)

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
@@ -16,11 +17,13 @@ func TestIsAdmin(t *testing.T) {
 	}{
 		{rk.Actor{Principal: "local", Local: true}, true},
 		{rk.System, true},
-		{rk.Actor{Principal: "user:ada", Groups: []string{"group:admin"}}, true},
-		{rk.Actor{Principal: "user:mo", Groups: []string{"group:member"}}, false},
-		{rk.Actor{Principal: "user:ada"}, false},
+		{rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}}, true},
+		{rk.Actor{Principal: testenv.MemberPrincipal, Groups: []string{testenv.MemberGroup}}, false},
+		{rk.Actor{Principal: testenv.AdminPrincipal}, false},
+		// The admin group of another issuer is not this person's.
+		{rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{"group:admin@other.example.test"}}, false},
 		// A plugin acting for an administrator is not one.
-		{rk.Actor{Principal: "user:ada", Groups: []string{"group:admin"}, Plugin: "demo"}, false},
+		{rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}, Plugin: "demo"}, false},
 	} {
 		if got := facet.IsAdmin(c.a); got != c.want {
 			t.Errorf("IsAdmin(%+v) = %v", c.a, got)

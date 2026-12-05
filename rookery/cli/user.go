@@ -10,6 +10,7 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // `rookery user ...`: the identity provider's accounts, through
@@ -76,7 +77,9 @@ func (c *userConn) find(ctx context.Context, who string) (map[string]any, error)
 	if err != nil {
 		return nil, err
 	}
-	who = strings.TrimPrefix(who, "user:")
+	if sub, ok := rk.PersonSubject(who); ok && strings.HasPrefix(who, "user:") {
+		who = sub
+	}
 	var match []map[string]any
 	for _, a := range as {
 		if a["subject"] == who || strings.EqualFold(fmt.Sprint(a["login"]), who) || a["email"] != nil && strings.EqualFold(fmt.Sprint(a["email"]), who) {

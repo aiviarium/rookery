@@ -253,7 +253,7 @@ func TestHostQuarantinedShownInListAndStatus(t *testing.T) {
 
 	code, out, errOut := run(t, e, "host", "list", "--name", "studio")
 	if code != 0 || !strings.Contains(out, "1 facet") || !strings.Contains(out, "Quarantined facets:") ||
-		!strings.Contains(out, "studio  facet "+badFacetName+":") || !strings.Contains(out, "holds no interface document") {
+		!strings.Contains(out, "studio  facet "+badFacetName+":") || !strings.Contains(out, "has an interface document") {
 		t.Fatalf("host list: exit %d %s %s", code, out, errOut)
 	}
 	code, out, errOut = run(t, e, "host", "list", "--name", "studio", "--json")
@@ -282,7 +282,7 @@ func TestHostQuarantinedShownInListAndStatus(t *testing.T) {
 		t.Fatalf("host status by node id: exit %d %s %s", code, out, errOut)
 	}
 	code, out, errOut = run(t, e, "host", "status", "studio", "--json")
-	if code != 0 || !strings.Contains(out, badFacetName) || !strings.Contains(out, "holds no interface document") {
+	if code != 0 || !strings.Contains(out, badFacetName) || !strings.Contains(out, "has an interface document") {
 		t.Fatalf("host status --json: exit %d %s %s", code, out, errOut)
 	}
 }

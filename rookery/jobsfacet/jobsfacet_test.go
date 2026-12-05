@@ -56,7 +56,7 @@ func TestMembersSeeTheirOwnAndTheirHostsJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	vres, ores := facet.HostResource(viewed.ID), facet.HostResource(other.ID)
-	if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: vres, Principal: "user:mo", Level: rk.LevelView}); err != nil {
+	if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: vres, Principal: testenv.MemberPrincipal, Level: rk.LevelView}); err != nil {
 		t.Fatal(err)
 	}
 	enqueue := func(kind, subject, by string) rk.Job {
@@ -67,10 +67,10 @@ func TestMembersSeeTheirOwnAndTheirHostsJobs(t *testing.T) {
 		}
 		return j
 	}
-	mine := enqueue("user.mo.mine", "", "user:mo")
-	onViewed := enqueue("demo.viewed", vres, "user:ada")
-	onOther := enqueue("demo.other", ores, "user:ada")
-	bare := enqueue("demo.bare", "", "user:ada")
+	mine := enqueue("user.mo.mine", "", testenv.MemberPrincipal)
+	onViewed := enqueue("demo.viewed", vres, testenv.AdminPrincipal)
+	onOther := enqueue("demo.other", ores, testenv.AdminPrincipal)
+	bare := enqueue("demo.bare", "", testenv.AdminPrincipal)
 
 	mo, ada := e.Client(testenv.MemberToken), e.Client(testenv.AdminToken)
 	e.Eventually("members see rookery.jobs", func() bool { return testenv.Sees(mo, "rookery.jobs") })

@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/aiviarium/sparrow/go/cbor"
-	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 
@@ -158,12 +156,7 @@ func (s *devService) addTo(l hostd.Layout) error {
 // interfaceDocs adds interface documents to the hub's, as the plugin runtime does for enabled plugins.
 type interfaceDocs [][]byte
 
-func (interfaceDocs) Facets() []*node.Facet    { return nil }
-func (interfaceDocs) Changed() <-chan struct{} { return make(chan struct{}) }
-func (d interfaceDocs) Extensions(context.Context) (map[string][]byte, error) {
-	l := cbor.AppendArrayHead(nil, len(d))
-	for _, b := range d {
-		l = cbor.AppendBytes(l, b)
-	}
-	return map[string][]byte{hub.InterfacesExtension: l}, nil
-}
+func (interfaceDocs) Facets() []*node.Facet                                 { return nil }
+func (interfaceDocs) Changed() <-chan struct{}                              { return make(chan struct{}) }
+func (interfaceDocs) Extensions(context.Context) (map[string][]byte, error) { return nil, nil }
+func (d interfaceDocs) Interfaces(context.Context) ([][]byte, error)        { return d, nil }

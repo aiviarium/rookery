@@ -56,7 +56,7 @@ func TestJoinAndRenewOverTheMesh(t *testing.T) {
 	o := e.ServeOptions()
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: pin})
 	s, _ := e.Serve(o, true)
-	inv, err := s.Mesh().NewInvite(e.Ctx, authority.InviteRequest{Kind: "person", Label: "ada", By: "user:ada"})
+	inv, err := s.Mesh().NewInvite(e.Ctx, authority.InviteRequest{Kind: "person", Label: "ada", By: testenv.AdminPrincipal})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestJoinAndRenewOverTheMesh(t *testing.T) {
 		t.Fatal("the renewal did not claim the machine")
 	}
 	rec, err := o.State.Mesh().Certificate(ctx, fp)
-	if err != nil || rec.Principal != "user:ada" {
+	if err != nil || rec.Principal != testenv.AdminPrincipal {
 		t.Fatalf("the renewed certificate: %+v %v", rec, err)
 	}
 	// The session still works after Nebula reloaded with the new key.

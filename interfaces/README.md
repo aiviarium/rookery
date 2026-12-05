@@ -16,7 +16,7 @@ The reference of every interface is in [docs/](docs/README.md).
 | `*.go` | One file per interface, such as `host.go` for `rookery.host@1`. `all.go` lists them in order. `exthost.go` holds the internal interfaces of the extension host's pipe, `rookery.ext@1` and `rookery.exthost@1`, which ship with Rookery and get no vectors or reference page. `libs.go` holds definitions a few interfaces share. `common.go` holds short names the definitions use. |
 | `conform/` | Helpers for implementers: `Facet` derives a facet from an interface, `Bind` attaches handlers by method name, `AssertImplements` checks a facet in one line. |
 | `internal/gen/`, `cmd/gen/` | The generator. |
-| `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list the hub takes as `ref.interfaces`. |
+| `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list of the current documents. |
 | `docs/` | Generated. One reference page per interface. |
 | `../sdk/src/generated.ts`, `../api/src/index.ts` | Generated. The TypeScript types and method descriptors of the SDK (the platform's interfaces and the internal ones) and of `@rookery/api` (every published interface, for clients such as Crow's Rookery integration). |
 

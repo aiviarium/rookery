@@ -6,7 +6,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 
@@ -63,12 +62,8 @@ func TestGrantAndRevokeChangeTheHubDocument(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		gs, err := hub.ParseGrants(s.Config.Extensions[hub.PolicyExtension])
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, g := range gs {
-			if g.Principal == principal && g.Facet == node {
+		for _, g := range s.Config.Grants {
+			if g.Principal == principal && g.Target == node+".*" {
 				return true
 			}
 		}
@@ -99,7 +94,7 @@ func TestGrantAndRevokeChangeTheHubDocument(t *testing.T) {
 		t.Fatalf("the level user:ola holds: %v, %v", l, err)
 	}
 	// Someone who manages the host grants on it too.
-	if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: res, Principal: "user:mo", Level: rk.LevelManage}); err != nil {
+	if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: res, Principal: testenv.MemberPrincipal, Level: rk.LevelManage}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.Call(mo, "rookery.access", "Access.grant", grant("view")); err != nil {
@@ -149,7 +144,7 @@ func TestGroupGrantsCount(t *testing.T) {
 	if l := level("host://00000000000000000000000000000001"); l != "" {
 		t.Fatalf("a level with no grant: %q", l)
 	}
-	if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: "host://00000000000000000000000000000001", Principal: "group:member", Level: rk.LevelUse}); err != nil {
+	if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: "host://00000000000000000000000000000001", Principal: testenv.MemberGroup, Level: rk.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
 	if l := level("host://00000000000000000000000000000001"); l != "use" {

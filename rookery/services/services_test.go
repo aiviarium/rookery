@@ -260,7 +260,7 @@ func TestServiceLifecycle(t *testing.T) {
 	two := webSpec()
 	two["image"] = "nginx:1.28"
 	rev := w.must(t, "Services.put", w.t.MustStruct("PutSpec", map[string]any{"id": sid, "base": uint64(1), "spec": w.spec(t, two), "note": "newer nginx"}))
-	if rev["revision"] != uint64(2) || rev["by"] != "user:ada" {
+	if rev["revision"] != uint64(2) || rev["by"] != testenv.AdminPrincipal {
 		t.Fatalf("%v", rev)
 	}
 	if _, err := w.call("Services.put", w.t.MustStruct("PutSpec", map[string]any{"id": sid, "base": uint64(1), "spec": w.spec(t, two)})); code(err) != status.Aborted {
@@ -277,7 +277,7 @@ func TestServiceLifecycle(t *testing.T) {
 	if j.State != rk.JobFailed || !strings.Contains(j.Failure.Message, "web-token") {
 		t.Fatalf("%+v", j)
 	}
-	if err := w.p.Secrets().Set(w.e.Ctx, rk.SecretKey{Namespace: services.SecretNamespace, Name: "web-token"}, []byte("t0ken$"), "user:ada"); err != nil {
+	if err := w.p.Secrets().Set(w.e.Ctx, rk.SecretKey{Namespace: services.SecretNamespace, Name: "web-token"}, []byte("t0ken$"), testenv.AdminPrincipal); err != nil {
 		t.Fatal(err)
 	}
 	ref = w.must(t, "Deploys.deploy", w.t.MustStruct("DeployRequest", map[string]any{"id": sid, "pull": true}))
@@ -451,7 +451,7 @@ func TestMembersSeeOnlyTheirServices(t *testing.T) {
 		"spec": w.spec(t, map[string]any{"image": "nginx"})})); code(err) != status.PermissionDenied {
 		t.Fatal(err)
 	}
-	if _, err := w.p.Access().Grant(ctx, rk.ResourceGrant{Principal: "user:mo", Resource: services.URI(id), Level: rk.LevelUse}); err != nil {
+	if _, err := w.p.Access().Grant(ctx, rk.ResourceGrant{Principal: testenv.MemberPrincipal, Resource: services.URI(id), Level: rk.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mo.Call(ctx, services.Name, "Services.get", value.UUID(id)); err != nil {
@@ -475,7 +475,7 @@ func TestHostsForServices(t *testing.T) {
 		t.Fatalf("%d hosts before docker/engine is in the profile", n)
 	}
 	if _, err := (profiles.Store{P: w.p}).Put(w.e.Ctx, w.host, 0, provision.Profile{Type: "managed",
-		Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{}}}}, "user:ada"); err != nil {
+		Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{}}}}, testenv.AdminPrincipal); err != nil {
 		t.Fatal(err)
 	}
 	hs := list()

@@ -20,6 +20,7 @@ import (
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -41,11 +42,23 @@ import (
 const (
 	BootstrapCredential = "bootstrap-credential"
 	BootstrapPrincipal  = "user:bootstrap"
-	// AdminToken signs in as user:ada in group:admin, MemberToken as
-	// user:mo in group:member, NobodyToken as user:nobody in no group.
+	// Issuer is the identity provider the test people sign in through.
+	Issuer = "login.example.test"
+	// AdminToken signs in as AdminPrincipal in the admin group,
+	// MemberToken as MemberPrincipal in the member group, NobodyToken as
+	// NobodyPrincipal in no group.
 	AdminToken  = "ada-token"
 	MemberToken = "mo-token"
 	NobodyToken = "nobody-token"
+)
+
+// The test people's principals and groups.
+var (
+	AdminPrincipal  = names.PersonPrincipal(Issuer, "ada")
+	MemberPrincipal = names.PersonPrincipal(Issuer, "mo")
+	NobodyPrincipal = names.PersonPrincipal(Issuer, "nobody")
+	AdminGroup      = names.IssuerGroup(Issuer, "admin")
+	MemberGroup     = names.IssuerGroup(Issuer, "member")
 )
 
 // Env is one environment.
@@ -86,9 +99,9 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 		Store:     store,
 		Bootstrap: []hub.Credential{{Token: BootstrapCredential, Principal: BootstrapPrincipal}},
 		Tokens: []hub.Credential{
-			{Token: AdminToken, Principal: "user:ada", Groups: []string{"group:admin"}},
-			{Token: MemberToken, Principal: "user:mo", Groups: []string{"group:member"}},
-			{Token: NobodyToken, Principal: "user:nobody"},
+			{Token: AdminToken, Principal: AdminPrincipal, Groups: []string{AdminGroup}},
+			{Token: MemberToken, Principal: MemberPrincipal, Groups: []string{MemberGroup}},
+			{Token: NobodyToken, Principal: NobodyPrincipal},
 		},
 		// A client with no credential is user:anonymous, as the real hub
 		// makes it with server.json's hub.anonymous.
@@ -124,6 +137,7 @@ func (e *Env) ServeOptions() serve.Options {
 		Dial:                e.Dial,
 		BootstrapCredential: BootstrapCredential,
 		Hub: hubctl.Options{
+			IssuerID:      Issuer,
 			ConfirmWithin: 2 * time.Second,
 			MinInterval:   50 * time.Millisecond,
 			Resync:        time.Second,

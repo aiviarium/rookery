@@ -19,7 +19,7 @@ import (
 // The fix is the smallest that is sound: the generator keeps the earlier
 // documents of the interfaces hosts implement (HostSide) in
 // vectors/previous.cbor, each one a compatible predecessor of the current
-// document (core 6.7), and Rookery puts them in the hub's ref.interfaces
+// document (core 6.7), and Rookery puts them in the hub document's interfaces
 // beside the current ones. A host claiming one links and serves what it
 // has; a method it lacks fails the call as any unknown method does. A
 // breaking change (a new major version, or -allow-breaking) drops the
@@ -55,7 +55,7 @@ func Previous() ([]*schema.Interface, error) {
 }
 
 // PreviousCBOR is vectors/previous.cbor: a CBOR list of encoded interface
-// documents, the form of ref.interfaces.
+// documents, the form the generator keeps them in.
 func PreviousCBOR() []byte { return bytes.Clone(previousCBOR) }
 
 // DecodeList reads a CBOR list of encoded interface documents.

@@ -48,7 +48,7 @@ func TestAuditIsForAdministrators(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := e.Direct(f)
-	seq, err := p.Audit().Record(e.Ctx, rk.AuditEntry{Actor: "user:ada", Action: "demo.did", Details: rk.Values{}})
+	seq, err := p.Audit().Record(e.Ctx, rk.AuditEntry{Actor: testenv.AdminPrincipal, Action: "demo.did", Details: rk.Values{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,9 +71,9 @@ func TestAuditIsForAdministrators(t *testing.T) {
 		return err
 	}
 	for _, a := range []rk.Actor{
-		{Principal: "user:mo", Groups: []string{"group:member"}},
+		{Principal: testenv.MemberPrincipal, Groups: []string{testenv.MemberGroup}},
 		{Principal: "user:ops", Groups: []string{"group:ops"}},
-		{Principal: "user:ada", Groups: []string{"group:admin"}, Plugin: "demo", Permissions: []string{"jobs"}},
+		{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}, Plugin: "demo", Permissions: []string{"jobs"}},
 	} {
 		who.Set(a)
 		if err := list(); code(err) != status.PermissionDenied {
@@ -83,7 +83,7 @@ func TestAuditIsForAdministrators(t *testing.T) {
 			t.Errorf("%v follows the audit record: %v", a, err)
 		}
 	}
-	who.Set(rk.Actor{Principal: "user:ada", Groups: []string{"group:admin"}})
+	who.Set(rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}})
 	if err := list(); err != nil {
 		t.Fatalf("an administrator lists: %v", err)
 	}

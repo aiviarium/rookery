@@ -78,8 +78,8 @@ func startPlugins(t *testing.T) *pluginEnv {
 		Web:       true,
 		Bootstrap: []hub.Credential{{Token: testenv.BootstrapCredential, Principal: testenv.BootstrapPrincipal}},
 		Tokens: []hub.Credential{
-			{Token: testenv.AdminToken, Principal: "user:ada", Groups: []string{"group:admin"}},
-			{Token: testenv.MemberToken, Principal: "user:mo", Groups: []string{"group:member"}},
+			{Token: testenv.AdminToken, Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}},
+			{Token: testenv.MemberToken, Principal: testenv.MemberPrincipal, Groups: []string{testenv.MemberGroup}},
 		},
 		ConnectTimeout: 2 * time.Second,
 		Logger:         log,
@@ -116,7 +116,7 @@ func startPlugins(t *testing.T) *pluginEnv {
 		State:               e.p,
 		Dial:                e.dial,
 		BootstrapCredential: testenv.BootstrapCredential,
-		Hub: hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second,
+		Hub: hubctl.Options{IssuerID: testenv.Issuer, ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second,
 			Timeout: 3 * time.Second, Dynamic: e.rt},
 		Background: []func(context.Context) error{e.rt.Run},
 		Version:    "test",
@@ -322,7 +322,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	}
 
 	// A job of the plugin's kind runs in its host half.
-	job, err := e.p.Jobs().Enqueue(ctx, rk.NewJob{Kind: "fixture.double", Params: rk.Values{"n": int64(21)}, CreatedBy: "user:ada"})
+	job, err := e.p.Jobs().Enqueue(ctx, rk.NewJob{Kind: "fixture.double", Params: rk.Values{"n": int64(21)}, CreatedBy: testenv.AdminPrincipal})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	ws, err := web.NewServer(web.ServerOptions{
 		Tickets: &web.Tickets{Audience: "https://hub.test"},
 		Auth: web.AuthenticatorFunc(func(*http.Request) (*web.Login, error) {
-			return &web.Login{Principal: "user:ada", Groups: []string{"group:admin"}}, nil
+			return &web.Login{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}}, nil
 		}),
 		Host:    e.hub,
 		Modules: &web.ModuleDir{Dir: e.modules},

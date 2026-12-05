@@ -48,9 +48,13 @@ type Options struct {
 	// Facets are published by node rookery.
 	Facets []*node.Facet
 	// Dynamic, if set, are more facets of node rookery that come and go
-	// while it is dialed in (the plugins'), and document extensions that
-	// go with them (ref.web).
+	// while it is dialed in (the plugins'), and document extensions and
+	// interface documents that go with them (ref.web).
 	Dynamic Dynamic
+	// IssuerID is the identity provider's ID at the hub (hub.oidc's id),
+	// which qualifies its groups (group:admin@<IssuerID>). Empty when
+	// people do not sign in.
+	IssuerID string
 	// ConfirmWithin is the confirmWithinMs of every commit: at least
 	// ConfirmSteps times Timeout, the most a confirmation takes (default
 	// that).
@@ -74,11 +78,14 @@ type Dynamic interface {
 	// Facets are the facets now. One that did not change is the same
 	// *node.Facet as before.
 	Facets() []*node.Facet
-	// Changed is closed when Facets or Extensions change.
+	// Changed is closed when Facets, Extensions or Interfaces change.
 	Changed() <-chan struct{}
 	// Extensions are document extensions to add to the computed
 	// document, such as ref.web; nil values are left out.
 	Extensions(ctx context.Context) (map[string][]byte, error)
+	// Interfaces are interface documents to add to the computed
+	// document's.
+	Interfaces(ctx context.Context) ([][]byte, error)
 }
 
 // Controller runs the hub link.
@@ -441,7 +448,7 @@ var errPending = errors.New("the hub has a pending commit")
 // changed.
 func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(context.Context, uint64) error) (uint64, error) {
 	claimed := c.claims()
-	want, err := Desired(ctx, c.o.State, claimed)
+	want, err := Desired(ctx, c.o.State, claimed, c.o.IssuerID)
 	if err != nil {
 		return 0, err
 	}
@@ -457,15 +464,16 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 			if v == nil {
 				continue
 			}
-			if k == hub.InterfacesExtension {
-				merged, err := MergeInterfaces(want.Extensions[k], v)
-				if err != nil {
-					return 0, fmt.Errorf("the plugins' interface documents: %w", err)
-				}
-				v = merged
+			if want.Extensions == nil {
+				want.Extensions = map[string][]byte{}
 			}
 			want.Extensions[k] = v
 		}
+		docs, err := c.o.Dynamic.Interfaces(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("the plugins' interface documents: %w", err)
+		}
+		want.Interfaces = MergeInterfaces(want.Interfaces, docs)
 	}
 	if c.o.Mutate != nil {
 		c.o.Mutate(want)

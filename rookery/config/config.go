@@ -19,9 +19,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/aiviarium/sparrow/go/names"
 )
 
 // Default paths.
@@ -264,7 +267,11 @@ type Bootstrap struct {
 
 // OIDC configures sign-in through an OpenID provider.
 type OIDC struct {
-	Issuer   string `json:"issuer"`
+	Issuer string `json:"issuer"`
+	// ID is the name the hub gives the issuer: people it signs in are
+	// user:<subject>@<ID> and their groups group:<name>@<ID>. It follows
+	// the node-ID grammar and is the issuer URL's host by default.
+	ID       string `json:"id,omitempty"`
 	ClientID string `json:"clientId"`
 	// Audience is what access tokens must carry; for Zitadel the
 	// project's ID.
@@ -277,6 +284,23 @@ type OIDC struct {
 	// CAFile is the CA that signs the provider's certificate, when it is
 	// not in the system's trust store.
 	CAFile string `json:"caFile,omitempty"`
+}
+
+// IssuerID is the issuer's ID at the hub: ID, else the lowercased host
+// name of Issuer.
+func (o *OIDC) IssuerID() (string, error) {
+	id := o.ID
+	if id == "" {
+		u, err := url.Parse(o.Issuer)
+		if err != nil || u.Hostname() == "" {
+			return "", fmt.Errorf("oidc.issuer %q has no host to name the issuer by: set oidc.id", o.Issuer)
+		}
+		id = strings.ToLower(u.Hostname())
+	}
+	if !names.IsNodeID(id) {
+		return "", fmt.Errorf("oidc.id %q is not an issuer ID: lowercase letters, digits, - and . only: set oidc.id", id)
+	}
+	return id, nil
 }
 
 // Zitadel is how rookery serve reaches Zitadel's user management.
@@ -304,6 +328,11 @@ func ReadServer(path string) (*Server, error) {
 		return nil, fmt.Errorf("%s: hub.listen needs at least one address", path)
 	case c.Hub.Bootstrap.Principal == "" || c.Hub.Bootstrap.CredentialFile == "":
 		return nil, fmt.Errorf("%s: hub.bootstrap needs a principal and a credentialFile", path)
+	}
+	if o := c.Hub.OIDC; o != nil {
+		if _, err := o.IssuerID(); err != nil {
+			return nil, fmt.Errorf("%s: hub.%w", path, err)
+		}
 	}
 	return &c, nil
 }

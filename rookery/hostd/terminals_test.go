@@ -190,7 +190,7 @@ func TestTerminals(t *testing.T) {
 
 	// Ada opens a shell; mo, with use on the host, sees it and types in it.
 	id := h.terminal(t, h.ada, "/bin/sh")
-	if _, err := p.Access().Grant(h.e.Ctx, rk.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: "user:mo", Level: rk.LevelUse}); err != nil {
+	if _, err := p.Access().Grant(h.e.Ctx, rk.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: testenv.MemberPrincipal, Level: rk.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
 	mo := h.e.Client(testenv.MemberToken)
@@ -199,7 +199,7 @@ func TestTerminals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, ok := ids(h, t, ml.([]any))[id.(value.UUID)]; !ok || s["owner"] != "user:ada" || s["title"] != "Shared" {
+	if s, ok := ids(h, t, ml.([]any))[id.(value.UUID)]; !ok || s["owner"] != testenv.AdminPrincipal || s["title"] != "Shared" {
 		t.Fatalf("mo's list lacks ada's terminal: %v", ml)
 	}
 	if _, err := mo.Call(ctx, h.name, "Sessions.write", h.t.MustStruct("WriteRequest", map[string]any{"session": id, "data": []byte("echo rk-$((40+2))\r")})); err != nil {
@@ -270,7 +270,7 @@ func TestTerminals(t *testing.T) {
 	if sval.StringMap(l["labels"])["team"] != "blue" {
 		t.Fatalf("labels: %v", l["labels"])
 	}
-	if _, err := h.call("Terminals.label", h.t.MustStruct("TerminalLabels", map[string]any{"session": id, "labels": map[string]any{"rookery.owner": "user:mo"}})); session.Code(err) != status.InvalidArgument {
+	if _, err := h.call("Terminals.label", h.t.MustStruct("TerminalLabels", map[string]any{"session": id, "labels": map[string]any{"rookery.owner": testenv.MemberPrincipal}})); session.Code(err) != status.InvalidArgument {
 		t.Fatalf("setting rookeryd's label: %v", err)
 	}
 	if k := h.fields(t, "Session", h.must(t, "Terminals.keep", h.t.MustStruct("TerminalKeep", map[string]any{"session": id, "keep": true}))); k["keep"] != true {
@@ -336,7 +336,7 @@ func TestTerminals(t *testing.T) {
 	h.restart()
 	h.back(t)
 	again := h.fields(t, "Session", h.must(t, "Sessions.get", id))
-	if h.t.EnumName(again["state"]) != "running" || again["owner"] != "user:ada" || again["title"] != "Shared" || again["keep"] != true {
+	if h.t.EnumName(again["state"]) != "running" || again["owner"] != testenv.AdminPrincipal || again["title"] != "Shared" || again["keep"] != true {
 		t.Fatalf("after the restart: %v", again)
 	}
 	if !strings.Contains(h.screenText(t, h.ada, id), "rk-42") {

@@ -50,6 +50,7 @@ import (
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
@@ -80,11 +81,15 @@ import (
 	"github.com/aiviarium/rookery/rookery/term/holder"
 )
 
+// devIssuer is the identity provider the fake people sign in through: their
+// principals are user:<name>@devIssuer and their groups group:<role>@devIssuer.
+const devIssuer = "login.invalid"
+
 // Info is the line webdev prints when it is ready.
 type Info struct {
 	URL     string `json:"url"`     // the hub, which serves -frontend at /
-	Owner   string `json:"owner"`   // the owner's bearer token: user:ada in group:admin
-	Member  string `json:"member"`  // a member's: user:mo in group:member
+	Owner   string `json:"owner"`   // the owner's bearer token: ada in the admin group
+	Member  string `json:"member"`  // a member's: mo in the member group
 	RootKey string `json:"rootKey"` // the web root's public key, hex
 	Host    string `json:"host"`    // web-1's id, 32 hex digits
 	Root    string `json:"root"`    // web-1's files root
@@ -265,7 +270,7 @@ func run(ctx context.Context, opts options) error {
 		State:               p,
 		Dial:                dial,
 		BootstrapCredential: bootstrap,
-		Hub:                 hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second, Timeout: 3 * time.Second},
+		Hub:                 hubctl.Options{IssuerID: devIssuer, ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second, Timeout: 3 * time.Second},
 		Mesh:                mesh,
 		SocketPath:          sock,
 		LocalUIDs:           []uint32{uint32(os.Getuid())},
@@ -332,8 +337,8 @@ func run(ctx context.Context, opts options) error {
 	ws, err := web.NewServer(web.ServerOptions{Tickets: tickets, Host: h, Logger: log,
 		Endpoints: web.Endpoints{WebSocket: wsURL},
 		Auth: &web.StaticTokens{Tokens: []web.StaticToken{
-			{Token: owner, Principal: "user:ada", Groups: []string{"group:admin"}},
-			{Token: member, Principal: "user:mo", Groups: []string{"group:member"}},
+			{Token: owner, Principal: names.PersonPrincipal(devIssuer, "ada"), Groups: []string{names.IssuerGroup(devIssuer, "admin")}},
+			{Token: member, Principal: names.PersonPrincipal(devIssuer, "mo"), Groups: []string{names.IssuerGroup(devIssuer, "member")}},
 		}},
 		Modules: &web.ModuleDir{Dir: mods}})
 	if err != nil {
