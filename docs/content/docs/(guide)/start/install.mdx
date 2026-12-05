@@ -44,6 +44,10 @@ rookery version
 rookery help
 ```
 
+To update it later, run `rookery update`. It fetches the newest release for this machine, checks it against `SHA256SUMS` and that it runs, and puts it in place of the program you ran. `--to 0.9.1` takes another release, older ones too. On a server use `rookery server upgrade` instead, and hosts follow their server.
+
+When the command line and the server it reaches don't fit, each command says so first, for example `Rookery serves rookery.hosts 2.0.0, and Rookery 0.4.0 needs ^1.4.0. Update Rookery.`, followed by what to run: `rookery update`, or `rookery server upgrade` when the server is the older one. A server one minor version older is only a warning: the command goes on, and what the newer version added is unavailable.
+
 ## A server
 
 On a fresh Ubuntu 24.04 or 26.04 machine, as root:

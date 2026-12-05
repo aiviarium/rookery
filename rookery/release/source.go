@@ -2,13 +2,18 @@ package release
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -241,4 +246,55 @@ func Newer(a, b string) bool {
 		return false
 	}
 	return ap > bp
+}
+
+// Download reads a release's file into a new file in dir, checked against
+// sum, and answers its name: hidden, executable, and ending in .exe when
+// the file's name does, so Windows runs it. The caller renames it into
+// place or removes it.
+func (s Source) Download(ctx context.Context, tag, name, dir string, sum []byte) (string, error) {
+	rc, err := s.Open(ctx, tag, name)
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	tmp := filepath.Join(dir, "."+strings.TrimSuffix(name, ".exe")+".new."+hex.EncodeToString(rnd[:]))
+	if strings.HasSuffix(name, ".exe") {
+		tmp += ".exe"
+	}
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+	if err != nil {
+		return "", err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			f.Close()
+			os.Remove(tmp)
+		}
+	}()
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(rc, MaxProgram+1))
+	if err != nil {
+		return "", fmt.Errorf("downloading %s: %w", name, err)
+	}
+	if n > MaxProgram {
+		return "", fmt.Errorf("%s is more than %d bytes", name, MaxProgram)
+	}
+	if !bytes.Equal(h.Sum(nil), sum) {
+		return "", fmt.Errorf("%s of %s is not the file the release's SHA256SUMS names (SHA-256 %x, not %x)", name, tag, h.Sum(nil)[:6], sum[:min(6, len(sum))])
+	}
+	if err := f.Chmod(0o755); err != nil {
+		return "", err
+	}
+	if err := f.Sync(); err != nil {
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	ok = true
+	return tmp, nil
 }

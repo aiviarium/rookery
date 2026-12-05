@@ -1467,12 +1467,29 @@ rookery serve --config FILE
 | --- | --- |
 | `--config VALUE` | the server's config file (default "/etc/rookery/server.json") |
 
+### `rookery update`
+
+Replace this program with the newest release, or the one named, checked against its SHA256SUMS.
+
+```text
+rookery update [--to VERSION] [--release-url URL]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--release-url VALUE` | a mirror of the releases: a folder with a file latest and a folder per tag (default: GitHub) |
+| `--to VALUE` | a release's version, such as 0.9.1; an older one too (default: the newest release) |
+
 ## Other
 
 ### `rookery version`
 
-Print the version (also rookery --version).
+Print the version (also rookery --version); --json prints the release manifest.
 
 ```text
-rookery version
+rookery version [--json]
 ```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print the release manifest, release.json: what this program provides and requires |

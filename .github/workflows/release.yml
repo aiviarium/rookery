@@ -3,7 +3,10 @@ name: Release
 # cross-compiles it with no C, and it embeds the extension host's bundle,
 # the Ansible role and the built-in plugins. A tag
 # vX.Y.Z publishes the files as release X.Y.Z, where install.sh and
-# install.ps1 fetch them.
+# install.ps1 fetch them, with webdev-linux-amd64 for clients' CI, the
+# release manifest release.json and SHA256SUMS over every file. Run by hand
+# (gh workflow run release.yml --ref BRANCH) it is a rehearsal: the files
+# are uploaded as a workflow artifact and nothing is published.
 on:
   push:
     branches: [main]
@@ -51,12 +54,34 @@ jobs:
             echo "VERSION=$version" >> "$GITHUB_ENV"
           fi
       - run: make dist
-      # install.sh against these files, as a user and as root.
+      # install.sh against these files, and the program and its manifest
+      # say the tag's version.
       - name: Install from the files
         run: |
           ROOKERY_DOWNLOAD_URL="file://$PWD/dist" ROOKERY_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
           "$RUNNER_TEMP/bin/rookery" --version
           "$RUNNER_TEMP/bin/rookery" help >/dev/null
+          "$RUNNER_TEMP/bin/rookery" version --json | cmp - dist/release.json
+          if [ -n "${VERSION:-}" ]; then
+            test "$("$RUNNER_TEMP/bin/rookery" --version)" = "rookery $VERSION"
+            test "$(jq -r .version dist/release.json)" = "$VERSION"
+            test "$(jq -r .commit dist/release.json)" = "$GITHUB_SHA"
+          fi
+          cat dist/release.json
+      # webdev starts and prints its line of JSON.
+      - name: Start webdev
+        run: |
+          out="$RUNNER_TEMP/webdev.out"
+          ./dist/webdev-linux-amd64 >"$out" 2>"$out.err" &
+          pid=$!
+          for _ in $(seq 120); do
+            if head -1 "$out" | jq -e .url >/dev/null 2>&1; then kill "$pid"; exit 0; fi
+            sleep 0.5
+          done
+          kill "$pid" || true
+          cat "$out" "$out.err"
+          echo "::error::webdev printed no startup line within 60 s"
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: rookery-dist
@@ -70,14 +95,35 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: actions/download-artifact@v4
         with:
           name: rookery-dist
           path: dist
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      # The notes start with what the release provides and requires, from
+      # its manifest; GitHub's list of pull requests follows.
+      - name: Notes header
+        run: |
+          m=dist/release.json
+          {
+            echo "Rookery $(jq -r .version $m)"
+            echo
+            printf 'Provides: %s, plugin API %s (capabilities %s), Sparrow protocol %s\n' \
+              "$(jq -r '.provides | to_entries | map(select(.key | test("^rookery\\.(plugin-api|capability\\.)") | not) | select(.key != "sparrow.protocol")) | map("\(.key) \(.value)") | join(", ")' $m)" \
+              "$(jq -r '.provides["rookery.plugin-api"]' $m)" \
+              "$(jq -r '.provides | keys | map(select(startswith("rookery.capability.")) | ltrimstr("rookery.capability.")) | join(", ")' $m)" \
+              "$(jq -r '.provides["sparrow.protocol"] | split(".")[0]' $m)"
+            echo "Requires: $(jq -r '.requires | to_entries | map("\(.key) \(.value)") | join(", ")' $m)"
+            echo "Install: \`curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | ROOKERY_VERSION=$GITHUB_REF_NAME sh\`, or \`rookery update\` where it is installed."
+            echo "Check downloads against SHA256SUMS, or with \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\`."
+          } > notes-header.md
+          cat notes-header.md
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,5 +134,5 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) prerelease=--prerelease ;; esac
           # A release made on GitHub's page exists already, and only lacks the files.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $prerelease
-          gh release upload "$GITHUB_REF_NAME" --clobber dist/rookery-* dist/SHA256SUMS install.sh install.ps1
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Rookery ${GITHUB_REF_NAME#v}" --generate-notes --notes-file notes-header.md $prerelease
+          gh release upload "$GITHUB_REF_NAME" --clobber dist/*

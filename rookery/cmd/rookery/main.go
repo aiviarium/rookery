@@ -18,8 +18,12 @@ import (
 	"github.com/aiviarium/rookery/rookery/cli"
 )
 
-// version is set at link time with -X main.version=….
-var version = "dev"
+// version and commit are set at link time with -X main.version=… and
+// -X main.commit=….
+var (
+	version = "dev"
+	commit  string
+)
 
 // evaluatePlugin evaluates the plugin in dir in the sandbox, with the
 // extension host's bundle extracted under the user's cache folder.
@@ -45,7 +49,7 @@ func main() {
 	if filepath.Base(os.Args[0]) == "box" {
 		args = append([]string{"box"}, args...) // box is a link to rookery on hosts
 	}
-	code := cli.Run(ctx, &cli.Env{Version: version, Wiring: cli.Wiring{NewSecretKey: seal.Generate,
+	code := cli.Run(ctx, &cli.Env{Version: version, Commit: commit, Wiring: cli.Wiring{NewSecretKey: seal.Generate,
 		ServePlugins: servePlugins, EvaluatePlugin: evaluatePlugin}}, args)
 	stop()
 	os.Exit(code)

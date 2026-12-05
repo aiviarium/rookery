@@ -71,7 +71,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make e2e` | `rookery server install root@ADDRESS` into a fresh Incus container, then hosts, a nest and its machines. `make e2e-machines` is the nest and its machines alone, from a server in the test's process. `ROOKERY_E2E_VM=0` leaves the Incus VM out. Needs Incus (`incus-admin`), Docker and Chrome |
 | `make engine-contract`, `make apply-contract` | The Incus and Docker fakes against the real engines, and the fake Ansible against `ansible-playbook` |
 | `make boot-test` | The installer media in QEMU (needs KVM). Weekly in `.github/workflows/media.yml` |
-| `make dist` | The release's files: `rookery-<os>-<arch>` for each system and `SHA256SUMS` |
+| `make dist` | The release's files: `rookery-<os>-<arch>` for each system, `webdev-linux-amd64`, `install.sh`, `install.ps1`, `release.json` and `SHA256SUMS` over them all |
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the docs and the plugins' guides |
 | `make cli-reference` | Writes the docs' command reference from `rookery help --markdown`; `make cli-reference-check` checks it |
 
@@ -91,7 +91,8 @@ Budgets: `go test` of the workspace under 30 s warm, one end-to-end test under 2
 
 ## Versions and releases
 
-- The version is set at link time (`-X main.version`). A release is a pushed tag `vX.Y.Z`: `.github/workflows/release.yml` runs `make dist` with that version and publishes the files, `install.sh` and `install.ps1`. A tag with a suffix, such as `v0.8.0-rc.1`, makes a pre-release.
+- The version and commit are set at link time (`-X main.version`, `-X main.commit`). A release is a pushed tag `vX.Y.Z`: `.github/workflows/release.yml` runs `make dist` with that version and publishes the files. A tag with a suffix, such as `v0.8.0-rc.1`, makes a pre-release.
+- `rookery version --json` prints the release manifest, `release.json` (Sparrow's `go/compat`): every interface in `interfaces/` but the internal ones, `sparrow.protocol`, `rookery.plugin-api` (`plugindef.APIVersion`) and `rookery.capability.<name>` for each of `plugindef.Capabilities`, and as `requires` the interfaces the CLI calls (`calls` in `rookery/cli/version.go`). It is generated, so a version bump in those places is the only edit.
 
 ## Conventions
 

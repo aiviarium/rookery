@@ -38,7 +38,10 @@ type Env struct {
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	Version        string
-	Wiring         Wiring
+	// Commit is the commit the program was built from, set at link time
+	// with the version.
+	Commit string
+	Wiring Wiring
 	// Hub, if set, replaces how commands reach the hub (tests).
 	Hub Connector
 	// flagSet, if set, is given each flag set a command makes (the
@@ -164,10 +167,8 @@ func commands() []command {
 		{"server doctor", "", "check this server and say how to fix each problem", runServerDoctor},
 		{"hub", "--config FILE", "run the hub (the rookery-hub unit runs this)", runHub},
 		{"serve", "--config FILE", "run rookery serve, node rookery (the rookery-serve unit runs this)", runServe},
-		{"version", "", "print the version (also rookery --version)", func(_ context.Context, e *Env, _ []string) error {
-			fmt.Fprintln(e.Stdout, "rookery", e.Version)
-			return nil
-		}},
+		{"update", "[--to VERSION] [--release-url URL]", "replace this program with the newest release, or the one named, checked against its SHA256SUMS", runUpdate},
+		{"version", "[--json]", "print the version (also rookery --version); --json prints the release manifest", runVersion},
 	}
 }
 
