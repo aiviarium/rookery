@@ -15,3 +15,13 @@ secrets/
 
 # heron generate output of the interface trees, and its pinned binary.
 .heron/
+
+# The prose styles `heron run setup` writes for the spec's lints.
+.vale/styles/Claude/
+.vale/styles/Coach/
+.vale/styles/Direct/
+.vale/styles/GenZ/
+.vale/styles/Human/
+.vale/styles/Simple/
+.vale/styles/Std/
+.vale/styles/config/
