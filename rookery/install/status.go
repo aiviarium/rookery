@@ -153,9 +153,6 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		s.Serve = st
 		c := Component{Name: "rookery serve", Detail: fmt.Sprintf("version %s, hub document revision %d, %d commit(s)", st.Version, st.Revision, st.Commits)}
 		switch {
-		case !st.Leader:
-			c.State, c.Fix = "standby", "another rookery serve holds the leader lock; that is fine if one runs elsewhere"
-			c.OK = true
 		case !st.Linked:
 			c.State, c.Fix = "not linked to the hub", "journalctl -u "+ServeUnit+" -n 50"
 		default:

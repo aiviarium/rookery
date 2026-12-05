@@ -210,7 +210,7 @@ func TestServerUpgradeWithoutTheUnit(t *testing.T) {
 	}
 }
 
-// With upgrading by itself on, the leader upgrades when it finds a newer
+// With upgrading by itself on, the server upgrades when it finds a newer
 // release, once: a release that did not hold is not tried again.
 func TestServerUpgradesItselfWhenAdminsAllowIt(t *testing.T) {
 	w := newServerWorld(t)
@@ -226,7 +226,7 @@ func TestServerUpgradesItselfWhenAdminsAllowIt(t *testing.T) {
 	if code, _, errOut := run(t, e, "server", "auto-upgrade", "on"); code != 0 {
 		t.Fatalf("%d %s", code, errOut)
 	}
-	te.Eventually("the leader tries the upgrade", func() bool {
+	te.Eventually("the server tries the upgrade", func() bool {
 		_, out, _ := run(t, e, "server", "status")
 		return strings.Contains(out, "last upgrade: rolledBack")
 	})
@@ -240,5 +240,5 @@ func TestServerUpgradesItselfWhenAdminsAllowIt(t *testing.T) {
 	w.latest.Store("v2.2.0")
 	// The hub of this test cannot restart on the new program, so it keeps
 	// finding the release newer; the program the unit installed is the proof.
-	te.Eventually("the leader upgrades to the newer release", func() bool { return w.running.Load() == "2.2.0" })
+	te.Eventually("the server upgrades to the newer release", func() bool { return w.running.Load() == "2.2.0" })
 }

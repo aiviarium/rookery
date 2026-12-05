@@ -133,7 +133,7 @@ func (e *Env) ServeOptions() serve.Options {
 	}
 }
 
-// Serve starts a `rookery serve` and waits until it leads and has
+// Serve starts a `rookery serve` and waits until it has linked and
 // reconciled, unless wait is false. It stops when the test ends or stop
 // is called.
 func (e *Env) Serve(o serve.Options, wait bool) (s *serve.Server, stop func()) {
@@ -158,9 +158,9 @@ func (e *Env) Serve(o serve.Options, wait bool) (s *serve.Server, stop func()) {
 		select {
 		case <-s.Ready():
 		// Under -race on a shared CI runner, with every package's tests
-		// running at once, leading can take well over 10 s.
+		// running at once, linking can take well over 10 s.
 		case <-time.After(30 * time.Second):
-			e.T.Fatal("rookery serve did not lead and reconcile within 30 s")
+			e.T.Fatal("rookery serve did not link and reconcile within 30 s")
 		}
 	}
 	return s, stop

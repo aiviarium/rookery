@@ -296,7 +296,7 @@ func run(ctx context.Context, opts options) error {
 		StateDir:            filepath.Join(dir, "serve"),
 		Version:             "webdev",
 		Log:                 log,
-		Leader:              leaders(parts),
+		Background:          leaders(parts),
 	}, p, parts)
 	if docs := collectInterfaceDocs(opts.service, pluginIfaces); len(docs) > 0 {
 		so.Hub.Dynamic = interfaceDocs(docs)
@@ -309,7 +309,7 @@ func run(ctx context.Context, opts options) error {
 			return err
 		}
 		if hostRun != nil {
-			so.Leader = append(so.Leader, hostRun)
+			so.Background = append(so.Background, hostRun)
 		}
 	}
 	s := serve.New(so)

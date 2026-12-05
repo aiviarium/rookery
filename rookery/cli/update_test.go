@@ -55,8 +55,8 @@ func TestServerReleaseCheck(t *testing.T) {
 		o.ReleaseSource = release.Source{URL: srv.URL + "/mirror"}
 		o.ReleaseCheckEvery = time.Hour
 	})
-	// The leader reads the source once it leads.
-	te.Eventually("the leader checks for a release", func() bool {
+	// The server reads the source once it runs.
+	te.Eventually("the server checks for a release", func() bool {
 		code, out, _ := run(t, e, "server", "status")
 		return code == 0 && strings.Contains(out, "2.0.0 is the newest")
 	})

@@ -238,40 +238,6 @@ func TestCommitsAreBatched(t *testing.T) {
 	}
 }
 
-// Only the leader dials in; a standby takes over once the leader goes.
-func TestLeaderHandoff(t *testing.T) {
-	e := testenv.New(t)
-	a, stopA := e.Serve(e.ServeOptions(), true)
-	b, _ := e.Serve(e.ServeOptions(), false)
-	time.Sleep(200 * time.Millisecond)
-	if st := b.Status(); st.Leader || st.Linked {
-		t.Fatalf("a standby leads or holds the hub link: %+v", st)
-	}
-	if !a.Status().Linked {
-		t.Fatal("the leader holds no hub link")
-	}
-	ada := e.Client(testenv.AdminToken)
-	stopA()
-	select {
-	case <-b.Ready():
-	case <-time.After(10 * time.Second):
-		t.Fatal("the standby did not take over within 10 s")
-	}
-	if st := b.Status(); !st.Leader || !st.Linked {
-		t.Fatalf("the new leader: %+v", st)
-	}
-	e.Eventually("rookery.hosts is back", func() bool { return testenv.Sees(ada, "rookery.hosts") })
-	// A leader whose lock breaks drops the link at once, and takes the
-	// lock again as the only server left: a new term, which a poll sees
-	// even when the drop and the new link fall between two polls.
-	term := b.Status().Since
-	e.Backend.Depose()
-	e.Eventually("the deposed leader leads again in a new term", func() bool {
-		st := b.Status()
-		return st.Linked && st.Since.After(term)
-	})
-}
-
 // rookery.hosts lists the store's hosts, with their states from the hub.
 func TestHostsFacet(t *testing.T) {
 	e := testenv.New(t)

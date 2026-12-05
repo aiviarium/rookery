@@ -9,13 +9,13 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// DefaultHostStatusEvery is how often the leader records when each host's
+// DefaultHostStatusEvery is how often the server records when each host's
 // node was last connected at the hub, so a host's lastSeenAt outlives a
 // restart of Rookery and of the hub.
 const DefaultHostStatusEvery = time.Minute
 
 // recordHostStatus records the hosts' last-seen times at once and then
-// every interval, while leading. Only the leader runs it.
+// every interval.
 func (s *Server) recordHostStatus(ctx context.Context, c *hubctl.Controller) {
 	every := s.o.HostStatusEvery
 	if every <= 0 {
