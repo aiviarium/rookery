@@ -185,7 +185,9 @@ func (r *run) download(ctx context.Context, tag, name, dst string, sum []byte) (
 // fetch downloads the server's own program and checks it runs here and
 // is the release.
 func (r *run) fetch(ctx context.Context, tag string) (string, error) {
-	sums, err := r.o.Source.Sums(ctx, tag)
+	src := r.o.Source
+	src.Warn = func(msg string) { r.log("warn", "%s", msg) }
+	sums, err := src.Sums(ctx, tag)
 	if err != nil {
 		return "", err
 	}
