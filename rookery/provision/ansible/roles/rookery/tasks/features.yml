@@ -19,11 +19,10 @@
     path: "{{ rookery_etc }}/guides"
     state: directory
     mode: '0755'
-- name: Create the directory for the features' terminal profiles
+- name: Remove the terminal profiles of earlier versions, which nothing reads now
   ansible.builtin.file:
     path: "{{ rookery_etc }}/tui.d"
-    state: directory
-    mode: '0755'
+    state: absent
 - name: Create the directory for the features' scripts
   ansible.builtin.file:
     path: /usr/local/lib/rookery/features

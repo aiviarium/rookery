@@ -120,11 +120,6 @@ export interface FeatureSpec<C extends Struct = Struct> {
   script?: string
   units?: readonly string[]
   guide?: string
-  /**
-   * Terminal profiles the apply installs on the host, YAML files in the plugin's folder: how rookeryd reads the
-   * screen of a program the feature brings as a tree, its states and its actions (Terminals.tree).
-   */
-  terminalProfiles?: readonly string[]
   /** The values a profile gives it; none takes nothing. */
   config?: C
   offers?: readonly Offer[]
@@ -355,7 +350,6 @@ export function toDefinition(
       ...(f.script ? { script: f.script } : {}),
       units: [...(f.units ?? [])],
       ...(f.guide ? { guide: f.guide } : {}),
-      ...(f.terminalProfiles?.length ? { terminalProfiles: [...f.terminalProfiles] } : {}),
       offers: [...(f.offers ?? [])],
       facet: featureFacet(pluginId, version, f),
       ...(f.ports?.length ? { ports: [...f.ports] } : {}),

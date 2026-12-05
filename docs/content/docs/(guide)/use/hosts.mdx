@@ -112,7 +112,7 @@ rookery session close dev-1 ID
 Templates start a terminal as a role, such as a reviewer agent. Each is a file in `/etc/rookery/templates.d/NAME.json` on the host:
 
 ```json
-{"description": "Reviews the branch", "command": ["claude"], "instructions": "Review the changes on this branch."}
+{"description": "Reviews the branch", "command": ["my-agent"], "instructions": "Review the changes on this branch."}
 ```
 
 Once the program has drawn its screen and stopped writing for 2 seconds, rookeryd types its instructions and the task in as one message.

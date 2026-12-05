@@ -35,14 +35,9 @@ import (
 
 // TestMain lets the test binary be the terminal holder rookeryd starts,
 // as the rookery program is on a host (TestHolderProcess), a feature's
-// service (services_test.go), and, run by the name picker, a small
-// full-screen program (trees_test.go).
+// service (services_test.go).
 func TestMain(m *testing.M) {
 	agentfixture.Main()
-	if filepath.Base(os.Args[0]) == "picker" {
-		picker()
-		os.Exit(0)
-	}
 	if len(os.Args) > 1 && os.Args[1] == "feature-service" {
 		featureService()
 		os.Exit(0)
@@ -409,27 +404,27 @@ func TestTerminalReattachFullScreen(t *testing.T) {
 	h.must(t, "Sessions.close", id)
 }
 
-// A coding agent in a terminal, known by its program's name, works while
-// it writes and is idle once quiet; send types a message and waits for the
-// turn it starts, and a template's instructions go in once its program is
-// ready.
+// A program that reports its status with OSC 7501 is shown as an agent:
+// send types a message and waits for the turn it starts, and a template's
+// instructions go in once its program is ready.
 func TestTerminalAgents(t *testing.T) {
 	bin := t.TempDir()
 	// A stand-in for an agent: it reads a message, works on it a while,
-	// then answers.
+	// then answers, reporting its state as it goes.
 	agent := `#!/bin/sh
-printf 'agent ready\r\n> '
+printf '\033]7501;state=idle:app=standin\007agent ready\r\n> '
 while IFS= read -r line; do
   case "$line" in "") continue ;; esac
+  printf '\033]7501;state=working:app=standin\007'
   i=0; while [ $i -lt 5 ]; do printf '\rworking %s' "$i"; sleep 0.02; i=$((i+1)); done
-  printf '\r\ndone: %s\r\n> ' "$line"
+  printf '\033]7501;state=idle:app=standin\007\r\ndone: %s\r\n> ' "$line"
 done
 `
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(agent), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "standin"), []byte(agent), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	tmpls := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmpls, "reviewer.json"), []byte(`{"description": "Reviews", "command": ["claude"], "instructions": "review it"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmpls, "reviewer.json"), []byte(`{"description": "Reviews", "command": ["standin"], "instructions": "review it"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(tmpls, "broken.json"), []byte(`{"description": "Nothing to run"}`), 0o644); err != nil {
@@ -438,7 +433,7 @@ done
 	h := startWith(t, func(o *hostd.Options) { o.TemplateDir = tmpls })
 	path := bin + ":/usr/bin:/bin"
 	tl := h.must(t, "Terminals.templates", nil).([]any)
-	if len(tl) != 2 || h.fields(t, "TerminalTemplate", tl[0])["error"] == nil || h.fields(t, "TerminalTemplate", tl[1])["command"] != "claude" {
+	if len(tl) != 2 || h.fields(t, "TerminalTemplate", tl[0])["error"] == nil || h.fields(t, "TerminalTemplate", tl[1])["command"] != "standin" {
 		t.Fatalf("templates: %v", tl)
 	}
 	s := h.fields(t, "Session", h.must(t, "Terminals.run", h.t.MustStruct("TerminalRun", map[string]any{"template": "reviewer", "task": "the branch",
@@ -452,8 +447,10 @@ done
 	})
 	h.e.Eventually("the agent is idle", func() bool {
 		a := h.fields(t, "Session", h.must(t, "Sessions.get", id))["agent"]
-		return a != nil && h.fields(t, "TerminalAgent", a)["state"] == "idle" && h.fields(t, "TerminalAgent", a)["app"] == "claude"
+		return a != nil && h.fields(t, "TerminalAgent", a)["state"] == "idle" && h.fields(t, "TerminalAgent", a)["app"] == "standin"
 	})
+	// The turn a template's instructions started ends once the program is quiet.
+	h.must(t, "Terminals.wait", h.t.MustStruct("TerminalWait", map[string]any{"session": id, "timeoutMs": uint64(30000)}))
 	turn := h.fields(t, "TerminalTurn", h.must(t, "Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "text": "fix it",
 		"force": false, "wait": true, "onlyIf": "idle", "timeoutMs": uint64(30000)})))
 	w := h.fields(t, "TerminalWaited", turn["waited"])

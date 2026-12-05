@@ -1458,242 +1458,6 @@ export namespace host {
     keep: boolean
   }
 
-  /** A node of a terminal's tree. The nodes come in document order, each after its parent. */
-  export interface TerminalNode {
-    /** Its id, which stays the same from screen to screen while the node does. */
-    id: string
-    /** Its parent's id. Absent for the root, the screen. */
-    parent?: string
-    /** What it is: screen, pane, dialog, input, menu, menuitem, list, listitem, table, row, text, heading, status, progress, hint, scroll or separator. Readers treat roles they don't know as text. */
-    role: string
-    /** Its label, from a title, a rule, a heading or the text near it. */
-    label?: string
-    /** The text in its bounds, rows joined with a newline. */
-    text: string
-    /** Where it is. */
-    bounds: TermRect
-    /** focused, selected, disabled, busy or checked. */
-    states: string[]
-    /** What the profile's rules tagged it, such as prompt or choices. */
-    tags: string[]
-    /** The rules that made and tagged it, such as auto:rule-input+profile:prompt. */
-    source: string
-    /** An input's text, without its prompt glyph or placeholder. */
-    value?: string
-    /** An item's number or letter, as 1 in 1. Yes. */
-    key?: string
-    /** An item's shortcut, as y in Yes, proceed (y). */
-    shortcut?: string
-    /** The texts of an item's or a row's aligned columns. */
-    columns: string[]
-  }
-
-  /** A rectangle of a terminal's cells. */
-  export interface TermRect {
-    /** Its top row, from 0. */
-    row: number
-    /** Its left column, from 0. */
-    col: number
-    /** Its height. */
-    rows: number
-    /** Its width. */
-    cols: number
-  }
-
-  /** Which terminal's tree. */
-  export interface TerminalTreeRequest {
-    /** The terminal. */
-    session: SessionId
-    /** A profile's id. Absent: the profile of the program in the terminal's foreground, if one fits. */
-    profile?: string
-  }
-
-  /** A terminal's screen as a labelled tree. */
-  export interface TerminalTree {
-    /** The profile that labelled it. */
-    profile?: string
-    /** The program's version, read from its screen. */
-    version?: string
-    /** The profile's state that holds first, such as idle, working or awaiting-approval. */
-    state?: string
-    /** Every state of the profile that holds. */
-    states: string[]
-    /** Whether no state has held for the profile's threshold. */
-    unrecognised: boolean
-    /** The nodes, root first. */
-    nodes: TerminalNode[]
-    /** The visible cursor's row. */
-    cursorRow?: number
-    /** The visible cursor's column. */
-    cursorCol?: number
-    /** The window title. */
-    title?: string
-    /** Whether the program draws on the alternate screen. */
-    alt: boolean
-    /** The terminal's size. */
-    size: TermSize
-    /** The output offset of the screen read. */
-    offset: number
-  }
-
-  /** What to find in a terminal. Every node field given must hold; the text fields find text on the screen. */
-  export interface TerminalLocate {
-    /** The terminal. */
-    session: SessionId
-    /** A profile's id, as for tree. */
-    profile?: string
-    /** Nodes with this tag. */
-    tag?: string
-    /** Nodes of this role. */
-    role?: string
-    /** The node with this id. */
-    id?: string
-    /** Nodes whose text or label holds this, in any case. */
-    text?: string
-    /** Text that is a whole piece of a row: pieces are split on box-drawing characters and two or more spaces. */
-    exact?: string
-    /** Text anywhere in a row. */
-    contains?: string
-    /** A regular expression (RE2) anywhere in a row. */
-    regex?: string
-  }
-
-  /** What was found. */
-  export interface TerminalLocated {
-    /** The nodes the node fields found, top first; empty when none was given. */
-    nodes: TerminalNode[]
-    /** The text found, top first, left to right. */
-    matches: TerminalTextMatch[]
-  }
-
-  /** Text found on a screen. */
-  export interface TerminalTextMatch {
-    /** Its row. */
-    row: number
-    /** Its first column. */
-    col: number
-    /** How many columns it covers. */
-    width: number
-    /** The text. */
-    text: string
-  }
-
-  /** A condition to wait for. Every field given must hold. */
-  export interface TerminalWaitFor {
-    /** The terminal. */
-    session: SessionId
-    /** A profile's id, as for tree. */
-    profile?: string
-    /** The profile's state. */
-    state?: string
-    /** The screen shows this text. */
-    text?: string
-    /** The screen no longer shows this text. */
-    gone?: string
-    /** A node with this tag is there. */
-    tag?: string
-    /** The program has written nothing for 2 seconds. */
-    settled: boolean
-    /** A condition in the profile's terms, in YAML or JSON, such as {exists: prompt, not: [working]}. */
-    condition?: string
-    /** It must hold this long without a break. */
-    holdMs?: number
-    /** At most this long, 30 seconds by default, an hour at most. */
-    timeoutMs?: number
-  }
-
-  /** How a wait ended. */
-  export interface TerminalCondition {
-    /** Whether the condition held. False when the timeout came first. */
-    met: boolean
-    /** Why it did not hold, when it did not. */
-    why?: string
-    /** The profile's state then. */
-    state?: string
-    /** The states that held then. */
-    states: string[]
-    /** The output offset of the screen read last. */
-    offset: number
-  }
-
-  /** An action of a profile to run. */
-  export interface TerminalAct {
-    /** The terminal. */
-    session: SessionId
-    /** A profile's id, as for tree. */
-    profile?: string
-    /** The action's name, such as submit, approve, deny, choose or interrupt. */
-    action: string
-    /** Its variables, such as text for submit or option for choose. */
-    vars: Record<string, string>
-  }
-
-  /** What an action did. */
-  export interface TerminalActed {
-    /** The action. */
-    action: string
-    /** The state before it. */
-    stateBefore?: string
-    /** The state after it. */
-    stateAfter?: string
-    /** How many steps it ran. */
-    steps: number
-    /** How long it took. */
-    tookMs: number
-  }
-
-  /** An item of a menu to select. Give index, label or option. */
-  export interface TerminalSelect {
-    /** The terminal. */
-    session: SessionId
-    /** A profile's id, as for tree. */
-    profile?: string
-    /** The menu: a tag, such as choices, or a node's id. */
-    menu: string
-    /** The item's position from 0; from the end when negative. */
-    index?: number
-    /** A part of the item's label, in any case. */
-    label?: string
-    /** The item's key (1), its shortcut (y), or a part of its label. */
-    option?: string
-    /** Press Enter once it is selected. */
-    confirm: boolean
-    /** At most this long, 5 seconds by default. */
-    timeoutMs?: number
-  }
-
-  /** A profile: how to read and drive one program's screen. */
-  export interface TerminalProfile {
-    /** Its id, or the file it would be read from when it cannot be. */
-    id: string
-    /** The program's name. */
-    name?: string
-    /** What it is for. */
-    description?: string
-    /** The program it is for, by the name of its process. */
-    command?: string
-    /** The versions of the program it is for, such as >=2.1. */
-    version?: string
-    /** Where it is from: builtin, or its file. */
-    source: string
-    /** Its states, first to last. */
-    states: string[]
-    /** Its actions. */
-    actions: TerminalProfileAction[]
-    /** Why it cannot be used, when it cannot. */
-    error?: string
-  }
-
-  /** An action of a profile. */
-  export interface TerminalProfileAction {
-    /** Its name. */
-    name: string
-    /** What it does. */
-    description?: string
-    /** The variables it takes. */
-    variables: string[]
-  }
-
   /** Which sessions to watch. */
   export interface WatchSessions {
     /** The sessions, at least one. Events come only for these, and the snapshot holds those of them that exist and the caller may use. A session that doesn't exist yet is heard of when it appears. */
@@ -1751,8 +1515,6 @@ export namespace host {
     ports?: PortDefinition[]
     /** The host types it is on by default for, in a new profile: some of hostTypes. */
     recommended?: HostType[]
-    /** Terminal profiles the apply installs in /etc/rookery/tui.d: YAML files in the plugin's folder, each for a program whose screen rookeryd reads as a tree (Terminals.tree). */
-    terminalProfiles?: string[]
     /** A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. */
     service?: ServiceDefinition
   }
@@ -1919,7 +1681,7 @@ export namespace host {
     "Terminals.status": { input: null; output: TerminalsStatus; kind: "unary" }
     /** The templates terminals can be started as. */
     "Terminals.templates": { input: null; output: TerminalTemplate[]; kind: "unary" }
-    /** Starts a program, a coding agent or a template with its task in a terminal as the agent account. */
+    /** Starts a program or a template with its task in a terminal as the agent account. */
     "Terminals.run": { input: TerminalRun; output: Session; kind: "unary" }
     /** Pastes text into a terminal and presses Enter, once a person typing there has paused, and can wait for the turn it starts. */
     "Terminals.send": { input: TerminalSend; output: TerminalTurn; kind: "unary" }
@@ -1937,18 +1699,6 @@ export namespace host {
     "Terminals.keep": { input: TerminalKeep; output: Session; kind: "unary" }
     /** Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it. */
     "Terminals.kill": { input: SessionId; output: Session; kind: "unary" }
-    /** The terminal's screen as a labelled tree: regions, dialogs, inputs, menus and their items, lists, tables, hints, progress and status lines, with ids that stay the same from screen to screen, tagged by the profile of the program in the foreground, with its state. */
-    "Terminals.tree": { input: TerminalTreeRequest; output: TerminalTree; kind: "unary" }
-    /** Finds nodes of the tree, and text on the screen. */
-    "Terminals.locate": { input: TerminalLocate; output: TerminalLocated; kind: "unary" }
-    /** Waits until a condition holds on the terminal's screen, for a hold if one is given, at most a timeout: a state, text shown or gone, a tagged node, a quiet screen, or a condition in the profile's terms. */
-    "Terminals.waitFor": { input: TerminalWaitFor; output: TerminalCondition; kind: "unary" }
-    /** Runs an action of the profile of the program in the foreground, such as submit or approve: it checks the screen is as the action requires, types, waits on the tree, and checks the screen is as it expects. */
-    "Terminals.act": { input: TerminalAct; output: TerminalActed; kind: "unary" }
-    /** Moves the selection of a menu onto an item, one arrow key at a time, then presses Enter if asked. */
-    "Terminals.select": { input: TerminalSelect; output: TerminalTree; kind: "unary" }
-    /** The profiles the host knows: Rookery's own, and those features put in /etc/rookery/tui.d. */
-    "Terminals.profiles": { input: null; output: TerminalProfile[]; kind: "unary" }
   }
 }
 
@@ -3866,8 +3616,6 @@ export namespace plugins {
     ports?: PortDefinition[]
     /** The host types it is on by default for, in a new profile: some of hostTypes. */
     recommended?: HostType[]
-    /** Terminal profiles the apply installs in /etc/rookery/tui.d: YAML files in the plugin's folder, each for a program whose screen rookeryd reads as a tree (Terminals.tree). */
-    terminalProfiles?: string[]
     /** A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. */
     service?: ServiceDefinition
   }
@@ -8810,7 +8558,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.11.0",
-    hash: "01db8ace129fe80ee92f37f020944ce3915975172ac97ccfedaac329b59347ac93",
+    hash: "01b2123d6e6e21a592f993034ad6d0d1cda8dd69944f9c578fd82e469e3fd3b522",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -8885,12 +8633,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Terminals.label": { kind: "unary", level: "use", idempotent: true },
       "Terminals.keep": { kind: "unary", level: "use", idempotent: true },
       "Terminals.kill": { kind: "unary", level: "use", idempotent: false },
-      "Terminals.tree": { kind: "unary", level: "use", idempotent: true },
-      "Terminals.locate": { kind: "unary", level: "use", idempotent: true },
-      "Terminals.waitFor": { kind: "unary", level: "use", idempotent: true },
-      "Terminals.act": { kind: "unary", level: "use", idempotent: false },
-      "Terminals.select": { kind: "unary", level: "use", idempotent: false },
-      "Terminals.profiles": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.provisioner": {
@@ -9024,7 +8766,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "1.4.0",
-    hash: "0191d9fa39580fec0d50c18b95ef77646b5ebae26564c122fc75e96552080a165f",
+    hash: "01e31450023c1874571f0da45287ee6c4e1d871df61548cde7ecbd05ac3e30c3c8",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

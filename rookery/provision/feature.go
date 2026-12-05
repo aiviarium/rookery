@@ -188,7 +188,7 @@ func RoleFeatures(fs []AppliedFeature) ([]any, error) {
 		}
 		f := a.Feature
 		out = append(out, map[string]any{"id": a.ID(), "plugin": a.Plugin, "packages": toAny(f.Packages),
-			"tasks": f.Tasks, "script": f.Script, "guide": f.Guide, "terminal_profiles": toAny(f.TerminalProfiles), "vars": vars})
+			"tasks": f.Tasks, "script": f.Script, "guide": f.Guide, "vars": vars})
 	}
 	return out, nil
 }
