@@ -11,7 +11,7 @@ import (
 	"github.com/aiviarium/sparrow/go/schema"
 )
 
-// TestFresh fails when vectors/ or docs/ differ from what the definitions
+// TestFresh fails when the generated files differ from what the definitions
 // generate. Run go run ./cmd/gen in interfaces/ to update them.
 func TestFresh(t *testing.T) {
 	want, err := Files()
