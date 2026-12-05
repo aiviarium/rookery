@@ -1,6 +1,0 @@
-{
-  "title": "Getting started",
-  "icon": "Rocket",
-  "defaultOpen": true,
-  "pages": ["concepts", "install", "quick-start"]
-}

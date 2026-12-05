@@ -60,8 +60,8 @@ help:
 	@echo "cross          build the CLI for macOS and Windows, as a check"
 	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, release.json and SHA256SUMS"
 	@echo "sh-check       the shell syntax of install.sh and the recipes"
-	@echo "vale           Vale on the docs and the plugins' guides"
-	@echo "cli-reference  write the docs' command reference from rookery help --markdown"
+	@echo "vale           Vale on the plugins' guides"
+	@echo "cli-reference  write the command reference, docs/cli.md, from rookery help --markdown"
 	@echo "cli-reference-check  the command reference matches the program"
 
 go-check: build vet fmt-check lint test gen-check
@@ -232,10 +232,10 @@ sh-check:
 	@if command -v shellcheck >/dev/null; then shellcheck install.sh recipes/rescue-install/install.sh; fi
 
 vale:
-	vale --output=line --minAlertLevel=warning docs/AGENTS.md docs/content/docs rookery/plugins/*/guide.md
+	vale --output=line --minAlertLevel=warning rookery/plugins/*/guide.md
 
-# The docs' command reference is the program's own: rookery help --markdown.
-CLI_REFERENCE = docs/content/docs/(guide)/reference/cli.mdx
+# The command reference is the program's own: rookery help --markdown.
+CLI_REFERENCE = docs/cli.md
 
 cli-reference:
 	$(GO) run ./rookery/cmd/rookery help --markdown > '$(CLI_REFERENCE)'

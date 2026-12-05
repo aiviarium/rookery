@@ -1,12 +1,8 @@
----
-title: Command line
-description: Every rookery command with its arguments and flags, as the program's own help gives them.
-icon: SquareTerminal
----
+# Command line
 
-{/* Written by `rookery help --markdown` (make cli-reference); the docs job checks it. */}
+<!-- Written by `rookery help --markdown` (make cli-reference); CI checks it. -->
 
-`rookery help` lists the commands, and `rookery COMMAND --help` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `host.<id>`.
+Every rookery command with its arguments and flags, as the program's own help gives them. `rookery help` lists the commands, and `rookery COMMAND --help` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `host.<id>`.
 
 ## Signing in
 
