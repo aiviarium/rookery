@@ -214,6 +214,35 @@ func TestForeignCommitIsOverwritten(t *testing.T) {
 	})
 }
 
+// A slice a hub administrator added, and the grant that lets its
+// controller in, survive Rookery's next commit; a stray grant does not.
+func TestSlicesAreKept(t *testing.T) {
+	e := testenv.New(t)
+	e.Serve(e.ServeOptions(), true)
+	ac := e.Admin()
+	snap := snapshot(t, ac)
+	foreign := snap.Config.Clone()
+	foreign.Slices = map[string]*admin.Slice{"acme": {Scope: []string{"acme.*"}}}
+	foreign.Grants = append(foreign.Grants,
+		admin.Grant{Principal: "key:acme-controller", Target: "sparrow.hub.slice.acme", Level: admin.LevelManage},
+		admin.Grant{Principal: "user:mallory", Target: "*", Level: admin.LevelManage})
+	rev, err := ac.Commit(e.Ctx, snap.Revision, foreign, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Eventually("Rookery commits its document again", func() bool {
+		sn := snapshot(t, ac)
+		return sn.Revision > rev && sn.State == admin.Confirmed && !hasGrant(grantsOf(t, sn.Config), "user:mallory", "*")
+	})
+	sn := snapshot(t, ac)
+	if sl := sn.Config.Slices["acme"]; sl == nil || len(sl.Scope) != 1 || sl.Scope[0] != "acme.*" {
+		t.Errorf("the slice: %v", sn.Config.Slices)
+	}
+	if !hasGrant(grantsOf(t, sn.Config), "key:acme-controller", "sparrow.hub.slice.acme") {
+		t.Error("the slice controller's grant was dropped")
+	}
+}
+
 // Changes that arrive together go into one commit.
 func TestCommitsAreBatched(t *testing.T) {
 	e := testenv.New(t)

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -477,6 +479,9 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 		return 0, errPending
 	}
 	keepEnrolled(want, snap.Config)
+	for _, d := range keepSlices(want, snap.Config) {
+		c.log.Warn("dropping a slice of the hub's document: its scope holds a node of this server", "slice", d.slice, "node", d.node)
+	}
 	if snap.Config.Equal(want) {
 		c.setRevision(snap.Revision)
 		c.cleanSecrets(ctx, ac, want)
@@ -523,6 +528,63 @@ func keepEnrolled(want, have *admin.Config) {
 			want.Nodes[id] = n
 		}
 	}
+}
+
+// sliceFacetPrefix starts the facet of each slice of the hub's document,
+// which a slice's controller is granted.
+const sliceFacetPrefix = "sparrow.hub.slice."
+
+// droppedSlice is a slice keepSlices does not carry over, and the node of
+// want its scope holds.
+type droppedSlice struct{ slice, node string }
+
+// keepSlices carries over the slices a hub administrator added to the
+// hub's document, which Rookery's state does not know, with the grants on
+// their facets (sparrow.hub.slice.<id>) that let their controllers in. A
+// slice whose scope holds one of want's nodes would make the hub refuse
+// the document, so it is dropped with its grants, and returned.
+func keepSlices(want, have *admin.Config) []droppedSlice {
+	if have == nil || len(have.Slices) == 0 {
+		return nil
+	}
+	var dropped []droppedSlice
+	kept := map[string]bool{}
+	ids := make([]string, 0, len(have.Slices))
+	for id := range have.Slices {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		sl := have.Slices[id]
+		if _, ours := want.Slices[id]; ours || sl == nil {
+			continue
+		}
+		if n := nodeInScope(want, sl.Scope); n != "" {
+			dropped = append(dropped, droppedSlice{id, n})
+			continue
+		}
+		if want.Slices == nil {
+			want.Slices = map[string]*admin.Slice{}
+		}
+		want.Slices[id] = &admin.Slice{Scope: slices.Clone(sl.Scope)}
+		kept[id] = true
+	}
+	for _, g := range have.Grants {
+		if id, ok := strings.CutPrefix(g.Target, sliceFacetPrefix); ok && kept[id] && !slices.Contains(want.Grants, g) {
+			want.Grants = append(want.Grants, g)
+		}
+	}
+	return dropped
+}
+
+// nodeInScope is the first node of c, by ID, that scope holds, or "".
+func nodeInScope(c *admin.Config, scope []string) string {
+	for _, n := range c.NodeIDs() {
+		if names.InScope(scope, n) {
+			return n
+		}
+	}
+	return ""
 }
 
 func (c *Controller) setRevision(rev uint64) {

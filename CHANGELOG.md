@@ -36,6 +36,11 @@ the earlier releases: install a new server and enrol the hosts again.
   a native client.
 - The hub names Rookery's web root key in `GET /sparrow/auth`, so Sparrow's
   desktop app shows it and asks to trust it when someone links the hub.
+- Rookery keeps the slices a hub administrator adds to the hub's document
+  (Sparrow's `slices`), with the grants on their `sparrow.hub.slice.<id>`
+  facets, so another system can run its own nodes on the hub as a slice
+  controller. A slice whose scope holds one of Rookery's nodes is dropped,
+  with a warning.
 - Any Linux machine joins with the line `rookery host invite` prints, or with
   the `#cloud-config` that `--cloud-init` prints for its first boot. The
   release assets are `rookery-<os>-<arch>` with `SHA256SUMS`.
