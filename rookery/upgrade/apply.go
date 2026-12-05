@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -325,10 +326,8 @@ func (r *run) keepBefore() error {
 			if err := os.Chmod(l.stateBefore(), 0o600); err != nil {
 				return err
 			}
-			if uid, ok := localsock.AccountUID(); ok {
-				if err := os.Chown(l.stateBefore(), int(uid), -1); err != nil {
-					return fmt.Errorf("giving the kept state to %s: %w", config.Account, err)
-				}
+			if err := chownAccount(l.stateBefore()); err != nil {
+				return fmt.Errorf("giving the kept state to %s: %w", config.Account, err)
 			}
 			r.log("info", "kept the state %s in %s", sp, l.stateBefore())
 		case errors.Is(err, os.ErrNotExist):
@@ -368,13 +367,24 @@ func (r *run) restoreState(ctx context.Context) error {
 	if err := copyFile(kept, sp, 0o600); err != nil {
 		return fmt.Errorf("putting the state back: %w", err)
 	}
-	if uid, ok := localsock.AccountUID(); ok {
-		if err := os.Chown(sp, int(uid), -1); err != nil {
-			return fmt.Errorf("giving the state to %s: %w", config.Account, err)
-		}
+	if err := chownAccount(sp); err != nil {
+		return fmt.Errorf("giving the state to %s: %w", config.Account, err)
 	}
 	r.log("info", "put the state %s back as it was before the upgrade", sp)
 	return nil
+}
+
+// chownAccount gives a file to the rookery account when it exists on this
+// machine, and leaves it alone otherwise.
+func chownAccount(path string) error {
+	uid, ok := localsock.AccountUID()
+	if !ok {
+		return nil
+	}
+	if uid > math.MaxInt32 {
+		return fmt.Errorf("the account's uid %d is out of range", uid)
+	}
+	return os.Chown(path, int(uid), -1)
 }
 
 // switchTo puts the new program in place, brings the files that go with it
