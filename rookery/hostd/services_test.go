@@ -21,7 +21,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/plugindef"
@@ -34,17 +33,14 @@ import (
 // service: who calls, whether the service reaches the host, and a way to
 // make it exit.
 func echoInterface() *schema.Interface {
-	b := idl.New("demo.echo", "1.0.0")
-	b.Service(0, "Echo", "A feature's service in a test.").
-		Method(0, "who", idl.Unit, idl.String, "The principal the call came with.").
-		Method(1, "host", idl.Unit, idl.String, "The host's name, read from the host's own facet as the service's account.").
-		Method(2, "exit", idl.Unit, idl.Unit, "Ends the service's process.").
-		Method(3, "config", idl.Unit, idl.String, "The feature's config, as the service got it in ROOKERY_CONFIG.")
-	i, err := b.Build()
-	if err != nil {
-		panic(err)
-	}
-	return i
+	return &schema.Interface{Name: "demo.echo", Version: "1.0.0", Services: []schema.Service{{
+		ID: 0, Name: "Echo", Methods: []schema.Method{
+			{ID: 0, Name: "who", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
+			{ID: 1, Name: "host", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
+			{ID: 2, Name: "exit", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeUnit)},
+			{ID: 3, Name: "config", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
+		},
+	}}}
 }
 
 func echoDocument(t *testing.T) []byte {
@@ -75,7 +71,7 @@ func featureService() {
 	b := node.NewFacet("echo", def.Version)
 	svc := b.Service("echo")
 	method := func(name string, h session.HandlerFunc) {
-		svc.RawMethod(name, idl.Unit, idl.Unit, h, node.MethodID(ids[name]))
+		svc.RawMethod(name, schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit), h, node.MethodID(ids[name]))
 	}
 	method("Echo.who", func(_ context.Context, call *session.ServerCall) (any, error) {
 		p, _ := n.Principal(call)

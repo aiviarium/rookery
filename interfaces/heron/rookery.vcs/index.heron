@@ -1,0 +1,606 @@
+// rookery.vcs 1.1.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/types@2", "std/sparrow@2")
+include("../lib.heron")
+
+/// Reading a repository.
+repository: service {
+  /// What a repository is and what the provider can do with it.
+  info(request: Repo): call(RepoInfo)
+  /// Its branches.
+  branches(request: Repo): call(List(Branch))
+  /// Its tags. Needs tags.
+  tags(request: Repo): call(List(Tag))
+  /// Revisions, newest first.
+  log(request: LogQuery): call(LogPage)
+  /// One revision, with the paths it changed.
+  revision(request: RevisionRef): call(Revision)
+  /// How files differ between two revisions, or a revision and the working copy.
+  diff(request: DiffQuery): call(List(FileDiff))
+  /// A folder's entries, folders first.
+  tree(request: TreeQuery): call(List(TreeEntry))
+  /// Part of a file's content.
+  read(request: ReadFile): call(FileContent)
+}
+
+/// Changing a repository, as its abilities allow.
+working_copy: service {
+  /// The working copy's changes. Needs workingCopy.
+  status(request: Repo): call(WorkingState)
+  /// Stages paths. Needs staging.
+  stage(request: Paths): call(WorkingState)
+  /// Unstages paths. Needs staging.
+  unstage(request: Paths): call(WorkingState)
+  /// Makes a revision of the changes. Needs localCommits or serverCommits.
+  commit(request: Commit): call(Revision)
+  /// Sends local commits to where the branch goes. Needs localCommits.
+  push(request: Push): call
+  /// Switches the working copy to a branch. Needs workingCopy.
+  switch_branch(request: BranchRef): call(WorkingState)
+  /// Makes a branch. Needs branches.
+  create_branch(request: NewBranch): call(Branch)
+  /// Deletes a branch. Needs branches.
+  delete_branch(request: BranchRef): call
+  /// Merges onto a branch and answers its new head. Needs merge.
+  merge(request: Merge): call(Revision)
+  /// Replaces the current revision with one of these changes and this message. Needs rewrite.
+  amend(request: Commit): call(Revision)
+  /// The current stack of draft changes, the bottom first. Needs stacks.
+  stack(request: Repo): call(List(Revision))
+  /// The files locked. Needs locks.
+  locks(request: Repo): call(List(Lock))
+  /// Locks files for the caller. Needs locks.
+  lock(request: Paths): call(List(Lock))
+  /// Unlocks files the caller holds. Needs locks.
+  unlock(request: Paths): call
+  /// Sets the paths a workspace holds. Needs sparse.
+  set_sparse(request: Sparse): call(RepoInfo)
+  /// The repository's working copies, the main one first. Needs worktrees.
+  worktrees(request: Repo): call(List(Worktree))
+  /// Adds a linked working copy at a path, usable as a repository of its own. Needs worktrees.
+  add_worktree(request: NewWorktree): call(Worktree)
+  /// Removes a linked working copy. Refused when it has uncommitted changes unless force is set. Needs worktrees.
+  remove_worktree(request: RemoveWorktree): call
+}
+
+/// Something a provider can do beyond reading.
+Ability: enum {
+  /// A repository is a checkout or workspace with local changes: status, switch.
+  working_copy: Self
+  /// Changes are staged before a commit: stage, unstage.
+  staging: Self
+  /// Commits stay in the working copy until they are pushed: commit, push.
+  local_commits: Self
+  /// A commit goes straight to the server: commit, with no push.
+  server_commits: Self
+  /// Files are locked for one person at a time: lock, unlock, locks.
+  locks: Self
+  /// A workspace holds only some paths: setSparse.
+  sparse: Self
+  /// Changes stack on each other as drafts: stack.
+  stacks: Self
+  /// History can be rewritten: amend.
+  rewrite: Self
+  /// Branches are made and deleted here: createBranch, deleteBranch.
+  branches: Self
+  /// One branch is merged onto another here: merge.
+  merge: Self
+  /// Revisions have tags: tags.
+  tags: Self
+  /// A repository can have linked working copies at other paths: worktrees, addWorktree, removeWorktree.
+  worktrees: Self
+}
+
+/// A repository of the provider.
+Repo: type {
+  /// The provider's locator of it, as rookery.sources holds it.
+  repo: String
+}
+
+/// What a repository is.
+RepoInfo: type {
+  /// Its name for people.
+  label: String
+  /// The branch work goes onto.
+  default_branch?: String
+  /// The branch the working copy is on.
+  current?: String
+  /// What the provider can do with it.
+  abilities: List(Ability)
+  /// The paths a sparse workspace holds. Empty: all of them.
+  sparse: List(String)
+  /// Where people see it on the web.
+  web_url?: String
+}
+
+/// Who wrote a revision.
+Signature: type {
+  /// Their name, as the revision holds it.
+  name: String
+  /// Their address, as the revision holds it.
+  email?: String
+  /// The person in Rookery, when the provider knows them.
+  principal?: Principal
+}
+
+/// How a path changed.
+ChangeKind: enum {
+  /// It is new.
+  added: Self
+  /// Its content changed.
+  modified: Self
+  /// It is gone.
+  deleted: Self
+  /// It moved, from from.
+  renamed: Self
+  /// It was copied, from from.
+  copied: Self
+  /// It became another kind of entry, such as a link.
+  type_changed: Self
+  /// A merge left it in conflict.
+  conflicted: Self
+  /// It is in the working copy and not under version control.
+  untracked: Self
+}
+
+/// A path that changed.
+PathChange: type {
+  /// The path, with / between parts.
+  path: String
+  /// How it changed.
+  kind: ChangeKind
+  /// Where it came from, when renamed or copied.
+  from?: String
+  /// The working copy's group it is in, such as staged, when the provider groups changes.
+  group?: String
+  /// Whether its content is binary.
+  binary: Bool
+}
+
+/// A named, movable reference to a revision.
+Branch: type {
+  /// Its name, which callers pass back.
+  name: String
+  /// Its name for people.
+  label: String
+  /// The revision it points at.
+  head: String
+  /// The branch it follows elsewhere.
+  upstream?: String
+  /// Revisions it has that its upstream lacks.
+  ahead?: u64
+  /// Revisions its upstream has that it lacks.
+  behind?: u64
+  /// Whether the working copy is on it.
+  current: Bool
+}
+
+/// A named, fixed reference to a revision.
+Tag: type {
+  /// Its name.
+  name: String
+  /// The revision.
+  revision: String
+  /// What it says, when annotated.
+  message?: String
+}
+
+/// A revision.
+Revision: type {
+  /// Its id, opaque: callers pass it back and never parse it.
+  id: String
+  /// A short name for people, such as an abbreviated hash or a number.
+  label: String
+  /// The revisions it follows, the first first.
+  parents: List(String)
+  /// Who wrote it.
+  author: Signature
+  /// When it was made.
+  at: Timestamp
+  /// What it says.
+  message: String
+  /// The paths it changed, when asked for one revision.
+  changes?: List(PathChange)
+  /// Whether it is a draft not yet shared, such as an unpushed commit or a stacked change.
+  draft: Bool
+}
+
+/// Revisions, newest first.
+LogQuery: type {
+  /// The repository.
+  repo: String
+  /// Back from this revision or branch. Absent: the current branch, else the default.
+  from?: String
+  /// Only revisions that changed this path.
+  path?: String
+  /// At most this many items. The callee may give fewer, and caps it.
+  limit?: u64
+  /// Go on after this position, from next of the previous page.
+  after?: Cursor
+}
+
+/// A page of revisions.
+LogPage: type {
+  /// Newest first.
+  revisions: List(Revision)
+  /// Where the next page starts. Absent on the last page.
+  next?: Cursor
+}
+
+/// One revision.
+RevisionRef: type {
+  /// The repository.
+  repo: String
+  /// A revision or a branch.
+  revision: String
+}
+
+/// The differences between two states.
+DiffQuery: type {
+  /// The repository.
+  repo: String
+  /// The old revision or branch. Absent with to: to's first parent.
+  from?: String
+  /// The new revision or branch. Absent: the working copy.
+  to?: String
+  /// Only these paths, or below them. Empty: all.
+  paths: List(String)
+  /// Of the working copy, only this group, such as staged.
+  group?: String
+  /// At most this much patch text in all; files past it come without their patch.
+  max_bytes?: u64
+}
+
+/// How one file differs.
+FileDiff: type {
+  /// The path.
+  path: String
+  /// How it changed.
+  kind: ChangeKind
+  /// Where it came from, when renamed or copied.
+  from?: String
+  /// Whether it is binary. A binary file never has a patch.
+  binary: Bool
+  /// The unified diff of its text, with three lines of context.
+  patch?: String
+  /// Whether its patch was left out or cut for size.
+  truncated: Bool
+}
+
+/// The entries of a folder.
+TreeQuery: type {
+  /// The repository.
+  repo: String
+  /// At this revision or branch. Absent: the working copy, else the default branch.
+  revision?: String
+  /// The folder. Absent: the root.
+  path?: String
+}
+
+/// What an entry of a tree is.
+EntryKind: enum {
+  /// A file.
+  file: Self
+  /// A folder.
+  folder: Self
+  /// A symbolic link.
+  link: Self
+  /// Something else, such as a nested repository.
+  other: Self
+}
+
+/// An entry of a folder.
+TreeEntry: type {
+  /// Its path from the root.
+  path: String
+  /// Its name.
+  name: String
+  /// What it is.
+  kind: EntryKind
+  /// A file's size in bytes.
+  size?: u64
+  /// Who holds a lock on it, when the provider has locks.
+  locked?: String
+}
+
+/// A file's content.
+ReadFile: type {
+  /// The repository.
+  repo: String
+  /// At this revision or branch. Absent: the working copy, else the default branch.
+  revision?: String
+  /// The file.
+  path: String
+  /// From this byte.
+  offset?: u64
+  /// At most this many bytes (default and most 1 MiB).
+  limit?: u64
+}
+
+/// Part of a file.
+FileContent: type {
+  /// The file.
+  path: String
+  /// Its whole size in bytes.
+  size: u64
+  /// The bytes read.
+  data: Bytes
+  /// Whether it looks binary.
+  binary: Bool
+  /// Whether there is more after data.
+  truncated: Bool
+}
+
+/// A working copy's changes.
+WorkingState: type {
+  /// The branch it is on.
+  branch?: String
+  /// The revision it is at.
+  head?: String
+  /// Its changed paths. With groups, a path can be in more than one.
+  changes: List(PathChange)
+  /// The provider's groups of changes, in order, such as staged and unstaged. Empty: none.
+  groups: List(String)
+}
+
+/// Paths of a repository.
+Paths: type {
+  /// The repository.
+  repo: String
+  /// The paths. Empty: every changed path, for stage and unstage.
+  paths: List(String)
+}
+
+/// A commit to make.
+Commit: type {
+  /// The repository.
+  repo: String
+  /// What it says.
+  message: String
+  /// Only these paths. Empty: what is staged, or with no staging area every change.
+  paths: List(String)
+  /// Who it is for, when the provider maps people to authors.
+  principal?: Principal
+}
+
+/// Sending local commits.
+Push: type {
+  /// The repository.
+  repo: String
+  /// This branch. Absent: the current one.
+  branch?: String
+}
+
+/// A branch to make.
+NewBranch: type {
+  /// The repository.
+  repo: String
+  /// Its name.
+  name: String
+  /// At this revision or branch. Absent: the current revision.
+  from?: String
+  /// Switch the working copy to it.
+  switch: Bool
+}
+
+/// One branch.
+BranchRef: type {
+  /// The repository.
+  repo: String
+  /// The branch.
+  branch: String
+}
+
+/// Merging one branch or revision onto a branch.
+Merge: type {
+  /// The repository.
+  repo: String
+  /// The branch or revision to merge.
+  source: String
+  /// The branch it goes onto.
+  target: String
+  /// The message of the revision a merge makes.
+  message?: String
+}
+
+/// A file locked for one person.
+Lock: type {
+  /// The file.
+  path: String
+  /// Who holds it, as the provider names them.
+  holder: String
+  /// The person in Rookery, when the provider knows them.
+  principal?: Principal
+  /// Since when.
+  since: Timestamp
+}
+
+/// The paths a workspace holds.
+Sparse: type {
+  /// The repository.
+  repo: String
+  /// The paths. Empty: all of them.
+  paths: List(String)
+}
+
+/// A working copy of a repository, such as a git worktree.
+Worktree: type {
+  /// Its locator, such as a path on the host.
+  path: String
+  /// The branch it is on.
+  branch?: String
+  /// The revision it is at.
+  head?: String
+  /// Whether this is the repository's main working copy.
+  main: Bool
+}
+
+/// A linked working copy to add.
+NewWorktree: type {
+  /// The repository.
+  repo: String
+  /// Its locator, such as a path on the host.
+  path: String
+  /// The branch to check out, or the new branch to make when create is set.
+  branch: String
+  /// Make a new branch instead of checking out an existing one.
+  create: Bool
+  /// Start the new branch at this revision or branch. Absent: the current revision.
+  from?: String
+}
+
+/// A linked working copy to remove.
+RemoveWorktree: type {
+  /// The repository.
+  repo: String
+  /// The linked working copy's locator.
+  path: String
+  /// Remove it even when it has uncommitted changes.
+  force: Bool
+}
+
+rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.1.0", case = camel, doc_key = "doc") {
+  service(repository, id = 0, name = "Repository") {
+    info = method<idempotent, unwrap>(0) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    branches = method<idempotent, unwrap>(1) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    tags = method<idempotent, unwrap>(2) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    log = method<idempotent, unwrap>(3) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+    revision = method<idempotent, unwrap>(4) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    diff = method<idempotent, unwrap>(5) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+    tree = method<idempotent, unwrap>(6) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    read = method<idempotent, unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+  }
+  service(working_copy, id = 1, name = "WorkingCopy") {
+    status = method<idempotent, unwrap>(20) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    stage = method<idempotent, unwrap>(21) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    unstage = method<idempotent, unwrap>(22) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    commit = method<unwrap>(23) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    push = method<unwrap>(24) {
+      annotation("rookery.errors", ["not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    switch_branch = method<unwrap>(25) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    create_branch = method<unwrap>(26) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    delete_branch = method<idempotent, unwrap>(27) {
+      annotation("rookery.errors", ["failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    merge = method<unwrap>(28) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "aborted"])
+      annotation("sparrow.level", "use")
+    }
+    amend = method<unwrap>(29) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    stack = method<idempotent, unwrap>(30) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    locks = method<idempotent, unwrap>(31) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    lock = method<unwrap>(32) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "aborted"])
+      annotation("sparrow.level", "use")
+    }
+    unlock = method<idempotent, unwrap>(33) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    set_sparse = method<unwrap>(34) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    worktrees = method<idempotent, unwrap>(35) {
+      annotation("rookery.errors", ["not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    add_worktree = method<unwrap>(36) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    remove_worktree = method<unwrap>(37) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  Principal = alias(64)
+  Cursor = alias(66)
+  Ability = enum(128, sigils = [128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 151])
+  Repo = struct(129)
+  RepoInfo = struct(130)
+  Signature = struct(131)
+  ChangeKind = enum(132, sigils = [139, 140, 141, 142, 143, 144, 145, 146])
+  PathChange = struct(133)
+  Branch = struct(134)
+  Tag = struct(135)
+  Revision = struct(136)
+  LogQuery = struct(137)
+  LogPage = struct(138)
+  RevisionRef = struct(139)
+  DiffQuery = struct(140)
+  FileDiff = struct(141)
+  TreeQuery = struct(142)
+  EntryKind = enum(143, sigils = [147, 148, 149, 150])
+  TreeEntry = struct(144)
+  ReadFile = struct(145)
+  FileContent = struct(146)
+  WorkingState = struct(147)
+  Paths = struct(148)
+  Commit = struct(149)
+  Push = struct(150)
+  NewBranch = struct(151)
+  BranchRef = struct(152)
+  Merge = struct(153)
+  Lock = struct(154)
+  Sparse = struct(155)
+  Worktree = struct(156)
+  NewWorktree = struct(157)
+  RemoveWorktree = struct(158)
+}

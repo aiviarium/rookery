@@ -1,22 +1,21 @@
 package plugindef_test
 
 import (
+	"github.com/aiviarium/sparrow/go/schema"
 	"strings"
 	"testing"
 	"testing/fstest"
 
-	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 func iface(t *testing.T, name, version string) []byte {
 	t.Helper()
-	b := idl.New(name, version)
-	b.Service(0, "Echo", "Echoes.").Method(0, "say", idl.String, idl.String, "Says it back.")
-	i, err := b.Build()
-	if err != nil {
-		t.Fatal(err)
-	}
+	i := &schema.Interface{Name: name, Version: version, Services: []schema.Service{{
+		ID: 0, Name: "Echo", Methods: []schema.Method{
+			{ID: 0, Name: "say", Input: schema.Named(schema.TypeString), Output: schema.Named(schema.TypeString)},
+		},
+	}}}
 	enc, err := i.CanonicalBytes()
 	if err != nil {
 		t.Fatal(err)

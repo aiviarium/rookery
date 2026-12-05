@@ -25,7 +25,6 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/plugindef"
@@ -41,15 +40,12 @@ func TestMain(m *testing.M) {
 }
 
 func echoInterface() *schema.Interface {
-	b := idl.New("demo.echo", "1.0.0")
-	b.Service(0, "Echo", "A test feature service.").
-		Method(0, "who", idl.Unit, idl.String, "The caller principal.").
-		Method(1, "config", idl.Unit, idl.String, "ROOKERY_CONFIG as seen by the service.")
-	i, err := b.Build()
-	if err != nil {
-		panic(err)
-	}
-	return i
+	return &schema.Interface{Name: "demo.echo", Version: "1.0.0", Services: []schema.Service{{
+		ID: 0, Name: "Echo", Methods: []schema.Method{
+			{ID: 0, Name: "who", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
+			{ID: 1, Name: "config", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
+		},
+	}}}
 }
 
 func echoInterfaceBytes(t *testing.T) []byte {
@@ -78,11 +74,11 @@ func runTestService() {
 	n := node.New(node.Options{SchemaName: "echo-service", Version: "1"})
 	b := node.NewFacet("echo", def.Version)
 	svc := b.Service("echo")
-	svc.RawMethod("Echo.who", idl.Unit, idl.Unit, session.HandlerFunc(func(_ context.Context, call *session.ServerCall) (any, error) {
+	svc.RawMethod("Echo.who", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit), session.HandlerFunc(func(_ context.Context, call *session.ServerCall) (any, error) {
 		p, _ := n.Principal(call)
 		return p, nil
 	}), node.MethodID(ids["Echo.who"]))
-	svc.RawMethod("Echo.config", idl.Unit, idl.Unit, session.HandlerFunc(func(context.Context, *session.ServerCall) (any, error) {
+	svc.RawMethod("Echo.config", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit), session.HandlerFunc(func(context.Context, *session.ServerCall) (any, error) {
 		return os.Getenv("ROOKERY_CONFIG"), nil
 	}), node.MethodID(ids["Echo.config"]))
 	f, err := b.Build()

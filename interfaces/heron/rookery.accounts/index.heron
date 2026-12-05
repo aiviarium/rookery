@@ -1,0 +1,136 @@
+// rookery.accounts 1.0.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/types@2", "std/sparrow@2")
+include("../lib.heron")
+
+/// The accounts at the identity provider, for administrators.
+accounts: service {
+  /// The provider's accounts, those who never signed in too.
+  list(request: AccountQuery): call(AccountPage)
+  /// Adds a person at the provider.
+  invite(request: Invite): call(Invited)
+  /// Stops an account from signing in. An administrator may not deactivate their own.
+  deactivate(request: String): call(Account)
+  /// Lets a deactivated account sign in again.
+  reactivate(request: String): call(Account)
+  /// Removes an account at the provider. An administrator may not remove their own.
+  remove(request: String): call
+  /// Starts a password reset.
+  reset(request: PasswordReset): call(ResetStarted)
+}
+
+/// Where an account at the identity provider is. Readers treat values they don't know as inactive.
+AccountState: enum {
+  /// May sign in.
+  active: Self
+  /// Deactivated: may not sign in.
+  inactive: Self
+  /// Invited, and has not set up a password yet.
+  initial: Self
+  /// Locked by too many wrong passwords.
+  locked: Self
+}
+
+/// A person or service account at the identity provider.
+Account: type {
+  /// Their id there, the subject of their tokens.
+  subject: String
+  /// Their display name.
+  name: String
+  /// How they sign in, such as ada@example.com.
+  login: String
+  /// Their email address.
+  email?: String
+  /// Where the account is.
+  state: AccountState
+  /// A service account, not a person.
+  machine: Bool
+}
+
+/// Which accounts.
+AccountQuery: type {
+  /// At most this many items. The callee may give fewer, and caps it.
+  limit?: u64
+  /// Go on after this position, from next of the previous page.
+  after?: Cursor
+}
+
+/// A page of accounts.
+AccountPage: type {
+  /// The accounts.
+  accounts: List(Account)
+  /// Where the next page starts. Absent on the last page.
+  next?: Cursor
+}
+
+/// A person to add.
+Invite: type {
+  /// Their email address, which is also how they sign in.
+  email: String
+  /// Their name.
+  name: String
+  /// Have the provider email the invitation; it needs mail set up there. Otherwise the answer holds a link to pass on.
+  mail: Bool
+}
+
+/// A person added.
+Invited: type {
+  /// Their account.
+  account: Account
+  /// A one-time link that sets the account up, to pass on; absent when it was mailed.
+  link?: String
+}
+
+/// A password reset to start.
+PasswordReset: type {
+  /// The account.
+  subject: String
+  /// Have the provider email the link. Otherwise the answer holds it.
+  mail: Bool
+}
+
+/// A password reset started.
+ResetStarted: type {
+  /// A one-time link that sets a new password, to pass on; absent when it was mailed.
+  link?: String
+}
+
+rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.0.0", case = camel, doc_key = "doc") {
+  service(accounts, id = 0, name = "Accounts") {
+    list = method<idempotent, unwrap>(0) {
+      annotation("rookery.errors", ["unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    invite = method<unwrap>(1) {
+      annotation("rookery.errors", ["invalid_argument", "already_exists", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    deactivate = method<idempotent, unwrap>(2) {
+      annotation("rookery.errors", ["not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    reactivate = method<idempotent, unwrap>(3) {
+      annotation("rookery.errors", ["not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    remove = method<idempotent, unwrap>(4) {
+      annotation("rookery.errors", ["not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    reset = method<unwrap>(5) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+  }
+
+  Cursor = alias(66)
+  AccountState = enum(128, sigils = [128, 129, 130, 131])
+  Account = struct(129)
+  AccountQuery = struct(130)
+  AccountPage = struct(131)
+  Invite = struct(132)
+  Invited = struct(133)
+  PasswordReset = struct(134)
+  ResetStarted = struct(135)
+}

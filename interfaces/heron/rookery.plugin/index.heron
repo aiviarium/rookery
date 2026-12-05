@@ -1,0 +1,94 @@
+// rookery.plugin 2.0.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/types@2", "std/sparrow@2")
+include("../lib.heron")
+
+/// The plugin sandbox.
+sandbox: service {
+  /// Evaluates plugin.ts and answers its definition, with the platform parts it still declares.
+  evaluate(request: Evaluate): call(Evaluation)
+  /// Calls plugin.ts's migrate on a feature's config value and answers the new value.
+  migrate(request: Migrate): call(ValueMap)
+}
+
+/// A plugin's definition to evaluate.
+Evaluate: type {
+  /// The plugin's id, which names its features' facets.
+  plugin: PluginId
+  /// Its version, the version of its features' facets.
+  version: String
+  /// The plugin's folder.
+  dir: String
+  /// Its definition, relative to the folder: entry.definition of plugin.json.
+  entry: String
+}
+
+/// A feature's config value to carry to this version.
+Migrate: type {
+  /// The plugin's folder, at the new version.
+  dir: String
+  /// Its definition.
+  entry: String
+  /// The feature's id within the plugin.
+  feature: String
+  /// The plugin's version the value was written for.
+  from: String
+  /// The value.
+  config: ValueMap
+}
+
+/// What plugin.ts evaluated to.
+Evaluation: type {
+  /// Its definition.
+  definition: PluginDefinition
+  /// What it still declares of the parts the platform kept for plugins (collections, settings, spaceKinds, migrateData), which Rookery refuses. Absent when none.
+  platform_parts?: List(String)
+}
+
+rookery_plugin_v2: sparrow.interface("rookery.plugin", version = "2.0.0", case = camel, doc_key = "doc") {
+  service(sandbox, id = 0, name = "Sandbox") {
+    evaluate = method<unwrap>(0) {
+      annotation("rookery.errors", ["invalid_argument"])
+      annotation("sparrow.level", "use")
+    }
+    migrate = method<unwrap>(1) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  Value = union(79)
+  ValueMap = alias(80)
+  PluginId = alias(98)
+  Evaluate = struct(128)
+  Migrate = struct(129)
+  Evaluation = struct(130)
+  HostType = enum(560, sigils = [560, 561, 562])
+  PluginDefinition = struct(576) {
+    /// Removed: Rookery keeps no collections for plugins.
+    removed(collections?: List(Bytes), after = features)
+    /// Removed: webhooks are gone.
+    removed(webhooks?: List(Bytes), after = features)
+    /// Removed: the types of its collections and settings.
+    removed(types?: Bytes, after = features)
+    /// Removed: Rookery keeps no settings for plugins.
+    removed(settings?: String, after = migrates)
+    /// Removed: connections are gone.
+    removed(connections?: List(Bytes), after = migrates)
+    /// Removed: schedules are gone.
+    removed(schedules?: List(Bytes), after = migrates)
+    /// Removed: Rookery keeps no spaces.
+    removed(space_kinds?: List(Bytes), after = migrates)
+    /// Removed: an upgrade runs no migrateData.
+    removed(migrates_data?: Bool, after = migrates)
+  }
+  FeatureDefinition = struct(577) {
+    /// Removed: terminal profiles for screen trees.
+    removed(terminal_profiles?: List(String), after = recommended)
+  }
+  Offer = struct(578)
+  PortDefinition = struct(587)
+  ServiceDefinition = struct(588)
+  InterfaceDocument = struct(589)
+}

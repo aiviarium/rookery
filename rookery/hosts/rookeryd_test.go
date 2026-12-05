@@ -23,7 +23,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -53,7 +52,7 @@ func bindRaw(t *testing.T, def *schema.Facet, hs map[string]session.Handler) *no
 		if !ok {
 			t.Fatalf("%s has no method %s", def.Name, n)
 		}
-		svc.RawMethod(n, idl.Unit, idl.Unit, hs[n], node.MethodID(id))
+		svc.RawMethod(n, schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit), hs[n], node.MethodID(id))
 	}
 	f, err := b.Build()
 	if err != nil {

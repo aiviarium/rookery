@@ -24,7 +24,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/rookery/dockerhost"
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
@@ -166,8 +165,8 @@ func New(o Options) (*Daemon, error) {
 	d.t = sval.New(conform.Facet(interfaces.Host, id.Node()))
 	for _, s := range d.t.Facet().Services {
 		for _, m := range s.Methods {
-			if lv, ok := m.Annotations[idl.LevelKey]; ok {
-				if txt, err := cbor.NewDecoder(lv).Text(); err == nil && txt == string(idl.Manage) {
+			if lv, ok := m.Annotations[interfaces.LevelKey]; ok {
+				if txt, err := cbor.NewDecoder(lv).Text(); err == nil && txt == "manage" {
 					d.manage[m.ID] = true
 				}
 			}
