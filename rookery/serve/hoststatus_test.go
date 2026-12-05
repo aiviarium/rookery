@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// The leader records the hosts' last-seen times: a host whose node is
+// The server records the hosts' last-seen times: a host whose node is
 // connected gets one in the store, a host never connected none.
 func TestHostStatus(t *testing.T) {
 	e := testenv.New(t)

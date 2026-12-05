@@ -29,7 +29,7 @@ import (
 // serveParts adds node rookery's facets to `rookery serve`, with the
 // platform's parts: data, entities, schedules, webhooks,
 // settings, secrets, connections, blobs and documents behind their
-// facets, their background work on the leader, and the extension host
+// facets, their background work, and the extension host
 // with the plugins. Without bun installed, everything but the plugins and
 // live documents runs.
 func serveParts(ctx context.Context, p rk.State, c *config.Server, o *serve.Options) error {
@@ -62,7 +62,7 @@ func serveParts(ctx context.Context, p rk.State, c *config.Server, o *serve.Opti
 	// The facets of node rookery, on the hub link and the local socket.
 	nodes := &wiring.Nodes{}
 	*o = nodes.Capture(wiring.ServeOptions(*o, st, parts))
-	o.Leader = append(o.Leader, parts.Leader()...)
+	o.Background = append(o.Background, parts.Leader()...)
 	o.Webhooks, o.StateDir = webhooks{parts.Hooks}, state
 
 	// The web root, which signs the plugins' client halves: the hub names
@@ -122,7 +122,7 @@ func serveParts(ctx context.Context, p rk.State, c *config.Server, o *serve.Opti
 	parts.Documents.SetLink(rt.Link())
 	o.Hub.Dynamic = rt
 	o.PluginRuntime = wiring.PluginRuntime(rt.Plugins, rt.Sandbox, pstore)
-	o.Leader = append(o.Leader, rt.Run)
+	o.Background = append(o.Background, rt.Run)
 	return nil
 }
 

@@ -52,7 +52,7 @@ type Platform struct {
 func (p *Platform) Hosts() rk.Hosts       { return hosts{p.b} }
 func (p *Platform) HubLinks() rk.HubLinks { return links{p.b} }
 func (p *Platform) Grants() rk.Grants     { return grants{p.b} }
-func (p *Platform) Leader() rk.Leader     { return leader{p.b} }
+func (p *Platform) Leader() api.Leader    { return leader{p.b} }
 func (p *Platform) Changes() rk.Changes   { return p.b }
 func (p *Platform) Close()                {}
 
@@ -392,6 +392,9 @@ func (x grants) Remove(_ context.Context, g rk.Grant) error {
 }
 
 // ---- leader
+//
+// api.Platform and its conformance suite still have a leader lock until
+// the platform lets go (mono#134 PR9). Nothing in Rookery takes it.
 
 type leader struct{ b *Backend }
 
@@ -414,8 +417,8 @@ func (ls *lease) Release() {
 	})
 }
 
-// Acquire polls every 10 ms, as a standby polls the database.
-func (x leader) Acquire(ctx context.Context) (rk.Lease, error) {
+// Acquire polls every 10 ms.
+func (x leader) Acquire(ctx context.Context) (api.Lease, error) {
 	for {
 		x.b.mu.Lock()
 		if x.b.leader == nil {
@@ -430,16 +433,6 @@ func (x leader) Acquire(ctx context.Context) (rk.Lease, error) {
 			return nil, ctx.Err()
 		case <-time.After(10 * time.Millisecond):
 		}
-	}
-}
-
-// Depose ends the current leader's lease, as a broken connection would.
-func (b *Backend) Depose() {
-	b.mu.Lock()
-	ls := b.leader
-	b.mu.Unlock()
-	if ls != nil {
-		ls.Release()
 	}
 }
 

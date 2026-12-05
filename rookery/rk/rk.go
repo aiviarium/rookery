@@ -6,8 +6,7 @@ package rk
 import "github.com/aiviarium/rookery/platform/api"
 
 // State is everything the domain keeps: one part per concern, so a part
-// can grow or move without touching the others. Leader and Notify go in
-// a later change.
+// can grow or move without touching the others.
 type State interface {
 	Hosts() Hosts
 	HubLinks() HubLinks
@@ -19,8 +18,6 @@ type State interface {
 	Secrets() Secrets
 	Access() Access
 	Audit() Audit
-	Leader() Leader
-	Notify() Notify
 	Close()
 }
 
@@ -54,8 +51,6 @@ type (
 	JobRun           = api.JobRun
 	JobState         = api.JobState
 	Jobs             = api.Jobs
-	Leader           = api.Leader
-	Lease            = api.Lease
 	Level            = api.Level
 	LogLine          = api.LogLine
 	Mesh             = api.Mesh
@@ -66,9 +61,7 @@ type (
 	MeshInvite       = api.MeshInvite
 	MeshOwner        = api.MeshOwner
 	MeshRange        = api.MeshRange
-	Notify           = api.Notify
 	NewJob           = api.NewJob
-	NotifyQuery      = api.NotifyQuery
 	Progress         = api.Progress
 	ResourceGrant    = api.ResourceGrant
 	SecretKey        = api.SecretKey

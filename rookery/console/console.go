@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -188,13 +187,7 @@ func (c *consoleFacet) overview(ctx context.Context, call *session.ServerCall) (
 	if err != nil {
 		return nil, err
 	}
-	var unread uint64
-	if strings.HasPrefix(cl.Principal, "user:") {
-		if page, err := c.d.State.Notify().List(ctx, cl.Principal, rk.NotifyQuery{UnreadOnly: true, Limit: 1}); err == nil {
-			unread = page.Unread
-		}
-	}
-	return c.t.Struct("Overview", map[string]any{"hosts": list, "hostCounts": counts, "running": running, "failed": failed, "unread": unread})
+	return c.t.Struct("Overview", map[string]any{"hosts": list, "hostCounts": counts, "running": running, "failed": failed, "unread": uint64(0)})
 }
 
 func (c *consoleFacet) hostPage(ctx context.Context, call *session.ServerCall) (any, error) {

@@ -36,7 +36,7 @@ type Deps struct {
 	// Mesh is the mesh's certificate authority, or nil before it is
 	// loaded (or on a server without a mesh).
 	Mesh func() *authority.Authority
-	// Hub is node rookery at the hub while this server leads, for calls
+	// Hub is node rookery at the hub once this server has linked, for calls
 	// to hosts' facets; nil otherwise.
 	Hub func() *node.Node
 	// Plugins are the plugins profiles can use, by id: the built-in ones
@@ -62,7 +62,7 @@ type Deps struct {
 	// Upgrade is how an upgrade of the server is asked for and followed;
 	// nil: this server cannot upgrade itself.
 	Upgrade *upgrade.Channel
-	// ReleaseCheckEvery is how often the leader reads it (tests).
+	// ReleaseCheckEvery is how often the server reads it (tests).
 	ReleaseCheckEvery time.Duration
 	// Web keeps the web builds the hub serves (rookery.web); nil: none.
 	Web *webbuild.Store
@@ -71,7 +71,7 @@ type Deps struct {
 	WebDir string
 	// WebClient fetches web sources (tests); nil: a client of its own.
 	WebClient *http.Client
-	// AgentsEvery is how often the leader checks linked hosts (tests).
+	// AgentsEvery is how often the server checks linked hosts (tests).
 	AgentsEvery time.Duration
 }
 
@@ -92,15 +92,15 @@ func (d Deps) Catalogue(ctx context.Context) (provision.Catalogue, map[string]*p
 	return provision.NewCatalogue(p), p, nil
 }
 
-// HubNode is node rookery at the hub, or an unavailable error while this
-// server does not lead.
+// HubNode is node rookery at the hub, or an unavailable error until this
+// server has linked to it.
 func (d Deps) HubNode() (*node.Node, error) {
 	if d.Hub != nil {
 		if n := d.Hub(); n != nil {
 			return n, nil
 		}
 	}
-	return nil, rk.Fail(14, "rookery.not_leading", "this server does not hold the hub link; try again")
+	return nil, rk.Fail(14, "rookery.hub_unlinked", "this server is not linked to the hub yet; try again")
 }
 
 // NodeStates reports nodes' states at the hub.

@@ -277,7 +277,7 @@ func TestUpdateRookerydPushesToAnOlderHost(t *testing.T) {
 	}
 }
 
-// With updates on link left on, serve's leader finds an older host that
+// With updates on link left on, serve finds an older host that
 // reports no build when it links, and updates it on its own, once.
 func TestAnOlderHostIsUpdatedWhenItLinks(t *testing.T) {
 	t.Parallel()

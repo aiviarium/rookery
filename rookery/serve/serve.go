@@ -1,8 +1,9 @@
-// Package serve is `rookery serve`: node rookery of the hub. It waits for
-// the leader lock, then holds the hub link through hubctl and publishes
-// node rookery's facets there. It also serves the local socket, for
-// break-glass and local administration, to root and the rookery account
-// only, whether or not it leads.
+// Package serve is `rookery serve`: node rookery of the hub. It holds
+// the hub link through hubctl and publishes node rookery's facets
+// there. It also serves the local socket, for break-glass and local
+// administration, to root and the rookery account only, whether or not
+// the hub link is up. Two servers on one data directory are kept apart
+// by the state, not by a lock of this package.
 package serve
 
 import (
@@ -62,13 +63,13 @@ type Options struct {
 	// PlatformFacets builds the platform's facets (rookery.jobs and the
 	// rest), which rookery/cmd wires in; nil publishes none.
 	PlatformFacets FacetsFunc
-	// HostStatusEvery is how often the leader records when hosts were
+	// HostStatusEvery is how often the server records when hosts were
 	// last connected (default DefaultHostStatusEvery).
 	HostStatusEvery time.Duration
-	// Leader runs while this server leads, beside the hub link and the
-	// jobs: the platform parts' background work and the extension host
-	// with the plugins. Their errors are logged.
-	Leader []func(ctx context.Context) error
+	// Background runs from the start until Run's ctx ends, beside the
+	// hub link and the jobs: the platform parts' background work and the
+	// extension host with the plugins. Their errors are logged.
+	Background []func(ctx context.Context) error
 	// Plugins are the plugins profiles can use (facet.Deps.Plugins); nil:
 	// the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
@@ -97,7 +98,7 @@ type Options struct {
 	WebDir string
 	// Upgrade is how the server asks to be upgraded; nil cannot.
 	Upgrade *upgrade.Channel
-	// AgentsEvery is how often the leader looks for hosts that linked,
+	// AgentsEvery is how often the server looks for hosts that linked,
 	// to read their rookeryd and update it when it is behind (default
 	// hosts.AgentsEvery).
 	AgentsEvery time.Duration
@@ -112,12 +113,11 @@ type Server struct {
 	o   Options
 	log *slog.Logger
 
-	mu     sync.Mutex
-	mesh   *authority.Authority
-	ctrl   *hubctl.Controller
-	leader bool
-	since  time.Time
-	ready  chan struct{}
+	mu    sync.Mutex
+	mesh  *authority.Authority
+	ctrl  *hubctl.Controller
+	since time.Time
+	ready chan struct{}
 }
 
 // New makes a server.
@@ -249,74 +249,55 @@ func (s *Server) Run(ctx context.Context) error {
 		defer ln.Close()
 		go s.serveLocal(ctx, ln, append(slices.Clip(facets), lf))
 	}
-	for ctx.Err() == nil {
-		s.log.Info("waiting for the leader lock")
-		lease, err := s.o.State.Leader().Acquire(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				break
-			}
-			return fmt.Errorf("the leader lock: %w", err)
-		}
-		s.log.Info("leading")
-		s.lead(ctx, lease, facets)
-		lease.Release()
-	}
+	s.start(ctx, facets)
 	return nil
 }
 
-// lead holds the hub link while the lease lasts.
-func (s *Server) lead(ctx context.Context, lease rk.Lease, facets []*node.Facet) {
-	lctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		select {
-		case <-lease.Lost():
-			s.log.Warn("lost the leader lock; dropping the hub link")
-			cancel()
-		case <-lctx.Done():
-		}
-	}()
+// start holds the hub link and runs the background work, once, until ctx
+// ends. It returns when all of it has stopped.
+func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	ho := s.o.Hub
 	ho.State, ho.Dial, ho.BootstrapCredential, ho.Facets, ho.Log = s.o.State, s.o.Dial, s.o.BootstrapCredential, facets, s.log
 	if ho.Session == nil {
 		ho.Session = bulk.Configure // byte streams through node rookery
 	}
 	ctrl := hubctl.New(ho)
-	go s.distribute(lctx)
 	s.mu.Lock()
-	s.ctrl, s.leader, s.since = ctrl, true, time.Now()
+	s.ctrl = ctrl
 	s.mu.Unlock()
-	// Only the leader runs jobs: it holds the hub link that the domain's
-	// jobs need, and it first ends what a stopped leader left running.
 	var work sync.WaitGroup
-	work.Add(4)
+	work.Add(5)
 	go func() {
 		defer work.Done()
-		if err := s.o.State.Jobs().Work(lctx); err != nil && lctx.Err() == nil {
+		s.distribute(ctx)
+	}()
+	// The job runner first ends what a previous process left running.
+	go func() {
+		defer work.Done()
+		if err := s.o.State.Jobs().Work(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("the job runner stopped", "err", err)
 		}
 	}()
 	go func() {
 		defer work.Done()
-		s.recordHostStatus(lctx, ctrl)
+		s.recordHostStatus(ctx, ctrl)
 	}()
 	go func() {
 		defer work.Done()
-		hosts.Agents(lctx, s.Deps(), s.o.AgentsEvery)
+		hosts.Agents(ctx, s.Deps(), s.o.AgentsEvery)
 	}()
 	go func() {
 		defer work.Done()
 		if s.o.Release != nil {
-			serverfacet.Watch(lctx, s.Deps(), s.o.ReleaseCheckEvery)
+			serverfacet.Watch(ctx, s.Deps(), s.o.ReleaseCheckEvery)
 		}
 	}()
-	for _, run := range s.o.Leader {
+	for _, run := range s.o.Background {
 		work.Add(1)
 		go func() {
 			defer work.Done()
-			if err := run(lctx); err != nil && lctx.Err() == nil {
-				s.log.Error("a part of the leader stopped", "err", err)
+			if err := run(ctx); err != nil && ctx.Err() == nil {
+				s.log.Error("a background part stopped", "err", err)
 			}
 		}()
 	}
@@ -324,36 +305,35 @@ func (s *Server) lead(ctx context.Context, lease rk.Lease, facets []*node.Facet)
 		select {
 		case <-ctrl.Ready():
 			s.mu.Lock()
+			if s.since.IsZero() {
+				s.since = time.Now()
+			}
 			select {
 			case <-s.ready:
 			default:
 				close(s.ready)
 			}
 			s.mu.Unlock()
-		case <-lctx.Done():
+		case <-ctx.Done():
 		}
 	}()
-	_ = ctrl.Run(lctx)
-	cancel()
+	_ = ctrl.Run(ctx)
 	work.Wait()
-	s.mu.Lock()
-	s.ctrl, s.leader = nil, false
-	s.mu.Unlock()
 }
 
 // LocalStatus is what the local socket's status method answers.
 type LocalStatus struct {
-	Leader   bool
+	Leader   bool // always true; kept for the wire
 	Linked   bool
 	Revision uint64
 	Commits  int
-	Since    time.Time
+	Since    time.Time // when the hub link first came up
 }
 
 // Status reports this server's state.
 func (s *Server) Status() LocalStatus {
 	s.mu.Lock()
-	st := LocalStatus{Leader: s.leader, Since: s.since}
+	st := LocalStatus{Leader: true, Since: s.since}
 	c := s.ctrl
 	s.mu.Unlock()
 	if c != nil {

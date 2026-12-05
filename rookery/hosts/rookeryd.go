@@ -29,7 +29,7 @@ import (
 // Updating hosts' rookeryd to the server's own program, from the console
 // and the CLI, never over SSH (plan section 8). rookery.release offers the
 // program; Host.updateRookeryd has a host fetch it, check it and restart
-// on it. The leader reads each host's build as it links (Agents) and,
+// on it. The server reads each host's build as it links (Agents) and,
 // unless it is turned off (Release.setAutoUpdate), updates a host that is
 // behind with an update job. A host whose rookeryd predates
 // Host.updateRookeryd gets the program pushed into a root process instead,
@@ -601,7 +601,7 @@ func Agents(ctx context.Context, d facet.Deps, every time.Duration) {
 	}
 }
 
-// How often the leader looks for hosts that linked, and reads each
+// How often the server looks for hosts that linked, and reads each
 // host's rookeryd again regardless.
 const (
 	AgentsEvery  = 5 * time.Second

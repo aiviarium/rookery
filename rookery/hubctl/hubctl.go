@@ -81,7 +81,7 @@ type Dynamic interface {
 	Extensions(ctx context.Context) (map[string][]byte, error)
 }
 
-// Controller runs the hub link of the leader.
+// Controller runs the hub link.
 type Controller struct {
 	o    Options
 	log  *slog.Logger
@@ -208,8 +208,7 @@ func (c *Controller) call(ctx context.Context) (context.Context, context.CancelF
 
 // Run holds the hub link until ctx ends: it bootstraps when it must,
 // dials in as node rookery, reconciles, and dials again when the link
-// breaks. Call it only while holding the leader lock, and end ctx when
-// the lock is lost.
+// breaks. End ctx to stop it.
 func (c *Controller) Run(ctx context.Context) error {
 	backoff := 200 * time.Millisecond
 	for ctx.Err() == nil {

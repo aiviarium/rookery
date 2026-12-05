@@ -1,7 +1,7 @@
 // Package serverfacet is the facet rookery.server (interface
 // rookery.server@1): the server itself, the version of the rookery
 // program it runs and the newest release its release source offers. The
-// leader reads the source on a schedule; an admin can ask for it at once.
+// server reads the source on a schedule; an admin can ask for it at once.
 package serverfacet
 
 import (
@@ -43,7 +43,7 @@ func Jobs(d facet.Deps) []facet.Job {
 	return []facet.Job{{Kind: UpgradeKind, Handler: rk.JobHandlerFunc(f.upgradeJob), Options: rk.HandlerOptions{Once: true}}}
 }
 
-// CheckEvery is how often the leader reads the release source.
+// CheckEvery is how often the server reads the release source.
 const CheckEvery = 6 * time.Hour
 
 type serverFacet struct {
@@ -139,7 +139,7 @@ func (f *serverFacet) setAutoUpgrade(ctx context.Context, call *session.ServerCa
 	return f.value(ctx)
 }
 
-// Watch has the leader read the release source now and then, until ctx
+// Watch reads the release source now and then, until ctx
 // ends. A source that does not answer is recorded and tried again at the
 // next time, not louder.
 func Watch(ctx context.Context, d facet.Deps, every time.Duration) {

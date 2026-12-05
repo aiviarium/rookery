@@ -153,9 +153,9 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		BootstrapCredential: testenv.BootstrapCredential,
 		Hub: hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second,
 			Timeout: 3 * time.Second, Dynamic: e.rt},
-		Leader:  []func(context.Context) error{e.rt.Run},
-		Version: "test",
-		Log:     log,
+		Background: []func(context.Context) error{e.rt.Run},
+		Version:    "test",
+		Log:        log,
 	}
 	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o, e.p, ps)))
 	sctx, stop := context.WithCancel(ctx)

@@ -83,7 +83,7 @@ func (s *Server) hostLink(ctx context.Context, id [16]byte) ([]byte, error) {
 }
 
 // distribute sends the blocklist everywhere it is needed while this server
-// leads: the control host's file, and every connected host's Nebula.
+// runs: the control host's file, and every connected host's Nebula.
 func (s *Server) distribute(ctx context.Context) {
 	a := s.Mesh()
 	if a == nil {
