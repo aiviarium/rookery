@@ -222,11 +222,18 @@ func (e *Env) DialIn(id string, credential []byte, facets ...*node.Facet) (*node
 	return n, nil
 }
 
-// Admin opens a session as the bootstrap administrator.
-func (e *Env) Admin() *admin.Client {
+// Admin opens a session as the bootstrap administrator, with a client of
+// Rookery's slice.
+func (e *Env) Admin() *admin.Client { return e.admin(hubctl.SliceFacet) }
+
+// HubAdmin opens a session as the bootstrap administrator, with a client
+// of the hub's document.
+func (e *Env) HubAdmin() *admin.Client { return e.admin("") }
+
+func (e *Env) admin(facet string) *admin.Client {
 	e.T.Helper()
 	n := e.Client(BootstrapCredential)
-	ac, err := admin.NewClient(n.Session(), "")
+	ac, err := admin.NewClient(n.Session(), facet)
 	if err != nil {
 		e.T.Fatal(err)
 	}

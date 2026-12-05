@@ -57,22 +57,24 @@ func desired(t *testing.T, e *testenv.Env) *admin.Config {
 	return d
 }
 
-// A fresh hub knows only its bootstrap administrator. Rookery commits the
-// document as that administrator, confirms it, dials in as node rookery,
-// and its facets are there for people with a grant.
+// A fresh hub knows only its bootstrap administrator. Rookery adds its
+// slice to the hub's document and commits the slice's as that
+// administrator, confirms both, dials in as node rookery, and its facets
+// are there for people with a grant.
 func TestBootstrap(t *testing.T) {
 	e := testenv.New(t)
 	s, stop := e.Serve(e.ServeOptions(), true)
 	ac := e.Admin()
 	snap := snapshot(t, ac)
 	if snap.State != admin.Confirmed || snap.Config.Nodes[hubctl.RookeryNode] == nil {
-		t.Fatalf("the hub's document after bootstrap: %+v", snap)
-	}
-	if !hasGrant(grantsOf(t, snap.Config), "node:rookery", "sparrow.hub.admin") {
-		t.Fatal("node rookery has no grant on sparrow.hub.admin")
+		t.Fatalf("the slice's document after bootstrap: %+v", snap)
 	}
 	if !snap.Config.Equal(desired(t, e)) {
-		t.Fatal("the hub's document is not the computed one")
+		t.Fatal("the slice's document is not the computed one")
+	}
+	hd := snapshot(t, e.HubAdmin()).Config
+	if hd.Slices[hubctl.SliceID] == nil || !hasGrant(grantsOf(t, hd), "node:rookery", hubctl.SliceFacet) || len(hd.Nodes) != 0 {
+		t.Fatalf("the hub's document after bootstrap: %+v", hd)
 	}
 	if st := s.Status(); !st.Linked || !st.Leader || st.Commits != 1 {
 		t.Fatalf("status after bootstrap: %+v", st)
@@ -94,8 +96,8 @@ func TestBootstrap(t *testing.T) {
 	e.Eventually("an admin sees rookery.hosts again", func() bool { return testenv.Sees(ada, "rookery.hosts") })
 }
 
-// A commit that cuts node rookery off the admin facet is never confirmed,
-// and the hub rolls it back by itself.
+// A commit that cuts node rookery off its slice is never confirmed, and
+// the hub rolls it back by itself.
 func TestCommitThatCutsRookeryOffRollsBack(t *testing.T) {
 	e := testenv.New(t)
 	var cut atomic.Bool
@@ -104,13 +106,7 @@ func TestCommitThatCutsRookeryOffRollsBack(t *testing.T) {
 		if !cut.Load() {
 			return
 		}
-		var keep []admin.Grant
-		for _, g := range c.Grants {
-			if g.Target != "sparrow.hub.admin" {
-				keep = append(keep, g)
-			}
-		}
-		c.Grants = keep
+		delete(c.Nodes, hubctl.RookeryNode)
 	}
 	s, _ := e.Serve(o, true)
 	ac := e.Admin()
@@ -132,8 +128,8 @@ func TestCommitThatCutsRookeryOffRollsBack(t *testing.T) {
 			rolledBack = true
 		}
 		if ev.Revision != nil && ev.Revision.State == admin.Confirmed && ev.Revision.Revision > good.Revision {
-			if c := snapshot(t, ac).Config; !hasGrant(grantsOf(t, c), "node:rookery", "sparrow.hub.admin") {
-				t.Fatal("a document without node rookery's admin grant was confirmed")
+			if snapshot(t, ac).Config.Nodes[hubctl.RookeryNode] == nil {
+				t.Fatal("a document without node rookery was confirmed")
 			}
 		}
 	}
@@ -196,51 +192,22 @@ func TestSlowConfirmationIsNotRolledBack(t *testing.T) {
 	}
 }
 
-// A document someone else commits is replaced by the computed one.
+// A slice document someone else commits is replaced by the computed one.
 func TestForeignCommitIsOverwritten(t *testing.T) {
 	e := testenv.New(t)
 	e.Serve(e.ServeOptions(), true)
 	ac := e.Admin()
 	snap := snapshot(t, ac)
 	foreign := snap.Config.Clone()
-	foreign.Grants = append(foreign.Grants, admin.Grant{Principal: "user:mallory", Target: "*", Level: admin.LevelManage})
+	foreign.Grants = append(foreign.Grants, admin.Grant{Principal: "user:mallory", Target: "rookery.hosts", Level: admin.LevelManage})
 	rev, err := ac.Commit(e.Ctx, snap.Revision, foreign, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.Eventually("the foreign document is replaced", func() bool {
 		sn := snapshot(t, ac)
-		return sn.Revision > rev && sn.State == admin.Confirmed && !hasGrant(grantsOf(t, sn.Config), "user:mallory", "*")
+		return sn.Revision > rev && sn.State == admin.Confirmed && !hasGrant(grantsOf(t, sn.Config), "user:mallory", "rookery.hosts")
 	})
-}
-
-// A slice a hub administrator added, and the grant that lets its
-// controller in, survive Rookery's next commit; a stray grant does not.
-func TestSlicesAreKept(t *testing.T) {
-	e := testenv.New(t)
-	e.Serve(e.ServeOptions(), true)
-	ac := e.Admin()
-	snap := snapshot(t, ac)
-	foreign := snap.Config.Clone()
-	foreign.Slices = map[string]*admin.Slice{"acme": {Scope: []string{"acme.*"}}}
-	foreign.Grants = append(foreign.Grants,
-		admin.Grant{Principal: "key:acme-controller", Target: "sparrow.hub.slice.acme", Level: admin.LevelManage},
-		admin.Grant{Principal: "user:mallory", Target: "*", Level: admin.LevelManage})
-	rev, err := ac.Commit(e.Ctx, snap.Revision, foreign, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.Eventually("Rookery commits its document again", func() bool {
-		sn := snapshot(t, ac)
-		return sn.Revision > rev && sn.State == admin.Confirmed && !hasGrant(grantsOf(t, sn.Config), "user:mallory", "*")
-	})
-	sn := snapshot(t, ac)
-	if sl := sn.Config.Slices["acme"]; sl == nil || len(sl.Scope) != 1 || sl.Scope[0] != "acme.*" {
-		t.Errorf("the slice: %v", sn.Config.Slices)
-	}
-	if !hasGrant(grantsOf(t, sn.Config), "key:acme-controller", "sparrow.hub.slice.acme") {
-		t.Error("the slice controller's grant was dropped")
-	}
 }
 
 // Changes that arrive together go into one commit.
@@ -365,34 +332,6 @@ func TestRoleLevel(t *testing.T) {
 	}
 }
 
-// Nodes the hub adopted through enrollment stay in the document Rookery
-// commits; other nodes it does not know are removed.
-func TestEnrolledNodesAreKept(t *testing.T) {
-	e := testenv.New(t)
-	e.Serve(e.ServeOptions(), true)
-	ac := e.Admin()
-	for _, s := range []string{hub.EnrollSecretPrefix + "0123", "other"} {
-		if err := ac.SetSecret(e.Ctx, s, []byte("value of "+s)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	snap := snapshot(t, ac)
-	foreign := snap.Config.Clone()
-	foreign.Nodes["tools"] = &admin.NodeConfig{Link: admin.DialIn(hub.EnrollSecretPrefix + "0123")}
-	foreign.Nodes["stray"] = &admin.NodeConfig{Link: admin.DialIn("other")}
-	rev, err := ac.Commit(e.Ctx, snap.Revision, foreign, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.Eventually("the document is Rookery's again", func() bool {
-		sn := snapshot(t, ac)
-		return sn.Revision > rev && sn.State == admin.Confirmed && sn.Config.Nodes["stray"] == nil
-	})
-	if snapshot(t, ac).Config.Nodes["tools"] == nil {
-		t.Fatal("the enrolled node was dropped")
-	}
-}
-
 // TestMemberBuiltinGrants is the desired document without the platform's
 // facets: the members' grants name Rookery's own only.
 func TestMemberBuiltinGrants(t *testing.T) {
@@ -455,5 +394,47 @@ func TestDesiredHoldsNoInterfaceDocuments(t *testing.T) {
 	size := len(admin.EncodeValidateRequest(0, d))
 	if limit := wire.DefaultMaxMessageSize / 32; size > limit {
 		t.Fatalf("the bootstrap commit is %d bytes, over %d: it holds interface documents", size, limit)
+	}
+}
+
+// Rookery's part of the hub's document: its slice and grants go in, the
+// nodes and grants of its scope that a whole document of Rookery's held
+// go out, and everything of the hub administrator's stays.
+func TestHubDocument(t *testing.T) {
+	old := admin.EmptyConfig()
+	old.Nodes[hubctl.RookeryNode] = &admin.NodeConfig{Link: admin.DialIn("rk-1")}
+	old.Nodes["host.0123"] = &admin.NodeConfig{Link: admin.DialIn("rk-2")}
+	old.Nodes["tools"] = &admin.NodeConfig{Link: admin.DialIn(hub.EnrollSecretPrefix + "0123")}
+	old.Slices = map[string]*admin.Slice{"acme": {Scope: []string{"acme.*"}}}
+	old.Grants = []admin.Grant{
+		{Principal: "node:rookery", Target: "sparrow.hub.admin", Level: admin.LevelManage},
+		{Principal: "group:admin@old.example.com", Target: "sparrow.hub.enroll", Level: admin.LevelManage},
+		{Principal: "group:ops@login.example.com", Target: "host.*", Level: admin.LevelManage},
+		{Principal: "key:acme", Target: "sparrow.hub.slice.acme", Level: admin.LevelManage},
+		{Principal: "user:ada@login.example.com", Target: "tools", Level: admin.LevelUse},
+	}
+	want := hubctl.HubDocument(old, testenv.Issuer)
+	if want == nil {
+		t.Fatal("no change")
+	}
+	if len(want.Nodes) != 1 || want.Nodes["tools"] == nil {
+		t.Errorf("nodes: %v", want.NodeIDs())
+	}
+	if want.Slices["acme"] == nil || want.Slices[hubctl.SliceID] == nil {
+		t.Errorf("slices: %v", want.Slices)
+	}
+	gs := grantsOf(t, want)
+	for _, g := range [][2]string{{"node:rookery", hubctl.SliceFacet}, {"key:acme", "sparrow.hub.slice.acme"}, {"user:ada@login.example.com", "tools"}} {
+		if !hasGrant(gs, g[0], g[1]) {
+			t.Errorf("no grant of %s on %s", g[0], g[1])
+		}
+	}
+	for _, g := range [][2]string{{"node:rookery", "sparrow.hub.admin"}, {"group:admin@old.example.com", "sparrow.hub.enroll"}, {"group:ops@login.example.com", "host.*"}} {
+		if hasGrant(gs, g[0], g[1]) {
+			t.Errorf("the grant of %s on %s stayed", g[0], g[1])
+		}
+	}
+	if hubctl.HubDocument(want, testenv.Issuer) != nil {
+		t.Error("a second pass changes the document")
 	}
 }
