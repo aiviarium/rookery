@@ -60,7 +60,7 @@ help:
 	@echo "media-iso      download Ubuntu Server's ISO for the boot test, checked against SHA256SUMS"
 	@echo "boot-test      the installer media in QEMU: USB and ISO install unattended and enrol (needs KVM)"
 	@echo "cross          build the CLI for macOS and Windows, as a check"
-	@echo "dist           the release's files in $(DIST): rookery for each system and SHA256SUMS"
+	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, release.json and SHA256SUMS"
 	@echo "sh-check       the shell syntax of install.sh and the recipes"
 	@echo "vale           Vale on the docs and the plugins' guides"
 	@echo "cli-reference  write the docs' command reference from rookery help --markdown"
@@ -218,18 +218,27 @@ boot-test:
 # The release (.github/workflows/release.yml): one static binary for each
 # system, which embeds the extension host's bundle,
 # the Ansible role and the built-in plugins, named as install.sh and
-# install.ps1 fetch them, and SHA256SUMS. VERSION is a tag without its v.
+# install.ps1 fetch them; webdev-linux-amd64, the hub with fakes that
+# clients' CI runs against; the install scripts; release.json, the
+# release manifest the program for this machine prints; and SHA256SUMS
+# over all of them. VERSION is a tag without its v.
 DIST    ?= dist
 VERSION ?= $(shell git describe --tags --match 'v*' 2>/dev/null | sed 's/^v//')
+COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null)
 RELEASE_TARGETS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
-LDFLAGS = -s -w -X main.version=$(or $(VERSION),0.0.0-dev+$(shell git rev-parse --short HEAD))
+LDFLAGS = -s -w -X main.version=$(or $(VERSION),0.0.0-dev+$(shell git rev-parse --short HEAD)) -X main.commit=$(COMMIT)
+HOST_TARGET = $(shell $(GO) env GOHOSTOS)-$(shell $(GO) env GOHOSTARCH)$(if $(filter windows,$(shell $(GO) env GOHOSTOS)),.exe)
 
 dist:
 	@mkdir -p $(DIST)
 	@for t in $(RELEASE_TARGETS); do os=$${t%/*}; arch=$${t#*/}; ext=; [ $$os = windows ] && ext=.exe; \
 	  echo "rookery-$$os-$$arch$$ext"; \
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST)/rookery-$$os-$$arch$$ext ./rookery/cmd/rookery || exit 1; done
-	cd $(DIST) && sha256sum rookery-* > SHA256SUMS
+	@echo webdev-linux-amd64
+	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "-s -w" -o $(DIST)/webdev-linux-amd64 ./rookery/cmd/webdev
+	cp install.sh install.ps1 $(DIST)/
+	$(DIST)/rookery-$(HOST_TARGET) version --json > $(DIST)/release.json
+	cd $(DIST) && sha256sum rookery-* webdev-* install.sh install.ps1 release.json > SHA256SUMS
 
 cross:
 	@for t in darwin/amd64 darwin/arm64 windows/amd64; do \

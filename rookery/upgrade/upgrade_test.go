@@ -192,7 +192,7 @@ func TestUpgradeToTheNewestRelease(t *testing.T) {
 	if w.refresh != 1 || read(t, filepath.Join(w.l.beforeDir(), "server.json")) != `{"dataDir":"/d"}` {
 		t.Fatal("the new program was not refreshed, or server.json was not kept")
 	}
-	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(w.l.Binary), ".rookery.new.*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(w.l.Binary), ".rookery-*.new.*")); len(left) > 0 {
 		t.Fatalf("left over: %v", left)
 	}
 	// What rookery serve reads: the state, and the log it streams.
@@ -284,7 +284,7 @@ func TestAProgramThatIsNotTheReleaseChangesNothing(t *testing.T) {
 			if read(t, w.l.Binary) != string(program("1.0.0")) || len(w.sys.commands()) != 0 || w.refresh != 0 {
 				t.Fatal("something was changed")
 			}
-			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(w.l.Binary), ".rookery.new.*")); len(left) > 0 {
+			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(w.l.Binary), ".rookery-*.new.*")); len(left) > 0 {
 				t.Fatalf("left over: %v", left)
 			}
 		})

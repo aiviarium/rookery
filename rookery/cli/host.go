@@ -37,14 +37,25 @@ func connect(ctx context.Context, e *Env, local bool) (*node.Node, error) {
 		}
 		return localsock.Dial(ctx, path)
 	}
+	var n *node.Node
+	var err error
 	if e.Hub != nil {
-		return e.Hub.Connect(ctx)
+		n, err = e.Hub.Connect(ctx)
+	} else {
+		var c *config.Client
+		if c, err = loadClient(); err != nil {
+			return nil, err
+		}
+		n, err = hubSession(ctx, e, *c)
 	}
-	c, err := loadClient()
 	if err != nil {
 		return nil, err
 	}
-	return hubSession(ctx, e, *c)
+	if err := checkServer(e, n); err != nil {
+		n.Close()
+		return nil, err
+	}
+	return n, nil
 }
 
 // facetTypes finds a facet in the session's schema, with a message that

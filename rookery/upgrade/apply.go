@@ -1,11 +1,7 @@
 package upgrade
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -183,47 +179,7 @@ func (r *run) assetName() string { return "rookery-" + r.o.OS + "-" + r.o.Arch }
 // download reads a release's file into a new file beside dst, checked
 // against sum, and answers its name. It is executable.
 func (r *run) download(ctx context.Context, tag, name, dst string, sum []byte) (string, error) {
-	rc, err := r.o.Source.Open(ctx, tag, name)
-	if err != nil {
-		return "", err
-	}
-	defer rc.Close()
-	var rnd [6]byte
-	_, _ = rand.Read(rnd[:])
-	tmp := filepath.Join(filepath.Dir(dst), ".rookery.new."+hex.EncodeToString(rnd[:]))
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
-	if err != nil {
-		return "", err
-	}
-	ok := false
-	defer func() {
-		if !ok {
-			f.Close()
-			os.Remove(tmp)
-		}
-	}()
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(rc, release.MaxProgram+1))
-	if err != nil {
-		return "", fmt.Errorf("downloading %s: %w", name, err)
-	}
-	if n > release.MaxProgram {
-		return "", fmt.Errorf("%s is more than %d bytes", name, release.MaxProgram)
-	}
-	if !bytes.Equal(h.Sum(nil), sum) {
-		return "", fmt.Errorf("%s of %s is not the file the release's SHA256SUMS names (SHA-256 %x, not %x)", name, tag, h.Sum(nil)[:6], sum[:6])
-	}
-	if err := f.Chmod(0o755); err != nil {
-		return "", err
-	}
-	if err := f.Sync(); err != nil {
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		return "", err
-	}
-	ok = true
-	return tmp, nil
+	return r.o.Source.Download(ctx, tag, name, filepath.Dir(dst), sum)
 }
 
 // fetch downloads the server's own program and checks it runs here and

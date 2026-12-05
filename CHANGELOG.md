@@ -55,3 +55,11 @@ the earlier releases: install a new server and enrol the hosts again.
 - Clients keep their own values in `rookery.settings` under `client.` keys
   they pick: JSON at user, space and member scope, which Rookery declares
   nothing for and doesn't read.
+- Each release publishes `release.json`, its release manifest: the interfaces,
+  plugin API and capabilities it provides and the interfaces its command line
+  requires. `rookery version --json` prints the same. The release also has
+  `webdev-linux-amd64` for clients' CI, and `SHA256SUMS` covers every file.
+- The command line checks the server it connects to, and says when one of them
+  has to be updated, before a command fails on a method it doesn't know.
+  `rookery update [--to VERSION]` replaces the command line with a release,
+  checked against its `SHA256SUMS`.
