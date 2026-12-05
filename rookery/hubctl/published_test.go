@@ -84,7 +84,7 @@ func TestPublishedListHoldsOnlyClaimedEarlierDocuments(t *testing.T) {
 // message of the least size a peer must take.
 func TestBootstrapCommitFitsAMessage(t *testing.T) {
 	e := testenv.New(t)
-	p := e.Backend.Open()
+	p := e.State
 	if _, err := hubctl.EnsureLink(e.Ctx, p, hubctl.RookeryNode); err != nil {
 		t.Fatal(err)
 	}
