@@ -30,7 +30,7 @@ const CallTimeout = 15 * time.Second
 
 // connect reaches Rookery: the local socket with local, else the hub.
 func connect(ctx context.Context, e *Env, local bool) (*node.Node, error) {
-	if local {
+	if local || e.local {
 		path := config.SocketPath
 		if c, err := loadClient(); err == nil && c.Socket != "" {
 			path = c.Socket

@@ -118,6 +118,12 @@ func TestHostListLocal(t *testing.T) {
 	if code != 0 || !strings.Contains(out, `"forge"`) || !strings.Contains(out, `"manage"`) {
 		t.Fatalf("exit %d: %s %s", code, out, errOut)
 	}
+	// The global --local reaches the socket for a command without a flag
+	// of its own.
+	code, out, errOut = run(t, &Env{Version: "test"}, "--local", "profile", "show", "forge", "--json")
+	if code != 0 || !strings.Contains(out, "{") {
+		t.Fatalf("--local profile show: exit %d: %s %s", code, out, errOut)
+	}
 }
 
 func TestUsage(t *testing.T) {
