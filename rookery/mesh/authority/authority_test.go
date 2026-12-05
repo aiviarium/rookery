@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -18,12 +17,13 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 type env struct {
 	t   *testing.T
 	ctx context.Context
-	p   api.Platform
+	p   rk.State
 	a   *authority.Authority
 	m   *meshtest.Mesh
 }
@@ -250,7 +250,7 @@ func TestPersonJoinsRenewsAndIsRevoked(t *testing.T) {
 func TestHostJoinsAndRenews(t *testing.T) {
 	race.SkipNebula(t)
 	e := newEnv(t)
-	h, err := e.p.Hosts().Create(e.ctx, api.Host{Name: "web-1", Type: api.HostNest})
+	h, err := e.p.Hosts().Create(e.ctx, rk.Host{Name: "web-1", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestHostJoinsAndRenews(t *testing.T) {
 	if r.Address != rec.Address || r.Record.Fingerprint == rec.Fingerprint {
 		t.Fatalf("renewed: %+v", r.Record)
 	}
-	other, _ := e.p.Hosts().Create(e.ctx, api.Host{Name: "web-2", Type: api.HostManaged})
+	other, _ := e.p.Hosts().Create(e.ctx, rk.Host{Name: "web-2", Type: rk.HostManaged})
 	if _, err := e.a.Renew(e.ctx, authority.RenewRequest{Principal: "node:" + authority.HostNode(other.ID), PublicKey: kp2.Public}); authority.KindOf(err) != authority.Denied {
 		t.Fatalf("a host that never joined renewed: %v", err)
 	}

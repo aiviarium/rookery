@@ -17,11 +17,11 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // MeshOptions turn on the mesh's certificate authority.
@@ -56,7 +56,7 @@ func (s *Server) loadMesh(ctx context.Context) error {
 	if cfg.HostLink == nil {
 		cfg.HostLink = s.hostLink
 	}
-	a, err := authority.Load(ctx, s.o.Platform, cfg)
+	a, err := authority.Load(ctx, s.o.State, cfg)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func (s *Server) loadMesh(ctx context.Context) error {
 // hostLink makes a host's hub link and has the controller put it in the
 // hub's document.
 func (s *Server) hostLink(ctx context.Context, id [16]byte) ([]byte, error) {
-	l, err := ensureLink(ctx, s.o.Platform, authority.HostNode(id))
+	l, err := ensureLink(ctx, s.o.State, authority.HostNode(id))
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,7 @@ func (s *Server) pushHosts(ctx context.Context, hc *authority.HostConfig, h stri
 	if n == nil {
 		return
 	}
-	hosts, err := allHosts(ctx, s.o.Platform)
+	hosts, err := allHosts(ctx, s.o.State)
 	if err != nil {
 		s.log.Warn("cannot list the hosts", "err", err)
 		return
@@ -213,9 +213,9 @@ func (s *Server) pushHosts(ctx context.Context, hc *authority.HostConfig, h stri
 	}
 }
 
-func allHosts(ctx context.Context, p api.Platform) ([]api.Host, error) {
-	var out []api.Host
-	q := api.HostQuery{Limit: 500}
+func allHosts(ctx context.Context, p rk.State) ([]rk.Host, error) {
+	var out []rk.Host
+	q := rk.HostQuery{Limit: 500}
 	for {
 		page, err := p.Hosts().List(ctx, q)
 		if err != nil {
@@ -340,9 +340,9 @@ func hostConfigValue(t *sval.Types, hc *authority.HostConfig, within time.Durati
 		"lighthouses": lhs, "firewall": fw, "mtu": uint64(hc.MTU), "confirmWithinMs": uint64(within.Milliseconds()), "names": names})
 }
 
-func ensureLink(ctx context.Context, p api.Platform, nodeID string) (api.HubLink, error) {
+func ensureLink(ctx context.Context, p rk.State, nodeID string) (rk.HubLink, error) {
 	if !strings.HasPrefix(nodeID, "host.") {
-		return api.HubLink{}, fmt.Errorf("%s is not a host's node", nodeID)
+		return rk.HubLink{}, fmt.Errorf("%s is not a host's node", nodeID)
 	}
 	return hubctl.EnsureLink(ctx, p, nodeID)
 }

@@ -21,11 +21,11 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machines/store"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Name is the facet's name.
@@ -100,13 +100,13 @@ func Facets(n *node.Node) []string {
 
 // Level is a caller's level on a provisioner facet: its level on the
 // host whose node publishes it.
-func Level(ctx context.Context, d facet.Deps, c api.Actor, facetName string) api.Level {
+func Level(ctx context.Context, d facet.Deps, c rk.Actor, facetName string) rk.Level {
 	if c.Local {
-		return api.LevelManage
+		return rk.LevelManage
 	}
 	id := NodeOf(facetName)
 	if id == nil {
-		return api.LevelNone
+		return rk.LevelNone
 	}
 	return d.HostLevel(ctx, *id, c)
 }
@@ -116,7 +116,7 @@ func (f *provisionersFacet) list(ctx context.Context, call *session.ServerCall) 
 	if err != nil {
 		return nil, err
 	}
-	held, err := store.Store{P: f.d.Platform}.Held(ctx)
+	held, err := store.Store{P: f.d.State}.Held(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (f *provisionersFacet) list(ctx context.Context, call *session.ServerCall) 
 	out := []any{}
 	for _, name := range Facets(n) {
 		l := Level(ctx, f.d, c, name)
-		if l < api.LevelView {
+		if l < rk.LevelView {
 			continue
 		}
 		m := map[string]any{"facet": name, "type": TypeOf(name), "label": name, "machines": uint64(held[name]),
@@ -159,7 +159,7 @@ func (f *provisionersFacet) check(ctx context.Context, call *session.ServerCall)
 	if err != nil {
 		return nil, err
 	}
-	if Level(ctx, f.d, f.d.Caller(ctx, call), name) < api.LevelView || n.Session() == nil || n.Session().PeerFacet(name) == nil {
+	if Level(ctx, f.d, f.d.Caller(ctx, call), name) < rk.LevelView || n.Session() == nil || n.Session().PeerFacet(name) == nil {
 		return nil, f.t.NotFound("provisioner", name)
 	}
 	h, err := machine.NewClient(n, name).Check(ctx)
@@ -195,7 +195,7 @@ func Offered(cat provision.Catalogue, p provision.Profile) map[string]bool {
 // Dropped are the provisioner types of a nest that hold machines and that
 // the profile would no longer offer: applying it would strand them.
 func Dropped(ctx context.Context, d facet.Deps, host [16]byte, p provision.Profile) ([]string, error) {
-	held, err := store.Store{P: d.Platform}.Held(ctx)
+	held, err := store.Store{P: d.State}.Held(ctx)
 	if err != nil {
 		return nil, err
 	}

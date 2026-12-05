@@ -15,9 +15,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -25,13 +25,13 @@ import (
 // which the domain does not import.
 type Wiring struct {
 	// OpenPlatform opens the platform for `rookery serve`.
-	OpenPlatform func(ctx context.Context, databaseURL, keyFile string, log *slog.Logger) (api.Platform, error)
+	OpenPlatform func(ctx context.Context, databaseURL, keyFile string, log *slog.Logger) (rk.State, error)
 	// NewSecretKey returns a new sealing key in its file format.
 	NewSecretKey func() string
 	// ServeParts adds node rookery's facets to `rookery serve` before it
 	// starts, with the platform's parts: the extension host and the
 	// plugins, and the parts' background work.
-	ServeParts func(ctx context.Context, p api.Platform, c *config.Server, o *serve.Options) error
+	ServeParts func(ctx context.Context, p rk.State, c *config.Server, o *serve.Options) error
 	// EvaluatePlugin reads the plugin in a folder and evaluates its
 	// definition in the sandbox, for `rookery plugin check`.
 	EvaluatePlugin func(ctx context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error)

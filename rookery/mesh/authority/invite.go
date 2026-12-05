@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // TokenPrefix starts every invite token, with the format's version.
@@ -79,7 +79,7 @@ func tokenHash(secret []byte) []byte { h := sha256.Sum256(secret); return h[:] }
 
 // Invite is a new invite, with its token, which is shown once.
 type Invite struct {
-	api.MeshInvite
+	rk.MeshInvite
 	Token string
 }
 
@@ -125,9 +125,9 @@ func (a *Authority) NewInvite(ctx context.Context, r InviteRequest) (*Invite, er
 		return nil, errorf(Precondition, "the hub's address is not known yet: %v", err)
 	}
 	id := newID()
-	owner := api.MeshOwner{Kind: api.MeshOwnerInvite, ID: hex.EncodeToString(id[:])}
+	owner := rk.MeshOwner{Kind: rk.MeshOwnerInvite, ID: hex.EncodeToString(id[:])}
 	addr, err := a.p.Mesh().Allocate(ctx, owner, a.inviteRange())
-	if errors.Is(err, api.ErrFull) {
+	if errors.Is(err, rk.ErrFull) {
 		return nil, errorf(Exhausted, "too many invites are open; revoke some or wait for them to expire")
 	}
 	if err != nil {
@@ -147,7 +147,7 @@ func (a *Authority) NewInvite(ctx context.Context, r InviteRequest) (*Invite, er
 		return nil, err
 	}
 	now := a.cfg.Now()
-	inv := api.MeshInvite{ID: id, TokenHash: tokenHash(secret), Kind: r.Kind, Label: r.Label, Host: r.Host, CreatedAt: now,
+	inv := rk.MeshInvite{ID: id, TokenHash: tokenHash(secret), Kind: r.Kind, Label: r.Label, Host: r.Host, CreatedAt: now,
 		CreatedBy: r.By, ExpiresAt: now.Add(r.Life), Uses: r.Uses, Fingerprint: iss.Record.Fingerprint}
 	if err := a.p.Mesh().PutInvite(ctx, inv); err != nil {
 		return nil, err
@@ -158,27 +158,27 @@ func (a *Authority) NewInvite(ctx context.Context, r InviteRequest) (*Invite, er
 }
 
 // Invites are those that still work.
-func (a *Authority) Invites(ctx context.Context) ([]api.MeshInvite, error) {
+func (a *Authority) Invites(ctx context.Context) ([]rk.MeshInvite, error) {
 	return a.p.Mesh().Invites(ctx, a.cfg.Now())
 }
 
 // RevokeInvite ends an invite and its bootstrap certificate.
 func (a *Authority) RevokeInvite(ctx context.Context, id [16]byte, by string) error {
 	inv, err := a.p.Mesh().Invite(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if err := a.p.Mesh().RemoveInvite(ctx, id); err != nil && !errors.Is(err, api.ErrNotFound) {
+	if err := a.p.Mesh().RemoveInvite(ctx, id); err != nil && !errors.Is(err, rk.ErrNotFound) {
 		return err
 	}
 	return a.retire(ctx, inv, by, "the invite was revoked")
 }
 
 // retire blocks an invite's bootstrap certificate and frees its address.
-func (a *Authority) retire(ctx context.Context, inv api.MeshInvite, by, reason string) error {
+func (a *Authority) retire(ctx context.Context, inv rk.MeshInvite, by, reason string) error {
 	if inv.Fingerprint != "" {
 		rs, err := a.p.Mesh().Revoke(ctx, []string{inv.Fingerprint}, a.cfg.Now(), by, reason)
 		if err != nil {
@@ -188,7 +188,7 @@ func (a *Authority) retire(ctx context.Context, inv api.MeshInvite, by, reason s
 			a.changed()
 		}
 	}
-	return a.p.Mesh().Release(ctx, api.MeshOwner{Kind: api.MeshOwnerInvite, ID: hex.EncodeToString(inv.ID[:])})
+	return a.p.Mesh().Release(ctx, rk.MeshOwner{Kind: rk.MeshOwnerInvite, ID: hex.EncodeToString(inv.ID[:])})
 }
 
 // JoinRequest is a machine redeeming an invite.
@@ -222,7 +222,7 @@ func (a *Authority) Join(ctx context.Context, r JoinRequest) (*Joined, error) {
 		return nil, errorf(Invalid, "%v", err)
 	}
 	inv, err := a.p.Mesh().InviteByToken(ctx, tokenHash(t.Secret))
-	if errors.Is(err, api.ErrNotFound) || (err == nil && subtle.ConstantTimeCompare(inv.ID[:], t.ID[:]) != 1) {
+	if errors.Is(err, rk.ErrNotFound) || (err == nil && subtle.ConstantTimeCompare(inv.ID[:], t.ID[:]) != 1) {
 		return nil, errorf(Denied, "the invite does not work: it was revoked, used up, or never made here")
 	}
 	if err != nil {
@@ -233,7 +233,7 @@ func (a *Authority) Join(ctx context.Context, r JoinRequest) (*Joined, error) {
 		return nil, errorf(Denied, "the invite expired at %s; ask for a new one", inv.ExpiresAt.Format(time.RFC3339))
 	}
 	inv, err = a.p.Mesh().UseInvite(ctx, inv.ID, now)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil, errorf(Exhausted, "the invite is used up; ask for a new one")
 	}
 	if err != nil {
@@ -251,7 +251,7 @@ func (a *Authority) Join(ctx context.Context, r JoinRequest) (*Joined, error) {
 		if err != nil {
 			return nil, fmt.Errorf("mesh: the invite's host: %w", err)
 		}
-		owner := api.MeshOwner{Kind: api.MeshOwnerHost, ID: hex.EncodeToString(id[:])}
+		owner := rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: hex.EncodeToString(id[:])}
 		addr, err := a.allocate(ctx, owner)
 		if err != nil {
 			return nil, err
@@ -268,7 +268,7 @@ func (a *Authority) Join(ctx context.Context, r JoinRequest) (*Joined, error) {
 		out.Identity = nil
 	default:
 		mid := newID()
-		owner := api.MeshOwner{Kind: api.MeshOwnerMachine, ID: hex.EncodeToString(mid[:])}
+		owner := rk.MeshOwner{Kind: rk.MeshOwnerMachine, ID: hex.EncodeToString(mid[:])}
 		addr, err := a.allocate(ctx, owner)
 		if err != nil {
 			return nil, err
@@ -293,16 +293,16 @@ func (a *Authority) Join(ctx context.Context, r JoinRequest) (*Joined, error) {
 	return out, nil
 }
 
-func (a *Authority) allocate(ctx context.Context, owner api.MeshOwner) (netip.Addr, error) {
+func (a *Authority) allocate(ctx context.Context, owner rk.MeshOwner) (netip.Addr, error) {
 	ad, err := a.p.Mesh().Allocate(ctx, owner, a.memberRange())
-	if errors.Is(err, api.ErrFull) {
+	if errors.Is(err, rk.ErrFull) {
 		return netip.Addr{}, errorf(Exhausted, "the overlay %v has no free address", a.cfg.Network)
 	}
 	return ad.Address, err
 }
 
-func hostGroups(h api.Host) []string {
-	if h.Type == api.HostNest {
+func hostGroups(h rk.Host) []string {
+	if h.Type == rk.HostNest {
 		return []string{nebcfg.GroupHost, nebcfg.GroupNest}
 	}
 	return []string{nebcfg.GroupHost}
@@ -314,12 +314,12 @@ func (a *Authority) Sweep(ctx context.Context) error {
 	now := a.cfg.Now()
 	after := ""
 	for {
-		page, err := a.p.Mesh().Certificates(ctx, api.MeshCertQuery{Now: now, Limit: 500, After: after})
+		page, err := a.p.Mesh().Certificates(ctx, rk.MeshCertQuery{Now: now, Limit: 500, After: after})
 		if err != nil {
 			return err
 		}
 		for _, c := range page.Certificates {
-			if c.Owner.Kind != api.MeshOwnerInvite || c.RevokedAt != nil {
+			if c.Owner.Kind != rk.MeshOwnerInvite || c.RevokedAt != nil {
 				continue
 			}
 			var id [16]byte
@@ -330,8 +330,8 @@ func (a *Authority) Sweep(ctx context.Context) error {
 			if err == nil && inv.Uses > 0 && now.Before(inv.ExpiresAt) {
 				continue
 			}
-			if errors.Is(err, api.ErrNotFound) {
-				inv = api.MeshInvite{ID: id, Fingerprint: c.Fingerprint}
+			if errors.Is(err, rk.ErrNotFound) {
+				inv = rk.MeshInvite{ID: id, Fingerprint: c.Fingerprint}
 			} else if err != nil {
 				return err
 			}

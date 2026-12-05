@@ -18,10 +18,10 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -57,7 +57,7 @@ func startUpdating(t *testing.T, auto, restart bool) *updating {
 		o.Release = rel
 		o.AgentsEvery = 20 * time.Millisecond
 		if !auto {
-			if err := release.SetAutoUpdate(context.Background(), o.Platform, false); err != nil {
+			if err := release.SetAutoUpdate(context.Background(), o.State, false); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -189,12 +189,12 @@ func TestUpdateRookerydJob(t *testing.T) {
 	ref, _ := ht.Fields("JobRef", res)
 	jid, _ := ref["id"].(value.UUID)
 	p := u.e.Backend.Open()
-	var j api.Job
+	var j rk.Job
 	u.e.Eventually("the update job ends", func() bool {
 		j, err = p.Jobs().Get(ctx, jid)
 		return err == nil && j.State.Done()
 	})
-	if j.State != api.JobSucceeded {
+	if j.State != rk.JobSucceeded {
 		// The job's log says what went wrong with each host.
 		var log []string
 		items, _ := p.Jobs().Log(ctx, jid, 0, 0)

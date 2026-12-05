@@ -11,12 +11,12 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/platform/store"
+	"github.com/aiviarium/rookery/rookery/rk"
 
 	"github.com/aiviarium/rookery/rookery/cli"
 )
@@ -24,7 +24,7 @@ import (
 // version is set at link time with -X main.version=….
 var version = "dev"
 
-func openPlatform(ctx context.Context, url, keyFile string, log *slog.Logger) (api.Platform, error) {
+func openPlatform(ctx context.Context, url, keyFile string, log *slog.Logger) (rk.State, error) {
 	key, err := seal.LoadKey(keyFile)
 	if err != nil {
 		return nil, err

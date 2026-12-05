@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Namespace is the storage namespace of profiles and applies.
@@ -36,7 +36,7 @@ type Applied struct {
 }
 
 // Store reads and writes profiles.
-type Store struct{ P api.Platform }
+type Store struct{ P rk.State }
 
 func (s Store) records() stored.Records {
 	return stored.Records{Storage: s.P.Storage(), Namespace: Namespace}
@@ -46,7 +46,7 @@ func key(kind string, id [16]byte) string { return kind + "/" + hex.EncodeToStri
 
 func revKey(id [16]byte, rev uint64) string { return key("rev", id) + fmt.Sprintf("/%016x", rev) }
 
-func (s Store) read(ctx context.Context, k string, v any) (*api.Entry, error) {
+func (s Store) read(ctx context.Context, k string, v any) (*rk.Entry, error) {
 	return s.records().Get(ctx, k, v)
 }
 
@@ -56,7 +56,7 @@ func (s Store) write(ctx context.Context, k string, v any, ifRevision *uint64) e
 
 // Current is a host's current profile. A host whose profile was never
 // stored has revision 0: its type and nothing else.
-func (s Store) Current(ctx context.Context, h api.Host) (Record, error) {
+func (s Store) Current(ctx context.Context, h rk.Host) (Record, error) {
 	var r Record
 	e, err := s.read(ctx, key("current", h.ID), &r)
 	if err != nil {
@@ -68,25 +68,25 @@ func (s Store) Current(ctx context.Context, h api.Host) (Record, error) {
 	return r, nil
 }
 
-// Revision is a host's profile at an earlier revision; api.ErrNotFound
+// Revision is a host's profile at an earlier revision; rk.ErrNotFound
 // when there is none.
-func (s Store) Revision(ctx context.Context, h api.Host, rev uint64) (Record, error) {
+func (s Store) Revision(ctx context.Context, h rk.Host, rev uint64) (Record, error) {
 	var r Record
 	e, err := s.read(ctx, revKey(h.ID, rev), &r)
 	if err == nil && e == nil {
 		if rev == 0 {
 			return s.Current(ctx, h)
 		}
-		err = api.ErrNotFound
+		err = rk.ErrNotFound
 	}
 	return r, err
 }
 
-// Put stores a new revision made from base; api.ErrConflict when the
+// Put stores a new revision made from base; rk.ErrConflict when the
 // current revision is not base. The profile holds no secret values
 // (provision.SplitSecrets takes them out): the changes are the secrets to
 // set and clear once the revision is stored.
-func (s Store) Put(ctx context.Context, h api.Host, base uint64, p provision.Profile, by string, changes ...provision.SecretChange) (Record, error) {
+func (s Store) Put(ctx context.Context, h rk.Host, base uint64, p provision.Profile, by string, changes ...provision.SecretChange) (Record, error) {
 	var cur Record
 	e, err := s.read(ctx, key("current", h.ID), &cur)
 	if err != nil {
@@ -97,7 +97,7 @@ func (s Store) Put(ctx context.Context, h api.Host, base uint64, p provision.Pro
 		at = e.Revision
 	}
 	if cur.Revision != base {
-		return Record{}, fmt.Errorf("%w: the profile is at revision %d, not %d", api.ErrConflict, cur.Revision, base)
+		return Record{}, fmt.Errorf("%w: the profile is at revision %d, not %d", rk.ErrConflict, cur.Revision, base)
 	}
 	if p.Features == nil {
 		p.Features = []provision.FeatureUse{}
@@ -107,8 +107,8 @@ func (s Store) Put(ctx context.Context, h api.Host, base uint64, p provision.Pro
 	}
 	r := Record{Revision: base + 1, Profile: p, At: time.Now().UTC().Truncate(time.Millisecond), By: by}
 	if err := s.write(ctx, key("current", h.ID), r, &at); err != nil {
-		if errors.Is(err, api.ErrConflict) {
-			return Record{}, fmt.Errorf("%w: the profile changed meanwhile", api.ErrConflict)
+		if errors.Is(err, rk.ErrConflict) {
+			return Record{}, fmt.Errorf("%w: the profile changed meanwhile", rk.ErrConflict)
 		}
 		return Record{}, err
 	}
@@ -119,7 +119,7 @@ func (s Store) Put(ctx context.Context, h api.Host, base uint64, p provision.Pro
 }
 
 // History lists revisions newest first, before a revision (0: all).
-func (s Store) History(ctx context.Context, h api.Host, before uint64, limit int) ([]Record, error) {
+func (s Store) History(ctx context.Context, h rk.Host, before uint64, limit int) ([]Record, error) {
 	cur, err := s.Current(ctx, h)
 	if err != nil {
 		return nil, err
@@ -134,7 +134,7 @@ func (s Store) History(ctx context.Context, h api.Host, before uint64, limit int
 	var out []Record
 	for rev := top; rev >= 1 && len(out) < limit; rev-- {
 		r, err := s.Revision(ctx, h, rev)
-		if errors.Is(err, api.ErrNotFound) {
+		if errors.Is(err, rk.ErrNotFound) {
 			continue
 		}
 		if err != nil {
@@ -161,7 +161,7 @@ func (s Store) SetApplied(ctx context.Context, id [16]byte, a Applied) error {
 }
 
 // Forget removes a host's profile, its revisions and its apply.
-func (s Store) Forget(ctx context.Context, h api.Host) error {
+func (s Store) Forget(ctx context.Context, h rk.Host) error {
 	cur, err := s.Current(ctx, h)
 	if err != nil {
 		return err

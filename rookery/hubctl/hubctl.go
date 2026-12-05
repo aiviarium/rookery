@@ -32,7 +32,7 @@ import (
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Dial opens a connection to the hub.
@@ -40,8 +40,8 @@ type Dial func(ctx context.Context) (transport.Conn, error)
 
 // Options configure a Controller.
 type Options struct {
-	Platform api.Platform
-	Dial     Dial
+	State rk.State
+	Dial  Dial
 	// BootstrapCredential is the bootstrap administrator's bearer
 	// credential.
 	BootstrapCredential string
@@ -243,7 +243,7 @@ func isUnauthenticated(err error) bool {
 
 // runLink makes one hub link and serves it until it ends.
 func (c *Controller) runLink(ctx context.Context) error {
-	link, err := EnsureLink(ctx, c.o.Platform, RookeryNode)
+	link, err := EnsureLink(ctx, c.o.State, RookeryNode)
 	if err != nil {
 		return fmt.Errorf("the hub link of node rookery: %w", err)
 	}
@@ -295,7 +295,7 @@ func (c *Controller) runLink(ctx context.Context) error {
 	return c.loop(lctx, ac)
 }
 
-func (c *Controller) dialNode(ctx context.Context, link api.HubLink) (*node.Node, error) {
+func (c *Controller) dialNode(ctx context.Context, link rk.HubLink) (*node.Node, error) {
 	n := node.New(node.Options{ID: RookeryNode, Auth: &wire.Auth{Scheme: "link", Credentials: cbor.AppendText(nil, string(link.Credential))},
 		Session: c.o.Session, Logger: c.log})
 	for _, f := range c.o.Facets {
@@ -436,7 +436,7 @@ var errPending = errors.New("the hub has a pending commit")
 // confirms it with confirm. It returns the revision, or 0 when nothing
 // changed.
 func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(context.Context, uint64) error) (uint64, error) {
-	want, err := Desired(ctx, c.o.Platform)
+	want, err := Desired(ctx, c.o.State)
 	if err != nil {
 		return 0, err
 	}
@@ -528,7 +528,7 @@ func (c *Controller) setRevision(rev uint64) {
 
 // ensureSecrets stores at the hub every link credential it lacks.
 func (c *Controller) ensureSecrets(ctx context.Context, ac *admin.Client) error {
-	links, err := c.o.Platform.HubLinks().List(ctx)
+	links, err := c.o.State.HubLinks().List(ctx)
 	if err != nil {
 		return err
 	}
@@ -602,7 +602,7 @@ func (c *Controller) confirmLinked(ac *admin.Client) func(context.Context, uint6
 // loop reconciles on every kick, platform change and watch event, at most
 // once per MinInterval, and every Resync.
 func (c *Controller) loop(ctx context.Context, ac *admin.Client) error {
-	changes := c.o.Platform.Changes().Subscribe(ctx)
+	changes := c.o.State.Changes().Subscribe(ctx)
 	resync := time.NewTicker(c.o.Resync)
 	defer resync.Stop()
 	var last time.Time

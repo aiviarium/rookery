@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // RenewRequest is a renewal: the caller as the hub named it, its new
@@ -40,15 +40,15 @@ func (a *Authority) Renew(ctx context.Context, r RenewRequest) (*Issued, error) 
 		var id [16]byte
 		copy(id[:], b)
 		h, err := a.p.Hosts().Get(ctx, id)
-		if errors.Is(err, api.ErrNotFound) {
+		if errors.Is(err, rk.ErrNotFound) {
 			return nil, errorf(Denied, "no host %s", hx)
 		}
 		if err != nil {
 			return nil, err
 		}
-		owner := api.MeshOwner{Kind: api.MeshOwnerHost, ID: hx}
+		owner := rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: hx}
 		ad, err := a.p.Mesh().Address(ctx, owner)
-		if errors.Is(err, api.ErrNotFound) {
+		if errors.Is(err, rk.ErrNotFound) {
 			return nil, errorf(Denied, "host %s has no overlay address; it joins with an invite first", h.Name)
 		}
 		if err != nil {
@@ -63,13 +63,13 @@ func (a *Authority) Renew(ctx context.Context, r RenewRequest) (*Issued, error) 
 			return nil, errorf(Invalid, "a person's machine names the certificate it renews (current)")
 		}
 		cur, err := a.p.Mesh().Certificate(ctx, r.Current)
-		if errors.Is(err, api.ErrNotFound) {
+		if errors.Is(err, rk.ErrNotFound) {
 			return nil, errorf(Denied, "Rookery did not sign the certificate %s", r.Current)
 		}
 		if err != nil {
 			return nil, err
 		}
-		if cur.Owner.Kind != api.MeshOwnerMachine {
+		if cur.Owner.Kind != rk.MeshOwnerMachine {
 			return nil, errorf(Denied, "the certificate %s is not a person's machine's", r.Current)
 		}
 		if cur.RevokedAt != nil {
@@ -80,7 +80,7 @@ func (a *Authority) Renew(ctx context.Context, r RenewRequest) (*Issued, error) 
 		}
 		switch cur.Principal {
 		case "":
-			if cur, err = a.p.Mesh().Claim(ctx, cur.Fingerprint, r.Principal); errors.Is(err, api.ErrExists) {
+			if cur, err = a.p.Mesh().Claim(ctx, cur.Fingerprint, r.Principal); errors.Is(err, rk.ErrExists) {
 				return nil, errorf(Denied, "the certificate %s is someone else's", r.Current)
 			} else if err != nil {
 				return nil, err
@@ -99,8 +99,8 @@ func (a *Authority) Renew(ctx context.Context, r RenewRequest) (*Issued, error) 
 
 // limit refuses a renewal when the owner got RenewLimit certificates in
 // the last RenewWindow: a stolen identity cannot mint certificates fast.
-func (a *Authority) limit(ctx context.Context, owner api.MeshOwner, now time.Time) error {
-	page, err := a.p.Mesh().Certificates(ctx, api.MeshCertQuery{Owner: &owner, Since: now.Add(-RenewWindow - pki.Backdate), Expired: true, Now: now, Limit: RenewLimit + 1})
+func (a *Authority) limit(ctx context.Context, owner rk.MeshOwner, now time.Time) error {
+	page, err := a.p.Mesh().Certificates(ctx, rk.MeshCertQuery{Owner: &owner, Since: now.Add(-RenewWindow - pki.Backdate), Expired: true, Now: now, Limit: RenewLimit + 1})
 	if err != nil {
 		return err
 	}
@@ -118,19 +118,19 @@ type Target struct {
 }
 
 // Revoke puts certificates on the blocklist and tells the distributor.
-func (a *Authority) Revoke(ctx context.Context, t Target, by, reason string) ([]api.MeshCertificate, error) {
+func (a *Authority) Revoke(ctx context.Context, t Target, by, reason string) ([]rk.MeshCertificate, error) {
 	var fps []string
 	switch {
 	case t.Fingerprint != "":
-		if _, err := a.p.Mesh().Certificate(ctx, t.Fingerprint); errors.Is(err, api.ErrNotFound) {
+		if _, err := a.p.Mesh().Certificate(ctx, t.Fingerprint); errors.Is(err, rk.ErrNotFound) {
 			return nil, errorf(NotFound, "no certificate %s", t.Fingerprint)
 		} else if err != nil {
 			return nil, err
 		}
 		fps = []string{t.Fingerprint}
 	case t.Host != nil:
-		owner := api.MeshOwner{Kind: api.MeshOwnerHost, ID: hex.EncodeToString(t.Host[:])}
-		cs, err := a.all(ctx, api.MeshCertQuery{Owner: &owner})
+		owner := rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: hex.EncodeToString(t.Host[:])}
+		cs, err := a.all(ctx, rk.MeshCertQuery{Owner: &owner})
 		if err != nil {
 			return nil, err
 		}
@@ -138,7 +138,7 @@ func (a *Authority) Revoke(ctx context.Context, t Target, by, reason string) ([]
 			fps = append(fps, c.Fingerprint)
 		}
 	case t.Principal != "":
-		cs, err := a.all(ctx, api.MeshCertQuery{Principal: t.Principal})
+		cs, err := a.all(ctx, rk.MeshCertQuery{Principal: t.Principal})
 		if err != nil {
 			return nil, err
 		}
@@ -162,9 +162,9 @@ func (a *Authority) Revoke(ctx context.Context, t Target, by, reason string) ([]
 	return rs, nil
 }
 
-func (a *Authority) all(ctx context.Context, q api.MeshCertQuery) ([]api.MeshCertificate, error) {
+func (a *Authority) all(ctx context.Context, q rk.MeshCertQuery) ([]rk.MeshCertificate, error) {
 	q.Now, q.Limit = a.cfg.Now(), 500
-	var out []api.MeshCertificate
+	var out []rk.MeshCertificate
 	for {
 		page, err := a.p.Mesh().Certificates(ctx, q)
 		if err != nil {
@@ -179,7 +179,7 @@ func (a *Authority) all(ctx context.Context, q api.MeshCertQuery) ([]api.MeshCer
 }
 
 // Certificates is a page of the certificates Rookery signed.
-func (a *Authority) Certificates(ctx context.Context, q api.MeshCertQuery) (api.MeshCertPage, error) {
+func (a *Authority) Certificates(ctx context.Context, q rk.MeshCertQuery) (rk.MeshCertPage, error) {
 	q.Now = a.cfg.Now()
 	return a.p.Mesh().Certificates(ctx, q)
 }

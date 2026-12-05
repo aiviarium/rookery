@@ -13,10 +13,10 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // DockerFeature is the feature a host needs for services.
@@ -29,13 +29,13 @@ const HostTimeout = 30 * time.Second
 // types.
 type hostConn struct {
 	n    *node.Node
-	host api.Host
+	host rk.Host
 	node string
 	t    *sval.Types
 }
 
 // dial finds a host's rookeryd at the hub and checks it can run services.
-func dial(ctx context.Context, d facet.Deps, h api.Host) (*hostConn, error) {
+func dial(ctx context.Context, d facet.Deps, h rk.Host) (*hostConn, error) {
 	n, err := d.HubNode()
 	if err != nil {
 		return nil, err
@@ -46,10 +46,10 @@ func dial(ctx context.Context, d facet.Deps, h api.Host) (*hostConn, error) {
 		pf = s.PeerFacet(id)
 	}
 	if pf == nil {
-		return nil, api.Fail(14, "services.host_offline", h.Name+"'s rookeryd is not connected")
+		return nil, rk.Fail(14, "services.host_offline", h.Name+"'s rookeryd is not connected")
 	}
 	if !hasMethod(pf, "Docker", "deploy") {
-		return nil, api.Fail(9, "services.rookeryd_old", h.Name+"'s rookeryd predates services: update it with rookery host update "+h.Name)
+		return nil, rk.Fail(9, "services.rookeryd_old", h.Name+"'s rookeryd predates services: update it with rookery host update "+h.Name)
 	}
 	return &hostConn{n: n, host: h, node: id, t: sval.New(pf)}, nil
 }
@@ -114,11 +114,11 @@ func (h *hostConn) wire(err error) error {
 	if errors.As(err, &se) {
 		switch se.Code {
 		case status.Unavailable:
-			return api.Fail(14, "services.host_offline", h.host.Name+"'s rookeryd is not connected: "+se.Message)
+			return rk.Fail(14, "services.host_offline", h.host.Name+"'s rookeryd is not connected: "+se.Message)
 		case status.FailedPrecondition:
-			return api.Fail(9, "services.host", h.host.Name+": "+se.Message)
+			return rk.Fail(9, "services.host", h.host.Name+": "+se.Message)
 		}
-		return api.Fail(uint64(se.Code), "services.host", h.host.Name+": "+se.Message)
+		return rk.Fail(uint64(se.Code), "services.host", h.host.Name+": "+se.Message)
 	}
 	return err
 }
@@ -149,7 +149,7 @@ func (h *hostConn) ready(ctx context.Context) error {
 		return err
 	}
 	if !slices.Contains(fs, DockerFeature) {
-		return api.Fail(9, "services.no_docker", h.host.Name+" does not have docker/engine applied: add it to its profile and apply it")
+		return rk.Fail(9, "services.no_docker", h.host.Name+" does not have docker/engine applied: add it to its profile and apply it")
 	}
 	return nil
 }

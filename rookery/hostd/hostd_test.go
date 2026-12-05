@@ -21,11 +21,11 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -67,12 +67,12 @@ func startServing(t *testing.T, serveMod func(*serve.Options), mod func(*host, *
 	if serveMod != nil {
 		serveMod(&o)
 	}
-	h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: "web-1", Type: api.HostManaged})
+	h, err := o.State.Hosts().Create(e.Ctx, rk.Host{Name: "web-1", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}
 	nodeID := authority.HostNode(h.ID)
-	link, err := hubctl.EnsureLink(e.Ctx, o.Platform, nodeID)
+	link, err := hubctl.EnsureLink(e.Ctx, o.State, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,9 +526,9 @@ func TestLocalSocket(t *testing.T) {
 // caller with use gets the agent's methods only; a manager acts as root,
 // who may write where the agent may not.
 func TestFilesAsAccount(t *testing.T) {
-	var p api.Platform
+	var p rk.State
 	var browse string
-	h := startServing(t, func(o *serve.Options) { p = o.Platform }, func(_ *host, o *hostd.Options) {
+	h := startServing(t, func(o *serve.Options) { p = o.State }, func(_ *host, o *hostd.Options) {
 		browse = filepath.Dir(o.Layout.Home)
 		o.Layout.Browse = browse
 	})
@@ -557,7 +557,7 @@ func TestFilesAsAccount(t *testing.T) {
 	}
 
 	// A caller with use on the host may not name an account.
-	if _, err := p.Access().Grant(h.e.Ctx, api.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: "user:mo", Level: api.LevelUse}); err != nil {
+	if _, err := p.Access().Grant(h.e.Ctx, rk.ResourceGrant{Resource: "host://" + strings.TrimPrefix(h.name, "host."), Principal: "user:mo", Level: rk.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
 	mo := h.e.Client(testenv.MemberToken)

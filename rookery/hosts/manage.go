@@ -13,8 +13,8 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/machines/store"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // RemoveKind removes a host with everything Rookery keeps for it (Forget).
@@ -29,13 +29,13 @@ const DestroyMachineKind = "machines.destroy"
 const WatchEvery = 2 * time.Second
 
 // hostArg reads a host id and finds the host.
-func (h *hostsFacet) hostArg(ctx context.Context, v any) (api.Host, error) {
+func (h *hostsFacet) hostArg(ctx context.Context, v any) (rk.Host, error) {
 	id, ok := v.(value.UUID)
 	if !ok {
-		return api.Host{}, h.t.Invalid([]string{"id"}, "a host id is a UUID")
+		return rk.Host{}, h.t.Invalid([]string{"id"}, "a host id is a UUID")
 	}
-	x, err := h.d.Platform.Hosts().Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	x, err := h.d.State.Hosts().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
 		return x, h.t.NotFound("host", hex.EncodeToString(id[:]))
 	}
 	return x, err
@@ -56,7 +56,7 @@ func (h *hostsFacet) update(ctx context.Context, call *session.ServerCall) (any,
 		return nil, err
 	}
 	c := h.d.Caller(ctx, call)
-	if h.level(ctx, x, c) < api.LevelManage {
+	if h.level(ctx, x, c) < rk.LevelManage {
 		return nil, &session.Error{Code: status.PermissionDenied, Message: "changing " + x.Name + " needs manage on it"}
 	}
 	if n, ok := r["name"].(string); ok {
@@ -69,8 +69,8 @@ func (h *hostsFacet) update(ctx context.Context, call *session.ServerCall) (any,
 	if l, ok := r["labels"]; ok && l != nil {
 		x.Labels = sval.StringMap(l)
 	}
-	x, err = h.d.Platform.Hosts().Update(ctx, x)
-	if errors.Is(err, api.ErrExists) {
+	x, err = h.d.State.Hosts().Update(ctx, x)
+	if errors.Is(err, rk.ErrExists) {
 		return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + x.Name + " exists"}
 	}
 	if err != nil {
@@ -81,7 +81,7 @@ func (h *hostsFacet) update(ctx context.Context, call *session.ServerCall) (any,
 
 // machineOf is the machine a host is, if one is.
 func (h *hostsFacet) machineOf(ctx context.Context, id [16]byte) (*store.Machine, error) {
-	return store.Store{P: h.d.Platform}.OfHost(ctx, id)
+	return store.Store{P: h.d.State}.OfHost(ctx, id)
 }
 
 // remove is Hosts.remove, as a job. With destroyMachine, a host a
@@ -101,20 +101,20 @@ func (h *hostsFacet) remove(ctx context.Context, call *session.ServerCall) (any,
 		return nil, err
 	}
 	c := h.d.Caller(ctx, call)
-	if h.level(ctx, x, c) < api.LevelManage {
+	if h.level(ctx, x, c) < rk.LevelManage {
 		return nil, &session.Error{Code: status.PermissionDenied, Message: "removing " + x.Name + " needs manage on it"}
 	}
-	kind, subject, params := RemoveKind, Resource(x.ID), api.Values{"host": hex.EncodeToString(x.ID[:])}
+	kind, subject, params := RemoveKind, Resource(x.ID), rk.Values{"host": hex.EncodeToString(x.ID[:])}
 	if destroy, _ := r["destroyMachine"].(bool); destroy {
 		res, err := h.machineOf(ctx, x.ID)
 		if err != nil {
 			return nil, err
 		}
 		if res != nil {
-			kind, subject, params = DestroyMachineKind, store.URI(res.ID), api.Values{"machine": hex.EncodeToString(res.ID[:])}
+			kind, subject, params = DestroyMachineKind, store.URI(res.ID), rk.Values{"machine": hex.EncodeToString(res.ID[:])}
 		}
 	}
-	page, err := h.d.Platform.Jobs().List(ctx, api.JobQuery{Subject: subject, States: []api.JobState{api.JobQueued, api.JobRunning}, Limit: 1})
+	page, err := h.d.State.Jobs().List(ctx, rk.JobQuery{Subject: subject, States: []rk.JobState{rk.JobQueued, rk.JobRunning}, Limit: 1})
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (h *hostsFacet) remove(ctx context.Context, call *session.ServerCall) (any,
 		return nil, h.t.Error(status.FailedPrecondition, msg, "precondition", "Precondition",
 			map[string]any{"reason": "hosts.busy", "message": msg, "fix": "wait for it to end, or cancel it"})
 	}
-	j, err := h.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: kind, Subject: subject, CreatedBy: c.Principal, MaxAttempts: 1, Params: params})
+	j, err := h.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: kind, Subject: subject, CreatedBy: c.Principal, MaxAttempts: 1, Params: params})
 	if err != nil {
 		return nil, err
 	}
@@ -132,20 +132,20 @@ func (h *hostsFacet) remove(ctx context.Context, call *session.ServerCall) (any,
 
 // remove is the remove job: a machine that holds the host keeps
 // running without it, then the host goes.
-func (a *applier) remove(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (a *applier) remove(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	id, err := hostParam(job.Params)
 	if err != nil {
 		return nil, err
 	}
-	x, err := a.d.Platform.Hosts().Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
-		return api.Values{"removed": false}, nil
+	x, err := a.d.State.Hosts().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
+		return rk.Values{"removed": false}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	ps := store.Store{P: a.d.Platform}
+	ps := store.Store{P: a.d.State}
 	rs, err := ps.List(ctx)
 	if err != nil {
 		return nil, err
@@ -156,14 +156,14 @@ func (a *applier) remove(ctx context.Context, run api.JobRun) (api.Value, error)
 			if err := ps.Put(ctx, r); err != nil {
 				return nil, err
 			}
-			_ = run.Log(ctx, api.LogLine{Level: api.LogInfo, Text: fmt.Sprintf("%s's machine %s stays, without a host", x.Name, r.Name)})
+			_ = run.Log(ctx, rk.LogLine{Level: rk.LogInfo, Text: fmt.Sprintf("%s's machine %s stays, without a host", x.Name, r.Name)})
 		}
 	}
 	if err := Forget(ctx, a.d, id, job.CreatedBy); err != nil {
 		return nil, err
 	}
-	_ = run.Log(ctx, api.LogLine{Level: api.LogInfo, Text: x.Name + " is removed"})
-	return api.Values{"removed": true, "host": x.Name}, nil
+	_ = run.Log(ctx, rk.LogLine{Level: rk.LogInfo, Text: x.Name + " is removed"})
+	return rk.Values{"removed": true, "host": x.Name}, nil
 }
 
 // watch is Hosts.watch: every host the call asks for as it is, synced,
@@ -185,15 +185,15 @@ func (h *hostsFacet) watch(ctx context.Context, call *session.ServerCall) (any, 
 		}
 	}
 	c := h.d.Caller(ctx, call)
-	changes := h.d.Platform.Changes().Subscribe(ctx)
+	changes := h.d.State.Changes().Subscribe(ctx)
 	tick := time.NewTicker(WatchEvery)
 	defer tick.Stop()
 	sent := map[[16]byte]string{}
 	for first := true; ; first = false {
 		now := map[[16]byte]bool{}
-		q := api.HostQuery{Limit: 1000}
+		q := rk.HostQuery{Limit: 1000}
 		for {
-			page, err := h.d.Platform.Hosts().List(ctx, q)
+			page, err := h.d.State.Hosts().List(ctx, q)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil, nil

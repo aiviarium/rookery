@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"github.com/aiviarium/rookery/platform/api"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/plugins"

@@ -9,8 +9,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/stored"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Namespace is where services, their revisions and volumes' records are
@@ -78,7 +78,7 @@ const (
 func URI(id [16]byte) string { return "service://" + hex.EncodeToString(id[:]) }
 
 // Store keeps services in the platform's storage.
-type Store struct{ P api.Platform }
+type Store struct{ P rk.State }
 
 func (s Store) records() stored.Records {
 	return stored.Records{Storage: s.P.Storage(), Namespace: Namespace}
@@ -94,7 +94,7 @@ func volKey(host [16]byte, name string) string {
 	return "vol/" + hex.EncodeToString(host[:]) + "/" + name
 }
 
-// Get is a service; api.ErrNotFound when there is none.
+// Get is a service; rk.ErrNotFound when there is none.
 func (s Store) Get(ctx context.Context, id [16]byte) (Service, error) {
 	var r Service
 	_, err := s.get(ctx, id, &r)
@@ -107,7 +107,7 @@ func (s Store) get(ctx context.Context, id [16]byte, r *Service) (uint64, error)
 		return 0, err
 	}
 	if e == nil {
-		return 0, api.ErrNotFound
+		return 0, rk.ErrNotFound
 	}
 	return e.Revision, nil
 }
@@ -146,15 +146,15 @@ func (s Store) Update(ctx context.Context, id [16]byte, f func(*Service) error) 
 			return r, err
 		}
 		err = s.records().Put(ctx, svcKey(id), r, &at)
-		if errors.Is(err, api.ErrConflict) {
+		if errors.Is(err, rk.ErrConflict) {
 			continue
 		}
 		return r, err
 	}
-	return Service{}, fmt.Errorf("%w: the service changed meanwhile", api.ErrConflict)
+	return Service{}, fmt.Errorf("%w: the service changed meanwhile", rk.ErrConflict)
 }
 
-// Put stores a new revision made from base; api.ErrConflict when the
+// Put stores a new revision made from base; rk.ErrConflict when the
 // latest revision is not base.
 func (s Store) Put(ctx context.Context, id [16]byte, base uint64, spec Spec, by, note string) (Revision, error) {
 	var r Service
@@ -163,26 +163,26 @@ func (s Store) Put(ctx context.Context, id [16]byte, base uint64, spec Spec, by,
 		return Revision{}, err
 	}
 	if r.Revision != base {
-		return Revision{}, fmt.Errorf("%w: the service is at revision %d, not %d", api.ErrConflict, r.Revision, base)
+		return Revision{}, fmt.Errorf("%w: the service is at revision %d, not %d", rk.ErrConflict, r.Revision, base)
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	rev := Revision{Revision: base + 1, Spec: spec.Normalized(), At: now, By: by, Note: note}
 	r.Revision, r.Image, r.UpdatedAt = rev.Revision, spec.Image, now
 	if err := s.records().Put(ctx, svcKey(id), r, &at); err != nil {
-		if errors.Is(err, api.ErrConflict) {
-			return Revision{}, fmt.Errorf("%w: the service changed meanwhile", api.ErrConflict)
+		if errors.Is(err, rk.ErrConflict) {
+			return Revision{}, fmt.Errorf("%w: the service changed meanwhile", rk.ErrConflict)
 		}
 		return Revision{}, err
 	}
 	return rev, s.records().Put(ctx, revKey(id, rev.Revision), rev, nil)
 }
 
-// Revision is one revision; api.ErrNotFound when there is none.
+// Revision is one revision; rk.ErrNotFound when there is none.
 func (s Store) Revision(ctx context.Context, id [16]byte, rev uint64) (Revision, error) {
 	var r Revision
 	e, err := s.records().Get(ctx, revKey(id, rev), &r)
 	if err == nil && e == nil {
-		err = api.ErrNotFound
+		err = rk.ErrNotFound
 	}
 	r.Spec = r.Spec.Normalized()
 	return r, err
@@ -204,7 +204,7 @@ func (s Store) Revisions(ctx context.Context, id [16]byte, before uint64, limit 
 	var out []Revision
 	for rev := top; rev >= 1 && len(out) < limit; rev-- {
 		x, err := s.Revision(ctx, id, rev)
-		if errors.Is(err, api.ErrNotFound) {
+		if errors.Is(err, rk.ErrNotFound) {
 			continue
 		}
 		if err != nil {
@@ -218,7 +218,7 @@ func (s Store) Revisions(ctx context.Context, id [16]byte, before uint64, limit 
 // Forget removes a service and its revisions.
 func (s Store) Forget(ctx context.Context, id [16]byte) error {
 	r, err := s.Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil
 	}
 	if err != nil {

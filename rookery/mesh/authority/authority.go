@@ -26,10 +26,10 @@ import (
 
 	"github.com/slackhq/nebula/cert"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Lifetimes. Certificates are short-lived and renewed at
@@ -48,15 +48,15 @@ const (
 // Where the CAs live in the platform, namespace rookery: the certificates
 // in storage, the online CA's key as a secret.
 const (
-	Namespace    = api.RookeryNamespace
+	Namespace    = rk.RookeryNamespace
 	StorageCAs   = "mesh.cas"
 	SecretCAKey  = "mesh.online-ca-key"
 	ControlOwner = "control"
 )
 
-var caKey = api.SecretKey{Namespace: Namespace, Name: SecretCAKey}
+var caKey = rk.SecretKey{Namespace: Namespace, Name: SecretCAKey}
 
-func cas(p api.Platform) stored.Records {
+func cas(p rk.State) stored.Records {
 	return stored.Records{Storage: p.Storage(), Namespace: Namespace}
 }
 
@@ -136,7 +136,7 @@ type ImportFiles struct {
 
 // Authority is the mesh's CA.
 type Authority struct {
-	p   api.Platform
+	p   rk.State
 	cfg Config
 	log *slog.Logger
 
@@ -154,7 +154,7 @@ type storedCAs struct {
 
 // Load reads the CAs from the platform, importing them from files the
 // first time.
-func Load(ctx context.Context, p api.Platform, cfg Config) (*Authority, error) {
+func Load(ctx context.Context, p rk.State, cfg Config) (*Authority, error) {
 	if !cfg.Network.IsValid() || cfg.Network.Bits() > 22 || !cfg.Network.Addr().Is4() {
 		return nil, fmt.Errorf("mesh: the overlay %v must be IPv4 and at least a /22", cfg.Network)
 	}
@@ -201,7 +201,7 @@ func Load(ctx context.Context, p api.Platform, cfg Config) (*Authority, error) {
 	// The control host's address is the infrastructure range's first,
 	// which its offline certificate names.
 	ctl := a.infraRange().First
-	if _, err := p.Mesh().Allocate(ctx, api.MeshOwner{Kind: api.MeshOwnerInfra, ID: ControlOwner}, api.MeshRange{First: ctl, Last: ctl}); err != nil && !errors.Is(err, api.ErrFull) {
+	if _, err := p.Mesh().Allocate(ctx, rk.MeshOwner{Kind: rk.MeshOwnerInfra, ID: ControlOwner}, rk.MeshRange{First: ctl, Last: ctl}); err != nil && !errors.Is(err, rk.ErrFull) {
 		return nil, fmt.Errorf("mesh: record the control host's address: %w", err)
 	}
 	return a, nil
@@ -223,7 +223,7 @@ func (a *Authority) importCAs(ctx context.Context) error {
 	if !slices.Equal(sortedCopy(on.Cert.Groups()), sortedCopy(nebcfg.OnlineGroups)) {
 		return fmt.Errorf("mesh: the online CA %s signs %v, not %v", on.Cert.Name(), on.Cert.Groups(), nebcfg.OnlineGroups)
 	}
-	if err := a.p.Secrets().Set(ctx, caKey, on.KeyPEM(), api.System.Principal); err != nil {
+	if err := a.p.Secrets().Set(ctx, caKey, on.KeyPEM(), rk.System.Principal); err != nil {
 		return err
 	}
 	if err := cas(a.p).Put(ctx, StorageCAs, storedCAs{Online: string(on.CertPEM()), Offline: string(pki.MustPEM(off.Cert))}, nil); err != nil {
@@ -273,20 +273,20 @@ func (a *Authority) Names() map[string]string {
 
 // The overlay's parts: infrastructure in its first /24, invites'
 // bootstrap certificates in its last, and hosts and people between.
-func (a *Authority) infraRange() api.MeshRange {
+func (a *Authority) infraRange() rk.MeshRange {
 	first := a.cfg.Network.Masked().Addr()
-	return api.MeshRange{First: first.Next(), Last: offset(first, 254)}
+	return rk.MeshRange{First: first.Next(), Last: offset(first, 254)}
 }
 
-func (a *Authority) inviteRange() api.MeshRange {
+func (a *Authority) inviteRange() rk.MeshRange {
 	last := lastAddr(a.cfg.Network)
-	return api.MeshRange{First: offset(last, -254), Last: offset(last, -1)}
+	return rk.MeshRange{First: offset(last, -254), Last: offset(last, -1)}
 }
 
-func (a *Authority) memberRange() api.MeshRange {
+func (a *Authority) memberRange() rk.MeshRange {
 	first := a.cfg.Network.Masked().Addr()
 	last := lastAddr(a.cfg.Network)
-	return api.MeshRange{First: offset(first, 257), Last: offset(last, -257)}
+	return rk.MeshRange{First: offset(first, 257), Last: offset(last, -257)}
 }
 
 func offset(a netip.Addr, n int) netip.Addr {
@@ -306,18 +306,18 @@ const PruneAfter = 7 * 24 * time.Hour
 // Issued is a certificate the authority signed.
 type Issued struct {
 	Cert    cert.Certificate
-	Record  api.MeshCertificate
+	Record  rk.MeshCertificate
 	CAs     []cert.Certificate
 	PEM     []byte
 	Address netip.Addr
 }
 
-func (a *Authority) sign(ctx context.Context, owner api.MeshOwner, principal, name string, addr netip.Addr, groups []string, pub []byte, life time.Duration) (*Issued, error) {
+func (a *Authority) sign(ctx context.Context, owner rk.MeshOwner, principal, name string, addr netip.Addr, groups []string, pub []byte, life time.Duration) (*Issued, error) {
 	c, err := a.online.Sign(pki.Request{Name: name, Network: netip.PrefixFrom(addr, a.cfg.Network.Bits()), Groups: groups, PublicKey: pub, Life: life})
 	if err != nil {
 		return nil, errorf(Invalid, "%v", err)
 	}
-	rec := api.MeshCertificate{Fingerprint: pki.Fingerprint(c), Owner: owner, Principal: principal, Name: name, Address: addr,
+	rec := rk.MeshCertificate{Fingerprint: pki.Fingerprint(c), Owner: owner, Principal: principal, Name: name, Address: addr,
 		Groups: slices.Clone(groups), CA: a.online.Fingerprint(), NotBefore: c.NotBefore(), NotAfter: c.NotAfter()}
 	if err := a.p.Mesh().PutCertificate(ctx, rec); err != nil {
 		return nil, fmt.Errorf("mesh: record the certificate: %w", err)
@@ -410,7 +410,7 @@ func (a *Authority) Blocklist(ctx context.Context) ([]string, error) {
 }
 
 // Revocations are the blocklist's records.
-func (a *Authority) Revocations(ctx context.Context) ([]api.MeshCertificate, error) {
+func (a *Authority) Revocations(ctx context.Context) ([]rk.MeshCertificate, error) {
 	return a.p.Mesh().Blocklist(ctx, a.cfg.Now())
 }
 
@@ -424,7 +424,7 @@ func (a *Authority) Status(ctx context.Context) (Status, error) {
 	var st Status
 	after := ""
 	for {
-		page, err := a.p.Mesh().Certificates(ctx, api.MeshCertQuery{Now: a.cfg.Now(), Limit: 500, After: after})
+		page, err := a.p.Mesh().Certificates(ctx, rk.MeshCertQuery{Now: a.cfg.Now(), Limit: 500, After: after})
 		if err != nil {
 			return st, err
 		}

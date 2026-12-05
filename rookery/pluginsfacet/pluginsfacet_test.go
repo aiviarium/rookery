@@ -20,7 +20,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
@@ -28,10 +27,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 func TestImplementsPluginsInterface(t *testing.T) {
-	f, err := pluginsfacet.Build(facet.Deps{Platform: platformfake.New().Open()})
+	f, err := pluginsfacet.Build(facet.Deps{State: platformfake.New().Open()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestImplementsPluginsInterface(t *testing.T) {
 
 type world struct {
 	e    *testenv.Env
-	p    api.Platform
+	p    rk.State
 	ada  *node.Node
 	t    *sval.Types
 	rt   *platformfake.PluginRuntime
@@ -57,7 +57,7 @@ func newWorld(t *testing.T) *world {
 	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
 	e.Serve(o, true)
 	ada := e.Client(testenv.AdminToken)
-	return &world{e: e, p: o.Platform, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt, recs: o.PluginRecords}
+	return &world{e: e, p: o.State, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt, recs: o.PluginRecords}
 }
 
 func (w *world) call(t *testing.T, method string, in any) (any, error) {
@@ -77,14 +77,14 @@ func (w *world) must(t *testing.T, method string, in any) any {
 }
 
 // job waits for the job a method started and returns it.
-func (w *world) job(t *testing.T, ref any) api.Job {
+func (w *world) job(t *testing.T, ref any) rk.Job {
 	t.Helper()
 	r, err := w.t.Fields("JobRef", ref)
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := r["id"].(value.UUID)
-	var j api.Job
+	var j rk.Job
 	w.e.Eventually("the job ends", func() bool {
 		j, err = w.p.Jobs().Get(w.e.Ctx, id)
 		return err == nil && j.State.Done()
@@ -94,7 +94,7 @@ func (w *world) job(t *testing.T, ref any) api.Job {
 
 func (w *world) succeeds(t *testing.T, ref any) {
 	t.Helper()
-	if j := w.job(t, ref); j.State != api.JobSucceeded {
+	if j := w.job(t, ref); j.State != rk.JobSucceeded {
 		t.Fatalf("the job %s: %s %+v", j.Kind, j.State, j.Failure)
 	}
 }
@@ -208,7 +208,7 @@ func anyList(ss []string) []any {
 func (w *world) jobFails(t *testing.T, ref any, reason string) {
 	t.Helper()
 	j := w.job(t, ref)
-	if j.State != api.JobFailed || j.Failure == nil || j.Failure.Reason != reason {
+	if j.State != rk.JobFailed || j.Failure == nil || j.Failure.Reason != reason {
 		t.Fatalf("the job %s: %s %+v, not failed for %s", j.Kind, j.State, j.Failure, reason)
 	}
 }
@@ -300,7 +300,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 	}
 
 	// A node lists shelf/books.
-	h, err := w.p.Hosts().Create(ctx, api.Host{Name: "n1", Type: api.HostType("nest")})
+	h, err := w.p.Hosts().Create(ctx, rk.Host{Name: "n1", Type: rk.HostType("nest")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,13 +378,13 @@ func TestSourcesAndPlugins(t *testing.T) {
 		t.Fatalf("removing a source in use: %v", err)
 	}
 	// What was granted on shelf goes with it; others' grants stay.
-	for _, g := range []api.Grant{{Principal: "user:ann", Facet: "rookery.p.shelf", Level: "use"}, {Principal: "user:ann", Facet: "rookery.p.shelf.books", Level: "use"},
+	for _, g := range []rk.Grant{{Principal: "user:ann", Facet: "rookery.p.shelf", Level: "use"}, {Principal: "user:ann", Facet: "rookery.p.shelf.books", Level: "use"},
 		{Principal: "user:ann", Facet: "rookery.p.shelves", Level: "use"}} {
 		if err := w.p.Grants().Put(ctx, g); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := w.p.Access().Grant(ctx, api.ResourceGrant{Resource: "plugin://shelf", Principal: "user:ann", Level: api.LevelManage, CreatedBy: "user:ada"}); err != nil {
+	if _, err := w.p.Access().Grant(ctx, rk.ResourceGrant{Resource: "plugin://shelf", Principal: "user:ann", Level: rk.LevelManage, CreatedBy: "user:ada"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"notes", "shelf"} {
@@ -398,7 +398,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if strings.Join(left, " ") != "rookery.p.shelves" {
 		t.Fatalf("grants after uninstalling shelf: %v", left)
 	}
-	if l, _ := w.p.Access().Level(ctx, "user:ann", "plugin://shelf"); l != api.LevelNone {
+	if l, _ := w.p.Access().Level(ctx, "user:ann", "plugin://shelf"); l != rk.LevelNone {
 		t.Fatalf("ann still holds %v on plugin://shelf", l)
 	}
 	if _, ok, _ := w.rt.State(ctx, "notes"); ok {

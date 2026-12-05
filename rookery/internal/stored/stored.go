@@ -12,21 +12,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Records are the records of one storage namespace, global scope.
 type Records struct {
-	Storage   api.Storage
+	Storage   rk.Storage
 	Namespace string
 }
 
-func (r Records) key(k string) api.StorageKey {
-	return api.StorageKey{Namespace: r.Namespace, Scope: api.StorageGlobal, Key: k}
+func (r Records) key(k string) rk.StorageKey {
+	return rk.StorageKey{Namespace: r.Namespace, Scope: rk.StorageGlobal, Key: k}
 }
 
 // Get reads a record into out; the entry is nil when there is none.
-func (r Records) Get(ctx context.Context, key string, out any) (*api.Entry, error) {
+func (r Records) Get(ctx context.Context, key string, out any) (*rk.Entry, error) {
 	e, err := r.Storage.Get(ctx, r.key(key))
 	if err != nil || e == nil {
 		return e, err
@@ -37,7 +37,7 @@ func (r Records) Get(ctx context.Context, key string, out any) (*api.Entry, erro
 	return e, nil
 }
 
-// Put writes a record, under api.Storage.Set's ifRevision rule.
+// Put writes a record, under rk.Storage.Set's ifRevision rule.
 func (r Records) Put(ctx context.Context, key string, v any, ifRevision *uint64) error {
 	val, err := Encode(v)
 	if err != nil {
@@ -58,7 +58,7 @@ func List[T any](ctx context.Context, r Records, prefix string) ([]T, error) {
 	var out []T
 	after := ""
 	for {
-		es, next, err := r.Storage.List(ctx, api.StorageList{Namespace: r.Namespace, Scope: api.StorageGlobal, Prefix: prefix, After: after, Limit: 1000})
+		es, next, err := r.Storage.List(ctx, rk.StorageList{Namespace: r.Namespace, Scope: rk.StorageGlobal, Prefix: prefix, After: after, Limit: 1000})
 		if err != nil {
 			return nil, err
 		}
@@ -82,9 +82,9 @@ var (
 )
 
 // Encode turns a Go value into a stored value.
-func Encode(v any) (api.Value, error) { return enc(reflect.ValueOf(v)) }
+func Encode(v any) (rk.Value, error) { return enc(reflect.ValueOf(v)) }
 
-func enc(v reflect.Value) (api.Value, error) {
+func enc(v reflect.Value) (rk.Value, error) {
 	if !v.IsValid() {
 		return nil, nil
 	}
@@ -109,7 +109,7 @@ func enc(v reflect.Value) (api.Value, error) {
 		return v.Float(), nil
 	case reflect.Array:
 		if v.Len() == 16 && v.Type().Elem().Kind() == reflect.Uint8 {
-			var u api.UUID
+			var u rk.UUID
 			reflect.Copy(reflect.ValueOf(&u).Elem(), v)
 			return u, nil
 		}
@@ -198,7 +198,7 @@ func empty(v reflect.Value) bool {
 }
 
 // Decode reads a stored value into out, a pointer.
-func Decode(v api.Value, out any) error {
+func Decode(v rk.Value, out any) error {
 	p := reflect.ValueOf(out)
 	if p.Kind() != reflect.Pointer || p.IsNil() {
 		return fmt.Errorf("stored: decoding into a %T, not a pointer", out)
@@ -292,7 +292,7 @@ func dec(v any, dst reflect.Value) error {
 		}
 		return nil
 	case reflect.Array:
-		u, ok := v.(api.UUID)
+		u, ok := v.(rk.UUID)
 		if !ok || dst.Len() != 16 || dst.Type().Elem().Kind() != reflect.Uint8 {
 			return bad()
 		}

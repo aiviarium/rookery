@@ -8,10 +8,10 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // The leader records the hosts' last-seen times: a host whose node is
@@ -19,11 +19,11 @@ import (
 func TestHostStatus(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
-	h, err := p.Hosts().Create(e.Ctx, api.Host{Name: "forge", Type: api.HostNest})
+	h, err := p.Hosts().Create(e.Ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}
-	idle, err := p.Hosts().Create(e.Ctx, api.Host{Name: "idle", Type: api.HostNest})
+	idle, err := p.Hosts().Create(e.Ctx, rk.Host{Name: "idle", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
 	}

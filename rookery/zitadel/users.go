@@ -18,8 +18,8 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Users is Rookery's identity provider on Zitadel: the accounts of the
@@ -43,7 +43,7 @@ type Users struct {
 // tokens live 12 hours by default.
 const tokenEvery = 30 * time.Minute
 
-var _ api.IdentityProvider = (*Users)(nil)
+var _ rk.IdentityProvider = (*Users)(nil)
 
 // NewUsers reads the machine user's key. Nothing is called until the
 // first method. Invited people get the role member in project, which
@@ -63,7 +63,7 @@ func NewUsers(issuer, org, project, keyFile string, hc *http.Client) (*Users, er
 	return &Users{issuer: strings.TrimRight(issuer, "/"), org: org, project: project, hc: hc, key: key, self: k.UserID}, nil
 }
 
-// Name implements api.IdentityProvider.
+// Name implements rk.IdentityProvider.
 func (*Users) Name() string { return "Zitadel" }
 
 func (u *Users) client(ctx context.Context, fresh bool) (*client, error) {
@@ -122,15 +122,15 @@ func mapError(err error) error {
 	var kind error
 	switch {
 	case body.Code == 5 || ae.Status == http.StatusNotFound:
-		kind = api.ErrNotFound
+		kind = rk.ErrNotFound
 	case body.Code == 6 || ae.Status == http.StatusConflict:
-		kind = api.ErrExists
+		kind = rk.ErrExists
 	case body.Code == 9:
-		kind = api.ErrPrecondition
+		kind = rk.ErrPrecondition
 	case body.Code == 3:
-		kind = api.ErrInvalid
+		kind = rk.ErrInvalid
 	case body.Code == 7 || ae.Status == http.StatusForbidden:
-		kind = api.ErrDenied
+		kind = rk.ErrDenied
 	default:
 		return fmt.Errorf("zitadel: %w", err)
 	}
@@ -138,20 +138,20 @@ func mapError(err error) error {
 }
 
 // accountOf reads a v2 user.
-func accountOf(v any) api.Account {
-	a := api.Account{Subject: str(v, "userId"), Login: str(v, "preferredLoginName")}
+func accountOf(v any) rk.Account {
+	a := rk.Account{Subject: str(v, "userId"), Login: str(v, "preferredLoginName")}
 	if a.Login == "" {
 		a.Login = str(v, "username")
 	}
 	switch str(v, "state") {
 	case "USER_STATE_ACTIVE":
-		a.State = api.AccountActive
+		a.State = rk.AccountActive
 	case "USER_STATE_INITIAL":
-		a.State = api.AccountInitial
+		a.State = rk.AccountInitial
 	case "USER_STATE_LOCKED":
-		a.State = api.AccountLocked
+		a.State = rk.AccountLocked
 	default:
-		a.State = api.AccountInactive
+		a.State = rk.AccountInactive
 	}
 	if m := get(v, "machine"); m != nil {
 		a.Machine = true
@@ -164,8 +164,8 @@ func accountOf(v any) api.Account {
 		a.Email = str(v, "human", "email", "email")
 		// Zitadel's v2 users are active from the start; one invited who
 		// has not verified their address or set a password is initial.
-		if a.State == api.AccountActive && get(v, "human", "passwordChanged") == nil && get(v, "human", "email", "isVerified") != true {
-			a.State = api.AccountInitial
+		if a.State == rk.AccountActive && get(v, "human", "passwordChanged") == nil && get(v, "human", "email", "isVerified") != true {
+			a.State = rk.AccountInitial
 		}
 	}
 	if a.Name == "" {
@@ -174,8 +174,8 @@ func accountOf(v any) api.Account {
 	return a
 }
 
-// Accounts implements api.IdentityProvider. The cursor is an offset.
-func (u *Users) Accounts(ctx context.Context, limit int, after string) ([]api.Account, string, error) {
+// Accounts implements rk.IdentityProvider. The cursor is an offset.
+func (u *Users) Accounts(ctx context.Context, limit int, after string) ([]rk.Account, string, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -183,7 +183,7 @@ func (u *Users) Accounts(ctx context.Context, limit int, after string) ([]api.Ac
 	if after != "" {
 		n, err := strconv.Atoi(after)
 		if err != nil || n < 0 {
-			return nil, "", fmt.Errorf("a bad cursor: %w", api.ErrInvalid)
+			return nil, "", fmt.Errorf("a bad cursor: %w", rk.ErrInvalid)
 		}
 		offset = n
 	}
@@ -197,7 +197,7 @@ func (u *Users) Accounts(ctx context.Context, limit int, after string) ([]api.Ac
 		return nil, "", err
 	}
 	list, _ := get(res, "result").([]any)
-	out := make([]api.Account, 0, len(list))
+	out := make([]rk.Account, 0, len(list))
 	for _, v := range list {
 		if a := accountOf(v); a.Subject != u.self {
 			out = append(out, a)
@@ -211,19 +211,19 @@ func (u *Users) Accounts(ctx context.Context, limit int, after string) ([]api.Ac
 	return out, next, nil
 }
 
-// Account implements api.IdentityProvider.
-func (u *Users) Account(ctx context.Context, subject string) (api.Account, error) {
+// Account implements rk.IdentityProvider.
+func (u *Users) Account(ctx context.Context, subject string) (rk.Account, error) {
 	if subject == "" || strings.ContainsAny(subject, "/?#") || subject == u.self {
-		return api.Account{}, fmt.Errorf("account %q: %w", subject, api.ErrNotFound)
+		return rk.Account{}, fmt.Errorf("account %q: %w", subject, rk.ErrNotFound)
 	}
 	var res obj
 	if err := u.call(ctx, "GET", "/v2/users/"+url.PathEscape(subject), nil, &res); err != nil {
-		return api.Account{}, err
+		return rk.Account{}, err
 	}
 	// The machine user may read only its organisation's accounts, but
 	// say so plainly for one of another.
 	if str(get(res, "details"), "resourceOwner") != u.org {
-		return api.Account{}, fmt.Errorf("account %s is not in the organisation %s: %w", subject, OrgName, api.ErrNotFound)
+		return rk.Account{}, fmt.Errorf("account %s is not in the organisation %s: %w", subject, OrgName, rk.ErrNotFound)
 	}
 	return accountOf(get(res, "user")), nil
 }
@@ -248,10 +248,10 @@ func (u *Users) template(page, extra string) string {
 	return u.issuer + "/ui/v2/login/" + page + "?userId={{.UserID}}&code={{.Code}}&organization={{.OrgID}}" + extra
 }
 
-// Invite implements api.IdentityProvider: a human user whose email
+// Invite implements rk.IdentityProvider: a human user whose email
 // address is their login, then an invite code, which the login's verify
 // page takes to verify the address and set a password.
-func (u *Users) Invite(ctx context.Context, in api.Invite) (api.Invited, error) {
+func (u *Users) Invite(ctx context.Context, in rk.Invite) (rk.Invited, error) {
 	given, family := splitName(in.Name)
 	var made obj
 	err := u.call(ctx, "POST", "/v2/users/human", obj{
@@ -262,12 +262,12 @@ func (u *Users) Invite(ctx context.Context, in api.Invite) (api.Invited, error) 
 		"email": obj{"email": in.Email, "returnCode": obj{}},
 	}, &made)
 	if err != nil {
-		return api.Invited{}, err
+		return rk.Invited{}, err
 	}
 	id := str(made, "userId")
 	if u.project != "" {
 		if err := u.call(ctx, "POST", "/management/v1/users/"+url.PathEscape(id)+"/grants", obj{"projectId": u.project, "roleKeys": []string{MemberRole}}, nil); err != nil {
-			return api.Invited{}, err
+			return rk.Invited{}, err
 		}
 	}
 	body := obj{"returnCode": obj{}}
@@ -276,29 +276,29 @@ func (u *Users) Invite(ctx context.Context, in api.Invite) (api.Invited, error) 
 	}
 	var code obj
 	if err := u.call(ctx, "POST", "/v2/users/"+url.PathEscape(id)+"/invite_code", body, &code); err != nil {
-		return api.Invited{}, err
+		return rk.Invited{}, err
 	}
-	out := api.Invited{}
+	out := rk.Invited{}
 	if !in.Mail {
 		out.Link = u.loginURL("verify", url.Values{"userId": {id}, "code": {str(code, "inviteCode")}, "organization": {u.org}, "invite": {"true"}})
 	}
 	a, err := u.Account(ctx, id)
 	if err != nil {
 		// Just made: what Zitadel was given.
-		a = api.Account{Subject: id, Name: strings.TrimSpace(in.Name), Login: in.Email, Email: in.Email, State: api.AccountInitial}
+		a = rk.Account{Subject: id, Name: strings.TrimSpace(in.Name), Login: in.Email, Email: in.Email, State: rk.AccountInitial}
 	}
 	out.Account = a
 	return out, nil
 }
 
-// SetActive implements api.IdentityProvider. An account already in the
+// SetActive implements rk.IdentityProvider. An account already in the
 // state asked for is left as it is.
-func (u *Users) SetActive(ctx context.Context, subject string, active bool) (api.Account, error) {
+func (u *Users) SetActive(ctx context.Context, subject string, active bool) (rk.Account, error) {
 	a, err := u.Account(ctx, subject)
 	if err != nil {
 		return a, err
 	}
-	if active == (a.State != api.AccountInactive) {
+	if active == (a.State != rk.AccountInactive) {
 		return a, nil
 	}
 	verb := "deactivate"
@@ -311,7 +311,7 @@ func (u *Users) SetActive(ctx context.Context, subject string, active bool) (api
 	return u.Account(ctx, subject)
 }
 
-// Remove implements api.IdentityProvider.
+// Remove implements rk.IdentityProvider.
 func (u *Users) Remove(ctx context.Context, subject string) error {
 	if _, err := u.Account(ctx, subject); err != nil {
 		return err
@@ -319,7 +319,7 @@ func (u *Users) Remove(ctx context.Context, subject string) error {
 	return u.call(ctx, "DELETE", "/v2/users/"+url.PathEscape(subject), nil, nil)
 }
 
-// ResetPassword implements api.IdentityProvider: the code goes to the
+// ResetPassword implements rk.IdentityProvider: the code goes to the
 // login's page that sets a password.
 func (u *Users) ResetPassword(ctx context.Context, subject string, mail bool) (string, error) {
 	a, err := u.Account(ctx, subject)
@@ -327,7 +327,7 @@ func (u *Users) ResetPassword(ctx context.Context, subject string, mail bool) (s
 		return "", err
 	}
 	if a.Machine {
-		return "", fmt.Errorf("%s is a service account, which has keys, not a password: %w", a.Login, api.ErrPrecondition)
+		return "", fmt.Errorf("%s is a service account, which has keys, not a password: %w", a.Login, rk.ErrPrecondition)
 	}
 	body := obj{"returnCode": obj{}}
 	if mail {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/aiviarium/rookery/platform/api"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,7 +29,6 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/connections"
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/pgtest"
@@ -40,6 +40,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -124,7 +125,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	nodes := &wiring.Nodes{}
 	e.rt, err = prt.New(ctx, prt.Options{
 		Platform: e.p,
-		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
 			return wiring.PipeFacets(e.p, ps, log, caller, nodes)
 		},
 		Parts: parts,
@@ -140,14 +141,14 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		ModulesDir:  e.modules,
 		WebKeys:     true,
 		Builtin:     []string{filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture")},
-		Caller:      func(ctx context.Context, call *session.ServerCall) api.Actor { return e.srv.Caller(ctx, call) },
+		Caller:      func(ctx context.Context, call *session.ServerCall) rk.Actor { return e.srv.Caller(ctx, call) },
 		Log:         log,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	o := serve.Options{
-		Platform:            e.p,
+		State:               e.p,
 		Dial:                e.dial,
 		BootstrapCredential: testenv.BootstrapCredential,
 		Hub: hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second,
@@ -156,7 +157,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		Version: "test",
 		Log:     log,
 	}
-	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o, ps)))
+	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o, e.p, ps)))
 	sctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -209,7 +210,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 // open starts a call by facet and method name: in holds the input
 // struct's fields, a field of type Value as an api value.
-func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, func(any) (api.Value, error), error) {
+func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, func(any) (rk.Value, error), error) {
 	f := s.PeerFacet(facet)
 	if f == nil {
 		return nil, nil, session.Errorf(status.Unimplemented, "no facet %s", facet)
@@ -228,10 +229,10 @@ func open(ctx context.Context, s *session.Session, facet, method string, in map[
 		out = *out.Elem
 	}
 	cc, err := s.Call(ctx, f.ID, m.ID, input, &session.CallOptions{})
-	return cc, func(v any) (api.Value, error) { return typedOut(t, out, v) }, err
+	return cc, func(v any) (rk.Value, error) { return typedOut(t, out, v) }, err
 }
 
-func unary(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (api.Value, error) {
+func unary(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (rk.Value, error) {
 	cc, decode, err := open(ctx, s, facet, method, in)
 	if err != nil {
 		return nil, err
@@ -262,9 +263,9 @@ func typedIn(t *sval.Types, r schema.TypeRef, in map[string]any) (any, error) {
 	return t.Struct(td.Name, fields)
 }
 
-// typedOut is a struct's fields as api.Values, a Value as an api value,
+// typedOut is a struct's fields as rk.Values, a Value as an api value,
 // and anything else as it decoded.
-func typedOut(t *sval.Types, r schema.TypeRef, v any) (api.Value, error) {
+func typedOut(t *sval.Types, r schema.TypeRef, v any) (rk.Value, error) {
 	if isValue(r) {
 		return sval.ValueIn(t, v)
 	}
@@ -276,7 +277,7 @@ func typedOut(t *sval.Types, r schema.TypeRef, v any) (api.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := api.Values{}
+	out := rk.Values{}
 	for _, fd := range td.Fields {
 		if x, ok := m[fd.Name]; ok {
 			if out[fd.Name], err = typedOut(t, fd.Type, x); err != nil {
@@ -307,7 +308,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := out.(api.Values); m["greeting"] != "Hello, Ada" || m["as"] != "ada" || m["from"] != "fixture" {
+	if m := out.(rk.Values); m["greeting"] != "Hello, Ada" || m["as"] != "ada" || m["from"] != "fixture" {
 		t.Fatalf("greet: %v", out)
 	}
 	t.Logf("a call through the hub to the host half and back: %v", time.Since(start))
@@ -316,17 +317,17 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	if _, err := unary(ctx, ada, "rookery.p.fixture", "remember", map[string]any{"value": "x"}); err != nil {
 		t.Fatal(err)
 	}
-	entry, err := e.p.Storage().Get(ctx, api.StorageKey{Namespace: "fixture", Scope: api.StorageGlobal, Key: "last"})
+	entry, err := e.p.Storage().Get(ctx, rk.StorageKey{Namespace: "fixture", Scope: rk.StorageGlobal, Key: "last"})
 	if err != nil || entry == nil || entry.Value != "x" {
 		t.Fatalf("the stored value: %v, %v", entry, err)
 	}
 
 	// The read-only rookery.hosts, through the SDK's hosts client, as
 	// the person: the fixture asks for hosts:view.
-	if _, err := e.p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged}); err != nil {
+	if _, err := e.p.Hosts().Create(ctx, rk.Host{Name: "web-1", Type: rk.HostManaged}); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := unary(ctx, ada, "rookery.p.fixture", "hosts", map[string]any{}); err != nil || fmt.Sprint(out.(api.Values)["names"]) != "[web-1]" || out.(api.Values)["first"] != "web-1" {
+	if out, err := unary(ctx, ada, "rookery.p.fixture", "hosts", map[string]any{}); err != nil || fmt.Sprint(out.(rk.Values)["names"]) != "[web-1]" || out.(rk.Values)["first"] != "web-1" {
 		t.Fatalf("hosts: %v, %v", out, err)
 	}
 
@@ -335,7 +336,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []api.Value
+	var got []rk.Value
 	for {
 		item, err := cc.Recv(ctx)
 		if errors.Is(err, io.EOF) {
@@ -357,27 +358,27 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	if _, err := unary(ctx, mo, "rookery.p.fixture", "wipe", map[string]any{}); session.Code(err) != status.PermissionDenied {
 		t.Fatalf("a member's wipe: %v", err)
 	}
-	if out, err := unary(ctx, mo, "rookery.p.fixture", "greet", map[string]any{"name": "Mo"}); err != nil || out.(api.Values)["as"] != "mo" {
+	if out, err := unary(ctx, mo, "rookery.p.fixture", "greet", map[string]any{"name": "Mo"}); err != nil || out.(rk.Values)["as"] != "mo" {
 		t.Fatalf("a member's greet: %v, %v", out, err)
 	}
-	if out, err := unary(ctx, ada, "rookery.p.fixture", "wipe", map[string]any{}); err != nil || out.(api.Values)["wiped"] != true {
+	if out, err := unary(ctx, ada, "rookery.p.fixture", "wipe", map[string]any{}); err != nil || out.(rk.Values)["wiped"] != true {
 		t.Fatalf("an admin's wipe: %v, %v", out, err)
 	}
 
 	// A job of the plugin's kind runs in its host half.
-	job, err := e.p.Jobs().Enqueue(ctx, api.NewJob{Kind: "fixture.double", Params: api.Values{"n": int64(21)}, CreatedBy: "user:ada"})
+	job, err := e.p.Jobs().Enqueue(ctx, rk.NewJob{Kind: "fixture.double", Params: rk.Values{"n": int64(21)}, CreatedBy: "user:ada"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the job succeeds", func() bool {
 		j, err := e.p.Jobs().Get(ctx, job.ID)
-		if err == nil && j.State.Done() && j.State != api.JobSucceeded {
+		if err == nil && j.State.Done() && j.State != rk.JobSucceeded {
 			t.Fatalf("the job ended %s: %+v", j.State, j.Failure)
 		}
-		return err == nil && j.State == api.JobSucceeded
+		return err == nil && j.State == rk.JobSucceeded
 	})
 	j, _ := e.p.Jobs().Get(ctx, job.ID)
-	if r, _ := j.Result.(api.Values); r["doubled"] != int64(42) {
+	if r, _ := j.Result.(rk.Values); r["doubled"] != int64(42) {
 		t.Fatalf("the job's result: %v", j.Result)
 	}
 	if j.Progress == nil || j.Progress.Note != "doubled" {
@@ -470,7 +471,7 @@ func TestIntegrationFixturePluginData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := out.(api.Values)
+	m := out.(rk.Values)
 	if m["found"] != int64(1) || m["count"] != int64(1) || m["text"] != "milk!" || m["rev"] != int64(2) {
 		t.Fatalf("note: %v", out)
 	}
@@ -491,7 +492,7 @@ func TestIntegrationFixturePluginData(t *testing.T) {
 		t.Fatalf("the type of connection: %+v %v", ct, err)
 	}
 	if _, err := e.parts.Connections.Create(ctx, connections.New{Type: "fixture.remote", Name: "x", Scope: connections.ScopeGlobal,
-		Config: api.Values{"host": int64(1)}, Secrets: map[string][]byte{"token": []byte("t")}}); !errors.Is(err, api.ErrInvalid) {
+		Config: rk.Values{"host": int64(1)}, Secrets: map[string][]byte{"token": []byte("t")}}); !errors.Is(err, rk.ErrInvalid) {
 		t.Fatalf("a config of the wrong type: %v", err)
 	}
 	ss, err := e.parts.Schedules.List(ctx, "fixture")

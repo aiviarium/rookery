@@ -15,7 +15,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Authorize decides whether a call may use the facet; nil lets every
@@ -97,8 +97,8 @@ func typeOf(f *schema.Facet, id uint64) *schema.TypeDef {
 
 // Defaults fills the fields of args that are absent with their
 // rookery.ui.default, and answers them by name.
-func Defaults(fields []schema.Field, args api.Values) api.Values {
-	out := api.Values{}
+func Defaults(fields []schema.Field, args rk.Values) rk.Values {
+	out := rk.Values{}
 	for k, v := range args {
 		out[k] = v
 	}

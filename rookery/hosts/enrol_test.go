@@ -16,7 +16,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hostadd"
 	"github.com/aiviarium/rookery/rookery/hostadd/hostaddtest"
 	"github.com/aiviarium/rookery/rookery/hosts"
@@ -26,6 +25,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // newEnrolWorld is a world whose serve has a state directory and a mesh
@@ -48,7 +48,7 @@ func newEnrolWorld(t *testing.T) (*world, string) {
 	m := &meshtest.Mesh{T: t, Online: online, Offline: offline, LighthouseListen: "127.0.0.1:4242"}
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: []byte("pin")})
 	e.Serve(o, true)
-	return &world{e: e, p: o.Platform, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}, o.StateDir
+	return &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}, o.StateDir
 }
 
 func TestAddOverSSH(t *testing.T) {
@@ -118,7 +118,7 @@ func TestAddOverSSH(t *testing.T) {
 	}
 	added, _ := ht.Fields("HostAdded", out)
 	j := w.waitJob(t, jobID(t, ht, added["job"]))
-	if j.State != api.JobFailed || j.Failure == nil || !strings.Contains(j.Failure.Message, "not the "+wrong+" confirmed") {
+	if j.State != rk.JobFailed || j.Failure == nil || !strings.Contains(j.Failure.Message, "not the "+wrong+" confirmed") {
 		t.Fatalf("a wrong host key: %+v %+v", j.State, j.Failure)
 	}
 	if _, err := w.p.Hosts().GetByName(w.e.Ctx, "web-1"); err == nil {
@@ -159,7 +159,7 @@ func TestAddOverSSH(t *testing.T) {
 	}
 	w.start(t, x)
 	j = w.waitJob(t, id)
-	if j.State != api.JobSucceeded {
+	if j.State != rk.JobSucceeded {
 		t.Fatalf("the job: %v %+v", j.State, j.Failure)
 	}
 	if got := srv.Joined(); !strings.HasPrefix(got, hostadd.RemoteBinary+" host join --agent 'ops' --name 'web-1' - < ") {
@@ -233,7 +233,7 @@ func TestAddWithoutPasswordUsesTheServersKey(t *testing.T) {
 	}
 	added, _ := ht.Fields("HostAdded", out)
 	j := w.waitJob(t, jobID(t, ht, added["job"]))
-	if j.State != api.JobFailed || !strings.Contains(j.Failure.Message, "unable to authenticate") {
+	if j.State != rk.JobFailed || !strings.Contains(j.Failure.Message, "unable to authenticate") {
 		t.Fatalf("the key not on the host: %v %+v", j.State, j.Failure)
 	}
 
@@ -257,7 +257,7 @@ func TestAddWithoutPasswordUsesTheServersKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.start(t, x)
-	if j := w.waitJob(t, jobID(t, ht, added["job"])); j.State != api.JobSucceeded {
+	if j := w.waitJob(t, jobID(t, ht, added["job"])); j.State != rk.JobSucceeded {
 		t.Fatalf("the job: %v %+v", j.State, j.Failure)
 	}
 	if !strings.Contains(srv.Joined(), "host join --name 'db-1' - < ") || len(srv.Passwords()) != 0 {

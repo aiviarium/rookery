@@ -13,8 +13,8 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Job kinds. Each runs once: a deploy a stopped server left running
@@ -40,16 +40,16 @@ const ActTimeout = 5 * time.Minute
 
 // Jobs are the facet's job kinds.
 func Jobs(d facet.Deps) []facet.Job {
-	w := &worker{d: d, s: Store{P: d.Platform}}
-	once := api.HandlerOptions{Once: true}
+	w := &worker{d: d, s: Store{P: d.State}}
+	once := rk.HandlerOptions{Once: true}
 	return []facet.Job{
-		{Kind: DeployKind, Handler: api.JobHandlerFunc(w.deploy), Options: once},
-		{Kind: ActKind, Handler: api.JobHandlerFunc(w.act), Options: once},
-		{Kind: RemoveKind, Handler: api.JobHandlerFunc(w.remove), Options: once},
+		{Kind: DeployKind, Handler: rk.JobHandlerFunc(w.deploy), Options: once},
+		{Kind: ActKind, Handler: rk.JobHandlerFunc(w.act), Options: once},
+		{Kind: RemoveKind, Handler: rk.JobHandlerFunc(w.remove), Options: once},
 	}
 }
 
-func (f *servicesFacet) jobRef(j api.Job) value.Struct {
+func (f *servicesFacet) jobRef(j rk.Job) value.Struct {
 	m := map[string]any{"id": value.UUID(j.ID), "kind": j.Kind}
 	if j.Subject != "" {
 		m["subject"] = j.Subject
@@ -58,8 +58,8 @@ func (f *servicesFacet) jobRef(j api.Job) value.Struct {
 }
 
 // enqueue starts a job on a service, refusing while another runs.
-func (f *servicesFacet) enqueue(ctx context.Context, c api.Actor, r Service, kind string, params api.Values) (any, error) {
-	page, err := f.d.Platform.Jobs().List(ctx, api.JobQuery{Subject: URI(r.ID), States: []api.JobState{api.JobQueued, api.JobRunning}, Limit: 1})
+func (f *servicesFacet) enqueue(ctx context.Context, c rk.Actor, r Service, kind string, params rk.Values) (any, error) {
+	page, err := f.d.State.Jobs().List(ctx, rk.JobQuery{Subject: URI(r.ID), States: []rk.JobState{rk.JobQueued, rk.JobRunning}, Limit: 1})
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (f *servicesFacet) enqueue(ctx context.Context, c api.Actor, r Service, kin
 			"wait for it to end, or cancel it with rookery.jobs")
 	}
 	params["service"] = hex.EncodeToString(r.ID[:])
-	j, err := f.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: kind, Subject: URI(r.ID), CreatedBy: c.Principal, MaxAttempts: 1, Params: params})
+	j, err := f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: kind, Subject: URI(r.ID), CreatedBy: c.Principal, MaxAttempts: 1, Params: params})
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (f *servicesFacet) deploy(ctx context.Context, call *session.ServerCall) (a
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelManage)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (f *servicesFacet) deploy(ctx context.Context, call *session.ServerCall) (a
 }
 
 func (f *servicesFacet) startDeploy(ctx context.Context, call *session.ServerCall, r Service, rev uint64, pull bool) (any, error) {
-	if _, err := f.s.Revision(ctx, r.ID, rev); errors.Is(err, api.ErrNotFound) {
+	if _, err := f.s.Revision(ctx, r.ID, rev); errors.Is(err, rk.ErrNotFound) {
 		return nil, f.t.NotFound("revision", r.Name+" "+itoa(rev))
 	} else if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func (f *servicesFacet) startDeploy(ctx context.Context, call *session.ServerCal
 	if err := f.readyHost(ctx, r); err != nil {
 		return nil, err
 	}
-	return f.enqueue(ctx, f.d.Caller(ctx, call), r, DeployKind, api.Values{"revision": int64(rev), "pull": pull})
+	return f.enqueue(ctx, f.d.Caller(ctx, call), r, DeployKind, rk.Values{"revision": int64(rev), "pull": pull})
 }
 
 func (f *servicesFacet) rollback(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -130,7 +130,7 @@ func (f *servicesFacet) rollback(ctx context.Context, call *session.ServerCall) 
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelManage)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func (f *servicesFacet) act(verb string) session.Handler {
 		if err != nil {
 			return nil, err
 		}
-		r, _, err := f.lookup(ctx, call, in, api.LevelManage)
+		r, _, err := f.lookup(ctx, call, in, rk.LevelManage)
 		if err != nil {
 			return nil, err
 		}
@@ -160,7 +160,7 @@ func (f *servicesFacet) act(verb string) session.Handler {
 		if err := f.readyHost(ctx, r); err != nil {
 			return nil, err
 		}
-		return f.enqueue(ctx, f.d.Caller(ctx, call), r, ActKind, api.Values{"verb": verb})
+		return f.enqueue(ctx, f.d.Caller(ctx, call), r, ActKind, rk.Values{"verb": verb})
 	})
 }
 
@@ -173,11 +173,11 @@ func (f *servicesFacet) remove(ctx context.Context, call *session.ServerCall) (a
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelManage)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
-	params := api.Values{}
+	params := rk.Values{}
 	if k, ok := m["keepVolumes"].(bool); ok {
 		params["keepVolumes"] = k
 	}
@@ -191,23 +191,23 @@ type worker struct {
 	s Store
 }
 
-func (w *worker) load(ctx context.Context, run api.JobRun) (Service, error) {
+func (w *worker) load(ctx context.Context, run rk.JobRun) (Service, error) {
 	s, _ := run.Job().Params["service"].(string)
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != 16 {
-		return Service{}, api.Fail(3, "services.params", "the job names no service")
+		return Service{}, rk.Fail(3, "services.params", "the job names no service")
 	}
 	return w.s.Get(ctx, [16]byte(b))
 }
 
-func logf(ctx context.Context, run api.JobRun, level, format string, args ...any) {
-	_ = run.Log(ctx, api.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
+func logf(ctx context.Context, run rk.JobRun, level, format string, args ...any) {
+	_ = run.Log(ctx, rk.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
 }
 
 // relay logs a host's lines to the job.
-func relay(ctx context.Context, run api.JobRun) func(level, text string, fields map[string]any) error {
+func relay(ctx context.Context, run rk.JobRun) func(level, text string, fields map[string]any) error {
 	return func(level, text string, _ map[string]any) error {
-		return run.Log(ctx, api.LogLine{Level: level, Text: text})
+		return run.Log(ctx, rk.LogLine{Level: level, Text: text})
 	}
 }
 
@@ -232,7 +232,7 @@ func (w *worker) settle(ctx context.Context, id [16]byte, err error, f func(*Ser
 
 func failureOf(err error) *Failure {
 	p := &Failure{Status: 13, Message: err.Error()}
-	var fe *api.FailureError
+	var fe *rk.FailureError
 	var se *session.Error
 	switch {
 	case errors.As(err, &fe):
@@ -252,7 +252,7 @@ func (w *worker) target(ctx context.Context, r Service) Target {
 	return t
 }
 
-func (w *worker) deploy(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (w *worker) deploy(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	r, err := w.load(ctx, run)
 	if err != nil {
 		return nil, err
@@ -273,7 +273,7 @@ func (w *worker) deploy(ctx context.Context, run api.JobRun) (api.Value, error) 
 }
 
 // result settles a job: its problem, and the state read from the host.
-func (w *worker) result(ctx context.Context, run api.JobRun, r Service, err error, f func(*Service)) (api.Value, error) {
+func (w *worker) result(ctx context.Context, run rk.JobRun, r Service, err error, f func(*Service)) (rk.Value, error) {
 	st := StateFailed
 	if err == nil {
 		st = w.readState(ctx, r)
@@ -285,10 +285,10 @@ func (w *worker) result(ctx context.Context, run api.JobRun, r Service, err erro
 		x.State = st
 	})
 	if serr != nil {
-		_ = run.Log(ctx, api.LogLine{Level: api.LogError, Text: serr.Error()})
+		_ = run.Log(ctx, rk.LogLine{Level: rk.LogError, Text: serr.Error()})
 		return nil, serr
 	}
-	return api.Values{"service": r.Name, "state": st}, nil
+	return rk.Values{"service": r.Name, "state": st}, nil
 }
 
 func (w *worker) readState(ctx context.Context, r Service) string {
@@ -300,8 +300,8 @@ func (w *worker) readState(ctx context.Context, r Service) string {
 	return s
 }
 
-func (w *worker) deployRevision(ctx context.Context, run api.JobRun, r Service, rev uint64, pull bool) error {
-	h, err := w.d.Platform.Hosts().Get(ctx, r.Host)
+func (w *worker) deployRevision(ctx context.Context, run rk.JobRun, r Service, rev uint64, pull bool) error {
+	h, err := w.d.State.Hosts().Get(ctx, r.Host)
 	if err != nil {
 		return err
 	}
@@ -318,13 +318,13 @@ func (w *worker) deployRevision(ctx context.Context, run api.JobRun, r Service, 
 	}
 	rd, err := Render(x.Spec, w.target(ctx, r))
 	if err != nil {
-		return api.Fail(9, "services.render", err.Error())
+		return rk.Fail(9, "services.render", err.Error())
 	}
 	env := map[string]any{}
 	for _, name := range sortedKeys(rd.Secrets) {
-		v, err := w.d.Platform.Secrets().Get(ctx, api.SecretKey{Namespace: SecretNamespace, Name: rd.Secrets[name]})
-		if errors.Is(err, api.ErrNotFound) {
-			return api.Fail(9, "services.no_secret", fmt.Sprintf("%s takes the secret %s, which is not set in %s", name, rd.Secrets[name], SecretNamespace))
+		v, err := w.d.State.Secrets().Get(ctx, rk.SecretKey{Namespace: SecretNamespace, Name: rd.Secrets[name]})
+		if errors.Is(err, rk.ErrNotFound) {
+			return rk.Fail(9, "services.no_secret", fmt.Sprintf("%s takes the secret %s, which is not set in %s", name, rd.Secrets[name], SecretNamespace))
 		}
 		if err != nil {
 			return err
@@ -343,17 +343,17 @@ func (w *worker) deployRevision(ctx context.Context, run api.JobRun, r Service, 
 	if err != nil {
 		return err
 	}
-	logf(ctx, run, api.LogInfo, "deploying %s revision %d to %s", r.Name, rev, h.Name)
+	logf(ctx, run, rk.LogInfo, "deploying %s revision %d to %s", r.Name, rev, h.Name)
 	if err := hc.stream(ctx, "Docker.deploy", in, relay(ctx, run)); err != nil {
 		return err
 	}
-	logf(ctx, run, api.LogInfo, "%s revision %d is up on %s", r.Name, rev, h.Name)
+	logf(ctx, run, rk.LogInfo, "%s revision %d is up on %s", r.Name, rev, h.Name)
 	return nil
 }
 
 // ensureVolumes makes the named volumes a spec mounts that the host does
 // not have, with the owner a record gives them.
-func (w *worker) ensureVolumes(ctx context.Context, run api.JobRun, hc *hostConn, names []string) error {
+func (w *worker) ensureVolumes(ctx context.Context, run rk.JobRun, hc *hostConn, names []string) error {
 	if len(names) == 0 {
 		return nil
 	}
@@ -389,12 +389,12 @@ func (w *worker) ensureVolumes(ctx context.Context, run api.JobRun, hc *hostConn
 		if err := w.s.PutVolume(ctx, rec); err != nil {
 			return err
 		}
-		logf(ctx, run, api.LogInfo, "made the volume %s on %s", n, hc.host.Name)
+		logf(ctx, run, rk.LogInfo, "made the volume %s on %s", n, hc.host.Name)
 	}
 	return nil
 }
 
-func (w *worker) act(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (w *worker) act(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	r, err := w.load(ctx, run)
 	if err != nil {
 		return nil, err
@@ -407,8 +407,8 @@ func (w *worker) act(ctx context.Context, run api.JobRun) (api.Value, error) {
 }
 
 // compose runs a ComposeVerb on a service's host.
-func (w *worker) compose(ctx context.Context, run api.JobRun, r Service, verb string, removeVolumes bool) error {
-	h, err := w.d.Platform.Hosts().Get(ctx, r.Host)
+func (w *worker) compose(ctx context.Context, run rk.JobRun, r Service, verb string, removeVolumes bool) error {
+	h, err := w.d.State.Hosts().Get(ctx, r.Host)
 	if err != nil {
 		return err
 	}
@@ -421,24 +421,24 @@ func (w *worker) compose(ctx context.Context, run api.JobRun, r Service, verb st
 	if err != nil {
 		return err
 	}
-	logf(ctx, run, api.LogInfo, "%s: %s on %s", r.Name, verb, h.Name)
+	logf(ctx, run, rk.LogInfo, "%s: %s on %s", r.Name, verb, h.Name)
 	return hc.stream(ctx, "Docker.act", in, relay(ctx, run))
 }
 
-func (w *worker) remove(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (w *worker) remove(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	r, err := w.load(ctx, run)
-	if errors.Is(err, api.ErrNotFound) {
-		return api.Values{"removed": false}, nil
+	if errors.Is(err, rk.ErrNotFound) {
+		return rk.Values{"removed": false}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, ActTimeout)
 	defer cancel()
-	h, herr := w.d.Platform.Hosts().Get(ctx, r.Host)
-	if errors.Is(herr, api.ErrNotFound) {
-		logf(ctx, run, api.LogWarn, "%s's host is gone; forgetting it", r.Name)
-		return api.Values{"removed": true}, w.s.Forget(ctx, r.ID)
+	h, herr := w.d.State.Hosts().Get(ctx, r.Host)
+	if errors.Is(herr, rk.ErrNotFound) {
+		logf(ctx, run, rk.LogWarn, "%s's host is gone; forgetting it", r.Name)
+		return rk.Values{"removed": true}, w.s.Forget(ctx, r.ID)
 	}
 	if herr != nil {
 		return nil, herr
@@ -458,13 +458,13 @@ func (w *worker) remove(ctx context.Context, run api.JobRun) (api.Value, error) 
 	if err := w.s.Forget(ctx, r.ID); err != nil {
 		return nil, err
 	}
-	logf(ctx, run, api.LogInfo, "removed %s from %s", r.Name, h.Name)
-	return api.Values{"removed": true}, nil
+	logf(ctx, run, rk.LogInfo, "removed %s from %s", r.Name, h.Name)
+	return rk.Values{"removed": true}, nil
 }
 
 // dropVolumes removes the named volumes of a removed service that no
 // other service mounts, as keep says, or each volume's record.
-func (w *worker) dropVolumes(ctx context.Context, run api.JobRun, r Service, h api.Host, keep *bool) error {
+func (w *worker) dropVolumes(ctx context.Context, run rk.JobRun, r Service, h rk.Host, keep *bool) error {
 	if keep != nil && *keep {
 		return nil
 	}
@@ -500,7 +500,7 @@ func (w *worker) dropVolumes(ctx context.Context, run api.JobRun, r Service, h a
 		}
 		rec, known := recs[n]
 		if others || (keep == nil && (!known || rec.Keep)) {
-			logf(ctx, run, api.LogInfo, "keeping the volume %s", n)
+			logf(ctx, run, rk.LogInfo, "keeping the volume %s", n)
 			continue
 		}
 		if hc == nil {
@@ -514,7 +514,7 @@ func (w *worker) dropVolumes(ctx context.Context, run api.JobRun, r Service, h a
 		if err := w.s.ForgetVolume(ctx, h.ID, n); err != nil {
 			return err
 		}
-		logf(ctx, run, api.LogInfo, "removed the volume %s", n)
+		logf(ctx, run, rk.LogInfo, "removed the volume %s", n)
 	}
 	return nil
 }
@@ -527,7 +527,7 @@ func deployedRev(r Service) uint64 {
 }
 
 func isNotFound(err error) bool {
-	var fe *api.FailureError
+	var fe *rk.FailureError
 	return errors.As(err, &fe) && fe.Failure.Code == uint64(status.NotFound)
 }
 
@@ -608,7 +608,7 @@ func stateOf(r Service, containers []map[string]any, t *sval.Types) string {
 
 // readStatus reads a service's containers from its host.
 func readStatus(ctx context.Context, d facet.Deps, r Service) (string, *hostConn, map[string]any) {
-	h, err := d.Platform.Hosts().Get(ctx, r.Host)
+	h, err := d.State.Hosts().Get(ctx, r.Host)
 	if err != nil {
 		return StateUnknown, nil, nil
 	}
@@ -638,11 +638,11 @@ func (f *servicesFacet) status(ctx context.Context, call *session.ServerCall) (a
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, in, api.LevelView)
+	r, _, err := f.lookup(ctx, call, in, rk.LevelView)
 	if err != nil {
 		return nil, err
 	}
-	busy, _ := f.d.Platform.Jobs().List(ctx, api.JobQuery{Subject: URI(r.ID), States: []api.JobState{api.JobQueued, api.JobRunning}, Limit: 1})
+	busy, _ := f.d.State.Jobs().List(ctx, rk.JobQuery{Subject: URI(r.ID), States: []rk.JobState{rk.JobQueued, rk.JobRunning}, Limit: 1})
 	st, hc, got := readStatus(ctx, f.d, r)
 	if len(busy.Jobs) > 0 {
 		st = StateDeploying
@@ -719,7 +719,7 @@ func (f *servicesFacet) logs(ctx context.Context, call *session.ServerCall) (any
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelUse)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelUse)
 	if err != nil {
 		return nil, err
 	}
@@ -765,7 +765,7 @@ func (f *servicesFacet) terminal(ctx context.Context, call *session.ServerCall) 
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelManage)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -810,4 +810,4 @@ func sortedKeys[V any](m map[string]V) []string {
 	return out
 }
 
-func asFailure(err error, fe **api.FailureError) bool { return errors.As(err, fe) }
+func asFailure(err error, fe **rk.FailureError) bool { return errors.As(err, fe) }

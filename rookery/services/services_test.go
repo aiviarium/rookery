@@ -21,7 +21,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hostd"
@@ -32,11 +31,12 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/services"
 )
 
 func TestImplementsServicesInterface(t *testing.T) {
-	f, err := services.Build(facet.Deps{Platform: platformfake.New().Open()})
+	f, err := services.Build(facet.Deps{State: platformfake.New().Open()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +47,10 @@ func TestImplementsServicesInterface(t *testing.T) {
 // on a fake docker.
 type world struct {
 	e    *testenv.Env
-	p    api.Platform
+	p    rk.State
 	ada  *node.Node
 	t    *sval.Types
-	host api.Host
+	host rk.Host
 	dir  string
 	fake *dockerfake.Fake
 }
@@ -61,16 +61,16 @@ func newWorld(t *testing.T, docker bool) *world {
 	e := testenv.New(t)
 	o := e.ServeOptions()
 	e.Serve(o, true)
-	h, err := o.Platform.Hosts().Create(e.Ctx, api.Host{Name: "studio", Type: api.HostManaged})
+	h, err := o.State.Hosts().Create(e.Ctx, rk.Host{Name: "studio", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.Platform.Mesh().Allocate(e.Ctx, api.MeshOwner{Kind: api.MeshOwnerHost, ID: hexID(h.ID)},
-		api.MeshRange{First: netip.MustParseAddr("100.64.0.7"), Last: netip.MustParseAddr("100.64.0.7")}); err != nil {
+	if _, err := o.State.Mesh().Allocate(e.Ctx, rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: hexID(h.ID)},
+		rk.MeshRange{First: netip.MustParseAddr("100.64.0.7"), Last: netip.MustParseAddr("100.64.0.7")}); err != nil {
 		t.Fatal(err)
 	}
 	nodeID := authority.HostNode(h.ID)
-	link, err := hubctl.EnsureLink(e.Ctx, o.Platform, nodeID)
+	link, err := hubctl.EnsureLink(e.Ctx, o.State, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func newWorld(t *testing.T, docker bool) *world {
 	})
 	ada := e.Client(testenv.AdminToken)
 	e.Eventually("ada sees the services and the host", func() bool { return testenv.Sees(ada, services.Name) && testenv.Sees(ada, nodeID) })
-	w := &world{e: e, p: o.Platform, ada: ada, t: sval.New(ada.Session().PeerFacet(services.Name)), host: h, dir: dir, fake: fake}
+	w := &world{e: e, p: o.State, ada: ada, t: sval.New(ada.Session().PeerFacet(services.Name)), host: h, dir: dir, fake: fake}
 	// rookery serve has its own session at the hub, which learns of the host's rookeryd on its own time.
 	e.Eventually("rookery serve sees the host", func() bool {
 		_, err := w.call("Volumes.get", w.t.MustStruct("VolumeRef", map[string]any{"host": value.UUID(h.ID), "name": "none"}))
@@ -170,13 +170,13 @@ func (w *world) spec(t *testing.T, plain map[string]any) any {
 }
 
 // job waits for a job to end and answers its state.
-func (w *world) job(t *testing.T, ref map[string]any) api.Job {
+func (w *world) job(t *testing.T, ref map[string]any) rk.Job {
 	t.Helper()
 	id, err := parseHex(ref["id"].(string))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var j api.Job
+	var j rk.Job
 	w.e.Eventually("the job ends", func() bool {
 		j, err = w.p.Jobs().Get(w.e.Ctx, id)
 		return err == nil && j.State.Done()
@@ -184,7 +184,7 @@ func (w *world) job(t *testing.T, ref map[string]any) api.Job {
 	return j
 }
 
-func (w *world) jobLog(t *testing.T, j api.Job) string {
+func (w *world) jobLog(t *testing.T, j rk.Job) string {
 	items, err := w.p.Jobs().Log(w.e.Ctx, j.ID, 0, 1000)
 	if err != nil {
 		t.Fatal(err)
@@ -274,14 +274,14 @@ func TestServiceLifecycle(t *testing.T) {
 	// A deploy without the secret fails and says why.
 	ref := w.must(t, "Deploys.deploy", w.t.MustStruct("DeployRequest", map[string]any{"id": sid, "pull": false}))
 	j := w.job(t, ref)
-	if j.State != api.JobFailed || !strings.Contains(j.Failure.Message, "web-token") {
+	if j.State != rk.JobFailed || !strings.Contains(j.Failure.Message, "web-token") {
 		t.Fatalf("%+v", j)
 	}
-	if err := w.p.Secrets().Set(w.e.Ctx, api.SecretKey{Namespace: services.SecretNamespace, Name: "web-token"}, []byte("t0ken$"), "user:ada"); err != nil {
+	if err := w.p.Secrets().Set(w.e.Ctx, rk.SecretKey{Namespace: services.SecretNamespace, Name: "web-token"}, []byte("t0ken$"), "user:ada"); err != nil {
 		t.Fatal(err)
 	}
 	ref = w.must(t, "Deploys.deploy", w.t.MustStruct("DeployRequest", map[string]any{"id": sid, "pull": true}))
-	if j = w.job(t, ref); j.State != api.JobSucceeded {
+	if j = w.job(t, ref); j.State != rk.JobSucceeded {
 		t.Fatalf("%+v\n%s", j, w.jobLog(t, j))
 	}
 	if log := w.jobLog(t, j); !strings.Contains(log, "made the volume web-data") || !strings.Contains(log, "Started") || strings.Contains(log, "t0ken") {
@@ -340,13 +340,13 @@ func TestServiceLifecycle(t *testing.T) {
 	}
 
 	// Stop, then roll back to revision 1.
-	if j = w.job(t, w.must(t, "Deploys.stop", sid)); j.State != api.JobSucceeded {
+	if j = w.job(t, w.must(t, "Deploys.stop", sid)); j.State != rk.JobSucceeded {
 		t.Fatalf("%+v", j)
 	}
 	if got = w.must(t, "Services.get", sid); got["state"] != "stopped" {
 		t.Fatalf("%v", got)
 	}
-	if j = w.job(t, w.must(t, "Deploys.rollback", w.t.MustStruct("RollbackRequest", map[string]any{"id": sid}))); j.State != api.JobSucceeded {
+	if j = w.job(t, w.must(t, "Deploys.rollback", w.t.MustStruct("RollbackRequest", map[string]any{"id": sid}))); j.State != rk.JobSucceeded {
 		t.Fatalf("%+v", j)
 	}
 	if got = w.must(t, "Services.get", sid); got["deployed"].(map[string]any)["revision"] != uint64(1) || got["image"] != "nginx:1.28" {
@@ -384,7 +384,7 @@ func TestServiceLifecycle(t *testing.T) {
 	}
 
 	// Remove: the volume is kept by default; the folder and record go.
-	if j = w.job(t, w.must(t, "Services.remove", w.t.MustStruct("RemoveService", map[string]any{"id": sid}))); j.State != api.JobSucceeded {
+	if j = w.job(t, w.must(t, "Services.remove", w.t.MustStruct("RemoveService", map[string]any{"id": sid}))); j.State != rk.JobSucceeded {
 		t.Fatalf("%+v\n%s", j, w.jobLog(t, j))
 	}
 	if _, err := w.call("Services.get", sid); code(err) != status.NotFound {
@@ -405,10 +405,10 @@ func TestRemoveDropsVolumesWhenAsked(t *testing.T) {
 		"mounts": []any{map[string]any{"kind": "named", "target": "/data", "volume": "cache", "readOnly": false}}}
 	svc := w.must(t, "Services.create", w.t.MustStruct("CreateService", map[string]any{"name": "cache", "host": host, "spec": w.spec(t, spec)}))
 	id, _ := parseHex(svc["id"].(string))
-	if j := w.job(t, w.must(t, "Deploys.deploy", w.t.MustStruct("DeployRequest", map[string]any{"id": value.UUID(id), "pull": false}))); j.State != api.JobSucceeded {
+	if j := w.job(t, w.must(t, "Deploys.deploy", w.t.MustStruct("DeployRequest", map[string]any{"id": value.UUID(id), "pull": false}))); j.State != rk.JobSucceeded {
 		t.Fatalf("%+v", j)
 	}
-	if j := w.job(t, w.must(t, "Services.remove", w.t.MustStruct("RemoveService", map[string]any{"id": value.UUID(id), "keepVolumes": false}))); j.State != api.JobSucceeded {
+	if j := w.job(t, w.must(t, "Services.remove", w.t.MustStruct("RemoveService", map[string]any{"id": value.UUID(id), "keepVolumes": false}))); j.State != rk.JobSucceeded {
 		t.Fatalf("%+v\n%s", j, w.jobLog(t, j))
 	}
 	if _, err := w.call("Volumes.get", w.t.MustStruct("VolumeRef", map[string]any{"host": host, "name": "cache"})); code(err) != status.NotFound {
@@ -451,7 +451,7 @@ func TestMembersSeeOnlyTheirServices(t *testing.T) {
 		"spec": w.spec(t, map[string]any{"image": "nginx"})})); code(err) != status.PermissionDenied {
 		t.Fatal(err)
 	}
-	if _, err := w.p.Access().Grant(ctx, api.ResourceGrant{Principal: "user:mo", Resource: services.URI(id), Level: api.LevelUse}); err != nil {
+	if _, err := w.p.Access().Grant(ctx, rk.ResourceGrant{Principal: "user:mo", Resource: services.URI(id), Level: rk.LevelUse}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mo.Call(ctx, services.Name, "Services.get", value.UUID(id)); err != nil {

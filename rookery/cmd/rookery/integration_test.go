@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/pgtest"
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/platform/store"
+	"github.com/aiviarium/rookery/rookery/rk"
 
 	"github.com/aiviarium/rookery/rookery/cli"
 	"github.com/aiviarium/rookery/rookery/config"
@@ -68,7 +68,7 @@ func TestIntegrationServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if _, err := st.Hosts().Create(ctx, api.Host{Name: "forge", Type: api.HostNest}); err != nil {
+	if _, err := st.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest}); err != nil {
 		t.Fatal(err)
 	}
 

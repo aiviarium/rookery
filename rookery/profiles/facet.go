@@ -14,9 +14,9 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Name is the facet's name.
@@ -33,7 +33,7 @@ type profilesFacet struct {
 
 // Build makes the facet.
 func Build(d facet.Deps) (*node.Facet, error) {
-	f := &profilesFacet{d: d, s: Store{P: d.Platform}, t: sval.New(conform.Facet(interfaces.Profiles, Name))}
+	f := &profilesFacet{d: d, s: Store{P: d.State}, t: sval.New(conform.Facet(interfaces.Profiles, Name))}
 	return conform.Bind(interfaces.Profiles, Name, map[string]session.Handler{
 		"Profiles.get":         session.HandlerFunc(f.get),
 		"Profiles.getRevision": session.HandlerFunc(f.getRevision),
@@ -45,13 +45,13 @@ func Build(d facet.Deps) (*node.Facet, error) {
 }
 
 // host finds a host the caller may view.
-func (f *profilesFacet) host(ctx context.Context, v any) (api.Host, error) {
+func (f *profilesFacet) host(ctx context.Context, v any) (rk.Host, error) {
 	id, ok := v.(value.UUID)
 	if !ok {
-		return api.Host{}, f.t.Invalid([]string{"host"}, "a host id is a UUID")
+		return rk.Host{}, f.t.Invalid([]string{"host"}, "a host id is a UUID")
 	}
-	h, err := f.d.Platform.Hosts().Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	h, err := f.d.State.Hosts().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
 		return h, f.t.NotFound("host", hex.EncodeToString(id[:]))
 	}
 	return h, err
@@ -87,7 +87,7 @@ func (f *profilesFacet) getRevision(ctx context.Context, call *session.ServerCal
 		return nil, err
 	}
 	r, err := f.s.Revision(ctx, h, sval.Uint(at, "revision"))
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil, f.t.NotFound("profile revision", h.Name)
 	}
 	if err != nil {
@@ -110,7 +110,7 @@ func (f *profilesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 		return nil, err
 	}
 	c := f.d.Caller(ctx, call)
-	if f.d.HostLevel(ctx, h.ID, c) < api.LevelManage {
+	if f.d.HostLevel(ctx, h.ID, c) < rk.LevelManage {
 		return nil, &session.Error{Code: status.PermissionDenied, Message: "changing " + h.Name + "'s profile needs manage on it"}
 	}
 	p, err := f.draftIn(pp["profile"])
@@ -135,8 +135,8 @@ func (f *profilesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 		return nil, f.t.Invalid(append([]string{"profile"}, probs[0].Path...), probs[0].Message)
 	}
 	r, err := f.s.Put(ctx, h, sval.Uint(pp, "base"), p, c.Principal, changes...)
-	if errors.Is(err, api.ErrConflict) {
-		return nil, &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), api.ErrConflict.Error()+": ")}
+	if errors.Is(err, rk.ErrConflict) {
+		return nil, &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), rk.ErrConflict.Error()+": ")}
 	}
 	if err != nil {
 		return nil, err
@@ -298,7 +298,7 @@ func itoa(i int) string {
 	return itoa(i/10) + digits[i%10:i%10+1]
 }
 
-func (f *profilesFacet) profileOut(h api.Host, r Record) (any, error) {
+func (f *profilesFacet) profileOut(h rk.Host, r Record) (any, error) {
 	features := []any{}
 	for _, u := range r.Profile.Features {
 		fu := map[string]any{"feature": u.Feature, "config": sval.ValuesOut(f.t, u.Config)}
@@ -309,7 +309,7 @@ func (f *profilesFacet) profileOut(h api.Host, r Record) (any, error) {
 	}
 	by := r.By
 	if by == "" {
-		by = api.System.Principal
+		by = rk.System.Principal
 	}
 	typ := r.Profile.Type
 	if typ == "" {

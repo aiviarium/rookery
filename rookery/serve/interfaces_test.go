@@ -9,10 +9,10 @@ import (
 	"github.com/aiviarium/sparrow/go/schema"
 
 	"github.com/aiviarium/rookery/interfaces"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // oldHostFacet is a host facet as an older rookeryd publishes it: an
@@ -56,7 +56,7 @@ func TestOlderHostInterfaceLinks(t *testing.T) {
 	e := testenv.New(t)
 	p := e.Backend.Open()
 	link := func(name string) (string, []byte) {
-		h, err := p.Hosts().Create(e.Ctx, api.Host{Name: name, Type: api.HostManaged})
+		h, err := p.Hosts().Create(e.Ctx, rk.Host{Name: name, Type: rk.HostManaged})
 		if err != nil {
 			t.Fatal(err)
 		}

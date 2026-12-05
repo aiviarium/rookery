@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/aiviarium/rookery/platform/api"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/aiviarium/sparrow/go/transport"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
@@ -22,6 +22,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // startNode adds forge-1, a nest whose rookeryd offers Incus containers
@@ -30,7 +31,7 @@ import (
 // command in one answers with what it would have run, and one made to
 // become a host fails to join, as nothing here is a mesh.
 func startNode(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (<-chan struct{}, error) {
-	x, err := p.Hosts().Create(ctx, api.Host{Name: "forge-1", Type: api.HostNest, Labels: map[string]string{"env": "dev"}})
+	x, err := p.Hosts().Create(ctx, rk.Host{Name: "forge-1", Type: rk.HostNest, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
 		return nil, err
 	}
@@ -39,8 +40,8 @@ func startNode(ctx context.Context, p api.Platform, dir string, dial func(contex
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.Mesh().Allocate(ctx, api.MeshOwner{Kind: api.MeshOwnerHost, ID: strings.TrimPrefix(nodeID, "host.")},
-		api.MeshRange{First: netip.MustParseAddr("10.42.1.11"), Last: netip.MustParseAddr("10.42.1.11")}); err != nil {
+	if _, err := p.Mesh().Allocate(ctx, rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: strings.TrimPrefix(nodeID, "host.")},
+		rk.MeshRange{First: netip.MustParseAddr("10.42.1.11"), Last: netip.MustParseAddr("10.42.1.11")}); err != nil {
 		return nil, err
 	}
 	hdir := filepath.Join(dir, "forge-1")

@@ -11,16 +11,16 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/machines/store"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 func TestUpdateRemoveAndWatch(t *testing.T) {
 	w := newWorld(t)
-	web := w.host(t, "web-1", api.HostManaged)
-	other, err := w.p.Hosts().Create(w.e.Ctx, api.Host{Name: "db-1", Type: api.HostManaged})
+	web := w.host(t, "web-1", rk.HostManaged)
+	other, err := w.p.Hosts().Create(w.e.Ctx, rk.Host{Name: "db-1", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,10 +114,10 @@ func TestUpdateRemoveAndWatch(t *testing.T) {
 		}
 		return jobID(t, ht, out)
 	}
-	if j := w.waitJob(t, rm(other.ID)); j.State != api.JobSucceeded {
+	if j := w.waitJob(t, rm(other.ID)); j.State != rk.JobSucceeded {
 		t.Fatalf("removing db-1: %s %+v", j.State, j.Failure)
 	}
-	if _, err := w.p.Hosts().Get(w.e.Ctx, other.ID); !errors.Is(err, api.ErrNotFound) {
+	if _, err := w.p.Hosts().Get(w.e.Ctx, other.ID); !errors.Is(err, rk.ErrNotFound) {
 		t.Fatalf("db-1 is still there: %v", err)
 	}
 	if r, err := ps.Get(w.e.Ctx, res.ID); err != nil || r.Host != nil {
@@ -133,10 +133,10 @@ func TestUpdateRemoveAndWatch(t *testing.T) {
 	}
 
 	// A host with its link and grants.
-	if j := w.waitJob(t, rm(web.ID)); j.State != api.JobSucceeded {
+	if j := w.waitJob(t, rm(web.ID)); j.State != rk.JobSucceeded {
 		t.Fatalf("removing web-2: %s %+v", j.State, j.Failure)
 	}
-	if _, err := w.p.HubLinks().Get(w.e.Ctx, hosts.NodeID(web.ID)); !errors.Is(err, api.ErrNotFound) {
+	if _, err := w.p.HubLinks().Get(w.e.Ctx, hosts.NodeID(web.ID)); !errors.Is(err, rk.ErrNotFound) {
 		t.Fatalf("web-2's hub link: %v", err)
 	}
 	if _, err := w.call(w.ada, hosts.Name, "Hosts.remove", func(t *sval.Types) any {

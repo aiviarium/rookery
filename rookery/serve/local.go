@@ -12,8 +12,8 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // LocalFacet is the facet only the local socket publishes (rookery.local).
@@ -64,7 +64,7 @@ func (s *Server) enrolNest(ctx context.Context, t *sval.Types, call *session.Ser
 			features = append(features, f)
 		}
 	}
-	h, err := hosts.Add(ctx, s.Deps(), hosts.Draft{Name: sval.String(r, "name"), Type: api.HostNest, Features: features, By: "local"})
+	h, err := hosts.Add(ctx, s.Deps(), hosts.Draft{Name: sval.String(r, "name"), Type: rk.HostNest, Features: features, By: "local"})
 	var p *hosts.Problem
 	if errors.As(err, &p) {
 		return nil, &session.Error{Code: p.Code, Message: p.Message}
@@ -74,7 +74,7 @@ func (s *Server) enrolNest(ctx context.Context, t *sval.Types, call *session.Ser
 	}
 	cred, err := s.hostLink(ctx, h.ID)
 	if err != nil {
-		_ = s.o.Platform.Hosts().Remove(ctx, h.ID)
+		_ = s.o.State.Hosts().Remove(ctx, h.ID)
 		return nil, err
 	}
 	s.log.Info("this server is a nest of its own", "host", h.Name, "node", hosts.NodeID(h.ID))

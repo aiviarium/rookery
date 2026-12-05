@@ -12,11 +12,11 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -46,7 +46,7 @@ func TestFeatureSecrets(t *testing.T) {
 	w := newWorldWith(t, func(o *serve.Options) {
 		o.Plugins = func(context.Context) (map[string]*provision.Plugin, error) { return plugins, nil }
 	})
-	forge := w.host(t, "forge", api.HostNest)
+	forge := w.host(t, "forge", rk.HostNest)
 	ht := sval.New(w.ada.Session().PeerFacet(hosts.Name))
 	pt := sval.New(w.ada.Session().PeerFacet("rookery.profiles"))
 	s := profiles.Store{P: w.p}
@@ -148,7 +148,7 @@ func TestFeatureSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := w.waitJob(t, jobID(t, ht, v))
-	if j.State != api.JobSucceeded {
+	if j.State != rk.JobSucceeded {
 		t.Fatalf("the apply: %s %+v", j.State, j.Failure)
 	}
 	if strings.Contains(fmt.Sprintf("%#v", j), theSecret) {

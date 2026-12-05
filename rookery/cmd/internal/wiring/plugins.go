@@ -5,10 +5,10 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // PluginRecords are the platform's plugin records as rookery.plugins
@@ -82,7 +82,7 @@ func (r pluginRuntime) SetEnabled(ctx context.Context, id string, on bool) error
 
 func (r pluginRuntime) State(ctx context.Context, id string) (facet.RuntimePlugin, bool, error) {
 	rec, err := r.st.Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return facet.RuntimePlugin{}, false, nil
 	}
 	if err != nil {

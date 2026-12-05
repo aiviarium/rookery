@@ -17,10 +17,10 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/profiles"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Name is the facet's name.
@@ -37,7 +37,7 @@ type servicesFacet struct {
 
 // Build makes the facet.
 func Build(d facet.Deps) (*node.Facet, error) {
-	f := &servicesFacet{d: d, t: sval.New(conform.Facet(interfaces.Services, Name)), s: Store{P: d.Platform}}
+	f := &servicesFacet{d: d, t: sval.New(conform.Facet(interfaces.Services, Name)), s: Store{P: d.State}}
 	return conform.Bind(interfaces.Services, Name, map[string]session.Handler{
 		"Services.list":      session.HandlerFunc(f.list),
 		"Services.get":       session.HandlerFunc(f.get),
@@ -66,34 +66,34 @@ func Build(d facet.Deps) (*node.Facet, error) {
 }
 
 // facetLevel is what the caller's groups give on rookery.services.
-func (f *servicesFacet) facetLevel(c api.Actor) api.Level {
+func (f *servicesFacet) facetLevel(c rk.Actor) rk.Level {
 	if c.Local {
-		return api.LevelManage
+		return rk.LevelManage
 	}
 	return hubctl.RoleLevel(c.Groups, Name)
 }
 
 // hostLevel is the caller's level on a host, counted only from use up:
 // everyone who reaches a facet may view a host.
-func (f *servicesFacet) hostLevel(ctx context.Context, c api.Actor, host [16]byte) api.Level {
-	if l := f.d.HostLevel(ctx, host, c); l >= api.LevelUse {
+func (f *servicesFacet) hostLevel(ctx context.Context, c rk.Actor, host [16]byte) rk.Level {
+	if l := f.d.HostLevel(ctx, host, c); l >= rk.LevelUse {
 		return l
 	}
-	return api.LevelNone
+	return rk.LevelNone
 }
 
 // level is a caller's level on a service: what the caller's groups give
 // on rookery.services, the grants on service://<id>, and what the caller
 // holds on its host.
-func (f *servicesFacet) level(ctx context.Context, c api.Actor, r Service) api.Level {
+func (f *servicesFacet) level(ctx context.Context, c rk.Actor, r Service) rk.Level {
 	l := f.facetLevel(c)
-	if g, err := f.d.Platform.Access().Level(ctx, c.Principal, URI(r.ID)); err == nil && g > l {
+	if g, err := f.d.State.Access().Level(ctx, c.Principal, URI(r.ID)); err == nil && g > l {
 		l = g
 	}
 	return max(l, f.hostLevel(ctx, c, r.Host))
 }
 
-func (f *servicesFacet) denied(uri, name string, need api.Level) error {
+func (f *servicesFacet) denied(uri, name string, need rk.Level) error {
 	return f.t.Error(status.PermissionDenied, "this needs "+need.String()+" on "+name, "denied", "Denied",
 		map[string]any{"resource": uri, "need": f.t.Enum("Level." + need.String())})
 }
@@ -112,35 +112,35 @@ func (f *servicesFacet) wire(err error) error {
 	if err == nil || errors.As(err, &se) {
 		return err
 	}
-	var fe *api.FailureError
+	var fe *rk.FailureError
 	if errors.As(err, &fe) {
 		if fe.Failure.Code == 9 || fe.Failure.Code == 14 {
 			return f.precondition(status.Code(fe.Failure.Code), fe.Failure.Reason, fe.Failure.Message, "")
 		}
 		return &session.Error{Code: status.Code(fe.Failure.Code), Message: fe.Failure.Message}
 	}
-	if errors.Is(err, api.ErrConflict) {
-		return &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), api.ErrConflict.Error()+": ")}
+	if errors.Is(err, rk.ErrConflict) {
+		return &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), rk.ErrConflict.Error()+": ")}
 	}
 	return err
 }
 
 // lookup reads a service id and holds the caller to a level on it. A
 // service the caller may not view is not found.
-func (f *servicesFacet) lookup(ctx context.Context, call *session.ServerCall, v any, need api.Level) (Service, api.Level, error) {
+func (f *servicesFacet) lookup(ctx context.Context, call *session.ServerCall, v any, need rk.Level) (Service, rk.Level, error) {
 	id, ok := v.(value.UUID)
 	if !ok {
 		return Service{}, 0, f.t.Invalid([]string{"id"}, "a service id is a UUID")
 	}
 	r, err := f.s.Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return r, 0, f.t.NotFound("service", hex.EncodeToString(id[:]))
 	}
 	if err != nil {
 		return r, 0, err
 	}
 	l := f.level(ctx, f.d.Caller(ctx, call), r)
-	if l < api.LevelView {
+	if l < rk.LevelView {
 		return r, l, f.t.NotFound("service", hex.EncodeToString(id[:]))
 	}
 	if l < need {
@@ -150,15 +150,15 @@ func (f *servicesFacet) lookup(ctx context.Context, call *session.ServerCall, v 
 }
 
 // hostOf finds a service's host.
-func (f *servicesFacet) hostOf(ctx context.Context, id [16]byte) (api.Host, error) {
-	h, err := f.d.Platform.Hosts().Get(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+func (f *servicesFacet) hostOf(ctx context.Context, id [16]byte) (rk.Host, error) {
+	h, err := f.d.State.Hosts().Get(ctx, id)
+	if errors.Is(err, rk.ErrNotFound) {
 		return h, f.t.NotFound("host", hex.EncodeToString(id[:]))
 	}
 	return h, err
 }
 
-func (f *servicesFacet) info(r Service, l api.Level) value.Struct {
+func (f *servicesFacet) info(r Service, l rk.Level) value.Struct {
 	m := map[string]any{"id": value.UUID(r.ID), "name": r.Name, "host": value.UUID(r.Host), "revision": r.Revision,
 		"state": f.t.Enum("ServiceState." + knownState(r.State)), "image": r.Image, "createdAt": r.CreatedAt, "updatedAt": r.UpdatedAt,
 		"level": f.t.Enum("Level." + l.String())}
@@ -223,7 +223,7 @@ func (f *servicesFacet) list(ctx context.Context, call *session.ServerCall) (any
 			continue
 		}
 		l := f.level(ctx, c, r)
-		if l < api.LevelView {
+		if l < rk.LevelView {
 			continue
 		}
 		if len(out) == limit {
@@ -242,7 +242,7 @@ func (f *servicesFacet) get(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	r, l, err := f.lookup(ctx, call, in, api.LevelView)
+	r, l, err := f.lookup(ctx, call, in, rk.LevelView)
 	if err != nil {
 		return nil, err
 	}
@@ -299,8 +299,8 @@ func (f *servicesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		return nil, err
 	}
 	c := f.d.Caller(ctx, call)
-	if max(f.facetLevel(c), f.hostLevel(ctx, c, h.ID)) < api.LevelManage {
-		return nil, f.denied("host://"+hex.EncodeToString(h.ID[:]), h.Name, api.LevelManage)
+	if max(f.facetLevel(c), f.hostLevel(ctx, c, h.ID)) < rk.LevelManage {
+		return nil, f.denied("host://"+hex.EncodeToString(h.ID[:]), h.Name, rk.LevelManage)
 	}
 	spec, err := f.specIn(m["spec"])
 	if err != nil {
@@ -326,7 +326,7 @@ func (f *servicesFacet) update(ctx context.Context, call *session.ServerCall) (a
 	if err != nil {
 		return nil, err
 	}
-	r, l, err := f.lookup(ctx, call, m["id"], api.LevelManage)
+	r, l, err := f.lookup(ctx, call, m["id"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +359,7 @@ func (f *servicesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelManage)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelManage)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +372,7 @@ func (f *servicesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, f.wire(err)
 	}
-	f.audit(ctx, c, "services.put", r, api.Values{"revision": int64(rev.Revision)})
+	f.audit(ctx, c, "services.put", r, rk.Values{"revision": int64(rev.Revision)})
 	return f.revisionOut(r.ID, rev)
 }
 
@@ -383,7 +383,7 @@ func (f *servicesFacet) revisionOut(id [16]byte, rev Revision) (any, error) {
 	}
 	by := rev.By
 	if by == "" {
-		by = api.System.Principal
+		by = rk.System.Principal
 	}
 	m := map[string]any{"service": value.UUID(id), "revision": rev.Revision, "spec": spec, "at": rev.At, "by": by}
 	if rev.Note != "" {
@@ -401,12 +401,12 @@ func (f *servicesFacet) revision(ctx context.Context, call *session.ServerCall) 
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelView)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelView)
 	if err != nil {
 		return nil, err
 	}
 	rev, err := f.s.Revision(ctx, r.ID, sval.Uint(m, "revision"))
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil, f.t.NotFound("revision", r.Name+" "+itoa(sval.Uint(m, "revision")))
 	}
 	if err != nil {
@@ -424,7 +424,7 @@ func (f *servicesFacet) revisions(ctx context.Context, call *session.ServerCall)
 	if err != nil {
 		return nil, err
 	}
-	r, _, err := f.lookup(ctx, call, m["id"], api.LevelView)
+	r, _, err := f.lookup(ctx, call, m["id"], rk.LevelView)
 	if err != nil {
 		return nil, err
 	}
@@ -456,29 +456,29 @@ func itoa(u uint64) string {
 }
 
 // audit records a change.
-func (f *servicesFacet) audit(ctx context.Context, c api.Actor, action string, r Service, details api.Values) {
+func (f *servicesFacet) audit(ctx context.Context, c rk.Actor, action string, r Service, details rk.Values) {
 	if details == nil {
-		details = api.Values{}
+		details = rk.Values{}
 	}
 	details["name"] = r.Name
-	_, _ = f.d.Platform.Audit().Record(ctx, api.AuditEntry{Actor: c.Principal, Action: action, Subject: URI(r.ID), Details: details})
+	_, _ = f.d.State.Audit().Record(ctx, rk.AuditEntry{Actor: c.Principal, Action: action, Subject: URI(r.ID), Details: details})
 }
 
 // hosts are the hosts whose profile holds docker/engine that the caller
 // manages, from Rookery's records, so an offline host is there too.
 func (f *servicesFacet) hosts(ctx context.Context, call *session.ServerCall) (any, error) {
 	c := f.d.Caller(ctx, call)
-	ps := profiles.Store{P: f.d.Platform}
+	ps := profiles.Store{P: f.d.State}
 	out := []any{}
-	q := api.HostQuery{Limit: 1000}
+	q := rk.HostQuery{Limit: 1000}
 	for {
-		page, err := f.d.Platform.Hosts().List(ctx, q)
+		page, err := f.d.State.Hosts().List(ctx, q)
 		if err != nil {
 			return nil, err
 		}
 		for _, h := range page.Hosts {
 			l := max(f.facetLevel(c), f.hostLevel(ctx, c, h.ID))
-			if l < api.LevelManage {
+			if l < rk.LevelManage {
 				continue
 			}
 			rec, err := ps.Current(ctx, h)

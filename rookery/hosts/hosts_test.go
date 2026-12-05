@@ -11,7 +11,7 @@ import (
 )
 
 func TestImplementsHostsInterface(t *testing.T) {
-	f, err := hosts.Build(facet.Deps{Platform: platformfake.New().Open()})
+	f, err := hosts.Build(facet.Deps{State: platformfake.New().Open()})
 	if err != nil {
 		t.Fatal(err)
 	}

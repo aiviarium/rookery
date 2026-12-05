@@ -20,10 +20,10 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 )
 
@@ -40,7 +40,7 @@ const UpgradeKind = "server.upgrade"
 // repeat, and a person sees why it stopped.
 func Jobs(d facet.Deps) []facet.Job {
 	f := &serverFacet{d: d}
-	return []facet.Job{{Kind: UpgradeKind, Handler: api.JobHandlerFunc(f.upgradeJob), Options: api.HandlerOptions{Once: true}}}
+	return []facet.Job{{Kind: UpgradeKind, Handler: rk.JobHandlerFunc(f.upgradeJob), Options: rk.HandlerOptions{Once: true}}}
 }
 
 // CheckEvery is how often the leader reads the release source.
@@ -70,7 +70,7 @@ func (f *serverFacet) version() string {
 }
 
 func (f *serverFacet) value(ctx context.Context) (any, error) {
-	c, err := release.LastCheck(ctx, f.d.Platform)
+	c, err := release.LastCheck(ctx, f.d.State)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (f *serverFacet) value(ctx context.Context) (any, error) {
 	if c.Problem != "" {
 		rel["problem"] = c.Problem
 	}
-	auto, err := release.AutoUpgrade(ctx, f.d.Platform)
+	auto, err := release.AutoUpgrade(ctx, f.d.State)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func (f *serverFacet) status(ctx context.Context, _ *session.ServerCall) (any, e
 }
 
 func (f *serverFacet) checkRelease(ctx context.Context, _ *session.ServerCall) (any, error) {
-	c, err := release.Look(ctx, f.d.Platform, f.d.ReleaseSource, time.Now())
+	c, err := release.Look(ctx, f.d.State, f.d.ReleaseSource, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func (f *serverFacet) setAutoUpgrade(ctx context.Context, call *session.ServerCa
 		return nil, err
 	}
 	on, _ := in.(bool)
-	if err := release.SetAutoUpgrade(ctx, f.d.Platform, on); err != nil {
+	if err := release.SetAutoUpgrade(ctx, f.d.State, on); err != nil {
 		return nil, err
 	}
 	return f.value(ctx)
@@ -150,7 +150,7 @@ func Watch(ctx context.Context, d facet.Deps, every time.Duration) {
 		// Right away unless it was read less than every ago, by this
 		// server before it restarted, or by another that led.
 		var wait time.Duration
-		if c, err := release.LastCheck(ctx, d.Platform); err == nil && !c.Checked.IsZero() {
+		if c, err := release.LastCheck(ctx, d.State); err == nil && !c.Checked.IsZero() {
 			wait = max(0, every-time.Since(c.Checked))
 		}
 		select {
@@ -159,7 +159,7 @@ func Watch(ctx context.Context, d facet.Deps, every time.Duration) {
 		case <-time.After(wait):
 		}
 		cctx, cancel := context.WithTimeout(ctx, 2*release.RequestTimeout)
-		c, err := release.Look(cctx, d.Platform, d.ReleaseSource, time.Now())
+		c, err := release.Look(cctx, d.State, d.ReleaseSource, time.Now())
 		cancel()
 		switch {
 		case err != nil:
@@ -189,12 +189,12 @@ func upgrading(ch *upgrade.Channel) (bool, error) {
 // canStart checks that an upgrade can be asked for now.
 func canStart(d facet.Deps) error {
 	if d.Upgrade == nil || !d.Upgrade.Installed() {
-		return api.Fail(9, "server.no_upgrade_unit", "this server has no upgrade unit: it was installed by a release before upgrades by call; run `rookery server install` on it once")
+		return rk.Fail(9, "server.no_upgrade_unit", "this server has no upgrade unit: it was installed by a release before upgrades by call; run `rookery server install` on it once")
 	}
 	if on, err := upgrading(d.Upgrade); err != nil {
 		return err
 	} else if on {
-		return api.Fail(9, "server.upgrading", "an upgrade of the server is under way")
+		return rk.Fail(9, "server.upgrading", "an upgrade of the server is under way")
 	}
 	return nil
 }
@@ -218,22 +218,22 @@ func (f *serverFacet) upgrade(ctx context.Context, call *session.ServerCall) (an
 	if version == "" {
 		// The newest release, which has to be newer: read the source now,
 		// so an admin who just saw a release in the console gets it.
-		c, err := release.Look(ctx, f.d.Platform, f.d.ReleaseSource, time.Now())
+		c, err := release.Look(ctx, f.d.State, f.d.ReleaseSource, time.Now())
 		switch {
 		case err != nil:
 			return nil, err
 		case c.Problem != "":
-			return nil, api.Fail(14, "server.release_source", "the release source did not answer: "+c.Problem)
+			return nil, rk.Fail(14, "server.release_source", "the release source did not answer: "+c.Problem)
 		case !c.Newer(f.version()):
-			return nil, api.Fail(9, "server.current", fmt.Sprintf("the server runs %s and the newest release is %s; name a version to go to another", f.version(), c.Latest))
+			return nil, rk.Fail(9, "server.current", fmt.Sprintf("the server runs %s and the newest release is %s; name a version to go to another", f.version(), c.Latest))
 		}
 	}
 	return f.enqueue(ctx, f.d.Caller(ctx, call).Principal, version)
 }
 
 func (f *serverFacet) enqueue(ctx context.Context, by, version string) (any, error) {
-	j, err := f.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: UpgradeKind, Subject: "server://rookery", MaxAttempts: 1, CreatedBy: by,
-		Params: api.Values{"version": version, "by": by}})
+	j, err := f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: UpgradeKind, Subject: "server://rookery", MaxAttempts: 1, CreatedBy: by,
+		Params: rk.Values{"version": version, "by": by}})
 	if err != nil {
 		return nil, err
 	}
@@ -252,23 +252,23 @@ const (
 // until the server restarts on the new program, which ends the job: this
 // process is the one that restarts. How the upgrade comes out is in
 // Server.status after that.
-func (f *serverFacet) upgradeJob(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (f *serverFacet) upgradeJob(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	version, _ := job.Params["version"].(string)
 	by, _ := job.Params["by"].(string)
 	ch := f.d.Upgrade
 	if ch == nil {
-		return nil, api.Fail(9, "server.no_upgrade_unit", "this server cannot upgrade itself")
+		return nil, rk.Fail(9, "server.no_upgrade_unit", "this server cannot upgrade itself")
 	}
 	if err := canStart(f.d); err != nil {
 		return nil, err
 	}
 	id := upgrade.NewID()
 	if err := ch.Ask(upgrade.Request{ID: id, Version: version, Job: hex.EncodeToString(job.ID[:]), By: by}); err != nil {
-		return nil, api.Fail(9, "server.upgrade_asked", err.Error())
+		return nil, rk.Fail(9, "server.upgrade_asked", err.Error())
 	}
-	logf := func(level, text string) { _ = run.Log(ctx, api.LogLine{Level: level, Text: text}) }
-	logf(api.LogInfo, "asked the upgrade unit to upgrade the server")
+	logf := func(level, text string) { _ = run.Log(ctx, rk.LogLine{Level: level, Text: text}) }
+	logf(rk.LogInfo, "asked the upgrade unit to upgrade the server")
 	ctx, cancel := context.WithTimeout(ctx, UpgradeTimeout)
 	defer cancel()
 	started := time.Now()
@@ -293,15 +293,15 @@ func (f *serverFacet) upgradeJob(ctx context.Context, run api.JobRun) (api.Value
 		}
 		switch {
 		case mine && st.State == upgrade.Restarting:
-			logf(api.LogInfo, "the server restarts on "+st.To+" now; `Server.status` says how it came out")
-			return api.Values{"from": st.From, "to": st.To, "state": st.State}, nil
+			logf(rk.LogInfo, "the server restarts on "+st.To+" now; `Server.status` says how it came out")
+			return rk.Values{"from": st.From, "to": st.To, "state": st.State}, nil
 		case mine && st.State == upgrade.Done:
-			return api.Values{"from": st.From, "to": st.To, "state": st.State}, nil
+			return rk.Values{"from": st.From, "to": st.To, "state": st.State}, nil
 		case mine && st.State == upgrade.RolledBack, mine && st.State == upgrade.Failed:
-			return nil, api.Fail(9, "server.upgrade_"+st.State, st.Message)
+			return nil, rk.Fail(9, "server.upgrade_"+st.State, st.Message)
 		case !mine && time.Since(started) > UnitStartTimeout:
 			ch.Withdraw()
-			return nil, api.Fail(14, "server.upgrade_unit", "the upgrade unit did not start within "+UnitStartTimeout.String()+"; see `systemctl status "+install.UpgradeUnit+"` on the server")
+			return nil, rk.Fail(14, "server.upgrade_unit", "the upgrade unit did not start within "+UnitStartTimeout.String()+"; see `systemctl status "+install.UpgradeUnit+"` on the server")
 		}
 		select {
 		case <-ctx.Done():
@@ -318,7 +318,7 @@ func autoUpgrade(ctx context.Context, d facet.Deps, f *serverFacet, c release.Ch
 	if d.Upgrade == nil || !c.Newer(f.version()) {
 		return
 	}
-	if on, err := release.AutoUpgrade(ctx, d.Platform); err != nil || !on {
+	if on, err := release.AutoUpgrade(ctx, d.State); err != nil || !on {
 		return
 	}
 	if canStart(d) != nil {

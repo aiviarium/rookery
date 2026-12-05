@@ -20,10 +20,10 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Updating hosts' rookeryd to the server's own program, from the console
@@ -94,7 +94,7 @@ func (f *releaseFacet) value(ctx context.Context) (any, error) {
 	for _, b := range bs {
 		builds = append(builds, f.buildValue(b))
 	}
-	auto, err := release.AutoUpdate(ctx, f.d.Platform)
+	auto, err := release.AutoUpdate(ctx, f.d.State)
 	if err != nil {
 		return nil, err
 	}
@@ -142,14 +142,14 @@ func (f *releaseFacet) setAutoUpdate(ctx context.Context, call *session.ServerCa
 		return nil, err
 	}
 	on, _ := in.(bool)
-	if err := release.SetAutoUpdate(ctx, f.d.Platform, on); err != nil {
+	if err := release.SetAutoUpdate(ctx, f.d.State, on); err != nil {
 		return nil, err
 	}
 	return f.value(ctx)
 }
 
 // agentFields adds what Rookery read of a host's rookeryd to its HostInfo.
-func (h *hostsFacet) agentFields(x api.Host, f map[string]any) {
+func (h *hostsFacet) agentFields(x rk.Host, f map[string]any) {
 	if h.d.Release == nil {
 		return
 	}
@@ -186,32 +186,32 @@ func (h *hostsFacet) updateRookeryd(ctx context.Context, call *session.ServerCal
 	}
 	force, _ := r["force"].(bool)
 	c := h.d.Caller(ctx, call)
-	var todo []api.Host
+	var todo []rk.Host
 	if l := sval.List(r, "hosts"); len(l) > 0 {
 		for _, v := range l {
 			id, ok := v.(value.UUID)
 			if !ok {
 				return nil, h.t.Invalid([]string{"hosts"}, "a host id is a UUID")
 			}
-			x, err := h.d.Platform.Hosts().Get(ctx, id)
-			if errors.Is(err, api.ErrNotFound) {
+			x, err := h.d.State.Hosts().Get(ctx, id)
+			if errors.Is(err, rk.ErrNotFound) {
 				return nil, h.t.NotFound("host", hex.EncodeToString(id[:]))
 			}
 			if err != nil {
 				return nil, err
 			}
-			if h.level(ctx, x, c) < api.LevelManage {
+			if h.level(ctx, x, c) < rk.LevelManage {
 				return nil, &session.Error{Code: status.PermissionDenied, Message: "updating " + x.Name + "'s rookeryd needs manage on it"}
 			}
 			todo = append(todo, x)
 		}
 	} else {
-		all, err := allHosts(ctx, h.d.Platform)
+		all, err := allHosts(ctx, h.d.State)
 		if err != nil {
 			return nil, err
 		}
 		for _, x := range all {
-			if h.state(x) != "online" || h.level(ctx, x, c) < api.LevelManage {
+			if h.state(x) != "online" || h.level(ctx, x, c) < rk.LevelManage {
 				continue
 			}
 			if a, ok := h.d.Release.Agent(NodeID(x.ID)); !force && (!ok || !h.d.Release.Behind(a)) {
@@ -232,21 +232,21 @@ func (h *hostsFacet) updateRookeryd(ctx context.Context, call *session.ServerCal
 }
 
 // EnqueueUpdate queues an update job for hosts.
-func EnqueueUpdate(ctx context.Context, d facet.Deps, hosts []api.Host, force bool, by string) (api.Job, error) {
+func EnqueueUpdate(ctx context.Context, d facet.Deps, hosts []rk.Host, force bool, by string) (rk.Job, error) {
 	ids := []any{}
 	for _, x := range hosts {
 		ids = append(ids, hex.EncodeToString(x.ID[:]))
 	}
-	nj := api.NewJob{Kind: UpdateKind, CreatedBy: by, MaxAttempts: 1, Params: api.Values{"hosts": ids, "force": force}}
+	nj := rk.NewJob{Kind: UpdateKind, CreatedBy: by, MaxAttempts: 1, Params: rk.Values{"hosts": ids, "force": force}}
 	if len(hosts) == 1 {
 		nj.Subject = Resource(hosts[0].ID)
 	}
-	return d.Platform.Jobs().Enqueue(ctx, nj)
+	return d.State.Jobs().Enqueue(ctx, nj)
 }
 
-func allHosts(ctx context.Context, p api.Platform) ([]api.Host, error) {
-	var out []api.Host
-	q := api.HostQuery{Limit: 1000}
+func allHosts(ctx context.Context, p rk.State) ([]rk.Host, error) {
+	var out []rk.Host
+	q := rk.HostQuery{Limit: 1000}
 	for {
 		page, err := p.Hosts().List(ctx, q)
 		if err != nil {
@@ -261,18 +261,18 @@ func allHosts(ctx context.Context, p api.Platform) ([]api.Host, error) {
 }
 
 // updateJob is the update job: each host in turn, UpdateBatch at a time.
-func (a *applier) updateJob(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (a *applier) updateJob(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	force, _ := job.Params["force"].(bool)
 	l, _ := job.Params["hosts"].([]any)
-	var todo []api.Host
+	var todo []rk.Host
 	for _, v := range l {
-		id, err := hostParam(api.Values{"host": v})
+		id, err := hostParam(rk.Values{"host": v})
 		if err != nil {
 			return nil, err
 		}
-		x, err := a.d.Platform.Hosts().Get(ctx, id)
-		if errors.Is(err, api.ErrNotFound) {
+		x, err := a.d.State.Hosts().Get(ctx, id)
+		if errors.Is(err, rk.ErrNotFound) {
 			continue
 		}
 		if err != nil {
@@ -281,7 +281,7 @@ func (a *applier) updateJob(ctx context.Context, run api.JobRun) (api.Value, err
 		todo = append(todo, x)
 	}
 	if a.d.Release == nil {
-		return nil, api.Fail(9, "hosts.no_release", "this server offers no rookery program")
+		return nil, rk.Fail(9, "hosts.no_release", "this server offers no rookery program")
 	}
 	var mu sync.Mutex
 	var updated, current int64
@@ -300,25 +300,25 @@ func (a *applier) updateJob(ctx context.Context, run api.JobRun) (api.Value, err
 			switch {
 			case err != nil:
 				failed = append(failed, x.Name)
-				logf(ctx, run, api.LogError, "%s: %v", x.Name, err)
+				logf(ctx, run, rk.LogError, "%s: %v", x.Name, err)
 			case did:
 				updated++
 			default:
 				current++
 			}
-			_ = run.Progress(ctx, api.Progress{Done: uint64(updated + current + int64(len(failed))), Total: uint64(len(todo))})
+			_ = run.Progress(ctx, rk.Progress{Done: uint64(updated + current + int64(len(failed))), Total: uint64(len(todo))})
 		}()
 	}
 	wg.Wait()
 	if len(failed) > 0 {
-		return nil, api.Fail(9, "hosts.update_failed", fmt.Sprintf("%d of %d hosts are not updated: %s", len(failed), len(todo), strings.Join(failed, ", ")))
+		return nil, rk.Fail(9, "hosts.update_failed", fmt.Sprintf("%d of %d hosts are not updated: %s", len(failed), len(todo), strings.Join(failed, ", ")))
 	}
-	return api.Values{"hosts": int64(len(todo)), "updated": updated, "current": current}, nil
+	return rk.Values{"hosts": int64(len(todo)), "updated": updated, "current": current}, nil
 }
 
 // updateOne updates one host and waits for it to come back on the new
 // program. It answers whether the program was replaced.
-func (a *applier) updateOne(ctx context.Context, run api.JobRun, x api.Host, force bool) (bool, error) {
+func (a *applier) updateOne(ctx context.Context, run rk.JobRun, x rk.Host, force bool) (bool, error) {
 	n, err := a.d.HubNode()
 	if err != nil {
 		return false, err
@@ -345,11 +345,11 @@ func (a *applier) updateOne(ctx context.Context, run api.JobRun, x api.Host, for
 		}
 		f, _ := t.Fields("RookerydUpdated", res)
 		if ok, _ := f["updated"].(bool); !ok {
-			logf(ctx, run, api.LogInfo, "%s runs the server's rookeryd already", x.Name)
+			logf(ctx, run, rk.LogInfo, "%s runs the server's rookeryd already", x.Name)
 			return false, nil
 		}
 		to, _ = f["to"].([]byte)
-		logf(ctx, run, api.LogInfo, "%s replaced its rookeryd with %s (%x); waiting for it to restart", x.Name, sval.String(f, "version"), to[:min(6, len(to))])
+		logf(ctx, run, rk.LogInfo, "%s replaced its rookeryd with %s (%x); waiting for it to restart", x.Name, sval.String(f, "version"), to[:min(6, len(to))])
 	} else {
 		if to, err = a.push(ctx, run, n, t, x); err != nil {
 			return false, err
@@ -359,7 +359,7 @@ func (a *applier) updateOne(ctx context.Context, run api.JobRun, x api.Host, for
 	if err := a.awaitBuild(ctx, n, x, to); err != nil {
 		return true, err
 	}
-	logf(ctx, run, api.LogInfo, "%s is back on the new rookeryd", x.Name)
+	logf(ctx, run, rk.LogInfo, "%s is back on the new rookeryd", x.Name)
 	return true, nil
 }
 
@@ -404,7 +404,7 @@ func hasMethod(f *schema.Facet, service, method string) bool {
 
 // awaitBuild waits for a host to link again and report the build it was
 // updated to.
-func (a *applier) awaitBuild(ctx context.Context, n *node.Node, x api.Host, want []byte) error {
+func (a *applier) awaitBuild(ctx context.Context, n *node.Node, x rk.Host, want []byte) error {
 	deadline := time.Now().Add(ReturnTimeout)
 	poll := time.Second
 	if a.d.AgentsEvery > 0 && a.d.AgentsEvery < poll {
@@ -480,7 +480,7 @@ sleep 2
 systemctl --no-block restart rookeryd.service`
 
 // push sends the program to an older rookeryd through a root process.
-func (a *applier) push(ctx context.Context, run api.JobRun, n *node.Node, t *sval.Types, x api.Host) ([]byte, error) {
+func (a *applier) push(ctx context.Context, run rk.JobRun, n *node.Node, t *sval.Types, x rk.Host) ([]byte, error) {
 	nodeID := NodeID(x.ID)
 	ag, err := ReadAgent(ctx, n, nodeID)
 	if err != nil {
@@ -494,7 +494,7 @@ func (a *applier) push(ctx context.Context, run api.JobRun, n *node.Node, t *sva
 		return nil, err
 	}
 	defer rc.Close()
-	logf(ctx, run, api.LogInfo, "%s runs a rookeryd without Host.updateRookeryd; sending it the program (%d MiB) through a root process", x.Name, b.Size>>20)
+	logf(ctx, run, rk.LogInfo, "%s runs a rookeryd without Host.updateRookeryd; sending it the program (%d MiB) through a root process", x.Name, b.Size>>20)
 	sum := hex.EncodeToString(b.SHA256)
 	open, err := t.Struct("OpenSessionAs", map[string]any{"account": "root", "session": t.MustStruct("OpenSession", map[string]any{
 		"kind": t.Enum("SessionKind.process"), "command": []any{"/bin/sh", "-c", pushScript, "rookery-update", sum},
@@ -547,7 +547,7 @@ func (a *applier) push(ctx context.Context, run api.JobRun, n *node.Node, t *sva
 	// The script says so last when it replaced the program; rookeryd may
 	// be restarting by then, so its exit status is only read otherwise.
 	if strings.HasSuffix(strings.TrimSpace(out.String()), "replaced") {
-		logf(ctx, run, api.LogInfo, "%s replaced its rookeryd; waiting for it to restart", x.Name)
+		logf(ctx, run, rk.LogInfo, "%s replaced its rookeryd; waiting for it to restart", x.Name)
 		return b.SHA256, nil
 	}
 	for {
@@ -555,7 +555,7 @@ func (a *applier) push(ctx context.Context, run api.JobRun, n *node.Node, t *sva
 		if err != nil {
 			// Gone mid-way, as when it restarts on the new program:
 			// awaitBuild tells.
-			logf(ctx, run, api.LogWarn, "%s: the update's process cannot be read (%v); waiting for the host", x.Name, err)
+			logf(ctx, run, rk.LogWarn, "%s: the update's process cannot be read (%v); waiting for the host", x.Name, err)
 			return b.SHA256, nil
 		}
 		gf, _ := t.Fields("Session", g)
@@ -651,12 +651,12 @@ func (w *agents) pass(ctx context.Context) {
 		w.say("pass", true, "not reading hosts' rookeryd: this server has no view of the hub's nodes")
 		return
 	}
-	hosts, err := allHosts(ctx, w.d.Platform)
+	hosts, err := allHosts(ctx, w.d.State)
 	if err != nil {
 		w.say("pass", true, "not reading hosts' rookeryd: cannot list the hosts", "err", err)
 		return
 	}
-	auto, err := release.AutoUpdate(ctx, w.d.Platform)
+	auto, err := release.AutoUpdate(ctx, w.d.State)
 	if err != nil {
 		w.say("pass", true, "not reading hosts' rookeryd: cannot read whether hosts update as they link", "err", err)
 		return
@@ -666,7 +666,7 @@ func (w *agents) pass(ctx context.Context) {
 	} else {
 		w.say("pass", false, "not updating hosts' rookeryd as they link: it is turned off (rookery host auto-update on)")
 	}
-	var behind []api.Host
+	var behind []rk.Host
 	for _, x := range hosts {
 		nodeID := NodeID(x.ID)
 		st, _, known := w.d.Nodes.Node(nodeID)

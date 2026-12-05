@@ -34,6 +34,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/aiviarium/rookery/platform/api"
 	"image"
 	"image/color"
 	"image/png"
@@ -65,7 +66,6 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/plugins"
@@ -86,6 +86,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/term/holder"
 )
@@ -283,7 +284,7 @@ func run(ctx context.Context, opts options) error {
 	}
 	sock := filepath.Join(dir, "rookery.sock")
 	so := wiring.ServeOptions(serve.Options{
-		Platform:            p,
+		State:               p,
 		Dial:                dial,
 		BootstrapCredential: bootstrap,
 		Hub:                 hubctl.Options{ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second, Timeout: 3 * time.Second},
@@ -296,7 +297,7 @@ func run(ctx context.Context, opts options) error {
 		Version:             "webdev",
 		Log:                 log,
 		Leader:              leaders(parts),
-	}, parts)
+	}, p, parts)
 	if docs := collectInterfaceDocs(opts.service, pluginIfaces); len(docs) > 0 {
 		so.Hub.Dynamic = interfaceDocs(docs)
 	}
@@ -506,7 +507,7 @@ func meshOptions(dir string) (*serve.MeshOptions, error) {
 // startHost adds web-1 and runs its rookeryd in single mode, as the user
 // running webdev, with a files root in the state directory.
 func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger, service *devService, agentDir string) (id, root, fakeAgent string, done <-chan struct{}, err error) {
-	x, err := p.Hosts().Create(ctx, api.Host{Name: "web-1", Type: api.HostManaged, Labels: map[string]string{"env": "dev"}})
+	x, err := p.Hosts().Create(ctx, rk.Host{Name: "web-1", Type: rk.HostManaged, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
 		return "", "", "", nil, err
 	}
@@ -567,8 +568,8 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		return "", "", "", nil, err
 	}
 	// A mesh address on record, for the services' mesh ports.
-	if _, err := p.Mesh().Allocate(ctx, api.MeshOwner{Kind: api.MeshOwnerHost, ID: id},
-		api.MeshRange{First: netip.MustParseAddr("10.42.1.10"), Last: netip.MustParseAddr("10.42.1.10")}); err != nil {
+	if _, err := p.Mesh().Allocate(ctx, rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: id},
+		rk.MeshRange{First: netip.MustParseAddr("10.42.1.10"), Last: netip.MustParseAddr("10.42.1.10")}); err != nil {
 		return "", "", "", nil, err
 	}
 	if err := hostd.WriteAppliedRecord(l, provision.TypeManaged, "docker/engine"); err != nil {
@@ -641,7 +642,7 @@ func documentsHost(ctx context.Context, p api.Platform, parts *runtime.Parts, di
 	}
 	rt, err := runtime.New(ctx, runtime.Options{
 		Platform: p,
-		PlatformFacets: func(caller func(context.Context, *session.ServerCall) api.Actor) ([]*node.Facet, error) {
+		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
 			return wiring.PipeFacets(p, parts, log, caller, nodes)
 		},
 		ServeFacets: func() ([]*node.Facet, error) {
@@ -653,9 +654,9 @@ func documentsHost(ctx context.Context, p api.Platform, parts *runtime.Parts, di
 		},
 		Bun:      bun,
 		StateDir: dir,
-		Caller: func(_ context.Context, call *session.ServerCall) api.Actor {
+		Caller: func(_ context.Context, call *session.ServerCall) rk.Actor {
 			pr, _ := call.Principal()
-			return api.Actor{Principal: pr}
+			return rk.Actor{Principal: pr}
 		},
 		Log: log,
 	})

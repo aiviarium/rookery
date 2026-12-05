@@ -15,9 +15,9 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hostadd"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Enrolling a host over SSH from the server (Hosts.sshKey, probe and add):
@@ -213,7 +213,7 @@ func (h *hostsFacet) addOverSSH(ctx context.Context, call *session.ServerCall) (
 	if err != nil {
 		return nil, err
 	}
-	params := api.Values{"host": hex.EncodeToString(x.ID[:]), "address": addr, "port": int64(port), "user": user, "hostKey": hostKey, "agent": agent}
+	params := rk.Values{"host": hex.EncodeToString(x.ID[:]), "address": addr, "port": int64(port), "user": user, "hostKey": hostKey, "agent": agent}
 	if len(pw) > 0 {
 		ref, err := holdPassword(pw)
 		if err != nil {
@@ -224,9 +224,9 @@ func (h *hostsFacet) addOverSSH(ctx context.Context, call *session.ServerCall) (
 		clear(pw)
 	}
 	if !c.Local && strings.HasPrefix(c.Principal, "user:") {
-		_ = h.d.Platform.Access().SetOwner(ctx, Resource(x.ID), c.Principal)
+		_ = h.d.State.Access().SetOwner(ctx, Resource(x.ID), c.Principal)
 	}
-	j, err := h.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: AddKind, Subject: Resource(x.ID), CreatedBy: c.Principal, MaxAttempts: 1, Params: params})
+	j, err := h.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: AddKind, Subject: Resource(x.ID), CreatedBy: c.Principal, MaxAttempts: 1, Params: params})
 	if err != nil {
 		if ref, ok := params["password"].(string); ok {
 			held, _ := takePassword(ref)
@@ -239,14 +239,14 @@ func (h *hostsFacet) addOverSSH(ctx context.Context, call *session.ServerCall) (
 }
 
 // enrol is the add job.
-func (a *applier) enrol(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (a *applier) enrol(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	p := job.Params
 	var pw []byte
 	if ref, _ := p["password"].(string); ref != "" {
 		var ok bool
 		if pw, ok = takePassword(ref); !ok {
-			return nil, api.Fail(9, "hosts.password_gone", "the password for the first login is gone (the server restarted, or the job waited too long): add the host again")
+			return nil, rk.Fail(9, "hosts.password_gone", "the password for the first login is gone (the server restarted, or the job waited too long): add the host again")
 		}
 		defer clear(pw)
 	}
@@ -254,7 +254,7 @@ func (a *applier) enrol(ctx context.Context, run api.JobRun) (api.Value, error) 
 	if err != nil {
 		return nil, err
 	}
-	x, err := a.d.Platform.Hosts().Get(ctx, id)
+	x, err := a.d.State.Hosts().Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -265,22 +265,22 @@ func (a *applier) enrol(ctx context.Context, run api.JobRun) (api.Value, error) 
 	if err != nil && !joined {
 		// It never joined: nothing of it is anywhere but here.
 		if ferr := Forget(context.WithoutCancel(ctx), a.d, x.ID, job.CreatedBy); ferr == nil {
-			logf(ctx, run, api.LogInfo, "%s did not join and is removed again; fix the problem and add it again", x.Name)
+			logf(ctx, run, rk.LogInfo, "%s did not join and is removed again; fix the problem and add it again", x.Name)
 		}
 	}
 	return out, err
 }
 
-func (a *applier) enrolHost(ctx context.Context, run api.JobRun, x api.Host, pw []byte, joined *bool) (api.Value, error) {
+func (a *applier) enrolHost(ctx context.Context, run rk.JobRun, x rk.Host, pw []byte, joined *bool) (rk.Value, error) {
 	job := run.Job()
 	p := job.Params
 	str := func(k string) string { s, _ := p[k].(string); return s }
 	port, _ := p["port"].(int64)
 	if a.d.StateDir == "" {
-		return nil, api.Fail(9, "hosts.no_state_dir", "this server has no state directory for its SSH key")
+		return nil, rk.Fail(9, "hosts.no_state_dir", "this server has no state directory for its SSH key")
 	}
 	if a.d.Mesh == nil || a.d.Mesh() == nil {
-		return nil, api.Fail(9, "hosts.no_mesh", "this server has no mesh for "+x.Name+" to join")
+		return nil, rk.Fail(9, "hosts.no_mesh", "this server has no mesh for "+x.Name+" to join")
 	}
 	mesh := a.d.Mesh()
 	id := x.ID
@@ -292,20 +292,20 @@ func (a *applier) enrolHost(ctx context.Context, run api.JobRun, x api.Host, pw 
 	user := str("user")
 	o := hostadd.Options{Target: user + "@" + str("address"), Port: int(port), Password: pw, Agent: str("agent"), Name: x.Name,
 		Binary: binary, Dir: filepath.Join(a.d.StateDir, "ssh"), HostKey: str("hostKey"), NoAgent: true, Out: w}
-	logf(ctx, run, api.LogInfo, "logging in to %s as %s", str("address"), user)
+	logf(ctx, run, rk.LogInfo, "logging in to %s as %s", str("address"), user)
 	err = hostadd.Add(ctx, inv.Token, o)
 	w.Flush()
 	if err != nil {
 		_ = mesh.RevokeInvite(context.WithoutCancel(ctx), inv.ID, job.CreatedBy)
-		return nil, api.Fail(9, "hosts.ssh_enrol", err.Error())
+		return nil, rk.Fail(9, "hosts.ssh_enrol", err.Error())
 	}
 	*joined = true
-	out := api.Values{"host": x.Name}
+	out := rk.Values{"host": x.Name}
 	if err := a.online(ctx, x.ID); err != nil {
-		return nil, api.Fail(14, "hosts.not_online", x.Name+" joined but its rookeryd is not at the hub after "+AddOnlineTimeout.String()+
+		return nil, rk.Fail(14, "hosts.not_online", x.Name+" joined but its rookeryd is not at the hub after "+AddOnlineTimeout.String()+
 			" (on the host: journalctl -u rookeryd -u rookery-mesh)")
 	}
-	logf(ctx, run, api.LogInfo, "%s is at the hub; SSH is no longer needed", x.Name)
+	logf(ctx, run, rk.LogInfo, "%s is at the hub; SSH is no longer needed", x.Name)
 	rec, err := a.s.Current(ctx, x)
 	if err != nil {
 		return nil, err
@@ -314,25 +314,25 @@ func (a *applier) enrolHost(ctx context.Context, run api.JobRun, x api.Host, pw 
 		return out, nil
 	}
 	parent := job.ID
-	child, err := a.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: job.CreatedBy,
-		MaxAttempts: 1, Parent: &parent, Params: api.Values{"host": hex.EncodeToString(x.ID[:]), "check": false, "tags": []any{}}})
+	child, err := a.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: ApplyKind, Subject: Resource(x.ID), CreatedBy: job.CreatedBy,
+		MaxAttempts: 1, Parent: &parent, Params: rk.Values{"host": hex.EncodeToString(x.ID[:]), "check": false, "tags": []any{}}})
 	if err != nil {
 		return nil, err
 	}
-	logf(ctx, run, api.LogInfo, "applying %s (job %x)", x.Name, child.ID[:4])
+	logf(ctx, run, rk.LogInfo, "applying %s (job %x)", x.Name, child.ID[:4])
 	done, err := a.wait(ctx, child.ID)
 	if err != nil {
 		return nil, err
 	}
-	if done.State != api.JobSucceeded {
+	if done.State != rk.JobSucceeded {
 		why := string(done.State)
 		if done.Failure != nil {
 			why = done.Failure.Message
 		}
-		return nil, api.Fail(9, "hosts.apply_failed", x.Name+" is enrolled, but its apply failed: "+why)
+		return nil, rk.Fail(9, "hosts.apply_failed", x.Name+" is enrolled, but its apply failed: "+why)
 	}
 	out["applied"] = true
-	logf(ctx, run, api.LogInfo, "%s is enrolled and applied", x.Name)
+	logf(ctx, run, rk.LogInfo, "%s is enrolled and applied", x.Name)
 	return out, nil
 }
 
@@ -358,7 +358,7 @@ func (a *applier) online(ctx context.Context, id [16]byte) error {
 // jobWriter writes what hostadd says to the job's log, a line at a time.
 type jobWriter struct {
 	ctx context.Context
-	run api.JobRun
+	run rk.JobRun
 	mu  sync.Mutex
 	buf []byte
 }
@@ -390,6 +390,6 @@ func (w *jobWriter) Flush() {
 
 func (w *jobWriter) line(s string) {
 	if s = strings.TrimRight(s, "\r"); s != "" {
-		_ = w.run.Log(w.ctx, api.LogLine{Level: api.LogInfo, Text: s})
+		_ = w.run.Log(w.ctx, rk.LogLine{Level: rk.LogInfo, Text: s})
 	}
 }

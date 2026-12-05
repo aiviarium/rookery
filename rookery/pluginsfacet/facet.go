@@ -21,11 +21,11 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Name is the facet's name.
@@ -58,7 +58,7 @@ type pluginsFacet struct {
 }
 
 func newFacet(d facet.Deps) *pluginsFacet {
-	return &pluginsFacet{d: d, s: Store{P: d.Platform}, t: sval.New(conform.Facet(interfaces.Plugins, Name))}
+	return &pluginsFacet{d: d, s: Store{P: d.State}, t: sval.New(conform.Facet(interfaces.Plugins, Name))}
 }
 
 // Build makes the facet.
@@ -87,12 +87,12 @@ func Build(d facet.Deps) (*node.Facet, error) {
 // by a person, who sees why.
 func Jobs(d facet.Deps) []facet.Job {
 	f := newFacet(d)
-	once := api.HandlerOptions{Once: true}
+	once := rk.HandlerOptions{Once: true}
 	return []facet.Job{
-		{Kind: ReadKind, Handler: api.JobHandlerFunc(f.readJob), Options: once},
-		{Kind: AcceptKind, Handler: api.JobHandlerFunc(f.acceptJob), Options: once},
-		{Kind: InstallKind, Handler: api.JobHandlerFunc(f.installJob), Options: once},
-		{Kind: UninstallKind, Handler: api.JobHandlerFunc(f.uninstallJob), Options: once},
+		{Kind: ReadKind, Handler: rk.JobHandlerFunc(f.readJob), Options: once},
+		{Kind: AcceptKind, Handler: rk.JobHandlerFunc(f.acceptJob), Options: once},
+		{Kind: InstallKind, Handler: rk.JobHandlerFunc(f.installJob), Options: once},
+		{Kind: UninstallKind, Handler: rk.JobHandlerFunc(f.uninstallJob), Options: once},
 	}
 }
 
@@ -121,8 +121,8 @@ func (f *pluginsFacet) exists(what, existing string) error {
 	return f.t.Error(status.AlreadyExists, what+" "+existing+" is there already", "conflict", "Conflict", map[string]any{"existing": existing})
 }
 
-func (f *pluginsFacet) enqueue(ctx context.Context, call *session.ServerCall, kind, subject string, params api.Values) (value.Struct, error) {
-	j, err := f.d.Platform.Jobs().Enqueue(ctx, api.NewJob{Kind: kind, Subject: subject, Params: params, MaxAttempts: 1,
+func (f *pluginsFacet) enqueue(ctx context.Context, call *session.ServerCall, kind, subject string, params rk.Values) (value.Struct, error) {
+	j, err := f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: kind, Subject: subject, Params: params, MaxAttempts: 1,
 		CreatedBy: f.d.Caller(ctx, call).Principal})
 	if err != nil {
 		return value.Struct{}, err
@@ -194,7 +194,7 @@ func (f *pluginsFacet) source(ctx context.Context, v any) (Source, error) {
 		return Source{}, err
 	}
 	src, err := f.s.Source(ctx, id)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return src, f.t.NotFound("plugin source", hexID(id))
 	}
 	return src, err
@@ -244,7 +244,7 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 	if err := f.s.PutSource(ctx, src); err != nil {
 		return nil, err
 	}
-	job, err := f.enqueue(ctx, call, ReadKind, sourceURI(src.ID), api.Values{"source": hexID(src.ID)})
+	job, err := f.enqueue(ctx, call, ReadKind, sourceURI(src.ID), rk.Values{"source": hexID(src.ID)})
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +333,7 @@ func (f *pluginsFacet) check(ctx context.Context, call *session.ServerCall) (any
 	if err != nil {
 		return nil, err
 	}
-	params, subject := api.Values{}, ""
+	params, subject := rk.Values{}, ""
 	if v, ok := c["source"]; ok && v != nil {
 		src, err := f.source(ctx, v)
 		if err != nil {
@@ -372,7 +372,7 @@ func (f *pluginsFacet) accept(ctx context.Context, call *session.ServerCall) (an
 	if err != nil {
 		return nil, err
 	}
-	return f.enqueue(ctx, call, AcceptKind, sourceURI(src.ID), api.Values{"source": hexID(src.ID), "commit": commit, "digests": digests})
+	return f.enqueue(ctx, call, AcceptKind, sourceURI(src.ID), rk.Values{"source": hexID(src.ID), "commit": commit, "digests": digests})
 }
 
 // ---- plugins
@@ -645,7 +645,7 @@ func (f *pluginsFacet) install(ctx context.Context, call *session.ServerCall) (a
 			return nil, f.exists("the plugin", id)
 		}
 	}
-	return f.enqueue(ctx, call, InstallKind, sourceURI(src.ID), api.Values{"source": hexID(src.ID), "commit": src.Commit, "plugins": ids, "digests": digests})
+	return f.enqueue(ctx, call, InstallKind, sourceURI(src.ID), rk.Values{"source": hexID(src.ID), "commit": src.Commit, "plugins": ids, "digests": digests})
 }
 
 func (f *pluginsFacet) uninstall(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -669,7 +669,7 @@ func (f *pluginsFacet) uninstall(ctx context.Context, call *session.ServerCall) 
 		return nil, f.precondition(status.FailedPrecondition, "plugins.in_use", id+" is in use: "+strings.Join(uses, ", "),
 			"take its features out of those profiles first")
 	}
-	return f.enqueue(ctx, call, UninstallKind, "", api.Values{"plugin": id})
+	return f.enqueue(ctx, call, UninstallKind, "", rk.Values{"plugin": id})
 }
 
 func (f *pluginsFacet) setEnabled(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -696,7 +696,7 @@ func (f *pluginsFacet) setEnabled(ctx context.Context, call *session.ServerCall)
 	switch {
 	case e.builtin && on:
 		// A built-in plugin has a record only while it is off.
-		if err := f.d.PluginRecords.Delete(ctx, e.rec.ID); err != nil && !errors.Is(err, api.ErrNotFound) {
+		if err := f.d.PluginRecords.Delete(ctx, e.rec.ID); err != nil && !errors.Is(err, rk.ErrNotFound) {
 			return nil, err
 		}
 	case e.builtin:
@@ -759,33 +759,33 @@ func (f *pluginsFacet) setSecret(ctx context.Context, call *session.ServerCall) 
 	secret, _ := r["secret"].([]byte)
 	err = f.d.Webhooks.SetSecret(ctx, plugin, name, secret)
 	switch {
-	case errors.Is(err, api.ErrNotFound):
+	case errors.Is(err, rk.ErrNotFound):
 		return nil, f.t.NotFound("webhook", plugin+"/"+name)
-	case errors.Is(err, api.ErrInvalid):
-		return nil, f.t.Invalid([]string{"secret"}, strings.TrimPrefix(err.Error(), api.ErrInvalid.Error()+": "))
+	case errors.Is(err, rk.ErrInvalid):
+		return nil, f.t.Invalid([]string{"secret"}, strings.TrimPrefix(err.Error(), rk.ErrInvalid.Error()+": "))
 	}
 	return nil, err
 }
 
 // ---- jobs
 
-func sourceParam(v api.Values) ([16]byte, error) {
+func sourceParam(v rk.Values) ([16]byte, error) {
 	var id [16]byte
 	s, _ := v["source"].(string)
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != 16 {
-		return id, api.Fail(3, "plugins.params", "the job names no source")
+		return id, rk.Fail(3, "plugins.params", "the job names no source")
 	}
 	copy(id[:], b)
 	return id, nil
 }
 
-func logf(ctx context.Context, run api.JobRun, level, format string, args ...any) {
-	_ = run.Log(ctx, api.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
+func logf(ctx context.Context, run rk.JobRun, level, format string, args ...any) {
+	_ = run.Log(ctx, rk.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
 }
 
 // readJob reads one source, or every one but the built-in.
-func (f *pluginsFacet) readJob(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (f *pluginsFacet) readJob(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	var srcs []Source
 	if _, ok := job.Params["source"]; ok {
@@ -816,14 +816,14 @@ func (f *pluginsFacet) readJob(ctx context.Context, run api.JobRun) (api.Value, 
 		if err != nil {
 			failed++
 			src.Problem = err.Error()
-			logf(ctx, run, api.LogError, "%s: %v", src.Location, err)
+			logf(ctx, run, rk.LogError, "%s: %v", src.Location, err)
 		} else {
 			src.Problem = ""
 			if src.Latest != "" && src.Latest != src.Commit {
 				newer = append(newer, hexID(src.ID))
-				logf(ctx, run, api.LogInfo, "%s: %s is newer than %s; accept it to move to it", src.Location, src.Latest, src.Commit)
+				logf(ctx, run, rk.LogInfo, "%s: %s is newer than %s; accept it to move to it", src.Location, src.Latest, src.Commit)
 			} else {
-				logf(ctx, run, api.LogInfo, "%s: at %s, with %s", src.Location, src.Commit, strings.Join(src.Plugins, ", "))
+				logf(ctx, run, rk.LogInfo, "%s: at %s, with %s", src.Location, src.Commit, strings.Join(src.Plugins, ", "))
 			}
 		}
 		if err := f.s.PutSource(ctx, src); err != nil {
@@ -831,9 +831,9 @@ func (f *pluginsFacet) readJob(ctx context.Context, run api.JobRun) (api.Value, 
 		}
 	}
 	if failed > 0 && len(srcs) == 1 {
-		return nil, api.Fail(14, "plugins.source_unreadable", srcs[0].Location+": "+srcs[0].Problem)
+		return nil, rk.Fail(14, "plugins.source_unreadable", srcs[0].Location+": "+srcs[0].Problem)
 	}
-	return api.Values{"newer": newer, "failed": int64(failed)}, nil
+	return rk.Values{"newer": newer, "failed": int64(failed)}, nil
 }
 
 // read reads a source: a new one is pinned to the newest commit, a
@@ -882,7 +882,7 @@ func (f *pluginsFacet) pin(ctx context.Context, src *Source, commit string, sn S
 	return nil
 }
 
-func (f *pluginsFacet) acceptJob(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (f *pluginsFacet) acceptJob(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	id, err := sourceParam(job.Params)
 	if err != nil {
@@ -895,21 +895,21 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run api.JobRun) (api.Value
 		return nil, err
 	}
 	sn, err := f.s.Snapshot(ctx, id, commit)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		var got string
 		got, sn, err = fetch(ctx, src, commit)
 		if err == nil && got != commit {
-			err = fmt.Errorf("%w: the source gave %s for %s", api.ErrPrecondition, got, commit)
+			err = fmt.Errorf("%w: the source gave %s for %s", rk.ErrPrecondition, got, commit)
 		}
-		if errors.Is(err, api.ErrPrecondition) {
-			return nil, api.Fail(9, "plugins.moved", err.Error())
+		if errors.Is(err, rk.ErrPrecondition) {
+			return nil, rk.Fail(9, "plugins.moved", err.Error())
 		}
 		if err == nil {
 			err = f.s.PutSnapshot(ctx, id, commit, sn)
 		}
 	}
 	if err != nil {
-		return nil, api.Fail(14, "plugins.source_unreadable", err.Error())
+		return nil, rk.Fail(14, "plugins.source_unreadable", err.Error())
 	}
 	recs, err := f.records(ctx)
 	if err != nil {
@@ -926,7 +926,7 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run api.JobRun) (api.Value
 			continue
 		}
 		if _, ok := sn[r.ID]; !ok {
-			logf(ctx, run, api.LogWarn, "%s is not in the source at %s; it stays at %s", r.ID, commit, r.Commit)
+			logf(ctx, run, rk.LogWarn, "%s is not in the source at %s; it stays at %s", r.ID, commit, r.Commit)
 			continue
 		}
 		ev, err := f.evaluateAccepted(ctx, src, sn, r.ID, digests)
@@ -938,7 +938,7 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run api.JobRun) (api.Value
 			return nil, err
 		}
 		if refused != "" {
-			return nil, api.Fail(9, "plugins.incompatible", r.ID+" "+ev.plugin.Version+": "+refused)
+			return nil, rk.Fail(9, "plugins.incompatible", r.ID+" "+ev.plugin.Version+": "+refused)
 		}
 		steps = append(steps, step{ev, changes})
 	}
@@ -949,23 +949,23 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run api.JobRun) (api.Value
 	if err := f.s.PutSource(ctx, src); err != nil {
 		return nil, err
 	}
-	logf(ctx, run, api.LogInfo, "%s: from %s to %s", src.Location, old, commit)
+	logf(ctx, run, rk.LogInfo, "%s: from %s to %s", src.Location, old, commit)
 	updated := []any{}
 	for _, st := range steps {
 		if err := f.installEvaluated(ctx, run, src, commit, st.ev); err != nil {
 			return nil, err
 		}
-		ps := profiles.Store{P: f.d.Platform}
+		ps := profiles.Store{P: f.d.State}
 		for _, c := range st.changes {
 			if _, err := ps.Put(ctx, c.host, c.base, c.profile, "plugin:"+st.ev.plugin.ID); err != nil {
-				logf(ctx, run, api.LogWarn, "%s's profile: %v; set its values of %s again", c.host.Name, err, st.ev.plugin.ID)
+				logf(ctx, run, rk.LogWarn, "%s's profile: %v; set its values of %s again", c.host.Name, err, st.ev.plugin.ID)
 				continue
 			}
-			logf(ctx, run, api.LogInfo, "%s's profile: the values of %s carried to %s by its migrate", c.host.Name, st.ev.plugin.ID, st.ev.plugin.Version)
+			logf(ctx, run, rk.LogInfo, "%s's profile: the values of %s carried to %s by its migrate", c.host.Name, st.ev.plugin.ID, st.ev.plugin.Version)
 		}
 		updated = append(updated, st.ev.plugin.ID)
 	}
-	return api.Values{"commit": commit, "updated": updated}, nil
+	return rk.Values{"commit": commit, "updated": updated}, nil
 }
 
 // evaluateAccepted evaluates a plugin into its folder under the state
@@ -974,33 +974,33 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run api.JobRun) (api.Value
 func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snapshot, id string, digests map[string]any) (*evaluated, error) {
 	want, _ := digests[id].(string)
 	if want == "" {
-		return nil, api.Fail(9, "plugins.not_reviewed", id+" was not reviewed at this commit; review it and accept again")
+		return nil, rk.Fail(9, "plugins.not_reviewed", id+" was not reviewed at this commit; review it and accept again")
 	}
 	if f.d.StateDir == "" {
-		return nil, api.Fail(9, "plugins.no_runtime", "this server keeps no plugin folders")
+		return nil, rk.Fail(9, "plugins.no_runtime", "this server keeps no plugin folders")
 	}
 	ev, err := f.evaluate(ctx, src, sn, id, filepath.Join(f.d.StateDir, "plugins", id))
 	switch {
 	case errors.Is(err, plugindef.ErrIncompatibleRookery):
-		return nil, api.Fail(9, "plugins.requires", err.Error())
-	case errors.Is(err, api.ErrPrecondition):
-		return nil, api.Fail(9, "plugins.no_runtime", err.Error())
+		return nil, rk.Fail(9, "plugins.requires", err.Error())
+	case errors.Is(err, rk.ErrPrecondition):
+		return nil, rk.Fail(9, "plugins.no_runtime", err.Error())
 	case err != nil:
-		return nil, api.Fail(3, "plugins.invalid", id+": "+err.Error())
+		return nil, rk.Fail(3, "plugins.invalid", id+": "+err.Error())
 	}
 	if hex.EncodeToString(ev.digest) != want {
-		return nil, api.Fail(3, "plugins.changed", id+" evaluates to something other than what was reviewed; review it again")
+		return nil, rk.Fail(3, "plugins.changed", id+" evaluates to something other than what was reviewed; review it again")
 	}
 	if ev.untrusted != "" {
-		return nil, api.Fail(7, "plugins.untrusted", id+": "+ev.untrusted)
+		return nil, rk.Fail(7, "plugins.untrusted", id+": "+ev.untrusted)
 	}
 	if why := f.requiresProblem(ctx, ev.plugin.Manifest); why != "" {
-		return nil, api.Fail(9, "plugins.requires", id+": "+why)
+		return nil, rk.Fail(9, "plugins.requires", id+": "+why)
 	}
 	return ev, nil
 }
 
-func (f *pluginsFacet) installJob(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (f *pluginsFacet) installJob(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	id, err := sourceParam(job.Params)
 	if err != nil {
@@ -1027,7 +1027,7 @@ func (f *pluginsFacet) installJob(ctx context.Context, run api.JobRun) (api.Valu
 		}
 		done = append(done, v)
 	}
-	return api.Values{"installed": done}, nil
+	return rk.Values{"installed": done}, nil
 }
 
 func sliceParam(v any) []string {
@@ -1043,39 +1043,39 @@ func sliceParam(v any) []string {
 
 // installEvaluated hands a plugin as reviewed to the runtime, which
 // writes its one record and starts its halves.
-func (f *pluginsFacet) installEvaluated(ctx context.Context, run api.JobRun, src Source, commit string, ev *evaluated) error {
+func (f *pluginsFacet) installEvaluated(ctx context.Context, run rk.JobRun, src Source, commit string, ev *evaluated) error {
 	p := ev.plugin
 	err := f.d.Runtime.Install(ctx, facet.PluginInstall{Dir: ev.dir, Source: hexID(src.ID), Commit: commit, Manifest: p.Manifest, Definition: p.Definition})
 	if err != nil {
-		return api.Fail(9, "plugins.install_failed", p.ID+": "+err.Error())
+		return rk.Fail(9, "plugins.install_failed", p.ID+": "+err.Error())
 	}
-	logf(ctx, run, api.LogInfo, "%s %s installed from %s at %s", p.ID, p.Version, src.Location, commit)
+	logf(ctx, run, rk.LogInfo, "%s %s installed from %s at %s", p.ID, p.Version, src.Location, commit)
 	return nil
 }
 
-func (f *pluginsFacet) uninstallJob(ctx context.Context, run api.JobRun) (api.Value, error) {
+func (f *pluginsFacet) uninstallJob(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	id, _ := run.Job().Params["plugin"].(string)
 	rec, err := f.installed(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if rec == nil {
-		return nil, api.Fail(5, "plugins.not_installed", id+" is not installed")
+		return nil, rk.Fail(5, "plugins.not_installed", id+" is not installed")
 	}
 	if uses, err := f.uses(ctx, id); err != nil {
 		return nil, err
 	} else if len(uses) > 0 {
-		return nil, api.Fail(9, "plugins.in_use", id+" is in use: "+strings.Join(uses, ", "))
+		return nil, rk.Fail(9, "plugins.in_use", id+" is in use: "+strings.Join(uses, ", "))
 	}
 	switch {
 	case f.d.Runtime != nil:
-		if err := f.d.Runtime.Uninstall(ctx, id); err != nil && !errors.Is(err, api.ErrNotFound) {
-			return nil, api.Fail(9, "plugins.uninstall_failed", id+": "+err.Error())
+		if err := f.d.Runtime.Uninstall(ctx, id); err != nil && !errors.Is(err, rk.ErrNotFound) {
+			return nil, rk.Fail(9, "plugins.uninstall_failed", id+": "+err.Error())
 		}
 	default:
 		p, err := recordPlugin(ctx, f.s, *rec)
 		if err == nil && halves(p) {
-			return nil, api.Fail(9, "plugins.no_runtime", id+" has parts only the plugin runtime removes, and it is off on this server")
+			return nil, rk.Fail(9, "plugins.no_runtime", id+" has parts only the plugin runtime removes, and it is off on this server")
 		}
 		if err := f.d.PluginRecords.Delete(ctx, id); err != nil {
 			return nil, err
@@ -1084,21 +1084,21 @@ func (f *pluginsFacet) uninstallJob(ctx context.Context, run api.JobRun) (api.Va
 	if f.d.StateDir != "" {
 		_ = os.RemoveAll(filepath.Join(f.d.StateDir, "plugins", id))
 	}
-	n, err := forgetGrants(ctx, f.d.Platform, id)
+	n, err := forgetGrants(ctx, f.d.State, id)
 	if err != nil {
 		return nil, err
 	}
 	if n > 0 {
-		logf(ctx, run, api.LogInfo, "removed %d grants on %s's facets", n, id)
+		logf(ctx, run, rk.LogInfo, "removed %d grants on %s's facets", n, id)
 	}
-	logf(ctx, run, api.LogInfo, "%s uninstalled", id)
-	return api.Values{"uninstalled": id}, nil
+	logf(ctx, run, rk.LogInfo, "%s uninstalled", id)
+	return rk.Values{"uninstalled": id}, nil
 }
 
 // forgetGrants removes what was granted on a plugin: the hub grants on
 // its facets (rookery.p.<id> and rookery.p.<id>.*) and the grants on
 // plugin://<id>. It answers how many hub grants went.
-func forgetGrants(ctx context.Context, p api.Platform, id string) (int, error) {
+func forgetGrants(ctx context.Context, p rk.State, id string) (int, error) {
 	gs, err := p.Grants().List(ctx)
 	if err != nil {
 		return 0, err
@@ -1108,13 +1108,13 @@ func forgetGrants(ctx context.Context, p api.Platform, id string) (int, error) {
 	n := 0
 	for _, g := range gs {
 		if g.Facet == facet || strings.HasPrefix(g.Facet, facet+".") {
-			if err := p.Grants().Remove(ctx, g); err != nil && !errors.Is(err, api.ErrNotFound) {
+			if err := p.Grants().Remove(ctx, g); err != nil && !errors.Is(err, rk.ErrNotFound) {
 				return n, err
 			}
 			n++
 		}
 	}
-	if err := p.Access().Forget(ctx, "plugin://"+id); err != nil && !errors.Is(err, api.ErrNotFound) {
+	if err := p.Access().Forget(ctx, "plugin://"+id); err != nil && !errors.Is(err, rk.ErrNotFound) {
 		return n, err
 	}
 	return n, nil

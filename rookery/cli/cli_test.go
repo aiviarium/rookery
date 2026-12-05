@@ -12,9 +12,9 @@ import (
 
 	"github.com/aiviarium/sparrow/go/node"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -40,7 +40,7 @@ func hubEnv(t *testing.T, token string) (*testenv.Env, *Env) {
 func hubEnvWith(t *testing.T, token string, mod func(*serve.Options)) (*testenv.Env, *Env) {
 	te := testenv.New(t)
 	p := te.Backend.Open()
-	for _, h := range []api.Host{{Name: "forge", Type: api.HostNest, Labels: map[string]string{"site": "home"}}, {Name: "anvil", Type: api.HostManaged}} {
+	for _, h := range []rk.Host{{Name: "forge", Type: rk.HostNest, Labels: map[string]string{"site": "home"}}, {Name: "anvil", Type: rk.HostManaged}} {
 		if _, err := p.Hosts().Create(te.Ctx, h); err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestHostListLocal(t *testing.T) {
 	o := te.ServeOptions()
 	o.SocketPath = sock
 	o.LocalUIDs = []uint32{uint32(os.Getuid())}
-	if _, err := o.Platform.Hosts().Create(te.Ctx, api.Host{Name: "forge", Type: api.HostNest}); err != nil {
+	if _, err := o.State.Hosts().Create(te.Ctx, rk.Host{Name: "forge", Type: rk.HostNest}); err != nil {
 		t.Fatal(err)
 	}
 	te.Serve(o, true)

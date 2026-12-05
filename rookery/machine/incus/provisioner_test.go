@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 func provisioner(t *testing.T, vm bool) (*incus.Provisioner, *fakeincus.Fake) {
@@ -33,7 +33,7 @@ func TestContainerIsMadeOnceWithTheNebulaProfile(t *testing.T) {
 	c := ctx(t)
 	tok := [16]byte{1}
 	req := machine.CreateRequest{Token: tok, Name: "box",
-		Labels: map[string]string{machine.LabelMachine: "01"}, Arguments: api.Values{"cpus": "2", "memory": "1GiB"}}
+		Labels: map[string]string{machine.LabelMachine: "01"}, Arguments: rk.Values{"cpus": "2", "memory": "1GiB"}}
 	got, err := p.Create(c, req, machine.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestOnlyRookerysInstancesAreDestroyed(t *testing.T) {
 func TestVMHasNoTunDevice(t *testing.T) {
 	p, f := provisioner(t, true)
 	c := ctx(t)
-	if _, err := p.Create(c, machine.CreateRequest{Token: [16]byte{3}, Name: "vm1", Arguments: api.Values{}}, machine.Discard); err != nil {
+	if _, err := p.Create(c, machine.CreateRequest{Token: [16]byte{3}, Name: "vm1", Arguments: rk.Values{}}, machine.Discard); err != nil {
 		t.Fatal(err)
 	}
 	in, _ := f.Instance(c, "vm1")

@@ -10,9 +10,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/machine"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Namespace is where machines are stored.
@@ -46,18 +46,18 @@ type Problem struct {
 func URI(id [16]byte) string { return "machine://" + hex.EncodeToString(id[:]) }
 
 // Store keeps machines in the platform's storage.
-type Store struct{ P api.Platform }
+type Store struct{ P rk.State }
 
 func (s Store) records() stored.Records {
 	return stored.Records{Storage: s.P.Storage(), Namespace: Namespace}
 }
 
-// Get is one machine; api.ErrNotFound when there is none.
+// Get is one machine; rk.ErrNotFound when there is none.
 func (s Store) Get(ctx context.Context, id [16]byte) (Machine, error) {
 	var m Machine
 	e, err := s.records().Get(ctx, hex.EncodeToString(id[:]), &m)
 	if err == nil && e == nil {
-		err = api.ErrNotFound
+		err = rk.ErrNotFound
 	}
 	if m.Arguments == nil {
 		m.Arguments = map[string]any{}

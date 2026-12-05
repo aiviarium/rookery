@@ -18,7 +18,6 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
@@ -32,6 +31,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
 	"github.com/aiviarium/rookery/rookery/services"
 	"github.com/aiviarium/rookery/rookery/upgrade"
@@ -41,7 +41,7 @@ import (
 
 // Options configure a Server.
 type Options struct {
-	Platform api.Platform
+	State rk.State
 	// Dial opens a connection to the hub.
 	Dial hubctl.Dial
 	// BootstrapCredential is the hub's bootstrap administrator credential.
@@ -82,7 +82,7 @@ type Options struct {
 	// Identity manages the identity provider's accounts for
 	// rookery.users, which PlatformFacets passes on; nil when the
 	// provider is not one Rookery set up.
-	Identity api.IdentityProvider
+	Identity rk.IdentityProvider
 	// Release is the program hosts update their rookeryd to; nil offers
 	// none and updates no host.
 	Release *release.Release
@@ -185,29 +185,29 @@ func (s *Server) Controller() *hubctl.Controller { return s.controller() }
 func (s *Server) Ready() <-chan struct{} { return s.ready }
 
 // Caller says who a call on node rookery acts for, as the facets see it.
-func (s *Server) Caller(ctx context.Context, call *session.ServerCall) api.Actor {
+func (s *Server) Caller(ctx context.Context, call *session.ServerCall) rk.Actor {
 	return s.caller(ctx, call)
 }
 
 // caller says who a call acts for: the principal the hub named on node
 // rookery's hub session, and the local peer on any other session, which
 // is a local socket session (the only other kind there is).
-func (s *Server) caller(_ context.Context, call *session.ServerCall) api.Actor {
+func (s *Server) caller(_ context.Context, call *session.ServerCall) rk.Actor {
 	if c := s.controller(); c != nil && call.Session() == c.Session() {
 		p, _ := call.Principal()
 		g, _ := call.Groups()
-		return api.Actor{Principal: p, Groups: g}
+		return rk.Actor{Principal: p, Groups: g}
 	}
-	return api.Actor{Principal: "local", Local: true}
+	return rk.Actor{Principal: "local", Local: true}
 }
 
 // Deps are what this server's facets and their jobs use.
 func (s *Server) Deps() facet.Deps {
 	plugins := s.o.Plugins
 	if plugins == nil {
-		plugins = pluginsfacet.Available(s.o.Platform, s.o.PluginRecords)
+		plugins = pluginsfacet.Available(s.o.State, s.o.PluginRecords)
 	}
-	return facet.Deps{Platform: s.o.Platform, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
+	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
 		Web: s.o.Web, WebDir: s.o.WebDir,
@@ -230,7 +230,7 @@ func (s *Server) Run(ctx context.Context) error {
 			continue
 		}
 		for _, j := range m.Jobs(deps) {
-			s.o.Platform.Jobs().Handle(j.Kind, j.Handler, j.Options)
+			s.o.State.Jobs().Handle(j.Kind, j.Handler, j.Options)
 		}
 	}
 	facets, err := s.facets(deps)
@@ -251,7 +251,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	for ctx.Err() == nil {
 		s.log.Info("waiting for the leader lock")
-		lease, err := s.o.Platform.Leader().Acquire(ctx)
+		lease, err := s.o.State.Leader().Acquire(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				break
@@ -266,7 +266,7 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 // lead holds the hub link while the lease lasts.
-func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet) {
+func (s *Server) lead(ctx context.Context, lease rk.Lease, facets []*node.Facet) {
 	lctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
@@ -278,7 +278,7 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 		}
 	}()
 	ho := s.o.Hub
-	ho.Platform, ho.Dial, ho.BootstrapCredential, ho.Facets, ho.Log = s.o.Platform, s.o.Dial, s.o.BootstrapCredential, facets, s.log
+	ho.State, ho.Dial, ho.BootstrapCredential, ho.Facets, ho.Log = s.o.State, s.o.Dial, s.o.BootstrapCredential, facets, s.log
 	if ho.Session == nil {
 		ho.Session = bulk.Configure // byte streams through node rookery
 	}
@@ -293,7 +293,7 @@ func (s *Server) lead(ctx context.Context, lease api.Lease, facets []*node.Facet
 	work.Add(4)
 	go func() {
 		defer work.Done()
-		if err := s.o.Platform.Jobs().Work(lctx); err != nil && lctx.Err() == nil {
+		if err := s.o.State.Jobs().Work(lctx); err != nil && lctx.Err() == nil {
 			s.log.Error("the job runner stopped", "err", err)
 		}
 	}()

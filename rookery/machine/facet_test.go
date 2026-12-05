@@ -7,10 +7,10 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/docker"
 	"github.com/aiviarium/rookery/rookery/machine/incus"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Each engine's facet is a valid definition that implements
@@ -29,13 +29,13 @@ func TestProvisionerFacets(t *testing.T) {
 		if st == nil || st.Fields[0].Name != "image" {
 			t.Fatalf("%s's arguments: %+v", p.About().Label, st)
 		}
-		if _, err := machine.Arguments(&f.Def, api.Values{"image": 3}); err == nil {
+		if _, err := machine.Arguments(&f.Def, rk.Values{"image": 3}); err == nil {
 			t.Fatal("an image that is a number")
 		}
-		if v, err := machine.Arguments(&f.Def, api.Values{"image": "x", "cpus": "2"}); err != nil || len(v) != 2 {
+		if v, err := machine.Arguments(&f.Def, rk.Values{"image": "x", "cpus": "2"}); err != nil || len(v) != 2 {
 			t.Fatalf("arguments: %v %v", v, err)
 		}
-		if d := machine.Defaults(st.Fields, api.Values{}); d["image"] == nil {
+		if d := machine.Defaults(st.Fields, rk.Values{}); d["image"] == nil {
 			t.Fatalf("defaults: %v", d)
 		}
 	}
@@ -54,7 +54,7 @@ func TestArgumentsKeepTheirTypes(t *testing.T) {
 		}
 	}
 	for v, want := range map[any]string{"2147483648": "2GiB", "536870912": "512MiB", "1000": "1000", "3GiB": "3GiB", "": ""} {
-		if got := machine.SizeText(api.Values{"m": v}, "m"); got != want {
+		if got := machine.SizeText(rk.Values{"m": v}, "m"); got != want {
 			t.Fatalf("SizeText(%v) = %q, want %q", v, got, want)
 		}
 	}

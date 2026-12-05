@@ -61,7 +61,7 @@ func TestServeOverRealTransports(t *testing.T) {
 				tc.breakIt(&eps)
 				dial = func(ctx context.Context) (transport.Conn, error) { return hubclient.DialEndpoints(ctx, &eps, nil) }
 			}
-			s := serve.New(serve.Options{Platform: platformfake.New().Open(), Modules: serve.Modules(), Dial: dial, BootstrapCredential: "bootstrap-secret",
+			s := serve.New(serve.Options{State: platformfake.New().Open(), Modules: serve.Modules(), Dial: dial, BootstrapCredential: "bootstrap-secret",
 				Hub: hubctl.Options{ConfirmWithin: 3 * time.Second, MinInterval: 50 * time.Millisecond, Timeout: 5 * time.Second}, Log: testenv.Logger(t)})
 			sctx, scancel := context.WithCancel(ctx)
 			serveDone := make(chan error, 1)

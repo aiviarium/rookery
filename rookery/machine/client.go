@@ -16,8 +16,8 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // CallTimeout bounds the calls of a provisioner that answer at once.
@@ -144,7 +144,7 @@ func ProvisionedIn(t *sval.Types, v any) (Provisioned, error) {
 
 // Arguments converts arguments by name to a value of the facet's
 // createMachine arguments struct, checking each against its field's type.
-func Arguments(def *schema.Facet, args api.Values) (value.Struct, error) {
+func Arguments(def *schema.Facet, args rk.Values) (value.Struct, error) {
 	st := ArgumentsOf(def)
 	if st == nil {
 		return nil, &Error{Code: 9, Reason: "provisioner.no_machines", Message: def.Name + " makes no machines: it has no " + CreateMethod}

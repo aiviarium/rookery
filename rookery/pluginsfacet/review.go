@@ -13,10 +13,10 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // evaluated is a plugin of a snapshot as the sandbox evaluated it, in a
@@ -35,11 +35,11 @@ type evaluated struct {
 // and checks its signature against the keys src trusts.
 func (f *pluginsFacet) evaluate(ctx context.Context, src Source, sn Snapshot, id, dir string) (*evaluated, error) {
 	if f.d.Runtime == nil {
-		return nil, fmt.Errorf("%w: evaluating a plugin needs the plugin runtime, which is off on this server: install Bun (rookery server install does)", api.ErrPrecondition)
+		return nil, fmt.Errorf("%w: evaluating a plugin needs the plugin runtime, which is off on this server: install Bun (rookery server install does)", rk.ErrPrecondition)
 	}
 	files, ok := sn[id]
 	if !ok {
-		return nil, fmt.Errorf("%w: the source has no plugin %s", api.ErrNotFound, id)
+		return nil, fmt.Errorf("%w: the source has no plugin %s", rk.ErrNotFound, id)
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return nil, err
@@ -52,11 +52,11 @@ func (f *pluginsFacet) evaluate(ctx context.Context, src Source, sn Snapshot, id
 		return nil, err
 	}
 	if m.ID != id {
-		return nil, fmt.Errorf("%w: the folder of plugin %s says its id is %s", api.ErrInvalid, id, m.ID)
+		return nil, fmt.Errorf("%w: the folder of plugin %s says its id is %s", rk.ErrInvalid, id, m.ID)
 	}
 	p, err := provision.NewPlugin(m, d, sn.FS(id))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", api.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %v", rk.ErrInvalid, err)
 	}
 	ev := &evaluated{dir: dir, plugin: p, digest: plugindef.Digest(m.Raw, d.Encoded, files)}
 	ev.signer, ev.untrusted = plugindef.Trusted(src.Keys, files, ev.digest)
@@ -102,7 +102,7 @@ func (f *pluginsFacet) review(ctx context.Context, call *session.ServerCall) (an
 			"rookery plugin source check")
 	}
 	sn, err := f.s.Snapshot(ctx, src.ID, commit)
-	if errors.Is(err, api.ErrNotFound) {
+	if errors.Is(err, rk.ErrNotFound) {
 		return nil, f.precondition(status.FailedPrecondition, "plugins.not_checked", "no snapshot of the source at "+commit, "rookery plugin source check")
 	}
 	if err != nil {
@@ -150,9 +150,9 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, i
 	switch {
 	case errors.Is(err, plugindef.ErrIncompatibleRookery):
 		return value.Struct{}, f.precondition(status.FailedPrecondition, "plugins.requires", err.Error(), "upgrade Rookery before installing this plugin")
-	case errors.Is(err, api.ErrPrecondition):
+	case errors.Is(err, rk.ErrPrecondition):
 		return value.Struct{}, f.precondition(status.FailedPrecondition, "plugins.no_runtime", err.Error(), "")
-	case errors.Is(err, api.ErrInvalid), errors.Is(err, api.ErrNotFound):
+	case errors.Is(err, rk.ErrInvalid), errors.Is(err, rk.ErrNotFound):
 		return value.Struct{}, f.t.Invalid([]string{"plugins"}, err.Error())
 	case err != nil:
 		return value.Struct{}, err
@@ -237,7 +237,7 @@ func (f *pluginsFacet) requiresProblem(ctx context.Context, m *plugindef.Manifes
 // profileChange is a profile migrate rewrote for a new version of a
 // plugin.
 type profileChange struct {
-	host    api.Host
+	host    rk.Host
 	base    uint64
 	profile provision.Profile
 }
@@ -261,7 +261,7 @@ func (f *pluginsFacet) upgrade(ctx context.Context, ev *evaluated, from string) 
 	cat := provision.NewCatalogue(next)
 	var changes []profileChange
 	var refused []string
-	err = f.eachProfile(ctx, func(h api.Host, r profiles.Record) error {
+	err = f.eachProfile(ctx, func(h rk.Host, r profiles.Record) error {
 		if !lists(r.Profile, p.ID) {
 			return nil
 		}
@@ -333,11 +333,11 @@ func ofPlugin(p provision.Profile, probs []provision.Problem, plugin string) []p
 }
 
 // eachProfile calls fn with every host's current profile.
-func (f *pluginsFacet) eachProfile(ctx context.Context, fn func(h api.Host, r profiles.Record) error) error {
-	ps := profiles.Store{P: f.d.Platform}
+func (f *pluginsFacet) eachProfile(ctx context.Context, fn func(h rk.Host, r profiles.Record) error) error {
+	ps := profiles.Store{P: f.d.State}
 	after := ""
 	for {
-		page, err := f.d.Platform.Hosts().List(ctx, api.HostQuery{Limit: 500, After: after})
+		page, err := f.d.State.Hosts().List(ctx, rk.HostQuery{Limit: 500, After: after})
 		if err != nil {
 			return err
 		}
@@ -360,7 +360,7 @@ func (f *pluginsFacet) eachProfile(ctx context.Context, fn func(h api.Host, r pr
 // uses are the hosts whose profiles list a feature of a plugin.
 func (f *pluginsFacet) uses(ctx context.Context, plugin string) ([]string, error) {
 	var out []string
-	err := f.eachProfile(ctx, func(h api.Host, r profiles.Record) error {
+	err := f.eachProfile(ctx, func(h rk.Host, r profiles.Record) error {
 		if lists(r.Profile, plugin) {
 			out = append(out, h.Name)
 		}

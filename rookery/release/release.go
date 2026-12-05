@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Dir is where programs for other systems go, as rookery-<os>-<arch>.
@@ -221,16 +221,16 @@ func (r *Release) Behind(a Agent) bool {
 }
 
 // The auto-update switch, kept in Rookery's storage.
-var autoKey = api.StorageKey{Namespace: api.RookeryNamespace, Scope: api.StorageGlobal, Key: "release/autoUpdate"}
+var autoKey = rk.StorageKey{Namespace: rk.RookeryNamespace, Scope: rk.StorageGlobal, Key: "release/autoUpdate"}
 
 // AutoUpdate reports whether hosts are updated as they link: on unless
 // turned off.
-func AutoUpdate(ctx context.Context, p api.Platform) (bool, error) {
+func AutoUpdate(ctx context.Context, p rk.State) (bool, error) {
 	e, err := p.Storage().Get(ctx, autoKey)
 	if err != nil || e == nil {
 		return true, err
 	}
-	if v, ok := e.Value.(api.Values); ok {
+	if v, ok := e.Value.(rk.Values); ok {
 		if on, ok := v["on"].(bool); ok {
 			return on, nil
 		}
@@ -239,7 +239,7 @@ func AutoUpdate(ctx context.Context, p api.Platform) (bool, error) {
 }
 
 // SetAutoUpdate turns updating hosts as they link on or off.
-func SetAutoUpdate(ctx context.Context, p api.Platform, on bool) error {
-	_, err := p.Storage().Set(ctx, autoKey, api.Values{"on": on}, nil)
+func SetAutoUpdate(ctx context.Context, p rk.State, on bool) error {
+	_, err := p.Storage().Set(ctx, autoKey, rk.Values{"on": on}, nil)
 	return err
 }
