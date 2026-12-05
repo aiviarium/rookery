@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -26,8 +25,6 @@ import (
 
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
-	"github.com/aiviarium/sparrow/go/hub"
-	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -252,11 +249,17 @@ func (c *Controller) runLink(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the hub link of node rookery: %w", err)
 	}
+	// The hub's document holds Rookery's slice and grants before node
+	// rookery dials in: they may be missing (a new hub, a hub Rookery
+	// controlled whole before), or stale (another issuer).
+	if err := c.ensureHub(ctx); err != nil {
+		return fmt.Errorf("the hub's document: %w", err)
+	}
 	n, err := c.dialNode(ctx, link)
 	if isUnauthenticated(err) || session.Code(err) == status.SchemaMismatch {
-		// The hub does not know node rookery, or not the interfaces of
-		// this release (after an upgrade): commit the computed document,
-		// which carries them, as the bootstrap administrator.
+		// The slice does not hold node rookery, or not the interfaces of
+		// this release (after an upgrade): commit the computed slice
+		// document as the bootstrap administrator.
 		c.log.Info("the hub does not know node rookery or its interfaces yet; bootstrapping as its bootstrap administrator", "err", err)
 		if err := c.Bootstrap(ctx); err != nil {
 			return fmt.Errorf("bootstrap: %w", err)
@@ -267,17 +270,10 @@ func (c *Controller) runLink(ctx context.Context) error {
 		return fmt.Errorf("dial in as node rookery: %w", err)
 	}
 	sess := n.Session()
-	ac, err := admin.NewClient(sess, "")
+	ac, err := admin.NewClient(sess, SliceFacet)
 	if err != nil {
-		// Node rookery is known but cannot administer the hub: someone
-		// committed a document without its grant. Put the computed one
-		// back as the bootstrap administrator, then dial again.
-		c.log.Warn("node rookery cannot reach sparrow.hub.admin; restoring the document as the bootstrap administrator")
 		n.Close()
-		if err := c.Bootstrap(ctx); err != nil {
-			return fmt.Errorf("restore: %w", err)
-		}
-		return errors.New("restored the document; dialing in again")
+		return fmt.Errorf("node rookery cannot reach %s: %w", SliceFacet, err)
 	}
 	c.mu.Lock()
 	c.linked = true
@@ -340,8 +336,9 @@ func (c *Controller) dialNode(ctx context.Context, link rk.HubLink) (*node.Node,
 	return n, nil
 }
 
-// adminSession opens a new session as the bootstrap administrator.
-func (c *Controller) adminSession(ctx context.Context) (*node.Node, *admin.Client, error) {
+// adminSession opens a new session as the bootstrap administrator, with a
+// client of facet: the slice's, or "" for the hub's document.
+func (c *Controller) adminSession(ctx context.Context, facet string) (*node.Node, *admin.Client, error) {
 	n := node.New(node.Options{Auth: &wire.Auth{Scheme: "bearer", Credentials: cbor.AppendText(nil, c.o.BootstrapCredential)},
 		Session: c.o.Session, Logger: c.log})
 	dctx, cancel := c.call(ctx)
@@ -357,7 +354,7 @@ func (c *Controller) adminSession(ctx context.Context) (*node.Node, *admin.Clien
 		}
 		return nil, nil, err
 	}
-	ac, err := admin.NewClient(n.Session(), "")
+	ac, err := admin.NewClient(n.Session(), facet)
 	if err != nil {
 		n.Close()
 		return nil, nil, err
@@ -365,17 +362,65 @@ func (c *Controller) adminSession(ctx context.Context) (*node.Node, *admin.Clien
 	return n, ac, nil
 }
 
-// Bootstrap commits the computed document as the bootstrap administrator
-// and confirms it over a second, new session. It is
-// also how a document that locked node rookery out is put right.
+// ensureHub puts Rookery's part into the hub's document (HubDocument) as
+// the bootstrap administrator, when it is not there, and confirms it over
+// a second, new session.
+func (c *Controller) ensureHub(ctx context.Context) error {
+	n, ac, err := c.adminSession(ctx, "")
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	cctx, cancel := c.call(ctx)
+	defer cancel()
+	snap, err := ac.Get(cctx)
+	if err != nil {
+		return err
+	}
+	if snap.State == admin.Pending {
+		return errPending
+	}
+	want := HubDocument(snap.Config, c.o.IssuerID)
+	if want == nil {
+		return nil
+	}
+	deadline := time.Now().Add(c.o.ConfirmWithin)
+	rev, err := ac.Commit(cctx, snap.Revision, want, uint64(c.o.ConfirmWithin/time.Millisecond))
+	if err != nil {
+		if ps := admin.ProblemsOf(err); len(ps) > 0 {
+			return fmt.Errorf("the hub refuses its document with Rookery's slice: %v", ps)
+		}
+		return err
+	}
+	if err := c.confirmBy(ctx, deadline, rev, func(ctx context.Context, rev uint64) error {
+		n2, ac2, err := c.adminSession(ctx, "")
+		if err != nil {
+			return err
+		}
+		defer n2.Close()
+		cctx, cancel := c.call(ctx)
+		defer cancel()
+		return ac2.Confirm(cctx, rev)
+	}); err != nil {
+		return fmt.Errorf("the hub's revision %d was not confirmed and rolls back: %w", rev, err)
+	}
+	c.log.Info("put Rookery's slice into the hub's document", "revision", rev)
+	// The links' credentials move to the slice's secrets.
+	c.cleanSecrets(ctx, ac, want)
+	return nil
+}
+
+// Bootstrap commits the computed slice document as the bootstrap
+// administrator and confirms it over a second, new session. It is also how
+// a slice document that locked node rookery out is put right.
 func (c *Controller) Bootstrap(ctx context.Context) error {
-	n, ac, err := c.adminSession(ctx)
+	n, ac, err := c.adminSession(ctx, SliceFacet)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
 	_, err = c.commit(ctx, ac, func(ctx context.Context, rev uint64) error {
-		n2, ac2, err := c.adminSession(ctx)
+		n2, ac2, err := c.adminSession(ctx, SliceFacet)
 		if err != nil {
 			return err
 		}
@@ -424,7 +469,7 @@ func mayPass(err error) bool {
 // window ends. The hub rolls it back by itself anyway, so a failure here
 // is only logged.
 func (c *Controller) rollback(ctx context.Context, rev uint64) {
-	n, ac, err := c.adminSession(ctx)
+	n, ac, err := c.adminSession(ctx, SliceFacet)
 	if err != nil {
 		c.log.Warn("cannot roll back an unconfirmed revision; the hub will at its deadline", "revision", rev, "err", err)
 		return
@@ -440,7 +485,7 @@ func (c *Controller) rollback(ctx context.Context, rev uint64) {
 // errPending means the hub holds a pending commit; try again soon.
 var errPending = errors.New("the hub has a pending commit")
 
-// commit makes the hub's document the computed one, if it is not, and
+// commit makes the slice's document the computed one, if it is not, and
 // confirms it with confirm. It returns the revision, or 0 when nothing
 // changed.
 func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(context.Context, uint64) error) (uint64, error) {
@@ -459,10 +504,6 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	}
 	if snap.State == admin.Pending {
 		return 0, errPending
-	}
-	keepEnrolled(want, snap.Config)
-	for _, d := range keepSlices(want, snap.Config) {
-		c.log.Warn("dropping a slice of the hub's document: its scope holds a node of this server", "slice", d.slice, "node", d.node)
 	}
 	if snap.Config.Equal(want) {
 		c.setRevision(snap.Revision)
@@ -496,77 +537,6 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	c.log.Info("committed the hub's document", "revision", rev, "nodes", len(want.Nodes))
 	c.cleanSecrets(ctx, ac, want)
 	return rev, nil
-}
-
-// keepEnrolled carries over the nodes the hub adopted through enrollment
-// (sparrow.hub.enroll), which Rookery's state does not know: their link
-// credential is a secret of the hub's own, named hub.EnrollSecretPrefix….
-func keepEnrolled(want, have *admin.Config) {
-	if have == nil {
-		return
-	}
-	for id, n := range have.Nodes {
-		if _, ok := want.Nodes[id]; !ok && strings.HasPrefix(n.CredentialName(), hub.EnrollSecretPrefix) {
-			want.Nodes[id] = n
-		}
-	}
-}
-
-// sliceFacetPrefix starts the facet of each slice of the hub's document,
-// which a slice's controller is granted.
-const sliceFacetPrefix = "sparrow.hub.slice."
-
-// droppedSlice is a slice keepSlices does not carry over, and the node of
-// want its scope holds.
-type droppedSlice struct{ slice, node string }
-
-// keepSlices carries over the slices a hub administrator added to the
-// hub's document, which Rookery's state does not know, with the grants on
-// their facets (sparrow.hub.slice.<id>) that let their controllers in. A
-// slice whose scope holds one of want's nodes would make the hub refuse
-// the document, so it is dropped with its grants, and returned.
-func keepSlices(want, have *admin.Config) []droppedSlice {
-	if have == nil || len(have.Slices) == 0 {
-		return nil
-	}
-	var dropped []droppedSlice
-	kept := map[string]bool{}
-	ids := make([]string, 0, len(have.Slices))
-	for id := range have.Slices {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
-		sl := have.Slices[id]
-		if _, ours := want.Slices[id]; ours || sl == nil {
-			continue
-		}
-		if n := nodeInScope(want, sl.Scope); n != "" {
-			dropped = append(dropped, droppedSlice{id, n})
-			continue
-		}
-		if want.Slices == nil {
-			want.Slices = map[string]*admin.Slice{}
-		}
-		want.Slices[id] = &admin.Slice{Scope: slices.Clone(sl.Scope)}
-		kept[id] = true
-	}
-	for _, g := range have.Grants {
-		if id, ok := strings.CutPrefix(g.Target, sliceFacetPrefix); ok && kept[id] && !slices.Contains(want.Grants, g) {
-			want.Grants = append(want.Grants, g)
-		}
-	}
-	return dropped
-}
-
-// nodeInScope is the first node of c, by ID, that scope holds, or "".
-func nodeInScope(c *admin.Config, scope []string) string {
-	for _, n := range c.NodeIDs() {
-		if names.InScope(scope, n) {
-			return n
-		}
-	}
-	return ""
 }
 
 func (c *Controller) setRevision(rev uint64) {
@@ -639,7 +609,7 @@ func (c *Controller) confirmLinked(ac *admin.Client) func(context.Context, uint6
 		if snap.Revision != rev {
 			return fmt.Errorf("revision %d is no longer current (%d is)", rev, snap.Revision)
 		}
-		n, ac2, err := c.adminSession(ctx)
+		n, ac2, err := c.adminSession(ctx, SliceFacet)
 		if err != nil {
 			return fmt.Errorf("a new session: %w", err)
 		}

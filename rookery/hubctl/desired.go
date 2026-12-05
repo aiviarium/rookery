@@ -6,14 +6,28 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/admin"
+	"github.com/aiviarium/sparrow/go/adminiface"
 	"github.com/aiviarium/sparrow/go/names"
 
 	"github.com/aiviarium/rookery/rookery/rk"
 )
+
+// SliceID is Rookery's slice of the hub's document: its nodes and the
+// grants on its facets (Scope), which node rookery controls through the
+// slice facet SliceFacet. Everything else in the hub's document is the
+// hub administrator's, but for HubGrants.
+const SliceID = "rookery"
+
+// SliceFacet is the facet node rookery commits its slice through.
+const SliceFacet = adminiface.SliceFacetPrefix + SliceID
+
+// Scope is the slice's scope.
+var Scope = []string{"rookery.*", "host.*"}
 
 // RookeryNode is the node ID of `rookery serve`.
 const RookeryNode = "rookery"
@@ -34,14 +48,13 @@ const (
 	RoleMember = "member"
 )
 
-// BuiltinGrants are the grants every document carries, besides those in
-// the store. node:rookery administers the hub; the roles of the identity
+// BuiltinGrants are the grants every slice document carries, besides those
+// in the store. node:rookery manages the hosts; the roles of the identity
 // provider's Rookery project become groups at the hub, named for the
 // issuer (names.IssuerGroup). With no issuer (issuerID is empty: sign-in
 // is off) no group exists and the grants for groups are left out.
 func BuiltinGrants(issuerID string) []rk.Grant {
 	out := []rk.Grant{
-		{Principal: "node:rookery", Facet: "sparrow.hub.admin", Level: "manage"},
 		{Principal: "node:rookery", Facet: "host.*", Level: "manage"},
 		// Joining the mesh works before anyone signs in: the invite is the
 		// capability, and the facet lets an anonymous caller only join.
@@ -54,9 +67,6 @@ func BuiltinGrants(issuerID string) []rk.Grant {
 	return append(out, []rk.Grant{
 		{Principal: g(RoleAdmin), Facet: "rookery.*", Level: "manage"},
 		{Principal: g(RoleAdmin), Facet: "host.*", Level: "manage"},
-		// Admins adopt programs that ask to become nodes, and mint tokens
-		// that let them in without asking.
-		{Principal: g(RoleAdmin), Facet: "sparrow.hub.enroll", Level: "manage"},
 		{Principal: g(RoleOps), Facet: "rookery.*", Level: "use"},
 		{Principal: g(RoleOps), Facet: "host.*", Level: "manage"},
 		// Members list and read hosts (Hosts.list and get are use methods);
@@ -109,7 +119,50 @@ func RoleLevel(groups []string, facet string) rk.Level {
 	return l
 }
 
-// Desired computes the hub's document from the platform's state: a node
+// HubGrants are the grants Rookery needs in the hub's document, outside its
+// scope: node rookery controls its slice, and admins adopt programs that
+// ask to become nodes and mint tokens that let them in without asking.
+func HubGrants(issuerID string) []admin.Grant {
+	out := []admin.Grant{{Principal: "node:" + RookeryNode, Target: SliceFacet, Level: admin.LevelManage}}
+	if issuerID != "" {
+		out = append(out, admin.Grant{Principal: names.IssuerGroup(issuerID, RoleAdmin), Target: "sparrow.hub.enroll", Level: admin.LevelManage})
+	}
+	return out
+}
+
+// HubDocument is have, the hub's document, with Rookery's part: its slice
+// and HubGrants, the grants of an issuer other than issuerID that Rookery
+// put there before gone, and without the nodes and grants in the slice's
+// scope, which the whole document Rookery committed before held. It is
+// nil when have needs no change.
+func HubDocument(have *admin.Config, issuerID string) *admin.Config {
+	want := have.Clone()
+	if want.Slices == nil {
+		want.Slices = map[string]*admin.Slice{}
+	}
+	want.Slices[SliceID] = &admin.Slice{Scope: slices.Clone(Scope)}
+	for id := range want.Nodes {
+		if names.InScope(Scope, id) {
+			delete(want.Nodes, id)
+		}
+	}
+	ours := HubGrants(issuerID)
+	want.Grants = slices.DeleteFunc(want.Grants, func(g admin.Grant) bool {
+		return names.TargetInScope(Scope, g.Target) || (g.Principal == "node:"+RookeryNode && g.Target == "sparrow.hub.admin") ||
+			(g.Target == "sparrow.hub.enroll" && strings.HasPrefix(g.Principal, "group:"+RoleAdmin+"@") && !slices.Contains(ours, g))
+	})
+	for _, g := range ours {
+		if !slices.Contains(want.Grants, g) {
+			want.Grants = append(want.Grants, g)
+		}
+	}
+	if want.Equal(have) {
+		return nil
+	}
+	return want
+}
+
+// Desired computes Rookery's slice document from the platform's state: a node
 // for every hub link, the grants (issuerID is the identity provider's, which
 // names its groups). Interface documents are not in it: each node brings
 // those of its facets (sparrow.interfaceDocuments). It is a pure function
@@ -139,7 +192,9 @@ func Desired(ctx context.Context, p rk.State, issuerID string) (*admin.Config, e
 	if err != nil {
 		return nil, err
 	}
-	cfg.Grants = gs
+	// The slice grants only on its own facets; a stored grant outside them
+	// (an administrator's from before the slice) stays out.
+	cfg.Grants = slices.DeleteFunc(gs, func(g admin.Grant) bool { return !names.TargetInScope(Scope, g.Target) })
 	return cfg, nil
 }
 

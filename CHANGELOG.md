@@ -44,11 +44,12 @@ the earlier releases: install a new server and enrol the hosts again.
   `rk.api.secrets`, `rk.api.audit` and the hosts view: `rk.data`,
   `rk.settings`, `rk.storage`, `ctx.data` and `ctx.settings` are gone, and so
   is `rookery user`, whose service no server ran.
-- Rookery keeps the slices a hub administrator adds to the hub's document
-  (Sparrow's `slices`), with the grants on their `sparrow.hub.slice.<id>`
-  facets, so another system can run its own nodes on the hub as a slice
-  controller. A slice whose scope holds one of Rookery's nodes is dropped,
-  with a warning.
+- Rookery is a slice controller of its hub: it commits its nodes and the
+  grants on its facets to the slice `rookery` (scope `rookery.*` and
+  `host.*`, facet `sparrow.hub.slice.rookery`) and leaves the rest of the
+  hub's document to the hub administrator, but for its slice and two grants
+  it puts there as the bootstrap administrator. A hub that Rookery
+  controlled whole before moves to the slice at the next start.
 - Any Linux machine joins with the line `rookery host invite` prints, or with
   the `#cloud-config` that `--cloud-init` prints for its first boot. The
   release assets are `rookery-<os>-<arch>` with `SHA256SUMS`.
