@@ -1,5 +1,5 @@
 {
   "title": "Extending",
   "icon": "Puzzle",
-  "pages": ["features", "services", "terminal-profiles", "program-status", "data", "host-halves", "client-halves"]
+  "pages": ["features", "services", "program-status", "data", "host-halves", "client-halves"]
 }

@@ -153,20 +153,6 @@ func TestPortsAreChecked(t *testing.T) {
 	if h, err := plugindef.DecodeFeature(enc); err != nil || h.Ports[0].Protocol != "tcp" {
 		t.Fatalf("a port without a protocol: %v %v", h.Ports, err)
 	}
-	// Terminal profiles are YAML files in the plugin's folder.
-	g = f
-	g.TerminalProfiles = []string{"tui/tool.yaml"}
-	enc, _ = plugindef.EncodeFeature(g)
-	if h, err := plugindef.DecodeFeature(enc); err != nil || len(h.TerminalProfiles) != 1 || h.TerminalProfiles[0] != "tui/tool.yaml" {
-		t.Fatalf("a terminal profile: %v %v", h.TerminalProfiles, err)
-	}
-	for _, bad := range []string{"/etc/x.yaml", "../x.yaml", "tui/tool.kdl", ""} {
-		g.TerminalProfiles = []string{bad}
-		enc, _ = plugindef.EncodeFeature(g)
-		if _, err := plugindef.DecodeFeature(enc); err == nil {
-			t.Errorf("the terminal profile %q was taken", bad)
-		}
-	}
 }
 
 // The features a new profile has on by default, per host type.

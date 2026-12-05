@@ -40,18 +40,18 @@ the earlier releases: install a new server and enrol the hosts again.
   screen drawn as it is, full-screen programs included. The outside terminal
   core rookeryd installed is gone, with `Terminals.connect` and
   `Terminals.update`.
-- rookeryd reads a terminal's screen as a labelled tree, through profiles for
-  Claude Code, Codex and what plugins add (`terminalProfiles`):
-  `Terminals.tree`, `locate`, `waitFor`, `act` and `select`, and an agent's
-  state, blocked on a person included.
 - A program in a terminal reports its status, which `Session.agent` shows with
   where it came from: rookeryd reads the Program Status Protocol (OSC 7501) from
   its output and answers the query programs send first, and each terminal has a
   status socket for reports from outside the terminal, named by
   `ROOKERY_STATUS_SOCKET`. A report on the socket shows over the program's own.
   `Terminals.send` refuses a blocked program unless forced, and
-  `Terminals.interrupt` takes a `key`. The screen reading stays until a later
-  change.
+  `Terminals.interrupt` takes a `key`. Rookery no longer reads a screen to find
+  a program's state: `rookery/term/tui`, the profiles, `Terminals.tree`,
+  `locate`, `waitFor`, `act`, `select` and `profiles`, and the feature field
+  `terminalProfiles` are gone (a plugin that still declares it loads), and so
+  is the guess from a program's name and output. Hosts delete
+  `/etc/rookery/tui.d` on their next apply.
 - Clients keep their own values in `rookery.settings` under `client.` keys
   they pick: JSON at user, space and member scope, which Rookery declares
   nothing for and doesn't read.

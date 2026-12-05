@@ -84,9 +84,8 @@ lint:
 NEBULA_TESTS = ./rookery/mesh/... ./rookery/meshclient/... ./rookery/meshfacet/... ./rookery/hostd/...
 NEBULA_RUN = ^(TestJoin|TestReloadsTheBlocklist|TestQUICInitialPacketsFit|TestFirewallAndRevocation|TestPersonJoinsRenewsAndIsRevoked|TestHostJoinsAndRenews|TestInvites|TestJoinAndRenewOverTheMesh|TestJoinRenewRevokeThroughTheHub)$$
 # Single-threaded tests that the race detector only slows: the copy of
-# charmbracelet/x/vt's own tests, and replaying recordings through the
-# terminal trees (rookery/term/tui's measure_test.go is built without it).
-NORACE_TESTS = ./rookery/term/vt/ ./rookery/term/tui/
+# charmbracelet/x/vt's own tests.
+NORACE_TESTS = ./rookery/term/vt/
 
 test:
 	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule

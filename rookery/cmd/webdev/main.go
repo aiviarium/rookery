@@ -6,8 +6,8 @@
 // end-to-end tests run against this, with the client's web build as
 // -frontend.
 //
-// web-1 has a scripted coding agent with a terminal screen, fake-agent, and the terminal profile that
-// reads it (agentfixture), for trying a client against a terminal and the agent states of its profile.
+// web-1 has a scripted coding agent with a terminal screen, fake-agent (agentfixture), for trying a
+// client against a terminal and the program status it reports.
 // With -service, web-1 also runs a program as the service of a feature, as rookeryd runs one after an
 // apply (service.go).
 //
@@ -103,8 +103,8 @@ type Info struct {
 	Host    string `json:"host"`    // web-1's id, 32 hex digits
 	Root    string `json:"root"`    // web-1's files root
 	Plugins string `json:"plugins"` // the folder source, which holds the plugin caddy
-	// FakeAgent is the path of fake-agent on web-1, a scripted coding agent with a terminal screen that web-1's
-	// terminal profiles read: run it with Terminals.run to try a client against a terminal and its agent states.
+	// FakeAgent is the path of fake-agent on web-1, a scripted coding agent with a terminal screen that reports
+	// its program status: run it with Terminals.run to try a client against a terminal and its status.
 	FakeAgent string `json:"fakeAgent"`
 	// Config is what a desktop app's Go side would give its page
 	// (window.sparrowHost.HubConfig): this hub, signed in as the owner,
@@ -594,23 +594,22 @@ func startHost(ctx context.Context, p api.Platform, dir string, dial func(contex
 		}
 		extraApplied = append(extraApplied, rec)
 	}
-	// A scripted coding agent and the profile that reads it, in the folders a host keeps its profiles in.
+	// A scripted coding agent.
 	exe, err := os.Executable()
 	if err != nil {
 		return "", "", "", nil, err
 	}
-	profileDir := filepath.Join(hdir, "tui.d")
 	if agentDir == "" {
 		agentDir = filepath.Join(hdir, "bin")
 	} else if agentDir, err = filepath.Abs(agentDir); err != nil {
 		return "", "", "", nil, err
 	}
-	if fakeAgent, err = agentfixture.Install(profileDir, agentDir, exe); err != nil {
+	if fakeAgent, err = agentfixture.Install(agentDir, exe); err != nil {
 		return "", "", "", nil, err
 	}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "webdev", Log: log, Dial: dial, Credential: link.Credential,
 		Identity: &hostd.Identity{ID: id, Name: "web-1"}, Ansible: &fakeansible.Ansible{}, ExtraApplied: extraApplied,
-		Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir, ProfileDir: profileDir,
+		Docker: dockerfake.New(filepath.Join(hdir, "dockerd")), LspDir: lspDir,
 		Holder: holders(ctx, log)})
 	if err != nil {
 		return "", "", "", nil, err

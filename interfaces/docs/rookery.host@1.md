@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.11.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01db8ace129fe80ee92f37f020944ce3915975172ac97ccfedaac329b59347ac93`
+- Hash: `01b2123d6e6e21a592f993034ad6d0d1cda8dd69944f9c578fd82e469e3fd3b522`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -152,13 +152,13 @@ Compose projects and volumes on the host's Docker engine, for rookery.services. 
 
 ## Service 41: Terminals
 
-Terminals beyond a session's methods: programs and coding agents in terminals that outlive rookeryd and the callers that attach to them. The per-terminal methods follow Sessions' rules of who may use what.
+Terminals beyond a session's methods: programs in terminals that outlive rookeryd and the callers that attach to them. The per-terminal methods follow Sessions' rules of who may use what.
 
 | ID | Method | Input | Output | Level | Errors | |
 |---|---|---|---|---|---|---|
 | 409 | `status` | unit | [TerminalsStatus](#terminalsstatus) | use |  | The terminal holder of the agent's terminals, started when it does not run. (idempotent) |
 | 410 | `templates` | unit | list<[TerminalTemplate](#terminaltemplate)> | use | unavailable | The templates terminals can be started as. (idempotent) |
-| 411 | `run` | [TerminalRun](#terminalrun) | [Session](#session) | use | invalid_argument, resource_exhausted, failed_precondition, unavailable | Starts a program, a coding agent or a template with its task in a terminal as the agent account. |
+| 411 | `run` | [TerminalRun](#terminalrun) | [Session](#session) | use | invalid_argument, resource_exhausted, failed_precondition, unavailable | Starts a program or a template with its task in a terminal as the agent account. |
 | 412 | `send` | [TerminalSend](#terminalsend) | [TerminalTurn](#terminalturn) | use | invalid_argument, not_found, failed_precondition, unavailable | Pastes text into a terminal and presses Enter, once a person typing there has paused, and can wait for the turn it starts. |
 | 413 | `keys` | [TerminalKeys](#terminalkeys) | [TerminalTurn](#terminalturn) | use | invalid_argument, not_found, failed_precondition, unavailable | Presses named keys in a terminal, encoded for the program's keyboard modes. |
 | 414 | `wait` | [TerminalWait](#terminalwait) | [TerminalWaited](#terminalwaited) | use | not_found, unavailable | Waits until a terminal's program goes quiet, prints a text, or ends. (idempotent) |
@@ -167,12 +167,6 @@ Terminals beyond a session's methods: programs and coding agents in terminals th
 | 417 | `label` | [TerminalLabels](#terminallabels) | [Session](#session) | use | invalid_argument, not_found, unavailable | Sets or removes a terminal's labels. (idempotent) |
 | 418 | `keep` | [TerminalKeep](#terminalkeep) | [Session](#session) | use | not_found, failed_precondition, unavailable | Sets whether a terminal replaces a lost program with a shell. (idempotent) |
 | 419 | `kill` | [SessionId](#sessionid) | [Session](#session) | use | not_found, unavailable | Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it. |
-| 422 | `tree` | [TerminalTreeRequest](#terminaltreerequest) | [TerminalTree](#terminaltree) | use | invalid_argument, not_found, unavailable | The terminal's screen as a labelled tree: regions, dialogs, inputs, menus and their items, lists, tables, hints, progress and status lines, with ids that stay the same from screen to screen, tagged by the profile of the program in the foreground, with its state. (idempotent) |
-| 423 | `locate` | [TerminalLocate](#terminallocate) | [TerminalLocated](#terminallocated) | use | invalid_argument, not_found, unavailable | Finds nodes of the tree, and text on the screen. (idempotent) |
-| 424 | `waitFor` | [TerminalWaitFor](#terminalwaitfor) | [TerminalCondition](#terminalcondition) | use | invalid_argument, not_found, unavailable | Waits until a condition holds on the terminal's screen, for a hold if one is given, at most a timeout: a state, text shown or gone, a tagged node, a quiet screen, or a condition in the profile's terms. (idempotent) |
-| 425 | `act` | [TerminalAct](#terminalact) | [TerminalActed](#terminalacted) | use | invalid_argument, not_found, failed_precondition, unavailable | Runs an action of the profile of the program in the foreground, such as submit or approve: it checks the screen is as the action requires, types, waits on the tree, and checks the screen is as it expects. |
-| 426 | `select` | [TerminalSelect](#terminalselect) | [TerminalTree](#terminaltree) | use | invalid_argument, not_found, failed_precondition, unavailable | Moves the selection of a menu onto an item, one arrow key at a time, then presses Enter if asked. |
-| 427 | `profiles` | unit | list<[TerminalProfile](#terminalprofile)> | use |  | The profiles the host knows: Rookery's own, and those features put in /etc/rookery/tui.d. (idempotent) |
 
 ## Types
 
@@ -1548,194 +1542,6 @@ struct 429. Whether a terminal replaces a lost program with a shell.
 | 0 | `session` | [SessionId](#sessionid) | The terminal. |
 | 1 | `keep` | bool | Whether it does. |
 
-### TerminalNode
-
-struct 432. A node of a terminal's tree. The nodes come in document order, each after its parent.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | string | Its id, which stays the same from screen to screen while the node does. |
-| 1 | `parent` | string, optional | Its parent's id. Absent for the root, the screen. |
-| 2 | `role` | string | What it is: screen, pane, dialog, input, menu, menuitem, list, listitem, table, row, text, heading, status, progress, hint, scroll or separator. Readers treat roles they don't know as text. |
-| 3 | `label` | string, optional | Its label, from a title, a rule, a heading or the text near it. |
-| 4 | `text` | string | The text in its bounds, rows joined with a newline. |
-| 5 | `bounds` | [TermRect](#termrect) | Where it is. |
-| 6 | `states` | list<string> | focused, selected, disabled, busy or checked. |
-| 7 | `tags` | list<string> | What the profile's rules tagged it, such as prompt or choices. |
-| 8 | `source` | string | The rules that made and tagged it, such as auto:rule-input+profile:prompt. |
-| 9 | `value` | string, optional | An input's text, without its prompt glyph or placeholder. |
-| 10 | `key` | string, optional | An item's number or letter, as 1 in 1. Yes. |
-| 11 | `shortcut` | string, optional | An item's shortcut, as y in Yes, proceed (y). |
-| 12 | `columns` | list<string> | The texts of an item's or a row's aligned columns. |
-
-### TermRect
-
-struct 433. A rectangle of a terminal's cells.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `row` | uint | Its top row, from 0. |
-| 1 | `col` | uint | Its left column, from 0. |
-| 2 | `rows` | uint | Its height. |
-| 3 | `cols` | uint | Its width. |
-
-### TerminalTreeRequest
-
-struct 434. Which terminal's tree.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `session` | [SessionId](#sessionid) | The terminal. |
-| 1 | `profile` | string, optional | A profile's id. Absent: the profile of the program in the terminal's foreground, if one fits. |
-
-### TerminalTree
-
-struct 435. A terminal's screen as a labelled tree.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `profile` | string, optional | The profile that labelled it. |
-| 1 | `version` | string, optional | The program's version, read from its screen. |
-| 2 | `state` | string, optional | The profile's state that holds first, such as idle, working or awaiting-approval. |
-| 3 | `states` | list<string> | Every state of the profile that holds. |
-| 4 | `unrecognised` | bool | Whether no state has held for the profile's threshold. |
-| 5 | `nodes` | list<[TerminalNode](#terminalnode)> | The nodes, root first. |
-| 6 | `cursorRow` | uint, optional | The visible cursor's row. |
-| 7 | `cursorCol` | uint, optional | The visible cursor's column. |
-| 8 | `title` | string, optional | The window title. |
-| 9 | `alt` | bool | Whether the program draws on the alternate screen. |
-| 10 | `size` | [TermSize](#termsize) | The terminal's size. |
-| 11 | `offset` | uint | The output offset of the screen read. |
-
-### TerminalLocate
-
-struct 436. What to find in a terminal. Every node field given must hold; the text fields find text on the screen.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `session` | [SessionId](#sessionid) | The terminal. |
-| 1 | `profile` | string, optional | A profile's id, as for tree. |
-| 2 | `tag` | string, optional | Nodes with this tag. |
-| 3 | `role` | string, optional | Nodes of this role. |
-| 4 | `id` | string, optional | The node with this id. |
-| 5 | `text` | string, optional | Nodes whose text or label holds this, in any case. |
-| 6 | `exact` | string, optional | Text that is a whole piece of a row: pieces are split on box-drawing characters and two or more spaces. |
-| 7 | `contains` | string, optional | Text anywhere in a row. |
-| 8 | `regex` | string, optional | A regular expression (RE2) anywhere in a row. |
-
-### TerminalLocated
-
-struct 437. What was found.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `nodes` | list<[TerminalNode](#terminalnode)> | The nodes the node fields found, top first; empty when none was given. |
-| 1 | `matches` | list<[TerminalTextMatch](#terminaltextmatch)> | The text found, top first, left to right. |
-
-### TerminalTextMatch
-
-struct 438. Text found on a screen.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `row` | uint | Its row. |
-| 1 | `col` | uint | Its first column. |
-| 2 | `width` | uint | How many columns it covers. |
-| 3 | `text` | string | The text. |
-
-### TerminalWaitFor
-
-struct 439. A condition to wait for. Every field given must hold.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `session` | [SessionId](#sessionid) | The terminal. |
-| 1 | `profile` | string, optional | A profile's id, as for tree. |
-| 2 | `state` | string, optional | The profile's state. |
-| 3 | `text` | string, optional | The screen shows this text. |
-| 4 | `gone` | string, optional | The screen no longer shows this text. |
-| 5 | `tag` | string, optional | A node with this tag is there. |
-| 6 | `settled` | bool | The program has written nothing for 2 seconds. |
-| 7 | `condition` | string, optional | A condition in the profile's terms, in YAML or JSON, such as {exists: prompt, not: [working]}. |
-| 8 | `holdMs` | uint, optional | It must hold this long without a break. |
-| 9 | `timeoutMs` | uint, optional | At most this long, 30 seconds by default, an hour at most. |
-
-### TerminalCondition
-
-struct 440. How a wait ended.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `met` | bool | Whether the condition held. False when the timeout came first. |
-| 1 | `why` | string, optional | Why it did not hold, when it did not. |
-| 2 | `state` | string, optional | The profile's state then. |
-| 3 | `states` | list<string> | The states that held then. |
-| 4 | `offset` | uint | The output offset of the screen read last. |
-
-### TerminalAct
-
-struct 441. An action of a profile to run.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `session` | [SessionId](#sessionid) | The terminal. |
-| 1 | `profile` | string, optional | A profile's id, as for tree. |
-| 2 | `action` | string | The action's name, such as submit, approve, deny, choose or interrupt. |
-| 3 | `vars` | map<string, string> | Its variables, such as text for submit or option for choose. |
-
-### TerminalActed
-
-struct 442. What an action did.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `action` | string | The action. |
-| 1 | `stateBefore` | string, optional | The state before it. |
-| 2 | `stateAfter` | string, optional | The state after it. |
-| 3 | `steps` | uint | How many steps it ran. |
-| 4 | `tookMs` | uint | How long it took. |
-
-### TerminalSelect
-
-struct 443. An item of a menu to select. Give index, label or option.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `session` | [SessionId](#sessionid) | The terminal. |
-| 1 | `profile` | string, optional | A profile's id, as for tree. |
-| 2 | `menu` | string | The menu: a tag, such as choices, or a node's id. |
-| 3 | `index` | int, optional | The item's position from 0; from the end when negative. |
-| 4 | `label` | string, optional | A part of the item's label, in any case. |
-| 5 | `option` | string, optional | The item's key (1), its shortcut (y), or a part of its label. |
-| 6 | `confirm` | bool | Press Enter once it is selected. |
-| 7 | `timeoutMs` | uint, optional | At most this long, 5 seconds by default. |
-
-### TerminalProfile
-
-struct 444. A profile: how to read and drive one program's screen.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `id` | string | Its id, or the file it would be read from when it cannot be. |
-| 1 | `name` | string, optional | The program's name. |
-| 2 | `description` | string, optional | What it is for. |
-| 3 | `command` | string, optional | The program it is for, by the name of its process. |
-| 4 | `version` | string, optional | The versions of the program it is for, such as >=2.1. |
-| 5 | `source` | string | Where it is from: builtin, or its file. |
-| 6 | `states` | list<string> | Its states, first to last. |
-| 7 | `actions` | list<[TerminalProfileAction](#terminalprofileaction)> | Its actions. |
-| 8 | `error` | string, optional | Why it cannot be used, when it cannot. |
-
-### TerminalProfileAction
-
-struct 445. An action of a profile.
-
-| Tag | Field | Type | |
-|---|---|---|---|
-| 0 | `name` | string | Its name. |
-| 1 | `description` | string, optional | What it does. |
-| 2 | `variables` | list<string> | The variables it takes. |
-
 ### WatchSessions
 
 struct 446. Which sessions to watch.
@@ -1793,7 +1599,7 @@ struct 577. A host feature: what an apply installs and runs on a host that lists
 | 11 | `facet` | bytes | Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. |
 | 12 | `ports` | list<[PortDefinition](#portdefinition)>, optional | The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. |
 | 13 | `recommended` | list<[HostType](#hosttype)>, optional | The host types it is on by default for, in a new profile: some of hostTypes. |
-| 14 | `terminalProfiles` | list<string>, optional | Terminal profiles the apply installs in /etc/rookery/tui.d: YAML files in the plugin's folder, each for a program whose screen rookeryd reads as a tree (Terminals.tree). |
+| 14 | `terminalProfiles` | list<string> | Removed. |
 | 15 | `service` | [ServiceDefinition](#servicedefinition), optional | A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. |
 
 ### Offer

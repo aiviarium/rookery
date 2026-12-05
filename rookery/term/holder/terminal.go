@@ -521,8 +521,7 @@ func (t *terminal) info() *Info {
 	return i
 }
 
-// processName is a process's name as the kernel keeps it, such as bash or
-// claude.
+// processName is a process's name as the kernel keeps it, such as bash.
 func processName(pid int) string {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm")
 	if err != nil {

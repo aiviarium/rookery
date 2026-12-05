@@ -26,7 +26,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 
 	"github.com/aiviarium/rookery/rookery/term/holder"
-	"github.com/aiviarium/rookery/rookery/term/tui"
 )
 
 // Terminals outlive rookeryd. Each account terminals run as has a terminal
@@ -64,12 +63,6 @@ const (
 // termRoles are the accounts terminals run as, by role.
 var termRoles = []string{"agent", "operator", "root"}
 
-// agentApps are coding agents' process names: a terminal whose
-// foreground program is one is shown as an agent, working while it
-// writes and idle once quiet.
-var agentApps = map[string]bool{"claude": true, "codex": true, "opencode": true, "gemini": true, "aider": true, "goose": true,
-	"amp": true, "crush": true, "cursor-agent": true, "copilot": true, "qwen": true, "pi": true}
-
 // terminals reaches the holders and tells the watchers of changes.
 type terminals struct {
 	d *Daemon
@@ -81,9 +74,6 @@ type terminals struct {
 	links map[string]*holderLink // by role
 	where map[[16]byte]string    // a terminal's role
 	act   map[[16]byte]*activity
-	trees map[[16]byte]*tree
-	lib   *tui.Library
-	libAt time.Time
 
 	wmu      sync.Mutex
 	watchers map[*watcher]struct{}
@@ -95,30 +85,10 @@ type terminals struct {
 func newTerminals(d *Daemon) *terminals {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &terminals{d: d, links: map[string]*holderLink{}, where: map[[16]byte]string{}, act: map[[16]byte]*activity{},
-		trees: map[[16]byte]*tree{}, watchers: map[*watcher]struct{}{}, ctx: ctx, cancel: cancel}
+		watchers: map[*watcher]struct{}{}, ctx: ctx, cancel: cancel}
 }
 
-func (ts *terminals) shutdown() {
-	ts.cancel()
-	ts.mu.Lock()
-	trees := ts.trees
-	ts.trees = map[[16]byte]*tree{}
-	ts.mu.Unlock()
-	for _, t := range trees {
-		t.close()
-	}
-}
-
-// profiles is the host's library of terminal profiles, read again at most
-// every few seconds, as it is asked for whenever a session is shown.
-func (ts *terminals) profiles() *tui.Library {
-	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	if ts.lib == nil || time.Since(ts.libAt) > 5*time.Second {
-		ts.lib, ts.libAt = ts.library(), time.Now()
-	}
-	return ts.lib
-}
+func (ts *terminals) shutdown() { ts.cancel() }
 
 // holderLink is rookeryd's connection to one holder: its client, what it
 // said of itself, and the events it follows.
@@ -609,7 +579,7 @@ func (ts *terminals) activityOf(id [16]byte, info *holder.Info) *activity {
 }
 
 // wrote follows a terminal's output event.
-func (ts *terminals) wrote(id [16]byte, offset uint64, l *holderLink) {
+func (ts *terminals) wrote(id [16]byte, offset uint64) {
 	ts.mu.Lock()
 	a := ts.act[id]
 	if a == nil {
@@ -619,8 +589,7 @@ func (ts *terminals) wrote(id [16]byte, offset uint64, l *holderLink) {
 	a.output = offset
 	close(a.pulse)
 	a.pulse = make(chan struct{})
-	started := !a.working
-	if started {
+	if !a.working {
 		a.working, a.since = true, time.Now()
 		close(a.changed)
 		a.changed = make(chan struct{})
@@ -630,27 +599,7 @@ func (ts *terminals) wrote(id [16]byte, offset uint64, l *holderLink) {
 	} else {
 		a.timer = time.AfterFunc(ts.settle(), func() { ts.quiet(id) })
 	}
-	t := ts.trees[id]
 	ts.mu.Unlock()
-	if t != nil {
-		t.output()
-	}
-	if started {
-		go ts.started(id, l)
-	}
-}
-
-// started looks at a terminal that started writing: a program a profile
-// knows is followed from now on, and watchers hear of an agent at work.
-func (ts *terminals) started(id [16]byte, l *holderLink) {
-	t := &lterm{link: l, info: &holder.Info{ID: uuidString(id)}}
-	ctx, cancel := context.WithTimeout(ts.ctx, holderCallTime)
-	defer cancel()
-	if _, err := t.call(ctx, &holder.Request{Op: "get"}); err != nil {
-		return
-	}
-	ts.autoFollow(t)
-	ts.statusChanged(id, l)
 }
 
 // quiet ends a terminal's turn once it has been quiet long enough.
@@ -665,46 +614,11 @@ func (ts *terminals) quiet(id [16]byte) {
 	a.turn++
 	close(a.changed)
 	a.changed = make(chan struct{})
-	role := ts.where[id]
-	l := ts.links[role]
 	ts.mu.Unlock()
-	if l != nil {
-		ts.statusChanged(id, l)
-	}
 }
 
-// statusChanged tells the watchers that an agent's state changed.
-func (ts *terminals) statusChanged(id [16]byte, l *holderLink) {
-	ts.wmu.Lock()
-	n := len(ts.watchers)
-	ts.wmu.Unlock()
-	if n == 0 {
-		return
-	}
-	t := &lterm{link: l, info: &holder.Info{ID: uuidString(id)}}
-	ctx, cancel := context.WithTimeout(ts.ctx, holderCallTime)
-	defer cancel()
-	if _, err := t.call(ctx, &holder.Request{Op: "get"}); err != nil || !ts.isAgent(t.info) {
-		return
-	}
-	ts.publish(sessionEvent{kind: "changed", term: t, change: "status", role: l.role, participants: t.participants()})
-}
-
-// isAgent reports whether a terminal's foreground program is a coding
-// agent: one a profile with agent states is for, or one of agentApps.
-func (ts *terminals) isAgent(i *holder.Info) bool {
-	if !i.Running() || i.Foreground == nil {
-		return false
-	}
-	if p := ts.profiles().For(i.Foreground.Name); p != nil && len(p.Meta.Agent) > 0 {
-		return true
-	}
-	return agentApps[i.Foreground.Name]
-}
-
-// agentOf is what the program in a terminal reports about its work; for
-// a program that reports nothing, what a coding agent in it seems to do
-// from its process name and its output, or nil.
+// agentOf is what the program in a terminal reports about its work, or
+// nil when it reports nothing.
 func (ts *terminals) agentOf(l *lterm) value.Struct {
 	if s := l.info.Status; s != nil && l.live() {
 		title := s.Title
@@ -732,35 +646,7 @@ func (ts *terminals) agentOf(l *lterm) value.Struct {
 		}
 		return ts.d.t.MustStruct("TerminalAgent", f)
 	}
-	if !ts.isAgent(l.info) {
-		return nil
-	}
-	a := ts.activityOf(l.id(), l.info)
-	ts.mu.Lock()
-	state, since := "idle", a.since
-	if a.working {
-		state = "working"
-	}
-	t := ts.trees[l.id()]
-	ts.mu.Unlock()
-	blockedOn := ""
-	if t != nil {
-		// The profile's state, when it maps it, over activity.
-		switch s := ts.d.agentState(t); s {
-		case "working", "idle":
-			state, since = s, t.auto.Snapshot().Since
-		case "permission", "question", "auth":
-			state, blockedOn, since = "blocked", s, t.auto.Snapshot().Since
-		}
-	}
-	f := map[string]any{"state": state, "app": l.info.Foreground.Name, "since": since}
-	if blockedOn != "" {
-		f["blockedOn"] = blockedOn
-	}
-	if l.info.Title != "" {
-		f["title"] = l.info.Title
-	}
-	return ts.d.t.MustStruct("TerminalAgent", f)
+	return nil
 }
 
 // ---- watching
@@ -788,7 +674,7 @@ func (ts *terminals) follow(l *holderLink, ev *holder.Events) {
 		case "lost":
 			ts.publishSnapshot()
 		case "output":
-			ts.wrote(id, e.Offset, l)
+			ts.wrote(id, e.Offset)
 		case "removed":
 			ts.mu.Lock()
 			delete(ts.where, id)
@@ -797,7 +683,6 @@ func (ts *terminals) follow(l *holderLink, ev *holder.Events) {
 			}
 			delete(ts.act, id)
 			ts.mu.Unlock()
-			ts.forget(id)
 			ts.publish(sessionEvent{kind: "removed", id: id, change: "removed", role: l.role})
 			if l.hello.Build != ts.d.buildHex() {
 				go ts.retire(l)

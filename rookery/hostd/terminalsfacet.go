@@ -49,7 +49,7 @@ const (
 // started as: one JSON file each,
 //
 //	{"name": "reviewer", "description": "Reviews the branch",
-//	 "command": ["claude"], "instructions": "Review the changes on this branch."}
+//	 "command": ["my-agent"], "instructions": "Review the changes on this branch."}
 //
 // A plugin's feature adds one by putting its file there. Only root writes
 // here.
@@ -556,12 +556,6 @@ func (d *Daemon) terminalSend(ctx context.Context, call *session.ServerCall, c *
 			}
 			return nil, fmt.Errorf("%w: the program waits on a person (%s): answer it, or send with force", errPrecondition, kind)
 		}
-		if t := d.terms.treeOf(l.id()); t != nil {
-			switch s := d.agentState(t); s {
-			case "permission", "question", "auth":
-				return nil, fmt.Errorf("%w: the program waits on a person (%s, in state %s): answer it, or send with force", errPrecondition, s, t.auto.State())
-			}
-		}
 	}
 	if only := sval.String(f, "onlyIf"); only != "" {
 		if only != "idle" && only != "working" {
@@ -682,8 +676,8 @@ func (d *Daemon) terminalInterrupt(ctx context.Context, call *session.ServerCall
 	if !l.live() {
 		return nil, fmt.Errorf("%w: the session has ended", errPrecondition)
 	}
-	// A program that reports its status is stopped like a coding agent.
-	agent := l.info.Status != nil || d.terms.isAgent(l.info)
+	// A program that reports its status is stopped with esc.
+	agent := l.info.Status != nil
 	key := "ctrl+c"
 	if agent {
 		key = "esc"

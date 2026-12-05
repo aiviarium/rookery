@@ -1,24 +1,15 @@
 package agentfixture
 
 import (
-	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
 )
 
-//go:embed fake-agent.yaml
-var profile []byte
-
-// Install puts the profile in profileDir and the program in binDir, as a link to exe, which runs it
-// when the process is started under that name (see Main). It returns the program's path.
-func Install(profileDir, binDir, exe string) (string, error) {
-	for _, d := range []string{profileDir, binDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return "", err
-		}
-	}
-	if err := os.WriteFile(filepath.Join(profileDir, Name+".yaml"), profile, 0o644); err != nil {
+// Install puts the program in binDir, as a link to exe, which runs it when the process is started
+// under that name (see Main). It returns the program's path.
+func Install(binDir, exe string) (string, error) {
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return "", err
 	}
 	p := filepath.Join(binDir, Name)
