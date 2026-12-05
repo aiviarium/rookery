@@ -33,12 +33,12 @@ import (
 )
 
 // A feature the host's last good apply applied is a facet of the host's
-// node, host.<id>.f.<plugin>.<feature>, implementing rookery.feature@1.
-// Its definition is the interface's and the feature's own facet document
-// from the plugin's definition (Config, and the actions as the service
-// Actions) with the feature's IDs moved past the interface's. It holds
-// nothing of the host, so every host that applied the same version of a
-// feature publishes the same definition, which Sparrow holds once.
+// node, host.<id>.f2.<plugin>.<feature>, implementing rookery.feature@1.
+// Its definition is the interface's plus the feature's actions (in service
+// Actions) and the types and sigils those actions reach, moved into fixed
+// ID ranges from 1000. It holds nothing of the host, so every host that
+// applied the same version of a feature publishes the same definition,
+// which Sparrow holds once.
 //
 // An action runs the feature's script, installed by the role at
 // provision.ScriptPath, as the account its rookery.account annotation
@@ -51,12 +51,19 @@ import (
 // script that exits with anything but 0 fails the call with
 // failed_precondition, after its output.
 
+// featureIDBase is the first type, sigil, service and method ID assigned
+// to a feature's own declarations in host.<id>.f2.<plugin>.<feature>,
+// keeping IDs below it reserved for rookery.feature@1 and core types.
+const featureIDBase uint64 = 1000
+
 // FeatureFacet is a feature's facet name on a node.
 func FeatureFacet(node, feature string) string {
-	return node + ".f." + strings.ReplaceAll(feature, "/", ".")
+	return node + ".f2." + strings.ReplaceAll(feature, "/", ".")
 }
 
 // ComposeFeature is the definition of a feature's facet, without a name.
+// It carries interfaces.Feature plus the feature's Actions and the types
+// and sigils reachable from them, leaving Config in the plugin definition.
 func ComposeFeature(f plugindef.Feature, version string) (*schema.Facet, error) {
 	out := conform.Facet(interfaces.Feature, "").Clone()
 	out.Name = ""
@@ -64,34 +71,95 @@ func ComposeFeature(f plugindef.Feature, version string) (*schema.Facet, error) 
 	if f.Facet == nil {
 		return nil, fmt.Errorf("feature %s has no facet", f.ID)
 	}
-	src := f.Facet.Clone()
-	var maxType, maxSigil, maxSvc, maxMethod uint64 = 127, 127, 0, 0
 	for _, t := range out.Types {
-		maxType = max(maxType, t.ID)
-	}
-	for _, s := range out.Sigils {
-		maxSigil = max(maxSigil, s.ID)
-	}
-	for _, s := range out.Services {
-		maxSvc = max(maxSvc, s.ID)
-		for _, m := range s.Methods {
-			maxMethod = max(maxMethod, m.ID)
+		if t.ID >= featureIDBase {
+			return nil, fmt.Errorf("interfaces.Feature uses reserved type ID %d", t.ID)
 		}
 	}
-	// The feature's own types and sigils (128 on) move past the
-	// interface's; the core ones below 128 are the same in both.
+	for _, s := range out.Sigils {
+		if s.ID >= featureIDBase {
+			return nil, fmt.Errorf("interfaces.Feature uses reserved sigil ID %d", s.ID)
+		}
+	}
+	for _, s := range out.Services {
+		if s.ID >= featureIDBase {
+			return nil, fmt.Errorf("interfaces.Feature uses reserved service ID %d", s.ID)
+		}
+		for _, m := range s.Methods {
+			if m.ID >= featureIDBase {
+				return nil, fmt.Errorf("interfaces.Feature uses reserved method ID %d", m.ID)
+			}
+		}
+	}
+	src := f.Facet.Clone()
+	srcTypes := make(map[uint64]*schema.TypeDef, len(src.Types))
+	for i := range src.Types {
+		srcTypes[src.Types[i].ID] = &src.Types[i]
+	}
+	needType := map[uint64]bool{}
+	needSigil := map[uint64]bool{}
+	var markType func(id uint64)
+	var markRef func(r schema.TypeRef)
+	markType = func(id uint64) {
+		if id <= schema.MaxBuiltinType || needType[id] {
+			return
+		}
+		needType[id] = true
+		td := srcTypes[id]
+		if td == nil {
+			return
+		}
+		switch td.Kind {
+		case schema.KindStruct, schema.KindUnion:
+			for i := range td.Fields {
+				markRef(td.Fields[i].Type)
+			}
+		case schema.KindAlias:
+			markRef(td.Target)
+		case schema.KindEnum:
+			for _, v := range td.Values {
+				needSigil[v] = true
+			}
+		}
+	}
+	markRef = func(r schema.TypeRef) {
+		if r.Kind == schema.RefNamed {
+			markType(r.ID)
+		}
+		if r.Elem != nil {
+			markRef(*r.Elem)
+		}
+		if r.Key != nil {
+			markRef(*r.Key)
+		}
+	}
+	for _, s := range src.Services {
+		for _, m := range s.Methods {
+			markRef(m.Input)
+			markRef(m.Output)
+			for _, e := range m.Errors {
+				if e >= 32 {
+					needSigil[e] = true
+				}
+			}
+		}
+	}
+	// Feature-defined types and sigils (128 on) map into fixed ranges
+	// starting at featureIDBase; core ones below 128 keep their IDs.
 	tid := func(id uint64) uint64 {
 		if id < 128 {
 			return id
 		}
-		return id + maxType - 127
+		return featureIDBase + (id - 128)
 	}
 	sid := func(id uint64) uint64 {
 		if id < 128 {
 			return id
 		}
-		return id + maxSigil - 127
+		return featureIDBase + (id - 128)
 	}
+	svcid := func(id uint64) uint64 { return featureIDBase + id }
+	mid := func(id uint64) uint64 { return featureIDBase + id }
 	var ref func(r *schema.TypeRef)
 	ref = func(r *schema.TypeRef) {
 		if r.Kind == schema.RefNamed && r.ID > schema.MaxBuiltinType {
@@ -105,6 +173,9 @@ func ComposeFeature(f plugindef.Feature, version string) (*schema.Facet, error) 
 		}
 	}
 	for _, t := range src.Types {
+		if !needType[t.ID] {
+			continue
+		}
 		if t.ID < 128 {
 			if out.Type(t.ID) == nil {
 				out.Types = append(out.Types, t)
@@ -122,6 +193,9 @@ func ComposeFeature(f plugindef.Feature, version string) (*schema.Facet, error) 
 		out.Types = append(out.Types, t)
 	}
 	for _, s := range src.Sigils {
+		if !needSigil[s.ID] {
+			continue
+		}
 		if s.ID < 128 {
 			if out.Sigil(s.ID) == nil {
 				out.Sigils = append(out.Sigils, s)
@@ -132,14 +206,43 @@ func ComposeFeature(f plugindef.Feature, version string) (*schema.Facet, error) 
 		out.Sigils = append(out.Sigils, s)
 	}
 	for _, s := range src.Services {
-		s.ID += maxSvc + 1
+		s.ID = svcid(s.ID)
 		for i := range s.Methods {
 			m := &s.Methods[i]
-			m.ID += maxMethod + 1
+			m.ID = mid(m.ID)
 			ref(&m.Input)
 			ref(&m.Output)
+			for j, e := range m.Errors {
+				if e >= 128 {
+					m.Errors[j] = sid(e)
+				}
+			}
 		}
 		out.Services = append(out.Services, s)
+	}
+	for _, r := range src.Retired {
+		switch r.Space {
+		case schema.SpaceType:
+			if r.ID < 128 {
+				return nil, fmt.Errorf("feature %s: retired type ID %d is below 128", f.ID, r.ID)
+			}
+			r.ID = tid(r.ID)
+		case schema.SpaceSigil:
+			if r.ID < 128 {
+				return nil, fmt.Errorf("feature %s: retired sigil ID %d is below 128", f.ID, r.ID)
+			}
+			r.ID = sid(r.ID)
+		case schema.SpaceService:
+			r.ID = svcid(r.ID)
+		case schema.SpaceMethod:
+			r.ID = mid(r.ID)
+		default:
+			return nil, fmt.Errorf("feature %s: unknown retired space %d", f.ID, r.Space)
+		}
+		if r.ID < featureIDBase {
+			return nil, fmt.Errorf("feature %s: retired ID %d in space %d is below %d", f.ID, r.ID, r.Space, featureIDBase)
+		}
+		out.Retired = append(out.Retired, r)
 	}
 	for k, v := range src.Annotations {
 		out.Annotations[k] = v
@@ -199,6 +302,7 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 	d.apl.pub.Lock()
 	defer d.apl.pub.Unlock()
 	want := map[string]*node.Facet{}
+	cur := hub.Schema()
 	r := d.record()
 	list := d.appliedFeatures()
 	defer d.syncServices(list)
@@ -260,6 +364,16 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 		if had[name] && strings.Contains(name, ".prov.") {
 			names = append(names, name)
 			continue
+		}
+		// A live major version bump must remove the existing facet first so
+		// the node allocates a new local facet ID instead of mutating major
+		// in place (sparrow delta forbids major changes on one facet ID).
+		if cur != nil {
+			if id, ok := hub.FacetID(name); ok {
+				if prev := cur.Facet(id); prev != nil && schema.Major(prev.Version) != schema.Major(f.Def.Version) {
+					_ = hub.Remove(ctx, name)
+				}
+			}
 		}
 		if _, err := hub.Add(ctx, f); err != nil {
 			d.log.Warn("a facet cannot be published", "facet", name, "err", err)

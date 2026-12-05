@@ -18,7 +18,7 @@ export type Annotations = Record<string, unknown>
 /** A type's description, as the compiler and the value conversion read it. */
 export type Desc = (
   | { kind: "unit" | "bool" | "int" | "uint" | "float" | "string" | "bytes" | "time" | "uuid" | "value" }
-  | { kind: "list" | "map" | "optional"; of: Desc }
+  | { kind: "list" | "map" | "optional" | "removed"; of: Desc }
   | { kind: "struct"; name?: string; doc?: string; fields: Record<string, Desc> }
   | { kind: "enum"; name?: string; doc?: string; values: string[] }
   | { kind: "union"; name?: string; doc?: string; variants: Record<string, Desc> }
@@ -36,14 +36,27 @@ export interface Optional<T> extends Type<T | null> {
   readonly optional: true
 }
 
+/** A removed struct field, kept as a Sparrow tombstone so its tag stays reserved. */
+export interface Removed<T> extends Type<T | null> {
+  readonly removed: true
+}
+
 export type Infer<X> = X extends Type<infer T> ? T : never
 
 type Fields = Record<string, Type<unknown>>
-type OptionalKeys<F extends Fields> = { [K in keyof F]: F[K] extends Optional<unknown> ? K : never }[keyof F]
+type RemovedKeys<F extends Fields> = { [K in keyof F]: F[K] extends Removed<unknown> ? K : never }[keyof F]
+type OptionalKeys<F extends Fields> = {
+  [K in keyof F]: F[K] extends Removed<unknown> ? never : F[K] extends Optional<unknown> ? K : never
+}[keyof F]
 type Flat<O> = { [K in keyof O]: O[K] }
 export type StructOf<F extends Fields> = Flat<
-  { [K in Exclude<keyof F, OptionalKeys<F>>]: Infer<F[K]> } & { [K in OptionalKeys<F>]?: Infer<F[K]> }
+  { [K in Exclude<keyof F, OptionalKeys<F> | RemovedKeys<F>>]: Infer<F[K]> } & {
+    [K in OptionalKeys<F>]?: Infer<F[K]>
+  }
 >
+export type UnionOf<V extends Fields> = {
+  [K in Exclude<keyof V, RemovedKeys<V>>]: { variant: K; value: Infer<V[K]> }
+}[Exclude<keyof V, RemovedKeys<V>>]
 
 interface Named {
   /** The type's name in the facet. Without one it is named after where it is used. */
@@ -73,6 +86,8 @@ export const t = {
   map: <T>(of: Type<T>): Type<Record<string, T>> => ({ desc: { kind: "map", of: of.desc } }),
   /** A value or null; as a struct field, one that may be left out. */
   optional: <T>(of: Type<T>): Optional<T> => ({ desc: { kind: "optional", of: of.desc }, optional: true }),
+  /** A removed struct field, kept as a Sparrow tombstone so its tag and later tags stay stable. */
+  removed: <T>(of: Type<T>): Removed<T> => ({ desc: { kind: "removed", of: of.desc }, removed: true }),
   struct: <F extends Fields>(fields: F, opts: Named = {}): Type<StructOf<F>> => ({
     desc: {
       kind: "struct",
@@ -84,10 +99,7 @@ export const t = {
     desc: { kind: "enum", ...opts, values: [...values] },
   }),
   /** One of several variants, held as { variant, value }. */
-  union: <V extends Fields>(
-    variants: V,
-    opts: Named = {},
-  ): Type<{ [K in keyof V]: { variant: K; value: Infer<V[K]> } }[keyof V]> => ({
+  union: <V extends Fields>(variants: V, opts: Named = {}): Type<UnionOf<V>> => ({
     desc: {
       kind: "union",
       ...opts,
@@ -220,19 +232,24 @@ export function compileFacet(
         return [1, schema.T.string, ref(d.of, `${hint}Value`)]
       case "optional":
         return [2, ref(d.of, hint)]
+      case "removed":
+        throw new TypeError(`facet ${name}: t.removed is only allowed as a struct field or union variant`)
       case "struct": {
         const known = ids.get(d)
         if (known !== undefined) return known
         const id = named(d, hint)
         const tn = d.name ?? hint
         const fields = Object.entries(d.fields).map(([fname, fd], tag) => {
-          const opt = fd.kind === "optional"
+          const rem = fd.kind === "removed"
+          const base = rem ? fd.of : fd
+          const opt = rem || base.kind === "optional"
+          const target = base.kind === "optional" ? base.of : base
           return {
             tag,
             name: fname,
-            type: ref(opt ? fd.of : fd, `${tn}${pascal(fname)}`),
-            flags: opt ? schema.FieldFlags.optional : 0,
-            annotations: { ...(opt ? fd.of.ann : undefined), ...fd.ann },
+            type: ref(target, `${tn}${pascal(fname)}`),
+            flags: (opt ? schema.FieldFlags.optional : 0) | (rem ? schema.FieldFlags.removed : 0),
+            annotations: { ...target.ann, ...base.ann, ...fd.ann },
           }
         })
         types.push({ kind: "struct", id, name: tn, fields, flags: 0, annotations: ann(d.doc) })
@@ -243,13 +260,20 @@ export function compileFacet(
         if (known !== undefined) return known
         const id = named(d, hint)
         const tn = d.name ?? hint
-        const variants = Object.entries(d.variants).map(([vname, vd], tag) => ({
-          tag,
-          name: vname,
-          type: ref(vd, `${tn}${pascal(vname)}`),
-          flags: 0,
-          annotations: {},
-        }))
+        const variants = Object.entries(d.variants).map(([vname, vd], tag) => {
+          const rem = vd.kind === "removed"
+          if (vd.kind === "optional" || (rem && vd.of.kind === "optional")) {
+            throw new TypeError(`facet ${name}: union ${tn} variant ${vname} cannot be optional`)
+          }
+          const target = rem ? vd.of : vd
+          return {
+            tag,
+            name: vname,
+            type: ref(target, `${tn}${pascal(vname)}`),
+            flags: rem ? schema.FieldFlags.removed : 0,
+            annotations: { ...(rem ? vd.of.ann : undefined), ...vd.ann },
+          }
+        })
         types.push({ kind: "union", id, name: tn, variants, annotations: ann(d.doc) })
         return id
       }
@@ -331,14 +355,16 @@ export function fromWire(d: Desc, v: unknown): unknown {
       const out: Record<string, unknown> = {}
       for (const [k, x] of entries(v)) {
         const fd = d.fields[k]
-        if (fd) out[k] = fromWire(fd, x)
+        if (fd && fd.kind !== "removed") out[k] = fromWire(fd, x)
       }
       return out
     }
+    case "removed":
+      return null
     case "union": {
       const u = v as { variant: string; value: unknown }
       const vd = d.variants[u.variant]
-      return vd ? { variant: u.variant, value: fromWire(vd, u.value) } : u
+      return vd && vd.kind !== "removed" ? { variant: u.variant, value: fromWire(vd, u.value) } : u
     }
   }
   return v
@@ -361,6 +387,7 @@ export function toWire(d: Desc, v: unknown): unknown {
       if (v === null || typeof v !== "object") throw new TypeError(`expected an object, not ${String(v)}`)
       const out: Record<string, unknown> = {}
       for (const [k, fd] of Object.entries(d.fields)) {
+        if (fd.kind === "removed") continue
         const x = (v as Record<string, unknown>)[k]
         if (fd.kind === "optional") {
           if (x !== undefined && x !== null) out[k] = toWire(fd.of, x)
@@ -368,10 +395,12 @@ export function toWire(d: Desc, v: unknown): unknown {
       }
       return out
     }
+    case "removed":
+      throw new TypeError("removed fields have no wire value")
     case "union": {
       const u = v as { variant: string; value: unknown }
       const vd = d.variants[u?.variant]
-      if (!vd) throw new TypeError(`no variant ${String(u?.variant)}`)
+      if (!vd || vd.kind === "removed") throw new TypeError(`no variant ${String(u?.variant)}`)
       return { variant: u.variant, value: toWire(vd, u.value) }
     }
   }

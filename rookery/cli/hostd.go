@@ -345,10 +345,10 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool) error {
 		fmt.Fprintf(tw, "Disk\t%s: %s of %s used\n", fsf["mount"], size(sval.Uint(fsf, "used")), size(sval.Uint(fsf, "total")))
 	}
 	fmt.Fprintf(tw, "Sessions\t%d running\n", sval.Uint(st, "sessions"))
-	// Each feature's facet, host.<id>.f.<plugin>.<feature>, with its
+	// Each feature's facet, host.<id>.f2.<plugin>.<feature>, with its
 	// actions, when this session sees it.
 	for _, f := range features {
-		name := h.facet + ".f." + strings.ReplaceAll(f, "/", ".")
+		name := h.facet + ".f2." + strings.ReplaceAll(f, "/", ".")
 		var pf *schema.Facet
 		if s := h.n.Session(); s != nil {
 			pf = s.PeerFacet(name)
