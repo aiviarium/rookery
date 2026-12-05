@@ -6,7 +6,7 @@ Plugin sources pinned by commit, which follow a ref or published releases, revie
 
 - Version: 2.0.0
 - Implemented by: rookery.plugins on node rookery
-- Hash: `0154cdb604fa0117da4e8bb9089b8d161371cdb1db0bd5e1fbb886c6d31086147a`
+- Hash: `012f3e9229dcffbfa8a69ddcdfac36f5a85530affcbc8fde4bf6f959292a2c7356`
 - Vectors: [vectors/rookery.plugins@2.json](../vectors/rookery.plugins@2.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -194,7 +194,7 @@ struct 130. A place plugins are installed from, pinned to a commit.
 | 6 | `checkedAt` | timestamp, optional | When ref was last read. |
 | 7 | `plugins` | list<[PluginId](#pluginid)> | The plugins it holds at commit. |
 | 8 | `problem` | [Failure](#failure), optional | Why it could not be read. |
-| 9 | `keys` | list<string>, optional | The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. |
+| 9 | `keys` | list<string>, optional | The public keys it trusts, as ed25519:<base64> or mldsa65-ed25519:<base64>, or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>. When there are any, only plugins one of them signed install from it. |
 | 10 | `releases` | bool, optional | Whether it follows the newest published release, which is not a pre-release, instead of a ref. |
 | 11 | `releaseUrl` | string, optional | The mirror of the release files it reads releases from. Absent: GitHub's releases of its repository. |
 | 12 | `version` | string, optional | The release commit is, for a source that follows releases. |
@@ -209,7 +209,7 @@ struct 131. A source to add.
 | 0 | `kind` | [SourceKind](#sourcekind) | folder or git. |
 | 1 | `location` | string | The folder, or the repository's URL. |
 | 2 | `ref` | string, optional | The branch or tag to follow. The repository's default branch by default. |
-| 3 | `keys` | list<string>, optional | The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. |
+| 3 | `keys` | list<string>, optional | The public keys to trust, as ed25519:<base64> or mldsa65-ed25519:<base64>, or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>. When there are any, only plugins one of them signed install from it. |
 | 4 | `releases` | bool, optional | Follow the newest published release instead of a ref: a git source only, and not with ref. Its plugins' tasks get the release's version, the address of its files and their SHA-256 (capability plugin-releases). |
 | 5 | `releaseUrl` | string, optional | A mirror of the release files, laid out as <url>/latest, a file holding the newest tag, and <url>/<tag>/<file>. Default for a https://github.com/OWNER/NAME repository: its GitHub releases. |
 
@@ -324,7 +324,7 @@ struct 144. What installing a plugin would accept: its manifest and its evaluate
 | 6 | `requires` | map<string, string> | The version ranges it needs: rookery for Rookery's plugin API, and other plugins by id. |
 | 7 | `definition` | [PluginDefinition](#plugindefinition) | What it contributes. |
 | 8 | `digest` | bytes | The digest to accept it by, of its manifest, its definition and its files. |
-| 9 | `signer` | string, optional | The key whose signature of the digest its plugin.sig holds, as ed25519:<base64>, when that signature is good. |
+| 9 | `signer` | string, optional | The key whose signature of the digest its plugin.sig holds, as ed25519:<base64> or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>, when that signature is good. |
 | 10 | `installed` | string, optional | The version installed now, for an upgrade. |
 | 11 | `refused` | string, optional | Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config. |
 | 12 | `capabilities` | list<string>, optional | Rookery capabilities it needs, such as plugin-sources. |
@@ -336,7 +336,7 @@ struct 145. The keys a source trusts.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `source` | [SourceId](#sourceid) | The source. |
-| 1 | `keys` | list<string> | The public keys, as ed25519:<base64>. None: any plugin someone reviewed installs, signed or not. |
+| 1 | `keys` | list<string> | The public keys, as ed25519:<base64>, mldsa65-ed25519:<base64> or mldsa65-ed25519:sha256:<hex>. None: any plugin someone reviewed installs, signed or not. |
 
 ### HostType
 

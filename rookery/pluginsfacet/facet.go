@@ -275,16 +275,19 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 	return f.t.MustStruct("SourceAdded", map[string]any{"source": value.UUID(src.ID), "job": job}), nil
 }
 
-// keys reads public keys, each once.
+// keys reads public keys, Ed25519 or hybrid and the latter in either form,
+// each key once.
 func (f *pluginsFacet) keys(l []any) ([]string, error) {
-	var out []string
+	var out, ids []string
 	for _, v := range l {
 		s, _ := v.(string)
-		k, err := plugindef.ParseKey(s)
+		t, err := plugindef.ParseKey(s)
 		if err != nil {
 			return nil, f.t.Invalid([]string{"keys"}, err.Error())
 		}
-		if t := plugindef.KeyText(k); !slices.Contains(out, t) {
+		id, _ := plugindef.KeyID(t)
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
 			out = append(out, t)
 		}
 	}

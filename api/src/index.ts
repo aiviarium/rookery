@@ -3370,7 +3370,7 @@ export namespace plugins {
     plugins: PluginId[]
     /** Why it could not be read. */
     problem?: Failure
-    /** The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. */
+    /** The public keys it trusts, as ed25519:<base64> or mldsa65-ed25519:<base64>, or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>. When there are any, only plugins one of them signed install from it. */
     keys?: string[]
     /** Whether it follows the newest published release, which is not a pre-release, instead of a ref. */
     releases?: boolean
@@ -3390,7 +3390,7 @@ export namespace plugins {
     location: string
     /** The branch or tag to follow. The repository's default branch by default. */
     ref?: string
-    /** The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. */
+    /** The public keys to trust, as ed25519:<base64> or mldsa65-ed25519:<base64>, or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>. When there are any, only plugins one of them signed install from it. */
     keys?: string[]
     /** Follow the newest published release instead of a ref: a git source only, and not with ref. Its plugins' tasks get the release's version, the address of its files and their SHA-256 (capability plugin-releases). */
     releases?: boolean
@@ -3511,7 +3511,7 @@ export namespace plugins {
     definition: PluginDefinition
     /** The digest to accept it by, of its manifest, its definition and its files. */
     digest: Uint8Array
-    /** The key whose signature of the digest its plugin.sig holds, as ed25519:<base64>, when that signature is good. */
+    /** The key whose signature of the digest its plugin.sig holds, as ed25519:<base64> or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>, when that signature is good. */
     signer?: string
     /** The version installed now, for an upgrade. */
     installed?: string
@@ -3525,7 +3525,7 @@ export namespace plugins {
   export interface TrustKeys {
     /** The source. */
     source: SourceId
-    /** The public keys, as ed25519:<base64>. None: any plugin someone reviewed installs, signed or not. */
+    /** The public keys, as ed25519:<base64>, mldsa65-ed25519:<base64> or mldsa65-ed25519:sha256:<hex>. None: any plugin someone reviewed installs, signed or not. */
     keys: string[]
   }
 
@@ -5103,7 +5103,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "2.0.0",
-    hash: "0154cdb604fa0117da4e8bb9089b8d161371cdb1db0bd5e1fbb886c6d31086147a",
+    hash: "012f3e9229dcffbfa8a69ddcdfac36f5a85530affcbc8fde4bf6f959292a2c7356",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

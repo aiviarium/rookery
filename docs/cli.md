@@ -664,6 +664,10 @@ Make a key to sign plugins with, and print its public key.
 rookery plugin key new FILE
 ```
 
+| Flag | Meaning |
+| --- | --- |
+| `--type VALUE` | the key type: mldsa65-ed25519 (post-quantum and classical) or ed25519 (default "mldsa65-ed25519") |
+
 ### `rookery plugin sign`
 
 Evaluate a plugin and sign its digest into DIR/plugin.sig.
@@ -833,7 +837,7 @@ rookery plugin source add folder|git LOCATION [--ref REF | --releases [--release
 | `--ref VALUE` | the branch or tag to follow (git) |
 | `--release-url VALUE` | with --releases, a mirror of the release files: URL/latest holds the newest tag, URL/TAG/FILE the files |
 | `--releases` | follow the newest published release instead of a ref (git): GitHub's releases of the repository, or --release-url |
-| `--trust VALUE` | install only plugins signed by this public key, ed25519:&lt;base64> (repeatable) |
+| `--trust VALUE` | install only plugins signed by this public key, ed25519:&lt;base64>, mldsa65-ed25519:&lt;base64> or mldsa65-ed25519:sha256:&lt;hex> (repeatable) |
 
 ### `rookery plugin source trust`
 

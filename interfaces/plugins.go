@@ -25,7 +25,7 @@ func pluginsDef(b *Builder) {
 		O("checkedAt", Time, "When ref was last read."),
 		F("plugins", List(PluginId), "The plugins it holds at commit."),
 		O("problem", Failure, "Why it could not be read."),
-		O("keys", List(String), "The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it."),
+		O("keys", List(String), "The public keys it trusts, as ed25519:<base64> or mldsa65-ed25519:<base64>, or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>. When there are any, only plugins one of them signed install from it."),
 		O("releases", Bool, "Whether it follows the newest published release, which is not a pre-release, instead of a ref."),
 		O("releaseUrl", String, "The mirror of the release files it reads releases from. Absent: GitHub's releases of its repository."),
 		O("version", String, "The release commit is, for a source that follows releases."),
@@ -34,7 +34,7 @@ func pluginsDef(b *Builder) {
 		F("kind", sourceKind, "folder or git."),
 		F("location", String, "The folder, or the repository's URL."),
 		O("ref", String, "The branch or tag to follow. The repository's default branch by default."),
-		O("keys", List(String), "The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it."),
+		O("keys", List(String), "The public keys to trust, as ed25519:<base64> or mldsa65-ed25519:<base64>, or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>. When there are any, only plugins one of them signed install from it."),
 		O("releases", Bool, "Follow the newest published release instead of a ref: a git source only, and not with ref. Its plugins' tasks get the release's version, the address of its files and their SHA-256 (capability plugin-releases)."),
 		O("releaseUrl", String, "A mirror of the release files, laid out as <url>/latest, a file holding the newest tag, and <url>/<tag>/<file>. Default for a https://github.com/OWNER/NAME repository: its GitHub releases."))
 	sourceAdded := b.Struct(132, "SourceAdded", "A source being read.",
@@ -89,13 +89,13 @@ func pluginsDef(b *Builder) {
 		F("requires", Map(String, String), "The version ranges it needs: rookery for Rookery's plugin API, and other plugins by id."),
 		F("definition", pluginDefinition, "What it contributes."),
 		F("digest", Bytes, "The digest to accept it by, of its manifest, its definition and its files."),
-		O("signer", String, "The key whose signature of the digest its plugin.sig holds, as ed25519:<base64>, when that signature is good."),
+		O("signer", String, "The key whose signature of the digest its plugin.sig holds, as ed25519:<base64> or the short form of a hybrid key, mldsa65-ed25519:sha256:<hex>, when that signature is good."),
 		O("installed", String, "The version installed now, for an upgrade."),
 		O("refused", String, "Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config."),
 		O("capabilities", List(String), "Rookery capabilities it needs, such as plugin-sources."))
 	trust := b.Struct(145, "TrustKeys", "The keys a source trusts.",
 		F("source", sourceId, "The source."),
-		F("keys", List(String), "The public keys, as ed25519:<base64>. None: any plugin someone reviewed installs, signed or not."))
+		F("keys", List(String), "The public keys, as ed25519:<base64>, mldsa65-ed25519:<base64> or mldsa65-ed25519:sha256:<hex>. None: any plugin someone reviewed installs, signed or not."))
 	b.Service(0, "Sources", "Plugin sources.").
 		Method(0, "list", Unit, List(source), "The plugin sources, with the commit each is pinned to and any newer one seen.", idem).
 		Method(1, "add", addSource, sourceAdded, "Adds a source and reads it, as a job.", manage, errs(invalid, exists)).

@@ -245,11 +245,12 @@ func checkPlugin(ctx context.Context, e *Env, dir string) (pluginReview, map[str
 
 func runPluginKeyNew(_ context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin key new")
-	pos, err := leading(fs, args, 1, "plugin key new FILE")
+	typ := fs.String("type", plugindef.Hybrid, "the key type: "+plugindef.Hybrid+" (post-quantum and classical) or "+plugindef.Ed25519)
+	pos, err := leading(fs, args, 1, "plugin key new FILE [--type TYPE]")
 	if err != nil {
 		return err
 	}
-	priv, pub, err := plugindef.NewKey()
+	priv, pub, err := plugindef.NewKey(*typ)
 	if err != nil {
 		return err
 	}
@@ -294,11 +295,14 @@ func runPluginSign(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	sig := plugindef.Sign(key, digest)
+	sig, err := plugindef.Sign(key, digest)
+	if err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(pos[0], plugindef.SignatureFile), sig, 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Stdout, "%s %s: digest %s signed by %s\n", r.v["plugin"], r.v["version"], r.v["digest"], strings.Fields(string(sig))[0])
+	fmt.Fprintf(e.Stdout, "%s %s: digest %s signed by %s\n", r.v["plugin"], r.v["version"], r.v["digest"], signerID(strings.Fields(string(sig))[0]))
 	return nil
 }
 
@@ -384,4 +388,12 @@ func runPluginReview(ctx context.Context, e *Env, args []string) error {
 		printReview(e.Stdout, r)
 	}
 	return nil
+}
+
+// signerID is a public key as a review names it: a hybrid key's short form.
+func signerID(key string) string {
+	if id, err := plugindef.KeyID(key); err == nil {
+		return id
+	}
+	return key
 }
