@@ -50,8 +50,10 @@ func Signer(t testing.TB) ssh.Signer {
 	return s
 }
 
-// New starts a server with the host key hostKey that takes password.
-func New(t testing.TB, hostKey ssh.Signer, password string) *Server {
+// New starts a server with the host key hostKey that takes password. With
+// kex it offers only those key exchanges, such as an OpenSSH before 9.9
+// that has no post-quantum one.
+func New(t testing.TB, hostKey ssh.Signer, password string, kex ...string) *Server {
 	s := &Server{t: t, HostKey: hostKey, Password: password}
 	cfg := &ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
@@ -73,6 +75,9 @@ func New(t testing.TB, hostKey ssh.Signer, password string) *Server {
 			}
 			return nil, io.EOF
 		},
+	}
+	if len(kex) > 0 {
+		cfg.KeyExchanges = kex
 	}
 	cfg.AddHostKey(hostKey)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

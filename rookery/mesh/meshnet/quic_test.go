@@ -100,6 +100,11 @@ func TestQUICInitialPacketsFit(t *testing.T) {
 		t.Fatalf("QUIC over the mesh: %v (datagrams %v)", err, rec.out)
 	}
 	defer func() { _ = c.CloseWithError(0, "") }()
+	// The hybrid key share makes the ClientHello span two Initial packets;
+	// the handshake still completes, post-quantum, over the mesh.
+	if g := c.ConnectionState().TLS.CurveID; g != tls.X25519MLKEM768 {
+		t.Fatalf("QUIC over the mesh negotiated %v, want X25519MLKEM768", g)
+	}
 	s, err := c.OpenStreamSync(ctx)
 	if err != nil {
 		t.Fatal(err)

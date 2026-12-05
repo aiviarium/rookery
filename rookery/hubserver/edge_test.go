@@ -20,6 +20,7 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
+	"github.com/aiviarium/sparrow/go/transport/webtransport"
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubclient"
@@ -95,6 +96,7 @@ func TestEdge(t *testing.T) {
 		t.Fatalf("the edge's certificate does not verify: %v", err)
 	}
 	got := c.ConnectionState().PeerCertificates[0]
+	assertHybrid(t, "the edge's TLS listener", c.ConnectionState().CurveID)
 	c.Close()
 	if hex.EncodeToString(tlspin.Of(got)) != eps.Pin {
 		t.Fatal("the edge's certificate changes the pin")
@@ -107,11 +109,26 @@ func TestEdge(t *testing.T) {
 		t.Fatal("a client that does not name the edge gets the edge's certificate")
 	}
 	c.Close()
+	// The hub's own TLS listener, which serves WebSocket on the mesh.
+	mu, _ := url.Parse(eps.Web[0])
+	c, err = tls.Dial("tcp", mu.Host, tlspin.Config(pin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHybrid(t, "the hub's TLS listener", c.ConnectionState().CurveID)
+	c.Close()
 
 	anon := func(base string) error {
 		conn, err := hubclient.Dial(ctx, base, pin, nil)
 		if err != nil {
 			return err
+		}
+		// hubclient dials WebTransport first: its QUIC handshake is hybrid too.
+		wt, ok := conn.(*webtransport.Conn)
+		if !ok {
+			t.Errorf("%s: dialed %T, not WebTransport", base, conn)
+		} else {
+			assertHybrid(t, base+" over QUIC", wt.Session().SessionState().ConnectionState.TLS.CurveID)
 		}
 		n := node.New(node.Options{})
 		defer n.Close()
@@ -126,6 +143,15 @@ func TestEdge(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// assertHybrid fails unless a link negotiated the hybrid post-quantum key
+// exchange that Go offers by default (mono#153).
+func assertHybrid(t *testing.T, what string, g tls.CurveID) {
+	t.Helper()
+	if g != tls.X25519MLKEM768 {
+		t.Errorf("%s negotiated %v, want X25519MLKEM768", what, g)
 	}
 }
 

@@ -39,6 +39,7 @@ PLATFORM_UNIT = ./platform/seal/... ./platform/api/... ./platform/jobs/... ./pla
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
+	@echo "kex-check      nothing outside tests restricts TLS key exchange to classical groups"
 	@echo "test           the unit tests of rookery/ and interfaces/ (no Postgres)"
 	@echo "dep-direction  the dependency checks alone: no client's name in what Rookery ships, the platform and Rookery apart, no Postgres in Rookery"
 	@echo "platform-test  the platform's tests on Postgres (make pg-up first)"
@@ -64,13 +65,20 @@ help:
 	@echo "cli-reference  write the command reference, docs/cli.md, from rookery help --markdown"
 	@echo "cli-reference-check  the command reference matches the program"
 
-go-check: build vet fmt-check lint test gen-check
+go-check: build vet kex-check fmt-check lint test gen-check
 
 build:
 	$(GO) build $(DOMAIN) $(PLATFORM)
 
 vet:
 	$(GO) vet $(DOMAIN) $(PLATFORM)
+
+# No code outside tests restricts TLS key exchange to classical groups: Go
+# offers the hybrid post-quantum X25519MLKEM768 by default (mono#153).
+kex-check:
+	@out=$$(grep -rn --include='*.go' --exclude='*_test.go' 'CurvePreferences' rookery platform interfaces | grep -v 'X25519MLKEM768'; \
+	  grep -rnE 'tls(secp)?mlkem=0' --include='*.go' --include='*.mod' --include='*.work' --include='*.yml' . | grep -v '^./Makefile:'); \
+	if [ -n "$$out" ]; then echo "key exchange restricted to classical groups; offer X25519MLKEM768:"; echo "$$out"; exit 1; fi
 
 fmt-check:
 	@out=$$(gofmt -l rookery platform interfaces); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi

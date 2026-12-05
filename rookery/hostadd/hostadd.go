@@ -266,8 +266,11 @@ type Client struct {
 	user string
 	// ByOwnKey says whether Rookery's own key logged in.
 	ByOwnKey bool
-	key      ssh.Signer
-	out      io.Writer
+	// KeyExchange is the key exchange the login negotiated, such as
+	// mlkem768x25519-sha256.
+	KeyExchange string
+	key         ssh.Signer
+	out         io.Writer
 }
 
 // Dial logs in to the host.
@@ -343,6 +346,14 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 		return nil, fmt.Errorf("ssh %s@%s: %w", user, addr, err)
 	}
 	c := &Client{c: ssh.NewClient(sc, chans, reqs), user: user, key: own, out: o.Out}
+	if a, ok := sc.(ssh.AlgorithmsConnMetadata); ok {
+		c.KeyExchange = a.Algorithms().KeyExchange
+	}
+	if c.KeyExchange != ssh.KeyExchangeMLKEM768X25519 {
+		// It still goes on: hosts on OpenSSH before 9.9, such as Ubuntu
+		// 24.04, offer no hybrid key exchange (mono#153).
+		fmt.Fprintf(o.Out, "Warning: %s offers no post-quantum key exchange (it negotiated %s; OpenSSH has one from 9.9), so this login, which carries the invite, could be decrypted later from a recording.\n", addr, c.KeyExchange)
+	}
 	c.ByOwnKey = used != nil && bytes.Equal(used.Marshal(), own.PublicKey().Marshal())
 	return c, nil
 }

@@ -42,6 +42,9 @@ func TestAdd(t *testing.T) {
 	if !strings.Contains(out.String(), "Recorded") || !strings.Contains(out.String(), "Installed Rookery's SSH key") {
 		t.Fatalf("output:\n%s", out.String())
 	}
+	if strings.Contains(out.String(), "post-quantum") {
+		t.Fatalf("a warning about the key exchange with a host that has a hybrid one:\n%s", out.String())
+	}
 	for _, c := range srv.Commands() {
 		if strings.Contains(c, "once") {
 			t.Fatalf("the password is in a command: %q", c)
@@ -59,6 +62,9 @@ func TestAdd(t *testing.T) {
 	}
 	if !c.ByOwnKey {
 		t.Fatal("Rookery's key did not log in")
+	}
+	if c.KeyExchange != ssh.KeyExchangeMLKEM768X25519 {
+		t.Fatalf("negotiated %s, want %s", c.KeyExchange, ssh.KeyExchangeMLKEM768X25519)
 	}
 	c.Close()
 
@@ -81,6 +87,32 @@ func TestAdd(t *testing.T) {
 	}
 	if !hk2.Changed || hk2.Known || hk2.Fingerprint != ssh.FingerprintSHA256(other.HostKey.PublicKey()) {
 		t.Fatalf("probe of a changed key: %+v", hk2)
+	}
+}
+
+// A host whose OpenSSH has no post-quantum key exchange still enrols, with
+// a warning that the login carrying the invite was classical.
+func TestClassicalKeyExchangeWarns(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "")
+	srv := hostaddtest.New(t, hostaddtest.Signer(t), "once", ssh.KeyExchangeCurve25519)
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "rookery")
+	if err := os.WriteFile(bin, []byte("the binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	o := hostadd.Options{Target: "root@" + srv.Addr, Password: []byte("once"), Name: "web-2", Binary: bin,
+		Dir: filepath.Join(dir, "ssh"), Out: &out}
+	if err := hostadd.Add(ctx, "rk-invite-token", o); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if srv.Joined() == "" {
+		t.Fatal("the host did not join")
+	}
+	if !strings.Contains(out.String(), "Warning: "+srv.Addr+" offers no post-quantum key exchange (it negotiated curve25519-sha256") {
+		t.Fatalf("no warning about the classical key exchange:\n%s", out.String())
 	}
 }
 
