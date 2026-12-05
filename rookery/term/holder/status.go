@@ -54,7 +54,7 @@ func (t *terminal) statusOSC(body []byte) {
 	}
 	if m.Query {
 		// Not through the gate of the emulator's own replies, which only
-		// answers while no viewer does: Crow's xterm ignores this one. It is
+		// answers while no viewer does: a client's terminal ignores this one. It is
 		// queued ahead of whatever the program writes after the query.
 		select {
 		case t.replies <- []byte(term.ProgramStatusQueryReply):
