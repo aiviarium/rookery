@@ -33,10 +33,15 @@ test("a definition evaluates to the feature's facet, config and actions", async 
   const r = await evaluate("good")
   expect(r.err).toBe("")
   expect(r.code).toBe(0)
-  const d = codec.decode(codec.typeId("PluginDefinition")!, r.out) as {
-    features: { id: string; facet: Uint8Array; offers: { type: string }[] }[]
-    migrates: boolean
+  const ev = codec.decode(codec.typeId("Evaluation")!, r.out) as {
+    definition: {
+      features: { id: string; facet: Uint8Array; offers: { type: string }[] }[]
+      migrates: boolean
+    }
+    platformParts?: string[]
   }
+  expect(ev.platformParts).toBeUndefined()
+  const d = ev.definition
   expect(d.migrates).toBe(true)
   expect(d.features[0]!.id).toBe("engine")
   expect(d.features[0]!.offers[0]!.type).toBe("box")
@@ -123,6 +128,16 @@ test("a link to a file outside the plugin's folder is refused", async () => {
   )
   expect(r.code).not.toBe(0)
   expect(r.err).toContain("outside the plugin's folder")
+})
+
+test("platform parts a plugin still declares come back beside its definition", async () => {
+  const r = await evalSource(
+    `${sdk}export default { ...definePlugin({}), collections: [{ name: "notes" }] }\nexport const migrateData = () => {}\n`,
+  )
+  expect(r.err).toBe("")
+  expect(r.code).toBe(0)
+  const ev = codec.decode(codec.typeId("Evaluation")!, r.out) as { platformParts?: string[] }
+  expect(ev.platformParts).toEqual(["collections", "migrateData"])
 })
 
 test("a link as the entry is refused", async () => {

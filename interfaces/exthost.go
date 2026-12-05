@@ -95,8 +95,11 @@ func pluginDef(b *Builder) {
 		F("feature", String, "The feature's id within the plugin."),
 		F("from", String, "The plugin's version the value was written for."),
 		F("config", ValueMap, "The value."))
+	evaluation := b.Struct(130, "Evaluation", "What plugin.ts evaluated to.",
+		F("definition", pluginDefinition, "Its definition."),
+		O("platformParts", List(String), "What it still declares of the parts the platform kept for plugins (collections, settings, spaceKinds, migrateData), which Rookery refuses. Absent when none."))
 	b.Service(0, "Sandbox", "The plugin sandbox.").
-		Method(0, "evaluate", evaluate, pluginDefinition, "Evaluates plugin.ts and answers its definition.", errs(invalid)).
+		Method(0, "evaluate", evaluate, evaluation, "Evaluates plugin.ts and answers its definition, with the platform parts it still declares.", errs(invalid)).
 		Method(1, "migrate", migrate, ValueMap, "Calls plugin.ts's migrate on a feature's config value and answers the new value.", errs(invalid, precondition))
 	retirePlatformParts(b)
 }

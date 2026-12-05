@@ -233,6 +233,9 @@ func checkPlugin(ctx context.Context, e *Env, dir string) (pluginReview, map[str
 	if err != nil {
 		return pluginReview{}, nil, fmt.Errorf("%s: %w", dir, err)
 	}
+	if why := d.PlatformPartsProblem(); why != "" {
+		return pluginReview{}, nil, fmt.Errorf("%s: %s", dir, why)
+	}
 	r, err := reviewOf(m, d, files)
 	if err != nil {
 		return pluginReview{}, nil, fmt.Errorf("%s: %w", dir, err)

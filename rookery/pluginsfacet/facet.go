@@ -986,6 +986,9 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snap
 	case err != nil:
 		return nil, rk.Fail(3, "plugins.invalid", id+": "+err.Error())
 	}
+	if why := ev.plugin.Definition.PlatformPartsProblem(); why != "" {
+		return nil, rk.Fail(3, "plugins.invalid", id+": "+why)
+	}
 	if hex.EncodeToString(ev.digest) != want {
 		return nil, rk.Fail(3, "plugins.changed", id+" evaluates to something other than what was reviewed; review it again")
 	}

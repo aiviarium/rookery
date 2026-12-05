@@ -158,11 +158,16 @@ func (s Sandbox) call(ctx context.Context, method, inType string, in map[string]
 // Evaluate evaluates the definition of the plugin in dir, whose manifest
 // is m, and checks it against the manifest.
 func (s Sandbox) Evaluate(ctx context.Context, dir string, m *plugindef.Manifest) (*plugindef.Definition, error) {
-	out, err := s.call(ctx, "evaluate", "Evaluate", map[string]any{"plugin": m.ID, "version": m.Version, "dir": dir, "entry": m.Entry.Definition}, "PluginDefinition")
+	ev, err := s.call(ctx, "evaluate", "Evaluate", map[string]any{"plugin": m.ID, "version": m.Version, "dir": dir, "entry": m.Entry.Definition}, "Evaluation")
 	if err != nil {
 		return nil, fmt.Errorf("plugin %s: %s: %w", m.ID, m.Entry.Definition, err)
 	}
 	t, c := plugindef.SandboxTypes()
+	fields, err := t.Fields("Evaluation", ev)
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: %v: %w", m.ID, err, rk.ErrInvalid)
+	}
+	out := fields["definition"]
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -182,6 +187,11 @@ func (s Sandbox) Evaluate(ctx context.Context, dir string, m *plugindef.Manifest
 	}
 	if err := m.CheckDefinition(d); err != nil {
 		return nil, err
+	}
+	for _, p := range sval.List(fields, "platformParts") {
+		if s, ok := p.(string); ok {
+			d.PlatformParts = append(d.PlatformParts, s)
+		}
 	}
 	return d, nil
 }

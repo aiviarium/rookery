@@ -226,6 +226,9 @@ func (m *Manager) Install(ctx context.Context, in Install) (Record, error) {
 	if err := man.CheckRookery(); err != nil {
 		return Record{}, err
 	}
+	if why := in.Definition.PlatformPartsProblem(); why != "" {
+		return Record{}, rk.Fail(3, "plugins.invalid", man.ID+": "+why)
+	}
 	if man.Entry.Server != "" && m.o.Host == nil {
 		return Record{}, rk.Fail(uint64(status.FailedPrecondition), ServerRuntimeOffReason, ServerRuntimeOffMessage(man.ID))
 	}

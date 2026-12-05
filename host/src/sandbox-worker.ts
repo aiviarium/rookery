@@ -126,12 +126,11 @@ async function run() {
   if (!isDefinition(def)) throw new Error("plugin.ts must `export default definePlugin({ ... })`")
   if (data.method === "evaluate") {
     const i = data.input as { plugin: string; version: string }
+    const definition = toDefinition(i.plugin, i.version, def, { migrate: typeof mod.migrate === "function" })
+    // Rookery refuses a plugin that still declares platform parts; that
+    // plugin alone, so the sandbox answers them rather than failing.
     const parts = platformParts(def, mod)
-    if (parts.length)
-      throw new Error(
-        `it declares ${parts.join(", ")}, which Rookery no longer keeps for plugins (plugins.platform_parts)`,
-      )
-    return toDefinition(i.plugin, i.version, def, { migrate: typeof mod.migrate === "function" })
+    return parts.length ? { definition, platformParts: parts } : { definition }
   }
   const i = data.input as { feature: string; from: string; config: unknown }
   if (typeof mod.migrate !== "function") throw new Error("plugin.ts exports no migrate")

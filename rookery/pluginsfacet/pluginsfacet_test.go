@@ -707,3 +707,54 @@ func TestServerHalvesAreRefusedWhileTheRuntimeIsOff(t *testing.T) {
 		t.Errorf("plain's state: %v", w.plugins(t)["plain"]["state"])
 	}
 }
+
+// A plugin whose plugin.ts still declares platform parts is refused on
+// its own: the rest of its source reviews and installs.
+func TestPlatformPartsRefuseOnlyTheirPlugin(t *testing.T) {
+	w := newWorld(t)
+	dir := t.TempDir()
+	for _, id := range []string{"shelf", "ledger"} {
+		for name, data := range map[string]string{
+			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["jobs"]}`,
+			id + "/plugin.ts":   "// evaluated by the test's runtime\n",
+		} {
+			p := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	w.rt.Define("shelf", "1.0.0", &plugindef.Definition{})
+	w.rt.Define("ledger", "1.0.0", &plugindef.Definition{PlatformParts: []string{"collections", "migrateData"}})
+	added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
+		"kind": w.t.Enum("SourceKind.folder"), "location": dir,
+	})))
+	w.succeeds(t, added["job"])
+	srcID := [16]byte(added["source"].(value.UUID))
+
+	rs := w.review(t, srcID, "", "shelf", "ledger")
+	if why, _ := rs["shelf"]["refused"].(string); why != "" {
+		t.Errorf("shelf was refused: %q", why)
+	}
+	want := "it declares collections, migrateData, which Rookery no longer keeps for plugins (" + plugindef.PlatformPartsReason + ")"
+	if why, _ := rs["ledger"]["refused"].(string); why != want {
+		t.Errorf("ledger's review is refused for %q", why)
+	}
+	install := func(id string) any {
+		return w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
+			"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{id: rs[id]}),
+		}))
+	}
+	w.jobFails(t, install("ledger"), "plugins.invalid")
+	w.succeeds(t, install("shelf"))
+	ps := w.plugins(t)
+	if _, ok := ps["ledger"]; ok {
+		t.Error("ledger was installed")
+	}
+	if w.t.EnumName(ps["shelf"]["state"]) != "active" {
+		t.Errorf("shelf's state: %v", ps["shelf"]["state"])
+	}
+}

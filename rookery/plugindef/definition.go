@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/aiviarium/sparrow/go/cbor"
@@ -27,8 +28,26 @@ type Definition struct {
 	// go to a host with the features that have a service, and the host's
 	// node brings them to the hub with the service's facets.
 	Interfaces []InterfaceDoc
+	// PlatformParts are what plugin.ts still declares of the parts the
+	// platform kept for plugins (collections, settings, spaceKinds,
+	// migrateData), as the sandbox found them. Rookery refuses such a
+	// plugin; see PlatformPartsProblem. They are not in Encoded.
+	PlatformParts []string
 
 	Encoded []byte
+}
+
+// PlatformPartsReason is the reason Rookery refuses a plugin whose
+// plugin.ts still declares platform parts.
+const PlatformPartsReason = "plugins.platform_parts"
+
+// PlatformPartsProblem says why Rookery refuses the definition for the
+// platform parts it declares, or "".
+func (d *Definition) PlatformPartsProblem() string {
+	if len(d.PlatformParts) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("it declares %s, which Rookery no longer keeps for plugins (%s)", strings.Join(d.PlatformParts, ", "), PlatformPartsReason)
 }
 
 // Feature is a host feature of a definition.

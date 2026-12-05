@@ -158,7 +158,10 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, i
 	case err != nil:
 		return value.Struct{}, err
 	}
-	refused := ev.untrusted
+	refused := ev.plugin.Definition.PlatformPartsProblem()
+	if refused == "" {
+		refused = ev.untrusted
+	}
 	if refused == "" && f.serverRuntimeOff(ev.plugin.Manifest) {
 		refused = facet.ServerRuntimeOffMessage(id)
 	}
