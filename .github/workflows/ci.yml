@@ -3,7 +3,9 @@ name: CI
 # touches. AGENTS.md has the budgets it keeps to. The jobs of a pull request
 # run side by side, so it waits for the slowest of them, not their sum.
 # Go's build and test caches are kept between runs, so unchanged packages
-# do not run again.
+# do not run again: runs on main save them, trimmed to what the run used,
+# pull requests only restore them, and each starts afresh every week
+# (.github/actions/go). The caches job keeps the newest of each.
 on:
   push:
     branches: [main]
@@ -70,6 +72,7 @@ jobs:
               - 'Makefile'
               - '.golangci.yml'
               - '.github/workflows/ci.yml'
+              - '.github/actions/go/**'
             platform:
               - 'platform/**'
               - 'interfaces/**'
@@ -127,8 +130,7 @@ jobs:
               - 'go.work.sum'
               - '.github/workflows/ci.yml'
 
-  # Build, vet, lint, gofmt, the generated documents, and the CLI for
-  # macOS and Windows.
+  # Build, vet, lint, gofmt and the generated documents.
   check:
     needs: changes
     if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
@@ -147,7 +149,24 @@ jobs:
       - name: golangci-lint
         run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
       - run: make build vet fmt-check lint gen-check
+      - uses: ./.github/actions/go/save
+
+  # The CLI for macOS and Windows, beside check, with a cache of its own:
+  # each system is a whole set of build outputs.
+  cross:
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: ./.github/actions/go
+        with:
+          cache: cross
       - run: make cross
+      - uses: ./.github/actions/go/save
 
   # The unit tests, beside check. Rookery's state is SQLite, so they need no
   # service.
@@ -167,6 +186,7 @@ jobs:
       - name: gopls
         run: go install golang.org/x/tools/gopls@v0.24.0
       - run: make test
+      - uses: ./.github/actions/go/save
 
   # The install script and the recipes' scripts parse.
   scripts:
@@ -207,6 +227,7 @@ jobs:
         with:
           cache: platform
       - run: make platform-test
+      - uses: ./.github/actions/go/save
 
   # The whole binary on its SQLite state. It also runs on main after every
   # merge.
@@ -233,6 +254,7 @@ jobs:
           sudo apt-get install -y -q bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: make integration
+      - uses: ./.github/actions/go/save
 
   # The plugin SDK and the extension host: biome, tsc and bun test, the
   # embedded bundle against its sources, and the Go tests that run the
@@ -261,6 +283,7 @@ jobs:
       - run: make bun-check
       - run: make host-bundle-check
       - run: make exthost-test
+      - uses: ./.github/actions/go/save
 
   # Real machines: the engine fakes' contract against
   # Incus and Docker on the runner, and an e2e. They take 15 minutes and
@@ -350,12 +373,13 @@ jobs:
       - name: The apply contract
         if: needs.changes.outputs.apply == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: sg incus-admin -c "make apply-contract"
+      - uses: ./.github/actions/go/save
 
   # One check for branch protection: it fails when a job that ran failed,
   # and passes when the paths skipped them.
   ci:
     if: always()
-    needs: [check, test, scripts, platform, integration, exthost, machines]
+    needs: [check, cross, test, scripts, platform, integration, exthost, machines]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -367,3 +391,27 @@ jobs:
           for r in $RESULTS; do
             case $r in success|skipped) ;; *) exit 1 ;; esac
           done
+
+  # Every run on main saves a new cache for each job, so this deletes the
+  # older ones on main, keeping the newest of each job's Go cache: the
+  # repository's caches stay far under GitHub's 10 GB, where it would evict
+  # the ones still in use.
+  caches:
+    if: always() && github.event_name != 'pull_request'
+    needs: [check, cross, test, platform, integration, exthost, machines]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Delete all but the newest Go cache of each job on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$REPO/actions/caches?ref=refs/heads/main&key=go-&per_page=100" --jq '.actions_caches[]' |
+            jq -rs 'group_by(.key | sub("-[0-9a-f]{64}-.*$"; ""))[] | sort_by(.created_at) | .[:-1][] | "\(.id) \(.key)"' |
+            while read -r id key; do
+              echo "delete $key"
+              gh api -X DELETE "repos/$REPO/actions/caches/$id" --silent || true
+            done
