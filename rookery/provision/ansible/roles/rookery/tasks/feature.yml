@@ -14,6 +14,12 @@
     rookery_plugin_source_kind: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('kind', '') }}"
     rookery_plugin_source_location: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('location', '') }}"
     rookery_plugin_source_commit: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('commit', '') }}"
+    # The release that commit is, for a source that follows releases: its
+    # version, the address of its files (ending in /) and each file's
+    # SHA-256 by name. "" and {} for any other source.
+    rookery_plugin_source_version: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('version', '') }}"
+    rookery_plugin_source_release: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('release', '') }}"
+    rookery_plugin_source_sha256: "{{ (rookery_plugin_sources | default({})).get(rookery_feature.plugin, {}).get('sha256', {}) }}"
 - name: Take the feature's config
   ansible.builtin.set_fact:
     "{{ item.key }}": "{{ item.value }}"

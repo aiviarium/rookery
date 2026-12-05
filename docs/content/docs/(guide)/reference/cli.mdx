@@ -905,13 +905,15 @@ rookery web use VERSION
 Add a plugin source and read it.
 
 ```text
-rookery plugin source add folder|git LOCATION [--ref REF] [--trust KEY]...
+rookery plugin source add folder|git LOCATION [--ref REF | --releases [--release-url URL]] [--trust KEY]...
 ```
 
 | Flag | Meaning |
 | --- | --- |
 | `--no-follow` | print the job and return without following it |
 | `--ref VALUE` | the branch or tag to follow (git) |
+| `--release-url VALUE` | with --releases, a mirror of the release files: URL/latest holds the newest tag, URL/TAG/FILE the files |
+| `--releases` | follow the newest published release instead of a ref (git): GitHub's releases of the repository, or --release-url |
 | `--trust VALUE` | install only plugins signed by this public key, ed25519:&lt;base64> (repeatable) |
 
 ### `rookery plugin source trust`
@@ -936,10 +938,10 @@ rookery plugin source check [SOURCE]
 
 ### `rookery plugin source accept`
 
-Review a newer commit, move the source to it and update its plugins.
+Review a newer commit or release, move the source to it and update its plugins.
 
 ```text
-rookery plugin source accept SOURCE COMMIT [--yes]
+rookery plugin source accept SOURCE COMMIT|VERSION [--yes]
 ```
 
 | Flag | Meaning |

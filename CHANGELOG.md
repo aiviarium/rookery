@@ -25,6 +25,11 @@ the earlier releases: install a new server and enrol the hosts again.
 - Plugin sources are folders and git repositories pinned by commit, which
   replace the packaged plugins and their registries. Client halves are signed web
   modules; the console opens in the Sparrow desktop app.
+- A git plugin source can follow its repository's published releases
+  (`plugin source add --releases`, GitHub or a mirror) instead of a ref. Its
+  plugins' tasks get the accepted release's address and `SHA256SUMS` as
+  `rookery_plugin_source_release` and `rookery_plugin_source_sha256`, under
+  the new capability `plugin-releases`.
 - A host's Remote desktop tab in the console draws the workstation's shared
   desktop (VNC, through the hub) in any Sparrow shell, with resizing, the
   clipboard and a full-window mode. `rookery desktop` opens the RDP session in

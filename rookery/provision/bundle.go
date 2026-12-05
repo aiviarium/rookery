@@ -41,8 +41,8 @@ const (
 	PlaybookFile = "apply.yml"
 	// SourcesVar is the variable of vars.json that holds, by plugin id,
 	// the Source each plugin of the bundle was installed from. The role
-	// turns it into rookery_plugin_source_kind, _location and _commit for
-	// each feature's tasks.
+	// turns it into rookery_plugin_source_kind, _location, _commit,
+	// _version, _release and _sha256 for each feature's tasks.
 	SourcesVar = "rookery_plugin_sources"
 )
 

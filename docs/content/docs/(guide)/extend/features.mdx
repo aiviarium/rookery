@@ -96,6 +96,9 @@ Variables the tasks can use:
 | `rookery_plugin_source_kind` | Where the plugin's code was accepted from: `git`, `folder` or `builtin` |
 | `rookery_plugin_source_location` | The repository's URL, the folder's path on the server, or `rookery` |
 | `rookery_plugin_source_commit` | The commit an admin accepted. For a folder it is `sha256:` and the hash of its files. A built-in plugin has none |
+| `rookery_plugin_source_version` | For a source that follows releases, the version of the accepted release, else `""` |
+| `rookery_plugin_source_release` | For a source that follows releases, the address of the release's files, with a `/` at its end, else `""` |
+| `rookery_plugin_source_sha256` | For a source that follows releases, each of the release's files by name, with its SHA-256 in hex from the release's `SHA256SUMS`, else an empty map |
 | `rookery_<plugin>_<field>` | The feature's config |
 | `rookery_agent`, `rookery_operator` | The accounts, on a workstation |
 | `rookery_etc` | `/etc/rookery` |
@@ -115,9 +118,21 @@ A plugin with its service in its source's git repository fetches that commit:
   when: rookery_plugin_source_kind == 'git'
 ```
 
+A plugin whose source follows releases can fetch the release's binary instead, and check it against the release's sums. The three release variables need the capability `plugin-releases` in the manifest's `requires.capabilities`, so an older Rookery refuses the plugin instead of running its tasks without them:
+
+```yaml title="tasks/agent.yml"
+- name: Fetch the service of the accepted release
+  ansible.builtin.get_url:
+    url: "{{ rookery_plugin_source_release }}example-agent-linux-amd64"
+    dest: /usr/local/bin/example-agent
+    mode: "0755"
+    checksum: "sha256:{{ rookery_plugin_source_sha256['example-agent-linux-amd64'] }}"
+  when: rookery_plugin_source_release != ''
+```
+
 | Source | What the tasks get |
 | --- | --- |
-| `git` | The URL and the accepted commit, to fetch from the host. A private repository needs a deploy key on the host, which the feature's tasks set up |
+| `git` | The URL and the accepted commit, to fetch from the host. A private repository needs a deploy key on the host, which the feature's tasks set up. A source that follows releases also gives the release's version, address and sums |
 | `folder` | The path on the server, which a host cannot read, and a hash of the folder's files. This is also what `webdev -plugin` adds. Put what the tasks need in the plugin's folder and read it from `rookery_plugin_dir` |
 | `builtin` | `rookery`, and no commit: the files are those of the release, in `rookery_plugin_dir` |
 

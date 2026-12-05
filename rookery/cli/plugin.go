@@ -123,8 +123,15 @@ func runPluginSourceList(ctx context.Context, e *Env, args []string) error {
 		fmt.Fprintln(tw, "ID\tKIND\tLOCATION\tCOMMIT\tPLUGINS")
 		for _, s := range out {
 			c := short(str(s["commit"]))
+			if v := str(s["version"]); v != "" {
+				c = v + " " + c
+			}
 			if l := str(s["latest"]); l != "" {
-				c += " (newer: " + short(l) + ")"
+				if v := str(s["latestVersion"]); v != "" {
+					c += " (newer: " + v + " " + short(l) + ")"
+				} else {
+					c += " (newer: " + short(l) + ")"
+				}
 			}
 			if p := problemOf(s); p != "" {
 				c += " (" + p + ")"
@@ -146,10 +153,12 @@ func short(commit string) string {
 func runPluginSourceAdd(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin source add")
 	ref := fs.String("ref", "", "the branch or tag to follow (git)")
+	releases := fs.Bool("releases", false, "follow the newest published release instead of a ref (git): GitHub's releases of the repository, or --release-url")
+	releaseURL := fs.String("release-url", "", "with --releases, a mirror of the release files: URL/latest holds the newest tag, URL/TAG/FILE the files")
 	var trust multiFlag
 	fs.Var(&trust, "trust", "install only plugins signed by this public key, ed25519:<base64> (repeatable)")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
-	pos, err := leading(fs, args, 2, "plugin source add folder|git LOCATION [--ref REF] [--trust KEY]...")
+	pos, err := leading(fs, args, 2, "plugin source add folder|git LOCATION [--ref REF | --releases [--release-url URL]] [--trust KEY]...")
 	if err != nil {
 		return err
 	}
@@ -161,6 +170,12 @@ func runPluginSourceAdd(ctx context.Context, e *Env, args []string) error {
 		f := map[string]any{"kind": t.Enum("SourceKind." + kind), "location": pos[1]}
 		if *ref != "" {
 			f["ref"] = *ref
+		}
+		if *releases {
+			f["releases"] = true
+		}
+		if *releaseURL != "" {
+			f["releaseUrl"] = *releaseURL
 		}
 		if len(trust) > 0 {
 			f["keys"] = anys(trust)
@@ -201,12 +216,24 @@ func runPluginSourceAccept(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin source accept")
 	yes := fs.Bool("yes", false, "accept without asking, after printing the reviews")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
-	pos, err := leading(fs, args, 2, "plugin source accept SOURCE COMMIT [--yes]")
+	pos, err := leading(fs, args, 2, "plugin source accept SOURCE COMMIT|VERSION [--yes]")
 	if err != nil {
 		return err
 	}
 	id, err := sourceArg(pos[0])
 	if err != nil {
+		return err
+	}
+	// A source that follows releases is accepted by the release's version
+	// too: the commit is the one its check found for that version.
+	if err := pluginsCall(ctx, e, "list the plugin sources", "Sources.list", nil, func(_ *node.Node, t *sval.Types, res any) error {
+		for _, s := range plainList(t, "PluginSource", res) {
+			if s["id"] == hex.EncodeToString(id[:]) && str(s["latest"]) != "" && strings.TrimPrefix(pos[1], "v") == str(s["latestVersion"]) {
+				pos[1] = str(s["latest"])
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	// The plugins installed from the source that the commit holds, each

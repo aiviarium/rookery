@@ -205,6 +205,14 @@ type Source struct {
 	// folder's files. The built-in plugins have none, as they come with
 	// the release.
 	Commit string `json:"commit,omitempty"`
+	// Version, Release and SHA256 are those of the release the commit is,
+	// for a git source that follows releases: the release's version, the
+	// address of its files with a / at its end, and the SHA-256 in hex of
+	// each file by name, from its SHA256SUMS as it was when the source was
+	// checked.
+	Version string            `json:"version,omitempty"`
+	Release string            `json:"release,omitempty"`
+	SHA256  map[string]string `json:"sha256,omitempty"`
 }
 
 // NewPlugin is the plugin of a manifest, its definition and its files.

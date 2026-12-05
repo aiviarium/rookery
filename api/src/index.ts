@@ -3352,7 +3352,7 @@ export namespace mesh {
 
 // ---- rookery.plugins@1
 
-/** Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
+/** Plugin sources pinned by commit, which follow a ref or published releases, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
 export namespace plugins {
   /** A plugin source's id, a UUIDv7. */
   export type SourceId = string
@@ -3382,6 +3382,14 @@ export namespace plugins {
     problem?: Failure
     /** The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. */
     keys?: string[]
+    /** Whether it follows the newest published release, which is not a pre-release, instead of a ref. */
+    releases?: boolean
+    /** The mirror of the release files it reads releases from. Absent: GitHub's releases of its repository. */
+    releaseUrl?: string
+    /** The release commit is, for a source that follows releases. */
+    version?: string
+    /** The release latest is, when it is newer than version. */
+    latestVersion?: string
   }
 
   /** A source to add. */
@@ -3394,6 +3402,10 @@ export namespace plugins {
     ref?: string
     /** The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it. */
     keys?: string[]
+    /** Follow the newest published release instead of a ref: a git source only, and not with ref. Its plugins' tasks get the release's version, the address of its files and their SHA-256 (capability plugin-releases). */
+    releases?: boolean
+    /** A mirror of the release files, laid out as <url>/latest, a file holding the newest tag, and <url>/<tag>/<file>. Default for a https://github.com/OWNER/NAME repository: its GitHub releases. */
+    releaseUrl?: string
   }
 
   /** A source being read. */
@@ -3451,6 +3463,8 @@ export namespace plugins {
     installedAt: Date
     /** When it last changed. */
     updatedAt: Date
+    /** The source's release it was installed from, when the source follows releases. */
+    release?: string
   }
 
   /** Plugins to install from a source, as reviewed. */
@@ -8489,8 +8503,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "1.5.0",
-    hash: "01379810766a04126492d96bc57ef7dc9671e6b8a8aa9a2cb014eb06d0104c6ae8",
+    version: "1.6.0",
+    hash: "01cc18d73624e1bc6f0a18e4106febbbc5966703e8bf3607f2d9230b53a37975fb",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

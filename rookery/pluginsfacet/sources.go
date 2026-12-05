@@ -80,6 +80,14 @@ type Source struct {
 	// them signed install from it.
 	Keys      []string  `json:"keys,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Releases makes a git source follow its newest published release
+	// instead of a ref, from ReleaseURL when it is set, else from GitHub.
+	// Version is the release Commit is, and LatestVersion the one Latest
+	// is.
+	Releases      bool   `json:"releases,omitempty"`
+	ReleaseURL    string `json:"releaseUrl,omitempty"`
+	Version       string `json:"version,omitempty"`
+	LatestVersion string `json:"latestVersion,omitempty"`
 }
 
 // Store keeps sources and their snapshots in the platform's storage.
@@ -148,13 +156,15 @@ func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
 	if err := s.records().Delete(ctx, "source/"+hexID(id)); err != nil {
 		return err
 	}
-	es, _, err := s.P.Storage().List(ctx, rk.StorageList{Namespace: Namespace, Scope: rk.StorageGlobal, Prefix: "snapshot/" + hexID(id) + "/", Limit: 1000})
-	if err != nil {
-		return err
-	}
-	for _, e := range es {
-		if err := s.records().Delete(ctx, e.Key); err != nil {
+	for _, prefix := range []string{"snapshot/", "release/"} {
+		es, _, err := s.P.Storage().List(ctx, rk.StorageList{Namespace: Namespace, Scope: rk.StorageGlobal, Prefix: prefix + hexID(id) + "/", Limit: 1000})
+		if err != nil {
 			return err
+		}
+		for _, e := range es {
+			if err := s.records().Delete(ctx, e.Key); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -393,7 +403,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/bin/false")
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/bin/false"), gitEnv...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -558,6 +568,15 @@ func recordPlugin(ctx context.Context, s Store, r facet.PluginRecord) (*provisio
 	p.Source = provision.Source{Kind: from.Kind, Location: from.Location, Commit: r.Commit}
 	if from.Kind == KindBuiltin {
 		p.Source.Commit = ""
+	}
+	if from.Releases {
+		info, err := s.Release(ctx, src, r.Commit)
+		if err != nil {
+			return nil, err
+		}
+		if info != nil {
+			p.Source.Version, p.Source.Release, p.Source.SHA256 = info.Version, info.Base, info.SHA256
+		}
 	}
 	return p, nil
 }

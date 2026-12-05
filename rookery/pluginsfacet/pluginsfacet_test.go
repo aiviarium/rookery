@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,13 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
+	return newSerialWorld(t)
+}
+
+// newSerialWorld is a world for a test that changes the package's test
+// hooks, so it can't run beside the others.
+func newSerialWorld(t *testing.T) *world {
+	t.Helper()
 	e := testenv.New(t)
 	o := e.ServeOptions()
 	recs := pluginfake.NewPluginRecords()
@@ -290,10 +298,10 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if err != nil || avail["shelf"] == nil || avail["docker"] == nil {
 		t.Fatalf("the plugins profiles can use: %v", err)
 	}
-	if got, want := avail["shelf"].Source, (provision.Source{Kind: "folder", Location: dir, Commit: c1}); got != want {
+	if got, want := avail["shelf"].Source, (provision.Source{Kind: "folder", Location: dir, Commit: c1}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("shelf's source: %+v, want %+v", got, want)
 	}
-	if got, want := avail["docker"].Source, (provision.Source{Kind: "builtin", Location: "rookery"}); got != want {
+	if got, want := avail["docker"].Source, (provision.Source{Kind: "builtin", Location: "rookery"}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("a built-in plugin's source: %+v, want %+v", got, want)
 	}
 	if f, ok := provision.NewCatalogue(avail).Feature("shelf/books"); !ok || plugindef.ConfigType(f.Facet) == nil || plugindef.ConfigType(f.Facet).Fields[0].Name != "shelves" {
@@ -446,7 +454,7 @@ func TestAGitSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := avail["shelf"].Source, (provision.Source{Kind: "git", Location: "file://" + repo, Commit: sval.String(src, "commit")}); got != want {
+	if got, want := avail["shelf"].Source, (provision.Source{Kind: "git", Location: "file://" + repo, Commit: sval.String(src, "commit")}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("shelf's source: %+v, want %+v", got, want)
 	}
 }
