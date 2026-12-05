@@ -20,7 +20,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // A plugin's review: its manifest and what its definition contributes,

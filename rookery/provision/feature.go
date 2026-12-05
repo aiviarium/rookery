@@ -10,7 +10,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // AppliedFeature is a feature as Apply.apply carries it to the host: its

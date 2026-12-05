@@ -11,7 +11,7 @@
 // Installing a plugin is reviewed first: review evaluates it in the
 // sandbox and shows its manifest and its definition together, with their
 // digest; install and accept take the digest, and the plugin runtime
-// (platform/plugins.Manager) keeps one record of it with the definition
+// (pluginmanager.Manager) keeps one record of it with the definition
 // as accepted. Profiles use its features through Available, from that
 // record.
 package pluginsfacet
@@ -38,9 +38,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/stored"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
 

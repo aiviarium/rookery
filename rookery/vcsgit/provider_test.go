@@ -17,7 +17,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/api/vcstest"
+	"github.com/aiviarium/rookery/rookery/internal/vcstest"
 	"github.com/aiviarium/rookery/rookery/vcsgit"
 )
 

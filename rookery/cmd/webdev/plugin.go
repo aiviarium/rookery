@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/plugins"
+	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
+	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
@@ -31,7 +31,7 @@ func loadDevPlugins(ctx context.Context, p rk.State, recs facet.PluginRecords, r
 	if err != nil {
 		return fmt.Errorf("-plugin: %w", err)
 	}
-	sb := plugins.Sandbox{Bun: bun, Dir: filepath.Join(stateDir, "sandbox")}
+	sb := pluginmanager.Sandbox{Bun: bun, Dir: filepath.Join(stateDir, "sandbox")}
 	store := pluginsfacet.Store{P: p}
 	seen := map[string]string{}
 	var loaded []*plugindef.Manifest

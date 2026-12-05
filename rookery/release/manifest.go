@@ -8,7 +8,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 
 	"github.com/aiviarium/rookery/interfaces"
-	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // Component is Rookery's name in release manifests.

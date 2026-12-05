@@ -24,11 +24,11 @@ import (
 	"github.com/ncruces/go-sqlite3"
 	sqlite3driver "github.com/ncruces/go-sqlite3/driver" // registers "sqlite3"
 
-	"github.com/aiviarium/rookery/platform/jobs"
-	"github.com/aiviarium/rookery/platform/plugins"
-	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/internal/signal"
+	"github.com/aiviarium/rookery/rookery/jobs"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/seal"
 )
 
 // Options configure Open.
@@ -202,7 +202,7 @@ func (s *Store) Audit() rk.Audit       { return audit{s} }
 
 // Plugins is the installed plugins and the Web Profile's sealed keys, in
 // the same file.
-func (s *Store) Plugins() plugins.Store { return pluginStore{s} }
+func (s *Store) Plugins() pluginmanager.Store { return pluginStore{s} }
 
 // changes tells of changes to the desired state.
 type changes struct{ s *Store }

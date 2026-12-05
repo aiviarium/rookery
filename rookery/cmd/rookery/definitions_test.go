@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/plugins"
+	"github.com/aiviarium/rookery/rookery/exthost"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
 
 	"github.com/aiviarium/rookery/rookery/install"
 	builtin "github.com/aiviarium/rookery/rookery/plugins"
@@ -22,7 +22,7 @@ func TestBuiltinDefinitionsAreCurrent(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	s := plugins.Sandbox{Bun: bun, Dir: t.TempDir()}
+	s := pluginmanager.Sandbox{Bun: bun, Dir: t.TempDir()}
 	update := os.Getenv("ROOKERY_UPDATE_DEFINITIONS") == "1"
 	for _, id := range builtin.IDs() {
 		dir, err := filepath.Abs(filepath.Join("..", "..", "plugins", id))

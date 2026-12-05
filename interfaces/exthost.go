@@ -2,9 +2,9 @@ package interfaces
 
 import . "github.com/aiviarium/rookery/interfaces/idl"
 
-// The extension host's pipe session with rookery serve (platform/exthost
+// The extension host's pipe session with rookery serve (rookery/exthost
 // and host/): the host serves rookery.ext, Go serves rookery.exthost and
-// the platform's facets. Who a call acts for travels in the call's
+// Rookery's facets. Who a call acts for travels in the call's
 // rookery.token metadata, never in its input.
 var (
 	// Ext is what rookery serve asks of its extension host.
@@ -84,7 +84,7 @@ func extHostDef(b *Builder) {
 
 // Plugin is the sandbox that evaluates a plugin's plugin.ts: a Bun worker
 // with no network, files, processes or environment, run once per call by
-// platform/plugins (one method per run: its name in argv, the encoded
+// rookery/pluginmanager (one method per run: its name in argv, the encoded
 // input on stdin, the encoded output on stdout).
 var Plugin = defineInternal("rookery.plugin", "1.1.0", "the plugin sandbox, one run of bun per call",
 	"Evaluating a plugin's definition, and carrying a feature's config values from an earlier version with the plugin's migrate.",

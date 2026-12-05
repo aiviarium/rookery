@@ -8,8 +8,8 @@
     "deps/sparrow/packages/sparrow"
   ],
   "scripts": {
-    "lint": "biome ci sdk host rookery/plugins platform/plugins/testdata",
-    "format": "biome format --write sdk host rookery/plugins platform/plugins/testdata",
+    "lint": "biome ci sdk host rookery/plugins rookery/pluginmanager/testdata",
+    "format": "biome format --write sdk host rookery/plugins rookery/pluginmanager/testdata",
     "typecheck": "tsc -p sdk/tsconfig.json --noEmit && tsc -p host/tsconfig.json --noEmit && tsc -p rookery/plugins/tsconfig.json --noEmit",
     "test": "bun test sdk/test host/test",
     "check": "bun run lint && bun run typecheck && bun run test",

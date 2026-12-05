@@ -4,7 +4,6 @@ go 1.27.3
 
 require (
 	github.com/aiviarium/rookery/interfaces v0.0.0
-	github.com/aiviarium/rookery/platform v0.0.0
 	github.com/aiviarium/sparrow/go v0.1.0
 	github.com/charmbracelet/ultraviolet v0.0.0-20260303162955-0b88c25f3fff
 	github.com/charmbracelet/x/ansi v0.11.7
@@ -72,7 +71,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace (
-	github.com/aiviarium/rookery/interfaces => ../interfaces
-	github.com/aiviarium/rookery/platform => ../platform
-)
+replace github.com/aiviarium/rookery/interfaces => ../interfaces

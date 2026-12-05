@@ -5,5 +5,5 @@
       "@rookery/sdk": ["../../sdk/src/index.ts"]
     }
   },
-  "include": ["*/plugin.ts", "../../platform/plugins/testdata/*/*.ts"]
+  "include": ["*/plugin.ts", "../pluginmanager/testdata/*/*.ts"]
 }

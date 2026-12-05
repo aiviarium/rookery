@@ -1,5 +1,5 @@
 {
-  "$schema": "../../../platform/api/plugindef/plugin.schema.json",
+  "$schema": "../../plugindef/plugin.schema.json",
   "id": "docker",
   "name": "Docker",
   "version": "0.5.1",

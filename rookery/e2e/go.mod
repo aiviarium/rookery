@@ -19,7 +19,6 @@ require (
 	github.com/DefinedNet/netlink v1.3.2-dn.1 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/aiviarium/rookery/interfaces v0.0.0 // indirect
-	github.com/aiviarium/rookery/platform v0.0.0 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -82,6 +81,5 @@ require (
 
 replace (
 	github.com/aiviarium/rookery/interfaces => ../../interfaces
-	github.com/aiviarium/rookery/platform => ../../platform
 	github.com/aiviarium/rookery/rookery => ..
 )

@@ -10,7 +10,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/compat"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // ManifestFile is the release manifest's name among a release's files.

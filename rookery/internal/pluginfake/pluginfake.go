@@ -9,12 +9,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// PluginRecords are plugin records in memory, as platform/plugins'
+// PluginRecords are plugin records in memory, as pluginmanager's
 // MemoryStore keeps them.
 type PluginRecords struct {
 	mu   sync.Mutex

@@ -1,5 +1,5 @@
 {
-  "$schema": "../../../platform/api/plugindef/plugin.schema.json",
+  "$schema": "../../plugindef/plugin.schema.json",
   "id": "host",
   "name": "Host",
   "version": "0.2.0",

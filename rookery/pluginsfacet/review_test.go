@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // Each declaration the platform keeps is refused on its own.

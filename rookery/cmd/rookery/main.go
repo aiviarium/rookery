@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/plugins"
-	"github.com/aiviarium/rookery/platform/seal"
+	"github.com/aiviarium/rookery/rookery/exthost"
+	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
+	"github.com/aiviarium/rookery/rookery/seal"
 
 	"github.com/aiviarium/rookery/rookery/cli"
 )
@@ -40,7 +40,7 @@ func evaluatePlugin(ctx context.Context, dir string) (*plugindef.Manifest, *plug
 	if err != nil {
 		return nil, nil, err
 	}
-	return plugins.Sandbox{Bun: bun, Dir: filepath.Join(cache, "rookery", "sandbox")}.Read(ctx, abs)
+	return pluginmanager.Sandbox{Bun: bun, Dir: filepath.Join(cache, "rookery", "sandbox")}.Read(ctx, abs)
 }
 
 func main() {

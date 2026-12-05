@@ -12,7 +12,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/schema"
 
-	"github.com/aiviarium/rookery/platform/api/plugindef"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // Secrets of a feature's config are never on a command line, where the shell

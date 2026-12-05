@@ -6,33 +6,33 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/aiviarium/rookery/platform/plugins"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // pluginStore is the installed plugins and the Web Profile's sealed keys,
-// as platform/plugins keeps them.
+// as the plugin manager keeps them (pluginmanager.Store).
 type pluginStore struct{ s *Store }
 
-var _ plugins.Store = pluginStore{}
+var _ pluginmanager.Store = pluginStore{}
 
 const recordCols = "id, dir, source, source_commit, version, manifest, definition, enabled, problem, installed_at, updated_at"
 
-func scanRecord(row scanner) (plugins.Record, error) {
-	var r plugins.Record
+func scanRecord(row scanner) (pluginmanager.Record, error) {
+	var r pluginmanager.Record
 	var installed, updated int64
 	err := row.Scan(&r.ID, &r.Dir, &r.Source, &r.Commit, &r.Version, &r.Manifest, &r.Definition, &r.Enabled, &r.Problem, &installed, &updated)
 	r.InstalledAt, r.UpdatedAt = fromDB(installed), fromDB(updated)
 	return r, err
 }
 
-func (p pluginStore) List(ctx context.Context) ([]plugins.Record, error) {
+func (p pluginStore) List(ctx context.Context) ([]pluginmanager.Record, error) {
 	rows, err := p.s.r.QueryContext(ctx, "SELECT "+recordCols+" FROM plugins ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []plugins.Record
+	var out []pluginmanager.Record
 	for rows.Next() {
 		r, err := scanRecord(rows)
 		if err != nil {
@@ -43,15 +43,15 @@ func (p pluginStore) List(ctx context.Context) ([]plugins.Record, error) {
 	return out, rows.Err()
 }
 
-func (p pluginStore) Get(ctx context.Context, id string) (plugins.Record, error) {
+func (p pluginStore) Get(ctx context.Context, id string) (pluginmanager.Record, error) {
 	r, err := scanRecord(p.s.r.QueryRowContext(ctx, "SELECT "+recordCols+" FROM plugins WHERE id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return plugins.Record{}, fmt.Errorf("plugin %s: %w", id, rk.ErrNotFound)
+		return pluginmanager.Record{}, fmt.Errorf("plugin %s: %w", id, rk.ErrNotFound)
 	}
 	return r, err
 }
 
-func putRecord(ctx context.Context, tx *sql.Tx, r plugins.Record) error {
+func putRecord(ctx context.Context, tx *sql.Tx, r pluginmanager.Record) error {
 	at := toDB(now())
 	_, err := tx.ExecContext(ctx, `INSERT INTO plugins (id, dir, source, source_commit, version, manifest, definition, enabled, problem, installed_at, updated_at)
 		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
@@ -61,7 +61,7 @@ func putRecord(ctx context.Context, tx *sql.Tx, r plugins.Record) error {
 	return err
 }
 
-func (p pluginStore) Put(ctx context.Context, r plugins.Record) error {
+func (p pluginStore) Put(ctx context.Context, r pluginmanager.Record) error {
 	return p.s.write(ctx, func(tx *sql.Tx, _ *notes) error { return putRecord(ctx, tx, r) })
 }
 
