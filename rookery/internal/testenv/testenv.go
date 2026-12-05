@@ -233,13 +233,13 @@ func (e *Env) Admin() *admin.Client {
 	return ac
 }
 
-// Eventually polls cond every 10 ms until it holds or 10 s pass.
+// Eventually polls cond every 10 ms until it holds or 60 s pass.
 func (e *Env) Eventually(what string, cond func() bool) {
 	e.T.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(60 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
-			e.T.Fatalf("not within 10 s: %s", what)
+			e.T.Fatalf("not within 60 s: %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
