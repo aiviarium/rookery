@@ -30,7 +30,11 @@ func userConnect(ctx context.Context, e *Env, local bool) (*userConn, error) {
 	}
 	t, err := facetTypes(n, usersFacet, local)
 	if err != nil {
+		missing := n.Session() != nil && n.Session().PeerFacet(usersFacet) == nil
 		n.Close()
+		if missing {
+			return nil, fmt.Errorf("this server does not serve %s: rookery serve no longer manages people; manage them at the identity provider", usersFacet)
+		}
 		return nil, err
 	}
 	return &userConn{n: n, t: t}, nil

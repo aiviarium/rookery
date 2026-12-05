@@ -11,7 +11,7 @@ Every part of Rookery is a node or a client of one Sparrow hub. The hub routes e
  ┌──────────────┐               ┌─────────────────────────────────────────────┐
  │ rookery CLI  │── mesh ──────▶│ rookery hub ◀── rookery serve (node rookery)│
  │ desktop app  │               │                  └ extension host (Bun)     │
- └──────────────┘               │ Zitadel, Postgres, Nebula lighthouse        │
+ └──────────────┘               │ state file, Zitadel, Nebula lighthouse       │
                                 └───────────────────────▲─────────────────────┘
                                                         │ mesh
                                 ┌───────────────────────┴─────────────────────┐
@@ -27,10 +27,10 @@ All of them are the one `rookery` program, run as different commands by their ow
 | Part | Runs on | What it does |
 | --- | --- | --- |
 | `rookery hub` | The server | The Sparrow hub. It checks who each caller is and what they may call, and routes the call |
-| `rookery serve` | The server | Node `rookery`. It keeps hosts, profiles, provisioners, plugins and grants in Postgres and signs mesh certificates. It is the only writer of the hub's configuration |
+| `rookery serve` | The server | Node `rookery`. It keeps hosts, profiles, provisioners, plugins and grants in its own state file, a SQLite database, and signs mesh certificates. It is the only writer of the hub's configuration |
 | The extension host | The server, as a child of `rookery serve` | Runs the host halves of plugins on Bun |
 | Zitadel | The server, in Docker | The default identity provider. Any OpenID provider can take its place |
-| Postgres | The server, in Docker | Rookery's database, and Zitadel's |
+| Postgres | The server, in Docker | Zitadel's database. `rookery serve` does not use it |
 | `rookery mesh daemon` | Every machine with system Nebula | Nebula with a TUN device. On the server it is also the lighthouse |
 | `rookeryd` | Every host, as root | Node `host.<id>`. It serves the host's sessions, files, units, logs, actions and applies |
 | `box` | Every host | The host's own end of Rookery, for programs on the host. It reaches rookeryd over its local socket |

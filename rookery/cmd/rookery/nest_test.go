@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/aiviarium/rookery/rookery/internal/platformshim"
 	"io"
 	"net/netip"
 	"os"
@@ -13,12 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/sparrow/go/node"
-
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/facets"
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -65,13 +60,9 @@ func TestNestStep(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 	sock := filepath.Join(sockDir, "local.sock")
 	o := e.ServeOptions()
-	p := platformshim.New(e.State)
 	o.State = e.State
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: bytes.Repeat([]byte{7}, 32)})
 	o.SocketPath, o.LocalUIDs = sock, []uint32{uint32(os.Getuid())}
-	o.PlatformFacets = func(d facet.Deps) ([]*node.Facet, error) {
-		return facets.Build(facets.Deps{Platform: p, Log: d.Log, Caller: d.Caller})
-	}
 	e.Serve(o, true)
 
 	// The server's mesh directory, as the install's mesh step leaves it.

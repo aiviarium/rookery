@@ -365,6 +365,8 @@ func TestEnrolledNodesAreKept(t *testing.T) {
 	}
 }
 
+// TestMemberBuiltinGrants is the desired document without the platform's
+// facets: the members' grants name Rookery's own only.
 func TestMemberBuiltinGrants(t *testing.T) {
 	e := testenv.New(t)
 	p := e.State
@@ -375,11 +377,7 @@ func TestMemberBuiltinGrants(t *testing.T) {
 	wantUse := []string{
 		"rookery.hosts", "rookery.provisioners", "rookery.machines", "rookery.services",
 		"rookery.p.*", "rookery.console",
-		"rookery.access", "rookery.blobs", "rookery.connections", "rookery.data",
-		"rookery.documents", "rookery.entities", "rookery.events", "rookery.issues",
-		"rookery.jobs", "rookery.messages", "rookery.notify", "rookery.schedules",
-		"rookery.secrets", "rookery.settings", "rookery.sources", "rookery.spaces",
-		"rookery.storage", "rookery.topics", "rookery.users",
+		"rookery.access", "rookery.jobs", "rookery.secrets",
 	}
 	for _, f := range wantUse {
 		if !hasGrant(gs, "group:member", f) {
@@ -393,6 +391,17 @@ func TestMemberBuiltinGrants(t *testing.T) {
 	}
 	if !hasGrant(gs, "*", "rookery.mesh") {
 		t.Error("* lacks grant on rookery.mesh")
+	}
+	// The platform's facets are not Rookery's: the document grants nothing
+	// on them.
+	for _, gone := range []string{"rookery.blobs", "rookery.connections", "rookery.data", "rookery.documents", "rookery.entities",
+		"rookery.events", "rookery.issues", "rookery.messages", "rookery.notify", "rookery.schedules", "rookery.settings",
+		"rookery.sources", "rookery.spaces", "rookery.storage", "rookery.topics", "rookery.users"} {
+		for _, g := range gs {
+			if g.Facet == gone {
+				t.Errorf("the document grants %s on %s, which Rookery no longer serves", g.Principal, gone)
+			}
+		}
 	}
 	for _, excluded := range []string{"rookery.audit", "rookery.plugins", "rookery.profiles", "rookery.release", "rookery.*"} {
 		if hasGrant(gs, "group:member", excluded) {

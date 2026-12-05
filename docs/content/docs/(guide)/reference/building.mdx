@@ -9,7 +9,7 @@ icon: Hammer
 | Path | Holds |
 | --- | --- |
 | `rookery/` | The Go module of the domain. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning, machines and media have packages of their own |
-| `platform/` | The Go module of the platform. It has the store on Postgres, data, jobs, documents, secrets and the plugin runtime |
+| `platform/` | The Go module of the platform. It has the store on Postgres, data, jobs, documents, secrets and the plugin runtime. `rookery serve` does not run it; it takes the plugin runtime only. Rookery's own state, SQLite, is `rookery/state` |
 | `interfaces/` | The interface documents of every facet, with test vectors and their generator |
 | `sdk/` | `@rookery/sdk`, the plugin API in TypeScript |
 | `host/` | The extension host, on Bun. Its bundle is embedded in the program |
@@ -40,13 +40,13 @@ make host-bundle
 
 ## Check
 
-`make help` lists every target. These need at most Postgres and Bun:
+`make help` lists every target. Only `platform-test` needs Postgres; some need Bun:
 
 | Target | Runs |
 | --- | --- |
 | `make go-check` | Build, vet, golangci-lint, gofmt, the unit tests and `gen-check`, which checks every generated file |
-| `make platform-test` | The platform's tests on Postgres. `make pg-up` starts one on `127.0.0.1:55433` |
-| `make integration` | The whole program with the platform on Postgres |
+| `make platform-test` | The platform's tests, including its facets, on Postgres. `make pg-up` starts one on `127.0.0.1:55433` |
+| `make integration` | The whole program on its SQLite state |
 | `make bun-check` | Biome, tsc and `bun test` for `sdk/` and `host/` |
 | `make exthost-test` | The extension host and the test plugins on real Bun, from Go |
 

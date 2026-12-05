@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/aiviarium/rookery/platform/api"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -32,10 +31,10 @@ import (
 	"github.com/aiviarium/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/internal/platformshim"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
@@ -45,13 +44,13 @@ func repoRoot() string {
 }
 
 // pluginEnv is a hub with the Web Profile on, `rookery serve` on a fake
-// platform with the extension host running the fixture plugin, and the
+// state with the extension host running the fixture plugin, and the
 // hub's web server over the modules directory, all in this process.
 type pluginEnv struct {
 	t       *testing.T
 	ctx     context.Context
 	hub     *hub.Hub
-	p       api.Platform
+	p       *state.Store
 	rt      *prt.Runtime
 	modules string
 	srv     *serve.Server
@@ -94,16 +93,12 @@ func startPlugins(t *testing.T) *pluginEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.p = platformshim.New(statetest.New(t))
-	// The first person seen is the platform's administrator.
-	if _, err := e.p.Users().Seen(ctx, "user:ada"); err != nil {
-		t.Fatal(err)
-	}
+	e.p = statetest.New(t)
 	nodes := &wiring.Nodes{}
 	e.rt, err = prt.New(ctx, prt.Options{
 		Platform: e.p,
 		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
-			return wiring.PipeFacets(e.p, nil, log, caller, nodes)
+			return wiring.PipeFacets(e.p, log, caller, nodes)
 		},
 		SealKey:     key,
 		Bun:         bun,
@@ -127,7 +122,7 @@ func startPlugins(t *testing.T) *pluginEnv {
 		Version:    "test",
 		Log:        log,
 	}
-	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o, e.p, nil)))
+	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o)))
 	sctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -260,7 +255,7 @@ func typedOut(t *sval.Types, r schema.TypeRef, v any) (rk.Value, error) {
 
 // The fixture plugin, both halves, in one process: its host half runs in
 // the extension host and answers through the hub as the caller; it calls
-// back into rookery.storage as itself; its stream and job work; its
+// back into rookery.hosts as the caller; its stream and job work; its
 // admin method is the admins'; and its client half is a signed module
 // that a client checks against Rookery's root key and fetches from the
 // hub's web server by hash.

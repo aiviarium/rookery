@@ -19,9 +19,9 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 	"github.com/aiviarium/rookery/rookery/webbuild"
-	"github.com/aiviarium/rookery/rookery/zitadel"
 )
 
 func logger(w io.Writer, level string) *slog.Logger {
@@ -66,25 +66,26 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return fmt.Errorf("the hub's bootstrap credential: %w", err)
 	}
-	dbURL, err := config.ReadSecret(c.DatabaseURLFile)
+	if e.Wiring.ServePlugins == nil {
+		return fmt.Errorf("this build has no plugins")
+	}
+	warnIgnored(log, c)
+	serveDir := config.ServeDir(c.DataDir)
+	if err := os.MkdirAll(serveDir, 0o700); err != nil {
+		return fmt.Errorf("rookery serve's directory: %w", err)
+	}
+	st, err := state.OpenFile(ctx, config.StateFile(c.DataDir), c.SecretKeyFile, log)
 	if err != nil {
-		return fmt.Errorf("the database URL: %w", err)
+		return fmt.Errorf("cannot open the state %s: %w", config.StateFile(c.DataDir), err)
 	}
-	if e.Wiring.OpenPlatform == nil || e.Wiring.ServeParts == nil {
-		return fmt.Errorf("this build has no platform")
-	}
-	p, err := e.Wiring.OpenPlatform(ctx, dbURL, c.SecretKeyFile, log)
-	if err != nil {
-		return fmt.Errorf("cannot open the database: %w; is the rookery-postgres container running (`docker ps`)?", err)
-	}
-	defer p.Close()
+	defer st.Close()
 	// rookery serve runs as the rookery account; its own uid is that
 	// account's, and root is let in anyway.
 	uids := []uint32{uint32(os.Getuid())}
 	if uid, ok := localsock.AccountUID(); ok {
 		uids = append(uids, uid)
 	}
-	o := serve.Options{State: p, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
+	o := serve.Options{State: st, Dial: hubclient.Local(config.HubDir(c.DataDir)), BootstrapCredential: cred,
 		SocketPath: c.Socket(), LocalUIDs: uids, Version: e.Version, Log: log, Release: release.New(e.Version, "", "")}
 	o.Web, o.WebDir = &webbuild.Store{Dir: hubserver.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if ch := upgrade.DefaultChannel(); filepath.Clean(c.DataDir) == config.DataDir {
@@ -98,17 +99,23 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 			return err
 		}
 	}
-	// People are managed at Zitadel when the install set it up. A key
-	// that cannot be read leaves that off, not rookery serve.
-	if z, err := zitadel.FromServer(c); err != nil {
-		log.Warn("managing people at Zitadel is off: "+err.Error(), "err", err)
-	} else if z != nil {
-		o.Identity = z
-	}
-	if err := e.Wiring.ServeParts(ctx, p, c, &o); err != nil {
+	if err := e.Wiring.ServePlugins(ctx, st, c, &o); err != nil {
 		return err
 	}
 	return serve.New(o).Run(ctx)
+}
+
+// warnIgnored says which fields of server.json rookery serve no longer
+// reads, so an old file is not mistaken for one that works.
+func warnIgnored(log *slog.Logger, c *config.Server) {
+	for _, f := range []struct {
+		set  bool
+		name string
+	}{{c.DatabaseURLFile != "", "databaseUrlFile"}, {c.Hooks != "", "hooks"}, {c.Settings != nil, "settings"}, {c.Zitadel != nil, "zitadel"}} {
+		if f.set {
+			log.Warn("server.json " + f.name + " is ignored: rookery serve keeps its state in a file and runs none of the platform's parts")
+		}
+	}
 }
 
 // meshOptions turn server.json's mesh into the authority's configuration.

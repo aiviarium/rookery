@@ -91,26 +91,29 @@ type Server struct {
 	// DataDir is the data directory; HubDir, ServeDir and SecretsDir are
 	// in it.
 	DataDir string `json:"dataDir"`
-	// DatabaseURLFile holds the database URL with its password.
+	// DatabaseURLFile holds the database URL with its password. rookery
+	// serve ignores it: its state is a SQLite file (StateFile). The
+	// install still writes it while Zitadel's database runs beside.
 	DatabaseURLFile string `json:"databaseUrlFile"`
-	// SecretKeyFile holds the key that seals secrets in the database.
+	// SecretKeyFile holds the key that seals secrets in the state.
 	SecretKeyFile string `json:"secretKeyFile"`
 	// Hub is `rookery hub`'s part.
 	Hub Hub `json:"hub"`
 	// Mesh runs the mesh's certificate authority.
 	Mesh *ServerMesh `json:"mesh,omitempty"`
-	// Zitadel lets rookery serve manage the people of the Zitadel the
-	// install set up, at hub.oidc's issuer; nil with another OIDC
-	// provider, where people are managed at the provider.
+	// Zitadel names the Zitadel the install set up, at hub.oidc's issuer;
+	// nil with another OIDC provider. rookery serve ignores it: it no
+	// longer manages people.
 	Zitadel *Zitadel `json:"zitadel,omitempty"`
-	// Hooks is the address of the /hooks listener for plugins' webhooks,
+	// Hooks is ignored by rookery serve, which runs no webhooks. It was the
+	// address of the /hooks listener for plugins' webhooks,
 	// such as ":8444". Empty leaves it off: it is the one public port
 	// beside Nebula's, so it is on only when asked for.
 	Hooks string `json:"hooks,omitempty"`
 	// Log is debug, info, warn or error, for the hub and rookery serve.
 	Log string `json:"log,omitempty"`
-	// Settings are values of settings the deployment sets, which no one
-	// changes in the app.
+	// Settings are ignored by rookery serve, which runs no settings. They
+	// were values of settings the deployment sets.
 	Settings *ServerSettings `json:"settings,omitempty"`
 	// Release is where newer releases of rookery come from; nil is
 	// Rookery's own repository on GitHub.

@@ -38,7 +38,7 @@ help:
 	@echo "test           the unit tests of rookery/ and interfaces/ (no Postgres)"
 	@echo "dep-direction  the dependency-direction check alone: no client's name in what Rookery ships"
 	@echo "platform-test  the platform's tests on Postgres (make pg-up first)"
-	@echo "integration    the whole binary with the platform on Postgres"
+	@echo "integration    the whole binary on its SQLite state"
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
 	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container, then hosts, applies and machines"
 	@echo "e2e-machines   a node in an Incus container makes machines, from a server in the test's process"
@@ -89,7 +89,7 @@ NORACE_TESTS = ./rookery/term/vt/
 
 test:
 	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule
-	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$') ./platform/seal/... ./platform/api/... ./platform/facets/... ./platform/internal/... ./platform/jobs/... ./platform/events/... ./platform/filter/...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$') ./platform/seal/... ./platform/api/... ./platform/internal/... ./platform/jobs/... ./platform/events/... ./platform/filter/...
 	$(GO) test -timeout $(TEST_TIMEOUT) -run '$(NEBULA_RUN)' $(NEBULA_TESTS)
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
 
@@ -110,7 +110,7 @@ platform-test:
 	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -race -timeout $(TEST_TIMEOUT) $(PLATFORM)
 
 integration:
-	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -race -timeout $(TEST_TIMEOUT) -run Integration -count=1 ./rookery/cmd/...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) -run Integration -count=1 ./rookery/cmd/...
 
 go-test:
 	ROOKERY_TEST_POSTGRES=$${ROOKERY_TEST_POSTGRES:-$(PG_URL)} $(GO) test -timeout $(TEST_TIMEOUT) $(DOMAIN) $(PLATFORM)
