@@ -823,6 +823,82 @@ Serve a version the server keeps, such as the one before.
 rookery web use VERSION
 ```
 
+### `rookery user list`
+
+The identity provider's accounts, with their state.
+
+```text
+rookery user list [--json] [--local]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | print JSON |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+
+### `rookery user invite`
+
+Add a person at the identity provider.
+
+```text
+rookery user invite EMAIL --name NAME [--mail]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+| `--mail` | have the identity provider email the invitation, which needs mail (SMTP) set up there; without it a one-time link is printed to pass on |
+| `--name VALUE` | their name (required) |
+
+### `rookery user deactivate`
+
+Stop an account from signing in.
+
+```text
+rookery user deactivate ACCOUNT
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+
+### `rookery user reactivate`
+
+Let a deactivated account sign in again.
+
+```text
+rookery user reactivate ACCOUNT
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+
+### `rookery user remove`
+
+Remove an account from the identity provider.
+
+```text
+rookery user remove ACCOUNT
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+
+### `rookery user reset`
+
+Start a password reset, and print the link or have it mailed.
+
+```text
+rookery user reset ACCOUNT [--mail]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--local` | use the local socket on the server (root or the rookery account), not the hub |
+| `--mail` | have the identity provider email the link, which needs mail (SMTP) set up there; without it the link is printed to pass on |
+
 ### `rookery plugin source add`
 
 Add a plugin source and read it.

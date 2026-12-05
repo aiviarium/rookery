@@ -23,6 +23,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 	"github.com/aiviarium/rookery/rookery/webbuild"
+	"github.com/aiviarium/rookery/rookery/zitadel"
 )
 
 func logger(w io.Writer, level string) *slog.Logger {
@@ -94,6 +95,13 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		}
 	}
 	o.Backup = facet.BackupFor(c, *path)
+	// Without the machine user's key, or with another provider, rookery
+	// serves no rookery.accounts.
+	if idp, err := zitadel.FromServer(c); err != nil {
+		log.Warn("rookery.accounts is off: "+err.Error(), "err", err)
+	} else if idp != nil {
+		o.Identity = idp
+	}
 	o.Web, o.WebDir = &webbuild.Store{Dir: hubserver.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if ch := upgrade.DefaultChannel(); filepath.Clean(c.DataDir) == config.DataDir {
 		o.Upgrade = &ch

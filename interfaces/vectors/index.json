@@ -156,6 +156,18 @@
     "sigils": 2
   },
   {
+    "interface": "rookery.accounts@1",
+    "version": "1.0.0",
+    "hash": "01b418a23c2ada65b65d6588082aa8cb6236f120e84a7fc914155acea2a7c065cc",
+    "implementers": "rookery.accounts on node rookery, on a server whose identity provider Rookery installed",
+    "vectors": "vectors/rookery.accounts@1.json",
+    "docs": "docs/rookery.accounts@1.md",
+    "types": 9,
+    "services": 1,
+    "methods": 6,
+    "sigils": 4
+  },
+  {
     "interface": "rookery.jobs@1",
     "version": "1.0.0",
     "hash": "01c84a693601606cc8091ecb2c8f22cc06d64c0a9a2d81e066c3a5e1a17ff75ee7",

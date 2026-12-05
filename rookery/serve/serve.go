@@ -20,6 +20,7 @@ import (
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 
 	"github.com/aiviarium/rookery/rookery/accessfacet"
+	"github.com/aiviarium/rookery/rookery/accountsfacet"
 	"github.com/aiviarium/rookery/rookery/auditfacet"
 	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
@@ -92,6 +93,9 @@ type Options struct {
 	// instead of them.
 	Web    *webbuild.Store
 	WebDir string
+	// Identity manages the identity provider's accounts (rookery.accounts);
+	// nil: Rookery installed none.
+	Identity rk.IdentityProvider
 	// Upgrade is how the server asks to be upgraded; nil cannot.
 	Upgrade *upgrade.Channel
 	// Backup is where the files of a backup are; nil: none can be made.
@@ -126,7 +130,7 @@ func New(o Options) *Server {
 
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
-	return []facet.Module{accessfacet.Module, auditfacet.Module, console.Module, hosts.Module, hosts.ReleaseModule, jobsfacet.Module, secretsfacet.Module,
+	return []facet.Module{accessfacet.Module, accountsfacet.Module, auditfacet.Module, console.Module, hosts.Module, hosts.ReleaseModule, jobsfacet.Module, secretsfacet.Module,
 		serverfacet.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module, provisioners.Module, machines.Module, services.Module, webfacet.Module}
 }
 
@@ -137,6 +141,9 @@ func (s *Server) facets(d facet.Deps) ([]*node.Facet, error) {
 		f, err := m.Build(d)
 		if err != nil {
 			return nil, fmt.Errorf("facet %s: %w", m.Name, err)
+		}
+		if f == nil {
+			continue
 		}
 		out = append(out, f)
 	}
@@ -197,7 +204,7 @@ func (s *Server) Deps() facet.Deps {
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
-		Web: s.o.Web, WebDir: s.o.WebDir,
+		Web: s.o.Web, WebDir: s.o.WebDir, Identity: s.o.Identity,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()
