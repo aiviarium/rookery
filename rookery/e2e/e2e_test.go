@@ -479,7 +479,7 @@ func TestInstallOverSSH(t *testing.T) {
 	// Zitadel takes its new external domain.
 	installAgain := func() string {
 		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --address "+address+" --admin-email "+adminMail+
-			" --offline-ca /root/.rookery-install/offline-ca.crt --control-cert /root/.rookery-install/control.crt --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar 2>&1")
+			" --offline-ca /root/.rookery-install/offline-ca.crt --control-cert /root/.rookery-install/control.crt --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar --sparrow /root/.rookery-install/sparrow 2>&1")
 		if err != nil {
 			t.Fatalf("%v\n%s", err, o)
 		}
