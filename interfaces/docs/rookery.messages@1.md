@@ -4,9 +4,9 @@
 
 Conversations people write in: channels of spaces, direct and group conversations, threads, edits, deletes, reactions, mentions that notify, read state and unread counts, attachments as blobs, retention, message:// entities, a conversation inbox stream and a live watch.
 
-- Version: 1.1.0
+- Version: 1.2.0
 - Implemented by: rookery.messages on node rookery
-- Hash: `01ad638b5589544ba808c4786a6271bf6f0f99458c80ac590971c9c9ec62585fb2`
+- Hash: `01b63cbc90c645edd95d4d41e12316a347d9f5b98dc2eee99cd208298e66743177`
 - Vectors: [vectors/rookery.messages@1.json](../vectors/rookery.messages@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -297,6 +297,7 @@ union 147. A change in a watched conversation.
 | 0 | `message` | [Message](#message) | A message posted, edited, deleted or reacted to. |
 | 1 | `conversation` | [Conversation](#conversation) | The conversation changed, or how far the caller has read it. |
 | 2 | `removed` | [MessageId](#messageid) | A message removed for good, by retention. |
+| 3 | `dropped` | [ConversationId](#conversationid) | A conversation the watch no longer follows: it was deleted, or the caller may no longer read it. The watch goes on with the others, and ends when none is left. |
 
 ### InboxEvent
 
