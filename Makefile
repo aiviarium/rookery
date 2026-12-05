@@ -46,7 +46,7 @@ help:
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
 	@echo "dev-hub        a Rookery with fakes on loopback for developing clients (FRONTEND=dir serves a web build)"
 	@echo "cross          build the CLI for macOS and Windows, as a check"
-	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, release.json and SHA256SUMS"
+	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, release.json, cli.json and SHA256SUMS"
 	@echo "sh-check       the shell syntax of install.sh and the recipes, and install.sh against signed releases"
 	@echo "vale           Vale on the plugins' guides"
 	@echo "cli-reference  write the command reference, docs/cli.md, from rookery help --markdown"
@@ -200,7 +200,8 @@ dist:
 	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "-s -w" -o $(DIST)/webdev-linux-amd64 ./rookery/cmd/webdev
 	cp install.sh install.ps1 $(DIST)/
 	$(DIST)/rookery-$(HOST_TARGET) version --json > $(DIST)/release.json
-	cd $(DIST) && sha256sum rookery-* webdev-* install.sh install.ps1 release.json > SHA256SUMS
+	$(DIST)/rookery-$(HOST_TARGET) help --json > $(DIST)/cli.json
+	cd $(DIST) && sha256sum rookery-* webdev-* install.sh install.ps1 release.json cli.json > SHA256SUMS
 
 cross:
 	@for t in darwin/amd64 darwin/arm64 windows/amd64; do \

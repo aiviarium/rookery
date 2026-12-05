@@ -2,11 +2,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -29,39 +29,106 @@ var sections = map[string]string{
 	"version":          "Other",
 }
 
-// markdown writes the command reference, docs/cli.md
-// (`rookery help --markdown`, make cli-reference): every command with its
-// arguments and the flags its own flag set defines.
-func markdown(w io.Writer) error {
+// Reference is the command reference (`rookery help --json`, the release's
+// cli.json): every command with its arguments and the flags its own flag set
+// defines, in commands()'s order, grouped under the sections.
+type Reference struct {
+	Program string  `json:"program"`
+	Intro   string  `json:"intro"`
+	Groups  []Group `json:"groups"`
+}
+
+// Group is a section of the reference.
+type Group struct {
+	Title    string       `json:"title"`
+	Commands []CommandRef `json:"commands"`
+}
+
+// CommandRef is one command: its words, its usage line, its summary as a
+// sentence, and its flags sorted by name.
+type CommandRef struct {
+	Name    string    `json:"name"`
+	Usage   string    `json:"usage"`
+	Summary string    `json:"summary"`
+	Flags   []FlagRef `json:"flags"`
+}
+
+// FlagRef is one flag. Value names the value it takes (VALUE, N, DURATION),
+// empty for a switch; Default is empty where the default is the zero value.
+type FlagRef struct {
+	Name    string `json:"name"`
+	Value   string `json:"value,omitempty"`
+	Default string `json:"default,omitempty"`
+	Help    string `json:"help"`
+}
+
+const intro = "Every rookery command with its arguments and flags, as the program's own help gives them. `rookery help` lists the commands, and `rookery COMMAND --help` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `host.<id>`."
+
+func reference() (*Reference, error) {
 	cmds := commands()
 	if _, ok := sections[cmds[0].name]; !ok {
-		return fmt.Errorf("the first command, %s, starts no section", cmds[0].name)
+		return nil, fmt.Errorf("the first command, %s, starts no section", cmds[0].name)
 	}
-	fmt.Fprint(w, `# Command line
-
-<!-- Written by `+"`rookery help --markdown`"+` (make cli-reference); CI checks it. -->
-
-Every rookery command with its arguments and flags, as the program's own help gives them. `+"`rookery help`"+` lists the commands, and `+"`rookery COMMAND --help`"+` prints a command's flags. A flag takes one dash or two, and comes after the command's words. HOST is a host's name, or its node name `+"`host.<id>`"+`.
-`)
+	ref := &Reference{Program: "rookery", Intro: intro}
 	for _, c := range cmds {
 		if title, ok := sections[c.name]; ok {
-			fmt.Fprintf(w, "\n## %s\n", title)
+			ref.Groups = append(ref.Groups, Group{Title: title})
 		}
-		fmt.Fprintf(w, "\n### `rookery %s`\n\n%s.\n", c.name, strings.ToUpper(c.summary[:1])+c.summary[1:])
-		fmt.Fprintf(w, "\n```text\n%s\n```\n", strings.TrimSpace("rookery "+c.name+" "+c.args))
-		fs := commandFlags(c)
-		if fs == nil {
-			continue
+		cr := CommandRef{
+			Name:    c.name,
+			Usage:   strings.TrimSpace("rookery " + c.name + " " + c.args),
+			Summary: strings.ToUpper(c.summary[:1]) + c.summary[1:] + ".",
+			Flags:   []FlagRef{},
 		}
-		var rows []string
-		fs.VisitAll(func(f *flag.Flag) { rows = append(rows, flagRow(f)) })
-		if len(rows) == 0 {
-			continue
+		if fs := commandFlags(c); fs != nil {
+			fs.VisitAll(func(f *flag.Flag) { cr.Flags = append(cr.Flags, flagRef(f)) })
 		}
-		sort.Strings(rows)
-		fmt.Fprint(w, "\n| Flag | Meaning |\n| --- | --- |\n")
-		for _, r := range rows {
-			fmt.Fprintln(w, r)
+		g := &ref.Groups[len(ref.Groups)-1]
+		g.Commands = append(g.Commands, cr)
+	}
+	return ref, nil
+}
+
+func writeJSON(w io.Writer) error {
+	ref, err := reference()
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	return enc.Encode(ref)
+}
+
+// markdown writes docs/cli.md (`rookery help --markdown`, make
+// cli-reference) from the reference.
+func markdown(w io.Writer) error {
+	ref, err := reference()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "# Command line\n\n<!-- Written by `rookery help --markdown` (make cli-reference); CI checks it. -->\n\n%s\n", ref.Intro)
+	r := strings.NewReplacer("|", `\|`, "<", "&lt;", "{", "&#123;")
+	for _, g := range ref.Groups {
+		fmt.Fprintf(w, "\n## %s\n", g.Title)
+		for _, c := range g.Commands {
+			fmt.Fprintf(w, "\n### `rookery %s`\n\n%s\n", c.Name, c.Summary)
+			fmt.Fprintf(w, "\n```text\n%s\n```\n", c.Usage)
+			if len(c.Flags) == 0 {
+				continue
+			}
+			fmt.Fprint(w, "\n| Flag | Meaning |\n| --- | --- |\n")
+			for _, f := range c.Flags {
+				help := f.Help
+				if f.Default != "" {
+					help += " (default " + f.Default + ")"
+				}
+				value := ""
+				if f.Value != "" {
+					value = " " + f.Value
+				}
+				fmt.Fprintf(w, "| `--%s%s` | %s |\n", f.Name, value, r.Replace(help))
+			}
 		}
 	}
 	return nil
@@ -102,29 +169,28 @@ func commandFlags(c command) *flag.FlagSet {
 	return try(append(words, "--help"))
 }
 
-// flagRow is a flag's row of the table, as flag.PrintDefaults says it.
-func flagRow(f *flag.Flag) string {
+// flagRef is a flag as flag.PrintDefaults says it.
+func flagRef(f *flag.Flag) FlagRef {
 	name, usage := flag.UnquoteUsage(f)
-	value := ""
+	ref := FlagRef{Name: f.Name, Help: usage}
 	switch {
 	case strings.Contains(f.Usage, "`"):
 		// The usage names the value: keep the name marked in it.
-		usage, value = f.Usage, " VALUE"
+		ref.Help, ref.Value = f.Usage, "VALUE"
 	case name == "int" || name == "uint":
-		value = " N"
+		ref.Value = "N"
 	case name == "duration":
-		value = " DURATION"
+		ref.Value = "DURATION"
 	case name != "":
-		value = " VALUE"
+		ref.Value = "VALUE"
 	}
 	if d := f.DefValue; d != "" && d != "false" && d != "0" && d != "0s" && d != "[]" {
 		if fmt.Sprintf("%T", f.Value) == "*flag.stringValue" {
 			d = fmt.Sprintf("%q", d)
 		}
-		usage += " (default " + d + ")"
+		ref.Default = d
 	}
-	r := strings.NewReplacer("|", `\|`, "<", "&lt;", "{", "&#123;")
-	return fmt.Sprintf("| `--%s%s` | %s |", f.Name, value, r.Replace(usage))
+	return ref
 }
 
 // noHub is the hub of a command run for its flags.

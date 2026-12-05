@@ -1244,9 +1244,9 @@ rookery server install [root@ADDRESS] [--plan] [--yes] [...]
 | `--identity-name VALUE` | the identity provider's name on the edge, which may be behind a proxy such as Cloudflare's (default id.DOMAIN) |
 | `--identity-port N` | Zitadel's HTTPS port (default 443) |
 | `--images VALUE` | load the container images from this file (docker save) instead of pulling them |
+| `--nest` | make this server a nest of its own, which makes machines with Incus and Docker here; a server that is one stays one |
 | `--nest-feature VALUE` | with --nest: a plugin feature of the nest's profile, repeatable (default incus/server and docker/engine) |
 | `--nest-name VALUE` | with --nest: the server's host name in Rookery (default: its host name) |
-| `--nest` | make this server a nest of its own, which makes machines with Incus and Docker here; a server that is one stays one |
 | `--no-browser` | over SSH: print the sign-in URL and do not open a browser |
 | `--no-firewall-confirm VALUE` | leave the firewall to `rookery server firewall confirm` from a new SSH connection; it reverts otherwise |
 | `--no-invite` | do not make an invite for the first machine |
