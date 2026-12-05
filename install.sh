@@ -103,7 +103,8 @@ verify_sums() {
     warn "the release has no SHA256SUMS.sig; only its checksums were checked"
     return 0
   fi
-  [ "$rc" = 0 ] && { [ "$code" = 200 ] || [ "$code" = 000 ]; } || fail "could not download $url/SHA256SUMS.sig"
+  # 000 is what curl says of a file:// url it read.
+  if [ "$rc" != 0 ] || { [ "$code" != 200 ] && [ "$code" != 000 ]; }; then fail "could not download $url/SHA256SUMS.sig"; fi
   ossl=$(openssl version 2>/dev/null | sed -n 's/^OpenSSL \([0-9]*\)\.\([0-9]*\).*/\1 \2/p') || ossl=
   ossl=${ossl:-0 0}
   if [ "${ossl% *}" -lt 3 ] || { [ "${ossl% *}" -eq 3 ] && [ "${ossl#* }" -lt 5 ]; }; then

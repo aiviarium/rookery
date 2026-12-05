@@ -37,7 +37,7 @@ release() {
 # install SCRIPT RELEASE: runs it; the output is in $work/out, the status in
 # $rc, and bin/rookery exists when it installed.
 install() {
-  rm -rf "$work/bin" "$work/out"
+  rm -rf "${work:?}/bin" "${work:?}/out"
   rc=0
   ROOKERY_DOWNLOAD_URL="file://$work/$2" ROOKERY_INSTALL_DIR="$work/bin" sh "$1" > "$work/out" 2>&1 || rc=$?
 }
@@ -71,7 +71,11 @@ fi
 
 # Without openssl 3.5, as a shim that says it is 3.0: the checksums alone.
 mkdir -p "$work/shim"
-printf '#!/bin/sh\n[ "$1" = version ] && echo "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)"\nexit 1\n' > "$work/shim/openssl"
+cat > "$work/shim/openssl" <<'SHIM'
+#!/bin/sh
+[ "$1" = version ] && echo "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)"
+exit 1
+SHIM
 chmod +x "$work/shim/openssl"
 PATH="$work/shim:$PATH"
 release old good; install "$work/install-fixture.sh" old; expect "openssl 3.0" ok 'openssl 3.5 or newer'
