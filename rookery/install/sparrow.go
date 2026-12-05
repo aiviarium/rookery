@@ -56,11 +56,11 @@ func (i *Installer) sparrowStep(ctx context.Context) (string, error) {
 	src := release.Source{Repo: sparrowRepo}
 	sums, err := src.Sums(ctx, tag)
 	if err != nil {
-		return "", fmt.Errorf("Sparrow %s: %w", tag, err)
+		return "", fmt.Errorf("the Sparrow release %s: %w", tag, err)
 	}
 	want, ok := sums[name]
 	if !ok {
-		return "", fmt.Errorf("Sparrow %s has no %s", tag, name)
+		return "", fmt.Errorf("the Sparrow release %s has no %s", tag, name)
 	}
 	if cur, err := os.ReadFile(SparrowPath); err == nil {
 		if sum := sha256.Sum256(cur); bytes.Equal(sum[:], want) {
@@ -77,7 +77,7 @@ func (i *Installer) sparrowStep(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("downloading Sparrow %s: %w", tag, err)
 	}
 	if sum := sha256.Sum256(bin); !bytes.Equal(sum[:], want) {
-		return "", fmt.Errorf("Sparrow %s's %s does not match its SHA256SUMS", tag, name)
+		return "", fmt.Errorf("the %s of the Sparrow release %s does not match its SHA256SUMS", name, tag)
 	}
 	if err := os.MkdirAll(filepath.Dir(SparrowPath), 0o755); err != nil {
 		return "", err
