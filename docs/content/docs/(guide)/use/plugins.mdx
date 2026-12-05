@@ -42,7 +42,7 @@ rookery plugin enable my-plugin
 rookery plugin uninstall my-plugin
 ```
 
-Installing starts with a review. Rookery evaluates each plugin's definition, its `plugin.ts`, in a sandbox and shows it with the manifest: the permissions the plugin asks for, the plugins and the version of Rookery it requires, and the features it brings. A plugin that declares collections, webhooks, settings, connections, schedules, kinds of space or `migrateData` is refused. `plugin install` prints the review and asks before it goes on; `--yes` skips the question. It then installs, as a job, exactly what the review showed: a plugin that evaluates to anything else is refused.
+Installing starts with a review. Rookery evaluates each plugin's definition, its `plugin.ts`, in a sandbox and shows it with the manifest: the permissions the plugin asks for, the plugins and the version of Rookery it requires, and the features it brings. A plugin that declares collections, settings, kinds of space or `migrateData` is refused. `plugin install` prints the review and asks before it goes on; `--yes` skips the question. It then installs, as a job, exactly what the review showed: a plugin that evaluates to anything else is refused.
 
 The review also says who signed the plugin. An author signs a plugin's digest, which covers its manifest, its definition and its files, into `plugin.sig` ([Sign it](/docs/extend#sign-it)). A source that trusts keys installs only plugins signed by one of them. Without keys, the review is what you trust.
 
@@ -87,14 +87,5 @@ See [Profiles and applying](/docs/use/profiles#the-built-in-features) for what e
 ## Server halves and Bun
 
 Server halves run in the extension host, a child process of `rookery serve` on Bun. The install puts Bun at `/usr/lib/rookery/bun`. Without Bun, `rookery serve` runs without plugins' server halves and live documents, and logs a warning. Rookery publishes each plugin's methods at the hub as `rookery.p.<plugin>`. Each call from the plugin has a token for it, and Rookery answers a call outside the plugin's [permissions](/docs/extend#permissions) with `permission_denied`.
-
-## Webhooks
-
-A plugin can no longer declare webhooks, and a review refuses one that does. The server runs no `/hooks` listener.
-
-```bash
-rookery webhook list
-rookery webhook secret my-plugin push < secret.txt
-```
 
 To write a plugin, see [Writing plugins](/docs/extend).

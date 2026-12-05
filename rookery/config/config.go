@@ -108,10 +108,9 @@ type Server struct {
 	// nil with another OIDC provider. rookery serve ignores it: it no
 	// longer manages people.
 	Zitadel *Zitadel `json:"zitadel,omitempty"`
-	// Hooks is ignored by rookery serve, which runs no webhooks. It was the
-	// address of the /hooks listener for plugins' webhooks,
-	// such as ":8444". Empty leaves it off: it is the one public port
-	// beside Nebula's, so it is on only when asked for.
+	// Hooks is ignored by rookery serve. It was the address of a listener
+	// that is gone, such as ":8444"; the field stays so that an existing
+	// server.json still reads.
 	Hooks string `json:"hooks,omitempty"`
 	// Log is debug, info, warn or error, for the hub and rookery serve.
 	Log string `json:"log,omitempty"`

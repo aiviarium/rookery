@@ -20,7 +20,7 @@ var sections = map[string]string{
 	"apply":            "Profiles and applying",
 	"provisioner list": "Provisioners and machines",
 	"job watch":        "Jobs",
-	"plugin list":      "Plugins and webhooks",
+	"plugin list":      "Plugins",
 	"exec":             "On a host, through the hub",
 	"hostd":            "On the host itself",
 	"mesh join":        "The mesh",

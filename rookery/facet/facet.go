@@ -48,9 +48,6 @@ type Deps struct {
 	// PluginRecords are the installed plugins' records; nil: none can be
 	// installed.
 	PluginRecords PluginRecords
-	// Webhooks are the plugins' webhooks; nil without the platform's
-	// parts.
-	Webhooks Webhooks
 	// StateDir is where rookery serve keeps files, such as the plugins'
 	// folders the runtime runs; "" keeps none.
 	StateDir string
@@ -210,25 +207,4 @@ type RuntimePlugin struct {
 	Active  bool
 	Problem string
 	Facets  []string
-}
-
-// Webhooks are the webhooks plugins declare, served on /hooks.
-type Webhooks interface {
-	List(ctx context.Context) ([]Webhook, error)
-	// SetSecret sets a webhook's secret; rk.ErrNotFound for one not
-	// declared.
-	SetSecret(ctx context.Context, plugin, name string, secret []byte) error
-}
-
-// Webhook is one webhook.
-type Webhook struct {
-	Plugin, Name, Path string
-	Ready, HasSecret   bool
-	Deliveries         []WebhookDelivery
-}
-
-// WebhookDelivery is one delivery of a webhook.
-type WebhookDelivery struct {
-	At     time.Time
-	Status int
 }

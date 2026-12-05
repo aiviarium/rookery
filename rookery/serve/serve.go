@@ -74,12 +74,11 @@ type Options struct {
 	// Plugins are the plugins profiles can use (facet.Deps.Plugins); nil:
 	// the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
-	// PluginRuntime, PluginRecords, Webhooks and StateDir are
+	// PluginRuntime, PluginRecords and StateDir are
 	// facet.Deps' (rookery.plugins), which rookery/cmd wires in; nil
 	// leaves them off.
 	PluginRuntime facet.PluginRuntime
 	PluginRecords facet.PluginRecords
-	Webhooks      facet.Webhooks
 	StateDir      string
 	// Release is the program hosts update their rookeryd to; nil offers
 	// none and updates no host.
@@ -194,7 +193,7 @@ func (s *Server) Deps() facet.Deps {
 		plugins = pluginsfacet.Available(s.o.State, s.o.PluginRecords)
 	}
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
-		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, Webhooks: s.o.Webhooks, StateDir: s.o.StateDir,
+		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
 		Web: s.o.Web, WebDir: s.o.WebDir,
 		Hub: func() *node.Node {

@@ -3348,9 +3348,9 @@ export namespace mesh {
   }
 }
 
-// ---- rookery.plugins@1
+// ---- rookery.plugins@2
 
-/** Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, the installed plugins with their stored definitions, and the webhooks they declare. */
+/** Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
 export namespace plugins {
   /** A plugin source's id, a UUIDv7. */
   export type SourceId = string
@@ -3485,40 +3485,6 @@ export namespace plugins {
     plugins: PluginId[]
   }
 
-  /** One delivery of a webhook. */
-  export interface Delivery {
-    /** When it came. */
-    at: Date
-    /** The HTTP status it was answered with. */
-    status: number
-  }
-
-  /** A webhook a plugin declares, served on the control host's /hooks listener. */
-  export interface Webhook {
-    /** The plugin. */
-    plugin: PluginId
-    /** Its name. */
-    name: string
-    /** Its path, /hooks/<plugin>/<name>. */
-    path: string
-    /** Whether it takes deliveries: the listener is on and the secret is set. */
-    ready: boolean
-    /** Whether its secret is set. */
-    hasSecret: boolean
-    /** Its last deliveries, newest first. */
-    deliveries: Delivery[]
-  }
-
-  /** The secret a webhook checks deliveries with. */
-  export interface WebhookSecret {
-    /** The plugin. */
-    plugin: PluginId
-    /** The webhook. */
-    name: string
-    /** The secret. */
-    secret: Uint8Array
-  }
-
   /** What installing a plugin would accept: its manifest and its evaluated contributions together. */
   export interface PluginReview {
     /** The plugin. */
@@ -3566,18 +3532,12 @@ export namespace plugins {
     features: FeatureDefinition[]
     /** The collections of rows it keeps. */
     collections: CollectionDefinition[]
-    /** The webhooks it takes deliveries on. */
-    webhooks: WebhookDefinition[]
     /** Its own types, such as its collections' rows: a Sparrow facet document holding them. */
     types?: Uint8Array
     /** Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. */
     migrates: boolean
     /** The struct type in types whose fields are its settings. Fields carry rookery.ui.* annotations, and rookery.settings.scopes (global, space, user) where a value may be set; without it, all three. */
     settings?: string
-    /** The types of connection it brings. */
-    connections: ConnectionTypeDefinition[]
-    /** The schedules it starts jobs on. */
-    schedules: ScheduleDefinition[]
     /** The kinds of space it brings. */
     spaceKinds: SpaceKindDefinition[]
     /** Whether plugin.ts exports migrateData, which an upgrade runs on its collections before it applies the new ones. */
@@ -3648,72 +3608,6 @@ export namespace plugins {
 
   /** Whom a collection's rows belong to. */
   export type CollectionScope = "space" | "user" | "global"
-
-  /** A webhook: each delivery enqueues a job of the plugin. */
-  export interface WebhookDefinition {
-    /** Its name within the plugin; it is served at /hooks/<plugin>/<name>. */
-    name: string
-    /** The kind of job each delivery enqueues, <plugin>.<name>. */
-    job: string
-    /** How a delivery is checked. */
-    verify: WebhookVerify
-    /** The largest body it takes. */
-    maxBytes?: number
-  }
-
-  /** How a webhook checks a delivery. */
-  export interface WebhookVerify {
-    /** none, github, stripe, slack, standard or hmac. */
-    scheme: string
-    /** hmac: sha256 (the default), sha1 or sha512. */
-    algorithm?: string
-    /** The header with the signature or the token. */
-    header?: string
-    /** hmac: text before the signature, such as sha256=. */
-    prefix?: string
-    /** hmac: hex (the default) or base64. */
-    encoding?: string
-    /** hmac: a header with a unix timestamp, signed with the body. */
-    timestampHeader?: string
-    /** A header with the delivery's id, told to the job. */
-    deliveryHeader?: string
-    /** How old a timestamp may be, in seconds. */
-    toleranceSecs?: number
-  }
-
-  /** A type of connection, <plugin>.<name>. */
-  export interface ConnectionTypeDefinition {
-    /** Its name within the plugin. */
-    name: string
-    /** Its name for people. */
-    label: string
-    /** The struct type in types a connection's config is. Fields with rookery.ui.secret are its secrets: they are sent apart, sealed, and reach only the plugin. */
-    config: string
-    /** Where a connection may be made: global, space or user. Empty: all. */
-    scopes: string[]
-    /** Whether the plugin's server half tests a connection. */
-    testable: boolean
-  }
-
-  /** A schedule that starts a job of the plugin. */
-  export interface ScheduleDefinition {
-    /** Its name within the plugin. */
-    name: string
-    /** The kind of job it starts, <plugin>.<name>. */
-    job: string
-    /** A cron expression; this or everySecs. */
-    cron?: string
-    /** Every so many seconds. */
-    everySecs?: number
-    /** The time zone cron is read in. UTC when absent. */
-    timezone?: string
-    /** What to do about runs missed while the server was down: skip (the default) or once. */
-    missed?: string
-    /** The job's parameters. */
-    params: ValueMap
-    /** Whether it starts out on. True when absent. */
-    enabled?: boolean
-  }
 
   /** A kind of space. */
   export interface SpaceKindDefinition {
@@ -3795,10 +3689,6 @@ export namespace plugins {
     "Plugins.setEnabled": { input: SetEnabled; output: PluginInfo; kind: "unary" }
     /** Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing. */
     "Plugins.review": { input: ReviewPlugins; output: PluginReview[]; kind: "unary" }
-    /** The webhooks, whether each is ready, and their last deliveries. */
-    "Webhooks.list": { input: null; output: Webhook[]; kind: "unary" }
-    /** Sets the secret a webhook checks its deliveries with. */
-    "Webhooks.setSecret": { input: WebhookSecret; output: null; kind: "unary" }
   }
 }
 
@@ -7223,160 +7113,6 @@ export namespace jobs {
   }
 }
 
-// ---- rookery.connections@1
-
-/** Accounts at outside services in the global scope, a space or a person's own: types, config, named secrets that go in and never come back out, testing, and resolving a credential for the plugin that declares a type, for the person the call serves. */
-export namespace connections {
-  /** A connection's id, a UUIDv7. */
-  export type ConnectionId = string
-
-  /** Whose a connection is. */
-  export type ConnectionScope = "global" | "space" | "user"
-
-  /** A secret a type of connection holds. */
-  export interface SecretField {
-    /** Its name, such as token or password. */
-    name: string
-    /** Whether a connection must have it. */
-    required: boolean
-    /** Its name for people. */
-    label?: string
-  }
-
-  /** A type of connection. */
-  export interface ConnectionType {
-    /** Its id: registry, http, or <plugin>.<type>. */
-    id: string
-    /** Its name for people. */
-    label: string
-    /** The plugin that declares it. Absent: Rookery's own. */
-    plugin?: PluginId
-    /** Its plain config's type: a Sparrow facet document whose struct type Config it is, with rookery.ui.* annotations. */
-    config: Uint8Array
-    /** The secrets it holds. */
-    secrets: SecretField[]
-    /** The scopes it may be made in. Empty: all. */
-    scopes: ConnectionScope[]
-    /** Whether test can check it. */
-    testable: boolean
-  }
-
-  /** A connection, without its secrets. */
-  export interface Connection {
-    /** Its id. */
-    id: ConnectionId
-    /** Its type. */
-    type: string
-    /** Its name, unique for its type in its scope. */
-    name: string
-    /** Whose it is. */
-    scope: ConnectionScope
-    /** The space, for scope space. */
-    space?: SpaceId
-    /** The person, for scope user. */
-    owner?: UserId
-    /** Its plain config. */
-    config: ValueMap
-    /** The names of the secrets it has set. Their values never come back. */
-    secrets: string[]
-    /** Who made it. */
-    createdBy: Principal
-    /** When it last changed. */
-    updatedAt: Date
-  }
-
-  /** Which connections: the global ones, the caller's own, and a space's. */
-  export interface ConnectionQuery {
-    /** Only this type. A plugin's host half sees only the types it declares. */
-    type?: string
-    /** Also this space's, which the caller may view. */
-    space?: SpaceId
-  }
-
-  /** A connection to make. */
-  export interface CreateConnection {
-    /** Its type. */
-    type: string
-    /** Its name. */
-    name: string
-    /** Whose: global needs an administrator, space needs manage on the space, user is the caller's own. */
-    scope: ConnectionScope
-    /** The space, for scope space. */
-    space?: SpaceId
-    /** Its plain config, which the type's schema checks. Secrets are not allowed in it. */
-    config: ValueMap
-    /** Its secrets by name, which must include the type's required ones. */
-    secrets: Record<string, Uint8Array>
-  }
-
-  /** Changes to a connection. Its type and scope stay. */
-  export interface UpdateConnection {
-    /** The connection. */
-    id: ConnectionId
-    /** A new name. */
-    name?: string
-    /** A new config, in place of the old. */
-    config?: ValueMap
-    /** Secrets to set or replace, by name. */
-    setSecrets: Record<string, Uint8Array>
-    /** Secrets to take away. A required one cannot be. */
-    clearSecrets: string[]
-  }
-
-  /** What the service answered. */
-  export interface ConnectionTested {
-    /** Whether it accepted the connection's secrets. */
-    ok: boolean
-    /** What happened, such as the HTTP status. */
-    message: string
-    /** The HTTP status, when there was one. */
-    status?: number
-  }
-
-  /** A connection by type and name. */
-  export interface NamedConnection {
-    /** Its type. */
-    type: string
-    /** Its name. */
-    name: string
-    /** The space the invocation is in, so a space's connection can be found. */
-    space?: SpaceId
-  }
-
-  /** Which connection to resolve. */
-  export type ConnectionRef =
-    | { variant: "id"; value: ConnectionId }
-    | { variant: "named"; value: NamedConnection }
-
-  /** A connection with its secrets. */
-  export interface Credential {
-    /** The connection. */
-    connection: Connection
-    /** Its secrets, by name. */
-    secrets: Record<string, Uint8Array>
-  }
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** The types of connection and what each holds. */
-    "Connections.types": { input: null; output: ConnectionType[]; kind: "unary" }
-    /** The connections the caller may see, without secrets. */
-    "Connections.list": { input: ConnectionQuery; output: Connection[]; kind: "unary" }
-    /** One connection, without its secrets. */
-    "Connections.get": { input: ConnectionId; output: Connection; kind: "unary" }
-    /** Makes a connection in the global scope, a space or the caller's own. */
-    "Connections.create": { input: CreateConnection; output: Connection; kind: "unary" }
-    /** Renames a connection, replaces its config, or sets and clears its secrets. */
-    "Connections.update": { input: UpdateConnection; output: Connection; kind: "unary" }
-    /** Removes a connection and its secrets. */
-    "Connections.remove": { input: ConnectionId; output: null; kind: "unary" }
-    /** Asks the service, or the declaring plugin, whether it accepts the connection's secrets. */
-    "Connections.test": { input: ConnectionId; output: ConnectionTested; kind: "unary" }
-    /** A connection of a type the calling plugin declares, with its secrets, as the person the call serves may reach it. */
-    "Credentials.resolve": { input: ConnectionRef; output: Credential; kind: "unary" }
-  }
-}
-
 // ---- rookery.topics@1
 
 /** Durable topics with subscriptions, acknowledgements in a bidirectional stream, and dead letters. */
@@ -7693,118 +7429,6 @@ export namespace notify {
     "Notify.preferences": { input: null; output: Preference[]; kind: "unary" }
     /** The caller's new notifications as they come, until the caller ends the call. */
     "Notify.watch": { input: null; output: Notification; kind: "serverStream" }
-  }
-}
-
-// ---- rookery.schedules@1
-
-/** Schedules that start jobs by cron expression or interval. */
-export namespace schedules {
-  /** A schedule's id, a UUIDv7. */
-  export type ScheduleId = string
-
-  /** A cron expression. */
-  export interface Cron {
-    /** Five fields: minute, hour, day of month, month, day of week. */
-    expr: string
-    /** The IANA time zone it is read in. UTC by default. */
-    timezone?: string
-  }
-
-  /** When a schedule fires. */
-  export type When =
-    | { variant: "cron"; value: Cron }
-    | { variant: "every"; value: number }
-
-  /** What happens to firings missed while Rookery was down. */
-  export type Missed = "skip" | "once" | "all"
-
-  /** The job a schedule starts. */
-  export interface JobSpec {
-    /** Its kind. */
-    kind: string
-    /** Its parameters. */
-    params: ValueMap
-    /** What it works on. */
-    subject?: Uri
-    /** How many attempts it gets. */
-    maxAttempts?: number
-  }
-
-  /** A schedule. */
-  export interface ScheduleInfo {
-    /** Its id. */
-    id: ScheduleId
-    /** Its name, unique in its namespace. */
-    name: string
-    /** Its namespace. */
-    namespace: string
-    /** When it fires. */
-    when: When
-    /** What happens to missed firings. */
-    missed: Missed
-    /** The job it starts. */
-    job: JobSpec
-    /** Whether it fires. */
-    enabled: boolean
-    /** When it fires next. */
-    nextAt?: Date
-    /** When it last fired. */
-    lastAt?: Date
-    /** The job it started last. */
-    lastJob?: JobId
-    /** Who made it. */
-    createdBy: Principal
-  }
-
-  /** Which schedules. */
-  export interface ScheduleQuery {
-    /** Only this namespace's. */
-    namespace?: string
-  }
-
-  /** A schedule to make. */
-  export interface CreateSchedule {
-    /** Its name. */
-    name: string
-    /** When it fires. */
-    when: When
-    /** What happens to missed firings. skip by default. */
-    missed?: Missed
-    /** The job it starts. */
-    job: JobSpec
-    /** Whether it fires. Yes by default. */
-    enabled?: boolean
-  }
-
-  /** Changes to a schedule. Absent fields stay. */
-  export interface UpdateSchedule {
-    /** The schedule. */
-    id: ScheduleId
-    /** When it fires. */
-    when?: When
-    /** What happens to missed firings. */
-    missed?: Missed
-    /** The job it starts. */
-    job?: JobSpec
-    /** Whether it fires. */
-    enabled?: boolean
-  }
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** The schedules the caller may see. */
-    "Schedules.list": { input: ScheduleQuery; output: ScheduleInfo[]; kind: "unary" }
-    /** One schedule, with when it fires next. */
-    "Schedules.get": { input: ScheduleId; output: ScheduleInfo; kind: "unary" }
-    /** Makes a schedule in the caller's namespace. */
-    "Schedules.create": { input: CreateSchedule; output: ScheduleInfo; kind: "unary" }
-    /** Changes a schedule. */
-    "Schedules.update": { input: UpdateSchedule; output: ScheduleInfo; kind: "unary" }
-    /** Removes a schedule. Jobs it started go on. */
-    "Schedules.remove": { input: ScheduleId; output: null; kind: "unary" }
-    /** Starts the schedule's job now, out of turn. */
-    "Schedules.fire": { input: ScheduleId; output: JobRef; kind: "unary" }
   }
 }
 
@@ -8525,11 +8149,9 @@ export interface Interfaces {
   "rookery.secrets": secrets.Methods
   "rookery.blobs": blobs.Methods
   "rookery.jobs": jobs.Methods
-  "rookery.connections": connections.Methods
   "rookery.topics": topics.Methods
   "rookery.events": events.Methods
   "rookery.notify": notify.Methods
-  "rookery.schedules": schedules.Methods
   "rookery.audit": audit.Methods
   "rookery.users": users.Methods
   "rookery.release": release.Methods
@@ -8765,8 +8387,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "1.4.0",
-    hash: "01e31450023c1874571f0da45287ee6c4e1d871df61548cde7ecbd05ac3e30c3c8",
+    version: "2.0.0",
+    hash: "01e3323e4a6a9416e346e19f095aadd1f315081624cc42071285edf7a80413066c",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -8780,8 +8402,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Plugins.uninstall": { kind: "unary", level: "manage", idempotent: false },
       "Plugins.setEnabled": { kind: "unary", level: "manage", idempotent: true },
       "Plugins.review": { kind: "unary", level: "manage", idempotent: false },
-      "Webhooks.list": { kind: "unary", level: "manage", idempotent: true },
-      "Webhooks.setSecret": { kind: "unary", level: "manage", idempotent: true },
     },
   },
   "rookery.access": {
@@ -9057,21 +8677,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Leases.inspect": { kind: "unary", level: "use", idempotent: true },
     },
   },
-  "rookery.connections": {
-    name: "rookery.connections",
-    version: "1.0.0",
-    hash: "01b480abe68d818aae22857eb9ad47b81f8e4f1c4036ef652e1b400ccb3e7f68a0",
-    methods: {
-      "Connections.types": { kind: "unary", level: "use", idempotent: true },
-      "Connections.list": { kind: "unary", level: "use", idempotent: true },
-      "Connections.get": { kind: "unary", level: "use", idempotent: true },
-      "Connections.create": { kind: "unary", level: "use", idempotent: false },
-      "Connections.update": { kind: "unary", level: "use", idempotent: false },
-      "Connections.remove": { kind: "unary", level: "use", idempotent: true },
-      "Connections.test": { kind: "unary", level: "use", idempotent: false },
-      "Credentials.resolve": { kind: "unary", level: "use", idempotent: false },
-    },
-  },
   "rookery.topics": {
     name: "rookery.topics",
     version: "1.0.0",
@@ -9106,19 +8711,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Notify.setPreference": { kind: "unary", level: "use", idempotent: true },
       "Notify.preferences": { kind: "unary", level: "use", idempotent: true },
       "Notify.watch": { kind: "serverStream", level: "use", idempotent: false },
-    },
-  },
-  "rookery.schedules": {
-    name: "rookery.schedules",
-    version: "1.0.0",
-    hash: "01c4e9086673c2b5f8f7e512a6f397f83a96efacfd0d15defa294fd9a27017b6bf",
-    methods: {
-      "Schedules.list": { kind: "unary", level: "use", idempotent: true },
-      "Schedules.get": { kind: "unary", level: "use", idempotent: true },
-      "Schedules.create": { kind: "unary", level: "use", idempotent: false },
-      "Schedules.update": { kind: "unary", level: "use", idempotent: false },
-      "Schedules.remove": { kind: "unary", level: "use", idempotent: true },
-      "Schedules.fire": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.audit": {

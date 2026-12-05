@@ -15,7 +15,7 @@ The reference of every interface, generated from the definitions. See [../README
 | [rookery.machines@1](rookery.machines@1.md) | 1.0.0 | rookery.machines on node rookery | The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints. |
 | [rookery.services@1](rookery.services@1.md) | 1.0.0 | rookery.services on node rookery | Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts. |
 | [rookery.mesh@1](rookery.mesh@1.md) | 1.2.0 | rookery.mesh on node rookery | Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation. |
-| [rookery.plugins@1](rookery.plugins@1.md) | 1.4.0 | rookery.plugins on node rookery | Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, the installed plugins with their stored definitions, and the webhooks they declare. |
+| [rookery.plugins@2](rookery.plugins@2.md) | 2.0.0 | rookery.plugins on node rookery | Plugin sources pinned by commit, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. |
 | [rookery.access@1](rookery.access@1.md) | 1.0.0 | rookery.access on node rookery | Grants of view, use and manage on resources and records, with inheritance, and the caller's own levels. |
 | [rookery.data@2](rookery.data@2.md) | 2.0.0 | rookery.data on node rookery | Rows of the collections plugins declare, queried with structured filters, aggregates, history and batches; live queries and change feeds as streams. |
 | [rookery.spaces@1](rookery.spaces@1.md) | 1.0.0 | rookery.spaces on node rookery | Spaces, the shared places rows, documents and entities live in, and the kinds plugins contribute. |
@@ -30,11 +30,9 @@ The reference of every interface, generated from the definitions. See [../README
 | [rookery.secrets@1](rookery.secrets@1.md) | 1.0.0 | rookery.secrets on node rookery | Secrets sealed at rest, globally for a namespace or for one person. |
 | [rookery.blobs@1](rookery.blobs@1.md) | 1.0.0 | rookery.blobs on node rookery | Files kept by id and hash, sent and read as byte streams. |
 | [rookery.jobs@1](rookery.jobs@1.md) | 1.0.0 | rookery.jobs on node rookery | Jobs and how to follow them, and leases with fences. |
-| [rookery.connections@1](rookery.connections@1.md) | 1.0.0 | rookery.connections on node rookery | Accounts at outside services in the global scope, a space or a person's own: types, config, named secrets that go in and never come back out, testing, and resolving a credential for the plugin that declares a type, for the person the call serves. |
 | [rookery.topics@1](rookery.topics@1.md) | 1.0.0 | rookery.topics on node rookery | Durable topics with subscriptions, acknowledgements in a bidirectional stream, and dead letters. |
 | [rookery.events@1](rookery.events@1.md) | 1.0.0 | rookery.events on node rookery | Events delivered at most once to whoever listens now. |
 | [rookery.notify@1](rookery.notify@1.md) | 1.0.0 | rookery.notify on node rookery | Notifications in a person's inbox, answers, preferences, and a stream of new ones. |
-| [rookery.schedules@1](rookery.schedules@1.md) | 1.0.0 | rookery.schedules on node rookery | Schedules that start jobs by cron expression or interval. |
 | [rookery.audit@1](rookery.audit@1.md) | 1.0.0 | rookery.audit on node rookery | The record of what was done, by whom, to what. |
 | [rookery.users@1](rookery.users@1.md) | 1.1.0 | rookery.users on node rookery | The people who sign in, and the groups grants can name. |
 | [rookery.release@1](rookery.release@1.md) | 1.0.0 | rookery.release on node rookery | The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link. |

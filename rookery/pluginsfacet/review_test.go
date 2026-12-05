@@ -14,10 +14,7 @@ func TestPlatformPartsOfADefinition(t *testing.T) {
 		def  plugindef.Definition
 	}{
 		{"collections", plugindef.Definition{Collections: []plugindef.CollectionDef{{Name: "notes"}}}},
-		{"webhooks", plugindef.Definition{Webhooks: []plugindef.WebhookDef{{Name: "push"}}}},
 		{"settings", plugindef.Definition{Settings: "Settings"}},
-		{"connections", plugindef.Definition{Connections: []plugindef.ConnectionTypeDef{{Name: "remote"}}}},
-		{"schedules", plugindef.Definition{Schedules: []plugindef.ScheduleDef{{Name: "nightly"}}}},
 		{"kinds of space", plugindef.Definition{SpaceKinds: []plugindef.SpaceKindDef{{ID: "board"}}}},
 		{"migrateData", plugindef.Definition{MigratesData: true}},
 	} {

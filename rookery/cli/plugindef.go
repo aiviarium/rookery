@@ -183,18 +183,12 @@ func printReview(w io.Writer, r pluginReview) {
 			fmt.Fprintf(w, "    offers: %s\n", strings.Join(offers, ", "))
 		}
 	}
-	var cs, ws []string
+	var cs []string
 	for _, c := range r.def.Collections {
 		cs = append(cs, c.Name+" ("+c.Scope+")")
 	}
-	for _, x := range r.def.Webhooks {
-		ws = append(ws, x.Name+" → "+x.Job)
-	}
 	if len(cs) > 0 {
 		fmt.Fprintf(w, "  collections: %s\n", strings.Join(cs, ", "))
-	}
-	if len(ws) > 0 {
-		fmt.Fprintf(w, "  webhooks: %s\n", strings.Join(ws, ", "))
 	}
 	if r.def.Migrates {
 		fmt.Fprintln(w, "  migrates the config of earlier versions")

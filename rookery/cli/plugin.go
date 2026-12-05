@@ -18,7 +18,7 @@ import (
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 )
 
-// Plugin sources, the plugins installed from them, and their webhooks:
+// Plugin sources, and the plugins installed from them:
 // rookery.plugins.
 
 const pluginsFacet = "rookery.plugins"
@@ -404,48 +404,4 @@ func pluginEnable(on bool) func(ctx context.Context, e *Env, args []string) erro
 			return nil
 		})
 	}
-}
-
-func runWebhookList(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "webhook list")
-	if err := parse(fs, args); err != nil {
-		return err
-	}
-	return pluginsCall(ctx, e, "list the webhooks", "Webhooks.list", nil, func(_ *node.Node, t *sval.Types, res any) error {
-		l, _ := res.([]any)
-		if len(l) == 0 {
-			fmt.Fprintln(e.Stdout, "No webhooks: plugins declare them.")
-			return nil
-		}
-		tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "PLUGIN\tNAME\tPATH\tREADY\tSECRET\tDELIVERIES")
-		for _, x := range l {
-			f, _ := t.Fields("Webhook", x)
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%v\t%v\t%d\n", sval.String(f, "plugin"), sval.String(f, "name"), sval.String(f, "path"),
-				f["ready"], f["hasSecret"], len(sval.List(f, "deliveries")))
-		}
-		return tw.Flush()
-	})
-}
-
-func runWebhookSecret(ctx context.Context, e *Env, args []string) error {
-	fs := flags(e, "webhook secret")
-	pos, err := leading(fs, args, 2, "webhook secret PLUGIN NAME < SECRET")
-	if err != nil {
-		return err
-	}
-	b, err := io.ReadAll(io.LimitReader(e.Stdin, 8192))
-	if err != nil {
-		return err
-	}
-	secret := []byte(strings.TrimRight(string(b), "\r\n"))
-	if len(secret) == 0 {
-		return usagef("give the secret on standard input")
-	}
-	return pluginsCall(ctx, e, "set the secret", "Webhooks.setSecret", func(t *sval.Types) (any, error) {
-		return t.MustStruct("WebhookSecret", map[string]any{"plugin": pos[0], "name": pos[1], "secret": secret}), nil
-	}, func(*node.Node, *sval.Types, any) error {
-		fmt.Fprintln(e.Stdout, "set")
-		return nil
-	})
 }
