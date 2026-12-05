@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -68,6 +69,10 @@ type Server struct {
 	o       Options
 	ln      *net.UnixListener
 	started time.Time
+	// statusLn and statusSrv serve the status socket (status.go); nil
+	// when it could not be made.
+	statusLn  *net.UnixListener
+	statusSrv *http.Server
 
 	mu    sync.Mutex
 	terms map[string]*terminal
@@ -112,7 +117,9 @@ func Listen(o Options) (*Server, error) {
 		_ = ln.Close()
 		return nil, err
 	}
-	return &Server{o: o, ln: ln, started: time.Now(), terms: map[string]*terminal{}, subs: map[*sub]struct{}{}, conns: map[net.Conn]struct{}{}, starting: map[string]struct{}{}, quit: make(chan struct{})}, nil
+	s := &Server{o: o, ln: ln, started: time.Now(), terms: map[string]*terminal{}, subs: map[*sub]struct{}{}, conns: map[net.Conn]struct{}{}, starting: map[string]struct{}{}, quit: make(chan struct{})}
+	s.listenStatus()
+	return s, nil
 }
 
 // Serve serves until ctx ends or rookeryd asks the holder to quit. Its
@@ -126,6 +133,11 @@ func (s *Server) Serve(ctx context.Context) error {
 		_ = s.ln.Close()
 	}()
 	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		s.serveStatus()
+	}()
 	for {
 		c, err := s.ln.AcceptUnix()
 		if err != nil {
@@ -145,6 +157,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		}()
 	}
 	s.shutdown()
+	s.closeStatus()
 	wg.Wait()
 	_ = os.Remove(filepath.Join(s.o.Dir, SocketName))
 	return nil

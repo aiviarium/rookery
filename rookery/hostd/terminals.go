@@ -702,9 +702,36 @@ func (ts *terminals) isAgent(i *holder.Info) bool {
 	return agentApps[i.Foreground.Name]
 }
 
-// agentOf is what a coding agent in a terminal is doing, or nil for other
-// programs.
+// agentOf is what the program in a terminal reports about its work; for
+// a program that reports nothing, what a coding agent in it seems to do
+// from its process name and its output, or nil.
 func (ts *terminals) agentOf(l *lterm) value.Struct {
+	if s := l.info.Status; s != nil && l.live() {
+		title := s.Title
+		if title == "" {
+			title = l.info.Labels[labelTitle]
+		}
+		if title == "" {
+			title = l.info.Title
+		}
+		f := map[string]any{"state": s.State, "since": s.Since, "source": s.Source}
+		if s.Kind != "" {
+			f["blockedOn"] = s.Kind
+		}
+		if s.Msg != "" {
+			f["message"] = s.Msg
+		}
+		if title != "" {
+			f["title"] = title
+		}
+		if s.App != "" {
+			f["app"] = s.App
+		}
+		if s.Progress != nil {
+			f["progress"] = uint64(*s.Progress)
+		}
+		return ts.d.t.MustStruct("TerminalAgent", f)
+	}
 	if !ts.isAgent(l.info) {
 		return nil
 	}
