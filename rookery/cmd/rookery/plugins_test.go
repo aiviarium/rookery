@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -29,13 +27,9 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/platform/connections"
 	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/platform/pgtest"
-	"github.com/aiviarium/rookery/platform/plugins"
 	prt "github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
-	pstore "github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/platformshim"
@@ -59,14 +53,12 @@ type pluginEnv struct {
 	hub     *hub.Hub
 	p       api.Platform
 	rt      *prt.Runtime
-	parts   *prt.Parts
 	modules string
 	srv     *serve.Server
 }
 
-// startPlugins starts the environment: on the fake platform, or with
-// pg on Postgres with every platform part, as rookery serve wires them.
-func startPlugins(t *testing.T, pg bool) *pluginEnv {
+// startPlugins starts the environment on the fake platform.
+func startPlugins(t *testing.T) *pluginEnv {
 	t.Helper()
 	bun, err := exthost.FindBun()
 	if err != nil {
@@ -102,23 +94,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ps *prt.Parts
-	var parts []plugins.Part
-	if pg {
-		st, err := pstore.Open(ctx, pstore.Options{URL: pgtest.URL(t), Key: key, Logger: log})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(st.Close)
-		ps, err = prt.OpenParts(ctx, prt.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st,
-			DataDir: t.TempDir(), Log: log})
-		if err != nil {
-			t.Fatal(err)
-		}
-		e.p, parts, e.parts = st, ps.Install(), ps
-	} else {
-		e.p = platformshim.New(statetest.New(t))
-	}
+	e.p = platformshim.New(statetest.New(t))
 	// The first person seen is the platform's administrator.
 	if _, err := e.p.Users().Seen(ctx, "user:ada"); err != nil {
 		t.Fatal(err)
@@ -127,14 +103,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 	e.rt, err = prt.New(ctx, prt.Options{
 		Platform: e.p,
 		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
-			return wiring.PipeFacets(e.p, ps, log, caller, nodes)
-		},
-		Parts: parts,
-		Alter: func(ctx context.Context, plugin string, a exthost.Alter) error {
-			if ps == nil {
-				return errors.New("no collections without Postgres")
-			}
-			return ps.Alter(ctx, plugin, a)
+			return wiring.PipeFacets(e.p, nil, log, caller, nodes)
 		},
 		SealKey:     key,
 		Bun:         bun,
@@ -158,7 +127,7 @@ func startPlugins(t *testing.T, pg bool) *pluginEnv {
 		Version:    "test",
 		Log:        log,
 	}
-	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o, e.p, ps)))
+	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o, e.p, nil)))
 	sctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -296,7 +265,7 @@ func typedOut(t *sval.Types, r schema.TypeRef, v any) (rk.Value, error) {
 // that a client checks against Rookery's root key and fetches from the
 // hub's web server by hash.
 func TestFixturePluginThroughTheHub(t *testing.T) {
-	e := startPlugins(t, false)
+	e := startPlugins(t)
 	ada := e.client(testenv.AdminToken)
 	eventually(t, "the hub lists rookery.p.fixture", func() bool {
 		return ada.PeerFacet("rookery.p.fixture") != nil && ada.PeerFacet("rookery.p.fixture.ticker") != nil
@@ -313,15 +282,6 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 		t.Fatalf("greet: %v", out)
 	}
 	t.Logf("a call through the hub to the host half and back: %v", time.Since(start))
-
-	// Its storage is its own namespace, written as the plugin.
-	if _, err := unary(ctx, ada, "rookery.p.fixture", "remember", map[string]any{"value": "x"}); err != nil {
-		t.Fatal(err)
-	}
-	entry, err := e.p.Storage().Get(ctx, rk.StorageKey{Namespace: "fixture", Scope: rk.StorageGlobal, Key: "last"})
-	if err != nil || entry == nil || entry.Value != "x" {
-		t.Fatalf("the stored value: %v, %v", entry, err)
-	}
 
 	// The read-only rookery.hosts, through the SDK's hosts client, as
 	// the person: the fixture asks for hosts:view.
@@ -393,7 +353,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	if err != nil || len(es) != 1 {
 		t.Fatalf("web.modules: %v, %v", es, err)
 	}
-	if es[0].ID() != "rookery.p.fixture.client" || es[0].Version() != "1.2.0" {
+	if es[0].ID() != "rookery.p.fixture.client" || es[0].Version() != "2.0.0" {
 		t.Fatalf("the module: %s %s", es[0].ID(), es[0].Version())
 	}
 	var certs []*websign.Certificate
@@ -458,81 +418,4 @@ func decodeCerts(t *testing.T, raw []byte) []*websign.Certificate {
 		out = append(out, c)
 	}
 	return out
-}
-
-// On Postgres with every part: the fixture's host half reads and writes
-// its own collection through rookery.data, as the person it serves.
-func TestIntegrationFixturePluginData(t *testing.T) {
-	e := startPlugins(t, true)
-	ada := e.client(testenv.AdminToken)
-	eventually(t, "the hub lists rookery.p.fixture", func() bool { return ada.PeerFacet("rookery.p.fixture") != nil })
-	ctx, cancel := context.WithTimeout(e.ctx, 20*time.Second)
-	defer cancel()
-	out, err := unary(ctx, ada, "rookery.p.fixture", "note", map[string]any{"text": "milk"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := out.(rk.Values)
-	if m["found"] != int64(1) || m["count"] != int64(1) || m["text"] != "milk!" || m["rev"] != int64(2) {
-		t.Fatalf("note: %v", out)
-	}
-	var who string
-	err = e.p.(*pstore.Store).Pool().QueryRow(ctx, "SELECT created_by FROM p_fixture.notes").Scan(&who)
-	if err != nil || who != "user:ada" {
-		t.Fatalf("the row was made by %q (%v), not the person the call served", who, err)
-	}
-
-	// What the definition declares besides: settings, a type of
-	// connection whose secret is not config, a schedule, a kind of space.
-	ds, err := e.parts.Settings.Declarations(ctx, "fixture")
-	if err != nil || len(ds) != 2 || ds[0].Key != "fixture.greeting" || ds[0].Default != "Hello" || len(ds[0].Scopes) != 2 || ds[1].Type != "boolean" {
-		t.Fatalf("settings: %+v %v", ds, err)
-	}
-	ct, err := e.parts.Connections.Type(ctx, "fixture.remote")
-	if err != nil || len(ct.Secrets) != 1 || ct.Secrets[0].Name != "token" || !ct.Secrets[0].Required {
-		t.Fatalf("the type of connection: %+v %v", ct, err)
-	}
-	if _, err := e.parts.Connections.Create(ctx, connections.New{Type: "fixture.remote", Name: "x", Scope: connections.ScopeGlobal,
-		Config: rk.Values{"host": int64(1)}, Secrets: map[string][]byte{"token": []byte("t")}}); !errors.Is(err, rk.ErrInvalid) {
-		t.Fatalf("a config of the wrong type: %v", err)
-	}
-	ss, err := e.parts.Schedules.List(ctx, "fixture")
-	if err != nil || len(ss) != 1 || ss[0].Name != "nightly" || ss[0].Job.Kind != "fixture.double" {
-		t.Fatalf("schedules: %+v %v", ss, err)
-	}
-	// Rookery's own team and project come with every installation.
-	kinds, err := e.parts.Data.SpaceKinds(ctx)
-	board := false
-	for _, k := range kinds {
-		board = board || (k.Kind == "board" && k.Plugin == "fixture")
-	}
-	if err != nil || len(kinds) != 3 || !board {
-		t.Fatalf("kinds of space: %+v %v", kinds, err)
-	}
-
-	// An upgrade runs migrateData from the version before, which purges
-	// the trash through ExtHost.alter and rewrites the rows.
-	// Inside the checkout, so its imports of @rookery/sdk resolve.
-	dir, err := os.MkdirTemp(filepath.Join(repoRoot(), "platform", "plugins", "testdata"), "upgrade-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	if err := os.CopyFS(dir, os.DirFS(filepath.Join(repoRoot(), "platform", "plugins", "testdata", "fixture"))); err != nil {
-		t.Fatal(err)
-	}
-	man, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), bytes.Replace(man, []byte(`"1.2.0"`), []byte(`"1.3.0"`), 1), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.rt.Plugins.InstallDir(ctx, dir, "", ""); err != nil {
-		t.Fatal(err)
-	}
-	var text string
-	if err := e.p.(*pstore.Store).Pool().QueryRow(ctx, "SELECT text FROM p_fixture.notes").Scan(&text); err != nil || text != "milk! (from 1.2.0)" {
-		t.Fatalf("after migrateData: %q %v", text, err)
-	}
 }

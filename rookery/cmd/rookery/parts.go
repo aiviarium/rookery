@@ -13,6 +13,7 @@ import (
 
 	"github.com/aiviarium/rookery/platform/exthost"
 	"github.com/aiviarium/rookery/platform/hooks"
+	prt "github.com/aiviarium/rookery/platform/parts"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
@@ -51,18 +52,18 @@ func serveParts(ctx context.Context, p rk.State, c *config.Server, o *serve.Opti
 	if err := os.MkdirAll(state, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
-	po := runtime.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: state, HooksAddr: c.Hooks, Log: log}
+	po := prt.Options{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: state, HooksAddr: c.Hooks, Log: log}
 	if c.Settings != nil {
 		po.SettingsDefaults, po.SettingsFixed = c.Settings.Defaults, c.Settings.Fixed
 	}
-	parts, err := runtime.OpenParts(ctx, po)
+	parts, err := prt.Open(ctx, po)
 	if err != nil {
 		return err
 	}
 	// The facets of node rookery, on the hub link and the local socket.
 	nodes := &wiring.Nodes{}
 	*o = nodes.Capture(wiring.ServeOptions(*o, st, parts))
-	o.Background = append(o.Background, parts.Leader()...)
+	o.Background = append(o.Background, parts.Background()...)
 	o.Webhooks, o.StateDir = webhooks{parts.Hooks}, state
 
 	// The web root, which signs the plugins' client halves: the hub names
@@ -101,8 +102,6 @@ func serveParts(ctx context.Context, p rk.State, c *config.Server, o *serve.Opti
 		},
 		Store:      pstore,
 		SealKey:    key,
-		Parts:      parts.Install(),
-		Alter:      parts.Alter,
 		Bun:        bun,
 		StateDir:   state,
 		ModulesDir: modules,

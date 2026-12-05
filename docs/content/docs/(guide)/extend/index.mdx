@@ -10,7 +10,7 @@ A plugin is a folder with a `plugin.json`, its manifest, and a `plugin.ts`, its 
 | --- | --- | --- |
 | Host features | What an apply installs on a host, the config a profile gives it, and its actions | [Features and tasks](/docs/extend/features) |
 | Provisioners | Machine types a nest offers once a feature is applied | [Features and tasks](/docs/extend/features#offering-provisioners) |
-| Data and settings | Collections of rows, settings, types of connection, schedules, kinds of space | [Data and settings](/docs/extend/data) |
+| Data and settings | What a plugin no longer declares, and the values a client keeps | [Data and settings](/docs/extend/data) |
 | A server half | TypeScript on the server, in the extension host: facets, jobs and calls to the platform | [Server halves](/docs/extend/host-halves) |
 | A client half | A web module that the console loads | [Client halves](/docs/extend/client-halves) |
 
@@ -71,24 +71,19 @@ A manifest with a field Rookery doesn't know is refused. `platform/api/plugindef
 | Permission | Lets the plugin |
 | --- | --- |
 | `machines:apply` | Bring host features, which run as root on the hosts whose profiles list them |
-| `data` | Keep collections and kinds of space, and call `rookery.data`, `rookery.spaces`, `rookery.entities` and `rookery.documents` |
-| `storage` | Keep values and files: `rookery.storage` and `rookery.blobs` |
-| `jobs` | Run jobs of its own kinds, keep schedules, and call `rookery.jobs` and `rookery.schedules` |
-| `webhooks` | Take webhook deliveries from outside |
+| `jobs` | Run jobs of its own kinds, and call `rookery.jobs` |
 | `secrets:read` | Call `rookery.secrets` |
 | `hosts:view` | See the hosts and their state: `list`, `get`, `getByName` and `watch` of `rookery.hosts` ([Hosts](/docs/extend/host-halves#hosts)) |
 | `people:view` | See the installation's people and groups |
 
 Rookery checks them twice:
 
-- A review refuses a definition that brings something its permissions don't cover. Features need `machines:apply`. Collections and kinds of space need `data`, schedules `jobs` and webhooks `webhooks`.
+- A review refuses a definition that brings something its permissions don't cover. Features need `machines:apply`. A review also refuses a definition that declares collections, webhooks, settings, connections, schedules, kinds of space or `migrateData`, whatever its permissions: Rookery keeps none of them for plugins (`plugins.platform_parts`).
 - Each call of the server half has a token Rookery gave it. Rookery answers `permission_denied` to a call of a facet the permissions don't grant.
 
 These facets keep the plugin's own values, or the people it serves, and don't need a permission:
 
-- `rookery.settings` and `rookery.connections`
-- `rookery.topics`, `rookery.events` and `rookery.notify`
-- `rookery.audit` and `rookery.users`
+- `rookery.audit`
 
 Permissions bound a plugin that behaves. The review of its source, and the commit Rookery pins it to, guard against one that doesn't.
 
@@ -113,7 +108,7 @@ export default definePlugin({
 })
 ```
 
-Every typed part of a definition is a Sparrow type, written with `t`. That covers feature config, action inputs, collection rows, settings and connection config. One vocabulary of annotations says how the console draws a field:
+Every typed part of a definition is a Sparrow type, written with `t`. That covers feature config and action inputs. One vocabulary of annotations says how the console draws a field:
 
 | `ui(type, { ... })` | Meaning |
 | --- | --- |
@@ -179,8 +174,6 @@ export const migrate: Migrate = (feature, from, config) =>
 
 Rookery calls it in the sandbox and stores the result as a new revision of each profile, by `plugin:<id>`.
 
-A new version's collections may only grow. For anything else, `plugin.ts` exports `migrateData`, which an upgrade runs before it applies the new collections. [Data and settings](/docs/extend/data#upgrades) describes it.
-
 ## Uninstall it
 
-`rookery plugin uninstall` is refused while a profile lists one of the plugin's features. Uninstalling stops the server half and fails its waiting jobs. It removes the plugin's record and grants, and what its definition declared: webhooks, settings, types of connection and schedules. Its collections' rows and its settings' values stay, so installing it again brings them back.
+`rookery plugin uninstall` is refused while a profile lists one of the plugin's features. Uninstalling stops the server half and fails its waiting jobs. It removes the plugin's record and grants.

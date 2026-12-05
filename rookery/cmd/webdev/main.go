@@ -68,6 +68,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/exthost"
+	prt "github.com/aiviarium/rookery/platform/parts"
 	"github.com/aiviarium/rookery/platform/plugins"
 	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
@@ -265,7 +266,7 @@ func run(ctx context.Context, opts options) error {
 	}
 	defer st0.Close()
 	var p api.Platform = platformshim.New(st0)
-	var parts *runtime.Parts
+	var parts *prt.Parts
 	if opts.postgres != "" {
 		st, ps, closeDB, err := postgresPlatform(ctx, opts.postgres, opts.settingsFile, key, filepath.Join(dir, "parts"), log)
 		if err != nil {
@@ -641,7 +642,7 @@ func holders(ctx context.Context, log *slog.Logger) func(role, dir, build string
 // with the fake runtime: the host keeps no plugins and serves no client
 // halves. Without Bun it returns nil and says why on stderr, since a page
 // without live documents is otherwise a puzzle.
-func documentsHost(ctx context.Context, p api.Platform, parts *runtime.Parts, dir string, nodes *wiring.Nodes, log *slog.Logger) (func(context.Context) error, error) {
+func documentsHost(ctx context.Context, p api.Platform, parts *prt.Parts, dir string, nodes *wiring.Nodes, log *slog.Logger) (func(context.Context) error, error) {
 	bun, err := exthost.FindBun()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "webdev: live documents are off: "+err.Error())
@@ -674,17 +675,17 @@ func documentsHost(ctx context.Context, p api.Platform, parts *runtime.Parts, di
 	return rt.Run, nil
 }
 
-func leaders(parts *runtime.Parts) []func(context.Context) error {
+func leaders(parts *prt.Parts) []func(context.Context) error {
 	if parts == nil {
 		return nil
 	}
-	return parts.Leader()
+	return parts.Background()
 }
 
 // postgresPlatform is the platform on a fresh database of a Postgres
 // server, with its parts (data, settings, entities, documents and the
 // others); closing it drops the database.
-func postgresPlatform(ctx context.Context, server, settingsFile string, key *seal.Key, dir string, log *slog.Logger) (*pgstore.Store, *runtime.Parts, func(), error) {
+func postgresPlatform(ctx context.Context, server, settingsFile string, key *seal.Key, dir string, log *slog.Logger) (*pgstore.Store, *prt.Parts, func(), error) {
 	var fixed config.ServerSettings
 	if settingsFile != "" {
 		if err := config.Read(settingsFile, &fixed); err != nil {
@@ -722,7 +723,7 @@ func postgresPlatform(ctx context.Context, server, settingsFile string, key *sea
 		drop()
 		return nil, nil, nil, err
 	}
-	parts, err := runtime.OpenParts(ctx, runtime.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: dir,
+	parts, err := prt.Open(ctx, prt.Options{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: dir,
 		SettingsDefaults: fixed.Defaults, SettingsFixed: fixed.Fixed, Log: log})
 	if err != nil {
 		st.Close()
