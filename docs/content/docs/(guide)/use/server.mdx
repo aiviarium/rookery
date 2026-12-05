@@ -268,24 +268,8 @@ A server installed by an earlier release has no folder of builds yet. An upgrade
 
 The calls are `Web.status`, `Web.setSource`, `Web.removeSource`, `Web.check`, `Web.accept`, `Web.upload` and `Web.use`. All but `Web.status` need admin.
 
-## Webhooks
+## The state file
 
-Plugins can take webhooks on a small HTTP listener, which is off by default. It is the one public port besides Nebula's and the edge's. To turn it on, set `hooks` in `/etc/rookery/server.json` to an address such as `":8444"`, and restart `rookery-serve`. The firewall drops that port until you add a rule to `/etc/rookery/firewall.nft` and load it with `nft -f`. The next install writes that file again. `rookery webhook list` lists the webhooks, and `rookery webhook secret PLUGIN NAME < FILE` sets one's secret.
+`rookery serve` keeps hosts, profiles, hub links and grants, the mesh, jobs, secrets, access, the audit log and the plugins' records in one SQLite file, `/var/lib/rookery/serve/rookery.db`, readable by the `rookery` account only. Two servers cannot open one file at once: the second fails at start and says so. Secrets in it are sealed with the key in `secretKeyFile`.
 
-## Settings in the config file
-
-`settings` in `/etc/rookery/server.json` sets values of settings for the whole deployment, by key:
-
-```json
-"settings": {
-  "defaults": { "rookery.timezone": "Europe/Berlin" },
-  "fixed": { "rookery.weekStart": "monday" }
-}
-```
-
-| Part | What it does |
-| --- | --- |
-| `defaults` | Replaces the declared default. A value set in the app, at any level, covers it |
-| `fixed` | Holds over every level. The settings page shows it as locked by the server's config, and no one can change it in the app |
-
-Rookery reads them when `rookery-serve` starts and never writes them to the database. A change takes effect after a restart. A value that doesn't fit its setting, such as text for a number, is left out, and the log says so.
+`rookery serve` no longer runs the platform's parts: webhooks, settings, documents, issues, messages, spaces and people. These `server.json` fields are ignored, and the log warns when they are set: `databaseUrlFile`, `hooks`, `settings` and `zitadel`. `rookery user` says the server does not serve people, and `rookery webhook list` lists nothing.

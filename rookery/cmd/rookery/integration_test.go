@@ -9,21 +9,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/platform/pgtest"
 	"github.com/aiviarium/rookery/platform/seal"
-	"github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/rk"
 
 	"github.com/aiviarium/rookery/rookery/cli"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/localsock"
+	"github.com/aiviarium/rookery/rookery/state"
 )
 
 // TestIntegrationServe runs `rookery hub` and `rookery serve` from their
-// config files, as the systemd units do, on Postgres, and lists the hosts
-// over the local socket.
+// config files, as the systemd units do, on the SQLite state, lists the
+// hosts over the local socket, and restarts `rookery serve`: what it kept
+// in its state file is still there.
 func TestIntegrationServe(t *testing.T) {
-	dbURL := pgtest.URL(t)
 	dir, err := os.MkdirTemp("", "rki")
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +37,7 @@ func TestIntegrationServe(t *testing.T) {
 	}
 	keyFile := write("seal.key", seal.Generate()+"\n")
 	serverFile := filepath.Join(dir, "server.json")
-	c := config.Server{DataDir: dir, DatabaseURLFile: write("database-url", dbURL), SecretKeyFile: keyFile,
+	c := config.Server{DataDir: dir, SecretKeyFile: keyFile,
 		Hub: config.Hub{Listen: []string{"127.0.0.1:0"},
 			Bootstrap: config.Bootstrap{Principal: "user:bootstrap", CredentialFile: write("bootstrap", "integration-bootstrap\n")}}}
 	if err := config.Write(serverFile, c, 0o600); err != nil {
@@ -47,29 +46,37 @@ func TestIntegrationServe(t *testing.T) {
 	sock := c.Socket()
 	// rookery serve writes only beneath its directory, and starts and
 	// links without Bun, with plugins off.
-	state := config.ServeDir(dir)
+	serveDir := config.ServeDir(dir)
 	t.Setenv("ROOKERY_BUN", filepath.Join(dir, "no-bun"))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	env := func() *cli.Env {
-		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{OpenPlatform: openPlatform, NewSecretKey: seal.Generate, ServeParts: serveParts}}
+		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{NewSecretKey: seal.Generate, ServePlugins: servePlugins}}
 	}
-	hubDone := make(chan int, 1)
-	go func() { hubDone <- cli.Run(ctx, env(), []string{"hub", "--config", serverFile}) }()
-	serveCtx, stopServe := context.WithCancel(ctx)
-	serveDone := make(chan int, 1)
-	go func() { serveDone <- cli.Run(serveCtx, env(), []string{"serve", "--config", serverFile}) }()
 
-	// A host made in the database shows in the list.
-	key, _ := seal.LoadKey(keyFile)
-	st, err := store.Open(ctx, store.Options{URL: dbURL, Key: key})
+	// A host made in the state file before the server starts shows in the
+	// list. The file belongs to one process at a time, so it is closed
+	// again before rookery serve opens it.
+	if err := os.MkdirAll(serveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.OpenFile(ctx, config.StateFile(dir), keyFile, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
 	if _, err := st.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest}); err != nil {
 		t.Fatal(err)
+	}
+	st.Close()
+
+	hubDone := make(chan int, 1)
+	go func() { hubDone <- cli.Run(ctx, env(), []string{"hub", "--config", serverFile}) }()
+	startServe := func() (stop func() int, done chan int) {
+		sctx, stopServe := context.WithCancel(ctx)
+		done = make(chan int, 1)
+		go func() { done <- cli.Run(sctx, env(), []string{"serve", "--config", serverFile}) }()
+		return func() int { stopServe(); return <-done }, done
 	}
 
 	t.Setenv("XDG_CONFIG_HOME", dir)
@@ -79,42 +86,38 @@ func TestIntegrationServe(t *testing.T) {
 	if err := config.Write(filepath.Join(dir, "rookery", "config.json"), config.Client{Socket: sock}, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var out strings.Builder
-	for {
-		out.Reset()
-		var errOut strings.Builder
-		e := env()
-		e.Stdout, e.Stderr = &out, &errOut
-		code := cli.Run(ctx, e, []string{"host", "list", "--local", "--json"})
-		if code == 0 {
-			break
+	// listHosts waits for rookery serve to answer on the local socket.
+	listHosts := func(serveDone <-chan int) []map[string]any {
+		t.Helper()
+		var out strings.Builder
+		for {
+			out.Reset()
+			var errOut strings.Builder
+			e := env()
+			e.Stdout, e.Stderr = &out, &errOut
+			if code := cli.Run(ctx, e, []string{"host", "list", "--local", "--json"}); code == 0 {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("host list --local never worked: %s", errOut.String())
+			case code := <-serveDone:
+				t.Fatalf("rookery serve exited %d", code)
+			case code := <-hubDone:
+				t.Fatalf("rookery hub exited %d", code)
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("host list --local never worked: %s", errOut.String())
-		case code := <-serveDone:
-			t.Fatalf("rookery serve exited %d", code)
-		case code := <-hubDone:
-			t.Fatalf("rookery hub exited %d", code)
-		case <-time.After(100 * time.Millisecond):
+		var hosts []map[string]any
+		if err := json.Unmarshal([]byte(out.String()), &hosts); err != nil {
+			t.Fatalf("hosts %s (%v)", out.String(), err)
 		}
-	}
-	var hosts []map[string]any
-	if err := json.Unmarshal([]byte(out.String()), &hosts); err != nil || len(hosts) != 1 || hosts[0]["name"] != "forge" {
-		t.Fatalf("hosts %s (%v)", out.String(), err)
+		return hosts
 	}
 
-	// rookery serve linked to the hub: the hub link is in the database.
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		links, err := st.HubLinks().List(ctx)
-		if err == nil && len(links) == 1 && links[0].Node == "rookery" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no hub link for node rookery: %v %v", links, err)
-		}
-		time.Sleep(100 * time.Millisecond)
+	stop, serveDone := startServe()
+	if hosts := listHosts(serveDone); len(hosts) != 1 || hosts[0]["name"] != "forge" {
+		t.Fatalf("hosts %v", hosts)
 	}
 	// Rookery's own rookery.jobs answers on the local socket: it keeps no
 	// leases, and says so.
@@ -125,31 +128,38 @@ func TestIntegrationServe(t *testing.T) {
 	if _, err := n.Call(ctx, "rookery.jobs", "Leases.inspect", "rookery.none"); err == nil || !strings.Contains(err.Error(), "leases are not kept by Rookery") {
 		t.Fatalf("rookery.jobs on the local socket: %v", err)
 	}
+	// The platform's facets are gone: rookery serve publishes no
+	// rookery.spaces.
+	if n.Session().PeerFacet("rookery.spaces") != nil {
+		t.Fatal("rookery serve still publishes rookery.spaces")
+	}
 	n.Close()
-	// The platform's parts are wired in: rookery.spaces answers too.
-	n, err = localsock.Dial(ctx, sock)
+	if _, err := os.Stat(config.StateFile(dir)); err != nil {
+		t.Fatalf("the state file is not in rookery serve's directory: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(serveDir, "blobs")); err == nil {
+		t.Fatal("rookery serve made a blobs directory")
+	}
+
+	// A restart keeps the state: the host, and the hub link serve made.
+	if code := stop(); code != 0 {
+		t.Fatalf("rookery serve exited %d", code)
+	}
+	stop, serveDone = startServe()
+	if hosts := listHosts(serveDone); len(hosts) != 1 || hosts[0]["name"] != "forge" {
+		t.Fatalf("hosts after the restart %v", hosts)
+	}
+	if code := stop(); code != 0 {
+		t.Fatalf("rookery serve exited %d after the restart", code)
+	}
+	st, err = state.OpenFile(ctx, config.StateFile(dir), keyFile, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds, err := n.Call(ctx, "rookery.spaces", "Spaces.kinds", nil)
-	n.Close()
-	if err != nil {
-		t.Fatalf("rookery.spaces on the local socket: %v", err)
-	}
-	if _, ok := kinds.([]any); !ok {
-		t.Fatalf("space kinds %#v", kinds)
-	}
-
-	if _, err := os.Stat(filepath.Join(state, "blobs")); err != nil {
-		t.Fatalf("blobs are not in rookery serve's state directory: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "blobs")); err == nil {
-		t.Fatal("blobs went into the data directory")
-	}
-
-	stopServe()
-	if code := <-serveDone; code != 0 {
-		t.Fatalf("rookery serve exited %d", code)
+	defer st.Close()
+	links, err := st.HubLinks().List(ctx)
+	if err != nil || len(links) != 1 || links[0].Node != "rookery" {
+		t.Fatalf("no hub link for node rookery: %v %v", links, err)
 	}
 	cancel()
 	if code := <-hubDone; code != 0 {

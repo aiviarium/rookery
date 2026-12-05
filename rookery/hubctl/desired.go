@@ -60,28 +60,11 @@ var BuiltinGrants = []rk.Grant{
 	// The console's views hold only what the caller may view, and the
 	// facet ships the console's web module.
 	{Principal: "group:member", Facet: "rookery.console", Level: "use"},
-	// Platform facets: each enforces per-resource access, ownership,
-	// caller namespace or admin gates on its own methods. Admin-only
-	// and ops-only facets (audit, plugins, profiles, release) stay out.
+	// Rookery's own facets that members use: each enforces per-resource
+	// access, ownership or admin gates on its own methods.
 	{Principal: "group:member", Facet: "rookery.access", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.blobs", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.connections", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.data", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.documents", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.entities", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.events", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.issues", Level: "use"},
 	{Principal: "group:member", Facet: "rookery.jobs", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.messages", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.notify", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.schedules", Level: "use"},
 	{Principal: "group:member", Facet: "rookery.secrets", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.settings", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.sources", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.spaces", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.storage", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.topics", Level: "use"},
-	{Principal: "group:member", Facet: "rookery.users", Level: "use"},
 	// Joining the mesh works before anyone signs in: the invite is the
 	// capability, and the facet lets an anonymous caller only join.
 	{Principal: "*", Facet: "rookery.mesh", Level: "use"},

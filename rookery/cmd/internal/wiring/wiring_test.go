@@ -14,7 +14,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hosts"
-	"github.com/aiviarium/rookery/rookery/internal/platformshim"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
@@ -24,10 +23,7 @@ import (
 func TestPipeHostsNeedHostsView(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	p := platformshim.New(statetest.New(t))
-	if _, err := p.Users().Seen(ctx, "user:ada"); err != nil {
-		t.Fatal(err)
-	}
+	p := statetest.New(t)
 	if _, err := p.Hosts().Create(ctx, rk.Host{Name: "web-1", Type: rk.HostManaged}); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +36,7 @@ func TestPipeHostsNeedHostsView(t *testing.T) {
 		}
 		return a
 	}
-	fs, err := wiring.PipeFacets(p, nil, nil, caller, &wiring.Nodes{})
+	fs, err := wiring.PipeFacets(p, nil, caller, &wiring.Nodes{})
 	if err != nil {
 		t.Fatal(err)
 	}

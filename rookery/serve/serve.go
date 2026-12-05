@@ -64,9 +64,6 @@ type Options struct {
 	Version string
 	// Modules are Rookery's own facets of node rookery, usually Modules().
 	Modules []facet.Module
-	// PlatformFacets builds the platform's facets (rookery.users and the
-	// rest), which rookery/cmd wires in; nil publishes none.
-	PlatformFacets FacetsFunc
 	// HostStatusEvery is how often the server records when hosts were
 	// last connected (default DefaultHostStatusEvery).
 	HostStatusEvery time.Duration
@@ -84,10 +81,6 @@ type Options struct {
 	PluginRecords facet.PluginRecords
 	Webhooks      facet.Webhooks
 	StateDir      string
-	// Identity manages the identity provider's accounts for
-	// rookery.users, which PlatformFacets passes on; nil when the
-	// provider is not one Rookery set up.
-	Identity rk.IdentityProvider
 	// Release is the program hosts update their rookeryd to; nil offers
 	// none and updates no host.
 	Release *release.Release
@@ -108,9 +101,6 @@ type Options struct {
 	AgentsEvery time.Duration
 	Log         *slog.Logger
 }
-
-// FacetsFunc builds facets for a published node.
-type FacetsFunc func(d facet.Deps) ([]*node.Facet, error)
 
 // Server is a running `rookery serve`.
 type Server struct {
@@ -139,8 +129,7 @@ func Modules() []facet.Module {
 		serverfacet.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module, provisioners.Module, machines.Module, services.Module, webfacet.Module}
 }
 
-// facets builds every facet of node rookery: the modules' and the
-// platform's.
+// facets builds every facet of node rookery from its modules.
 func (s *Server) facets(d facet.Deps) ([]*node.Facet, error) {
 	var out []*node.Facet
 	for _, m := range s.o.Modules {
@@ -150,14 +139,7 @@ func (s *Server) facets(d facet.Deps) ([]*node.Facet, error) {
 		}
 		out = append(out, f)
 	}
-	if s.o.PlatformFacets == nil {
-		return out, nil
-	}
-	more, err := s.o.PlatformFacets(d)
-	if err != nil {
-		return nil, fmt.Errorf("the platform's facets: %w", err)
-	}
-	return append(out, more...), nil
+	return out, nil
 }
 
 // Node implements facet.NodeStates through the current controller.

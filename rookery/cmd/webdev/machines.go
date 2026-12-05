@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"github.com/aiviarium/rookery/platform/api"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -30,7 +29,7 @@ import (
 // and provisioners have something to show. Its machines run nothing: a
 // command in one answers with what it would have run, and one made to
 // become a host fails to join, as nothing here is a mesh.
-func startNode(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (<-chan struct{}, error) {
+func startNode(ctx context.Context, p rk.State, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (<-chan struct{}, error) {
 	x, err := p.Hosts().Create(ctx, rk.Host{Name: "forge-1", Type: rk.HostNest, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
 		return nil, err

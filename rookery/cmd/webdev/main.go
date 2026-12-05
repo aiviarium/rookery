@@ -1,6 +1,6 @@
 // Command webdev runs a Rookery to develop and test clients against, in one
-// process on loopback: a hub with the Web Profile, `rookery serve` on the
-// in-memory platform with the mesh and a folder of plugins as a source, a
+// process on loopback: a hub with the Web Profile, `rookery serve` on a
+// SQLite state with the mesh and a folder of plugins as a source, a
 // rookeryd in single mode as host web-1, and a node forge-1 whose
 // provisioners are the Incus and Docker fakes. Rookery has no UI; a client's
 // end-to-end tests run against this, with the client's web build as
@@ -14,9 +14,6 @@
 // With -plugin DIR (repeatable), webdev evaluates local plugin folders in
 // the extension-host sandbox, installs them as dev plugins, and puts their
 // features in the catalogue; fake hosts record applies with fakeansible.
-//
-// With -postgres, it also seeds a project, Launch Pad (LP), with issues to try,
-// and runs a demo plugin whose action on change requests answers its runs.
 //
 // Tokens are made at start and printed, with the hub's address and the
 // configuration a desktop page would get (Info), as one line of JSON on
@@ -34,7 +31,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/aiviarium/rookery/platform/api"
 	"image"
 	"image/color"
 	"image/png"
@@ -43,7 +39,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -52,12 +47,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/aiviarium/sparrow/go/admin"
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
-	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
@@ -67,19 +59,13 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/platform/exthost"
-	prt "github.com/aiviarium/rookery/platform/parts"
 	"github.com/aiviarium/rookery/platform/plugins"
-	"github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
-	pgstore "github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
-	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
-	"github.com/aiviarium/rookery/rookery/internal/platformshim"
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -118,8 +104,6 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "address of the page and the hub (loopback only)")
 	frontend := flag.String("frontend", "", "a directory to serve at the hub's root, such as a client's web build; none by default")
 	verbose := flag.Bool("v", false, "log to stderr")
-	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people, and the project Launch Pad with a few issues; without it, on the in-memory platform")
-	settingsFile := flag.String("settings", "", `with -postgres, a JSON file of settings the deployment sets, as server.json's settings: {"defaults": {...}, "fixed": {...}}`)
 	var svc devServiceFlags
 	var pluginDirs fileList
 	agentDir := flag.String("agent-dir", "", "the folder to link fake-agent in, so its path (DIR/fake-agent) is known before start, such as for -service-config or a -service command; by default a folder of web-1's state")
@@ -137,14 +121,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err = run(ctx, options{
-		listen:       *listen,
-		frontend:     *frontend,
-		postgres:     *pg,
-		settingsFile: *settingsFile,
-		verbose:      *verbose,
-		service:      service,
-		agentDir:     *agentDir,
-		plugins:      pluginDirs,
+		listen:   *listen,
+		frontend: *frontend,
+		verbose:  *verbose,
+		service:  service,
+		agentDir: *agentDir,
+		plugins:  pluginDirs,
 		ready: func(info Info) {
 			line, _ := json.Marshal(info)
 			fmt.Println(string(line))
@@ -174,15 +156,13 @@ func frontend(dir string) (fs.FS, error) {
 }
 
 type options struct {
-	listen       string
-	frontend     string
-	postgres     string
-	settingsFile string
-	verbose      bool
-	service      *devService
-	agentDir     string
-	plugins      []string
-	ready        func(Info)
+	listen   string
+	frontend string
+	verbose  bool
+	service  *devService
+	agentDir string
+	plugins  []string
+	ready    func(Info)
 }
 
 func run(ctx context.Context, opts options) error {
@@ -260,21 +240,11 @@ func run(ctx context.Context, opts options) error {
 		return err
 	}
 
-	st0, err := state.Open(ctx, state.Options{Path: filepath.Join(dir, "state.db"), Key: key, Log: log})
+	p, err := state.Open(ctx, state.Options{Path: filepath.Join(dir, "state.db"), Key: key, Log: log})
 	if err != nil {
 		return err
 	}
-	defer st0.Close()
-	var p api.Platform = platformshim.New(st0)
-	var parts *prt.Parts
-	if opts.postgres != "" {
-		st, ps, closeDB, err := postgresPlatform(ctx, opts.postgres, opts.settingsFile, key, filepath.Join(dir, "parts"), log)
-		if err != nil {
-			return err
-		}
-		defer closeDB()
-		p, parts = st, ps
-	}
+	defer p.Close()
 	// Plugins are evaluated by a fake runtime: caddy is what its plugin.ts
 	// would evaluate to. Local -plugin folders are evaluated in the real
 	// sandbox and installed into recs/rt before rookery serve starts.
@@ -304,21 +274,9 @@ func run(ctx context.Context, opts options) error {
 		StateDir:            filepath.Join(dir, "serve"),
 		Version:             "webdev",
 		Log:                 log,
-		Background:          leaders(parts),
-	}, p, parts)
+	})
 	if docs := collectInterfaceDocs(opts.service, pluginIfaces); len(docs) > 0 {
 		so.Hub.Dynamic = interfaceDocs(docs)
-	}
-	if parts != nil {
-		nodes := &wiring.Nodes{}
-		so = nodes.Capture(so)
-		hostRun, err := documentsHost(ctx, p, parts, filepath.Join(dir, "exthost"), nodes, log)
-		if err != nil {
-			return err
-		}
-		if hostRun != nil {
-			so.Background = append(so.Background, hostRun)
-		}
 	}
 	s := serve.New(so)
 	sctx, cancel := context.WithCancel(ctx)
@@ -339,14 +297,6 @@ func run(ctx context.Context, opts options) error {
 	pluginsDir, err := addPluginSource(sctx, sock, dir)
 	if err != nil {
 		return err
-	}
-	if err := seedIssues(sctx, parts); err != nil {
-		return err
-	}
-	if parts != nil {
-		if err := startDemo(sctx, parts.Sources, log); err != nil {
-			return err
-		}
 	}
 	hostID, root, fakeAgent, hostDone, err := startHost(sctx, p, dir, dial, log, opts.service, opts.agentDir)
 	if err != nil {
@@ -514,7 +464,7 @@ func meshOptions(dir string) (*serve.MeshOptions, error) {
 
 // startHost adds web-1 and runs its rookeryd in single mode, as the user
 // running webdev, with a files root in the state directory.
-func startHost(ctx context.Context, p api.Platform, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger, service *devService, agentDir string) (id, root, fakeAgent string, done <-chan struct{}, err error) {
+func startHost(ctx context.Context, p rk.State, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger, service *devService, agentDir string) (id, root, fakeAgent string, done <-chan struct{}, err error) {
 	x, err := p.Hosts().Create(ctx, rk.Host{Name: "web-1", Type: rk.HostManaged, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
 		return "", "", "", nil, err
@@ -634,105 +584,6 @@ func holders(ctx context.Context, log *slog.Logger) func(role, dir, build string
 		go func() { _ = s.Serve(ctx) }()
 		return nil
 	}
-}
-
-// documentsHost is the real extension host, so documents have their live
-// replica, as `rookery serve` runs it (cmd/rookery/parts.go). Plugins stay
-// with the fake runtime: the host keeps no plugins and serves no client
-// halves. Without Bun it returns nil and says why on stderr, since a page
-// without live documents is otherwise a puzzle.
-func documentsHost(ctx context.Context, p api.Platform, parts *prt.Parts, dir string, nodes *wiring.Nodes, log *slog.Logger) (func(context.Context) error, error) {
-	bun, err := exthost.FindBun()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "webdev: live documents are off: "+err.Error())
-		return nil, nil
-	}
-	rt, err := runtime.New(ctx, runtime.Options{
-		Platform: p,
-		PlatformFacets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
-			return wiring.PipeFacets(p, parts, log, caller, nodes)
-		},
-		ServeFacets: func() ([]*node.Facet, error) {
-			f, err := parts.Documents.TableFacet()
-			if err != nil {
-				return nil, err
-			}
-			return []*node.Facet{f}, nil
-		},
-		Bun:      bun,
-		StateDir: dir,
-		Caller: func(_ context.Context, call *session.ServerCall) rk.Actor {
-			pr, _ := call.Principal()
-			return rk.Actor{Principal: pr}
-		},
-		Log: log,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("the extension host: %w", err)
-	}
-	parts.Documents.SetLink(rt.Link())
-	return rt.Run, nil
-}
-
-func leaders(parts *prt.Parts) []func(context.Context) error {
-	if parts == nil {
-		return nil
-	}
-	return parts.Background()
-}
-
-// postgresPlatform is the platform on a fresh database of a Postgres
-// server, with its parts (data, settings, entities, documents and the
-// others); closing it drops the database.
-func postgresPlatform(ctx context.Context, server, settingsFile string, key *seal.Key, dir string, log *slog.Logger) (*pgstore.Store, *prt.Parts, func(), error) {
-	var fixed config.ServerSettings
-	if settingsFile != "" {
-		if err := config.Read(settingsFile, &fixed); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	u, err := url.Parse(server)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("the Postgres address: %w", err)
-	}
-	conn, err := pgx.Connect(ctx, server)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("cannot reach Postgres at %s (is make pg-up running?): %w", u.Redacted(), err)
-	}
-	name := "rookery_webdev_" + token()[:12]
-	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
-		conn.Close(ctx)
-		return nil, nil, nil, err
-	}
-	drop := func() {
-		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, _ = conn.Exec(c, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
-		conn.Close(c)
-	}
-	db := *u
-	db.Path = "/" + name
-	st, err := pgstore.Open(ctx, pgstore.Options{URL: db.String(), Key: key, Logger: log})
-	if err != nil {
-		drop()
-		return nil, nil, nil, err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		st.Close()
-		drop()
-		return nil, nil, nil, err
-	}
-	parts, err := prt.Open(ctx, prt.Options{Pool: st.Pool(), Platform: st, Key: key, Signals: st, DataDir: dir,
-		SettingsDefaults: fixed.Defaults, SettingsFixed: fixed.Fixed, Log: log})
-	if err != nil {
-		st.Close()
-		drop()
-		return nil, nil, nil, err
-	}
-	return st, parts, func() {
-		st.Close()
-		drop()
-	}, nil
 }
 
 // findGopls is the gopls on the PATH, or in Go's bin folder, or "".
