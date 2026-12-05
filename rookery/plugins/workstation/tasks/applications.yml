@@ -85,7 +85,9 @@
     virtualenv_command: /usr/bin/python3 -m venv
 - name: Install Playwright
   ansible.builtin.pip:
-    name: playwright==1.65.0
+    name: playwright
+    # Its Chromium is fetched for the version it installs, so a newer Playwright brings its browser along.
+    state: latest
     virtualenv: /opt/rookery-tools/venv
   when: rookery_workstation_playwright | default(true) | bool
 - name: Install what Playwright's Chromium needs

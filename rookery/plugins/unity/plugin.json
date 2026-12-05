@@ -2,7 +2,7 @@
   "$schema": "../../../platform/api/plugindef/plugin.schema.json",
   "id": "unity",
   "name": "Unity",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Unity CLI and editor for rookery machines.",
   "license": "MIT OR Apache-2.0",
   "requires": {
