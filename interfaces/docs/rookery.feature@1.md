@@ -5,7 +5,7 @@
 An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal.
 
 - Version: 1.0.0
-- Implemented by: host.<id>.f.<plugin>.<feature>, published by rookeryd for each feature its last apply applied
+- Implemented by: host.<id>.f2.<plugin>.<feature>, published by rookeryd for each feature its last apply applied
 - Hash: `017c682a814cdbebd0033a4716713ba046b540357f8460dcefb07cb589915dc515`
 - Vectors: [vectors/rookery.feature@1.json](../vectors/rookery.feature@1.json)
 

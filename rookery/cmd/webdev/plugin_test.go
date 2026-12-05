@@ -374,7 +374,7 @@ func TestWebdevFakeApplyPreservesService(t *testing.T) {
 		t.Fatal("apply emitted no progress events")
 	}
 
-	featFacet := "host." + info.Host + ".f.docker.engine"
+	featFacet := "host." + info.Host + ".f2.docker.engine"
 	ft := sval.New(c.waitFacet(ctx, featFacet))
 	st := c.mustCall(ctx, featFacet, "Feature.state", nil)
 	sf, err := ft.Fields("FeatureState", st)
@@ -575,7 +575,7 @@ export default definePlugin({
 	}
 
 	// 5. Applied feature facet exposes the applied config.
-	bannerFacet := "host." + info.Host + ".f.greeter.banner"
+	bannerFacet := "host." + info.Host + ".f2.greeter.banner"
 	bt := sval.New(c.waitFacet(ctx, bannerFacet))
 	fs := c.mustCall(ctx, bannerFacet, "Feature.state", nil)
 	fsFields, err := bt.Fields("FeatureState", fs)

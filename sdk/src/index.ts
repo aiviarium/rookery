@@ -11,7 +11,16 @@ import type { HostPlugin, Rookery } from "./host/types"
 export type { Api, CallOptions } from "./api"
 export type { Collection, Condition, Data, Page, Query, Row, SystemFields, Where } from "./data"
 export { type ErrorBody, type ErrorDetail, isStatus, RookeryError, type Status } from "./errors"
-export { type Annotations, annotate, type Infer, type Level, type Optional, type Type, t } from "./facet"
+export {
+  type Annotations,
+  annotate,
+  type Infer,
+  type Level,
+  type Optional,
+  type Removed,
+  type Type,
+  t,
+} from "./facet"
 export type * from "./generated"
 export type {
   Ctx,

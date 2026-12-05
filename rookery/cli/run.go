@@ -19,7 +19,7 @@ import (
 )
 
 // rookery run HOST PLUGIN/FEATURE.ACTION [K=V...]: call method ACTION of
-// the facet host.<id>.f.<plugin>.<feature> a host publishes for an
+// the facet host.<id>.f2.<plugin>.<feature> a host publishes for an
 // applied feature.
 
 // RunTimeout bounds an action that is not a stream.
@@ -46,7 +46,7 @@ func runRun(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	name := hostFacet + ".f." + plugin + "." + feat
+	name := hostFacet + ".f2." + plugin + "." + feat
 	f, err := peerFacet(n, name, fmt.Sprintf("the host %s publishes no feature %s for you: it is not applied there, or you hold no grant on it", pos[0], feature))
 	if err != nil {
 		return err

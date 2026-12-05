@@ -109,7 +109,7 @@ func TestRunCallsAFeatureMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := node.NewFacet(hosts.NodeID(forge.ID)+".f.demo.thing", "1.0.0")
+	b := node.NewFacet(hosts.NodeID(forge.ID)+".f2.demo.thing", "1.0.0")
 	in := b.Struct("Greet", node.Field("name", node.String), node.OptionalField("times", node.Int), node.OptionalField("loud", node.Bool))
 	line := b.Struct("Line", node.Field("text", node.String))
 	b.Service("Thing").Method("greet", in, node.String, func(ctx context.Context, c *session.ServerCall) (any, error) {

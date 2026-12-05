@@ -98,6 +98,84 @@ describe("facets", () => {
     expect(fromWire(t.uint.desc, 5n)).toBe(5)
     expect(toWire(greet.input, { name: "a", mood: undefined })).toEqual({ name: "a" })
   })
+
+  test("t.removed keeps field tags as tombstones across compatible upgrades", () => {
+    const v1Cfg = t.struct({
+      legacy: t.optional(t.string),
+      keep: t.optional(t.bool),
+    })
+    const v2Cfg = t.struct({
+      legacy: t.removed(t.optional(t.string)),
+      keep: t.optional(t.bool),
+      added: t.optional(t.string),
+    })
+    const f1 = schema.decodeFacet(
+      toDefinition(
+        "demo",
+        "1.0.0",
+        definePlugin({ features: [feature("thing", { label: "Thing", config: v1Cfg })] }),
+        { migrate: false, migrateData: false },
+      ).features[0]!.facet,
+    )
+    const f2 = schema.decodeFacet(
+      toDefinition(
+        "demo",
+        "1.1.0",
+        definePlugin({ features: [feature("thing", { label: "Thing", config: v2Cfg })] }),
+        { migrate: false, migrateData: false },
+      ).features[0]!.facet,
+    )
+    schema.checkCompatible({ ...f1, id: 16 }, { ...f2, id: 16 })
+    const cfg = f2.types.find((x) => x.name === "Config") as schema.StructDef
+    expect(cfg.fields.map((x) => [x.tag, x.name, x.flags])).toEqual([
+      [0, "legacy", schema.FieldFlags.optional | schema.FieldFlags.removed],
+      [1, "keep", schema.FieldFlags.optional],
+      [2, "added", schema.FieldFlags.optional],
+    ])
+    expect(toWire(v2Cfg.desc, { keep: true, added: "ok" })).toEqual({ keep: true, added: "ok" })
+    expect(fromWire(v2Cfg.desc, { legacy: "ignored", keep: true })).toEqual({ keep: true })
+  })
+
+  test("t.removed works in unions with FieldFlags.removed only and fails outside fields/variants", () => {
+    const u1 = t.union({ gone: t.string, live: t.int }, { name: "Choice" })
+    const u2 = t.union({ gone: t.removed(t.string), live: t.int, extra: t.bool }, { name: "Choice" })
+    const f1 = compileFacet("rookery.p.demo", "1.0.0", "Demo", [
+      { name: "pick", input: u1.desc, output: t.unit.desc, stream: false, level: "use" },
+    ])
+    const f2 = compileFacet("rookery.p.demo", "1.1.0", "Demo", [
+      { name: "pick", input: u2.desc, output: t.unit.desc, stream: false, level: "use" },
+    ])
+    schema.checkCompatible({ ...f1, id: 16 }, { ...f2, id: 16 })
+    const choice = f2.types.find((x) => x.name === "Choice") as schema.UnionDef
+    expect(choice.variants.map((v) => [v.tag, v.name, v.flags])).toEqual([
+      [0, "gone", schema.FieldFlags.removed],
+      [1, "live", 0],
+      [2, "extra", 0],
+    ])
+    expect(choice.variants[0]!.flags & schema.FieldFlags.optional).toBe(0)
+    expect(toWire(u2.desc, { variant: "live", value: 42 })).toEqual({ variant: "live", value: 42 })
+    expect(() => toWire(u2.desc, { variant: "gone", value: "x" } as never)).toThrow(/no variant gone/)
+    expect(fromWire(u2.desc, { variant: "gone", value: "x" })).toEqual({ variant: "gone", value: "x" })
+
+    for (const bad of [
+      t.list(t.removed(t.string)).desc,
+      t.map(t.removed(t.string)).desc,
+      t.optional(t.removed(t.string)).desc,
+      t.struct({ a: t.removed(t.removed(t.string)) }).desc,
+      t.removed(t.string).desc,
+    ]) {
+      expect(() =>
+        compileFacet("rookery.p.demo", "1.0.0", "Demo", [
+          { name: "bad", input: bad, output: t.unit.desc, stream: false, level: "use" },
+        ]),
+      ).toThrow(/t\.removed/)
+    }
+    expect(() =>
+      compileFacet("rookery.p.demo", "1.0.0", "Demo", [
+        { name: "bad", input: t.unit.desc, output: t.removed(t.string).desc, stream: false, level: "use" },
+      ]),
+    ).toThrow(/t\.removed/)
+  })
 })
 
 describe("the platform's API", () => {

@@ -3,13 +3,13 @@ package interfaces
 import . "github.com/aiviarium/rookery/interfaces/idl"
 
 // rookery.feature@1: what every applied plugin feature's facet,
-// host.<id>.f.<plugin>.<feature>, implements besides its own actions.
+// host.<id>.f2.<plugin>.<feature>, implements besides its own actions.
 // rookeryd publishes the facet once an apply that lists the feature
 // succeeds. The facet's definition is the same on every host that applied
 // the same version of the feature: the interface's types and the
-// feature's own (its Config, and its actions as methods of the service
-// Actions, from the plugin's definition). Who the host is shows only in
-// the facet's name.
+// actions (and their reachable types and sigils) in service Actions,
+// from the plugin's definition (Config stays in the plugin definition).
+// Who the host is shows only in the facet's name.
 func featureDef(b *Builder) {
 	lastApply := b.Struct(128, "FeatureApply", "The apply that last applied the feature.",
 		F("revision", Uint, "The profile revision it applied."),

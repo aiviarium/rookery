@@ -27,7 +27,7 @@
     "interface": "rookery.feature@1",
     "version": "1.0.0",
     "hash": "017c682a814cdbebd0033a4716713ba046b540357f8460dcefb07cb589915dc515",
-    "implementers": "host.<id>.f.<plugin>.<feature>, published by rookeryd for each feature its last apply applied",
+    "implementers": "host.<id>.f2.<plugin>.<feature>, published by rookeryd for each feature its last apply applied",
     "vectors": "vectors/rookery.feature@1.json",
     "docs": "docs/rookery.feature@1.md",
     "types": 4,
