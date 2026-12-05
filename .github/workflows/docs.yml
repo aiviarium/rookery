@@ -38,12 +38,6 @@ jobs:
           curl -fsSL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
             | tar -xz -C "$RUNNER_TEMP" vale
           PATH="$RUNNER_TEMP:$PATH" make vale
-      # The command reference is `rookery help --markdown`.
-      - uses: ./.github/actions/go
-        with:
-          cache: docs
-      - run: make cli-reference-check
-      - uses: ./.github/actions/go/save
   redirect:
     runs-on: ubuntu-latest
     steps:

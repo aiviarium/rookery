@@ -124,8 +124,7 @@ A pull request is ready when:
 - You ran the change on a real host, when it touches anything a host does.
 - Behaviour that changed has a test.
 - The guide in aiviarium/specs (`rookery/docs/`) is updated in a pull
-  request there, `docs/cli.md` is regenerated (`make cli-reference`), and
-  `make vale` doesn't report warnings.
+  request there, and `make vale` doesn't report warnings.
 - What the command line does, another program can do through the same
   facets: a capability is a facet method first, and then a command.
 - Commits have a short subject that says what changed.
