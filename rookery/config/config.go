@@ -213,8 +213,8 @@ type Hub struct {
 	// server.json.
 	WebRootFile string `json:"-"`
 	// WebDir is a directory the hub serves at its root when sign-in is
-	// on, for people who open the hub in a browser: a client's web build,
-	// such as Crow's. Rookery has none of its own; "" serves nothing there.
+	// on, for people who open the hub in a browser: a client's web build.
+	// Rookery has none of its own; "" serves nothing there.
 	WebDir string `json:"webDir,omitempty"`
 	// Gateway serves Sparrow's HTTP gateway (POST /sparrow/call/…) for
 	// callers with a bearer token; default on when sign-in is.

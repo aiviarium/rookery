@@ -2,9 +2,9 @@
 // process on loopback: a hub with the Web Profile, `rookery serve` on the
 // in-memory platform with the mesh and a folder of plugins as a source, a
 // rookeryd in single mode as host web-1, and a node forge-1 whose
-// provisioners are the Incus and Docker fakes. Rookery has no UI; Crow's
-// Rookery integration runs its end-to-end tests against this, with Crow's
-// web build as -frontend.
+// provisioners are the Incus and Docker fakes. Rookery has no UI; a client's
+// end-to-end tests run against this, with the client's web build as
+// -frontend.
 //
 // web-1 has a scripted coding agent with a terminal screen, fake-agent, and the terminal profile that
 // reads it (agentfixture), for trying a client against a terminal and the agent states of its profile.
@@ -112,7 +112,7 @@ func main() {
 	// Started as fake-agent (see agentfixture.Install), it is the scripted agent.
 	agentfixture.Main()
 	listen := flag.String("listen", "127.0.0.1:0", "address of the page and the hub (loopback only)")
-	frontend := flag.String("frontend", "", "a directory to serve at the hub's root, such as Crow's web build (packages/web/dist); none by default")
+	frontend := flag.String("frontend", "", "a directory to serve at the hub's root, such as a client's web build; none by default")
 	verbose := flag.Bool("v", false, "log to stderr")
 	pg := flag.String("postgres", "", "a Postgres server, such as the one make pg-up prints: the platform runs on a fresh database there (removed on exit), with settings, spaces and people, and the project Launch Pad with a few issues; without it, on the in-memory platform")
 	settingsFile := flag.String("settings", "", `with -postgres, a JSON file of settings the deployment sets, as server.json's settings: {"defaults": {...}, "fixed": {...}}`)

@@ -1,8 +1,7 @@
 // Package console is the facet rookery.console (interface
 // rookery.console@1): views a screen of a console needs in one call. Rookery
-// ships no UI; Crow's Rookery integration draws the console for every
-// rookery.console facet it finds. Everything the facet answers can also be
-// had from the other facets.
+// ships no UI; a client draws the console for every rookery.console facet it
+// finds. Everything the facet answers can also be had from the other facets.
 package console
 
 import (
