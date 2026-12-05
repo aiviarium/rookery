@@ -8,9 +8,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -412,4 +416,126 @@ func TestBackgroundProgramsDoNotHoldATerminal(t *testing.T) {
 		t.Fatalf("still running: %+v", i)
 	}
 	do(t, c, &holder.Request{Op: "remove", ID: id})
+}
+
+// A client that attaches again from the offset it was given gets what
+// came after it, and the offset it gets with it is the end of what it
+// was sent, not the start.
+func TestReattachFromOffset(t *testing.T) {
+	c, _ := start(t)
+	id := run(t, c, "/bin/sh", "-c", "echo one; read x; echo two; read y")
+	shows(t, c, id, "one")
+	zero := uint64(0)
+	a, err := c.Attach(ctx(t), &holder.Request{ID: id, From: &zero, Observe: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	end := do(t, c, &holder.Request{Op: "get", ID: id}).Info.Output
+	if a.Offset < end || a.Offset == 0 {
+		t.Fatalf("the replay from 0 ends at %d, the output is %d long", a.Offset, end)
+	}
+	do(t, c, &holder.Request{Op: "write", ID: id, Data: []byte("\r")})
+	shows(t, c, id, "two")
+	from := a.Offset
+	b, err := c.Attach(ctx(t), &holder.Request{ID: id, From: &from, Observe: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	e := emulator(t, 80, 24)
+	if !read(t, b, e, func(e *term.Emulator) bool { return e.Screen(0).Contains("two") }) {
+		t.Fatal("the second attach ended")
+	}
+	if e.Screen(0).Contains("one") {
+		t.Fatalf("the second attach replays what the first sent:\n%s", e.Screen(0).Text())
+	}
+}
+
+// What runs in the foreground under job control, in a group of its own,
+// does not outlive the terminal's removal when it ignores the hangup.
+func TestRemoveEndsAForegroundJobThatIgnoresHangup(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash for job control")
+	}
+	c, _ := startWith(t, holder.Options{KillWait: 200 * time.Millisecond})
+	id := run(t, c, bash, "--norc", "--noprofile", "-i")
+	shows(t, c, id, "$")
+	do(t, c, &holder.Request{Op: "write", ID: id, Data: []byte("bash -c 'trap \"\" HUP TERM; echo job-pid=$$; exec sleep 300'\r")})
+	var pid int
+	eventually(t, "the job says its pid", func() bool {
+		m := regexp.MustCompile(`job-pid=(\d+)`).FindStringSubmatch(screen(t, c, id).Text())
+		if m == nil {
+			return false
+		}
+		pid, _ = strconv.Atoi(m[1])
+		return true
+	})
+	eventually(t, "the job is in the foreground", func() bool {
+		i := do(t, c, &holder.Request{Op: "get", ID: id}).Info
+		return i.Foreground != nil && i.Foreground.PID == pid && i.PID != pid
+	})
+	do(t, c, &holder.Request{Op: "remove", ID: id})
+	// Removal waits for the groups to be empty, so the job is gone now.
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatalf("the job %d survived the removal: %v", pid, err)
+	}
+}
+
+// serveOwn serves a holder whose stop the test watches itself.
+func serveOwn(t *testing.T, o holder.Options) (*holder.Client, context.CancelFunc, <-chan struct{}) {
+	t.Helper()
+	t.Parallel()
+	dir, err := os.MkdirTemp("", "rk-holder-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	o.Dir, o.Version, o.Build = dir, "test", "b1"
+	s, err := holder.Listen(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan struct{})
+	go func() { defer close(done); _ = s.Serve(cx) }()
+	return &holder.Client{Socket: filepath.Join(dir, holder.SocketName)}, cancel, done
+}
+
+// A viewer that stops reading cannot keep the holder from stopping.
+func TestShutdownWithAViewerThatDoesNotRead(t *testing.T) {
+	c, stop, done := serveOwn(t, holder.Options{ViewerQueue: 16 << 10})
+	id := run(t, c, "/bin/sh", "-c", "yes")
+	a, err := c.Attach(ctx(t), &holder.Request{ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	// The output grows past what the socket and the viewer's queue take.
+	eventually(t, "the output outgrows the viewer's queue", func() bool {
+		return do(t, c, &holder.Request{Op: "get", ID: id}).Info.Output > 1<<20
+	})
+	stop()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the holder did not stop within 15 s with a viewer that does not read")
+	}
+}
+
+// A viewer that stops reading is dropped once a write to it times out.
+func TestViewerThatDoesNotReadIsDropped(t *testing.T) {
+	c, _, _ := serveOwn(t, holder.Options{WriteTimeout: 300 * time.Millisecond})
+	id := run(t, c, "/bin/sh", "-c", "yes")
+	a, err := c.Attach(ctx(t), &holder.Request{ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	eventually(t, "the viewer is dropped", func() bool {
+		return do(t, c, &holder.Request{Op: "get", ID: id}).Info.Viewers == 0
+	})
 }

@@ -40,6 +40,9 @@ const (
 	// eventsBacklog bounds the events waiting for a slow subscriber,
 	// which is then told to list again.
 	eventsBacklog = 1024
+	// writeTimeout bounds one write to a client, so that one that stops
+	// reading is dropped instead of held.
+	writeTimeout = 30 * time.Second
 )
 
 // Options configure a holder.
@@ -52,6 +55,9 @@ type Options struct {
 	Log            *slog.Logger
 	// ViewerQueue, if set, replaces ViewerQueue (tests).
 	ViewerQueue int
+	// WriteTimeout, if set, replaces how long a write to a client may
+	// take before the client is dropped (tests).
+	WriteTimeout time.Duration
 	// KillWait, if set, replaces how long kill waits after SIGHUP and
 	// SIGTERM before sending the next signal (tests).
 	KillWait time.Duration
@@ -66,6 +72,15 @@ type Server struct {
 	mu    sync.Mutex
 	terms map[string]*terminal
 	subs  map[*sub]struct{}
+	// conns are the connections being served, which shutdown closes.
+	conns map[net.Conn]struct{}
+	// starting counts the terminals being started, which are not in
+	// terms yet but take a place in it.
+	starting map[string]struct{}
+	closing  bool
+	// beforePublish, if set, runs between a terminal's start and its
+	// publication (tests).
+	beforePublish func(*terminal)
 
 	quit     chan struct{}
 	quitOnce sync.Once
@@ -97,7 +112,7 @@ func Listen(o Options) (*Server, error) {
 		_ = ln.Close()
 		return nil, err
 	}
-	return &Server{o: o, ln: ln, started: time.Now(), terms: map[string]*terminal{}, subs: map[*sub]struct{}{}, quit: make(chan struct{})}, nil
+	return &Server{o: o, ln: ln, started: time.Now(), terms: map[string]*terminal{}, subs: map[*sub]struct{}{}, conns: map[net.Conn]struct{}{}, starting: map[string]struct{}{}, quit: make(chan struct{})}, nil
 }
 
 // Serve serves until ctx ends or rookeryd asks the holder to quit. Its
@@ -116,10 +131,17 @@ func (s *Server) Serve(ctx context.Context) error {
 		if err != nil {
 			break
 		}
+		// Tracked before the goroutine starts, so shutdown cannot miss it.
+		s.mu.Lock()
+		s.conns[c] = struct{}{}
+		s.mu.Unlock()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			s.handle(c)
+			s.mu.Lock()
+			delete(s.conns, c)
+			s.mu.Unlock()
 		}()
 	}
 	s.shutdown()
@@ -128,15 +150,20 @@ func (s *Server) Serve(ctx context.Context) error {
 	return nil
 }
 
-// shutdown ends every terminal and every subscriber.
+// shutdown ends every terminal and every subscriber, and closes the
+// connections, so that a client that does not read cannot hold it.
 func (s *Server) shutdown() {
 	s.mu.Lock()
+	s.closing = true
 	terms := make([]*terminal, 0, len(s.terms))
 	for _, t := range s.terms {
 		terms = append(terms, t)
 	}
 	for sb := range s.subs {
 		sb.close()
+	}
+	for c := range s.conns {
+		_ = c.Close()
 	}
 	s.mu.Unlock()
 	var wg sync.WaitGroup
@@ -194,6 +221,13 @@ func respond(w io.Writer, resp *Response, err error) {
 	_, _ = w.Write(append(b, '\n'))
 }
 
+func (s *Server) writeTimeout() time.Duration {
+	if s.o.WriteTimeout > 0 {
+		return s.o.WriteTimeout
+	}
+	return writeTimeout
+}
+
 func (s *Server) find(id string) (*terminal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -242,21 +276,40 @@ func (s *Server) do(req *Request) (*Response, error) {
 			return nil, failf(ErrInvalid, "run names no program")
 		}
 		s.mu.Lock()
-		if len(s.terms) >= MaxTerminals {
+		if s.closing {
+			s.mu.Unlock()
+			return nil, failf(ErrPrecondition, "the holder is stopping")
+		}
+		if len(s.terms)+len(s.starting) >= MaxTerminals {
 			s.mu.Unlock()
 			return nil, failf(ErrExhausted, "%d terminals are kept already; remove some first", MaxTerminals)
 		}
 		id := req.Run.ID
 		if id == "" {
 			id = newID()
-		} else if s.terms[id] != nil || !validID(id) {
+		} else if _, busy := s.starting[id]; busy || s.terms[id] != nil || !validID(id) {
 			s.mu.Unlock()
 			return nil, failf(ErrInvalid, "the id %q is taken or not a UUID", id)
 		}
-		t := newTerminal(s, id, *req.Run)
-		s.terms[t.id] = t
+		s.starting[id] = struct{}{}
 		s.mu.Unlock()
+		// Started before it is published: nothing can remove or shut down
+		// a terminal whose program is not there yet.
+		t := newTerminal(s, id, *req.Run)
 		t.start()
+		if s.beforePublish != nil {
+			s.beforePublish(t)
+		}
+		s.mu.Lock()
+		delete(s.starting, id)
+		if s.closing {
+			s.mu.Unlock()
+			_ = t.kill()
+			t.close()
+			return nil, failf(ErrPrecondition, "the holder is stopping")
+		}
+		s.terms[id] = t
+		s.mu.Unlock()
 		s.publish(Event{Kind: "created", ID: t.id, Info: t.info()})
 		return &Response{Info: t.info()}, nil
 	case "quit":
@@ -456,6 +509,7 @@ func (s *Server) events(c *net.UnixConn) {
 			}
 		}
 		for _, ev := range q {
+			_ = c.SetWriteDeadline(time.Now().Add(s.writeTimeout()))
 			if err := enc.Encode(ev); err != nil {
 				return
 			}
