@@ -80,7 +80,7 @@ func signIn(t *testing.T, classical string, admins []*keyauth.Key, key *keyauth.
 // does a classical one until hub.classicalKeys is "refuse", which turns
 // away only the classical key.
 func TestBootstrapKeys(t *testing.T) {
-	classic, err := keyauth.Generate()
+	classic, err := keyauth.GenerateType(keyauth.Ed25519)
 	if err != nil {
 		t.Fatal(err)
 	}
