@@ -35,7 +35,7 @@ type Options struct {
 	State interface{ Jobs() rk.Jobs }
 	Store Store
 	// ModulesDir is where client halves' files go for the hub's web
-	// server (hubserver's modules directory); "" serves none.
+	// server (the hub's modules directory); "" serves none.
 	ModulesDir string
 	// Bun builds a client half that is TypeScript into a single-file
 	// module; "" takes only client halves that are .js already.

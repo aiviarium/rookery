@@ -24,7 +24,6 @@ import (
 	oidc "github.com/aiviarium/sparrow/go/client"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/hubserver"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/zitadel"
@@ -64,6 +63,7 @@ func (i *Installer) steps() []step {
 		{"account", "the system account " + config.Account + ", which runs the hub and rookery serve", i.account},
 		{"directories", config.EtcDir + ", " + config.DataDir + " and its secrets directory", i.directories},
 		{"binary", "this binary as " + BinaryPath, i.binary},
+		{"sparrow", "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", i.sparrowStep},
 		{"bun", "Bun " + BunVersion + " as " + BunPath + ", for evaluating plugins and building their client halves", i.bunStep},
 		{"bubblewrap", "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", i.bubblewrap},
 		{"mesh", "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", i.meshStep},
@@ -198,13 +198,13 @@ func (i *Installer) directories(ctx context.Context) (string, error) {
 		mode     os.FileMode
 		uid, gid int
 	}{
-		// Everyone may pass through to the hub's endpoints.json, which the
+		// Everyone may pass through to the hub's addrs.json, which the
 		// CLI on this server reads; nothing else in them is theirs.
 		{config.EtcDir, 0o755, 0, 0},
 		{config.DataDir, 0o751, 0, gid},
 		{config.SecretsDir(config.DataDir), 0o750, 0, gid},
 		{config.HubDir(config.DataDir), 0o711, uid, gid},
-		{hubserver.ModulesDir(config.HubDir(config.DataDir)), 0o750, uid, gid},
+		{config.ModulesDir(config.HubDir(config.DataDir)), 0o750, uid, gid},
 		{config.ServeDir(config.DataDir), 0o700, uid, gid},
 	} {
 		c, err := ensureDir(d.path, d.mode, d.uid, d.gid)

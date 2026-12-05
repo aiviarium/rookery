@@ -1364,17 +1364,17 @@ rookery server doctor
 
 ## Services the units run
 
-### `rookery hub`
+### `rookery hub-config`
 
-Run the hub (the rookery-hub unit runs this).
+Write the sparrow hub's config from the server's hub section (the rookery-hub unit runs this before the hub).
 
 ```text
-rookery hub --config FILE
+rookery hub-config --config FILE
 ```
 
 | Flag | Meaning |
 | --- | --- |
-| `--config VALUE` | the server's config file, whose hub section the hub reads (default "/etc/rookery/server.json") |
+| `--config VALUE` | the server's config file, whose hub section the sparrow hub's config comes from (default "/etc/rookery/server.json") |
 
 ### `rookery serve`
 

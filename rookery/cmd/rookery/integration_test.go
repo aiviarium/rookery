@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,8 +19,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/state"
 )
 
-// TestIntegrationServe runs `rookery hub` and `rookery serve` from their
-// config files, as the systemd units do, on the SQLite state, lists the
+// TestIntegrationServe runs the sparrow hub (after `rookery hub-config`)
+// and `rookery serve` from their config files, as the systemd units do, on the SQLite state, lists the
 // hosts over the local socket, and restarts `rookery serve`: what it kept
 // in its state file is still there.
 func TestIntegrationServe(t *testing.T) {
@@ -70,8 +71,23 @@ func TestIntegrationServe(t *testing.T) {
 	}
 	st.Close()
 
+	// The hub is the sparrow program of the Sparrow this module requires.
+	sparrow := filepath.Join(dir, "sparrow")
+	if out, err := exec.Command("go", "build", "-o", sparrow, "github.com/aiviarium/sparrow/go/cmd/sparrow").CombinedOutput(); err != nil {
+		t.Fatalf("building sparrow: %v: %s", err, out)
+	}
+	if code := cli.Run(ctx, env(), []string{"hub-config", "--config", serverFile}); code != 0 {
+		t.Fatalf("rookery hub-config exited %d", code)
+	}
+	hubDir := config.HubDir(dir)
+	hub := exec.CommandContext(ctx, sparrow, "hub", "-config", filepath.Join(hubDir, config.SparrowConfigFile), "-addr-file", filepath.Join(hubDir, config.AddrsFile))
+	hub.Stderr = os.Stderr
+	hub.Cancel = func() error { return hub.Process.Signal(os.Interrupt) }
+	if err := hub.Start(); err != nil {
+		t.Fatal(err)
+	}
 	hubDone := make(chan int, 1)
-	go func() { hubDone <- cli.Run(ctx, env(), []string{"hub", "--config", serverFile}) }()
+	go func() { _ = hub.Wait(); hubDone <- hub.ProcessState.ExitCode() }()
 	startServe := func() (stop func() int, done chan int) {
 		sctx, stopServe := context.WithCancel(ctx)
 		done = make(chan int, 1)
@@ -104,7 +120,7 @@ func TestIntegrationServe(t *testing.T) {
 			case code := <-serveDone:
 				t.Fatalf("rookery serve exited %d", code)
 			case code := <-hubDone:
-				t.Fatalf("rookery hub exited %d", code)
+				t.Fatalf("the hub exited %d", code)
 			case <-time.After(100 * time.Millisecond):
 			}
 		}
@@ -162,7 +178,5 @@ func TestIntegrationServe(t *testing.T) {
 		t.Fatalf("no hub link for node rookery: %v %v", links, err)
 	}
 	cancel()
-	if code := <-hubDone; code != 0 {
-		t.Fatalf("rookery hub exited %d", code)
-	}
+	<-hubDone
 }

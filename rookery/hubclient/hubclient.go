@@ -227,7 +227,7 @@ func Dial(ctx context.Context, base string, pin []byte, n Net) (transport.Conn, 
 	return dial(ctx, []string{"https://" + u.Host + "/sparrow/wt"}, []string{"wss://" + u.Host + "/sparrow/ws"}, pin, n)
 }
 
-// DialEndpoints dials what a hub's endpoints.json lists: loopback first,
+// DialEndpoints dials what a hub's addrs.json lists: loopback first,
 // WebTransport before WebSocket.
 func DialEndpoints(ctx context.Context, e *config.Endpoints, n Net) (transport.Conn, error) {
 	pin, err := tlspin.Parse(e.Pin)

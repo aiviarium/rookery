@@ -25,7 +25,7 @@ var sections = map[string]string{
 	"hostd":            "On the host itself",
 	"mesh join":        "The mesh",
 	"server install":   "The server",
-	"hub":              "Services the units run",
+	"hub-config":       "Services the units run",
 	"version":          "Other",
 }
 

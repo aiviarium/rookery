@@ -10,7 +10,6 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
-	"github.com/aiviarium/rookery/rookery/hubserver"
 )
 
 func hubUnit() string {
@@ -22,7 +21,8 @@ Wants=network-online.target ` + MeshUnit + `
 [Service]
 User=` + config.Account + `
 Group=` + config.Account + `
-ExecStart=` + BinaryPath + ` hub --config ` + config.ServerFile + `
+ExecStartPre=` + BinaryPath + ` hub-config --config ` + config.ServerFile + `
+ExecStart=` + SparrowPath + ` hub -config ` + filepath.Join(config.HubDir(config.DataDir), config.SparrowConfigFile) + ` -addr-file ` + filepath.Join(config.HubDir(config.DataDir), config.AddrsFile) + `
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes
@@ -54,7 +54,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + hubserver.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + hubserver.WebBuildsDir(config.HubDir(config.DataDir)) + `
+ReadWritePaths=` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + config.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + `
 
 [Install]
 WantedBy=multi-user.target
@@ -175,6 +175,10 @@ func Refresh(ctx context.Context, sys System, out io.Writer) error {
 		return fmt.Errorf("bun: %w", err)
 	}
 	fmt.Fprintf(out, "bun: %s\n", detail)
+	if detail, err = i.sparrowStep(ctx); err != nil {
+		return fmt.Errorf("sparrow: %w", err)
+	}
+	fmt.Fprintf(out, "sparrow: %s\n", detail)
 	return nil
 }
 
@@ -191,7 +195,7 @@ func (i *Installer) upgradeDirs() error {
 		mode     os.FileMode
 		uid, gid int
 	}{{config.UpgradeDir, 0o755, 0, 0}, {config.UpgradeRequestDir, 0o750, uid, gid},
-		{hubserver.WebBuildsDir(config.HubDir(config.DataDir)), 0o750, uid, gid}} {
+		{config.WebBuildsDir(config.HubDir(config.DataDir)), 0o750, uid, gid}} {
 		if _, err := ensureDir(d.path, d.mode, d.uid, d.gid); err != nil {
 			return err
 		}

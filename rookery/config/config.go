@@ -1,18 +1,18 @@
 // Package config holds the files a Rookery server is configured by, and
-// where they live. `rookery server install` writes them; `rookery hub`,
-// `rookery serve` and the CLI read them.
+// where they live. `rookery server install` writes them; `rookery hub-config`
+// (for the sparrow hub), `rookery serve` and the CLI read them.
 //
-//	/etc/rookery/server.json   rookery hub (its hub section) and rookery serve
+//	/etc/rookery/server.json   the hub (its hub section) and rookery serve
 //	/etc/rookery/ca.pem        the CA of the identity provider's certificate
 //	/etc/rookery/mesh/         the control host's mesh, root's
 //	/var/lib/rookery/          the data directory:
-//	  hub/                     the hub's state, endpoints.json and web modules
+//	  hub/                     the sparrow hub's config and state, addrs.json and web modules
 //	  serve/                   rookery serve's files
 //	  secrets/                 every generated secret, readable by rookery only
 //	/run/rookery/rookery.sock  the local socket
 //
 // The CLI on the server needs no file of its own: it reads the hub's
-// endpoints.json and ca.pem (LoadClient).
+// addrs.json and ca.pem (LoadClient).
 package config
 
 import (
@@ -92,7 +92,8 @@ type Server struct {
 	DataDir string `json:"dataDir"`
 	// SecretKeyFile holds the key that seals secrets in the state.
 	SecretKeyFile string `json:"secretKeyFile"`
-	// Hub is `rookery hub`'s part.
+	// Hub is the hub's part, which `rookery hub-config` turns into the
+	// sparrow hub's config.
 	Hub Hub `json:"hub"`
 	// Mesh runs the mesh's certificate authority.
 	Mesh *ServerMesh `json:"mesh,omitempty"`
@@ -207,7 +208,7 @@ type Hub struct {
 	// OIDC is how people sign in; nil turns sign-in off.
 	OIDC *OIDC `json:"oidc,omitempty"`
 	// Anonymous lets a client with no credential in on the Listen
-	// addresses: it is user:anonymous, which the grants let only join the
+	// addresses: it is anon:public, which the grants let only join the
 	// mesh (rookery.mesh Join.join). Those are loopback and the overlay,
 	// where the invite's certificate is what got the machine this far. On
 	// the edge a client always signs in.
@@ -458,7 +459,7 @@ func UserDir() (string, error) {
 
 // LoadClient finds the CLI's config: the user's own, written by
 // `rookery login --hub` or `rookery mesh join`, else, on the server, what
-// the hub's endpoints.json and ca.pem say.
+// the hub's addrs.json and ca.pem say.
 func LoadClient() (*Client, string, error) {
 	var tried []string
 	if d, err := UserDir(); err == nil {
@@ -471,7 +472,7 @@ func LoadClient() (*Client, string, error) {
 		}
 		tried = append(tried, p)
 	}
-	eps := filepath.Join(HubDir(DataDir), EndpointsFile)
+	eps := filepath.Join(HubDir(DataDir), AddrsFile)
 	c, err := ServerClient(DataDir)
 	if err == nil {
 		return c, eps, nil
@@ -484,7 +485,7 @@ func LoadClient() (*Client, string, error) {
 }
 
 // ServerClient is the CLI's config on the server whose data directory is
-// data: the hub's advertised address and pin from its endpoints.json, the
+// data: the hub's advertised address and pin from its addrs file, the
 // identity provider's CA when there is ca.pem, and the local socket.
 func ServerClient(data string) (*Client, error) {
 	e, err := ReadEndpoints(HubDir(data))
@@ -496,39 +497,4 @@ func ServerClient(data string) (*Client, error) {
 		c.CAFile = CAFile
 	}
 	return c, nil
-}
-
-// Endpoints is what the hub writes to endpoints.json once it listens, for
-// Rookery and the CLI: where to reach it and the pin of its certificate.
-// The advertised endpoint is first in each list.
-type Endpoints struct {
-	WebSocket    []string `json:"websocket"`
-	WebTransport []string `json:"webtransport"`
-	// Web is the base URL of /sparrow/connect and /sparrow/auth.
-	Web []string `json:"web"`
-	// Edge is the base URL of the hub's client edge, when it has one. Its
-	// endpoints are last in the lists above.
-	Edge string `json:"edge,omitempty"`
-	// Pin is the hex SHA-256 of the certificate's SubjectPublicKeyInfo. It
-	// stays the same across restarts.
-	Pin string `json:"pin"`
-}
-
-// EndpointsFile is the name of the endpoints file in the hub's directory.
-const EndpointsFile = "endpoints.json"
-
-// ReadEndpoints reads the endpoints file of a hub's directory.
-func ReadEndpoints(hubDir string) (*Endpoints, error) {
-	b, err := os.ReadFile(filepath.Join(hubDir, EndpointsFile))
-	if err != nil {
-		return nil, err
-	}
-	var e Endpoints
-	if err := json.Unmarshal(b, &e); err != nil {
-		return nil, fmt.Errorf("%s: %w", EndpointsFile, err)
-	}
-	if len(e.WebSocket) == 0 || len(e.Web) == 0 || e.Pin == "" {
-		return nil, fmt.Errorf("%s lists no endpoint", EndpointsFile)
-	}
-	return &e, nil
 }
