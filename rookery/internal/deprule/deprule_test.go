@@ -51,12 +51,21 @@ func TestPlatformNeverImportsTheDomain(t *testing.T) {
 	}
 }
 
+// stateUses are what the state on SQLite takes from the platform besides its
+// interfaces: the job runner it gives a queue, the sealing key, and the
+// plugin store it implements. They stay until mono#139 moves them.
+var stateUses = map[string]bool{platform + "/jobs": true, platform + "/seal": true, platform + "/plugins": true}
+
 func TestDomainImportsOnlyThePlatformAPI(t *testing.T) {
 	for pkg, imps := range deps(t, "./rookery/...") {
 		if strings.HasPrefix(pkg, cmd) {
 			continue // the wiring
 		}
+		isState := strings.HasPrefix(pkg, domain+"/state")
 		for _, i := range imps {
+			if isState && stateUses[i] {
+				continue
+			}
 			if strings.HasPrefix(i, platform+"/") && i != api && !strings.HasPrefix(i, api+"/") {
 				t.Errorf("%s imports %s: the domain uses only platform/api; wire implementations in rookery/cmd", strings.Fields(pkg)[0], i)
 			}

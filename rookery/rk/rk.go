@@ -28,8 +28,12 @@ type (
 	Actor            = api.Actor
 	Audit            = api.Audit
 	AuditEntry       = api.AuditEntry
+	AuditPage        = api.AuditPage
+	AuditQuery       = api.AuditQuery
 	Changes          = api.Changes
+	Claimed          = api.Claimed
 	Entry            = api.Entry
+	Failure          = api.Failure
 	FailureError     = api.FailureError
 	Grant            = api.Grant
 	Grants           = api.Grants
@@ -47,11 +51,13 @@ type (
 	Job              = api.Job
 	JobHandler       = api.JobHandler
 	JobHandlerFunc   = api.JobHandlerFunc
+	JobPage          = api.JobPage
 	JobQuery         = api.JobQuery
 	JobRun           = api.JobRun
 	JobState         = api.JobState
 	Jobs             = api.Jobs
 	Level            = api.Level
+	LogItem          = api.LogItem
 	LogLine          = api.LogLine
 	Mesh             = api.Mesh
 	MeshAddress      = api.MeshAddress
@@ -60,11 +66,16 @@ type (
 	MeshCertificate  = api.MeshCertificate
 	MeshInvite       = api.MeshInvite
 	MeshOwner        = api.MeshOwner
+	MeshOwnerKind    = api.MeshOwnerKind
 	MeshRange        = api.MeshRange
 	NewJob           = api.NewJob
 	Progress         = api.Progress
+	Reported         = api.Reported
 	ResourceGrant    = api.ResourceGrant
+	ResourceGrants   = api.ResourceGrants
+	SecretInfo       = api.SecretInfo
 	SecretKey        = api.SecretKey
+	SecretQuery      = api.SecretQuery
 	Secrets          = api.Secrets
 	Storage          = api.Storage
 	StorageKey       = api.StorageKey
@@ -83,6 +94,7 @@ const (
 	HostManaged      = api.HostManaged
 	HostNest         = api.HostNest
 	HostWorkstation  = api.HostWorkstation
+	JobCancelled     = api.JobCancelled
 	JobFailed        = api.JobFailed
 	JobQueued        = api.JobQueued
 	JobRunning       = api.JobRunning
@@ -94,12 +106,15 @@ const (
 	LogError         = api.LogError
 	LogInfo          = api.LogInfo
 	LogWarn          = api.LogWarn
+	MaxSecret        = api.MaxSecret
 	MeshOwnerHost    = api.MeshOwnerHost
 	MeshOwnerInfra   = api.MeshOwnerInfra
 	MeshOwnerInvite  = api.MeshOwnerInvite
 	MeshOwnerMachine = api.MeshOwnerMachine
 	RookeryNamespace = api.RookeryNamespace
 	StorageGlobal    = api.StorageGlobal
+	StorageSpace     = api.StorageSpace
+	StorageUser      = api.StorageUser
 )
 
 // Errors and functions.

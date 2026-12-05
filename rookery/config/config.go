@@ -82,6 +82,10 @@ func HubDir(data string) string { return filepath.Join(data, hubDir) }
 // extension host's state, the plugins' folders.
 func ServeDir(data string) string { return filepath.Join(data, serveDir) }
 
+// StateFile is Rookery's own state, the SQLite database of rookery serve, in
+// its directory.
+func StateFile(data string) string { return filepath.Join(ServeDir(data), "rookery.db") }
+
 // Server is server.json.
 type Server struct {
 	// DataDir is the data directory; HubDir, ServeDir and SecretsDir are
