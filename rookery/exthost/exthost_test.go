@@ -42,45 +42,45 @@ func bun(t *testing.T) string {
 	return b
 }
 
-// storage is a stand-in rookery.storage: get and set, recording the actor
+// secrets is a stand-in rookery.secrets: get and set, recording the actor
 // of each call as Go resolved it from the token.
-type storage struct {
+type secrets struct {
 	mu     sync.Mutex
 	actors []rk.Actor
-	vals   map[string]any
+	vals   map[string][]byte
 	kinds  []string // the job kinds handled, as plugin/kind
 }
 
-func (st *storage) facet(caller func(context.Context, *session.ServerCall) rk.Actor) *node.Facet {
-	t := sval.New(conform.Facet(interfaces.Storage, "rookery.storage"))
+func (st *secrets) facet(caller func(context.Context, *session.ServerCall) rk.Actor) *node.Facet {
+	t := sval.New(conform.Facet(interfaces.Secrets, "rookery.secrets"))
 	record := func(ctx context.Context, call *session.ServerCall) {
 		st.mu.Lock()
 		st.actors = append(st.actors, caller(ctx, call))
 		st.mu.Unlock()
 	}
-	f, err := conform.Bind(interfaces.Storage, "rookery.storage", map[string]session.Handler{
-		"Storage.get": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+	f, err := conform.Bind(interfaces.Secrets, "rookery.secrets", map[string]session.Handler{
+		"Secrets.get": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
 			record(ctx, call)
 			in, _ := call.Input()
-			k, _ := t.Fields("StorageKey", in)
+			k, _ := t.Fields("SecretKey", in)
 			st.mu.Lock()
-			v, ok := st.vals[sval.String(k, "key")]
+			v, ok := st.vals[sval.String(k, "name")]
 			st.mu.Unlock()
 			if !ok {
-				return nil, nil
+				return nil, t.NotFound("secret", sval.String(k, "name"))
 			}
-			return t.MustStruct("Entry", map[string]any{"key": k["key"], "value": v, "revision": uint64(1),
-				"updatedAt": time.Now()}), nil
+			return v, nil
 		}),
-		"Storage.set": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+		"Secrets.set": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
 			record(ctx, call)
 			in, _ := call.Input()
-			m, _ := t.Fields("StorageSet", in)
-			k, _ := t.Fields("StorageKey", m["key"])
+			m, _ := t.Fields("SetSecret", in)
+			k, _ := t.Fields("SecretKey", m["key"])
+			v, _ := m["value"].([]byte)
 			st.mu.Lock()
-			st.vals[sval.String(k, "key")] = m["value"]
+			st.vals[sval.String(k, "name")] = v
 			st.mu.Unlock()
-			return uint64(1), nil
+			return nil, nil
 		}),
 	})
 	if err != nil {
@@ -111,7 +111,7 @@ func (p *progress) Progress(_ context.Context, pr rk.Progress) error {
 	return nil
 }
 
-func start(t *testing.T, st *storage) (*exthost.Host, context.CancelFunc, chan error) {
+func start(t *testing.T, st *secrets) (*exthost.Host, context.CancelFunc, chan error) {
 	t.Helper()
 	main := filepath.Join(repo(t), "host", "src", "main.ts")
 	h := exthost.New(exthost.Options{
@@ -224,7 +224,7 @@ func activate(ctx context.Context, t *testing.T, h *exthost.Host, s *session.Ses
 	manifest["id"], manifest["name"], manifest["version"] = plugin, plugin, "1.0.0"
 	manifest["entry"] = map[string]any{"definition": "plugin.ts", "server": "host.ts"}
 	mj, _ := json.Marshal(manifest)
-	token, _ := h.Tokens().Issue(exthost.Grant{Plugin: plugin, Permissions: []string{"jobs", "storage"}})
+	token, _ := h.Tokens().Issue(exthost.Grant{Plugin: plugin, Permissions: []string{"jobs", "secrets:read"}})
 	in := ty.MustStruct("Activate", map[string]any{"plugin": plugin,
 		"dir": filepath.Join(repo(t), "host", "test", "fixtures", plugin), "manifest": string(mj), "token": token})
 	out, err := s.Unary(ctx, f.ID, m.ID, in, nil)
@@ -251,7 +251,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 func TestHostRelaysAndResolvesTokens(t *testing.T) {
-	st := &storage{vals: map[string]any{}}
+	st := &secrets{vals: map[string][]byte{}}
 	h, _, _ := start(t, st)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -264,7 +264,7 @@ func TestHostRelaysAndResolvesTokens(t *testing.T) {
 	}
 	eventually(t, "rookery.p.echo", func() bool { return s.PeerFacet("rookery.p.echo") != nil })
 
-	inv, revoke := h.Tokens().Issue(exthost.Grant{Plugin: "echo", Permissions: []string{"jobs", "storage"}, Principal: "user:ada"})
+	inv, revoke := h.Tokens().Issue(exthost.Grant{Plugin: "echo", Permissions: []string{"jobs", "secrets:read"}, Principal: "user:ada"})
 	defer revoke()
 	md := wire.Metadata{}
 	exthost.SetText(md, exthost.TokenKey, inv)
@@ -277,7 +277,7 @@ func TestHostRelaysAndResolvesTokens(t *testing.T) {
 		t.Fatalf("greet: %v", out)
 	}
 
-	// The plugin's storage call carries its own token, which Go reads as
+	// The plugin's secrets calls carry its own token, which Go reads as
 	// the plugin serving no one.
 	if _, err := call(ctx, s, "rookery.p.echo", "remember", map[string]any{"value": "x"}, md); err != nil {
 		t.Fatal(err)
@@ -285,8 +285,8 @@ func TestHostRelaysAndResolvesTokens(t *testing.T) {
 	st.mu.Lock()
 	actors := append([]rk.Actor(nil), st.actors...)
 	st.mu.Unlock()
-	if len(actors) != 2 || !reflect.DeepEqual(actors[0], rk.Actor{Plugin: "echo", Permissions: []string{"jobs", "storage"}}) {
-		t.Fatalf("storage actors %v", actors)
+	if len(actors) != 2 || !reflect.DeepEqual(actors[0], rk.Actor{Plugin: "echo", Permissions: []string{"jobs", "secrets:read"}}) {
+		t.Fatalf("secrets actors %v", actors)
 	}
 	st.mu.Lock()
 	if strings.Join(st.kinds, ",") != "echo/echo.build" {
@@ -296,7 +296,7 @@ func TestHostRelaysAndResolvesTokens(t *testing.T) {
 
 	// A job's progress and log go to its run, by the job's token.
 	run := &progress{}
-	jt, _ := h.Tokens().Issue(exthost.Grant{Plugin: "echo", Permissions: []string{"jobs", "storage"}, Job: run})
+	jt, _ := h.Tokens().Issue(exthost.Grant{Plugin: "echo", Permissions: []string{"jobs", "secrets:read"}, Job: run})
 	f := s.PeerFacet(exthost.ExtFacet)
 	ty := sval.New(f)
 	m, _ := node.MethodByName(f, "job")
@@ -318,7 +318,7 @@ func TestHostRelaysAndResolvesTokens(t *testing.T) {
 }
 
 func TestHostRestartsAfterItEnds(t *testing.T) {
-	h, _, _ := start(t, &storage{vals: map[string]any{}})
+	h, _, _ := start(t, &secrets{vals: map[string][]byte{}})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	s, err := h.Session(ctx)
@@ -342,7 +342,7 @@ func TestHostRestartsAfterItEnds(t *testing.T) {
 
 func TestBundleRuns(t *testing.T) {
 	b := bun(t)
-	st := &storage{vals: map[string]any{}}
+	st := &secrets{vals: map[string][]byte{}}
 	h := exthost.New(exthost.Options{Command: exthost.BundleCommand(b, t.TempDir()), Grace: time.Second,
 		Facets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
 			return []*node.Facet{st.facet(caller)}, nil
@@ -360,7 +360,7 @@ func TestBundleRuns(t *testing.T) {
 	// A plugin's server half runs on the bundle's own SDK.
 	activate(wctx, t, h, s, "echo", map[string]any{})
 	eventually(t, "rookery.p.echo", func() bool { return s.PeerFacet("rookery.p.echo") != nil })
-	inv, revoke := h.Tokens().Issue(exthost.Grant{Plugin: "echo", Permissions: []string{"jobs", "storage"}, Principal: "user:ada"})
+	inv, revoke := h.Tokens().Issue(exthost.Grant{Plugin: "echo", Permissions: []string{"jobs", "secrets:read"}, Principal: "user:ada"})
 	defer revoke()
 	md := wire.Metadata{}
 	exthost.SetText(md, exthost.TokenKey, inv)

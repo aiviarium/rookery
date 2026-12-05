@@ -1,10 +1,7 @@
 // What a plugin's server half sees: rk, given to defineServer's function, and ctx, given to each
 // call of its facets' methods.
-import type { Api, CallOptions } from "../api"
-import type { Data } from "../data"
+import type { Api } from "../api"
 import type { Level, Type } from "../facet"
-import type { storage } from "../generated"
-import type { Settings } from "../settings"
 import type { Disposable } from "../types"
 
 export type LogLevel = "debug" | "info" | "warn" | "error"
@@ -28,12 +25,8 @@ export interface Ctx {
   readonly space: string | null
   /** Aborted when the caller cancels or the deadline passes. */
   readonly signal: AbortSignal
-  /** The platform, acting for the person the call serves. */
+  /** Rookery's shared facets (jobs, secrets, audit) and the hosts view, acting for the person the call serves. */
   readonly api: Api
-  /** The plugin's collections, as the person the call serves. */
-  readonly data: Data
-  /** The plugin's settings, as they resolve for the person the call serves, in the call's space unless told otherwise. */
-  readonly settings: Settings
 }
 
 /** How a method is declared. */
@@ -101,28 +94,6 @@ export interface Jobs {
   ): Promise<{ id: string }>
 }
 
-export interface StorageOptions {
-  scope?: storage.StorageScope
-  space?: string
-}
-
-/** The plugin's own stored values, in its namespace. Values are plain values. */
-export interface Storage {
-  get(key: string, opts?: StorageOptions & CallOptions): Promise<unknown>
-  /** Stores a value and answers its revision. */
-  set(
-    key: string,
-    value: unknown,
-    opts?: StorageOptions & { ifRevision?: number } & CallOptions,
-  ): Promise<number>
-  /** Removes a value, and answers whether there was one. */
-  delete(key: string, opts?: StorageOptions & CallOptions): Promise<boolean>
-  list(
-    prefix?: string,
-    opts?: StorageOptions & { after?: string; limit?: number } & CallOptions,
-  ): Promise<{ entries: Array<{ key: string; value: unknown; revision: number }>; next?: string }>
-}
-
 /** The server half's view of Rookery. Its calls act as the plugin, serving no person. */
 export interface Rookery {
   /** The plugin's id. */
@@ -130,13 +101,8 @@ export interface Rookery {
   /** Its plugin.json. */
   readonly manifest: Record<string, any>
   readonly log: Logger
-  /** The platform, as the plugin. */
+  /** Rookery's shared facets and the hosts view, as the plugin. */
   readonly api: Api
-  readonly storage: Storage
-  /** The plugin's collections, as the plugin. */
-  readonly data: Data
-  /** The plugin's settings, as they resolve when no one is served: without the personal layers. */
-  readonly settings: Settings
   readonly jobs: Jobs
   /**
    * Publishes a facet of methods: "" is rookery.p.<plugin>, a name is rookery.p.<plugin>.<name>.

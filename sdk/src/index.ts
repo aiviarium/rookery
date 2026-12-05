@@ -9,7 +9,6 @@
 import type { HostPlugin, Rookery } from "./host/types"
 
 export type { Api, CallOptions } from "./api"
-export type { Collection, Condition, Data, Page, Query, Row, SystemFields, Where } from "./data"
 export { type ErrorBody, type ErrorDetail, isStatus, RookeryError, type Status } from "./errors"
 export {
   type Annotations,
@@ -35,8 +34,6 @@ export type {
   LogLevel,
   MethodSpec,
   Rookery,
-  Storage,
-  StorageOptions,
 } from "./host/types"
 export { isHostPlugin } from "./host/types"
 export {
@@ -55,7 +52,6 @@ export {
   type Ui,
   ui,
 } from "./plugin"
-export { makeSettings, type Settings, type SettingsAt } from "./settings"
 export { type Disposable, disposable } from "./types"
 export { fromValue, fromValueMap, toValue, toValueMap } from "./value"
 

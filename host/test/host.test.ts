@@ -1,5 +1,5 @@
 // The extension host on an in-memory pipe, with a TypeScript stand-in for rookery serve: it serves
-// rookery.exthost and rookery.storage from their interfaces, records the tokens calls carry, and
+// rookery.exthost and rookery.secrets from their interfaces, records the tokens calls carry, and
 // calls the host's facets as Go does. The real Go side is tested from rookery/exthost.
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
@@ -37,7 +37,7 @@ async function start() {
   const ready = Session.accept(b, {
     schema: makeSchema("go", "1.0.0", [
       facetOf(descriptors[EXTHOST].facet!, 16),
-      published("rookery.storage", 17),
+      published("rookery.secrets", 17),
     ]),
     authenticate: () => "host",
     handlers: {
@@ -53,16 +53,17 @@ async function start() {
         handle: record("handle"),
         unhandle: record("unhandle"),
       },
-      "rookery.storage": {
+      "rookery.secrets": {
         get: (k: any, ctx) => {
-          calls.push({ method: "storage.get", token: tok(ctx), input: k })
-          const v = store.get(`${k.namespace}/${k.key}`)
-          return v === undefined ? null : { key: k.key, value: v, revision: 1, updatedAt: new Date() }
+          calls.push({ method: "secrets.get", token: tok(ctx), input: k })
+          const v = store.get(`${k.namespace}/${k.name}`)
+          if (v === undefined) throw new SparrowError("not_found", `no secret ${k.name}`)
+          return v
         },
         set: (s: any, ctx) => {
-          calls.push({ method: "storage.set", token: tok(ctx), input: s })
-          store.set(`${s.key.namespace}/${s.key.key}`, s.value)
-          return 1
+          calls.push({ method: "secrets.set", token: tok(ctx), input: s })
+          store.set(`${s.key.namespace}/${s.key.name}`, s.value)
+          return null
         },
       },
     },
@@ -122,13 +123,11 @@ describe("the extension host on Sparrow", () => {
       as: "ada",
       from: "echo",
     })
-    // Storage is the plugin's own state, so its calls carry the plugin's token.
-    expect(await call("rookery.p.echo", "remember", { value: toValue({ x: 1 }) }, "inv-1")).toEqual({
-      stored: toValue({ x: 1 }),
-    })
-    const sets = calls.filter((c) => c.method.startsWith("storage."))
+    // Calls through rk act as the plugin, so they carry the plugin's token.
+    expect(await call("rookery.p.echo", "remember", { value: "x1" }, "inv-1")).toEqual({ stored: "x1" })
+    const sets = calls.filter((c) => c.method.startsWith("secrets."))
     expect(sets.map((c) => c.token)).toEqual(["plugin-token-echo", "plugin-token-echo"])
-    expect(sets[0]?.input.key).toMatchObject({ namespace: "echo", scope: "global", key: "last" })
+    expect(sets[0]?.input.key).toMatchObject({ namespace: "echo", scope: "global", name: "last" })
     // The space Go passes on is the call's ctx.space.
     const space = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
     expect(await call("rookery.p.echo", "where", null, "inv-2", { "rookery.space": space })).toEqual({
@@ -206,7 +205,7 @@ describe("the extension host on Sparrow", () => {
     const { go, store, activate } = await start()
     await activate("echo")
     await go.call(EXT, "deactivate", "echo")
-    expect(store.get("echo/disposed")).toEqual(toValue(true))
+    expect(new TextDecoder().decode(store.get("echo/disposed") as Uint8Array)).toBe("yes")
     expect(go.peerFacet("rookery.p.echo")).toBeUndefined()
   })
 

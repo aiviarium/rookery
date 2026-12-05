@@ -1,5 +1,5 @@
-// Typed clients of the platform's facets, from the generated descriptors. rk.api.storage.get(key)
-// calls Storage.get on rookery.storage with the codec's representation of the generated types; a
+// Typed clients of the shared facets, from the generated descriptors. rk.api.secrets.get(key)
+// calls Secrets.get on rookery.secrets with the codec's representation of the generated types; a
 // method that streams its output is an AsyncIterable of its items. Methods whose input streams
 // (client streams and bidirectional calls) are not offered to server halves. Of a facet the pipe
 // serves only a view of, such as rookery.hosts, the client has only the view's methods.
@@ -44,7 +44,7 @@ type Served<N extends Published> = N extends keyof Views
   : Interfaces[N]
 
 /**
- * A client of every platform facet, by the interface's name without "rookery.". hosts is the
+ * A client of every shared facet the pipe serves, by the interface's name without "rookery.". hosts is the
  * read-only view of rookery.hosts: list, get, getByName and watch, which need hosts:view.
  */
 export type Api = { [N in Published as Short<N>]: ClientOf<Served<N>> }

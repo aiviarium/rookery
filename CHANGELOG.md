@@ -36,6 +36,14 @@ the earlier releases: install a new server and enrol the hosts again.
   a native client.
 - The hub names Rookery's web root key in `GET /sparrow/auth`, so Sparrow's
   desktop app shows it and asks to trust it when someone links the hub.
+- Rookery keeps no shared data services of its own beyond grants, jobs,
+  secrets and the audit log. The data, documents, issues, messages, settings,
+  storage, people and their other services, which `rookery serve` had stopped
+  running, are gone from its code and its interfaces, and `release.json` lists
+  only what Rookery serves. A plugin's server half reaches `rk.api.jobs`,
+  `rk.api.secrets`, `rk.api.audit` and the hosts view: `rk.data`,
+  `rk.settings`, `rk.storage`, `ctx.data` and `ctx.settings` are gone, and so
+  is `rookery user`, whose service no server ran.
 - Rookery keeps the slices a hub administrator adds to the hub's document
   (Sparrow's `slices`), with the grants on their `sparrow.hub.slice.<id>`
   facets, so another system can run its own nodes on the hub as a slice

@@ -12,17 +12,18 @@ import (
 )
 
 // The dependency direction is Crow on Rookery and Parrot on Rookery, never the
-// other way (the standing rules of the monorepo). So nothing Rookery ships,
-// that is its code, config, plugin lists, settings, interfaces, tests and
-// comments, names Crow or Parrot. A client is "a client".
+// other way, and Rookery and Magpie stand beside each other on Sparrow, neither
+// depending on the other (the standing rules of the monorepo). So nothing
+// Rookery ships, that is its code, config, plugin lists, settings, interfaces,
+// tests and comments, names Crow, Parrot or Magpie. A client is "a client".
 //
 // The check reads every file git tracks, except the ones in skipped below, and
-// fails on a line that names either project, in words (Crow, crow-web,
-// crow_x, Parrot's) or in camel case (CrowShell). Words that merely contain
+// fails on a line that names one of them, in words (Crow, crow-web,
+// crow_x, Parrot's, magpie.data) or in camel case (CrowShell, MagpieAPI). Words that merely contain
 // the letters, such as crowd, don't match, nor does a JSON escape such as \u003crow.
 var names = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:crow|parrots?)(?:[^a-z]|$)`),
-	regexp.MustCompile(`Crow[A-Z]|Parrot[A-Z]`),
+	regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:crow|parrots?|magpies?)(?:[^a-z]|$)`),
+	regexp.MustCompile(`Crow[A-Z]|Parrot[A-Z]|Magpie[A-Z]`),
 }
 
 // skipped are the paths the check does not read, each with its reason.
@@ -36,11 +37,12 @@ var skipped = []struct {
 		"lock files hold hashes and other projects' module paths, not Rookery's own words"},
 }
 
-// allowed are the files that may name Crow or Parrot although the check reads
+// allowed are the files that may name them although the check reads
 // them, each with its reason. A new entry needs a reason that holds up: the
 // answer to "it is a comment about Crow" is to reword the comment.
 var allowed = map[string]string{
-	"rookery/internal/deprule/names_test.go": "this check, which has to say the names to find them",
+	"rookery/internal/deprule/names_test.go":   "this check, which has to say the names to find them",
+	"rookery/internal/deprule/deprule_test.go": "the module check, which has to say the modules to refuse them",
 }
 
 func TestNoClientNames(t *testing.T) {
@@ -85,7 +87,7 @@ files:
 		for n, line := range strings.Split(string(data), "\n") {
 			for _, re := range names {
 				if re.MatchString(line) {
-					t.Errorf("%s:%d names Crow or Parrot, which Rookery never does (reword it, say \"a client\"): %s", rel, n+1, strings.TrimSpace(clip(line)))
+					t.Errorf("%s:%d names Crow, Parrot or Magpie, which Rookery never does (reword it, say \"a client\"): %s", rel, n+1, strings.TrimSpace(clip(line)))
 					break
 				}
 			}

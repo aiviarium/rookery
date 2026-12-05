@@ -3,7 +3,6 @@ import { SparrowError, schema } from "@aiviarium/sparrow"
 import { definePlugin, defineServer, disposable, feature, RookeryError, t } from "@rookery/sdk"
 import { platformParts, toDefinition } from "@rookery/sdk/plugin"
 import { makeApi } from "../src/api"
-import { rowOf, whereOf } from "../src/data"
 import { compileFacet, fromWire, toWire } from "../src/facet"
 import { HostRuntime, type HostTransport } from "../src/host/runtime"
 import { toValue } from "../src/value"
@@ -191,11 +190,11 @@ describe("the platform's API", () => {
         yield 1
       },
     })
-    await api.storage.get({ namespace: "demo", scope: "global", key: "k" })
-    for await (const _ of api.events.subscribe({ topics: ["demo.x"] } as never)) break
+    await api.secrets.get({ namespace: "demo", name: "k", scope: "global" })
+    for await (const _ of api.jobs.watch({ id: "job" } as never)) break
     expect(seen).toEqual([
-      ["rookery.storage", "Storage.get", { namespace: "demo", scope: "global", key: "k" }],
-      ["rookery.events", "Events.subscribe"],
+      ["rookery.secrets", "Secrets.get", { namespace: "demo", name: "k", scope: "global" }],
+      ["rookery.jobs", "Jobs.watch"],
     ])
     expect((api as any).ext).toBeUndefined()
   })
@@ -225,47 +224,6 @@ describe("the platform's API", () => {
     // @ts-expect-error the view has no remove
     expect(api.hosts.remove).toBeUndefined()
   })
-
-  test("a filter and a row as rookery.data has them", () => {
-    expect(whereOf({ text: "x" })).toEqual({
-      variant: "field",
-      value: { field: "text", condition: { eq: { variant: "text", value: "x" } } },
-    })
-    expect(whereOf({ n: { gt: 1, in: [2, 3] }, or: [{ a: null }] })).toEqual({
-      variant: "and",
-      value: [
-        {
-          variant: "field",
-          value: {
-            field: "n",
-            condition: {
-              gt: { variant: "int", value: 1 },
-              in: [
-                { variant: "int", value: 2 },
-                { variant: "int", value: 3 },
-              ],
-            },
-          },
-        },
-        {
-          variant: "or",
-          value: [
-            { variant: "field", value: { field: "a", condition: { eq: { variant: "null", value: null } } } },
-          ],
-        },
-      ],
-    })
-    const at = new Date()
-    expect(
-      rowOf({ id: "r", rev: 2, createdAt: at, createdBy: "user:ada", values: { text: toValue("hi") } }),
-    ).toEqual({
-      id: "r",
-      rev: 2,
-      createdAt: at,
-      createdBy: "user:ada",
-      text: "hi",
-    })
-  })
 })
 
 function fakeHost(opts: { refuse?: string } = {}) {
@@ -275,7 +233,7 @@ function fakeHost(opts: { refuse?: string } = {}) {
     unary: async (as, facet, method, input) => {
       calls.push({ ...(as ? { as } : {}), facet, method, input })
       if (opts.refuse === method) throw new SparrowError("permission_denied", "no")
-      if (method === "Storage.get") return { key: "k", value: toValue(7), revision: 1, updatedAt: new Date() }
+      if (method === "Secrets.get") return new Uint8Array(7)
       return null
     },
     stream: async function* () {},
@@ -295,14 +253,17 @@ describe("the host runtime", () => {
           output: t.struct({ sum: t.int, as: t.optional(t.string) }),
         },
         async (ctx, { a, b }) => {
-          await ctx.api.storage.get({ namespace: rk.id, scope: "user", key: "k" })
+          await ctx.api.secrets.get({ namespace: rk.id, name: "k", scope: "user" })
           return { sum: a + b, as: ctx.user }
         },
       ),
     )
     rk.jobs.handle("demo.sum", { maxAttempts: 5 }, async (job, p) => {
       await job.progress(1, 1, "done")
-      return { sum: Number(p.a) + Number(p.b), stored: await rk.storage.get("k") }
+      return {
+        sum: Number(p.a) + Number(p.b),
+        stored: (await rk.api.secrets.get({ namespace: rk.id, name: "k", scope: "global" })).length,
+      }
     })
   })
 
@@ -322,7 +283,7 @@ describe("the host runtime", () => {
       principal: "user:ada",
     })
     expect(out).toEqual({ sum: 3, as: "ada" })
-    expect(calls[1]).toMatchObject({ as: "c1", facet: "rookery.storage", method: "Storage.get" })
+    expect(calls[1]).toMatchObject({ as: "c1", facet: "rookery.secrets", method: "Secrets.get" })
     const r = await rt.job({
       callId: "j1",
       kind: "demo.sum",
@@ -340,9 +301,9 @@ describe("the host runtime", () => {
       input: { done: 1, total: 1, note: "done" },
     })
     expect(calls[3]).toMatchObject({
-      facet: "rookery.storage",
-      method: "Storage.get",
-      input: { namespace: "demo", scope: "global", key: "k" },
+      facet: "rookery.secrets",
+      method: "Secrets.get",
+      input: { namespace: "demo", name: "k", scope: "global" },
     })
   })
 

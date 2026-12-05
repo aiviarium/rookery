@@ -34,7 +34,6 @@ jobs:
       pull-requests: read
     outputs:
       go: ${{ steps.f.outputs.go }}
-      platform: ${{ steps.f.outputs.platform }}
       integration: ${{ steps.f.outputs.integration }}
       exthost: ${{ steps.f.outputs.exthost }}
       machines: ${{ steps.f.outputs.machines }}
@@ -62,7 +61,6 @@ jobs:
             # file, so a name in any of them has to run it.
             go:
               - 'rookery/**'
-              - 'platform/**'
               - 'interfaces/**'
               - 'sdk/**'
               - 'host/**'
@@ -73,12 +71,6 @@ jobs:
               - '.golangci.yml'
               - '.github/workflows/ci.yml'
               - '.github/actions/go/**'
-            platform:
-              - 'platform/**'
-              - 'interfaces/**'
-              - 'go.work'
-              - 'go.work.sum'
-              - '.github/workflows/ci.yml'
             exthost:
               - 'sdk/**'
               - 'host/**'
@@ -199,34 +191,6 @@ jobs:
           submodules: true
       - run: sudo apt-get install -y -q shellcheck
       - run: make sh-check
-
-  # The platform's tests on Postgres: one service container, a database
-  # cloned from a template per test.
-  platform:
-    needs: changes
-    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: rookery
-          POSTGRES_PASSWORD: rookery-test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U rookery" --health-interval 2s --health-timeout 5s --health-retries 30
-    env:
-      ROOKERY_TEST_POSTGRES: postgres://rookery:rookery-test@127.0.0.1:5432/postgres?sslmode=disable
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: true
-      - uses: ./.github/actions/go
-        with:
-          cache: platform
-      - run: make platform-test
-      - uses: ./.github/actions/go/save
 
   # The whole binary on its SQLite state. It also runs on main after every
   # merge.
@@ -378,7 +342,7 @@ jobs:
   # and passes when the paths skipped them.
   ci:
     if: always()
-    needs: [check, cross, test, scripts, platform, integration, exthost, machines]
+    needs: [check, cross, test, scripts, integration, exthost, machines]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -397,7 +361,7 @@ jobs:
   # the ones still in use.
   caches:
     if: always() && github.event_name != 'pull_request'
-    needs: [check, cross, test, platform, integration, exthost, machines]
+    needs: [check, cross, test, integration, exthost, machines]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
