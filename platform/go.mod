@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/aiviarium/rookery/interfaces v0.0.0
-	github.com/aiviarium/sparrow/go v0.0.0-20261205115427-f6a564d7fb01
+	github.com/aiviarium/sparrow/go v0.0.0-20261205120925-7b9e9d78e5e3
 	github.com/jackc/pgx/v5 v5.9.2
 )
 
