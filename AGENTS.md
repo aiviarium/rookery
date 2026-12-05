@@ -36,7 +36,7 @@ What Rookery does is specified in [aiviarium/specs](https://github.com/aiviarium
 | `rookery/plugins/` | The plugins that come with Rookery (`backup`, `docker`, `github`, `host`, `incus`, `unity`, `workstation`), embedded: each `ID/` has `plugin.json`, `plugin.ts`, its tasks, scripts and `guide.md`. `definitions/` holds their evaluated definitions (`make plugin-definitions`) |
 | `recipes/` | `rescue-install`: Ubuntu from a provider's rescue system |
 | `install.sh`, `install.ps1` | Install the release's binary: the CLI, or `sh -s -- server` / `host INVITE` |
-| `docs/cli.md` | The command reference, written by `rookery help --markdown`. The guide is in aiviarium/specs (`rookery/docs/`, https://aiviarium.helight.dev/rookery/) |
+| `rookery help --json` | The command reference as data, which releases carry as `cli.json` and the guide renders. The guide is in aiviarium/specs (`rookery/docs/`, https://aiviarium.helight.dev/rookery/) |
 | `.agents/skills/` | Skills for coding agents, such as installing Rookery. `.claude/skills` links here |
 
 ## Skills
@@ -72,7 +72,6 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make engine-contract`, `make apply-contract` | The Incus and Docker fakes against the real engines, and the fake Ansible against `ansible-playbook` |
 | `make dist` | The release's files: `rookery-<os>-<arch>` for each system, `webdev-linux-amd64`, `install.sh`, `install.ps1`, `release.json` and `SHA256SUMS` over them all |
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the plugins' guides |
-| `make cli-reference` | Writes `docs/cli.md` from `rookery help --markdown`; `make cli-reference-check` checks it |
 
 The tests that run Bun need Bun 1.4.3 (`exthost.BunVersion`), the version the install puts in place. With an older one, or none, they skip and say so. `ROOKERY_BUN` points at another Bun. Plugin definitions are evaluated in a bubblewrap jail where the host allows one (`rookery/pluginmanager/jail.go`), and the jail's own tests need `bwrap` that can make a jail (on Ubuntu 24.04 and later, the `apparmor` package's profile for it); they skip and say so without. The jail is best effort: without it definitions are evaluated unjailed, with a warning.
 

@@ -61,7 +61,7 @@ The documentation is at [aiviarium.helight.dev/rookery](https://aiviarium.heligh
 - [Deploying](https://aiviarium.helight.dev/rookery/learn/deploy/routes/): enrolling over SSH, the join line and cloud-init.
 - [Extending](https://aiviarium.helight.dev/rookery/learn/extend/plugins/): plugins, their features, data, and host and client halves.
 - [Reference](https://aiviarium.helight.dev/rookery/learn/reference/box/): `box`, paths and units, names, and building from source.
-- [Command line](docs/cli.md): every command and flag, generated from `rookery help --markdown`.
+- [Command line](https://aiviarium.helight.dev/rookery/learn/reference/cli/): every command and flag, from `rookery help --json`.
 
 Working on Rookery itself: [AGENTS.md](AGENTS.md) and `make help`.
 

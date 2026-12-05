@@ -24,7 +24,7 @@ DOMAIN    = ./rookery/... ./interfaces/...
 
 .PHONY: help go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines go-test e2e-nest \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
-	cross dist sh-check vale cli-reference cli-reference-check
+	cross dist sh-check vale
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
@@ -49,8 +49,6 @@ help:
 	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, the JS packages, release.json, cli.json and SHA256SUMS"
 	@echo "sh-check       the shell syntax of install.sh and the recipes, and install.sh against signed releases"
 	@echo "vale           Vale on the plugins' guides"
-	@echo "cli-reference  write the command reference, docs/cli.md, from rookery help --markdown"
-	@echo "cli-reference-check  the command reference matches the program"
 
 go-check: build vet kex-check fmt-check lint test gen-check
 
@@ -224,12 +222,3 @@ sh-check:
 vale:
 	vale --output=line --minAlertLevel=warning rookery/plugins/*/guide.md
 
-# The command reference is the program's own: rookery help --markdown.
-CLI_REFERENCE = docs/cli.md
-
-cli-reference:
-	$(GO) run ./rookery/cmd/rookery help --markdown > '$(CLI_REFERENCE)'
-
-cli-reference-check:
-	@$(GO) run ./rookery/cmd/rookery help --markdown | diff -u '$(CLI_REFERENCE)' - || { \
-	  echo "$(CLI_REFERENCE) is out of date; run make cli-reference"; exit 1; }

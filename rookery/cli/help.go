@@ -100,40 +100,6 @@ func writeJSON(w io.Writer) error {
 	return enc.Encode(ref)
 }
 
-// markdown writes docs/cli.md (`rookery help --markdown`, make
-// cli-reference) from the reference.
-func markdown(w io.Writer) error {
-	ref, err := reference()
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(w, "# Command line\n\n<!-- Written by `rookery help --markdown` (make cli-reference); CI checks it. -->\n\n%s\n", ref.Intro)
-	r := strings.NewReplacer("|", `\|`, "<", "&lt;", "{", "&#123;")
-	for _, g := range ref.Groups {
-		fmt.Fprintf(w, "\n## %s\n", g.Title)
-		for _, c := range g.Commands {
-			fmt.Fprintf(w, "\n### `rookery %s`\n\n%s\n", c.Name, c.Summary)
-			fmt.Fprintf(w, "\n```text\n%s\n```\n", c.Usage)
-			if len(c.Flags) == 0 {
-				continue
-			}
-			fmt.Fprint(w, "\n| Flag | Meaning |\n| --- | --- |\n")
-			for _, f := range c.Flags {
-				help := f.Help
-				if f.Default != "" {
-					help += " (default " + f.Default + ")"
-				}
-				value := ""
-				if f.Value != "" {
-					value = " " + f.Value
-				}
-				fmt.Fprintf(w, "| `--%s%s` | %s |\n", f.Name, value, r.Replace(help))
-			}
-		}
-	}
-	return nil
-}
-
 // commandFlags runs a command with --help and returns the flag set it
 // made, or nil. The command runs with a cancelled context, no hub and no
 // input, so it reaches nothing. A command that reads its words before it
