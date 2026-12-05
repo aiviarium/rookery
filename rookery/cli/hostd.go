@@ -294,10 +294,37 @@ func runHostStatus(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer h.n.Close()
-	return h.printStatus(ctx, e, *asJSON)
+	quarantined := hostQuarantined(ctx, h.n, name)
+	return h.printStatus(ctx, e, *asJSON, quarantined)
 }
 
-func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool) error {
+func hostQuarantined(ctx context.Context, n *node.Node, name string) []any {
+	t, err := facetTypes(n, "rookery.hosts", false)
+	if err != nil {
+		return nil
+	}
+	method, in := "Hosts.getByName", any(name)
+	if strings.HasPrefix(name, "host.") {
+		raw, err := hex.DecodeString(strings.TrimPrefix(name, "host."))
+		if err != nil || len(raw) != 16 {
+			return nil
+		}
+		var id value.UUID
+		copy(id[:], raw)
+		method, in = "Hosts.get", id
+	}
+	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	res, err := n.Call(cctx, "rookery.hosts", method, in)
+	cancel()
+	if err != nil {
+		return nil
+	}
+	info := plainOf(t, "HostInfo", res)
+	q, _ := info["quarantined"].([]any)
+	return q
+}
+
+func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool, quarantined []any) error {
 	res, err := h.call(ctx, "Host.status", nil)
 	if err != nil {
 		return err
@@ -319,7 +346,11 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool) error {
 		applied = map[string]any{"revision": a["revision"], "ok": a["ok"], "at": timeOf(a["at"])}
 	}
 	if asJSON {
-		return printJSON(e.Stdout, map[string]any{"status": plainOf(h.t, "HostStatus", res), "stats": plainOf(h.t, "Stats", stats)})
+		out := map[string]any{"status": plainOf(h.t, "HostStatus", res), "stats": plainOf(h.t, "Stats", stats)}
+		if len(quarantined) > 0 {
+			out["quarantined"] = quarantined
+		}
+		return printJSON(e.Stdout, out)
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
 	mem := h.fields("Memory", sf["memory"])
@@ -345,6 +376,9 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool) error {
 		fmt.Fprintf(tw, "Disk\t%s: %s of %s used\n", fsf["mount"], size(sval.Uint(fsf, "used")), size(sval.Uint(fsf, "total")))
 	}
 	fmt.Fprintf(tw, "Sessions\t%d running\n", sval.Uint(st, "sessions"))
+	for _, msg := range quarantinedSummary(quarantined) {
+		fmt.Fprintf(tw, "Quarantined\t%s\n", msg)
+	}
 	// Each feature's facet, host.<id>.f2.<plugin>.<feature>, with its
 	// actions, when this session sees it.
 	for _, f := range features {

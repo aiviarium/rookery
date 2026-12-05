@@ -6,7 +6,7 @@ The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an i
 
 - Version: 1.4.0
 - Implemented by: rookery.hosts on node rookery
-- Hash: `01d39b72580245e7fda23b8ab29379cc6fd5d5f6a53b10e7605889aa37beb37b9f`
+- Hash: `01d82287b8534c797d29bc83addbe11d69d781b9d4fa9f09c00ed68c80dc81662d`
 - Vectors: [vectors/rookery.hosts@1.json](../vectors/rookery.hosts@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -175,6 +175,7 @@ struct 130. A host as Rookery knows it.
 | 16 | `problem` | [Precondition](#precondition), optional | What is wrong with it, with what to do. |
 | 17 | `build` | bytes, optional | The SHA-256 of its rookeryd's program, once Rookery has read it. |
 | 18 | `arch` | string, optional | Its architecture, such as amd64, once Rookery has read it. |
+| 19 | `quarantined` | list<[QuarantinedFacet](#quarantinedfacet)>, optional | Facets of the host the hub quarantined rather than admitting, each with why. |
 
 ### HostQuery
 
@@ -353,6 +354,15 @@ struct 149. A plugin feature for a new host's profile, as rookery.profiles has i
 |---|---|---|---|
 | 0 | `feature` | string | The feature, as plugin/feature. |
 | 1 | `config` | [ValueMap](#valuemap) | Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. |
+
+### QuarantinedFacet
+
+struct 150. A facet of the host the hub quarantined rather than admitting, and why.
+
+| Tag | Field | Type | |
+|---|---|---|---|
+| 0 | `facet` | string | The quarantined facet's name. |
+| 1 | `reason` | string | Why the hub quarantined it. |
 
 ### Invite
 

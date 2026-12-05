@@ -2,12 +2,24 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/cbor"
+	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/schema"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/value"
+	"github.com/aiviarium/sparrow/go/wire"
+
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/platform/api"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -143,5 +155,126 @@ func TestHostJoinFlagsFirst(t *testing.T) {
 	}
 	if code, _, errOut := run(t, &Env{}, "host", "join", "--name", "x"); code != 2 || !strings.Contains(errOut, "INVITE") {
 		t.Fatalf("no invite: %d %s", code, errOut)
+	}
+}
+
+func TestHostQuarantinedShownInListAndStatus(t *testing.T) {
+	te, e := hubEnv(t, testenv.AdminToken)
+	p := te.Backend.Open()
+	stHost, err := p.Hosts().Create(te.Ctx, api.Host{Name: "studio", Type: api.HostManaged})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeID := authority.HostNode(stHost.ID)
+	link, err := hubctl.EnsureLink(te.Ctx, p, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := node.New(node.Options{
+		ID:   nodeID,
+		Auth: &wire.Auth{Scheme: "link", Credentials: cbor.AppendText(nil, string(link.Credential))},
+	})
+	// Serve minimal Host.status / Host.stats so `rookery host status` reaches it.
+	ht := sval.New(conform.Facet(interfaces.Host, nodeID))
+	hf, err := conform.Bind(interfaces.Host, nodeID, map[string]session.Handler{
+		"Host.status": session.HandlerFunc(func(_ context.Context, _ *session.ServerCall) (any, error) {
+			return ht.MustStruct("HostStatus", map[string]any{
+				"id":       value.UUID(stHost.ID),
+				"hostname": "studio",
+				"version":  "test",
+				"os":       ht.MustStruct("OsInfo", map[string]any{"name": "ubuntu", "version": "26.04", "arch": "amd64", "kernel": "6.14"}),
+				"bootedAt": time.Unix(1_700_000_000, 0).UTC(),
+				"type":     ht.Enum("HostType.managed"),
+				"features": []any{},
+				"roots":    []any{},
+				"sessions": uint64(0),
+			}), nil
+		}),
+		"Host.stats": session.HandlerFunc(func(_ context.Context, _ *session.ServerCall) (any, error) {
+			zeroMem := ht.MustStruct("Memory", map[string]any{"total": uint64(1), "used": uint64(0), "available": uint64(1)})
+			return ht.MustStruct("Stats", map[string]any{
+				"at":          time.Unix(1_700_000_000, 0).UTC(),
+				"load":        []any{0.0, 0.0, 0.0},
+				"cpus":        uint64(1),
+				"cpu":         0.0,
+				"memory":      zeroMem,
+				"swap":        zeroMem,
+				"filesystems": []any{},
+				"network":     []any{},
+				"gpus":        []any{},
+				"units":       ht.MustStruct("UnitCounts", map[string]any{"active": uint64(0), "failed": uint64(0), "inactive": uint64(0)}),
+				"uptimeMs":    uint64(1000),
+			}), nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Add(te.Ctx, hf); err != nil {
+		t.Fatal(err)
+	}
+	badFacetName := nodeID + ".svc.example.service"
+	b := node.NewFacet(badFacetName, "1.0.0")
+	b.Service("Example").Method("ping", schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit),
+		session.HandlerFunc(func(context.Context, *session.ServerCall) (any, error) { return nil, nil }))
+	badFacet, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	badFacet.Def.Implements = make([]byte, 32)
+	if _, err := n.Add(te.Ctx, badFacet); err != nil {
+		t.Fatal(err)
+	}
+	te.Eventually("anvil connects with quarantined facet", func() bool {
+		conn, err := te.Dial(te.Ctx)
+		if err != nil {
+			return false
+		}
+		if err := n.Connect(te.Ctx, conn, true); err != nil {
+			_ = conn.Close(0, "")
+			return false
+		}
+		return true
+	})
+	t.Cleanup(n.Close)
+
+	te.Eventually("studio is online with quarantined facet", func() bool {
+		_, out, _ := run(t, e, "host", "list", "--name", "studio")
+		return strings.Contains(out, "online") && strings.Contains(out, "facet "+badFacetName+":")
+	})
+
+	code, out, errOut := run(t, e, "host", "list", "--name", "studio")
+	if code != 0 || !strings.Contains(out, "1 facet") || !strings.Contains(out, "Quarantined facets:") ||
+		!strings.Contains(out, "studio  facet "+badFacetName+":") || !strings.Contains(out, "holds no interface document") {
+		t.Fatalf("host list: exit %d %s %s", code, out, errOut)
+	}
+	code, out, errOut = run(t, e, "host", "list", "--name", "studio", "--json")
+	if code != 0 {
+		t.Fatalf("host list --json: exit %d %s", code, errOut)
+	}
+	var listed []struct {
+		Name        string `json:"name"`
+		State       string `json:"state"`
+		Quarantined []struct {
+			Facet  string `json:"facet"`
+			Reason string `json:"reason"`
+		} `json:"quarantined"`
+	}
+	if err := json.Unmarshal([]byte(out), &listed); err != nil || len(listed) != 1 || listed[0].State != "online" ||
+		len(listed[0].Quarantined) != 1 || listed[0].Quarantined[0].Facet != badFacetName {
+		t.Fatalf("host list --json: err=%v out=%s", err, out)
+	}
+
+	code, out, errOut = run(t, e, "host", "status", "studio")
+	if code != 0 || !strings.Contains(out, "Quarantined") || !strings.Contains(out, "facet "+badFacetName+":") {
+		t.Fatalf("host status: exit %d %s %s", code, out, errOut)
+	}
+	code, out, errOut = run(t, e, "host", "status", nodeID)
+	if code != 0 || !strings.Contains(out, "Quarantined") || !strings.Contains(out, "facet "+badFacetName+":") {
+		t.Fatalf("host status by node id: exit %d %s %s", code, out, errOut)
+	}
+	code, out, errOut = run(t, e, "host", "status", "studio", "--json")
+	if code != 0 || !strings.Contains(out, badFacetName) || !strings.Contains(out, "holds no interface document") {
+		t.Fatalf("host status --json: exit %d %s %s", code, out, errOut)
 	}
 }

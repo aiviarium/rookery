@@ -109,6 +109,8 @@ type NodeStates interface {
 	// and when it was last connected; ok is false for a node the hub has
 	// not reported.
 	Node(id string) (state string, lastSeen time.Time, ok bool)
+	// Quarantined returns the facets the hub currently quarantines for id.
+	Quarantined(id string) []hubctl.QuarantinedFacet
 }
 
 // Module is one facet.

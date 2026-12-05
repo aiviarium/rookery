@@ -22,7 +22,7 @@ func runBox(ctx context.Context, e *Env, args []string) error {
 	verb, rest := args[0], args[1:]
 	switch verb {
 	case "status":
-		return h.printStatus(ctx, e, false)
+		return h.printStatus(ctx, e, false, nil)
 	case "exec":
 		if len(rest) > 0 && rest[0] == "--" {
 			rest = rest[1:]

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -19,6 +20,9 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/transport/pipe"
 
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/plugins"
@@ -221,20 +225,66 @@ func TestFeatureServices(t *testing.T) {
 }
 
 func TestFeatureServiceWithoutItsInterface(t *testing.T) {
-	// No plugin brings demo.echo: the hub refuses the claim, so the facet
-	// is not published, and rookeryd and its other facets carry on.
+	// No plugin brings demo.echo: the hub quarantines the service facet
+	// while admitting the host and its other facets; rookeryd and
+	// rookery.hosts report the quarantined facet and why.
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
 	b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2)
 	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
 		t.Fatalf("apply: %v %v", res, err)
 	}
 	feature := hostd.FeatureFacet(h.name, "svcdemo/echo")
+	svc := hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")
 	h.e.Eventually("ada sees "+feature, func() bool { return testenv.Sees(h.ada, feature) })
-	if testenv.Sees(h.ada, hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")) {
-		t.Fatal("the hub took a claim to an interface it does not hold")
+	h.e.Eventually("rookeryd reads quarantine report for "+svc, func() bool {
+		return strings.Contains(h.d.Quarantined()[svc], "holds no interface document")
+	})
+	if testenv.Sees(h.ada, svc) {
+		t.Fatal("the hub exposed a quarantined facet claiming an unknown interface")
 	}
 	if _, err := h.call("Host.status", nil); err != nil {
 		t.Fatalf("rookeryd stopped answering: %v", err)
+	}
+	ht := sval.New(conform.Facet(interfaces.Hosts, "rookery.hosts"))
+	checkQuarantined := func(res any) bool {
+		info, _ := ht.Fields("HostInfo", res)
+		if ht.EnumName(info["state"]) != "online" {
+			return false
+		}
+		qs := sval.List(info, "quarantined")
+		if len(qs) != 1 {
+			return false
+		}
+		qf, _ := ht.Fields("QuarantinedFacet", qs[0])
+		return qf["facet"] == svc && strings.Contains(sval.String(qf, "reason"), "holds no interface document")
+	}
+	var hostID any
+	h.e.Eventually("rookery.hosts reports quarantined facet with link state online", func() bool {
+		res, err := h.ada.Call(h.e.Ctx, "rookery.hosts", "Hosts.getByName", "web-1")
+		if err != nil || !checkQuarantined(res) {
+			return false
+		}
+		info, _ := ht.Fields("HostInfo", res)
+		hostID = info["id"]
+		return true
+	})
+	got, err := h.ada.Call(h.e.Ctx, "rookery.hosts", "Hosts.get", hostID)
+	if err != nil || !checkQuarantined(got) {
+		t.Fatalf("Hosts.get quarantined: err=%v res=%v", err, got)
+	}
+	listed, err := h.ada.Call(h.e.Ctx, "rookery.hosts", "Hosts.list", ht.MustStruct("HostQuery", map[string]any{
+		"text":   "web-1",
+		"types":  []any{},
+		"states": []any{},
+		"labels": map[string]any{},
+	}))
+	if err != nil {
+		t.Fatalf("Hosts.list: %v", err)
+	}
+	page, _ := ht.Fields("HostPage", listed)
+	items := sval.List(page, "hosts")
+	if len(items) != 1 || !checkQuarantined(items[0]) {
+		t.Fatalf("Hosts.list quarantined: %v", items)
 	}
 }
 

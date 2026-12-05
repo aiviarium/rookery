@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -129,16 +131,17 @@ type Daemon struct {
 	t      *sval.Types
 	manage map[uint64]bool // method IDs that need manage
 
-	mu       sync.Mutex
-	hub      *node.Node
-	started  time.Time
-	sessions *sessions
-	terms    *terminals
-	mesh     *meshState
-	cpu      cpuSample
-	apl      applyState
-	self     selfState
-	svcs     services
+	mu          sync.Mutex
+	hub         *node.Node
+	quarantined map[string]string
+	started     time.Time
+	sessions    *sessions
+	terms       *terminals
+	mesh        *meshState
+	cpu         cpuSample
+	apl         applyState
+	self        selfState
+	svcs        services
 
 	dockerOnce sync.Once
 	docker     *dockerhost.Engine
@@ -193,6 +196,53 @@ func (d *Daemon) systemd() bool { return !d.layout.Single }
 // Node is the host's node at the hub.
 func (d *Daemon) Node() string { return d.id.Node() }
 
+// Quarantined returns the facets the hub currently quarantines for this
+// host and why, keyed by facet name.
+func (d *Daemon) Quarantined() map[string]string {
+	d.mu.Lock()
+	hub := d.hub
+	q := maps.Clone(d.quarantined)
+	d.mu.Unlock()
+	if hub != nil {
+		if live := hub.Quarantined(); len(live) > 0 {
+			return live
+		}
+		if hub.Session() != nil {
+			return nil
+		}
+	}
+	return q
+}
+
+func (d *Daemon) setQuarantined(q map[string]string) {
+	d.mu.Lock()
+	prev := d.quarantined
+	d.quarantined = maps.Clone(q)
+	d.mu.Unlock()
+
+	added := make([]string, 0, len(q))
+	for name, reason := range q {
+		if prev[name] != reason {
+			added = append(added, name)
+		}
+	}
+	sort.Strings(added)
+	for _, name := range added {
+		d.log.Warn("the hub quarantined a facet", "facet", name, "reason", q[name])
+	}
+
+	healed := make([]string, 0, len(prev))
+	for name := range prev {
+		if _, ok := q[name]; !ok {
+			healed = append(healed, name)
+		}
+	}
+	sort.Strings(healed)
+	for _, name := range healed {
+		d.log.Info("a quarantined facet was admitted by the hub", "facet", name)
+	}
+}
+
 // Run serves until ctx ends: the local socket, the hub link with its
 // reconnects, and the certificate's renewal.
 func (d *Daemon) Run(ctx context.Context) error {
@@ -206,7 +256,15 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	hub := node.New(node.Options{ID: d.Node(), Auth: auth, Session: bulk.Configure, Logger: d.log, SchemaName: d.Node(), Version: d.o.Version})
+	hub := node.New(node.Options{
+		ID:           d.Node(),
+		Auth:         auth,
+		Session:      bulk.Configure,
+		Logger:       d.log,
+		SchemaName:   d.Node(),
+		Version:      d.o.Version,
+		OnQuarantine: d.setQuarantined,
+	})
 	if _, err := hub.Add(ctx, hostFacet); err != nil {
 		return err
 	}

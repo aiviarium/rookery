@@ -208,7 +208,7 @@ func (h *hostsFacet) watch(ctx context.Context, call *session.ServerCall) (any, 
 				f := h.infoFields(ctx, x, c)
 				// When a connected host was last seen moves all the time.
 				key := fmt.Sprint(f["name"], f["type"], f["state"], f["labels"], f["profileRevision"], f["applied"], f["level"],
-					f["version"], f["build"], f["behind"])
+					f["version"], f["build"], f["behind"], f["quarantined"])
 				if sent[x.ID] == key {
 					continue
 				}

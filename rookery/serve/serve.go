@@ -164,6 +164,14 @@ func (s *Server) Node(id string) (string, time.Time, bool) {
 	return "", time.Time{}, false
 }
 
+// Quarantined implements facet.NodeStates through the current controller.
+func (s *Server) Quarantined(id string) []hubctl.QuarantinedFacet {
+	if c := s.controller(); c != nil {
+		return c.Quarantined(id)
+	}
+	return nil
+}
+
 func (s *Server) controller() *hubctl.Controller {
 	s.mu.Lock()
 	defer s.mu.Unlock()

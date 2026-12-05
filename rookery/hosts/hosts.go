@@ -218,6 +218,13 @@ func (h *hostsFacet) infoFields(ctx context.Context, x api.Host, c api.Actor) ma
 		if _, at, ok := h.d.Nodes.Node(NodeID(x.ID)); ok && !at.IsZero() {
 			seen = &at
 		}
+		if qs := h.d.Nodes.Quarantined(NodeID(x.ID)); len(qs) > 0 {
+			list := make([]any, 0, len(qs))
+			for _, q := range qs {
+				list = append(list, h.t.MustStruct("QuarantinedFacet", map[string]any{"facet": q.Facet, "reason": q.Reason}))
+			}
+			f["quarantined"] = list
+		}
 	}
 	if seen != nil {
 		f["lastSeenAt"] = *seen

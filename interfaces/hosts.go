@@ -20,6 +20,9 @@ func hostsDef(b *Builder) {
 		F("at", Time, "When it ended."),
 		F("ok", Bool, "Whether it succeeded."),
 		O("job", JobId, "Its job."))
+	quarantinedFacet := b.Struct(150, "QuarantinedFacet", "A facet of the host the hub quarantined rather than admitting, and why.",
+		F("facet", String, "The quarantined facet's name."),
+		F("reason", String, "Why the hub quarantined it."))
 	hostInfo := b.Struct(130, "HostInfo", "A host as Rookery knows it.",
 		F("id", HostId, "Its id."),
 		F("name", String, "Its name, unique in the installation. It can change; the id cannot."),
@@ -39,7 +42,8 @@ func hostsDef(b *Builder) {
 		F("level", LevelT, "The caller's level on it."),
 		O("problem", Precondition, "What is wrong with it, with what to do."),
 		O("build", Bytes, "The SHA-256 of its rookeryd's program, once Rookery has read it."),
-		O("arch", String, "Its architecture, such as amd64, once Rookery has read it."))
+		O("arch", String, "Its architecture, such as amd64, once Rookery has read it."),
+		O("quarantined", List(quarantinedFacet), "Facets of the host the hub quarantined rather than admitting, each with why."))
 	hostQuery := b.Struct(131, "HostQuery", "Which hosts.",
 		O("text", String, "Only those whose name contains this."),
 		F("types", List(hostType), "Only these types. Empty: all."),

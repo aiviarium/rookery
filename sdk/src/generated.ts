@@ -4293,6 +4293,8 @@ export namespace hosts {
     build?: Uint8Array
     /** Its architecture, such as amd64, once Rookery has read it. */
     arch?: string
+    /** Facets of the host the hub quarantined rather than admitting, each with why. */
+    quarantined?: QuarantinedFacet[]
   }
 
   /** Which hosts. */
@@ -4475,6 +4477,14 @@ export namespace hosts {
     feature: string
     /** Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. */
     config: ValueMap
+  }
+
+  /** A facet of the host the hub quarantined rather than admitting, and why. */
+  export interface QuarantinedFacet {
+    /** The quarantined facet's name. */
+    facet: string
+    /** Why the hub quarantined it. */
+    reason: string
   }
 
   /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
@@ -5325,7 +5335,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.hosts": {
     name: "rookery.hosts",
     version: "1.4.0",
-    hash: "01d39b72580245e7fda23b8ab29379cc6fd5d5f6a53b10e7605889aa37beb37b9f",
+    hash: "01d82287b8534c797d29bc83addbe11d69d781b9d4fa9f09c00ed68c80dc81662d",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
