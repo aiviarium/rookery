@@ -83,11 +83,17 @@ NEBULA_RUN = ^(TestJoin|TestReloadsTheBlocklist|TestQUICInitialPacketsFit|TestFi
 # charmbracelet/x/vt's own tests.
 NORACE_TESTS = ./rookery/term/vt/
 
+# CI splits the race tests into TEST_SHARDS jobs (package by package, round
+# robin); shard 0 also runs the rest. Locally it is one run of everything.
+TEST_SHARDS ?= 1
+TEST_SHARD ?= 0
 test:
+ifeq ($(TEST_SHARD),0)
 	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule
-	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$')
 	$(GO) test -timeout $(TEST_TIMEOUT) -run '$(NEBULA_RUN)' $(NEBULA_TESTS)
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
+endif
+	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$' | awk 'NR % $(TEST_SHARDS) == $(TEST_SHARD)')
 
 # Rookery names none of the projects that depend on it or sit beside it (the dependency
 # direction), and never reaches Postgres. They are among the unit tests
