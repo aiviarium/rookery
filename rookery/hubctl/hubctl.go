@@ -96,6 +96,9 @@ type Controller struct {
 	linked   bool
 	ready    chan struct{}
 	dynamic  []string // the dynamic facets the last dial published
+	// published are the claims the last computed document answers, which
+	// a watch compares the hub's reports with.
+	published Claims
 }
 
 // QuarantinedFacet is a facet of a node that the hub quarantined rather
@@ -103,6 +106,8 @@ type Controller struct {
 type QuarantinedFacet struct {
 	Facet  string
 	Reason string
+	// Implements is the interface hash the facet claims, when it does.
+	Implements []byte
 }
 
 type nodeState struct {
@@ -435,10 +440,14 @@ var errPending = errors.New("the hub has a pending commit")
 // confirms it with confirm. It returns the revision, or 0 when nothing
 // changed.
 func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(context.Context, uint64) error) (uint64, error) {
-	want, err := Desired(ctx, c.o.State)
+	claimed := c.claims()
+	want, err := Desired(ctx, c.o.State, claimed)
 	if err != nil {
 		return 0, err
 	}
+	c.mu.Lock()
+	c.published = claimed
+	c.mu.Unlock()
 	if c.o.Dynamic != nil {
 		ext, err := c.o.Dynamic.Extensions(ctx)
 		if err != nil {
@@ -715,7 +724,7 @@ func (c *Controller) watch(ctx context.Context, ac *admin.Client) {
 				if len(e.Node.Quarantined) > 0 {
 					qs := make([]QuarantinedFacet, len(e.Node.Quarantined))
 					for i, q := range e.Node.Quarantined {
-						qs[i] = QuarantinedFacet{Facet: q.Facet, Reason: q.Reason}
+						qs[i] = QuarantinedFacet{Facet: q.Facet, Reason: q.Reason, Implements: q.Implements}
 					}
 					sort.Slice(qs, func(i, j int) bool { return qs[i].Facet < qs[j].Facet })
 					s.quarantined = qs
@@ -725,8 +734,44 @@ func (c *Controller) watch(ctx context.Context, ac *admin.Client) {
 				c.nodes[e.Node.Node] = s
 			}
 			c.mu.Unlock()
+			// A claim the document does not answer yet, or no longer: the
+			// interface documents it publishes change with it.
+			c.mu.Lock()
+			same := c.published.Equal(c.claimsLocked())
+			c.mu.Unlock()
+			if !same {
+				c.Kick()
+			}
 		}
 	}
+}
+
+// claims are the interface hashes that facets of the hub's nodes claim: of
+// the facets the hub verified, which node rookery's session lists with
+// their implements, and of those it quarantined, which its watch reports.
+func (c *Controller) claims() Claims {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.claimsLocked()
+}
+
+func (c *Controller) claimsLocked() Claims {
+	cl := Claims{}
+	for _, s := range c.nodes {
+		for _, q := range s.quarantined {
+			cl.Add(q.Implements)
+		}
+	}
+	if c.node != nil {
+		if sess := c.node.Session(); sess != nil {
+			if st := sess.PeerSchema(); st != nil {
+				for _, f := range st.Schema().Facets {
+					cl.Add(f.Implements)
+				}
+			}
+		}
+	}
+	return cl
 }
 
 func (c *Controller) foreign(rev uint64, st admin.RevisionState) {

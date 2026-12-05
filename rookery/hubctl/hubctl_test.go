@@ -50,7 +50,7 @@ func hasGrant(gs []hub.Grant, p, f string) bool {
 }
 
 func desired(t *testing.T, e *testenv.Env) *admin.Config {
-	d, err := hubctl.Desired(context.Background(), e.Backend.Open())
+	d, err := hubctl.Desired(context.Background(), e.Backend.Open(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

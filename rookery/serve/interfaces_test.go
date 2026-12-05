@@ -1,10 +1,12 @@
 package serve_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"strings"
 	"testing"
 
+	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 
@@ -71,11 +73,36 @@ func TestOlderHostInterfaceLinks(t *testing.T) {
 	badID, badCred := link("bad")
 	e.Serve(e.ServeOptions(), true)
 
-	if _, err := e.DialIn(oldID, oldCred, oldHostFacet(t, oldID, old, oldHash)); err != nil {
+	// The hub holds no document for the earlier claim until the controller
+	// has seen it: the facet is quarantined, then verified.
+	published := func(hash []byte) bool {
+		snap, err := e.Admin().Get(e.Ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs, err := interfaces.DecodeList(snap.Config.Extensions[hub.InterfacesExtension])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range docs {
+			if h, _ := d.Hash(); bytes.Equal(h, hash) {
+				return true
+			}
+		}
+		return false
+	}
+	if published(oldHash) {
+		t.Fatal("the hub holds the earlier document before any host claims it")
+	}
+	_, err = e.DialIn(oldID, oldCred, oldHostFacet(t, oldID, old, oldHash))
+	if err != nil {
 		t.Fatalf("a host with an earlier rookery.host@1 is refused: %v", err)
 	}
 	ada := e.Client(testenv.AdminToken)
 	e.Eventually("ada sees the older host", func() bool { return testenv.Sees(ada, oldID) })
+	if !published(oldHash) {
+		t.Fatal("the hub verified the older host without the earlier document")
+	}
 
 	unknown := sha256.Sum256([]byte("no release had this"))
 	claim := append([]byte{0x01}, unknown[:]...)
