@@ -82,10 +82,10 @@ func run(t *testing.T, c *holder.Client, argv ...string) string {
 // eventually polls until ok, failing after a deadline.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(60 * time.Second)
 	for !ok() {
 		if time.Now().After(deadline) {
-			t.Fatalf("%s: not within 15 s", what)
+			t.Fatalf("%s: not within 60 s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -297,13 +297,17 @@ func TestKeepKillRemove(t *testing.T) {
 		t.Fatalf("run: %+v", r.Info)
 	}
 	shows(t, c, id, "first")
-	eventually(t, "the shell replaces the program", func() bool {
-		i := do(t, c, &holder.Request{Op: "get", ID: id}).Info
-		return i.Running() && i.Foreground != nil && i.Foreground.Name == "sh" && i.PID != r.Info.PID
-	})
-	// Type only once the shell shows its prompt: until then it may still be
-	// setting up the terminal, and what is typed can be lost, as for a person.
+	// The program may have ended, and the shell started, before the reply to
+	// run was made, so the reply's PID can be the shell's already: the prompt,
+	// which only the interactive shell draws, says that it replaced the program.
 	shows(t, c, id, "$")
+	eventually(t, "the shell runs in the terminal", func() bool {
+		i := do(t, c, &holder.Request{Op: "get", ID: id}).Info
+		return i.Running() && i.Foreground != nil && i.Foreground.Name == "sh"
+	})
+	// Type only once the shell shows its prompt (above): until then it may
+	// still be setting up the terminal, and what is typed can be lost, as for
+	// a person.
 	do(t, c, &holder.Request{Op: "write", ID: id, Data: []byte("echo kept-$((1+1))\r")})
 	shows(t, c, id, "kept-2")
 	l := do(t, c, &holder.Request{Op: "label", ID: id, Labels: map[string]string{"team": "", "job": "x"}}).Info

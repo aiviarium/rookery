@@ -759,7 +759,8 @@ func TestTerminalProgramStatus(t *testing.T) {
 		t.Fatalf("interrupting a program that reports its status: %v", in)
 	}
 	in = h.fields(t, "TerminalInterrupted", h.must(t, "Terminals.interrupt", h.t.MustStruct("TerminalInterrupt", map[string]any{"session": id, "key": "ctrl+c"})))
-	if in["key"] != "ctrl+c" || in["outcome"] != "exited" {
+	// The program may be seen idle before it has exited: either says ctrl+c stopped it.
+	if in["key"] != "ctrl+c" || (in["outcome"] != "exited" && in["outcome"] != "stopped") {
 		t.Fatalf("interrupting with ctrl+c: %v", in)
 	}
 	h.e.Eventually("the status ends with the program", func() bool { return h.agentOf(t, id) == nil })
