@@ -31,7 +31,6 @@ export default defineServer((rk) => {
 
   rk.jobs.handle("hello.count", async (job, { to }) => {
     await job.progress(1, 1, "counted")
-    await rk.storage.set("last", Number(to))
     return { counted: Number(to) }
   })
 })
@@ -52,7 +51,6 @@ A handler gets `ctx`, the call:
 | `ctx.principal`, `ctx.user` | Whom the call serves: `user:<id>`, or `plugin:<id>` when it doesn't serve a person |
 | `ctx.space` | The space the call is made in, such as the project open in the console, or `null`. The caller can view it |
 | `ctx.api` | The platform's facets, acting for that person |
-| `ctx.data` | The plugin's collections, as that person |
 | `ctx.signal` | Aborted when the caller cancels or the deadline passes |
 
 A call back into the platform from a handler acts for the person the call serves, so it reaches only what they may reach, in the plugin's own namespace.
@@ -63,9 +61,7 @@ A call back into the platform from a handler acts for the person the call serves
 | --- | --- |
 | `rk.facet` | The plugin's facets |
 | `rk.jobs` | `handle` a job kind, `enqueue` a job |
-| `rk.storage` | Values in the plugin's own namespace |
-| `rk.data` | The plugin's collections, as the plugin |
-| `rk.api` | Every platform facet the plugin's permissions grant, typed: `rk.api.settings`, `rk.api.connections`, `rk.api.notify` and the rest |
+| `rk.api` | The facets of Rookery the plugin's permissions grant, typed |
 | `rk.api.hosts` | The hosts and their state, read-only: `list`, `get`, `getByName` and `watch`. It needs `hosts:view` |
 | `rk.log`, `rk.id`, `rk.manifest`, `rk.onDispose` | The plugin's log, its id and manifest, and clean-up |
 
@@ -90,8 +86,8 @@ for await (const ev of rk.api.hosts.watch({ ids: [] })) {
 
 `rk.jobs.handle(kind, options, run)` runs the jobs of a kind, `<plugin>.<name>`, from now until the plugin stops. The manifest needs the permission `jobs`. `options` are `maxAttempts`, 3 when absent, and `timeoutMs`, an hour when absent and at most a day. `run` gets the attempt, with `progress`, `log` and a `signal`, and the job's params, and answers its result. People follow a job with `rookery job watch ID`.
 
-A job of a kind nobody handles waits, so the schedules and webhooks in the [definition](/docs/extend/data#schedules-webhooks-and-kinds-of-space) queue jobs while the server half is down. Uninstalling the plugin fails its waiting jobs.
+A job of a kind nobody handles waits while the server half is down. Uninstalling the plugin fails its waiting jobs.
 
 ## Trying it
 
-`make exthost-test` runs the extension host and the test plugins on real Bun, from Go. `platform/plugins/testdata/fixture` is a small plugin with both halves, which uses each part of this page and of [Data and settings](/docs/extend/data).
+`make exthost-test` runs the extension host and the test plugins on real Bun, from Go. `platform/plugins/testdata/fixture` is a small plugin with both halves, which uses each part of this page.

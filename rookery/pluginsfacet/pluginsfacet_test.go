@@ -646,3 +646,59 @@ func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
 		t.Fatalf("failed upgrade altered installed shelf: %v", p)
 	}
 }
+
+func TestPlatformPartsAreRefused(t *testing.T) {
+	w := newWorld(t)
+	dir := t.TempDir()
+	kinds := map[string]*plugindef.Definition{
+		"collections": {Collections: []plugindef.CollectionDef{{Name: "notes", Row: "Note", Scope: "global"}}},
+		"webhooks":    {Webhooks: []plugindef.WebhookDef{{Name: "push", Job: "webhooks.push", Verify: plugindef.WebhookVerify{Scheme: "none"}}}},
+		"schedules":   {Schedules: []plugindef.ScheduleDef{{Name: "nightly", Job: "schedules.run"}}},
+		"spacekinds":  {SpaceKinds: []plugindef.SpaceKindDef{{ID: "board", Label: "Board"}}},
+		"migrates":    {MigratesData: true},
+		"plain":       {},
+	}
+	var ids []string
+	for id, def := range kinds {
+		ids = append(ids, id)
+		for name, data := range map[string]string{
+			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["data","webhooks","jobs"]}`,
+			id + "/plugin.ts":   "// evaluated by the test's runtime\n",
+		} {
+			p := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.rt.Define(id, "1.0.0", def)
+	}
+	added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
+		"kind": w.t.Enum("SourceKind.folder"), "location": dir,
+	})))
+	w.succeeds(t, added["job"])
+	srcID := [16]byte(added["source"].(value.UUID))
+
+	rs := w.review(t, srcID, "", ids...)
+	for id := range kinds {
+		why, _ := rs[id]["refused"].(string)
+		if id == "plain" {
+			if why != "" {
+				t.Errorf("a plugin with no platform parts was refused: %q", why)
+			}
+			continue
+		}
+		if !strings.Contains(why, "plugins.platform_parts") {
+			t.Errorf("%s: review refused = %q", id, why)
+			continue
+		}
+		w.jobFails(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
+			"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{id: rs[id]}),
+		})), "plugins.platform_parts")
+		if _, ok := w.plugins(t)[id]; ok {
+			t.Errorf("%s was installed", id)
+		}
+	}
+}

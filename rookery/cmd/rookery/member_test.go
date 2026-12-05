@@ -11,8 +11,8 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/platform/api/apitest"
+	pparts "github.com/aiviarium/rookery/platform/parts"
 	"github.com/aiviarium/rookery/platform/pgtest"
-	prt "github.com/aiviarium/rookery/platform/runtime"
 	"github.com/aiviarium/rookery/platform/seal"
 	pstore "github.com/aiviarium/rookery/platform/store"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
@@ -38,7 +38,7 @@ func TestIntegrationMemberPlatformAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(st.Close)
-	ps, err := prt.OpenParts(ctx, prt.PartsOptions{Pool: st.Pool(), Platform: st, Key: key, Signals: st,
+	ps, err := pparts.Open(ctx, pparts.Options{Pool: st.Pool(), Platform: st, Key: key, Signals: st,
 		DataDir: t.TempDir(), Log: log})
 	if err != nil {
 		t.Fatal(err)

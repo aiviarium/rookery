@@ -42,13 +42,13 @@ rookery plugin enable my-plugin
 rookery plugin uninstall my-plugin
 ```
 
-Installing starts with a review. Rookery evaluates each plugin's definition, its `plugin.ts`, in a sandbox and shows it with the manifest: the permissions the plugin asks for, the plugins and the version of Rookery it requires, and the features, collections and webhooks it brings. `plugin install` prints the review and asks before it goes on; `--yes` skips the question. It then installs, as a job, exactly what the review showed: a plugin that evaluates to anything else is refused.
+Installing starts with a review. Rookery evaluates each plugin's definition, its `plugin.ts`, in a sandbox and shows it with the manifest: the permissions the plugin asks for, the plugins and the version of Rookery it requires, and the features it brings. A plugin that declares collections, webhooks, settings, connections, schedules, kinds of space or `migrateData` is refused. `plugin install` prints the review and asks before it goes on; `--yes` skips the question. It then installs, as a job, exactly what the review showed: a plugin that evaluates to anything else is refused.
 
 The review also says who signed the plugin. An author signs a plugin's digest, which covers its manifest, its definition and its files, into `plugin.sig` ([Sign it](/docs/extend#sign-it)). A source that trusts keys installs only plugins signed by one of them. Without keys, the review is what you trust.
 
 Rookery keeps one record of each installed plugin, with the definition it was accepted with. Its features show up in `rookery profile features`, and an apply copies its folder into the bundle. A plugin with a server half, a client half or data also runs in the plugin runtime on the server. Evaluating a definition needs Bun on the server, so installing does too.
 
-Accepting a newer commit reviews the installed plugins again. When a profile's values of a feature no longer fit the new version's config, Rookery refuses the upgrade unless the plugin brings a `migrate`, which carries the values over. A plugin's `migrateData` moves its collections to the new version ([Upgrades](/docs/extend/data#upgrades)). A plugin can't be uninstalled while a profile lists one of its features. Uninstalling removes the grants the plugin had.
+Accepting a newer commit reviews the installed plugins again. When a profile's values of a feature no longer fit the new version's config, Rookery refuses the upgrade unless the plugin brings a `migrate`, which carries the values over. A plugin can't be uninstalled while a profile lists one of its features. Uninstalling removes the grants the plugin had.
 
 With several Rookery servers, a plugin's halves run only on the one that installed it.
 
@@ -90,7 +90,7 @@ Server halves run in the extension host, a child process of `rookery serve` on B
 
 ## Webhooks
 
-A plugin can declare webhooks. Each delivery starts one of the plugin's jobs. They need the `/hooks` listener, which is off by default ([Webhooks](/docs/use/server#webhooks)).
+A plugin can no longer declare webhooks, and a review refuses one that does. The `/hooks` listener is off by default ([Webhooks](/docs/use/server#webhooks)).
 
 ```bash
 rookery webhook list

@@ -994,6 +994,9 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snap
 	if ev.untrusted != "" {
 		return nil, rk.Fail(7, "plugins.untrusted", id+": "+ev.untrusted)
 	}
+	if why := platformParts(ev.plugin.Definition); why != "" {
+		return nil, rk.Fail(9, PlatformPartsReason, id+": "+why)
+	}
 	if why := f.requiresProblem(ctx, ev.plugin.Manifest); why != "" {
 		return nil, rk.Fail(9, "plugins.requires", id+": "+why)
 	}
