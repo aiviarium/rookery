@@ -18,7 +18,7 @@ import (
 // connected gets one in the store, a host never connected none.
 func TestHostStatus(t *testing.T) {
 	e := testenv.New(t)
-	p := e.Backend.Open()
+	p := e.State
 	h, err := p.Hosts().Create(e.Ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)

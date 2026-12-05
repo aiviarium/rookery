@@ -14,8 +14,9 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/hosts"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/platformshim"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 // The read-only rookery.hosts on the extension host's pipe: a plugin lists
@@ -23,7 +24,7 @@ import (
 func TestPipeHostsNeedHostsView(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	p := platformfake.New().Open()
+	p := platformshim.New(statetest.New(t))
 	if _, err := p.Users().Seen(ctx, "user:ada"); err != nil {
 		t.Fatal(err)
 	}

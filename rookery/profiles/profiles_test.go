@@ -8,14 +8,14 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func TestImplementsProfilesInterface(t *testing.T) {
-	f, err := profiles.Build(facet.Deps{State: platformfake.New().Open()})
+	f, err := profiles.Build(facet.Deps{State: statetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestImplementsProfilesInterface(t *testing.T) {
 
 func TestStore(t *testing.T) {
 	ctx := context.Background()
-	p := platformfake.New().Open()
+	p := statetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestStore(t *testing.T) {
 
 func TestStoreSecrets(t *testing.T) {
 	ctx := context.Background()
-	p := platformfake.New().Open()
+	p := statetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)

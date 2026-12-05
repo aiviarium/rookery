@@ -27,7 +27,9 @@ import (
 	"github.com/aiviarium/rookery/interfaces/idl"
 	"github.com/aiviarium/rookery/platform/api/plugindef"
 	"github.com/aiviarium/rookery/platform/exthost"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/platformshim"
+	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func TestMain(m *testing.M) {
@@ -287,9 +289,9 @@ func hostUUID(t *testing.T, hexID string) value.UUID {
 
 func TestLoadDevPluginsValidation(t *testing.T) {
 	ctx := context.Background()
-	p := platformfake.New().Open()
-	recs := platformfake.NewPluginRecords()
-	rt := platformfake.NewPluginRuntime(recs)
+	p := platformshim.New(statetest.New(t))
+	recs := pluginfake.NewPluginRecords()
+	rt := pluginfake.NewPluginRuntime(recs)
 
 	if _, err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{""}); err == nil {
 		t.Fatal("expected error for empty -plugin path")

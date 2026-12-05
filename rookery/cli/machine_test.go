@@ -24,7 +24,7 @@ import (
 // host, run a command in it and destroy it.
 func TestMachineCommands(t *testing.T) {
 	te, e := hubEnv(t, testenv.AdminToken)
-	p := te.Backend.Open()
+	p := te.State
 	forge, err := p.Hosts().GetByName(te.Ctx, "forge")
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestMachineCommands(t *testing.T) {
 // answers, a value or a stream.
 func TestRunCallsAFeatureMethod(t *testing.T) {
 	te, e := hubEnv(t, testenv.AdminToken)
-	p := te.Backend.Open()
+	p := te.State
 	forge, err := p.Hosts().GetByName(te.Ctx, "forge")
 	if err != nil {
 		t.Fatal(err)

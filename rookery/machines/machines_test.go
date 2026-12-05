@@ -25,7 +25,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/docker"
@@ -40,10 +39,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/provisioners"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func TestImplementsMachinesInterface(t *testing.T) {
-	f, err := machines.Build(facet.Deps{State: platformfake.New().Open()})
+	f, err := machines.Build(facet.Deps{State: statetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

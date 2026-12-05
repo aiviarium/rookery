@@ -13,14 +13,14 @@ import (
 	"github.com/aiviarium/sparrow/go/schema"
 
 	"github.com/aiviarium/rookery/platform/api/plugindef"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
+	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 )
 
 func TestPluginCommands(t *testing.T) {
 	te := testenv.New(t)
-	recs := platformfake.NewPluginRecords()
-	rt := platformfake.NewPluginRuntime(recs)
+	recs := pluginfake.NewPluginRecords()
+	rt := pluginfake.NewPluginRuntime(recs)
 	rt.Define("shelf", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "books", Label: "Books", HostTypes: []string{"nest"},
 		Tasks: "tasks/books.yml", Facet: plugindef.FeatureFacet("shelf.books", "1.0.0", plugindef.ConfigField("shelves", schema.Named(schema.TypeInt), "Shelves", int64(1)))}}})
 	o := te.ServeOptions()
@@ -121,8 +121,8 @@ func TestPluginCommands(t *testing.T) {
 
 func TestPluginMinimumRookeryRefusedInCLI(t *testing.T) {
 	te := testenv.New(t)
-	recs := platformfake.NewPluginRecords()
-	rt := platformfake.NewPluginRuntime(recs)
+	recs := pluginfake.NewPluginRecords()
+	rt := pluginfake.NewPluginRuntime(recs)
 	o := te.ServeOptions()
 	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
 	te.Serve(o, true)

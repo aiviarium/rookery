@@ -39,7 +39,7 @@ func hubEnv(t *testing.T, token string) (*testenv.Env, *Env) {
 // hubEnvWith is hubEnv with serve's options changed by mod.
 func hubEnvWith(t *testing.T, token string, mod func(*serve.Options)) (*testenv.Env, *Env) {
 	te := testenv.New(t)
-	p := te.Backend.Open()
+	p := te.State
 	for _, h := range []rk.Host{{Name: "forge", Type: rk.HostNest, Labels: map[string]string{"site": "home"}}, {Name: "anvil", Type: rk.HostManaged}} {
 		if _, err := p.Hosts().Create(te.Ctx, h); err != nil {
 			t.Fatal(err)

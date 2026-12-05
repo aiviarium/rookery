@@ -13,9 +13,9 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubclient"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/hubserver"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/serve"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 // TestServeOverRealTransports runs `rookery hub` and `rookery serve` as the
@@ -61,7 +61,7 @@ func TestServeOverRealTransports(t *testing.T) {
 				tc.breakIt(&eps)
 				dial = func(ctx context.Context) (transport.Conn, error) { return hubclient.DialEndpoints(ctx, &eps, nil) }
 			}
-			s := serve.New(serve.Options{State: platformfake.New().Open(), Modules: serve.Modules(), Dial: dial, BootstrapCredential: "bootstrap-secret",
+			s := serve.New(serve.Options{State: statetest.New(t), Modules: serve.Modules(), Dial: dial, BootstrapCredential: "bootstrap-secret",
 				Hub: hubctl.Options{ConfirmWithin: 3 * time.Second, MinInterval: 50 * time.Millisecond, Timeout: 5 * time.Second}, Log: testenv.Logger(t)})
 			sctx, scancel := context.WithCancel(ctx)
 			serveDone := make(chan error, 1)

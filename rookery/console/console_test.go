@@ -12,13 +12,13 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/internal/platformfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
 func TestImplementsConsoleInterface(t *testing.T) {
-	f, err := console.Build(facet.Deps{State: platformfake.New().Open()})
+	f, err := console.Build(facet.Deps{State: statetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestImplementsConsoleInterface(t *testing.T) {
 // hosts and jobs.
 func TestConsoleThroughTheHub(t *testing.T) {
 	e := testenv.New(t)
-	p := e.Backend.Open()
+	p := e.State
 	for _, name := range []string{"zeta", "alpha"} {
 		if _, err := p.Hosts().Create(e.Ctx, rk.Host{Name: name, Type: rk.HostManaged}); err != nil {
 			t.Fatal(err)

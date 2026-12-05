@@ -1,4 +1,6 @@
-package platformfake
+// Package pluginfake holds plugin records and a plugin runtime in memory,
+// for tests and the development hub: no extension host, no Bun.
+package pluginfake
 
 import (
 	"context"

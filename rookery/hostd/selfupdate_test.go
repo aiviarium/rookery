@@ -188,7 +188,7 @@ func TestUpdateRookerydJob(t *testing.T) {
 	}
 	ref, _ := ht.Fields("JobRef", res)
 	jid, _ := ref["id"].(value.UUID)
-	p := u.e.Backend.Open()
+	p := u.e.State
 	var j rk.Job
 	u.e.Eventually("the update job ends", func() bool {
 		j, err = p.Jobs().Get(ctx, jid)

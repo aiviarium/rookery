@@ -50,7 +50,7 @@ func hasGrant(gs []hub.Grant, p, f string) bool {
 }
 
 func desired(t *testing.T, e *testenv.Env) *admin.Config {
-	d, err := hubctl.Desired(context.Background(), e.Backend.Open(), nil)
+	d, err := hubctl.Desired(context.Background(), e.State, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestCommitsAreBatched(t *testing.T) {
 	o.Hub.MinInterval = 500 * time.Millisecond
 	s, _ := e.Serve(o, true)
 	before := s.Status().Commits
-	p := e.Backend.Open()
+	p := e.State
 	for i := 0; i < 50; i++ {
 		if err := p.Grants().Put(e.Ctx, rk.Grant{Principal: fmt.Sprintf("user:u%d", i), Facet: "rookery.hosts", Level: "view"}); err != nil {
 			t.Fatal(err)
@@ -241,7 +241,7 @@ func TestCommitsAreBatched(t *testing.T) {
 // rookery.hosts lists the store's hosts, with their states from the hub.
 func TestHostsFacet(t *testing.T) {
 	e := testenv.New(t)
-	p := e.Backend.Open()
+	p := e.State
 	h, err := p.Hosts().Create(e.Ctx, rk.Host{Name: "forge", Type: rk.HostNest, Labels: map[string]string{"site": "home"}})
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestHostsFacet(t *testing.T) {
 // services' facets; the owner manages them.
 func TestHostGrants(t *testing.T) {
 	e := testenv.New(t)
-	p := e.Backend.Open()
+	p := e.State
 	ctx := context.Background()
 	if err := p.HubLinks().Put(ctx, hubctl.NewLink(hubctl.RookeryNode)); err != nil {
 		t.Fatal(err)
@@ -367,7 +367,7 @@ func TestEnrolledNodesAreKept(t *testing.T) {
 
 func TestMemberBuiltinGrants(t *testing.T) {
 	e := testenv.New(t)
-	p := e.Backend.Open()
+	p := e.State
 	if err := p.HubLinks().Put(context.Background(), hubctl.NewLink(hubctl.RookeryNode)); err != nil {
 		t.Fatal(err)
 	}
