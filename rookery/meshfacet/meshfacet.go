@@ -10,10 +10,10 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"github.com/aiviarium/sparrow/go/hub"
 	"strings"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
