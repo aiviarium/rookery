@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +18,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aiviarium/sparrow/go/hybridsig"
+	"github.com/aiviarium/sparrow/go/releasesig"
 )
 
 // DefaultRepo is where Rookery's releases are published.
@@ -38,6 +42,12 @@ type Source struct {
 	Downloads string `json:"-"`
 	// Client makes the requests (default: one with timeouts).
 	Client *http.Client `json:"-"`
+	// Keys are the release keys to trust (default: the org's, embedded in
+	// sparrow's releasesig). Tests give their own.
+	Keys []*hybridsig.PublicKey `json:"-"`
+	// Warn is told why a release goes on with its checksums alone (default:
+	// standard error).
+	Warn func(msg string) `json:"-"`
 }
 
 // MaxFile bounds what is read of a release: a program, and the lists of
@@ -98,6 +108,15 @@ type cancelReader struct {
 
 func (c cancelReader) Close() error { c.cancel(); return c.ReadCloser.Close() }
 
+// statusError is a request that got a status other than 200.
+type statusError struct {
+	url    string
+	code   int
+	status string
+}
+
+func (e *statusError) Error() string { return e.url + " answered " + e.status }
+
 func (s Source) open(ctx context.Context, u string, timeout time.Duration) (io.ReadCloser, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -115,7 +134,7 @@ func (s Source) open(ctx context.Context, u string, timeout time.Duration) (io.R
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
 		cancel()
-		return nil, fmt.Errorf("%s answered %s", u, resp.Status)
+		return nil, &statusError{u, resp.StatusCode, resp.Status}
 	}
 	return cancelReader{resp.Body, cancel}, nil
 }
@@ -163,10 +182,15 @@ func (s Source) file(tag, name string) string {
 	return d + "/" + s.repo() + "/releases/download/" + url.PathEscape(tag) + "/" + url.PathEscape(name)
 }
 
-// Sums are the release's SHA256SUMS: SHA-256 by file name.
+// Sums are the release's SHA256SUMS: SHA-256 by file name. They are
+// checked against SHA256SUMS.sig: a signature that no trusted key made
+// refuses the release, and a release without one is said (Warn) and goes on.
 func (s Source) Sums(ctx context.Context, tag string) (map[string][]byte, error) {
-	b, err := s.get(ctx, s.file(tag, "SHA256SUMS"), maxSmall, RequestTimeout)
+	b, err := s.get(ctx, s.file(tag, releasesig.SumsFile), maxSmall, RequestTimeout)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkSignature(ctx, tag, b); err != nil {
 		return nil, err
 	}
 	sums := map[string][]byte{}
@@ -186,6 +210,34 @@ func (s Source) Sums(ctx context.Context, tag string) (map[string][]byte, error)
 		return nil, fmt.Errorf("the SHA256SUMS of %s lists no file", tag)
 	}
 	return sums, nil
+}
+
+// checkSignature checks sums against the release's SHA256SUMS.sig.
+func (s Source) checkSignature(ctx context.Context, tag string, sums []byte) error {
+	sig, err := s.get(ctx, s.file(tag, releasesig.SigFile), maxSmall, RequestTimeout)
+	var se *statusError
+	if errors.As(err, &se) && se.code == http.StatusNotFound {
+		sig, err = nil, nil
+	}
+	if err != nil {
+		return err
+	}
+	keys := s.Keys
+	if keys == nil {
+		keys = releasesig.Keys()
+	}
+	st, err := releasesig.Check(sums, sig, keys)
+	if err != nil {
+		return fmt.Errorf("the %s of %s: %w", releasesig.SigFile, tag, err)
+	}
+	if st.Warning != "" {
+		if s.Warn != nil {
+			s.Warn(tag + ": " + st.Warning)
+		} else {
+			fmt.Fprintln(os.Stderr, "warning: "+tag+": "+st.Warning)
+		}
+	}
+	return nil
 }
 
 // Open starts reading a release's file, a program of rookery-OS-ARCH.

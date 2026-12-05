@@ -105,6 +105,7 @@ jobs:
             scripts:
               - 'install.sh'
               - 'install.ps1'
+              - 'scripts/**'
               - 'recipes/**'
               - 'Makefile'
               - '.github/workflows/ci.yml'
@@ -191,6 +192,10 @@ jobs:
           submodules: true
       - run: sudo apt-get install -y -q shellcheck
       - run: make sh-check
+      # Ubuntu's openssl is older than 3.5, which checks the signature;
+      # Alpine's is current, and its busybox is the least install.sh gets.
+      - name: install.sh with openssl 3.5
+        run: docker run --rm -v "$PWD:/w:ro" -w /w alpine:3.22 sh -c 'apk add -q curl openssl && openssl version && sh scripts/test-install.sh'
 
   # The whole binary on its SQLite state. It also runs on main after every
   # merge.

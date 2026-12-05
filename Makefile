@@ -47,7 +47,7 @@ help:
 	@echo "dev-hub        a Rookery with fakes on loopback for developing clients (FRONTEND=dir serves a web build)"
 	@echo "cross          build the CLI for macOS and Windows, as a check"
 	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, release.json and SHA256SUMS"
-	@echo "sh-check       the shell syntax of install.sh and the recipes"
+	@echo "sh-check       the shell syntax of install.sh and the recipes, and install.sh against signed releases"
 	@echo "vale           Vale on the plugins' guides"
 	@echo "cli-reference  write the command reference, docs/cli.md, from rookery help --markdown"
 	@echo "cli-reference-check  the command reference matches the program"
@@ -209,7 +209,8 @@ cross:
 sh-check:
 	sh -n install.sh
 	bash -n recipes/rescue-install/install.sh
-	@if command -v shellcheck >/dev/null; then shellcheck install.sh recipes/rescue-install/install.sh; fi
+	@if command -v shellcheck >/dev/null; then shellcheck install.sh scripts/test-install.sh recipes/rescue-install/install.sh; fi
+	sh scripts/test-install.sh
 
 vale:
 	vale --output=line --minAlertLevel=warning rookery/plugins/*/guide.md
