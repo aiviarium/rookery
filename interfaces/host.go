@@ -109,14 +109,15 @@ func hostDef(b *Builder) {
 	sessionState := b.Enum(145, "SessionState", "Whether a session runs.",
 		E(133, "running", "It runs."),
 		E(134, "exited", "Its program ended. Its output is kept until it is closed."))
-	terminalAgent := b.Struct(413, "TerminalAgent", "What a coding agent in a terminal is doing.",
-		F("state", String, "working, idle, or blocked while it waits on a person. From the profile of the program when one fits (see Terminals.tree), else working while it writes and idle once quiet for 2 seconds. Readers treat other words as working."),
+	terminalAgent := b.Struct(413, "TerminalAgent", "What the program in a terminal reports about its work, through the Program Status Protocol (OSC 7501) in its output or its terminal's status socket.",
+		F("state", String, "idle, working, blocked, done or error, as the program reports it. Readers treat other words as idle."),
 		O("message", String, "What it says about it."),
-		O("title", String, "What it works on: the terminal's title, which agents set."),
-		O("app", String, "The agent, by the name of the program in the terminal's foreground, such as claude or codex."),
+		O("title", String, "What it works on: its own title, else the terminal's."),
+		O("app", String, "The program, by the id it reports."),
 		O("blockedOn", String, "When blocked: permission, question or auth."),
 		O("progress", Uint, "From 0 to 100, when it says."),
-		O("since", Time, "When the state last changed."))
+		O("since", Time, "When the state last changed."),
+		O("source", String, "Where it came from: report, through the terminal's status socket, or terminal, from the program's OSC 7501 sequences in its output."))
 	session := b.Struct(146, "Session", "A terminal or a process on the host.",
 		F("id", sessionId, "Its id."),
 		F("kind", sessionKind, "What it runs."),
@@ -135,7 +136,7 @@ func hostDef(b *Builder) {
 		F("outputBytes", Uint, "How many bytes it has written. An offset for attach and output: a terminal keeps its last 2 MiB, a process 16 MiB."),
 		O("lasting", Bool, "Whether it outlives rookeryd: set on terminals, which the account's terminal holder keeps. The Terminals methods work on these."),
 		O("labels", Map(String, String), "Labels of a terminal, key=value, for people and programs."),
-		O("agent", terminalAgent, "What a coding agent in the terminal's foreground, such as Claude Code or Codex, is doing."),
+		O("agent", terminalAgent, "What the program in the terminal reports about its work. Absent when it reports nothing."),
 		O("template", String, "The template a terminal was started from."),
 		O("keep", Bool, "Whether a terminal replaces a lost program with a shell."))
 	openSession := b.Struct(147, "OpenSession", "A session to open.",
@@ -542,7 +543,7 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 		O("error", String, "Why it cannot be used, when it cannot."))
 	run := b.Struct(418, "TerminalRun", "A program or a template to run in a terminal as the agent account.",
 		O("template", String, "A template's name, from templates."),
-		F("command", List(String), "The program and its arguments, such as claude or codex. Empty, without a template: the agent's shell."),
+		F("command", List(String), "The program and its arguments. Empty, without a template: the agent's shell."),
 		O("task", String, "The first message: a template sends it after its instructions once its program has drawn itself and gone quiet; a command gets it as its last argument."),
 		O("title", String, "A title."),
 		O("cwd", String, "The folder to start in. The agent's home by default."),
@@ -564,7 +565,7 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 	send := b.Struct(421, "TerminalSend", "Text to paste into a terminal and submit with Enter.",
 		F("session", sessionId, "The terminal."),
 		F("text", String, "The text. It is never recorded."),
-		F("force", Bool, "Type although the program waits on a person (blocked), as on a dialog. Without it, send refuses then."),
+		F("force", Bool, "Type although the terminal's program reports it waits on a person (blocked). Without it, send refuses then."),
 		O("onlyIf", String, "idle or working: type only when the program is exactly this."),
 		F("wait", Bool, "Then wait for the turn it started."),
 		O("timeoutMs", Uint, "With wait: at most this long, 180 seconds by default."))
@@ -577,10 +578,11 @@ func terminalsDef(b *Builder, termSize, sessionId, session Ref) {
 		O("timeoutMs", Uint, "At most this long, 180 seconds by default."))
 	interrupt := b.Struct(424, "TerminalInterrupt", "Stopping what a terminal's program does.",
 		F("session", sessionId, "The terminal."),
-		O("timeoutMs", Uint, "How long to watch for an effect, 10 seconds by default."))
+		O("timeoutMs", Uint, "How long to watch for an effect, 10 seconds by default."),
+		O("key", String, "esc or ctrl+c. Absent: esc when the terminal's program reports its status, else ctrl+c."))
 	interrupted := b.Struct(425, "TerminalInterrupted", "What pressing the stop key did.",
 		F("outcome", String, "stopped, exited, still_working or unknown."),
-		F("key", String, "The key pressed: esc for a coding agent, else ctrl+c."))
+		F("key", String, "The key pressed."))
 	put := b.Struct(426, "TerminalPut", "A file to put beside a terminal for its program to read, such as a pasted image.",
 		F("session", sessionId, "The terminal."),
 		F("name", String, "The file's name, kept so its extension stays."),

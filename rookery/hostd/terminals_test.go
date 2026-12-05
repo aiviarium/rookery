@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"flag"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -613,4 +615,166 @@ func TestWatchOnly(t *testing.T) {
 			t.Fatalf("a change of another session: %v", ev)
 		}
 	}
+}
+
+// agentOf reads the program status of a terminal's session, or nil.
+func (h *host) agentOf(t *testing.T, id any) map[string]any {
+	t.Helper()
+	a := h.fields(t, "Session", h.must(t, "Sessions.get", id))["agent"]
+	if a == nil {
+		return nil
+	}
+	return h.fields(t, "TerminalAgent", a)
+}
+
+// A program that reports its status shows it as the session's agent,
+// from its output and from the status socket, which wins; a blocked one
+// is not typed into without force; the stop key follows the status.
+func TestTerminalProgramStatus(t *testing.T) {
+	h := start(t)
+	ctx, cancel := context.WithTimeout(h.e.Ctx, 60*time.Second)
+	defer cancel()
+	s := h.open(t, h.ada, "Sessions.open", h.t.MustStruct("OpenSession", map[string]any{
+		"kind": h.t.Enum("SessionKind.terminal"), "env": map[string]any{"PS1": "$ "}, "title": "Reporter",
+		"command": list("/bin/sh", "-c", `echo "sock=$ROOKERY_STATUS_SOCKET session=$ROOKERY_SESSION"; read y; printf '\033]7501;state=blocked:kind=question:app=demo:msg=SGVsbG8=\033\\'; read x; read z`),
+		"size":    h.t.MustStruct("TermSize", map[string]any{"rows": uint64(24), "cols": uint64(400)})}))
+	id := s["id"]
+	if s["agent"] != nil {
+		t.Fatalf("a program that reports nothing has no agent: %v", s["agent"])
+	}
+	// What a program that reports nothing is told, apart from the old logic.
+	if _, err := h.call("Terminals.interrupt", h.t.MustStruct("TerminalInterrupt", map[string]any{"session": id, "key": "enter"})); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a key that is not esc or ctrl+c: %v", err)
+	}
+
+	wc, err := h.ada.Open(ctx, h.name, "Sessions.watchOnly", h.t.MustStruct("WatchSessions", map[string]any{"sessions": []any{id}}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan map[string]any, 64)
+	go func() {
+		for {
+			v, err := wc.Recv(ctx)
+			if err != nil {
+				close(events)
+				return
+			}
+			f, _ := h.t.Fields("SessionEvent", v)
+			events <- f
+		}
+	}()
+	// heard waits for a status change whose session's agent is as asked.
+	heard := func(state, source string) {
+		t.Helper()
+		for {
+			select {
+			case ev, ok := <-events:
+				if !ok {
+					t.Fatal("the watch ended")
+				}
+				rows := sval.List(ev, "sessions")
+				if ev["change"] != "status" || len(rows) != 1 {
+					continue
+				}
+				if a := h.fields(t, "Session", rows[0])["agent"]; a != nil {
+					if f := h.fields(t, "TerminalAgent", a); f["state"] == state && f["source"] == source {
+						return
+					}
+				}
+			case <-ctx.Done():
+				t.Fatalf("no status change to %s from %s was heard", state, source)
+			}
+		}
+	}
+
+	var sock string
+	h.e.Eventually("the program's environment", func() bool {
+		for _, line := range strings.Split(h.screenText(t, h.ada, id), "\n") {
+			if p, ok := strings.CutPrefix(strings.TrimSpace(line), "sock="); ok {
+				path, sess, _ := strings.Cut(p, " session=")
+				if sess != uuidText(id) {
+					t.Fatalf("ROOKERY_SESSION is %q, the session is %s", sess, uuidText(id))
+				}
+				sock = path
+				return true
+			}
+		}
+		return false
+	})
+	h.must(t, "Sessions.write", h.t.MustStruct("WriteRequest", map[string]any{"session": id, "data": []byte("\r")}))
+
+	heard("blocked", "terminal")
+	a := h.agentOf(t, id)
+	if a["blockedOn"] != "question" || a["app"] != "demo" || a["message"] != "Hello" || a["title"] != "Reporter" || a["since"] == nil {
+		t.Fatalf("the agent: %v", a)
+	}
+
+	// Blocked: send refuses, unless forced.
+	send := func(force bool) error {
+		_, err := h.call("Terminals.send", h.t.MustStruct("TerminalSend", map[string]any{"session": id, "text": "yes", "force": force, "wait": false}))
+		return err
+	}
+	if err := send(false); session.Code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), "waits on a person (question)") {
+		t.Fatalf("sending to a blocked program: %v", err)
+	}
+
+	// A report through the socket shows over the program's own.
+	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	}}, Timeout: 15 * time.Second}
+	post := func(body string) int {
+		t.Helper()
+		resp, err := hc.Post("http://localhost/v1/terminals/"+uuidText(id)+"/status", "text/plain", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post("state=working:app=hook"); code != http.StatusNoContent {
+		t.Fatalf("post: %d", code)
+	}
+	heard("working", "report")
+	if a := h.agentOf(t, id); a["app"] != "hook" || a["blockedOn"] != nil {
+		t.Fatalf("the agent: %v", a)
+	}
+	if code := post("state=blocked:kind=permission"); code != http.StatusNoContent {
+		t.Fatalf("post: %d", code)
+	}
+	heard("blocked", "report")
+	if err := send(false); session.Code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), "(permission)") {
+		t.Fatalf("sending to a program blocked by a report: %v", err)
+	}
+	if code := post("state=clear"); code != http.StatusNoContent {
+		t.Fatalf("clear: %d", code)
+	}
+	heard("blocked", "terminal")
+
+	// Forced, it types.
+	if err := send(true); err != nil {
+		t.Fatalf("a forced send: %v", err)
+	}
+
+	// A program that reports its status is stopped with esc, unless the
+	// caller names the key.
+	in := h.fields(t, "TerminalInterrupted", h.must(t, "Terminals.interrupt", h.t.MustStruct("TerminalInterrupt", map[string]any{"session": id, "timeoutMs": uint64(2000)})))
+	if in["key"] != "esc" {
+		t.Fatalf("interrupting a program that reports its status: %v", in)
+	}
+	in = h.fields(t, "TerminalInterrupted", h.must(t, "Terminals.interrupt", h.t.MustStruct("TerminalInterrupt", map[string]any{"session": id, "key": "ctrl+c"})))
+	if in["key"] != "ctrl+c" || in["outcome"] != "exited" {
+		t.Fatalf("interrupting with ctrl+c: %v", in)
+	}
+	h.e.Eventually("the status ends with the program", func() bool { return h.agentOf(t, id) == nil })
+
+	// Another program is stopped with ctrl+c unless told otherwise.
+	plain := h.terminal(t, h.ada, "/bin/sh")
+	if in := h.fields(t, "TerminalInterrupted", h.must(t, "Terminals.interrupt", h.t.MustStruct("TerminalInterrupt", map[string]any{"session": plain, "timeoutMs": uint64(300)}))); in["key"] != "ctrl+c" {
+		t.Fatalf("interrupting a plain shell: %v", in)
+	}
+}
+
+func uuidText(id any) string {
+	u := id.(value.UUID)
+	return fmt.Sprintf("%x-%x-%x-%x-%x", u[0:4], u[4:6], u[6:8], u[8:10], u[10:16])
 }

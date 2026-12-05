@@ -549,6 +549,13 @@ func (d *Daemon) terminalSend(ctx context.Context, call *session.ServerCall, c *
 	deadline := time.Now().Add(timeoutOf(f, waitDefault))
 	st, turn, _ := d.terms.state(l)
 	if force, _ := f["force"].(bool); !force {
+		if s := l.info.Status; s != nil && s.State == "blocked" {
+			kind := s.Kind
+			if kind == "" {
+				kind = "blocked"
+			}
+			return nil, fmt.Errorf("%w: the program waits on a person (%s): answer it, or send with force", errPrecondition, kind)
+		}
 		if t := d.terms.treeOf(l.id()); t != nil {
 			switch s := d.agentState(t); s {
 			case "permission", "question", "auth":
@@ -675,10 +682,17 @@ func (d *Daemon) terminalInterrupt(ctx context.Context, call *session.ServerCall
 	if !l.live() {
 		return nil, fmt.Errorf("%w: the session has ended", errPrecondition)
 	}
-	agent := d.terms.isAgent(l.info)
+	// A program that reports its status is stopped like a coding agent.
+	agent := l.info.Status != nil || d.terms.isAgent(l.info)
 	key := "ctrl+c"
 	if agent {
 		key = "esc"
+	}
+	if k := sval.String(f, "key"); k != "" {
+		if k != "esc" && k != "ctrl+c" {
+			return nil, fmt.Errorf("%w: key is esc or ctrl+c", errInvalid)
+		}
+		key = k
 	}
 	s, err := d.screenOf(ctx, l, 0)
 	if err != nil {

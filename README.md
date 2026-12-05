@@ -75,6 +75,8 @@ says how to report a vulnerability and what is meant to be reachable from where.
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or
 the [MIT license](LICENSE-MIT), at your option. Contributions are licensed the same way.
 
+Code ported from other projects is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 The tools that plugins install, such as coding tools and Unity, are separate
 products under their vendors' terms. Rookery doesn't include them,
 and a plugin downloads them from their vendors.

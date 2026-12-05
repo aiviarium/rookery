@@ -6,7 +6,7 @@ The host controller: status, updates and power, sessions as byte streams, files,
 
 - Version: 1.11.0
 - Implemented by: host.<id>, published by rookeryd on every managed host
-- Hash: `01176d7ea4170156deb439d0e89144f0e3b22a0a69b18796198c8a97b7d8a3d693`
+- Hash: `01db8ace129fe80ee92f37f020944ce3915975172ac97ccfedaac329b59347ac93`
 - Vectors: [vectors/rookery.host@1.json](../vectors/rookery.host@1.json)
 
 Every method needs `use` on the facet unless it says `manage`. Errors are core status codes. Their details are the core library's ErrorDetail (type 82), which conform.Facet adds to every facet.
@@ -547,7 +547,7 @@ struct 146. A terminal or a process on the host.
 | 14 | `outputBytes` | uint | How many bytes it has written. An offset for attach and output: a terminal keeps its last 2 MiB, a process 16 MiB. |
 | 15 | `lasting` | bool, optional | Whether it outlives rookeryd: set on terminals, which the account's terminal holder keeps. The Terminals methods work on these. |
 | 16 | `labels` | map<string, string>, optional | Labels of a terminal, key=value, for people and programs. |
-| 17 | `agent` | [TerminalAgent](#terminalagent), optional | What a coding agent in the terminal's foreground, such as Claude Code or Codex, is doing. |
+| 17 | `agent` | [TerminalAgent](#terminalagent), optional | What the program in the terminal reports about its work. Absent when it reports nothing. |
 | 18 | `template` | string, optional | The template a terminal was started from. |
 | 19 | `keep` | bool, optional | Whether a terminal replaces a lost program with a shell. |
 
@@ -1360,17 +1360,18 @@ struct 412. Which volumes.
 
 ### TerminalAgent
 
-struct 413. What a coding agent in a terminal is doing.
+struct 413. What the program in a terminal reports about its work, through the Program Status Protocol (OSC 7501) in its output or its terminal's status socket.
 
 | Tag | Field | Type | |
 |---|---|---|---|
-| 0 | `state` | string | working, idle, or blocked while it waits on a person. From the profile of the program when one fits (see Terminals.tree), else working while it writes and idle once quiet for 2 seconds. Readers treat other words as working. |
+| 0 | `state` | string | idle, working, blocked, done or error, as the program reports it. Readers treat other words as idle. |
 | 1 | `message` | string, optional | What it says about it. |
-| 2 | `title` | string, optional | What it works on: the terminal's title, which agents set. |
-| 3 | `app` | string, optional | The agent, by the name of the program in the terminal's foreground, such as claude or codex. |
+| 2 | `title` | string, optional | What it works on: its own title, else the terminal's. |
+| 3 | `app` | string, optional | The program, by the id it reports. |
 | 4 | `blockedOn` | string, optional | When blocked: permission, question or auth. |
 | 5 | `progress` | uint, optional | From 0 to 100, when it says. |
 | 6 | `since` | timestamp, optional | When the state last changed. |
+| 7 | `source` | string, optional | Where it came from: report, through the terminal's status socket, or terminal, from the program's OSC 7501 sequences in its output. |
 
 ### SessionEvent
 
@@ -1427,7 +1428,7 @@ struct 418. A program or a template to run in a terminal as the agent account.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `template` | string, optional | A template's name, from templates. |
-| 1 | `command` | list<string> | The program and its arguments, such as claude or codex. Empty, without a template: the agent's shell. |
+| 1 | `command` | list<string> | The program and its arguments. Empty, without a template: the agent's shell. |
 | 2 | `task` | string, optional | The first message: a template sends it after its instructions once its program has drawn itself and gone quiet; a command gets it as its last argument. |
 | 3 | `title` | string, optional | A title. |
 | 4 | `cwd` | string, optional | The folder to start in. The agent's home by default. |
@@ -1467,7 +1468,7 @@ struct 421. Text to paste into a terminal and submit with Enter.
 |---|---|---|---|
 | 0 | `session` | [SessionId](#sessionid) | The terminal. |
 | 1 | `text` | string | The text. It is never recorded. |
-| 2 | `force` | bool | Type although the program waits on a person (blocked), as on a dialog. Without it, send refuses then. |
+| 2 | `force` | bool | Type although the terminal's program reports it waits on a person (blocked). Without it, send refuses then. |
 | 3 | `onlyIf` | string, optional | idle or working: type only when the program is exactly this. |
 | 4 | `wait` | bool | Then wait for the turn it started. |
 | 5 | `timeoutMs` | uint, optional | With wait: at most this long, 180 seconds by default. |
@@ -1499,6 +1500,7 @@ struct 424. Stopping what a terminal's program does.
 |---|---|---|---|
 | 0 | `session` | [SessionId](#sessionid) | The terminal. |
 | 1 | `timeoutMs` | uint, optional | How long to watch for an effect, 10 seconds by default. |
+| 2 | `key` | string, optional | esc or ctrl+c. Absent: esc when the terminal's program reports its status, else ctrl+c. |
 
 ### TerminalInterrupted
 
@@ -1507,7 +1509,7 @@ struct 425. What pressing the stop key did.
 | Tag | Field | Type | |
 |---|---|---|---|
 | 0 | `outcome` | string | stopped, exited, still_working or unknown. |
-| 1 | `key` | string | The key pressed: esc for a coding agent, else ctrl+c. |
+| 1 | `key` | string | The key pressed. |
 
 ### TerminalPut
 

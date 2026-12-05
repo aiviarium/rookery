@@ -449,7 +449,7 @@ export namespace host {
     lasting?: boolean
     /** Labels of a terminal, key=value, for people and programs. */
     labels?: Record<string, string>
-    /** What a coding agent in the terminal's foreground, such as Claude Code or Codex, is doing. */
+    /** What the program in the terminal reports about its work. Absent when it reports nothing. */
     agent?: TerminalAgent
     /** The template a terminal was started from. */
     template?: string
@@ -1259,15 +1259,15 @@ export namespace host {
     sizes: boolean
   }
 
-  /** What a coding agent in a terminal is doing. */
+  /** What the program in a terminal reports about its work, through the Program Status Protocol (OSC 7501) in its output or its terminal's status socket. */
   export interface TerminalAgent {
-    /** working, idle, or blocked while it waits on a person. From the profile of the program when one fits (see Terminals.tree), else working while it writes and idle once quiet for 2 seconds. Readers treat other words as working. */
+    /** idle, working, blocked, done or error, as the program reports it. Readers treat other words as idle. */
     state: string
     /** What it says about it. */
     message?: string
-    /** What it works on: the terminal's title, which agents set. */
+    /** What it works on: its own title, else the terminal's. */
     title?: string
-    /** The agent, by the name of the program in the terminal's foreground, such as claude or codex. */
+    /** The program, by the id it reports. */
     app?: string
     /** When blocked: permission, question or auth. */
     blockedOn?: string
@@ -1275,6 +1275,8 @@ export namespace host {
     progress?: number
     /** When the state last changed. */
     since?: Date
+    /** Where it came from: report, through the terminal's status socket, or terminal, from the program's OSC 7501 sequences in its output. */
+    source?: string
   }
 
   /** A change to the sessions. */
@@ -1326,7 +1328,7 @@ export namespace host {
   export interface TerminalRun {
     /** A template's name, from templates. */
     template?: string
-    /** The program and its arguments, such as claude or codex. Empty, without a template: the agent's shell. */
+    /** The program and its arguments. Empty, without a template: the agent's shell. */
     command: string[]
     /** The first message: a template sends it after its instructions once its program has drawn itself and gone quiet; a command gets it as its last argument. */
     task?: string
@@ -1376,7 +1378,7 @@ export namespace host {
     session: SessionId
     /** The text. It is never recorded. */
     text: string
-    /** Type although the program waits on a person (blocked), as on a dialog. Without it, send refuses then. */
+    /** Type although the terminal's program reports it waits on a person (blocked). Without it, send refuses then. */
     force: boolean
     /** idle or working: type only when the program is exactly this. */
     onlyIf?: string
@@ -1410,13 +1412,15 @@ export namespace host {
     session: SessionId
     /** How long to watch for an effect, 10 seconds by default. */
     timeoutMs?: number
+    /** esc or ctrl+c. Absent: esc when the terminal's program reports its status, else ctrl+c. */
+    key?: string
   }
 
   /** What pressing the stop key did. */
   export interface TerminalInterrupted {
     /** stopped, exited, still_working or unknown. */
     outcome: string
-    /** The key pressed: esc for a coding agent, else ctrl+c. */
+    /** The key pressed. */
     key: string
   }
 
@@ -8806,7 +8810,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.11.0",
-    hash: "01176d7ea4170156deb439d0e89144f0e3b22a0a69b18796198c8a97b7d8a3d693",
+    hash: "01db8ace129fe80ee92f37f020944ce3915975172ac97ccfedaac329b59347ac93",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },

@@ -44,6 +44,14 @@ the earlier releases: install a new server and enrol the hosts again.
   Claude Code, Codex and what plugins add (`terminalProfiles`):
   `Terminals.tree`, `locate`, `waitFor`, `act` and `select`, and an agent's
   state, blocked on a person included.
+- A program in a terminal reports its status, which `Session.agent` shows with
+  where it came from: rookeryd reads the Program Status Protocol (OSC 7501) from
+  its output and answers the query programs send first, and each terminal has a
+  status socket for reports from outside the terminal, named by
+  `ROOKERY_STATUS_SOCKET`. A report on the socket shows over the program's own.
+  `Terminals.send` refuses a blocked program unless forced, and
+  `Terminals.interrupt` takes a `key`. The screen reading stays until a later
+  change.
 - Clients keep their own values in `rookery.settings` under `client.` keys
   they pick: JSON at user, space and member scope, which Rookery declares
   nothing for and doesn't read.
