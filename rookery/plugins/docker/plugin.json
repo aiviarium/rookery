@@ -2,7 +2,7 @@
   "$schema": "../../../platform/api/plugindef/plugin.schema.json",
   "id": "docker",
   "name": "Docker",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "The Docker engine on a host for Rookery's services, and on a nest Ubuntu containers with systemd that join as hosts.",
   "license": "MIT OR Apache-2.0",
   "requires": {

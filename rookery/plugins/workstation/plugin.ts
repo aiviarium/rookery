@@ -166,8 +166,8 @@ export default definePlugin({
         chrome: ui(t.bool, { label: "Chrome", help: "Google Chrome.", default: true }),
         node_versions: ui(t.list(t.string), {
           label: "Node.js versions",
-          help: "The first is the default.",
-          default: ["24.18.0", "22"],
+          help: "Major lines, each at its latest release. The first is the default.",
+          default: ["24", "22"],
         }),
       }),
     }),

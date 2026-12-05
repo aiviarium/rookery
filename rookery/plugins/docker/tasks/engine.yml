@@ -5,6 +5,11 @@
 # Sysbox is installed beside it when the profile asks.
 - name: Take the Docker settings of the profile
   ansible.builtin.set_fact:
+    # Sysbox is the one pin that stays: its releases are rare, it is installed as
+    # root, and its project publishes no checksums for its packages. So the
+    # version and its SHA-256 sums are a reviewed pair, and a profile that wants
+    # another gives both. Moving them is a change here, after checking the sums
+    # on the release page.
     rookery_docker:
       sysbox: "{{ rookery_docker_sysbox | default(false) | bool }}"
       sysbox_version: "{{ rookery_docker_sysbox_version | default('0.7.1') }}"
