@@ -43,6 +43,7 @@ jobs:
         with:
           cache: docs
       - run: make cli-reference-check
+      - uses: ./.github/actions/go/save
   redirect:
     runs-on: ubuntu-latest
     steps:

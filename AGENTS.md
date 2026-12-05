@@ -76,7 +76,7 @@ The tests that run Bun need Bun 1.4.3 (`exthost.BunVersion`), the version the in
 
 Go takes Sparrow from its Go module (`go.mod`). The TypeScript side (the SDK and `host/`) takes `@aiviarium/sparrow` from the `deps/sparrow` submodule, a workspace member that `bun install` builds. Clone with `--recurse-submodules` or run `git submodule update --init`; to move to another Sparrow commit, check it out in `deps/sparrow` and commit the submodule.
 
-Budgets: a pull request's CI under 5 minutes from push to result, `go test` of the workspace under 30 s warm, one end-to-end test under 20 s unless it makes real machines. A pull request over budget says why or brings it back, and a flaky test is quarantined the day it is seen. Most behaviour is tested in one process, with a hub, `rookery serve` and fake hosts linked by Sparrow's in-memory binding and fakes of `platform/api`, the engines and Ansible.
+Budgets: a pull request's CI under 5 minutes from push to result, with every cache restore under 30 s, `go test` of the workspace under 30 s warm, one end-to-end test under 20 s unless it makes real machines. A pull request over budget says why or brings it back, and a flaky test is quarantined the day it is seen. A job that can't keep to it, such as `machines` (real machines, 15 minutes and more), runs nightly and on main instead, and on a pull request only when it carries the `machines` label. A Go cache never grows from run to run: `.github/actions/go` keys it on the go.sum files and the week, and its `save` trims it to what the run used. Most behaviour is tested in one process, with a hub, `rookery serve` and fake hosts linked by Sparrow's in-memory binding and fakes of `platform/api`, the engines and Ansible.
 
 ## Changes that need a step more
 
