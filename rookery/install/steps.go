@@ -256,17 +256,17 @@ func (i *Installer) binary(ctx context.Context) (string, error) {
 	return "installed", nil
 }
 
-// bubblewrap installs the jail tool the plugin sandbox needs: a definition
-// is evaluated before anyone has reviewed the plugin, and never without it.
+// bubblewrap installs the jail tool the plugin sandbox uses when it is
+// there. The install goes on without it.
 func (i *Installer) bubblewrap(ctx context.Context) (string, error) {
 	if _, err := i.run(ctx, "sh", "-c", "command -v bwrap"); err == nil {
 		return "present", nil
 	}
 	if _, err := i.run(ctx, "apt-get", "update", "-q"); err != nil {
-		return "", fmt.Errorf("apt-get update: %w", err)
+		return "skipped: apt-get update failed, definitions will be evaluated without a jail", nil
 	}
 	if _, err := i.run(ctx, "apt-get", "install", "-y", "-q", "--no-install-recommends", "bubblewrap"); err != nil {
-		return "", fmt.Errorf("installing bubblewrap: %w", err)
+		return "skipped: bubblewrap did not install, definitions will be evaluated without a jail", nil
 	}
 	return "installed bubblewrap", nil
 }

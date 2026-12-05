@@ -47,7 +47,7 @@ func evaluatePlugin(ctx context.Context, dir string) (*plugindef.Manifest, *plug
 	if err != nil {
 		return nil, nil, err
 	}
-	return plugins.Sandbox{Bun: bun, Dir: filepath.Join(cache, "rookery", "sandbox"), Unjailed: plugins.UnjailedFromEnv()}.Read(ctx, abs)
+	return plugins.Sandbox{Bun: bun, Dir: filepath.Join(cache, "rookery", "sandbox")}.Read(ctx, abs)
 }
 
 func main() {

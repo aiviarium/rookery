@@ -21,9 +21,6 @@ func sandbox(t *testing.T) plugins.Sandbox {
 	if err != nil {
 		t.Skip(err)
 	}
-	if _, err := plugins.JailTool(); err != nil {
-		t.Skipf("no jail here, so definitions cannot be evaluated: %v", err)
-	}
 	return plugins.Sandbox{Bun: bun, Dir: t.TempDir()}
 }
 

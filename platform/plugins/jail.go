@@ -13,17 +13,7 @@ import (
 	"github.com/aiviarium/rookery/platform/api"
 )
 
-// UnjailedEnv names the environment variable that lets a Sandbox with no
-// jail evaluate plugins. It is for developing the sandbox itself: an
-// unreviewed plugin then runs as the server's user, with only the
-// worker's own checks between it and the machine.
-const UnjailedEnv = "ROOKERY_SANDBOX_UNJAILED"
-
-// UnjailedFromEnv reports whether $ROOKERY_SANDBOX_UNJAILED is "1".
-func UnjailedFromEnv() bool { return os.Getenv(UnjailedEnv) == "1" }
-
-const jailHelp = "install bubblewrap (apt install bubblewrap) and allow unprivileged user namespaces " +
-	"(on Ubuntu 24.04 and later: sysctl kernel.apparmor_restrict_unprivileged_userns=0, or an AppArmor profile for bwrap)"
+const jailHelp = "install bubblewrap (apt install bubblewrap); on Ubuntu 24.04 and later its AppArmor profile, from the apparmor package, allows it to make user namespaces"
 
 var (
 	bwrapOnce sync.Once
@@ -38,14 +28,14 @@ func JailTool() (string, error) {
 	bwrapOnce.Do(func() {
 		p, err := exec.LookPath("bwrap")
 		if err != nil {
-			bwrapErr = fmt.Errorf("plugin definitions are evaluated in a jail and bwrap is not installed: %s: %w", jailHelp, api.ErrPrecondition)
+			bwrapErr = fmt.Errorf("bwrap is not installed: %s", jailHelp)
 			return
 		}
 		args := append(jailBase(), "--ro-bind", "/", "/", "--", "/bin/true")
 		if _, err := exec.Command(p, args...).CombinedOutput(); err != nil {
 			args = append(jailBase(), "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--", "/usr/bin/true")
 			if out, err2 := exec.Command(p, args...).CombinedOutput(); err2 != nil {
-				bwrapErr = fmt.Errorf("plugin definitions are evaluated in a jail and bwrap cannot make one here (%v: %s): %s: %w", err2, trim(out), jailHelp, api.ErrPrecondition)
+				bwrapErr = fmt.Errorf("bwrap cannot make a jail here (%v: %s): %s", err2, trim(out), jailHelp)
 				return
 			}
 		}

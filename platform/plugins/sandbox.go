@@ -28,12 +28,12 @@ import (
 // A definition is code, and it runs before anyone has reviewed the plugin,
 // so each run is in a jail (jail.go): bubblewrap with its own mount, PID
 // and network namespaces, where only Bun, the sandbox's files and the
-// plugin's folder, read-only, are visible. Without bwrap a call fails and
-// says what to install; it never runs outside a jail unless Unjailed is set.
+// plugin's folder, read-only, are visible. It is best effort: where bwrap is
+// missing or cannot make a jail (no user namespaces, an unprivileged
+// container), definitions run without it, with a warning at the first run.
 type Sandbox struct {
-	// Unjailed runs bun directly, as the server's user. Only for
-	// developing the sandbox: it is off by default and logs loudly (see
-	// UnjailedFromEnv).
+	// Unjailed runs bun directly, as the server's user, for tests and for
+	// developing the sandbox.
 	Unjailed bool
 
 	Bun string
@@ -89,14 +89,17 @@ func (s Sandbox) call(ctx context.Context, method, inType string, in map[string]
 	in = maps.Clone(in)
 	in["dir"] = real
 	var bwrap string
-	if s.Unjailed {
-		unjailedOnce.Do(func() {
-			slog.Error("SECURITY: plugin definitions are evaluated WITHOUT a jail (" + UnjailedEnv + "=1); an unreviewed plugin can run code as this user. Only for developing the sandbox")
-		})
-	} else {
-		if bwrap, err = JailTool(); err != nil {
-			return nil, err
+	if !s.Unjailed {
+		var jerr error
+		if bwrap, jerr = JailTool(); jerr != nil {
+			unjailedOnce.Do(func() {
+				slog.Warn("plugin definitions are evaluated without a jail: " + jerr.Error())
+			})
+			bwrap = ""
 		}
+	}
+	jailed := bwrap != ""
+	if jailed {
 		in["dir"] = JailPluginDir
 	}
 	t, c := plugindef.SandboxTypes()
@@ -120,7 +123,7 @@ func (s Sandbox) call(ctx context.Context, method, inType string, in map[string]
 	defer cancel()
 	args := []string{method, strconv.FormatInt(timeout.Milliseconds(), 10), strconv.Itoa(mem)}
 	var cmd *exec.Cmd
-	if s.Unjailed {
+	if !jailed {
 		cmd = exec.CommandContext(rctx, s.Bun, append([]string{"run", "--no-install", script}, args...)...)
 		cmd.Dir = filepath.Dir(script)
 		cmd.Env = []string{"NO_COLOR=1"}

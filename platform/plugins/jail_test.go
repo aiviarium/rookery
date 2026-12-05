@@ -1,8 +1,10 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,21 +119,31 @@ func TestJailHidesTheMachine(t *testing.T) {
 	}
 }
 
-// Without bwrap an unreviewed definition is refused, not run unjailed.
-func TestSandboxFailsClosedWithoutAJail(t *testing.T) {
+// Without a usable jail a definition is still evaluated, with one warning.
+func TestSandboxEvaluatesWithoutAJailAndWarns(t *testing.T) {
 	bun, err := exthost.FindBun()
 	if err != nil {
 		t.Skip(err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	reset := func() { bwrapOnce, bwrapPath, bwrapErr = sync.Once{}, "", nil }
+	reset := func() { bwrapOnce, bwrapPath, bwrapErr, unjailedOnce = sync.Once{}, "", nil, sync.Once{} }
 	reset()
 	t.Cleanup(reset)
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
 	plugin := t.TempDir()
-	_ = os.WriteFile(filepath.Join(plugin, "plugin.ts"), []byte(`export default 1`), 0o644)
-	_, err = Sandbox{Bun: bun, Dir: t.TempDir()}.call(context.Background(), "evaluate", "Evaluate",
-		map[string]any{"plugin": "x", "version": "1.0.0", "dir": plugin, "entry": "plugin.ts"}, "PluginDefinition")
-	if err == nil || !strings.Contains(err.Error(), "bubblewrap") {
-		t.Fatalf("got %v, want a refusal that names bubblewrap", err)
+	_ = os.WriteFile(filepath.Join(plugin, "plugin.json"), []byte(`{"id":"demo","name":"Demo","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":[]}`), 0o644)
+	_ = os.WriteFile(filepath.Join(plugin, "plugin.ts"), []byte(`import { definePlugin } from "@rookery/sdk"
+export default definePlugin({})`), 0o644)
+	s := Sandbox{Bun: bun, Dir: t.TempDir()}
+	for range 2 {
+		if _, _, err := s.Read(context.Background(), plugin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := strings.Count(logs.String(), "without a jail"); n != 1 || !strings.Contains(logs.String(), "bubblewrap") {
+		t.Fatalf("want one warning that names bubblewrap, got %d: %s", n, logs.String())
 	}
 }
