@@ -2519,6 +2519,7 @@ export namespace messages {
     | { variant: "message"; value: Message }
     | { variant: "conversation"; value: Conversation }
     | { variant: "removed"; value: MessageId }
+    | { variant: "dropped"; value: ConversationId }
 
   /** A change in the caller's conversations. */
   export type InboxEvent =
@@ -5161,8 +5162,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.messages": {
     name: "rookery.messages",
-    version: "1.1.0",
-    hash: "01ad638b5589544ba808c4786a6271bf6f0f99458c80ac590971c9c9ec62585fb2",
+    version: "1.2.0",
+    hash: "01b63cbc90c645edd95d4d41e12316a347d9f5b98dc2eee99cd208298e66743177",
     methods: {
       "Conversations.createChannel": { kind: "unary", level: "use", idempotent: false },
       "Conversations.open": { kind: "unary", level: "use", idempotent: false },
