@@ -1,5 +1,5 @@
-// Package serve is `rookery serve`: node rookery of the hub. It waits for
-// holds the hub link through hubctl and publishes node rookery's facets
+// Package serve is `rookery serve`: node rookery of the hub. It holds
+// the hub link through hubctl and publishes node rookery's facets
 // there. It also serves the local socket, for break-glass and local
 // administration, to root and the rookery account only, whether or not
 // the hub link is up. Two servers on one data directory are kept apart
