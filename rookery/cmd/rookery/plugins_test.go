@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -273,7 +274,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := out.(rk.Values); m["greeting"] != "Hello, Ada" || m["as"] != "ada" || m["from"] != "fixture" {
+	if m := out.(rk.Values); m["greeting"] != "Hello, Ada" || m["as"] != strings.TrimPrefix(testenv.AdminPrincipal, "user:") || m["from"] != "fixture" {
 		t.Fatalf("greet: %v", out)
 	}
 	t.Logf("a call through the hub to the host half and back: %v", time.Since(start))
@@ -314,7 +315,7 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	if _, err := unary(ctx, mo, "rookery.p.fixture", "wipe", map[string]any{}); session.Code(err) != status.PermissionDenied {
 		t.Fatalf("a member's wipe: %v", err)
 	}
-	if out, err := unary(ctx, mo, "rookery.p.fixture", "greet", map[string]any{"name": "Mo"}); err != nil || out.(rk.Values)["as"] != "mo" {
+	if out, err := unary(ctx, mo, "rookery.p.fixture", "greet", map[string]any{"name": "Mo"}); err != nil || out.(rk.Values)["as"] != strings.TrimPrefix(testenv.MemberPrincipal, "user:") {
 		t.Fatalf("a member's greet: %v, %v", out, err)
 	}
 	if out, err := unary(ctx, ada, "rookery.p.fixture", "wipe", map[string]any{}); err != nil || out.(rk.Values)["wiped"] != true {
