@@ -58,7 +58,7 @@ Rookery finds every `plugin.json` up to four levels below a source's root, so on
 | `version` | A semantic version, such as `1.2.0` |
 | `license` | An SPDX expression |
 | `requires.rookery` | The versions of Rookery's plugin API it works with, such as `>=1.1.0` |
-| `requires.capabilities` | Optional Rookery capabilities it needs, such as `plugin-sources` for `rookery_plugin_source_*` |
+| `requires.capabilities` | Optional Rookery capabilities it needs, such as `plugin-sources` for `rookery_plugin_source_*`, or `plugin-releases` for the release variables of a source that follows releases |
 | `requires.plugins` | Other plugins it needs, by id, with a version range each |
 | `entry.definition` | The definition, `plugin.ts` |
 | `entry.server`, `entry.client` | The server half and the client half, relative to the folder |

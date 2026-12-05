@@ -25,6 +25,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
+	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -158,6 +159,18 @@ func (f *pluginsFacet) sourceOut(src Source) value.Struct {
 	if len(src.Keys) > 0 {
 		fields["keys"] = anyStrings(src.Keys)
 	}
+	if src.Releases {
+		fields["releases"] = true
+		if src.ReleaseURL != "" {
+			fields["releaseUrl"] = src.ReleaseURL
+		}
+		if src.Version != "" {
+			fields["version"] = src.Version
+		}
+		if src.LatestVersion != "" && src.Latest != "" && src.Latest != src.Commit {
+			fields["latestVersion"] = src.LatestVersion
+		}
+	}
 	return f.t.MustStruct("PluginSource", fields)
 }
 
@@ -210,6 +223,8 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 	kind := f.t.EnumName(a["kind"])
 	loc := strings.TrimSpace(sval.String(a, "location"))
 	ref := strings.TrimSpace(sval.String(a, "ref"))
+	releases, _ := a["releases"].(bool)
+	releaseURL := strings.TrimRight(strings.TrimSpace(sval.String(a, "releaseUrl")), "/")
 	switch {
 	case kind != KindFolder && kind != KindGit:
 		return nil, f.t.Invalid([]string{"kind"}, "a source added is a folder or a git repository; the built-in one is always there")
@@ -221,6 +236,16 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 		return nil, f.t.Invalid([]string{"location"}, "a folder is an absolute path on the server's machine")
 	case kind == KindFolder && ref != "":
 		return nil, f.t.Invalid([]string{"ref"}, "a folder has no ref")
+	case kind == KindFolder && releases:
+		return nil, f.t.Invalid([]string{"releases"}, "a folder has no releases; a git source follows them")
+	case releaseURL != "" && !releases:
+		return nil, f.t.Invalid([]string{"releaseUrl"}, "a release address is for a source that follows releases")
+	case releases && ref != "":
+		return nil, f.t.Invalid([]string{"ref"}, "a source follows either a ref or releases, not both")
+	case releaseURL != "" && !strings.HasPrefix(releaseURL, "https://") && !strings.HasPrefix(releaseURL, "http://"):
+		return nil, f.t.Invalid([]string{"releaseUrl"}, "a release address is an http or https URL")
+	case releases && releaseURL == "" && release.GitHubRepo(loc) == "":
+		return nil, f.t.Invalid([]string{"releases"}, "a source that follows releases needs a GitHub repository or a release address")
 	}
 	if kind == KindFolder {
 		loc = filepath.Clean(loc)
@@ -230,7 +255,7 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 		return nil, err
 	}
 	for _, s := range srcs {
-		if s.Kind == kind && s.Location == loc && s.Ref == ref {
+		if s.Kind == kind && s.Location == loc && s.Ref == ref && s.Releases == releases && s.ReleaseURL == releaseURL {
 			return nil, f.exists("the source", hexID(s.ID))
 		}
 	}
@@ -238,7 +263,8 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 	if err != nil {
 		return nil, err
 	}
-	src := Source{ID: NewID(), Kind: kind, Location: loc, Ref: ref, Plugins: []string{}, Keys: keys, CreatedAt: time.Now().UTC()}
+	src := Source{ID: NewID(), Kind: kind, Location: loc, Ref: ref, Plugins: []string{}, Keys: keys, CreatedAt: time.Now().UTC(),
+		Releases: releases, ReleaseURL: releaseURL}
 	if err := f.s.PutSource(ctx, src); err != nil {
 		return nil, err
 	}
@@ -521,6 +547,9 @@ func (f *pluginsFacet) pluginOut(ctx context.Context, e entry) (value.Struct, er
 	if problem != "" {
 		fields["problem"] = f.failure(9, problem)
 	}
+	if rel, err := f.s.Release(ctx, src, e.rec.Commit); err == nil && rel != nil {
+		fields["release"] = rel.Version
+	}
 	return f.t.Struct("PluginInfo", fields)
 }
 
@@ -799,6 +828,9 @@ func (f *pluginsFacet) readJob(ctx context.Context, run rk.JobRun) (rk.Value, er
 // read reads a source: a new one is pinned to the newest commit, a
 // pinned one only learns of a newer one.
 func (f *pluginsFacet) read(ctx context.Context, src *Source) error {
+	if src.Releases {
+		return f.readRelease(ctx, src)
+	}
 	if src.Commit == "" {
 		commit, sn, err := fetch(ctx, *src, "")
 		if err != nil {
@@ -838,7 +870,7 @@ func (f *pluginsFacet) pin(ctx context.Context, src *Source, commit string, sn S
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	src.Commit, src.Latest, src.Plugins = commit, "", ids
+	src.Commit, src.Latest, src.LatestVersion, src.Plugins = commit, "", "", ids
 	return nil
 }
 
@@ -870,6 +902,10 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	}
 	if err != nil {
 		return nil, rk.Fail(14, "plugins.source_unreadable", err.Error())
+	}
+	rel, err := f.acceptedRelease(ctx, src, commit, sn)
+	if err != nil {
+		return nil, err
 	}
 	recs, err := f.records(ctx)
 	if err != nil {
@@ -905,6 +941,9 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	old := src.Commit
 	if err := f.pin(ctx, &src, commit, sn); err != nil {
 		return nil, err
+	}
+	if rel != nil {
+		src.Version = rel.Version
 	}
 	if err := f.s.PutSource(ctx, src); err != nil {
 		return nil, err

@@ -25,12 +25,18 @@ func pluginsDef(b *Builder) {
 		O("checkedAt", Time, "When ref was last read."),
 		F("plugins", List(PluginId), "The plugins it holds at commit."),
 		O("problem", Failure, "Why it could not be read."),
-		O("keys", List(String), "The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it."))
+		O("keys", List(String), "The public keys it trusts, as ed25519:<base64>. When there are any, only plugins one of them signed install from it."),
+		O("releases", Bool, "Whether it follows the newest published release, which is not a pre-release, instead of a ref."),
+		O("releaseUrl", String, "The mirror of the release files it reads releases from. Absent: GitHub's releases of its repository."),
+		O("version", String, "The release commit is, for a source that follows releases."),
+		O("latestVersion", String, "The release latest is, when it is newer than version."))
 	addSource := b.Struct(131, "AddSource", "A source to add.",
 		F("kind", sourceKind, "folder or git."),
 		F("location", String, "The folder, or the repository's URL."),
 		O("ref", String, "The branch or tag to follow. The repository's default branch by default."),
-		O("keys", List(String), "The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it."))
+		O("keys", List(String), "The public keys to trust, as ed25519:<base64>. When there are any, only plugins one of them signed install from it."),
+		O("releases", Bool, "Follow the newest published release instead of a ref: a git source only, and not with ref. Its plugins' tasks get the release's version, the address of its files and their SHA-256 (capability plugin-releases)."),
+		O("releaseUrl", String, "A mirror of the release files, laid out as <url>/latest, a file holding the newest tag, and <url>/<tag>/<file>. Default for a https://github.com/OWNER/NAME repository: its GitHub releases."))
 	sourceAdded := b.Struct(132, "SourceAdded", "A source being read.",
 		F("source", sourceId, "Its id."),
 		F("job", JobRef, "The job that reads it."))
@@ -58,7 +64,8 @@ func pluginsDef(b *Builder) {
 		F("definition", pluginDefinition, "What it contributes, as evaluated and accepted at install."),
 		F("facets", List(String), "The facets its server half publishes."),
 		F("installedAt", Time, "When it was installed."),
-		F("updatedAt", Time, "When it last changed."))
+		F("updatedAt", Time, "When it last changed."),
+		O("release", String, "The source's release it was installed from, when the source follows releases."))
 	accepted := b.Struct(139, "AcceptedPlugin", "A plugin as someone reviewed it.",
 		F("plugin", PluginId, "The plugin."),
 		F("digest", Bytes, "The digest its review showed. The install fails when the plugin evaluates to anything else."))

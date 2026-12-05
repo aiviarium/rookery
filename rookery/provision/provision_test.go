@@ -166,7 +166,8 @@ func TestBundleSources(t *testing.T) {
 	if !reflect.DeepEqual(a.Vars[provision.SourcesVar], want) {
 		t.Fatalf("the sources of the built-in plugins: %v", a.Vars[provision.SourcesVar])
 	}
-	plugins["incus"].Source = provision.Source{Kind: "git", Location: "https://git.example/tools.git", Commit: strings.Repeat("a", 40)}
+	plugins["incus"].Source = provision.Source{Kind: "git", Location: "https://git.example/tools.git", Commit: strings.Repeat("a", 40),
+		Version: "1.2.0", Release: "https://git.example/tools/releases/v1.2.0/", SHA256: map[string]string{"tools-linux-amd64": strings.Repeat("c", 64)}}
 	b, err := provision.Build(p, 1, plugins)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +181,7 @@ func TestBundleSources(t *testing.T) {
 		t.Fatal("a plugin's source or commit changed and the bundle did not")
 	}
 	var vars struct {
-		Sources map[string]map[string]string `json:"rookery_plugin_sources"`
+		Sources map[string]map[string]any `json:"rookery_plugin_sources"`
 	}
 	err = provision.Unpack(bytes.NewReader(b.Data), b.SHA256[:], func(name string, _ int64, r io.Reader) error {
 		bb, err := io.ReadAll(r)
@@ -192,7 +193,9 @@ func TestBundleSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := vars.Sources["incus"]; got["kind"] != "git" || got["location"] != "https://git.example/tools.git" || got["commit"] != strings.Repeat("a", 40) {
+	if got := vars.Sources["incus"]; got["kind"] != "git" || got["location"] != "https://git.example/tools.git" || got["commit"] != strings.Repeat("a", 40) ||
+		got["version"] != "1.2.0" || got["release"] != "https://git.example/tools/releases/v1.2.0/" ||
+		!reflect.DeepEqual(got["sha256"], map[string]any{"tools-linux-amd64": strings.Repeat("c", 64)}) {
 		t.Fatalf("vars.json: %v", vars.Sources)
 	}
 	if _, ok := vars.Sources["docker"]; ok {
