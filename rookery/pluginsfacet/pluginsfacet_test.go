@@ -577,3 +577,71 @@ func TestDevSourceRestrictions(t *testing.T) {
 	}
 	w.succeeds(t, w.must(t, "Sources.check", w.t.MustStruct("CheckUpdates", map[string]any{"source": value.UUID(srcID)})))
 }
+
+func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
+	w := newWorld(t)
+	dir := t.TempDir()
+	writeFiles := func(files map[string]string) {
+		t.Helper()
+		for name, data := range files {
+			p := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	writeFiles(map[string]string{
+		"shelf/plugin.json":  `{"id":"shelf","name":"Shelf","version":"1.0.0","requires":{"rookery":">=1.1.0","capabilities":["plugin-sources"]},"entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`,
+		"shelf/plugin.ts":    "// evaluated by the test's runtime\n",
+		"future/plugin.json": `{"id":"future","name":"Future","version":"1.0.0","requires":{"rookery":">=2.0.0","capabilities":["plugin-v2"]},"entry":{"definition":"plugin.ts"}}`,
+		"future/plugin.ts":   "// evaluated by the test's runtime\n",
+	})
+	w.rt.Define("shelf", "1.0.0", books("1.0.0", schema.Named(schema.TypeInt), int64(1)))
+
+	added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
+		"kind": w.t.Enum("SourceKind.folder"), "location": dir,
+	})))
+	w.succeeds(t, added["job"])
+	srcID := [16]byte(added["source"].(value.UUID))
+
+	rs := w.review(t, srcID, "", "shelf", "future")
+	if r := rs["shelf"]["refused"]; r != nil {
+		t.Fatalf("shelf with supported requirements refused: %v", r)
+	}
+	if caps := sval.List(rs["shelf"], "capabilities"); len(caps) != 1 || caps[0] != "plugin-sources" {
+		t.Fatalf("shelf capabilities = %v", caps)
+	}
+	why, _ := rs["future"]["refused"].(string)
+	if !strings.Contains(why, ">=2.0.0") || !strings.Contains(why, "plugin-v2") {
+		t.Fatalf("future review refused = %q", why)
+	}
+	w.jobFails(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
+		"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{"future": rs["future"]}),
+	})), "plugins.requires")
+
+	// Install shelf cleanly at v1, then publish an upgrade needing a newer capability.
+	w.succeeds(t, w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
+		"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{"shelf": rs["shelf"]}),
+	})))
+	writeFiles(map[string]string{
+		"shelf/plugin.json": `{"id":"shelf","name":"Shelf","version":"2.0.0","requires":{"capabilities":["plugin-v2"]},"entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`,
+	})
+	w.succeeds(t, w.must(t, "Sources.check", w.t.MustStruct("CheckUpdates", map[string]any{"source": value.UUID(srcID)})))
+	c2 := sval.String(w.source(t, srcID), "latest")
+	rs2 := w.review(t, srcID, c2, "shelf")
+	if sval.String(rs2["shelf"], "installed") != "1.0.0" {
+		t.Fatalf("upgrade review missing installed version: %v", rs2["shelf"])
+	}
+	if why, _ := rs2["shelf"]["refused"].(string); !strings.Contains(why, "plugin-v2") {
+		t.Fatalf("upgrade review refused = %q", why)
+	}
+	w.jobFails(t, w.must(t, "Sources.accept", w.t.MustStruct("AcceptUpdate", map[string]any{
+		"source": value.UUID(srcID), "commit": c2, "plugins": w.accepted(rs2),
+	})), "plugins.requires")
+	if p := w.plugins(t)["shelf"]; sval.String(p, "version") != "1.0.0" {
+		t.Fatalf("failed upgrade altered installed shelf: %v", p)
+	}
+}

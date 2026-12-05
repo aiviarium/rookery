@@ -84,7 +84,8 @@ func pluginsDef(b *Builder) {
 		F("digest", Bytes, "The digest to accept it by, of its manifest, its definition and its files."),
 		O("signer", String, "The key whose signature of the digest its plugin.sig holds, as ed25519:<base64>, when that signature is good."),
 		O("installed", String, "The version installed now, for an upgrade."),
-		O("refused", String, "Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config."))
+		O("refused", String, "Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config."),
+		O("capabilities", List(String), "Rookery capabilities it needs, such as plugin-sources."))
 	trust := b.Struct(145, "TrustKeys", "The keys a source trusts.",
 		F("source", sourceId, "The source."),
 		F("keys", List(String), "The public keys, as ed25519:<base64>. None: any plugin someone reviewed installs, signed or not."))

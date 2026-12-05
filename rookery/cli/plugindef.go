@@ -53,6 +53,9 @@ func reviewOf(m *plugindef.Manifest, d *plugindef.Definition, files map[string][
 	}
 	in := map[string]any{"plugin": m.ID, "label": m.Name, "version": m.Version, "permissions": anys(m.Permissions), "requires": req,
 		"definition": def, "digest": plugindef.Digest(m.Raw, d.Encoded, files)}
+	if len(m.Requires.Capabilities) > 0 {
+		in["capabilities"] = anys(m.Requires.Capabilities)
+	}
 	if signer, err := plugindef.Signer(files, in["digest"].([]byte)); err == nil {
 		in["signer"] = signer
 	} else if !errors.Is(err, plugindef.ErrUnsigned) {
@@ -139,6 +142,9 @@ func printReview(w io.Writer, r pluginReview) {
 			rs = append(rs, k+" "+str(req[k]))
 		}
 		fmt.Fprintf(w, "  requires: %s\n", strings.Join(rs, ", "))
+	}
+	if caps := strs(anyList(v["capabilities"])); len(caps) > 0 {
+		fmt.Fprintf(w, "  capabilities: %s\n", strings.Join(caps, ", "))
 	}
 	for _, f := range r.def.Features {
 		fmt.Fprintf(w, "  feature %s/%s: %s, for %s\n", id, f.ID, f.Label, strings.Join(f.HostTypes, " and "))

@@ -166,11 +166,12 @@ func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
 // path inside the plugin.
 type Snapshot map[string]map[string][]byte
 
-// Manifests reads the snapshot's manifests.
+// Manifests reads the snapshot's manifests, checking their syntax without
+// refusing plugins written for a newer Rookery so a source check can list them.
 func (sn Snapshot) Manifests() (map[string]*plugindef.Manifest, error) {
 	out := map[string]*plugindef.Manifest{}
 	for id, files := range sn {
-		m, err := plugindef.ParseManifest(files["plugin.json"])
+		m, err := plugindef.ParseManifestSyntax(files["plugin.json"])
 		if err != nil {
 			return nil, fmt.Errorf("plugin %s: %w", id, err)
 		}

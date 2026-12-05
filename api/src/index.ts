@@ -3769,6 +3769,8 @@ export namespace plugins {
     installed?: string
     /** Why it cannot be installed now, such as a profile whose values of a feature no longer fit its config. */
     refused?: string
+    /** Rookery capabilities it needs, such as plugin-sources. */
+    capabilities?: string[]
   }
 
   /** The keys a source trusts. */
@@ -9066,7 +9068,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "1.4.0",
-    hash: "0133f38d68a614df1c99c62eccefa63fb04bbcdc08b12cc2626705ee7bc189c51e",
+    hash: "0191d9fa39580fec0d50c18b95ef77646b5ebae26564c122fc75e96552080a165f",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

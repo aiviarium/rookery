@@ -981,6 +981,8 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snap
 	}
 	ev, err := f.evaluate(ctx, src, sn, id, filepath.Join(f.d.StateDir, "plugins", id))
 	switch {
+	case errors.Is(err, plugindef.ErrIncompatibleRookery):
+		return nil, api.Fail(9, "plugins.requires", err.Error())
 	case errors.Is(err, api.ErrPrecondition):
 		return nil, api.Fail(9, "plugins.no_runtime", err.Error())
 	case err != nil:
