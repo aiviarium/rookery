@@ -45,7 +45,7 @@
          + (['scientific'] if rookery_workstation_scientific | default(true) | bool else []) }}
   ansible.builtin.set_fact:
     rookery_toolchains_home: "{{ ansible_facts.getent_passwd[rookery_user][4] }}"
-    rookery_toolchains_categories_enabled: "{{ rookery_toolchains_chosen | map(attribute='name') | list }}"
+    rookery_toolchains_categories_on: "{{ rookery_toolchains_chosen | map(attribute='name') | list }}"
     rookery_toolchains_packages: "{{ rookery_toolchains_chosen | map(attribute='packages') | flatten }}"
     rookery_toolchains_tools: "{{ rookery_toolchains_chosen | map(attribute='tools') | flatten }}"
     rookery_toolchains_build_caches: "{{ rookery_workstation_build_caches | default(true) | bool }}"
