@@ -81,6 +81,7 @@
     systemd-detect-virt --container >/dev/null 2>&1 && echo container || echo machine
   register: rookery_zram_probe
   changed_when: false
+  check_mode: false
   when: rookery_zram in ['on', 'auto']
 - name: Make compressed swap
   when:
