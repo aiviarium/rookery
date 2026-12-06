@@ -93,6 +93,10 @@ NORACE_TESTS = ./rookery/term/vt/
 # robin); shard 0 also runs the rest. Locally it is one run of everything.
 TEST_SHARDS ?= 1
 TEST_SHARD ?= 0
+# -count=1 stays only where a test reads what Go's test cache can't see:
+# deprule runs `go list` and `git ls-files`, integration builds Sparrow with
+# `go build`, plugin-definitions writes files, and e2e and engine-contract use
+# Incus, Docker and Chrome.
 test:
 ifeq ($(TEST_SHARD),0)
 	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule
