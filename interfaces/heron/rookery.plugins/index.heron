@@ -1,4 +1,4 @@
-// rookery.plugins 2.2.0, generated from its document by heron's
+// rookery.plugins 2.3.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -10,6 +10,8 @@ sources: service {
   list(): call(List(PluginSource))
   /// Adds a source and reads it, as a job.
   add(request: AddSource): call(SourceAdded)
+  /// Takes a folder source's content from a client as a tar.gz archive: makes a source, or replaces one an upload made, and reads it, as a job.
+  upload(request: SourceUpload): call(SourceAdded)
   /// Removes a source no installed plugin comes from.
   remove(request: SourceId): call
   /// Reads sources again for newer commits, as a job. Installs nothing.
@@ -99,6 +101,20 @@ AddSource: type {
   releases?: Bool
   /// A mirror of the release files, laid out as \<url>/latest, a file holding the newest tag, and \<url>/\<tag>/\<file>. Default for a https://github.com/OWNER/NAME repository: its GitHub releases.
   release_url?: String
+}
+
+/// A folder source's content to upload.
+SourceUpload: type {
+  /// The name of a new source. Required when the call names no source.
+  name?: String
+  /// A folder source an upload made, whose content this replaces. Absent: a new source.
+  source?: SourceId
+  /// The archive's SHA-256 in hex, checked when it has arrived.
+  sha256?: String
+  /// Its size in bytes, when known, so one over the limit is refused before it is sent.
+  size?: u64
+  /// The tar.gz archive of the folder.
+  data: sparrow.ByteStream
 }
 
 /// A source being read.
@@ -255,13 +271,17 @@ SetSource: type {
   release_url?: String
 }
 
-rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.2.0", case = camel, doc_key = "doc") {
+rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.3.0", case = camel, doc_key = "doc") {
   service(sources, id = 0, name = "Sources") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
     }
     add = method<unwrap>(1) {
       annotation("rookery.errors", ["invalid_argument", "already_exists"])
+      annotation("sparrow.level", "manage")
+    }
+    upload = method<unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "already_exists", "failed_precondition", "resource_exhausted", "data_loss"])
       annotation("sparrow.level", "manage")
     }
     remove = method<idempotent, unwrap>(2) {
@@ -340,6 +360,7 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.2.0", case
   PluginReview = struct(144)
   TrustKeys = struct(145)
   SetSource = struct(146)
+  SourceUpload = struct(147)
   HostType = enum(560, sigils = [560, 561, 562])
   PluginDefinition = struct(576) {
     /// Removed: Rookery keeps no collections for plugins.

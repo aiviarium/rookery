@@ -3456,7 +3456,7 @@ export namespace mesh {
 
 // ---- rookery.plugins@2
 
-/** Plugin sources pinned by commit, which follow a ref or published releases, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
+/** Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
 export namespace plugins {
   /** A plugin source's id, a UUIDv7. */
   export type SourceId = string
@@ -3657,6 +3657,20 @@ export namespace plugins {
     releaseUrl?: string
   }
 
+  /** A folder source's content to upload. */
+  export interface SourceUpload {
+    /** The name of a new source. Required when the call names no source. */
+    name?: string
+    /** A folder source an upload made, whose content this replaces. Absent: a new source. */
+    source?: SourceId
+    /** The archive's SHA-256 in hex, checked when it has arrived. */
+    sha256?: string
+    /** Its size in bytes, when known, so one over the limit is refused before it is sent. */
+    size?: number
+    /** The tar.gz archive of the folder. */
+    data: ByteToken
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -3762,6 +3776,8 @@ export namespace plugins {
     "Sources.trust": { input: TrustKeys; output: PluginSource; kind: "unary" }
     /** Changes whether a git source follows a ref or its releases, in place, and reads it again, as a job. Its installed plugins, their features and config stay; accepting the commit the read finds moves them to it. Setting what it already has reads it again. */
     "Sources.set": { input: SetSource; output: JobRef; kind: "unary" }
+    /** Takes a folder source's content from a client as a tar.gz archive: makes a source, or replaces one an upload made, and reads it, as a job. */
+    "Sources.upload": { input: SourceUpload; output: SourceAdded; kind: "unary" }
     /** The installed plugins. */
     "Plugins.list": { input: null; output: PluginInfo[]; kind: "unary" }
     /** One installed plugin. */
@@ -5470,8 +5486,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.2.0",
-    hash: "01e4de093ca1ddd5a8e8d1c928877b28f6710f8fee2907451568e214b2c652fc99",
+    version: "2.3.0",
+    hash: "01aea649ae423323a1185650bc9274b1491c5544282903a79fe62ba18a6c5e6d3e",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -5480,6 +5496,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Sources.accept": { kind: "unary", level: "manage", idempotent: false },
       "Sources.trust": { kind: "unary", level: "manage", idempotent: true },
       "Sources.set": { kind: "unary", level: "manage", idempotent: true },
+      "Sources.upload": { kind: "unary", level: "manage", idempotent: false },
       "Plugins.list": { kind: "unary", level: "use", idempotent: true },
       "Plugins.get": { kind: "unary", level: "use", idempotent: true },
       "Plugins.install": { kind: "unary", level: "manage", idempotent: false },

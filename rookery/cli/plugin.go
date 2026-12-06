@@ -1,12 +1,18 @@
 package cli
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"sort"
 	"strings"
 	"text/tabwriter"
 
@@ -16,6 +22,7 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 )
 
 // Plugin sources, and the plugins installed from them:
@@ -190,6 +197,111 @@ func runPluginSourceAdd(ctx context.Context, e *Env, args []string) error {
 		fmt.Fprintf(e.Stdout, "source %s\n", hex.EncodeToString(id[:]))
 		return startedJob(ctx, e, n, t, a["job"], *noFollow)
 	})
+}
+
+func runPluginSourceUpload(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "plugin source upload")
+	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
+	pos, err := leading(fs, args, 2, "plugin source upload NAME|SOURCE PATH")
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return usagef("usage: rookery plugin source upload NAME|SOURCE PATH")
+	}
+	data, err := sourceArchive(pos[1])
+	if err != nil {
+		return err
+	}
+	if len(data) > pluginsfacet.MaxUploadArchive {
+		return fmt.Errorf("%s is %d bytes, more than the %d a source may be", pos[1], len(data), pluginsfacet.MaxUploadArchive)
+	}
+	id, idErr := sourceArg(pos[0])
+	sum := sha256.Sum256(data)
+	n, err := connect(ctx, e, false)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	t, err := facetTypes(n, pluginsFacet, false)
+	if err != nil {
+		return err
+	}
+	in := map[string]any{"data": value.Token(1), "sha256": hex.EncodeToString(sum[:]), "size": uint64(len(data))}
+	if idErr == nil {
+		in["source"] = id
+	} else {
+		in["name"] = pos[0]
+	}
+	v, err := t.Struct("SourceUpload", in)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	defer cancel()
+	cc, err := n.Open(ctx, pluginsFacet, "Sources.upload", v, nil)
+	if err != nil {
+		return callError("upload the source", err)
+	}
+	w := cc.Writer(ctx, 1)
+	werr := w.WriteAll(data)
+	if werr == nil {
+		werr = w.Close()
+	}
+	res, err := cc.Response(ctx)
+	if err == nil && werr != nil {
+		return callError("upload the source", werr)
+	}
+	if err != nil {
+		return callError("upload the source", err)
+	}
+	a, err := t.Fields("SourceAdded", res)
+	if err != nil {
+		return err
+	}
+	src, _ := a["source"].(value.UUID)
+	fmt.Fprintf(e.Stdout, "source %s\n", hex.EncodeToString(src[:]))
+	return startedJob(ctx, e, n, t, a["job"], *noFollow)
+}
+
+// sourceArchive is what an upload sends: a folder's files as a tar.gz,
+// sorted and with no times, or a .tar.gz file as it is.
+func sourceArchive(path string) ([]byte, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.IsDir() {
+		return os.ReadFile(path)
+	}
+	files, err := plugindef.ReadFiles(os.DirFS(path), ".")
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, name := range names {
+		b := files[name]
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
+			return nil, err
+		}
+		if _, err := tw.Write(b); err != nil {
+			return nil, err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func runPluginSourceCheck(ctx context.Context, e *Env, args []string) error {

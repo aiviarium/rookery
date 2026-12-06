@@ -27,6 +27,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 // Name is the facet's name.
@@ -68,6 +69,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	return conform.Bind(interfaces.Plugins, Name, map[string]session.Handler{
 		"Sources.list":       session.HandlerFunc(f.listSources),
 		"Sources.add":        session.HandlerFunc(f.addSource),
+		"Sources.upload":     session.HandlerFunc(f.uploadSource),
 		"Sources.remove":     session.HandlerFunc(f.removeSource),
 		"Sources.check":      session.HandlerFunc(f.check),
 		"Sources.accept":     session.HandlerFunc(f.accept),
@@ -271,6 +273,134 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 	return f.t.MustStruct("SourceAdded", map[string]any{"source": value.UUID(src.ID), "job": job}), nil
 }
 
+// uploadSource takes a folder source's content from a client as a tar.gz
+// archive: it makes a source, or replaces one an upload made, and reads it
+// as a job, as add does for a folder.
+func (f *pluginsFacet) uploadSource(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	a, err := f.t.Fields("SourceUpload", in)
+	if err != nil {
+		return nil, err
+	}
+	tok, ok := a["data"].(value.Token)
+	if !ok {
+		return nil, f.t.Invalid([]string{"data"}, "the archive is a byte stream")
+	}
+	root := SourcesRoot(f.d.Web)
+	if root == "" {
+		return nil, f.precondition(status.FailedPrecondition, "plugins.no_sources_dir", "this server keeps no uploaded plugin sources", "add a folder source on the server instead")
+	}
+	if n, ok := a["size"].(uint64); ok && int64(n) > MaxUploadArchive {
+		return nil, callFail(status.ResourceExhausted, "the archive is larger than %d bytes", MaxUploadArchive)
+	}
+	want := strings.ToLower(sval.String(a, "sha256"))
+	if want != "" && !webbuild.ValidDigest(want) {
+		return nil, f.t.Invalid([]string{"sha256"}, "64 hex digits")
+	}
+	var src Source
+	if v, ok := a["source"]; ok && v != nil {
+		if src, err = f.source(ctx, v); err != nil {
+			return nil, err
+		}
+		if !uploaded(root, src) {
+			return nil, f.precondition(status.FailedPrecondition, "plugins.source_not_uploaded",
+				"only a folder source an upload made takes its content from an upload", "upload a new source instead")
+		}
+	} else {
+		name := strings.TrimSpace(sval.String(a, "name"))
+		if !validSourceName(name) {
+			return nil, f.t.Invalid([]string{"name"}, "a name of 1 to 128 characters, without a path separator or a line break")
+		}
+		srcs, err := f.s.Sources(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range srcs {
+			if s.Name == name && uploaded(root, s) {
+				return nil, f.exists("the source", hexID(s.ID))
+			}
+		}
+		src = Source{ID: NewID(), Kind: KindFolder, Name: name, Plugins: []string{}, CreatedAt: time.Now().UTC()}
+	}
+	parent := filepath.Join(root, hexID(src.ID))
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp(parent, ".upload-")
+	if err != nil {
+		return nil, err
+	}
+	// A refused upload leaves no folder behind; a source it stored keeps
+	// its content.
+	stored := false
+	defer func() {
+		_ = os.RemoveAll(tmp)
+		if !stored {
+			_ = os.Remove(parent)
+		}
+	}()
+	archive := filepath.Join(tmp, "source.tar.gz")
+	sum, _, err := receiveArchive(streamReader{ctx, call.Reader(uint64(tok))}, archive)
+	if errors.Is(err, errArchiveTooLarge) {
+		return nil, callFail(status.ResourceExhausted, "the archive is larger than %d bytes", MaxUploadArchive)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if want != "" && sum != want {
+		return nil, callFail(status.DataLoss, "the archive's SHA-256 is %s, not %s", sum, want)
+	}
+	// The folder is named by the archive, so the same archive is unpacked
+	// once, and an accepted one is reused rather than written again.
+	dest := filepath.Join(parent, sum)
+	if _, err := os.Stat(dest); err != nil {
+		content := filepath.Join(tmp, "content")
+		if err := os.MkdirAll(content, 0o755); err != nil {
+			return nil, err
+		}
+		if _, _, err := webbuild.UnpackAny(archive, content, UploadLimits()); err != nil {
+			return nil, f.t.Invalid([]string{"data"}, err.Error())
+		}
+		if err := os.Rename(content, dest); err != nil {
+			return nil, err
+		}
+	}
+	src.Location = dest
+	// A candidate the old content's check found is not this content's.
+	src.Latest, src.LatestVersion = "", ""
+	if err := f.s.PutSource(ctx, src); err != nil {
+		return nil, err
+	}
+	stored = true
+	job, err := f.enqueue(ctx, call, ReadKind, sourceURI(src.ID), rk.Values{"source": hexID(src.ID)})
+	if err != nil {
+		return nil, err
+	}
+	return f.t.MustStruct("SourceAdded", map[string]any{"source": value.UUID(src.ID), "job": job}), nil
+}
+
+// validSourceName checks the name of a source an upload makes.
+func validSourceName(name string) bool {
+	return name != "" && len(name) <= 128 && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00\n")
+}
+
+// streamReader reads a call's byte stream with its context.
+type streamReader struct {
+	ctx context.Context
+	r   *session.ByteReader
+}
+
+func (r streamReader) Read(p []byte) (int, error) { return r.r.ReadContext(r.ctx, p) }
+
+// callFail is a call error with a code and a message, for a code that
+// carries no detail here.
+func callFail(code status.Code, format string, a ...any) error {
+	return &session.Error{Code: code, Message: fmt.Sprintf(format, a...)}
+}
+
 // checkFollow checks what a git source follows: a ref or its releases.
 func (f *pluginsFacet) checkFollow(loc, ref string, releases bool, releaseURL string) error {
 	switch {
@@ -397,7 +527,20 @@ func (f *pluginsFacet) removeSource(ctx context.Context, call *session.ServerCal
 		msg := "plugins are installed from the source: " + strings.Join(from, ", ")
 		return nil, f.precondition(status.FailedPrecondition, "plugins.source_in_use", msg, "uninstall them first")
 	}
-	return nil, f.s.RemoveSource(ctx, id)
+	src, err := f.s.Source(ctx, id)
+	if err != nil && !errors.Is(err, rk.ErrNotFound) {
+		return nil, err
+	}
+	if err := f.s.RemoveSource(ctx, id); err != nil {
+		return nil, err
+	}
+	root := SourcesRoot(f.d.Web)
+	if err == nil && uploaded(root, src) {
+		if err := removeContent(root, id); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }
 
 func (f *pluginsFacet) check(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -1017,6 +1160,13 @@ func (f *pluginsFacet) acceptJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 			logf(ctx, run, rk.LogInfo, "%s's profile: the values of %s carried to %s by its migrate", c.host.Name, st.ev.plugin.ID, st.ev.plugin.Version)
 		}
 		updated = append(updated, st.ev.plugin.ID)
+	}
+	// An uploaded source keeps its current content and the one before it.
+	root := SourcesRoot(f.d.Web)
+	if uploaded(root, src) {
+		if err := keepContent(root, src); err != nil {
+			logf(ctx, run, rk.LogWarn, "its older content: %v", err)
+		}
 	}
 	return rk.Values{"commit": commit, "updated": updated}, nil
 }

@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"os"
@@ -15,6 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 func TestPluginCommands(t *testing.T) {
@@ -25,6 +29,7 @@ func TestPluginCommands(t *testing.T) {
 		Tasks: "tasks/books.yml", Facet: plugindef.FeatureFacet("shelf.books", "1.0.0", plugindef.ConfigField("shelves", schema.Named(schema.TypeInt), "Shelves", int64(1)))}}})
 	o := te.ServeOptions()
 	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
+	o.Web = &webbuild.Store{Dir: filepath.Join(t.TempDir(), "hub", "web")}
 	te.Serve(o, true)
 	probe := te.Client(testenv.AdminToken)
 	te.Eventually("the hub lists rookery.plugins", func() bool { return testenv.Sees(probe, "rookery.plugins") })
@@ -117,6 +122,89 @@ func TestPluginCommands(t *testing.T) {
 	}
 	if code, _, errOut = run(t, e, "plugin", "source", "remove", srcs[1].ID); code == 0 || !strings.Contains(errOut, "shelf") {
 		t.Fatalf("removing a source in use: %d %s", code, errOut)
+	}
+	// A folder's files go up as an archive, and its source reads as any
+	// folder's does.
+	if code, out, errOut = run(t, e, "plugin", "source", "upload", "team", dir, "--no-follow"); code != 0 || !strings.Contains(out, "plugins.read") {
+		t.Fatalf("plugin source upload: %d %q %s", code, out, errOut)
+	}
+	var uploaded string
+	eventually(t, "the uploaded source is read", func() bool {
+		_, out, _ := run(t, e, "plugin", "source", "list", "--json")
+		var list []struct {
+			ID       string
+			Kind     string
+			Location string
+			Plugins  []string
+		}
+		if json.Unmarshal([]byte(out), &list) != nil {
+			return false
+		}
+		for _, s := range list {
+			if strings.Contains(s.Location, "plugin-sources") && len(s.Plugins) == 1 && s.Plugins[0] == "shelf" {
+				uploaded = s.ID
+				return true
+			}
+		}
+		return false
+	})
+	if code, out, errOut = run(t, e, "plugin", "source", "upload", uploaded, dir, "--no-follow"); code != 0 || !strings.Contains(out, "plugins.read") {
+		t.Fatalf("plugin source upload, replacing: %d %q %s", code, out, errOut)
+	}
+}
+
+// TestSourceArchive checks what an upload sends: a folder as a tar.gz
+// whose bytes do not depend on the files' times, or a file as it is.
+func TestSourceArchive(t *testing.T) {
+	dir := t.TempDir()
+	for name, data := range map[string]string{"b/plugin.json": `{"id":"b"}`, "a/plugin.ts": "// a\n"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := sourceArchive(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, "a", "plugin.ts"), time.Unix(1000, 0), time.Unix(1000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	after, err := sourceArchive(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("the archive's bytes depend on the files' times")
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(before))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	tr := tar.NewReader(zr)
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		names = append(names, h.Name)
+		if h.ModTime.Unix() != 0 {
+			t.Fatalf("%s has a time: %v", h.Name, h.ModTime)
+		}
+	}
+	if strings.Join(names, " ") != "a/plugin.ts b/plugin.json" {
+		t.Fatalf("the entries: %v", names)
+	}
+	file := filepath.Join(t.TempDir(), "one.tar.gz")
+	if err := os.WriteFile(file, before, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := sourceArchive(file)
+	if err != nil || !bytes.Equal(got, before) {
+		t.Fatalf("a .tar.gz as it is: %v", err)
 	}
 }
 
