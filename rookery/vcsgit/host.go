@@ -6,6 +6,7 @@
 package vcsgit
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -27,6 +28,11 @@ type Host interface {
 	Git(ctx context.Context, dir string, args ...string) ([]byte, error)
 	// GitInput is Git with stdin as git's standard input.
 	GitInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error)
+	// GitLines runs git with args in dir and gives its standard output to
+	// fn a line at a time. It stops reading, and kills git, when fn
+	// answers false; that stop is not an error. A git that fails before
+	// then answers a *GitError.
+	GitLines(ctx context.Context, dir string, fn func(line []byte) bool, args ...string) error
 	// ReadDir lists a folder of a working copy, by absolute path.
 	ReadDir(dir string) ([]Entry, error)
 	// ReadFile reads at most limit bytes of a file from off, by absolute
@@ -103,6 +109,62 @@ func Run(ctx context.Context, c *exec.Cmd, args []string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
+// RunLines runs a git command built by a Host, giving its standard output
+// to fn a line at a time. It stops reading, and kills git, when fn answers
+// false or ctx ends; the kill's own error is ignored, and an early stop is
+// not an error. A line may be up to a megabyte.
+func RunLines(ctx context.Context, c *exec.Cmd, args []string, fn func(line []byte) bool) error {
+	var errb bytes.Buffer
+	c.Stderr = &errb
+	stdout, err := c.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("running git: %w", err)
+	}
+	if err := c.Start(); err != nil {
+		return fmt.Errorf("running git: %w", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = c.Process.Kill()
+		case <-done:
+		}
+	}()
+	// A stop after the cap is ours, not git's failure: the kill is expected.
+	stopped := false
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	for sc.Scan() {
+		if !fn(sc.Bytes()) {
+			stopped = true
+			_ = c.Process.Kill()
+			break
+		}
+	}
+	scanErr := sc.Err()
+	if scanErr != nil && !stopped {
+		// The pipe couldn't be read, so let git stop writing to it.
+		_ = c.Process.Kill()
+	}
+	waitErr := c.Wait()
+	close(done)
+	if stopped {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("git %s: %w", strings.Join(args, " "), ctx.Err())
+	}
+	if scanErr != nil {
+		return scanErr
+	}
+	var ee *exec.ExitError
+	if errors.As(waitErr, &ee) {
+		return &GitError{Args: args, Code: ee.ExitCode(), Stderr: errb.String()}
+	}
+	return waitErr
+}
+
 // Local is a Host on this machine as this process's account, inside one
 // folder: for tests, and for a rookeryd in single mode.
 type Local struct {
@@ -144,6 +206,22 @@ func (l Local) GitInput(ctx context.Context, dir string, stdin []byte, args ...s
 		c.Stdin = bytes.NewReader(stdin)
 	}
 	return Run(ctx, c, args)
+}
+
+func (l Local) GitLines(ctx context.Context, dir string, fn func(line []byte) bool, args ...string) error {
+	t := l.Timeout
+	if t == 0 {
+		t = time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, t)
+	defer cancel()
+	c := exec.Command("git", args...)
+	c.Dir = dir
+	c.Env = os.Environ()
+	for k, v := range Env {
+		c.Env = append(c.Env, k+"="+v)
+	}
+	return RunLines(ctx, c, args, fn)
 }
 
 func (l Local) ReadDir(dir string) ([]Entry, error) {
