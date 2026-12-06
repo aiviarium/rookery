@@ -18,12 +18,16 @@ import (
 // compares it with the definition rookery/plugins keeps;
 // ROOKERY_UPDATE_DEFINITIONS=1 writes them.
 func TestBuiltinDefinitionsAreCurrent(t *testing.T) {
+	update := os.Getenv("ROOKERY_UPDATE_DEFINITIONS") == "1"
 	bun, err := exthost.FindBun()
 	if err != nil {
+		if update {
+			// make plugin-definitions asked for them: a skip would leave them stale unnoticed.
+			t.Fatalf("can't write the definitions: %v (set ROOKERY_BUN to a Bun the host supports)", err)
+		}
 		t.Skip(err)
 	}
 	s := pluginmanager.Sandbox{Bun: bun, Dir: t.TempDir()}
-	update := os.Getenv("ROOKERY_UPDATE_DEFINITIONS") == "1"
 	for _, id := range builtin.IDs() {
 		dir, err := filepath.Abs(filepath.Join("..", "..", "plugins", id))
 		if err != nil {

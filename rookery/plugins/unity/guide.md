@@ -38,7 +38,7 @@ requires (`unity projects info PATH`).
   `unity run`. They run the editor in batch mode without a window.
 - To drive a live editor, start it on the shared desktop with `agent-env unity
   open PATH` and read `/etc/rookery/guides/desktop.md` first.
-{% if rookery_software_rendering %}
+{% if rookery_workstation_software_rendering | default(false) | bool %}
 - This machine renders on the CPU. Pass `-force-glcore` where software Vulkan is
   not supported, and expect the editor window to be slow.
 {% endif %}
