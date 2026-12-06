@@ -22,5 +22,6 @@ func TestFakeKeepsTheContract(t *testing.T) {
 	conform.AssertImplements(t, f, interfaces.Vcs)
 	call := vcstest.Serve(t, ctx, "depot", f, "user:ada")
 	vcstest.Contract(t, vcstest.Harness{Ctx: ctx, Call: call, Repo: "depot/game",
-		Write: func(path string, data []byte) { fake.Write("depot/game", path, data) }})
+		Write:  func(path string, data []byte) { fake.Write("depot/game", path, data) },
+		Ignore: func(path string) { fake.Ignore("depot/game", path) }})
 }

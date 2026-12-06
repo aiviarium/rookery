@@ -5,6 +5,7 @@ package hostd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,6 +64,27 @@ func (h vcsHost) GitInput(ctx context.Context, dir string, stdin []byte, args ..
 	return vcsgit.Run(ctx, c, args)
 }
 
+func (h vcsHost) GitWithEnv(ctx context.Context, dir string, env map[string]string, args ...string) ([]byte, error) {
+	a, err := h.d.resolve("agent")
+	if err != nil {
+		return nil, err
+	}
+	full := make(map[string]string, len(vcsgit.Env)+len(env))
+	for k, v := range vcsgit.Env {
+		full[k] = v
+	}
+	for k, v := range env {
+		full[k] = v
+	}
+	c, err := h.d.command(a, "agent", append([]string{"git"}, args...), dir, full)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, vcsTimeout)
+	defer cancel()
+	return vcsgit.Run(ctx, c, args)
+}
+
 func (h vcsHost) GitLines(ctx context.Context, dir string, fn func(line []byte) bool, args ...string) error {
 	a, err := h.d.resolve("agent")
 	if err != nil {
@@ -75,6 +97,21 @@ func (h vcsHost) GitLines(ctx context.Context, dir string, fn func(line []byte) 
 	ctx, cancel := context.WithTimeout(ctx, vcsTimeout)
 	defer cancel()
 	return vcsgit.RunLines(ctx, c, args, fn)
+}
+
+// Remove removes a file or an empty folder as the agent, which owns the
+// working copy git runs in.
+func (h vcsHost) Remove(path string) error {
+	x := h.d.agentActor()
+	if _, _, err := x.place(path); err != nil {
+		return err
+	}
+	return x.run(func() error {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	})
 }
 
 func (h vcsHost) ReadDir(dir string) ([]vcsgit.Entry, error) {

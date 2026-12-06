@@ -111,9 +111,11 @@ func (h *harness) must(method, typ string, in map[string]any) map[string]any {
 
 // answers are the type each method answers, where it answers a struct.
 var answers = map[string]string{"Repository.info": "RepoInfo", "Repository.revision": "Revision", "Repository.log": "LogPage",
-	"WorkingCopy.status": "WorkingState", "WorkingCopy.stage": "WorkingState", "WorkingCopy.unstage": "WorkingState",
+	"Repository.checkpoint": "CheckpointRef",
+	"WorkingCopy.status":    "WorkingState", "WorkingCopy.stage": "WorkingState", "WorkingCopy.unstage": "WorkingState",
 	"WorkingCopy.discard": "WorkingState", "WorkingCopy.apply": "WorkingState",
-	"WorkingCopy.switchBranch": "WorkingState", "WorkingCopy.commit": "Revision", "WorkingCopy.amend": "Revision",
+	"Repository.restoreCheckpoint": "WorkingState",
+	"WorkingCopy.switchBranch":     "WorkingState", "WorkingCopy.commit": "Revision", "WorkingCopy.amend": "Revision",
 	"WorkingCopy.merge": "Revision", "WorkingCopy.createBranch": "Branch", "WorkingCopy.setSparse": "RepoInfo",
 	"WorkingCopy.addWorktree": "Worktree"}
 
@@ -387,6 +389,31 @@ func TestGit(t *testing.T) {
 		}
 		if code(err) != want {
 			t.Fatalf("%s: %v, want %s", what, err, want)
+		}
+	}
+}
+
+// TestCheckpointIdentity holds that a checkpoint works without the
+// person's git identity and leaves no temporary index behind.
+func TestCheckpointIdentity(t *testing.T) {
+	gitEnv(t)
+	root, dir := newRepo(t)
+	git(t, dir, "config", "--unset", "user.name")
+	git(t, dir, "config", "--unset", "user.email")
+	h := serve(t, root, dir)
+	write(t, dir, "a.txt", []byte("one\n"))
+	cp := h.must("Repository.checkpoint", "Checkpoint", map[string]any{"name": "turn/one"})
+	if who := git(t, dir, "show", "-s", "--format=%an <%ae>", cp["commit"].(string)); who != "Rookery <rookery@localhost>" {
+		t.Fatalf("the checkpoint's author: %s", who)
+	}
+	gitDir := git(t, dir, "rev-parse", "--absolute-git-dir")
+	entries, err := os.ReadDir(gitDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "rookery-checkpoint-index-") {
+			t.Fatalf("a temporary index is left at %s", e.Name())
 		}
 	}
 }

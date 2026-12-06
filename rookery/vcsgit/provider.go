@@ -3,6 +3,7 @@ package vcsgit
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -70,37 +71,41 @@ func Facet(name string, o Options) (*node.Facet, error) {
 		})
 	}
 	return conform.Bind(interfaces.Vcs, name, map[string]session.Handler{
-		"Repository.info":            p.h("Repo", p.info),
-		"Repository.branches":        p.h("Repo", p.branches),
-		"Repository.tags":            p.h("Repo", p.tags),
-		"Repository.log":             p.h("LogQuery", p.log),
-		"Repository.revision":        p.h("RevisionRef", p.revision),
-		"Repository.diff":            p.h("DiffQuery", p.diff),
-		"Repository.tree":            p.h("TreeQuery", p.tree),
-		"Repository.read":            p.h("ReadFile", p.read),
-		"Repository.files":           p.h("FilesQuery", p.files),
-		"Repository.search":          p.h("SearchQuery", p.search),
-		"Repository.mergeBase":       p.h("MergeBaseQuery", p.mergeBase),
-		"WorkingCopy.status":         p.h("Repo", func(ctx context.Context, r *repo, _ map[string]any) (any, error) { return p.status(ctx, r) }),
-		"WorkingCopy.stage":          p.h("Paths", p.stage),
-		"WorkingCopy.unstage":        p.h("Paths", p.unstage),
-		"WorkingCopy.commit":         p.h("Commit", func(ctx context.Context, r *repo, in map[string]any) (any, error) { return p.commit(ctx, r, in, false) }),
-		"WorkingCopy.push":           p.h("Push", p.push),
-		"WorkingCopy.switchBranch":   p.h("BranchRef", p.switchBranch),
-		"WorkingCopy.createBranch":   p.h("NewBranch", p.createBranch),
-		"WorkingCopy.deleteBranch":   p.h("BranchRef", p.deleteBranch),
-		"WorkingCopy.merge":          p.h("Merge", p.merge),
-		"WorkingCopy.amend":          p.h("Commit", func(ctx context.Context, r *repo, in map[string]any) (any, error) { return p.commit(ctx, r, in, true) }),
-		"WorkingCopy.stack":          unable("Repo", "stacks"),
-		"WorkingCopy.locks":          unable("Repo", "locks"),
-		"WorkingCopy.lock":           unable("Paths", "locks"),
-		"WorkingCopy.unlock":         unable("Paths", "locks"),
-		"WorkingCopy.setSparse":      p.h("Sparse", p.setSparse),
-		"WorkingCopy.worktrees":      p.h("Repo", p.worktrees),
-		"WorkingCopy.addWorktree":    p.h("NewWorktree", p.addWorktree),
-		"WorkingCopy.removeWorktree": p.h("RemoveWorktree", p.removeWorktree),
-		"WorkingCopy.discard":        p.h("Paths", p.discard),
-		"WorkingCopy.apply":          p.h("ApplyPatch", p.apply),
+		"Repository.info":              p.h("Repo", p.info),
+		"Repository.branches":          p.h("Repo", p.branches),
+		"Repository.tags":              p.h("Repo", p.tags),
+		"Repository.log":               p.h("LogQuery", p.log),
+		"Repository.revision":          p.h("RevisionRef", p.revision),
+		"Repository.diff":              p.h("DiffQuery", p.diff),
+		"Repository.tree":              p.h("TreeQuery", p.tree),
+		"Repository.read":              p.h("ReadFile", p.read),
+		"Repository.files":             p.h("FilesQuery", p.files),
+		"Repository.search":            p.h("SearchQuery", p.search),
+		"Repository.mergeBase":         p.h("MergeBaseQuery", p.mergeBase),
+		"Repository.checkpoint":        p.h("Checkpoint", p.checkpoint),
+		"Repository.restoreCheckpoint": p.h("Checkpoint", p.restoreCheckpoint),
+		"Repository.checkpoints":       p.h("CheckpointPrefix", p.checkpoints),
+		"Repository.deleteCheckpoints": p.h("CheckpointPrefix", p.deleteCheckpoints),
+		"WorkingCopy.status":           p.h("Repo", func(ctx context.Context, r *repo, _ map[string]any) (any, error) { return p.status(ctx, r) }),
+		"WorkingCopy.stage":            p.h("Paths", p.stage),
+		"WorkingCopy.unstage":          p.h("Paths", p.unstage),
+		"WorkingCopy.commit":           p.h("Commit", func(ctx context.Context, r *repo, in map[string]any) (any, error) { return p.commit(ctx, r, in, false) }),
+		"WorkingCopy.push":             p.h("Push", p.push),
+		"WorkingCopy.switchBranch":     p.h("BranchRef", p.switchBranch),
+		"WorkingCopy.createBranch":     p.h("NewBranch", p.createBranch),
+		"WorkingCopy.deleteBranch":     p.h("BranchRef", p.deleteBranch),
+		"WorkingCopy.merge":            p.h("Merge", p.merge),
+		"WorkingCopy.amend":            p.h("Commit", func(ctx context.Context, r *repo, in map[string]any) (any, error) { return p.commit(ctx, r, in, true) }),
+		"WorkingCopy.stack":            unable("Repo", "stacks"),
+		"WorkingCopy.locks":            unable("Repo", "locks"),
+		"WorkingCopy.lock":             unable("Paths", "locks"),
+		"WorkingCopy.unlock":           unable("Paths", "locks"),
+		"WorkingCopy.setSparse":        p.h("Sparse", p.setSparse),
+		"WorkingCopy.worktrees":        p.h("Repo", p.worktrees),
+		"WorkingCopy.addWorktree":      p.h("NewWorktree", p.addWorktree),
+		"WorkingCopy.removeWorktree":   p.h("RemoveWorktree", p.removeWorktree),
+		"WorkingCopy.discard":          p.h("Paths", p.discard),
+		"WorkingCopy.apply":            p.h("ApplyPatch", p.apply),
 	})
 }
 
@@ -178,6 +183,12 @@ func (r *repo) git(ctx context.Context, args ...string) ([]byte, error) {
 
 func (r *repo) gitLines(ctx context.Context, fn func(line []byte) bool, args ...string) error {
 	return r.p.o.Host.GitLines(ctx, r.dir, fn, args...)
+}
+
+// gitEnv runs git with extra variables in its environment, such as a
+// temporary index that keeps a checkpoint off the real one.
+func (r *repo) gitEnv(ctx context.Context, env map[string]string, args ...string) ([]byte, error) {
+	return r.p.o.Host.GitWithEnv(ctx, r.dir, env, args...)
 }
 
 func (r *repo) line(ctx context.Context, args ...string) string {
@@ -1023,6 +1034,190 @@ func (p *provider) mergeBase(ctx context.Context, r *repo, in map[string]any) (a
 		return nil, session.Errorf(status.NotFound, "%s and %s share no ancestor", a, b)
 	}
 	return string(id), nil
+}
+
+// ---- checkpoints
+
+var checkpointNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$`)
+
+// checkpointName is what a caller may name a checkpoint: one or more
+// parts without a way out of the ref's folder.
+func checkpointName(name string) error {
+	if name == "" || len(name) > 200 || !checkpointNamePattern.MatchString(name) || strings.Contains(name, "..") {
+		return session.Errorf(status.InvalidArgument, "%q is not a checkpoint name", name)
+	}
+	return nil
+}
+
+func checkpointRef(name string) string { return "refs/checkpoints/" + name }
+
+func (p *provider) checkpoint(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	name := sval.String(in, "name")
+	if err := checkpointName(name); err != nil {
+		return nil, err
+	}
+	gitDir := r.line(ctx, "rev-parse", "--absolute-git-dir")
+	if gitDir == "" {
+		return nil, fmt.Errorf("git gave no directory for the repository")
+	}
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil, err
+	}
+	index := filepath.Join(gitDir, "rookery-checkpoint-index-"+fmt.Sprintf("%x", nonce))
+	defer func() { _ = r.p.o.Host.Remove(index) }()
+	env := map[string]string{"GIT_INDEX_FILE": index}
+	head := r.head(ctx)
+	if head != "" {
+		// An unborn branch has no tree to start a temporary index from.
+		if _, err := r.gitEnv(ctx, env, "read-tree", string(head)); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := r.gitEnv(ctx, env, "add", "-A", "--", ":/"); err != nil {
+		return nil, err
+	}
+	out, err := r.gitEnv(ctx, env, "write-tree")
+	if err != nil {
+		return nil, err
+	}
+	tree, ok := parseOID(string(out))
+	if !ok {
+		return nil, fmt.Errorf("git write-tree gave %q", out)
+	}
+	args := []string{"commit-tree"}
+	if head != "" {
+		args = append(args, "-p", string(head))
+	}
+	args = append(args, "-m", "checkpoint "+name, string(tree))
+	// The identity is ours, so a checkpoint works without the person's
+	// git configuration.
+	out, err = r.gitEnv(ctx, map[string]string{
+		"GIT_AUTHOR_NAME":     "Rookery",
+		"GIT_AUTHOR_EMAIL":    "rookery@localhost",
+		"GIT_COMMITTER_NAME":  "Rookery",
+		"GIT_COMMITTER_EMAIL": "rookery@localhost",
+	}, args...)
+	if err != nil {
+		return nil, err
+	}
+	commit, ok := parseOID(string(out))
+	if !ok {
+		return nil, fmt.Errorf("git commit-tree gave %q", out)
+	}
+	ref := checkpointRef(name)
+	if _, err := r.git(ctx, "update-ref", "--end-of-options", ref, string(commit)); err != nil {
+		return nil, err
+	}
+	return p.t.MustStruct("CheckpointRef", map[string]any{"ref": ref, "commit": string(commit)}), nil
+}
+
+func (p *provider) restoreCheckpoint(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	name := sval.String(in, "name")
+	if err := checkpointName(name); err != nil {
+		return nil, err
+	}
+	commit, err := r.resolve(ctx, checkpointRef(name))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := r.git(ctx, "restore", "--source="+string(commit), "--worktree", "--", ":/"); err != nil {
+		return nil, err
+	}
+	out, err := r.git(ctx, "ls-tree", "-r", "-z", "--name-only", "--end-of-options", string(commit))
+	if err != nil {
+		return nil, err
+	}
+	keep := map[string]bool{}
+	for _, path := range strings.Split(string(out), "\x00") {
+		if path != "" {
+			keep[path] = true
+		}
+	}
+	out, err = r.git(ctx, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, err
+	}
+	others := strings.Split(string(out), "\x00")
+	out, err = r.git(ctx, "ls-files", "-z", "--cached")
+	if err != nil {
+		return nil, err
+	}
+	tracked := strings.Split(string(out), "\x00")
+	files := []string{}
+	seen := map[string]bool{}
+	for _, paths := range [][]string{others, tracked} {
+		for _, path := range paths {
+			if path == "" || keep[path] || seen[path] {
+				continue
+			}
+			seen[path] = true
+			files = append(files, path)
+		}
+	}
+	for _, path := range files {
+		full := filepath.Join(r.dir, filepath.FromSlash(path))
+		if err := r.p.o.Host.Remove(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		// A folder left empty by a removed file goes too, up to the root.
+		for dir := filepath.Dir(full); dir != r.dir && strings.HasPrefix(dir, r.dir+string(filepath.Separator)); dir = filepath.Dir(dir) {
+			if err := r.p.o.Host.Remove(dir); err != nil {
+				break
+			}
+		}
+	}
+	return p.status(ctx, r)
+}
+
+func (p *provider) checkpoints(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	prefix := sval.String(in, "prefix")
+	if err := checkpointName(prefix); err != nil {
+		return nil, err
+	}
+	// Git stores commit dates to the second, so equal times fall back to
+	// the ref's name to keep the order stable.
+	out, err := r.git(ctx, "for-each-ref", "--sort=-committerdate", "--sort=-refname",
+		"--format=%(refname:strip=2)%00%(objectname)%00%(committerdate:unix)", checkpointRef(prefix))
+	if err != nil {
+		return nil, err
+	}
+	list := []any{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Split(line, "\x00")
+		if len(f) != 3 {
+			continue
+		}
+		at, err := strconv.ParseInt(f[2], 10, 64)
+		if err != nil {
+			continue
+		}
+		list = append(list, p.t.MustStruct("CheckpointInfo", map[string]any{"name": f[0], "commit": f[1], "at": time.Unix(at, 0).UTC()}))
+	}
+	return list, nil
+}
+
+func (p *provider) deleteCheckpoints(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	prefix := sval.String(in, "prefix")
+	if err := checkpointName(prefix); err != nil {
+		return nil, err
+	}
+	out, err := r.git(ctx, "for-each-ref", "--format=%(refname)", checkpointRef(prefix))
+	if err != nil {
+		return nil, err
+	}
+	var refs []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			refs = append(refs, line)
+		}
+	}
+	for _, ref := range refs {
+		if _, err := r.git(ctx, "update-ref", "-d", "--end-of-options", ref); err != nil {
+			return nil, err
+		}
+	}
+	return uint64(len(refs)), nil
 }
 
 // ---- the working copy
