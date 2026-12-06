@@ -6,9 +6,21 @@
 # release URLs (Sparrow's tarball), so the tarballs resolve without a registry.
 #
 #   scripts/pack-js.sh DIR [VERSION]   VERSION unset packs 0.0.0-dev.
+#                                      DEV_SHA set (a dev build, for the
+#                                      rolling prerelease of main) versions
+#                                      the packages 0.0.0-dev.<sha> and names
+#                                      the tarballs rookery-<name>-<sha>.tgz.
+#                                      Their dependencies are Sparrow's
+#                                      tagged release either way.
 set -euo pipefail
 out="$(cd "$1" && pwd)"
 version="${2:-0.0.0-dev}"
+# A dev build names the tarballs with the stamp.
+stamp="$version"
+if [ -n "${DEV_SHA:-}" ]; then
+  version="0.0.0-dev.$DEV_SHA"
+  stamp="$DEV_SHA"
+fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 stage="$(mktemp -d "$out/.pack.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
@@ -24,6 +36,6 @@ for name in api sdk; do
     fs.writeFileSync(file, JSON.stringify(p, null, 2) + "\n");
   ' "$stage/$name/package.json" "$version"
   (cd "$stage/$name" && npm pack --silent --pack-destination "$stage" >/dev/null)
-  mv "$stage"/rookery-"$name"-"$version".tgz "$out/"
-  echo "rookery-$name-$version.tgz"
+  mv "$stage"/rookery-"$name"-"$version".tgz "$out/rookery-$name-$stamp.tgz"
+  echo "rookery-$name-$stamp.tgz"
 done
