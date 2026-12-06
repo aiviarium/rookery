@@ -14,7 +14,6 @@ command it opens a shell there. Use it for anything that opens a window.
 dialog blocks whoever started it: after starting one, take a screenshot and
 deal with what it shows.
 
-Graphics run {{ 'on the CPU (Mesa llvmpipe and lavapipe)' if rookery_workstation_software_rendering | bool else 'on the host GPU when it has one' }}.
 The desktop starts at {{ rookery_workstation_geometry }}. A person watching it
 may resize it to their window, so read the size (`agent-env xdpyinfo | grep
 dimensions`) before you rely on coordinates.
@@ -35,3 +34,17 @@ that vanished with `Killed` was probably one of those. To see why:
 `box desktop screenshot|click|type|key|scroll|windows|tree ...` and `box mcp`
 do the same with one lock, a labelled grid and a scale on screenshots, and the
 accessibility tree to act on elements instead of guessed points.
+
+## Graphics
+
+{% if rookery_workstation_software_rendering | bool -%}
+CPU rendering is forced on this host (Mesa llvmpipe and lavapipe), even if it has a GPU. A program can still open the GPU when `/dev/dri` exists: the agent is in the `render` and `video` groups.
+{%- else -%}
+Graphics render on the host's GPU when it has one. Without a GPU, Mesa falls back to llvmpipe and lavapipe by itself.
+{%- endif %}
+
+- `cat $XDG_RUNTIME_DIR/rookery-gpu` shows the render node, PCI address and driver the desktop chose (the file is absent without a GPU or when CPU rendering is forced).
+- `agent-env glxinfo -B` and `agent-env vulkaninfo --summary` show the renderer in use.
+- To use another GPU, set the feature's `render_node` to a render node such as `/dev/dri/renderD129` or a PCI address such as `0000:01:00.0`, and apply.
+- With several GPUs, `DRI_PRIME` points programs at the chosen one. Set it for one program with `DRI_PRIME=pci-0000_01_00_0 agent-env COMMAND`.
+- NVIDIA's proprietary driver works through PRIME offload when it is installed. Rookery does not install it.

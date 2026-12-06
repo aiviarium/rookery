@@ -6,9 +6,15 @@ export ROOKERY_GEOMETRY={{ rookery_workstation_geometry }}
 export ROOKERY_USER={{ rookery_user }}
 export PATH={{ rookery_desktop_home }}/.local/bin:{{ rookery_desktop_home }}/.local/share/mise/shims:/opt/rookery-tools/venv/bin:/usr/local/bin:/usr/bin:/bin
 export ROOKERY_SOFTWARE_RENDERING={{ '1' if rookery_workstation_software_rendering | bool else '0' }}
+export ROOKERY_RENDER_NODE={{ rookery_workstation_render_node | default('') | quote }}
 {% if rookery_workstation_software_rendering | bool %}
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 export __GLX_VENDOR_LIBRARY_NAME=mesa
 export VK_DRIVER_FILES={{ rookery_desktop_lvp }}
+{% else %}
+if [ -r /usr/local/bin/rookery-gpu-select ]; then
+  . /usr/local/bin/rookery-gpu-select
+  rookery_gpu_select || true
+fi
 {% endif %}

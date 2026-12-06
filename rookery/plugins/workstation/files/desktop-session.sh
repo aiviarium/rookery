@@ -8,13 +8,19 @@ xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(python3 -c 'import secrets; print(sec
 pids=()
 cleanup() { trap - EXIT TERM INT; for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; wait || true; }
 trap cleanup EXIT TERM INT
-# With CPU rendering switched off, let the virtual display render on the host's
-# GPU (DRI3). Without a usable GPU it stays an unaccelerated display.
+# Unless CPU rendering is forced, let the virtual display render on the host's
+# GPU (DRI3). gpu-select.sh chooses the node; without a usable GPU the display
+# stays unaccelerated and Mesa falls back to its software drivers by itself.
 gpu=()
 if [[ ${ROOKERY_SOFTWARE_RENDERING:-0} != 1 ]]; then
-  for node in /dev/dri/renderD*; do
-    if [[ -r $node && -w $node ]]; then gpu=(-rendernode "$node"); break; fi
-  done
+  source /usr/local/bin/rookery-gpu-select
+  rookery_gpu_select
+  if [[ -n $ROOKERY_GPU_NODE ]]; then
+    gpu=(-rendernode "$ROOKERY_GPU_NODE")
+    printf 'node=%s\npci=%s\ndriver=%s\n' "$ROOKERY_GPU_NODE" "$ROOKERY_GPU_PCI" "$ROOKERY_GPU_DRIVER" >"$XDG_RUNTIME_DIR/rookery-gpu"
+  else
+    rm -f "$XDG_RUNTIME_DIR/rookery-gpu"
+  fi
 fi
 Xtigervnc "$DISPLAY" -geometry "$ROOKERY_GEOMETRY" -depth 24 -dpi 96 "${gpu[@]}" \
   -localhost=1 -rfbport 5901 -SecurityTypes VncAuth \
@@ -34,6 +40,11 @@ busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled 
 dbus-update-activation-environment GTK_MODULES ACCESSIBILITY_ENABLED QT_ACCESSIBILITY
 if [[ ${ROOKERY_SOFTWARE_RENDERING:-0} == 1 ]]; then
   dbus-update-activation-environment LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER __GLX_VENDOR_LIBRARY_NAME VK_DRIVER_FILES
+elif [[ -n ${DRI_PRIME:-} ]]; then
+  dbus-update-activation-environment DRI_PRIME
+  if [[ -n ${__NV_PRIME_RENDER_OFFLOAD:-} ]]; then
+    dbus-update-activation-environment __NV_PRIME_RENDER_OFFLOAD __GLX_VENDOR_LIBRARY_NAME
+  fi
 fi
 xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false
 xfconf-query -c xfce4-session -p /general/SaveOnExit -n -t bool -s false
