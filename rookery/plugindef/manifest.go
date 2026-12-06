@@ -19,7 +19,7 @@ import (
 
 // APIVersion is the version of Rookery's plugin API, which a manifest's
 // requires.rookery is a range of.
-const APIVersion = "1.4.0"
+const APIVersion = "1.5.0"
 
 // ErrIncompatibleRookery reports that a plugin manifest requires a newer
 // Rookery plugin API version or capability than this release supports.
@@ -30,6 +30,7 @@ var ErrIncompatibleRookery = fmt.Errorf("%w: incompatible rookery", rk.ErrPrecon
 var Capabilities = map[string]bool{
 	"plugin-sources":  true, // rookery_plugin_source_kind / _location / _commit feature vars
 	"plugin-releases": true, // rookery_plugin_source_version / _release / _sha256 for sources that follow releases
+	"service-uses":    true, // a service definition's uses: hub interfaces rookeryd lets the service call
 }
 
 // ManifestSchema is the JSON Schema of plugin.json, for editors.
