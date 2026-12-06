@@ -15,6 +15,33 @@ with on a workstation.
 host reach them with `rookery forward HOST PORT`, through the hub, and
 nothing else on the host listens for them beyond the loopback.
 
+## Heavy commands
+
+Builds and test suites that size themselves for the whole machine, started by
+several agents at once, starve each other. Run them through the host's queue
+and they take turns:
+
+    box run --tier heavy --timeout 30m -- cargo build
+
+`--tier` is `heavy` for builds and test suites, or `medium` for lighter work;
+the host says how many of each run at once. `--timeout` is required: a command
+that runs past it is stopped, so one stuck command never holds up the rest, and
+the host cuts it to its longest. `box` says on stderr what it waits for and
+since when. `--wait 5m` gives up after waiting that long, and `--no-wait` at
+once. `box queue` shows what runs and what waits.
+
+| Exit status | Meaning |
+| --- | --- |
+| the command's own | it ran and ended |
+| 75 | no place before `--wait` ran out, or at once with `--no-wait`: try again later |
+| 124 | the command ran past its timeout and was stopped |
+
+A queued command that starts another one through `box run` runs it inside its
+own place, without waiting for itself. Tools with daemons (a Gradle daemon, an
+open Unity Editor) do their work outside the queue: queue the command that
+starts them, not what they keep doing. The queue orders work and limits nothing
+a command uses.
+
 Each feature's config is in its `plugin.ts`, with a label and a default for
 every field; `rookery plugin check` prints them.
 

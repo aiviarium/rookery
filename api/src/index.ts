@@ -1509,6 +1509,71 @@ export namespace host {
   /** What a host event tells. */
   export type HostEventKind = "lowStorage" | "quotaLow"
 
+  /** A command asking for a place in a tier of the host's queue. */
+  export interface QueueRequest {
+    /** The tier, such as heavy or medium. */
+    tier: string
+    /** How long the command may run, in milliseconds. Required: zero is refused. The host cuts it to its longest. */
+    timeoutMs: number
+    /** The command, its arguments joined by spaces, for display. */
+    command: string
+    /** The process of box that runs the command. */
+    pid: number
+    /** Set when the command already runs, after rookeryd restarted: it gets its place at once, even above the tier's number. */
+    running?: boolean
+  }
+
+  /** What happened to a command's place. */
+  export type QueueEventKind = "waiting" | "granted" | "expired"
+
+  /** A command's progress in the queue. */
+  export interface QueueEvent {
+    /** What happened. */
+    kind: QueueEventKind
+    /** With waiting: how many commands wait ahead of this one. */
+    position?: number
+    /** How many commands of the tier run now. */
+    running: number
+    /** How many commands of the tier may run at once. */
+    limit: number
+    /** The longest timeout the host allows, which the command's timeout was cut to when it was above. */
+    maxTimeoutMs: number
+  }
+
+  /** A command in a tier. */
+  export interface QueueEntry {
+    /** Its number in the queue, for as long as the host runs rookeryd. */
+    id: number
+    /** The command, its arguments joined by spaces. */
+    command: string
+    /** The process of box that runs it. */
+    pid: number
+    /** The account that asked. */
+    account: string
+    /** When it joined the queue, or started running, once it does. */
+    since: Date
+    /** Its timeout, in milliseconds, after the host cut it. */
+    timeoutMs: number
+  }
+
+  /** A tier and what is in it. */
+  export interface QueueTier {
+    /** The tier's name. */
+    name: string
+    /** How many commands may run at once. */
+    limit: number
+    /** The commands that run, the oldest first. */
+    running: QueueEntry[]
+    /** The commands that wait, the next first. */
+    waiting: QueueEntry[]
+  }
+
+  /** Every tier of the host's queue. */
+  export interface QueueState {
+    /** The tiers, by name. */
+    tiers: QueueTier[]
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -1730,6 +1795,12 @@ export namespace host {
     "Terminals.keep": { input: TerminalKeep; output: Session; kind: "unary" }
     /** Ends a terminal's program (HUP, TERM, then KILL) and keeps the terminal, finished, with its screen and history. Sessions.close removes it. */
     "Terminals.kill": { input: SessionId; output: Session; kind: "unary" }
+    /** Asks for a place in a tier, from the local socket only. Answers waiting with the position each time it changes, then granted once; the place is held until the call ends, and expired is the last answer when the command has run for its timeout. */
+    "Queue.acquire": { input: QueueRequest; output: QueueEvent; kind: "serverStream" }
+    /** The tiers, with the commands that run and those that wait. */
+    "Queue.list": { input: null; output: QueueState; kind: "unary" }
+    /** The tiers, then again at each change, until the caller ends the call. */
+    "Queue.watch": { input: null; output: QueueState; kind: "serverStream" }
   }
 }
 
@@ -5184,8 +5255,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.13.0",
-    hash: "01431fedbb5be4c76b1473e4575c15ce142d4f615bd120fff1c824e04e0f8df0f1",
+    version: "1.14.0",
+    hash: "011d0d8ea484dc427a774d6e4f7ad79d025ba6eafbccb0588fa23a53d8fface923",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5261,6 +5332,9 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Terminals.label": { kind: "unary", level: "use", idempotent: true },
       "Terminals.keep": { kind: "unary", level: "use", idempotent: true },
       "Terminals.kill": { kind: "unary", level: "use", idempotent: false },
+      "Queue.acquire": { kind: "serverStream", level: "use", idempotent: false },
+      "Queue.list": { kind: "unary", level: "use", idempotent: true },
+      "Queue.watch": { kind: "serverStream", level: "use", idempotent: false },
     },
   },
   "rookery.provisioner": {

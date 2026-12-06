@@ -64,10 +64,13 @@ func RoleFacet() *schema.Facet {
 	roleOnce.Do(func() {
 		ws := []any{TypeWorkstation}
 		str, boolean := schema.Named(schema.TypeString), schema.Named(schema.TypeBool)
+		integer := schema.Named(schema.TypeInt)
 		fields := []schema.Field{
 			roleField("timezone", str, "Time zone", "The host's time zone, such as Europe/Berlin.", "Etc/UTC", nil),
 			roleField("securityUpdates", boolean, "Security updates", "Install Ubuntu's security updates every day, without rebooting.", true, nil),
 			roleField("packages", schema.List(str), "Packages", "More Ubuntu packages to install.", []any{}, nil),
+			roleField("queueTiers", schema.MapOf(str, integer), "Queue tiers", "How many commands of each tier of the heavy-command queue run at once, such as heavy 2 and medium 4. Empty: rookeryd sizes heavy for a quarter of the processors and medium for half.", map[string]any{}, nil),
+			roleField("queueMaxTimeout", integer, "Queue's longest timeout", "The longest a queued command may run, in minutes.", int64(120), nil),
 			roleField("agent", str, "Agent account", "The account the agent and sessions run as.", "agent", ws),
 			roleField("operator", str, "Operator account", "The account people log in as, with sudo.", "ops", ws),
 			roleField("agentPrivileges", str, "Agent's privileges", "What the agent may do as root: everything, install packages, or nothing.", "full", ws,

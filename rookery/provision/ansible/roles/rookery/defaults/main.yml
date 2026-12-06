@@ -16,6 +16,8 @@ rookery_start_services: true
 rookery_timezone: Etc/UTC
 rookery_security_updates: true
 rookery_packages: []
+rookery_queue_tiers: {}
+rookery_queue_max_timeout: 120
 rookery_agent: agent
 rookery_operator: ops
 rookery_agent_privileges: full
