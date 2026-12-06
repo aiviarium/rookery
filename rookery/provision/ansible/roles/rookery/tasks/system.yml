@@ -122,3 +122,18 @@
   ansible.builtin.systemd:
     daemon_reload: true
   when: rookery_start_services | bool and rookery_oom_dropins.changed
+# The tiers of the queue for heavy commands (box run). Without settings
+# rookeryd's own defaults apply, and there is no file.
+- name: Set the tiers of the queue for heavy commands
+  ansible.builtin.copy:
+    dest: "{{ rookery_etc }}/queue.json"
+    mode: '0644'
+    content: >-
+      {{ ({'maxTimeoutMs': (rookery_queue_max_timeout | int) * 60000}
+      | combine({'tiers': rookery_queue_tiers} if (rookery_queue_tiers | length) > 0 else {})) | to_nice_json }}
+  when: (rookery_queue_tiers | length) > 0 or (rookery_queue_max_timeout | int) != 120
+- name: Leave the queue's tiers to rookeryd's defaults
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/queue.json"
+    state: absent
+  when: (rookery_queue_tiers | length) == 0 and (rookery_queue_max_timeout | int) == 120
