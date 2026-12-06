@@ -82,14 +82,16 @@ type service struct {
 	done   chan struct{}
 
 	mu        sync.Mutex
+	node      *node.Node // the service's node, while it runs
 	session   *session.Session
 	published map[string]string // facet name → its definition, canonical
+	offered   map[string]string // hub facet name → its definition, canonical
 }
 
 // serviceKey is what a service runs as: another key starts it again.
 func serviceKey(a applied) string {
 	s := a.f.Service
-	return a.version + "\x00" + s.Account + "\x00" + strings.Join(s.Command, "\x00") + "\x00" + strings.Join(s.Facets, "\x00") + "\x00" + serviceConfig(a)
+	return a.version + "\x00" + s.Account + "\x00" + strings.Join(s.Command, "\x00") + "\x00" + strings.Join(s.Facets, "\x00") + "\x00" + strings.Join(s.Uses, "\x00") + "\x00" + serviceConfig(a)
 }
 
 // serviceConfig is the feature's config as ROOKERY_CONFIG holds it: JSON
@@ -140,7 +142,7 @@ func (d *Daemon) syncServices(list []applied) {
 		}
 		a := want[id]
 		ctx, cancel := context.WithCancel(d.svcs.ctx)
-		s := &service{d: d, a: a, key: serviceKey(a), cancel: cancel, done: make(chan struct{}), published: map[string]string{}}
+		s := &service{d: d, a: a, key: serviceKey(a), cancel: cancel, done: make(chan struct{}), published: map[string]string{}, offered: map[string]string{}}
 		d.svcs.running[id] = s
 		go s.run(ctx)
 	}
@@ -214,7 +216,9 @@ func (s *service) runOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	n := node.New(node.Options{ID: s.d.Node(), SchemaName: s.d.Node() + "-service", Logger: s.d.log, Version: s.d.o.Version,
+	// The service's node has no ID: it also offers the hub's facets under
+	// their own names, which the host's node does not own.
+	n := node.New(node.Options{SchemaName: s.d.Node() + "-service", Logger: s.d.log, Version: s.d.o.Version,
 		Session: func(c *session.Config) {
 			bulk.Configure(c)
 			prev := c.OnPeerSchemaUpdate
@@ -232,6 +236,10 @@ func (s *service) runOnce(ctx context.Context) error {
 	if _, err := n.Add(ctx, local); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	s.node, s.offered = n, map[string]string{}
+	s.mu.Unlock()
+	s.offerUses(ctx, n)
 	conn, err := pipe.Spawn(cmd, &pipe.Options{KillAfter: ServiceGrace})
 	if err != nil {
 		return fmt.Errorf("start %s: %w", svc.Command[0], err)
@@ -376,6 +384,9 @@ func (s *service) withdraw() {
 		s.d.log.Info("a service facet is withdrawn", "facet", name)
 	}
 	s.published = map[string]string{}
+	// The node goes with runOnce; a recompute must not touch it again.
+	s.offered = map[string]string{}
+	s.node = nil
 }
 
 // relayFacet is def with every method passed on to the service's facet

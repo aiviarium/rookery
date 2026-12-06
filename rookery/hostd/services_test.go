@@ -5,6 +5,7 @@ package hostd_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"reflect"
 	"strings"
@@ -16,16 +17,21 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport/pipe"
+	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 )
 
@@ -39,6 +45,22 @@ func echoInterface() *schema.Interface {
 			{ID: 1, Name: "host", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
 			{ID: 2, Name: "exit", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeUnit)},
 			{ID: 3, Name: "config", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
+			{ID: 4, Name: "has", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
+			{ID: 5, Name: "store", Input: schema.Named(schema.TypeString), Output: schema.Named(schema.TypeString)},
+			{ID: 6, Name: "watch", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeString)},
+			{ID: 7, Name: "fail", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeUnit)},
+		},
+	}}}
+}
+
+// storeInterface is the made-up hub interface a service may use: a unary
+// call, a stream and one that fails.
+func storeInterface() *schema.Interface {
+	return &schema.Interface{Name: "example.store", Version: "1.2.0", Services: []schema.Service{{
+		ID: 0, Name: "Store", Methods: []schema.Method{
+			{ID: 0, Name: "get", Input: schema.Named(schema.TypeString), Output: schema.Named(schema.TypeString)},
+			{ID: 1, Name: "watch", Input: schema.Named(schema.TypeUnit), Output: schema.Stream(schema.Named(schema.TypeString)), Flags: schema.MethodOutputEnd},
+			{ID: 2, Name: "fail", Input: schema.Named(schema.TypeUnit), Output: schema.Named(schema.TypeUnit)},
 		},
 	}}}
 }
@@ -90,6 +112,66 @@ func featureService() {
 		os.Exit(3)
 		return nil, nil
 	})
+	// A service finds the hub's facet by the interface it implements, not
+	// by its name, as a client does.
+	storeHash, err := storeInterface().Hash()
+	if err != nil {
+		panic(err)
+	}
+	storeFacet := func() string {
+		ss := n.Session()
+		if ss == nil {
+			return ""
+		}
+		ps := ss.PeerSchema()
+		if ps == nil {
+			return ""
+		}
+		for _, f := range ps.Schema().Facets {
+			if string(f.Implements) == string(storeHash) {
+				return f.Name
+			}
+		}
+		return ""
+	}
+	method("Echo.has", func(context.Context, *session.ServerCall) (any, error) {
+		if storeFacet() == "" {
+			return "no", nil
+		}
+		return "yes", nil
+	})
+	method("Echo.store", func(ctx context.Context, call *session.ServerCall) (any, error) {
+		in, err := call.Input()
+		if err != nil {
+			return nil, err
+		}
+		return n.Call(ctx, storeFacet(), "Store.get", in)
+	})
+	method("Echo.watch", func(ctx context.Context, _ *session.ServerCall) (any, error) {
+		cc, err := n.Open(ctx, storeFacet(), "Store.watch", nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		var got []string
+		for {
+			v, err := cc.Recv(ctx)
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			got = append(got, v.(string))
+		}
+		if err := cc.Wait(ctx); err != nil {
+			return nil, err
+		}
+		return strings.Join(got, ","), nil
+	})
+	method("Echo.fail", func(ctx context.Context, _ *session.ServerCall) (any, error) {
+		_, err := n.Call(ctx, storeFacet(), "Store.fail", nil)
+		return nil, err
+	})
 	f, err := b.Build()
 	if err != nil {
 		panic(err)
@@ -109,6 +191,13 @@ func featureService() {
 // its service.
 func servicePlugin(t *testing.T, fields ...schema.Field) *provision.Plugin {
 	t.Helper()
+	return servicePluginUses(t, nil, fields...)
+}
+
+// servicePluginUses is servicePlugin with the hub interfaces its service
+// declares.
+func servicePluginUses(t *testing.T, uses []string, fields ...schema.Field) *provision.Plugin {
+	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +208,7 @@ func servicePlugin(t *testing.T, fields ...schema.Field) *provision.Plugin {
 	}
 	d := &plugindef.Definition{Interfaces: []plugindef.InterfaceDoc{{File: "echo.cbor", Document: echoDocument(t)}}, Features: []plugindef.Feature{{ID: "echo", Label: "Echo", HostTypes: []string{"nest", "workstation"},
 		Facet:   plugindef.FeatureFacet("svcdemo.echo", "1.0.0", fields...),
-		Service: &plugindef.Service{Command: []string{exe, "feature-service"}, Account: "agent", Facets: []string{"echo"}}}}}
+		Service: &plugindef.Service{Command: []string{exe, "feature-service"}, Account: "agent", Facets: []string{"echo"}, Uses: uses}}}}
 	if _, err := d.Encode(); err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +221,18 @@ func servicePlugin(t *testing.T, fields ...schema.Field) *provision.Plugin {
 
 func serviceBundle(t *testing.T, features []provision.FeatureUse, rev uint64, fields ...schema.Field) *provision.Bundle {
 	t.Helper()
+	return serviceBundleUses(t, features, rev, nil, fields...)
+}
+
+// serviceBundleUses is serviceBundle with the hub interfaces the service
+// declares.
+func serviceBundleUses(t *testing.T, features []provision.FeatureUse, rev uint64, uses []string, fields ...schema.Field) *provision.Bundle {
+	t.Helper()
 	plugins, err := provision.Builtin()
 	if err != nil {
 		t.Fatal(err)
 	}
-	plugins["svcdemo"] = servicePlugin(t, fields...)
+	plugins["svcdemo"] = servicePluginUses(t, uses, fields...)
 	b, err := provision.Build(provision.Profile{Type: provision.TypeNest, Features: features}, rev, plugins)
 	if err != nil {
 		t.Fatal(err)
@@ -200,6 +296,170 @@ func TestFeatureServices(t *testing.T) {
 		t.Fatalf("apply: %v %v", res, err)
 	}
 	h.e.Eventually("the facet is withdrawn", func() bool { return !testenv.Sees(h.ada, name) })
+}
+
+// storeHost is another host in the test environment: its link lets the
+// test publish example.store as a facet of that host.
+type storeHost struct {
+	id   string
+	cred []byte
+}
+
+// makeStoreHost creates a second host and a link, and grants every caller
+// use of its facets, so the first host's node sees example.store.
+func makeStoreHost(t *testing.T, p rk.State) storeHost {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	h, err := p.Hosts().Create(ctx, rk.Host{Name: "store-1", Type: rk.HostManaged})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeID := authority.HostNode(h.ID)
+	link, err := hubctl.EnsureLink(ctx, p, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Access().Grant(ctx, rk.ResourceGrant{Resource: "host://" + strings.TrimPrefix(nodeID, "host."), Principal: "*", Level: rk.LevelUse}); err != nil {
+		t.Fatal(err)
+	}
+	return storeHost{id: nodeID, cred: link.Credential}
+}
+
+// startStore publishes example.store on the hub as the second host's
+// facet: a unary call, a stream and one that fails.
+func startStore(t *testing.T, h *host, sh storeHost) *node.Node {
+	t.Helper()
+	iface := storeInterface()
+	hash, err := iface.Hash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := sh.id + ".store"
+	def := (&schema.Facet{Name: name, Version: iface.Version, Types: iface.Types, Services: iface.Services, Sigils: iface.Sigils,
+		Implements: hash, Annotations: schema.Annotations{}}).Canonical()
+	ids := map[string]uint64{}
+	for _, s := range def.Services {
+		for _, m := range s.Methods {
+			ids[s.Name+"."+m.Name] = m.ID
+		}
+	}
+	n := node.New(node.Options{ID: sh.id, Auth: &wire.Auth{Scheme: "link", Credentials: cbor.AppendText(nil, string(sh.cred))},
+		Interfaces: []*schema.Interface{iface}, Logger: h.e.Log})
+	b := node.NewFacet(def.Name, def.Version)
+	svc := b.Service("Store")
+	method := func(name string, h session.HandlerFunc) {
+		svc.RawMethod(name, schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit), h, node.MethodID(ids[name]))
+	}
+	method("Store.get", func(_ context.Context, call *session.ServerCall) (any, error) {
+		in, err := call.Input()
+		if err != nil {
+			return nil, err
+		}
+		return "store:" + in.(string), nil
+	})
+	method("Store.watch", func(ctx context.Context, call *session.ServerCall) (any, error) {
+		for _, v := range []string{"one", "two"} {
+			if err := call.Send(ctx, v); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	})
+	method("Store.fail", func(context.Context, *session.ServerCall) (any, error) {
+		return nil, session.Errorf(status.PermissionDenied, "the store says no")
+	})
+	f, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Def = *def
+	if _, err := n.Add(h.e.Ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := h.e.Dial(h.e.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Connect(h.e.Ctx, conn, true); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(n.Close)
+	return n
+}
+
+func TestFeatureServiceUses(t *testing.T) {
+	var sh storeHost
+	h := startServing(t, func(o *serve.Options) { sh = makeStoreHost(t, o.State) },
+		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
+	b := serviceBundleUses(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2, []string{"example.store"})
+	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	name := hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")
+	h.e.Eventually("ada sees "+name, func() bool { return testenv.Sees(h.ada, name) })
+	call := func(method string, in any) (any, error) {
+		ctx, cancel := context.WithTimeout(h.e.Ctx, 10*time.Second)
+		defer cancel()
+		return h.ada.Call(ctx, name, method, in)
+	}
+
+	// The store is not on the hub yet: the service sees no facet.
+	h.e.Eventually("the service sees no store facet", func() bool {
+		out, err := call("Echo.has", nil)
+		return err == nil && out == "no"
+	})
+	if _, err := call("Echo.store", "key"); session.Code(err) != status.Unimplemented {
+		t.Fatalf("a call without the hub facet got %v", err)
+	}
+
+	// A facet that appears later becomes callable, unary and streamed.
+	store := startStore(t, h, sh)
+	h.e.Eventually("the service sees the store facet", func() bool {
+		out, err := call("Echo.has", nil)
+		return err == nil && out == "yes"
+	})
+	if out, err := call("Echo.store", "key"); err != nil || out != "store:key" {
+		t.Fatalf("Echo.store: %v %v", out, err)
+	}
+	if out, err := call("Echo.watch", nil); err != nil || out != "one,two" {
+		t.Fatalf("Echo.watch: %v %v", out, err)
+	}
+	if _, err := call("Echo.fail", nil); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("the hub's error reached the caller as %v", err)
+	}
+
+	// The facet's removal withdraws it from the service.
+	if err := store.Remove(h.e.Ctx, sh.id+".store"); err != nil {
+		t.Fatal(err)
+	}
+	h.e.Eventually("the service loses the store facet", func() bool {
+		out, err := call("Echo.has", nil)
+		return err == nil && out == "no"
+	})
+	if _, err := call("Echo.store", "key"); session.Code(err) != status.Unimplemented {
+		t.Fatalf("a call after the withdrawal got %v", err)
+	}
+}
+
+func TestFeatureServiceWithoutUses(t *testing.T) {
+	var sh storeHost
+	h := startServing(t, func(o *serve.Options) { sh = makeStoreHost(t, o.State) },
+		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
+	startStore(t, h, sh)
+	h.e.Eventually("ada sees the store facet", func() bool { return testenv.Sees(h.ada, sh.id+".store") })
+	b := serviceBundle(t, []provision.FeatureUse{{Feature: "svcdemo/echo"}}, 2)
+	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	name := hostd.ServiceFacet(h.name, "svcdemo/echo", "echo")
+	h.e.Eventually("ada sees "+name, func() bool { return testenv.Sees(h.ada, name) })
+	h.e.Eventually("the service sees no store facet", func() bool {
+		ctx, cancel := context.WithTimeout(h.e.Ctx, 10*time.Second)
+		defer cancel()
+		out, err := h.ada.Call(ctx, name, "Echo.has", nil)
+		return err == nil && out == "no"
+	})
 }
 
 func TestFeatureServiceWithoutItsInterface(t *testing.T) {

@@ -255,7 +255,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	hub := node.New(node.Options{
 		ID:           d.Node(),
 		Auth:         auth,
-		Session:      bulk.Configure,
+		Session:      d.hubSession,
 		Logger:       d.log,
 		SchemaName:   d.Node(),
 		Version:      d.o.Version,
@@ -346,6 +346,22 @@ func (d *Daemon) link(ctx context.Context, n *node.Node) error {
 	return nil
 }
 
+// hubSession configures the hub link's session: after the hub's schema
+// changes, every service is offered the hub facets its feature uses now.
+func (d *Daemon) hubSession(c *session.Config) {
+	bulk.Configure(c)
+	prev := c.OnPeerSchemaUpdate
+	c.OnPeerSchemaUpdate = func(ctx context.Context, ss *session.Session, u *session.PeerSchemaUpdate) error {
+		if prev != nil {
+			if err := prev(ctx, ss, u); err != nil {
+				return err
+			}
+		}
+		go d.offerUsesAll(context.WithoutCancel(ctx))
+		return nil
+	}
+}
+
 // connect dials the hub once and holds the session until it ends.
 func (d *Daemon) connect(ctx context.Context, n *node.Node) error {
 	dctx, cancel := context.WithTimeout(ctx, DialTimeout)
@@ -360,6 +376,9 @@ func (d *Daemon) connect(ctx context.Context, n *node.Node) error {
 		_ = conn.Close(status.Unavailable, "handshake failed")
 		return fmt.Errorf("the hub refused the link: %w", err)
 	}
+	// A reconnect carries the hub's schema again: the services' offers
+	// follow it.
+	d.offerUsesAll(ctx)
 	d.log.Info("linked to the hub", "node", d.Node())
 	return n.Wait(ctx)
 }
