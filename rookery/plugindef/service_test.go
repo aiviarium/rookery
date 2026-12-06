@@ -1,10 +1,12 @@
 package plugindef_test
 
 import (
-	"github.com/aiviarium/sparrow/go/schema"
+	"fmt"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/aiviarium/sparrow/go/schema"
 
 	"github.com/aiviarium/rookery/rookery/plugindef"
 )
@@ -29,7 +31,8 @@ func withService(s *plugindef.Service) *plugindef.Definition {
 }
 
 func TestServices(t *testing.T) {
-	d := withService(&plugindef.Service{Command: []string{"demo-agents", "serve", "--stdio"}, Account: "agent", Facets: []string{"agents"}})
+	d := withService(&plugindef.Service{Command: []string{"demo-agents", "serve", "--stdio"}, Account: "agent", Facets: []string{"agents"},
+		Uses: []string{"example.store", "example.data@2"}})
 	b, err := d.Encode()
 	if err != nil {
 		t.Fatal(err)
@@ -39,17 +42,27 @@ func TestServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := got.Features[0].Service
-	if s == nil || strings.Join(s.Command, " ") != "demo-agents serve --stdio" || s.Account != "agent" || s.Facets[0] != "agents" {
+	if s == nil || strings.Join(s.Command, " ") != "demo-agents serve --stdio" || s.Account != "agent" || s.Facets[0] != "agents" ||
+		strings.Join(s.Uses, " ") != "example.store example.data@2" {
 		t.Fatalf("the service came back as %+v", s)
 	}
 
+	seventeen := make([]string, plugindef.MaxUses+1)
+	for i := range seventeen {
+		seventeen[i] = fmt.Sprintf("example.i%d", i)
+	}
 	for name, bad := range map[string]*plugindef.Service{
-		"no program":       {Facets: []string{"a"}},
-		"relative path":    {Command: []string{"bin/agents"}, Facets: []string{"a"}},
-		"another account":  {Command: []string{"agents"}, Account: "operator", Facets: []string{"a"}},
-		"no facet":         {Command: []string{"agents"}},
-		"a bad facet name": {Command: []string{"agents"}, Facets: []string{"Agents.x"}},
-		"a facet twice":    {Command: []string{"agents"}, Facets: []string{"a", "a"}},
+		"no program":           {Facets: []string{"a"}},
+		"relative path":        {Command: []string{"bin/agents"}, Facets: []string{"a"}},
+		"another account":      {Command: []string{"agents"}, Account: "operator", Facets: []string{"a"}},
+		"no facet":             {Command: []string{"agents"}},
+		"a bad facet name":     {Command: []string{"agents"}, Facets: []string{"Agents.x"}},
+		"a facet twice":        {Command: []string{"agents"}, Facets: []string{"a", "a"}},
+		"a reserved interface": {Command: []string{"agents"}, Facets: []string{"a"}, Uses: []string{"rookery.host"}},
+		"too many interfaces":  {Command: []string{"agents"}, Facets: []string{"a"}, Uses: seventeen},
+		"a bad interface name": {Command: []string{"agents"}, Facets: []string{"a"}, Uses: []string{"Example.store"}},
+		"a bad major version":  {Command: []string{"agents"}, Facets: []string{"a"}, Uses: []string{"example.store@two"}},
+		"an interface twice":   {Command: []string{"agents"}, Facets: []string{"a"}, Uses: []string{"example.store", "example.store"}},
 	} {
 		if bad.Account == "" {
 			bad.Account = "agent"

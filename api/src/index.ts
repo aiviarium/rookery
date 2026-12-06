@@ -1539,6 +1539,8 @@ export namespace host {
     account?: string
     /** The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, - and _. Each is published as host.<id>.svc.<plugin>.<feature>.<name>, and calls reach it with the caller's principal, groups and context as the hub set them. */
     facets: string[]
+    /** The interfaces of the hub it calls, by name, optionally with a major version (name@2). rookeryd offers the service each facet of the hub that implements one, under the hub facet's name, and passes its calls on as the host's node. A call to anything else is refused. */
+    uses?: string[]
   }
 
   /** Every method, by Service.method. */
@@ -3620,6 +3622,8 @@ export namespace plugins {
     account?: string
     /** The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, - and _. Each is published as host.<id>.svc.<plugin>.<feature>.<name>, and calls reach it with the caller's principal, groups and context as the hub set them. */
     facets: string[]
+    /** The interfaces of the hub it calls, by name, optionally with a major version (name@2). rookeryd offers the service each facet of the hub that implements one, under the hub facet's name, and passes its calls on as the host's node. A call to anything else is refused. */
+    uses?: string[]
   }
 
   /** A Sparrow interface document a plugin brings. */
@@ -5014,7 +5018,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.12.0",
-    hash: "01a4dde45b65a5e3fe5558eeb91e2b9b7e777f815afc96b90ef5b04141913c223d",
+    hash: "01cfe2f56faaa0b13a1fccb713d61ea41e9668a0ea465c39ba4955815f00c36028",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5222,7 +5226,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "2.2.0",
-    hash: "018a2b92509661ea10b8c6e84fb0256baf3189371e06d6237ceced1597e3e1c5a5",
+    hash: "01e4de093ca1ddd5a8e8d1c928877b28f6710f8fee2907451568e214b2c652fc99",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

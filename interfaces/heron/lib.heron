@@ -358,6 +358,8 @@ ServiceDefinition: type {
   account?: String
   /// The facets of its Hello that rookeryd publishes, by name: lowercase letters, digits, - and _. Each is published as host.\<id>.svc.\<plugin>.\<feature>.\<name>, and calls reach it with the caller's principal, groups and context as the hub set them.
   facets: List(String)
+  /// The interfaces of the hub it calls, by name, optionally with a major version (name@2). rookeryd offers the service each facet of the hub that implements one, under the hub facet's name, and passes its calls on as the host's node. A call to anything else is refused.
+  uses?: List(String)
 }
 
 /// A Sparrow interface document a plugin brings.

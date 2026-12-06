@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/value"
 
@@ -24,6 +25,9 @@ type Service struct {
 	// Account is agent or root.
 	Account string
 	Facets  []string
+	// Uses are the interfaces of the hub the service calls, by name,
+	// optionally with a major version (name@2).
+	Uses []string
 }
 
 // InterfaceDoc is an interface document a plugin brings: the file in its
@@ -40,6 +44,8 @@ const (
 	MaxInterfaces = 16
 	// MaxInterfaceBytes bounds one interface document.
 	MaxInterfaceBytes = 256 << 10
+	// MaxUses bounds the hub interfaces one service calls.
+	MaxUses = 16
 )
 
 var serviceFacet = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
@@ -58,7 +64,7 @@ func serviceIn(t *sval.Types, feature string, v any) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{Command: strs(sval.List(m, "command")), Account: sval.String(m, "account"), Facets: strs(sval.List(m, "facets"))}
+	s := &Service{Command: strs(sval.List(m, "command")), Account: sval.String(m, "account"), Facets: strs(sval.List(m, "facets")), Uses: strs(sval.List(m, "uses"))}
 	if s.Account == "" {
 		s.Account = "agent"
 	}
@@ -90,11 +96,45 @@ func (s *Service) check() error {
 		}
 		seen[f] = true
 	}
+	if len(s.Uses) > MaxUses {
+		return fmt.Errorf("it uses %d interfaces, more than %d", len(s.Uses), MaxUses)
+	}
+	used := map[string]bool{}
+	for _, u := range s.Uses {
+		name, major, hasMajor := strings.Cut(u, "@")
+		if !names.IsFacetName(name) {
+			return fmt.Errorf("the interface %q is not a name", u)
+		}
+		if hasMajor && !isMajor(major) {
+			return fmt.Errorf("the interface %q has no major version", u)
+		}
+		_, local := names.SplitPeer(name)
+		if reservedInterface(local) {
+			return fmt.Errorf("it uses %s: rookery.* and sparrow.* are not a service's to call", name)
+		}
+		if used[u] {
+			return fmt.Errorf("it uses the interface %s twice", u)
+		}
+		used[u] = true
+	}
 	return nil
 }
 
+// isMajor reports whether s is a major version: digits, no sign.
+func isMajor(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Service) value(t *sval.Types) (value.Struct, error) {
-	return t.Struct("ServiceDefinition", map[string]any{"command": anys(s.Command), "account": s.Account, "facets": anys(s.Facets)})
+	return t.Struct("ServiceDefinition", map[string]any{"command": anys(s.Command), "account": s.Account, "facets": anys(s.Facets), "uses": anys(s.Uses)})
 }
 
 // interfacesIn reads a definition's interface documents and checks them:
