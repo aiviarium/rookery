@@ -79,3 +79,13 @@
     mode: "0600"
     force: false
   loop: ["First Run", "EULA Accepted"]
+# box desktop's accessibility tree needs Chrome to build its own, which it
+# does for a screen reader it detects and, with this flag, always. The file
+# is read by Chrome's launcher and by wrappers that follow its convention.
+- name: Turn on Chrome's accessibility tree for the agent
+  ansible.builtin.copy:
+    dest: "{{ rookery_toolchains_home }}/.config/chrome-flags.conf"
+    content: "--force-renderer-accessibility\n"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0644"

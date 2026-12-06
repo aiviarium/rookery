@@ -17,6 +17,8 @@ const desktop = [
   "wmctrl",
   "xclip",
   "scrot",
+  "at-spi2-core",
+  "python3-pyatspi",
   "xdg-utils",
   "xdg-user-dirs",
   "xdg-desktop-portal-gtk",

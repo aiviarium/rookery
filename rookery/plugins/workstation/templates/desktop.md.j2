@@ -31,3 +31,7 @@ that vanished with `Killed` was probably one of those. To see why:
 
     systemctl status user-{{ ansible_facts.getent_passwd[rookery_user][1] }}.slice
     journalctl -k | grep -i oom
+
+`box desktop screenshot|click|type|key|scroll|windows|tree ...` and `box mcp`
+do the same with one lock, a labelled grid and a scale on screenshots, and the
+accessibility tree to act on elements instead of guessed points.

@@ -12,7 +12,10 @@ import (
 
 func runBox(ctx context.Context, e *Env, args []string) error {
 	if len(args) == 0 {
-		return usagef("box status | exec -- COMMAND...")
+		return usagef("box status | exec -- COMMAND... | desktop TOOL [ARGS...] | mcp")
+	}
+	if args[0] == "desktop" || args[0] == "mcp" {
+		return runBoxDesktop(ctx, e, args[0], args[1:])
 	}
 	h, err := openBox(ctx)
 	if err != nil {

@@ -71,6 +71,18 @@
     - { src: desktop-session.sh, name: rookery-desktop-session }
     - { src: wait-display.sh, name: rookery-wait-display }
     - { src: init-vnc.py, name: rookery-init-vnc }
+# box desktop tree and click_element run this helper, which reads the
+# AT-SPI tree of the session.
+- name: Make the folder of the desktop's helper programs
+  ansible.builtin.file:
+    path: /usr/local/lib/rookery
+    state: directory
+    mode: "0755"
+- name: Install the accessibility tree helper
+  ansible.builtin.copy:
+    src: "{{ rookery_plugin_dir }}/files/atspi-tree.py"
+    dest: /usr/local/lib/rookery/atspi-tree.py
+    mode: "0755"
 - name: Install the desktop's user services
   ansible.builtin.copy:
     dest: "{{ rookery_desktop_home }}/.config/systemd/user/{{ item.name }}"
