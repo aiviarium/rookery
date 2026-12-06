@@ -1,0 +1,8 @@
+#!/bin/sh
+# An Incus server for the built-in plugins' action tests.
+case "$1 $2" in
+  "version ") printf 'client:\n  version: 6.0.0\nserver:\n  version: 6.0.0\n' ;;
+  "storage list") printf 'default,dir,/var/lib/incus/storage\nlocal,dir,/var/lib/incus/local\n' ;;
+  "list ") printf 'web-1,CONTAINER,RUNNING\nweb-2,CONTAINER,RUNNING\nvm-1,VIRTUAL-MACHINE,STOPPED\n' ;;
+  *) exit 0 ;;
+esac

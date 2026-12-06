@@ -15,6 +15,8 @@ export default definePlugin({
           label: "Storage",
           help: "How much room the agent's folders, the journal, the package cache, temporary files, the largest build and dependency folders and each feature's caches take.",
           account: "root",
+          role: "status",
+          result: "status",
         }),
         cleanup: action({
           label: "Clean up",

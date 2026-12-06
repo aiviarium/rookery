@@ -205,7 +205,10 @@ const DemoScript = `#!/bin/sh
 case $1 in
   hello) echo "hello, $2"; echo "from $ROOKERY_FEATURE" ;;
   boom) echo "going"; exit 3 ;;
-  *) echo "usage: thing.sh hello WHO | boom" >&2; exit 2 ;;
+  state) printf '{"state":"ok","summary":"A thing is well.","details":[{"label":"Thing","value":"ready"}]}' ;;
+  bad) printf 'not json' ;;
+  big) head -c 1048577 /dev/zero | tr '\0' x ;;
+  *) echo "usage: thing.sh hello WHO | boom | state | bad | big" >&2; exit 2 ;;
 esac
 `
 
@@ -223,9 +226,31 @@ func thingFacet() *schema.Facet {
 		return schema.Annotations{"rookery.ui.label": cbor.AppendText(nil, label), "rookery.account": cbor.AppendText(nil, account),
 			"sparrow.level": cbor.AppendText(nil, map[string]string{"agent": "use", "root": "manage"}[account])}
 	}
+	f.Types = append(f.Types, schema.TypeDef{ID: 131, Kind: schema.KindEnum, Name: "StatusState", Values: []uint64{131, 132, 133, 134},
+		Annotations: schema.Annotations{}}, schema.TypeDef{ID: 132, Kind: schema.KindStruct, Name: "StatusDetail", Annotations: schema.Annotations{},
+		Fields: []schema.Field{{Tag: 0, Name: "label", Type: str, Annotations: schema.Annotations{}},
+			{Tag: 1, Name: "value", Type: str, Annotations: schema.Annotations{}}}},
+		schema.TypeDef{ID: 133, Kind: schema.KindStruct, Name: "StatusResult", Annotations: schema.Annotations{},
+			Fields: []schema.Field{{Tag: 0, Name: "state", Type: schema.Named(131), Annotations: schema.Annotations{}},
+				{Tag: 1, Name: "summary", Type: str, Annotations: schema.Annotations{}},
+				{Tag: 2, Name: "details", Type: schema.List(schema.Named(132)), Annotations: schema.Annotations{}}}})
+	f.Sigils = append(f.Sigils, schema.Sigil{ID: 131, Name: "StatusState.ok", Kind: schema.SigilEnumValue, Annotations: schema.Annotations{}},
+		schema.Sigil{ID: 132, Name: "StatusState.warning", Kind: schema.SigilEnumValue, Annotations: schema.Annotations{}},
+		schema.Sigil{ID: 133, Name: "StatusState.error", Kind: schema.SigilEnumValue, Annotations: schema.Annotations{}},
+		schema.Sigil{ID: 134, Name: "StatusState.off", Kind: schema.SigilEnumValue, Annotations: schema.Annotations{}})
+	result := func(label string) schema.Method {
+		a := ann(label, "agent")
+		a["rookery.ui.result"] = cbor.AppendText(nil, "status")
+		return schema.Method{Input: schema.Named(schema.TypeUnit), Output: schema.Named(133), Flags: 0, Errors: []uint64{}, Annotations: a}
+	}
+	state, bad, big := result("A thing's state"), result("A bad result"), result("A big result")
+	state.Annotations["rookery.role"] = cbor.AppendText(nil, "status")
 	f.Services = []schema.Service{{ID: 0, Name: "Actions", Annotations: schema.Annotations{}, Methods: []schema.Method{
 		{ID: 0, Name: "hello", Input: schema.Named(129), Output: schema.Stream(str), Flags: schema.MethodOutputEnd, Errors: []uint64{}, Annotations: ann("Say hello", "agent")},
 		{ID: 1, Name: "boom", Input: schema.Named(130), Output: schema.Stream(str), Flags: schema.MethodOutputEnd, Errors: []uint64{}, Annotations: ann("Fail", "root")},
+		{ID: 2, Name: "state", Input: state.Input, Output: state.Output, Errors: []uint64{}, Annotations: state.Annotations},
+		{ID: 3, Name: "bad", Input: bad.Input, Output: bad.Output, Errors: []uint64{}, Annotations: bad.Annotations},
+		{ID: 4, Name: "big", Input: big.Input, Output: big.Output, Errors: []uint64{}, Annotations: big.Annotations},
 	}}}
 	return f
 }

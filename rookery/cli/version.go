@@ -17,8 +17,8 @@ import (
 // its release manifest requires each as the caret of the version it was
 // built with, and it checks them against the server it connects to.
 var calls = []*interfaces.Def{
-	interfaces.Hosts, interfaces.Profiles, interfaces.Provisioners, interfaces.Machines, interfaces.Services,
-	interfaces.Mesh, interfaces.Plugins, interfaces.Secrets, interfaces.Jobs,
+	interfaces.Hosts, interfaces.Feature, interfaces.Profiles, interfaces.Provisioners, interfaces.Machines,
+	interfaces.Services, interfaces.Mesh, interfaces.Plugins, interfaces.Secrets, interfaces.Jobs,
 	interfaces.Release, interfaces.Server, interfaces.Web,
 }
 

@@ -61,6 +61,22 @@ storage() {
   dropins "$etc/storage.d"
 }
 
+# storage_result is the status action's one JSON document: each place of
+# storage's report as a detail.
+storage_result() {
+  local details
+  details=$(
+    storage | while IFS=$'\t' read -r label bytes path _; do
+      [[ -n $label && -n $bytes ]] || continue
+      case $label in \#*) continue ;; esac
+      value=$(numfmt --to=iec --suffix=B "$bytes" 2>/dev/null || printf '%s B' "$bytes")
+      jq -n --arg label "$label" --arg value "$value ($path)" '{label: $label, value: $value}'
+    done | jq -s '.'
+  )
+  jq -n --arg state ok --arg summary 'Disk use on this host.' --argjson details "$details" \
+    '{state: $state, summary: $summary, details: $details}'
+}
+
 # held lists the files some process has open.
 held() {
   find /proc/[0-9]*/fd -maxdepth 1 -type l -printf '%l\n' 2>/dev/null | sort -u
@@ -106,7 +122,7 @@ cleanup() {
 }
 
 case ${1:-} in
-  storage) storage ;;
+  storage) storage_result ;;
   cleanup) cleanup "${2:-}" ;;
   *) echo 'Usage: storage.sh storage | cleanup [TARGETS]' >&2; exit 2 ;;
 esac

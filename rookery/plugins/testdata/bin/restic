@@ -1,0 +1,13 @@
+#!/bin/sh
+# A restic repository for the built-in plugins' action tests.
+snapshots='[{"short_id":"a1b2c3d4","time":"2026-01-02T03:04:05.123456+00:00","hostname":"studio","paths":["/home/agent"]}]'
+case "$1" in
+  cat) exit 0 ;;
+  snapshots)
+    case " $* " in
+      *" --json "*) printf '%s\n' "$snapshots" ;;
+      *) printf 'ID        Time                 Host    Paths\n%s\n' "a1b2c3d4  2026-01-02 03:04:05  studio  /home/agent" ;;
+    esac ;;
+  backup|forget|restore|init) exit 0 ;;
+  *) exit 0 ;;
+esac

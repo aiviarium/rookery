@@ -16,7 +16,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/aiviarium/sparrow/go/node"
-	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -24,6 +23,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostadd"
 	"github.com/aiviarium/rookery/rookery/machine/seed"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // The commands for hosts: enrolling them, rookeryd itself, and
@@ -387,15 +387,28 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool, quarant
 	for _, msg := range quarantinedSummary(quarantined) {
 		fmt.Fprintf(tw, "Quarantined\t%s\n", msg)
 	}
-	// Each feature's facet, host.<id>.f2.<plugin>.<feature>, with its
-	// actions, when this session sees it.
+	// Each feature's facet, found by the interface it implements, with
+	// its status action's result, or its actions when it has none.
 	for _, f := range features {
-		name := h.facet + ".f2." + strings.ReplaceAll(f, "/", ".")
-		var pf *schema.Facet
-		if s := h.n.Session(); s != nil {
-			pf = s.PeerFacet(name)
-		}
+		pf := featureFacetOf(h.n, h.facet, f)
 		if pf == nil {
+			continue
+		}
+		if m, svc, ok := roleMethod(pf, "status"); ok {
+			cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+			res, err := h.n.Call(cctx, pf.Name, svc+"."+m.Name, nil)
+			cancel()
+			if err != nil {
+				fmt.Fprintf(tw, "%s\t%s\n", f, callError("read its status", err))
+				continue
+			}
+			label := plugindef.AnnotationText(m.Annotations, "rookery.ui.label")
+			if label == "" {
+				label = f
+			}
+			if err := printStatus(tw, label, sval.ToPlain(pf, m.Output, res)); err != nil {
+				return err
+			}
 			continue
 		}
 		var methods []string
@@ -404,10 +417,13 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool, quarant
 				continue
 			}
 			for _, m := range svc.Methods {
+				if hidden, _ := plugindef.Annotation(m.Annotations, "rookery.ui.hidden"); hidden == true {
+					continue
+				}
 				methods = append(methods, m.Name)
 			}
 		}
-		fmt.Fprintf(tw, "%s\t%s, actions: %s\n", f, name, strings.Join(methods, ", "))
+		fmt.Fprintf(tw, "%s\t%s, actions: %s\n", f, pf.Name, strings.Join(methods, ", "))
 	}
 	return tw.Flush()
 }

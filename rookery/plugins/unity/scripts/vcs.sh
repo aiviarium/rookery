@@ -9,21 +9,29 @@ conf=${HOME:-}/.plastic4/client.conf
 
 case ${1:-} in
   status)
-    echo
-    echo '── Unity Version Control'
-    cm version
+    version=$(cm version 2>/dev/null | head -n1)
+    if [[ -z $version ]]; then
+      jq -n --arg state error --arg summary 'Unity Version Control is not answering.' \
+        '{state: $state, summary: $summary, details: []}'
+      exit 0
+    fi
     if [ -f "$conf" ]; then
-      echo "Client configuration: $conf"
-      grep -Ei 'WorkingMode|<Server>' "$conf" | grep -Eiv 'password|token|secret' || true
+      settings=$(grep -Ei 'WorkingMode|<Server>' "$conf" | grep -Eiv 'password|token|secret' | paste -sd, - || true)
+      details=$(jq -n --arg version "$version" --arg conf "$conf" --arg settings "$settings" \
+        '[{label: "Version", value: $version}, {label: "Client configuration", value: $conf}, {label: "Settings", value: $settings}]')
     else
-      echo "No client configuration at $conf."
-    fi ;;
+      details=$(jq -n --arg version "$version" --arg conf "none at $conf" \
+        '[{label: "Version", value: $version}, {label: "Client configuration", value: $conf}]')
+    fi
+    jq -n --arg state ok --arg summary "Unity Version Control $version" --argjson details "$details" \
+      '{state: $state, summary: $summary, details: $details}' ;;
   account)
-    echo '── Unity Version Control'
-    if [ -f "$conf" ]; then
-      cm whoami
+    if [ -f "$conf" ] && who=$(cm whoami 2>/dev/null) && [[ -n $who ]]; then
+      jq -n --arg state ok --arg summary "Signed in as $who" --arg who "$who" \
+        '{state: $state, summary: $summary, details: [{label: "Account", value: $who}]}'
     else
-      echo 'Not signed in. Signing in is optional.'
+      jq -n --arg state off --arg summary 'Not signed in. Signing in is optional.' \
+        '{state: $state, summary: $summary, details: []}'
     fi ;;
   login)
     exec cm configure ;;

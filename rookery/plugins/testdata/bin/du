@@ -1,0 +1,6 @@
+#!/bin/sh
+# Disk use for the built-in plugins' action tests: one line per path.
+for p in "$@"; do
+  case "$p" in -*) continue ;; esac
+  printf '1024\t%s\n' "$p"
+done

@@ -3649,6 +3649,8 @@ export namespace plugins {
     release?: string
     /** How often its server half ended by itself in the last ten minutes and was started again. Past five it fails. Absent: none. */
     restarts?: number
+    /** A Lucide icon name from its manifest, such as container, for clients to draw. */
+    icon?: string
   }
 
   /** Plugins to install from a source, as reviewed. */
@@ -5588,8 +5590,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.3.0",
-    hash: "01a20f9ec6ada6935c0a9f9d7cfbdb1e42a32fcbdf6f7f185629997c1c93910559",
+    version: "2.4.0",
+    hash: "01429b45bffa4e854de17cee5a5eb19d03368db455a518dcc8d1fb2beb6112240a",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

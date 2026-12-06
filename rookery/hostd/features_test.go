@@ -80,7 +80,7 @@ func TestComposeFeatureFixedRangesDropsConfigAndGuardsRetired(t *testing.T) {
 		Annotations: schema.Annotations{},
 	}).Canonical()
 
-	got, err := hostd.ComposeFeature(plugindef.Feature{ID: "thing", Facet: featFacet}, "0.8.1")
+	got, err := hostd.ComposeFeature("demo", plugindef.Feature{ID: "thing", Facet: featFacet}, "0.8.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestComposeFeatureFixedRangesDropsConfigAndGuardsRetired(t *testing.T) {
 	} {
 		fBad := featFacet.Clone()
 		fBad.Retired = []schema.Retired{bad}
-		if _, err := hostd.ComposeFeature(plugindef.Feature{ID: "thing", Facet: fBad}, "0.8.1"); err == nil || !strings.Contains(err.Error(), "below 128") {
+		if _, err := hostd.ComposeFeature("demo", plugindef.Feature{ID: "thing", Facet: fBad}, "0.8.1"); err == nil || !strings.Contains(err.Error(), "below 128") {
 			t.Errorf("expected error for core retired %+v, got %v", bad, err)
 		}
 	}

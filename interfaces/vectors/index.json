@@ -100,8 +100,8 @@
   },
   {
     "interface": "rookery.plugins@2",
-    "version": "2.3.0",
-    "hash": "01a20f9ec6ada6935c0a9f9d7cfbdb1e42a32fcbdf6f7f185629997c1c93910559",
+    "version": "2.4.0",
+    "hash": "01429b45bffa4e854de17cee5a5eb19d03368db455a518dcc8d1fb2beb6112240a",
     "implementers": "rookery.plugins on node rookery",
     "vectors": "vectors/rookery.plugins@2.json",
     "types": 38,

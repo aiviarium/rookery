@@ -4,6 +4,7 @@
   "name": "Workstation",
   "version": "0.10.0",
   "description": "The shared desktop, the toolchains and the applications of a rookery workstation.",
+  "icon": "monitor",
   "license": "MIT OR Apache-2.0",
   "requires": {
     "rookery": "^1.0.0"

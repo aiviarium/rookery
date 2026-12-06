@@ -59,11 +59,13 @@ export default definePlugin({
           label: "List snapshots",
           help: "Snapshots in the repository, from every host that shares it.",
           account: "root",
+          result: "table",
         }),
         ids: action({
           label: "Snapshot ids",
           help: "Newest first.",
           account: "root",
+          hidden: true,
         }),
         restore: action({
           label: "Restore a snapshot",
@@ -75,10 +77,11 @@ export default definePlugin({
           }),
         }),
         last: action({
-          label: "Last snapshot",
+          label: "Backups",
           help: "When the last snapshot was taken and the next is due.",
           account: "root",
-          extends: ["status"],
+          role: "status",
+          result: "status",
         }),
       },
     }),

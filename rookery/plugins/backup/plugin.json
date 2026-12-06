@@ -2,8 +2,9 @@
   "$schema": "../../plugindef/plugin.schema.json",
   "id": "backup",
   "name": "Backup",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Snapshots of the agent's data with restic, sent anywhere rclone reaches.",
+  "icon": "archive",
   "license": "MIT OR Apache-2.0",
   "requires": {
     "rookery": "^1.0.0"

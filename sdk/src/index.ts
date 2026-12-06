@@ -48,6 +48,8 @@ export {
   type PluginDefinition,
   type PluginSpec,
   type Port,
+  type ResultKind,
+  results,
   type Service,
   type Ui,
   ui,

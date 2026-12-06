@@ -20,24 +20,27 @@ export default definePlugin({
       guide: "guide.md",
       actions: {
         account: action({
-          label: "Unity sign-in and license",
+          label: "Unity account and licence",
           help: "Whether the Unity CLI is signed in, and which license is active.",
-          extends: ["sign-in:status"],
+          role: "account",
+          result: "status",
         }),
         status: action({
           label: "Unity CLI and editors",
           help: "The Unity CLI's version and the installed editors.",
-          extends: ["status", "smoke"],
+          role: "status",
+          result: "status",
         }),
         update: action({
           label: "Update the Unity CLI",
           help: "Updates the Unity CLI to its latest version.",
-          extends: ["update"],
+          role: "update",
         }),
         login: action({
           label: "Sign in to Unity",
           help: "Runs unity auth login as the agent and shows its link. Sign in in your browser. Then activates the license, falling back to Unity Personal and accepting its terms.",
           group: "Sign-In",
+          role: "signIn",
           terminal: true,
         }),
         license: action({
@@ -58,23 +61,26 @@ export default definePlugin({
         status: action({
           label: "Unity Version Control",
           help: "The cm version and whether a client configuration exists.",
-          extends: ["status"],
+          role: "status",
+          result: "status",
         }),
         account: action({
-          label: "Unity Version Control sign-in",
+          label: "Unity Version Control account",
           help: "Whether cm is signed in. Signing in is optional.",
-          extends: ["sign-in:status"],
+          role: "account",
+          result: "status",
         }),
         login: action({
           label: "Sign in to Unity Version Control",
           help: "Runs cm configure as the agent in a terminal, which asks for the server and signs in with your Unity ID. Optional: skip it when the account has no Version Control.",
           group: "Sign-In",
+          role: "signIn",
           terminal: true,
         }),
         update: action({
           label: "Update Unity Version Control",
           help: "Updates cm to the latest version from Unity's apt repository.",
-          extends: ["update"],
+          role: "update",
           account: "root",
         }),
       },

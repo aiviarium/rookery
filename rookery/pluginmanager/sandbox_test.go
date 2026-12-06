@@ -44,7 +44,7 @@ export default definePlugin({
     label: "Engine", hostTypes: ["nest"], tasks: "tasks/engine.yml",
     config: t.struct({ sysbox: ui(t.bool, { label: "Sysbox", default: false }) }),
     offers: [{ type: "box", label: "Box" }],
-    actions: { status: action({ label: "Status", account: "root", extends: ["status"] }) },
+    actions: { status: action({ label: "Status", account: "root", role: "status", result: "status" }) },
   })],
 })
 export const migrate = (_f: string, _from: string, c: Record<string, unknown>) => ({ sysbox: c.sysbox === "yes" })

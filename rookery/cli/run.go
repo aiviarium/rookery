@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -15,12 +18,14 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // rookery run HOST PLUGIN/FEATURE.ACTION [K=V...]: call method ACTION of
-// the facet host.<id>.f2.<plugin>.<feature> a host publishes for an
-// applied feature.
+// the facet a host publishes for an applied feature, found by the
+// rookery.feature interface it implements and its annotation.
 
 // RunTimeout bounds an action that is not a stream.
 var RunTimeout = 10 * time.Minute
@@ -46,8 +51,7 @@ func runRun(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	name := hostFacet + ".f2." + plugin + "." + feat
-	f, err := peerFacet(n, name, fmt.Sprintf("the host %s publishes no feature %s for you: it is not applied there, or you hold no grant on it", pos[0], feature))
+	f, err := peerFeatureFacet(n, hostFacet, plugin+"/"+feat, fmt.Sprintf("the host %s publishes no feature %s for you: it is not applied there, or you hold no grant on it", pos[0], feature))
 	if err != nil {
 		return err
 	}
@@ -59,7 +63,7 @@ func runRun(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	return callAndPrint(ctx, e, n, f, name, svc+"."+m.Name, m, in, *asJSON)
+	return callAndPrint(ctx, e, n, f, f.Name, svc+"."+m.Name, m, in, *asJSON)
 }
 
 // hostFacetOf finds a host's facet by its name or id.
@@ -93,18 +97,71 @@ func hostFacetOf(ctx context.Context, n *node.Node, ref string) (string, error) 
 	return sval.String(h, "facet"), nil
 }
 
-// peerFacet waits briefly for the hub to list a facet.
-func peerFacet(n *node.Node, name, missing string) (*schema.Facet, error) {
+// featureFacets are a host's feature facets, found by the interface they
+// implement (rookery.applying.features.discover_by_interface).
+func featureFacets(n *node.Node, hostFacet string) []*schema.Facet {
+	s := n.Session()
+	if s == nil {
+		return nil
+	}
+	st := s.PeerSchema()
+	if st == nil {
+		return nil
+	}
+	hash := interfaces.Feature.Hash()
+	sc := st.Schema()
+	var out []*schema.Facet
+	for i := range sc.Facets {
+		f := &sc.Facets[i]
+		if !bytes.Equal(f.Implements, hash) {
+			continue
+		}
+		if f.Name != hostFacet && !strings.HasPrefix(f.Name, hostFacet+".") {
+			continue
+		}
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// featureFacetOf finds a host's feature facet by the annotation that
+// names its plugin/feature.
+func featureFacetOf(n *node.Node, hostFacet, id string) *schema.Facet {
+	for _, f := range featureFacets(n, hostFacet) {
+		if plugindef.AnnotationText(f.Annotations, "rookery.feature") == id {
+			return f
+		}
+	}
+	return nil
+}
+
+// peerFeatureFacet waits briefly for the hub to list a feature's facet.
+func peerFeatureFacet(n *node.Node, hostFacet, id, missing string) (*schema.Facet, error) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if s := n.Session(); s != nil && s.PeerFacet(name) != nil {
-			return s.PeerFacet(name), nil
+		if f := featureFacetOf(n, hostFacet, id); f != nil {
+			return f, nil
 		}
 		if time.Now().After(deadline) {
 			return nil, errors.New(missing)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// roleMethod is a feature's action with a role, and its service.
+func roleMethod(f *schema.Facet, role string) (*schema.Method, string, bool) {
+	for i := range f.Services {
+		s := &f.Services[i]
+		for j := range s.Methods {
+			m := &s.Methods[j]
+			if plugindef.AnnotationText(m.Annotations, "rookery.role") == role {
+				return m, s.Name, true
+			}
+		}
+	}
+	return nil, "", false
 }
 
 // inputOf reads a method's input from words: K=V for a struct, nothing
@@ -189,7 +246,68 @@ func callAndPrint(ctx context.Context, e *Env, n *node.Node, f *schema.Facet, fa
 	if out.Kind == schema.RefNamed && out.ID == schema.TypeUnit {
 		return nil
 	}
+	if kind := plugindef.AnnotationText(m.Annotations, "rookery.ui.result"); kind != "" && !asJSON {
+		return printResult(e.Stdout, f, out, v, kind)
+	}
 	return printItem(e.Stdout, f, out, v, asJSON)
+}
+
+// printResult prints a typed result: a status as its state and summary
+// with its details indented, a table as aligned columns, and a link as
+// its label and url.
+func printResult(w io.Writer, f *schema.Facet, out schema.TypeRef, v any, kind string) error {
+	p := sval.ToPlain(f, out, v)
+	switch kind {
+	case "status":
+		return printStatus(w, "", p)
+	case "table":
+		m, _ := p.(map[string]any)
+		tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, strings.Join(texts(m["columns"]), "\t"))
+		for _, row := range listOf(m["rows"]) {
+			fmt.Fprintln(tw, strings.Join(texts(row), "\t"))
+		}
+		return tw.Flush()
+	case "link":
+		m, _ := p.(map[string]any)
+		_, err := fmt.Fprintf(w, "%v: %v\n", m["label"], m["url"])
+		return err
+	}
+	return printJSON(w, p)
+}
+
+// printStatus prints a status result, its details indented. A label
+// starts the line, as host status gives the feature.
+func printStatus(w io.Writer, label string, p any) error {
+	m, _ := p.(map[string]any)
+	state, summary := fmt.Sprint(m["state"]), fmt.Sprint(m["summary"])
+	if label != "" {
+		fmt.Fprintf(w, "%s\t%s %s\n", label, state, summary)
+		for _, d := range listOf(m["details"]) {
+			dm, _ := d.(map[string]any)
+			fmt.Fprintf(w, "\t  %v: %v\n", dm["label"], dm["value"])
+		}
+		return nil
+	}
+	fmt.Fprintf(w, "%s %s\n", state, summary)
+	for _, d := range listOf(m["details"]) {
+		dm, _ := d.(map[string]any)
+		fmt.Fprintf(w, "  %v: %v\n", dm["label"], dm["value"])
+	}
+	return nil
+}
+
+func listOf(v any) []any {
+	l, _ := v.([]any)
+	return l
+}
+
+func texts(v any) []string {
+	var out []string
+	for _, x := range listOf(v) {
+		out = append(out, fmt.Sprint(x))
+	}
+	return out
 }
 
 // printItem prints text as text, a struct with a text field (a log line)
