@@ -318,7 +318,7 @@ FeatureDefinition: type {
   guide?: String
   /// The provisioner types a nest offers once the feature is applied.
   offers: List(Offer)
-  /// Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends.
+  /// Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden.
   facet: Bytes
   /// The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect.
   ports?: List(PortDefinition)

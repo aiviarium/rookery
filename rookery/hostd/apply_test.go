@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -411,10 +412,38 @@ func TestFeatureActionResults(t *testing.T) {
 		t.Fatalf("details: %v", st["details"])
 	}
 
-	if _, err := call("bad"); session.Code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), "not json") {
+	reason := func(err error) string {
+		t.Helper()
+		var se *session.Error
+		if !errors.As(err, &se) {
+			t.Fatalf("not a call error: %v", err)
+		}
+		c, err := ft.Codec()
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := c.Decode(schema.Named(schema.TypeDynamic), se.Details)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, ok := v.(value.Dynamic)
+		if !ok {
+			t.Fatalf("the error detail is %T", v)
+		}
+		u, ok := d.Value.(value.Union)
+		if !ok {
+			t.Fatalf("the error detail is %T", d.Value)
+		}
+		pre, err := ft.Fields("Precondition", u.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sval.String(pre, "reason")
+	}
+	if _, err := call("bad"); session.Code(err) != status.FailedPrecondition || reason(err) != "feature.bad_result" {
 		t.Fatalf("bad: %v", err)
 	}
-	if _, err := call("big"); session.Code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), "more than") {
+	if _, err := call("big"); session.Code(err) != status.FailedPrecondition || reason(err) != "feature.result_too_large" {
 		t.Fatalf("big: %v", err)
 	}
 }

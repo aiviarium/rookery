@@ -1,4 +1,4 @@
 // @bun
-import{a,b as d}from"./main-fzkq8xay.js";import{c as i}from"./main-2zj90523.js";import"./main-p6f1bppw.js";import"./main-1nssw8yn.js";import"./main-jhr8849z.js";import"./main-vmr3nsz9.js";import"./main-scmbhrx4.js";var u=(e)=>process.stdout.write(`${a(e)}
-`),c,m=(e)=>{c=e},p=Bun.stdin.stream().getReader(),k=new TextDecoder,r="",n;(async()=>{for(;;){let{done:e,value:f}=await p.read();if(e)break;r+=k.decode(f,{stream:!0});for(;;){let t=r.indexOf(`
-`);if(t<0)break;let s=r.slice(0,t);if(r=r.slice(t+1),!s)continue;let o=d(s);if(o.type==="start"){n=o.data,i(n,u,m);continue}c?.(o)}}})();
+import"./main-m611prxc.js";import{Y}from"./main-m34y40qy.js";import{R,S}from"./main-wweqvb3k.js";import"./main-5eqwr0kp.js";var i=(e)=>process.stdout.write(`${R(e)}
+`),a,c=(e)=>{a=e},f=Bun.stdin.stream().getReader(),m=new TextDecoder,r="",d;(async()=>{for(;;){let{done:e,value:s}=await f.read();if(e)break;r+=m.decode(s,{stream:!0});for(;;){let o=r.indexOf(`
+`);if(o<0)break;let n=r.slice(0,o);if(r=r.slice(o+1),!n)continue;let t=S(n);if(t.type==="start"){d=t.data,Y(d,i,c);continue}a?.(t)}}})();

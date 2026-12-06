@@ -1,3 +1,0 @@
-// @bun
-import{k as z,l as B}from"./main-jhr8849z.js";import{m as C,n as E,o as F,p as G,q as H,r as I,v as J,w as K,x as L,y as M,z as N}from"./main-vmr3nsz9.js";import{E as O}from"./main-scmbhrx4.js";var Q={};O(Q,{ui:()=>J,toValueMap:()=>E,toValue:()=>C,t:()=>H,results:()=>K,isStatus:()=>z,isHostPlugin:()=>q,fromValueMap:()=>G,fromValue:()=>F,feature:()=>M,disposable:()=>x,defineServer:()=>P,definePlugin:()=>N,annotate:()=>I,action:()=>L,RookeryError:()=>B});function q(j){return!!j&&typeof j==="object"&&j.__rookery==="host"&&typeof j.activate==="function"}function x(j){let k=!1;return{dispose(){if(k)return;k=!0,j()}}}function P(j){return Object.freeze({__rookery:"host",activate:j})}
-export{q as g,x as h,Q as i};

@@ -1601,7 +1601,7 @@ export namespace host {
     guide?: string
     /** The provisioner types a nest offers once the feature is applied. */
     offers: Offer[]
-    /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
+    /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden. */
     facet: Uint8Array
     /** The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. */
     ports?: PortDefinition[]
@@ -3788,7 +3788,7 @@ export namespace plugins {
     guide?: string
     /** The provisioner types a nest offers once the feature is applied. */
     offers: Offer[]
-    /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account and rookery.extends. */
+    /** Its Sparrow facet document: the struct type Config, which a profile's value of the feature is, and its actions as methods of the service Actions. Fields carry rookery.ui.* annotations; methods rookery.ui.label, rookery.confirm, rookery.account, rookery.role, rookery.ui.result and rookery.ui.hidden. */
     facet: Uint8Array
     /** The ports on the host's loopback its services listen on, which callers with use on the host may reach through Network.connect. */
     ports?: PortDefinition[]
@@ -5372,7 +5372,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.16.0",
-    hash: "01ddd0f17c1f87a1eb91499128f888825d5a300d0f4f8a29141ae5b5178a9d54bd",
+    hash: "01378b9fea76bd1cec9c0a6256fc5456d986f45b7c6c1fb6d9f778b32d98b8884f",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5591,7 +5591,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "2.4.0",
-    hash: "01429b45bffa4e854de17cee5a5eb19d03368db455a518dcc8d1fb2beb6112240a",
+    hash: "017195849db86c08de92f7dd2ba3ab2a42441f6e9d7c5f6a5a87faa4a3fcc6063c",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

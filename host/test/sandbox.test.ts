@@ -54,7 +54,8 @@ test("a definition evaluates to the feature's facet, config and actions", async 
   const methods = f.services[0]!.methods
   const status = methods.find((m) => m.name === "status")!
   expect(status.annotations["sparrow.level"]).toBe("manage")
-  expect(status.annotations["rookery.extends"]).toEqual(["status"])
+  expect(status.annotations["rookery.role"]).toBe("status")
+  expect(status.annotations["rookery.ui.result"]).toBe("status")
   expect(methods.find((m) => m.name === "login")!.output).toEqual([4])
 })
 
