@@ -68,6 +68,7 @@ type Options struct {
 type Server struct {
 	o       Options
 	ln      *net.UnixListener
+	sock    os.FileInfo // the socket file Listen made, so only it is removed
 	started time.Time
 	// statusLn and statusSrv serve the status socket (status.go); nil
 	// when it could not be made.
@@ -113,11 +114,17 @@ func Listen(o Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The file is removed by unlinkSocket, which leaves a successor's alone;
+	// Go's own removal on close would delete the path of a new holder that
+	// listened there in the meantime.
+	ln.SetUnlinkOnClose(false)
 	if err := os.Chmod(path, 0o600); err != nil {
 		_ = ln.Close()
+		_ = os.Remove(path)
 		return nil, err
 	}
-	s := &Server{o: o, ln: ln, started: time.Now(), terms: map[string]*terminal{}, subs: map[*sub]struct{}{}, conns: map[net.Conn]struct{}{}, starting: map[string]struct{}{}, quit: make(chan struct{})}
+	sock, _ := os.Lstat(path)
+	s := &Server{o: o, ln: ln, sock: sock, started: time.Now(), terms: map[string]*terminal{}, subs: map[*sub]struct{}{}, conns: map[net.Conn]struct{}{}, starting: map[string]struct{}{}, quit: make(chan struct{})}
 	s.listenStatus()
 	return s, nil
 }
@@ -130,6 +137,9 @@ func (s *Server) Serve(ctx context.Context) error {
 		case <-ctx.Done():
 		case <-s.quit:
 		}
+		// The path goes first: a client that finds nothing there knows the
+		// holder is going, and a successor can listen at once.
+		s.unlinkSocket()
 		_ = s.ln.Close()
 	}()
 	var wg sync.WaitGroup
@@ -159,8 +169,17 @@ func (s *Server) Serve(ctx context.Context) error {
 	s.shutdown()
 	s.closeStatus()
 	wg.Wait()
-	_ = os.Remove(filepath.Join(s.o.Dir, SocketName))
+	s.unlinkSocket()
 	return nil
+}
+
+// unlinkSocket removes the socket file if it is still the one Listen made:
+// a holder that replaces this one listens at the same path.
+func (s *Server) unlinkSocket() {
+	path := filepath.Join(s.o.Dir, SocketName)
+	if fi, err := os.Lstat(path); err == nil && s.sock != nil && os.SameFile(fi, s.sock) {
+		_ = os.Remove(path)
+	}
 }
 
 // shutdown ends every terminal and every subscriber, and closes the
