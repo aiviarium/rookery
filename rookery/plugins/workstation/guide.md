@@ -218,3 +218,66 @@ third.
 
 The JVM, .NET and C++ settings come from the tools' documentation: this
 host has no project of those kinds to measure.
+
+## Browsers
+
+`workstation/applications` installs Playwright in `/opt/rookery-tools/venv` and
+its Chromium as the agent, under `~/.cache/ms-playwright`. Use that browser in
+tests, so it is the one the role provisioned.
+
+These numbers come from one host, on 6 December 2026. It is a laptop with an
+Intel i5-1135G7 and Iris Xe graphics. Its kernel is 7.0.0-44. Each is the
+median of five runs of a 200 KB page with 50 images, measured while the load
+average stayed under 6. Page load is `goto` after a new page, and screenshot is
+a full-page one, in milliseconds. No VM was available, so there is no VM
+column. CPU rendering was forced with flags on this GPU host, not measured on a
+machine without a GPU. Playwright was 1.65.0 with Chromium 158.0.8127.18.
+
+| Mode | Flags | Launch | Page load | Screenshot |
+| --- | --- | ---: | ---: | ---: |
+| Headless, default | none | 42 | 113 | 535 |
+| Headless, default | `--disable-gpu` | 30 | 89 | 473 |
+| Headless, default | `--use-gl=swiftshader --use-angle=swiftshader` | 28 | 81 | 518 |
+| Headless, default | `--enable-gpu-rasterization --ignore-gpu-blocklist` | 29 | 79 | 468 |
+| Headless, default | `--use-angle=vulkan` | 28 | 89 | 485 |
+| Headless, new | none | 84 | 101 | 499 |
+| Headless, new | `--disable-gpu` | 77 | 98 | 480 |
+| Headless, new | `--use-gl=swiftshader --use-angle=swiftshader` | 83 | 109 | 498 |
+| Headless, new | `--enable-gpu-rasterization --ignore-gpu-blocklist` | 84 | 100 | 509 |
+| Headless, new | `--use-angle=vulkan` | 83 | 116 | 497 |
+| Headed | none | 160 | 131 | 493 |
+| Headed | `--disable-gpu` | 184 | 123 | 517 |
+| Headed | `--use-gl=swiftshader --use-angle=swiftshader` | 159 | 155 | 600 |
+| Headed | `--enable-gpu-rasterization --ignore-gpu-blocklist` | 172 | 153 | 575 |
+| Headed | `--use-angle=vulkan` | 185 | 138 | 1465 |
+| Headless, default | `--disable-dev-shm-usage` | 35 | 84 | 550 |
+| Headless, default | `chromium_sandbox=False` | 33 | 96 | 500 |
+
+The default headless row is `chromium.launch()`, which runs the headless
+shell. The new headless row is `chromium.launch(channel="chromium")`, the full
+Chromium in its new headless mode.
+
+Run headless unless a test needs the desktop. The default launch starts in
+42 ms against 84 ms for the new headless mode.
+
+On a host with a GPU, don't set any flags. None of them is 15% faster than the
+default in both launch and screenshot, and `--use-angle=vulkan` is three times
+slower for a headed screenshot.
+
+With rendering on the CPU, use `--disable-gpu`. It keeps the headless
+screenshot at 473 ms against 535 ms for the default, and the headed one at
+517 ms against 600 ms for `--use-gl=swiftshader --use-angle=swiftshader`.
+
+Reuse one browser for a test file, with a context per test and its pages in
+that context. A test file's ten pages took 5.9 s in one browser against 6.3 s
+with a browser for each page. A launch costs 30 to 45 ms headless and 160 to
+185 ms headed, and more under load.
+
+In a container, check `df -h /dev/shm`. Where it is 64 MB, pass
+`--disable-dev-shm-usage`. This host has 7.5 GB and the flag didn't change the
+result (550 ms against 535 ms, within the noise).
+
+The AppArmor profile and the setuid sandbox helper the role adds in containers
+didn't cost anything measurable: `chromium_sandbox=False` launched in 33 ms
+against 42 ms with the sandbox, again within run-to-run noise. Leave the
+sandbox on.
