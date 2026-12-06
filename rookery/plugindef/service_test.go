@@ -77,6 +77,29 @@ func TestServices(t *testing.T) {
 	}
 }
 
+func TestServiceUsesVcs(t *testing.T) {
+	for _, u := range []string{"rookery.vcs", "rookery.vcs@1"} {
+		s := &plugindef.Service{Command: []string{"agents"}, Account: "agent", Facets: []string{"a"}, Uses: []string{u}}
+		b, err := withService(s).Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plugindef.DecodeDefinition(b); err != nil {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	for _, u := range []string{"rookery.hosts", "rookery.hosts@1"} {
+		s := &plugindef.Service{Command: []string{"agents"}, Account: "agent", Facets: []string{"a"}, Uses: []string{u}}
+		b, err := withService(s).Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plugindef.DecodeDefinition(b); err == nil {
+			t.Errorf("%s: the definition was taken", u)
+		}
+	}
+}
+
 func TestInterfaces(t *testing.T) {
 	doc := iface(t, "demo.agents", "1.2.0")
 	d := &plugindef.Definition{Interfaces: []plugindef.InterfaceDoc{{File: "interfaces/agents.cbor", Document: doc}}}

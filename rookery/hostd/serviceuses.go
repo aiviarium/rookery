@@ -14,6 +14,8 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/wire"
+
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
 // offerUses offers the service, on its own node, a facet for each facet of
@@ -104,6 +106,13 @@ func (s *service) usesWant() map[string]*schema.Facet {
 		return nil
 	}
 	sc := ps.Schema()
+	return usesWantFrom(sc, uses, s.d.Node())
+}
+
+// usesWantFrom picks the hub facets that implement a declared use. An
+// interface a service may call from Rookery itself is offered only from this
+// host, never a facet of another host that implements the same interface.
+func usesWantFrom(sc *schema.Schema, uses []string, own string) map[string]*schema.Facet {
 	named := hubInterfaces(sc)
 	want := map[string]*schema.Facet{}
 	for i := range sc.Facets {
@@ -113,10 +122,14 @@ func (s *service) usesWant() map[string]*schema.Facet {
 			continue
 		}
 		for _, u := range uses {
-			if usesMatch(u, e[0], e[1]) {
-				want[f.Name] = f
-				break
+			if !usesMatch(u, e[0], e[1]) {
+				continue
 			}
+			if plugindef.ServiceUsable(e[0]) && f.Name != own+"."+strings.TrimPrefix(e[0], "rookery.") {
+				continue
+			}
+			want[f.Name] = f
+			break
 		}
 	}
 	return want
