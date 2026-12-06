@@ -110,6 +110,37 @@ The recording tools read PipeWire's PulseAudio bridge, which the feature
 starts as the agent's `pipewire.socket`, `pipewire-pulse.socket` and
 `wireplumber.service` user units. Without the bridge, `record_audio` and
 `record_screen` fail with ffmpeg's message.
+## Sign-ins
+
+Programs on the host open browser pages through `box open`: `xdg-open`,
+`$BROWSER` (`BROWSER="box open"` in the desktop's environment) and the desktop
+portal's `OpenURI` all reach it, because `rookery-open.desktop` is the agent's
+handler for `http` and `https` and the portal opens a URL through the default
+handler. rookeryd matches the URL against the host's rules and either opens it
+on the shared desktop or sends it to the user. By default OAuth and device-code
+pages, the providers' sign-in pages and URLs with a `redirect_uri`,
+`redirect_url` or `callback` query parameter go to the user; everything else
+opens on the desktop.
+
+A sent URL waits in `Urls.pending` of `rookery.host` and arrives on
+`Urls.watch`, with the program and process that asked for it, so a client can
+open it on the user's own machine. When the URL's query redirects to
+`http://localhost:N` or `http://127.0.0.1:N`, the request carries
+`callback_port: N`: open a tunnel to that port with `Network.connect` and the
+sign-in finishes there. `Urls.dismiss` forgets a request. rookeryd keeps the
+last 50 and forgets one after an hour.
+
+An agent can hand a sign-in to the user on purpose with `box open --user URL`,
+whatever the rules say.
+
+The role's `openRules` setting overrides the defaults: a list of `{match, to}`
+where `match` is a regular expression and `to` is `desktop` or `user`, and the
+first match wins. The role writes it to `/etc/rookery/open-rules.json`, which
+rookeryd rereads when it changes. A rule that sends a URL to the desktop wins
+over the default sign-in list.
+
+Programs that start Chrome directly, rather than through `xdg-open`, `$BROWSER`
+or the portal, never reach the handler: their pages stay on the shared desktop.
 
 ## Graphics
 

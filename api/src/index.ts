@@ -227,7 +227,7 @@ export type PluginId = string
 
 // ---- rookery.host@1
 
-/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd. */
+/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd. */
 export namespace host {
   /** A terminal's size. */
   export interface TermSize {
@@ -1645,6 +1645,47 @@ export namespace host {
     uses?: string[]
   }
 
+  /** A URL a program asks the host to open. */
+  export interface OpenUrl {
+    /** The URL. */
+    url: string
+    /** The program that asked, such as chrome, when known. */
+    program?: string
+    /** Its process, when known. */
+    pid?: number
+    /** Send it to the user whatever the rules say. */
+    toUser?: boolean
+  }
+
+  /** Where an opened URL goes. */
+  export type OpenRoute = "desktop" | "user"
+
+  /** The answer to opening a URL. */
+  export interface OpenResult {
+    /** Where it went: to the desktop, or to the user. */
+    routed: OpenRoute
+    /** The request's number, when it went to the user. */
+    id?: number
+  }
+
+  /** A URL sent to the user. */
+  export interface OpenRequest {
+    /** Its number, for as long as the host runs rookeryd. */
+    id: number
+    /** The URL. */
+    url: string
+    /** The program that asked, such as chrome, when known. */
+    program?: string
+    /** Its process, when known. */
+    pid?: number
+    /** The account that asked. */
+    account: string
+    /** When it was sent. */
+    at: Date
+    /** The port of a loopback callback in the URL's redirect_uri, redirect_url or callback query parameter, for Network.connect to tunnel back to the host; absent when there is none. */
+    callbackPort?: number
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Who the host is, what runs on it and what was applied, without measuring anything. */
@@ -1801,6 +1842,14 @@ export namespace host {
     "Queue.list": { input: null; output: QueueState; kind: "unary" }
     /** The tiers, then again at each change, until the caller ends the call. */
     "Queue.watch": { input: null; output: QueueState; kind: "serverStream" }
+    /** Decides where a URL goes, from the local socket only: opens it on the host's desktop or records it for the user. to_user sends it to the user whatever the rules say. */
+    "Urls.open": { input: OpenUrl; output: OpenResult; kind: "unary" }
+    /** The URLs that wait for the user, the newest first. */
+    "Urls.pending": { input: null; output: OpenRequest[]; kind: "unary" }
+    /** The URLs that wait for the user, then each new one, until the caller ends the call. */
+    "Urls.watch": { input: null; output: OpenRequest; kind: "serverStream" }
+    /** Forgets one of the URLs that wait for the user. */
+    "Urls.dismiss": { input: number; output: null; kind: "unary" }
   }
 }
 
@@ -5275,8 +5324,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.14.0",
-    hash: "011d0d8ea484dc427a774d6e4f7ad79d025ba6eafbccb0588fa23a53d8fface923",
+    version: "1.15.0",
+    hash: "01823a180389181d00f8b8e109a48a2b9c8cf724604620b26f54c4879fffbd4827",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5355,6 +5404,10 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Queue.acquire": { kind: "serverStream", level: "use", idempotent: false },
       "Queue.list": { kind: "unary", level: "use", idempotent: true },
       "Queue.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Urls.open": { kind: "unary", level: "use", idempotent: false },
+      "Urls.pending": { kind: "unary", level: "use", idempotent: true },
+      "Urls.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Urls.dismiss": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.provisioner": {

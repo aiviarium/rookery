@@ -27,6 +27,7 @@ rookery_operator_keys: ""
 rookery_agent_memory_high: "85%"
 rookery_agent_memory_max: "92%"
 rookery_zram: auto
+rookery_open_rules: []
 # What every host gets.
 rookery_base_packages:
   - sudo

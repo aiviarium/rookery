@@ -148,7 +148,7 @@ func commands() []command {
 		{"logs", "HOST [--unit U] [-n N] [--follow]", "a host's journal", runLogs},
 		{"hostd", "[--single DIR]", "run rookeryd, the host's node (the rookeryd unit runs this)", runHostd},
 		{"terminals-holder", "--dir DIR [--build SHA256]", "keep an account's terminals for rookeryd, which starts this", runTerminalsHolder},
-		{"box", "status|exec|run|queue|desktop|mcp", "on a host: reach rookeryd over its socket, queue heavy commands, and use the desktop and its MCP tools", runBox},
+		{"box", "status|exec|run|queue|open|desktop|mcp", "on a host: reach rookeryd over its socket, queue heavy commands, open URLs, and use the desktop and its MCP tools", runBox},
 		{"mesh join", "TOKEN [--system] [--no-login] [--device]", "join the mesh with an invite, and sign in", runMeshJoin},
 		{"mesh invite", "--name NAME [--uses N] [--expires D] [--local] [--json]", "make a one-time invite to the mesh", runMeshInvite},
 		{"mesh status", "[--json]", "this machine's place on the mesh", runMeshStatus},

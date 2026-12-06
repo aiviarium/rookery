@@ -80,11 +80,14 @@ type Layout struct {
 	// Queue is the file that sets the tiers of the queue for heavy
 	// commands; without it the defaults apply.
 	Queue string
+	// OpenRules is the file that says where a browser URL a program asks
+	// to open goes; without it the defaults apply.
+	OpenRules string
 }
 
 // SystemLayout is a host's layout.
 func SystemLayout() Layout {
-	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile, Browse: "/", Services: dockerhost.Dir, Queue: "/etc/rookery/queue.json"}
+	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile, Browse: "/", Services: dockerhost.Dir, Queue: "/etc/rookery/queue.json", OpenRules: "/etc/rookery/open-rules.json"}
 }
 
 // SingleLayout keeps everything in dir, for a rookeryd that runs as its
@@ -93,7 +96,8 @@ func SingleLayout(dir string) Layout {
 	etc := filepath.Join(dir, "etc")
 	return Layout{Single: true, Identity: filepath.Join(etc, "host.json"), State: filepath.Join(dir, "state"),
 		Socket: filepath.Join(dir, "rookeryd.sock"), Mesh: filepath.Join(etc, "mesh"), Credential: filepath.Join(etc, "host.credential"),
-		Home: filepath.Join(dir, "home"), Services: filepath.Join(dir, "services"), Queue: filepath.Join(etc, "queue.json")}
+		Home: filepath.Join(dir, "home"), Services: filepath.Join(dir, "services"), Queue: filepath.Join(etc, "queue.json"),
+		OpenRules: filepath.Join(etc, "open-rules.json")}
 }
 
 // LoadIdentity reads host.json.

@@ -66,6 +66,69 @@
     mode: "0644"
   vars:
     rookery_desktop_lvp: "{{ rookery_desktop_lavapipe.files[0].path if rookery_workstation_software_rendering | bool else '' }}"
+# A program that opens a URL, `$BROWSER` or the desktop portal's OpenURI
+# comes to rookeryd through box, which opens it on the desktop or sends a
+# sign-in to the user.
+- name: Make the folder of the host's applications
+  ansible.builtin.file:
+    path: /usr/local/share/applications
+    state: directory
+    mode: "0755"
+- name: Install the browser sign-in handler
+  ansible.builtin.copy:
+    dest: /usr/local/share/applications/rookery-open.desktop
+    mode: "0644"
+    content: |
+      [Desktop Entry]
+      Type=Application
+      Name=Rookery open
+      Comment=Open a URL a program asked for, on the desktop or for the user
+      Exec=box open %u
+      MimeType=x-scheme-handler/http;x-scheme-handler/https;
+      NoDisplay=true
+      Terminal=false
+- name: Make sure the agent's default applications section exists
+  ansible.builtin.lineinfile:
+    path: "{{ rookery_desktop_home }}/.config/mimeapps.list"
+    line: "[Default Applications]"
+    insertbefore: BOF
+    create: true
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0644"
+# Leave a handler the user chose alone; only add or refresh box's own.
+- name: Read the agent's HTTP handler
+  ansible.builtin.command:
+    argv: [grep, -E, "^x-scheme-handler/http=", "{{ rookery_desktop_home }}/.config/mimeapps.list"]
+  register: rookery_open_http
+  changed_when: false
+  failed_when: false
+- name: Read the agent's HTTPS handler
+  ansible.builtin.command:
+    argv: [grep, -E, "^x-scheme-handler/https=", "{{ rookery_desktop_home }}/.config/mimeapps.list"]
+  register: rookery_open_https
+  changed_when: false
+  failed_when: false
+- name: Make box the agent's handler for HTTP
+  ansible.builtin.lineinfile:
+    path: "{{ rookery_desktop_home }}/.config/mimeapps.list"
+    regexp: "^x-scheme-handler/http="
+    line: "x-scheme-handler/http=rookery-open.desktop"
+    insertafter: "^\\[Default Applications\\]"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0644"
+  when: rookery_open_http.rc != 0 or 'rookery-open.desktop' in rookery_open_http.stdout
+- name: Make box the agent's handler for HTTPS
+  ansible.builtin.lineinfile:
+    path: "{{ rookery_desktop_home }}/.config/mimeapps.list"
+    regexp: "^x-scheme-handler/https="
+    line: "x-scheme-handler/https=rookery-open.desktop"
+    insertafter: "^\\[Default Applications\\]"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0644"
+  when: rookery_open_https.rc != 0 or 'rookery-open.desktop' in rookery_open_https.stdout
 - name: Install the desktop's programs
   ansible.builtin.copy:
     src: "{{ rookery_plugin_dir }}/files/{{ item.src }}"

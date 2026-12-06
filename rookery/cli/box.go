@@ -16,10 +16,13 @@ import (
 
 func runBox(ctx context.Context, e *Env, args []string) error {
 	if len(args) == 0 {
-		return usagef("box status | exec -- COMMAND... | run --tier TIER --timeout DURATION -- COMMAND... | queue | desktop TOOL [ARGS...] | mcp")
+		return usagef("box status | exec -- COMMAND... | run --tier TIER --timeout DURATION -- COMMAND... | queue | open [--user] URL | desktop TOOL [ARGS...] | mcp")
 	}
 	if args[0] == "desktop" || args[0] == "mcp" {
 		return runBoxDesktop(ctx, e, args[0], args[1:])
+	}
+	if args[0] == "open" {
+		return runBoxOpen(ctx, e, args[1:])
 	}
 	verb, rest := args[0], args[1:]
 	if verb == "run" {
