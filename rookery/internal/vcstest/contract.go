@@ -153,6 +153,54 @@ func Contract(t *testing.T, h Harness) {
 		t.Fatalf("the diff misses the delete: %v", d)
 	}
 
+	// The merge base of two revisions.
+	if base := c.must("Repository.mergeBase", c.ty.MustStruct("MergeBaseQuery", map[string]any{"repo": h.Repo,
+		"a": r2["id"], "b": r1["id"]})); base != r1["id"] {
+		t.Fatalf("the merge base of the second revision and the first: %v", base)
+	}
+	_, merr := h.Call("Repository.mergeBase", c.ty.MustStruct("MergeBaseQuery", map[string]any{"repo": h.Repo,
+		"a": "", "b": r1["id"]}))
+	c.wantCode("a merge base without a revision", merr, status.InvalidArgument)
+
+	// Discarding puts a path back and removes an untracked one.
+	h.Write("a.txt", []byte("discard me\n"))
+	h.Write("new.txt", []byte("new\n"))
+	c.must("WorkingCopy.discard", c.paths("a.txt", "new.txt"))
+	if f := read("", "a.txt"); string(f["data"].([]byte)) != "one\nmore\n" {
+		t.Fatalf("a.txt after discarding: %v", f)
+	}
+	if _, err := h.Call("Repository.read", c.ty.MustStruct("ReadFile", map[string]any{"repo": h.Repo, "path": "new.txt"})); err == nil {
+		t.Fatalf("new.txt after discarding is still there")
+	} else {
+		c.wantCode("reading new.txt after discarding", err, status.NotFound)
+	}
+	if got := c.changed(); len(got) != 0 {
+		t.Fatalf("changes left after discarding: %v", got)
+	}
+	_, derr := h.Call("WorkingCopy.discard", c.ty.MustStruct("Paths", map[string]any{"repo": h.Repo, "paths": []any{}}))
+	c.wantCode("discarding without paths", derr, status.InvalidArgument)
+
+	// Applying a diff, where the provider has an index to apply to.
+	if c.has("staging") {
+		h.Write("a.txt", []byte("one\nmore\napplied\n"))
+		patch := c.diff(map[string]any{})["a.txt"]
+		c.must("WorkingCopy.discard", c.paths("a.txt"))
+		applied := "--- a/a.txt\n+++ b/a.txt\n" + patch
+		c.must("WorkingCopy.apply", c.ty.MustStruct("ApplyPatch", map[string]any{"repo": h.Repo, "patch": applied,
+			"reverse": false, "cached": false}))
+		if got := c.statusKinds(); got["a.txt"] != "modified" {
+			t.Fatalf("a.txt after applying its diff: %v", got)
+		}
+		_, aerr := h.Call("WorkingCopy.apply", c.ty.MustStruct("ApplyPatch", map[string]any{"repo": h.Repo, "patch": applied,
+			"reverse": false, "cached": false}))
+		c.wantCode("applying the same diff twice", aerr, status.FailedPrecondition)
+		c.must("WorkingCopy.apply", c.ty.MustStruct("ApplyPatch", map[string]any{"repo": h.Repo, "patch": applied,
+			"reverse": true, "cached": false}))
+		if got := c.statusKinds(); len(got) != 0 {
+			t.Fatalf("changes left after taking the diff back: %v", got)
+		}
+	}
+
 	// The log, with paging and a path.
 	if got := c.log(map[string]any{}); !slices.Equal(got, []string{r2["id"].(string), r1["id"].(string)}) {
 		t.Fatalf("the log: %v", got)

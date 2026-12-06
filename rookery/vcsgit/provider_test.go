@@ -111,6 +111,7 @@ func (h *harness) must(method, typ string, in map[string]any) map[string]any {
 // answers are the type each method answers, where it answers a struct.
 var answers = map[string]string{"Repository.info": "RepoInfo", "Repository.revision": "Revision", "Repository.log": "LogPage",
 	"WorkingCopy.status": "WorkingState", "WorkingCopy.stage": "WorkingState", "WorkingCopy.unstage": "WorkingState",
+	"WorkingCopy.discard": "WorkingState", "WorkingCopy.apply": "WorkingState",
 	"WorkingCopy.switchBranch": "WorkingState", "WorkingCopy.commit": "Revision", "WorkingCopy.amend": "Revision",
 	"WorkingCopy.merge": "Revision", "WorkingCopy.createBranch": "Branch", "WorkingCopy.setSparse": "RepoInfo",
 	"WorkingCopy.addWorktree": "Worktree"}
@@ -418,6 +419,26 @@ func TestSearchBadRegexp(t *testing.T) {
 		"paths": []any{}}))
 	if code(err) != status.InvalidArgument {
 		t.Fatalf("a bad regular expression: %v", err)
+	}
+}
+
+// TestDiscardStagedNewFile holds that discarding a staged new file removes
+// it from the index and the working copy, rather than leaving it untracked.
+func TestDiscardStagedNewFile(t *testing.T) {
+	gitEnv(t)
+	root, dir := newRepo(t)
+	h := serve(t, root, dir)
+	write(t, dir, "a.txt", []byte("one\n"))
+	h.must("WorkingCopy.stage", "Paths", map[string]any{"paths": []any{}})
+	h.must("WorkingCopy.commit", "Commit", map[string]any{"message": "First", "paths": []any{}})
+	write(t, dir, "new.txt", []byte("new\n"))
+	h.must("WorkingCopy.stage", "Paths", map[string]any{"paths": []any{"new.txt"}})
+	st := h.must("WorkingCopy.discard", "Paths", map[string]any{"paths": []any{"new.txt"}})
+	if changes := sval.List(st, "changes"); len(changes) != 0 {
+		t.Fatalf("changes after discarding a staged new file: %v", changes)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "new.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("new.txt after discarding: %v", err)
 	}
 }
 

@@ -3,6 +3,7 @@
 package hostd
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -42,6 +43,10 @@ func (h vcsHost) Locate(locator string) (string, error) {
 }
 
 func (h vcsHost) Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return h.GitInput(ctx, dir, nil, args...)
+}
+
+func (h vcsHost) GitInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	a, err := h.d.resolve("agent")
 	if err != nil {
 		return nil, err
@@ -49,6 +54,9 @@ func (h vcsHost) Git(ctx context.Context, dir string, args ...string) ([]byte, e
 	c, err := h.d.command(a, "agent", append([]string{"git"}, args...), dir, vcsgit.Env)
 	if err != nil {
 		return nil, err
+	}
+	if stdin != nil {
+		c.Stdin = bytes.NewReader(stdin)
 	}
 	ctx, cancel := context.WithTimeout(ctx, vcsTimeout)
 	defer cancel()

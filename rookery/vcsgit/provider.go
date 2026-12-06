@@ -80,6 +80,7 @@ func Facet(name string, o Options) (*node.Facet, error) {
 		"Repository.read":            p.h("ReadFile", p.read),
 		"Repository.files":           p.h("FilesQuery", p.files),
 		"Repository.search":          p.h("SearchQuery", p.search),
+		"Repository.mergeBase":       p.h("MergeBaseQuery", p.mergeBase),
 		"WorkingCopy.status":         p.h("Repo", func(ctx context.Context, r *repo, _ map[string]any) (any, error) { return p.status(ctx, r) }),
 		"WorkingCopy.stage":          p.h("Paths", p.stage),
 		"WorkingCopy.unstage":        p.h("Paths", p.unstage),
@@ -98,6 +99,8 @@ func Facet(name string, o Options) (*node.Facet, error) {
 		"WorkingCopy.worktrees":      p.h("Repo", p.worktrees),
 		"WorkingCopy.addWorktree":    p.h("NewWorktree", p.addWorktree),
 		"WorkingCopy.removeWorktree": p.h("RemoveWorktree", p.removeWorktree),
+		"WorkingCopy.discard":        p.h("Paths", p.discard),
+		"WorkingCopy.apply":          p.h("ApplyPatch", p.apply),
 	})
 }
 
@@ -996,6 +999,27 @@ func (p *provider) search(ctx context.Context, r *repo, in map[string]any) (any,
 	return p.t.MustStruct("SearchResult", map[string]any{"matches": matches, "truncated": truncated}), nil
 }
 
+func (p *provider) mergeBase(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	a, b := sval.String(in, "a"), sval.String(in, "b")
+	if a == "" || b == "" {
+		return nil, session.Errorf(status.InvalidArgument, "merge base needs two revisions")
+	}
+	ra, err := r.resolve(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	rb, err := r.resolve(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	out := r.line(ctx, "merge-base", "--end-of-options", string(ra), string(rb))
+	id, ok := parseOID(out)
+	if !ok {
+		return nil, session.Errorf(status.NotFound, "%s and %s share no ancestor", a, b)
+	}
+	return string(id), nil
+}
+
 // ---- the working copy
 
 func (p *provider) status(ctx context.Context, r *repo) (any, error) {
@@ -1080,6 +1104,75 @@ func (p *provider) unstage(ctx context.Context, r *repo, in map[string]any) (any
 		_, err = r.git(ctx, append([]string{"reset", "-q", "HEAD", "--"}, specs...)...)
 	}
 	if err != nil {
+		return nil, err
+	}
+	return p.status(ctx, r)
+}
+
+func (p *provider) discard(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	specs, err := pathspecs(strs(sval.List(in, "paths")))
+	if err != nil {
+		return nil, err
+	}
+	if len(specs) == 0 {
+		return nil, session.Errorf(status.InvalidArgument, "name the paths to discard")
+	}
+	if r.head(ctx) == "" {
+		// Nothing to go back to: the paths leave the index, and an
+		// untracked one is removed below.
+		if _, err := r.git(ctx, append([]string{"rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"}, specs...)...); err != nil {
+			return nil, err
+		}
+	} else {
+		// git restore has no --ignore-unmatch: reset the index to HEAD
+		// first, which also unstages paths HEAD lacks, then restore the
+		// paths that are left from the index.
+		if _, err := r.git(ctx, append([]string{"reset", "-q", "HEAD", "--"}, specs...)...); err != nil {
+			return nil, err
+		}
+		out, err := r.git(ctx, append([]string{"ls-files", "-z", "--cached", "--"}, specs...)...)
+		if err != nil {
+			return nil, err
+		}
+		var tracked []string
+		for _, p := range strings.Split(string(out), "\x00") {
+			if p != "" {
+				tracked = append(tracked, ":(literal)"+p)
+			}
+		}
+		if len(tracked) > 0 {
+			if _, err := r.git(ctx, append([]string{"restore", "-q", "--worktree", "--"}, tracked...)...); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if _, err := r.git(ctx, append([]string{"clean", "-f", "-q", "--"}, specs...)...); err != nil {
+		return nil, err
+	}
+	return p.status(ctx, r)
+}
+
+func (p *provider) apply(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	patch := sval.String(in, "patch")
+	if patch == "" {
+		return nil, session.Errorf(status.InvalidArgument, "apply needs a diff")
+	}
+	args := []string{"apply", "--whitespace=nowarn"}
+	if cached, _ := in["cached"].(bool); cached {
+		args = append(args, "--cached")
+	}
+	if reverse, _ := in["reverse"].(bool); reverse {
+		args = append(args, "-R")
+	}
+	check := append(append([]string{}, args...), "--check")
+	if _, err := r.p.o.Host.GitInput(ctx, r.dir, []byte(patch), check...); err != nil {
+		var ge *GitError
+		if errors.As(err, &ge) {
+			return nil, session.Errorf(status.FailedPrecondition, "the diff doesn't apply: %s", ge.Message())
+		}
+		return nil, err
+	}
+	if _, err := r.p.o.Host.GitInput(ctx, r.dir, []byte(patch), args...); err != nil {
 		return nil, err
 	}
 	return p.status(ctx, r)
