@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -28,9 +29,14 @@ import (
 var Abilities = []string{"workingCopy", "staging", "localCommits", "rewrite", "branches", "merge", "tags", "sparse", "worktrees"}
 
 const (
-	logDefault  = 50
-	logMax      = 200
-	readDefault = 1 << 20
+	logDefault     = 50
+	logMax         = 200
+	readDefault    = 1 << 20
+	filesDefault   = 20000
+	filesMost      = 100000
+	searchDefault  = 500
+	searchMost     = 5000
+	searchLineMost = 1000
 	// diffMax bounds the patch text of one diff when the caller sets no
 	// maxBytes.
 	diffMax = 8 << 20
@@ -72,6 +78,8 @@ func Facet(name string, o Options) (*node.Facet, error) {
 		"Repository.diff":            p.h("DiffQuery", p.diff),
 		"Repository.tree":            p.h("TreeQuery", p.tree),
 		"Repository.read":            p.h("ReadFile", p.read),
+		"Repository.files":           p.h("FilesQuery", p.files),
+		"Repository.search":          p.h("SearchQuery", p.search),
 		"WorkingCopy.status":         p.h("Repo", func(ctx context.Context, r *repo, _ map[string]any) (any, error) { return p.status(ctx, r) }),
 		"WorkingCopy.stage":          p.h("Paths", p.stage),
 		"WorkingCopy.unstage":        p.h("Paths", p.unstage),
@@ -875,6 +883,117 @@ func (p *provider) read(ctx context.Context, r *repo, in map[string]any) (any, e
 	}
 	return p.t.MustStruct("FileContent", map[string]any{"path": file, "size": uint64(size), "data": data,
 		"binary": bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0, "truncated": off+int64(len(data)) < size}), nil
+}
+
+func (p *provider) files(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	max := int(sval.Uint(in, "max"))
+	if max <= 0 {
+		max = filesDefault
+	}
+	if max > filesMost {
+		max = filesMost
+	}
+	var out []byte
+	var err error
+	if rev := sval.String(in, "revision"); rev != "" {
+		var id oid
+		if id, err = r.resolve(ctx, rev); err != nil {
+			return nil, err
+		}
+		out, err = r.git(ctx, "ls-tree", "-r", "-z", "--name-only", "--end-of-options", string(id))
+	} else {
+		out, err = r.git(ctx, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	}
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, s := range strings.Split(string(out), "\x00") {
+		if s != "" {
+			paths = append(paths, s)
+		}
+	}
+	slices.Sort(paths)
+	// ls-files lists a path twice in a conflict.
+	paths = slices.Compact(paths)
+	truncated := len(paths) > max
+	if truncated {
+		paths = paths[:max]
+	}
+	return p.t.MustStruct("FileList", map[string]any{"paths": anys(paths), "truncated": truncated}), nil
+}
+
+func (p *provider) search(ctx context.Context, r *repo, in map[string]any) (any, error) {
+	text := sval.String(in, "text")
+	if text == "" {
+		return nil, session.Errorf(status.InvalidArgument, "search needs a text")
+	}
+	max := int(sval.Uint(in, "max"))
+	if max <= 0 {
+		max = searchDefault
+	}
+	if max > searchMost {
+		max = searchMost
+	}
+	specs, err := pathspecs(strs(sval.List(in, "paths")))
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"grep", "-z", "-n", "--column", "-I", "--no-color", "--untracked", "--max-count", "50"}
+	if caseSensitive, _ := in["caseSensitive"].(bool); !caseSensitive {
+		args = append(args, "-i")
+	}
+	if asRegexp, _ := in["regexp"].(bool); asRegexp {
+		args = append(args, "-E")
+	} else {
+		args = append(args, "-F")
+	}
+	args = append(args, "-e", text, "--")
+	args = append(args, specs...)
+	out, err := r.git(ctx, args...)
+	if err != nil {
+		var ge *GitError
+		if errors.As(err, &ge) && ge.Code == 1 {
+			// grep exits 1 when nothing matches.
+			return p.t.MustStruct("SearchResult", map[string]any{"matches": []any{}, "truncated": false}), nil
+		}
+		if errors.As(err, &ge) && (ge.Code == 128 || ge.Code == 2) {
+			// A regular expression grep can't read.
+			return nil, session.Errorf(status.InvalidArgument, "%s", ge.Message())
+		}
+		return nil, err
+	}
+	matches := []any{}
+	truncated := false
+	for _, rec := range strings.Split(string(out), "\n") {
+		if rec == "" {
+			continue
+		}
+		parts := strings.SplitN(rec, "\x00", 4)
+		if len(parts) != 4 {
+			continue
+		}
+		line, lerr := strconv.ParseUint(parts[1], 10, 32)
+		col, cerr := strconv.ParseUint(parts[2], 10, 32)
+		if lerr != nil || cerr != nil {
+			continue
+		}
+		txt := parts[3]
+		if len(txt) > searchLineMost {
+			n := searchLineMost
+			for n > 0 && !utf8.RuneStart(txt[n]) {
+				n--
+			}
+			txt = txt[:n]
+		}
+		if len(matches) == max {
+			truncated = true
+			break
+		}
+		matches = append(matches, p.t.MustStruct("SearchMatch", map[string]any{"path": parts[0], "line": uint32(line),
+			"column": uint32(col), "text": txt}))
+	}
+	return p.t.MustStruct("SearchResult", map[string]any{"matches": matches, "truncated": truncated}), nil
 }
 
 // ---- the working copy

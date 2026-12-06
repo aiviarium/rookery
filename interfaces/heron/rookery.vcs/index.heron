@@ -1,4 +1,4 @@
-// rookery.vcs 1.1.0, generated from its document by heron's
+// rookery.vcs 1.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -22,6 +22,10 @@ repository: service {
   tree(request: TreeQuery): call(List(TreeEntry))
   /// Part of a file's content.
   read(request: ReadFile): call(FileContent)
+  /// Every file's path, sorted: at a revision, or in the working copy, tracked and untracked files without ignored ones.
+  files(request: FilesQuery): call(FileList)
+  /// Lines of the working copy's text files that hold a text, in tracked and untracked files without ignored ones.
+  search(request: SearchQuery): call(SearchResult)
 }
 
 /// Changing a repository, as its abilities allow.
@@ -332,6 +336,60 @@ FileContent: type {
   truncated: Bool
 }
 
+/// The files of a repository.
+FilesQuery: type {
+  /// The repository.
+  repo: String
+  /// At this revision or branch. Absent: the working copy, else the default branch.
+  revision?: String
+  /// At most this many paths (default 20000, most 100000).
+  max?: u32
+}
+
+/// A repository's files.
+FileList: type {
+  /// Their paths from the root, sorted.
+  paths: List(String)
+  /// Whether paths stop at max.
+  truncated: Bool
+}
+
+/// What to search for in a working copy.
+SearchQuery: type {
+  /// The repository.
+  repo: String
+  /// The text to find. Not empty.
+  text: String
+  /// Take text as a regular expression (POSIX extended) rather than literally.
+  regexp?: Bool
+  /// Match case. By default case is ignored.
+  case_sensitive?: Bool
+  /// Only these paths, or below them. Empty: all.
+  paths: List(String)
+  /// At most this many matches (default 500, most 5000).
+  max?: u32
+}
+
+/// One line that holds the text.
+SearchMatch: type {
+  /// The file.
+  path: String
+  /// The line, from 1.
+  line: u32
+  /// The byte of the line where the first match starts, from 1.
+  column: u32
+  /// The line's text, at most 1000 bytes of it.
+  text: String
+}
+
+/// What a search found.
+SearchResult: type {
+  /// The matches, by path and then line.
+  matches: List(SearchMatch)
+  /// Whether matches stop at max.
+  truncated: Bool
+}
+
 /// A working copy's changes.
 WorkingState: type {
   /// The branch it is on.
@@ -460,7 +518,7 @@ RemoveWorktree: type {
   force: Bool
 }
 
-rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.2.0", case = camel, doc_key = "doc") {
   service(repository, id = 0, name = "Repository") {
     info = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -491,6 +549,14 @@ rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.1.0", case = camel
       annotation("sparrow.level", "use")
     }
     read = method<idempotent, unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+    files = method<idempotent, unwrap>(8) {
+      annotation("rookery.errors", ["not_found"])
+      annotation("sparrow.level", "use")
+    }
+    search = method<idempotent, unwrap>(9) {
       annotation("rookery.errors", ["invalid_argument", "not_found"])
       annotation("sparrow.level", "use")
     }
@@ -603,4 +669,9 @@ rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.1.0", case = camel
   Worktree = struct(156)
   NewWorktree = struct(157)
   RemoveWorktree = struct(158)
+  FilesQuery = struct(159)
+  FileList = struct(160)
+  SearchQuery = struct(161)
+  SearchMatch = struct(162)
+  SearchResult = struct(163)
 }

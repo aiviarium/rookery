@@ -122,13 +122,13 @@
   },
   {
     "interface": "rookery.vcs@1",
-    "version": "1.1.0",
-    "hash": "01ab5d2e57e2c929aaa8d6f0f8e6197a2a0e7b825006bc2bbaa0d7e810e7ab3a53",
+    "version": "1.2.0",
+    "hash": "012d5988c2c7e9dba811549ab49ec37f1e62275679f8874af04ef914904ff6e072",
     "implementers": "a provider's facet, such as host.<id>.vcs, published by rookeryd for the git checkouts on a host, or by a plugin",
     "vectors": "vectors/rookery.vcs@1.json",
-    "types": 33,
+    "types": 38,
     "services": 2,
-    "methods": 26,
+    "methods": 28,
     "sigils": 24
   },
   {
