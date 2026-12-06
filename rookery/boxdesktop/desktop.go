@@ -235,11 +235,12 @@ func (d *Desktop) Perform(ctx context.Context, name string, args Args) (*Result,
 	return nil, errors.New("unknown desktop tool or invalid arguments")
 }
 
-// locks says whether a tool takes the desktop lock. Sound and reading a
-// video do not act on a window.
+// locks says whether a tool takes the desktop lock. A recording and reading
+// a video do not act on a window, and a recording's whole length must not
+// keep the agent from clicking and typing.
 func locks(name string) bool {
 	switch name {
-	case "record_audio", "video_info", "video_frames":
+	case "record_audio", "record_screen", "video_info", "video_frames":
 		return false
 	}
 	return true

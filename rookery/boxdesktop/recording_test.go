@@ -73,7 +73,7 @@ func TestRecordScreenCommand(t *testing.T) {
 	if got := f.calls[len(f.calls)-1]; !reflect.DeepEqual(got, want) {
 		t.Errorf("ran %q, want %q", got, want)
 	}
-	if f.locks != 1 {
+	if f.locks != 0 {
 		t.Errorf("screen took the lock %d times", f.locks)
 	}
 	if res.Text != `{"bytes":5,"height":900,"path":"`+out+`","seconds":5,"width":1600}` {
