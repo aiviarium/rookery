@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -80,8 +81,44 @@ type Deps struct {
 	WebDir string
 	// WebClient fetches web sources (tests); nil: a client of its own.
 	WebClient *http.Client
+	// WebFollow is how the last follow of the web source went after an
+	// upgrade; nil keeps none in memory.
+	WebFollow *WebFollow
 	// AgentsEvery is how often the server checks linked hosts (tests).
 	AgentsEvery time.Duration
+}
+
+// WebFollow is the last time the server took its web build from its web
+// source after an upgrade, kept in memory for rookery.server's status.
+type WebFollow struct {
+	mu   sync.Mutex
+	last *WebFollowResult
+}
+
+// WebFollowResult is how one follow of the web source went.
+type WebFollowResult struct {
+	Digest string
+	By     string
+	At     time.Time
+	Err    string
+}
+
+// Set records a follow.
+func (w *WebFollow) Set(r WebFollowResult) {
+	w.mu.Lock()
+	w.last = &r
+	w.mu.Unlock()
+}
+
+// Last is the last follow, or nil when none ran in this process.
+func (w *WebFollow) Last() *WebFollowResult {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.last == nil {
+		return nil
+	}
+	r := *w.last
+	return &r
 }
 
 // Backup is where the files of a backup of the server are, besides the

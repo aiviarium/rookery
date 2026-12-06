@@ -72,6 +72,7 @@ func runServerUpgrade(ctx context.Context, e *Env, args []string) error {
 	viaHub := fs.Bool("via-hub", false, "on the server as root too, ask the server to upgrade itself through the hub, as from another machine")
 	noFollow := fs.Bool("no-follow", false, "do not stream the job's log; wait for the server to say how the upgrade came out")
 	force := fs.Bool("force", false, "upgrade even when installed plugins would stop working on the release, or it has no manifest to check them against")
+	noWeb := fs.Bool("no-web", false, "do not take the client web build from the web source along")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -81,7 +82,7 @@ func runServerUpgrade(ctx context.Context, e *Env, args []string) error {
 	if onServer() && os.Geteuid() == 0 && !*viaHub && e.Hub == nil {
 		return upgradeHere(ctx, e, *to)
 	}
-	return upgradeThroughHub(ctx, e, *to, *noFollow, *force)
+	return upgradeThroughHub(ctx, e, *to, *noFollow, *force, *noWeb)
 }
 
 // upgradeHere upgrades the server this is run on as root, without the hub
@@ -123,7 +124,7 @@ func upgradeResult(e *Env, state, to, message string) error {
 	}
 }
 
-func upgradeThroughHub(ctx context.Context, e *Env, to string, noFollow, force bool) error {
+func upgradeThroughHub(ctx context.Context, e *Env, to string, noFollow, force, noWeb bool) error {
 	n, err := connect(ctx, e, false)
 	if err != nil {
 		return err
@@ -139,6 +140,9 @@ func upgradeThroughHub(ctx context.Context, e *Env, to string, noFollow, force b
 	}
 	if force {
 		req["force"] = true
+	}
+	if noWeb {
+		req["web"] = false
 	}
 	in, err := t.Struct("UpgradeRequest", req)
 	if err != nil {

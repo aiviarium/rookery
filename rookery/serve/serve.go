@@ -113,8 +113,9 @@ type Options struct {
 
 // Server is a running `rookery serve`.
 type Server struct {
-	o   Options
-	log *slog.Logger
+	o      Options
+	log    *slog.Logger
+	follow *facet.WebFollow
 
 	mu    sync.Mutex
 	mesh  *authority.Authority
@@ -129,7 +130,7 @@ func New(o Options) *Server {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Server{o: o, log: log, ready: make(chan struct{})}
+	return &Server{o: o, log: log, follow: &facet.WebFollow{}, ready: make(chan struct{})}
 }
 
 // Modules are Rookery's own facets of node rookery.
@@ -208,7 +209,7 @@ func (s *Server) Deps() facet.Deps {
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
-		Web: s.o.Web, WebDir: s.o.WebDir, Identity: s.o.Identity,
+		Web: s.o.Web, WebDir: s.o.WebDir, WebFollow: s.follow, Identity: s.o.Identity,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()
@@ -290,6 +291,13 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 			serverfacet.Watch(ctx, s.Deps(), s.o.ReleaseCheckEvery)
 		}
 	}()
+	// An upgrade leaves a marker for the web build that follows it; this
+	// is the first start on the new program, so it is taken now.
+	work.Add(1)
+	go func() {
+		defer work.Done()
+		s.followWebAfterUpgrade(ctx)
+	}()
 	for _, run := range s.o.Background {
 		work.Add(1)
 		go func() {
@@ -317,6 +325,36 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	}()
 	_ = ctrl.Run(ctx)
 	work.Wait()
+}
+
+// followWebAfterUpgrade takes the web build along after an upgrade: when
+// an upgrade left a marker and this server runs the version it names, the
+// web source is fetched and the hub is switched to it. The marker goes
+// either way, and a failure is logged so that it reaches `problems`.
+func (s *Server) followWebAfterUpgrade(ctx context.Context) {
+	m, err := webfacet.ReadFollowMarker(s.o.StateDir)
+	if err != nil {
+		s.log.Error("the web build after the upgrade: cannot read the marker", "err", err)
+	}
+	if m == nil {
+		if err != nil {
+			_ = webfacet.RemoveFollowMarker(s.o.StateDir)
+		}
+		return
+	}
+	if err := webfacet.RemoveFollowMarker(s.o.StateDir); err != nil {
+		s.log.Warn("cannot remove the web build marker", "err", err)
+	}
+	if m.Version != s.o.Version {
+		s.log.Info("the web build after the upgrade is for another version", "marker", m.Version, "running", s.o.Version)
+		return
+	}
+	digest, err := webfacet.FollowSource(ctx, s.Deps(), m.By)
+	if err != nil {
+		s.log.Error("the web build did not follow the server upgrade", "err", err)
+		return
+	}
+	s.log.Info("the hub's web build followed the server upgrade", "digest", digest)
 }
 
 // LocalStatus is what the local socket's status method answers.

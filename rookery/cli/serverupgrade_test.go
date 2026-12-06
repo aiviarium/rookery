@@ -26,6 +26,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/upgrade"
+	"github.com/aiviarium/rookery/rookery/webbuild"
+	"github.com/aiviarium/rookery/rookery/webfacet"
 )
 
 func script(version string) []byte { return []byte("#!/bin/sh\necho rookery " + version + "\n") }
@@ -262,6 +264,57 @@ func TestServerUpgradesItselfWhenAdminsAllowIt(t *testing.T) {
 	// The hub of this test cannot restart on the new program, so it keeps
 	// finding the release newer; the program the unit installed is the proof.
 	te.Eventually("the server upgrades to the newer release", func() bool { return w.running.Load() == "2.2.0" })
+}
+
+// --no-web leaves the web build alone; without it the upgrade marker says
+// the web build follows the new server.
+func TestServerUpgradeNoWeb(t *testing.T) {
+	w := newServerWorld(t)
+	w.unit(t)
+	upgradePoll = 10 * time.Millisecond
+	t.Cleanup(func() { upgradePoll = 2 * time.Second })
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "serve")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ch := upgrade.Channel{L: w.l}
+	_, e := hubEnvWith(t, testenv.AdminToken, func(o *serve.Options) {
+		o.Release = release.New("2.0.0", "", t.TempDir())
+		o.ReleaseSource = w.source()
+		o.ReleaseCheckEvery = time.Hour
+		o.Upgrade = &ch
+		o.Web = &webbuild.Store{Dir: filepath.Join(root, "web")}
+		o.StateDir = stateDir
+	})
+	const source = "http://127.0.0.1:1/web.tar.gz"
+	if code, _, errOut := run(t, e, "web", "source", "set", source); code != 0 {
+		t.Fatalf("web source set: %s", errOut)
+	}
+	if _, out, _ := run(t, e, "server", "status"); !strings.Contains(out, "Web build: none from "+source) {
+		t.Fatalf("status: %s", out)
+	}
+	if code, _, errOut := run(t, e, "server", "upgrade", "--no-follow", "--no-web"); code != 0 {
+		t.Fatalf("upgrade --no-web: %s", errOut)
+	}
+	if _, err := os.Stat(webfacet.FollowMarkerPath(stateDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a marker after --no-web: %v", err)
+	}
+	// Without --no-web, the next upgrade leaves the marker.
+	if code, _, errOut := run(t, e, "server", "upgrade", "--no-follow", "--to", "2.0.0"); code != 0 {
+		t.Fatalf("upgrade with the web build: %s", errOut)
+	}
+	b, err := os.ReadFile(webfacet.FollowMarkerPath(stateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m webfacet.FollowMarker
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Version != "2.0.0" || m.By == "" || m.At.IsZero() {
+		t.Fatalf("the marker: %+v", m)
+	}
 }
 
 // records are installed plugins' records, in memory.
