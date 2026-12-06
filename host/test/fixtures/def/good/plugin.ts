@@ -10,7 +10,7 @@ export default definePlugin({
       config: t.struct({ sysbox: ui(t.bool, { label: "Sysbox", default: false }) }),
       offers: [{ type: "box", label: "A box" }],
       actions: {
-        status: action({ label: "Status", account: "root", extends: ["status"] }),
+        status: action({ label: "Status", account: "root", role: "status", result: "status" }),
         login: action({
           label: "Sign in",
           terminal: true,

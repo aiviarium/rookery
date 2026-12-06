@@ -26,10 +26,11 @@ export default definePlugin({
       ],
       actions: {
         status: action({
-          label: "Docker",
+          label: "Docker engine",
           help: "The engine's version, runtimes and containers.",
           account: "root",
-          extends: ["status"],
+          role: "status",
+          result: "status",
         }),
       },
     }),

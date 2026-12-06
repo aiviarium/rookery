@@ -33,7 +33,7 @@ var (
 	Mesh = define("rookery.mesh", "1.2.0", "rookery.mesh on node rookery",
 		"Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation.")
 	// Plugins is plugin sources and installed plugins.
-	Plugins = define("rookery.plugins", "2.3.0", "rookery.plugins on node rookery",
+	Plugins = define("rookery.plugins", "2.4.0", "rookery.plugins on node rookery",
 		"Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
 		retire(schema.SpaceType, 141, 143).retire(schema.SpaceType, 579, 586).
 		retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 20, 21)

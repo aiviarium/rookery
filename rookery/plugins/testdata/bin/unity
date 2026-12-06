@@ -1,0 +1,12 @@
+#!/bin/sh
+# The Unity CLI for the built-in plugins' action tests.
+case "$1 $2" in
+  "auth status") echo "Signed in as ada@example.test" ;;
+  "auth login") exit 0 ;;
+  "license status") echo "Personal" ;;
+  "license activate") exit 0 ;;
+  "editors --installed") printf '6000.7.0b8\n2022.3.62f1\n' ;;
+  "self-update --yes") exit 0 ;;
+  "--version ") echo "Unity CLI 1.0.0" ;;
+  *) exit 0 ;;
+esac

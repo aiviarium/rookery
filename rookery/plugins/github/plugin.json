@@ -2,8 +2,9 @@
   "$schema": "../../plugindef/plugin.schema.json",
   "id": "github",
   "name": "GitHub",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "GitHub's CLI and sign-in for rookery machines.",
+  "icon": "github",
   "license": "MIT OR Apache-2.0",
   "requires": {
     "rookery": "^1.0.0"

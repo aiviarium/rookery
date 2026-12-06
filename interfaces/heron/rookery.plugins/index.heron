@@ -1,4 +1,4 @@
-// rookery.plugins 2.3.0, generated from its document by heron's
+// rookery.plugins 2.4.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -187,6 +187,8 @@ PluginInfo: type {
   release?: String
   /// How often its server half ended by itself in the last ten minutes and was started again. Past five it fails. Absent: none.
   restarts?: u64
+  /// A Lucide icon name from its manifest, such as container, for clients to draw.
+  icon?: String
 }
 
 /// Plugins to install from a source, as reviewed.
@@ -273,7 +275,7 @@ SetSource: type {
   release_url?: String
 }
 
-rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.3.0", case = camel, doc_key = "doc") {
+rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.4.0", case = camel, doc_key = "doc") {
   service(sources, id = 0, name = "Sources") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")

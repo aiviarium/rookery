@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test"
 import { SparrowError, schema } from "@aiviarium/sparrow"
-import { definePlugin, defineServer, disposable, feature, RookeryError, t } from "@rookery/sdk"
+import {
+  action,
+  definePlugin,
+  defineServer,
+  disposable,
+  feature,
+  RookeryError,
+  results,
+  t,
+} from "@rookery/sdk"
 import { platformParts, toDefinition } from "@rookery/sdk/plugin"
 import { makeApi } from "../src/api"
 import { compileFacet, fromWire, toWire } from "../src/facet"
@@ -174,6 +183,63 @@ describe("facets", () => {
         { name: "bad", input: t.unit.desc, output: t.removed(t.string).desc, stream: false, level: "use" },
       ]),
     ).toThrow(/t\.removed/)
+  })
+})
+
+describe("action results and roles", () => {
+  const facetOf = (actions: Record<string, ReturnType<typeof action>>) => {
+    const def = toDefinition(
+      "demo",
+      "1.0.0",
+      definePlugin({ features: [feature("thing", { label: "Thing", actions })] }),
+      { migrate: false },
+    )
+    return schema.decodeFacet(def.features[0]!.facet)
+  }
+
+  test("a result is a unary method of its kind's type, with its annotations", () => {
+    const f = facetOf({
+      status: action({ label: "Status", role: "status", result: "status" }),
+      list: action({ label: "List", result: "table" }),
+      site: action({ label: "Site", result: "link" }),
+    })
+    const methods = new Map(f.services[0]!.methods.map((m) => [m.name, m]))
+    for (const [name, type, kind] of [
+      ["status", "StatusResult", "status"],
+      ["list", "TableResult", "table"],
+      ["site", "LinkResult", "link"],
+    ] as const) {
+      const m = methods.get(name)!
+      expect(schema.isStream(m.output)).toBe(false)
+      const td = f.types.find((x) => x.id === m.output)!
+      expect(td.name).toBe(type)
+      expect(m.annotations["rookery.ui.result"]).toBe(kind)
+    }
+    expect(methods.get("status")!.annotations["rookery.role"]).toBe("status")
+    expect(results.status.desc.kind).toBe("struct")
+  })
+
+  test("a hidden action is annotated and callable", () => {
+    const f = facetOf({ ids: action({ label: "Ids", hidden: true }) })
+    const m = f.services[0]!.methods[0]!
+    expect(m.annotations["rookery.ui.hidden"]).toBe(true)
+    expect(schema.isStream(m.output)).toBe(true)
+  })
+
+  test("a result with a terminal, two actions of a role, and a status role without a status result are refused", () => {
+    expect(() => facetOf({ t: action({ label: "T", result: "status", terminal: true }) })).toThrow(
+      /a result and a terminal/,
+    )
+    expect(() =>
+      facetOf({
+        a: action({ label: "A", role: "status", result: "status" }),
+        b: action({ label: "B", role: "status", result: "status" }),
+      }),
+    ).toThrow(/both have the role status/)
+    expect(() => facetOf({ a: action({ label: "A", role: "status" }) })).toThrow(/needs the status result/)
+    expect(() => facetOf({ a: action({ label: "A", role: "account", result: "table" }) })).toThrow(
+      /needs the status result/,
+    )
   })
 })
 

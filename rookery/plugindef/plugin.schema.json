@@ -20,6 +20,7 @@
       "pattern": "^\\d+\\.\\d+\\.\\d+([-+][0-9A-Za-z.+-]*)?$"
     },
     "description": { "type": "string" },
+    "icon": { "description": "A Lucide icon name, such as container or hard-drive.", "type": "string", "minLength": 1 },
     "license": { "description": "An SPDX expression, such as MIT OR Apache-2.0.", "type": "string" },
     "requires": {
       "type": "object",

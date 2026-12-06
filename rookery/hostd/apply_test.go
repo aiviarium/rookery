@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -299,7 +300,7 @@ func TestFeatureActions(t *testing.T) {
 	// The facet's definition holds nothing of the host: it is the one
 	// every host that applied the feature publishes.
 	pf := h.ada.Session().PeerFacet(name)
-	want, err := hostd.ComposeFeature(b.Features[0].Feature, "1.0.0")
+	want, err := hostd.ComposeFeature("demo", b.Features[0].Feature, "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,4 +375,75 @@ func TestFeatureActions(t *testing.T) {
 		return err == nil && len(out) == 2
 	})
 	check()
+}
+
+// TestFeatureActionResults checks a typed result action: one JSON
+// document of the method's type, and the two errors for output that is
+// not it, or too large.
+func TestFeatureActionResults(t *testing.T) {
+	scripts := t.TempDir()
+	if err := os.WriteFile(filepath.Join(scripts, "demo-thing"), []byte(fakeansible.DemoScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{}; o.Scripts = scripts })
+	b := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 1)
+	if res, err := h.applyBundle(t, b, b.Data, 1, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	name := hostd.FeatureFacet(h.name, "demo/thing")
+	h.e.Eventually("ada sees "+name, func() bool { return testenv.Sees(h.ada, name) })
+
+	call := func(action string) (any, error) {
+		ctx, cancel := context.WithTimeout(h.e.Ctx, 10*time.Second)
+		defer cancel()
+		return h.ada.Call(ctx, name, "Actions."+action, nil)
+	}
+	v, err := call("state")
+	if err != nil {
+		t.Fatalf("state: %v", err)
+	}
+	ft := sval.New(h.ada.Session().PeerFacet(name))
+	st, err := ft.Fields("StatusResult", v)
+	if err != nil || st["summary"] != "A thing is well." || ft.EnumName(st["state"]) != "ok" {
+		t.Fatalf("state: %v %v", st, err)
+	}
+	details, _ := st["details"].([]any)
+	if len(details) != 1 {
+		t.Fatalf("details: %v", st["details"])
+	}
+
+	reason := func(err error) string {
+		t.Helper()
+		var se *session.Error
+		if !errors.As(err, &se) {
+			t.Fatalf("not a call error: %v", err)
+		}
+		c, err := ft.Codec()
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := c.Decode(schema.Named(schema.TypeDynamic), se.Details)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, ok := v.(value.Dynamic)
+		if !ok {
+			t.Fatalf("the error detail is %T", v)
+		}
+		u, ok := d.Value.(value.Union)
+		if !ok {
+			t.Fatalf("the error detail is %T", d.Value)
+		}
+		pre, err := ft.Fields("Precondition", u.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sval.String(pre, "reason")
+	}
+	if _, err := call("bad"); session.Code(err) != status.FailedPrecondition || reason(err) != "feature.bad_result" {
+		t.Fatalf("bad: %v", err)
+	}
+	if _, err := call("big"); session.Code(err) != status.FailedPrecondition || reason(err) != "feature.result_too_large" {
+		t.Fatalf("big: %v", err)
+	}
 }

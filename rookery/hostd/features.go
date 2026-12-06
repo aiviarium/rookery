@@ -3,7 +3,9 @@
 package hostd
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/creack/pty"
 
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
@@ -50,8 +53,10 @@ import (
 // one a line, an absent optional field as "". A line action streams the
 // script's output, stdout and stderr, as lines; a terminal action
 // (output a byte stream) runs it on a terminal and streams the bytes. A
-// script that exits with anything but 0 fails the call with
-// failed_precondition, after its output.
+// result action (rookery.ui.result) answers one JSON document of its
+// output type from stdout, up to 1 MiB, and logs stderr. A script that
+// exits with anything but 0 fails the call with failed_precondition,
+// after its output.
 
 // featureIDBase is the first type, sigil, service and method ID assigned
 // to a feature's own declarations in host.<id>.f2.<plugin>.<feature>,
@@ -66,10 +71,11 @@ func FeatureFacet(node, feature string) string {
 // ComposeFeature is the definition of a feature's facet, without a name.
 // It carries interfaces.Feature plus the feature's Actions and the types
 // and sigils reachable from them, leaving Config in the plugin definition.
-func ComposeFeature(f plugindef.Feature, version string) (*schema.Facet, error) {
+func ComposeFeature(plugin string, f plugindef.Feature, version string) (*schema.Facet, error) {
 	out := conform.Facet(interfaces.Feature, "").Clone()
 	out.Name = ""
 	out.Version = version
+	out.Annotations = schema.Annotations{"rookery.feature": cbor.AppendText(nil, plugin+"/"+f.ID)}
 	if f.Facet == nil {
 		return nil, fmt.Errorf("feature %s has no facet", f.ID)
 	}
@@ -397,7 +403,7 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 
 // featureFacet builds a feature's facet: state, and each action.
 func (d *Daemon) featureFacet(name string, a applied) (*node.Facet, error) {
-	def, err := ComposeFeature(a.f, a.version)
+	def, err := ComposeFeature(a.plugin, a.f, a.version)
 	if err != nil {
 		return nil, err
 	}
@@ -508,6 +514,7 @@ func (d *Daemon) featureAction(t *sval.Types, a applied, m schema.Method) sessio
 		account = "root"
 	}
 	terminal := m.Output.Kind == schema.RefByteStream
+	result := plugindef.AnnotationText(m.Annotations, "rookery.ui.result")
 	return session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
 		in, err := call.Input()
 		if err != nil {
@@ -544,12 +551,22 @@ func (d *Daemon) featureAction(t *sval.Types, a applied, m schema.Method) sessio
 		}
 		d.log.Info("a feature's action runs", "feature", a.id(), "action", m.Name)
 		var code int
-		if terminal {
+		var out *resultBuffer
+		switch {
+		case terminal:
 			code, err = runTerminal(ctx, cmd, call.Writer(ctx, 0))
-		} else {
-			out := &lineWriter{line: func(s string) { _ = call.Send(ctx, s) }}
-			code, err = runLines(ctx, cmd, out)
-			out.Flush()
+		case result != "":
+			out = &resultBuffer{max: maxActionResult}
+			errs := &lineWriter{line: func(s string) {
+				d.log.Info("a feature's action writes", "feature", a.id(), "action", m.Name, "line", s)
+			}}
+			cmd.Stdout, cmd.Stderr = out, errs
+			code, err = runAction(ctx, cmd)
+			errs.Flush()
+		default:
+			lines := &lineWriter{line: func(s string) { _ = call.Send(ctx, s) }}
+			code, err = runLines(ctx, cmd, lines)
+			lines.Flush()
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -559,6 +576,16 @@ func (d *Daemon) featureAction(t *sval.Types, a applied, m schema.Method) sessio
 		}
 		if code != 0 {
 			return nil, d.precondition("feature.action_failed", fmt.Sprintf("%s %s exited with %d", a.id(), m.Name, code), "")
+		}
+		if result != "" {
+			if out.overflow {
+				return nil, d.precondition("feature.result_too_large", fmt.Sprintf("%s %s printed more than %d bytes", a.id(), m.Name, maxActionResult), "")
+			}
+			v, err := decodeResult(def, m.Output, out.Bytes())
+			if err != nil {
+				return nil, d.precondition("feature.bad_result", fmt.Sprintf("%s %s printed %q: %v", a.id(), m.Name, firstBytes(out.Bytes(), 200), err), "print one JSON document of the result's shape")
+			}
+			return v, nil
 		}
 		return nil, nil
 	})
@@ -614,6 +641,93 @@ func runLines(ctx context.Context, cmd *exec.Cmd, w io.Writer) (int, error) {
 		return 0, err
 	}
 	return wait(ctx, cmd)
+}
+
+// maxActionResult is the most a result action may print: one JSON
+// document of a state, a table or a link.
+const maxActionResult = 1 << 20
+
+// resultBuffer keeps a result action's standard output up to max bytes
+// and reads the rest to its end, so the script never blocks on a full pipe.
+type resultBuffer struct {
+	b        bytes.Buffer
+	max      int
+	overflow bool
+}
+
+func (w *resultBuffer) Write(p []byte) (int, error) {
+	if room := w.max - w.b.Len(); len(p) > room {
+		w.overflow = true
+		if room > 0 {
+			_, _ = w.b.Write(p[:room])
+		}
+		return len(p), nil
+	}
+	return w.b.Write(p)
+}
+
+func (w *resultBuffer) Bytes() []byte { return w.b.Bytes() }
+
+// runAction runs a program whose standard output and error the caller set.
+func runAction(ctx context.Context, cmd *exec.Cmd) (int, error) {
+	cmd.SysProcAttr.Setpgid = true
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	return wait(ctx, cmd)
+}
+
+// decodeResult reads a result action's output as one JSON document of the
+// method's type.
+func decodeResult(f *schema.Facet, out schema.TypeRef, b []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var plain any
+	if err := dec.Decode(&plain); err != nil {
+		return nil, err
+	}
+	var extra any
+	switch err := dec.Decode(&extra); {
+	case errors.Is(err, io.EOF):
+	case err == nil:
+		return nil, errors.New("more than one JSON document")
+	default:
+		return nil, err
+	}
+	return sval.FromPlain(f, out, jsonNumbers(plain))
+}
+
+// jsonNumbers turns a JSON decoder's numbers into the Go ones the value
+// conversion takes.
+func jsonNumbers(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i
+		}
+		if f, err := x.Float64(); err == nil {
+			return f
+		}
+		return string(x)
+	case []any:
+		for i := range x {
+			x[i] = jsonNumbers(x[i])
+		}
+		return x
+	case map[string]any:
+		for k := range x {
+			x[k] = jsonNumbers(x[k])
+		}
+		return x
+	}
+	return v
+}
+
+func firstBytes(b []byte, n int) string {
+	if len(b) > n {
+		b = b[:n]
+	}
+	return string(b)
 }
 
 // runTerminal runs a program on a terminal and copies what it writes to

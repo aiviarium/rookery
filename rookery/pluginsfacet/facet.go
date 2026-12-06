@@ -723,6 +723,9 @@ func (f *pluginsFacet) pluginOut(ctx context.Context, e entry) (value.Struct, er
 		if m.Description != "" {
 			fields["description"] = m.Description
 		}
+		if m.Icon != "" {
+			fields["icon"] = m.Icon
+		}
 		fields["permissions"] = anyStrings(m.Permissions)
 	}
 	def, err := definitionOut(e.rec.Definition)

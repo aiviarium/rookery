@@ -1,0 +1,3 @@
+#!/bin/sh
+# apt for the built-in plugins' action tests.
+exit 0

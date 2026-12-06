@@ -1,3 +1,0 @@
-// @bun
-import{l,f,w,p,Z,_,ie,re,oe,ae}from"./main-esf82ygr.js";import{Q,n}from"./main-v6vs6a7d.js";var r=Object.defineProperty;var i=(e)=>e;function s(e,t){this[e]=i.bind(null,t)}var a=(e,t)=>{for(var o in t)r(e,o,{get:t[o],enumerable:!0,configurable:!0,set:s.bind(t,o)})};var B={};a(B,{RookeryError:()=>n,action:()=>re,annotate:()=>_,definePlugin:()=>ae,defineServer:()=>u,disposable:()=>Y,feature:()=>oe,fromValue:()=>w,fromValueMap:()=>p,isHostPlugin:()=>T,isStatus:()=>Q,t:()=>Z,toValue:()=>l,toValueMap:()=>f,ui:()=>ie});function T(e){return!!e&&typeof e==="object"&&e.__rookery==="host"&&typeof e.activate==="function"}function Y(e){let t=!1;return{dispose(){if(t)return;t=!0,e()}}}function u(e){return Object.freeze({__rookery:"host",activate:e})}
-export{T,Y,B};

@@ -42,11 +42,13 @@ var ManifestSchema []byte
 // Manifest is plugin.json. Raw is the file as read.
 type Manifest struct {
 	// Schema names the JSON Schema, for editors.
-	Schema      string   `json:"$schema,omitempty"`
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Description string   `json:"description,omitempty"`
+	Schema      string `json:"$schema,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	// Icon is a Lucide icon name, such as container, for clients to draw.
+	Icon        string   `json:"icon,omitempty"`
 	License     string   `json:"license,omitempty"`
 	Requires    Requires `json:"requires"`
 	Entry       Entry    `json:"entry"`

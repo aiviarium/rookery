@@ -11,7 +11,7 @@
 //         script: "scripts/docker.sh",
 //         config: t.struct({ sysbox: ui(t.bool, { label: "Sysbox", default: false }) }),
 //         offers: [{ type: "container", label: "Docker container" }],
-//         actions: { status: action({ label: "Docker", account: "root", extends: ["status"] }) },
+//         actions: { status: action({ label: "Docker engine", account: "root", role: "status", result: "status" }) },
 //       }),
 //     ],
 //   })
@@ -46,6 +46,23 @@ export function ui<X extends Type<unknown>>(type: X, u: Ui): X {
 
 type Struct = Type<Record<string, unknown>>
 
+/** The value an action answers instead of lines. */
+export type ResultKind = "status" | "table" | "link"
+
+/** The result kinds' types: status, table and link. */
+export const results = {
+  status: t.struct(
+    {
+      state: t.enum(["ok", "warning", "error", "off"] as const, { name: "StatusState" }),
+      summary: t.string,
+      details: t.list(t.struct({ label: t.string, value: t.string }, { name: "StatusDetail" })),
+    },
+    { name: "StatusResult" },
+  ),
+  table: t.struct({ columns: t.list(t.string), rows: t.list(t.list(t.string)) }, { name: "TableResult" }),
+  link: t.struct({ url: t.string, label: t.string }, { name: "LinkResult" }),
+} as const satisfies Record<ResultKind, Type<unknown>>
+
 /** One action of a feature: a method of its facet, which runs the feature's script with its name. */
 export interface Action {
   label: string
@@ -57,8 +74,12 @@ export interface Action {
   account?: "agent" | "root"
   /** A question to confirm before it runs. */
   confirm?: string
-  /** The host's built-in operations it adds to, such as status or update. */
-  extends?: readonly string[]
+  /** The typed result its method answers instead of lines; with it, the method is unary and its script prints one JSON document of that shape. */
+  result?: ResultKind
+  /** What the action is to a client: the feature's state, who is signed in, the sign-in itself, or the tool's update. */
+  role?: "status" | "account" | "signIn" | "update"
+  /** It stays callable, such as for a field's choices, and is not listed as an action. */
+  hidden?: boolean
   group?: string
   /** It talks to a person through a terminal: its output is a byte stream, not lines. */
   terminal?: boolean
@@ -172,21 +193,52 @@ export type Migrate = (
 
 const named = (d: Desc, name: string): Desc => (d.kind === "struct" ? { ...d, name } : d)
 
+const resultKinds = new Set<string>(["status", "table", "link"])
+const roles = new Set<string>(["status", "account", "signIn", "update"])
+
 /** The Sparrow facet document of a feature: Config and its actions in the service Actions. */
 export function featureFacet(pluginId: string, version: string, f: Feature): Uint8Array {
+  const roleOf = new Map<string, string>()
   const methods: MethodDesc[] = Object.entries(f.actions ?? {}).map(([name, a]) => {
+    if (a.result !== undefined && !resultKinds.has(a.result)) {
+      throw new TypeError(
+        `action ${name}: ${JSON.stringify(a.result)} is not a result kind, status, table or link`,
+      )
+    }
+    if (a.result && a.terminal) {
+      throw new TypeError(`action ${name}: a result and a terminal cannot be used together`)
+    }
+    if (a.role !== undefined && !roles.has(a.role)) {
+      throw new TypeError(
+        `action ${name}: ${JSON.stringify(a.role)} is not a role, status, account, signIn or update`,
+      )
+    }
+    if (a.role) {
+      if (roleOf.has(a.role)) {
+        throw new TypeError(
+          `feature ${pluginId}.${f.id}: the actions ${roleOf.get(a.role)} and ${name} both have the role ${a.role}`,
+        )
+      }
+      roleOf.set(a.role, name)
+      if ((a.role === "status" || a.role === "account") && a.result !== "status") {
+        throw new TypeError(`action ${name}: the ${a.role} role needs the status result`)
+      }
+    }
     const ann: Record<string, unknown> = {
       "rookery.ui.label": a.label,
       "rookery.account": a.account ?? "agent",
     }
     if (a.confirm) ann["rookery.confirm"] = a.confirm
-    if (a.extends?.length) ann["rookery.extends"] = [...a.extends]
+    if (a.result) ann["rookery.ui.result"] = a.result
+    if (a.role) ann["rookery.role"] = a.role
+    if (a.hidden) ann["rookery.ui.hidden"] = true
     if (a.group) ann["rookery.ui.group"] = a.group
+    const result = a.result ? results[a.result] : undefined
     return {
       name,
       input: (a.input ?? t.struct({})).desc,
-      output: t.string.desc,
-      stream: !a.terminal,
+      output: result ? result.desc : t.string.desc,
+      stream: !result && !a.terminal,
       bytes: a.terminal === true,
       level: a.account === "root" ? "manage" : "use",
       doc: a.help,

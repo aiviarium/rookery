@@ -3,8 +3,8 @@
 # /usr/local/sbin/rookery-backup; runs as root. Settings: /etc/rookery-backup.conf.
 #   rookery-backup snapshot | list | ids | restore [ID] | last
 set -euo pipefail
-. /etc/rookery-backup.conf
-state=/var/lib/rookery-backup
+. "${ROOKERY_BACKUP_CONF:-/etc/rookery-backup.conf}"
+state=${ROOKERY_BACKUP_STATE:-/var/lib/rookery-backup}
 password=$AGENT_HOME/.config/rookery-backup/password
 export RESTIC_REPOSITORY=$REPOSITORY RESTIC_PASSWORD_FILE=$password
 export RCLONE_CONFIG=$AGENT_HOME/.config/rclone/rclone.conf RESTIC_CACHE_DIR=/var/cache/rookery-backup
@@ -29,7 +29,11 @@ case ${1:-} in
     mkdir -p "$state"
     restic snapshots --tag rookery --host "$host" --latest 1 --json \
       | jq -r '.[-1] | "\(.time[0:19] | sub("T"; " ")) (\(.short_id))"' >"$state/last" ;;
-  list) ready; restic snapshots --tag rookery ;;
+  list)
+    ready
+    restic snapshots --tag rookery --json |
+      jq '{columns: ["ID", "Time", "Host", "Paths"],
+           rows: [.[] | [(.short_id), (.time[0:19] | sub("T"; " ")), (.hostname // ""), (.paths | join(", "))]]}' ;;
   ids) ready; restic snapshots --tag rookery --json | jq -r 'reverse | .[].short_id' ;;
   restore)
     ready
@@ -40,11 +44,19 @@ case ${1:-} in
     restic restore "$id" --target /
     echo "Restored $id. Programs that were running may need a restart." ;;
   last)
-    echo
-    echo '── Backup'
-    if [[ -z $REPOSITORY ]]; then echo 'No repository set.'; exit 0; fi
-    echo "Last snapshot  $(cat "$state/last" 2>/dev/null || echo none yet)"
-    echo "Schedule       $(systemctl is-active rookery-backup.timer 2>/dev/null || true), next $(systemctl show -p NextElapseUSecRealtime --value rookery-backup.timer 2>/dev/null || true)"
-    systemctl is-failed -q rookery-backup.service 2>/dev/null && echo 'The last scheduled run failed: journalctl -u rookery-backup' || true ;;
+    if [[ -z $REPOSITORY ]]; then
+      jq -n --arg state off --arg summary 'No repository set.' '{state: $state, summary: $summary, details: []}'
+      exit 0
+    fi
+    last=$(cat "$state/last" 2>/dev/null || echo 'none yet')
+    timer=$(systemctl is-active rookery-backup.timer 2>/dev/null || true)
+    next=$(systemctl show -p NextElapseUSecRealtime --value rookery-backup.timer 2>/dev/null || true)
+    if systemctl is-failed -q rookery-backup.service 2>/dev/null; then
+      state=warning
+    else
+      state=ok
+    fi
+    jq -n --arg state "$state" --arg summary 'Snapshots are scheduled.' --arg last "$last" --arg schedule "$timer, next $next" \
+      '{state: $state, summary: $summary, details: [{label: "Last snapshot", value: $last}, {label: "Schedule", value: $schedule}]}' ;;
   *) echo 'Usage: rookery-backup snapshot | list | ids | restore [ID] | last' >&2; exit 2 ;;
 esac

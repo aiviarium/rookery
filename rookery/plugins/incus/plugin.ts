@@ -54,10 +54,11 @@ export default definePlugin({
       ],
       actions: {
         status: action({
-          label: "Incus",
+          label: "Incus server",
           help: "Incus's version, storage pools and instances.",
           account: "root",
-          extends: ["status"],
+          role: "status",
+          result: "status",
         }),
       },
     }),

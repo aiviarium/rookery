@@ -10,14 +10,16 @@ export default definePlugin({
       script: "scripts/gh.sh",
       actions: {
         status: action({
-          label: "GitHub sign-in",
+          label: "GitHub account",
           help: "Whether gh is signed in for the agent, and as whom.",
-          extends: ["sign-in:status"],
+          role: "account",
+          result: "status",
         }),
         login: action({
           label: "Sign in to GitHub",
           help: "Runs gh auth login as the agent. Open github.com/login/device and enter the code it shows. A GH_TOKEN secret on the host takes precedence.",
           group: "Sign-In",
+          role: "signIn",
           terminal: true,
         }),
       },
