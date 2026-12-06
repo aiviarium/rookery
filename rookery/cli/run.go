@@ -46,9 +46,21 @@ func runRun(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer n.Close()
-	hostFacet, hostID, err := hostFacetOf(ctx, n, pos[0])
+	hostFacet, hostID, online, err := hostFacetOf(ctx, n, pos[0])
 	if err != nil {
 		return err
+	}
+	if !online {
+		// The action's facet is only at the hub while its host is online.
+		// Let the server decide whether the action is a job it can queue.
+		offline := fmt.Errorf("the host %s is offline: its rookeryd is not connected to the hub", pos[0])
+		if err := startActionJob(ctx, e, n, hostID, plugin, feat, action, pos[2:], *detach); err != nil {
+			if isNotAJob(err) {
+				return offline
+			}
+			return err
+		}
+		return nil
 	}
 	f, err := facetcall.PeerFeatureFacet(n, hostFacet, plugin+"/"+feat, fmt.Sprintf("the host %s publishes no feature %s for you: it is not applied there, or you hold no grant on it", pos[0], feature))
 	if err != nil {
@@ -59,28 +71,42 @@ func runRun(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	if isJob(m) {
-		args, err := kvWords(pos[2:])
-		if err != nil {
-			return err
-		}
-		ht, err := facetTypes(n, "rookery.hosts", false)
-		if err != nil {
-			return err
-		}
-		cctx, cancel := context.WithTimeout(ctx, CallTimeout)
-		res, err := n.Call(cctx, "rookery.hosts", "Hosts.runAction", ht.MustStruct("ActionRun", map[string]any{
-			"host": hostID, "plugin": plugin, "feature": feat, "action": action, "args": args}))
-		cancel()
-		if err != nil {
-			return callError("run "+action, err)
-		}
-		return startedJob(ctx, e, n, ht, res, *detach)
+		return startActionJob(ctx, e, n, hostID, plugin, feat, action, pos[2:], *detach)
 	}
 	in, err := inputOf(f, m, pos[2:])
 	if err != nil {
 		return err
 	}
 	return callAndPrint(ctx, e, n, f, f.Name, svc+"."+m.Name, m, in, *asJSON)
+}
+
+// startActionJob asks rookery serve for an action job and follows it.
+func startActionJob(ctx context.Context, e *Env, n *node.Node, hostID value.UUID, plugin, feature, action string, words []string, detach bool) error {
+	args, err := kvWords(words)
+	if err != nil {
+		return err
+	}
+	ht, err := facetTypes(n, "rookery.hosts", false)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	res, err := n.Call(cctx, "rookery.hosts", "Hosts.runAction", ht.MustStruct("ActionRun", map[string]any{
+		"host": hostID, "plugin": plugin, "feature": feature, "action": action, "args": args}))
+	cancel()
+	if err != nil {
+		if isNotAJob(err) {
+			return err
+		}
+		return callError("run "+action, err)
+	}
+	return startedJob(ctx, e, n, ht, res, detach)
+}
+
+// isNotAJob reports whether the server refused an action because it does
+// not run as a job.
+func isNotAJob(err error) bool {
+	return session.Code(err) == status.InvalidArgument && strings.Contains(err.Error(), "does not run as a job")
 }
 
 // isJob reports whether an action runs as a server job.
@@ -103,11 +129,12 @@ func kvWords(words []string) (map[string]any, error) {
 	return args, nil
 }
 
-// hostFacetOf finds a host's facet and id by its name or id.
-func hostFacetOf(ctx context.Context, n *node.Node, ref string) (string, value.UUID, error) {
+// hostFacetOf finds a host's facet, id and whether it is online, by its
+// name or id.
+func hostFacetOf(ctx context.Context, n *node.Node, ref string) (string, value.UUID, bool, error) {
 	t, err := facetTypes(n, "rookery.hosts", false)
 	if err != nil {
-		return "", value.UUID{}, err
+		return "", value.UUID{}, false, err
 	}
 	method, arg := "Hosts.getByName", any(ref)
 	if b, err := hex.DecodeString(strings.ReplaceAll(ref, "-", "")); err == nil && len(b) == 16 {
@@ -120,19 +147,16 @@ func hostFacetOf(ctx context.Context, n *node.Node, ref string) (string, value.U
 	res, err := n.Call(cctx, "rookery.hosts", method, arg)
 	if err != nil {
 		if session.Code(err) == status.NotFound {
-			return "", value.UUID{}, fmt.Errorf("there is no host %s; `rookery host list` lists them", ref)
+			return "", value.UUID{}, false, fmt.Errorf("there is no host %s; `rookery host list` lists them", ref)
 		}
-		return "", value.UUID{}, callError("find the host", err)
+		return "", value.UUID{}, false, callError("find the host", err)
 	}
 	h, err := t.Fields("HostInfo", res)
 	if err != nil {
-		return "", value.UUID{}, err
-	}
-	if st := t.EnumName(h["state"]); st != "online" {
-		return "", value.UUID{}, fmt.Errorf("the host %s is %s: its rookeryd is not connected to the hub", ref, st)
+		return "", value.UUID{}, false, err
 	}
 	id, _ := h["id"].(value.UUID)
-	return sval.String(h, "facet"), id, nil
+	return sval.String(h, "facet"), id, t.EnumName(h["state"]) == "online", nil
 }
 
 // roleMethod is a feature's action with a role, and its service.

@@ -138,3 +138,25 @@ func TestRunActionFollowsAJob(t *testing.T) {
 		t.Fatalf("detach: exit %d, %q %s", code, out, errOut)
 	}
 }
+
+// TestRunOfflineAction checks that an offline host still queues a job
+// action, and that an action which is not a job keeps the offline error.
+func TestRunOfflineAction(t *testing.T) {
+	te, e := hubEnv(t, testenv.AdminToken)
+	h, err := te.State.Hosts().GetByName(te.Ctx, "anvil")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (profiles.Store{P: te.State}).Put(te.Ctx, h, 0, provision.Profile{Type: provision.TypeWorkstation,
+		Features: []provision.FeatureUse{{Feature: "host/storage"}}, Settings: map[string]any{}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := run(t, e, "run", "anvil", "host/storage.storage")
+	if code != 1 || !strings.Contains(errOut, "offline") {
+		t.Fatalf("a non-job action on an offline host: %d %s", code, errOut)
+	}
+	code, out, errOut := run(t, e, "run", "anvil", "host/storage.cleanup", "targets=false", "--detach")
+	if code != 0 || !strings.Contains(out, "job ") {
+		t.Fatalf("a job action on an offline host: %d %q %s", code, out, errOut)
+	}
+}

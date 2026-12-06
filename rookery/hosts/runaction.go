@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
@@ -79,24 +80,29 @@ func (h *hostsFacet) runAction(ctx context.Context, call *session.ServerCall) (a
 	if !ok || !job {
 		return nil, h.t.Invalid([]string{"action"}, action+" does not run as a job")
 	}
-	level := rk.LevelUse
-	if plugindef.AnnotationText(m.Annotations, "sparrow.level") == "manage" {
-		level = rk.LevelManage
-	}
 	c := h.d.Caller(ctx, call)
-	if h.level(ctx, x, c) < level {
-		return nil, &session.Error{Code: status.PermissionDenied, Message: "running " + action + " on " + x.Name + " needs " + level.String() + " on it"}
+	held := h.level(ctx, x, c)
+	if held < methodLevel(m) {
+		return nil, &session.Error{Code: status.PermissionDenied, Message: "running " + action + " on " + x.Name + " needs " + methodLevel(m).String() + " on it"}
 	}
 	args := sval.StringMap(r["args"])
 	if _, err := facetcall.InputOf(f.Facet, m, argsWords(args)); err != nil {
 		return nil, h.t.Invalid([]string{"args"}, err.Error())
 	}
 	j, err := h.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: ActionKind, Subject: Resource(x.ID), CreatedBy: c.Principal, MaxAttempts: 1,
-		Params: rk.Values{"host": hex.EncodeToString(x.ID[:]), "plugin": plugin, "feature": feature, "action": action, "args": argsValues(args)}})
+		Params: rk.Values{"host": hex.EncodeToString(x.ID[:]), "plugin": plugin, "feature": feature, "action": action, "args": argsValues(args), "level": held.String()}})
 	if err != nil {
 		return nil, err
 	}
 	return h.jobRef(j), nil
+}
+
+// methodLevel is the level an action method needs.
+func methodLevel(m *schema.Method) rk.Level {
+	if plugindef.AnnotationText(m.Annotations, "sparrow.level") == "manage" {
+		return rk.LevelManage
+	}
+	return rk.LevelUse
 }
 
 // argsWords are an action's arguments as the NAME=VALUE words its input
@@ -158,6 +164,17 @@ func (a *applier) action(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	m, svc, err := facetcall.MethodOf(f, name)
 	if err != nil {
 		return nil, rk.Fail(3, "hosts.action", err.Error())
+	}
+	// The facet is the one the host applied, which may differ from the
+	// catalogue's definition the caller was checked against at enqueue:
+	// the caller's level travels with the job so the applied method's own
+	// level is enforced here too.
+	held := rk.LevelNone
+	if s, ok := job.Params["level"].(string); ok {
+		held, _ = rk.ParseLevel(s)
+	}
+	if held < methodLevel(m) {
+		return nil, &session.Error{Code: status.PermissionDenied, Message: "running " + name + " on " + x.Name + " needs " + methodLevel(m).String() + " on it"}
 	}
 	in, err := facetcall.InputOf(f, m, argsWords(args))
 	if err != nil {
