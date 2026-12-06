@@ -29,6 +29,12 @@ drop() {
 {% if 'native' in rookery_toolchains_categories_on %}
 drop "Cargo registry" "$home/.cargo/registry/cache" "$home/.cargo/registry/src" "$home/.cargo/git/checkouts"
 step "Go modules" go clean -modcache
+{% if rookery_toolchains_build_caches %}
+# The server holds the cache open; stopping it first lets the folder go.
+as_agent sccache --stop-server >/dev/null 2>&1
+drop "sccache" "$home/.cache/sccache"
+step "ccache" ccache -C
+{% endif %}
 {% endif %}
 {% if 'web' in rookery_toolchains_categories_on %}
 step "Bun cache" bun pm cache rm

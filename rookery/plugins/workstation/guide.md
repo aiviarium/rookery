@@ -125,3 +125,65 @@ desktop chose. `glxinfo -B` and `vulkaninfo --summary` show the renderer in
 use. With several GPUs, `DRI_PRIME=pci-0000_01_00_0` runs one program on
 another. NVIDIA's proprietary driver works through PRIME offload when it is
 installed; Rookery doesn't install it.
+
+## Build caches
+
+With `build_caches` on (the default), `workstation/toolchains` sets up
+compiler caches for the toolchains it installs. Rookery writes each config
+below only when the agent's account has none. It leaves a file you made as it is. Turn the field off in a
+profile to skip all of it.
+
+| Category | What it sets up |
+| --- | --- |
+| `native` | `sccache` (Ubuntu's package, where it has one) as cargo's `rustc-wrapper`, capped at 20 GiB in `~/.config/sccache/config`, with the cache in `~/.cache/sccache`; `[profile.dev] debug = "line-tables-only"` in `~/.cargo/config.toml`; `ccache` |
+| `jvm` | `~/.gradle/gradle.properties` with the build cache, the configuration cache and a 10 minute daemon timeout, so the daemons of agents working in parallel do not linger |
+
+The storage report lists `sccache` and `ccache`, and the cleanup action
+empties them.
+
+What stays at the default, because it is already shared or cannot be:
+
+| Tool | Why nothing is set |
+| --- | --- |
+| Go | One `GOCACHE` and `GOMODCACHE` per account serve every worktree |
+| Bun and pnpm | Their global caches are shared by default |
+| Maven | `~/.m2` is shared by default |
+| .NET | The NuGet cache is shared by default. `dotnet build-server shutdown` frees the memory of its servers |
+| C and C++ | Use `cmake -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache`, per project, never a global wrapper |
+| A shared `target/` | Left out. Cargo's lock on the folder makes builds wait for each other |
+
+### Measured
+
+On `laptop-devbox` (8 threads, 15 GB) on 2026-12-06, the Rust Rookery
+workspace at `rust-final`. It has 22 crates. The build was
+`cargo build --workspace` with 4 jobs and memory capped at 4 GB. Other
+agents used the machine at a load of 3 to 12, so times vary by about a
+third.
+
+| Variant | Clean build | Second tree, clean | No change | One crate touched |
+| --- | --- | --- | --- | --- |
+| Defaults | 155 s | 153 s | 9.5 s | 5.6 s |
+| sccache | 166 s | 109 s | 0.7 s | 6.5 s |
+| mold | 193 s | 281 s | 0.9 s | 8.6 s |
+| sccache and mold and line tables | 274 s | 170 s | 1.3 s | 15 s |
+| Full debug info (`debug = 2`) | 248 s | | | |
+
+- **sccache** costs about 7% on a first build and saves about 30% in a
+  second worktree of the same code, and its no-change build takes under a
+  second. Its cache took 426 MB for this workspace. Kept.
+- **mold** gave no gain. The workspace links small programs, and the mold
+  runs came out slower, under a heavier load. Dropped. Try it for a project that
+  links large binaries: `rustflags = ["-C", "link-arg=-fuse-ld=mold"]`
+  with `linker = "clang"` in a `[target]` table.
+- **Line tables** (`debug = "line-tables-only"`) gave a `target/` of 3.4 GB
+  and a peak memory of 1.1 GB, against 5.4 GB and 2.3 GB with full debug
+  info. This workspace sets it already. The rows above include it. Kept
+  in the account's config for projects that do not.
+
+| Other tool | Measure |
+| --- | --- |
+| Go, `go build ./...` of Rookery | 66 s with an empty cache, 14 s in a second worktree sharing it, 68 s with a cache of its own. The cache is 0.5 to 0.7 GB |
+| Bun, `bun install` of Crow | 13 s with an empty cache, 0.4 s in a second worktree sharing it, 12 s with a cache of its own. The cache and each `node_modules` are 0.65 GB |
+
+The JVM, .NET and C++ settings come from the tools' documentation: this
+host has no project of those kinds to measure.

@@ -181,6 +181,11 @@ export default definePlugin({
           help: "Major lines, each at its latest release. The first is the default.",
           default: ["24", "22"],
         }),
+        build_caches: ui(t.bool, {
+          label: "Build caches",
+          help: "Set up compiler caches and faster linkers for the toolchains it installs.",
+          default: true,
+        }),
       }),
     }),
     feature("applications", {

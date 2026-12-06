@@ -45,9 +45,10 @@
          + (['scientific'] if rookery_workstation_scientific | default(true) | bool else []) }}
   ansible.builtin.set_fact:
     rookery_toolchains_home: "{{ ansible_facts.getent_passwd[rookery_user][4] }}"
-    rookery_toolchains_categories_on: "{{ rookery_toolchains_chosen | map(attribute='name') | list }}"
+    rookery_toolchains_categories_enabled: "{{ rookery_toolchains_chosen | map(attribute='name') | list }}"
     rookery_toolchains_packages: "{{ rookery_toolchains_chosen | map(attribute='packages') | flatten }}"
     rookery_toolchains_tools: "{{ rookery_toolchains_chosen | map(attribute='tools') | flatten }}"
+    rookery_toolchains_build_caches: "{{ rookery_workstation_build_caches | default(true) | bool }}"
 # sudo drops a proxy from the environment; what runs as the agent keeps it.
 - name: Keep the proxy for what runs as the agent
   ansible.builtin.set_fact:
@@ -86,7 +87,7 @@
   changed_when: false
 - name: Download mise
   vars:
-    rookery_toolchains_mise_version: "{{ rookery_toolchains_mise_latest.content | trim | regex_replace('^v', '') }}"
+    rookery_toolchains_mise_versienabled: "{{ rookery_toolchains_mise_latest.content | trim | regex_replace('^v', '') }}"
     rookery_toolchains_mise_url: "https://github.com/jdx/mise/releases/download/v{{ rookery_toolchains_mise_version }}"
     rookery_toolchains_mise_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'x64' }}"
   ansible.builtin.get_url:
@@ -156,6 +157,94 @@
 - name: Install Chrome
   ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/tasks/chrome.yml"
   when: rookery_workstation_chrome | default(true) | bool and ansible_facts.architecture == 'x86_64'
+# Build caches (the feature's build_caches field): compiler caches and the configs that use them.
+# Each config is written only when the agent has none, so a person's own file is never replaced.
+# mold was measured and left out: no gain on the Rust workspace used (the guide has the numbers).
+- name: Find the cache packages Ubuntu has
+  ansible.builtin.command:
+    argv: [apt-cache, policy, "{{ item }}"]
+  loop: [sccache, ccache]
+  register: rookery_toolchains_cache_policy
+  changed_when: false
+  when: rookery_toolchains_build_caches and 'native' in rookery_toolchains_categories_on
+- name: Name the cache packages to install
+  ansible.builtin.set_fact:
+    rookery_toolchains_cache_packages: >-
+      {{ rookery_toolchains_cache_policy.results
+         | rejectattr('stdout', 'search', 'Candidate: [(]none')
+         | rejectattr('stdout', 'equalto', '')
+         | map(attribute='item') | list }}
+  when: rookery_toolchains_build_caches and 'native' in rookery_toolchains_categories_on
+- name: Name no cache packages
+  ansible.builtin.set_fact:
+    rookery_toolchains_cache_packages: []
+  when: not (rookery_toolchains_build_caches and 'native' in rookery_toolchains_categories_on)
+- name: Install the compiler caches
+  ansible.builtin.apt:
+    name: "{{ rookery_toolchains_cache_packages }}"
+    state: present
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  when: rookery_toolchains_cache_packages | length > 0
+- name: Make the folders of the cache configs
+  ansible.builtin.file:
+    path: "{{ rookery_toolchains_home }}/{{ item.path }}"
+    state: directory
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0755"
+  loop:
+    - { path: .cargo, enabled: "{{ 'native' in rookery_toolchains_categories_on }}" }
+    - { path: .config/sccache, enabled: "{{ 'sccache' in rookery_toolchains_cache_packages }}" }
+    - { path: .gradle, enabled: "{{ 'jvm' in rookery_toolchains_categories_on }}" }
+  loop_control:
+    label: "{{ item.path }}"
+  when: rookery_toolchains_build_caches and item.enabled | bool
+- name: Set up cargo with the compiler cache and small debug info
+  ansible.builtin.copy:
+    dest: "{{ rookery_toolchains_home }}/.cargo/config.toml"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0644"
+    force: false
+    content: |
+      # Written by Rookery when this file was missing; Rookery never changes it afterwards.
+      {% if 'sccache' in rookery_toolchains_cache_packages %}
+      [build]
+      rustc-wrapper = "sccache"
+
+      {% endif %}
+      # Line tables are enough for backtraces and shrink target/ by a third and the memory of a build by half.
+      [profile.dev]
+      debug = "line-tables-only"
+  when: rookery_toolchains_build_caches and 'native' in rookery_toolchains_categories_on
+- name: Cap the compiler cache
+  ansible.builtin.copy:
+    dest: "{{ rookery_toolchains_home }}/.config/sccache/config"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0644"
+    force: false
+    content: |
+      # Written by Rookery when this file was missing. The cache is in ~/.cache/sccache.
+      [cache.disk]
+      size = 21474836480
+  when: rookery_toolchains_build_caches and 'sccache' in rookery_toolchains_cache_packages
+- name: Set up Gradle's build and configuration caches
+  ansible.builtin.copy:
+    dest: "{{ rookery_toolchains_home }}/.gradle/gradle.properties"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0644"
+    force: false
+    content: |
+      # Written by Rookery when this file was missing; Rookery never changes it afterwards.
+      org.gradle.caching=true
+      org.gradle.configuration-cache=true
+      # Ten minutes, so the daemons of agents working in parallel do not linger.
+      org.gradle.daemon.idletimeout=600000
+  when: rookery_toolchains_build_caches and 'jvm' in rookery_toolchains_categories_on
 # The toolchains' caches in the host's storage report and cleanup (host/storage's actions
 # run each executable in these folders). Only the toolchains this profile installs are named.
 - name: Make the folders of the storage drop-ins
