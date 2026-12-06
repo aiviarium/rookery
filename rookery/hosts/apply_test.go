@@ -209,6 +209,10 @@ func TestApplyThroughTheHub(t *testing.T) {
 	if !strings.Contains(strings.Join(text, "\n"), "changed: Run the feature's tasks incus/server") {
 		t.Fatalf("the apply's log:\n%s", strings.Join(text, "\n"))
 	}
+	// Its log ends with the slowest tasks, where its time went.
+	if !strings.Contains(strings.Join(text, "\n"), "slowest task: ") {
+		t.Fatalf("the apply's log has no slowest tasks:\n%s", strings.Join(text, "\n"))
+	}
 
 	v, err = w.call(w.ada, hosts.Name, "Actions.rollout", func(t *sval.Types) any {
 		return t.MustStruct("RolloutRequest", map[string]any{"hosts": []any{}, "types": []any{}, "batch": uint64(2), "stopOnFailure": true})
@@ -224,6 +228,15 @@ func TestApplyThroughTheHub(t *testing.T) {
 	kids, _ := w.p.Jobs().List(w.e.Ctx, rk.JobQuery{Parent: &parent})
 	if len(kids.Jobs) != 2 {
 		t.Fatalf("%d child jobs", len(kids.Jobs))
+	}
+	// The roll-out's log carries each host's slowest tasks.
+	rolloutLogs, _ := w.p.Jobs().Log(w.e.Ctx, parent, 0, 0)
+	text = nil
+	for _, l := range rolloutLogs {
+		text = append(text, l.Text)
+	}
+	if !strings.Contains(strings.Join(text, "\n"), "forge: slowest task: ") {
+		t.Fatalf("the roll-out's log:\n%s", strings.Join(text, "\n"))
 	}
 
 	// Rookery and the hosts agree on what was applied.

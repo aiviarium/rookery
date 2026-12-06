@@ -19,6 +19,21 @@ import (
 
 var applyBoxes = []hostBox{{prefix + "-node", subnet + ".31"}, {prefix + "-desk", subnet + ".32"}}
 
+// showSlowest prints the slowest tasks an apply or a roll-out reported, so
+// a run's log says where the applies spent their time.
+func showSlowest(t *testing.T, what, out string) {
+	t.Helper()
+	var lines []string
+	for _, line := range strings.Split(out, "\n") {
+		if i := strings.Index(line, "slowest task: "); i >= 0 {
+			lines = append(lines, strings.TrimSpace(line[i:]))
+		}
+	}
+	if len(lines) > 0 {
+		t.Logf("%s: the %d slowest tasks:\n%s", what, len(lines), strings.Join(lines, "\n"))
+	}
+}
+
 // prepareApplyHosts starts the containers in the background.
 func prepareApplyHosts(t *testing.T) <-chan error {
 	done := make(chan error, 1)
@@ -121,6 +136,7 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 			t.Fatalf("rollout exited %d:\n%s%s", code, out, errOut)
 		}
 		t.Log("\n" + out + errOut)
+		showSlowest(t, "the roll-out", out+errOut)
 	})
 
 	// Over the hub: what each rookeryd says it is, and Rookery's record.
@@ -185,6 +201,7 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		if !strings.Contains(out, "applied: 0 changed") && !strings.Contains(out, "applied: 1 changed") {
 			t.Logf("the second apply:\n%s", out)
 		}
+		showSlowest(t, "the apply again", out)
 	})
 	t.Logf("the roll-out of a nest and a workstation: %.1f s", applied.Seconds())
 }
