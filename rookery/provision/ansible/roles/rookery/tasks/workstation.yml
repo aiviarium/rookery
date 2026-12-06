@@ -107,7 +107,8 @@
     install -d -m 0755 -o {{ rookery_agent | quote }} -g {{ rookery_agent | quote }} $dirs
     after=$(show)
     [ "$before" = "$after" ] || echo changed
-  changed_when: "'changed' in stdout"
+  register: rookery_agent_dirs
+  changed_when: "'changed' in rookery_agent_dirs.stdout"
 - name: Provide the fd command
   ansible.builtin.file:
     src: /usr/bin/fdfind

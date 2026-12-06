@@ -41,7 +41,8 @@
       fi
     done
     [ -z "$changed" ] || echo "$changed"
-  changed_when: "'changed' in stdout"
+  register: rookery_chrome_removed
+  changed_when: "'changed' in rookery_chrome_removed.stdout"
   when: rookery_chrome_source.stat.exists
 # Chrome otherwise opens with a default-browser and usage-statistics dialog
 # and a welcome tab that all wait for a click on the desktop.
