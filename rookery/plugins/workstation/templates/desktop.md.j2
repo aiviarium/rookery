@@ -18,3 +18,16 @@ Graphics run {{ 'on the CPU (Mesa llvmpipe and lavapipe)' if rookery_workstation
 The desktop starts at {{ rookery_workstation_geometry }}. A person watching it
 may resize it to their window, so read the size (`agent-env xdpyinfo | grep
 dimensions`) before you rely on coordinates.
+
+## Memory limits
+
+Everything you run, the desktop, your terminals and your user units, shares one
+systemd slice, `user-{{ ansible_facts.getent_passwd[rookery_user][1] }}.slice`. Its soft limit is
+{{ rookery_agent_memory_high }} of the host's memory (`MemoryHigh`: past it the kernel slows and
+reclaims from your processes) and its hard limit {{ rookery_agent_memory_max }} (`MemoryMax`: past
+it the kernel ends your processes). Out of memory, it ends processes inside your
+slice first, so rookeryd and SSH stay up and the host stays reachable. A process
+that vanished with `Killed` was probably one of those. To see why:
+
+    systemctl status user-{{ ansible_facts.getent_passwd[rookery_user][1] }}.slice
+    journalctl -k | grep -i oom

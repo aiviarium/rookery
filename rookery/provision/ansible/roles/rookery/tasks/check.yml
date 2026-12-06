@@ -19,13 +19,21 @@
       - rookery_agent not in rookery_reserved_names
       - rookery_operator not in rookery_reserved_names
       - rookery_agent_privileges in ['full', 'limited', 'none']
+      - rookery_agent_memory_high is match(rookery_memory_limit)
+      - rookery_agent_memory_max is match(rookery_memory_limit)
       - rookery_operator_keys.splitlines() | reject('match', '^(ssh-|ecdsa-|sk-)[^ ]+ [A-Za-z0-9+/=]+( .*)?$') | list | length == 0
     fail_msg: >-
       A workstation's agent and operator are two account names Ubuntu does not use already,
       agentPrivileges is full, limited or none, and operatorKeys holds SSH public keys, one a line.
   when: rookery_type == 'workstation'
   vars:
+    # A percentage of the host's memory, a size, or infinity, as systemd takes them.
+    rookery_memory_limit: '^([0-9]+(\.[0-9]+)?%|[0-9]+[KMGT]?|infinity)$'
     rookery_reserved_names: [root, daemon, bin, sys, adm, tty, disk, lp, mail, news, uucp, man, proxy, kmem, dialout, fax, voice, cdrom, floppy, tape, sudo, audio, dip, www-data, backup, operator, list, irc, src, shadow, utmp, video, sasl, plugdev, staff, games, users, nogroup, admin, docker]
+- name: Check the zram setting
+  ansible.builtin.assert:
+    that: rookery_zram in ['auto', 'on', 'off']
+    fail_msg: zram is auto, on or off.
 # A workstation's desktop, agent and accounts would stay behind, unlooked after.
 - name: Refuse to apply a workstation as a nest
   ansible.builtin.fail:

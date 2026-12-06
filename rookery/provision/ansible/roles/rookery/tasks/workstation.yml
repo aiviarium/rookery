@@ -52,6 +52,29 @@
     name: "{{ rookery_agent }}"
     shell: /bin/bash
     create_home: true
+  register: rookery_agent_account
+# The desktop, user units (user@.service) and terminals of the agent all run
+# in this slice, so one limit covers them and the kernel ends their processes
+# before it touches the daemon or SSH.
+- name: Make the folder of the agent's memory limits
+  ansible.builtin.file:
+    path: "/etc/systemd/system/user-{{ rookery_agent_account.uid }}.slice.d"
+    state: directory
+    mode: '0755'
+- name: Limit the memory of all the agent's work
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/user-{{ rookery_agent_account.uid }}.slice.d/rookery-memory.conf"
+    mode: '0644'
+    content: |
+      # Managed by Rookery: the agent's work together may use this much memory.
+      [Slice]
+      MemoryHigh={{ rookery_agent_memory_high }}
+      MemoryMax={{ rookery_agent_memory_max }}
+  register: rookery_agent_memory
+- name: Reload systemd for the agent's memory limits
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: rookery_start_services | bool and rookery_agent_memory.changed
 - name: Say what the agent may do as root
   ansible.builtin.copy:
     dest: /etc/sudoers.d/90-rookery-agent

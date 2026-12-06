@@ -262,9 +262,7 @@ func (ts *terminals) spawn(ctx context.Context, role string) error {
 		unit := HolderUnit + role
 		// A unit left failed by an earlier holder keeps its name taken.
 		_, _ = d.systemctl(ctx, "systemctl", "reset-failed", unit+".service")
-		run := []string{"--unit=" + unit, "--description=Rookery's terminals as " + a.Name, "--collect", "--quiet",
-			"--uid=" + strconv.FormatUint(uint64(a.UID), 10), "--gid=" + strconv.FormatUint(uint64(a.GID), 10),
-			"--working-directory=" + a.Home, "--"}
+		run := holderRunArgs(unit, a)
 		if _, err := d.systemctl(ctx, "systemd-run", append(run, args...)...); err != nil {
 			return fmt.Errorf("%w: starting the terminal holder: %v", errUnavailable, err)
 		}
@@ -884,4 +882,17 @@ func (d *Daemon) visibleSessions(ctx context.Context, c *caller, all bool) []any
 		out = append(out, r.v)
 	}
 	return out
+}
+
+// holderRunArgs are systemd-run's options for an account's terminal
+// holder. A holder of an account other than root runs in the account's
+// slice, which carries its memory limits as its desktop's do.
+func holderRunArgs(unit string, a *Account) []string {
+	run := []string{"--unit=" + unit, "--description=Rookery's terminals as " + a.Name, "--collect", "--quiet",
+		"--uid=" + strconv.FormatUint(uint64(a.UID), 10), "--gid=" + strconv.FormatUint(uint64(a.GID), 10),
+		"--working-directory=" + a.Home}
+	if a.UID != 0 {
+		run = append(run, "--slice=user-"+strconv.FormatUint(uint64(a.UID), 10)+".slice")
+	}
+	return append(run, "--")
 }
