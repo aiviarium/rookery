@@ -38,11 +38,25 @@ requires (`unity projects info PATH`).
   `unity run`. They run the editor in batch mode without a window.
 - To drive a live editor, start it on the shared desktop with `agent-env unity
   open PATH` and read `/etc/rookery/guides/desktop.md` first.
-{% if rookery_workstation_software_rendering | default(false) | bool %}
-- This machine renders on the CPU. Pass `-force-glcore` where software Vulkan is
-  not supported, and expect the editor window to be slow.
-{% endif %}
 - Set `UNITY_NON_INTERACTIVE=1` in scripts so nothing waits for an answer.
+
+{% if rookery_workstation_software_rendering | default(false) | bool %}
+## On a CPU-rendered desktop
+
+- Start the editor with `-force-glcore`. Mesa's llvmpipe OpenGL is faster and
+  more complete for the editor than lavapipe Vulkan.
+- Prefer batch mode (`unity build`, `unity test`, `unity run`) and
+  `-nographics` where a job doesn't need rendering.
+- Set Interaction Mode to "Monitor Refresh Rate", or to a custom idle time.
+  An idle editor then stops using CPU.
+- Turn off Auto Generate lighting, and keep the Scene view's post-processing,
+  gizmos and animated materials off.
+- In play mode, use a small Game view resolution, the lowest Quality level and
+  `Application.targetFrameRate = 30`. Turn VSync, MSAA, shadows and realtime
+  GI off.
+- Expect a few frames per second in complex scenes. That is enough for an
+  agent that clicks through the editor, not for judging visuals.
+{% endif %}
 
 ## Version control
 
