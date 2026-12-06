@@ -87,7 +87,7 @@
   changed_when: false
 - name: Download mise
   vars:
-    rookery_toolchains_mise_versienabled: "{{ rookery_toolchains_mise_latest.content | trim | regex_replace('^v', '') }}"
+    rookery_toolchains_mise_version: "{{ rookery_toolchains_mise_latest.content | trim | regex_replace('^v', '') }}"
     rookery_toolchains_mise_url: "https://github.com/jdx/mise/releases/download/v{{ rookery_toolchains_mise_version }}"
     rookery_toolchains_mise_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'x64' }}"
   ansible.builtin.get_url:
