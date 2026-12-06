@@ -2460,6 +2460,8 @@ export namespace profiles {
     "Profiles.history": { input: HistoryRequest; output: ProfileRevision[]; kind: "unary" }
     /** The host types, the role's settings and the installed plugins' features. */
     "Profiles.catalogue": { input: null; output: Catalogue; kind: "unary" }
+    /** Stores a new revision that restores an earlier one. Needs manage on it. Apply it with rookery.hosts. */
+    "Profiles.restore": { input: ProfileAt; output: Profile; kind: "unary" }
   }
 }
 
@@ -5383,8 +5385,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.profiles": {
     name: "rookery.profiles",
-    version: "1.2.0",
-    hash: "01538c9244b5a8eb2c51f9bd2a42a3a626f0ab4f238883b66bdb2f07e93633e93c",
+    version: "1.3.0",
+    hash: "01a694ae8e3d2a6e84a5b15a2dc68c358db5775d58748639b8c56d46133d549491",
     methods: {
       "Profiles.get": { kind: "unary", level: "use", idempotent: true },
       "Profiles.getRevision": { kind: "unary", level: "use", idempotent: true },
@@ -5392,6 +5394,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Profiles.check": { kind: "unary", level: "use", idempotent: true },
       "Profiles.history": { kind: "unary", level: "use", idempotent: true },
       "Profiles.catalogue": { kind: "unary", level: "use", idempotent: true },
+      "Profiles.restore": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.provisioners": {

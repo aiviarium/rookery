@@ -38,6 +38,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Profiles.get":         session.HandlerFunc(f.get),
 		"Profiles.getRevision": session.HandlerFunc(f.getRevision),
 		"Profiles.put":         session.HandlerFunc(f.put),
+		"Profiles.restore":     session.HandlerFunc(f.restore),
 		"Profiles.check":       session.HandlerFunc(f.check),
 		"Profiles.history":     session.HandlerFunc(f.history),
 		"Profiles.catalogue":   session.HandlerFunc(f.catalogue),
@@ -135,6 +136,36 @@ func (f *profilesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 		return nil, f.t.Invalid(append([]string{"profile"}, probs[0].Path...), probs[0].Message)
 	}
 	r, err := f.s.Put(ctx, h, sval.Uint(pp, "base"), p, c.Principal, changes...)
+	if errors.Is(err, rk.ErrConflict) {
+		return nil, &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), rk.ErrConflict.Error()+": ")}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return f.profileOut(h, r)
+}
+
+func (f *profilesFacet) restore(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	at, err := f.t.Fields("ProfileAt", in)
+	if err != nil {
+		return nil, err
+	}
+	h, err := f.host(ctx, at["host"])
+	if err != nil {
+		return nil, err
+	}
+	c := f.d.Caller(ctx, call)
+	if f.d.HostLevel(ctx, h.ID, c) < rk.LevelManage {
+		return nil, &session.Error{Code: status.PermissionDenied, Message: "changing " + h.Name + "'s profile needs manage on it"}
+	}
+	r, err := f.s.Restore(ctx, h, sval.Uint(at, "revision"), c.Principal)
+	if errors.Is(err, rk.ErrNotFound) {
+		return nil, f.t.NotFound("profile revision", h.Name)
+	}
 	if errors.Is(err, rk.ErrConflict) {
 		return nil, &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), rk.ErrConflict.Error()+": ")}
 	}

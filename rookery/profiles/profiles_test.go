@@ -3,6 +3,7 @@ package profiles_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/aiviarium/rookery/interfaces"
@@ -66,6 +67,109 @@ func TestStore(t *testing.T) {
 	}
 	if a, _ := s.Applied(ctx, h.ID); a != nil {
 		t.Fatal("forgotten")
+	}
+}
+
+// TestRestore: a restore stores the earlier profile as the next revision,
+// made by the caller, and answers not found for a revision it has not got.
+func TestRestore(t *testing.T) {
+	ctx := context.Background()
+	p := statetest.New(t)
+	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := profiles.Store{P: p}
+	one := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine", Config: map[string]any{"sysbox": true}}}}
+	if _, err := s.Put(ctx, h, 0, one, "user:ada"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put(ctx, h, 1, provision.Profile{Type: "nest", Settings: map[string]any{"timezone": "Europe/Berlin"}}, "user:bo"); err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.Revision(ctx, h, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Restore(ctx, h, 1, "user:cy")
+	if err != nil || r.Revision != 3 || r.By != "user:cy" || !reflect.DeepEqual(r.Profile, old.Profile) {
+		t.Fatalf("restore: %+v %v", r, err)
+	}
+	cur, err := s.Current(ctx, h)
+	if err != nil || cur.Revision != 3 || !reflect.DeepEqual(cur.Profile, old.Profile) {
+		t.Fatalf("current after restore: %+v %v", cur, err)
+	}
+	if _, err := s.Restore(ctx, h, 9, "user:cy"); !errors.Is(err, rk.ErrNotFound) {
+		t.Fatalf("a revision it has not got: %v", err)
+	}
+	if cur, err := s.Current(ctx, h); err != nil || cur.Revision != 3 {
+		t.Fatalf("current after a failed restore: %+v %v", cur, err)
+	}
+}
+
+// TestRestoreSecrets: a restore keeps the secret values of the features it
+// still lists and forgets those of the features it drops.
+func TestRestoreSecrets(t *testing.T) {
+	ctx := context.Background()
+	p := statetest.New(t)
+	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := profiles.Store{P: p}
+	one := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{}, Secrets: []string{"token"}}}}
+	if _, err := s.Put(ctx, h, 0, one, "user:ada", provision.SecretChange{Feature: "demo/thing", Field: "token", Value: "made-up-token"}); err != nil {
+		t.Fatal(err)
+	}
+	two := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/other", Config: map[string]any{}, Secrets: []string{"key"}}}}
+	if _, err := s.Put(ctx, h, 1, two, "user:ada", provision.SecretChange{Feature: "demo/other", Field: "key", Value: "made-up-key"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Restore(ctx, h, 1, "user:bo")
+	if err != nil || r.Revision != 3 {
+		t.Fatalf("restore: %+v %v", r, err)
+	}
+	full, err := s.Unseal(ctx, h, r.Profile)
+	if err != nil || full.Features[0].Config["token"] != "made-up-token" {
+		t.Fatalf("the secret of a feature it still lists: %+v %v", full, err)
+	}
+	if _, err := s.Unseal(ctx, h, two); err == nil {
+		t.Fatal("the secret of a feature it dropped is still there")
+	}
+}
+
+// TestPrune: the newest 50 revisions and the one last applied are kept.
+func TestPrune(t *testing.T) {
+	ctx := context.Background()
+	p := statetest.New(t)
+	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := profiles.Store{P: p}
+	for rev := uint64(1); rev <= 55; rev++ {
+		if _, err := s.Put(ctx, h, rev-1, provision.Profile{Type: "nest"}, "user:ada"); err != nil {
+			t.Fatalf("put %d: %v", rev, err)
+		}
+		if rev == 2 {
+			if err := s.SetApplied(ctx, h.ID, profiles.Applied{Revision: 2, OK: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, rev := range []uint64{1, 3, 4, 5} {
+		if _, err := s.Revision(ctx, h, rev); !errors.Is(err, rk.ErrNotFound) {
+			t.Fatalf("revision %d: %v", rev, err)
+		}
+	}
+	for _, rev := range []uint64{2, 6, 55} {
+		if _, err := s.Revision(ctx, h, rev); err != nil {
+			t.Fatalf("revision %d: %v", rev, err)
+		}
+	}
+	hist, err := s.History(ctx, h, 0, 0)
+	if err != nil || len(hist) != 51 || hist[0].Revision != 55 || hist[len(hist)-1].Revision != 2 {
+		t.Fatalf("history: %+v %v", hist, err)
 	}
 }
 

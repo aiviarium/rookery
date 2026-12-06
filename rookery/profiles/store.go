@@ -115,7 +115,72 @@ func (s Store) Put(ctx context.Context, h rk.Host, base uint64, p provision.Prof
 	if err := s.write(ctx, revKey(h.ID, r.Revision), r, nil); err != nil {
 		return r, err
 	}
-	return r, s.applySecrets(ctx, h, by, changes)
+	if err := s.applySecrets(ctx, h, by, changes); err != nil {
+		return r, err
+	}
+	// Pruning is best effort: the revision is stored, and a failed prune
+	// only leaves older revisions in place.
+	_ = s.prune(ctx, h)
+	return r, nil
+}
+
+// keepRevisions is how many revisions of a host's profile are kept, besides
+// the one last applied to it.
+const keepRevisions = 50
+
+// Restore stores a new revision, made by by, from the profile at an earlier
+// revision; rk.ErrNotFound when there is no such revision. The
+// secrets of the features the restored profile no longer lists are
+// forgotten, as a write that drops a feature forgets them; the values of
+// the features it still lists stay as the host has them.
+func (s Store) Restore(ctx context.Context, h rk.Host, rev uint64, by string) (Record, error) {
+	old, err := s.Revision(ctx, h, rev)
+	if err != nil {
+		return Record{}, err
+	}
+	cur, err := s.Current(ctx, h)
+	if err != nil {
+		return Record{}, err
+	}
+	kept := make(map[string]bool, len(old.Profile.Features))
+	for _, u := range old.Profile.Features {
+		kept[u.Feature] = true
+	}
+	var changes []provision.SecretChange
+	for _, u := range cur.Profile.Features {
+		if kept[u.Feature] {
+			continue
+		}
+		for _, field := range u.Secrets {
+			changes = append(changes, provision.SecretChange{Feature: u.Feature, Field: field, Clear: true})
+		}
+	}
+	return s.Put(ctx, h, cur.Revision, old.Profile, by, changes...)
+}
+
+// prune forgets the revision records older than the newest keepRevisions of
+// a host, keeping the revision last applied to it.
+func (s Store) prune(ctx context.Context, h rk.Host) error {
+	cur, err := s.Current(ctx, h)
+	if err != nil {
+		return err
+	}
+	if cur.Revision <= keepRevisions {
+		return nil
+	}
+	applied, err := s.Applied(ctx, h.ID)
+	if err != nil {
+		return err
+	}
+	for rev := uint64(1); rev+keepRevisions <= cur.Revision; rev++ {
+		if applied != nil && applied.Revision == rev {
+			continue
+		}
+		if err := s.records().Delete(ctx, revKey(h.ID, rev)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // History lists revisions newest first, before a revision (0: all).
