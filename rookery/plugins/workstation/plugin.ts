@@ -36,6 +36,11 @@ const desktop = [
   "xvfb",
   "imagemagick",
   "fonts-dejavu",
+  "pipewire",
+  "pipewire-pulse",
+  "wireplumber",
+  "pulseaudio-utils",
+  "ffmpeg",
 ]
 
 // The packages of the remote desktop: xrdp with its Xorg back end, XFCE, and

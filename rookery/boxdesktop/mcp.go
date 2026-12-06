@@ -68,7 +68,11 @@ func toolList() []m {
 	for _, t := range Tools {
 		props, required := m{}, []string{}
 		for _, pr := range t.Props {
-			props[pr.Name] = m{"type": pr.Type}
+			schema := m{"type": pr.Type}
+			if pr.Items != "" {
+				schema["items"] = m{"type": pr.Items}
+			}
+			props[pr.Name] = schema
 			if pr.Required {
 				required = append(required, pr.Name)
 			}
@@ -98,16 +102,23 @@ func (d *Desktop) call(ctx context.Context, params map[string]json.RawMessage) m
 }
 
 // content is the MCP content blocks of a result: an image, then its size
-// and scale as text.
+// and scale as text, or the text and then each of several images.
 func (r *Result) content() []m {
-	if r.Image == nil {
+	if r.Image != nil {
+		meta, _ := json.Marshal(m{"width": r.Width, "height": r.Height, "scale": r.Scale})
+		return []m{
+			{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(r.Image)},
+			{"type": "text", "text": string(meta)},
+		}
+	}
+	if len(r.Images) == 0 {
 		return []m{{"type": "text", "text": r.Text}}
 	}
-	meta, _ := json.Marshal(m{"width": r.Width, "height": r.Height, "scale": r.Scale})
-	return []m{
-		{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(r.Image)},
-		{"type": "text", "text": string(meta)},
+	list := []m{{"type": "text", "text": r.Text}}
+	for _, b := range r.Images {
+		list = append(list, m{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(b)})
 	}
+	return list
 }
 
 // ServeMCP serves the tools as newline-delimited JSON-RPC 2.0 on in and out

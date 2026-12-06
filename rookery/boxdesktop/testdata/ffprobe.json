@@ -1,0 +1,29 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "h264",
+      "codec_type": "video",
+      "width": 1600,
+      "height": 900,
+      "r_frame_rate": "30000/1001",
+      "avg_frame_rate": "30/1",
+      "duration": "12.345000"
+    },
+    {
+      "index": 1,
+      "codec_name": "aac",
+      "codec_type": "audio",
+      "sample_rate": "48000",
+      "channels": 2,
+      "duration": "12.345000"
+    }
+  ],
+  "format": {
+    "filename": "screen-20240102-030405.000.mp4",
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "12.345000",
+    "size": "1234567",
+    "bit_rate": "800000"
+  }
+}

@@ -55,6 +55,34 @@ screen.
 
 `tree` needs applications started after the session turned accessibility on: the session switches the AT-SPI bus on, and apps started after the session read it, Chrome and Electron included. Restart a program that was already open.
 
+## Sound and recording
+
+The session's programs play into a null sink named `rookery`, described as
+`Rookery`, which is its default sink. The sink's monitor, `rookery.monitor`,
+has the same sound. A recording reads the monitor, so nobody needs to listen.
+
+`box desktop` and `box mcp` record the session and read what they make:
+
+| Tool | What it does |
+| --- | --- |
+| `record_audio [SECONDS] [OUT]` | The sound as a WAV, for 1 to 600 seconds, 10 by default |
+| `record_screen [--seconds N] [--fps N] [--audio] [--region X,Y,W,H] [--out FILE]` | The display as an MP4. It runs for 1 to 600 seconds, 10 by default, at 1 to 60 frames a second, 15 by default. With the sound when `--audio` |
+| `record_audio start`, `record_audio stop`, `record_screen start`, `record_screen stop` | One recording of each kind that runs until stopped |
+| `video_info PATH` | A video's duration in seconds, width, height, frames a second, video and audio codecs, and bytes |
+| `video_frames PATH [--every S] [--at T,T,...] [--max N] [--scale WIDTH]` | PNG frames. One every S seconds (1 by default), or at the seconds `--at` names. At most 20, scaled to WIDTH pixels wide (1280 by default) |
+
+Only one recording of each kind runs at a time, named by a pid file in the
+runtime directory: `rookery-recording.pid` for the screen and
+`rookery-audio.pid` for the sound. Its file goes to `--out`, else to a
+timestamped name in `$XDG_RUNTIME_DIR/box/`. A recording reports its `path`,
+`seconds` and `bytes`, and a screen recording its `width` and `height` too.
+`video_frames` reports the frame paths, and `box mcp` returns their images.
+
+The recording tools read PipeWire's PulseAudio bridge, which the feature
+starts as the agent's `pipewire.socket`, `pipewire-pulse.socket` and
+`wireplumber.service` user units. Without the bridge, `record_audio` and
+`record_screen` fail with ffmpeg's message.
+
 ## Graphics
 
 `workstation/desktop` renders on the host's GPU when it has one. Without a

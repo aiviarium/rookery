@@ -38,6 +38,12 @@ gsettings set org.gnome.desktop.interface toolkit-accessibility true || true
 # Chrome and Electron build their accessibility tree when the bus says it is wanted.
 busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true || true
 dbus-update-activation-environment GTK_MODULES ACCESSIBILITY_ENABLED QT_ACCESSIBILITY
+# Sound: every program plays into one null sink, and its monitor is what a
+# recording reads. PipeWire may not be up yet; box desktop then says so.
+if ! pactl list short sinks 2>/dev/null | grep -qE '^[0-9]+[[:space:]]+rookery[[:space:]]'; then
+  pactl load-module module-null-sink sink_name=rookery sink_properties=device.description=Rookery >/dev/null || true
+fi
+pactl set-default-sink rookery >/dev/null || true
 if [[ ${ROOKERY_SOFTWARE_RENDERING:-0} == 1 ]]; then
   dbus-update-activation-environment LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER __GLX_VENDOR_LIBRARY_NAME VK_DRIVER_FILES
 elif [[ -n ${DRI_PRIME:-} ]]; then

@@ -101,8 +101,8 @@
       content: |
         [Unit]
         Description=The shared XFCE desktop
-        After=dbus.socket
-        Wants=dbus.socket
+        After=dbus.socket pipewire-pulse.socket
+        Wants=dbus.socket pipewire-pulse.socket
         [Service]
         Type=simple
         ExecStart=/usr/local/bin/agent-env /usr/local/bin/rookery-desktop-session
@@ -189,6 +189,20 @@
   ansible.builtin.systemd_service:
     name: "user@{{ rookery_desktop_uid }}.service"
     state: started
+  when: rookery_start_services
+- name: Start the sound server
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    scope: user
+    daemon_reload: true
+    enabled: true
+    state: started
+  become: true
+  become_user: "{{ rookery_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ rookery_desktop_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ rookery_desktop_uid }}/bus"
+  loop: [pipewire.socket, pipewire-pulse.socket, wireplumber.service]
   when: rookery_start_services
 - name: Start the desktop and noVNC
   ansible.builtin.systemd_service:

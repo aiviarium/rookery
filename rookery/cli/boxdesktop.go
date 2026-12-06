@@ -69,6 +69,10 @@ func runBoxDesktop(ctx context.Context, e *Env, verb string, words []string) err
 	} else if args, err = boxdesktop.ToolArgs(command, words); err != nil {
 		return usageError{err}
 	}
+	// A recording's --out is its file, not where to put an image.
+	if hasOut && (command == "record_audio" || command == "record_screen") {
+		args["out"] = out
+	}
 	res, err := d.Perform(ctx, command, args)
 	if err != nil {
 		return err
