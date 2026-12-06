@@ -407,6 +407,20 @@ func TestWebURL(t *testing.T) {
 	}
 }
 
+// TestSearchBadRegexp holds that a regular expression git can't read is the
+// caller's mistake.
+func TestSearchBadRegexp(t *testing.T) {
+	gitEnv(t)
+	root, dir := newRepo(t)
+	h := serve(t, root, dir)
+	write(t, dir, "a.txt", []byte("one\n"))
+	_, err := h.call("Repository.search", h.ty.MustStruct("SearchQuery", map[string]any{"repo": dir, "text": "(", "regexp": true,
+		"paths": []any{}}))
+	if code(err) != status.InvalidArgument {
+		t.Fatalf("a bad regular expression: %v", err)
+	}
+}
+
 // TestRefusesOptions holds that nothing a caller sends reaches git as an
 // option: not a made-up log cursor, nor a revision or branch that starts
 // with -.

@@ -41,7 +41,7 @@ var (
 	Access = define("rookery.access", "1.0.0", "rookery.access on node rookery",
 		"Grants of view, use and manage on resources and records, with inheritance, and the caller's own levels.")
 	// Vcs is a version control provider.
-	Vcs = define("rookery.vcs", "1.1.0", "a provider's facet, such as host.<id>.vcs, published by rookeryd for the git checkouts on a host, or by a plugin",
+	Vcs = define("rookery.vcs", "1.2.0", "a provider's facet, such as host.<id>.vcs, published by rookeryd for the git checkouts on a host, or by a plugin",
 		"A version control provider: a repository's branches, tags, revisions, diffs, trees and files, and, as the provider's abilities allow, its working copy, staging, commits, pushes, branches, merges, rewriting, stacks, locks, sparse workspaces and linked working copies. Revisions and branches are opaque ids.")
 	// Secrets is sealed secrets.
 	Secrets = define("rookery.secrets", "1.0.0", "rookery.secrets on node rookery",

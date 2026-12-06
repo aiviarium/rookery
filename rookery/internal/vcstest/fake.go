@@ -13,11 +13,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -293,6 +295,113 @@ func (f *Fake) Facet(name string) (*node.Facet, error) {
 				out[n] = t.MustStruct("TreeEntry", m)
 			}
 			return out, nil
+		}),
+		"Repository.files": h("FilesQuery", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
+			files, err := r.filesAt(t, sval.String(in, "revision"))
+			if err != nil {
+				return nil, err
+			}
+			max := int(sval.Uint(in, "max"))
+			if max <= 0 {
+				max = 20000
+			}
+			if max > 100000 {
+				max = 100000
+			}
+			paths := make([]string, 0, len(files))
+			for p := range files {
+				paths = append(paths, p)
+			}
+			slices.Sort(paths)
+			truncated := len(paths) > max
+			if truncated {
+				paths = paths[:max]
+			}
+			return t.MustStruct("FileList", map[string]any{"paths": anys(paths), "truncated": truncated}), nil
+		}),
+		"Repository.search": h("SearchQuery", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
+			text := sval.String(in, "text")
+			if text == "" {
+				return nil, failf(status.InvalidArgument, "search needs a text")
+			}
+			max := int(sval.Uint(in, "max"))
+			if max <= 0 {
+				max = 500
+			}
+			if max > 5000 {
+				max = 5000
+			}
+			caseSensitive, _ := in["caseSensitive"].(bool)
+			paths := strings_(sval.List(in, "paths"))
+			var re *regexp.Regexp
+			if asRegexp, _ := in["regexp"].(bool); asRegexp {
+				pattern := text
+				if !caseSensitive {
+					pattern = "(?i)" + pattern
+				}
+				var err error
+				if re, err = regexp.Compile(pattern); err != nil {
+					return nil, failf(status.InvalidArgument, "%s", err)
+				}
+			}
+			needle := text
+			if !caseSensitive {
+				needle = strings.ToLower(text)
+			}
+			files := make([]string, 0, len(r.work))
+			for p := range r.work {
+				if len(paths) > 0 && !slices.ContainsFunc(paths, func(x string) bool { return under(p, x) }) {
+					continue
+				}
+				files = append(files, p)
+			}
+			slices.Sort(files)
+			matches := []any{}
+			truncated := false
+			for _, p := range files {
+				data := r.work[p]
+				if bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
+					continue
+				}
+				perFile := 0
+				for n, line := range strings.Split(string(data), "\n") {
+					if perFile == 50 {
+						break
+					}
+					at := -1
+					if re != nil {
+						if loc := re.FindStringIndex(line); loc != nil {
+							at = loc[0]
+						}
+					} else if caseSensitive {
+						at = strings.Index(line, needle)
+					} else {
+						at = strings.Index(strings.ToLower(line), needle)
+					}
+					if at < 0 {
+						continue
+					}
+					if len(matches) == max {
+						truncated = true
+						break
+					}
+					txt := line
+					if len(txt) > 1000 {
+						cut := 1000
+						for cut > 0 && !utf8.RuneStart(txt[cut]) {
+							cut--
+						}
+						txt = txt[:cut]
+					}
+					matches = append(matches, t.MustStruct("SearchMatch", map[string]any{"path": p, "line": uint32(n + 1),
+						"column": uint32(at + 1), "text": txt}))
+					perFile++
+				}
+				if truncated {
+					break
+				}
+			}
+			return t.MustStruct("SearchResult", map[string]any{"matches": matches, "truncated": truncated}), nil
 		}),
 		"Repository.read": h("ReadFile", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
 			files, err := r.filesAt(t, sval.String(in, "revision"))

@@ -4089,6 +4089,60 @@ export namespace vcs {
     force: boolean
   }
 
+  /** The files of a repository. */
+  export interface FilesQuery {
+    /** The repository. */
+    repo: string
+    /** At this revision or branch. Absent: the working copy, else the default branch. */
+    revision?: string
+    /** At most this many paths (default 20000, most 100000). */
+    max?: number
+  }
+
+  /** A repository's files. */
+  export interface FileList {
+    /** Their paths from the root, sorted. */
+    paths: string[]
+    /** Whether paths stop at max. */
+    truncated: boolean
+  }
+
+  /** What to search for in a working copy. */
+  export interface SearchQuery {
+    /** The repository. */
+    repo: string
+    /** The text to find. Not empty. */
+    text: string
+    /** Take text as a regular expression (POSIX extended) rather than literally. */
+    regexp?: boolean
+    /** Match case. By default case is ignored. */
+    caseSensitive?: boolean
+    /** Only these paths, or below them. Empty: all. */
+    paths: string[]
+    /** At most this many matches (default 500, most 5000). */
+    max?: number
+  }
+
+  /** One line that holds the text. */
+  export interface SearchMatch {
+    /** The file. */
+    path: string
+    /** The line, from 1. */
+    line: number
+    /** The byte of the line where the first match starts, from 1. */
+    column: number
+    /** The line's text, at most 1000 bytes of it. */
+    text: string
+  }
+
+  /** What a search found. */
+  export interface SearchResult {
+    /** The matches, by path and then line. */
+    matches: SearchMatch[]
+    /** Whether matches stop at max. */
+    truncated: boolean
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** What a repository is and what the provider can do with it. */
@@ -4107,6 +4161,10 @@ export namespace vcs {
     "Repository.tree": { input: TreeQuery; output: TreeEntry[]; kind: "unary" }
     /** Part of a file's content. */
     "Repository.read": { input: ReadFile; output: FileContent; kind: "unary" }
+    /** Every file's path, sorted: at a revision, or in the working copy, tracked and untracked files without ignored ones. */
+    "Repository.files": { input: FilesQuery; output: FileList; kind: "unary" }
+    /** Lines of the working copy's text files that hold a text, in tracked and untracked files without ignored ones. */
+    "Repository.search": { input: SearchQuery; output: SearchResult; kind: "unary" }
     /** The working copy's changes. Needs workingCopy. */
     "WorkingCopy.status": { input: Repo; output: WorkingState; kind: "unary" }
     /** Stages paths. Needs staging. */
@@ -5258,8 +5316,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.vcs": {
     name: "rookery.vcs",
-    version: "1.1.0",
-    hash: "01ab5d2e57e2c929aaa8d6f0f8e6197a2a0e7b825006bc2bbaa0d7e810e7ab3a53",
+    version: "1.2.0",
+    hash: "012d5988c2c7e9dba811549ab49ec37f1e62275679f8874af04ef914904ff6e072",
     methods: {
       "Repository.info": { kind: "unary", level: "use", idempotent: true },
       "Repository.branches": { kind: "unary", level: "use", idempotent: true },
@@ -5269,6 +5327,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Repository.diff": { kind: "unary", level: "use", idempotent: true },
       "Repository.tree": { kind: "unary", level: "use", idempotent: true },
       "Repository.read": { kind: "unary", level: "use", idempotent: true },
+      "Repository.files": { kind: "unary", level: "use", idempotent: true },
+      "Repository.search": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.status": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.stage": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.unstage": { kind: "unary", level: "use", idempotent: true },

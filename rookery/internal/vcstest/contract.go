@@ -3,6 +3,7 @@ package vcstest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -104,6 +105,28 @@ func Contract(t *testing.T, h Harness) {
 		map[string]any{"repo": h.Repo, "path": "a.txt", "offset": uint64(1), "limit": uint64(2)}))); string(f["data"].([]byte)) != "ne" || f["truncated"] != true {
 		t.Fatalf("part of a.txt: %v", f)
 	}
+	if got := c.files(); !slices.Equal(got, []string{"a.txt", "bin.dat", "dir/b.txt"}) {
+		t.Fatalf("the files: %v", got)
+	}
+	short := c.fields("FileList", c.must("Repository.files", c.ty.MustStruct("FilesQuery", map[string]any{"repo": h.Repo,
+		"max": uint64(2)})))
+	if ps := sval.List(short, "paths"); len(ps) != 2 || short["truncated"] != true {
+		t.Fatalf("two files: %v", short)
+	}
+	if got := c.search(map[string]any{"text": "TWO"}); !slices.Equal(got, []string{"dir/b.txt:1:1:two"}) {
+		t.Fatalf("search, case ignored: %v", got)
+	}
+	if got := c.search(map[string]any{"text": "TWO", "caseSensitive": true}); len(got) != 0 {
+		t.Fatalf("search, case matched: %v", got)
+	}
+	if got := c.search(map[string]any{"text": "o", "paths": []any{"dir"}}); !slices.Equal(got, []string{"dir/b.txt:1:3:two"}) {
+		t.Fatalf("search in dir: %v", got)
+	}
+	if got := c.search(map[string]any{"text": "^on", "regexp": true}); !slices.Equal(got, []string{"a.txt:1:1:one"}) {
+		t.Fatalf("search as a regular expression: %v", got)
+	}
+	_, serr := h.Call("Repository.search", c.ty.MustStruct("SearchQuery", map[string]any{"repo": h.Repo, "text": "", "paths": []any{}}))
+	c.wantCode("an empty search", serr, status.InvalidArgument)
 
 	// A second commit: a change and a delete.
 	h.Write("a.txt", []byte("one\nmore\n"))
@@ -117,6 +140,10 @@ func Contract(t *testing.T, h Harness) {
 	r2 := c.commit("second")
 	if p := sval.List(r2, "parents"); len(p) != 1 || p[0] != r1["id"] {
 		t.Fatalf("the second revision's parents: %v", r2)
+	}
+	if ps := c.fields("FileList", c.must("Repository.files", c.ty.MustStruct("FilesQuery", map[string]any{"repo": h.Repo,
+		"revision": r1["id"]}))); !slices.Contains(sval.List(ps, "paths"), "dir/b.txt") {
+		t.Fatalf("the files at the first revision: %v", ps)
 	}
 	d := c.diff(map[string]any{"from": r1["id"], "to": r2["id"]})
 	if !strings.Contains(d["a.txt"], "+more") || len(d) != 2 {
@@ -368,6 +395,31 @@ func (c *contract) tree(path string) []string {
 	for _, x := range c.must("Repository.tree", c.ty.MustStruct("TreeQuery", m)).([]any) {
 		e := c.fields("TreeEntry", x)
 		out = append(out, c.ty.EnumName(e["kind"])+":"+e["name"].(string))
+	}
+	return out
+}
+
+func (c *contract) files() []string {
+	c.t.Helper()
+	list := c.fields("FileList", c.must("Repository.files", c.ty.MustStruct("FilesQuery", map[string]any{"repo": c.h.Repo})))
+	var out []string
+	for _, x := range sval.List(list, "paths") {
+		out = append(out, x.(string))
+	}
+	return out
+}
+
+func (c *contract) search(q map[string]any) []string {
+	c.t.Helper()
+	q["repo"] = c.h.Repo
+	if _, ok := q["paths"]; !ok {
+		q["paths"] = []any{}
+	}
+	res := c.fields("SearchResult", c.must("Repository.search", c.ty.MustStruct("SearchQuery", q)))
+	var out []string
+	for _, x := range sval.List(res, "matches") {
+		m := c.fields("SearchMatch", x)
+		out = append(out, fmt.Sprintf("%s:%d:%d:%s", m["path"], m["line"], m["column"], m["text"]))
 	}
 	return out
 }
