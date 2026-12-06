@@ -184,5 +184,5 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.4.0", case =
   ServerBackup = struct(133)
   ReleaseBlocker = struct(134)
   ServerProblem = struct(135)
-  ServerWeb = struct(590)
+  ServerWeb = struct(593)
 }

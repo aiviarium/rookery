@@ -5699,7 +5699,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.server": {
     name: "rookery.server",
     version: "1.4.0",
-    hash: "011ea2933dd172402e17d421f6848d4d57f632964f19866409d1970813c8542e24",
+    hash: "01dcd6babce70c16649b46c8c308746d2722d5383f8eeda00f4a07fae1eb992b67",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
