@@ -23,11 +23,11 @@
   },
   {
     "interface": "rookery.feature@1",
-    "version": "1.0.0",
-    "hash": "017c682a814cdbebd0033a4716713ba046b540357f8460dcefb07cb589915dc515",
+    "version": "1.1.0",
+    "hash": "01a55412614afc587dc48185764f36782bc5c9c6f163ab54e8acd57440e0e5548d",
     "implementers": "host.<id>.f2.<plugin>.<feature>, published by rookeryd for each feature its last apply applied",
     "vectors": "vectors/rookery.feature@1.json",
-    "types": 4,
+    "types": 6,
     "services": 1,
     "methods": 1,
     "sigils": 0

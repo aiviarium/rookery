@@ -2050,7 +2050,7 @@ export namespace provisioner {
 
 // ---- rookery.feature@1
 
-/** An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal. */
+/** An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply, its actions' availability and the last account result). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal. */
 export namespace feature {
   /** The apply that last applied the feature. */
   export interface FeatureApply {
@@ -2074,6 +2074,30 @@ export namespace feature {
     units: string[]
     /** The apply. */
     applied: FeatureApply
+    /** Its actions, with whether each is available. */
+    actions?: ActionState[]
+    /** The last result of its account action since rookeryd started. Absent until that action has run since then. */
+    account?: AccountSeen
+  }
+
+  /** One action of a feature, as its state lists it. */
+  export interface ActionState {
+    /** The action's method name. */
+    name: string
+    /** Whether it can run now. */
+    available: boolean
+    /** Why it cannot run, when it cannot. */
+    reason?: string
+  }
+
+  /** The last result of a feature's account action. */
+  export interface AccountSeen {
+    /** The result's state: ok, warning, error or off. */
+    state: string
+    /** What the result says. */
+    summary: string
+    /** When the action answered it. */
+    at: Date
   }
 
   /** Every method, by Service.method. */
@@ -5493,8 +5517,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.feature": {
     name: "rookery.feature",
-    version: "1.0.0",
-    hash: "017c682a814cdbebd0033a4716713ba046b540357f8460dcefb07cb589915dc515",
+    version: "1.1.0",
+    hash: "01a55412614afc587dc48185764f36782bc5c9c6f163ab54e8acd57440e0e5548d",
     methods: {
       "Feature.state": { kind: "unary", level: "use", idempotent: true },
     },

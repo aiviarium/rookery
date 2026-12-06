@@ -1,4 +1,4 @@
-// rookery.feature 1.0.0, generated from its document by heron's
+// rookery.feature 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -32,9 +32,33 @@ FeatureState: type {
   units: List(String)
   /// The apply.
   applied: FeatureApply
+  /// Its actions, with whether each is available.
+  actions?: List(ActionState)
+  /// The last result of its account action since rookeryd started. Absent until that action has run since then.
+  account?: AccountSeen
 }
 
-rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.0.0", case = camel, doc_key = "doc") {
+/// One action of a feature, as its state lists it.
+ActionState: type {
+  /// The action's method name.
+  name: String
+  /// Whether it can run now.
+  available: Bool
+  /// Why it cannot run, when it cannot.
+  reason?: String
+}
+
+/// The last result of a feature's account action.
+AccountSeen: type {
+  /// The result's state: ok, warning, error or off.
+  state: String
+  /// What the result says.
+  summary: String
+  /// When the action answered it.
+  at: Timestamp
+}
+
+rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.1.0", case = camel, doc_key = "doc") {
   service(feature, id = 0, name = "Feature") {
     state = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -45,4 +69,6 @@ rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.0.0", case
   ValueMap = alias(80)
   FeatureApply = struct(128)
   FeatureState = struct(129)
+  ActionState = struct(130)
+  AccountSeen = struct(131)
 }

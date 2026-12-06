@@ -277,6 +277,35 @@ type applied struct {
 
 func (a applied) id() string { return a.plugin + "/" + a.f.ID }
 
+// AccountSeen is the last successful result of a feature's account
+// action, kept in memory since rookeryd started.
+type AccountSeen struct {
+	State   string
+	Summary string
+	At      time.Time
+}
+
+// setAccountSeen keeps an account action's status result.
+func (d *Daemon) setAccountSeen(feature string, t *sval.Types, v any) {
+	f, err := t.Fields("StatusResult", v)
+	if err != nil {
+		return
+	}
+	seen := AccountSeen{State: t.EnumName(f["state"]), Summary: sval.String(f, "summary"), At: d.o.Now().UTC().Truncate(time.Millisecond)}
+	d.accountMu.Lock()
+	d.accountSeen[feature] = seen
+	d.accountMu.Unlock()
+}
+
+// accountOf answers the last account action's result, when it has run
+// since rookeryd started.
+func (d *Daemon) accountOf(feature string) (AccountSeen, bool) {
+	d.accountMu.Lock()
+	defer d.accountMu.Unlock()
+	seen, ok := d.accountSeen[feature]
+	return seen, ok
+}
+
 // appliedFeatures are the features of the record's last good apply.
 func (d *Daemon) appliedFeatures() []applied {
 	r := d.record()
@@ -438,9 +467,28 @@ func (d *Daemon) featureState(t *sval.Types, a applied) session.Handler {
 		if r.Good != nil {
 			at, rev = r.Good.At, r.Good.Revision
 		}
-		return t.Struct("FeatureState", map[string]any{"plugin": a.plugin, "feature": a.f.ID, "version": a.version,
+		missing := false
+		if _, err := os.Stat(d.script(a.id())); err != nil {
+			missing = true
+		}
+		actions := []any{}
+		for _, m := range a.f.Actions() {
+			if hidden, _ := plugindef.Annotation(m.Annotations, "rookery.ui.hidden"); hidden == true {
+				continue
+			}
+			st := map[string]any{"name": m.Name, "available": !missing}
+			if missing {
+				st["reason"] = "the feature's script is missing: apply the host again"
+			}
+			actions = append(actions, t.MustStruct("ActionState", st))
+		}
+		out := map[string]any{"plugin": a.plugin, "feature": a.f.ID, "version": a.version,
 			"config": sval.ValuesOut(t, a.config), "units": anys(a.f.Units),
-			"applied": t.MustStruct("FeatureApply", map[string]any{"revision": rev, "at": at})})
+			"applied": t.MustStruct("FeatureApply", map[string]any{"revision": rev, "at": at}), "actions": actions}
+		if seen, ok := d.accountOf(a.id()); ok {
+			out["account"] = t.MustStruct("AccountSeen", map[string]any{"state": seen.State, "summary": seen.Summary, "at": seen.At})
+		}
+		return t.Struct("FeatureState", out)
 	})
 }
 
@@ -584,6 +632,9 @@ func (d *Daemon) featureAction(t *sval.Types, a applied, m schema.Method) sessio
 			v, err := decodeResult(def, m.Output, out.Bytes())
 			if err != nil {
 				return nil, d.precondition("feature.bad_result", fmt.Sprintf("%s %s printed %q: %v", a.id(), m.Name, firstBytes(out.Bytes(), 200), err), "print one JSON document of the result's shape")
+			}
+			if plugindef.AnnotationText(m.Annotations, "rookery.role") == "account" {
+				d.setAccountSeen(a.id(), t, v)
 			}
 			return v, nil
 		}

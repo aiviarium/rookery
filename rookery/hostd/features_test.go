@@ -4,6 +4,8 @@ package hostd_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
@@ -303,5 +306,99 @@ func TestFeatureConfigChangesAndLiveMajorBumpPublishCleanly(t *testing.T) {
 	st, _ := ft.Fields("FeatureState", stVal)
 	if st["version"] != "2.0.0" {
 		t.Fatalf("FeatureState version = %v, want 2.0.0", st["version"])
+	}
+}
+
+// TestFeatureStateActions checks the actions a feature's state lists,
+// their availability, and the last account result.
+func TestFeatureStateActions(t *testing.T) {
+	scripts := t.TempDir()
+	if err := os.WriteFile(filepath.Join(scripts, "demo-thing"), []byte(fakeansible.DemoScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{}; o.Scripts = scripts })
+	b := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 1)
+	if res, err := h.applyBundle(t, b, b.Data, 1, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	name := hostd.FeatureFacet(h.name, "demo/thing")
+	h.e.Eventually("ada sees "+name, func() bool { return testenv.Sees(h.ada, name) })
+	ft := sval.New(h.ada.Session().PeerFacet(name))
+	state := func() map[string]any {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(h.e.Ctx, 10*time.Second)
+		defer cancel()
+		v, err := h.ada.Call(ctx, name, "Feature.state", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := ft.Fields("FeatureState", v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	st := state()
+	var names []string
+	for _, x := range sval.List(st, "actions") {
+		a, err := ft.Fields("ActionState", x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, sval.String(a, "name"))
+		if a["available"] != true || sval.String(a, "reason") != "" {
+			t.Fatalf("action %s: %v", sval.String(a, "name"), a)
+		}
+	}
+	// The hidden helper is left out, and the account action is listed.
+	if got := strings.Join(names, ","); got != "hello,boom,state,bad,big,account" {
+		t.Fatalf("the actions: %s", got)
+	}
+	if _, ok := st["account"]; ok {
+		t.Fatal("an account result before the account action ran")
+	}
+	ctx, cancel := context.WithTimeout(h.e.Ctx, 10*time.Second)
+	defer cancel()
+	if _, err := h.ada.Call(ctx, name, "Actions.account", nil); err != nil {
+		t.Fatal(err)
+	}
+	st = state()
+	seen, err := ft.Fields("AccountSeen", st["account"])
+	if err != nil || sval.String(seen, "state") != "ok" || sval.String(seen, "summary") != "signed in as ada" {
+		t.Fatalf("the account result: %v %v", seen, err)
+	}
+}
+
+// TestFeatureStateMissingScript checks that a feature without its script
+// marks every action unavailable, with the reason that says how to fix it.
+func TestFeatureStateMissingScript(t *testing.T) {
+	// Without the feature's script, every action is unavailable with the
+	// reason that says how to fix it.
+	plain := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{}; o.Scripts = t.TempDir() })
+	b := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 1)
+	if res, err := plain.applyBundle(t, b, b.Data, 1, false); err != nil || res.result["ok"] != true {
+		t.Fatalf("apply: %v %v", res, err)
+	}
+	name := hostd.FeatureFacet(plain.name, "demo/thing")
+	plain.e.Eventually("ada sees "+name, func() bool { return testenv.Sees(plain.ada, name) })
+	pt := sval.New(plain.ada.Session().PeerFacet(name))
+	pctx, pcancel := context.WithTimeout(plain.e.Ctx, 10*time.Second)
+	defer pcancel()
+	v, err := plain.ada.Call(pctx, name, "Feature.state", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pst, err := pt.Fields("FeatureState", v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range sval.List(pst, "actions") {
+		a, err := pt.Fields("ActionState", x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a["available"] != false || sval.String(a, "reason") != "the feature's script is missing: apply the host again" {
+			t.Fatalf("action %s without a script: %v", sval.String(a, "name"), a)
+		}
 	}
 }
