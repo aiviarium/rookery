@@ -5,9 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -239,10 +241,15 @@ func getProfile(ctx context.Context, n *node.Node, pt *sval.Types, name string, 
 func runProfileShow(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "profile show")
 	asJSON := fs.Bool("json", false, "print JSON")
+	revision := fs.Uint64("revision", 0, "the profile as it was at this revision, instead of the current one")
 	name, err := hostArg(fs, args, "profile show")
 	if err != nil {
 		return err
 	}
+	atRevision := false
+	fs.Visit(func(f *flag.Flag) {
+		atRevision = atRevision || f.Name == "revision"
+	})
 	n, err := connect(ctx, e, false)
 	if err != nil {
 		return err
@@ -260,8 +267,16 @@ func runProfileShow(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	p, err := getProfile(ctx, n, pt, name, id)
-	if err != nil {
+	var p map[string]any
+	if atRevision {
+		cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+		res, err := n.Call(cctx, "rookery.profiles", "Profiles.getRevision", pt.MustStruct("ProfileAt", map[string]any{"host": id, "revision": *revision}))
+		cancel()
+		if err != nil {
+			return callError(fmt.Sprintf("read revision %d of the profile of %s", *revision, name), err)
+		}
+		p = plainOf(pt, "Profile", res)
+	} else if p, err = getProfile(ctx, n, pt, name, id); err != nil {
 		return err
 	}
 	if *asJSON {
@@ -282,6 +297,100 @@ func runProfileShow(ctx context.Context, e *Env, args []string) error {
 	if st, _ := p["settings"].(map[string]any); len(st) > 0 {
 		fmt.Fprintf(e.Stdout, "  settings%s\n", kv(st))
 	}
+	return nil
+}
+
+// runProfileHistory lists the revisions of a host's profile, newest first.
+func runProfileHistory(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "profile history")
+	limit := fs.Uint("limit", 0, "at most this many revisions (100 by default)")
+	asJSON := fs.Bool("json", false, "print JSON")
+	name, err := hostArg(fs, args, "profile history")
+	if err != nil {
+		return err
+	}
+	n, err := connect(ctx, e, false)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	t, err := facetTypes(n, "rookery.hosts", false)
+	if err != nil {
+		return err
+	}
+	pt, err := facetTypes(n, "rookery.profiles", false)
+	if err != nil {
+		return err
+	}
+	id, _, err := hostByName(ctx, n, t, name)
+	if err != nil {
+		return err
+	}
+	q := map[string]any{"host": id}
+	if *limit > 0 {
+		q["limit"] = uint64(*limit)
+	}
+	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	res, err := n.Call(cctx, "rookery.profiles", "Profiles.history", pt.MustStruct("HistoryRequest", q))
+	cancel()
+	if err != nil {
+		return callError("read the revisions of "+name+"'s profile", err)
+	}
+	revs := plainList(pt, "ProfileRevision", res)
+	if *asJSON {
+		return printJSON(e.Stdout, revs)
+	}
+	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "REVISION\tAT\tBY")
+	for _, r := range revs {
+		fmt.Fprintf(tw, "%v\t%s\t%v\n", r["revision"], timeOf(r["at"]).Local().Format(time.RFC3339), r["by"])
+	}
+	return tw.Flush()
+}
+
+// runProfileRestore stores a new revision made from an earlier one.
+func runProfileRestore(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "profile restore")
+	pos, err := words(fs, args, 2, "profile restore HOST REVISION")
+	if err != nil {
+		return err
+	}
+	if len(pos) > 2 {
+		return usagef("usage: rookery profile restore HOST REVISION")
+	}
+	name := pos[0]
+	rev, err := strconv.ParseUint(pos[1], 10, 64)
+	if err != nil {
+		return usagef("a revision is a number, not %s", pos[1])
+	}
+	n, err := connect(ctx, e, false)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	t, err := facetTypes(n, "rookery.hosts", false)
+	if err != nil {
+		return err
+	}
+	pt, err := facetTypes(n, "rookery.profiles", false)
+	if err != nil {
+		return err
+	}
+	id, _, err := hostByName(ctx, n, t, name)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	res, err := n.Call(cctx, "rookery.profiles", "Profiles.restore", pt.MustStruct("ProfileAt", map[string]any{"host": id, "revision": rev}))
+	cancel()
+	if err != nil {
+		if session.Code(err) == status.NotFound {
+			return fmt.Errorf("%s's profile has no revision %d; `rookery profile history %s` lists them", name, rev, name)
+		}
+		return callError("restore the profile of "+name, err)
+	}
+	p := plainOf(pt, "Profile", res)
+	fmt.Fprintf(e.Stdout, "restored revision %d as revision %v; apply it with: rookery apply %s\n", rev, p["revision"], name)
 	return nil
 }
 

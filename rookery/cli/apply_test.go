@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -54,6 +55,51 @@ func TestProfileCommands(t *testing.T) {
 	code, out, _ = run(t, e, "provisioner", "list")
 	if code != 0 || !strings.Contains(out, "No provisioners") {
 		t.Fatalf("provisioner list: %d %q", code, out)
+	}
+}
+
+// TestProfileRevisions: a profile's revisions listed newest first, shown at
+// a revision, and restored as a new revision.
+func TestProfileRevisions(t *testing.T) {
+	_, e := hubEnv(t, testenv.AdminToken)
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--feature", "docker/engine:sysbox=true"); code != 0 {
+		t.Fatalf("profile set: %s", errOut)
+	}
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--feature", "incus/server:pool=tank"); code != 0 {
+		t.Fatalf("profile set: %s", errOut)
+	}
+	code, out, errOut := run(t, e, "profile", "history", "forge")
+	if code != 0 || !strings.Contains(out, "REVISION") || !strings.Contains(out, "AT") || !strings.Contains(out, "BY") {
+		t.Fatalf("profile history: %d %s %s", code, out, errOut)
+	}
+	if two, one := strings.Index(out, "\n2 "), strings.Index(out, "\n1 "); two < 0 || one < 0 || two > one {
+		t.Fatalf("profile history is not newest first:\n%s", out)
+	}
+	if code, out, _ = run(t, e, "profile", "history", "forge", "--limit", "1"); code != 0 || !strings.Contains(out, "\n2 ") || strings.Contains(out, "\n1 ") {
+		t.Fatalf("profile history --limit 1: %d\n%s", code, out)
+	}
+	code, out, errOut = run(t, e, "profile", "show", "forge", "--revision", "1")
+	if code != 0 || !strings.Contains(out, "revision 1") || !strings.Contains(out, "docker/engine") || strings.Contains(out, "incus/server") {
+		t.Fatalf("profile show --revision 1: %d %s %s", code, out, errOut)
+	}
+	code, out, errOut = run(t, e, "profile", "restore", "forge", "1")
+	if code != 0 || !strings.Contains(out, "restored revision 1 as revision 3; apply it with: rookery apply forge") {
+		t.Fatalf("profile restore: %d %q %s", code, out, errOut)
+	}
+	code, out, _ = run(t, e, "profile", "show", "forge")
+	if code != 0 || !strings.Contains(out, "revision 3") || !strings.Contains(out, "docker/engine") || strings.Contains(out, "incus/server") {
+		t.Fatalf("profile show after restore: %d\n%s", code, out)
+	}
+	var revs []struct{ Revision uint64 }
+	code, out, _ = run(t, e, "profile", "history", "forge", "--json")
+	if code != 0 || json.Unmarshal([]byte(out), &revs) != nil || len(revs) != 3 || revs[0].Revision != 3 {
+		t.Fatalf("profile history --json: %d\n%s", code, out)
+	}
+	if code, _, errOut = run(t, e, "profile", "restore", "forge", "9"); code != 1 || !strings.Contains(errOut, "no revision 9") {
+		t.Fatalf("a revision it has not got: %d %s", code, errOut)
+	}
+	if code, _, errOut = run(t, e, "profile", "restore", "forge", "one"); code != 2 || !strings.Contains(errOut, "a revision is a number") {
+		t.Fatalf("a revision that is not a number: %d %s", code, errOut)
 	}
 }
 
