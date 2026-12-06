@@ -1,7 +1,36 @@
-import { definePlugin, feature, t, ui } from "@rookery/sdk"
+import { action, definePlugin, feature, t, ui } from "@rookery/sdk"
 
 export default definePlugin({
   features: [
+    feature("storage", {
+      label: "Storage",
+      description:
+        "What fills the disk, and a cleanup that runs as root, so it works when the agent is over its quota. Features that own caches add their own places to the report and the cleanup.",
+      hostTypes: ["managed", "nest", "workstation"],
+      recommended: true,
+      tasks: "tasks/storage.yml",
+      script: "scripts/storage.sh",
+      actions: {
+        storage: action({
+          label: "Storage",
+          help: "How much room the agent's folders, the journal, the package cache, temporary files, the largest build and dependency folders and each feature's caches take.",
+          account: "root",
+        }),
+        cleanup: action({
+          label: "Clean up",
+          help: "Empties the package cache, trims the journal to 7 days, removes temporary files older than 3 days that nothing holds, and clears each feature's caches. Projects and volumes stay.",
+          account: "root",
+          confirm: "Clean up caches and old temporary files on this host?",
+          input: t.struct({
+            targets: ui(t.bool, {
+              label: "Build folders",
+              help: "Also delete target folders that cargo marked as cache.",
+              default: false,
+            }),
+          }),
+        }),
+      },
+    }),
     feature("physical", {
       label: "Physical machine",
       description:

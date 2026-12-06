@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Managed by Rookery (unity/editor). The Library folders of Unity projects in the host's storage
+# report: LABEL, BYTES and PATH, tab-separated. They are the project's data, so the cleanup
+# leaves them. Runs as root.
+set -uo pipefail
+roots=()
+for r in "${ROOKERY_AGENT_HOME:-}" /srv/agent; do [ -d "$r" ] && roots+=("$r"); done
+[ ${#roots[@]} -gt 0 ] || exit 0
+# A Library folder next to a ProjectSettings folder belongs to a Unity project.
+find "${roots[@]}" -xdev -type d -name ProjectSettings -prune -print0 2>/dev/null |
+  while IFS= read -r -d '' ps; do
+    lib=${ps%/ProjectSettings}/Library
+    [ -d "$lib" ] && du -sxb -- "$lib" 2>/dev/null
+  done | sort -rn | head -n10 |
+  while IFS=$'\t' read -r bytes path; do printf 'Unity Library\t%s\t%s\n' "$bytes" "$path"; done

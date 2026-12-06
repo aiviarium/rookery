@@ -156,3 +156,19 @@
 - name: Install Chrome
   ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/tasks/chrome.yml"
   when: rookery_workstation_chrome | default(true) | bool and ansible_facts.architecture == 'x86_64'
+# The toolchains' caches in the host's storage report and cleanup (host/storage's actions
+# run each executable in these folders). Only the toolchains this profile installs are named.
+- name: Make the folders of the storage drop-ins
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [storage.d, cleanup.d]
+- name: Add the toolchains' caches to the storage report and the cleanup
+  ansible.builtin.template:
+    src: "{{ rookery_plugin_dir }}/templates/{{ item.src }}"
+    dest: "{{ rookery_etc }}/{{ item.dest }}"
+    mode: "0755"
+  loop:
+    - { src: storage-toolchains.sh.j2, dest: storage.d/50-workstation-toolchains }
+    - { src: cleanup-toolchains.sh.j2, dest: cleanup.d/50-workstation-toolchains }

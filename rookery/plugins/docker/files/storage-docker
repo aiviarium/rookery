@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Managed by Rookery (docker/engine). Docker's disk use in the host's storage report:
+# LABEL, BYTES and PATH, tab-separated. Runs as root.
+set -uo pipefail
+command -v docker >/dev/null || exit 0
+echo "# docker system df"
+docker system df 2>&1 | sed 's/^/# /'
+root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)
+[ -n "$root" ] && [ -d "$root" ] || exit 0
+printf 'Docker\t%s\t%s\n' "$(du -sxb -- "$root" 2>/dev/null | cut -f1)" "$root"

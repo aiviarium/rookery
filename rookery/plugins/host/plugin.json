@@ -2,7 +2,7 @@
   "$schema": "../../plugindef/plugin.schema.json",
   "id": "host",
   "name": "Host",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "What a host needs of the machine under it: firmware, disk health and a laptop's power and lid on a physical machine, and the Cockpit web console.",
   "license": "MIT OR Apache-2.0",
   "requires": {

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Managed by Rookery (workstation/toolchains). The toolchains' caches in the host's storage
+# report: LABEL, BYTES and PATH, tab-separated. Runs as root; ROOKERY_AGENT_HOME is the agent's home.
+set -uo pipefail
+home=${ROOKERY_AGENT_HOME:-{{ rookery_toolchains_home }}}
+size() {
+  [ -e "$2" ] || return 0
+  printf '%s\t%s\t%s\n' "$1" "$(du -sxb -- "$2" 2>/dev/null | cut -f1)" "$2"
+}
+{% if 'native' in rookery_toolchains_categories_on %}
+size "Cargo registry" "$home/.cargo/registry"
+size "Cargo git" "$home/.cargo/git"
+size "Go modules" "$home/go/pkg/mod"
+{% endif %}
+{% if 'web' in rookery_toolchains_categories_on %}
+size "Bun cache" "$home/.bun/install/cache"
+size "pnpm store" "$home/.local/share/pnpm/store"
+{% endif %}
+size "pip cache" "$home/.cache/pip"
+size "uv cache" "$home/.cache/uv"
+{% if 'jvm' in rookery_toolchains_categories_on %}
+size "Gradle caches" "$home/.gradle/caches"
+size "Maven repository" "$home/.m2/repository"
+{% endif %}
+{% if 'dotnet' in rookery_toolchains_categories_on %}
+size "NuGet packages" "$home/.nuget/packages"
+{% endif %}
+size "mise cache" "$home/.cache/mise"
