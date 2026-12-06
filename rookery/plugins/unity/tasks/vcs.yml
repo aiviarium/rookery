@@ -1,0 +1,37 @@
+---
+# The URLs of Unity's documented repository for the command line client, cm.
+# Its source stays, so apt updates cm from it.
+- name: Name Unity's Version Control repository
+  ansible.builtin.set_fact:
+    rookery_unity_vcs_key_url: https://www.plasticscm.com/plasticrepo/stable/ubuntu/Release.key
+    rookery_unity_vcs_repo: https://www.plasticscm.com/plasticrepo/stable/ubuntu/
+- name: Install Unity's Version Control signing key
+  ansible.builtin.get_url:
+    url: "{{ rookery_unity_vcs_key_url }}"
+    dest: /usr/share/keyrings/rookery-unity-vcs.asc
+    mode: "0644"
+- name: Add Unity's Version Control apt source
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/rookery-unity-vcs.list
+    content: "deb [signed-by=/usr/share/keyrings/rookery-unity-vcs.asc] {{ rookery_unity_vcs_repo }} ./\n"
+    mode: "0644"
+- name: Install the Unity Version Control client
+  ansible.builtin.apt:
+    name: plasticscm-client-core
+    state: latest
+    update_cache: true
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+# The client's caches report in the host's storage, as the editor's Library
+# folders do. The drop-in is shared with the editor feature.
+- name: Make the folder of the storage drop-ins
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/storage.d"
+    state: directory
+    mode: "0755"
+- name: Add Unity's caches to the storage report
+  ansible.builtin.copy:
+    src: "{{ rookery_plugin_dir }}/files/storage-unity"
+    dest: "{{ rookery_etc }}/storage.d/60-unity"
+    mode: "0755"
