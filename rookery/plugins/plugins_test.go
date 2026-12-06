@@ -68,6 +68,39 @@ func TestDefinitions(t *testing.T) {
 	}
 }
 
+// TestBackupSecrets checks the backup feature takes its repository password
+// and rclone configuration as sealed settings, which the apply writes to the
+// host (secrets_sealed, secrets_not_returned, secrets_delivered).
+func TestBackupSecrets(t *testing.T) {
+	b, err := plugins.Definition("backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := plugindef.DecodeDefinition(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ok := d.Feature("restic")
+	if !ok {
+		t.Fatal("the backup plugin has no restic feature")
+	}
+	td := plugindef.ConfigType(f.Facet)
+	if td == nil {
+		t.Fatal("the restic feature has no config")
+	}
+	secret := map[string]bool{}
+	for _, fd := range td.Fields {
+		if b, _ := plugindef.Annotation(fd.Annotations, "rookery.ui.secret"); b == true {
+			secret[fd.Name] = true
+		}
+	}
+	for _, name := range []string{"password", "rclone_config"} {
+		if !secret[name] {
+			t.Errorf("%s is not a secret field", name)
+		}
+	}
+}
+
 // TestWorkstationPorts checks the ports the workstation's desktops
 // declare, which are all Network.connect reaches on a workstation.
 func TestWorkstationPorts(t *testing.T) {
