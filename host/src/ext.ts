@@ -23,7 +23,7 @@ import {
 import { ERROR_DETAIL_TYPE, type ErrorBody, RookeryError } from "@rookery/sdk/errors"
 import { descriptors, type ext } from "@rookery/sdk/generated"
 import type { Builtin, BuiltinLink } from "./builtins"
-import { ProcessChannel, WorkerChannel, type Channel } from "./channel"
+import { type Channel, ProcessChannel, WorkerChannel } from "./channel"
 import { bodyOf, errorOf } from "./port"
 import type { FromWorker, LogLevel, ToWorker, WorkerCall, WorkerData } from "./protocol"
 
@@ -352,7 +352,9 @@ export class Ext {
     if (!token) return refuse(new RookeryError("not_found", `${slot.plugin} has no running call ${m.as}`))
     if (m.facet === DOCTABLE) {
       if (!slot.worker.builtin || !("token" in m) || m.token !== this.doctableToken)
-        return refuse(new RookeryError("permission_denied", "only the built-in documents may call the doctable"))
+        return refuse(
+          new RookeryError("permission_denied", "only the built-in documents may call the doctable"),
+        )
     } else if (!PLATFORM_FACETS.has(m.facet) || (m.facet === EXTHOST && !WORKER_EXTHOST.has(m.method))) {
       return refuse(new RookeryError("permission_denied", `a plugin does not call ${m.facet} ${m.method}`))
     }

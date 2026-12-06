@@ -227,6 +227,11 @@ describe("the extension host on Sparrow", () => {
     await expect(call("rookery.p.other", "crash", null)).rejects.toThrow()
     await until(() => go.peerFacet("rookery.p.other") === undefined)
     expect((await call("rookery.p.echo", "pid", null)) as { pid: number }).toEqual(one)
+    // The plugin's process keeps none of the host's environment: its PATH,
+    // a HOME in its own folder, and its id.
+    const env = (await call("rookery.p.echo", "env", null)) as { names: string[]; home: string }
+    expect(env.names).toEqual(["HOME", "PATH", "ROOKERY_PLUGIN"])
+    expect(env.home).toBe(fixture("echo"))
   })
 
   test("the platform allow-list leaves the doctable out", () => {

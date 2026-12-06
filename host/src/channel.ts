@@ -2,7 +2,7 @@
 // worker's message port; a third-party plugin gets its own Bun process whose
 // standard input and output carry newline-delimited protocol messages.
 import { fileURLToPath } from "node:url"
-import { Worker } from "node:worker_threads"
+import type { Worker } from "node:worker_threads"
 import { decodeMessage, encodeMessage, type FromWorker, type ToWorker, type WorkerData } from "./protocol"
 
 export interface Channel {
@@ -41,7 +41,9 @@ export class WorkerChannel implements Channel {
 }
 
 function sibling(name: string): string {
-  return fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? `./${name}.ts` : `./${name}.js`, import.meta.url))
+  return fileURLToPath(
+    new URL(import.meta.url.endsWith(".ts") ? `./${name}.ts` : `./${name}.js`, import.meta.url),
+  )
 }
 
 /** The address space cap for a plugin process, when the OS offers one. */
@@ -77,18 +79,23 @@ export class ProcessChannel implements Channel {
       stdout: "pipe",
       stderr: "inherit",
     })
-    this.reader = this.proc.stdout.getReader()
+    this.reader = (this.proc.stdout as ReadableStream<Uint8Array>).getReader()
     void this.read()
     this.proc.exited.then((code) => this.onExitFn?.(code)).catch(() => this.onExitFn?.(1))
     this.post({ type: "start", data })
     // A warning, never a failure: a host without prlimit still runs the plugin.
     if (this.proc.pid !== undefined) {
-      const r = Bun.spawnSync(["prlimit", "--pid", String(this.proc.pid), "--as", String(PROCESS_ADDRESS_LIMIT)], {
-        stdout: "ignore",
-        stderr: "pipe",
-      })
+      const r = Bun.spawnSync(
+        ["prlimit", "--pid", String(this.proc.pid), "--as", String(PROCESS_ADDRESS_LIMIT)],
+        {
+          stdout: "ignore",
+          stderr: "pipe",
+        },
+      )
       if (r.exitCode !== 0)
-        warn(`no address-space limit for ${data.plugin}: ${new TextDecoder().decode(r.stderr).trim() || "prlimit unavailable"}`)
+        warn(
+          `no address-space limit for ${data.plugin}: ${new TextDecoder().decode(r.stderr).trim() || "prlimit unavailable"}`,
+        )
     }
   }
 
@@ -119,7 +126,8 @@ export class ProcessChannel implements Channel {
   }
 
   post(m: ToWorker) {
-    void this.proc.stdin.write(`${encodeMessage(m)}\n`)
+    const sink = this.proc.stdin as { write(chunk: string): unknown }
+    sink.write(`${encodeMessage(m)}\n`)
   }
 
   async terminate() {

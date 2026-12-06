@@ -6,4 +6,8 @@ import type { ToWorker, WorkerData } from "./protocol"
 import { runServer } from "./runner"
 
 const port = parentPort!
-runServer(workerData as WorkerData, (m) => port.postMessage(m), (fn) => port.on("message", (m: ToWorker) => fn(m)))
+runServer(
+  workerData as WorkerData,
+  (m) => port.postMessage(m),
+  (fn) => port.on("message", (m: ToWorker) => fn(m)),
+)
