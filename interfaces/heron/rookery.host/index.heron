@@ -16,6 +16,8 @@ host: service {
   update(): call(Session)
   /// Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced.
   update_rookeryd(request: RookerydUpdate): call(RookerydUpdated)
+  /// Events about the host itself, such as low disk space or the agent's quota, until the caller ends the call: first each condition that is active, then each as it begins. A condition is told once and again only after it has cleared.
+  watch_events(): call(Stream(HostEvent))
 }
 
 /// Terminals and processes. Sessions of the agent account are shared with everyone who may use the host; those of other accounts are their opener's and of those who adopted them.
@@ -264,6 +266,48 @@ HostStatus: type {
   sessions: u64
   /// The SHA-256 of the rookery program rookeryd runs from, which tells builds of one version apart.
   build?: Bytes
+  /// Free space on the root filesystem and the agent account's quota. Absent where the filesystem cannot be read.
+  storage?: StorageStatus
+}
+
+/// How much room the host has, read cheaply.
+StorageStatus: type {
+  /// Free bytes on the root filesystem, for programs that are not root.
+  free_bytes: u64
+  /// The root filesystem's size in bytes.
+  total_bytes: u64
+  /// The agent account's disk quota. Absent when the host sets none or cannot read it.
+  quota?: QuotaStatus
+}
+
+/// A disk quota in bytes.
+QuotaStatus: type {
+  /// What the agent account uses on the filesystem that is closest to its limit.
+  used_bytes: u64
+  /// The block soft limit, or the hard limit when there is no soft one.
+  limit_bytes: u64
+}
+
+/// What happened to the host.
+HostEvent: type {
+  /// What it tells.
+  kind: HostEventKind
+  /// The filesystem it is about, such as / or the mount a quota is on.
+  path: String
+  /// Bytes left: the free space, or what is left of the quota.
+  free_bytes: u64
+  /// Bytes in all: the filesystem's size, or the quota's limit.
+  total_bytes: u64
+  /// When it was seen.
+  at: Timestamp
+}
+
+/// What a host event tells.
+HostEventKind: enum {
+  /// The root filesystem has less than 10% or 5 GiB free. It clears above 15%.
+  low_storage: Self
+  /// The agent account has used 90% of its disk quota. It clears under 85%.
+  quota_low: Self
 }
 
 /// Memory in bytes.
@@ -1557,7 +1601,7 @@ RenameAs: type {
   to: String
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.12.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.13.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -1576,6 +1620,9 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.12.0", case = ca
     update_rookeryd = method<unwrap>(5) {
       annotation("rookery.errors", ["failed_precondition", "unavailable", "data_loss"])
       annotation("sparrow.level", "manage")
+    }
+    watch_events = method(6) {
+      annotation("sparrow.level", "use")
     }
   }
   service(sessions, id = 2, name = "Sessions") {
@@ -1991,6 +2038,10 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.12.0", case = ca
   TerminalPlaced = struct(427)
   TerminalLabels = struct(428)
   TerminalKeep = struct(429)
+  StorageStatus = struct(449)
+  QuotaStatus = struct(450)
+  HostEvent = struct(451)
+  HostEventKind = enum(452, sigils = [419, 420])
   WatchSessions = struct(446)
   RenameRequest = struct(447)
   RenameAs = struct(448)

@@ -42,7 +42,8 @@ import (
 //
 // An action runs the feature's script, installed by the role at
 // provision.ScriptPath, as the account its rookery.account annotation
-// names (agent by default, or root), with the action's name as the first
+// names (agent by default, or root; ROOKERY_AGENT and ROOKERY_AGENT_HOME
+// name the agent account and its home, whichever account runs), with the action's name as the first
 // argument and the input's fields after it, in their order: text as it
 // is, a bool as true or false, a number in decimal, a list as its items
 // one a line, an absent optional field as "". A line action streams the
@@ -523,7 +524,20 @@ func (d *Daemon) featureAction(t *sval.Types, a applied, m schema.Method) sessio
 		if err != nil {
 			return nil, d.wire(err)
 		}
-		cmd, err := d.command(acct, account, append([]string{script}, args...), "", map[string]string{"ROOKERY_FEATURE": a.id()})
+		env := map[string]string{"ROOKERY_FEATURE": a.id(), "ROOKERY_AGENT": d.record().agent()}
+		// A root action reaches the agent's files by this, as the agent's own actions do by HOME.
+		if ag, err := d.resolve("agent"); err == nil {
+			env["ROOKERY_AGENT"], env["ROOKERY_AGENT_HOME"] = ag.Name, ag.Home
+		}
+		if tmp, done, err := d.runTmp(acct); err != nil {
+			// Only the account's own /tmp is left to the script: it is how the action runs on a host
+			// whose state folder is not writable, and the next run tries again.
+			d.log.Warn("an action's temporary folder cannot be made", "feature", a.id(), "err", err)
+		} else if tmp != "" {
+			defer done()
+			env["TMPDIR"] = tmp
+		}
+		cmd, err := d.command(acct, account, append([]string{script}, args...), "", env)
 		if err != nil {
 			return nil, d.wire(err)
 		}
@@ -547,6 +561,44 @@ func (d *Daemon) featureAction(t *sval.Types, a applied, m schema.Method) sessio
 		}
 		return nil, nil
 	})
+}
+
+// RunTmp is where an action's temporary files go: a folder of rookery's own, so
+// that a script never fills the agent's home or, over quota, fails for want of room.
+const RunTmp = "/var/lib/rookery/tmp"
+
+// runTmp makes a folder for one run of an action, owned by the account it runs
+// as, under RunTmp (root's, 0711), and answers what removes it. In single mode,
+// and without Options.RunTmp, it makes none.
+func (d *Daemon) runTmp(acct *Account) (string, func(), error) {
+	base := d.o.RunTmp
+	if base == "" {
+		if d.layout.Single {
+			return "", nil, nil
+		}
+		base = RunTmp
+	}
+	if err := os.MkdirAll(base, 0o711); err != nil {
+		return "", nil, err
+	}
+	if err := os.Chmod(base, 0o711); err != nil {
+		return "", nil, err
+	}
+	dir, err := os.MkdirTemp(base, "run-")
+	if err != nil {
+		return "", nil, err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", nil, err
+	}
+	if os.Getuid() == 0 {
+		if err := os.Chown(dir, int(acct.UID), int(acct.GID)); err != nil {
+			_ = os.RemoveAll(dir)
+			return "", nil, err
+		}
+	}
+	return dir, func() { _ = os.RemoveAll(dir) }, nil
 }
 
 // runLines runs a program with its output to w, killing it when ctx ends.

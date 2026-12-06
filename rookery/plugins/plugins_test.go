@@ -174,8 +174,9 @@ func TestRecommended(t *testing.T) {
 		}
 	}
 	want := map[string][]string{
-		"nest":        {"incus/server"},
-		"workstation": {"github/cli", "workstation/desktop", "workstation/toolchains", "workstation/applications"},
+		"managed":     {"host/storage"},
+		"nest":        {"host/storage", "incus/server"},
+		"workstation": {"github/cli", "host/storage", "workstation/desktop", "workstation/toolchains", "workstation/applications"},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("recommended %v, want %v", got, want)

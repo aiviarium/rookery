@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Managed by Rookery (docker/engine). Removes what Docker no longer uses: stopped containers,
+# unused networks and dangling images. Never volumes, and never images a container could use
+# (no -a). Runs as root.
+set -uo pipefail
+command -v docker >/dev/null || exit 0
+echo "# docker system prune"
+docker system prune -f 2>&1

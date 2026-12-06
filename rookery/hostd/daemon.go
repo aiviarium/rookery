@@ -116,6 +116,13 @@ type Options struct {
 	// CPUSample, if set, replaces how long cpuUse samples when no prior
 	// reading exists (tests).
 	CPUSample time.Duration
+	// StorageEvery, if set, replaces how often the low-disk watch reads
+	// (StorageEvery), Statfs and Quota what it reads (tests), and RunTmp the
+	// folder of the actions' temporary files (/var/lib/rookery/tmp).
+	StorageEvery time.Duration
+	Statfs       func(path string) (free, total uint64, err error)
+	Quota        func(ctx context.Context) (used, limit uint64, path string, ok bool)
+	RunTmp       string
 }
 
 // Daemon is a running rookeryd.
@@ -138,6 +145,7 @@ type Daemon struct {
 	apl         applyState
 	self        selfState
 	svcs        services
+	stor        storageState
 
 	dockerOnce sync.Once
 	docker     *dockerhost.Engine
@@ -293,6 +301,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go d.serveLocal(ctx, ln)
 	}
 	go d.sessions.tidy(ctx)
+	go d.watchStorage(ctx)
 	go func() { _, _ = d.build() }() // Host.status reports it
 	d.mesh.mu.Lock()
 	d.mesh.ctx = ctx
@@ -461,6 +470,7 @@ func (d *Daemon) handlers() map[string]handler {
 		"Host.update": d.update,
 
 		"Host.updateRookeryd": d.updateRookeryd,
+		"Host.watchEvents":    d.watchEvents,
 
 		"Sessions.list":           d.listSessions(false),
 		"Sessions.listAll":        d.listSessions(true),

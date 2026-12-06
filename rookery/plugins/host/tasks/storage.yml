@@ -1,0 +1,11 @@
+---
+# The folders where features drop executables that add to the host's storage report and its
+# cleanup: the storage action prints what each in storage.d prints (LABEL, BYTES and PATH,
+# tab-separated), the cleanup action runs each in cleanup.d. A feature that owns caches
+# installs its own, so the report and the cleanup name only what the host has.
+- name: Make the folders of the storage drop-ins
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [storage.d, cleanup.d]

@@ -35,3 +35,15 @@
       /srv/agent/workspaces/**/Library
       /srv/agent/workspaces/**/Temp
       /srv/agent/workspaces/**/Logs
+# The projects' Library folders in the host's storage report (host/storage's action runs each
+# executable in this folder). They are project data, so there is no cleanup for them.
+- name: Make the folder of the storage drop-ins
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/storage.d"
+    state: directory
+    mode: "0755"
+- name: Add the Unity projects' Library folders to the storage report
+  ansible.builtin.copy:
+    src: "{{ rookery_plugin_dir }}/files/storage-unity"
+    dest: "{{ rookery_etc }}/storage.d/60-unity"
+    mode: "0755"

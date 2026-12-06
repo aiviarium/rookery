@@ -295,6 +295,8 @@ export namespace host {
     sessions: number
     /** The SHA-256 of the rookery program rookeryd runs from, which tells builds of one version apart. */
     build?: Uint8Array
+    /** Free space on the root filesystem and the agent account's quota. Absent where the filesystem cannot be read. */
+    storage?: StorageStatus
   }
 
   /** Memory in bytes. */
@@ -1472,6 +1474,41 @@ export namespace host {
     to: string
   }
 
+  /** How much room the host has, read cheaply. */
+  export interface StorageStatus {
+    /** Free bytes on the root filesystem, for programs that are not root. */
+    freeBytes: number
+    /** The root filesystem's size in bytes. */
+    totalBytes: number
+    /** The agent account's disk quota. Absent when the host sets none or cannot read it. */
+    quota?: QuotaStatus
+  }
+
+  /** A disk quota in bytes. */
+  export interface QuotaStatus {
+    /** What the agent account uses on the filesystem that is closest to its limit. */
+    usedBytes: number
+    /** The block soft limit, or the hard limit when there is no soft one. */
+    limitBytes: number
+  }
+
+  /** What happened to the host. */
+  export interface HostEvent {
+    /** What it tells. */
+    kind: HostEventKind
+    /** The filesystem it is about, such as / or the mount a quota is on. */
+    path: string
+    /** Bytes left: the free space, or what is left of the quota. */
+    freeBytes: number
+    /** Bytes in all: the filesystem's size, or the quota's limit. */
+    totalBytes: number
+    /** When it was seen. */
+    at: Date
+  }
+
+  /** What a host event tells. */
+  export type HostEventKind = "lowStorage" | "quotaLow"
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -1555,6 +1592,8 @@ export namespace host {
     "Host.update": { input: null; output: Session; kind: "unary" }
     /** Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced. */
     "Host.updateRookeryd": { input: RookerydUpdate; output: RookerydUpdated; kind: "unary" }
+    /** Events about the host itself, such as low disk space or the agent's quota, until the caller ends the call: first each condition that is active, then each as it begins. A condition is told once and again only after it has cleared. */
+    "Host.watchEvents": { input: null; output: HostEvent; kind: "serverStream" }
     /** The sessions the caller may use, running and ended: every session of the agent account, and those of other accounts the caller opened or adopted. */
     "Sessions.list": { input: null; output: Session[]; kind: "unary" }
     /** Every session on the host. */
@@ -5145,14 +5184,15 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.12.0",
-    hash: "01cfe2f56faaa0b13a1fccb713d61ea41e9668a0ea465c39ba4955815f00c36028",
+    version: "1.13.0",
+    hash: "01431fedbb5be4c76b1473e4575c15ce142d4f615bd120fff1c824e04e0f8df0f1",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
       "Host.power": { kind: "unary", level: "manage", idempotent: false },
       "Host.update": { kind: "unary", level: "manage", idempotent: false },
       "Host.updateRookeryd": { kind: "unary", level: "manage", idempotent: false },
+      "Host.watchEvents": { kind: "serverStream", level: "use", idempotent: false },
       "Sessions.list": { kind: "unary", level: "use", idempotent: true },
       "Sessions.listAll": { kind: "unary", level: "manage", idempotent: true },
       "Sessions.open": { kind: "unary", level: "use", idempotent: false },

@@ -90,3 +90,20 @@
         enabled: true
         state: started
       when: rookery_start_services
+
+# Docker's disk use in the host's storage report, and its cleanup (host/storage's actions run
+# each executable in these folders). The cleanup leaves volumes and images in use.
+- name: Make the folders of the storage drop-ins
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [storage.d, cleanup.d]
+- name: Add Docker to the storage report and the cleanup
+  ansible.builtin.copy:
+    src: "{{ rookery_plugin_dir }}/files/{{ item.src }}"
+    dest: "{{ rookery_etc }}/{{ item.dest }}"
+    mode: "0755"
+  loop:
+    - { src: storage-docker, dest: storage.d/60-docker }
+    - { src: cleanup-docker, dest: cleanup.d/60-docker }
