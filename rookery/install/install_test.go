@@ -388,3 +388,9 @@ func TestKeepEdits(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+func TestHostdUnitProtectedFromOOM(t *testing.T) {
+	if !strings.Contains(hostdUnit(), "\nOOMScoreAdjust=-900\n") {
+		t.Fatal("rookeryd's unit lacks OOMScoreAdjust=-900")
+	}
+}

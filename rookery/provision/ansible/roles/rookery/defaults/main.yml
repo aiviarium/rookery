@@ -20,6 +20,11 @@ rookery_agent: agent
 rookery_operator: ops
 rookery_agent_privileges: full
 rookery_operator_keys: ""
+# The memory all of the agent's work may use together (user-UID.slice), and
+# compressed swap: auto, on or off.
+rookery_agent_memory_high: "85%"
+rookery_agent_memory_max: "92%"
+rookery_zram: auto
 # What every host gets.
 rookery_base_packages:
   - sudo

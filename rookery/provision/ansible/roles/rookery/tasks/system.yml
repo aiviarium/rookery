@@ -52,3 +52,63 @@
     path: /etc/apt/apt.conf.d/52rookery
     state: absent
   when: not (rookery_security_updates | bool)
+# When memory runs out the kernel ends the agent's work first: the daemon and
+# SSH keep a low OOM score so the host stays reachable. Ubuntu's SSH unit is
+# ssh.service, and sshd.service where it is an alias; a drop-in for each is
+# harmless.
+- name: Make the folders of the SSH server's memory drop-ins
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.service.d"
+    state: directory
+    mode: '0755'
+  loop: [ssh, sshd]
+- name: Keep the SSH server from being the OOM killer's first choice
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item }}.service.d/rookery-oom.conf"
+    mode: '0644'
+    content: |
+      # Managed by Rookery: the kernel ends the agent's work before SSH.
+      [Service]
+      OOMScoreAdjust=-900
+  loop: [ssh, sshd]
+  register: rookery_oom_dropins
+- name: Make compressed swap
+  when:
+    - rookery_zram in ['on', 'auto']
+    - rookery_zram == 'on' or ansible_facts.swaptotal_mb | int == 0
+    - ansible_facts.virtualization_type | default('') not in ['docker', 'lxc', 'container']
+  block:
+    - name: Install the zram generator
+      ansible.builtin.apt:
+        name: systemd-zram-generator
+        state: present
+        lock_timeout: 300
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+    - name: Say how big the zram device is
+      ansible.builtin.copy:
+        dest: /etc/systemd/zram-generator.conf
+        mode: '0644'
+        content: |
+          # Managed by Rookery.
+          [zram0]
+          zram-size = min(ram / 2, 8192)
+          compression-algorithm = zstd
+      register: rookery_zram_conf
+    - name: Reload systemd for the zram device
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: rookery_start_services | bool and rookery_zram_conf.changed
+    - name: Start the zram device
+      ansible.builtin.command: systemctl start systemd-zram-setup@zram0.service
+      changed_when: false
+      when: rookery_start_services | bool
+- name: Leave out zram
+  ansible.builtin.file:
+    path: /etc/systemd/zram-generator.conf
+    state: absent
+  when: rookery_zram == 'off'
+- name: Reload systemd for the OOM drop-ins
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: rookery_start_services | bool and rookery_oom_dropins.changed

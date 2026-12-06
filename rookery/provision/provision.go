@@ -74,6 +74,10 @@ func RoleFacet() *schema.Facet {
 				"rookery.ui.choices", []any{"full", "limited", "none"}),
 			roleField("operatorKeys", str, "Operator's SSH keys", "SSH public keys the operator logs in with, one a line.", "", ws,
 				"rookery.ui.multiline", true),
+			roleField("agentMemoryHigh", str, "Agent's memory soft limit", "Above this much memory, a percentage of the host's or a size such as 12G, the kernel slows all of the agent's work and reclaims from it.", "85%", ws),
+			roleField("agentMemoryMax", str, "Agent's memory hard limit", "The most memory all of the agent's work may use together, a percentage of the host's or a size such as 14G. Past it the kernel ends its processes, not the host's.", "92%", ws),
+			roleField("zram", str, "Compressed swap", "Swap in compressed memory (zram): auto adds it to a host with no swap, on always does, off removes its configuration.", "auto", nil,
+				"rookery.ui.choices", []any{"auto", "on", "off"}),
 		}
 		for i := range fields {
 			fields[i].Tag = uint64(i)

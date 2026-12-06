@@ -121,6 +121,9 @@ func TestBundle(t *testing.T) {
 	if a.Vars["rookery_timezone"] != "Europe/Berlin" || a.Vars["rookery_security_updates"] != true {
 		t.Fatalf("vars: %v", a.Vars)
 	}
+	if a.Vars["rookery_agent_memory_high"] != "85%" || a.Vars["rookery_agent_memory_max"] != "92%" || a.Vars["rookery_zram"] != "auto" {
+		t.Fatalf("memory vars: %v", a.Vars)
+	}
 	args, err := provision.DecodeConfig(a.Features[0].Feature, a.Features[0].Config, true)
 	if err != nil || args["pool"] != "tank" || args["bridge"] != "incusbr0" {
 		t.Fatalf("feature config with defaults: %v %v", args, err)

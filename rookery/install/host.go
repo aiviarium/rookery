@@ -25,6 +25,8 @@ ExecStart=` + BinaryPath + ` hostd
 Restart=always
 RestartSec=2
 KillMode=mixed
+# The kernel's out-of-memory killer ends the agent's work before the daemon.
+OOMScoreAdjust=-900
 TimeoutStopSec=15
 
 [Install]
