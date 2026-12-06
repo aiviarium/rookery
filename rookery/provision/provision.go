@@ -71,6 +71,7 @@ func RoleFacet() *schema.Facet {
 			roleField("packages", schema.List(str), "Packages", "More Ubuntu packages to install.", []any{}, nil),
 			roleField("queueTiers", schema.MapOf(str, integer), "Queue tiers", "How many commands of each tier of the heavy-command queue run at once, such as heavy 2 and medium 4. Empty: rookeryd sizes heavy for a quarter of the processors and medium for half.", map[string]any{}, nil),
 			roleField("queueMaxTimeout", integer, "Queue's longest timeout", "The longest a queued command may run, in minutes.", int64(120), nil),
+			roleField("openRules", schema.List(schema.Named(129)), "Browser sign-in rules", "Where a URL a program on the host asks to open goes, as {match, to}: match is a regular expression and to is desktop or user, and the first match wins. Empty: Rookery sends sign-ins to the user and opens the rest on the desktop.", []any{}, nil),
 			roleField("agent", str, "Agent account", "The account the agent and sessions run as.", "agent", ws),
 			roleField("operator", str, "Operator account", "The account people log in as, with sudo.", "ops", ws),
 			roleField("agentPrivileges", str, "Agent's privileges", "What the agent may do as root: everything, install packages, or nothing.", "full", ws,
@@ -85,8 +86,16 @@ func RoleFacet() *schema.Facet {
 		for i := range fields {
 			fields[i].Tag = uint64(i)
 		}
+		openRule := schema.TypeDef{ID: 129, Kind: schema.KindStruct, Name: "OpenRule", Fields: []schema.Field{
+			roleField("match", str, "Match", "A regular expression the URL matches.", "", nil),
+			roleField("to", str, "Goes to", "Where a matching URL goes: the host's desktop or the user.", "desktop", nil,
+				"rookery.ui.choices", []any{"desktop", "user"}),
+		}}
+		for i := range openRule.Fields {
+			openRule.Fields[i].Tag = uint64(i)
+		}
 		roleFacet = &schema.Facet{Name: "rookery.role", Version: "1.0.0",
-			Types: []schema.TypeDef{{ID: 128, Kind: schema.KindStruct, Name: "Settings", Fields: fields, Annotations: schema.Annotations{}}}}
+			Types: []schema.TypeDef{{ID: 128, Kind: schema.KindStruct, Name: "Settings", Fields: fields, Annotations: schema.Annotations{}}, openRule}}
 	})
 	return roleFacet
 }

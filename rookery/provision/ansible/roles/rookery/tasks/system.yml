@@ -122,6 +122,21 @@
   ansible.builtin.systemd:
     daemon_reload: true
   when: rookery_start_services | bool and rookery_oom_dropins.changed
+# Where the URLs a program on the host asks to open go: sign-ins to the
+# user, the rest to the desktop, unless the rules say otherwise. Without
+# rules rookeryd's own defaults apply, and there is no file.
+- name: Set the browser's open rules
+  ansible.builtin.copy:
+    dest: "{{ rookery_etc }}/open-rules.json"
+    mode: '0644'
+    content: >-
+      {{ {'rules': rookery_open_rules} | to_nice_json }}
+  when: (rookery_open_rules | length) > 0
+- name: Leave the browser's open rules to rookeryd's defaults
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/open-rules.json"
+    state: absent
+  when: (rookery_open_rules | length) == 0
 # The tiers of the queue for heavy commands (box run). Without settings
 # rookeryd's own defaults apply, and there is no file.
 - name: Set the tiers of the queue for heavy commands

@@ -141,6 +141,7 @@ type Daemon struct {
 	sessions    *sessions
 	terms       *terminals
 	queue       *queue
+	urls        *urlStore
 	mesh        *meshState
 	cpu         cpuSample
 	apl         applyState
@@ -192,6 +193,7 @@ func New(o Options) (*Daemon, error) {
 	d.sessions = newSessions(d)
 	d.terms = newTerminals(d)
 	d.queue = newQueue(d.layout.Queue, d.log, d.o.Now)
+	d.urls = newURLs(d.layout.OpenRules, d.log, d.o.Now)
 	d.mesh = newMeshState(d)
 	return d, nil
 }
@@ -546,6 +548,11 @@ func (d *Daemon) handlers() map[string]handler {
 		"Queue.acquire": d.queueAcquire,
 		"Queue.list":    d.queueList,
 		"Queue.watch":   d.queueWatch,
+
+		"Urls.open":    d.urlOpen,
+		"Urls.pending": d.urlPending,
+		"Urls.watch":   d.urlWatch,
+		"Urls.dismiss": d.urlDismiss,
 
 		"Docker.deploy":       d.dockerDeploy,
 		"Docker.act":          d.dockerAct,
