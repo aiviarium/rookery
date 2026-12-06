@@ -27,3 +27,30 @@ processes in that slice first; rookeryd and SSH keep `OOMScoreAdjust=-900`
 and the host stays reachable. `systemctl status user-UID.slice` and
 `journalctl -k | grep -i oom` say why a process was ended. The `zram` setting
 adds compressed swap to a host that has none.
+
+## Desktop tools
+
+`box desktop TOOL [ARGS...]` and `box mcp` (an MCP server on stdio, for an
+agent that speaks MCP) steer the shared desktop behind one lock, so two
+agents never click at once. `--json-args JSON` gives a tool its arguments as
+JSON, and `--out FILE` says where a screenshot goes. `box desktop pause` makes
+the tools that act on the desktop refuse until `box desktop resume`, for a
+person to take over.
+
+| Tool | What it does |
+| --- | --- |
+| `screenshot` | The screen as a PNG: `--window ID` or `--region X,Y,W,H` for a part, `--grid N` for a labelled grid every N screen pixels, `--scale WIDTH` to shrink it |
+| `click X Y [BUTTON]`, `double_click`, `move`, `drag X1 Y1 X2 Y2`, `mouse_down`, `mouse_up` | The pointer |
+| `type TEXT`, `key CHORD` (such as `ctrl+shift+t`), `hold_key KEY`, `release_key KEY`, `scroll up\|down [STEPS]` | The keyboard and the wheel |
+| `clipboard` | The clipboard's text |
+| `windows`, `focus ID` | The windows, as `id`, `desktop`, `pid`, `x`, `y`, `w`, `h` and `title`, and focusing one |
+| `wait_change [TIMEOUT_MS] [REGION]` | Waits until the screen, or a region, changes |
+| `tree [WINDOW]`, `click_element PATH` | The accessibility tree as JSON, and acting on one of its elements by `path`: its first action, or a click at the centre of its bounds |
+
+A screenshot answers `path`, `width`, `height` and `scale`: the screen pixels
+per image pixel, so a point in a scaled image is its coordinates times
+`scale`. The labels of a grid are screen coordinates, so a point on the grid
+needs no multiplying. Without a window or region, the image is the whole
+screen.
+
+`tree` needs applications started after the session turned accessibility on: the session switches the AT-SPI bus on, and apps started after the session read it, Chrome and Electron included. Restart a program that was already open.
