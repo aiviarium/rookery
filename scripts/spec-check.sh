@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # heron is our own tool: pinned so that every checkout checks the same way.
-version=86b2c793d3418f6c9cb31b443b63868c4549320f
+version=f2cc4244a63b5dccead284f29745586f300570d0
 heron="${HERON:-}"
 if [ -z "$heron" ]; then
   heron="$PWD/.heron/bin/heron"
