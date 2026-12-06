@@ -375,6 +375,23 @@ func TestBundleRuns(t *testing.T) {
 	}
 }
 
+func TestDoctableCallNeedsToken(t *testing.T) {
+	token := "token-made-for-the-documents"
+	if err := exthost.DoctableCall(wire.Metadata{}, token); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("a call without the token: %v", err)
+	}
+	md := wire.Metadata{}
+	exthost.SetText(md, exthost.TokenKey, "another-token")
+	if err := exthost.DoctableCall(md, token); session.Code(err) != status.PermissionDenied {
+		t.Fatalf("a call with the wrong token: %v", err)
+	}
+	md = wire.Metadata{}
+	exthost.SetText(md, exthost.TokenKey, token)
+	if err := exthost.DoctableCall(md, token); err != nil {
+		t.Fatalf("the documents' call: %v", err)
+	}
+}
+
 func TestBundleIsBuilt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repo(t), "rookery", "exthost", "bundle", "main.js")); err != nil {
 		t.Fatal("no bundle: run make host-bundle")

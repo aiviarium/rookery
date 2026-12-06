@@ -1,6 +1,5 @@
 // A worker's side of its message port: the calls it makes through the main thread, and the answers
 // it gets back.
-import type { MessagePort } from "node:worker_threads"
 import type { CallOptions } from "@rookery/sdk/api"
 import { type ErrorBody, RookeryError } from "@rookery/sdk/errors"
 import type { FromWorker, ToWorker } from "./protocol"
@@ -15,10 +14,13 @@ export class Port {
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
 
-  constructor(private readonly port: MessagePort) {}
+  constructor(
+    private readonly send: (m: FromWorker) => void,
+    private readonly token?: string,
+  ) {}
 
   post(m: FromWorker) {
-    this.port.postMessage(m)
+    this.send(m)
   }
 
   /** Delivers an answer from the main thread; false when m is no answer. */
@@ -66,6 +68,7 @@ export class Port {
         id,
         op: "unary",
         ...(as !== undefined ? { as } : {}),
+        ...(this.token !== undefined ? { token: this.token } : {}),
         facet,
         method,
         input,
@@ -108,6 +111,7 @@ export class Port {
           id,
           op: "stream",
           ...(as !== undefined ? { as } : {}),
+          ...(port.token !== undefined ? { token: port.token } : {}),
           facet,
           method,
           input,
