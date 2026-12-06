@@ -45,20 +45,20 @@
     append: true
   when: rookery_desktop_dri.stat.exists and rookery_desktop_container.rc != 0
 - name: Make the folders of the desktop's files
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    owner: "{{ rookery_user }}"
-    group: "{{ rookery_user }}"
-    mode: "0755"
-  loop:
-    - "{{ rookery_desktop_home }}/.config"
-    - "{{ rookery_desktop_home }}/.config/systemd"
-    - "{{ rookery_desktop_home }}/.config/systemd/user"
-    - "{{ rookery_desktop_home }}/.config/autostart"
-    - "{{ rookery_desktop_home }}/.local"
-    - "{{ rookery_desktop_home }}/.local/share"
-    - "{{ rookery_desktop_home }}/Desktop"
+  ansible.builtin.shell: |
+    set -eu
+    dirs="{{ rookery_desktop_home }}/.config {{ rookery_desktop_home }}/.config/systemd {{ rookery_desktop_home }}/.config/systemd/user {{ rookery_desktop_home }}/.config/autostart {{ rookery_desktop_home }}/.local {{ rookery_desktop_home }}/.local/share {{ rookery_desktop_home }}/Desktop"
+    show() {
+      for d in $dirs; do
+        stat -c '%n %a %u %g' "$d" 2>/dev/null || echo "$d missing"
+      done
+    }
+    before=$(show)
+    install -d -m 0755 -o {{ rookery_user | quote }} -g {{ rookery_user | quote }} $dirs
+    after=$(show)
+    [ "$before" = "$after" ] || echo changed
+  register: rookery_desktop_dirs
+  changed_when: "'changed' in rookery_desktop_dirs.stdout"
 - name: Write the desktop's environment
   ansible.builtin.template:
     src: "{{ rookery_plugin_dir }}/templates/environment.j2"
@@ -130,16 +130,21 @@
     mode: "0644"
   when: rookery_open_https.rc != 0 or 'rookery-open.desktop' in rookery_open_https.stdout
 - name: Install the desktop's programs
-  ansible.builtin.copy:
-    src: "{{ rookery_plugin_dir }}/files/{{ item.src }}"
-    dest: "/usr/local/bin/{{ item.name }}"
-    mode: "0755"
-  loop:
-    - { src: agent-env.sh, name: agent-env }
-    - { src: desktop-session.sh, name: rookery-desktop-session }
-    - { src: wait-display.sh, name: rookery-wait-display }
-    - { src: gpu-select.sh, name: rookery-gpu-select }
-    - { src: init-vnc.py, name: rookery-init-vnc }
+  ansible.builtin.shell: |
+    set -eu
+    install_program() {
+      if ! cmp -s "$1" "$2"; then
+        install -m 0755 "$1" "$2"
+        echo changed
+      fi
+    }
+    install_program "{{ rookery_plugin_dir }}/files/agent-env.sh" /usr/local/bin/agent-env
+    install_program "{{ rookery_plugin_dir }}/files/desktop-session.sh" /usr/local/bin/rookery-desktop-session
+    install_program "{{ rookery_plugin_dir }}/files/wait-display.sh" /usr/local/bin/rookery-wait-display
+    install_program "{{ rookery_plugin_dir }}/files/gpu-select.sh" /usr/local/bin/rookery-gpu-select
+    install_program "{{ rookery_plugin_dir }}/files/init-vnc.py" /usr/local/bin/rookery-init-vnc
+  register: rookery_desktop_programs
+  changed_when: "'changed' in rookery_desktop_programs.stdout"
 # box desktop tree and click_element run this helper, which reads the
 # AT-SPI tree of the session.
 - name: Make the folder of the desktop's helper programs

@@ -57,9 +57,15 @@ xfconf-query -c xfce4-session -p /general/SaveOnExit -n -t bool -s false
 xfce4-session &
 pids+=("$!")
 # Window policy: act on the windows that open, by /etc/rookery/window-rules.d
-# and /etc/rookery/window-rules.json.
-box desktop watch-windows &
-pids+=("$!")
+# and /etc/rookery/window-rules.json. It reports to rookeryd, which may not
+# be reachable yet or at all; a watcher that ends is retried and never ends
+# the desktop.
+(
+  while :; do
+    box desktop watch-windows || true
+    sleep 5
+  done
+) &
 wait -n "${pids[@]}"
 # Exit unexpectedly if either the display or session terminates; systemd restarts it.
 exit 1
