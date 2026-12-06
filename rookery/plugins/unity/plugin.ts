@@ -47,6 +47,38 @@ export default definePlugin({
         }),
       },
     }),
+    feature("vcs", {
+      label: "Unity Version Control",
+      description:
+        "Unity Version Control's command line, cm, from Unity's apt repository. Signing in is optional.",
+      tasks: "tasks/vcs.yml",
+      script: "scripts/vcs.sh",
+      guide: "guide.md",
+      actions: {
+        status: action({
+          label: "Unity Version Control",
+          help: "The cm version and whether a client configuration exists.",
+          extends: ["status"],
+        }),
+        account: action({
+          label: "Unity Version Control sign-in",
+          help: "Whether cm is signed in. Signing in is optional.",
+          extends: ["sign-in:status"],
+        }),
+        login: action({
+          label: "Sign in to Unity Version Control",
+          help: "Runs cm configure as the agent in a terminal, which asks for the server and signs in with your Unity ID. Optional: skip it when the account has no Version Control.",
+          group: "Sign-In",
+          terminal: true,
+        }),
+        update: action({
+          label: "Update Unity Version Control",
+          help: "Updates cm to the latest version from Unity's apt repository.",
+          extends: ["update"],
+          account: "root",
+        }),
+      },
+    }),
     feature("editor", {
       label: "Unity Editor",
       description: "A Unity editor in ~/Unity/Hub/Editor/. Several gigabytes.",

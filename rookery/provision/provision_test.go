@@ -80,6 +80,10 @@ func TestCheck(t *testing.T) {
 	}{
 		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, ""},
 		{provision.Profile{Type: "workstation", Settings: map[string]any{"agent": "bot", "agentPrivileges": "limited"}}, ""},
+		{provision.Profile{Type: "workstation", Settings: map[string]any{"windowRules": []any{
+			map[string]any{"class": "(?i)^apport", "action": "dismiss", "name": "crash-reporter"},
+			map[string]any{"title": "Unlock the keyring", "action": "accept", "keys": "Return"},
+		}}}, ""},
 		{provision.Profile{Type: "server"}, "invalid"},
 		{provision.Profile{Type: "managed", Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "invalid"},
 		{provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "nope/thing"}}}, "not_found"},

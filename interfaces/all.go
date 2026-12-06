@@ -5,8 +5,8 @@ import "github.com/aiviarium/sparrow/go/schema"
 // The interfaces, in the order of the reference.
 var (
 	// Host is the host controller.
-	Host = define("rookery.host", "1.14.0", "host.<id>, published by rookeryd on every managed host",
-		"The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.").
+	Host = define("rookery.host", "1.16.0", "host.<id>, published by rookeryd on every managed host",
+		"The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.").
 		retire(schema.SpaceType, 430, 445).retire(schema.SpaceMethod, 420, 427)
 	// Provisioner is an engine adapter that makes things.
 	Provisioner = define("rookery.provisioner", "1.0.0", "host.<id>.prov.<plugin>.<type>, published by a node's rookeryd for each provisioner type its features offer",
@@ -33,8 +33,8 @@ var (
 	Mesh = define("rookery.mesh", "1.2.0", "rookery.mesh on node rookery",
 		"Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation.")
 	// Plugins is plugin sources and installed plugins.
-	Plugins = define("rookery.plugins", "2.2.0", "rookery.plugins on node rookery",
-		"Plugin sources pinned by commit, which follow a ref or published releases, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
+	Plugins = define("rookery.plugins", "2.3.0", "rookery.plugins on node rookery",
+		"Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
 		retire(schema.SpaceType, 141, 143).retire(schema.SpaceType, 579, 586).
 		retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 20, 21)
 	// Access is grants on resources.
@@ -59,7 +59,7 @@ var (
 	Release = define("rookery.release", "1.0.0", "rookery.release on node rookery",
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.")
 	// Server is the server itself: its version and what is newer.
-	Server = define("rookery.server", "1.3.0", "rookery.server on node rookery",
+	Server = define("rookery.server", "1.4.0", "rookery.server on node rookery",
 		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it.")
 	// Web is the web build the hub serves.
 	Web = define("rookery.web", "1.0.0", "rookery.web on node rookery",

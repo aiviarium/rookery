@@ -29,6 +29,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/upgrade"
+	"github.com/aiviarium/rookery/rookery/webfacet"
 )
 
 // Name is the facet's name.
@@ -144,6 +145,11 @@ func (f *serverFacet) value(ctx context.Context) (any, error) {
 			info["upgrade"] = f.t.MustStruct("Upgrade", u)
 		}
 	}
+	if w, err := webfacet.Status(ctx, f.d); err != nil {
+		return nil, err
+	} else if w != nil {
+		info["web"] = f.t.MustStruct("ServerWeb", w)
+	}
 	return f.t.Struct("ServerInfo", info)
 }
 
@@ -245,6 +251,10 @@ func (f *serverFacet) upgrade(ctx context.Context, call *session.ServerCall) (an
 	}
 	version := sval.String(r, "version")
 	force, _ := r["force"].(bool)
+	web := true
+	if v, ok := r["web"].(bool); ok {
+		web = v
+	}
 	if version != "" && !upgrade.ValidVersion(version) {
 		return nil, f.t.Invalid([]string{"version"}, "a release's version, such as 0.9.1")
 	}
@@ -286,7 +296,7 @@ func (f *serverFacet) upgrade(ctx context.Context, call *session.ServerCall) (an
 	}
 	// The release that was checked, not whatever is newest when the upgrade
 	// unit gets to it.
-	return f.enqueue(ctx, by, strings.TrimPrefix(target, "v"))
+	return f.enqueue(ctx, by, strings.TrimPrefix(target, "v"), web)
 }
 
 // blockers are what refuses an upgrade to the release target without
@@ -338,9 +348,9 @@ func (f *serverFacet) installedPlugins(ctx context.Context) ([]*plugindef.Manife
 	return out, nil
 }
 
-func (f *serverFacet) enqueue(ctx context.Context, by, version string) (any, error) {
+func (f *serverFacet) enqueue(ctx context.Context, by, version string, web bool) (any, error) {
 	j, err := f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: UpgradeKind, Subject: "server://rookery", MaxAttempts: 1, CreatedBy: by,
-		Params: rk.Values{"version": version, "by": by}})
+		Params: rk.Values{"version": version, "by": by, "web": web}})
 	if err != nil {
 		return nil, err
 	}
@@ -363,6 +373,7 @@ func (f *serverFacet) upgradeJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	job := run.Job()
 	version, _ := job.Params["version"].(string)
 	by, _ := job.Params["by"].(string)
+	web, _ := job.Params["web"].(bool)
 	ch := f.d.Upgrade
 	if ch == nil {
 		return nil, rk.Fail(9, "server.no_upgrade_unit", "this server cannot upgrade itself")
@@ -370,11 +381,19 @@ func (f *serverFacet) upgradeJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	if err := canStart(f.d); err != nil {
 		return nil, err
 	}
+	logf := func(level, text string) { _ = run.Log(ctx, rk.LogLine{Level: level, Text: text}) }
+	// The new server takes the web build along from the same source. The
+	// marker is written before the restart, so a server that restarts on
+	// the new program finds it.
+	if marked, err := webfacet.MarkAfterUpgrade(ctx, f.d, version, by, web); err != nil {
+		logf(rk.LogWarn, "cannot mark the web build to follow the upgrade: "+err.Error())
+	} else if marked {
+		logf(rk.LogInfo, "the web build follows once the new server is up")
+	}
 	id := upgrade.NewID()
 	if err := ch.Ask(upgrade.Request{ID: id, Version: version, Job: hex.EncodeToString(job.ID[:]), By: by}); err != nil {
 		return nil, rk.Fail(9, "server.upgrade_asked", err.Error())
 	}
-	logf := func(level, text string) { _ = run.Log(ctx, rk.LogLine{Level: level, Text: text}) }
 	logf(rk.LogInfo, "asked the upgrade unit to upgrade the server")
 	ctx, cancel := context.WithTimeout(ctx, UpgradeTimeout)
 	defer cancel()
@@ -441,7 +460,7 @@ func autoUpgrade(ctx context.Context, d facet.Deps, f *serverFacet, c release.Ch
 		}
 		return
 	}
-	if _, err := f.enqueue(ctx, "system", c.Latest); err != nil {
+	if _, err := f.enqueue(ctx, "system", c.Latest, true); err != nil {
 		d.Log.Warn("cannot start the upgrade", "err", err)
 		return
 	}

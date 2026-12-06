@@ -227,7 +227,7 @@ export type PluginId = string
 
 // ---- rookery.host@1
 
-/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd. */
+/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd. */
 export namespace host {
   /** A terminal's size. */
   export interface TermSize {
@@ -1645,6 +1645,70 @@ export namespace host {
     uses?: string[]
   }
 
+  /** A URL a program asks the host to open. */
+  export interface OpenUrl {
+    /** The URL. */
+    url: string
+    /** The program that asked, such as chrome, when known. */
+    program?: string
+    /** Its process, when known. */
+    pid?: number
+    /** Send it to the user whatever the rules say. */
+    toUser?: boolean
+  }
+
+  /** Where an opened URL goes. */
+  export type OpenRoute = "desktop" | "user"
+
+  /** The answer to opening a URL. */
+  export interface OpenResult {
+    /** Where it went: to the desktop, or to the user. */
+    routed: OpenRoute
+    /** The request's number, when it went to the user. */
+    id?: number
+  }
+
+  /** A URL sent to the user. */
+  export interface OpenRequest {
+    /** Its number, for as long as the host runs rookeryd. */
+    id: number
+    /** The URL. */
+    url: string
+    /** The program that asked, such as chrome, when known. */
+    program?: string
+    /** Its process, when known. */
+    pid?: number
+    /** The account that asked. */
+    account: string
+    /** When it was sent. */
+    at: Date
+    /** The port of a loopback callback in the URL's redirect_uri, redirect_url or callback query parameter, for Network.connect to tunnel back to the host; absent when there is none. */
+    callbackPort?: number
+  }
+
+  /** A window that opened on the host's desktop, and what the policy did with it. */
+  export interface WindowEvent {
+    /** Its X window id. */
+    window: string
+    /** Its WM_CLASS. */
+    class: string
+    /** Its _NET_WM_NAME, or WM_NAME. */
+    title: string
+    /** The program that owns it, as the kernel names it. */
+    program?: string
+    /** The process that owns it. */
+    pid?: number
+    /** The rule that matched it, by name. */
+    rule?: string
+    /** What the policy did with it. */
+    action: WindowAction
+    /** When it opened. */
+    at: Date
+  }
+
+  /** What the window policy did with a window. */
+  export type WindowAction = "dismiss" | "close" | "accept" | "leave"
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Who the host is, what runs on it and what was applied, without measuring anything. */
@@ -1801,6 +1865,18 @@ export namespace host {
     "Queue.list": { input: null; output: QueueState; kind: "unary" }
     /** The tiers, then again at each change, until the caller ends the call. */
     "Queue.watch": { input: null; output: QueueState; kind: "serverStream" }
+    /** Decides where a URL goes, from the local socket only: opens it on the host's desktop or records it for the user. to_user sends it to the user whatever the rules say. */
+    "Urls.open": { input: OpenUrl; output: OpenResult; kind: "unary" }
+    /** The URLs that wait for the user, the newest first. */
+    "Urls.pending": { input: null; output: OpenRequest[]; kind: "unary" }
+    /** The URLs that wait for the user, then each new one, until the caller ends the call. */
+    "Urls.watch": { input: null; output: OpenRequest; kind: "serverStream" }
+    /** Forgets one of the URLs that wait for the user. */
+    "Urls.dismiss": { input: number; output: null; kind: "unary" }
+    /** Reports a window that opened and what the policy did with it, from the host's own watcher only. */
+    "Desktop.reportWindow": { input: WindowEvent; output: null; kind: "unary" }
+    /** The last twenty windows first, then each as it is reported, until the caller ends the call. */
+    "Desktop.watchWindows": { input: null; output: WindowEvent; kind: "serverStream" }
   }
 }
 
@@ -3456,7 +3532,7 @@ export namespace mesh {
 
 // ---- rookery.plugins@2
 
-/** Plugin sources pinned by commit, which follow a ref or published releases, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
+/** Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
 export namespace plugins {
   /** A plugin source's id, a UUIDv7. */
   export type SourceId = string
@@ -3494,6 +3570,8 @@ export namespace plugins {
     version?: string
     /** The release latest is, when it is newer than version. */
     latestVersion?: string
+    /** The name an uploaded source was given. */
+    name?: string
   }
 
   /** A source to add. */
@@ -3657,6 +3735,20 @@ export namespace plugins {
     releaseUrl?: string
   }
 
+  /** A folder source's content to upload. */
+  export interface SourceUpload {
+    /** The name of a new source. Required when the call names no source. */
+    name?: string
+    /** A folder source an upload made, whose content this replaces. Absent: a new source. */
+    source?: SourceId
+    /** The archive's SHA-256 in hex, checked when it has arrived. */
+    sha256?: string
+    /** Its size in bytes, when known, so one over the limit is refused before it is sent. */
+    size?: number
+    /** The tar.gz archive of the folder. */
+    data: ByteToken
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -3762,6 +3854,8 @@ export namespace plugins {
     "Sources.trust": { input: TrustKeys; output: PluginSource; kind: "unary" }
     /** Changes whether a git source follows a ref or its releases, in place, and reads it again, as a job. Its installed plugins, their features and config stay; accepting the commit the read finds moves them to it. Setting what it already has reads it again. */
     "Sources.set": { input: SetSource; output: JobRef; kind: "unary" }
+    /** Takes a folder source's content from a client as a tar.gz archive: makes a source, or replaces one an upload made, and reads it, as a job. */
+    "Sources.upload": { input: SourceUpload; output: SourceAdded; kind: "unary" }
     /** The installed plugins. */
     "Plugins.list": { input: null; output: PluginInfo[]; kind: "unary" }
     /** One installed plugin. */
@@ -4914,6 +5008,8 @@ export namespace server {
     upgrade?: Upgrade
     /** Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once. */
     canUpgrade?: boolean
+    /** The web build the hub serves, and how the last follow of the server's upgrade went. Absent when the server keeps no web builds. */
+    web?: ServerWeb
   }
 
   /** How the last upgrade of the server is. Readers treat values they don't know as failed. */
@@ -4943,6 +5039,8 @@ export namespace server {
     version?: string
     /** Upgrade even when the release has blockers: installed plugins that would stop working on it, or no manifest to check them against. */
     force?: boolean
+    /** Also take the client web build from the web source along, once the new server is up. Default true when a web source is set. */
+    web?: boolean
   }
 
   /** A backup of the server, as a byte stream. */
@@ -4977,6 +5075,20 @@ export namespace server {
     message: string
     /** Its attributes, such as host or err. Those whose name says they may hold a secret, such as token, password or key, read [redacted]. */
     attrs: Record<string, string>
+  }
+
+  /** The web build the hub serves, and how the last follow of the server's upgrade went. */
+  export interface ServerWeb {
+    /** The digest of the build the hub serves. Absent when it serves none. */
+    serving?: string
+    /** The URL of the web source the server follows. */
+    source?: string
+    /** The digest of the build waiting to be accepted. */
+    candidate?: string
+    /** When the server last took the web build from its source after an upgrade. */
+    followedAt?: Date
+    /** Why that follow failed, when it did. */
+    followError?: string
   }
 
   /** Every method, by Service.method. */
@@ -5257,8 +5369,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.14.0",
-    hash: "011d0d8ea484dc427a774d6e4f7ad79d025ba6eafbccb0588fa23a53d8fface923",
+    version: "1.16.0",
+    hash: "01ddd0f17c1f87a1eb91499128f888825d5a300d0f4f8a29141ae5b5178a9d54bd",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5337,6 +5449,12 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Queue.acquire": { kind: "serverStream", level: "use", idempotent: false },
       "Queue.list": { kind: "unary", level: "use", idempotent: true },
       "Queue.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Urls.open": { kind: "unary", level: "use", idempotent: false },
+      "Urls.pending": { kind: "unary", level: "use", idempotent: true },
+      "Urls.watch": { kind: "serverStream", level: "use", idempotent: false },
+      "Urls.dismiss": { kind: "unary", level: "use", idempotent: true },
+      "Desktop.reportWindow": { kind: "unary", level: "use", idempotent: false },
+      "Desktop.watchWindows": { kind: "serverStream", level: "use", idempotent: false },
     },
   },
   "rookery.provisioner": {
@@ -5470,8 +5588,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.2.0",
-    hash: "01e4de093ca1ddd5a8e8d1c928877b28f6710f8fee2907451568e214b2c652fc99",
+    version: "2.3.0",
+    hash: "01a20f9ec6ada6935c0a9f9d7cfbdb1e42a32fcbdf6f7f185629997c1c93910559",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -5480,6 +5598,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Sources.accept": { kind: "unary", level: "manage", idempotent: false },
       "Sources.trust": { kind: "unary", level: "manage", idempotent: true },
       "Sources.set": { kind: "unary", level: "manage", idempotent: true },
+      "Sources.upload": { kind: "unary", level: "manage", idempotent: false },
       "Plugins.list": { kind: "unary", level: "use", idempotent: true },
       "Plugins.get": { kind: "unary", level: "use", idempotent: true },
       "Plugins.install": { kind: "unary", level: "manage", idempotent: false },
@@ -5608,8 +5727,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.3.0",
-    hash: "01dc241ca2639c06f3877058a2e22746c355203273bcb748af24645d97e63312c6",
+    version: "1.4.0",
+    hash: "01dcd6babce70c16649b46c8c308746d2722d5383f8eeda00f4a07fae1eb992b67",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },

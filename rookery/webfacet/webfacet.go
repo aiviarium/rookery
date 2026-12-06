@@ -8,13 +8,17 @@ package webfacet
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -393,55 +397,62 @@ func parseChecksum(text, name string) (string, error) {
 }
 
 func (f *webFacet) check(ctx context.Context, _ *session.ServerCall) (any, error) {
+	if err := f.refreshCandidate(ctx); err != nil {
+		return nil, err
+	}
+	return f.value(ctx)
+}
+
+// refreshCandidate fetches the web source into the candidate and records
+// it. The caller holds no lock.
+func (f *webFacet) refreshCandidate(ctx context.Context) error {
 	st, err := f.store()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s, err := f.source(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if s == nil {
-		return nil, fail(status.FailedPrecondition, "no web source is set: set one first")
+		return fail(status.FailedPrecondition, "no web source is set: set one first")
 	}
 	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
 	want, verified, err := f.checksum(ctx, *s)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	resp, err := f.get(ctx, s.URL)
 	if err != nil {
-		return nil, fail(status.Unavailable, "cannot fetch the web source: %v", err)
+		return fail(status.Unavailable, "cannot fetch the web source: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fail(status.Unavailable, "the web source answered %s", resp.Status)
+		return fail(status.Unavailable, "the web source answered %s", resp.Status)
 	}
 	if resp.ContentLength > st.Limits.OrDefault().Archive {
-		return nil, fail(status.ResourceExhausted, "the archive is larger than %d bytes", st.Limits.OrDefault().Archive)
+		return fail(status.ResourceExhausted, "the archive is larger than %d bytes", st.Limits.OrDefault().Archive)
 	}
 	g, err := st.Stage(resp.Body)
 	if err != nil {
 		if errors.Is(err, webbuild.ErrTooLarge) {
-			return nil, fail(status.ResourceExhausted, "%v", err)
+			return fail(status.ResourceExhausted, "%v", err)
 		}
-		return nil, fail(status.Unavailable, "cannot read the web source: %v", err)
+		return fail(status.Unavailable, "cannot read the web source: %v", err)
 	}
 	if verified && g.Digest != want {
 		g.Discard()
-		return nil, fail(status.DataLoss, "the archive's SHA-256 is %s, not the %s the source gives", g.Digest, want)
+		return fail(status.DataLoss, "the archive's SHA-256 is %s, not the %s the source gives", g.Digest, want)
 	}
 	g, err = st.KeepCandidate(g)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := f.d.State.Storage().Set(ctx, candidateKey, rk.Values{"digest": g.Digest, "size": g.Size, "checkedAt": time.Now().UnixMilli(), "verified": verified}, nil); err != nil {
-		return nil, err
-	}
-	return f.value(ctx)
+	_, err = f.d.State.Storage().Set(ctx, candidateKey, rk.Values{"digest": g.Digest, "size": g.Size, "checkedAt": time.Now().UnixMilli(), "verified": verified}, nil)
+	return err
 }
 
 func (f *webFacet) accept(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -454,50 +465,62 @@ func (f *webFacet) accept(ctx context.Context, call *session.ServerCall) (any, e
 		return nil, err
 	}
 	digest := strings.ToLower(sval.String(m, "digest"))
-	st, err := f.store()
-	if err != nil {
-		return nil, err
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	c, err := f.candidate(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if c == nil {
-		return nil, fail(status.NotFound, "nothing is waiting to be accepted: check the source first")
-	}
-	if c.Digest != digest {
-		return nil, fail(status.FailedPrecondition, "the candidate's digest is %s, not %s: it may have changed since you looked", c.Digest, digest)
-	}
-	g, err := st.Candidate(c.Digest)
-	if err != nil {
-		return nil, fail(status.NotFound, "the candidate is gone: check the source again")
-	}
-	origin := ""
-	if s, _ := f.source(ctx); s != nil {
-		origin = s.URL
-	}
-	if err := f.install(ctx, st, g, f.by(ctx, call), origin); err != nil {
-		return nil, err
-	}
-	if _, err := f.d.State.Storage().Delete(ctx, candidateKey, nil); err != nil {
+	if _, err := f.acceptCandidate(ctx, digest, f.by(ctx, call)); err != nil {
 		return nil, err
 	}
 	return f.value(ctx)
 }
 
+// acceptCandidate unpacks the candidate with that digest, switches the hub
+// to it and answers the digest the hub now serves.
+func (f *webFacet) acceptCandidate(ctx context.Context, digest, by string) (string, error) {
+	st, err := f.store()
+	if err != nil {
+		return "", err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.candidate(ctx)
+	if err != nil {
+		return "", err
+	}
+	if c == nil {
+		return "", fail(status.NotFound, "nothing is waiting to be accepted: check the source first")
+	}
+	if c.Digest != digest {
+		return "", fail(status.FailedPrecondition, "the candidate's digest is %s, not %s: it may have changed since you looked", c.Digest, digest)
+	}
+	g, err := st.Candidate(c.Digest)
+	if err != nil {
+		return "", fail(status.NotFound, "the candidate is gone: check the source again")
+	}
+	origin := ""
+	if s, _ := f.source(ctx); s != nil {
+		origin = s.URL
+	}
+	v, err := f.install(ctx, st, g, by, origin)
+	if err != nil {
+		return "", err
+	}
+	if _, err := f.d.State.Storage().Delete(ctx, candidateKey, nil); err != nil {
+		return "", err
+	}
+	return v.Digest, nil
+}
+
 // install unpacks a staged archive and switches the hub to it.
-func (f *webFacet) install(ctx context.Context, st *webbuild.Store, g webbuild.Staged, by, origin string) error {
+func (f *webFacet) install(ctx context.Context, st *webbuild.Store, g webbuild.Staged, by, origin string) (webbuild.Version, error) {
 	v, err := st.Install(g, by, origin)
 	if err != nil {
-		return fail(status.InvalidArgument, "%v", err)
+		return webbuild.Version{}, fail(status.InvalidArgument, "%v", err)
 	}
 	if err := st.Use(v.ID); err != nil {
-		return err
+		return webbuild.Version{}, err
 	}
-	f.d.Log.Info("the hub's web build was switched", "version", v.ID, "origin", origin, "by", by)
-	return nil
+	if f.d.Log != nil {
+		f.d.Log.Info("the hub's web build was switched", "version", v.ID, "origin", origin, "by", by)
+	}
+	return v, nil
 }
 
 func (f *webFacet) upload(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -538,7 +561,7 @@ func (f *webFacet) upload(ctx context.Context, call *session.ServerCall) (any, e
 		g.Discard()
 		return nil, fail(status.DataLoss, "the archive's SHA-256 is %s, not %s", g.Digest, want)
 	}
-	if err := f.install(ctx, st, g, f.by(ctx, call), "upload"); err != nil {
+	if _, err := f.install(ctx, st, g, f.by(ctx, call), "upload"); err != nil {
 		return nil, err
 	}
 	return f.value(ctx)
@@ -575,4 +598,247 @@ func (f *webFacet) use(ctx context.Context, call *session.ServerCall) (any, erro
 	}
 	f.d.Log.Info("the hub's web build was switched", "version", id, "by", f.by(ctx, call))
 	return f.value(ctx)
+}
+
+// FollowMarkerFile is in rookery serve's state directory: it says that the
+// web build follows the server's upgrade once the new server is up.
+const FollowMarkerFile = "web-after-upgrade"
+
+// FollowMarker is what an upgrade leaves for the server that follows it.
+type FollowMarker struct {
+	Version string    `json:"version"`
+	By      string    `json:"by"`
+	At      time.Time `json:"at"`
+}
+
+// FollowMarkerPath is the marker in a state directory.
+func FollowMarkerPath(dir string) string { return filepath.Join(dir, FollowMarkerFile) }
+
+// ReadFollowMarker reads the marker, nil when there is none.
+func ReadFollowMarker(dir string) (*FollowMarker, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(FollowMarkerPath(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m FollowMarker
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("%s: %w", FollowMarkerPath(dir), err)
+	}
+	return &m, nil
+}
+
+// RemoveFollowMarker removes the marker, if there is one.
+func RemoveFollowMarker(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	err := os.Remove(FollowMarkerPath(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// SourceSet reports whether the server has a web source to follow.
+func SourceSet(ctx context.Context, d facet.Deps) (bool, error) {
+	if d.Web == nil {
+		return false, nil
+	}
+	f := &webFacet{d: d}
+	s, err := f.source(ctx)
+	if err != nil {
+		return false, err
+	}
+	return s != nil, nil
+}
+
+// MarkAfterUpgrade writes the marker that the web build follows the
+// upgrade, when there is a web source and web is not false. It answers
+// whether it wrote one.
+func MarkAfterUpgrade(ctx context.Context, d facet.Deps, version, by string, web bool) (bool, error) {
+	if !web || d.StateDir == "" {
+		return false, nil
+	}
+	set, err := SourceSet(ctx, d)
+	if err != nil || !set {
+		return false, err
+	}
+	if err := WriteFollowMarker(d.StateDir, version, by); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// WriteFollowMarker leaves the marker that the web build follows an
+// upgrade to a service directory, without asking whether a source is set:
+// the root upgrade here runs without the server's state open.
+func WriteFollowMarker(dir, version, by string) error {
+	if dir == "" {
+		return nil
+	}
+	m := FollowMarker{Version: version, By: by, At: time.Now().UTC()}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	path := FollowMarkerPath(dir)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// FollowResult is how the last follow of the web source went.
+type FollowResult struct {
+	Digest string    `json:"digest,omitempty"`
+	By     string    `json:"by,omitempty"`
+	At     time.Time `json:"at"`
+	Error  string    `json:"error,omitempty"`
+}
+
+// FollowFile is in the web build store's directory: how the last follow of
+// the web source went.
+const FollowFile = "follow.json"
+
+func followPath(d facet.Deps) string {
+	if d.Web == nil {
+		return ""
+	}
+	return filepath.Join(d.Web.Dir, FollowFile)
+}
+
+// FollowSource fetches the web source into a candidate and switches the hub
+// to it: what check and accept do in one step, for the web build that
+// follows the server's upgrade. It answers the digest the hub now serves.
+func FollowSource(ctx context.Context, d facet.Deps, by string) (string, error) {
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
+	f := &webFacet{d: d}
+	digest, err := f.follow(ctx, by)
+	r := FollowResult{Digest: digest, By: by, At: time.Now().UTC()}
+	if err != nil {
+		r.Error = err.Error()
+	}
+	recordFollow(d, r)
+	return digest, err
+}
+
+func (f *webFacet) follow(ctx context.Context, by string) (string, error) {
+	if err := f.refreshCandidate(ctx); err != nil {
+		return "", err
+	}
+	c, err := f.candidate(ctx)
+	if err != nil {
+		return "", err
+	}
+	if c == nil {
+		return "", fail(status.FailedPrecondition, "nothing was fetched from the web source")
+	}
+	return f.acceptCandidate(ctx, c.Digest, by)
+}
+
+// recordFollow keeps how a follow went, in memory and in the web build
+// store, so the next process reports it too.
+func recordFollow(d facet.Deps, r FollowResult) {
+	if d.WebFollow != nil {
+		d.WebFollow.Set(facet.WebFollowResult{Digest: r.Digest, By: r.By, At: r.At, Err: r.Error})
+	}
+	path := followPath(d)
+	if path == "" {
+		return
+	}
+	b, err := json.Marshal(r)
+	if err == nil {
+		tmp := path + ".tmp"
+		if err = os.WriteFile(tmp, b, 0o644); err == nil {
+			if err = os.Rename(tmp, path); err != nil {
+				os.Remove(tmp)
+			}
+		}
+	}
+	if err != nil && d.Log != nil {
+		d.Log.Warn("cannot record the web build's follow of the source", "err", err)
+	}
+}
+
+// LastFollow is how the last follow of the web source went, nil when none
+// did. It reads what this process kept, else the web build store's record.
+func LastFollow(d facet.Deps) (*FollowResult, error) {
+	if d.WebFollow != nil {
+		if r := d.WebFollow.Last(); r != nil {
+			return &FollowResult{Digest: r.Digest, By: r.By, At: r.At, Error: r.Err}, nil
+		}
+	}
+	path := followPath(d)
+	if path == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var r FollowResult
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &r, nil
+}
+
+// Status is the web build for rookery.server's ServerInfo: what the hub
+// serves, its source, the candidate, and how the last follow went.
+func Status(ctx context.Context, d facet.Deps) (map[string]any, error) {
+	if d.Web == nil {
+		return nil, nil
+	}
+	f := &webFacet{d: d}
+	out := map[string]any{}
+	cur, err := d.Web.Current()
+	if err != nil {
+		return nil, err
+	}
+	if cur != "" {
+		if v, err := d.Web.Version(cur); err == nil {
+			out["serving"] = v.Digest
+		} else {
+			out["serving"] = cur
+		}
+	}
+	if s, err := f.source(ctx); err != nil {
+		return nil, err
+	} else if s != nil {
+		out["source"] = s.URL
+	}
+	if c, err := f.candidate(ctx); err != nil {
+		return nil, err
+	} else if c != nil {
+		out["candidate"] = c.Digest
+	}
+	last, err := LastFollow(d)
+	if err != nil {
+		return nil, err
+	}
+	if last != nil {
+		if !last.At.IsZero() {
+			out["followedAt"] = last.At
+		}
+		if last.Error != "" {
+			out["followError"] = last.Error
+		}
+	}
+	return out, nil
 }

@@ -11,6 +11,10 @@ size() {
 size "Cargo registry" "$home/.cargo/registry"
 size "Cargo git" "$home/.cargo/git"
 size "Go modules" "$home/go/pkg/mod"
+{% if rookery_toolchains_build_caches %}
+size "sccache" "$home/.cache/sccache"
+size "ccache" "$home/.cache/ccache"
+{% endif %}
 {% endif %}
 {% if 'web' in rookery_toolchains_categories_on %}
 size "Bun cache" "$home/.bun/install/cache"

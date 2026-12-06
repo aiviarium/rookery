@@ -141,12 +141,14 @@ type Daemon struct {
 	sessions    *sessions
 	terms       *terminals
 	queue       *queue
+	urls        *urlStore
 	mesh        *meshState
 	cpu         cpuSample
 	apl         applyState
 	self        selfState
 	svcs        services
 	stor        storageState
+	wins        windowsState
 
 	dockerOnce sync.Once
 	docker     *dockerhost.Engine
@@ -192,6 +194,7 @@ func New(o Options) (*Daemon, error) {
 	d.sessions = newSessions(d)
 	d.terms = newTerminals(d)
 	d.queue = newQueue(d.layout.Queue, d.log, d.o.Now)
+	d.urls = newURLs(d.layout.OpenRules, d.log, d.o.Now)
 	d.mesh = newMeshState(d)
 	return d, nil
 }
@@ -474,6 +477,9 @@ func (d *Daemon) handlers() map[string]handler {
 		"Host.updateRookeryd": d.updateRookeryd,
 		"Host.watchEvents":    d.watchEvents,
 
+		"Desktop.reportWindow": d.reportWindow,
+		"Desktop.watchWindows": d.watchWindows,
+
 		"Sessions.list":           d.listSessions(false),
 		"Sessions.listAll":        d.listSessions(true),
 		"Sessions.open":           d.openSession(false),
@@ -546,6 +552,11 @@ func (d *Daemon) handlers() map[string]handler {
 		"Queue.acquire": d.queueAcquire,
 		"Queue.list":    d.queueList,
 		"Queue.watch":   d.queueWatch,
+
+		"Urls.open":    d.urlOpen,
+		"Urls.pending": d.urlPending,
+		"Urls.watch":   d.urlWatch,
+		"Urls.dismiss": d.urlDismiss,
 
 		"Docker.deploy":       d.dockerDeploy,
 		"Docker.act":          d.dockerAct,

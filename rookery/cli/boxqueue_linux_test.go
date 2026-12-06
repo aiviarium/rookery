@@ -76,7 +76,10 @@ func TestBoxRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+	// Stay open: if the reader closed before the command's echo wrote to
+	// the fifo, echo would die of SIGPIPE, the command would end, and its
+	// place would be free for the no-wait run below.
+	defer f.Close()
 	code, _, errOut = box("--tier", "heavy", "--timeout", "1m", "--no-wait", "--", "true")
 	if code != 75 || !strings.Contains(errOut, "box: waiting for a heavy place (0 ahead, 1/1 running) since ") || !strings.Contains(errOut, "no heavy place after 0s; try again later") {
 		t.Fatalf("no-wait: %d %s", code, errOut)

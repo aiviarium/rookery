@@ -322,12 +322,22 @@ func randomName() string {
 	return hex.EncodeToString(b)
 }
 
-// Unpack unpacks a gzipped tar archive into dir, which is empty, and says
-// how many files it holds and how many bytes. It makes only plain files
-// and folders: a link, a device or a name that leaves dir refuses the
-// archive. A single folder around the build is dropped, and the build
-// has to have an index.html.
+// Unpack unpacks a gzipped tar archive into dir, as UnpackAny does, and
+// refuses one with no index.html at its top.
 func Unpack(archive, dir string, l Limits) (int, int64, error) {
+	files, total, err := UnpackAny(archive, dir, l)
+	if err != nil {
+		return 0, 0, err
+	}
+	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
+		return 0, 0, errors.New("the archive has no index.html at its top")
+	}
+	return files, total, nil
+}
+
+// UnpackAny unpacks an archive into dir, refusing whole one over l and
+// one that holds a link, a special file or a name that leaves dir.
+func UnpackAny(archive, dir string, l Limits) (int, int64, error) {
 	prefix, err := scan(archive, l)
 	if err != nil {
 		return 0, 0, err
@@ -388,9 +398,6 @@ func Unpack(archive, dir string, l Limits) (int, int64, error) {
 			return 0, 0, fmt.Errorf("the archive unpacks to more than %d bytes", l.Unpacked)
 		}
 		files++
-	}
-	if _, err := os.Stat(filepath.Join(dir, "index.html")); err != nil {
-		return 0, 0, errors.New("the archive has no index.html at its top")
 	}
 	return files, total, nil
 }

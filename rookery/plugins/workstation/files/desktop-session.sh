@@ -56,6 +56,10 @@ xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false
 xfconf-query -c xfce4-session -p /general/SaveOnExit -n -t bool -s false
 xfce4-session &
 pids+=("$!")
+# Window policy: act on the windows that open, by /etc/rookery/window-rules.d
+# and /etc/rookery/window-rules.json.
+box desktop watch-windows &
+pids+=("$!")
 wait -n "${pids[@]}"
 # Exit unexpectedly if either the display or session terminates; systemd restarts it.
 exit 1

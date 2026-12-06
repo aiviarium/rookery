@@ -81,6 +81,7 @@
     systemd-detect-virt --container >/dev/null 2>&1 && echo container || echo machine
   register: rookery_zram_probe
   changed_when: false
+  check_mode: false
   when: rookery_zram in ['on', 'auto']
 - name: Make compressed swap
   when:
@@ -111,8 +112,14 @@
       when: rookery_start_services | bool and rookery_zram_conf.changed
     - name: Start the zram device
       ansible.builtin.command: systemctl start systemd-zram-setup@zram0.service
+      register: rookery_zram_start
+      failed_when: false
       changed_when: false
       when: rookery_start_services | bool
+    - name: Warn when zram could not start
+      ansible.builtin.debug:
+        msg: 'zram could not start on this host ({{ rookery_zram_start.stderr | default("") | trim }}); continuing without it'
+      when: rookery_start_services | bool and rookery_zram_start.rc | default(0) != 0
 - name: Leave out zram
   ansible.builtin.file:
     path: /etc/systemd/zram-generator.conf
@@ -122,6 +129,21 @@
   ansible.builtin.systemd:
     daemon_reload: true
   when: rookery_start_services | bool and rookery_oom_dropins.changed
+# Where the URLs a program on the host asks to open go: sign-ins to the
+# user, the rest to the desktop, unless the rules say otherwise. Without
+# rules rookeryd's own defaults apply, and there is no file.
+- name: Set the browser's open rules
+  ansible.builtin.copy:
+    dest: "{{ rookery_etc }}/open-rules.json"
+    mode: '0644'
+    content: >-
+      {{ {'rules': rookery_open_rules} | to_nice_json }}
+  when: (rookery_open_rules | length) > 0
+- name: Leave the browser's open rules to rookeryd's defaults
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/open-rules.json"
+    state: absent
+  when: (rookery_open_rules | length) == 0
 # The tiers of the queue for heavy commands (box run). Without settings
 # rookeryd's own defaults apply, and there is no file.
 - name: Set the tiers of the queue for heavy commands
@@ -137,3 +159,21 @@
     path: "{{ rookery_etc }}/queue.json"
     state: absent
   when: (rookery_queue_tiers | length) == 0 and (rookery_queue_max_timeout | int) == 120
+# The window policy (box desktop watch-windows). Plugins install their rules
+# in window-rules.d, and the profile's setting is the file beside it.
+- name: Make the folder of the window rules
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/window-rules.d"
+    state: directory
+    mode: '0755'
+- name: Set the window rules
+  ansible.builtin.copy:
+    dest: "{{ rookery_etc }}/window-rules.json"
+    mode: '0644'
+    content: "{{ rookery_window_rules | to_nice_json }}\n"
+  when: (rookery_window_rules | length) > 0
+- name: Leave the window rules to their built-in defaults
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/window-rules.json"
+    state: absent
+  when: (rookery_window_rules | length) == 0
