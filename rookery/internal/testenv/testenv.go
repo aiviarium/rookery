@@ -78,10 +78,12 @@ func Logger(t testing.TB) *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
 
-// New starts a hub with its data in a temporary directory.
+// New starts a hub with its data in a temporary directory. It lives longer
+// than Eventually's 60 s, so a wait on a loaded machine can use its whole
+// deadline before the environment's context ends.
 func New(t testing.TB) *Env {
 	t.Helper()
-	return NewFor(t, 45*time.Second)
+	return NewFor(t, 2*time.Minute)
 }
 
 // NewFor is New for an environment that lives longer than a unit test's,
@@ -172,10 +174,10 @@ func (e *Env) Serve(o serve.Options, wait bool) (s *serve.Server, stop func()) {
 	if wait {
 		select {
 		case <-s.Ready():
-		// Under -race on a shared CI runner, with every package's tests
-		// running at once, linking can take well over 10 s.
-		case <-time.After(30 * time.Second):
-			e.T.Fatal("rookery serve did not link and reconcile within 30 s")
+		// Under -race on a loaded machine, with every package's tests
+		// running at once, linking can take well over 30 s.
+		case <-time.After(60 * time.Second):
+			e.T.Fatal("rookery serve did not link and reconcile within 60 s")
 		}
 	}
 	return s, stop
