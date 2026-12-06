@@ -1,13 +1,18 @@
 package pluginsfacet_test
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +35,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 func TestImplementsPluginsInterface(t *testing.T) {
@@ -47,6 +53,7 @@ type world struct {
 	t    *sval.Types
 	rt   *pluginfake.PluginRuntime
 	recs facet.PluginRecords
+	web  *webbuild.Store
 }
 
 func newWorld(t *testing.T) *world {
@@ -63,10 +70,11 @@ func newSerialWorld(t *testing.T) *world {
 	o := e.ServeOptions()
 	recs := pluginfake.NewPluginRecords()
 	rt := pluginfake.NewPluginRuntime(recs)
-	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
+	web := &webbuild.Store{Dir: filepath.Join(t.TempDir(), "hub", "web")}
+	o.PluginRuntime, o.PluginRecords, o.StateDir, o.Web = rt, recs, t.TempDir(), web
 	e.Serve(o, true)
 	ada := e.Client(testenv.AdminToken)
-	return &world{e: e, p: o.State, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt, recs: o.PluginRecords}
+	return &world{e: e, p: o.State, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt, recs: o.PluginRecords, web: web}
 }
 
 func (w *world) call(t *testing.T, method string, in any) (any, error) {
@@ -765,5 +773,310 @@ func TestPlatformPartsRefuseOnlyTheirPlugin(t *testing.T) {
 	}
 	if w.t.EnumName(ps["shelf"]["state"]) != "active" {
 		t.Errorf("shelf's state: %v", ps["shelf"]["state"])
+	}
+}
+
+// tgz is a tar.gz of files by name, sorted and with no times.
+func tgz(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, n := range names {
+		b := []byte(files[n])
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(b)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// rawTar is a tar.gz of the headers alone, for an archive that must be
+// refused.
+func rawTar(t *testing.T, headers ...tar.Header) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for i := range headers {
+		if err := tw.WriteHeader(&headers[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// upload sends an archive to Sources.upload and answers its SourceAdded.
+func (w *world) upload(t *testing.T, in map[string]any, data []byte) (map[string]any, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(w.e.Ctx, 30*time.Second)
+	defer cancel()
+	in["data"] = value.Token(1)
+	cc, err := w.ada.Open(ctx, pluginsfacet.Name, "Sources.upload", w.t.MustStruct("SourceUpload", in), nil)
+	if err != nil {
+		return nil, err
+	}
+	wr := cc.Writer(ctx, 1)
+	werr := wr.WriteAll(data)
+	if werr == nil {
+		werr = wr.Close()
+	}
+	res, err := cc.Response(ctx)
+	if err == nil && werr != nil {
+		return nil, werr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return w.t.Fields("SourceAdded", res)
+}
+
+// addedSource uploads an archive for a new source and answers its id.
+func (w *world) addedSource(t *testing.T, name string, data []byte) ([16]byte, map[string]any) {
+	t.Helper()
+	added, err := w.upload(t, map[string]any{"name": name}, data)
+	if err != nil {
+		t.Fatalf("uploading %s: %v", name, err)
+	}
+	id := [16]byte(added["source"].(value.UUID))
+	w.succeeds(t, added["job"])
+	return id, added
+}
+
+func (w *world) contentDirs(t *testing.T, id [16]byte) []string {
+	t.Helper()
+	dir := filepath.Join(pluginsfacet.SourcesRoot(w.web), hex.EncodeToString(id[:]))
+	es, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range es {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out
+}
+
+func pluginFiles(notes, shelf string) map[string]string {
+	return map[string]string{
+		"notes/plugin.json":      notes,
+		"notes/plugin.ts":        "// evaluated by the test's runtime\n",
+		"more/shelf/plugin.json": shelf,
+		"more/shelf/plugin.ts":   "// evaluated by the test's runtime\n",
+		"more/shelf/tasks/b.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
+	}
+}
+
+func TestUploadASource(t *testing.T) {
+	w := newWorld(t)
+	w.define()
+	root := pluginsfacet.SourcesRoot(w.web)
+
+	// A new source, made by an upload, pinned to the hash of the files.
+	v1 := tgz(t, pluginFiles(notesV1, shelfV1))
+	srcID, _ := w.addedSource(t, "team", v1)
+	src := w.source(t, srcID)
+	c1 := sval.String(src, "commit")
+	sum := sha256.Sum256(v1)
+	loc := filepath.Join(root, hex.EncodeToString(srcID[:]), hex.EncodeToString(sum[:]))
+	if c1 == "" || len(sval.List(src, "plugins")) != 2 || sval.String(src, "location") != loc || sval.String(src, "name") != "team" {
+		t.Fatalf("the uploaded source: %v", src)
+	}
+	if _, err := os.Stat(filepath.Join(loc, "notes", "plugin.json")); err != nil {
+		t.Fatalf("the folder: %v", err)
+	}
+	if len(w.contentDirs(t, srcID)) != 1 {
+		t.Fatalf("content folders: %v", w.contentDirs(t, srcID))
+	}
+	// Its plugins review as a folder's do.
+	if r := w.review(t, srcID, "", "shelf"); sval.String(r["shelf"], "version") != "1.0.0" {
+		t.Fatalf("shelf's review: %v", r["shelf"])
+	}
+	// A name is taken once.
+	if _, err := w.upload(t, map[string]any{"name": "team"}, v1); session.Code(err) != status.AlreadyExists {
+		t.Fatalf("the same name again: %v", err)
+	}
+	if _, err := w.upload(t, map[string]any{}, v1); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("no name and no source: %v", err)
+	}
+
+	// A replace puts the new content beside the old and waits to be
+	// accepted, as a folder's newer commit does.
+	v2 := tgz(t, pluginFiles(notesV2, shelfV2))
+	added, err := w.upload(t, map[string]any{"source": value.UUID(srcID)}, v2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.succeeds(t, added["job"])
+	src = w.source(t, srcID)
+	c2 := sval.String(src, "latest")
+	if sval.String(src, "commit") != c1 || c2 == "" || c2 == c1 || len(w.contentDirs(t, srcID)) != 2 {
+		t.Fatalf("after the replace: %v, %v", src, w.contentDirs(t, srcID))
+	}
+	if r := w.review(t, srcID, c2, "shelf"); sval.String(r["shelf"], "version") != "2.0.0" {
+		t.Fatalf("shelf at the newer commit: %v", r["shelf"])
+	}
+	w.succeeds(t, w.must(t, "Sources.accept", w.t.MustStruct("AcceptUpdate", map[string]any{
+		"source": value.UUID(srcID), "commit": c2, "plugins": []any{},
+	})))
+	if src = w.source(t, srcID); sval.String(src, "commit") != c2 || sval.String(src, "latest") != "" {
+		t.Fatalf("after the accept: %v", src)
+	}
+
+	// Only the current content and the one before it stay.
+	v3 := tgz(t, pluginFiles(notesV1, shelfV2))
+	added, err = w.upload(t, map[string]any{"source": value.UUID(srcID)}, v3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.succeeds(t, added["job"])
+	src = w.source(t, srcID)
+	c3 := sval.String(src, "latest")
+	if c3 == "" || c3 == c2 {
+		t.Fatalf("the third content: %v", src)
+	}
+	if got := len(w.contentDirs(t, srcID)); got != 3 {
+		t.Fatalf("content folders before the accept: %d", got)
+	}
+	w.succeeds(t, w.must(t, "Sources.accept", w.t.MustStruct("AcceptUpdate", map[string]any{
+		"source": value.UUID(srcID), "commit": c3, "plugins": []any{},
+	})))
+	dirs := w.contentDirs(t, srcID)
+	if len(dirs) != 2 {
+		t.Fatalf("content folders after the accept: %v", dirs)
+	}
+	if _, err := os.Stat(loc); !os.IsNotExist(err) {
+		t.Fatalf("the first content is still there: %v", err)
+	}
+	if _, err := os.Stat(sval.String(w.source(t, srcID), "location")); err != nil {
+		t.Fatalf("the current content: %v", err)
+	}
+
+	// Removing it deletes its folder.
+	w.must(t, "Sources.remove", value.UUID(srcID))
+	if _, err := os.Stat(filepath.Join(root, hex.EncodeToString(srcID[:]))); !os.IsNotExist(err) {
+		t.Fatalf("the source's folder after remove: %v", err)
+	}
+	for _, v := range w.must(t, "Sources.list", nil).([]any) {
+		f, _ := w.t.Fields("PluginSource", v)
+		if f["id"].(value.UUID) == value.UUID(srcID) {
+			t.Fatal("the source is still listed")
+		}
+	}
+}
+
+func TestUploadRefused(t *testing.T) {
+	w := newWorld(t)
+	w.define()
+	root := pluginsfacet.SourcesRoot(w.web)
+
+	// A folder source that no upload made, and a git source, keep their
+	// content.
+	folder := t.TempDir()
+	writePlugins(t, folder, notesV1, shelfV1)
+	added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
+		"kind": w.t.Enum("SourceKind.folder"), "location": folder,
+	})))
+	w.succeeds(t, added["job"])
+	folderID := [16]byte(added["source"].(value.UUID))
+	if _, err := w.upload(t, map[string]any{"source": value.UUID(folderID)}, tgz(t, pluginFiles(notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("replacing a folder source add made: %v", err)
+	}
+	git, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
+		"kind": w.t.Enum("SourceKind.git"), "location": "file://" + t.TempDir(),
+	})))
+	gitID := [16]byte(git["source"].(value.UUID))
+	if _, err := w.upload(t, map[string]any{"source": value.UUID(gitID)}, tgz(t, pluginFiles(notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("replacing a git source: %v", err)
+	}
+	if _, err := w.upload(t, map[string]any{"source": value.UUID(pluginsfacet.BuiltinSource)}, tgz(t, pluginFiles(notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("replacing the built-in source: %v", err)
+	}
+	if len(w.contentDirs(t, folderID)) != 0 {
+		t.Fatal("a folder source add made got an uploaded folder")
+	}
+
+	// Traversal and links are refused whole.
+	before := len(w.must(t, "Sources.list", nil).([]any))
+	link := rawTar(t, tar.Header{Name: "notes/link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd", Mode: 0o777})
+	if _, err := w.upload(t, map[string]any{"name": "linked"}, link); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a symlink: %v", err)
+	}
+	traversal := rawTar(t, tar.Header{Name: "../evil", Typeflag: tar.TypeReg, Mode: 0o644})
+	if _, err := w.upload(t, map[string]any{"name": "traversal"}, traversal); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a name that leaves the folder: %v", err)
+	}
+	if after := len(w.must(t, "Sources.list", nil).([]any)); after != before {
+		t.Fatalf("%d sources after refused uploads, %d before", after, before)
+	}
+
+	// Over the archive limit is refused from the size alone, and from the
+	// bytes when the size lies.
+	if _, err := w.upload(t, map[string]any{"name": "big", "size": uint64(pluginsfacet.MaxUploadArchive + 1)}, []byte("x")); session.Code(err) != status.ResourceExhausted {
+		t.Fatalf("an archive over the limit, said by its size: %v", err)
+	}
+	big := make([]byte, pluginsfacet.MaxUploadArchive+1)
+	if _, err := w.upload(t, map[string]any{"name": "big", "size": uint64(1)}, big); session.Code(err) != status.ResourceExhausted {
+		t.Fatalf("an archive over the limit, its size lied about: %v", err)
+	}
+	// An archive that unpacks to too much is refused too.
+	var over bytes.Buffer
+	zw := gzip.NewWriter(&over)
+	tw := tar.NewWriter(zw)
+	body := bytes.Repeat([]byte("x"), 1<<20)
+	for i := 0; i < 257; i++ {
+		if err := tw.WriteHeader(&tar.Header{Name: "notes/" + fmt.Sprint(i), Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tw.Close()
+	zw.Close()
+	if over.Len() > pluginsfacet.MaxUploadArchive {
+		t.Skip("the archives compress to more than the limit")
+	}
+	if _, err := w.upload(t, map[string]any{"name": "huge"}, over.Bytes()); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("an archive that unpacks to too much: %v", err)
+	}
+	// And a digest that does not match.
+	if _, err := w.upload(t, map[string]any{"name": "summed", "sha256": strings.Repeat("0", 64)}, tgz(t, pluginFiles(notesV1, shelfV1))); session.Code(err) != status.DataLoss {
+		t.Fatalf("an archive whose SHA-256 is not the one given: %v", err)
+	}
+	if got := len(w.must(t, "Sources.list", nil).([]any)); got != before {
+		t.Fatalf("%d sources after everything refused, %d before", got, before)
+	}
+	if es, err := os.ReadDir(root); err == nil {
+		for _, e := range es {
+			if e.IsDir() && e.Name() != hex.EncodeToString(folderID[:]) {
+				t.Fatalf("an upload left %s behind", e.Name())
+			}
+		}
 	}
 }

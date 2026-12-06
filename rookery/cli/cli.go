@@ -132,6 +132,7 @@ func commands() []command {
 		{"user remove", "ACCOUNT", "remove an account from the identity provider", userAction("remove", "ACCOUNT", userRemove)},
 		{"user reset", "ACCOUNT [--mail]", "start a password reset, and print the link or have it mailed", userAction("reset", "ACCOUNT [--mail]", userReset)},
 		{"plugin source add", "folder|git LOCATION [--ref REF | --releases [--release-url URL]] [--trust KEY]...", "add a plugin source and read it", runPluginSourceAdd},
+		{"plugin source upload", "NAME|SOURCE PATH", "upload a folder's files as a plugin source, or a folder source an upload made, and read it", runPluginSourceUpload},
 		{"plugin source trust", "SOURCE [KEY...]", "set the keys a source's plugins must be signed by; none to trust any reviewed plugin", runPluginSourceTrust},
 		{"plugin source set", "SOURCE --releases [--release-url URL] | --ref REF", "switch a git source between a ref and its releases in place, keeping its plugins' features and config", runPluginSourceSet},
 		{"plugin source check", "[SOURCE]", "look for newer commits; installs nothing", runPluginSourceCheck},

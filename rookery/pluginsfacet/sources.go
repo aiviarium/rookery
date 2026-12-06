@@ -43,6 +43,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/webbuild"
 
 	builtin "github.com/aiviarium/rookery/rookery/plugins"
 )
@@ -62,14 +63,55 @@ const (
 // folder in development.
 const DevCommit = "dev"
 
+// Uploaded folder sources live in a folder of their own, beside the web
+// builds in Rookery's data folder: <sources dir>/<source id>/<archive
+// digest>/.
+const (
+	// PluginSourcesDir is their folder, beside the hub's web builds.
+	PluginSourcesDir = "plugin-sources"
+	// MaxUploadArchive is the largest archive a client may upload.
+	MaxUploadArchive = 64 << 20
+	// MaxUploadUnpacked is the most an uploaded archive may unpack to.
+	MaxUploadUnpacked = 256 << 20
+	// MaxUploadEntries is the most files and folders an uploaded archive
+	// may hold.
+	MaxUploadEntries = 20000
+)
+
+// UploadLimits bound an uploaded folder source's archive.
+func UploadLimits() webbuild.Limits {
+	return webbuild.Limits{Archive: MaxUploadArchive, Unpacked: MaxUploadUnpacked, File: MaxUploadUnpacked, Entries: MaxUploadEntries}
+}
+
+// SourcesRoot is where uploaded folder sources live: a sibling of the web
+// builds the hub serves, or "" when this server keeps none.
+func SourcesRoot(web *webbuild.Store) string {
+	if web == nil || web.Dir == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(web.Dir), PluginSourcesDir)
+}
+
+// uploaded reports whether a source's content was uploaded: its folder is
+// under root.
+func uploaded(root string, src Source) bool {
+	if root == "" || src.Kind != KindFolder {
+		return false
+	}
+	rel, err := filepath.Rel(root, src.Location)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // BuiltinSource is the id of the built-in source.
 var BuiltinSource = [16]byte{0x01, 0x93, 0x00, 0x00, 0x00, 0x00, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}
 
 // Source is a plugin source.
 type Source struct {
-	ID        [16]byte   `json:"id"`
-	Kind      string     `json:"kind"`
-	Location  string     `json:"location"`
+	ID       [16]byte `json:"id"`
+	Kind     string   `json:"kind"`
+	Location string   `json:"location"`
+	// Name is what a source an upload made is called; empty for others.
+	Name      string     `json:"name,omitempty"`
 	Ref       string     `json:"ref,omitempty"`
 	Commit    string     `json:"commit"`
 	Latest    string     `json:"latest,omitempty"`
@@ -393,6 +435,101 @@ func snapshotCommit(sn Snapshot) string {
 		}
 	}
 	return contentCommit(files)
+}
+
+// errArchiveTooLarge says an archive went over MaxUploadArchive while it
+// was read.
+var errArchiveTooLarge = errors.New("the archive is larger than its limit")
+
+// receiveArchive writes an uploaded archive to path and answers its
+// SHA-256 and size. It reads one byte over the limit, to tell an archive
+// over it from one of exactly the limit.
+func receiveArchive(r io.Reader, path string) (digest string, size int64, err error) {
+	f, err := os.Create(path)
+	if err != nil {
+		return "", 0, err
+	}
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, MaxUploadArchive+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	if n > MaxUploadArchive {
+		return "", 0, errArchiveTooLarge
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// contentDirs are an uploaded source's content folders, the newest first.
+func contentDirs(root string, id [16]byte) ([]string, error) {
+	parent := filepath.Join(root, hexID(id))
+	es, err := os.ReadDir(parent)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	type dir struct {
+		path string
+		at   time.Time
+	}
+	var ds []dir
+	for _, e := range es {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return nil, err
+		}
+		ds = append(ds, dir{filepath.Join(parent, e.Name()), info.ModTime()})
+	}
+	sort.Slice(ds, func(i, j int) bool {
+		if !ds[i].at.Equal(ds[j].at) {
+			return ds[i].at.After(ds[j].at)
+		}
+		return ds[i].path > ds[j].path
+	})
+	out := make([]string, len(ds))
+	for i, d := range ds {
+		out[i] = d.path
+	}
+	return out, nil
+}
+
+// keepContent deletes an uploaded source's content folders but its
+// current one and the newest other, after an accept.
+func keepContent(root string, src Source) error {
+	dirs, err := contentDirs(root, src.ID)
+	if err != nil {
+		return err
+	}
+	current := filepath.Clean(src.Location)
+	kept := false
+	for _, d := range dirs {
+		switch {
+		case d == current:
+		case !kept:
+			kept = true
+		default:
+			if err := os.RemoveAll(d); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// removeContent deletes an uploaded source's folder.
+func removeContent(root string, id [16]byte) error {
+	if root == "" {
+		return nil
+	}
+	return os.RemoveAll(filepath.Join(root, hexID(id)))
 }
 
 // GitTimeout bounds one git command.

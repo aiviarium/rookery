@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -216,5 +217,40 @@ func TestCurrentRefusesAForeignLink(t *testing.T) {
 	}
 	if _, err := s.Current(); err == nil {
 		t.Fatal("a link outside the store is current")
+	}
+}
+
+// UnpackAny takes an archive that is not a web build: it wants no
+// index.html, and refuses the same links and names Unpack does.
+func TestUnpackAny(t *testing.T) {
+	dir := t.TempDir()
+	archivePath := filepath.Join(dir, "source.tgz")
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, archive(t, ent{name: "notes/plugin.json", body: `{"id":"notes"}`})); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archivePath, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	if err := os.Mkdir(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := UnpackAny(archivePath, out, Limits{Archive: 1 << 20, Unpacked: 1 << 20, File: 1 << 20, Entries: 10}); err != nil {
+		t.Fatalf("a folder with no index.html: %v", err)
+	}
+	if got := read(t, filepath.Join(out, "plugin.json")); got != `{"id":"notes"}` {
+		t.Fatalf("the file: %q", got)
+	}
+	link := filepath.Join(dir, "link.tgz")
+	buf.Reset()
+	if _, err := io.Copy(&buf, archive(t, ent{name: "notes/link", typ: tar.TypeSymlink, link: "/etc/passwd"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(link, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := UnpackAny(link, filepath.Join(dir, "linked"), Limits{Archive: 1 << 20, Unpacked: 1 << 20, File: 1 << 20, Entries: 10}); err == nil {
+		t.Fatal("a symbolic link unpacked")
 	}
 }
