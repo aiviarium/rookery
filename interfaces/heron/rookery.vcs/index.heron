@@ -28,6 +28,14 @@ repository: service {
   search(request: SearchQuery): call(SearchResult)
   /// The best common ancestor of two revisions or branches, as a full revision id. not_found when they share none.
   merge_base(request: MergeBaseQuery): call(String)
+  /// A named snapshot of a working copy under a checkpoint ref, with tracked changes and untracked files but no ignored ones, without touching the branch, index or HEAD. invalid_argument for a bad name.
+  checkpoint(request: Checkpoint): call(CheckpointRef)
+  /// Puts a working copy's files back as a named checkpoint has them, without moving HEAD or changing the index; files added since the checkpoint are removed. not_found when it isn't there.
+  restore_checkpoint(request: Checkpoint): call(WorkingState)
+  /// The checkpoints below a prefix, newest first, with their names, commits and times. invalid_argument for a bad prefix.
+  checkpoints(request: CheckpointPrefix): call(List(CheckpointInfo))
+  /// Deletes the checkpoints below a prefix and answers how many were deleted. A prefix is required. invalid_argument for a bad prefix.
+  delete_checkpoints(request: CheckpointPrefix): call(u64)
 }
 
 /// Changing a repository, as its abilities allow.
@@ -396,6 +404,40 @@ SearchResult: type {
   truncated: Bool
 }
 
+/// A checkpoint to make or put a working copy back to.
+Checkpoint: type {
+  /// The repository.
+  repo: String
+  /// Its name, at most 200 characters: parts of letters, digits, dots, underscores and dashes, without `..`.
+  name: String
+}
+
+/// A checkpoint made in a repository.
+CheckpointRef: type {
+  /// The ref that names it.
+  ref: String
+  /// The commit that holds its tree.
+  commit: String
+}
+
+/// The checkpoints to list or delete, below a prefix.
+CheckpointPrefix: type {
+  /// The repository.
+  repo: String
+  /// The prefix of their names. Required.
+  prefix: String
+}
+
+/// One checkpoint in a list.
+CheckpointInfo: type {
+  /// Its name below `refs/checkpoints/`.
+  name: String
+  /// The commit that holds its tree.
+  commit: String
+  /// When the commit was made.
+  at: Timestamp
+}
+
 /// A working copy's changes.
 WorkingState: type {
   /// The branch it is on.
@@ -546,7 +588,7 @@ RemoveWorktree: type {
   force: Bool
 }
 
-rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.3.0", case = camel, doc_key = "doc") {
+rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.4.0", case = camel, doc_key = "doc") {
   service(repository, id = 0, name = "Repository") {
     info = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -590,6 +632,22 @@ rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.3.0", case = camel
     }
     merge_base = method<idempotent, unwrap>(10) {
       annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+    checkpoint = method<unwrap>(11) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    restore_checkpoint = method<unwrap>(12) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    checkpoints = method<idempotent, unwrap>(13) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
+    }
+    delete_checkpoints = method<idempotent, unwrap>(14) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
       annotation("sparrow.level", "use")
     }
   }
@@ -716,4 +774,8 @@ rookery_vcs_v1: sparrow.interface("rookery.vcs", version = "1.3.0", case = camel
   SearchResult = struct(163)
   MergeBaseQuery = struct(164)
   ApplyPatch = struct(165)
+  Checkpoint = struct(166)
+  CheckpointRef = struct(167)
+  CheckpointPrefix = struct(168)
+  CheckpointInfo = struct(169)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -30,6 +31,9 @@ type Harness struct {
 	// WriteAt puts a file in another working copy's locator, when the
 	// provider supports linked working copies. Optional.
 	WriteAt func(repo, path string, data []byte)
+	// Ignore marks a file as ignored by version control, so a checkpoint
+	// leaves it out. Optional when the provider reads ignore rules itself.
+	Ignore func(path string)
 }
 
 type contract struct {
@@ -321,6 +325,93 @@ func Contract(t *testing.T, h Harness) {
 		}
 	}
 
+	// Checkpoints keep a snapshot of a working copy without touching its
+	// branch, index or HEAD.
+	h.Write(".gitignore", []byte("ignored.log\n"))
+	if h.Ignore != nil {
+		h.Ignore("ignored.log")
+	}
+	h.Write("ignored.log", []byte("ignore me\n"))
+	h.Write("a.txt", []byte("one\nmore\ncheckpointed\n"))
+	h.Write("new.txt", []byte("new\n"))
+	first := c.fields("CheckpointRef", c.must("Repository.checkpoint", c.checkpoint("turn/first")))
+	if first["ref"] != "refs/checkpoints/turn/first" || first["commit"] == "" {
+		t.Fatalf("the first checkpoint: %v", first)
+	}
+	before := c.fields("WorkingState", c.must("WorkingCopy.status", c.repo()))
+	stagedBefore := map[string]string{}
+	if c.has("staging") {
+		stagedBefore = c.diff(map[string]any{"group": "staged"})
+	}
+	h.Write("a.txt", []byte("one\nmore\nchanged\n"))
+	h.Write("new.txt", []byte("changed\n"))
+	h.Write("later.txt", []byte("later\n"))
+	second := c.fields("CheckpointRef", c.must("Repository.checkpoint", c.checkpoint("turn/second")))
+	// A checkpoint's ref or commit answers as a revision, and no to is
+	// the working copy.
+	for _, q := range []map[string]any{
+		{"from": first["ref"], "to": second["commit"]},
+		{"from": first["commit"], "to": second["ref"]},
+		{"from": first["commit"]},
+	} {
+		d := c.diff(q)
+		if !strings.Contains(d["a.txt"], "+changed") {
+			t.Fatalf("the diff from a checkpoint %v: %v", q, d)
+		}
+	}
+	if f := read(first["commit"].(string), "new.txt"); string(f["data"].([]byte)) != "new\n" {
+		t.Fatalf("the untracked file at the checkpoint: %v", f)
+	}
+	if _, err := h.Call("Repository.read", c.ty.MustStruct("ReadFile", map[string]any{"repo": h.Repo,
+		"revision": first["ref"], "path": "ignored.log"})); err == nil {
+		t.Fatal("an ignored file is in the checkpoint")
+	} else {
+		c.wantCode("reading an ignored file at a checkpoint", err, status.NotFound)
+	}
+	if got := c.checkpoints("turn"); len(got) != 2 || got[0]["name"] != "turn/second" || got[1]["name"] != "turn/first" || got[0]["at"] == nil {
+		t.Fatalf("the checkpoints under turn: %v", got)
+	}
+
+	c.must("Repository.restoreCheckpoint", c.checkpoint("turn/first"))
+	if f := read("", "a.txt"); string(f["data"].([]byte)) != "one\nmore\ncheckpointed\n" {
+		t.Fatalf("a.txt after restoring: %v", f)
+	}
+	if f := read("", "new.txt"); string(f["data"].([]byte)) != "new\n" {
+		t.Fatalf("new.txt after restoring: %v", f)
+	}
+	if _, err := h.Call("Repository.read", c.ty.MustStruct("ReadFile", map[string]any{"repo": h.Repo, "path": "later.txt"})); err == nil {
+		t.Fatal("a file added after the checkpoint is still there")
+	} else {
+		c.wantCode("reading a file added after the checkpoint", err, status.NotFound)
+	}
+	after := c.fields("WorkingState", c.must("WorkingCopy.status", c.repo()))
+	if after["branch"] != before["branch"] || after["head"] != before["head"] {
+		t.Fatalf("restoring moved HEAD or the branch: %v, was %v", after, before)
+	}
+	if c.has("staging") {
+		if staged := c.diff(map[string]any{"group": "staged"}); !maps.Equal(staged, stagedBefore) {
+			t.Fatalf("restoring changed the index: %v, was %v", staged, stagedBefore)
+		}
+	}
+	_, err = h.Call("Repository.restoreCheckpoint", c.checkpoint("turn/missing"))
+	c.wantCode("restoring a checkpoint that isn't there", err, status.NotFound)
+	for _, bad := range []string{"", "../escape", "a..b", "-lead", strings.Repeat("x", 201)} {
+		_, err := h.Call("Repository.checkpoint", c.checkpoint(bad))
+		c.wantCode("a bad checkpoint name "+bad, err, status.InvalidArgument)
+	}
+	_, err = h.Call("Repository.checkpoints", c.prefix(""))
+	c.wantCode("listing with no prefix", err, status.InvalidArgument)
+	_, err = h.Call("Repository.deleteCheckpoints", c.prefix(""))
+	c.wantCode("deleting with no prefix", err, status.InvalidArgument)
+	if n := c.must("Repository.deleteCheckpoints", c.prefix("turn")); n != uint64(2) {
+		t.Fatalf("deleting the checkpoints under turn: %v", n)
+	}
+	if got := c.checkpoints("turn"); len(got) != 0 {
+		t.Fatalf("checkpoints left after deleting: %v", got)
+	}
+	_, err = h.Call("Repository.restoreCheckpoint", c.checkpoint("turn/first"))
+	c.wantCode("restoring a deleted checkpoint", err, status.NotFound)
+
 	// What the provider cannot do, it refuses.
 	refuse := map[string]struct {
 		method string
@@ -357,6 +448,23 @@ func (c *contract) repo() any { return c.ty.MustStruct("Repo", map[string]any{"r
 
 func (c *contract) paths(p ...string) any {
 	return c.ty.MustStruct("Paths", map[string]any{"repo": c.h.Repo, "paths": anys(p)})
+}
+
+func (c *contract) checkpoint(name string) any {
+	return c.ty.MustStruct("Checkpoint", map[string]any{"repo": c.h.Repo, "name": name})
+}
+
+func (c *contract) prefix(prefix string) any {
+	return c.ty.MustStruct("CheckpointPrefix", map[string]any{"repo": c.h.Repo, "prefix": prefix})
+}
+
+func (c *contract) checkpoints(prefix string) []map[string]any {
+	c.t.Helper()
+	var out []map[string]any
+	for _, x := range c.must("Repository.checkpoints", c.prefix(prefix)).([]any) {
+		out = append(out, c.fields("CheckpointInfo", x))
+	}
+	return out
 }
 
 func (c *contract) must(method string, in any) any {

@@ -59,8 +59,12 @@ type fakeRepo struct {
 	revs     map[string]*fakeRev
 	current  string
 	work     map[string][]byte
+	ignored  map[string]bool
 	locks    map[string]fakeLock
 	sparse   []string
+	// checkpoints holds the revision of each named snapshot, newest last.
+	checkpoints map[string]string
+	cpOrder     []string
 }
 
 // DefaultBranch is the branch a fake repository starts on.
@@ -74,7 +78,18 @@ func (f *Fake) Create(locator, label string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.repos[locator] = &fakeRepo{label: label, branches: map[string]string{DefaultBranch: ""}, revs: map[string]*fakeRev{},
-		current: DefaultBranch, work: map[string][]byte{}, locks: map[string]fakeLock{}}
+		current: DefaultBranch, work: map[string][]byte{}, ignored: map[string]bool{}, locks: map[string]fakeLock{},
+		checkpoints: map[string]string{}}
+}
+
+// Ignore marks a file in a workspace as ignored, so a checkpoint leaves it
+// out. Git providers read the working copy's ignore rules themselves.
+func (f *Fake) Ignore(locator, path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r := f.repos[locator]; r != nil {
+		r.ignored[path] = true
+	}
 }
 
 // Write puts a file in a repository's workspace; nil data deletes it.
@@ -422,6 +437,67 @@ func (f *Fake) Facet(name string) (*node.Facet, error) {
 			}
 			return base, nil
 		}),
+		"Repository.checkpoint": h("Checkpoint", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
+			name := sval.String(in, "name")
+			if err := validCheckpointName(name); err != nil {
+				return nil, err
+			}
+			files := map[string][]byte{}
+			for p, data := range r.work {
+				if !r.ignored[p] {
+					files[p] = bytes.Clone(data)
+				}
+			}
+			rev := f.checkpoint(r, name, files)
+			r.checkpoints[name] = rev.id
+			r.cpOrder = slices.DeleteFunc(r.cpOrder, func(x string) bool { return x == name })
+			r.cpOrder = append(r.cpOrder, name)
+			return t.MustStruct("CheckpointRef", map[string]any{"ref": "refs/checkpoints/" + name, "commit": rev.id}), nil
+		}),
+		"Repository.restoreCheckpoint": h("Checkpoint", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
+			name := sval.String(in, "name")
+			if err := validCheckpointName(name); err != nil {
+				return nil, err
+			}
+			id, ok := r.checkpoints[name]
+			if !ok {
+				return nil, t.NotFound("checkpoint", name)
+			}
+			r.work = clone(r.files(id))
+			return f.status(t, r), nil
+		}),
+		"Repository.checkpoints": h("CheckpointPrefix", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
+			prefix := sval.String(in, "prefix")
+			if err := validCheckpointName(prefix); err != nil {
+				return nil, err
+			}
+			list := []any{}
+			for i := len(r.cpOrder) - 1; i >= 0; i-- {
+				name := r.cpOrder[i]
+				if !checkpointUnder(name, prefix) {
+					continue
+				}
+				rev := r.revs[r.checkpoints[name]]
+				list = append(list, t.MustStruct("CheckpointInfo", map[string]any{"name": name, "commit": rev.id, "at": rev.at}))
+			}
+			return list, nil
+		}),
+		"Repository.deleteCheckpoints": h("CheckpointPrefix", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
+			prefix := sval.String(in, "prefix")
+			if err := validCheckpointName(prefix); err != nil {
+				return nil, err
+			}
+			var count uint64
+			for name, id := range r.checkpoints {
+				if checkpointUnder(name, prefix) {
+					delete(r.checkpoints, name)
+					delete(r.revs, id)
+					count++
+				}
+			}
+			r.cpOrder = slices.DeleteFunc(r.cpOrder, func(name string) bool { _, ok := r.checkpoints[name]; return !ok })
+			return count, nil
+		}),
 		"Repository.read": h("ReadFile", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
 			files, err := r.filesAt(t, sval.String(in, "revision"))
 			if err != nil {
@@ -642,6 +718,29 @@ func (f *Fake) info(t *sval.Types, r *fakeRepo) any {
 		"abilities": ab, "sparse": anys(r.sparse)})
 }
 
+func (f *Fake) checkpoint(r *fakeRepo, name string, files map[string][]byte) *fakeRev {
+	f.next++
+	rev := &fakeRev{id: "cp-" + strconv.Itoa(f.next), author: "Rookery", at: f.now(), message: "checkpoint " + name, files: files}
+	if head := r.branches[r.current]; head != "" {
+		rev.parents = []string{head}
+	}
+	r.revs[rev.id] = rev
+	return rev
+}
+
+var fakeCheckpointName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$`)
+
+func validCheckpointName(name string) error {
+	if name == "" || len(name) > 200 || !fakeCheckpointName.MatchString(name) || strings.Contains(name, "..") {
+		return failf(status.InvalidArgument, "%q is not a checkpoint name", name)
+	}
+	return nil
+}
+
+func checkpointUnder(name, prefix string) bool {
+	return name == prefix || strings.HasPrefix(name, prefix+"/")
+}
+
 func (f *Fake) commit(r *fakeRepo, branch, who, msg string, files map[string][]byte, parents ...string) *fakeRev {
 	f.next++
 	rev := &fakeRev{id: "cl-" + strconv.Itoa(f.next), author: who, at: f.now(), message: msg, files: files}
@@ -705,6 +804,12 @@ func (f *Fake) locks(t *sval.Types, r *fakeRepo, only []string) []any {
 
 // resolve is a revision id or a branch's head.
 func (r *fakeRepo) resolve(t *sval.Types, ref string) (string, error) {
+	if name, ok := strings.CutPrefix(ref, "refs/checkpoints/"); ok {
+		ref = name
+	}
+	if id, ok := r.checkpoints[ref]; ok {
+		return id, nil
+	}
 	if head, ok := r.branches[ref]; ok {
 		return head, nil
 	}

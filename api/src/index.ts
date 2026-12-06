@@ -4165,6 +4165,40 @@ export namespace vcs {
     cached: boolean
   }
 
+  /** A checkpoint to make or put a working copy back to. */
+  export interface Checkpoint {
+    /** The repository. */
+    repo: string
+    /** Its name, at most 200 characters: parts of letters, digits, dots, underscores and dashes, without `..`. */
+    name: string
+  }
+
+  /** A checkpoint made in a repository. */
+  export interface CheckpointRef {
+    /** The ref that names it. */
+    ref: string
+    /** The commit that holds its tree. */
+    commit: string
+  }
+
+  /** The checkpoints to list or delete, below a prefix. */
+  export interface CheckpointPrefix {
+    /** The repository. */
+    repo: string
+    /** The prefix of their names. Required. */
+    prefix: string
+  }
+
+  /** One checkpoint in a list. */
+  export interface CheckpointInfo {
+    /** Its name below `refs/checkpoints/`. */
+    name: string
+    /** The commit that holds its tree. */
+    commit: string
+    /** When the commit was made. */
+    at: Date
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** What a repository is and what the provider can do with it. */
@@ -4189,6 +4223,14 @@ export namespace vcs {
     "Repository.search": { input: SearchQuery; output: SearchResult; kind: "unary" }
     /** The best common ancestor of two revisions or branches, as a full revision id. not_found when they share none. */
     "Repository.mergeBase": { input: MergeBaseQuery; output: string; kind: "unary" }
+    /** A named snapshot of a working copy under a checkpoint ref, with tracked changes and untracked files but no ignored ones, without touching the branch, index or HEAD. invalid_argument for a bad name. */
+    "Repository.checkpoint": { input: Checkpoint; output: CheckpointRef; kind: "unary" }
+    /** Puts a working copy's files back as a named checkpoint has them, without moving HEAD or changing the index; files added since the checkpoint are removed. not_found when it isn't there. */
+    "Repository.restoreCheckpoint": { input: Checkpoint; output: WorkingState; kind: "unary" }
+    /** The checkpoints below a prefix, newest first, with their names, commits and times. invalid_argument for a bad prefix. */
+    "Repository.checkpoints": { input: CheckpointPrefix; output: CheckpointInfo[]; kind: "unary" }
+    /** Deletes the checkpoints below a prefix and answers how many were deleted. A prefix is required. invalid_argument for a bad prefix. */
+    "Repository.deleteCheckpoints": { input: CheckpointPrefix; output: number; kind: "unary" }
     /** The working copy's changes. Needs workingCopy. */
     "WorkingCopy.status": { input: Repo; output: WorkingState; kind: "unary" }
     /** Stages paths. Needs staging. */
@@ -5344,8 +5386,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.vcs": {
     name: "rookery.vcs",
-    version: "1.3.0",
-    hash: "01ebb3a29ea68df1f4c32bf74a11c8c491c1db00a3f04306ffcc443b5c2f71d257",
+    version: "1.4.0",
+    hash: "01d42f2866b3e899bd2e5c4837939f119a7c501494679a4814276b40602b3bdf2a",
     methods: {
       "Repository.info": { kind: "unary", level: "use", idempotent: true },
       "Repository.branches": { kind: "unary", level: "use", idempotent: true },
@@ -5358,6 +5400,10 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Repository.files": { kind: "unary", level: "use", idempotent: true },
       "Repository.search": { kind: "unary", level: "use", idempotent: true },
       "Repository.mergeBase": { kind: "unary", level: "use", idempotent: true },
+      "Repository.checkpoint": { kind: "unary", level: "use", idempotent: false },
+      "Repository.restoreCheckpoint": { kind: "unary", level: "use", idempotent: false },
+      "Repository.checkpoints": { kind: "unary", level: "use", idempotent: true },
+      "Repository.deleteCheckpoints": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.status": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.stage": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.unstage": { kind: "unary", level: "use", idempotent: true },

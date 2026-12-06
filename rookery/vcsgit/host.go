@@ -28,6 +28,9 @@ type Host interface {
 	Git(ctx context.Context, dir string, args ...string) ([]byte, error)
 	// GitInput is Git with stdin as git's standard input.
 	GitInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error)
+	// GitWithEnv is Git with extra variables in git's environment, such
+	// as a temporary index for a command that must not use the real one.
+	GitWithEnv(ctx context.Context, dir string, env map[string]string, args ...string) ([]byte, error)
 	// GitLines runs git with args in dir and gives its standard output to
 	// fn a line at a time. It stops reading, and kills git, when fn
 	// answers false; that stop is not an error. A git that fails before
@@ -39,6 +42,9 @@ type Host interface {
 	// path, and answers them with the file's whole size. It never follows
 	// a link at the last part.
 	ReadFile(path string, off, limit int64) ([]byte, int64, error)
+	// Remove removes a file or an empty folder, as the account that runs
+	// git. A path that is already gone is no error.
+	Remove(path string) error
 }
 
 // Entry is an entry of a working copy's folder.
@@ -189,39 +195,57 @@ func (l Local) Git(ctx context.Context, dir string, args ...string) ([]byte, err
 	return l.GitInput(ctx, dir, nil, args...)
 }
 
-func (l Local) GitInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
-	t := l.Timeout
-	if t == 0 {
-		t = time.Minute
-	}
-	ctx, cancel := context.WithTimeout(ctx, t)
-	defer cancel()
+// command builds a git with the provider's environment and any extra
+// variables a call needs.
+func (l Local) command(dir string, env map[string]string, args ...string) *exec.Cmd {
 	c := exec.Command("git", args...)
 	c.Dir = dir
 	c.Env = os.Environ()
 	for k, v := range Env {
 		c.Env = append(c.Env, k+"="+v)
 	}
+	for k, v := range env {
+		c.Env = append(c.Env, k+"="+v)
+	}
+	return c
+}
+
+func (l Local) deadline(ctx context.Context) (context.Context, context.CancelFunc) {
+	t := l.Timeout
+	if t == 0 {
+		t = time.Minute
+	}
+	return context.WithTimeout(ctx, t)
+}
+
+func (l Local) GitInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
+	ctx, cancel := l.deadline(ctx)
+	defer cancel()
+	c := l.command(dir, nil, args...)
 	if stdin != nil {
 		c.Stdin = bytes.NewReader(stdin)
 	}
 	return Run(ctx, c, args)
 }
 
-func (l Local) GitLines(ctx context.Context, dir string, fn func(line []byte) bool, args ...string) error {
-	t := l.Timeout
-	if t == 0 {
-		t = time.Minute
-	}
-	ctx, cancel := context.WithTimeout(ctx, t)
+func (l Local) GitWithEnv(ctx context.Context, dir string, env map[string]string, args ...string) ([]byte, error) {
+	ctx, cancel := l.deadline(ctx)
 	defer cancel()
-	c := exec.Command("git", args...)
-	c.Dir = dir
-	c.Env = os.Environ()
-	for k, v := range Env {
-		c.Env = append(c.Env, k+"="+v)
+	return Run(ctx, l.command(dir, env, args...), args)
+}
+
+func (l Local) GitLines(ctx context.Context, dir string, fn func(line []byte) bool, args ...string) error {
+	ctx, cancel := l.deadline(ctx)
+	defer cancel()
+	return RunLines(ctx, l.command(dir, nil, args...), args, fn)
+}
+
+// Remove removes a file or an empty folder on this machine.
+func (l Local) Remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	return RunLines(ctx, c, args, fn)
+	return nil
 }
 
 func (l Local) ReadDir(dir string) ([]Entry, error) {
