@@ -32,13 +32,18 @@
     fail_msg: CPU rendering needs one Mesa lavapipe driver, from mesa-vulkan-drivers.
   when: rookery_workstation_software_rendering | bool
 # The render and video groups own the GPU's device nodes. A container has
-# no GPU to give.
+# no GPU to give. They also let a program open the GPU while CPU rendering is
+# forced.
+- name: Check for the host's GPU
+  ansible.builtin.stat:
+    path: /dev/dri
+  register: rookery_desktop_dri
 - name: Give the agent the host's GPU
   ansible.builtin.user:
     name: "{{ rookery_user }}"
     groups: [render, video]
     append: true
-  when: not rookery_workstation_software_rendering | bool and rookery_desktop_container.rc != 0
+  when: rookery_desktop_dri.stat.exists and rookery_desktop_container.rc != 0
 - name: Make the folders of the desktop's files
   ansible.builtin.file:
     path: "{{ item }}"
@@ -70,6 +75,7 @@
     - { src: agent-env.sh, name: agent-env }
     - { src: desktop-session.sh, name: rookery-desktop-session }
     - { src: wait-display.sh, name: rookery-wait-display }
+    - { src: gpu-select.sh, name: rookery-gpu-select }
     - { src: init-vnc.py, name: rookery-init-vnc }
 # box desktop tree and click_element run this helper, which reads the
 # AT-SPI tree of the session.

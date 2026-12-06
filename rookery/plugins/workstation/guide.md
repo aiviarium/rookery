@@ -54,3 +54,18 @@ needs no multiplying. Without a window or region, the image is the whole
 screen.
 
 `tree` needs applications started after the session turned accessibility on: the session switches the AT-SPI bus on, and apps started after the session read it, Chrome and Electron included. Restart a program that was already open.
+
+## Graphics
+
+`workstation/desktop` renders on the host's GPU when it has one. Without a
+GPU, Mesa falls back to llvmpipe and lavapipe by itself. Its config
+`software_rendering` forces CPU rendering even when the host has a GPU, and
+`render_node` picks a GPU, as a render node such as `/dev/dri/renderD129` or
+a PCI address such as `0000:01:00.0`; empty picks the discrete GPU. The agent
+is in the `render` and `video` groups whenever the host has `/dev/dri`.
+
+`cat $XDG_RUNTIME_DIR/rookery-gpu` shows the node, PCI address and driver the
+desktop chose. `glxinfo -B` and `vulkaninfo --summary` show the renderer in
+use. With several GPUs, `DRI_PRIME=pci-0000_01_00_0` runs one program on
+another. NVIDIA's proprietary driver works through PRIME offload when it is
+installed; Rookery doesn't install it.

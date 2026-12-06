@@ -123,13 +123,18 @@ export default definePlugin({
       config: t.struct({
         software_rendering: ui(t.bool, {
           label: "CPU rendering",
-          help: "Off, it uses the host's GPU if it has one.",
-          default: true,
+          help: "Force CPU rendering even when the host has a GPU.",
+          default: false,
         }),
         geometry: ui(t.string, {
           label: "Size",
           help: "WIDTHxHEIGHT at start. A viewer may resize it.",
           default: "1600x900",
+        }),
+        render_node: ui(t.string, {
+          label: "GPU",
+          help: "A render node such as /dev/dri/renderD129, or a PCI address such as 0000:01:00.0; empty picks the discrete GPU.",
+          default: "",
         }),
       }),
     }),
