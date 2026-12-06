@@ -53,6 +53,4 @@ per image pixel, so a point in a scaled image is its coordinates times
 needs no multiplying. Without a window or region, the image is the whole
 screen.
 
-`tree` needs applications that started after the session turned
-accessibility on: restart a program that was already open. Chrome and
-Electron programs build their tree with `--force-renderer-accessibility`.
+`tree` needs applications started after the session turned accessibility on: the session switches the AT-SPI bus on, and apps started after the session read it, Chrome and Electron included. Restart a program that was already open.

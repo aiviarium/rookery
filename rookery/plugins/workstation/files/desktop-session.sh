@@ -29,6 +29,8 @@ dbus-update-activation-environment DISPLAY XAUTHORITY XDG_RUNTIME_DIR
 # Accessibility on, so box desktop's tree sees the applications the session starts.
 export GTK_MODULES=gail:atk-bridge ACCESSIBILITY_ENABLED=1 QT_ACCESSIBILITY=1
 gsettings set org.gnome.desktop.interface toolkit-accessibility true || true
+# Chrome and Electron build their accessibility tree when the bus says it is wanted.
+busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true || true
 dbus-update-activation-environment GTK_MODULES ACCESSIBILITY_ENABLED QT_ACCESSIBILITY
 if [[ ${ROOKERY_SOFTWARE_RENDERING:-0} == 1 ]]; then
   dbus-update-activation-environment LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER __GLX_VENDOR_LIBRARY_NAME VK_DRIVER_FILES
