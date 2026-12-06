@@ -384,6 +384,9 @@ func Contract(t *testing.T, h Harness) {
 	} else {
 		c.wantCode("reading a file added after the checkpoint", err, status.NotFound)
 	}
+	if f := read("", "ignored.log"); string(f["data"].([]byte)) != "ignore me\n" {
+		t.Fatalf("the ignored file after restoring: %v", f)
+	}
 	after := c.fields("WorkingState", c.must("WorkingCopy.status", c.repo()))
 	if after["branch"] != before["branch"] || after["head"] != before["head"] {
 		t.Fatalf("restoring moved HEAD or the branch: %v, was %v", after, before)
@@ -411,6 +414,19 @@ func Contract(t *testing.T, h Harness) {
 	}
 	_, err = h.Call("Repository.restoreCheckpoint", c.checkpoint("turn/first"))
 	c.wantCode("restoring a deleted checkpoint", err, status.NotFound)
+
+	// A checkpoint named like an earlier one replaces it.
+	h.Write("again.txt", []byte("one\n"))
+	c.must("Repository.checkpoint", c.checkpoint("again"))
+	h.Write("again.txt", []byte("two\n"))
+	c.must("Repository.checkpoint", c.checkpoint("again"))
+	if got := c.checkpoints("again"); len(got) != 1 {
+		t.Fatalf("checkpoints after using a name twice: %v", got)
+	}
+	c.must("Repository.restoreCheckpoint", c.checkpoint("again"))
+	if f := read("", "again.txt"); string(f["data"].([]byte)) != "two\n" {
+		t.Fatalf("again.txt after restoring the checkpoint that replaced one: %v", f)
+	}
 
 	// What the provider cannot do, it refuses.
 	refuse := map[string]struct {

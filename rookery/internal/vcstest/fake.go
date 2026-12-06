@@ -463,7 +463,17 @@ func (f *Fake) Facet(name string) (*node.Facet, error) {
 			if !ok {
 				return nil, t.NotFound("checkpoint", name)
 			}
-			r.work = clone(r.files(id))
+			restored := clone(r.files(id))
+			// Git cleans untracked files on restore but skips ignored ones, so
+			// an ignored file survives unless the checkpoint carries that path.
+			for path, data := range r.work {
+				if r.ignored[path] {
+					if _, inCheckpoint := restored[path]; !inCheckpoint {
+						restored[path] = data
+					}
+				}
+			}
+			r.work = restored
 			return f.status(t, r), nil
 		}),
 		"Repository.checkpoints": h("CheckpointPrefix", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
