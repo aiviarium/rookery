@@ -19,7 +19,14 @@ import (
 // environment.
 const openAgentEnv = "/usr/local/bin/agent-env"
 
+// openGuard marks a browser that box started, so a program it starts
+// cannot come back to box open and loop.
+const openGuard = "ROOKERY_BOX_OPEN"
+
 func runBoxOpen(ctx context.Context, e *Env, args []string) error {
+	if os.Getenv(openGuard) != "" {
+		return noDesktopBrowser(e)
+	}
 	var toUser bool
 	var rest []string
 	for _, a := range args {
@@ -83,20 +90,43 @@ func openDesktop(e *Env, raw, warning string) error {
 	if warning != "" {
 		fmt.Fprintln(e.Stderr, warning)
 	}
-	argv := desktopBrowser(raw)
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd, ok := desktopCommand(raw)
+	if !ok {
+		return noDesktopBrowser(e)
+	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("open %s: %w", raw, err)
 	}
 	return cmd.Process.Release()
 }
 
+// noDesktopBrowser is what box open says when it cannot open a URL on the
+// desktop, and when it was started from a browser it opened.
+func noDesktopBrowser(e *Env) error {
+	fmt.Fprintln(e.Stderr, "box: no desktop browser (google-chrome or firefox) to open URL; open it yourself")
+	return exitCode(1)
+}
+
+// desktopCommand is the detached command that opens a URL on the desktop.
+// It marks the browser's environment so a program the browser starts does
+// not loop back to box.
+func desktopCommand(raw string) (*exec.Cmd, bool) {
+	argv, ok := desktopBrowser(raw)
+	if !ok {
+		return nil, false
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), openGuard+"=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd, true
+}
+
 // desktopBrowser is the command that opens a URL on the desktop:
-// google-chrome when it is installed, else firefox, else xdg-open with
-// BROWSER unset so it does not come back to box, and through agent-env
-// when that exists.
-func desktopBrowser(raw string) []string {
+// google-chrome when it is installed, else firefox, and through agent-env
+// when that exists. There is no xdg-open fallback: the workstation makes
+// rookery-open.desktop the handler for http and https, so xdg-open would
+// run box open again.
+func desktopBrowser(raw string) ([]string, bool) {
 	browser := ""
 	for _, name := range []string{"google-chrome", "firefox"} {
 		if p, err := exec.LookPath(name); err == nil {
@@ -104,25 +134,11 @@ func desktopBrowser(raw string) []string {
 			break
 		}
 	}
-	xdg := false
 	if browser == "" {
-		xdg = true
-		if p, err := exec.LookPath("xdg-open"); err == nil {
-			browser = p
-		} else {
-			browser = "xdg-open"
-		}
+		return nil, false
 	}
 	if _, err := os.Stat(openAgentEnv); err == nil {
-		if xdg {
-			// agent-env sources the desktop's environment, which sets
-			// BROWSER again: drop it after that.
-			return []string{openAgentEnv, "env", "-u", "BROWSER", browser, raw}
-		}
-		return []string{openAgentEnv, browser, raw}
+		return []string{openAgentEnv, browser, raw}, true
 	}
-	if xdg {
-		os.Unsetenv("BROWSER")
-	}
-	return []string{browser, raw}
+	return []string{browser, raw}, true
 }
