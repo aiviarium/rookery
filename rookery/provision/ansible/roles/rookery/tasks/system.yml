@@ -111,8 +111,14 @@
       when: rookery_start_services | bool and rookery_zram_conf.changed
     - name: Start the zram device
       ansible.builtin.command: systemctl start systemd-zram-setup@zram0.service
+      register: rookery_zram_start
+      failed_when: false
       changed_when: false
       when: rookery_start_services | bool
+    - name: Warn when zram could not start
+      ansible.builtin.debug:
+        msg: 'zram could not start on this host ({{ rookery_zram_start.stderr | default("") | trim }}); continuing without it'
+      when: rookery_start_services | bool and rookery_zram_start.rc | default(0) != 0
 - name: Leave out zram
   ansible.builtin.file:
     path: /etc/systemd/zram-generator.conf
