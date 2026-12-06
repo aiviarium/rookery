@@ -4981,6 +4981,8 @@ export namespace server {
     upgrade?: Upgrade
     /** Whether the server has what an upgrade needs: the upgrade unit that the install of this release puts in place. Absent or false on a server installed by an earlier release, until `rookery server install` runs on it once. */
     canUpgrade?: boolean
+    /** The web build the hub serves, and how the last follow of the server's upgrade went. Absent when the server keeps no web builds. */
+    web?: ServerWeb
   }
 
   /** How the last upgrade of the server is. Readers treat values they don't know as failed. */
@@ -5010,6 +5012,8 @@ export namespace server {
     version?: string
     /** Upgrade even when the release has blockers: installed plugins that would stop working on it, or no manifest to check them against. */
     force?: boolean
+    /** Also take the client web build from the web source along, once the new server is up. Default true when a web source is set. */
+    web?: boolean
   }
 
   /** A backup of the server, as a byte stream. */
@@ -5044,6 +5048,20 @@ export namespace server {
     message: string
     /** Its attributes, such as host or err. Those whose name says they may hold a secret, such as token, password or key, read [redacted]. */
     attrs: Record<string, string>
+  }
+
+  /** The web build the hub serves, and how the last follow of the server's upgrade went. */
+  export interface ServerWeb {
+    /** The digest of the build the hub serves. Absent when it serves none. */
+    serving?: string
+    /** The URL of the web source the server follows. */
+    source?: string
+    /** The digest of the build waiting to be accepted. */
+    candidate?: string
+    /** When the server last took the web build from its source after an upgrade. */
+    followedAt?: Date
+    /** Why that follow failed, when it did. */
+    followError?: string
   }
 
   /** Every method, by Service.method. */
@@ -5680,8 +5698,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.3.0",
-    hash: "01dc241ca2639c06f3877058a2e22746c355203273bcb748af24645d97e63312c6",
+    version: "1.4.0",
+    hash: "01dcd6babce70c16649b46c8c308746d2722d5383f8eeda00f4a07fae1eb992b67",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },

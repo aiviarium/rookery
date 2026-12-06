@@ -16,6 +16,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/upgrade"
+	"github.com/aiviarium/rookery/rookery/webfacet"
 )
 
 // upgradeState is rookery.server's Upgrade as the CLI prints it.
@@ -72,6 +73,7 @@ func runServerUpgrade(ctx context.Context, e *Env, args []string) error {
 	viaHub := fs.Bool("via-hub", false, "on the server as root too, ask the server to upgrade itself through the hub, as from another machine")
 	noFollow := fs.Bool("no-follow", false, "do not stream the job's log; wait for the server to say how the upgrade came out")
 	force := fs.Bool("force", false, "upgrade even when installed plugins would stop working on the release, or it has no manifest to check them against")
+	noWeb := fs.Bool("no-web", false, "do not take the client web build from the web source along")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -79,19 +81,25 @@ func runServerUpgrade(ctx context.Context, e *Env, args []string) error {
 		return usagef("%q is not a release's version, such as 0.9.1", *to)
 	}
 	if onServer() && os.Geteuid() == 0 && !*viaHub && e.Hub == nil {
-		return upgradeHere(ctx, e, *to)
+		return upgradeHere(ctx, e, *to, *noWeb)
 	}
-	return upgradeThroughHub(ctx, e, *to, *noFollow, *force)
+	return upgradeThroughHub(ctx, e, *to, *noFollow, *force, *noWeb)
 }
 
 // upgradeHere upgrades the server this is run on as root, without the hub
 // or rookery serve: what to run when they are what is broken.
-func upgradeHere(ctx context.Context, e *Env, to string) error {
+func upgradeHere(ctx context.Context, e *Env, to string, noWeb bool) error {
 	c, err := config.ReadServer(config.ServerFile)
 	if err != nil {
 		return err
 	}
-	o := upgrade.Options{Layout: upgrade.DefaultLayout(), Version: e.Version, Request: upgrade.Request{Version: to, By: "root"},
+	return upgradeHereWith(ctx, e, c, upgrade.DefaultLayout(), to, noWeb, nil)
+}
+
+// upgradeHereWith is upgradeHere over a server.json and a layout, with mod
+// for tests.
+func upgradeHereWith(ctx context.Context, e *Env, c *config.Server, l upgrade.Layout, to string, noWeb bool, mod func(*upgrade.Options)) error {
+	o := upgrade.Options{Layout: l, Version: e.Version, Request: upgrade.Request{Version: to, By: "root"},
 		Log: func(level, text string) {
 			prefix := ""
 			if level == "warn" || level == "error" {
@@ -101,6 +109,19 @@ func upgradeHere(ctx context.Context, e *Env, to string) error {
 		}}
 	if c.Release != nil {
 		o.Source = release.Source{Repo: c.Release.Repo, URL: c.Release.URL}
+	}
+	if !noWeb && c.DataDir != "" {
+		o.BeforeReplace = func(_ context.Context, version string) error {
+			if err := webfacet.WriteFollowMarker(config.ServeDir(c.DataDir), version, "root"); err != nil {
+				fmt.Fprintf(e.Stderr, "note: cannot mark the web build to follow the upgrade: %v\n", err)
+			} else {
+				fmt.Fprintln(e.Stderr, "the web build follows once the new server is up")
+			}
+			return nil
+		}
+	}
+	if mod != nil {
+		mod(&o)
 	}
 	// Without rookery serve there is no list of installed plugins to check.
 	fmt.Fprintln(e.Stderr, "note: an upgrade here, without the hub, doesn't check the installed plugins against the release; `rookery server status` lists what would block one")
@@ -123,7 +144,7 @@ func upgradeResult(e *Env, state, to, message string) error {
 	}
 }
 
-func upgradeThroughHub(ctx context.Context, e *Env, to string, noFollow, force bool) error {
+func upgradeThroughHub(ctx context.Context, e *Env, to string, noFollow, force, noWeb bool) error {
 	n, err := connect(ctx, e, false)
 	if err != nil {
 		return err
@@ -139,6 +160,9 @@ func upgradeThroughHub(ctx context.Context, e *Env, to string, noFollow, force b
 	}
 	if force {
 		req["force"] = true
+	}
+	if noWeb {
+		req["web"] = false
 	}
 	in, err := t.Struct("UpgradeRequest", req)
 	if err != nil {
