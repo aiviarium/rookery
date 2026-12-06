@@ -348,6 +348,22 @@ describe("plugin definitions", () => {
       facets: ["agents"],
     })
     expect(out.features[1].service).toBeUndefined()
+    const using = definePlugin({
+      features: [
+        feature("agents", {
+          label: "Agents",
+          service: {
+            command: ["/opt/demo/bin/agents"],
+            facets: ["agents"],
+            uses: ["demo.notes", "demo.files@2"],
+          },
+        }),
+      ],
+    })
+    expect(toDefinition("demo", "1.0.0", using, { migrate: false }).features[0].service?.uses).toEqual([
+      "demo.notes",
+      "demo.files@2",
+    ])
     expect(out.interfaces).toEqual([{ file: "interfaces/agents.cbor" }])
     expect(toDefinition("demo", "1.0.0", definePlugin({}), { migrate: false }).interfaces).toBeUndefined()
   })

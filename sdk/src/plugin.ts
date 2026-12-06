@@ -89,6 +89,11 @@ export interface Service {
   account?: "agent" | "root"
   /** The facets of its Hello that rookeryd publishes, by name. */
   facets: readonly string[]
+  /**
+   * The hub's interfaces it calls, by name, optionally with a major version (name@2). rookeryd offers it each hub facet
+   * that implements one, under the hub facet's name, and passes its calls on as the host's node.
+   */
+  uses?: readonly string[]
 }
 
 export interface FeatureSpec<C extends Struct = Struct> {
@@ -239,6 +244,7 @@ export function toDefinition(
               command: [...f.service.command],
               account: f.service.account ?? "agent",
               facets: [...f.service.facets],
+              ...(f.service.uses?.length ? { uses: [...f.service.uses] } : {}),
             },
           }
         : {}),
