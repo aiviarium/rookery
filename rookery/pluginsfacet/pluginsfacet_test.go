@@ -74,6 +74,9 @@ func newSerialWorld(t *testing.T) *world {
 	o.PluginRuntime, o.PluginRecords, o.StateDir, o.Web = rt, recs, t.TempDir(), web
 	e.Serve(o, true)
 	ada := e.Client(testenv.AdminToken)
+	// The session's list of facets is the hub's at connect time, which may
+	// still lack ours, and a nil facet fails the first call.
+	e.Eventually("the administrator sees "+pluginsfacet.Name, func() bool { return testenv.Sees(ada, pluginsfacet.Name) })
 	return &world{e: e, p: o.State, ada: ada, t: sval.New(ada.Session().PeerFacet(pluginsfacet.Name)), rt: rt, recs: o.PluginRecords, web: web}
 }
 
