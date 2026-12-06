@@ -83,6 +83,8 @@ export interface Action {
   group?: string
   /** It talks to a person through a terminal: its output is a byte stream, not lines. */
   terminal?: boolean
+  /** It takes long enough to run as a server job (rookery.job: true), rather than as the caller's call. */
+  job?: boolean
 }
 
 /** Declares an action. */
@@ -208,6 +210,9 @@ export function featureFacet(pluginId: string, version: string, f: Feature): Uin
     if (a.result && a.terminal) {
       throw new TypeError(`action ${name}: a result and a terminal cannot be used together`)
     }
+    if (a.job && (a.result || a.terminal)) {
+      throw new TypeError(`action ${name}: a job cannot have a result or a terminal`)
+    }
     if (a.role !== undefined && !roles.has(a.role)) {
       throw new TypeError(
         `action ${name}: ${JSON.stringify(a.role)} is not a role, status, account, signIn or update`,
@@ -231,6 +236,7 @@ export function featureFacet(pluginId: string, version: string, f: Feature): Uin
     if (a.confirm) ann["rookery.confirm"] = a.confirm
     if (a.result) ann["rookery.ui.result"] = a.result
     if (a.role) ann["rookery.role"] = a.role
+    if (a.job) ann["rookery.job"] = true
     if (a.hidden) ann["rookery.ui.hidden"] = true
     if (a.group) ann["rookery.ui.group"] = a.group
     const result = a.result ? results[a.result] : undefined

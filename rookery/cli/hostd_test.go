@@ -60,7 +60,7 @@ func hostEnv(t *testing.T) (*Env, string) {
 		if !testenv.Sees(probe, id.Node()) {
 			return false
 		}
-		_, err := hostFacetOf(te.Ctx, probe, "anvil")
+		_, _, err := hostFacetOf(te.Ctx, probe, "anvil")
 		return err == nil
 	})
 	return e, dir

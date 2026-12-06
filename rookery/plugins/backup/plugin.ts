@@ -54,6 +54,7 @@ export default definePlugin({
           label: "Back up now",
           help: "Takes a snapshot and prunes old ones. The first run creates the repository.",
           account: "root",
+          job: true,
         }),
         list: action({
           label: "List snapshots",
@@ -71,6 +72,7 @@ export default definePlugin({
           label: "Restore a snapshot",
           help: "Puts a snapshot's files back where they were taken. Files not in the snapshot stay as they are.",
           account: "root",
+          job: true,
           confirm: "Restore the snapshot over the files of this host?",
           input: t.struct({
             snapshot: ui(t.string, { label: "Snapshot", default: "latest", choices: "ids" }),

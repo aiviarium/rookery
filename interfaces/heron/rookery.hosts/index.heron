@@ -1,4 +1,4 @@
-// rookery.hosts 1.5.0, generated from its document by heron's
+// rookery.hosts 1.6.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -27,6 +27,8 @@ hosts: service {
   probe(request: SshTarget): call(SshHostKey)
   /// Adds a host, pending, and enrols it over SSH from the server, as a job. A host that does not join is removed again.
   add(request: HostAddRequest): call(HostAdded)
+  /// Starts one of the host's applied feature actions that declares a job, as a job. The arguments are the action method's input as key=value.
+  run_action(request: ActionRun): call(JobRef)
 }
 
 /// Applying hosts and updating their rookeryd.
@@ -293,6 +295,20 @@ FeatureUse: type {
   config: ValueMap
 }
 
+/// An applied feature action to run as a job.
+ActionRun: type {
+  /// The host.
+  host: HostId
+  /// The plugin's id.
+  plugin: String
+  /// The feature's id within the plugin.
+  feature: String
+  /// The action's method name.
+  action: String
+  /// The action method's input, by field name, as key=value inputs.
+  args: Map(String, String)
+}
+
 /// A facet of the host the hub quarantined rather than admitting, and why.
 QuarantinedFacet: type {
   /// The quarantined facet's name.
@@ -301,7 +317,7 @@ QuarantinedFacet: type {
   reason: String
 }
 
-rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.5.0", case = camel, doc_key = "doc") {
+rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.6.0", case = camel, doc_key = "doc") {
   service(hosts, id = 0, name = "Hosts") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -340,6 +356,10 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.5.0", case = c
     add = method<unwrap>(9) {
       annotation("rookery.errors", ["invalid_argument", "already_exists", "failed_precondition"])
       annotation("sparrow.level", "manage")
+    }
+    run_action = method<unwrap>(10) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied"])
+      annotation("sparrow.level", "use")
     }
   }
   service(actions, id = 1, name = "Actions") {
@@ -389,6 +409,7 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.5.0", case = c
   HostAdded = struct(148)
   FeatureUse = struct(149)
   QuarantinedFacet = struct(150)
+  ActionRun = struct(151)
   Invite = struct(544)
   InviteKind = enum(545, sigils = [544, 545])
   HostType = enum(560, sigils = [560, 561, 562])

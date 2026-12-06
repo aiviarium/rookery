@@ -2085,7 +2085,7 @@ export namespace feature {
 
 // ---- rookery.hosts@1
 
-/** The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying and roll-outs. */
+/** The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs. */
 export namespace hosts {
   /** Whether a host is there. Readers treat values they don't know as offline. */
   export type HostState = "pending" | "online" | "offline"
@@ -2338,6 +2338,20 @@ export namespace hosts {
     reason: string
   }
 
+  /** An applied feature action to run as a job. */
+  export interface ActionRun {
+    /** The host. */
+    host: HostId
+    /** The plugin's id. */
+    plugin: string
+    /** The feature's id within the plugin. */
+    feature: string
+    /** The action's method name. */
+    action: string
+    /** The action method's input, by field name, as key=value inputs. */
+    args: Record<string, string>
+  }
+
   /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
   export interface Invite {
     /** Its id, to revoke it by. */
@@ -2380,6 +2394,8 @@ export namespace hosts {
     "Hosts.probe": { input: SshTarget; output: SshHostKey; kind: "unary" }
     /** Adds a host, pending, and enrols it over SSH from the server, as a job. A host that does not join is removed again. */
     "Hosts.add": { input: HostAddRequest; output: HostAdded; kind: "unary" }
+    /** Starts one of the host's applied feature actions that declares a job, as a job. The arguments are the action method's input as key=value. */
+    "Hosts.runAction": { input: ActionRun; output: JobRef; kind: "unary" }
     /** Builds the host's bundle and applies it on the host, as a job. Needs manage on it. */
     "Actions.apply": { input: ApplyRequest; output: JobRef; kind: "unary" }
     /** Applies many hosts, a batch at a time, as one job. */
@@ -5485,8 +5501,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.hosts": {
     name: "rookery.hosts",
-    version: "1.5.0",
-    hash: "01860f0850e0b61ebb5f43d45a0eb33d363b38c6e0257a0ffa946d52525da0309a",
+    version: "1.6.0",
+    hash: "0159e4477e851d228b8858dc121e061db6807e0417ef2b2ec3983fddf9feb47539",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -5498,6 +5514,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Hosts.sshKey": { kind: "unary", level: "manage", idempotent: false },
       "Hosts.probe": { kind: "unary", level: "manage", idempotent: false },
       "Hosts.add": { kind: "unary", level: "manage", idempotent: false },
+      "Hosts.runAction": { kind: "unary", level: "use", idempotent: false },
       "Actions.apply": { kind: "unary", level: "use", idempotent: false },
       "Actions.rollout": { kind: "unary", level: "manage", idempotent: false },
       "Actions.updateRookeryd": { kind: "unary", level: "use", idempotent: false },

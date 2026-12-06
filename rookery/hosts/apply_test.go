@@ -30,10 +30,11 @@ import (
 // world is a rookery serve with hosts whose rookeryd runs in this
 // process, in single mode, with the fake Ansible.
 type world struct {
-	e    *testenv.Env
-	p    rk.State
-	ada  *node.Node
-	fake *fakeansible.Ansible
+	e       *testenv.Env
+	p       rk.State
+	ada     *node.Node
+	fake    *fakeansible.Ansible
+	scripts string
 }
 
 func newWorld(t *testing.T) *world {
@@ -84,7 +85,7 @@ func (w *world) start(t *testing.T, h rk.Host) {
 	iv.Connect = ic.Connect
 	dp.Connect = func() (docker.Engine, error) { return dk, nil }
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: w.e.Log, Identity: id, Credential: link.Credential, Dial: w.e.Dial, Ansible: w.fake,
-		Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, incus.TypeVM: iv, docker.Type: dp}})
+		Scripts: w.scripts, Provisioners: map[string]machine.Provisioner{incus.TypeContainer: ic, incus.TypeVM: iv, docker.Type: dp}})
 	if err != nil {
 		t.Fatal(err)
 	}

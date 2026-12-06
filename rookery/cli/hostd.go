@@ -21,6 +21,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/facetcall"
 	"github.com/aiviarium/rookery/rookery/hostadd"
 	"github.com/aiviarium/rookery/rookery/machine/seed"
 	"github.com/aiviarium/rookery/rookery/plugindef"
@@ -390,7 +391,7 @@ func (h *hostConn) printStatus(ctx context.Context, e *Env, asJSON bool, quarant
 	// Each feature's facet, found by the interface it implements, with
 	// its status action's result, or its actions when it has none.
 	for _, f := range features {
-		pf := featureFacetOf(h.n, h.facet, f)
+		pf := facetcall.FeatureFacetOf(h.n, h.facet, f)
 		if pf == nil {
 			continue
 		}

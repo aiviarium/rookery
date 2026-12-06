@@ -35,6 +35,7 @@ export default definePlugin({
           label: "Update the Unity CLI",
           help: "Updates the Unity CLI to its latest version.",
           role: "update",
+          job: true,
         }),
         login: action({
           label: "Sign in to Unity",
@@ -47,6 +48,7 @@ export default definePlugin({
           label: "Activate the Unity license",
           help: "Activates the signed-in account's license, falling back to Unity Personal and accepting its terms. Needs a sign-in first.",
           group: "Sign-In",
+          job: true,
         }),
       },
     }),

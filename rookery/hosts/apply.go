@@ -48,6 +48,7 @@ func Jobs(d facet.Deps) []facet.Job {
 		{Kind: RemoveKind, Handler: rk.JobHandlerFunc(a.remove), Options: rk.HandlerOptions{Once: true}},
 		{Kind: UpdateKind, Handler: rk.JobHandlerFunc(a.updateJob), Options: rk.HandlerOptions{Once: true}},
 		{Kind: AddKind, Handler: rk.JobHandlerFunc(a.enrol), Options: rk.HandlerOptions{Once: true}},
+		{Kind: ActionKind, Handler: rk.JobHandlerFunc(a.action), Options: rk.HandlerOptions{Once: true}},
 	}
 }
 

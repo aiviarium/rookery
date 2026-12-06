@@ -1,13 +1,11 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -18,8 +16,8 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/facetcall"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
@@ -33,6 +31,7 @@ var RunTimeout = 10 * time.Minute
 func runRun(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "run")
 	asJSON := fs.Bool("json", false, "print the output as JSON")
+	detach := fs.Bool("detach", false, "print the job and return without following it")
 	pos, err := words(fs, args, 2, "run HOST PLUGIN/FEATURE.ACTION [K=V...]")
 	if err != nil {
 		return err
@@ -47,17 +46,35 @@ func runRun(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	defer n.Close()
-	hostFacet, err := hostFacetOf(ctx, n, pos[0])
+	hostFacet, hostID, err := hostFacetOf(ctx, n, pos[0])
 	if err != nil {
 		return err
 	}
-	f, err := peerFeatureFacet(n, hostFacet, plugin+"/"+feat, fmt.Sprintf("the host %s publishes no feature %s for you: it is not applied there, or you hold no grant on it", pos[0], feature))
+	f, err := facetcall.PeerFeatureFacet(n, hostFacet, plugin+"/"+feat, fmt.Sprintf("the host %s publishes no feature %s for you: it is not applied there, or you hold no grant on it", pos[0], feature))
 	if err != nil {
 		return err
 	}
-	m, svc, err := methodOf(f, action)
+	m, svc, err := facetcall.MethodOf(f, action)
 	if err != nil {
 		return err
+	}
+	if isJob(m) {
+		args, err := kvWords(pos[2:])
+		if err != nil {
+			return err
+		}
+		ht, err := facetTypes(n, "rookery.hosts", false)
+		if err != nil {
+			return err
+		}
+		cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+		res, err := n.Call(cctx, "rookery.hosts", "Hosts.runAction", ht.MustStruct("ActionRun", map[string]any{
+			"host": hostID, "plugin": plugin, "feature": feat, "action": action, "args": args}))
+		cancel()
+		if err != nil {
+			return callError("run "+action, err)
+		}
+		return startedJob(ctx, e, n, ht, res, *detach)
 	}
 	in, err := inputOf(f, m, pos[2:])
 	if err != nil {
@@ -66,11 +83,31 @@ func runRun(ctx context.Context, e *Env, args []string) error {
 	return callAndPrint(ctx, e, n, f, f.Name, svc+"."+m.Name, m, in, *asJSON)
 }
 
-// hostFacetOf finds a host's facet by its name or id.
-func hostFacetOf(ctx context.Context, n *node.Node, ref string) (string, error) {
+// isJob reports whether an action runs as a server job.
+func isJob(m *schema.Method) bool {
+	v, ok := plugindef.Annotation(m.Annotations, "rookery.job")
+	b, _ := v.(bool)
+	return ok && b
+}
+
+// kvWords reads NAME=VALUE words as the arguments of an action job.
+func kvWords(words []string) (map[string]any, error) {
+	args := map[string]any{}
+	for _, w := range words {
+		k, v, ok := strings.Cut(w, "=")
+		if !ok || k == "" {
+			return nil, usagef("%q is not NAME=VALUE", w)
+		}
+		args[k] = v
+	}
+	return args, nil
+}
+
+// hostFacetOf finds a host's facet and id by its name or id.
+func hostFacetOf(ctx context.Context, n *node.Node, ref string) (string, value.UUID, error) {
 	t, err := facetTypes(n, "rookery.hosts", false)
 	if err != nil {
-		return "", err
+		return "", value.UUID{}, err
 	}
 	method, arg := "Hosts.getByName", any(ref)
 	if b, err := hex.DecodeString(strings.ReplaceAll(ref, "-", "")); err == nil && len(b) == 16 {
@@ -83,71 +120,19 @@ func hostFacetOf(ctx context.Context, n *node.Node, ref string) (string, error) 
 	res, err := n.Call(cctx, "rookery.hosts", method, arg)
 	if err != nil {
 		if session.Code(err) == status.NotFound {
-			return "", fmt.Errorf("there is no host %s; `rookery host list` lists them", ref)
+			return "", value.UUID{}, fmt.Errorf("there is no host %s; `rookery host list` lists them", ref)
 		}
-		return "", callError("find the host", err)
+		return "", value.UUID{}, callError("find the host", err)
 	}
 	h, err := t.Fields("HostInfo", res)
 	if err != nil {
-		return "", err
+		return "", value.UUID{}, err
 	}
 	if st := t.EnumName(h["state"]); st != "online" {
-		return "", fmt.Errorf("the host %s is %s: its rookeryd is not connected to the hub", ref, st)
+		return "", value.UUID{}, fmt.Errorf("the host %s is %s: its rookeryd is not connected to the hub", ref, st)
 	}
-	return sval.String(h, "facet"), nil
-}
-
-// featureFacets are a host's feature facets, found by the interface they
-// implement (rookery.applying.features.discover_by_interface).
-func featureFacets(n *node.Node, hostFacet string) []*schema.Facet {
-	s := n.Session()
-	if s == nil {
-		return nil
-	}
-	st := s.PeerSchema()
-	if st == nil {
-		return nil
-	}
-	hash := interfaces.Feature.Hash()
-	sc := st.Schema()
-	var out []*schema.Facet
-	for i := range sc.Facets {
-		f := &sc.Facets[i]
-		if !bytes.Equal(f.Implements, hash) {
-			continue
-		}
-		if f.Name != hostFacet && !strings.HasPrefix(f.Name, hostFacet+".") {
-			continue
-		}
-		out = append(out, f)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
-// featureFacetOf finds a host's feature facet by the annotation that
-// names its plugin/feature.
-func featureFacetOf(n *node.Node, hostFacet, id string) *schema.Facet {
-	for _, f := range featureFacets(n, hostFacet) {
-		if plugindef.AnnotationText(f.Annotations, "rookery.feature") == id {
-			return f
-		}
-	}
-	return nil
-}
-
-// peerFeatureFacet waits briefly for the hub to list a feature's facet.
-func peerFeatureFacet(n *node.Node, hostFacet, id, missing string) (*schema.Facet, error) {
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if f := featureFacetOf(n, hostFacet, id); f != nil {
-			return f, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, errors.New(missing)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	id, _ := h["id"].(value.UUID)
+	return sval.String(h, "facet"), id, nil
 }
 
 // roleMethod is a feature's action with a role, and its service.
@@ -164,38 +149,14 @@ func roleMethod(f *schema.Facet, role string) (*schema.Method, string, bool) {
 	return nil, "", false
 }
 
-// inputOf reads a method's input from words: K=V for a struct, nothing
-// for Unit, one word for anything else.
+// inputOf reads a method's input from words, as a mistake on the command
+// line when they do not fit.
 func inputOf(f *schema.Facet, m *schema.Method, ws []string) (any, error) {
-	t := m.Input
-	if t.Kind == schema.RefNamed && t.ID == schema.TypeUnit {
-		if len(ws) > 0 {
-			return nil, usagef("%s takes no input", m.Name)
-		}
-		return nil, nil
-	}
-	if t.Kind == schema.RefNamed {
-		if td := typeDef(f, t.ID); td != nil && td.Kind == schema.KindStruct {
-			return parseKV(f, td, ws)
-		}
-	}
-	if len(ws) != 1 {
-		return nil, usagef("%s takes one value", m.Name)
-	}
-	v, err := sval.ParseText(f, t, ws[0])
+	v, err := facetcall.InputOf(f, m, ws)
 	if err != nil {
-		return nil, usagef("%s: %v", m.Name, err)
+		return nil, usageError{err}
 	}
 	return v, nil
-}
-
-func typeDef(f *schema.Facet, id uint64) *schema.TypeDef {
-	for i := range f.Types {
-		if f.Types[i].ID == id {
-			return &f.Types[i]
-		}
-	}
-	return nil
 }
 
 // callAndPrint calls a method and prints what it answers: a stream item

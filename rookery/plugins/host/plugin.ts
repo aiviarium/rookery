@@ -22,6 +22,7 @@ export default definePlugin({
           label: "Clean up",
           help: "Empties the package cache, trims the journal to 7 days, removes temporary files older than 3 days that nothing holds, and clears each feature's caches. Projects and volumes stay.",
           account: "root",
+          job: true,
           confirm: "Clean up caches and old temporary files on this host?",
           input: t.struct({
             targets: ui(t.bool, {
