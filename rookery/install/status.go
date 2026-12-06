@@ -103,7 +103,7 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 			add(c)
 		}
 	}
-	// The hub, through its endpoints and /healthz.
+	// The hub, through its endpoints and GET /sparrow/auth.
 	if eps, err := config.ReadEndpoints(config.HubDir(sc.DataDir)); err != nil {
 		add(Component{Name: "hub", State: "unknown", Detail: err.Error(), Fix: "run this as root (sudo), or check journalctl -u " + HubUnit})
 	} else {
@@ -246,7 +246,8 @@ func hubHealthy(ctx context.Context, eps *config.Endpoints) error {
 			break
 		}
 	}
-	return get(ctx, hc, u+"/healthz")
+	// A plain Sparrow hub has no health path; GET /sparrow/auth answers without a session.
+	return get(ctx, hc, u+"/sparrow/auth")
 }
 
 // Doctor turns the status into problems with fixes, and checks what the
