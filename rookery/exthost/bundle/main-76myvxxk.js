@@ -1,0 +1,3 @@
+// @bun
+import{l,f,w,p,B,X,te,ne,se,ie}from"./main-j24xy0wy.js";import{L,n}from"./main-6stcz120.js";var r=Object.defineProperty;var i=(e)=>e;function s(e,t){this[e]=i.bind(null,t)}var a=(e,t)=>{for(var o in t)r(e,o,{get:t[o],enumerable:!0,configurable:!0,set:s.bind(t,o)})};var Z={};a(Z,{RookeryError:()=>n,action:()=>ne,annotate:()=>X,definePlugin:()=>ie,defineServer:()=>u,disposable:()=>S,feature:()=>se,fromValue:()=>w,fromValueMap:()=>p,isHostPlugin:()=>V,isStatus:()=>L,t:()=>B,toValue:()=>l,toValueMap:()=>f,ui:()=>te});function V(e){return!!e&&typeof e==="object"&&e.__rookery==="host"&&typeof e.activate==="function"}function S(e){let t=!1;return{dispose(){if(t)return;t=!0,e()}}}function u(e){return Object.freeze({__rookery:"host",activate:e})}
+export{V,S,Z};
