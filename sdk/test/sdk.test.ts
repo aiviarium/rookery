@@ -226,6 +226,13 @@ describe("action results and roles", () => {
     expect(schema.isStream(m.output)).toBe(true)
   })
 
+  test("a job is annotated and refused with a terminal or a result", () => {
+    const f = facetOf({ backup: action({ label: "Back up", job: true }) })
+    expect(f.services[0]!.methods[0]!.annotations["rookery.job"]).toBe(true)
+    expect(() => facetOf({ t: action({ label: "T", job: true, terminal: true }) })).toThrow(/a job cannot/)
+    expect(() => facetOf({ t: action({ label: "T", job: true, result: "status" }) })).toThrow(/a job cannot/)
+  })
+
   test("a result with a terminal, two actions of a role, and a status role without a status result are refused", () => {
     expect(() => facetOf({ t: action({ label: "T", result: "status", terminal: true }) })).toThrow(
       /a result and a terminal/,

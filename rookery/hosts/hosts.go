@@ -57,6 +57,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Hosts.sshKey":    session.HandlerFunc(h.sshKey),
 		"Hosts.probe":     session.HandlerFunc(h.probe),
 		"Hosts.add":       session.HandlerFunc(h.addOverSSH),
+		"Hosts.runAction": session.HandlerFunc(h.runAction),
 		"Actions.apply":   session.HandlerFunc(h.applyHost),
 		"Actions.rollout": session.HandlerFunc(h.rollout),
 
