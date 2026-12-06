@@ -110,6 +110,7 @@ The recording tools read PipeWire's PulseAudio bridge, which the feature
 starts as the agent's `pipewire.socket`, `pipewire-pulse.socket` and
 `wireplumber.service` user units. Without the bridge, `record_audio` and
 `record_screen` fail with ffmpeg's message.
+
 ## Sign-ins
 
 Programs on the host open browser pages through `box open`: `xdg-open`,
@@ -141,6 +142,47 @@ over the default sign-in list.
 
 Programs that start Chrome directly, rather than through `xdg-open`, `$BROWSER`
 or the portal, never reach the handler: their pages stay on the shared desktop.
+
+## Window policy
+
+`box desktop watch-windows` runs in the desktop session and acts on the
+windows that open. Its rules are tried in order, and the first match is the
+one taken:
+
+1. `/etc/rookery/window-rules.d/*.json`, sorted by name, which plugins install.
+2. The profile's `windowRules` setting, written to `/etc/rookery/window-rules.json`.
+3. The built-in defaults.
+
+The defaults dismiss crash reporters and update notices, and leave every other
+window alone. They never accept: accepting a prompt weakens it, so only a rule
+someone writes accepts.
+
+A rule matches on `class`, `title` or `program`, each a regular expression,
+and acts with `dismiss`, `close`, `accept` or `leave`:
+
+```json
+[
+  {"class": "(?i)^apport", "action": "dismiss", "name": "crash-reporter"},
+  {"title": "(?i)^Unlock the keyring$", "action": "accept", "keys": "Return", "name": "keyring"}
+]
+```
+
+All of a rule's matchers must match. A class regex matches either part of
+WM_CLASS. `program` is the program the kernel names for the window's process.
+The role's `windowRules` setting takes the same list, and a plugin adds a file
+of its own to the folder. Rules reload when a file changes. An apply then
+takes effect without restarting the session.
+
+`dismiss` presses Escape in the window and closes it when it is still there a
+second later. `close` closes it. `accept` activates it and presses `keys`,
+Return by default; `dismiss` and `accept` hold the desktop lock, as the tools
+do, and pause with them. `leave` does nothing.
+
+`box desktop watch-windows` prints each window and what it did with it as a
+JSON line. rookeryd keeps the last 20 and logs each one as `a window opened`
+with its class, rule and action: `rookery.host` `Desktop.watch_windows` gives
+them to a client, and `journalctl -u rookeryd | grep 'a window opened'` shows
+them on the host.
 
 ## Graphics
 

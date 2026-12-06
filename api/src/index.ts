@@ -1686,6 +1686,29 @@ export namespace host {
     callbackPort?: number
   }
 
+  /** A window that opened on the host's desktop, and what the policy did with it. */
+  export interface WindowEvent {
+    /** Its X window id. */
+    window: string
+    /** Its WM_CLASS. */
+    class: string
+    /** Its _NET_WM_NAME, or WM_NAME. */
+    title: string
+    /** The program that owns it, as the kernel names it. */
+    program?: string
+    /** The process that owns it. */
+    pid?: number
+    /** The rule that matched it, by name. */
+    rule?: string
+    /** What the policy did with it. */
+    action: WindowAction
+    /** When it opened. */
+    at: Date
+  }
+
+  /** What the window policy did with a window. */
+  export type WindowAction = "dismiss" | "close" | "accept" | "leave"
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Who the host is, what runs on it and what was applied, without measuring anything. */
@@ -1850,6 +1873,10 @@ export namespace host {
     "Urls.watch": { input: null; output: OpenRequest; kind: "serverStream" }
     /** Forgets one of the URLs that wait for the user. */
     "Urls.dismiss": { input: number; output: null; kind: "unary" }
+    /** Reports a window that opened and what the policy did with it, from the host's own watcher only. */
+    "Desktop.reportWindow": { input: WindowEvent; output: null; kind: "unary" }
+    /** The last twenty windows first, then each as it is reported, until the caller ends the call. */
+    "Desktop.watchWindows": { input: null; output: WindowEvent; kind: "serverStream" }
   }
 }
 
@@ -5342,8 +5369,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.15.0",
-    hash: "01823a180389181d00f8b8e109a48a2b9c8cf724604620b26f54c4879fffbd4827",
+    version: "1.16.0",
+    hash: "01ddd0f17c1f87a1eb91499128f888825d5a300d0f4f8a29141ae5b5178a9d54bd",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5426,6 +5453,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Urls.pending": { kind: "unary", level: "use", idempotent: true },
       "Urls.watch": { kind: "serverStream", level: "use", idempotent: false },
       "Urls.dismiss": { kind: "unary", level: "use", idempotent: true },
+      "Desktop.reportWindow": { kind: "unary", level: "use", idempotent: false },
+      "Desktop.watchWindows": { kind: "serverStream", level: "use", idempotent: false },
     },
   },
   "rookery.provisioner": {
