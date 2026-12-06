@@ -176,6 +176,10 @@ func (r *repo) git(ctx context.Context, args ...string) ([]byte, error) {
 	return r.p.o.Host.Git(ctx, r.dir, args...)
 }
 
+func (r *repo) gitLines(ctx context.Context, fn func(line []byte) bool, args ...string) error {
+	return r.p.o.Host.GitLines(ctx, r.dir, fn, args...)
+}
+
 func (r *repo) line(ctx context.Context, args ...string) string {
 	out, err := r.git(ctx, args...)
 	if err != nil {
@@ -953,7 +957,38 @@ func (p *provider) search(ctx context.Context, r *repo, in map[string]any) (any,
 	}
 	args = append(args, "-e", text, "--")
 	args = append(args, specs...)
-	out, err := r.git(ctx, args...)
+	matches := []any{}
+	truncated := false
+	err = r.gitLines(ctx, func(line []byte) bool {
+		rec := string(line)
+		if rec == "" {
+			return true
+		}
+		parts := strings.SplitN(rec, "\x00", 4)
+		if len(parts) != 4 {
+			return true
+		}
+		nline, lerr := strconv.ParseUint(parts[1], 10, 32)
+		col, cerr := strconv.ParseUint(parts[2], 10, 32)
+		if lerr != nil || cerr != nil {
+			return true
+		}
+		if len(matches) == max {
+			truncated = true
+			return false
+		}
+		txt := parts[3]
+		if len(txt) > searchLineMost {
+			n := searchLineMost
+			for n > 0 && !utf8.RuneStart(txt[n]) {
+				n--
+			}
+			txt = txt[:n]
+		}
+		matches = append(matches, p.t.MustStruct("SearchMatch", map[string]any{"path": parts[0], "line": uint32(nline),
+			"column": uint32(col), "text": txt}))
+		return true
+	}, args...)
 	if err != nil {
 		var ge *GitError
 		if errors.As(err, &ge) && ge.Code == 1 {
@@ -965,36 +1000,6 @@ func (p *provider) search(ctx context.Context, r *repo, in map[string]any) (any,
 			return nil, session.Errorf(status.InvalidArgument, "%s", ge.Message())
 		}
 		return nil, err
-	}
-	matches := []any{}
-	truncated := false
-	for _, rec := range strings.Split(string(out), "\n") {
-		if rec == "" {
-			continue
-		}
-		parts := strings.SplitN(rec, "\x00", 4)
-		if len(parts) != 4 {
-			continue
-		}
-		line, lerr := strconv.ParseUint(parts[1], 10, 32)
-		col, cerr := strconv.ParseUint(parts[2], 10, 32)
-		if lerr != nil || cerr != nil {
-			continue
-		}
-		txt := parts[3]
-		if len(txt) > searchLineMost {
-			n := searchLineMost
-			for n > 0 && !utf8.RuneStart(txt[n]) {
-				n--
-			}
-			txt = txt[:n]
-		}
-		if len(matches) == max {
-			truncated = true
-			break
-		}
-		matches = append(matches, p.t.MustStruct("SearchMatch", map[string]any{"path": parts[0], "line": uint32(line),
-			"column": uint32(col), "text": txt}))
 	}
 	return p.t.MustStruct("SearchResult", map[string]any{"matches": matches, "truncated": truncated}), nil
 }

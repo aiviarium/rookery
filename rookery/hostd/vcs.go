@@ -63,6 +63,20 @@ func (h vcsHost) GitInput(ctx context.Context, dir string, stdin []byte, args ..
 	return vcsgit.Run(ctx, c, args)
 }
 
+func (h vcsHost) GitLines(ctx context.Context, dir string, fn func(line []byte) bool, args ...string) error {
+	a, err := h.d.resolve("agent")
+	if err != nil {
+		return err
+	}
+	c, err := h.d.command(a, "agent", append([]string{"git"}, args...), dir, vcsgit.Env)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, vcsTimeout)
+	defer cancel()
+	return vcsgit.RunLines(ctx, c, args, fn)
+}
+
 func (h vcsHost) ReadDir(dir string) ([]vcsgit.Entry, error) {
 	x := h.d.agentActor()
 	r, rel, err := x.place(dir)

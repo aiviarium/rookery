@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -439,6 +440,40 @@ func TestDiscardStagedNewFile(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "new.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("new.txt after discarding: %v", err)
+	}
+}
+
+// TestSearchStopsAtMax holds that a search stops reading git's output at
+// its cap instead of reading every match first. A long line, over the
+// scanner's first buffer, is part of the output it reads.
+func TestSearchStopsAtMax(t *testing.T) {
+	gitEnv(t)
+	root, dir := newRepo(t)
+	h := serve(t, root, dir)
+	var b strings.Builder
+	for i := range 25 {
+		fmt.Fprintf(&b, "needle %d\n", i)
+	}
+	b.WriteString("needle ")
+	b.WriteString(strings.Repeat("x", 200<<10))
+	b.WriteString("\n")
+	write(t, dir, "a.txt", []byte(b.String()))
+
+	out, err := h.call("Repository.search", h.ty.MustStruct("SearchQuery", map[string]any{"repo": dir, "text": "needle",
+		"max": uint64(5), "paths": []any{}}))
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	res, err := h.ty.Fields("SearchResult", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches, _ := res["matches"].([]any)
+	if len(matches) != 5 {
+		t.Fatalf("got %d matches, want 5", len(matches))
+	}
+	if res["truncated"] != true {
+		t.Fatalf("truncated = %v, want true", res["truncated"])
 	}
 }
 
