@@ -403,6 +403,25 @@ func (f *Fake) Facet(name string) (*node.Facet, error) {
 			}
 			return t.MustStruct("SearchResult", map[string]any{"matches": matches, "truncated": truncated}), nil
 		}),
+		"Repository.mergeBase": h("MergeBaseQuery", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
+			a, b := sval.String(in, "a"), sval.String(in, "b")
+			if a == "" || b == "" {
+				return nil, failf(status.InvalidArgument, "merge base needs two revisions")
+			}
+			ra, err := r.resolve(t, a)
+			if err != nil {
+				return nil, err
+			}
+			rb, err := r.resolve(t, b)
+			if err != nil {
+				return nil, err
+			}
+			base := r.base(ra, rb)
+			if base == "" {
+				return nil, failf(status.NotFound, "%s and %s share no ancestor", a, b)
+			}
+			return base, nil
+		}),
 		"Repository.read": h("ReadFile", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
 			files, err := r.filesAt(t, sval.String(in, "revision"))
 			if err != nil {
@@ -427,6 +446,24 @@ func (f *Fake) Facet(name string) (*node.Facet, error) {
 		}),
 		"WorkingCopy.stage":   unable("Paths", "staging area"),
 		"WorkingCopy.unstage": unable("Paths", "staging area"),
+		"WorkingCopy.discard": h("Paths", func(_ *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
+			paths := strings_(sval.List(in, "paths"))
+			if len(paths) == 0 {
+				return nil, failf(status.InvalidArgument, "name the paths to discard")
+			}
+			head := r.headFiles(r.current)
+			for _, p := range paths {
+				if data, ok := head[p]; ok {
+					r.work[p] = bytes.Clone(data)
+				} else {
+					delete(r.work, p)
+				}
+			}
+			return f.status(t, r), nil
+		}),
+		"WorkingCopy.apply": h("ApplyPatch", func(_ *session.ServerCall, _ map[string]any, _ *fakeRepo) (any, error) {
+			return nil, failf(status.Unimplemented, "the fake doesn't apply diffs")
+		}),
 		"WorkingCopy.commit": h("Commit", func(call *session.ServerCall, in map[string]any, r *fakeRepo) (any, error) {
 			msg := strings.TrimSpace(sval.String(in, "message"))
 			if msg == "" {

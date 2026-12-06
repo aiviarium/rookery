@@ -4143,6 +4143,28 @@ export namespace vcs {
     truncated: boolean
   }
 
+  /** Two revisions or branches whose common ancestor is asked for. */
+  export interface MergeBaseQuery {
+    /** The repository. */
+    repo: string
+    /** One revision or branch. */
+    a: string
+    /** The other revision or branch. */
+    b: string
+  }
+
+  /** A unified diff to apply. */
+  export interface ApplyPatch {
+    /** The repository. */
+    repo: string
+    /** The diff, with its --- and +++ lines, as git apply takes it. */
+    patch: string
+    /** Take the diff back instead of applying it. */
+    reverse: boolean
+    /** Apply it to the index only. */
+    cached: boolean
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** What a repository is and what the provider can do with it. */
@@ -4165,6 +4187,8 @@ export namespace vcs {
     "Repository.files": { input: FilesQuery; output: FileList; kind: "unary" }
     /** Lines of the working copy's text files that hold a text, in tracked and untracked files without ignored ones. */
     "Repository.search": { input: SearchQuery; output: SearchResult; kind: "unary" }
+    /** The best common ancestor of two revisions or branches, as a full revision id. not_found when they share none. */
+    "Repository.mergeBase": { input: MergeBaseQuery; output: string; kind: "unary" }
     /** The working copy's changes. Needs workingCopy. */
     "WorkingCopy.status": { input: Repo; output: WorkingState; kind: "unary" }
     /** Stages paths. Needs staging. */
@@ -4201,6 +4225,10 @@ export namespace vcs {
     "WorkingCopy.addWorktree": { input: NewWorktree; output: Worktree; kind: "unary" }
     /** Removes a linked working copy. Refused when it has uncommitted changes unless force is set. Needs worktrees. */
     "WorkingCopy.removeWorktree": { input: RemoveWorktree; output: null; kind: "unary" }
+    /** Puts paths back as they are at the current revision, in the index and the working copy, and removes untracked ones; ignored files stay. invalid_argument without paths. */
+    "WorkingCopy.discard": { input: Paths; output: WorkingState; kind: "unary" }
+    /** Applies a unified diff to the working copy, or to the index when cached, or takes it back when reverse. failed_precondition when it doesn't apply cleanly, and then nothing changes; unimplemented when the provider can't apply diffs. */
+    "WorkingCopy.apply": { input: ApplyPatch; output: WorkingState; kind: "unary" }
   }
 }
 
@@ -5316,8 +5344,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.vcs": {
     name: "rookery.vcs",
-    version: "1.2.0",
-    hash: "012d5988c2c7e9dba811549ab49ec37f1e62275679f8874af04ef914904ff6e072",
+    version: "1.3.0",
+    hash: "01ebb3a29ea68df1f4c32bf74a11c8c491c1db00a3f04306ffcc443b5c2f71d257",
     methods: {
       "Repository.info": { kind: "unary", level: "use", idempotent: true },
       "Repository.branches": { kind: "unary", level: "use", idempotent: true },
@@ -5329,6 +5357,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Repository.read": { kind: "unary", level: "use", idempotent: true },
       "Repository.files": { kind: "unary", level: "use", idempotent: true },
       "Repository.search": { kind: "unary", level: "use", idempotent: true },
+      "Repository.mergeBase": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.status": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.stage": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.unstage": { kind: "unary", level: "use", idempotent: true },
@@ -5347,6 +5376,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "WorkingCopy.worktrees": { kind: "unary", level: "use", idempotent: true },
       "WorkingCopy.addWorktree": { kind: "unary", level: "use", idempotent: false },
       "WorkingCopy.removeWorktree": { kind: "unary", level: "use", idempotent: false },
+      "WorkingCopy.discard": { kind: "unary", level: "use", idempotent: false },
+      "WorkingCopy.apply": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.secrets": {

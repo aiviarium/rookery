@@ -25,6 +25,8 @@ type Host interface {
 	// Git runs git with args in dir and answers its standard output. A
 	// git that fails answers a *GitError.
 	Git(ctx context.Context, dir string, args ...string) ([]byte, error)
+	// GitInput is Git with stdin as git's standard input.
+	GitInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error)
 	// ReadDir lists a folder of a working copy, by absolute path.
 	ReadDir(dir string) ([]Entry, error)
 	// ReadFile reads at most limit bytes of a file from off, by absolute
@@ -122,6 +124,10 @@ func (l Local) Locate(locator string) (string, error) {
 }
 
 func (l Local) Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return l.GitInput(ctx, dir, nil, args...)
+}
+
+func (l Local) GitInput(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	t := l.Timeout
 	if t == 0 {
 		t = time.Minute
@@ -133,6 +139,9 @@ func (l Local) Git(ctx context.Context, dir string, args ...string) ([]byte, err
 	c.Env = os.Environ()
 	for k, v := range Env {
 		c.Env = append(c.Env, k+"="+v)
+	}
+	if stdin != nil {
+		c.Stdin = bytes.NewReader(stdin)
 	}
 	return Run(ctx, c, args)
 }
