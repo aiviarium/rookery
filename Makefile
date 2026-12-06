@@ -22,13 +22,14 @@ MACHINE_IMAGE ?= rookery-machine
 
 DOMAIN    = ./rookery/... ./interfaces/...
 
-.PHONY: help e2e-mod-check go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines go-test e2e-nest \
+.PHONY: help e2e-check go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines go-test e2e-nest \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
 	cross dist sh-check vale
 
 help:
 	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
 	@echo "kex-check      nothing outside tests restricts TLS key exchange to classical groups"
+	@echo "e2e-check      rookery/e2e: go.mod tidy, and vet with the e2e tag (its tests compile)"
 	@echo "test           the unit tests of rookery/ and interfaces/ (no Postgres)"
 	@echo "dep-direction  the dependency checks alone: no other project's name in what Rookery ships, no Postgres in Rookery"
 	@echo "integration    the whole binary on its SQLite state"
@@ -60,10 +61,12 @@ vet:
 
 # No code outside tests restricts TLS key exchange to classical groups: Go
 # offers the hybrid post-quantum X25519MLKEM768 by default (mono#153).
-# The e2e module is its own (no PR job builds it): it must follow the
-# Sparrow and other versions the workspace moves to.
-e2e-mod-check:
+# The e2e module is its own, outside the workspace: it must follow the
+# Sparrow and other versions the workspace moves to, and its tests (behind
+# the e2e tag) must compile, though only `make e2e*` runs them (mono#164).
+e2e-check:
 	@cd rookery/e2e && GOWORK=off $(GO) mod tidy -diff >/dev/null || { echo "rookery/e2e/go.mod is stale: run cd rookery/e2e && GOWORK=off go mod tidy"; exit 1; }
+	cd rookery/e2e && GOWORK=off $(GO) vet -tags e2e ./...
 
 kex-check:
 	@out=$$(grep -rn --include='*.go' --exclude='*_test.go' 'CurvePreferences' rookery interfaces | grep -v 'X25519MLKEM768'; \
