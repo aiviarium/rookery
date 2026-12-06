@@ -19,6 +19,8 @@ package exthost
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -62,9 +64,10 @@ type Options struct {
 	// caller that reads the token. It is called once.
 	Facets func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error)
 	// ServeFacets adds facets of other parts on the pipe session (the
-	// documents' rookery.doctable). Their calls come from the host's main
-	// thread, never a plugin.
-	ServeFacets func() ([]*node.Facet, error)
+	// documents' rookery.doctable). The token is made at this start and is
+	// given only to the built-in documents worker; the facet checks it on
+	// every call.
+	ServeFacets func(token string) ([]*node.Facet, error)
 	// OnSession runs, in its own goroutine, each time a host session is
 	// ready: package plugins activates the plugins on it.
 	OnSession func(ctx context.Context, s *session.Session)
@@ -90,6 +93,8 @@ type Host struct {
 	o      Options
 	log    *slog.Logger
 	tokens *Tokens
+	// doctableToken lets only the built-in documents call a served facet.
+	doctableToken string
 
 	mu      sync.Mutex
 	sess    *session.Session
@@ -116,6 +121,17 @@ func New(o Options) *Host {
 
 // Tokens are the tokens the host's calls carry.
 func (h *Host) Tokens() *Tokens { return h.tokens }
+
+// DoctableToken is the token for this start's built-in documents worker.
+func (h *Host) DoctableToken() string { return h.doctableToken }
+
+// DoctableCall reports whether a call to a served facet carries the token.
+func DoctableCall(md wire.Metadata, token string) error {
+	if token == "" || TokenOf(md) != token {
+		return session.Errorf(status.PermissionDenied, "the call carries no token for the documents' table")
+	}
+	return nil
+}
 
 // Session implements Link.
 func (h *Host) Session(ctx context.Context) (*session.Session, error) {
@@ -197,6 +213,11 @@ func (h *Host) Run(ctx context.Context) error {
 	if h.o.Command == nil {
 		return errors.New("exthost: no command")
 	}
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return fmt.Errorf("exthost: the documents' token: %w", err)
+	}
+	h.doctableToken = hex.EncodeToString(secret[:])
 	fs, err := h.facets()
 	if err != nil {
 		return err
@@ -254,7 +275,7 @@ func (h *Host) facets() ([]*node.Facet, error) {
 		out = append(out, fs...)
 	}
 	if h.o.ServeFacets != nil {
-		fs, err := h.o.ServeFacets()
+		fs, err := h.o.ServeFacets(h.doctableToken)
 		if err != nil {
 			return nil, fmt.Errorf("exthost: served facets: %w", err)
 		}

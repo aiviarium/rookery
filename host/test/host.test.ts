@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url"
 import { type Facet, makeSchema, memPair, Session, SparrowError, schema } from "@aiviarium/sparrow"
 import { descriptors } from "@rookery/sdk/generated"
 import { fromValue, toValue } from "@rookery/sdk/value"
-import { EXT, EXTHOST, Ext, TOKEN } from "../src/ext"
+import { EXT, EXTHOST, Ext, PLATFORM_FACETS, TOKEN } from "../src/ext"
 
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url))
 
@@ -215,6 +215,23 @@ describe("the extension host on Sparrow", () => {
     await expect(call("rookery.p.echo", "crash", null)).rejects.toThrow()
     await until(() => exits.includes("echo"))
     await until(() => go.peerFacet("rookery.p.echo") === undefined)
+  })
+
+  test("third-party server halves get their own processes", async () => {
+    const { go, activate, call } = await start()
+    await activate("echo")
+    await activate("other")
+    const one = (await call("rookery.p.echo", "pid", null)) as { pid: number }
+    const two = (await call("rookery.p.other", "pid", null)) as { pid: number }
+    expect(one.pid).not.toBe(two.pid)
+    await expect(call("rookery.p.other", "crash", null)).rejects.toThrow()
+    await until(() => go.peerFacet("rookery.p.other") === undefined)
+    expect((await call("rookery.p.echo", "pid", null)) as { pid: number }).toEqual(one)
+  })
+
+  test("the platform allow-list leaves the doctable out", () => {
+    expect(PLATFORM_FACETS.has("rookery.secrets")).toBe(true)
+    expect(PLATFORM_FACETS.has("rookery.doctable")).toBe(false)
   })
 
   test("a module that is no plugin is refused", async () => {

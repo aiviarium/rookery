@@ -9,6 +9,8 @@ export type LogLevel = "debug" | "info" | "warn" | "error"
 
 /** What the main thread sends a worker. */
 export type ToWorker =
+  /** A child process gets its plugin's data before it activates. */
+  | { type: "start"; data: WorkerData }
   | { type: "activate"; id: number }
   | { type: "invoke"; id: number; invocation: Invocation; stream: boolean }
   | { type: "job"; id: number; job: JobAttempt }
@@ -26,6 +28,8 @@ export type WorkerCall =
       id: number
       op: "unary" | "stream"
       as?: string
+      /** The built-in documents' token, present only on its calls. */
+      token?: string
       facet: string
       method: string
       input: unknown
@@ -49,6 +53,23 @@ export interface WorkerData {
   plugin: string
   dir: string
   manifest: Record<string, any>
+  /** Only the built-in documents worker gets the token for its table. */
+  token?: string
+}
+
+/** JSON lines need an explicit escape for bytes, which postMessage carries as they are. */
+export function encodeMessage(m: unknown): string {
+  return JSON.stringify(m, (_key, value) =>
+    value instanceof Uint8Array ? { __bytes: Buffer.from(value).toString("base64") } : value,
+  )
+}
+
+export function decodeMessage(line: string): any {
+  return JSON.parse(line, (_key, value) =>
+    value && typeof value === "object" && typeof value.__bytes === "string"
+      ? new Uint8Array(Buffer.from(value.__bytes, "base64"))
+      : value,
+  )
 }
 
 /** What the sandbox's worker gets: the method, its input as decoded, and the bundle of plugin.ts. */

@@ -38,8 +38,9 @@ type Options struct {
 	// (wiring.PipeFacets).
 	Facets func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error)
 	// ServeFacets are more Go facets on the pipe, for the built-in host
-	// halves (the documents' rookery.doctable).
-	ServeFacets func() ([]*node.Facet, error)
+	// halves (the documents' rookery.doctable). The token is made at each
+	// start and is given only to the built-in documents worker.
+	ServeFacets func(token string) ([]*node.Facet, error)
 	// Store keeps the installed plugins (pluginmanager.PGStore); nil
 	// keeps them in memory.
 	Store pluginmanager.Store

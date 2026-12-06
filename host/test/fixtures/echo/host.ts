@@ -34,6 +34,7 @@ export default defineServer((rk) => {
         })
       })
     })
+    f.method("pid", { input: t.unit, output: t.struct({ pid: t.uint }) }, () => ({ pid: process.pid }))
     f.method("crash", { input: t.unit, output: t.unit }, () => process.exit(3))
     f.method("fail", { input: t.unit, output: t.unit }, () => {
       throw new RookeryError("not_found", "no thing x", {

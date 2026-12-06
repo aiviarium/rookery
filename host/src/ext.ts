@@ -23,6 +23,7 @@ import {
 import { ERROR_DETAIL_TYPE, type ErrorBody, RookeryError } from "@rookery/sdk/errors"
 import { descriptors, type ext } from "@rookery/sdk/generated"
 import type { Builtin, BuiltinLink } from "./builtins"
+import { ProcessChannel, WorkerChannel, type Channel } from "./channel"
 import { bodyOf, errorOf } from "./port"
 import type { FromWorker, LogLevel, ToWorker, WorkerCall, WorkerData } from "./protocol"
 
@@ -34,6 +35,21 @@ export const PRINCIPAL = "rookery.principal"
 export const SPACE = "rookery.space"
 export const EXT = "rookery.ext"
 export const EXTHOST = "rookery.exthost"
+export const DOCTABLE = "rookery.doctable"
+
+/** Built-ins keep the worker transport until documents become a separate part. */
+const BUILTIN_SERVERS = new Set(["rookery.documents"])
+
+/** The platform facets a plugin's server half may call. Everything else is refused. */
+export const PLATFORM_FACETS = new Set([
+  EXT,
+  "rookery.audit",
+  "rookery.jobs",
+  "rookery.secrets",
+  "rookery.hosts",
+  "rookery.plugin",
+  EXTHOST,
+])
 
 /** What a worker may call of rookery.exthost; the rest are the host's own. */
 const WORKER_EXTHOST = new Set([
@@ -75,7 +91,7 @@ interface Waiting {
 
 interface Slot {
   plugin: string
-  worker: Worker
+  worker: Channel
   token: string
   waiting: Map<number, Waiting>
   facets: Facet[]
@@ -103,10 +119,14 @@ export class Ext {
   private readonly stopping = new AbortController()
   private publishing: Promise<void> = Promise.resolve()
   private readonly log: (line: string) => void
+  /** The token only the built-in documents worker receives for its table. */
+  private readonly doctableToken: string
 
   constructor(opts: ExtOptions = {}) {
     this.builtins = opts.builtins ?? []
     this.log = opts.log ?? ((l) => process.stderr.write(`${l}\n`))
+    const secret = crypto.getRandomValues(new Uint8Array(32))
+    this.doctableToken = [...secret].map((b) => b.toString(16).padStart(2, "0")).join("")
   }
 
   /** The facet ID of a name: the same for as long as this host runs. */
@@ -188,14 +208,14 @@ export class Ext {
   // ---- plugins
 
   private send(slot: Slot, m: ToWorker) {
-    slot.worker.postMessage(m)
+    slot.worker.post(m)
   }
 
   private request(slot: Slot, m: (id: number) => ToWorker): Promise<any> {
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       slot.waiting.set(id, { resolve, reject })
-      slot.worker.postMessage(m(id))
+      slot.worker.post(m(id))
     })
   }
 
@@ -215,9 +235,16 @@ export class Ext {
     const manifest = JSON.parse(input.manifest)
     if (this.slots.has(input.plugin)) await this.stop(input.plugin, false)
     if (!manifest?.entry?.server) return { facets: [] }
-    const worker = new Worker(sibling("worker"), {
-      workerData: { plugin: input.plugin, dir: input.dir, manifest } satisfies WorkerData,
-    })
+    const builtin = BUILTIN_SERVERS.has(input.plugin)
+    const data: WorkerData = {
+      plugin: input.plugin,
+      dir: input.dir,
+      manifest,
+      ...(builtin ? { token: this.doctableToken } : {}),
+    }
+    const worker: Channel = builtin
+      ? new WorkerChannel(input.plugin, new Worker(sibling("worker"), { workerData: data }))
+      : new ProcessChannel(input.plugin, data, (line) => this.logTo(input.plugin, "warn", line))
     const slot: Slot = {
       plugin: input.plugin,
       worker,
@@ -230,9 +257,8 @@ export class Ext {
       stopping: false,
     }
     this.slots.set(input.plugin, slot)
-    worker.on("message", (m: FromWorker) => this.fromWorker(slot, m))
-    worker.on("error", (e: Error) => this.logTo(slot.plugin, "error", `${e?.stack ?? e}`))
-    worker.on("exit", (code) => this.exited(slot, code))
+    worker.onMessage((m: FromWorker) => this.fromWorker(slot, m))
+    worker.onExit((code) => this.exited(slot, code))
     try {
       slot.facets = this.facetsOf(slot, await this.request(slot, (id) => ({ type: "activate", id })))
     } catch (e) {
@@ -324,8 +350,12 @@ export class Ext {
     }
     const token = m.as === undefined ? slot.token : slot.tokens.get(m.as)
     if (!token) return refuse(new RookeryError("not_found", `${slot.plugin} has no running call ${m.as}`))
-    if (m.facet === EXT || (m.facet === EXTHOST && !WORKER_EXTHOST.has(m.method)))
+    if (m.facet === DOCTABLE) {
+      if (!slot.worker.builtin || !("token" in m) || m.token !== this.doctableToken)
+        return refuse(new RookeryError("permission_denied", "only the built-in documents may call the doctable"))
+    } else if (!PLATFORM_FACETS.has(m.facet) || (m.facet === EXTHOST && !WORKER_EXTHOST.has(m.method))) {
       return refuse(new RookeryError("permission_denied", `a plugin does not call ${m.facet} ${m.method}`))
+    }
     const ac = new AbortController()
     slot.calls.set(m.id, ac)
     const opts = {
