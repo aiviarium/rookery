@@ -72,11 +72,21 @@
       OOMScoreAdjust=-900
   loop: [ssh, sshd]
   register: rookery_oom_dropins
+# Facts are gathered without the hardware subset, so read swap and the
+# container check directly.
+- name: Check for swap and a container
+  ansible.builtin.shell: |
+    set -eu
+    awk '/^SwapTotal:/ {print $2}' /proc/meminfo
+    systemd-detect-virt --container >/dev/null 2>&1 && echo container || echo machine
+  register: rookery_zram_probe
+  changed_when: false
+  when: rookery_zram in ['on', 'auto']
 - name: Make compressed swap
   when:
     - rookery_zram in ['on', 'auto']
-    - rookery_zram == 'on' or ansible_facts.swaptotal_mb | int == 0
-    - ansible_facts.virtualization_type | default('') not in ['docker', 'lxc', 'container']
+    - rookery_zram_probe.stdout_lines[1] == 'machine'
+    - rookery_zram == 'on' or rookery_zram_probe.stdout_lines[0] | int == 0
   block:
     - name: Install the zram generator
       ansible.builtin.apt:
