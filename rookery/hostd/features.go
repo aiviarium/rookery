@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"io"
 	"os"
 	"os/exec"
@@ -593,6 +594,10 @@ func (d *Daemon) runTmp(acct *Account) (string, func(), error) {
 		return "", nil, err
 	}
 	if os.Getuid() == 0 {
+		if acct.UID > math.MaxInt32 || acct.GID > math.MaxInt32 {
+			_ = os.RemoveAll(dir)
+			return "", nil, fmt.Errorf("%w: account %d:%d is out of range", errInvalid, acct.UID, acct.GID)
+		}
 		if err := os.Chown(dir, int(acct.UID), int(acct.GID)); err != nil {
 			_ = os.RemoveAll(dir)
 			return "", nil, err
