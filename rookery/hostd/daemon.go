@@ -150,6 +150,9 @@ type Daemon struct {
 	stor        storageState
 	wins        windowsState
 
+	accountMu   sync.Mutex
+	accountSeen map[string]AccountSeen
+
 	dockerOnce sync.Once
 	docker     *dockerhost.Engine
 }
@@ -172,7 +175,7 @@ func New(o Options) (*Daemon, error) {
 			return nil, err
 		}
 	}
-	d := &Daemon{o: o, layout: o.Layout, log: o.Log, id: id, started: o.Now(), manage: map[uint64]bool{}}
+	d := &Daemon{o: o, layout: o.Layout, log: o.Log, id: id, started: o.Now(), manage: map[uint64]bool{}, accountSeen: map[string]AccountSeen{}}
 	d.t = sval.New(conform.Facet(interfaces.Host, id.Node()))
 	for _, s := range d.t.Facet().Services {
 		for _, m := range s.Methods {
