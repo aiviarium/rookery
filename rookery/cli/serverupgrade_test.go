@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -313,6 +314,56 @@ func TestServerUpgradeNoWeb(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.Version != "2.0.0" || m.By == "" || m.At.IsZero() {
+		t.Fatalf("the marker: %+v", m)
+	}
+}
+
+// An upgrade here as root, without the hub, leaves the same follow marker
+// unless --no-web is given.
+func TestServerUpgradeHereNoWeb(t *testing.T) {
+	w := newServerWorld(t)
+	dataDir := filepath.Join(t.TempDir(), "data")
+	if err := os.MkdirAll(config.ServeDir(dataDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := &config.Server{DataDir: dataDir, Release: &config.ReleaseSource{URL: w.mirror.URL}}
+	var out, errOut strings.Builder
+	e := &Env{Version: "2.0.0", Stdout: &out, Stderr: &errOut}
+	mod := func(o *upgrade.Options) {
+		o.System = w.sys
+		o.HealthTimeout = 300 * time.Millisecond
+		o.HealthEvery = time.Millisecond
+		o.Healthy = func(_ context.Context, version string) error {
+			if version != w.running.Load().(string) {
+				if !w.healthy.Load() {
+					return fmt.Errorf("rookery serve runs %s", w.running.Load().(string))
+				}
+				w.running.Store(version)
+			}
+			return nil
+		}
+		o.Refresh = func(context.Context) error { return nil }
+	}
+	ctx := context.Background()
+	if err := upgradeHereWith(ctx, e, c, w.l, "", true, mod); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(webfacet.FollowMarkerPath(config.ServeDir(dataDir))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a marker after --no-web: %v", err)
+	}
+	// Without --no-web, the next upgrade leaves the marker.
+	if err := upgradeHereWith(ctx, e, c, w.l, "2.2.0", false, mod); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(webfacet.FollowMarkerPath(config.ServeDir(dataDir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m webfacet.FollowMarker
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Version != "2.2.0" || m.By != "root" || m.At.IsZero() {
 		t.Fatalf("the marker: %+v", m)
 	}
 }

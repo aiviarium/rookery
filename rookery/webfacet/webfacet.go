@@ -645,11 +645,9 @@ func RemoveFollowMarker(dir string) error {
 	return err
 }
 
-// MarkAfterUpgrade writes the marker that the web build follows the
-// upgrade, when there is a web source and web is not false. It answers
-// whether it wrote one.
-func MarkAfterUpgrade(ctx context.Context, d facet.Deps, version, by string, web bool) (bool, error) {
-	if !web || d.StateDir == "" {
+// SourceSet reports whether the server has a web source to follow.
+func SourceSet(ctx context.Context, d facet.Deps) (bool, error) {
+	if d.Web == nil {
 		return false, nil
 	}
 	f := &webFacet{d: d}
@@ -657,24 +655,48 @@ func MarkAfterUpgrade(ctx context.Context, d facet.Deps, version, by string, web
 	if err != nil {
 		return false, err
 	}
-	if s == nil {
+	return s != nil, nil
+}
+
+// MarkAfterUpgrade writes the marker that the web build follows the
+// upgrade, when there is a web source and web is not false. It answers
+// whether it wrote one.
+func MarkAfterUpgrade(ctx context.Context, d facet.Deps, version, by string, web bool) (bool, error) {
+	if !web || d.StateDir == "" {
 		return false, nil
+	}
+	set, err := SourceSet(ctx, d)
+	if err != nil || !set {
+		return false, err
+	}
+	if err := WriteFollowMarker(d.StateDir, version, by); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// WriteFollowMarker leaves the marker that the web build follows an
+// upgrade to a service directory, without asking whether a source is set:
+// the root upgrade here runs without the server's state open.
+func WriteFollowMarker(dir, version, by string) error {
+	if dir == "" {
+		return nil
 	}
 	m := FollowMarker{Version: version, By: by, At: time.Now().UTC()}
 	b, err := json.Marshal(m)
 	if err != nil {
-		return false, err
+		return err
 	}
-	path := FollowMarkerPath(d.StateDir)
+	path := FollowMarkerPath(dir)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return false, err
+		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		os.Remove(tmp)
-		return false, err
+		return err
 	}
-	return true, nil
+	return nil
 }
 
 // FollowResult is how the last follow of the web source went.

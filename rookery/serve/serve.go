@@ -349,6 +349,15 @@ func (s *Server) followWebAfterUpgrade(ctx context.Context) {
 		s.log.Info("the web build after the upgrade is for another version", "marker", m.Version, "running", s.o.Version)
 		return
 	}
+	set, err := webfacet.SourceSet(ctx, s.Deps())
+	if err != nil {
+		s.log.Error("the web build after the upgrade: cannot read the web source", "err", err)
+		return
+	}
+	if !set {
+		s.log.Info("the web build after the upgrade: no web source is set, so none follows")
+		return
+	}
 	digest, err := webfacet.FollowSource(ctx, s.Deps(), m.By)
 	if err != nil {
 		s.log.Error("the web build did not follow the server upgrade", "err", err)

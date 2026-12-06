@@ -45,6 +45,10 @@ type Options struct {
 	// Refresh runs the new program's `server refresh`, which brings the
 	// units and Bun in step with it (default: run it).
 	Refresh func(ctx context.Context) error
+	// BeforeReplace runs once the release to install is known and it is
+	// worth installing, before anything is replaced. It is where the web
+	// build's marker is left (nil: nothing).
+	BeforeReplace func(ctx context.Context, version string) error
 	// Units are restarted in this order.
 	Units []string
 }
@@ -145,6 +149,11 @@ func Apply(ctx context.Context, o Options) (State, error) {
 		return r.st, nil
 	}
 	r.log("info", "upgrading rookery from %s to %s, from %s", r.st.From, r.st.To, o.Source.Name())
+	if o.BeforeReplace != nil {
+		if err := o.BeforeReplace(ctx, r.st.To); err != nil {
+			return r.fail(Failed, "%v; nothing was changed", err), nil
+		}
+	}
 	next, err := r.fetch(ctx, tag)
 	if err != nil {
 		return r.fail(Failed, "%v; nothing was changed", err), nil
