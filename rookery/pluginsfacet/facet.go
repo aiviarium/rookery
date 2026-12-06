@@ -147,6 +147,9 @@ func (f *pluginsFacet) sourceOut(src Source) value.Struct {
 	}
 	fields := map[string]any{"id": value.UUID(src.ID), "kind": f.t.Enum("SourceKind." + src.Kind), "location": src.Location,
 		"commit": src.Commit, "plugins": plugins}
+	if src.Name != "" {
+		fields["name"] = src.Name
+	}
 	if src.Ref != "" {
 		fields["ref"] = src.Ref
 	}

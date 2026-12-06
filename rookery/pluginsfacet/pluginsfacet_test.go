@@ -904,7 +904,7 @@ func TestUploadASource(t *testing.T) {
 	c1 := sval.String(src, "commit")
 	sum := sha256.Sum256(v1)
 	loc := filepath.Join(root, hex.EncodeToString(srcID[:]), hex.EncodeToString(sum[:]))
-	if c1 == "" || len(sval.List(src, "plugins")) != 2 || sval.String(src, "location") != loc {
+	if c1 == "" || len(sval.List(src, "plugins")) != 2 || sval.String(src, "location") != loc || sval.String(src, "name") != "team" {
 		t.Fatalf("the uploaded source: %v", src)
 	}
 	if _, err := os.Stat(filepath.Join(loc, "notes", "plugin.json")); err != nil {

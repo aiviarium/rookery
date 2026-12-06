@@ -85,6 +85,8 @@ PluginSource: type {
   version?: String
   /// The release latest is, when it is newer than version.
   latest_version?: String
+  /// The name an uploaded source was given.
+  name?: String
 }
 
 /// A source to add.

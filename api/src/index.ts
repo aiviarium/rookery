@@ -3494,6 +3494,8 @@ export namespace plugins {
     version?: string
     /** The release latest is, when it is newer than version. */
     latestVersion?: string
+    /** The name an uploaded source was given. */
+    name?: string
   }
 
   /** A source to add. */
@@ -5487,7 +5489,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "2.3.0",
-    hash: "01aea649ae423323a1185650bc9274b1491c5544282903a79fe62ba18a6c5e6d3e",
+    hash: "01a20f9ec6ada6935c0a9f9d7cfbdb1e42a32fcbdf6f7f185629997c1c93910559",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
