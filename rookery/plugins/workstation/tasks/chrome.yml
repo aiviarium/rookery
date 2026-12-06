@@ -31,14 +31,17 @@
     path: /etc/apt/sources.list.d/google-chrome.sources
   register: rookery_chrome_source
 - name: Remove the temporary Chrome source
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop:
-    - /etc/apt/sources.list.d/rookery-google-chrome.list
-    - /etc/apt/sources.list.d/google-chrome.list
-    - /etc/default/google-chrome
-    - /usr/share/keyrings/rookery-google.asc
+  ansible.builtin.shell: |
+    set -eu
+    changed=
+    for f in /etc/apt/sources.list.d/rookery-google-chrome.list /etc/apt/sources.list.d/google-chrome.list /etc/default/google-chrome /usr/share/keyrings/rookery-google.asc; do
+      if [ -e "$f" ]; then
+        rm -f "$f"
+        changed=changed
+      fi
+    done
+    [ -z "$changed" ] || echo "$changed"
+  changed_when: "'changed' in stdout"
   when: rookery_chrome_source.stat.exists
 # Chrome otherwise opens with a default-browser and usage-statistics dialog
 # and a welcome tab that all wait for a click on the desktop.

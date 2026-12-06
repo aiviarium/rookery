@@ -95,17 +95,19 @@
       {% endfor %}
       {% endif %}
 - name: Make the folders the agent works in
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    owner: "{{ rookery_agent }}"
-    group: "{{ rookery_agent }}"
-    mode: '0755'
-  loop:
-    - /srv/agent
-    - /srv/agent/workspaces
-    - /srv/agent/artifacts
-    - /srv/agent/shared
+  ansible.builtin.shell: |
+    set -eu
+    dirs="/srv/agent /srv/agent/workspaces /srv/agent/artifacts /srv/agent/shared"
+    show() {
+      for d in $dirs; do
+        stat -c '%n %a %u %g' "$d" 2>/dev/null || echo "$d missing"
+      done
+    }
+    before=$(show)
+    install -d -m 0755 -o {{ rookery_agent | quote }} -g {{ rookery_agent | quote }} $dirs
+    after=$(show)
+    [ "$before" = "$after" ] || echo changed
+  changed_when: "'changed' in stdout"
 - name: Provide the fd command
   ansible.builtin.file:
     src: /usr/bin/fdfind
