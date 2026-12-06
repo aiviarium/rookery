@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -253,6 +254,7 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	go func() { sent <- cc.Writer(cctx, 1).WriteAll(b.Data) }()
 	var result map[string]any
 	var tasks uint64
+	var times []taskTime
 	for {
 		v, err := cc.Recv(cctx)
 		if errors.Is(err, io.EOF) {
@@ -274,6 +276,7 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 			if st == "failed" {
 				level = rk.LogError
 			}
+			times = append(times, taskTime{name: sval.String(te, "task"), ms: int64(sval.Uint(te, "durationMs"))})
 			_ = run.Log(ctx, rk.LogLine{Level: level, Text: st + ": " + sval.String(te, "task"),
 				Fields: rk.Values{"task": sval.String(te, "task"), "status": st, "ms": int64(sval.Uint(te, "durationMs"))}})
 			_ = run.Progress(ctx, rk.Progress{Done: tasks, Note: sval.String(te, "task")})
@@ -281,6 +284,7 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 			result, _ = ht.Fields("ApplyResult", ev)
 		}
 	}
+	logSlowest(ctx, run, times)
 	if err := cc.Wait(cctx); err != nil {
 		return nil, hostError(x, err)
 	}
@@ -429,6 +433,11 @@ func (a *applier) rollout(ctx context.Context, run rk.JobRun) (rk.Value, error) 
 				}
 				logf(ctx, run, rk.LogError, "%s: %s", x.Name, why)
 			}
+			// The child's log says where its time went; a roll-out's own
+			// log says it too, host by host.
+			for _, line := range slowestLines(ctx, a.d.State.Jobs(), c.ID) {
+				logf(ctx, run, rk.LogInfo, "%s: %s", x.Name, line)
+			}
 		}
 		_ = run.Progress(ctx, rk.Progress{Done: uint64(end), Total: uint64(len(todo))})
 		if stop && failedN > 0 {
@@ -440,6 +449,49 @@ func (a *applier) rollout(ctx context.Context, run rk.JobRun) (rk.Value, error) 
 		return nil, rk.Fail(9, "hosts.rollout_failed", fmt.Sprintf("%d of %d hosts failed: %s", failedN, len(todo), strings.Join(failed, ", ")))
 	}
 	return rk.Values{"hosts": int64(len(todo)), "ok": okN, "failed": failedN}, nil
+}
+
+// taskTime is one task's time, as an apply's events report it.
+type taskTime struct {
+	name string
+	ms   int64
+}
+
+// maxSlowest is how many of an apply's slowest tasks its log reports.
+const maxSlowest = 15
+
+// logSlowest writes the apply's slowest tasks to its job log, longest
+// first, so the log says where its time went.
+func logSlowest(ctx context.Context, run rk.JobRun, times []taskTime) {
+	sort.SliceStable(times, func(i, j int) bool { return times[i].ms > times[j].ms })
+	if len(times) > maxSlowest {
+		times = times[:maxSlowest]
+	}
+	for _, t := range times {
+		_ = run.Log(ctx, rk.LogLine{Level: rk.LogInfo, Text: fmt.Sprintf("slowest task: %s (%d ms)", t.name, t.ms)})
+	}
+}
+
+// slowestLines reads a job's slowest-task lines, which its apply wrote at
+// the end of its log.
+func slowestLines(ctx context.Context, jobs rk.Jobs, id [16]byte) []string {
+	var out []string
+	var after uint64
+	for {
+		items, err := jobs.Log(ctx, id, after, 1000)
+		if err != nil {
+			return out
+		}
+		for _, it := range items {
+			after = it.Seq
+			if strings.HasPrefix(it.Text, "slowest task: ") {
+				out = append(out, it.Text)
+			}
+		}
+		if len(items) < 1000 {
+			return out
+		}
+	}
 }
 
 // wait waits for a job to end.

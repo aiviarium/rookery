@@ -182,7 +182,7 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 	if withVM() || !applied {
 		timed(t, "apply the nest: "+incusServer, func() {
 			rkMust(t, ctx, "profile", "set", node, "--type", "nest", "--feature", "docker/engine", "--feature", incusServer, "--setting", "timezone=Europe/Berlin")
-			rkMust(t, ctx, "apply", node)
+			showSlowest(t, "the nest's apply", rkMust(t, ctx, "apply", node))
 		})
 	}
 	timed(t, "the machine images into the nest", func() {
@@ -304,6 +304,8 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 		}
 		if out, errOut, code := rk(t, ctx, nil, append([]string{"rollout", "--batch", "3"}, ids...)...); code != 0 {
 			t.Fatalf("rollout of the machines exited %d:\n%s%s", code, out, errOut)
+		} else {
+			showSlowest(t, "the machines' roll-out", out+errOut)
 		}
 	})
 	for _, m := range machines {
