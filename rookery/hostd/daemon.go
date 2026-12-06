@@ -148,6 +148,7 @@ type Daemon struct {
 	self        selfState
 	svcs        services
 	stor        storageState
+	wins        windowsState
 
 	dockerOnce sync.Once
 	docker     *dockerhost.Engine
@@ -475,6 +476,9 @@ func (d *Daemon) handlers() map[string]handler {
 
 		"Host.updateRookeryd": d.updateRookeryd,
 		"Host.watchEvents":    d.watchEvents,
+
+		"Desktop.reportWindow": d.reportWindow,
+		"Desktop.watchWindows": d.watchWindows,
 
 		"Sessions.list":           d.listSessions(false),
 		"Sessions.listAll":        d.listSessions(true),

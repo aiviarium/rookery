@@ -72,6 +72,7 @@ func RoleFacet() *schema.Facet {
 			roleField("queueTiers", schema.MapOf(str, integer), "Queue tiers", "How many commands of each tier of the heavy-command queue run at once, such as heavy 2 and medium 4. Empty: rookeryd sizes heavy for a quarter of the processors and medium for half.", map[string]any{}, nil),
 			roleField("queueMaxTimeout", integer, "Queue's longest timeout", "The longest a queued command may run, in minutes.", int64(120), nil),
 			roleField("openRules", schema.List(schema.Named(129)), "Browser sign-in rules", "Where a URL a program on the host asks to open goes, as {match, to}: match is a regular expression and to is desktop or user, and the first match wins. Empty: Rookery sends sign-ins to the user and opens the rest on the desktop.", []any{}, nil),
+			roleField("windowRules", schema.List(schema.Named(130)), "Window rules", "The windows the desktop acts on, as rules with a regular expression for the window's class, title or program, an action of dismiss, close, accept or leave, and optional keys and name. The built-in defaults dismiss crash reporters and update notices.", []any{}, nil),
 			roleField("agent", str, "Agent account", "The account the agent and sessions run as.", "agent", ws),
 			roleField("operator", str, "Operator account", "The account people log in as, with sudo.", "ops", ws),
 			roleField("agentPrivileges", str, "Agent's privileges", "What the agent may do as root: everything, install packages, or nothing.", "full", ws,
@@ -94,8 +95,23 @@ func RoleFacet() *schema.Facet {
 		for i := range openRule.Fields {
 			openRule.Fields[i].Tag = uint64(i)
 		}
-		roleFacet = &schema.Facet{Name: "rookery.role", Version: "1.0.0",
-			Types: []schema.TypeDef{{ID: 128, Kind: schema.KindStruct, Name: "Settings", Fields: fields, Annotations: schema.Annotations{}}, openRule}}
+		rules := []schema.Field{
+			roleField("class", schema.Optional(str), "Class", "A regular expression over the window's WM_CLASS, its instance or its class.", nil, nil),
+			roleField("title", schema.Optional(str), "Title", "A regular expression over the window's title.", nil, nil),
+			roleField("program", schema.Optional(str), "Program", "A regular expression over the program that owns the window.", nil, nil),
+			roleField("action", str, "Action", "What to do with the window.", nil, nil,
+				"rookery.ui.choices", []any{"dismiss", "close", "accept", "leave"}),
+			roleField("keys", schema.Optional(str), "Keys", "The key chord accept presses: Return when empty.", nil, nil),
+			roleField("name", schema.Optional(str), "Name", "What to call the rule in its log and event.", nil, nil),
+		}
+		for i := range rules {
+			rules[i].Tag = uint64(i)
+		}
+		roleFacet = &schema.Facet{Name: "rookery.role", Version: "1.0.0", Types: []schema.TypeDef{
+			{ID: 128, Kind: schema.KindStruct, Name: "Settings", Fields: fields, Annotations: schema.Annotations{}},
+			openRule,
+			{ID: 130, Kind: schema.KindStruct, Name: "WindowRule", Fields: rules, Annotations: schema.Annotations{}},
+		}}
 	})
 	return roleFacet
 }

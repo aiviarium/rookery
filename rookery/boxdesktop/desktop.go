@@ -25,9 +25,14 @@ const commandTimeout = 20 * time.Second
 // Runner runs a program and returns its standard output.
 type Runner func(ctx context.Context, argv []string) ([]byte, error)
 
+// Stream runs a program until it ends, calling line for each of its lines.
+type Stream func(ctx context.Context, argv []string, line func(string)) error
+
 // Desktop is the tools with the things they use, which a test replaces.
 type Desktop struct {
 	Run Runner
+	// Stream runs a program that does not end, such as the watcher's xprop.
+	Stream Stream
 	// Lock holds the desktop lock until release is called, and says which
 	// folder holds the lock and the pause marker.
 	Lock func() (folder string, release func(), err error)
@@ -49,7 +54,7 @@ type Desktop struct {
 func New() *Desktop {
 	runtime := Folder()
 	return &Desktop{
-		Run: ExecRunner, Lock: lockDesktop,
+		Run: ExecRunner, Stream: execStream, Lock: lockDesktop,
 		Start: startProcess, Signal: signalStop, Alive: pidAlive,
 		Sleep: time.Sleep, Now: time.Now,
 		RuntimeDir: runtime, OutputDir: filepath.Join(runtime, "box"), TempDir: os.TempDir(),

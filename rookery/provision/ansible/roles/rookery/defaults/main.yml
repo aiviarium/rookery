@@ -18,6 +18,10 @@ rookery_security_updates: true
 rookery_packages: []
 rookery_queue_tiers: {}
 rookery_queue_max_timeout: 120
+# The window policy of the desktop (box desktop watch-windows): rules with a
+# class, title or program matcher and an action. Empty: the built-in defaults
+# dismiss crash reporters and update notices.
+rookery_window_rules: []
 rookery_agent: agent
 rookery_operator: ops
 rookery_agent_privileges: full

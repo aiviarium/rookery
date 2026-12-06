@@ -15,7 +15,7 @@ import (
 // box desktop and box mcp: the desktop tools of an agent's machine. They
 // run their programs on the display, so they never reach rookeryd.
 
-const boxDesktopUsage = "box desktop TOOL [ARGS...] [--json-args JSON] [--out FILE] | pause | resume"
+const boxDesktopUsage = "box desktop TOOL [ARGS...] [--json-args JSON] [--out FILE] | pause | resume | watch-windows"
 
 // takeFlag removes --name VALUE from the words.
 func takeFlag(words []string, names ...string) ([]string, string, bool, error) {
@@ -58,6 +58,9 @@ func runBoxDesktop(ctx context.Context, e *Env, verb string, words []string) err
 		}
 		fmt.Fprintln(e.Stdout, command)
 		return nil
+	}
+	if command == "watch-windows" {
+		return runWatchWindows(ctx, e, d)
 	}
 	var args boxdesktop.Args
 	if hasJSON {
@@ -103,4 +106,44 @@ func runBoxDesktop(ctx context.Context, e *Env, verb string, words []string) err
 		"scale": json.Number(strconv.FormatFloat(res.Scale, 'f', -1, 64))})
 	fmt.Fprintln(e.Stdout, string(meta))
 	return nil
+}
+
+// runWatchWindows is the desktop session's watcher: it acts on the windows
+// that open by the host's policy, prints each event and reports it to
+// rookeryd. It runs until the session ends.
+func runWatchWindows(ctx context.Context, e *Env, d *boxdesktop.Desktop) error {
+	h, err := openBox(ctx)
+	if err != nil {
+		return err
+	}
+	defer h.n.Close()
+	return d.WatchWindows(ctx, func(ctx context.Context, ev boxdesktop.WindowEvent) error {
+		if err := h.reportWindow(ctx, ev); err != nil {
+			fmt.Fprintf(e.Stderr, "box desktop watch-windows: report %s: %v\n", ev.Window, err)
+		}
+		b, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(e.Stdout, string(b))
+		return err
+	})
+}
+
+// reportWindow tells rookeryd what the policy did with a window, which it
+// keeps for watchers and logs.
+func (h *hostConn) reportWindow(ctx context.Context, ev boxdesktop.WindowEvent) error {
+	f := map[string]any{"window": ev.Window, "class": ev.Class, "title": ev.Title,
+		"action": h.t.Enum("WindowAction." + ev.Action), "at": ev.At}
+	if ev.Program != "" {
+		f["program"] = ev.Program
+	}
+	if ev.PID != 0 {
+		f["pid"] = uint64(ev.PID)
+	}
+	if ev.Rule != "" {
+		f["rule"] = ev.Rule
+	}
+	_, err := h.call(ctx, "Desktop.reportWindow", h.t.MustStruct("WindowEvent", f))
+	return err
 }

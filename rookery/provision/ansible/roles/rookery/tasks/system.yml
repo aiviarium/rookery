@@ -159,3 +159,21 @@
     path: "{{ rookery_etc }}/queue.json"
     state: absent
   when: (rookery_queue_tiers | length) == 0 and (rookery_queue_max_timeout | int) == 120
+# The window policy (box desktop watch-windows). Plugins install their rules
+# in window-rules.d, and the profile's setting is the file beside it.
+- name: Make the folder of the window rules
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/window-rules.d"
+    state: directory
+    mode: '0755'
+- name: Set the window rules
+  ansible.builtin.copy:
+    dest: "{{ rookery_etc }}/window-rules.json"
+    mode: '0644'
+    content: "{{ rookery_window_rules | to_nice_json }}\n"
+  when: (rookery_window_rules | length) > 0
+- name: Leave the window rules to their built-in defaults
+  ansible.builtin.file:
+    path: "{{ rookery_etc }}/window-rules.json"
+    state: absent
+  when: (rookery_window_rules | length) == 0
