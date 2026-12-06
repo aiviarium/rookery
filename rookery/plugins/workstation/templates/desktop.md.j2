@@ -35,6 +35,14 @@ that vanished with `Killed` was probably one of those. To see why:
 do the same with one lock, a labelled grid and a scale on screenshots, and the
 accessibility tree to act on elements instead of guessed points.
 
+## Sound and recording
+
+The session's programs play into a null sink named `rookery`, which is the
+default sink, and its monitor `rookery.monitor` carries the same sound.
+`box desktop record_audio`, `record_screen`, `video_info` and `video_frames`
+record it and read the videos they make; the Workstation plugin's guide has
+their arguments, files and limits.
+
 ## Graphics
 
 {% if rookery_workstation_software_rendering | bool -%}

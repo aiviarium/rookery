@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,15 +30,30 @@ type Desktop struct {
 	Run Runner
 	// Lock holds the desktop lock until release is called, and says which
 	// folder holds the lock and the pause marker.
-	Lock    func() (folder string, release func(), err error)
-	Sleep   func(time.Duration)
-	Now     func() time.Time
-	TempDir string
+	Lock func() (folder string, release func(), err error)
+	// Start starts a recording, which keeps running until Signal stops it,
+	// and Alive says whether a recording still runs.
+	Start  func(ctx context.Context, argv []string) (pid int, err error)
+	Signal func(pid int) error
+	Alive  func(pid int) bool
+	Sleep  func(time.Duration)
+	Now    func() time.Time
+	// RuntimeDir holds the recordings' pid files, and OutputDir their files
+	// when out is not given.
+	RuntimeDir string
+	OutputDir  string
+	TempDir    string
 }
 
 // New is the tools on this machine.
 func New() *Desktop {
-	return &Desktop{Run: ExecRunner, Lock: lockDesktop, Sleep: time.Sleep, Now: time.Now, TempDir: os.TempDir()}
+	runtime := Folder()
+	return &Desktop{
+		Run: ExecRunner, Lock: lockDesktop,
+		Start: startProcess, Signal: signalStop, Alive: pidAlive,
+		Sleep: time.Sleep, Now: time.Now,
+		RuntimeDir: runtime, OutputDir: filepath.Join(runtime, "box"), TempDir: os.TempDir(),
+	}
 }
 
 // Result is what a tool answers: text, or a PNG with its size and scale.
@@ -48,6 +64,9 @@ type Result struct {
 	// pixels per image pixel.
 	Width, Height int
 	Scale         float64
+	// Images are more images, such as a video's frames, which the text says
+	// where they are.
+	Images [][]byte
 }
 
 // ExecRunner runs the program, stopping it at its context's end.
@@ -116,14 +135,17 @@ func (d *Desktop) Perform(ctx context.Context, name string, args Args) (*Result,
 	if name == "wait_change" {
 		return d.waitChange(ctx, args)
 	}
-	folder, release, err := d.Lock()
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	if t.Input {
-		if _, err := os.Stat(folder + "/" + paused); err == nil {
-			return nil, errPaused
+	// Sound and reading a video touch no window, so they need no lock.
+	if locks(name) {
+		folder, release, err := d.Lock()
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if t.Input {
+			if _, err := os.Stat(folder + "/" + paused); err == nil {
+				return nil, errPaused
+			}
 		}
 	}
 	switch name {
@@ -201,8 +223,27 @@ func (d *Desktop) Perform(ctx context.Context, name string, args Args) (*Result,
 		return d.tree(ctx, args)
 	case "click_element":
 		return d.clickElement(ctx, args)
+	case "record_audio":
+		return d.recordAudio(ctx, args)
+	case "record_screen":
+		return d.recordScreen(ctx, args)
+	case "video_info":
+		return d.videoInfo(ctx, args)
+	case "video_frames":
+		return d.videoFrames(ctx, args)
 	}
 	return nil, errors.New("unknown desktop tool or invalid arguments")
+}
+
+// locks says whether a tool takes the desktop lock. A recording and reading
+// a video do not act on a window, and a recording's whole length must not
+// keep the agent from clicking and typing.
+func locks(name string) bool {
+	switch name {
+	case "record_audio", "record_screen", "video_info", "video_frames":
+		return false
+	}
+	return true
 }
 
 func (d *Desktop) ok(ctx context.Context, argv ...string) (*Result, error) {

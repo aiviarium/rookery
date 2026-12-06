@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -32,25 +33,47 @@ type fake struct {
 	calls [][]string
 	// shades is the screen's content for each scrot call, in order; the
 	// last one repeats.
-	shades []uint8
-	shots  int
-	out    map[string]string
-	now    time.Time
+	shades  []uint8
+	shots   int
+	out     map[string]string
+	now     time.Time
+	starts  [][]string
+	nextPID int
+	alive   map[int]bool
+	locks   int
 }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{t: t, out: map[string]string{}, now: time.Unix(1000, 0)}
+	f := &fake{t: t, out: map[string]string{}, now: time.Unix(1000, 0), alive: map[int]bool{}}
 	folder := t.TempDir()
 	f.d = &Desktop{
 		Run: f.run,
 		Lock: func() (string, func(), error) {
+			f.locks++
 			return folder, func() {}, nil
 		},
-		Sleep:   func(d time.Duration) { f.now = f.now.Add(d) },
-		Now:     func() time.Time { return f.now },
-		TempDir: t.TempDir(),
+		Start: f.start,
+		Signal: func(pid int) error {
+			f.alive[pid] = false
+			return nil
+		},
+		Alive:      func(pid int) bool { return f.alive[pid] },
+		Sleep:      func(d time.Duration) { f.now = f.now.Add(d) },
+		Now:        func() time.Time { return f.now },
+		RuntimeDir: folder,
+		OutputDir:  filepath.Join(folder, "box"),
+		TempDir:    t.TempDir(),
 	}
 	return f
+}
+
+// start pretends to be a recording: it keeps the pid alive until a signal,
+// and writes the file the program would.
+func (f *fake) start(_ context.Context, argv []string) (int, error) {
+	f.starts = append(f.starts, argv)
+	f.nextPID++
+	f.alive[f.nextPID] = true
+	return f.nextPID, os.WriteFile(argv[len(argv)-1], []byte("recording"), 0o600)
 }
 
 func (f *fake) run(_ context.Context, argv []string) ([]byte, error) {
@@ -86,6 +109,9 @@ func (f *fake) run(_ context.Context, argv []string) ([]byte, error) {
 			}
 		}
 		return nil, os.WriteFile(last, pngOf(1280, 800, 1), 0o600)
+	case "ffmpeg":
+		// A recording or a frame goes to the file it names last.
+		return nil, os.WriteFile(last, []byte("media"), 0o600)
 	}
 	if out, ok := f.out[argv[0]]; ok {
 		return []byte(out), nil
@@ -143,6 +169,22 @@ func TestToolArgs(t *testing.T) {
 		{"screenshot", words("--grid", "100", "--scale", "800", "--region", "1,2,3,4"),
 			Args{"grid": int64(100), "scale": int64(800), "region": "1,2,3,4"}, false},
 		{"screenshot", words("--bogus", "1"), nil, true},
+		{"record_audio", nil, Args{}, false},
+		{"record_audio", words("5"), Args{"seconds": int64(5)}, false},
+		{"record_audio", words("take.wav"), Args{"out": "take.wav"}, false},
+		{"record_audio", words("5", "take.wav"), Args{"seconds": int64(5), "out": "take.wav"}, false},
+		{"record_audio", words("start"), Args{"action": "start"}, false},
+		{"record_audio", words("stop"), Args{"action": "stop"}, false},
+		{"record_screen", words("start"), Args{"action": "start"}, false},
+		{"record_screen", words("--seconds", "5", "--fps", "10", "--audio", "--region", "1,2,3,4", "--out", "a.mp4"),
+			Args{"seconds": int64(5), "fps": int64(10), "audio": true, "region": "1,2,3,4", "out": "a.mp4"}, false},
+		{"record_screen", words("5", "a.mp4"), Args{"seconds": int64(5), "out": "a.mp4"}, false},
+		{"record_screen", words("--fps"), nil, true},
+		{"video_info", words("a.mp4"), Args{"path": "a.mp4"}, false},
+		{"video_info", nil, nil, true},
+		{"video_frames", words("a.mp4", "--every", "2", "--at", "1,2", "--max", "3", "--scale", "640"),
+			Args{"path": "a.mp4", "every_s": int64(2), "at": "1,2", "max": int64(3), "scale": int64(640)}, false},
+		{"video_frames", words("a.mp4", "--bogus"), nil, true},
 		{"nothing", nil, nil, true},
 	} {
 		got, err := ToolArgs(c.cmd, c.words)
