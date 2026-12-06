@@ -15,7 +15,7 @@ export interface Channel {
   onExit(fn: (code: number) => void): void
 }
 
-/** A built-in host half, which stays a worker until documents move to Magpie. */
+/** A built-in host half, which stays a worker until documents leave Rookery. */
 export class WorkerChannel implements Channel {
   readonly builtin = true
   constructor(
