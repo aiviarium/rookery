@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# Managed by Rookery (unity/editor). The Library folders of Unity projects in the host's storage
-# report: LABEL, BYTES and PATH, tab-separated. They are the project's data, so the cleanup
-# leaves them. Runs as root.
+# Managed by Rookery (unity/editor, unity/vcs). The Library folders of Unity projects and the
+# Version Control client's caches in the host's storage report: LABEL, BYTES and PATH,
+# tab-separated. They are the project's data, so the cleanup leaves them. Runs as root.
 set -uo pipefail
 roots=()
 for r in "${ROOKERY_AGENT_HOME:-}" /srv/agent; do [ -d "$r" ] && roots+=("$r"); done
 [ ${#roots[@]} -gt 0 ] || exit 0
+# The Version Control client's caches.
+for r in "${roots[@]}"; do
+  [ -d "$r/.plastic4" ] || continue
+  du -sxb -- "$r/.plastic4" 2>/dev/null |
+    while IFS=$'\t' read -r bytes path; do printf 'Unity VCS\t%s\t%s\n' "$bytes" "$path"; done
+done
 # A Library folder next to a ProjectSettings folder belongs to a Unity project.
 find "${roots[@]}" -xdev -type d -name ProjectSettings -prune -print0 2>/dev/null |
   while IFS= read -r -d '' ps; do

@@ -43,3 +43,20 @@ requires (`unity projects info PATH`).
   not supported, and expect the editor window to be slow.
 {% endif %}
 - Set `UNITY_NON_INTERACTIVE=1` in scripts so nothing waits for an answer.
+
+## Version control
+
+Unity Version Control's command line client is `cm`, from Unity's apt
+repository, which apt updates. It works without the Unity CLI. Its
+configuration and caches are in `~/.plastic4`.
+
+    cm workspace create WORKSPACE PATH --repository=REPO@SERVER
+    cm update                                     # bring the workspace up to date
+    cm checkin -m "MESSAGE"                       # commit the workspace's changes
+
+Signing in is optional, because not every Unity account has Version Control.
+When a project's server needs it, run the **Sign in to Unity Version Control**
+action. It runs `cm configure` in a terminal, which asks for the server and
+signs in with your Unity ID. Leave it signed out otherwise.
+
+`~/.plastic4/client.conf` names the server and the working mode.
