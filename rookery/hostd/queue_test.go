@@ -35,6 +35,15 @@ func (h *queued) next(t *testing.T) queueEvent {
 	case ev := <-h.events:
 		return ev
 	case err := <-h.done:
+		// The call sends its last event before it returns, and select
+		// picks either when both are ready: take the event, and keep the
+		// end for whoever reads done next.
+		select {
+		case ev := <-h.events:
+			h.done <- err
+			return ev
+		default:
+		}
 		t.Fatalf("the call ended: %v", err)
 	}
 	return queueEvent{}
