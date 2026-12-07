@@ -11,6 +11,8 @@
 # e2e's hosts and the apply contract: their applies then check more than
 # they install. build.sh makes it as $NAME-apply.
 FROM ubuntu:24.04 AS machine
+LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 container=docker
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \

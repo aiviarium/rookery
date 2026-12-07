@@ -2,6 +2,8 @@ package install
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,10 +12,16 @@ import (
 )
 
 // fakeSystem records the commands a helper runs.
-type fakeSystem struct{ calls [][]string }
+type fakeSystem struct {
+	calls [][]string
+	fail  func(name string, args []string) error
+}
 
 func (f *fakeSystem) Run(_ context.Context, _ io.Reader, name string, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, append([]string{name}, args...))
+	if f.fail != nil {
+		return nil, f.fail(name, args)
+	}
 	return nil, nil
 }
 
@@ -142,5 +150,86 @@ func TestDockerBackupNeverOverwrites(t *testing.T) {
 	}
 	if err := DockerBackup(context.Background(), &fakeSystem{}, dir, out); err == nil {
 		t.Fatal("a backup wrote over a file")
+	}
+}
+
+func installAnswers() Answers {
+	a := Answers{HubName: "hub.example.test", AdminEmail: "ada@example.test"}
+	a.Defaults()
+	return a
+}
+
+func TestInstallDockerPullsBeforeStarting(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		t.Run(fmt.Sprintf("local=%v", local), func(t *testing.T) {
+			dir := t.TempDir()
+			project := filepath.Join(dir, dockerCompose)
+			sys := &fakeSystem{}
+			err := InstallDocker(context.Background(), DockerOptions{Dir: dir, LocalHost: local, Answers: installAnswers(),
+				Version: "v0.9.0", NewSecretKey: func() string { return strings.Repeat("a", 64) }, System: sys})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pulls, firstPull, firstUp, hostPull := 0, -1, -1, false
+			for i, c := range sys.calls {
+				switch {
+				case containsAll(c, "docker", "compose", "-f", project, "pull"):
+					if firstPull < 0 {
+						firstPull = i
+						if !containsAll(c, "hub", "serve", "mesh", "upgrader") {
+							t.Errorf("the first pull is not the server services: %v", c)
+						}
+					}
+					pulls++
+					hostPull = hostPull || containsAll(c, "host")
+				case containsAll(c, "docker", "compose", "-f", project, "up") && firstUp < 0:
+					firstUp = i
+				}
+			}
+			wantPulls := 1
+			if local {
+				wantPulls++
+			}
+			if pulls != wantPulls || hostPull != local {
+				t.Errorf("pulls = %d (host %v), want %d (host %v): %v", pulls, hostPull, wantPulls, local, sys.calls)
+			}
+			if firstPull < 0 || firstUp < 0 || firstPull > firstUp {
+				t.Fatalf("the pull is not before the first up: %v", sys.calls)
+			}
+			for _, c := range sys.calls[:firstPull] {
+				if containsAll(c, "up") || containsAll(c, "run") {
+					t.Errorf("the install started something before pulling: %v", c)
+				}
+			}
+		})
+	}
+}
+
+func TestInstallDockerStopsWhenAnImageCannotBePulled(t *testing.T) {
+	dir := t.TempDir()
+	msg := "pull access denied for ghcr.io/aiviarium/rookery, repository does not exist or may require 'docker login'"
+	sys := &fakeSystem{fail: func(name string, args []string) error {
+		if name == "docker" && containsAll(args, "pull") {
+			return errors.New(msg)
+		}
+		return nil
+	}}
+	err := InstallDocker(context.Background(), DockerOptions{Dir: dir, Answers: installAnswers(),
+		Version: "v0.9.0", NewSecretKey: func() string { return strings.Repeat("a", 64) }, System: sys})
+	if err == nil {
+		t.Fatal("an image that cannot be pulled did not stop the install")
+	}
+	for _, want := range []string{
+		"can't pull " + DockerImageRepo + ":0.9.0: " + msg,
+		"The image may be private or the tag may not exist. Images are published by Rookery's release workflow to ghcr.io/aiviarium.",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error lacks %q:\n%v", want, err)
+		}
+	}
+	for _, c := range sys.calls {
+		if containsAll(c, "up") || containsAll(c, "run") {
+			t.Errorf("the install started something: %v", c)
+		}
 	}
 }

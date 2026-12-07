@@ -8,6 +8,9 @@
 # the Go module names, checked against its SHA256SUMS, as the install does.
 FROM debian:stable-slim
 
+LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
+
 ARG TARGETARCH
 ARG ROOKERY_VERSION=dev
 ARG SPARROW_VERSION
