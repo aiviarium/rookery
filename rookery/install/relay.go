@@ -80,6 +80,39 @@ WantedBy=multi-user.target
 `
 }
 
+// relayFirewall writes the relay host's firewall rules and unit and starts
+// it. file and unitDir are the install's paths, taken as arguments so a test
+// can keep them in a temporary directory.
+func (i *Installer) relayFirewall(ctx context.Context, c RelayConfig, file, unitDir string) error {
+	if _, err := i.run(ctx, "sh", "-c", "command -v nft"); err != nil {
+		if _, err := i.run(ctx, "apt-get", "install", "-y", "-q", "nftables"); err != nil {
+			return fmt.Errorf("install nftables: %w", err)
+		}
+	}
+	hub, link := c.HubPort, c.LinkPort
+	if hub == 0 {
+		hub = 7443 // relay.Options's default
+	}
+	if link == 0 {
+		link = relay.DefaultLinkPort
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	if _, err := writeIfChanged(file, []byte(RelayFirewallRules(22, hub, link)), 0o644); err != nil {
+		return err
+	}
+	if _, err := writeIfChanged(filepath.Join(unitDir, RelayFirewallUnit), []byte(relayFirewallUnit(file)), 0o644); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", RelayFirewallUnit}, {"restart", RelayFirewallUnit}} {
+		if _, err := i.run(ctx, "systemctl", args...); err != nil {
+			return fmt.Errorf("systemctl %s: %w (journalctl -u %s)", args[0], err, RelayFirewallUnit)
+		}
+	}
+	return nil
+}
+
 // RelayInstall installs the relay on this machine as a service that
 // starts at boot, and answers its relay link with a fresh pairing token.
 // The relay's key is made here and stays here.
@@ -139,6 +172,9 @@ func RelayInstall(ctx context.Context, sys System, c RelayConfig, version string
 		if _, err := i.run(ctx, "systemctl", args...); err != nil {
 			return relay.Link{}, fmt.Errorf("systemctl %s: %w (journalctl -u %s)", args[0], err, RelayUnit)
 		}
+	}
+	if err := i.relayFirewall(ctx, c, RelayFirewallFile, UnitDir); err != nil {
+		return relay.Link{}, err
 	}
 	return link, nil
 }
