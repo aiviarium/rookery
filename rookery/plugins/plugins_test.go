@@ -101,6 +101,53 @@ func TestBackupSecrets(t *testing.T) {
 	}
 }
 
+// TestConfigScope: feature config names no version and no package list:
+// Unity's editor follows a release stream, Node follows mise's lts when web
+// is on, and Cockpit's packages are the feature's own.
+func TestConfigScope(t *testing.T) {
+	definition := func(id string) *plugindef.Definition {
+		t.Helper()
+		b, err := plugins.Definition(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := plugindef.DecodeDefinition(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	fields := func(id, feature string) map[string]bool {
+		t.Helper()
+		f, ok := definition(id).Feature(feature)
+		if !ok {
+			t.Fatalf("%s has no %s", id, feature)
+		}
+		out := map[string]bool{}
+		for _, fd := range plugindef.ConfigType(f.Facet).Fields {
+			out[fd.Name] = true
+		}
+		return out
+	}
+	editor := fields("unity", "editor")
+	if editor["editor_version"] || !editor["stream"] {
+		t.Errorf("unity/editor's fields: %v", editor)
+	}
+	if fields("workstation", "toolchains")["node_versions"] {
+		t.Error("workstation/toolchains still takes Node versions")
+	}
+	host := definition("host")
+	cockpit, ok := host.Feature("cockpit")
+	if !ok || len(cockpit.Packages) != 4 {
+		t.Fatalf("host/cockpit: %+v", cockpit)
+	}
+	for _, fd := range plugindef.ConfigType(cockpit.Facet).Fields {
+		if fd.Name == "packages" {
+			t.Error("host/cockpit still takes a package list")
+		}
+	}
+}
+
 // TestWorkstationPorts checks the ports the workstation's desktops
 // declare, which are all Network.connect reaches on a workstation.
 func TestWorkstationPorts(t *testing.T) {

@@ -64,15 +64,9 @@ export default definePlugin({
       description:
         "A web console for services, storage, packages and files, on port 9090 over the mesh. Log in with a password set on the host.",
       hostTypes: ["nest", "workstation"],
+      packages: ["cockpit", "cockpit-storaged", "cockpit-packagekit", "cockpit-files"],
       tasks: "tasks/cockpit.yml",
       units: ["cockpit.socket"],
-      config: t.struct({
-        packages: ui(t.list(t.string), {
-          label: "Packages",
-          help: "Ones this Ubuntu lacks are skipped.",
-          default: ["cockpit", "cockpit-storaged", "cockpit-packagekit", "cockpit-files"],
-        }),
-      }),
     }),
   ],
 })

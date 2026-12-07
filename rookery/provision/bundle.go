@@ -100,6 +100,36 @@ func Features(p Profile, plugins map[string]*Plugin) ([]AppliedFeature, error) {
 	return out, nil
 }
 
+// dropUnknownConfig leaves out the config fields a feature no longer has,
+// so a stored profile written before a field was removed still applies.
+// EncodeConfig would drop them anyway; this lets Check pass.
+func dropUnknownConfig(p Profile, c Catalogue) Profile {
+	out := p
+	out.Features = make([]FeatureUse, len(p.Features))
+	for i, u := range p.Features {
+		f, ok := c.Feature(u.Feature)
+		if !ok {
+			out.Features[i] = u
+			continue
+		}
+		unknown := UnknownConfig(plugindef.ConfigType(f.Facet), u.Config)
+		if len(unknown) == 0 {
+			out.Features[i] = u
+			continue
+		}
+		cfg := make(map[string]any, len(u.Config))
+		for k, v := range u.Config {
+			cfg[k] = v
+		}
+		for _, k := range unknown {
+			delete(cfg, k)
+		}
+		u.Config = cfg
+		out.Features[i] = u
+	}
+	return out
+}
+
 func toAny(ss []string) []any {
 	out := make([]any, len(ss))
 	for i, s := range ss {
@@ -112,6 +142,7 @@ func toAny(ss []string) []any {
 // every plugin whose feature the profile lists; Check it first.
 func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, error) {
 	c := NewCatalogue(plugins)
+	p = dropUnknownConfig(p, c)
 	if probs := Check(p, c); len(probs) > 0 {
 		return nil, fmt.Errorf("the profile: %s: %s", strings.Join(probs[0].Path, "."), probs[0].Message)
 	}

@@ -120,7 +120,7 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 	// What of the workstation runs in a container, kept light: Node.js
 	// through mise, the Python tools and one program.
 	rkMust(t, ctx, "profile", "set", desk.name, "--keep", "--setting", "agentPrivileges=limited",
-		"--feature", `workstation/toolchains:web=false,native=false,jvm=false,dotnet=false,scripting=false,scientific=false,chrome=false,node_versions=["22"]`,
+		"--feature", `workstation/toolchains:native=false,jvm=false,dotnet=false,scripting=false,scientific=false,chrome=false`,
 		"--feature", `workstation/applications:firefox=false,playwright=false,programs=["tree"]`)
 
 	var applied time.Duration

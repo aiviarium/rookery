@@ -93,9 +93,10 @@ export default definePlugin({
       requires: ["unity/cli"],
       tasks: "tasks/editor.yml",
       config: t.struct({
-        editor_version: ui(t.string, {
-          label: "Version",
-          default: "6000.7.0b8",
+        stream: ui(t.enum(["lts", "supported", "beta"]), {
+          label: "Release stream",
+          help: "Installs the newest editor of this stream, and the next one when it comes out.",
+          default: "lts",
         }),
         editor_modules: ui(t.list(t.string), {
           label: "Modules",

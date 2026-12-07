@@ -12,6 +12,7 @@
     # on the release page.
     rookery_docker:
       sysbox: "{{ rookery_docker_sysbox | default(false) | bool }}"
+      # sysbox publishes no checksum file; pinned with its checksums until it does.
       sysbox_version: "{{ rookery_docker_sysbox_version | default('0.7.1') }}"
       sysbox_checksums:
         amd64: "{{ rookery_docker_sysbox_checksum_amd64 | default('9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5') }}"
