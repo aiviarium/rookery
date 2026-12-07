@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
@@ -309,11 +311,25 @@ func fetchProgram(ctx context.Context, t *sval.Types, n *node.Node, dir string, 
 }
 
 // checkProgram runs a new program's version command, which shows it runs
-// on this system, and answers what it prints.
+// on this system, and answers what it prints. A fork elsewhere in this
+// process can hold the just-written file open for a moment (ETXTBSY,
+// golang/go#22315), so a busy file is tried again.
 func checkProgram(ctx context.Context, p string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, p, "version").Output()
+	var out []byte
+	var err error
+	for try := 0; ; try++ {
+		out, err = exec.CommandContext(ctx, p, "version").Output()
+		if !errors.Is(err, syscall.ETXTBSY) || try == 20 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 	if err != nil {
 		return "", err
 	}
