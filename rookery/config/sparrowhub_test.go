@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -104,32 +106,63 @@ func dialAnonymous(base string) error {
 	return n.Dial(ctx, "ws://"+strings.TrimPrefix(base, "http://")+"/sparrow/ws", node.DialOptions{})
 }
 
-// A PROXY header is expected on an edge listener only when the edge takes
-// one: the relay's link end sends it to the loopback listener it forwards
-// to (rookery.network.relay.relayed_proxy_header).
+// A relayed edge, whose listener is on the loopback RelayBind address,
+// takes PROXY headers; an edge reached directly does not. The setting is
+// derived from the address, and an older server.json that stored it still
+// reads (rookery.network.relay.relayed_proxy_header).
 func TestEdgeProxyProtocol(t *testing.T) {
-	const edge = "127.0.0.2:7443"
-	h := &Hub{Listen: []string{"127.0.0.1:7443"}, Names: []string{"hub.example.test"},
-		Edge: &HubEdge{Name: "hub.example.test", Listen: []string{edge}, ProxyProtocol: true}}
-	s, err := h.Sparrow(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var edgeSeen bool
-	for _, l := range s.Listen {
-		if want := l.Addr == edge; l.ProxyProtocol != want {
-			t.Errorf("the listener at %s: proxyProtocol = %v, want %v", l.Addr, l.ProxyProtocol, want)
-		}
-		edgeSeen = edgeSeen || l.Addr == edge
-	}
-	if !edgeSeen {
-		t.Fatalf("no edge listener: %+v", s.Listen)
-	}
-	b, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), `"proxyProtocol":true`) {
-		t.Fatalf("the edge listener has no proxyProtocol: %s", b)
+	for _, tc := range []struct {
+		name string
+		edge string
+		old  bool
+		want bool
+	}{
+		{"relayed", "127.0.0.2:7443", false, true},
+		{"direct", "192.0.2.10:7443", false, false},
+		{"stored in an older file", "127.0.0.2:7443", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			edge := map[string]any{"name": "hub.example.test", "listen": []string{tc.edge}}
+			if tc.old {
+				edge["proxyProtocol"] = true
+			}
+			b, err := json.Marshal(map[string]any{
+				"dataDir": dir,
+				"hub": map[string]any{
+					"listen":    []string{"127.0.0.1:7443"},
+					"bootstrap": map[string]string{"principal": "user:admin", "credentialFile": "cred"},
+					"edge":      edge,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "server.json")
+			if err := os.WriteFile(path, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := ReadServer(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := c.Hub.Sparrow(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var edgeSeen bool
+			for _, l := range s.Listen {
+				if l.Addr != tc.edge {
+					continue
+				}
+				edgeSeen = true
+				if l.ProxyProtocol != tc.want {
+					t.Errorf("the listener at %s: proxyProtocol = %v, want %v", l.Addr, l.ProxyProtocol, tc.want)
+				}
+			}
+			if !edgeSeen {
+				t.Fatalf("no edge listener: %+v", s.Listen)
+			}
+		})
 	}
 }

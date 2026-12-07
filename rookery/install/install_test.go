@@ -499,25 +499,6 @@ func TestFirstPartyRelay(t *testing.T) {
 	if rules := FirewallRules("", 22, "", n.HubPort, nil); strings.Contains(rules, "7443") || strings.Contains(rules, "198.51.100.7") {
 		t.Errorf("the firewall lets the edge in:\n%s", rules)
 	}
-	// The relayed edge's listener takes the link end's PROXY headers; an
-	// edge reached directly takes none
-	// (rookery.network.relay.relayed_proxy_header).
-	direct := Answers{Address: "192.0.2.10", AdminEmail: "a@example.com", EdgeAddress: "192.0.2.10"}
-	for _, tc := range []struct {
-		name string
-		a    Answers
-		want bool
-	}{{"relayed", a, true}, {"direct", direct, false}} {
-		tc.a.Defaults()
-		i := &Installer{o: Options{Answers: tc.a}, a: tc.a, zitadel: &zitadelResult{}}
-		h, err := i.hubConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if h.Edge == nil || h.Edge.ProxyProtocol != tc.want {
-			t.Fatalf("%s: edge %+v, want proxyProtocol %v", tc.name, h.Edge, tc.want)
-		}
-	}
 	// A server that keeps its mesh moves off it before it takes a relay,
 	// and the link is checked before anything runs.
 	for _, bad := range []Answers{

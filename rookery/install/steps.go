@@ -1314,10 +1314,6 @@ func (i *Installer) hubConfig() (config.Hub, error) {
 		if n.Relay != "" && !n.Relayed() {
 			h.Edge.Relays = []string{n.Relay}
 		}
-		// A first-party relay forwards to RelayBind, on loopback, where its
-		// link end writes PROXY headers: the hub then names each relayed
-		// client by its own address (rookery.network.relay.relayed_proxy_header).
-		h.Edge.ProxyProtocol = n.Relayed()
 		if n.EdgeTLS == EdgeACME {
 			h.Edge.CertFile = acmeFile(n.HubName, "crt")
 			caFile = ""

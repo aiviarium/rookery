@@ -3,6 +3,7 @@ package relay
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -432,4 +433,50 @@ func TestRelaySendsTheClientAddress(t *testing.T) {
 		s := logs.String()
 		return strings.Contains(s, "client=") && strings.Contains(s, "local=")
 	})
+}
+
+// rawStream is one relay stream's side: the bytes to read, and where
+// writes go.
+type rawStream struct {
+	io.Reader
+	io.Writer
+}
+
+func (rawStream) Close() error { return nil }
+
+// A relayed stream whose client address doesn't parse is dropped: the hub
+// gets no connection it could not name the source of
+// (rookery.network.relay.relayed_proxy_header).
+func TestRelayedStreamWithoutClientAddressIsDropped(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.2:0")
+	if err != nil {
+		t.Skipf("no 127.0.0.2 here: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	port := ln.Addr().(*net.TCPAddr).Port
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			accepted <- c
+		}
+	}()
+	var logs logBuffer
+	c := NewClient(ClientOptions{Bind: "127.0.0.2", HubPort: port, Ports: []int{port},
+		Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))})
+	h, err := json.Marshal(header{Kind: kindTCP, Port: port, Client: "not-an-address"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.stream(rawStream{Reader: strings.NewReader(string(h) + "\nleft over"), Writer: io.Discard}, nil)
+	conn := <-accepted
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	buf := make([]byte, 16)
+	n, err := conn.Read(buf)
+	if n != 0 || err != io.EOF {
+		t.Fatalf("the stream reached the hub: %q, %v", buf[:n], err)
+	}
+	if !strings.Contains(logs.String(), "no client address") {
+		t.Fatalf("the drop is not logged: %s", logs.String())
+	}
 }
