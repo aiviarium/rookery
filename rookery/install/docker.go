@@ -252,6 +252,43 @@ secrets:
     file: ./secrets/zitadel-login-cookie-secret
 `))
 
+// pull is one `docker compose pull` and the image its services read.
+type pull struct {
+	image    string
+	services []string
+}
+
+// pullError is an image the install could not pull, with where the images
+// come from.
+type pullError struct {
+	image string
+	err   error
+}
+
+func (e pullError) Error() string {
+	return "can't pull " + e.image + ": " + e.err.Error() + "\n" +
+		"The image may be private or the tag may not exist. Images are published by Rookery's release workflow to ghcr.io/aiviarium."
+}
+
+func (e pullError) Unwrap() error { return e.err }
+
+// pullImages pulls the Rookery images the project names, before anything
+// starts, so a private image or a missing tag stops the install with the
+// image it could not read.
+func pullImages(ctx context.Context, sys System, project, tag string, localHost bool) error {
+	pulls := []pull{{DockerImageRepo + ":" + tag, []string{"hub", "serve", "mesh", "upgrader"}}}
+	if localHost {
+		pulls = append(pulls, pull{DockerMachineImageRepo + ":" + tag, []string{"host"}})
+	}
+	for _, p := range pulls {
+		args := append([]string{"compose", "-f", project, "pull"}, p.services...)
+		if _, err := sys.Run(ctx, nil, "docker", args...); err != nil {
+			return pullError{p.image, err}
+		}
+	}
+	return nil
+}
+
 // Compose renders the Docker project.
 func Compose(c DockerCompose) (string, error) {
 	if c.IdentityPort == 0 {
@@ -370,6 +407,9 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 		return err
 	}
 	fmt.Fprintf(o.Out, "Wrote %s, with secrets only you can read in %s.\n", project, filepath.Join(dir, dockerSecretsDir))
+	if err := pullImages(ctx, o.System, project, tag, o.LocalHost); err != nil {
+		return err
+	}
 	if err := def("starting Postgres", "docker", "compose", "-f", project, "up", "-d", "postgres"); err != nil {
 		return err
 	}
