@@ -1,0 +1,13 @@
+{
+  "mcp": {
+    "servers": {
+      "heron": {
+        "type": "local",
+        "command": [
+          "heron",
+          "mcp"
+        ]
+      }
+    }
+  }
+}
