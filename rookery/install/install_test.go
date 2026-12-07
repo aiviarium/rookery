@@ -484,11 +484,11 @@ func TestNoPasswords(t *testing.T) {
 		t.Fatal("a server installed without the flag has passwords off")
 	}
 
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true})
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true})
 	if err != nil || !strings.Contains(out, "passkeys only") {
 		t.Fatalf("the plan: %v\n%s", err, out)
 	}
-	if _, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Single: true, Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true}); err == nil ||
+	if _, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true}); err == nil ||
 		!strings.Contains(err.Error(), "--no-passwords") {
 		t.Fatalf("--no-passwords with another provider: %v", err)
 	}
