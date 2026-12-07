@@ -3,18 +3,17 @@
 // Package e2e runs Rookery end to end on real machines, in two tests.
 //
 // TestInstallOverSSH is the whole of it: from this machine, one
-// `rookery server install root@ADDRESS` over SSH installs a fresh Ubuntu
-// 24.04 in an Incus container with the hub, Zitadel and Rookery on the
-// mesh, keeps the offline CA here, and ends with this machine on the mesh
-// (Nebula in this process) and signed in through Zitadel's real login
-// pages, which Chrome reaches through the CLI's SOCKS5 proxy. The server
-// runs Nebula with a real TUN device behind its firewall; from outside
-// only SSH and Nebula's port answer. Then two more containers become
-// managed hosts (hosts_test.go), one over SSH and one from its own shell,
-// and are used over the hub with SSH stopped. Last, two more join as a
-// nest and a workstation and are applied with a roll-out (apply_test.go),
-// and the nest makes machines that join and are applied
-// (machines_test.go). It runs nightly and on main (make e2e).
+// `rookery server install root@ADDRESS --private --edge-address ADDRESS`
+// over SSH installs a fresh Ubuntu 24.04 in an Incus container with the
+// hub, Zitadel and Rookery behind the edge, with no mesh, and ends with
+// this machine signed in through Zitadel's real login pages on the
+// edge's names, which Chrome reaches directly. From outside only SSH and
+// the edge's ports answer. Then two more containers become managed hosts
+// (hosts_test.go), one over SSH and one from its own shell, and are used
+// over the hub with SSH stopped. Last, two more join as a nest and a
+// workstation and are applied with a roll-out (apply_test.go), and the
+// nest makes machines that join and are applied (machines_test.go). It
+// runs nightly and on main (make e2e).
 //
 // TestMachines is the last part alone, for pull requests (make
 // e2e-machines): the server is in this process (fixture_test.go), and only
@@ -28,8 +27,10 @@
 //
 // The containers have no internet here (firewalld refuses the bridge): each
 // gets a static address, the images come in as a docker save file,
-// and apt reaches the archive through a proxy on the host, carried by an
-// Incus proxy device. The installer itself knows nothing of this.
+// apt reaches the archive through a proxy on the host, carried by an
+// Incus proxy device, and the edge's sslip.io names are answered from the
+// containers' own hosts files or bridge. The installer itself knows nothing
+// of this.
 package e2e
 
 import (
@@ -73,6 +74,9 @@ var (
 	address   = subnet + ".10"
 	// sslip is the edge's domain: sslip.io answers its names with address.
 	sslip = strings.ReplaceAll(address, ".", "-") + ".sslip.io"
+	// edgeHub and edgeIssuer are the hub and the sign-in pages on the edge
+	// the install prints, as a person and a host reach them.
+	edgeHub, edgeIssuer = "https://hub." + sslip + ":7443", "https://id." + sslip
 )
 
 func envOr(name, def string) string {
@@ -413,16 +417,23 @@ func TestInstallOverSSH(t *testing.T) {
 	si := installSignedIn(t, ctx, bin, imgs, key, knownHosts, "--private", "--edge-address", address)
 	installed := si.at.Sub(start)
 	stderr, admin, pw := si.stderr, si.admin, si.pw
+	linkHub = edgeHub
 	var leaf string
 	var err error
-	// The offline CA is here, and its key is nowhere on the server.
-	offline, err := os.ReadFile(filepath.Join(home, "rookery", "servers", address, "offline-ca.key"))
-	if err != nil {
-		t.Fatalf("the offline CA is not on this machine: %v", err)
+	// A new install makes no mesh: this machine keeps no offline CA, only
+	// the certificate of the CA that certifies the edge.
+	srvDir := filepath.Join(home, "rookery", "servers", address)
+	if _, err := os.Stat(filepath.Join(srvDir, "offline-ca.key")); err == nil {
+		t.Fatalf("the install made an offline CA in %s, and no mesh is installed", srvDir)
 	}
-	body := strings.Split(strings.TrimSpace(string(offline)), "\n")[1]
-	if o, err := run(t, 30*time.Second, []byte(body+"\n"), "incus", "exec", container, "--", "sh", "-c", "grep -rlF -f /dev/stdin /etc /var/lib/rookery /root || true"); err != nil || strings.TrimSpace(o) != "" {
-		t.Fatalf("the offline CA's key is on the server: %v %q", err, o)
+	if _, err := os.Stat(filepath.Join(srvDir, "ca.pem")); err != nil {
+		t.Fatalf("the install kept no edge CA here: %v", err)
+	}
+	// What the install printed on the server names the edge.
+	for _, want := range []string{edgeHub, "identity   " + edgeIssuer, "desktop    sparrow://connect?"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("the install's result lacks %q:\n%s", want, stderr.String())
+		}
 	}
 
 	// Bun came with the install; the server-side plugin runtime is off by default.
@@ -430,7 +441,7 @@ func TestInstallOverSSH(t *testing.T) {
 		t.Fatalf("Bun and the plugins on the server: %v\n%s", err, o)
 	}
 
-	timed(t, "rookery host list over the mesh", func() {
+	timed(t, "rookery host list on the edge", func() {
 		var out, errb bytes.Buffer
 		if c := cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &out, Stderr: &errb}, []string{"host", "list", "--json"}); c != 0 {
 			t.Fatalf("host list exited %d: %s", c, errb.String())
@@ -440,81 +451,11 @@ func TestInstallOverSSH(t *testing.T) {
 			t.Fatalf("host list: %v %s", err, out.String())
 		}
 	})
-	timed(t, "rookery mesh status", func() {
-		var out, errb bytes.Buffer
-		if c := cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &out, Stderr: &errb}, []string{"mesh", "status"}); c != 0 {
-			t.Fatalf("mesh status exited %d: %s", c, errb.String())
-		}
-		t.Log("\n" + out.String())
-	})
 
-	// From outside, the hub, the sign-in pages and Postgres do not
-	// answer; SSH does.
+	// From outside, only the edge's ports answer (rookery.network.edge.edge_ports):
+	// SSH, the hub and the sign-in pages, not Postgres, Zitadel itself or
+	// port 80, which a private edge has no use for.
 	timed(t, "the host firewall", func() {
-		for _, port := range []string{"7443", "443", "5433", "8080"} {
-			c, err := net.DialTimeout("tcp", net.JoinHostPort(address, port), 2*time.Second)
-			if err == nil {
-				c.Close()
-				t.Errorf("port %s answers from outside the mesh", port)
-			}
-		}
-		c, err := net.DialTimeout("tcp", net.JoinHostPort(address, "22"), 5*time.Second)
-		if err != nil {
-			t.Errorf("SSH does not answer: %v", err)
-		} else {
-			c.Close()
-		}
-		if o, err := inside(t, 10*time.Second, "systemctl is-enabled rookery-firewall.service; systemctl is-active rookery-firewall-revert.timer || true"); err != nil || !strings.HasPrefix(o, "enabled") || strings.Contains(o, "\nactive") {
-			t.Errorf("the firewall is not kept: %v %q", err, o)
-		}
-		if o, err := inside(t, 10*time.Second, "systemctl is-active rookery-mesh; ip -br addr show nebula1"); err != nil || !strings.Contains(o, "10.42.0.1") {
-			t.Errorf("Nebula's TUN device: %v %q", err, o)
-		}
-	})
-
-	// The install again, from the server's shell, with --private=false
-	// (the saved answers keep --private otherwise): it switches the
-	// server to its client edge on its own address. The
-	// e2e's address is private, so the edge's names (on sslip.io, which
-	// the test's own DNS resolves) get Rookery's CA's certificates, and
-	// Zitadel takes its new external domain.
-	installAgain := func() string {
-		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --private=false --address "+address+" --admin-email "+adminMail+
-			" --offline-ca /root/.rookery-install/offline-ca.crt --control-cert /root/.rookery-install/control.crt --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar --sparrow /root/.rookery-install/sparrow 2>&1")
-		if err != nil {
-			t.Fatalf("%v\n%s", err, o)
-		}
-		return o
-	}
-	edgeHub, edgeIssuer := "https://hub."+sslip+":7443", "https://id."+sslip
-	timed(t, "the install again, onto the edge", func() {
-		o := installAgain()
-		if c, err := inside(t, 30*time.Second, "rookery server firewall confirm"); err != nil {
-			t.Fatalf("firewall confirm: %v\n%s", err, c)
-		}
-		for _, want := range []string{edgeHub, "identity   " + edgeIssuer, "made again with the new settings", "desktop    sparrow://connect?"} {
-			if !strings.Contains(o, want) {
-				t.Errorf("the switch to the edge lacks %q:\n%s", want, o)
-			}
-		}
-	})
-	timed(t, "the install again, changing nothing", func() {
-		o := installAgain()
-		for _, line := range strings.Split(o, "\n") {
-			if regexp.MustCompile(`^\[\s*\d+/\d+\]`).MatchString(line) && regexp.MustCompile(`\b(created|made|installed|loaded|pulled|written|started|applied|change\(s\))\b`).MatchString(line) {
-				t.Errorf("the third run changed something: %s", line)
-			}
-		}
-		if t.Failed() {
-			t.Log("\n" + o)
-		}
-	})
-	if o, err := inside(t, time.Minute, "rookery server status && rookery server doctor"); err != nil || !strings.Contains(o, "desktop link") {
-		t.Fatalf("server status: %v\n%s", err, o)
-	}
-	// From outside now: the edge's hub and sign-in pages, not Postgres or
-	// Zitadel itself.
-	timed(t, "the host firewall with the edge", func() {
 		for _, port := range []string{"7443", "443"} {
 			c, err := net.DialTimeout("tcp", net.JoinHostPort(address, port), 5*time.Second)
 			if err != nil {
@@ -530,7 +471,37 @@ func TestInstallOverSSH(t *testing.T) {
 				t.Errorf("port %s answers from outside", port)
 			}
 		}
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(address, "22"), 5*time.Second)
+		if err != nil {
+			t.Errorf("SSH does not answer: %v", err)
+		} else {
+			c.Close()
+		}
+		if o, err := inside(t, 10*time.Second, "systemctl is-enabled rookery-firewall.service; systemctl is-active rookery-firewall-revert.timer || true"); err != nil || !strings.HasPrefix(o, "enabled") || strings.Contains(o, "\nactive") {
+			t.Errorf("the firewall is not kept: %v %q", err, o)
+		}
 	})
+
+	// The install again, from the server's shell, with the same answers:
+	// it changes nothing.
+	timed(t, "the install again, changing nothing", func() {
+		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --private --edge-address "+address+" --address "+address+" --admin-email "+adminMail+
+			" --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar --sparrow /root/.rookery-install/sparrow 2>&1")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, o)
+		}
+		for _, line := range strings.Split(o, "\n") {
+			if regexp.MustCompile(`^\[\s*\d+/\d+\]`).MatchString(line) && regexp.MustCompile(`\b(created|made|installed|loaded|pulled|written|started|applied|change\(s\))\b`).MatchString(line) {
+				t.Errorf("the second run changed something: %s", line)
+			}
+		}
+		if t.Failed() {
+			t.Log("\n" + o)
+		}
+	})
+	if o, err := inside(t, time.Minute, "rookery server status && rookery server doctor"); err != nil || !strings.Contains(o, "desktop link") {
+		t.Fatalf("server status: %v\n%s", err, o)
+	}
 	leaf, err = inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/identity.pem")
 	if err != nil {
 		t.Fatal(err)
@@ -548,9 +519,9 @@ func TestInstallOverSSH(t *testing.T) {
 		t.Fatalf("the install printed no pin:\n%s", stderr.String())
 	}
 
-	// Sign in at the edge, with no Nebula: the CLI reaches the hub and
-	// Zitadel directly, and so does the browser.
-	timed(t, "rookery login --hub EDGE --device, without the mesh", func() {
+	// Sign in again at the edge: the CLI reaches the hub and Zitadel
+	// directly, and so does the browser.
+	timed(t, "rookery login --hub EDGE --device", func() {
 		stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/device\?user_code=\S+`), found: make(chan string, 1)}
 		var stdout bytes.Buffer
 		code := make(chan int, 1)
@@ -565,10 +536,9 @@ func TestInstallOverSSH(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatalf("login --device printed no URL: %s", stderr.String())
 		}
-		if !strings.HasPrefix(url, edgeIssuer+"/") || strings.Contains(stderr.String(), "socks5://") {
+		if !strings.HasPrefix(url, edgeIssuer+"/") {
 			t.Fatalf("the sign-in is not on the edge: %s\n%s", url, stderr.String())
 		}
-		browserProxy = ""
 		finished := make(chan struct{})
 		go func() {
 			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
@@ -587,12 +557,6 @@ func TestInstallOverSSH(t *testing.T) {
 			t.Fatalf("login: %s", stdout.String())
 		}
 	})
-	timed(t, "rookery host list on the edge", func() {
-		var out, errb bytes.Buffer
-		if c := cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &out, Stderr: &errb}, []string{"host", "list", "--json"}); c != 0 {
-			t.Fatalf("host list exited %d: %s", c, errb.String())
-		}
-	})
 	hostsAt := time.Now()
 	enrolHosts(t, ready, bin, key)
 	hostsTook := time.Since(hostsAt)
@@ -600,7 +564,7 @@ func TestInstallOverSSH(t *testing.T) {
 	applyHosts(t, ready4, bin)
 	appliesTook := time.Since(applyAt)
 	machinesAt := time.Now()
-	provisionMachines(t, images5, true)
+	provisionMachines(t, images5, true, true)
 	t.Logf("to the sign-in page: %.1f s; the hosts: %.1f s; the applies: %.1f s; the machines: %.1f s; end to end: %.1f s", installed.Seconds(),
 		hostsTook.Seconds(), appliesTook.Seconds(), time.Since(machinesAt).Seconds(), time.Since(start).Seconds())
 }
@@ -618,8 +582,8 @@ type signedIn struct {
 
 // installSignedIn is what the person types, `rookery server install
 // root@ADDRESS` with extra flags; everything after the install on the
-// server, the join and the browser sign-in through the mesh, happens in
-// it.
+// server, keeping the hub's address and the browser sign-in on the edge,
+// happens in it.
 func installSignedIn(t *testing.T, ctx context.Context, bin, imgs, key, knownHosts string, extra ...string) *signedIn {
 	t.Helper()
 	stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/oauth/v2/authorize\S+`), found: make(chan string, 1)}
@@ -643,14 +607,9 @@ func installSignedIn(t *testing.T, ctx context.Context, bin, imgs, key, knownHos
 		at = time.Now()
 	})
 	t.Log("\n" + stderr.String())
-	if !strings.Contains(url, "https://id.mesh.internal/") {
-		t.Fatalf("the sign-in is not on the mesh: %s", url)
+	if !strings.HasPrefix(url, edgeIssuer+"/") {
+		t.Fatalf("the sign-in is not on the edge: %s", url)
 	}
-	proxy := regexp.MustCompile(`socks5://127\.0\.0\.1:\d+`).FindString(stderr.String())
-	if proxy == "" {
-		t.Fatal("the CLI printed no proxy onto the mesh")
-	}
-	browserProxy = proxy
 
 	// The test reads the admin's password and the identity provider's
 	// certificate from the container; they stay in memory, never logged.
@@ -669,7 +628,7 @@ func installSignedIn(t *testing.T, ctx context.Context, bin, imgs, key, knownHos
 	}
 	pw = strings.TrimSpace(pw)
 
-	timed(t, "sign-in through the mesh (browser)", func() {
+	timed(t, "sign-in on the edge (browser)", func() {
 		redirected := make(chan struct{})
 		go func() {
 			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
@@ -690,8 +649,8 @@ func installSignedIn(t *testing.T, ctx context.Context, bin, imgs, key, knownHos
 		}
 	})
 	t.Log(strings.TrimSpace(stdout.String()))
-	if !strings.Contains(stdout.String(), "Joined the mesh as 10.42.") || !strings.Contains(stdout.String(), "Signed in to https://hub.mesh.internal:7443") {
-		t.Fatalf("not on the mesh and signed in:\n%s", stdout.String())
+	if !strings.Contains(stdout.String(), "Signed in to https://hub."+sslip) {
+		t.Fatalf("not signed in at the edge:\n%s", stdout.String())
 	}
 	return &signedIn{stdout: &stdout, stderr: stderr, admin: admin, pw: pw, at: at}
 }

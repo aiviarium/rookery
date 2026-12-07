@@ -4,7 +4,7 @@ package e2e
 
 import (
 	"context"
-	"fmt"
+	"encoding/hex"
 	"net"
 	"testing"
 	"time"
@@ -14,49 +14,58 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
-	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
-// The ready server of TestMachines, in this process: a hub, `rookery
-// serve` on the fake platform and the mesh's control host (the
-// lighthouse) in user space on 127.0.0.1. The containers cannot reach this machine (firewalld refuses the
-// bridge), so the nest carries the lighthouse's UDP port on every
-// address of its own with an Incus proxy device, and the invite names
-// the lighthouse at the nest's address: the nest, the machines in it and
-// the VM on the bridge all reach it there.
-
-// lighthousePort is the port the nest carries the lighthouse on.
-const lighthousePort = 4300
+// The ready server of TestMachines, in this process: a hub and `rookery
+// serve` on the fake platform, with the hub listening for hosts' links on
+// 127.0.0.1, over QUIC and WebSocket on one port, as the edge does. The
+// containers cannot reach this machine (firewalld refuses the bridge), so
+// the nest carries that port, TCP and UDP, on every address of its own with
+// Incus proxy devices, and the host invites name the hub at the nest's
+// address: the nest, the machines in it and the VM on the bridge all reach
+// it there.
 
 // fixture is the in-process server; the CLI reaches it as ada, an admin.
 type fixture struct {
 	e *testenv.Env
-	// lighthouse is the control host's UDP address here.
-	lighthouse string
+	// port is the hub's TCP and UDP port here, and url its edge URL in the
+	// host invites.
+	port, url string
 }
 
-// startFixture starts the server, its lighthouse named at public.
-func startFixture(t *testing.T, public string, life time.Duration) *fixture {
+// startFixture starts the server, its hub named at the address nest.
+func startFixture(t *testing.T, nest string, life time.Duration) *fixture {
 	e := testenv.NewFor(t, life)
-	m := meshtest.New(t)
-	ln, err := m.Control.Listen(meshtest.HubPort)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pc, err := m.Control.ListenUDP(meshtest.HubPort)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pin := e.ServeOver(ln, pc, nebcfg.HubName)
+	ln, pc, port := listenHub(t)
+	pin := e.ServeOver(ln, pc, nest)
 	o := e.ServeOptions()
-	p := e.State
-	o.State = p
-	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://" + nebcfg.HubName + ":7443/sparrow/wt", Pin: pin})
-	o.Mesh.Config.Lighthouses = []nebcfg.Lighthouse{{Overlay: meshtest.ControlAddr.String(), Public: []string{public}}}
+	url := "https://" + net.JoinHostPort(nest, port)
+	o.EdgeURL, o.EdgeAddress, o.EdgeName = url, nest, nest
+	o.HubPin = func() (string, error) { return hex.EncodeToString(pin), nil }
 	e.Serve(o, true)
-	return &fixture{e: e, lighthouse: m.LighthouseListen}
+	return &fixture{e: e, port: port, url: url}
+}
+
+// listenHub listens on loopback for TCP and UDP on the same free port.
+func listenHub(t *testing.T) (net.Listener, net.PacketConn, string) {
+	t.Helper()
+	for range 20 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, port, err := net.SplitHostPort(ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		pc, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", port))
+		if err == nil {
+			return ln, pc, port
+		}
+		_ = ln.Close()
+	}
+	t.Fatal("no port is free for the hub on both TCP and UDP")
+	return nil, nil, ""
 }
 
 // Connect is how the CLI reaches the hub here.
@@ -72,14 +81,12 @@ func (f *fixture) Connect(ctx context.Context) (*node.Node, error) {
 	return n, nil
 }
 
-// carryLighthouse adds the proxy device that carries the lighthouse on
-// every address of the box.
-func (f *fixture) carryLighthouse(t *testing.T, box string) {
+// carryHub adds the proxy devices that carry the hub's port, TCP and UDP,
+// on every address of the box.
+func (f *fixture) carryHub(t *testing.T, box string) {
 	t.Helper()
-	_, port, err := net.SplitHostPort(f.lighthouse)
-	if err != nil {
-		t.Fatal(err)
+	for _, p := range []string{"tcp", "udp"} {
+		incus(t, "config", "device", "add", box, "hub"+p, "proxy", "bind=container",
+			"listen="+p+":0.0.0.0:"+f.port, "connect="+p+":127.0.0.1:"+f.port)
 	}
-	incus(t, "config", "device", "add", box, "lighthouse", "proxy", "bind=container",
-		fmt.Sprintf("listen=udp:0.0.0.0:%d", lighthousePort), "connect=udp:127.0.0.1:"+port)
 }

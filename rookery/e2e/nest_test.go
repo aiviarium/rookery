@@ -12,14 +12,13 @@ import (
 
 // TestServerNest is a Rookery on one machine (make e2e-nest): `rookery
 // server install root@ADDRESS --nest` makes the server a nest of its own,
-// whose rookeryd runs beside the hub on the server's own Nebula. The
-// server is a container from the apply image, so Docker and Incus are
-// there before the install, as on a server that had them. Its Incus makes
-// a container machine, which gets its address from the bridge through the
-// server's firewall, reaches the lighthouse at the server's own address
-// and joins. The server's services stay healthy throughout, an apply
-// again does not restart Docker, and a plain install again keeps the
-// nest.
+// whose rookeryd runs beside the hub. The server is a container from the
+// apply image, so Docker and Incus are there before the install, as on a
+// server that had them. Its Incus makes a container machine, which gets
+// its address from the bridge through the server's firewall, reaches the
+// hub at the server's edge and joins. The server's services stay healthy
+// throughout, an apply again does not restart Docker, and a plain install
+// again keeps the nest.
 func TestServerNest(t *testing.T) {
 	start := time.Now()
 	ensureApplyImage(t)
@@ -116,6 +115,7 @@ func TestServerNest(t *testing.T) {
 			t.Fatal("the machine images were not exported in time")
 		}
 	})
+	nestNames(t, container, "")
 	m := prefix + "-mct"
 	timed(t, "machine create on the server", func() {
 		rkMust(t, ctx, "machine", "create", m, "--provisioner", ct.Facet, "--type", "managed", "image="+machineImage())
@@ -136,8 +136,8 @@ func TestServerNest(t *testing.T) {
 	// The install again from the server's shell, without --nest: the
 	// server stays a nest, its rookeryd online.
 	timed(t, "the install again, without --nest", func() {
-		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --private --address "+address+" --admin-email "+adminMail+
-			" --offline-ca /root/.rookery-install/offline-ca.crt --control-cert /root/.rookery-install/control.crt --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar --sparrow /root/.rookery-install/sparrow 2>&1")
+		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --private --edge-address "+address+" --address "+address+" --admin-email "+adminMail+
+			" --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar --sparrow /root/.rookery-install/sparrow 2>&1")
 		if err != nil || !strings.Contains(o, container+", online") {
 			t.Fatalf("%v\n%s", err, o)
 		}

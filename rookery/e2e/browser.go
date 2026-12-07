@@ -12,21 +12,13 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// browserProxy, if set, is the proxy Chrome reaches the sign-in pages
-// through: the CLI's SOCKS5 proxy onto the mesh.
-var browserProxy string
-
 func browserOptions(spkiPin string) []chromedp.ExecAllocatorOption {
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+	return append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chromePath()),
 		chromedp.Flag("ignore-certificate-errors-spki-list", spkiPin),
 		// The edge's names, whatever this machine's DNS does.
 		chromedp.Flag("host-resolver-rules", "MAP *."+sslip+" "+address),
 	)
-	if browserProxy != "" {
-		opts = append(opts, chromedp.ProxyServer(browserProxy))
-	}
-	return opts
 }
 
 func chromePath() string {
