@@ -2,7 +2,7 @@
   "$schema": "../../plugindef/plugin.schema.json",
   "id": "incus",
   "name": "Incus",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Incus on a nest, and virtual machines and system containers on it that join as hosts.",
   "icon": "boxes",
   "license": "MIT OR Apache-2.0",

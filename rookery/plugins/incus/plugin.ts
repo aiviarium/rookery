@@ -39,6 +39,26 @@ export default definePlugin({
           help: "Address and prefix.",
           default: "10.77.0.1/24",
         }),
+        container_image: ui(t.string, {
+          label: "Container image",
+          help: "The image a new container starts from.",
+          default: "images:ubuntu/24.04",
+        }),
+        vm_image: ui(t.string, {
+          label: "Virtual machine image",
+          help: "The image a new virtual machine starts from.",
+          default: "images:ubuntu/24.04/cloud",
+        }),
+        vm_cpus: ui(t.int, {
+          label: "Virtual machine CPUs",
+          help: "How many CPUs a new virtual machine may use.",
+          default: 2,
+        }),
+        vm_memory: ui(t.string, {
+          label: "Virtual machine memory",
+          help: "How much memory a new virtual machine may use, such as 4GiB.",
+          default: "4GiB",
+        }),
       }),
       offers: [
         {

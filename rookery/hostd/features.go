@@ -358,7 +358,7 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 		for _, o := range a.f.Offers {
 			typ := a.plugin + "/" + o.Type
 			name := ProvisionerFacet(d.Node(), typ)
-			p := d.provisioner(typ)
+			p := d.provisioner(typ, a.config)
 			if p == nil {
 				d.log.Info("a feature offers a provisioner rookeryd has no engine for", "type", typ)
 				continue

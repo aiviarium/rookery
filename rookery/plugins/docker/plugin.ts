@@ -16,6 +16,11 @@ export default definePlugin({
           help: "For containers that run systemd and Docker themselves.",
           default: false,
         }),
+        image: ui(t.string, {
+          label: "Machine image",
+          help: "The image a new machine starts from.",
+          default: "rookery-machine:latest",
+        }),
       }),
       offers: [
         {

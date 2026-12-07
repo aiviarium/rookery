@@ -85,6 +85,54 @@ func TestOnlyRookerysInstancesAreDestroyed(t *testing.T) {
 	}
 }
 
+// TestFeatureConfigDefaults: the offering feature's pool, bridge and image
+// are the arguments' defaults, and a machine's own arguments still win.
+func TestFeatureConfigDefaults(t *testing.T) {
+	p, f := provisioner(t, false)
+	p.Config = map[string]any{"pool": "tank", "bridge": "br0", "container_image": "images:debian/13"}
+	c := ctx(t)
+	d := machine.Defaults(p.Arguments(), rk.Values{})
+	if d["image"] != "images:debian/13" || d["pool"] != "tank" || d["network"] != "br0" {
+		t.Fatalf("defaults: %v", d)
+	}
+	if _, err := p.Create(c, machine.CreateRequest{Token: [16]byte{4}, Name: "box", Arguments: rk.Values{}}, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if root := f.Device("box", "root"); root["pool"] != "tank" {
+		t.Fatalf("the root disk: %v", root)
+	}
+	if eth0 := f.Device("box", "eth0"); eth0["network"] != "br0" {
+		t.Fatalf("the network: %v", eth0)
+	}
+	// A machine's own arguments override the defaults.
+	if _, err := p.Create(c, machine.CreateRequest{Token: [16]byte{5}, Name: "other",
+		Arguments: rk.Values{"pool": "other", "network": "other"}}, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if root := f.Device("other", "root"); root["pool"] != "other" {
+		t.Fatalf("the overridden root disk: %v", root)
+	}
+	if eth0 := f.Device("other", "eth0"); eth0["network"] != "other" {
+		t.Fatalf("the overridden network: %v", eth0)
+	}
+}
+
+func TestVMFeatureConfigDefaults(t *testing.T) {
+	p, f := provisioner(t, true)
+	p.Config = map[string]any{"vm_cpus": 4, "vm_memory": "8GiB", "vm_image": "images:debian/13/cloud"}
+	d := machine.Defaults(p.Arguments(), rk.Values{})
+	if d["image"] != "images:debian/13/cloud" || d["cpus"] != "4" || d["memory"] != "8GiB" {
+		t.Fatalf("defaults: %v", d)
+	}
+	if _, err := p.Create(ctx(t), machine.CreateRequest{Token: [16]byte{6}, Name: "vm1", Arguments: rk.Values{}}, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	in, _ := f.Instance(ctx(t), "vm1")
+	if in.Config["limits.cpu"] != "4" || in.Config["limits.memory"] != "8GiB" {
+		t.Fatalf("vm1: %+v", in)
+	}
+}
+
 func TestVMHasNoTunDevice(t *testing.T) {
 	p, f := provisioner(t, true)
 	c := ctx(t)
