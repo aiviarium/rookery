@@ -263,7 +263,7 @@ func runServerUpgradeApply(ctx context.Context, e *Env, args []string) error {
 	return nil
 }
 
-// runServerRefresh brings the units and Bun in step with this program,
+// runServerRefresh brings the units and the hub's program in step with this program,
 // after an upgrade replaced it.
 func runServerRefresh(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server refresh")

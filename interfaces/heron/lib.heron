@@ -324,11 +324,11 @@ HostType: enum {
   workstation: Self
 }
 
-/// What a plugin contributes, as its plugin.ts evaluates in the sandbox.
+/// What a plugin contributes, as its definition evaluates.
 PluginDefinition: type {
   /// The host features it brings.
   features: List(FeatureDefinition)
-  /// Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one.
+  /// Whether its definition has migration steps, which carry a feature's config values from an earlier version to this one.
   migrates: Bool
   /// Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims.
   interfaces?: List(InterfaceDocument)

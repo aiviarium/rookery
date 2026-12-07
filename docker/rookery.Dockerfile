@@ -1,5 +1,5 @@
 # The server image (spec: rookery.setup.docker_install): Rookery, the Sparrow
-# hub it runs, Bun, bubblewrap and what Docker mode's services need. The
+# hub it runs and what Docker mode's services need. The
 # release workflow builds it for linux/amd64 and linux/arm64 and publishes
 # it to ghcr.io/aiviarium/rookery.
 #
@@ -14,13 +14,12 @@ LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
 ARG TARGETARCH
 ARG ROOKERY_VERSION=dev
 ARG SPARROW_VERSION
-ARG BUN_VERSION=1.4.3
 
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl git bubblewrap unzip xz-utils iproute2 \
+      ca-certificates curl git xz-utils iproute2 \
       postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 
@@ -38,19 +37,6 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 # are owned as they are there.
 RUN useradd --system --home-dir /var/lib/rookery --no-create-home \
       --shell /usr/sbin/nologin --user-group rookery
-
-# Bun, at the version the install puts in place (rookery/install/bun.go).
-RUN set -eux; \
-    case "${TARGETARCH}" in \
-      amd64) bun=bun-linux-x64.zip; sum=3e730528d89775f03f87f05c06787c4df4099d0a37f3f252e7b829cb23816e18 ;; \
-      arm64) bun=bun-linux-aarch64.zip; sum=efa9813da5ed72423bf847f916e8d2c47c0d776add972354026a75e10da9aa21 ;; \
-      *) echo "no Bun build for ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL -o /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/${bun}"; \
-    echo "${sum}  /tmp/bun.zip" | sha256sum -c -; \
-    unzip -q /tmp/bun.zip -d /tmp/bun; \
-    install -D -m 0755 "/tmp/bun/${bun%.zip}/bun" /usr/lib/rookery/bun; \
-    rm -rf /tmp/bun /tmp/bun.zip
 
 # The Sparrow hub: the release rookery/go.mod names, checked as the
 # install checks it. A pseudo-version names a commit on Sparrow's main,

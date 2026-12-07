@@ -91,7 +91,7 @@ func parseCatalogue(b []byte) ([]PackageEntry, error) {
 }
 
 // catalogueIn reads the catalogue of an evaluated definition value
-// (rookery.plugin@2 PluginDefinition) and checks its entries.
+// (rookery.plugins@2 PluginDefinition) and checks its entries.
 func catalogueIn(t *sval.Types, v any) (string, []PackageEntry, error) {
 	m, err := t.Fields("PackageCatalogue", v)
 	if err != nil {
@@ -125,7 +125,7 @@ func catalogueIn(t *sval.Types, v any) (string, []PackageEntry, error) {
 }
 
 // Value is an entry as a PackageEntry value of a facet that has
-// rookery.plugin@2's library types.
+// rookery.plugins@2's library types.
 func (e PackageEntry) Value(t *sval.Types) (any, error) {
 	m := map[string]any{"id": e.ID, "label": e.Label, "description": e.Description, "group": e.Group}
 	if e.Size > 0 {
@@ -154,7 +154,7 @@ func CatalogueValue(t *sval.Types, file string, entries []PackageEntry) (any, er
 }
 
 // ReadCatalogue fills the catalogue of an evaluated definition value
-// (rookery.plugin@2 PluginDefinition) from its file in the plugin's
+// (rookery.plugins@2 PluginDefinition) from its file in the plugin's
 // folder: plugin.ts names the file, as it may not read it, and the
 // entries are kept in the definition so they are reviewed with it.
 func ReadCatalogue(t *sval.Types, def any, folder fs.FS, plugin string) (any, error) {

@@ -46,42 +46,40 @@ func (r records) Put(ctx context.Context, x facet.PluginRecord) error {
 
 func (r records) Delete(ctx context.Context, id string) error { return r.st.Delete(ctx, id) }
 
-// PluginRuntime is the plugin manager as rookery.plugins uses it, with
+// PluginManager is the plugin manager as rookery.plugins uses it, with
 // definitions evaluated in this process.
-func PluginRuntime(m *pluginmanager.Manager, st pluginmanager.Store) facet.PluginRuntime {
-	return pluginRuntime{m: m, st: st}
+func PluginManager(m *pluginmanager.Manager, st pluginmanager.Store) facet.PluginManager {
+	return pluginManager{m: m, st: st}
 }
 
-type pluginRuntime struct {
+type pluginManager struct {
 	m  *pluginmanager.Manager
 	st pluginmanager.Store
 }
 
-func (r pluginRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error) {
+func (r pluginManager) Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error) {
 	return plugindef.ReadDir(ctx, dir)
 }
 
-func (r pluginRuntime) Migrate(ctx context.Context, dir string, _ *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error) {
+func (r pluginManager) Migrate(ctx context.Context, dir string, _ *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error) {
 	return plugindef.MigrateDir(ctx, dir, feature, from, config)
 }
 
-func (r pluginRuntime) Install(ctx context.Context, in facet.PluginInstall) error {
+func (r pluginManager) Install(ctx context.Context, in facet.PluginInstall) error {
 	_, err := r.m.Install(ctx, pluginmanager.Install{Dir: in.Dir, Source: in.Source, Commit: in.Commit, Manifest: in.Manifest, Definition: in.Definition})
 	return err
 }
 
-func (r pluginRuntime) Uninstall(ctx context.Context, id string) error {
+func (r pluginManager) Uninstall(ctx context.Context, id string) error {
 	return r.m.Uninstall(ctx, id)
 }
 
-func (r pluginRuntime) SetEnabled(ctx context.Context, id string, on bool) error {
+func (r pluginManager) SetEnabled(ctx context.Context, id string, on bool) error {
 	_, err := r.m.SetEnabled(ctx, id, on)
 	return err
 }
 
-func (r pluginRuntime) ServerRuntime() bool { return r.m.ServerRuntime() }
-
-func (r pluginRuntime) State(ctx context.Context, id string) (facet.RuntimePlugin, bool, error) {
+func (r pluginManager) State(ctx context.Context, id string) (facet.RuntimePlugin, bool, error) {
 	rec, err := r.st.Get(ctx, id)
 	if errors.Is(err, rk.ErrNotFound) {
 		return facet.RuntimePlugin{}, false, nil
@@ -90,5 +88,5 @@ func (r pluginRuntime) State(ctx context.Context, id string) (facet.RuntimePlugi
 		return facet.RuntimePlugin{}, false, err
 	}
 	active := slices.Contains(r.m.Active(), id)
-	return facet.RuntimePlugin{Enabled: rec.Enabled, Active: active, Problem: rec.Problem, Facets: r.m.FacetsOf(id), Restarts: r.m.Restarts(id)}, true, nil
+	return facet.RuntimePlugin{Enabled: rec.Enabled, Active: active, Problem: rec.Problem, Facets: r.m.FacetsOf(id)}, true, nil
 }

@@ -30,11 +30,6 @@ func TestManifest(t *testing.T) {
 			t.Errorf("provides %s = %q, want %s", d.Name, got.Provides[d.Name], d.Version)
 		}
 	}
-	for _, d := range interfaces.Internal() {
-		if _, ok := got.Provides[d.Name]; ok {
-			t.Errorf("provides the internal interface %s", d.Name)
-		}
-	}
 	if got.Provides["sparrow.protocol"] != "2.0.0" || got.Provides[PluginAPIContract] != plugindef.APIVersion ||
 		got.Provides[CapabilityContract+"plugin-sources"] != "1.0.0" {
 		t.Fatalf("provides: %v", got.Provides)

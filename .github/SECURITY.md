@@ -30,9 +30,10 @@ For each part:
 - **The agent account** is for coding agents, which run code they wrote
   themselves. Don't put anything on a host that an agent on it shouldn't be
   able to read.
-- **Plugins** run their host halves in the extension host on the server, and
-  their tasks as root on the hosts that apply them. Install only ones you
-  trust, from sources pinned by commit.
+- **Plugins** run their tasks as root on the hosts that apply them, and their
+  feature services on those hosts. The server runs none of their code: it
+  only reads their definitions. Install only ones you trust, from sources
+  pinned by commit.
 - **Machines in Docker** are privileged containers: root in one is root on the
   node.
 

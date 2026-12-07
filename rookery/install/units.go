@@ -3,8 +3,10 @@ package install
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -132,9 +134,15 @@ WantedBy=multi-user.target
 `
 }
 
+// oldBunPath is where releases before plugin API 1.6 installed Bun, which
+// ran plugin code on the server.
+const oldBunPath = "/usr/lib/rookery/bun"
+
 // Refresh brings the files that go with the program in step with it
 // after an upgrade replaced it, for the program that was just put in
-// place: the units, and Bun at the version it wants. It restarts nothing.
+// place: the units and the hub's sparrow program. It also removes the
+// Bun that releases before 1.6 installed for plugin code. It restarts
+// nothing.
 func Refresh(ctx context.Context, sys System, out io.Writer) error {
 	if sys == nil {
 		sys = Exec{}
@@ -170,12 +178,13 @@ func Refresh(ctx context.Context, sys System, out io.Writer) error {
 	if _, err := i.run(ctx, "systemctl", "enable", "--now", UpgradePath); err != nil {
 		return err
 	}
-	detail, err := i.bunStep(ctx)
-	if err != nil {
-		return fmt.Errorf("bun: %w", err)
+	if err := os.Remove(oldBunPath); err == nil {
+		fmt.Fprintf(out, "removed %s, which no plugin uses now\n", oldBunPath)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	fmt.Fprintf(out, "bun: %s\n", detail)
-	if detail, err = i.sparrowStep(ctx); err != nil {
+	detail, err := i.sparrowStep(ctx)
+	if err != nil {
 		return fmt.Errorf("sparrow: %w", err)
 	}
 	fmt.Fprintf(out, "sparrow: %s\n", detail)

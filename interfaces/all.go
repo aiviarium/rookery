@@ -34,7 +34,7 @@ var (
 		"Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation.")
 	// Plugins is plugin sources and installed plugins.
 	Plugins = define("rookery.plugins", "2.8.0", "rookery.plugins on node rookery",
-		"Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
+		"Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
 		retire(schema.SpaceType, 141, 143).retire(schema.SpaceType, 579, 586).
 		retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 20, 21)
 	// Access is grants on resources.
@@ -80,37 +80,3 @@ var (
 	Local = define("rookery.local", "1.1.0", "rookery.local on rookery serve's local socket",
 		"This rookery serve's own state, on the local socket only, for the CLI on the same machine.")
 )
-
-// Platform are the interfaces of the shared facets that rookery serve
-// also serves on the extension host's pipe session, for plugins' server
-// halves.
-func Platform() []*Def { return []*Def{Audit, Jobs, Secrets} }
-
-// PipeViews are the interfaces of node rookery's facets whose read-only
-// part the extension host's pipe also serves: rookery.hosts's list, get,
-// getByName and watch, for plugins with hosts:view. The SDK offers only
-// those methods (sdk/src/api.ts).
-func PipeViews() []*Def { return []*Def{Hosts} }
-
-// The extension host's pipe session with rookery serve (rookery/exthost
-// and host/): the host serves rookery.ext, Go serves rookery.exthost and
-// Rookery's facets. Who a call acts for travels in the call's
-// rookery.token metadata, never in its input.
-var (
-	// Ext is what rookery serve asks of its extension host.
-	Ext = defineInternal("rookery.ext", "1.1.0", "the extension host, on its pipe session with rookery serve",
-		"Starting and stopping plugins' server halves, and running one attempt of a job.").
-		retire(schema.SpaceType, 131, 131).retire(schema.SpaceMethod, 3, 3)
-	// ExtHost is what the extension host tells rookery serve.
-	ExtHost = defineInternal("rookery.exthost", "1.2.0", "rookery serve, on the extension host's pipe session",
-		"Logs, a job's progress, steps and log, a worker that ended, and the job kinds a plugin's server half handles.").
-		retire(schema.SpaceType, 132, 132).retire(schema.SpaceMethod, 6, 6)
-)
-
-// Plugin is the sandbox that evaluates a plugin's plugin.ts: a Bun worker
-// with no network, files, processes or environment, run once per call by
-// rookery/pluginmanager (one method per run: its name in argv, the encoded
-// input on stdin, the encoded output on stdout).
-var Plugin = defineInternal("rookery.plugin", "2.2.0", "the plugin sandbox, one run of bun per call",
-	"Evaluating a plugin's definition, and carrying a feature's config values from an earlier version with the plugin's migrate.").
-	retire(schema.SpaceType, 579, 586)

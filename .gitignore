@@ -26,5 +26,3 @@ secrets/
 .vale/styles/Std/
 .vale/styles/config/
 
-# Bun install caches the extension host tests leave in their fixtures.
-host/test/fixtures/*/.bun/

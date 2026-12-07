@@ -1,5 +1,5 @@
 # Rookery: rookery/ (the domain, the CLI, cmd/) and interfaces/
-# in one Go workspace (go.work), with sdk/, host/ and api/ in TypeScript.
+# in one Go workspace (go.work), with api/ in TypeScript.
 # Every job of .github/workflows/ci.yml is one target here, and runs the
 # same way on a laptop.
 
@@ -23,7 +23,7 @@ MACHINE_IMAGE ?= rookery-machine
 DOMAIN    = ./rookery/... ./interfaces/...
 
 .PHONY: help e2e-check go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines e2e-docker go-test e2e-nest \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test apply-contract machine-images engine-contract dev-hub \
+	apply-contract machine-images engine-contract dev-hub \
 	cross dist sh-check vale
 
 help:
@@ -38,10 +38,6 @@ help:
 	@echo "e2e-machines   a node in an Incus container makes machines, from a server in the test's process"
 	@echo "e2e-docker     Docker mode's whole install on this machine's Docker: images, install, the local host, backup and restore"
 	@echo "e2e-nest       rookery server install --nest over SSH: the server is a nest of its own and makes a machine"
-	@echo "bun-check      biome, tsc and bun test for sdk/ and host/"
-	@echo "host-bundle    build the extension host into rookery/exthost/bundle"
-	@echo "bun-deps       bun install, for the tests that run plugins from the checkout"
-	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
@@ -159,34 +155,6 @@ machine-images:
 engine-contract: machine-images
 	ROOKERY_ENGINE_CONTRACT=1 ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) $(GO) test -timeout $(TEST_TIMEOUT) -count=1 -run 'TestReal' ./rookery/machine/enginetest/
 
-# The plugin SDK and the extension host (TypeScript, on Bun). Sparrow's
-# protocol package is its release tarball, pinned by version in sdk/ and
-# host/package.json.
-BUN ?= bun
-
-# The TypeScript packages the host, the SDK and the fixture plugins
-# import, from bun.lock. Tests that run plugins skip without them.
-bun-deps:
-	@test -e node_modules/@rookery/sdk/package.json || $(BUN) install --frozen-lockfile
-
-bun-check: bun-deps
-	$(BUN)x biome ci sdk host rookery/pluginmanager/testdata
-	$(BUN)x tsc -p sdk/tsconfig.json --noEmit
-	$(BUN)x tsc -p host/tsconfig.json --noEmit
-	$(BUN) test sdk/test host/test
-
-# rookery embeds the host's bundle; CI checks it matches the sources.
-host-bundle: bun-deps
-	cd host && $(BUN) run build
-
-host-bundle-check: host-bundle
-	@out=$$(git status --porcelain -- rookery/exthost/bundle); if [ -n "$$out" ]; then \
-	  echo "rookery/exthost/bundle is out of date; run make host-bundle:"; echo "$$out"; exit 1; fi
-
-exthost-test: bun-deps
-	$(GO) test -race -timeout $(TEST_TIMEOUT) ./rookery/exthost/... ./rookery/pluginmanager/...
-	$(GO) test -race -timeout $(TEST_TIMEOUT) -run 'TestFixturePluginThroughTheHub' ./rookery/cmd/rookery/
-
 # A Rookery with fakes and a fake host, on loopback, for developing clients
 # against: it prints its address, tokens and the configuration a desktop page
 # gets. Rookery has no UI; FRONTEND serves a client's web build at its root.
@@ -194,8 +162,7 @@ dev-hub:
 	$(GO) run ./rookery/cmd/webdev $(if $(FRONTEND),-frontend $(FRONTEND))
 
 # The release (.github/workflows/release.yml): one static binary for each
-# system, which embeds the extension host's bundle,
-# the Ansible role and the built-in plugins, named as install.sh and
+# system, which embeds the Ansible role and the built-in plugins, named as install.sh and
 # install.ps1 fetch them; webdev-linux-amd64, the hub with fakes that
 # clients' CI runs against; the install scripts; release.json, the
 # release manifest the program for this machine prints; and SHA256SUMS

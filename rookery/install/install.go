@@ -81,9 +81,6 @@ type Answers struct {
 	// Images is a file of `docker save` output to load, for machines
 	// that cannot pull.
 	Images string
-	// Bun is Bun's release archive (bun-linux-ARCH.zip) or a bun binary,
-	// for machines that cannot download it.
-	Bun string
 	// Sparrow is the sparrow program of the release this Rookery is built
 	// with (sparrow-linux-ARCH), for machines that cannot download it.
 	Sparrow string

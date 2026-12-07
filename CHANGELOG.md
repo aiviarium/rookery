@@ -8,14 +8,15 @@ Rookery is rewritten in Go on Sparrow and Nebula. There is no migration from
 the earlier releases: install a new server and enrol the hosts again.
 
 - A plugin's definition is `plugin.heron`, written in the plugin kinds (`git+https://github.com/aiviarium/rookery//rookery/plugin@v1`), which the release carries. The server and `rookery plugin check` read it in process with Heron's library, without Bun: plugin API 1.6.0, `rookery.plugins` 2.8.0, whose reviews add the definition's `warnings` and `migrations`. Migrations are `rename`, `drop`, `setDefault` and `scripted` steps. A plugin still written as `plugin.ts` and `plugin.json` is listed and refused as `plugins.definition_format`. Every built-in plugin is rewritten in Heron, and Unity's editor modules are a list to choose from.
+- Rookery runs no plugin code on the server, and no longer needs Bun. The extension host, server halves, the `plugins.serverRuntime` setting (an existing `server.json` that has it still reads), the bubblewrap jail and `@rookery/sdk` are gone, and releases no longer carry `rookery-sdk-X.Y.Z.tgz`. A client half is a `.js` or `.mjs` file, published as it is on the facet `rookery.p.<plugin>`. `rookery server install` no longer installs Bun or takes `--bun`, and `server refresh` removes the Bun an earlier release installed. A plugin installed with a server half keeps its record, and says that the half no longer runs.
 - `box desktop` and `box mcp` are back in Go, with more tools: screenshots of a window or region, with a labelled grid and a scale, double click, drag, move, holding keys, `windows` and `focus`, `wait_change`, and the accessibility tree (`tree`, `click_element`) through a helper the workstation's desktop feature installs.
 - A feature's service may declare `uses`, the hub interfaces it calls: rookeryd offers it the hub facets that implement them, under their own names, and passes the calls on as the host's node. Plugin API 1.5.0, capability `service-uses`.
 - `rookery plugin source set SOURCE --releases [--release-url URL] | --ref REF` (`Sources.set`, `rookery.plugins` 2.2.0) switches a git source between a ref and its releases in place, then accepts the commit it finds: its plugins, their features and config stay installed throughout, and running it again picks up where it stopped.
 - The interface reference is on the documentation site; the generated `interfaces/docs/` and the `docs` field of `interfaces/vectors/index.json` are gone.
 - The command reference is a page of the guide, rendered from the release's `cli.json`; `docs/cli.md` and `rookery help --markdown` are gone.
-- Releases carry the client packages as `rookery-api-X.Y.Z.tgz` and `rookery-sdk-X.Y.Z.tgz`, listed in `SHA256SUMS`. The SDK and the host take `@aiviarium/sparrow` from Sparrow's release tarball; the `deps/sparrow` submodule is gone.
+- Releases carry the client package as `rookery-api-X.Y.Z.tgz`, listed in `SHA256SUMS`. The `deps/sparrow` submodule is gone.
 - `rookery help --json` writes the command reference as data, and releases carry it as `cli.json`, listed in `SHA256SUMS`, for the documentation site to render.
-- The hub is a plain `sparrow hub` of the Sparrow release Rookery is built with, installed as `/usr/lib/rookery/sparrow` by `rookery server install` and `server refresh` (so an upgrade switches existing servers), its config written from the server's hub section by `rookery hub-config` before each start. `--sparrow FILE` installs it on a server that cannot reach GitHub, as `--bun FILE` does Bun. `rookery hub` and `endpoints.json` are gone; the hub writes `addrs.json`, readable by root and the rookery account only.
+- The hub is a plain `sparrow hub` of the Sparrow release Rookery is built with, installed as `/usr/lib/rookery/sparrow` by `rookery server install` and `server refresh` (so an upgrade switches existing servers), its config written from the server's hub section by `rookery hub-config` before each start. `--sparrow FILE` installs it on a server that cannot reach GitHub. `rookery hub` and `endpoints.json` are gone; the hub writes `addrs.json`, readable by root and the rookery account only.
 - Releases carry `SHA256SUMS.sig`, a hybrid ML-DSA-65 and Ed25519 signature of `SHA256SUMS`. `rookery update`, the server upgrade and `install.sh` (with openssl 3.5 or newer) refuse a bad signature and warn about a missing one.
 - `rookery.accounts` serves the accounts of the Zitadel that `rookery server install` set up (list, invite, deactivate, reactivate, remove, reset), for administrators, and `rookery user` calls it.
 - One program, `rookery`, is the CLI, the hub, `rookery serve`, rookeryd, box
@@ -49,10 +50,8 @@ the earlier releases: install a new server and enrol the hosts again.
   secrets and the audit log. The data, documents, issues, messages, settings,
   storage, people and their other services, which `rookery serve` had stopped
   running, are gone from its code and its interfaces, and `release.json` lists
-  only what Rookery serves. A plugin's server half reaches `rk.api.jobs`,
-  `rk.api.secrets`, `rk.api.audit` and the hosts view: `rk.data`,
-  `rk.settings`, `rk.storage`, `ctx.data` and `ctx.settings` are gone, and so
-  is `rookery user`, whose service no server ran.
+  only what Rookery serves. `rookery user`, whose service no server ran, is
+  gone.
 - Rookery is a slice controller of its hub: it commits its nodes and the
   grants on its facets to the slice `rookery` (scope `rookery.*` and
   `host.*`, facet `sparrow.hub.slice.rookery`) and leaves the rest of the

@@ -77,8 +77,8 @@ const HubKeyFile = "selfsigned.key"
 // HubDir is the hub's directory in a data directory.
 func HubDir(data string) string { return filepath.Join(data, hubDir) }
 
-// ServeDir is rookery serve's directory in a data directory: blobs, the
-// extension host's state, the plugins' folders.
+// ServeDir is rookery serve's directory in a data directory: blobs and
+// the plugins' folders.
 func ServeDir(data string) string { return filepath.Join(data, serveDir) }
 
 // StateFile is Rookery's own state, the SQLite database of rookery serve, in
@@ -101,8 +101,6 @@ type Server struct {
 	// nil with another OIDC provider. rookery serve ignores it: it no
 	// longer manages people.
 	Zitadel *Zitadel `json:"zitadel,omitempty"`
-	// Plugins configures rookery serve's plugins. Nil is the default.
-	Plugins *ServerPlugins `json:"plugins,omitempty"`
 	// Log is debug, info, warn or error, for the hub and rookery serve.
 	Log string `json:"log,omitempty"`
 	// Release is where newer releases of rookery come from; nil is
@@ -121,25 +119,16 @@ type Server struct {
 // legacyServer reads server.json with the fields of older releases that
 // Rookery no longer has, so that an existing file still reads: the
 // database's URL (Rookery's state is a SQLite file, StateFile), the
-// address of a webhooks listener that is gone, and the platform's
-// settings.
+// address of a webhooks listener that is gone, the platform's settings,
+// and the plugins' settings, whose one switch ran plugin code on the
+// server.
 type legacyServer struct {
 	Server
 	DatabaseURLFile json.RawMessage `json:"databaseUrlFile"`
 	Hooks           json.RawMessage `json:"hooks"`
 	Settings        json.RawMessage `json:"settings"`
+	Plugins         json.RawMessage `json:"plugins"`
 }
-
-// ServerPlugins is the plugins' part of server.json.
-type ServerPlugins struct {
-	// ServerRuntime runs plugins' server halves in the extension host, on
-	// Bun. It is experimental and off by default: off, rookery serve starts
-	// no extension host, and a plugin with a server half is refused.
-	ServerRuntime bool `json:"serverRuntime,omitempty"`
-}
-
-// ServerRuntime reports whether the server-side plugin runtime is on.
-func (c *Server) ServerRuntime() bool { return c.Plugins != nil && c.Plugins.ServerRuntime }
 
 // ReleaseSource names where releases come from: a GitHub repository, or a
 // mirror (see release.Source).
@@ -336,7 +325,7 @@ func ReadServer(path string) (*Server, error) {
 	for _, f := range []struct {
 		v    json.RawMessage
 		name string
-	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.Settings, "settings"}} {
+	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.Settings, "settings"}, {l.Plugins, "plugins"}} {
 		if f.v != nil {
 			c.Ignored = append(c.Ignored, f.name)
 		}

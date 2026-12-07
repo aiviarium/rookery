@@ -9,7 +9,8 @@ import (
 )
 
 func TestManifest(t *testing.T) {
-	m, err := plugindef.ReadManifest("../pluginmanager/testdata/fixture")
+	// A record installed from plugin.ts, with a server half, still reads.
+	m, err := plugindef.ParseManifest([]byte(`{"id":"fixture","name":"Fixture","version":"2.0.0","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["jobs"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

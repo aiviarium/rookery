@@ -137,8 +137,8 @@ func TestInterfaces(t *testing.T) {
 
 func TestReadInterfaces(t *testing.T) {
 	doc := iface(t, "demo.agents", "1.0.0")
-	tt, c := plugindef.SandboxTypes()
-	// What the sandbox answers: the files, which plugin.ts may not read.
+	tt, c := plugindef.DefinitionTypes()
+	// What a definition declares: the files, which it doesn't read.
 	evaluated := func(files ...string) any {
 		docs := []any{}
 		for _, f := range files {

@@ -38,7 +38,7 @@ plugins: service {
   uninstall(request: PluginId): call(JobRef)
   /// Turns a plugin on or off.
   set_enabled(request: SetEnabled): call(PluginInfo)
-  /// Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing.
+  /// Evaluates plugins of a source and shows what installing them would accept. Installs nothing.
   review(request: ReviewPlugins): call(List(PluginReview))
 }
 
@@ -231,7 +231,7 @@ PluginInfo: type {
   permissions: List(String)
   /// What it contributes, as evaluated and accepted at install.
   definition: PluginDefinition
-  /// The facets its server half publishes.
+  /// The facets node rookery publishes for it: the one that carries its client half.
   facets: List(String)
   /// When it was installed.
   installed_at: Timestamp
@@ -239,7 +239,7 @@ PluginInfo: type {
   updated_at: Timestamp
   /// The source's release it was installed from, when the source follows releases.
   release?: String
-  /// How often its server half ended by itself in the last ten minutes and was started again. Past five it fails. Absent: none.
+  /// How often its server half restarted, in releases that ran one. Always absent now.
   restarts?: u64
   /// A Lucide icon name from its manifest, such as container, for clients to draw.
   icon?: String

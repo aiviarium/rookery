@@ -43,7 +43,7 @@ type Options struct {
 	// HealthTimeout and HealthEvery bound the wait and space the tries.
 	HealthTimeout, HealthEvery time.Duration
 	// Refresh runs the new program's `server refresh`, which brings the
-	// units and Bun in step with it (default: run it).
+	// units and the hub's program in step with it (default: run it).
 	Refresh func(ctx context.Context) error
 	// BeforeReplace runs once the release to install is known and it is
 	// worth installing, before anything is replaced. It is where the web
@@ -410,10 +410,10 @@ func (r *run) systemctl(ctx context.Context, args ...string) error {
 func (r *run) refreshAndRestart(ctx context.Context) error {
 	if r.o.Refresh != nil {
 		if err := r.o.Refresh(ctx); err != nil {
-			return fmt.Errorf("bringing the units and Bun in step with the new program: %w", err)
+			return fmt.Errorf("bringing the units and the hub's program in step with the new program: %w", err)
 		}
 	} else if _, err := r.o.System.Run(ctx, nil, r.o.Layout.Binary, "server", "refresh"); err != nil {
-		return fmt.Errorf("bringing the units and Bun in step with the new program: %w", err)
+		return fmt.Errorf("bringing the units and the hub's program in step with the new program: %w", err)
 	}
 	return r.restart(ctx)
 }

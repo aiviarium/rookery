@@ -7,7 +7,7 @@
 // an int or uint a number, or a bigint beyond 2^53). A stream's input or output is the type of one
 // item. The core library's types (IDs 64-127) are the same in every interface, and are declared
 // once at the top. descriptors has each interface's name, version, hash and its methods' kinds and
-// levels, and for an internal interface its facet as conform.Facet makes it.
+// levels.
 
 /** A Sparrow status (core 8), by name. */
 export type Status =
@@ -3693,7 +3693,7 @@ export namespace mesh {
 
 // ---- rookery.plugins@2
 
-/** Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
+/** Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
 export namespace plugins {
   /** A plugin source's id, a UUIDv7. */
   export type SourceId = string
@@ -3800,7 +3800,7 @@ export namespace plugins {
     permissions: string[]
     /** What it contributes, as evaluated and accepted at install. */
     definition: PluginDefinition
-    /** The facets its server half publishes. */
+    /** The facets node rookery publishes for it: the one that carries its client half. */
     facets: string[]
     /** When it was installed. */
     installedAt: Date
@@ -3808,7 +3808,7 @@ export namespace plugins {
     updatedAt: Date
     /** The source's release it was installed from, when the source follows releases. */
     release?: string
-    /** How often its server half ended by itself in the last ten minutes and was started again. Past five it fails. Absent: none. */
+    /** How often its server half restarted, in releases that ran one. Always absent now. */
     restarts?: number
     /** A Lucide icon name from its manifest, such as container, for clients to draw. */
     icon?: string
@@ -3971,11 +3971,11 @@ export namespace plugins {
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
-  /** What a plugin contributes, as its plugin.ts evaluates in the sandbox. */
+  /** What a plugin contributes, as its definition evaluates. */
   export interface PluginDefinition {
     /** The host features it brings. */
     features: FeatureDefinition[]
-    /** Whether plugin.ts exports migrate, which carries a feature's config values from an earlier version to this one. */
+    /** Whether its definition has migration steps, which carry a feature's config values from an earlier version to this one. */
     migrates: boolean
     /** Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims. */
     interfaces?: InterfaceDocument[]
@@ -4131,7 +4131,7 @@ export namespace plugins {
     "Plugins.uninstall": { input: PluginId; output: JobRef; kind: "unary" }
     /** Turns a plugin on or off. */
     "Plugins.setEnabled": { input: SetEnabled; output: PluginInfo; kind: "unary" }
-    /** Evaluates plugins of a source in the sandbox and shows what installing them would accept. Installs nothing. */
+    /** Evaluates plugins of a source and shows what installing them would accept. Installs nothing. */
     "Plugins.review": { input: ReviewPlugins; output: PluginReview[]; kind: "unary" }
   }
 }
@@ -5986,11 +5986,6 @@ export interface Descriptor {
   version: string
   /** The interface hash, hex: a facet's implements. */
   hash: string
-  /**
-   * For an internal interface, which a TypeScript side serves: conform.Facet of it, canonical CBOR
-   * in base64, with facet ID 0. A published interface's facet is in interfaces/vectors.
-   */
-  facet?: string
   methods: Record<string, { kind: MethodKind; level: "use" | "manage"; idempotent: boolean }>
 }
 
@@ -6223,7 +6218,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "2.8.0",
-    hash: "01a5e8aecdd0be9ffd2f7b303d29ff04adf7001f11c4680e33927a2ec69dfb8153",
+    hash: "01aed72bf104e0d93ace3f848ab77cd9c18da1809b3d4f1e4a01efe59a24acc155",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

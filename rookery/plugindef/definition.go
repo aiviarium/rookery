@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/aiviarium/sparrow/go/cbor"
@@ -18,9 +17,9 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// Definition is what a plugin's plugin.ts evaluates to, as Go reads it:
-// rookery.plugin@2 PluginDefinition. Encoded is the value as the sandbox
-// encoded it, which Rookery stores and hands on.
+// Definition is what a plugin's definition evaluates to, as Go reads it:
+// rookery.plugins@2 PluginDefinition. Encoded is the value as Rookery
+// encoded it, which it stores and hands on.
 type Definition struct {
 	Features []Feature
 	Migrates bool
@@ -33,26 +32,7 @@ type Definition struct {
 	// is evaluated.
 	CatalogueFile string
 	Catalogue     []PackageEntry
-	// PlatformParts are what plugin.ts still declares of the parts the
-	// platform kept for plugins (collections, settings, spaceKinds,
-	// migrateData), as the sandbox found them. Rookery refuses such a
-	// plugin; see PlatformPartsProblem. They are not in Encoded.
-	PlatformParts []string
-
-	Encoded []byte
-}
-
-// PlatformPartsReason is the reason Rookery refuses a plugin whose
-// plugin.ts still declares platform parts.
-const PlatformPartsReason = "plugins.platform_parts"
-
-// PlatformPartsProblem says why Rookery refuses the definition for the
-// platform parts it declares, or "".
-func (d *Definition) PlatformPartsProblem() string {
-	if len(d.PlatformParts) == 0 {
-		return ""
-	}
-	return fmt.Sprintf("it declares %s, which Rookery no longer keeps for plugins (%s)", strings.Join(d.PlatformParts, ", "), PlatformPartsReason)
+	Encoded       []byte
 }
 
 // Feature is a host feature of a definition.
@@ -110,24 +90,25 @@ var (
 )
 
 var (
-	sandboxOnce  sync.Once
-	sandboxTypes *sval.Types
-	sandboxCodec *value.Codec
+	definitionOnce  sync.Once
+	definitionTypes *sval.Types
+	definitionCodec *value.Codec
 )
 
-// SandboxTypes are the types of rookery.plugin, the sandbox's interface.
-func SandboxTypes() (*sval.Types, *value.Codec) {
-	sandboxOnce.Do(func() {
-		f := conform.Facet(interfaces.Plugin, "rookery.plugin")
+// DefinitionTypes are the types of rookery.plugins, which hold a plugin's
+// definition (PluginDefinition) as Rookery stores it.
+func DefinitionTypes() (*sval.Types, *value.Codec) {
+	definitionOnce.Do(func() {
+		f := conform.Facet(interfaces.Plugins, "rookery.plugins")
 		f.ID = 16
-		sandboxTypes = sval.New(f)
+		definitionTypes = sval.New(f)
 		c, err := value.New(f)
 		if err != nil {
 			panic(err)
 		}
-		sandboxCodec = c
+		definitionCodec = c
 	})
-	return sandboxTypes, sandboxCodec
+	return definitionTypes, definitionCodec
 }
 
 // TypeOf is a reference to a type of rookery.plugin by name.
@@ -144,7 +125,7 @@ var featureID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 
 // DecodeDefinition reads an encoded definition and checks it.
 func DecodeDefinition(b []byte) (*Definition, error) {
-	t, c := SandboxTypes()
+	t, c := DefinitionTypes()
 	v, err := c.Decode(TypeOf(t, "PluginDefinition"), b)
 	if err != nil {
 		return nil, fmt.Errorf("the definition: %v: %w", err, rk.ErrInvalid)
@@ -220,7 +201,7 @@ func definitionIn(t *sval.Types, v any) (*Definition, error) {
 }
 
 // FeatureIn reads a FeatureDefinition value of a facet that has
-// rookery.plugin@2's library types, such as rookery.host@1's, and checks it.
+// rookery.plugins@2's library types, such as rookery.host@1's, and checks it.
 func FeatureIn(t *sval.Types, v any) (Feature, error) {
 	fm, err := t.Fields("FeatureDefinition", v)
 	if err != nil {
@@ -323,7 +304,7 @@ func FeatureIn(t *sval.Types, v any) (Feature, error) {
 }
 
 // Value is the feature as a FeatureDefinition value of a facet that has
-// rookery.plugin@2's library types.
+// rookery.plugins@2's library types.
 func (f Feature) Value(t *sval.Types) (value.Struct, error) {
 	fb, err := f.Facet.Encode()
 	if err != nil {
@@ -392,7 +373,7 @@ func (f Feature) Value(t *sval.Types) (value.Struct, error) {
 // Value is the definition as a value of rookery.plugin's (and
 // rookery.plugins's) PluginDefinition, for a facet's output.
 func (d *Definition) Value() (any, error) {
-	t, c := SandboxTypes()
+	t, c := DefinitionTypes()
 	return c.Decode(TypeOf(t, "PluginDefinition"), d.Encoded)
 }
 
@@ -489,7 +470,7 @@ func (d *Definition) Provisioners(plugin string) []string {
 // Encode encodes a definition written in Go, such as a fake's, and sets
 // Encoded.
 func (d *Definition) Encode() ([]byte, error) {
-	t, c := SandboxTypes()
+	t, c := DefinitionTypes()
 	features := []any{}
 	for _, f := range d.Features {
 		fs, err := f.Value(t)
@@ -560,7 +541,7 @@ func FeatureFacet(name, version string, fields ...schema.Field) *schema.Facet {
 // DefinitionOf reads a PluginDefinition value, such as a field of
 // rookery.plugins's PluginInfo or PluginReview, which share its types.
 func DefinitionOf(v any) (*Definition, error) {
-	t, c := SandboxTypes()
+	t, c := DefinitionTypes()
 	b, err := c.Encode(TypeOf(t, "PluginDefinition"), v)
 	if err != nil {
 		return nil, err
@@ -570,7 +551,7 @@ func DefinitionOf(v any) (*Definition, error) {
 
 // EncodeFeature encodes a feature as rookery.plugin's FeatureDefinition.
 func EncodeFeature(f Feature) ([]byte, error) {
-	t, c := SandboxTypes()
+	t, c := DefinitionTypes()
 	v, err := f.Value(t)
 	if err != nil {
 		return nil, err
@@ -580,7 +561,7 @@ func EncodeFeature(f Feature) ([]byte, error) {
 
 // DecodeFeature reads a feature EncodeFeature encoded.
 func DecodeFeature(b []byte) (Feature, error) {
-	t, c := SandboxTypes()
+	t, c := DefinitionTypes()
 	v, err := c.Decode(TypeOf(t, "FeatureDefinition"), b)
 	if err != nil {
 		return Feature{}, err
