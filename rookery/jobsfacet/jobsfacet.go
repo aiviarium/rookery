@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -315,11 +316,25 @@ func changedSteps(prev, cur []rk.Step) []rk.Step {
 	}
 	var out []rk.Step
 	for _, s := range cur {
-		if p, ok := was[s.ID]; !ok || p != s {
+		if p, ok := was[s.ID]; !ok || !sameStep(p, s) {
 			out = append(out, s)
 		}
 	}
 	return out
+}
+
+// sameStep compares steps by value: a read makes new time pointers, so the
+// struct is not comparable as it is.
+func sameStep(a, b rk.Step) bool {
+	return a.ID == b.ID && a.Ordinal == b.Ordinal && a.Name == b.Name && a.State == b.State && a.Summary == b.Summary &&
+		sameTime(a.StartedAt, b.StartedAt) && sameTime(a.EndedAt, b.EndedAt)
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
 }
 
 func (f *jobsFacet) log(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {

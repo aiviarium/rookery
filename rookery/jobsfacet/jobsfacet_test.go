@@ -134,6 +134,7 @@ func TestJobStepsSeen(t *testing.T) {
 		_ = run.Step(ctx, rk.Step{ID: "connect", Name: "Connect", State: rk.StepRunning, StartedAt: &at})
 		_ = run.Log(ctx, rk.LogLine{Text: "in connect", Step: "connect"})
 		_ = run.Step(ctx, rk.Step{ID: "connect", Name: "Connect", State: rk.StepSucceeded, StartedAt: &at, EndedAt: &at})
+		_ = run.Log(ctx, rk.LogLine{Text: "still in connect", Step: "connect"})
 		close(reported)
 		<-more
 		_ = run.Step(ctx, rk.Step{ID: "play:a", Name: "a", State: rk.StepRunning})
@@ -186,6 +187,17 @@ func TestJobStepsSeen(t *testing.T) {
 	}
 	if lf, _ := jt.Fields("LogItem", v); sval.String(lf, "text") != "in connect" || sval.String(lf, "step") != "connect" {
 		t.Fatalf("the log line: %v", lf)
+	}
+	// Another line does not send the step again: it did not change.
+	ev, err = cc.Recv(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if variant, v = jt.Variant("JobEvent", ev); variant != "log" {
+		t.Fatalf("after the first log line: %s", variant)
+	}
+	if lf, _ := jt.Fields("LogItem", v); sval.String(lf, "text") != "still in connect" {
+		t.Fatalf("the second log line: %v", lf)
 	}
 	// A step set later is sent as it changes.
 	close(more)
