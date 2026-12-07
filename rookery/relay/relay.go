@@ -68,6 +68,17 @@ func (o *Options) defaults() {
 	if len(o.TCPPorts) == 0 {
 		o.TCPPorts = []int{80, 443, o.HubPort}
 	}
+	// The hub port may be 80 or 443, forwarded already: each TCP port is
+	// listened on once.
+	ports := make([]int, 0, len(o.TCPPorts))
+	seen := map[int]bool{}
+	for _, p := range o.TCPPorts {
+		if !seen[p] {
+			seen[p] = true
+			ports = append(ports, p)
+		}
+	}
+	o.TCPPorts = ports
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}

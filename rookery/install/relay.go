@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -179,13 +180,16 @@ func RelayToken(dir, version string) (relay.Link, error) {
 
 // RelayInstallRemote copies this program to a relay's machine over SSH
 // and runs the local install there, answering the relay link it printed.
+// The relay's address is --address, or the SSH target's first globally
+// routable address: a raw target may be a name or a private address that
+// clients cannot reach.
 func RelayInstallRemote(ctx context.Context, o RemoteOptions, c RelayConfig) (relay.Link, error) {
 	if c.Address == "" {
-		host := o.Target
-		if i := strings.LastIndex(host, "@"); i >= 0 {
-			host = host[i+1:]
+		addr, err := relayTargetAddress(ctx, o.Target)
+		if err != nil {
+			return relay.Link{}, err
 		}
-		c.Address = host
+		c.Address = addr
 	}
 	bin := o.Binary
 	if bin == "" {
@@ -222,6 +226,29 @@ func RelayInstallRemote(ctx context.Context, o RemoteOptions, c RelayConfig) (re
 		}
 	}
 	return relay.Link{}, errors.New("the relay's install printed no relay link")
+}
+
+// lookupHost resolves an SSH target's host name; tests replace it.
+var lookupHost = net.DefaultResolver.LookupHost
+
+// relayTargetAddress is the first globally routable address of an SSH
+// target's host.
+func relayTargetAddress(ctx context.Context, target string) (string, error) {
+	host := target
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		host = host[i+1:]
+	}
+	host = strings.Trim(host, "[]")
+	ips, err := lookupHost(ctx, host)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve %q for the relay's address: %w; pass --address with the relay's public address", host, err)
+	}
+	for _, ip := range ips {
+		if GloballyRoutable(ip) {
+			return ip, nil
+		}
+	}
+	return "", fmt.Errorf("%q has no globally routable address; pass --address with the relay's public address", host)
 }
 
 // relayLinkUnit runs the server's link to its relay as the rookery
