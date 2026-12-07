@@ -50,6 +50,9 @@ type Identity struct {
 	// Hub is the hub's base URL on the mesh, such as
 	// https://hub.mesh.internal:7443.
 	Hub string `json:"hub"`
+	// HubFallbacks are addresses rookeryd tries, in order, when Hub does
+	// not answer: the server before a move.
+	HubFallbacks []string `json:"hubFallbacks,omitempty"`
 	// Pin is the hex SHA-256 of the hub certificate's public key.
 	Pin string `json:"pin"`
 }

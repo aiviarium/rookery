@@ -45,6 +45,8 @@ type Deps struct {
 	// Hub is node rookery at the hub once this server has linked, for calls
 	// to hosts' facets; nil otherwise.
 	Hub func() *node.Node
+	// HubURL is this server's hub address, which a move tells hosts.
+	HubURL string
 	// Plugins are the plugins profiles can use, by id: the built-in ones
 	// and those installed from sources. Nil: the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)

@@ -5,7 +5,7 @@ import "github.com/aiviarium/sparrow/go/schema"
 // The interfaces, in the order of the reference.
 var (
 	// Host is the host controller.
-	Host = define("rookery.host", "1.17.0", "host.<id>, published by rookeryd on every managed host",
+	Host = define("rookery.host", "1.18.0", "host.<id>, published by rookeryd on every managed host",
 		"The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.").
 		retire(schema.SpaceType, 430, 445).retire(schema.SpaceMethod, 420, 427)
 	// Provisioner is an engine adapter that makes things.
@@ -63,7 +63,7 @@ var (
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.")
 	// Server is the server itself: its version and what is newer.
 	Server = define("rookery.server", "1.5.0", "rookery.server on node rookery",
-		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, and its backups.")
+		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address.")
 	// Web is the web build the hub serves.
 	Web = define("rookery.web", "1.0.0", "rookery.web on node rookery",
 		"The web build the hub serves in a browser: a source it is fetched from, which an admin checks and accepts, or an upload, kept in versions and switched atomically.")

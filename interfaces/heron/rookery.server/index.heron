@@ -24,6 +24,8 @@ server: service {
   download_backup(name: String): call(BackupData)
   /// Keeps a backup in the server's backups folder from a byte stream, refusing a name that is there already or isn't rookery-backup-\<UTC time\>.tar.gz. Answers the backup it kept. Admins only.
   upload_backup(request: BackupPut): call(Backup)
+  /// Tells every connected host the new hub address, with this server's current one as its fallback, and answers each host's result and the hosts it could not reach, by name. Hosts that are not connected keep the old address until `rookery host rehome`. Admins only.
+  move(request: Move): call(MoveResult)
   /// The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only.
   problems(): call(List(ServerProblem))
 }
@@ -54,6 +56,31 @@ BackupPut: type {
   size: u64
   /// Its bytes.
   data: sparrow.ByteStream
+}
+
+/// Where the server moves to.
+Move: type {
+  /// The new hub's base URL, such as https://hub.mesh.internal:7443.
+  to: String
+}
+
+/// How telling one host the new address went.
+HostMoved: type {
+  /// The host's name.
+  host: String
+  /// Whether it took the new address.
+  ok: Bool
+  /// Why it did not, when it did not.
+  error?: String
+}
+
+/// The answer to a move.
+MoveResult: type {
+  /// Each connected host the server told, and how it went.
+  hosts: List(HostMoved)
+  /// The hosts that were not connected, by name: they keep the old
+  /// address until `rookery host rehome`.
+  not_connected: List(String)
 }
 
 /// What the last look at the release source found.
@@ -219,6 +246,10 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.5.0", case =
       annotation("rookery.errors", ["already_exists", "invalid_argument", "unavailable"])
       annotation("sparrow.level", "manage")
     }
+    move = method<unwrap>(10) {
+      annotation("rookery.errors", ["invalid_argument", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
     problems = method<idempotent>(5) {
       annotation("sparrow.level", "manage")
     }
@@ -239,4 +270,7 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.5.0", case =
   Backup = struct(594)
   BackupData = struct(595)
   BackupPut = struct(596)
+  Move = struct(136)
+  HostMoved = struct(137)
+  MoveResult = struct(138)
 }

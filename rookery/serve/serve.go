@@ -69,6 +69,14 @@ type Options struct {
 	// HostStatusEvery is how often the server records when hosts were
 	// last connected (default DefaultHostStatusEvery).
 	HostStatusEvery time.Duration
+	// HubURL is this server's hub address, which Server.move tells hosts.
+	HubURL string
+	// RehomeFile, when it exists, holds the hub address every host is
+	// told to use; rookery serve drops it once every host has answered.
+	RehomeFile string
+	// RehomeEvery is how often that file is looked for (tests; default
+	// 2 seconds).
+	RehomeEvery time.Duration
 	// Background runs from the start until Run's ctx ends, beside the
 	// hub link and the jobs: the platform parts' background work and the
 	// extension host with the plugins. Their errors are logged.
@@ -206,7 +214,7 @@ func (s *Server) Deps() facet.Deps {
 	if plugins == nil {
 		plugins = pluginsfacet.Available(s.o.State, s.o.PluginRecords)
 	}
-	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, Mesh: s.Mesh, Plugins: plugins,
+	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
 		Web: s.o.Web, WebDir: s.o.WebDir, WebFollow: s.follow, Identity: s.o.Identity,
@@ -265,10 +273,14 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	s.ctrl = ctrl
 	s.mu.Unlock()
 	var work sync.WaitGroup
-	work.Add(5)
+	work.Add(6)
 	go func() {
 		defer work.Done()
 		s.distribute(ctx)
+	}()
+	go func() {
+		defer work.Done()
+		s.rehomeHosts(ctx)
 	}()
 	// The job runner first ends what a previous process left running.
 	go func() {

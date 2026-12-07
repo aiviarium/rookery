@@ -95,6 +95,29 @@ func runHostJoin(ctx context.Context, e *Env, args []string) error {
 	return nil
 }
 
+// runHostRehome points an enrolled host at another hub, without an
+// invite: root on the host, which rewrites host.json and restarts
+// rookeryd so that its next dial uses the new address.
+func runHostRehome(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "host rehome")
+	hub := fs.String("hub", "", "the hub's base URL, such as https://hub.mesh.internal:7443")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	if *hub == "" {
+		return usagef("rookery host rehome --hub URL")
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("rookery host rehome needs root: it rewrites host.json and restarts rookeryd; run it with sudo")
+	}
+	id, err := hostd.Rehome(hostd.SystemLayout(), *hub)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "This host reaches the hub at %s now; the one before stays as its fallback.\n", id.Hub)
+	return install.StartHost(ctx, nil)
+}
+
 func runHostd(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "hostd")
 	single := fs.String("single", "", "run from DIR as this user, every account mapped to it (development)")

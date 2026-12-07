@@ -1715,6 +1715,14 @@ export namespace host {
   /** What the window policy did with a window. */
   export type WindowAction = "dismiss" | "close" | "accept" | "leave"
 
+  /** The hub a host reaches, and the addresses it tries when that one does not answer. */
+  export interface SetHub {
+    /** The hub's base URL, such as https://hub.mesh.internal:7443. */
+    primary: string
+    /** Addresses to try, in order, when the primary does not answer. */
+    fallbacks: string[]
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Who the host is, what runs on it and what was applied, without measuring anything. */
@@ -1729,6 +1737,8 @@ export namespace host {
     "Host.updateRookeryd": { input: RookerydUpdate; output: RookerydUpdated; kind: "unary" }
     /** Events about the host itself, such as low disk space or the agent's quota, until the caller ends the call: first each condition that is active, then each as it begins. A condition is told once and again only after it has cleared. */
     "Host.watchEvents": { input: null; output: HostEvent; kind: "serverStream" }
+    /** Points the host at another hub: writes the primary address and its fallbacks to host.json atomically and answers them, leaving the current connection up. The next dial after a drop tries the primary, then each fallback in order. */
+    "Host.setHub": { input: SetHub; output: SetHub; kind: "unary" }
     /** The sessions the caller may use, running and ended: every session of the agent account, and those of other accounts the caller opened or adopted. */
     "Sessions.list": { input: null; output: Session[]; kind: "unary" }
     /** Every session on the host. */
@@ -5139,7 +5149,7 @@ export namespace release {
 
 // ---- rookery.server@1
 
-/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, and its backups. */
+/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address. */
 export namespace server {
   /** What the last look at the release source found. */
   export interface ReleaseCheck {
@@ -5244,6 +5254,30 @@ export namespace server {
     attrs: Record<string, string>
   }
 
+  /** Where the server moves to. */
+  export interface Move {
+    /** The new hub's base URL, such as https://hub.mesh.internal:7443. */
+    to: string
+  }
+
+  /** How telling one host the new address went. */
+  export interface HostMoved {
+    /** The host's name. */
+    host: string
+    /** Whether it took the new address. */
+    ok: boolean
+    /** Why it did not, when it did not. */
+    error?: string
+  }
+
+  /** The answer to a move. */
+  export interface MoveResult {
+    /** Each connected host the server told, and how it went. */
+    hosts: HostMoved[]
+    /** The hosts that were not connected, by name: they keep the old address until `rookery host rehome`. */
+    notConnected: string[]
+  }
+
   /** The web build the hub serves, and how the last follow of the server's upgrade went. */
   export interface ServerWeb {
     /** The digest of the build the hub serves. Absent when it serves none. */
@@ -5312,6 +5346,8 @@ export namespace server {
     "Server.downloadBackup": { input: DownloadBackupInput; output: BackupData; kind: "unary" }
     /** Keeps a backup in the server's backups folder from a byte stream, refusing a name that is there already or isn't rookery-backup-<UTC time>.tar.gz. Answers the backup it kept. Admins only. */
     "Server.uploadBackup": { input: BackupPut; output: Backup; kind: "unary" }
+    /** Tells every connected host the new hub address, with this server's current one as its fallback, and answers each host's result and the hosts it could not reach, by name. Hosts that are not connected keep the old address until `rookery host rehome`. Admins only. */
+    "Server.move": { input: Move; output: MoveResult; kind: "unary" }
   }
 }
 
@@ -5577,8 +5613,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.17.0",
-    hash: "0150c69ec95cf74f3a77b146d153ceff2922f036f8d48364823188689a2408e52e",
+    version: "1.18.0",
+    hash: "01579e8b04a0e5670d3ed514bffb02a5438d5fe49a390715742bab1a06dfb6c12d",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5586,6 +5622,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Host.update": { kind: "unary", level: "manage", idempotent: false },
       "Host.updateRookeryd": { kind: "unary", level: "manage", idempotent: false },
       "Host.watchEvents": { kind: "serverStream", level: "use", idempotent: false },
+      "Host.setHub": { kind: "unary", level: "manage", idempotent: false },
       "Sessions.list": { kind: "unary", level: "use", idempotent: true },
       "Sessions.listAll": { kind: "unary", level: "manage", idempotent: true },
       "Sessions.open": { kind: "unary", level: "use", idempotent: false },
@@ -5948,7 +5985,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.server": {
     name: "rookery.server",
     version: "1.5.0",
-    hash: "0167f6eb3d6016fba8cae14836d654ddabb23d2db4f35329e0f60a9791e3e38a71",
+    hash: "01fd865e4c2eef9970d133f51753417e3a98aef73347753d663684b155f9d691b5",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
@@ -5960,6 +5997,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Server.restore": { kind: "unary", level: "manage", idempotent: false },
       "Server.downloadBackup": { kind: "unary", level: "manage", idempotent: false },
       "Server.uploadBackup": { kind: "unary", level: "manage", idempotent: false },
+      "Server.move": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.web": {
