@@ -31,7 +31,7 @@ the volumes Rookery makes have `rookery.volume=NAME`.
 
 After the apply Rookery registers the nest's offer as
 `NEST-docker-container`. A machine is a privileged container with systemd,
-started from the machine image, that joins the mesh as a host:
+started from the machine image, that joins Rookery as a host:
 
     rookery machine create build1 --provisioner NEST-docker-container --type managed
 

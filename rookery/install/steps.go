@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -604,11 +603,6 @@ func (i *Installer) waitLinked(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%w; see journalctl -u %s -u %s", err, ServeUnit, HubUnit)
 	}
 	return fmt.Sprintf("linked, hub document revision %d", st.Revision), nil
-}
-
-func jsonIndent(v any) ([]byte, error) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	return append(b, '\n'), err
 }
 
 // namesStep puts the edge's names in /etc/hosts at the edge's address,

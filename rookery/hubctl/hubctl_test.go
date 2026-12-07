@@ -356,8 +356,8 @@ func TestMemberBuiltinGrants(t *testing.T) {
 			}
 		}
 	}
-	if !hasGrant(gs, "*", "rookery.mesh") {
-		t.Error("* lacks grant on rookery.mesh")
+	if hasGrant(gs, "*", "rookery.mesh") {
+		t.Error("* keeps a grant on the retired rookery.mesh")
 	}
 	// The platform's facets are not Rookery's: the document grants nothing
 	// on them.

@@ -128,12 +128,6 @@ func (o *RemoteOptions) upload(ctx context.Context, local, path string, mode os.
 	return true, nil
 }
 
-func (o *RemoteOptions) put(ctx context.Context, b []byte, path string) error {
-	q := shellQuote(path)
-	_, err := o.ssh(ctx, sshTimeout, bytes.NewReader(b), nil, fmt.Sprintf("mkdir -p %s && umask 022 && cat > %s", shellQuote(filepath.Dir(path)), q))
-	return err
-}
-
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // ServerDir is where this machine keeps a server's offline CA.

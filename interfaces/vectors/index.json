@@ -35,7 +35,7 @@
   {
     "interface": "rookery.hosts@1",
     "version": "1.8.0",
-    "hash": "014fa2555ba74324228e6429f370824fe7c5547a1a0f4a2c9618081a32f0c2f93c",
+    "hash": "018d43ab95677206c55137cf38cc521ace6224599fd37f82701f5230dfd84333b7",
     "implementers": "rookery.hosts on node rookery",
     "vectors": "vectors/rookery.hosts@1.json",
     "types": 38,
@@ -244,7 +244,7 @@
   {
     "interface": "rookery.local@1",
     "version": "1.1.0",
-    "hash": "01d6f2c49c03581b63407e5e41071661c55ba6b5400fa4dc8d8b809cc0feefa179",
+    "hash": "01c982e8ac78034b18f6649984d9f7c8a921a302a0b3f2cdb1d0b32b142d1c6af0",
     "implementers": "rookery.local on rookery serve's local socket",
     "vectors": "vectors/rookery.local@1.json",
     "types": 4,

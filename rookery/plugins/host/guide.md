@@ -19,7 +19,7 @@ it does nothing.
 
 ## The feature `host/cockpit`
 
-Cockpit on port 9090 over the mesh. `packages` lists Cockpit's packages; one
+Cockpit on the host's port 9090. `packages` lists Cockpit's packages; one
 this Ubuntu lacks is named and skipped.
 
 ## The feature `host/storage`

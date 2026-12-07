@@ -2375,13 +2375,13 @@ export namespace hosts {
     problem?: Precondition
   }
 
-  /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
+  /** A one-time credential that lets a machine join Rookery. Its token is shown once. */
   export interface Invite {
     /** Its id, to revoke it by. */
     id: string
     /** Who it is for. */
     kind: InviteKind
-    /** The invite itself, for rookery mesh join or rookery host join. A secret. */
+    /** The invite itself, for rookery host join. A secret. */
     token: string
     /** When it stops working. */
     expiresAt: Date
@@ -5628,7 +5628,7 @@ export namespace local {
   export interface Nest {
     /** The host's id; its node is host.<hex>. */
     id: HostId
-    /** The hub's base URL on the mesh. */
+    /** The hub's base URL on loopback. */
     hub: string
     /** The SHA-256 of the hub certificate's public key. */
     pin: Uint8Array
@@ -5640,7 +5640,7 @@ export namespace local {
   export interface Methods {
     /** This server's state. */
     "Local.status": { input: null; output: Status; kind: "unary" }
-    /** Adds this server as a nest host: a host with a hub link and a profile, and no certificate of its own, since its rookeryd uses the server's Nebula. */
+    /** Adds this server as a nest host: a host with a hub link and a profile, whose rookeryd links to the hub on loopback. */
     "Local.enrolNest": { input: NestRequest; output: Nest; kind: "unary" }
   }
 }
@@ -5797,7 +5797,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.hosts": {
     name: "rookery.hosts",
     version: "1.8.0",
-    hash: "014fa2555ba74324228e6429f370824fe7c5547a1a0f4a2c9618081a32f0c2f93c",
+    hash: "018d43ab95677206c55137cf38cc521ace6224599fd37f82701f5230dfd84333b7",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -6109,7 +6109,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.local": {
     name: "rookery.local",
     version: "1.1.0",
-    hash: "01d6f2c49c03581b63407e5e41071661c55ba6b5400fa4dc8d8b809cc0feefa179",
+    hash: "01c982e8ac78034b18f6649984d9f7c8a921a302a0b3f2cdb1d0b32b142d1c6af0",
     methods: {
       "Local.status": { kind: "unary", level: "use", idempotent: true },
       "Local.enrolNest": { kind: "unary", level: "use", idempotent: false },

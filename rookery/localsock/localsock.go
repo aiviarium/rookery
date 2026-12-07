@@ -126,61 +126,6 @@ func GetStatus(ctx context.Context, path string) (*Status, error) {
 	return s, nil
 }
 
-// Invite is an invite to the mesh, made on the local socket.
-type Invite struct {
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	Uses      uint64    `json:"uses"`
-}
-
-// MakeInvite asks rookery serve for an invite for a person's machine.
-func MakeInvite(ctx context.Context, n *node.Node, name string, life time.Duration, uses int) (*Invite, error) {
-	f := n.Session().PeerFacet("rookery.mesh")
-	if f == nil {
-		return nil, errors.New("rookery serve publishes no rookery.mesh; does server.json have a mesh?")
-	}
-	t := sval.New(f)
-	in := map[string]any{"name": name}
-	if life > 0 {
-		in["expiresInMs"] = uint64(life.Milliseconds())
-	}
-	if uses > 0 {
-		in["uses"] = uint64(uses)
-	}
-	v, err := t.Struct("PersonInvite", in)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
-	out, err := n.Call(ctx, "rookery.mesh", "Invites.invite", v)
-	if err != nil {
-		return nil, fmt.Errorf("make an invite: %w", err)
-	}
-	m, err := t.Fields("Invite", out)
-	if err != nil {
-		return nil, err
-	}
-	inv := &Invite{Token: sval.String(m, "token"), Uses: sval.Uint(m, "uses")}
-	switch v := m["expiresAt"].(type) {
-	case cbor.Time:
-		inv.ExpiresAt = v.Time()
-	case time.Time:
-		inv.ExpiresAt = v
-	}
-	return inv, nil
-}
-
-// NewInvite makes an invite on the local socket at path.
-func NewInvite(ctx context.Context, path, name string) (*Invite, error) {
-	n, err := Dial(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	defer n.Close()
-	return MakeInvite(ctx, n, name, 0, 0)
-}
-
 // releaseOf is what rookery.server says of the release check, or nil.
 func releaseOf(ctx context.Context, n *node.Node) *Release {
 	f := n.Session().PeerFacet("rookery.server")

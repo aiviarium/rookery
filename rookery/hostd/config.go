@@ -37,8 +37,8 @@ const (
 	StateDir   = "/var/lib/rookeryd"
 	SocketDir  = "/run/rookeryd"
 	SocketPath = SocketDir + "/rookeryd.sock"
-	// MeshDir is the host's Nebula: its profile, CAs, certificate and
-	// key, which `rookery mesh daemon` runs.
+	// MeshDir is where an earlier release kept the host's mesh, which
+	// the daemon removes at its start.
 	MeshDir = config.MeshDir
 	// AgentEnv, when it exists, wraps every program run as the agent.
 	AgentEnv = "/usr/local/bin/agent-env"

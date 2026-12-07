@@ -2,15 +2,15 @@
 Provisioning and management for development machines.
 
 Rookery installs and manages Ubuntu hosts: servers, workstations, laptops and
-the Incus and Docker machines that nests make. It runs its own Nebula mesh,
+the Incus and Docker machines that nests make. It serves its hub on an edge,
 signs people in itself, or through another OpenID provider, and speaks only
 Sparrow: Rookery, every host and every client are nodes and clients of one
 Sparrow hub. Hosts are applied from profiles with Ansible, locally on the host,
 and plugins add features. The console is a web module that opens in the
 Sparrow desktop app.
 
-It's one program, `rookery`, written in Go: the CLI, the server's units, the
-host daemon and the mesh.
+It's one program, `rookery`, written in Go: the CLI, the server's units and the
+host daemon.
 
 Rookery is at an early stage, so try a profile on a machine from a nest before
 real hardware.
@@ -35,7 +35,7 @@ irm https://raw.githubusercontent.com/aiviarium/rookery/main/install.ps1 | iex
 From your machine, onto a fresh Ubuntu 24.04 server you reach as root over SSH:
 
 ```bash
-rookery server install root@192.0.2.10   # the server, then this machine on its mesh, signed in
+rookery server install root@192.0.2.10   # the server, then this machine signed in at its edge
 rookery host add forge root@192.0.2.20 --type nest --feature incus/server
 rookery apply forge
 rookery machine create box1 --provisioner incus/container --type workstation
@@ -45,11 +45,11 @@ rookery host list
 From the server's own shell instead:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- server --offline-ca-out /media/usb/rookery-ca
+curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- server
 ```
 
-It ends with an invite: `rookery mesh join INVITE` on your machine joins the
-mesh and signs in. A host Rookery can't reach over SSH enrols itself with
+It ends with the hub's address on the edge: `rookery login URL` on your machine
+signs in there. A host Rookery can't reach over SSH enrols itself with
 `curl … | sudo sh -s -- host INVITE`, with an invite from `rookery host invite`.
 
 ## Documentation
@@ -57,7 +57,7 @@ mesh and signs in. A host Rookery can't reach over SSH enrols itself with
 The documentation is at [aiviarium.helight.dev/rookery](https://aiviarium.helight.dev/rookery/), built with the spec from [aiviarium/specs](https://github.com/aiviarium/specs) (`rookery/`).
 
 - [Getting started](https://aiviarium.helight.dev/rookery/learn/start/install/) installs Rookery and brings up a first host.
-- [Using Rookery](https://aiviarium.helight.dev/rookery/learn/use/server/): the server, the mesh, hosts, profiles, machines, plugins and access.
+- [Using Rookery](https://aiviarium.helight.dev/rookery/learn/use/server/): the server, the edge, hosts, profiles, machines, plugins and access.
 - [Deploying](https://aiviarium.helight.dev/rookery/learn/deploy/routes/): enrolling over SSH, the join line and cloud-init.
 - [Extending](https://aiviarium.helight.dev/rookery/learn/extend/plugins/): plugins, their features, data, and host and client halves.
 - [Reference](https://aiviarium.helight.dev/rookery/learn/reference/box/): `box`, paths and units, names, and building from source.
