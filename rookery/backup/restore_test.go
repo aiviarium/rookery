@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,8 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
+	rkinstall "github.com/aiviarium/rookery/rookery/install"
+	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
 
 type fakeSystem struct {
@@ -104,28 +107,67 @@ func makeState(t *testing.T, path string, version int, hosts bool) {
 // makeArchive writes a server backup into dir and answers its path.
 func makeArchive(t *testing.T, dir string, identity bool) string {
 	t.Helper()
+	return makeArchiveWith(t, dir, archiveFiles{identity: identity})
+}
+
+// archiveFiles says what an archive holds besides the required files.
+type archiveFiles struct {
+	identity bool
+	// offlineCAKey and offlineCACert are files to put in the archive,
+	// as a single-machine install's key and the mesh's offline CA.
+	offlineCAKey, offlineCACert string
+}
+
+func makeArchiveWith(t *testing.T, dir string, f archiveFiles) string {
+	t.Helper()
 	current := filepath.Join(dir, "current")
 	db := filepath.Join(dir, "state.db")
 	makeState(t, db, 1, true)
+	certs := []string{write(t, filepath.Join(current, "mesh", "online.crt"), "online")}
+	if f.offlineCACert != "" {
+		certs = append(certs, write(t, filepath.Join(current, "mesh", "offline.crt"), string(must(t, f.offlineCACert))))
+	}
 	o := backup.Options{
 		State:         snapshot{src: db},
 		ServerFile:    write(t, filepath.Join(current, "etc", "server.json"), `{"dataDir":"`+dir+`"}`),
 		SecretKeyFile: write(t, filepath.Join(current, "secrets", "seal.key"), "seal-key"),
 		BootstrapFile: write(t, filepath.Join(current, "secrets", "hub-bootstrap"), "bootstrap"),
 		HubKeyFile:    write(t, filepath.Join(current, "hub", "selfsigned.key"), "hub-key"),
-		MeshCerts:     []string{write(t, filepath.Join(current, "mesh", "online.crt"), "online")},
+		MeshCerts:     certs,
 		System:        &fakeSystem{},
 		Version:       "test",
 	}
-	if identity {
+	if f.identity {
 		o.Identity = &backup.Identity{Container: "rookery-postgres", Database: "zitadel",
 			Files: []string{write(t, filepath.Join(current, "secrets", "zitadel-masterkey"), "masterkey")}}
+	}
+	if f.offlineCAKey != "" {
+		o.OfflineCAKey = write(t, filepath.Join(current, "secrets", rkinstall.OfflineCAKeyFile), string(must(t, f.offlineCAKey)))
 	}
 	out := filepath.Join(dir, "archive.tar.gz")
 	if _, err := backup.Create(context.Background(), o, out); err != nil {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// caFiles makes a mesh CA and answers its certificate and key files.
+func caFiles(t *testing.T, dir, name string) (cert, key string) {
+	t.Helper()
+	ca, err := pki.NewCA("rookery-offline-"+name, []string{"offline"}, []netip.Prefix{netip.MustParsePrefix("10.42.0.0/16")}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return write(t, filepath.Join(dir, name+".crt"), string(ca.CertPEM())),
+		write(t, filepath.Join(dir, name+".key"), string(ca.KeyPEM()))
+}
+
+// singleInstall writes the offline CA's key and certificate a
+// single-machine install keeps, so a restore sees one.
+func singleInstall(t *testing.T, dir, cert, key string) {
+	t.Helper()
+	write(t, filepath.Join(dir, "mesh", "ca", "offline.crt"), string(must(t, cert)))
+	write(t, rkinstall.OfflineCAKeyPath(dir), string(must(t, key)))
 }
 
 func write(t *testing.T, path, text string) string {
@@ -202,6 +244,129 @@ func TestRestorePutsTheArchiveBack(t *testing.T) {
 	}
 	if sys.index("systemctl stop") > sys.index("pg_restore") {
 		t.Fatal("the server was stopped after the identity database was replaced")
+	}
+}
+
+// The offline CA's key goes in only when this machine keeps one, and it
+// is as private as the archive's other secrets.
+func TestArchiveHoldsTheOfflineCAKeyOnlyWhenItIsHere(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := caFiles(t, dir, "a")
+	with := makeArchiveWith(t, dir, archiveFiles{offlineCAKey: key, offlineCACert: cert})
+	files := readArchive(t, with)
+	if m := manifestOf(t, files); !m.OfflineCA {
+		t.Fatalf("the manifest does not record the offline CA: %+v", m)
+	}
+	if _, ok := files[backup.OfflineCAKeyName]; !ok {
+		t.Fatalf("the archive holds no %s", backup.OfflineCAKeyName)
+	}
+	if fi, err := os.Stat(with); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the archive's mode: %v", err)
+	}
+	if mode := tarMode(t, with, backup.OfflineCAKeyName); mode != 0o600 {
+		t.Fatalf("the key's mode in the archive: %o", mode)
+	}
+	other := t.TempDir()
+	without := makeArchiveWith(t, other, archiveFiles{})
+	files = readArchive(t, without)
+	if m := manifestOf(t, files); m.OfflineCA {
+		t.Fatalf("the manifest records an offline CA that is not there: %+v", m)
+	}
+	if _, ok := files[backup.OfflineCAKeyName]; ok {
+		t.Fatalf("the archive holds %s without one", backup.OfflineCAKeyName)
+	}
+}
+
+// A single-machine install's key goes back where it was, even over one
+// this machine had for another CA.
+func TestRestorePutsTheOfflineCAKeyBack(t *testing.T) {
+	dir := t.TempDir()
+	aCert, aKey := caFiles(t, dir, "a")
+	bCert, bKey := caFiles(t, dir, "b")
+	singleInstall(t, dir, bCert, bKey)
+	archive := makeArchiveWith(t, dir, archiveFiles{offlineCAKey: aKey, offlineCACert: aCert})
+	c, _ := install(t, dir, false)
+	o := opts(c)
+	o.Force = true
+	if err := backup.Restore(context.Background(), o, archive); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(must(t, rkinstall.OfflineCAKeyPath(dir))); got != string(must(t, aKey)) {
+		t.Fatalf("the key is not the archive's: %q", got)
+	}
+	if fi, err := os.Stat(rkinstall.OfflineCAKeyPath(dir)); err != nil || fi.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("the key's mode: %v %v", fi.Mode(), err)
+	}
+}
+
+// A backup without the key is refused on a single-machine install whose
+// CA is another's, before anything changes.
+func TestRestoreRefusesAKeyForAnotherCA(t *testing.T) {
+	dir := t.TempDir()
+	aCert, aKey := caFiles(t, dir, "a")
+	bCert, _ := caFiles(t, dir, "b")
+	singleInstall(t, dir, aCert, aKey)
+	archive := makeArchiveWith(t, dir, archiveFiles{offlineCACert: bCert})
+	c, _ := install(t, dir, false)
+	o := opts(c)
+	o.Force = true
+	err := backup.Restore(context.Background(), o, archive)
+	if err == nil || !strings.Contains(err.Error(), "this backup has no offline CA key") {
+		t.Fatalf("err %v", err)
+	}
+	if calls := o.System.(*fakeSystem).calls; len(calls) != 0 {
+		t.Fatalf("the restore changed something first: %v", calls)
+	}
+}
+
+// --offline-ca gives the key for an archive without one, and is held to
+// the restored CA.
+func TestRestoreOfflineCAFlag(t *testing.T) {
+	dir := t.TempDir()
+	aCert, aKey := caFiles(t, dir, "a")
+	bCert, bKey := caFiles(t, dir, "b")
+	singleInstall(t, dir, aCert, aKey)
+	archive := makeArchiveWith(t, dir, archiveFiles{offlineCACert: bCert})
+	c, _ := install(t, dir, false)
+	o := opts(c)
+	o.Force = true
+	o.OfflineCAKey = aKey
+	if err := backup.Restore(context.Background(), o, archive); err == nil || !strings.Contains(err.Error(), "is not the key of the restored mesh CA") {
+		t.Fatalf("err %v", err)
+	}
+	o.OfflineCAKey = bKey
+	if err := backup.Restore(context.Background(), o, archive); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(must(t, rkinstall.OfflineCAKeyPath(dir))); got != string(must(t, bKey)) {
+		t.Fatalf("the key is not the one given: %q", got)
+	}
+}
+
+func tarMode(t *testing.T, path, name string) os.FileMode {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			t.Fatalf("%s is not in %s", name, path)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Name == name {
+			return os.FileMode(h.Mode)
+		}
 	}
 }
 

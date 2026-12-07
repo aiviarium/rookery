@@ -60,6 +60,7 @@ cleanup() {
     docker compose -f "$dir/compose.yaml" down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   docker rmi -f "$server_image" "$machine_image" >/dev/null 2>&1 || true
+  rm -f "${backup:-}"
   rm -rf "$dir"
   if [ "$made_dist" = 1 ]; then
     rm -f "$dist"
@@ -97,6 +98,24 @@ status_ok() {
 import json, sys
 s = json.load(open(sys.argv[1]))
 bad = [c for c in s.get("components", []) if not c.get("ok")]
+if bad:
+    for c in bad:
+        print("  %s: %s %s" % (c.get("name"), c.get("state"), c.get("detail", "")), file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+# restored_ok checks the parts a restore puts back. The identity provider's
+# login credential in the project's etc volume is the fresh project's, which
+# the restored database does not know (the backup holds no etc files), so the
+# login service is left out.
+restored_ok() {
+  "$bin" server status --docker "$dir" --json > "$dir/status.json" 2>/dev/null || return 1
+  python3 - "$dir/status.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+names = ("postgres", "mesh", "hub", "serve")
+bad = [c for c in s.get("components", []) if c.get("name") in names and not c.get("ok")]
 if bad:
     for c in bad:
         print("  %s: %s %s" % (c.get("name"), c.get("state"), c.get("detail", "")), file=sys.stderr)
@@ -166,14 +185,40 @@ if ! printf '%s\n' "$listing" | grep -qx 'identity/zitadel.dump'; then
   die "the backup holds no identity/zitadel.dump"
 fi
 
-step "Restore and check its status"
-"$bin" server restore --docker "$dir" "$dir/b.tar.gz" --force
-wait_until "the restored server to be healthy" 180 status_ok || die "the restored server is unhealthy"
+if ! tar xzOf "$dir/b.tar.gz" manifest.json | grep -q '"offline_ca": true'; then
+  die "the backup does not record the single-machine offline CA"
+fi
+backup="$work/e2e-backup-$sha12-$$.tar.gz"
+mv "$dir/b.tar.gz" "$backup"
+
+step "Install a second, fresh project"
+# The first project stops, so the second can have the same ports: the
+# backup is all that carries over.
+docker compose -f "$dir/compose.yaml" down -v --remove-orphans >/dev/null || die "the first project did not stop"
+rm -rf "$dir"
+dir=$(mktemp -d "$work/e2e-docker.XXXXXX")
+bin="$dir/rookery"
+cp "$dist" "$bin"
+chmod 0755 "$bin"
+"$bin" server install --docker --dir "$dir" --local-host --domain localhost \
+  --edge-address "$edge" --admin-email admin@example.test --yes
+wait_until "the second project to be healthy" 180 status_ok || die "the second project is unhealthy after the install"
 
 step "Install again"
 "$bin" server install --docker --dir "$dir" --local-host --domain localhost \
   --edge-address "$edge" --admin-email admin@example.test --yes
 wait_until "the installed server to be healthy" 180 status_ok || die "the server is unhealthy after a second install"
+
+step "Restore the first project's backup onto it, and check its status"
+"$bin" server restore --docker "$dir" "$backup" --force
+wait_until "the restored server to be healthy" 180 restored_ok || die "the restored server is unhealthy"
+# The offline CA's key came back with the archive, and is the restored CA's.
+docker compose -f "$dir/compose.yaml" exec -T serve cat /var/lib/rookery/secrets/mesh-offline-ca.key > "$dir/key"
+tar xzOf "$backup" secrets/mesh-offline-ca.key > "$dir/archive-key"
+cmp -s "$dir/key" "$dir/archive-key" || die "the offline CA's key was not restored"
+docker compose -f "$dir/compose.yaml" exec -T serve cat /etc/rookery/mesh/ca/offline.crt > "$dir/ca.crt"
+tar xzOf "$backup" mesh/ca/offline.crt > "$dir/archive-ca.crt"
+cmp -s "$dir/ca.crt" "$dir/archive-ca.crt" || die "the offline CA's certificate is not the restored one"
 
 echo
 echo "e2e-docker passed."

@@ -564,35 +564,46 @@ func TestDockerStatusNeedsTheProject(t *testing.T) {
 func TestDockerRestoreSequence(t *testing.T) {
 	dir, project := composeProject(t, false)
 	archive := filepath.Join(dir, "backup.tar.gz")
+	key := filepath.Join(dir, "offline-ca.key")
 	if err := os.WriteFile(archive, []byte("archive"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sys := &fakeSystem{}
-	if err := DockerRestore(context.Background(), sys, dir, archive, true, false); err != nil {
+	if err := os.WriteFile(key, []byte("key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if len(sys.calls) != 4 {
+	sys := &fakeSystem{}
+	if err := DockerRestore(context.Background(), sys, dir, archive, true, false, key); err != nil {
+		t.Fatal(err)
+	}
+	if len(sys.calls) != 6 {
 		t.Fatalf("calls = %v", sys.calls)
 	}
 	copied := sys.calls[0]
 	if !containsAll(copied, "docker", "compose", "-f", project, "cp", archive) || !strings.HasPrefix(copied[len(copied)-1], "upgrader:/var/lib/rookery/restore-") {
 		t.Fatalf("the copy is %v", copied)
 	}
-	restore := sys.calls[1]
-	if !containsAll(restore, "compose", "-f", project, "exec", "-T", "upgrader", "rookery", "server", "restore", "--compose", "/project/compose.yaml", "--force") {
+	keyCopy := sys.calls[1]
+	if !containsAll(keyCopy, "compose", "-f", project, "cp", key) || !strings.HasSuffix(keyCopy[len(keyCopy)-1], "upgrader:/var/lib/rookery/restore-offline-ca.key") {
+		t.Fatalf("the key's copy is %v", keyCopy)
+	}
+	restore := sys.calls[2]
+	if !containsAll(restore, "compose", "-f", project, "exec", "-T", "upgrader", "rookery", "server", "restore", "--compose", "/project/compose.yaml", "--force", "--offline-ca", "/var/lib/rookery/restore-offline-ca.key") {
 		t.Fatalf("the restore is %v", restore)
 	}
-	if !containsAll(sys.calls[2], "compose", "-f", project, "restart", "zitadel", "login", "hub") {
-		t.Fatalf("the restart is %v", sys.calls[2])
+	if !containsAll(sys.calls[3], "compose", "-f", project, "restart", "zitadel", "login", "hub") {
+		t.Fatalf("the restart is %v", sys.calls[3])
 	}
-	if !containsAll(sys.calls[3], "exec", "-T", "upgrader", "rm", "-f") {
-		t.Fatalf("the remove is %v", sys.calls[3])
+	if !containsAll(sys.calls[4], "exec", "-T", "upgrader", "rm", "-f", "/var/lib/rookery/restore-offline-ca.key") {
+		t.Fatalf("the key's remove is %v", sys.calls[4])
+	}
+	if !containsAll(sys.calls[5], "exec", "-T", "upgrader", "rm", "-f") {
+		t.Fatalf("the remove is %v", sys.calls[5])
 	}
 }
 
 func TestDockerRestoreNeedsTheArchive(t *testing.T) {
 	dir, _ := composeProject(t, false)
-	if err := DockerRestore(context.Background(), &fakeSystem{}, dir, filepath.Join(dir, "none.tar.gz"), false, false); err == nil {
+	if err := DockerRestore(context.Background(), &fakeSystem{}, dir, filepath.Join(dir, "none.tar.gz"), false, false, ""); err == nil {
 		t.Fatal("a missing archive was restored")
 	}
 }

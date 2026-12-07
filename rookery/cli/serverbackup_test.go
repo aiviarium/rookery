@@ -110,6 +110,17 @@ func TestServerBackupUploadAndList(t *testing.T) {
 	}
 }
 
+// A key file cannot travel over the hub: restore-here names the server's
+// own command for it.
+func TestServerRestoreHereOfflineCANeedsTheServer(t *testing.T) {
+	_, e := hubEnv(t, testenv.AdminToken)
+	const name = "rookery-backup-20260101T000000Z.tar.gz"
+	code, _, errOut := run(t, e, "server", "restore-here", name, "--offline-ca", "/tmp/offline-ca.key")
+	if code == 0 || !strings.Contains(errOut, "--offline-ca needs the key on the server") {
+		t.Fatalf("%d\n%s", code, errOut)
+	}
+}
+
 // A restore here is asked for through the hub with this machine's address
 // kept, and the command follows it until the server is back.
 func TestServerRestoreHereThroughTheHub(t *testing.T) {

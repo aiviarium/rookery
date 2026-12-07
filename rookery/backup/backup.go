@@ -4,8 +4,8 @@
 //
 // The archive is one tar.gz, with manifest.json first. Every file it
 // holds is listed there with its SHA-256 and size, and a restore checks
-// them all before it changes anything. The offline CA's key is never in
-// it: it stays on the machine that made it.
+// them all before it changes anything. The offline CA's key is in it only
+// on a single-machine install, which keeps the key itself.
 package backup
 
 import (
@@ -48,6 +48,9 @@ type Manifest struct {
 	Skipped   []Skipped      `json:"skipped,omitempty"`
 	Excluded  []string       `json:"excluded"`
 	Restoring string         `json:"restoring"`
+	// OfflineCA records that the archive holds the offline CA's key,
+	// which only a single-machine install keeps.
+	OfflineCA bool `json:"offline_ca,omitempty"`
 }
 
 // ManifestFile is a file of the archive with its SHA-256 in hex.
@@ -65,9 +68,12 @@ type Skipped struct {
 
 // Excluded is what a backup never holds.
 var Excluded = []string{
-	"the offline CA's key (it stays on the machine that made it)",
+	"the offline CA's key, unless this machine keeps it (a single-machine install)",
 	"plugin folders and web builds (rebuilt from the state)",
 }
+
+// OfflineCAKeyName is the offline CA's key in the archive.
+const OfflineCAKeyName = "secrets/" + install.OfflineCAKeyFile
 
 // Required are the files every archive holds. A restore refuses one
 // without them.
@@ -139,6 +145,9 @@ type Options struct {
 	// Identity is the identity provider, or nil when the install has
 	// none.
 	Identity *Identity
+	// OfflineCAKey is the single-machine offline CA's key, which this
+	// machine keeps; "" when it keeps none.
+	OfflineCAKey string
 	// Version is the rookery program's version, which the manifest keeps.
 	Version string
 	// System runs docker; tests replace it.
@@ -191,6 +200,9 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 		{"secrets/hub-bootstrap", o.BootstrapFile, false},
 		{"etc/server.json", o.ServerFile, false},
 		{"hub/selfsigned.key", o.HubKeyFile, false},
+	}
+	if o.OfflineCAKey != "" {
+		srcs = append(srcs, source{OfflineCAKeyName, o.OfflineCAKey, true})
 	}
 	for _, c := range o.MeshCerts {
 		srcs = append(srcs, source{"mesh/ca/" + filepath.Base(c), c, true})
@@ -246,6 +258,11 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 			return nil, fmt.Errorf("backup: cannot read %s: %s", s.name, reason(err))
 		}
 		m.Files = append(m.Files, ManifestFile{Path: s.name, SHA256: hex.EncodeToString(sum), Size: size})
+	}
+	for _, mf := range m.Files {
+		if mf.Path == OfflineCAKeyName {
+			m.OfflineCA = true
+		}
 	}
 	of, err := os.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
