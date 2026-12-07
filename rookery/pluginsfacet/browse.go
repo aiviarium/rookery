@@ -48,11 +48,11 @@ var (
 	reviewCache   = newReviewCache(256)
 )
 
-// pluginsFromSnapshot reads a snapshot's manifests into the list. Feature
+// pluginsFromSnapshot reads a snapshot's metadata into the list. Feature
 // labels come from a definition, which a snapshot does not keep, so a
 // plugin lists no features until one does.
-func pluginsFromSnapshot(sn Snapshot) ([]sourcePlugin, error) {
-	manifests, err := sn.Manifests()
+func pluginsFromSnapshot(ctx context.Context, sn Snapshot) ([]sourcePlugin, error) {
+	manifests, err := sn.Manifests(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func pluginsFromSnapshot(sn Snapshot) ([]sourcePlugin, error) {
 	return out, nil
 }
 
-func pluginsAt(src [16]byte, commit string, sn Snapshot) ([]sourcePlugin, error) {
+func pluginsAt(ctx context.Context, src [16]byte, commit string, sn Snapshot) ([]sourcePlugin, error) {
 	key := hexID(src) + "/" + commit
 	pluginCacheMu.Lock()
 	list, ok := pluginLists[key]
@@ -84,7 +84,7 @@ func pluginsAt(src [16]byte, commit string, sn Snapshot) ([]sourcePlugin, error)
 	if ok {
 		return list, nil
 	}
-	list, err := pluginsFromSnapshot(sn)
+	list, err := pluginsFromSnapshot(ctx, sn)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +232,7 @@ func (f *pluginsFacet) listSourcePlugins(ctx context.Context, call *session.Serv
 		case err != nil:
 			return nil, err
 		default:
-			if all, err = pluginsAt(src.ID, src.Commit, sn); err != nil {
+			if all, err = pluginsAt(ctx, src.ID, src.Commit, sn); err != nil {
 				return nil, err
 			}
 		}

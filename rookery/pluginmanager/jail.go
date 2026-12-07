@@ -6,11 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
-
-	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 const jailHelp = "install bubblewrap (apt install bubblewrap); on Ubuntu 24.04 and later its AppArmor profile, from the apparmor package, allows it to make user namespaces"
@@ -93,43 +90,3 @@ func jailCommand(bwrap, bun, script string, roots []string, pluginDir string, ti
 
 // JailPluginDir is where the plugin's folder is in the jail.
 const JailPluginDir = "/plugin"
-
-// checkTree refuses a folder with a link that leaves it, before anything
-// bundles it. The worker checks every file it loads again.
-func checkTree(dir string) error {
-	var bad error
-	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.Type()&os.ModeSymlink == 0 {
-			return nil
-		}
-		r, err := filepath.EvalSymlinks(p)
-		if err != nil {
-			bad = fmt.Errorf("%s is a link that leads nowhere: %w", rel(dir, p), rk.ErrInvalid)
-			return filepath.SkipAll
-		}
-		if !within(dir, r) {
-			bad = fmt.Errorf("%s is a link that leads outside the plugin's folder: %w", rel(dir, p), rk.ErrInvalid)
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	return bad
-}
-
-func rel(dir, p string) string {
-	if r, err := filepath.Rel(dir, p); err == nil {
-		return r
-	}
-	return p
-}
-
-func within(dir, p string) bool {
-	r, err := filepath.Rel(dir, p)
-	return err == nil && r != ".." && !strings.HasPrefix(r, "../") && !filepath.IsAbs(r)
-}

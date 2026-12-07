@@ -69,6 +69,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -110,7 +111,7 @@ func main() {
 	var svc devServiceFlags
 	var pluginDirs fileList
 	agentDir := flag.String("agent-dir", "", "the folder to link fake-agent in, so its path (DIR/fake-agent) is known before start, such as for -service-config or a -service command; by default a folder of web-1's state")
-	flag.Var(&pluginDirs, "plugin", "a local plugin folder holding plugin.json and its definition entry (for example plugin.ts), evaluated in the sandbox and installed for development; may repeat")
+	flag.Var(&pluginDirs, "plugin", "a local plugin folder holding plugin.heron, evaluated and installed for development; may repeat")
 	pluginServers := flag.Bool("plugin-servers", false, "run plugins' server halves, as server.json plugins.serverRuntime does; without it a plugin with a server half is refused, as on a server that leaves the server-side runtime off")
 	flag.StringVar(&svc.command, "service", "", "a program to run on web-1 as the service of a feature, as rookeryd runs one. The command is split at spaces, with no quoting, so no path in it may hold a space. It speaks Sparrow on its standard input and output and gets ROOKERY_FEATURE, ROOKERY_NODE and ROOKERY_CONFIG. For trying a client's own service on a real host")
 	flag.StringVar(&svc.facets, "service-facets", "", "with -service, the names of the facets it publishes, separated by commas")
@@ -249,9 +250,9 @@ func run(ctx context.Context, opts options) error {
 		return err
 	}
 	defer p.Close()
-	// Plugins are evaluated by a fake runtime: caddy is what its plugin.ts
-	// would evaluate to. Local -plugin folders are evaluated in the real
-	// sandbox and installed into recs/rt before rookery serve starts.
+	// Plugins are evaluated by a fake runtime: caddy is what its
+	// plugin.heron evaluates to. Local -plugin folders are evaluated for
+	// real and installed into recs/rt before rookery serve starts.
 	recs := pluginfake.NewPluginRecords()
 	rt := pluginfake.NewPluginRuntime(recs)
 	rt.SetServerRuntime(opts.pluginServers)
@@ -409,15 +410,14 @@ func addPluginSource(ctx context.Context, sock, dir string) (string, error) {
 	if err := os.MkdirAll(filepath.Join(src, "caddy"), 0o755); err != nil {
 		return "", err
 	}
-	manifest := `{"id":"caddy","version":"1.0.0","name":"Caddy","description":"A web server, for trying out sources.",` +
-		`"entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}` + "\n"
-	if err := os.WriteFile(filepath.Join(src, "caddy", "plugin.json"), []byte(manifest), 0o644); err != nil {
-		return "", err
-	}
-	definition := `import { definePlugin, feature } from "@rookery/sdk"
-export default definePlugin({ features: [feature("server", { label: "Caddy", hostTypes: ["nest", "workstation"], packages: ["caddy"] })] })
+	definition := `import("` + plugin.Import + `")
+
+/// A web server, for trying out sources.
+caddy: plugin(name = "Caddy", version = "1.0.0", permissions = [machines_apply]) {
+  server: feature(label = "Caddy", host_types = [nest, workstation], packages = ["caddy"])
+}
 `
-	if err := os.WriteFile(filepath.Join(src, "caddy", "plugin.ts"), []byte(definition), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "caddy", plugindef.DefinitionFile), []byte(definition), 0o644); err != nil {
 		return "", err
 	}
 	n, err := localsock.Dial(ctx, sock)

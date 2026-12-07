@@ -23,7 +23,7 @@ MACHINE_IMAGE ?= rookery-machine
 DOMAIN    = ./rookery/... ./interfaces/...
 
 .PHONY: help e2e-check go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines e2e-docker go-test e2e-nest \
-	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
+	bun-check bun-deps host-bundle host-bundle-check exthost-test apply-contract machine-images engine-contract dev-hub \
 	cross dist sh-check vale
 
 help:
@@ -42,7 +42,6 @@ help:
 	@echo "host-bundle    build the extension host into rookery/exthost/bundle"
 	@echo "bun-deps       bun install, for the tests that run plugins from the checkout"
 	@echo "exthost-test   the extension host and the plugins on the real Bun host, from Go"
-	@echo "plugin-definitions evaluate the built-in plugins' plugin.ts into rookery/plugins/definitions"
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
@@ -96,7 +95,7 @@ TEST_SHARDS ?= 1
 TEST_SHARD ?= 0
 # -count=1 stays only where a test reads what Go's test cache can't see:
 # deprule runs `go list` and `git ls-files`, integration builds Sparrow with
-# `go build`, plugin-definitions writes files, and e2e and engine-contract use
+# `go build`, and e2e and engine-contract use
 # Incus, Docker and Chrome.
 test:
 ifeq ($(TEST_SHARD),0)
@@ -115,11 +114,6 @@ dep-direction:
 gen-check:
 	interfaces/heron/generate.sh --check
 	cd interfaces && $(GO) run ./cmd/gen -check
-
-# The built-in plugins' definitions, evaluated by the sandbox, so a
-# machine without Bun has them; exthost-test says when they are stale.
-plugin-definitions: host-bundle
-	ROOKERY_UPDATE_DEFINITIONS=1 $(GO) test -count=1 -run TestBuiltinDefinitionsAreCurrent ./rookery/cmd/rookery/
 
 integration:
 	$(GO) test -race -timeout $(TEST_TIMEOUT) -run Integration -count=1 ./rookery/cmd/...
@@ -176,10 +170,9 @@ bun-deps:
 	@test -e node_modules/@rookery/sdk/package.json || $(BUN) install --frozen-lockfile
 
 bun-check: bun-deps
-	$(BUN)x biome ci sdk host rookery/plugins rookery/pluginmanager/testdata
+	$(BUN)x biome ci sdk host rookery/pluginmanager/testdata
 	$(BUN)x tsc -p sdk/tsconfig.json --noEmit
 	$(BUN)x tsc -p host/tsconfig.json --noEmit
-	$(BUN)x tsc -p rookery/plugins/tsconfig.json --noEmit
 	$(BUN) test sdk/test host/test
 
 # rookery embeds the host's bundle; CI checks it matches the sources.
@@ -192,7 +185,7 @@ host-bundle-check: host-bundle
 
 exthost-test: bun-deps
 	$(GO) test -race -timeout $(TEST_TIMEOUT) ./rookery/exthost/... ./rookery/pluginmanager/...
-	$(GO) test -race -timeout $(TEST_TIMEOUT) -run 'TestFixturePluginThroughTheHub|TestBuiltinDefinitionsAreCurrent' ./rookery/cmd/rookery/
+	$(GO) test -race -timeout $(TEST_TIMEOUT) -run 'TestFixturePluginThroughTheHub' ./rookery/cmd/rookery/
 
 # A Rookery with fakes and a fake host, on loopback, for developing clients
 # against: it prints its address, tokens and the configuration a desktop page

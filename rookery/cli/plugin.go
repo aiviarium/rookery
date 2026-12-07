@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -211,6 +212,11 @@ func runPluginSourceUpload(ctx context.Context, e *Env, args []string) error {
 	}
 	if len(pos) != 2 {
 		return usagef("usage: rookery plugin source upload NAME|SOURCE PATH")
+	}
+	if abs, err := filepath.Abs(pos[1]); err == nil {
+		if err := plugindef.RefuseTypeScript(os.DirFS(abs), filepath.Base(abs)); err != nil {
+			return err
+		}
 	}
 	data, err := sourceArchive(pos[1])
 	if err != nil {

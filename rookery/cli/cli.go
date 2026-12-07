@@ -29,8 +29,9 @@ type Wiring struct {
 	// plugins' records to `rookery serve` before it starts.
 	ServePlugins func(ctx context.Context, st *state.Store, c *config.Server, o *serve.Options) error
 	// EvaluatePlugin reads the plugin in a folder and evaluates its
-	// definition in the sandbox, for `rookery plugin check`.
-	EvaluatePlugin func(ctx context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error)
+	// definition, for `rookery plugin check`; nil evaluates it with
+	// plugindef.ReadDir.
+	EvaluatePlugin func(ctx context.Context, dir string) (*plugindef.Evaluation, error)
 }
 
 // Env is where a command runs.

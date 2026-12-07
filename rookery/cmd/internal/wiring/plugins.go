@@ -46,24 +46,23 @@ func (r records) Put(ctx context.Context, x facet.PluginRecord) error {
 
 func (r records) Delete(ctx context.Context, id string) error { return r.st.Delete(ctx, id) }
 
-// PluginRuntime is the plugin manager and the sandbox as rookery.plugins
-// uses them.
-func PluginRuntime(m *pluginmanager.Manager, sb pluginmanager.Sandbox, st pluginmanager.Store) facet.PluginRuntime {
-	return pluginRuntime{m: m, sb: sb, st: st}
+// PluginRuntime is the plugin manager as rookery.plugins uses it, with
+// definitions evaluated in this process.
+func PluginRuntime(m *pluginmanager.Manager, st pluginmanager.Store) facet.PluginRuntime {
+	return pluginRuntime{m: m, st: st}
 }
 
 type pluginRuntime struct {
 	m  *pluginmanager.Manager
-	sb pluginmanager.Sandbox
 	st pluginmanager.Store
 }
 
-func (r pluginRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error) {
-	return r.sb.Read(ctx, dir)
+func (r pluginRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error) {
+	return plugindef.ReadDir(ctx, dir)
 }
 
-func (r pluginRuntime) Migrate(ctx context.Context, dir string, m *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error) {
-	return r.sb.Migrate(ctx, dir, m, feature, from, config)
+func (r pluginRuntime) Migrate(ctx context.Context, dir string, _ *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error) {
+	return plugindef.MigrateDir(ctx, dir, feature, from, config)
 }
 
 func (r pluginRuntime) Install(ctx context.Context, in facet.PluginInstall) error {

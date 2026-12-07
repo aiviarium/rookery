@@ -38,7 +38,8 @@ func (r pluginReview) MarshalJSON() ([]byte, error) { return json.Marshal(r.v) }
 
 // reviewOf is the review of a plugin evaluated here, with its files, as
 // the server would show it.
-func reviewOf(m *plugindef.Manifest, d *plugindef.Definition, files map[string][]byte) (pluginReview, error) {
+func reviewOf(ev *plugindef.Evaluation, files map[string][]byte) (pluginReview, error) {
+	m, d := ev.Manifest, ev.Definition
 	t := sval.New(conform.Facet(interfaces.Plugins, pluginsFacet))
 	def, err := d.Value()
 	if err != nil {
@@ -65,6 +66,16 @@ func reviewOf(m *plugindef.Manifest, d *plugindef.Definition, files map[string][
 		if v != "" {
 			in[k] = v
 		}
+	}
+	if len(ev.Warnings) > 0 {
+		in["warnings"] = anys(ev.Warnings)
+	}
+	var steps []string
+	for _, s := range ev.Steps {
+		steps = append(steps, s.Words())
+	}
+	if len(steps) > 0 {
+		in["migrations"] = anys(steps)
 	}
 	v, err := t.Struct("PluginReview", in)
 	if err != nil {
@@ -186,6 +197,12 @@ func printReview(w io.Writer, r pluginReview) {
 	if r.def.Migrates {
 		fmt.Fprintln(w, "  migrates the config of earlier versions")
 	}
+	for _, x := range strs(anyList(v["migrations"])) {
+		fmt.Fprintf(w, "  migration: %s\n", x)
+	}
+	for _, x := range strs(anyList(v["warnings"])) {
+		fmt.Fprintf(w, "  warning: %s\n", x)
+	}
 	if x := str(v["digest"]); x != "" {
 		fmt.Fprintf(w, "  digest: %s\n", x)
 	}
@@ -220,23 +237,31 @@ func runPluginCheck(ctx context.Context, e *Env, args []string) error {
 // checkPlugin evaluates the plugin in dir here and reviews it, with its
 // files.
 func checkPlugin(ctx context.Context, e *Env, dir string) (pluginReview, map[string][]byte, error) {
-	if e.Wiring.EvaluatePlugin == nil {
-		return pluginReview{}, nil, fmt.Errorf("this build of rookery cannot evaluate plugins")
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return pluginReview{}, nil, err
 	}
-	// The files are read before the sandbox runs, as the server reads
-	// them from its snapshot.
+	if err := plugindef.RefuseTypeScript(os.DirFS(abs), filepath.Base(abs)); err != nil {
+		return pluginReview{}, nil, err
+	}
+	evaluate := e.Wiring.EvaluatePlugin
+	if evaluate == nil {
+		evaluate = plugindef.ReadDir
+	}
+	// The files are read before the definition is evaluated, as the
+	// server reads them from its snapshot.
 	files, err := plugindef.ReadFiles(os.DirFS(dir), ".")
 	if err != nil {
 		return pluginReview{}, nil, err
 	}
-	m, d, err := e.Wiring.EvaluatePlugin(ctx, dir)
+	ev, err := evaluate(ctx, abs)
 	if err != nil {
 		return pluginReview{}, nil, fmt.Errorf("%s: %w", dir, err)
 	}
-	if why := d.PlatformPartsProblem(); why != "" {
+	if why := ev.Definition.PlatformPartsProblem(); why != "" {
 		return pluginReview{}, nil, fmt.Errorf("%s: %s", dir, why)
 	}
-	r, err := reviewOf(m, d, files)
+	r, err := reviewOf(ev, files)
 	if err != nil {
 		return pluginReview{}, nil, fmt.Errorf("%s: %w", dir, err)
 	}

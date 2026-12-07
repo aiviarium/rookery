@@ -1,0 +1,83 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// Snapshots of the agent's data with restic, sent anywhere rclone reaches.
+backup: plugin(
+  name = "Backup",
+  version = "0.8.0",
+  icon = "archive",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+) {
+  /// Nightly encrypted restic snapshots of the agent's home and workspaces,
+  /// stored through rclone. Set the repository password and the rclone
+  /// configuration under the feature's credentials: they are sealed and
+  /// written to the host as files.
+  restic: feature(
+    label = "Backups",
+    packages = ["restic", "rclone"],
+    tasks = "tasks/install.yml",
+    script = "scripts/backup.sh",
+    guide = "guide.md",
+  ) {
+    Config: type {
+      /// Such as rclone:b2:my-bucket/laptop. Empty takes no snapshots.
+      @label("Repository")
+      repository: String = ""
+
+      /// Paths outside the agent's home and /srv/agent to include.
+      @label("System paths")
+      system_paths: List(String) = ["/etc/rookery", "/var/lib/rookery"]
+
+      /// restic exclude patterns.
+      @label("Left out")
+      exclude: List(String) = [
+        "**/.cache",
+        "**/node_modules",
+        "**/.npm/_cacache",
+        "**/.cargo/registry",
+        "**/target/debug",
+        "**/target/release",
+        "**/.gradle/caches",
+        "~/.local/share/Trash",
+        "~/.local/share/mise/installs",
+      ]
+
+      @label("Daily snapshots kept")
+      keep_daily: Int = 7
+
+      @label("Weekly snapshots kept")
+      keep_weekly: Int = 4
+
+      @label("Monthly snapshots kept")
+      keep_monthly: Int = 6
+    }
+
+    /// restic's repository password.
+    password: secret(label = "Repository password", file = "~/.config/rookery-backup/password")
+
+    /// The contents of rclone.conf for the repository's remote.
+    rclone_config: secret(label = "rclone configuration", file = "~/.config/rclone/rclone.conf")
+
+    /// Takes a snapshot and prunes old ones. The first run creates the
+    /// repository.
+    snapshot: action(label = "Back up now", account = root, job = true)
+
+    /// Snapshots in the repository, from every host that shares it.
+    list: action(label = "List snapshots", account = root, result = table)
+
+    /// Newest first.
+    ids: action(label = "Snapshot ids", account = root, hidden = true)
+
+    /// Puts a snapshot's files back where they were taken. Files not in the
+    /// snapshot stay as they are.
+    restore(
+      @label("Snapshot")
+      @choices(ids)
+      snapshot: String = "latest",
+    ): action(label = "Restore a snapshot", account = root, job = true, confirm = "Restore the snapshot over the files of this host?")
+
+    /// When the last snapshot was taken and the next is due.
+    last: action(label = "Backups", account = root, role = status, result = status)
+  }
+}

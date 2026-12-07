@@ -2,8 +2,6 @@ package plugindef_test
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/plugindef"
@@ -49,24 +47,6 @@ func TestManifest(t *testing.T) {
 	}
 	if m, err := plugindef.ParseManifest([]byte(`{"id":"x","name":"x","version":"1.0.0",` + entry + `,"requires":{"rookery":">=1.1.0","capabilities":["plugin-sources","plugin-releases"]}}`)); err != nil || len(m.Requires.Capabilities) != 2 {
 		t.Errorf("supported requires: m=%+v err=%v", m, err)
-	}
-}
-
-// Every plugin.json in the repository follows the published schema.
-func TestRepositoryManifests(t *testing.T) {
-	dirs, _ := filepath.Glob("../plugins/*/plugin.json")
-	dirs = append(dirs, "../pluginmanager/testdata/fixture/plugin.json")
-	if len(dirs) < 8 {
-		t.Fatalf("found %v", dirs)
-	}
-	for _, p := range dirs {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := plugindef.ParseManifest(b); err != nil {
-			t.Errorf("%s: %v", p, err)
-		}
 	}
 }
 

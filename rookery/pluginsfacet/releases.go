@@ -116,14 +116,17 @@ func resolveRelease(ctx context.Context, src Source) (string, ReleaseInfo, error
 // checkVersions refuses a commit whose plugins aren't the release's
 // version, so the plugins' files and the release's binaries are one
 // version.
-func checkVersions(sn Snapshot, info ReleaseInfo) error {
-	ms, err := sn.Manifests()
+func checkVersions(ctx context.Context, sn Snapshot, info ReleaseInfo) error {
+	ms, err := sn.Manifests(ctx)
 	if err != nil {
 		return err
 	}
 	var bad []string
 	for id, m := range ms {
-		if m.Version != info.Version {
+		switch {
+		case m.Version == "":
+			bad = append(bad, id+" doesn't read")
+		case m.Version != info.Version:
 			bad = append(bad, fmt.Sprintf("%s says %s", id, m.Version))
 		}
 	}
@@ -153,7 +156,7 @@ func (f *pluginsFacet) readRelease(ctx context.Context, src *Source) error {
 	if got != commit {
 		return fmt.Errorf("the source gave %s for %s", got, commit)
 	}
-	if err := checkVersions(sn, info); err != nil {
+	if err := checkVersions(ctx, sn, info); err != nil {
 		return err
 	}
 	if err := f.s.PutRelease(ctx, src.ID, commit, info); err != nil {
@@ -187,7 +190,7 @@ func (f *pluginsFacet) acceptedRelease(ctx context.Context, src Source, commit s
 	if info == nil {
 		return nil, rk.Fail(9, "plugins.no_release", fmt.Sprintf("no release of %s is recorded for %s; check the source again", src.Location, commit))
 	}
-	if err := checkVersions(sn, *info); err != nil {
+	if err := checkVersions(ctx, sn, *info); err != nil {
 		if errors.Is(err, rk.ErrPrecondition) {
 			return nil, rk.Fail(9, "plugins.release_version", err.Error())
 		}

@@ -29,7 +29,7 @@
     fail_msg: The Unity Editor feature needs the Unity CLI feature switched on as well.
 - name: Install the selected Unity editor as the agent
   ansible.builtin.command:
-    argv: "{{ [rookery_home ~ '/.local/bin/unity', 'install', rookery_unity_editor_version] + (rookery_unity_editor_modules | map('regex_replace', '^', '--module=') | list) + ['--yes', '--accept-eula'] }}"
+    argv: "{{ [rookery_home ~ '/.local/bin/unity', 'install', rookery_unity_editor_version] + (rookery_unity_editor_modules | map('replace', '_', '-') | map('regex_replace', '^', '--module=') | list) + ['--yes', '--accept-eula'] }}"
     chdir: "{{ rookery_home }}"
     creates: "{{ rookery_home }}/Unity/Hub/Editor/{{ rookery_unity_editor_version }}/Editor/Unity"
   become_user: "{{ rookery_user }}"

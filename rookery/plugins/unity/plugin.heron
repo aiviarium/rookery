@@ -1,0 +1,117 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// Unity CLI and editor for rookery machines.
+unity: plugin(
+  name = "Unity",
+  version = "0.9.0",
+  icon = "gamepad-2",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+) {
+  /// The Unity CLI with its agent skills, and the libraries the editor needs.
+  cli: feature(
+    label = "Unity CLI",
+    packages = ["libgtk-3-0t64", "libnss3", "libasound2t64", "libglu1-mesa", "libgbm1", "libxtst6", "libxss1", "cpio"],
+    tasks = "tasks/cli.yml",
+    script = "scripts/unity.sh",
+    guide = "guide.md",
+  ) {
+    /// Whether the Unity CLI is signed in, and which license is active.
+    account: action(label = "Unity account and licence", role = account, result = status)
+
+    /// The Unity CLI's version and the installed editors.
+    status: action(label = "Unity CLI and editors", role = status, result = status)
+
+    /// Updates the Unity CLI to its latest version.
+    update: action(label = "Update the Unity CLI", role = update, job = true)
+
+    /// Runs unity auth login as the agent and shows its link. Sign in in your
+    /// browser. Then activates the license, falling back to Unity Personal
+    /// and accepting its terms.
+    login: action(label = "Sign in to Unity", group = "Sign-In", role = sign_in, terminal = true)
+
+    /// Activates the signed-in account's license, falling back to Unity
+    /// Personal and accepting its terms. Needs a sign-in first.
+    license: action(label = "Activate the Unity license", group = "Sign-In", job = true)
+  }
+
+  /// Unity Version Control's command line, cm, from Unity's apt repository.
+  /// Signing in is optional.
+  vcs: feature(
+    label = "Unity Version Control",
+    tasks = "tasks/vcs.yml",
+    script = "scripts/vcs.sh",
+    guide = "guide.md",
+  ) {
+    /// The cm version and whether a client configuration exists.
+    status: action(label = "Unity Version Control", role = status, result = status)
+
+    /// Whether cm is signed in. Signing in is optional.
+    account: action(label = "Unity Version Control account", role = account, result = status)
+
+    /// Runs cm configure as the agent in a terminal, which asks for the
+    /// server and signs in with your Unity ID. Optional: skip it when the
+    /// account has no Version Control.
+    login: action(label = "Sign in to Unity Version Control", group = "Sign-In", role = sign_in, terminal = true)
+
+    /// Updates cm to the latest version from Unity's apt repository.
+    update: action(label = "Update Unity Version Control", role = update, account = root)
+  }
+
+  /// A Unity editor in ~/Unity/Hub/Editor/. Several gigabytes.
+  editor: feature(
+    label = "Unity Editor",
+    requires = ["unity/cli"],
+    tasks = "tasks/editor.yml",
+  ) {
+    Config: type {
+      /// Installs the newest editor of this stream, and the next one when it
+      /// comes out.
+      @label("Release stream")
+      stream: Stream = lts
+
+      /// The modules installed with the editor.
+      @label("Modules")
+      editor_modules: List(Module) = [webgl]
+    }
+
+    /// A stream of Unity's editor releases.
+    Stream: enum {
+      lts: Self
+      supported: Self
+      beta: Self
+    }
+
+    /// A module Unity's installer offers for an editor on Linux, by its
+    /// module id with each `-` written as `_`.
+    Module: enum {
+      android: Self
+      android_sdk_ndk_tools: Self
+      android_open_jdk: Self
+      ios: Self
+      linux_il2cpp: Self
+      linux_server: Self
+      mac_mono: Self
+      webgl: Self
+      windows_mono: Self
+      windows_server: Self
+      documentation: Self
+      language_ja: Self
+      language_ko: Self
+      language_zh_hans: Self
+      language_zh_hant: Self
+    }
+  }
+
+  modules: scripted(editor, task = module_names, before = "0.9.0")
+
+  /// Writes each module id of an earlier version's free list with `_` for
+  /// `-`, as the enum names them.
+  module_names(feature: String, from: String, config: Map(String, Any)): task(Map(String, Any)) do {
+    let stream = if "stream" in config { config.stream } else { null }
+    let written = if "editor_modules" in config { config.editor_modules } else { [] }
+    let modules = for name in written { name.replace("-", "_") }
+    return {stream = stream, editor_modules = if "editor_modules" in config { modules } else { null }}
+  }
+}

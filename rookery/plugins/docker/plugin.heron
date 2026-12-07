@@ -1,0 +1,51 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// The Docker engine on a host for Rookery's services, and on a nest Ubuntu
+/// containers with systemd that join as hosts.
+docker: plugin(
+  name = "Docker",
+  version = "0.10.0",
+  icon = "container",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+) {
+  /// The Docker engine and Compose, for Rookery's services, and for its
+  /// machines on a nest. An engine already installed is kept as it is.
+  engine: feature(
+    label = "Docker engine",
+    host_types = [nest, managed, workstation],
+    tasks = "tasks/engine.yml",
+    script = "scripts/docker.sh",
+    units = ["docker"],
+  ) {
+    Config: type {
+      /// For containers that run systemd and Docker themselves.
+      @label("Sysbox")
+      sysbox: Bool = false
+
+      /// The image a new machine starts from.
+      @label("Machine image")
+      image: String = "rookery-machine:latest"
+
+      /// The Docker network a new machine joins. It is made if it is missing.
+      @label("Machine network")
+      network: String = "rookery"
+
+      /// How many CPUs a new machine may use. 0 sets no limit.
+      @label("Machine CPUs")
+      cpus: Int = 0
+
+      /// How much memory a new machine may use, such as 4GiB. Empty sets no
+      /// limit.
+      @label("Machine memory")
+      memory: String = ""
+    }
+
+    /// An Ubuntu container with systemd. It joins as a host.
+    container: offer(label = "Docker container")
+
+    /// The engine's version, runtimes and containers.
+    status: action(label = "Docker engine", account = root, role = status, result = status)
+  }
+}

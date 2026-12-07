@@ -44,8 +44,7 @@ func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *ser
 	o.PluginRecords = wiring.PluginRecords(pstore)
 
 	// Without the server-side runtime there is no extension host and no
-	// need for Bun to run it. The sandbox still evaluates definitions with
-	// Bun, and says so when Bun is missing.
+	// need for Bun to run it. Definitions are evaluated in this process.
 	serverRuntime := c.ServerRuntime()
 	bun, err := exthost.FindBun()
 	if serverRuntime && err != nil {
@@ -78,7 +77,7 @@ func servePlugins(ctx context.Context, st *state.Store, c *config.Server, o *ser
 		return nil
 	}
 	o.Hub.Dynamic = rt
-	o.PluginRuntime = wiring.PluginRuntime(rt.Plugins, rt.Sandbox, pstore)
+	o.PluginRuntime = wiring.PluginRuntime(rt.Plugins, pstore)
 	o.Background = append(o.Background, rt.Run)
 	return nil
 }

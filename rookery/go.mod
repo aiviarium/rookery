@@ -3,6 +3,7 @@ module github.com/aiviarium/rookery/rookery
 go 1.27.3
 
 require (
+	github.com/aiviarium/heron v0.6.1-0.20261207140833-b3fa8aec9532
 	github.com/aiviarium/rookery/interfaces v0.0.0
 	github.com/aiviarium/sparrow/go v0.6.1-0.20261207195625-97cfe56e6576
 	github.com/charmbracelet/ultraviolet v0.0.0-20260303162955-0b88c25f3fff

@@ -83,7 +83,7 @@ func (s Sandbox) call(ctx context.Context, method, inType string, in map[string]
 	if real, err = filepath.Abs(real); err != nil {
 		return nil, err
 	}
-	if err := checkTree(real); err != nil {
+	if err := plugindef.CheckTree(real); err != nil {
 		return nil, err
 	}
 	in = maps.Clone(in)
