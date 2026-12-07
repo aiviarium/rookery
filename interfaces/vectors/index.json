@@ -143,6 +143,28 @@
     "sigils": 0
   },
   {
+    "interface": "rookery.catalogue@1",
+    "version": "1.0.0",
+    "hash": "014bbd6bb330c9b20fb3628952d016ba420611598e5bc5bfd9ba1026440ed5cc88",
+    "implementers": "rookery.catalogue on node rookery",
+    "vectors": "vectors/rookery.catalogue@1.json",
+    "types": 5,
+    "services": 1,
+    "methods": 2,
+    "sigils": 0
+  },
+  {
+    "interface": "rookery.packages@1",
+    "version": "1.0.0",
+    "hash": "0128fdad7e1b034a52e8562b68d78ab5f7b94d1acfb5fd76296afdf45f521ca36f",
+    "implementers": "host.<id>.packages, published by rookeryd for the packages its package managers can search",
+    "vectors": "vectors/rookery.packages@1.json",
+    "types": 4,
+    "services": 1,
+    "methods": 2,
+    "sigils": 0
+  },
+  {
     "interface": "rookery.secrets@1",
     "version": "1.0.0",
     "hash": "0121bc594d51d44f35ba2f990e0d1db6683a78cd37bf2b68f05ddfaa8e78045330",

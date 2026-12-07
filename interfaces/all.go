@@ -46,6 +46,12 @@ var (
 	// Forges is a host's code hosts.
 	Forges = define("rookery.forges", "1.0.0", "host.<id>.forges, published by rookeryd for the code hosts the host's agent account is signed in to",
 		"Code hosts the agent account is signed in to through their official CLIs: the accounts, their owners, their repositories and cloning one into the agent's file roots with progress. Credentials stay with each CLI.")
+	// Catalogue is the curated package catalogue.
+	Catalogue = define("rookery.catalogue", "1.0.0", "rookery.catalogue on node rookery",
+		"The curated package catalogue: entries in groups such as office, graphics, OCR, build tools, CLI tools, fonts, Python and Node, filtered and paged, and a search across the catalogue and a host's package managers.")
+	// Packages are the packages a host's package managers know.
+	Packages = define("rookery.packages", "1.0.0", "host.<id>.packages, published by rookeryd for the packages its package managers can search",
+		"Packages from a host's sources: apt through apt-cache, npm through its registry, and pipx through PyPI, with descriptions, approximate installed sizes and what is installed.")
 	// Secrets is sealed secrets.
 	Secrets = define("rookery.secrets", "1.0.0", "rookery.secrets on node rookery",
 		"Secrets sealed at rest, globally for a namespace or for one person.")
