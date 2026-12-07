@@ -34,9 +34,7 @@ func runLogin(ctx context.Context, e *Env, args []string) error {
 		c = config.Client{Hub: *hub, Pin: *pin, CAFile: *ca}
 		if cur, err := loadClient(); err == nil {
 			c.RedirectPort = cur.RedirectPort
-			if cur.Mesh != "" && onMesh(c.Hub) {
-				c.Mesh, c.SystemMesh = cur.Mesh, cur.SystemMesh
-			} else if cur.Mesh != "" {
+			if cur.Mesh != "" || cur.SystemMesh {
 				dropPersonMesh(e, *cur)
 			}
 		}
@@ -96,7 +94,7 @@ func runLogout(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	h, _, done, err := openHub(e, *c)
+	h, done, err := openHub(e, *c)
 	if err != nil {
 		return err
 	}

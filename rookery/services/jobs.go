@@ -244,12 +244,8 @@ func failureOf(err error) *Failure {
 }
 
 // target is what rendering needs of a host.
-func (w *worker) target(ctx context.Context, r Service) Target {
-	t := Target{ID: hex.EncodeToString(r.ID[:])}
-	if a := w.d.HostMeshAddress(ctx, r.Host); a.IsValid() {
-		t.MeshAddress = a.String()
-	}
-	return t
+func (w *worker) target(r Service) Target {
+	return Target{ID: hex.EncodeToString(r.ID[:])}
 }
 
 func (w *worker) deploy(ctx context.Context, run rk.JobRun) (rk.Value, error) {
@@ -316,7 +312,7 @@ func (w *worker) deployRevision(ctx context.Context, run rk.JobRun, r Service, r
 	if err := hc.ready(ctx); err != nil {
 		return err
 	}
-	rd, err := Render(x.Spec, w.target(ctx, r))
+	rd, err := Render(x.Spec, w.target(r))
 	if err != nil {
 		return rk.Fail(9, "services.render", err.Error())
 	}
@@ -656,11 +652,10 @@ func (f *servicesFacet) status(ctx context.Context, call *session.ServerCall) (a
 			m["deployedAt"] = at
 		}
 	}
-	reach := (&worker{d: f.d}).target(ctx, r).MeshAddress
 	if cs, ok := got["containers"].([]map[string]any); ok && hc != nil {
 		var out []any
 		for _, c := range cs {
-			out = append(out, f.containerOut(hc.t, c, reach))
+			out = append(out, f.containerOut(hc.t, c))
 		}
 		if out != nil {
 			m["containers"] = out
@@ -673,7 +668,7 @@ func (f *servicesFacet) status(ctx context.Context, call *session.ServerCall) (a
 }
 
 // containerOut is a host's ContainerInfo as the facet's Container.
-func (f *servicesFacet) containerOut(ht *sval.Types, c map[string]any, reach string) value.Struct {
+func (f *servicesFacet) containerOut(ht *sval.Types, c map[string]any) value.Struct {
 	ports := []any{}
 	for _, p := range sval.List(c, "ports") {
 		pf, err := ht.Fields("PublishedPort", p)
@@ -686,13 +681,10 @@ func (f *servicesFacet) containerOut(ht *sval.Types, c map[string]any, reach str
 				pm[k] = v
 			}
 		}
-		if a, _ := pf["address"].(string); a != "" {
-			if a == "0.0.0.0" || a == "::" {
-				a = reach
-			}
-			if a != "" {
-				pm["reach"] = a
-			}
+		// A port published on every address names no one address to
+		// reach it at.
+		if a, _ := pf["address"].(string); a != "" && a != "0.0.0.0" && a != "::" {
+			pm["reach"] = a
 		}
 		ports = append(ports, f.t.MustStruct("PublishedPort", pm))
 	}

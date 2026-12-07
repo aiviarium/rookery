@@ -31,8 +31,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/jobsfacet"
 	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/machines"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
-	"github.com/aiviarium/rookery/rookery/meshfacet"
 	"github.com/aiviarium/rookery/rookery/pluginsfacet"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -61,8 +59,9 @@ type Options struct {
 	// Hub tunes the controller (intervals, timeouts); its Platform, Dial,
 	// BootstrapCredential, Facets and Log are filled in.
 	Hub hubctl.Options
-	// Mesh, if set, runs the mesh's certificate authority.
-	Mesh *MeshOptions
+	// MeshLeftovers says server.json still names the mesh an earlier
+	// release ran, which the server asks the upgrade unit to take away.
+	MeshLeftovers bool
 	// Version is reported by the local status.
 	Version string
 	// Modules are Rookery's own facets of node rookery, usually Modules().
@@ -72,8 +71,8 @@ type Options struct {
 	HostStatusEvery time.Duration
 	// HubURL is this server's hub address, which Server.move tells hosts.
 	HubURL string
-	// EdgeURL is the hub's URL on the edge, which host invites name and
-	// hosts leaving the mesh move to; "" without an edge.
+	// EdgeURL is the hub's URL on the edge, which host invites name;
+	// "" without an edge.
 	EdgeURL string
 	// EdgeAddress is the edge's address, and EdgeName the hub's name on
 	// it; "" without an edge.
@@ -84,13 +83,14 @@ type Options struct {
 	// HubPin answers the hex pin of the hub's key.
 	HubPin func() (string, error)
 	// LocalHub answers the hub's base URL on loopback, which this server's
-	// own nest links to when there is no mesh.
+	// own nest links to.
 	LocalHub func() (string, error)
 	// RehomeFile, when it exists, holds the hub address every host is
 	// told to use; rookery serve drops it once every host has answered.
 	RehomeFile string
-	// MoveEvery is how often a server that keeps a mesh looks at how its
-	// hosts move to the edge (tests; default MoveEvery).
+	// MoveEvery is how often a server whose server.json names a mesh asks
+	// again for its removal while an upgrade is under way (tests; default
+	// MeshAskEvery).
 	MoveEvery time.Duration
 	// RehomeEvery is how often that file is looked for (tests; default
 	// 2 seconds).
@@ -153,14 +153,9 @@ type Server struct {
 	follow *facet.WebFollow
 
 	mu    sync.Mutex
-	mesh  *authority.Authority
 	ctrl  *hubctl.Controller
 	since time.Time
-	// move is how the hosts move off the mesh; meshRemovalAsked says the
-	// upgrade unit was asked to remove it.
-	move             *facet.MeshMove
-	meshRemovalAsked bool
-	ready            chan struct{}
+	ready chan struct{}
 }
 
 // New makes a server.
@@ -175,7 +170,7 @@ func New(o Options) *Server {
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
 	return []facet.Module{accessfacet.Module, accountsfacet.Module, auditfacet.Module, catalogue.Module, console.Module, hosts.Module, hosts.ReleaseModule, jobsfacet.Module, secretsfacet.Module,
-		serverfacet.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module, provisioners.Module, machines.Module, services.Module, webfacet.Module}
+		serverfacet.Module, pluginsfacet.Module, profiles.Module, provisioners.Module, machines.Module, services.Module, webfacet.Module}
 }
 
 // facets builds every facet of node rookery from its modules.
@@ -245,9 +240,9 @@ func (s *Server) Deps() facet.Deps {
 	if plugins == nil {
 		plugins = pluginsfacet.Available(s.o.State, s.o.PluginRecords)
 	}
-	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Mesh: s.Mesh, Plugins: plugins,
+	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Plugins: plugins,
 		Runtime: s.o.PluginManager, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
-		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, MeshMove: s.MeshMove, RelayStatusFile: s.o.RelayStatusFile,
+		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, RelayStatusFile: s.o.RelayStatusFile,
 		Web: s.o.Web, WebDir: s.o.WebDir, WebFollow: s.follow, Identity: s.o.Identity, IdentityStack: s.o.IdentityStack, IdentityMove: s.o.IdentityMove, MigrationResult: s.o.MigrationResult,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
@@ -259,9 +254,6 @@ func (s *Server) Deps() facet.Deps {
 
 // Run serves until ctx ends.
 func (s *Server) Run(ctx context.Context) error {
-	if err := s.loadMesh(ctx); err != nil {
-		return fmt.Errorf("the mesh: %w", err)
-	}
 	deps := s.Deps()
 	for _, m := range s.o.Modules {
 		if m.Jobs == nil {
@@ -316,7 +308,7 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	work.Add(1)
 	go func() {
 		defer work.Done()
-		s.leaveMesh(ctx)
+		s.meshLeftovers(ctx)
 	}()
 	// The job runner first ends what a previous process left running.
 	go func() {

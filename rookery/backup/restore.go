@@ -12,14 +12,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
-	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/state"
 )
 
@@ -33,17 +34,18 @@ type RestoreOptions struct {
 	// it is written.
 	Server     *config.Server
 	ServerFile string
-	// EtcDir is where the machine's own configuration and the mesh's
-	// certificates are (default config.EtcDir).
+	// EtcDir is where the machine's own configuration is (default
+	// config.EtcDir).
 	EtcDir string
 	// NewestSchema is the newest state migration this program knows; a
 	// restore refuses an archive newer than it.
 	NewestSchema int
 	// Force replaces an install that holds hosts or users.
 	Force bool
-	// OfflineCAKey is the offline CA's key the caller gave, which is
-	// used instead of the archive's; "" uses the archive's alone.
-	OfflineCAKey string
+	// Chown gives a restored file to the rookery account, as the install
+	// does (default: to the account when this machine has it, else
+	// nothing).
+	Chown func(path string) error
 	// KeepAddress takes this machine's address fields from Server, so
 	// that a server moved to a new address keeps it.
 	KeepAddress bool
@@ -78,8 +80,7 @@ type RestoreOptions struct {
 }
 
 // Restore puts the backup at path back: its state, secrets, server.json,
-// hub and mesh certificates, and the identity provider's database and
-// keys, with rookery serve stopped and started again around it. It
+// hub key and relay pairing, with rookery serve stopped and started again around it. It
 // refuses an archive of another version or a newer schema, one that does
 // not verify, and an install that holds hosts or users unless forced.
 // Files it replaced are put back when the restored server does not come
@@ -128,9 +129,6 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 		return err
 	}
 	defer os.RemoveAll(st.dir)
-	if err := checkOfflineCA(o, st); err != nil {
-		return err
-	}
 	if st.identity() {
 		return fmt.Errorf("backup: %s holds the database of an earlier release's identity stack, which this release does not restore: restore it with the release that made it", path)
 	}
@@ -261,7 +259,7 @@ func stage(ctx context.Context, o RestoreOptions, path string) (*staged, error) 
 			}
 			continue
 		}
-		if _, ok := destOf(o, h.Name); !ok || !safeName(h.Name) || strings.Contains(h.Name, "..") {
+		if _, ok := destOf(o, h.Name); !ok && !meshLeftover(h.Name) || !safeName(h.Name) || strings.Contains(h.Name, "..") {
 			// A file a later format added, or one that leaves the
 			// archive's own folders: it is skipped.
 			if _, err := io.Copy(io.Discard, tr); err != nil {
@@ -359,64 +357,15 @@ func destOf(o RestoreOptions, name string) (string, bool) {
 		return filepath.Join(config.SecretsDir(data), base), true
 	case strings.HasPrefix(name, "hub/") && base != "":
 		return filepath.Join(config.HubDir(data), base), true
-	case strings.HasPrefix(name, "mesh/ca/") && base != "":
-		return filepath.Join(o.EtcDir, "mesh", "ca", base), true
 	}
 	return "", false
 }
 
-// checkOfflineCA refuses a restore that would leave this machine's
-// single-machine offline CA key for another CA. It changes nothing, so it
-// runs before the server stops.
-func checkOfflineCA(o RestoreOptions, st *staged) error {
-	if st.manifest.OfflineCA && st.file(OfflineCAKeyName) == "" {
-		return errors.New("backup: the archive records an offline CA key and holds none; make it again with `rookery server backup`")
-	}
-	have := filepath.Join(o.EtcDir, "mesh", "ca", filepath.Base(config.MeshOfflineCert))
-	if o.OfflineCAKey != "" {
-		if _, err := os.Stat(o.OfflineCAKey); err != nil {
-			return fmt.Errorf("--offline-ca: %w", err)
-		}
-		cert := st.file("mesh/ca/offline.crt")
-		if cert == "" {
-			cert = have
-		}
-		if _, err := pki.LoadCA(cert, o.OfflineCAKey); err != nil {
-			return fmt.Errorf("%s is not the key of the restored mesh CA", o.OfflineCAKey)
-		}
-		return nil
-	}
-	if st.manifest.OfflineCA {
-		return nil
-	}
-	if _, err := os.Stat(install.OfflineCAKeyPath(o.Server.DataDir)); err != nil {
-		return nil // this install keeps no offline CA key
-	}
-	restored := st.file("mesh/ca/offline.crt")
-	if restored == "" {
-		return nil
-	}
-	a, err := pki.LoadCA(restored, "")
-	if err != nil {
-		return fmt.Errorf("backup: the archive's offline CA: %w", err)
-	}
-	b, err := pki.LoadCA(have, "")
-	if err != nil {
-		return nil // nothing readable to compare with
-	}
-	if a.Fingerprint() != b.Fingerprint() {
-		return errors.New("this backup has no offline CA key and the restored mesh CA doesn't match this machine's; restore with --offline-ca FILE (the key from the original machine)")
-	}
-	return nil
-}
-
-// shareOfflineCAKey lets the rookery account read the offline CA's key, so
-// that the next backup takes it along. Docker mode's services are root.
-func shareOfflineCAKey(o RestoreOptions) error {
-	if o.Server.Install != nil && o.Server.Install.Docker {
-		return nil
-	}
-	return install.ShareOfflineCAKey(o.Server.DataDir)
+// meshLeftover reports whether an archive's file is the mesh of an earlier
+// release: its CA certificates and offline key, which are checked against
+// the manifest and not restored (rookery.network.mesh_leftovers.restore_without_mesh).
+func meshLeftover(name string) bool {
+	return strings.HasPrefix(name, "mesh/") || name == OfflineCAKeyName
 }
 
 // restoreRun is one restore, with what it replaced so that it can undo it.
@@ -472,11 +421,15 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 			r.log("info", "put "+name+" back")
 		}
 	}
-	// The mesh's CAs and the other files of the archive.
+	// The other files of the archive, but the mesh's.
 	for _, mf := range r.st.manifest.Files {
 		switch mf.Path {
 		case "etc/server.json", "state/rookery.db", "secrets/seal.key", "secrets/hub-bootstrap",
 			"hub/selfsigned.key":
+			continue
+		}
+		if meshLeftover(mf.Path) {
+			r.log("info", "skipped "+mf.Path+": this release runs no mesh")
 			continue
 		}
 		if src := r.st.file(mf.Path); src != "" {
@@ -490,23 +443,6 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 	// log beside the one it replaced.
 	for _, ext := range []string{"-wal", "-shm"} {
 		_ = os.Remove(config.StateFile(r.o.Server.DataDir) + ext)
-	}
-	// The key the caller gave goes in last, so it wins over the
-	// archive's, and the rookery account can read it for the next backup.
-	if r.o.OfflineCAKey != "" {
-		b, err := os.ReadFile(r.o.OfflineCAKey)
-		if err != nil {
-			return err
-		}
-		if err := r.replace(OfflineCAKeyName, b, 0o600); err != nil {
-			return err
-		}
-		r.log("info", "put the offline CA's key back")
-	}
-	if r.st.file(OfflineCAKeyName) != "" || r.o.OfflineCAKey != "" {
-		if err := shareOfflineCAKey(r.o); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -556,7 +492,29 @@ func (r *restoreRun) replace(name string, b []byte, mode os.FileMode) error {
 	if err := os.Chmod(tmp, mode); err != nil {
 		return err
 	}
+	if err := r.own(name, tmp); err != nil {
+		return fmt.Errorf("backup: giving %s to %s: %w", name, config.Account, err)
+	}
 	return os.Rename(tmp, dest)
+}
+
+// own gives a restored file the owner the install gives it: server.json
+// stays root's, and the state, the secrets, the hub's key and the relay
+// pairing are the rookery account's. Docker mode's services run as root.
+func (r *restoreRun) own(name, path string) error {
+	if name == "etc/server.json" || r.o.Server.Install != nil && r.o.Server.Install.Docker {
+		return nil
+	}
+	if r.o.Chown != nil {
+		return r.o.Chown(path)
+	}
+	u, err := user.Lookup(config.Account)
+	if err != nil {
+		return nil // no rookery account here: root alone reads it
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	return os.Chown(path, uid, gid)
 }
 
 // undo puts back what it replaced and starts the server again.
@@ -570,9 +528,6 @@ func (r *restoreRun) undo(ctx context.Context, cause error) error {
 				r.log("error", fmt.Sprintf("cannot put %s back: %v", x.dest, err))
 			}
 		}
-	}
-	if err := shareOfflineCAKey(r.o); err != nil {
-		r.log("error", fmt.Sprintf("cannot share the offline CA's key: %v", err))
 	}
 	if _, err := r.o.System.Run(ctx, nil, "systemctl", "start", r.o.Service); err != nil {
 		r.log("error", fmt.Sprintf("cannot start %s: %v", r.o.Service, err))

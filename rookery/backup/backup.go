@@ -23,8 +23,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/aiviarium/rookery/rookery/install"
 )
 
 // Version is the version of the archive's layout, in manifest.json.
@@ -49,8 +47,8 @@ type Manifest struct {
 	Skipped   []Skipped      `json:"skipped,omitempty"`
 	Excluded  []string       `json:"excluded"`
 	Restoring string         `json:"restoring"`
-	// OfflineCA records that the archive holds the offline CA's key,
-	// which only a single-machine install keeps.
+	// OfflineCA records that an earlier release's archive holds the mesh's
+	// offline CA key, which a restore now skips.
 	OfflineCA bool `json:"offline_ca,omitempty"`
 }
 
@@ -76,8 +74,9 @@ var Excluded = []string{
 	"plugin folders and web builds (rebuilt from the state)",
 }
 
-// OfflineCAKeyName is the offline CA's key in the archive.
-const OfflineCAKeyName = "secrets/" + install.OfflineCAKeyFile
+// OfflineCAKeyName is where an earlier release's archive holds the mesh's
+// offline CA key, which a restore skips.
+const OfflineCAKeyName = "secrets/mesh-offline-ca.key"
 
 // Required are the files every archive holds. A restore refuses one
 // without them.
@@ -96,13 +95,11 @@ type Options struct {
 	// State is a consistent copy of Rookery's state.
 	State Snapshotter
 	// ServerFile, SecretKeyFile, BootstrapFile and HubKeyFile are the
-	// files the server runs from. MeshCerts are the mesh's CA
-	// certificates.
+	// files the server runs from.
 	ServerFile    string
 	SecretKeyFile string
 	BootstrapFile string
 	HubKeyFile    string
-	MeshCerts     []string
 	// RelayFile is the server's pairing with its relay, which holds the
 	// relay credential: a restored server keeps its relay. "" or missing
 	// when it has none.
@@ -110,9 +107,6 @@ type Options struct {
 	// LegacyIdentity says an earlier release's identity stack still runs:
 	// its database is not in the archive, and the manifest says so.
 	LegacyIdentity bool
-	// OfflineCAKey is the single-machine offline CA's key, which this
-	// machine keeps; "" when it keeps none.
-	OfflineCAKey string
 	// Version is the rookery program's version, which the manifest keeps.
 	Version string
 	// Now is the clock, for tests.
@@ -160,14 +154,8 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 		{"etc/server.json", o.ServerFile, false},
 		{"hub/selfsigned.key", o.HubKeyFile, false},
 	}
-	if o.OfflineCAKey != "" {
-		srcs = append(srcs, source{OfflineCAKeyName, o.OfflineCAKey, true})
-	}
 	if o.RelayFile != "" {
 		srcs = append(srcs, source{RelayFileName, o.RelayFile, true})
-	}
-	for _, c := range o.MeshCerts {
-		srcs = append(srcs, source{"mesh/ca/" + filepath.Base(c), c, true})
 	}
 	m := Manifest{Version: Version, Created: now.UTC(), Rookery: o.Version, Excluded: Excluded,
 		Restoring: "Run `rookery server restore ARCHIVE` as root on the server: it checks every file against this manifest before it changes anything. Unpacking by hand skips those checks."}
@@ -214,11 +202,6 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 			mf.Mode = uint32(mode)
 		}
 		m.Files = append(m.Files, mf)
-	}
-	for _, mf := range m.Files {
-		if mf.Path == OfflineCAKeyName {
-			m.OfflineCA = true
-		}
 	}
 	of, err := os.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {

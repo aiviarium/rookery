@@ -114,7 +114,7 @@ func allHosts(ctx context.Context, d facet.Deps) ([]rk.Host, error) {
 func validHubURL(s string) error {
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return fmt.Errorf("%q is not a hub URL, such as https://hub.mesh.internal:7443", s)
+		return fmt.Errorf("%q is not a hub URL, such as https://hub.example.com:7443", s)
 	}
 	return nil
 }

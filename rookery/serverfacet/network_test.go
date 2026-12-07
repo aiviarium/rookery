@@ -12,17 +12,16 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 )
 
-// set_edge_address and remove_mesh ask the upgrade unit through a job;
-// remove_mesh refuses while a host hasn't moved, unless forced, and
-// answers at once without a mesh. status names the edge and the move.
-func TestEdgeAndMeshRemoval(t *testing.T) {
+// set_edge_address asks the upgrade unit through a job; status names the
+// edge and no mesh, and Server.removeMesh is gone
+// (rookery.network.edge.set_edge_address_call).
+func TestEdgeAddress(t *testing.T) {
 	e := testenv.New(t)
 	st := statetest.New(t)
 	dir := t.TempDir()
@@ -31,11 +30,8 @@ func TestEdgeAndMeshRemoval(t *testing.T) {
 	var who testenv.Actor
 	who.Set(rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}})
 	fake := &fakeRestorer{}
-	var mesh *authority.Authority
-	move := &facet.MeshMove{Moved: []string{"web-1"}, Waiting: []facet.HostWaiting{{Host: "web-2", Reason: facet.WaitingOffline}}}
 	d := facet.Deps{State: st, Caller: who.Get, Upgrade: &upgrade.Channel{L: l}, Restore: fake,
-		EdgeURL: "https://hub.example.test:7443", EdgeAddress: "203.0.113.7", EdgeName: "hub.example.test",
-		Mesh: func() *authority.Authority { return mesh }, MeshMove: func() *facet.MeshMove { return move }}
+		EdgeURL: "https://hub.example.test:7443", EdgeAddress: "203.0.113.7", EdgeName: "hub.example.test"}
 	f, err := serverfacet.Build(d)
 	if err != nil {
 		t.Fatal(err)
@@ -80,29 +76,8 @@ func TestEdgeAndMeshRemoval(t *testing.T) {
 		t.Fatalf("asked %+v", r)
 	}
 
-	// No mesh: nothing to remove.
-	res, err = c.Call(e.Ctx, serverfacet.Name, "Server.removeMesh", ty.MustStruct("RemoveMesh", map[string]any{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, _ := ty.Fields("RemoveMeshResult", res); len(sval.List(r, "notMoved")) != 0 || r["job"] != nil {
-		t.Fatalf("without a mesh: %v", r)
-	}
-
-	mesh = new(authority.Authority)
-	if _, err := c.Call(e.Ctx, serverfacet.Name, "Server.removeMesh", ty.MustStruct("RemoveMesh", map[string]any{})); code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), "web-2") {
-		t.Fatalf("a host hasn't moved: %v", err)
-	}
-	res, err = c.Call(e.Ctx, serverfacet.Name, "Server.removeMesh", ty.MustStruct("RemoveMesh", map[string]any{"force": true}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, _ := ty.Fields("RemoveMeshResult", res)
-	if left := sval.List(r, "notMoved"); len(left) != 1 || left[0] != "web-2" {
-		t.Fatalf("not moved %v", left)
-	}
-	if a := runJob(r["job"]); a.Action != upgrade.ActionRemoveMesh {
-		t.Fatalf("asked %+v", a)
+	if _, err := c.Call(e.Ctx, serverfacet.Name, "Server.removeMesh", nil); err == nil {
+		t.Fatal("Server.removeMesh still answers")
 	}
 
 	res, err = c.Call(e.Ctx, serverfacet.Name, "Server.status", nil)
@@ -117,26 +92,8 @@ func TestEdgeAndMeshRemoval(t *testing.T) {
 	if sval.String(n, "edge") != "203.0.113.7" || sval.String(n, "hub") != "https://hub.example.test:7443" || !strings.HasPrefix(sval.String(n, "connect"), "sparrow://connect?") {
 		t.Fatalf("network %v", n)
 	}
-	m, err := ty.Fields("MeshMove", n["mesh"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if moved := sval.List(m, "moved"); len(moved) != 1 || len(sval.List(m, "waiting")) != 1 {
-		t.Fatalf("move %v", m)
-	}
-
-	// A mesh without an edge: the hosts can't move, and problems says so.
-	move = &facet.MeshMove{Moved: []string{}, Waiting: []facet.HostWaiting{{Host: "web-2", Reason: facet.WaitingLinking}}, Blocked: "this server has no edge address"}
-	res, err = c.Call(e.Ctx, serverfacet.Name, "Server.problems", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	list, _ := res.([]any)
-	if len(list) == 0 {
-		t.Fatal("no problem for a mesh without an edge")
-	}
-	if p, _ := ty.Fields("ServerProblem", list[0]); !strings.Contains(sval.String(p, "message"), "no edge address") {
-		t.Fatalf("problem %v", p)
+	if _, ok := n["mesh"]; ok {
+		t.Fatalf("network names a mesh: %v", n)
 	}
 }
 

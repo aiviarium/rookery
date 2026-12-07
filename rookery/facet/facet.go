@@ -19,7 +19,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/logring"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/release"
@@ -38,9 +37,6 @@ type Deps struct {
 	Nodes NodeStates
 	// Caller says who a call acts for.
 	Caller func(ctx context.Context, call *session.ServerCall) rk.Actor
-	// Mesh is the mesh's certificate authority, or nil before it is
-	// loaded (or on a server without a mesh).
-	Mesh func() *authority.Authority
 	// Hub is node rookery at the hub once this server has linked, for calls
 	// to hosts' facets; nil otherwise.
 	Hub func() *node.Node
@@ -113,48 +109,9 @@ type Deps struct {
 	WebFollow *WebFollow
 	// AgentsEvery is how often the server checks linked hosts (tests).
 	AgentsEvery time.Duration
-	// MeshMove answers how the hosts are moving off the mesh an earlier
-	// release set up; nil, or a nil answer, when the server has no mesh.
-	MeshMove func() *MeshMove
 	// RelayStatusFile is where the server's link to its relay writes its
 	// status; "" when no relay carries the edge.
 	RelayStatusFile string
-}
-
-// MeshMove is how the hosts are moving off the mesh.
-type MeshMove struct {
-	// Moved are the hosts linked over the edge, by name.
-	Moved []string
-	// Waiting are the hosts that haven't moved yet, and why.
-	Waiting []HostWaiting
-	// Blocked says why no host can move, such as a server without an
-	// edge address; "" when they can.
-	Blocked string
-}
-
-// Why a host hasn't moved off the mesh yet.
-const (
-	WaitingOffline = "offline"
-	WaitingBehind  = "behind"
-	WaitingLinking = "linking"
-)
-
-// HostWaiting is a host that hasn't moved off the mesh yet.
-type HostWaiting struct {
-	Host, Reason string
-}
-
-// NotMoved are the names of the hosts that haven't moved: every host
-// while the move is blocked.
-func (m *MeshMove) NotMoved() []string {
-	if m == nil {
-		return nil
-	}
-	out := []string{}
-	for _, w := range m.Waiting {
-		out = append(out, w.Host)
-	}
-	return out
 }
 
 // IdentityMover imports the people of the identity stack of an earlier
@@ -211,18 +168,12 @@ func (w *WebFollow) Last() *WebFollowResult {
 // Backup is where the files of a backup of the server are, besides the
 // state's database: Server.backup puts them in its archive. The key to
 // seal values, the bootstrap credential, server.json and the hub's key are
-// needed; the mesh's CA certificates are kept when the rookery account can
-// read them. The built-in issuer's accounts are in the state.
+// needed. The built-in issuer's accounts are in the state.
 type Backup struct {
 	ServerFile    string
 	SecretKeyFile string
 	BootstrapFile string
 	HubKeyFile    string
-	// MeshCerts are the mesh's CA certificates.
-	MeshCerts []string
-	// OfflineCAKey is the single-machine offline CA's key; "" when this
-	// install keeps none.
-	OfflineCAKey string
 	// RelayFile is the server's pairing with its relay.
 	RelayFile string
 	// BackupsDir is the server's backups folder, where it keeps the
@@ -237,8 +188,8 @@ type Backup struct {
 // serverFile) has its files.
 func BackupFor(c *config.Server, serverFile string) *Backup {
 	b := &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
-		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert},
-		OfflineCAKey: install.OfflineCAKeyPath(c.DataDir), RelayFile: config.RelayFile, BackupsDir: filepath.Join(c.DataDir, "backups"), LegacyIdentity: c.LegacyIdentity()}
+		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile),
+		RelayFile:  config.RelayFile, BackupsDir: filepath.Join(c.DataDir, "backups"), LegacyIdentity: c.LegacyIdentity()}
 	return b
 }
 

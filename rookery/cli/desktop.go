@@ -24,8 +24,7 @@ import (
 )
 
 // Port forwards and the remote desktop: a local port joined to a port on
-// a host's loopback that a feature declares, through the hub, with no
-// mesh on this machine.
+// a host's loopback that a feature declares, through the hub.
 
 // DesktopCredential is where workstation/remote-desktop keeps its
 // username and password, below the agent's home.

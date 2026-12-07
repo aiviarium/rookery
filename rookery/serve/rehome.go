@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 )
 
 // rehomeHosts tells every host this server's own address after a restore
@@ -65,7 +64,7 @@ func (s *Server) rehomeHosts(ctx context.Context) {
 		sess := handle.Session()
 		all := true
 		for _, x := range hosts {
-			id := authority.HostNode(x.ID)
+			id := hosts.NodeID(x.ID)
 			if done[id] {
 				continue
 			}

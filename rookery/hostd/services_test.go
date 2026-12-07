@@ -25,9 +25,9 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
@@ -315,7 +315,7 @@ func makeStoreHost(t *testing.T, p rk.State) storeHost {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeID := authority.HostNode(h.ID)
+	nodeID := hosts.NodeID(h.ID)
 	link, err := hubctl.EnsureLink(ctx, p, nodeID)
 	if err != nil {
 		t.Fatal(err)

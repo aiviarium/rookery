@@ -23,7 +23,6 @@ var sections = map[string]string{
 	"plugin list":      "Plugins",
 	"exec":             "On a host, through the hub",
 	"hostd":            "On the host itself",
-	"mesh join":        "The mesh",
 	"server install":   "The server",
 	"hub-config":       "Services the units run",
 	"version":          "Other",

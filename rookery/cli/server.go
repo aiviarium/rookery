@@ -30,7 +30,7 @@ type installFlags struct {
 	nest        replacingFlag
 	ro          install.RemoteOptions
 	sshOptions  multiFlag
-	j           joinFlags
+	j           loginFlags
 	relay       bool
 }
 
@@ -73,7 +73,7 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&f.ro.SSHKey, "ssh-key", "", "over SSH: the private key (default: ssh's)")
 	fs.Var(&f.sshOptions, "ssh-option", "over SSH: an ssh -o option, repeatable")
 	fs.StringVar(&f.ro.Binary, "binary", "", "over SSH: the rookery binary for the server (default: this one)")
-	fs.BoolVar(&f.j.noLogin, "no-login", false, "over SSH: join the mesh here, and sign in later")
+	fs.BoolVar(&f.j.noLogin, "no-login", false, "over SSH: sign in here later")
 	fs.BoolVar(&f.j.noBrowser, "no-browser", false, "over SSH: print the sign-in URL and do not open a browser")
 	fs.BoolVar(&f.j.device, "device", false, "over SSH: sign in with a code on another device")
 }

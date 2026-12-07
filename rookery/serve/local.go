@@ -40,9 +40,8 @@ func (s *Server) localFacet() (*node.Facet, error) {
 }
 
 // enrolNest adds this server as a nest of its own (`rookery server
-// install --nest`). The host gets a hub link and a profile, but no mesh
-// certificate or address: its rookeryd runs beside the server's own
-// Nebula, as the control host.
+// install --nest`). The host gets a hub link and a profile, and links to
+// the hub on loopback.
 func (s *Server) enrolNest(ctx context.Context, t *sval.Types, call *session.ServerCall) (any, error) {
 	in, err := call.Input()
 	if err != nil {
@@ -79,18 +78,10 @@ func (s *Server) enrolNest(ctx context.Context, t *sval.Types, call *session.Ser
 	return t.Struct("Nest", map[string]any{"id": value.UUID(h.ID), "hub": hubURL, "pin": pin, "credential": cred})
 }
 
-// nestHub is where this server's own nest reaches the hub: on the mesh
-// while the server keeps one, else on loopback.
+// nestHub is where this server's own nest reaches the hub: on loopback.
 func (s *Server) nestHub() (string, []byte, error) {
-	if a := s.Mesh(); a != nil {
-		hub, err := a.Config().Hub()
-		if err != nil {
-			return "", nil, err
-		}
-		return hub.URL, hub.Pin, nil
-	}
 	if s.o.LocalHub == nil || s.o.HubPin == nil {
-		return "", nil, errors.New("this server has neither a mesh nor a local hub address")
+		return "", nil, errors.New("this server has no local hub address")
 	}
 	u, err := s.o.LocalHub()
 	if err != nil {

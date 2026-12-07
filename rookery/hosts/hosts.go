@@ -23,7 +23,6 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/machine/seed"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -211,9 +210,6 @@ func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[
 	}
 	h.agentFields(x, f)
 	h.capabilityFields(ctx, x, h.state(x), f)
-	if a := h.d.HostMeshAddress(ctx, x.ID); a.IsValid() {
-		f["address"] = a.String()
-	}
 	if a, err := ps.Applied(ctx, x.ID); err == nil && a != nil {
 		f["applied"] = h.t.MustStruct("AppliedInfo", map[string]any{"revision": a.Revision, "at": a.At, "ok": a.OK, "job": value.UUID(a.Job)})
 	}
@@ -424,13 +420,6 @@ func Forget(ctx context.Context, d facet.Deps, id [16]byte, by string) error {
 	}
 	if err != nil {
 		return err
-	}
-	if d.Mesh != nil {
-		if m := d.Mesh(); m != nil {
-			if _, err := m.Revoke(ctx, authority.Target{Host: &id}, by, "the host is removed"); err != nil && authority.KindOf(err) != authority.NotFound {
-				return err
-			}
-		}
 	}
 	if err := d.State.HubLinks().Remove(ctx, NodeID(id)); err != nil && !errors.Is(err, rk.ErrNotFound) {
 		return err
