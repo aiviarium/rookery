@@ -2,7 +2,8 @@
 # Docker mode's end-to-end check (spec: rookery.setup.docker_install and
 # rookery.setup.docker_edge): build this checkout's server and machine
 # images, install a Compose project on this machine's Docker, and check
-# that it comes up, joins a local host, backs up and restores.
+# that it comes up, joins a local host that makes a machine, backs up and
+# restores.
 #
 # It is not in CI: a later testing pass runs it with `make e2e-docker`.
 # Every wait has a deadline. The project is its own Compose project under
@@ -149,6 +150,18 @@ after=$(restart_counts)
 
 step "Check the local host"
 wait_until "the local host to connect" 120 host_connected || die "the local host did not connect"
+
+step "Make a machine on the local nest"
+# A fresh install makes machines with no further step: the local host is
+# a nest whose Docker engine makes them (rookery.setup.docker_local_nest).
+rk() { docker compose -f "$dir/compose.yaml" exec -T serve rookery --local "$@"; }
+provisioner_ready() { rk provisioner list 2>/dev/null | grep -q "local-docker-container"; }
+wait_until "the local nest's provisioner" 120 provisioner_ready || die "the local host offers no docker/container provisioner"
+rk machine create box1 --provisioner local-docker-container --type managed || die "the local nest could not make a machine"
+machine_host_online() { rk host list --json 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if any(h.get("name")=="box1" and h.get("state")=="online" for h in json.load(sys.stdin)) else 1)'; }
+wait_until "box1 online" 120 machine_host_online || die "box1 did not join"
+rk machine exec box1 -- true || die "a command in box1 failed"
+rk machine delete box1 || die "box1 could not be removed"
 
 step "Check the edge"
 curl --fail --silent --show-error --cacert "$dir/ca.pem" \

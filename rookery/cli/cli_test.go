@@ -124,6 +124,20 @@ func TestHostListLocal(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "{") {
 		t.Fatalf("--local profile show: exit %d: %s %s", code, out, errOut)
 	}
+	// profile set, profile features and apply take --local of their own,
+	// so the server's install and an admin on it need no signed-in CLI.
+	code, out, errOut = run(t, &Env{Version: "test"}, "profile", "features", "--local", "--json")
+	if code != 0 || !strings.Contains(out, "docker/engine") {
+		t.Fatalf("profile features --local: exit %d: %s %s", code, out, errOut)
+	}
+	code, out, errOut = run(t, &Env{Version: "test"}, "profile", "set", "forge", "--type", "nest", "--feature", "docker/engine", "--local", "--json")
+	if code != 0 || !strings.Contains(out, "docker/engine") {
+		t.Fatalf("profile set --local: exit %d: %s %s", code, out, errOut)
+	}
+	code, out, errOut = run(t, &Env{Version: "test"}, "apply", "forge", "--local", "--no-follow")
+	if strings.Contains(errOut, "not defined") || strings.Contains(errOut, "hub lists no facet") {
+		t.Fatalf("apply --local: exit %d: %s %s", code, out, errOut)
+	}
 }
 
 func TestUsage(t *testing.T) {

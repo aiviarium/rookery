@@ -281,10 +281,13 @@ services:
     tmpfs:
       - /run
       - /run/lock
+    volumes:
+      - host-docker:/var/lib/docker
 {{end}}volumes:
   state:
   etc:
-`))
+{{if .LocalHost}}  host-docker:
+{{end}}`))
 
 // pullError is an image the install could not pull, with where the images
 // come from.
@@ -573,15 +576,22 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	if err := runLong(ctx, o.System, nil, o.Out, "docker", finish...); err != nil {
 		return fmt.Errorf("the setup's finish stage: %w", err)
 	}
+	nest := ""
 	if o.LocalHost {
 		if err := joinLocalHost(ctx, o.System, project, a.Address, o.Out); err != nil {
 			return fmt.Errorf("adding the local host: %w", err)
+		}
+		// A failed apply leaves a working server: the install finishes,
+		// and says how to apply the host again (rookery.setup.docker_local_nest_failure).
+		var err error
+		if nest, err = localNest(ctx, o.System, project, o.Out); err != nil {
+			nest = "a local host container, joined, but not a nest yet: " + err.Error()
 		}
 	}
 	fmt.Fprintf(o.Out, "\nRookery is installed from %s.\n\n  project %s\n  hub     https://%s\n  ca      %s\n  admin   the password is in %s\n",
 		tag, dir, net.JoinHostPort(a.HubName, strconv.Itoa(a.HubPort)), caFile, passwordFile)
 	if o.LocalHost {
-		fmt.Fprintln(o.Out, "  host    a local host container, which joined by itself")
+		fmt.Fprintln(o.Out, "  host    "+nest)
 	}
 	fmt.Fprintf(o.Out, "\n`rookery server status --docker %s` shows how it runs.\n", dir)
 	return nil
@@ -640,7 +650,11 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 		"cat >"+BinaryPath+".new && chmod 0755 "+BinaryPath+".new && mv "+BinaryPath+".new "+BinaryPath); err != nil {
 		return fmt.Errorf("putting the binary on the local host: %w", err)
 	}
-	b, err := run(nil, "serve", "rookery", "host", "invite", "local", "--local", "--json")
+	inviteArgs := []string{"serve", "rookery", "host", "invite", LocalHostName, "--local", "--json", "--type", "nest"}
+	for _, f := range LocalNestFeatures {
+		inviteArgs = append(inviteArgs, "--feature", f)
+	}
+	b, err := run(nil, inviteArgs...)
 	if err != nil {
 		if strings.Contains(err.Error(), "exists") {
 			fmt.Fprintf(out, "The local host exists already; it was left as it is.\n")
@@ -661,6 +675,107 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 	}
 	fmt.Fprintln(out, "The local host joined.")
 	return nil
+}
+
+// The local host is a nest whose Docker engine, inside its container,
+// makes the machines, so a fresh install can make one with no further
+// step (rookery.setup.docker_local_nest).
+const LocalHostName = "local"
+
+// LocalNestFeatures are the local host's features.
+var LocalNestFeatures = []string{"docker/engine"}
+
+// LocalOnlineTimeout bounds waiting for the local host at the hub; its
+// apply, which installs Docker, is a step of DockerStepTimeout.
+const LocalOnlineTimeout = 2 * time.Minute
+
+// localNest makes the local host a nest with LocalNestFeatures and applies
+// it, through rookery serve's local socket. A profile someone changed is
+// left as it is (rookery.setup.docker_local_profile_kept), and a host
+// applied at its current revision is not applied again. It answers what
+// the host is now, for the summary.
+func localNest(ctx context.Context, sys System, project string, out io.Writer) (string, error) {
+	serve := func(args ...string) ([]byte, error) {
+		return sys.Run(ctx, nil, "docker", append([]string{"compose", "-f", project, "exec", "-T", "serve", "rookery"}, args...)...)
+	}
+	again := "docker compose -f " + project + " exec serve rookery apply " + LocalHostName + " --local"
+	type hostInfo struct {
+		Name            string  `json:"name"`
+		State           string  `json:"state"`
+		ProfileRevision float64 `json:"profileRevision"`
+		Applied         *struct {
+			Revision float64 `json:"revision"`
+			OK       bool    `json:"ok"`
+		} `json:"applied"`
+	}
+	var host hostInfo
+	read := func(ctx context.Context) error {
+		b, err := serve("host", "list", "--local", "--json", "--name", LocalHostName)
+		if err != nil {
+			return err
+		}
+		var hosts []hostInfo
+		if err := json.Unmarshal(b, &hosts); err != nil {
+			return fmt.Errorf("the hosts are not in %s", strings.TrimSpace(string(b)))
+		}
+		for _, h := range hosts {
+			if h.Name == LocalHostName {
+				host = h
+				return nil
+			}
+		}
+		return errors.New("rookery has no host " + LocalHostName)
+	}
+	if err := poll(ctx, "the local host online", LocalOnlineTimeout, 2*time.Second, func(ctx context.Context) error {
+		if err := read(ctx); err != nil {
+			return err
+		}
+		if host.State != "online" {
+			return errors.New(host.State)
+		}
+		return nil
+	}); err != nil {
+		return "", fmt.Errorf("%w; once it is online, %s makes it a nest", err, again)
+	}
+	b, err := serve("profile", "show", LocalHostName, "--local", "--json")
+	if err != nil {
+		return "", fmt.Errorf("reading the local host's profile: %w", err)
+	}
+	var prof struct {
+		Type     string `json:"type"`
+		Features []struct {
+			Feature string `json:"feature"`
+		} `json:"features"`
+	}
+	if err := json.Unmarshal(b, &prof); err != nil {
+		return "", fmt.Errorf("the local host's profile is not in %s", strings.TrimSpace(string(b)))
+	}
+	switch {
+	case prof.Type == "managed" && len(prof.Features) == 0:
+		args := []string{"profile", "set", LocalHostName, "--type", "nest", "--local"}
+		for _, f := range LocalNestFeatures {
+			args = append(args, "--feature", f)
+		}
+		if _, err := serve(args...); err != nil {
+			return "", fmt.Errorf("making the local host a nest: %w", err)
+		}
+		fmt.Fprintf(out, "The local host is a nest with %s now.\n", strings.Join(LocalNestFeatures, ", "))
+		if err := read(ctx); err != nil {
+			return "", err
+		}
+	case prof.Type != "nest":
+		fmt.Fprintf(out, "The local host's profile was changed to a %s; it is left as it is.\n", prof.Type)
+		return "a local host container, which joined by itself", nil
+	}
+	if host.Applied != nil && host.Applied.OK && host.Applied.Revision == host.ProfileRevision {
+		return "a local nest, applied, which makes machines with Docker", nil
+	}
+	fmt.Fprintln(out, "Applying the local host, which installs Docker in its container.")
+	if err := runLong(ctx, sys, nil, out, "docker", "compose", "-f", project, "exec", "-T", "serve", "rookery", "apply", LocalHostName, "--local"); err != nil {
+		fmt.Fprintf(out, "The local host's apply failed: %v\nThe server works; apply the host again with: %s\n", err, again)
+		return "", fmt.Errorf("its apply failed; apply it again with: %s", again)
+	}
+	return "a local nest, applied, which makes machines with Docker", nil
 }
 
 // setupKeyPath is Zitadel's setup key: the file its container writes into

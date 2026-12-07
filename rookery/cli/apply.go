@@ -52,6 +52,7 @@ func hostByName(ctx context.Context, n *node.Node, t *sval.Types, name string) (
 
 func runApply(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "apply")
+	local := localFlag(fs)
 	check := fs.Bool("check", false, "only report what would change")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
 	var tags listFlag
@@ -60,12 +61,12 @@ func runApply(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	n, err := connect(ctx, e, false)
+	n, err := connect(ctx, e, *local)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	t, err := facetTypes(n, "rookery.hosts", false)
+	t, err := facetTypes(n, "rookery.hosts", *local || e.local)
 	if err != nil {
 		return err
 	}
@@ -88,6 +89,7 @@ func runApply(ctx context.Context, e *Env, args []string) error {
 
 func runRollout(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "rollout")
+	local := localFlag(fs)
 	var hostNames, types listFlag
 	fs.Var(&hostNames, "host", "only this host (repeatable); none: every host that is applied")
 	fs.Var(&types, "type", "only hosts of this type, nest or workstation (repeatable)")
@@ -97,12 +99,12 @@ func runRollout(ctx context.Context, e *Env, args []string) error {
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	n, err := connect(ctx, e, false)
+	n, err := connect(ctx, e, *local)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	t, err := facetTypes(n, "rookery.hosts", false)
+	t, err := facetTypes(n, "rookery.hosts", *local || e.local)
 	if err != nil {
 		return err
 	}
@@ -205,6 +207,7 @@ func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
 
 func runJobWatch(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "job watch")
+	local := localFlag(fs)
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return usagef("give the job: rookery job watch ID")
 	}
@@ -215,7 +218,7 @@ func runJobWatch(ctx context.Context, e *Env, args []string) error {
 	if err != nil || len(b) != 16 {
 		return usagef("a job's id is 32 hex digits")
 	}
-	n, err := connect(ctx, e, false)
+	n, err := connect(ctx, e, *local)
 	if err != nil {
 		return err
 	}
@@ -240,6 +243,7 @@ func getProfile(ctx context.Context, n *node.Node, pt *sval.Types, name string, 
 
 func runProfileShow(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "profile show")
+	local := localFlag(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
 	revision := fs.Uint64("revision", 0, "the profile as it was at this revision, instead of the current one")
 	name, err := hostArg(fs, args, "profile show")
@@ -250,16 +254,16 @@ func runProfileShow(ctx context.Context, e *Env, args []string) error {
 	fs.Visit(func(f *flag.Flag) {
 		atRevision = atRevision || f.Name == "revision"
 	})
-	n, err := connect(ctx, e, false)
+	n, err := connect(ctx, e, *local)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	t, err := facetTypes(n, "rookery.hosts", false)
+	t, err := facetTypes(n, "rookery.hosts", *local || e.local)
 	if err != nil {
 		return err
 	}
-	pt, err := facetTypes(n, "rookery.profiles", false)
+	pt, err := facetTypes(n, "rookery.profiles", *local || e.local)
 	if err != nil {
 		return err
 	}
@@ -303,22 +307,23 @@ func runProfileShow(ctx context.Context, e *Env, args []string) error {
 // runProfileHistory lists the revisions of a host's profile, newest first.
 func runProfileHistory(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "profile history")
+	local := localFlag(fs)
 	limit := fs.Uint("limit", 0, "at most this many revisions (100 by default)")
 	asJSON := fs.Bool("json", false, "print JSON")
 	name, err := hostArg(fs, args, "profile history")
 	if err != nil {
 		return err
 	}
-	n, err := connect(ctx, e, false)
+	n, err := connect(ctx, e, *local)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	t, err := facetTypes(n, "rookery.hosts", false)
+	t, err := facetTypes(n, "rookery.hosts", *local || e.local)
 	if err != nil {
 		return err
 	}
-	pt, err := facetTypes(n, "rookery.profiles", false)
+	pt, err := facetTypes(n, "rookery.profiles", *local || e.local)
 	if err != nil {
 		return err
 	}
@@ -351,6 +356,7 @@ func runProfileHistory(ctx context.Context, e *Env, args []string) error {
 // runProfileRestore stores a new revision made from an earlier one.
 func runProfileRestore(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "profile restore")
+	local := localFlag(fs)
 	pos, err := words(fs, args, 2, "profile restore HOST REVISION")
 	if err != nil {
 		return err
@@ -363,16 +369,16 @@ func runProfileRestore(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return usagef("a revision is a number, not %s", pos[1])
 	}
-	n, err := connect(ctx, e, false)
+	n, err := connect(ctx, e, *local)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	t, err := facetTypes(n, "rookery.hosts", false)
+	t, err := facetTypes(n, "rookery.hosts", *local || e.local)
 	if err != nil {
 		return err
 	}
-	pt, err := facetTypes(n, "rookery.profiles", false)
+	pt, err := facetTypes(n, "rookery.profiles", *local || e.local)
 	if err != nil {
 		return err
 	}
@@ -521,6 +527,7 @@ func parseFeature(c *catalogue, s string) (map[string]any, error) {
 
 func runProfileSet(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "profile set")
+	local := localFlag(fs)
 	typ := fs.String("type", "", "managed, nest or workstation (default: as it is)")
 	keep := fs.Bool("keep", false, "keep the features and settings the profile has, and add these")
 	var features, settings listFlag
@@ -534,16 +541,16 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	n, err := connect(ctx, e, false)
+	n, err := connect(ctx, e, *local)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	t, err := facetTypes(n, "rookery.hosts", false)
+	t, err := facetTypes(n, "rookery.hosts", *local || e.local)
 	if err != nil {
 		return err
 	}
-	pt, err := facetTypes(n, "rookery.profiles", false)
+	pt, err := facetTypes(n, "rookery.profiles", *local || e.local)
 	if err != nil {
 		return err
 	}
@@ -684,16 +691,17 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 
 func runProfileFeatures(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "profile features")
+	local := localFlag(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	n, err := connect(ctx, e, false)
+	n, err := connect(ctx, e, *local)
 	if err != nil {
 		return err
 	}
 	defer n.Close()
-	pt, err := facetTypes(n, "rookery.profiles", false)
+	pt, err := facetTypes(n, "rookery.profiles", *local || e.local)
 	if err != nil {
 		return err
 	}
