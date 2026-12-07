@@ -3,7 +3,7 @@ Provisioning and management for development machines.
 
 Rookery installs and manages Ubuntu hosts: servers, workstations, laptops and
 the Incus and Docker machines that nests make. It runs its own Nebula mesh,
-signs people in through Zitadel or another OpenID provider, and speaks only
+signs people in itself, or through another OpenID provider, and speaks only
 Sparrow: Rookery, every host and every client are nodes and clients of one
 Sparrow hub. Hosts are applied from profiles with Ansible, locally on the host,
 and plugins add features. The console is a web module that opens in the

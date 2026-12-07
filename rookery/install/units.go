@@ -39,7 +39,7 @@ WantedBy=multi-user.target
 func serveUnit() string {
 	return `[Unit]
 Description=Rookery (rookery serve, node rookery)
-After=network-online.target docker.service ` + HubUnit + `
+After=network-online.target ` + HubUnit + `
 Wants=network-online.target ` + HubUnit + `
 
 [Service]
@@ -50,13 +50,15 @@ Restart=always
 RestartSec=2
 RuntimeDirectory=rookery
 RuntimeDirectoryMode=0755
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 # The mesh's state exists only on a server still on the mesh; "-" lets
 # systemd skip it when it's missing.
-ReadWritePaths=-` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + config.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + `
+ReadWritePaths=-` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + config.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + ` ` + acmeDir() + `
 
 [Install]
 WantedBy=multi-user.target

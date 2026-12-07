@@ -52,7 +52,7 @@ cleanup() {
     "$bin" server status --docker "$dir" >&2 2>/dev/null || true
     echo "--- e2e-docker: the local host" >&2
     docker compose -f "$dir/compose.yaml" exec -T serve rookery host list --local >&2 2>/dev/null || true
-    for service in serve hub caddy zitadel login mesh postgres; do
+    for service in serve hub mesh; do
       echo "--- e2e-docker: $service logs" >&2
       docker compose -f "$dir/compose.yaml" logs --tail 40 "$service" >&2 2>/dev/null || true
     done
@@ -148,6 +148,12 @@ sleep 15
 after=$(restart_counts)
 [ "$before" = "$after" ] || die "a service restarted within 15 s:"$'\n'"$before"$'\n'"$after"
 
+step "Check that no identity containers run"
+# The sign-in is serve's own: the project has the mesh, the hub, serve, the
+# upgrader and the local host, and nothing else.
+services=$(docker compose -f "$dir/compose.yaml" config --services | sort | tr '\n' ' ')
+[ "$services" = "host hub mesh serve upgrader " ] || die "the project's services are: $services"
+
 step "Check the local host"
 wait_until "the local host to connect" 120 host_connected || die "the local host did not connect"
 
@@ -172,12 +178,12 @@ curl --fail --silent --show-error --insecure \
 step "Back up"
 "$bin" server backup --docker "$dir" --out "$dir/b.tar.gz"
 listing=$(tar tzf "$dir/b.tar.gz")
-if ! printf '%s\n' "$listing" | grep -qx 'identity/zitadel.dump'; then
+# The sign-in's accounts are in the state, which the archive holds; no
+# identity database or container goes with it.
+if ! printf '%s\n' "$listing" | grep -qx 'state/rookery.db' || printf '%s\n' "$listing" | grep -q '^identity/'; then
   echo "e2e-docker: the backup holds:" >&2
   printf '%s\n' "$listing" >&2
-  echo "e2e-docker: its manifest:" >&2
-  tar xzOf "$dir/b.tar.gz" manifest.json >&2 || true
-  die "the backup holds no identity/zitadel.dump"
+  die "the backup holds no state, or an identity folder"
 fi
 
 if ! tar xzOf "$dir/b.tar.gz" manifest.json | grep -q '"offline_ca": true'; then

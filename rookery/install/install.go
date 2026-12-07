@@ -3,12 +3,12 @@
 // has no default, and then runs idempotent steps, one line each, so a
 // second run changes nothing and a failed run can be run again.
 //
-// The hub and Zitadel listen on loopback, on the control host's overlay
-// address and on the client edge: by default the server's own address
-// (--address, where the lighthouse is reached too), named
-// hub.ADDRESS.sslip.io and id.ADDRESS.sslip.io unless --domain or
-// --hub-name and --identity-name name them, with certificates from Let's
-// Encrypt. An edge on an address Let's Encrypt cannot reach (another
+// The hub and the sign-in that rookery serve serves listen on loopback, on
+// the control host's overlay address and on the client edge: by default
+// the server's own address (--address, where the lighthouse is reached
+// too), named hub.ADDRESS.sslip.io and id.ADDRESS.sslip.io unless
+// --domain or --hub-name and --identity-name name them, with
+// certificates from Let's Encrypt, which rookery serve fetches. An edge on an address Let's Encrypt cannot reach (another
 // tunnel, --edge-address) gets Rookery's CA's certificates. --private
 // keeps both on the mesh only, as hub.mesh.internal and id.mesh.internal
 // (spec: rookery.mesh).
@@ -32,28 +32,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/relay"
 )
 
-// Images Rookery runs in Docker.
+// Paths and names of the installed server.
 const (
-	PostgresImage = "postgres:17-alpine"
-	ZitadelImage  = "ghcr.io/zitadel/zitadel:v4.20.1"
-	// LoginImage's image runs /app/entrypoint.sh: a bump must check that
-	// the file is still there, because the service runs it after reading
-	// the cookie secret from the state volume.
-	LoginImage = "ghcr.io/zitadel/zitadel-login:v4.20.1"
-	ProxyImage = "caddy:2.11.8-alpine"
-)
-
-// Docker names.
-const (
-	Network         = "rookery"
-	PostgresName    = "rookery-postgres"
-	ZitadelName     = "rookery-zitadel"
-	LoginName       = "rookery-login"
-	ProxyName       = "rookery-proxy"
-	PostgresVolume  = "rookery-pg"
-	BootstrapVolume = "rookery-zitadel-bootstrap"
-	// IdentityDatabase is Zitadel's database in PostgresName.
-	IdentityDatabase = "zitadel"
 	BinaryPath       = "/usr/local/bin/rookery"
 	UnitDir          = "/etc/systemd/system"
 	HubUnit          = "rookery-hub.service"
@@ -70,18 +50,13 @@ type Answers struct {
 	Address    string
 	AdminEmail string
 	HubPort    int
-	// IdentityPort is Zitadel's HTTPS port.
+	// IdentityPort is the sign-in's HTTPS port.
 	IdentityPort int
-	// PostgresPort is Postgres's port on loopback.
-	PostgresPort int
 	// OIDCIssuer and OIDCClient use an identity provider that exists
-	// already, instead of installing Zitadel.
+	// already, instead of the sign-in rookery serve serves.
 	OIDCIssuer   string
 	OIDCClient   string
 	OIDCAudience string
-	// Images is a file of `docker save` output to load, for machines
-	// that cannot pull.
-	Images string
 	// Bun is Bun's release archive (bun-linux-ARCH.zip) or a bun binary,
 	// for machines that cannot download it.
 	Bun string
@@ -155,7 +130,7 @@ type Answers struct {
 // Defaults and the question for the admin's email address.
 func Saved(given, resolved Answers) *config.Install {
 	return &config.Install{Address: resolved.Address, AdminEmail: resolved.AdminEmail, HubPort: given.HubPort, IdentityPort: given.IdentityPort,
-		PostgresPort: given.PostgresPort, OIDCIssuer: given.OIDCIssuer, OIDCClient: given.OIDCClient, OIDCAudience: given.OIDCAudience,
+		OIDCIssuer: given.OIDCIssuer, OIDCClient: given.OIDCClient, OIDCAudience: given.OIDCAudience,
 		Overlay: resolved.Overlay, Private: given.Private, EdgeAddress: given.EdgeAddress, Domain: given.Domain, HubName: given.HubName,
 		IdentityName: given.IdentityName, Relay: given.Relay, Nest: given.Nest, NestName: given.NestName, NestFeatures: given.NestFeatures,
 		Docker: given.Docker}
@@ -167,14 +142,15 @@ func FromSaved(c *config.Install) Answers {
 	if c == nil {
 		return Answers{}
 	}
-	return Answers{Address: c.Address, AdminEmail: c.AdminEmail, HubPort: c.HubPort, IdentityPort: c.IdentityPort, PostgresPort: c.PostgresPort,
+	return Answers{Address: c.Address, AdminEmail: c.AdminEmail, HubPort: c.HubPort, IdentityPort: c.IdentityPort,
 		OIDCIssuer: c.OIDCIssuer, OIDCClient: c.OIDCClient, OIDCAudience: c.OIDCAudience, Overlay: c.Overlay, Private: c.Private,
 		EdgeAddress: c.EdgeAddress, Domain: c.Domain, HubName: c.HubName, IdentityName: c.IdentityName, Relay: c.Relay, Nest: c.Nest,
 		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...), Docker: c.Docker}
 }
 
-// Zitadel reports whether the install sets Zitadel up.
-func (a *Answers) Zitadel() bool { return a.OIDCIssuer == "" }
+// Embedded reports whether people sign in at the issuer rookery serve
+// serves, not at another provider.
+func (a *Answers) Embedded() bool { return a.OIDCIssuer == "" }
 
 // Defaults fills in what has a default.
 func (a *Answers) Defaults() {
@@ -194,9 +170,6 @@ func (a *Answers) Defaults() {
 	}
 	if a.Overlay == "" {
 		a.Overlay = DefaultOverlay
-	}
-	if a.PostgresPort == 0 {
-		a.PostgresPort = 5433
 	}
 	a.HubName, a.IdentityName = strings.ToLower(a.HubName), strings.ToLower(a.IdentityName)
 	if !a.Private || a.EdgeAddress != "" {
@@ -327,13 +300,18 @@ func (a *Answers) Network() network {
 // the mesh's listeners are already: a relay host forwards to it.
 func (n network) EdgeOnMesh() bool { return n.Edge != "" && n.Edge == n.Address }
 
-// ProxyListen are the addresses the proxy publishes its HTTPS port on:
-// the mesh's and the edge's.
-func (n network) ProxyListen() []string {
-	if n.Edge == "" || n.EdgeOnMesh() {
-		return n.Listen
+// IssuerListen are the addresses the sign-in listens on, at its port: the
+// mesh's and the edge's.
+func (n network) IssuerListen() []string {
+	hosts := n.Listen
+	if n.Edge != "" && !n.EdgeOnMesh() {
+		hosts = append(append([]string(nil), n.Listen...), n.Bind)
 	}
-	return append(append([]string(nil), n.Listen...), n.Bind)
+	out := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		out = append(out, net.JoinHostPort(h, strconv.Itoa(n.IdentityPort)))
+	}
+	return out
 }
 
 // EdgeListen is the hub's listen address on the edge, "" without one or
@@ -369,7 +347,7 @@ func (n network) Issuer() string {
 
 // Issuer is the identity provider's issuer.
 func (a *Answers) Issuer() string {
-	if !a.Zitadel() {
+	if !a.Embedded() {
 		return strings.TrimRight(a.OIDCIssuer, "/")
 	}
 	return a.Network().Issuer()
@@ -474,13 +452,9 @@ type Installer struct {
 	unitsChanged  bool
 	meshChanged   bool
 	pin           string
-	zitadel       *zitadelResult
+	adminLink     *config.AdminLink
 	invite        string
 	inviteUntil   time.Time
-}
-
-type zitadelResult struct {
-	OrgID, ProjectID, CLIClientID, HubClientID, AdminLoginName string
 }
 
 // Problem is something to fix before the install can run.
@@ -595,12 +569,12 @@ func round(d time.Duration) string {
 // ask asks for what has no default, unless --yes.
 func (i *Installer) ask() error {
 	var probs ProblemsError
-	if !i.a.Zitadel() {
+	if !i.a.Embedded() {
 		if i.a.OIDCClient == "" {
 			probs = append(probs, Problem{"--oidc-issuer needs --oidc-client", "add --oidc-client ID, the client ID of Rookery's CLI app at the provider"})
 		}
 	}
-	if i.a.Zitadel() && i.a.AdminEmail == "" {
+	if i.a.Embedded() && i.a.AdminEmail == "" {
 		switch {
 		case i.o.Yes || !i.o.Interactive:
 			probs = append(probs, Problem{"the admin's email address is not given", "add --admin-email ADDRESS"})
@@ -738,15 +712,12 @@ func (i *Installer) printPlan(steps []step) {
 	case n.EdgeTLS == EdgeCA:
 		fmt.Fprintf(i.out, "  edge             %s, certificates from Rookery's CA (%s), which clients must trust\n", n.Edge, config.CAFile)
 	default:
-		fmt.Fprintf(i.out, "  edge             none (--private): the hub and the sign-in pages are on the mesh only\n")
+		fmt.Fprintf(i.out, "  edge             none (--private): the hub and the sign-in is on the mesh only\n")
 	}
-	if i.a.Zitadel() {
-		fmt.Fprintf(i.out, "  identity         Zitadel at %s, first admin %s\n", i.a.Issuer(), i.a.AdminEmail)
+	if i.a.Embedded() {
+		fmt.Fprintf(i.out, "  identity         the sign-in rookery serve serves at %s, first admin %s\n", i.a.Issuer(), i.a.AdminEmail)
 	} else {
-		fmt.Fprintf(i.out, "  identity         %s, client %s (no Zitadel)\n", i.a.Issuer(), i.a.OIDCClient)
-	}
-	if i.a.Zitadel() {
-		fmt.Fprintf(i.out, "  postgres         127.0.0.1:%d, for Zitadel only\n", i.a.PostgresPort)
+		fmt.Fprintf(i.out, "  identity         %s, client %s (another provider)\n", i.a.Issuer(), i.a.OIDCClient)
 	}
 	if i.a.Nest {
 		fmt.Fprintf(i.out, "  nest             this server as the host %s, with %s\n", i.a.nestName(), strings.Join(i.a.nestFeatures(), ", "))
@@ -767,11 +738,8 @@ func (i *Installer) printResult(took time.Duration) {
 	fmt.Fprintf(i.out, "  hub        %s\n", n.HubWeb())
 	fmt.Fprintf(i.out, "  pin        %s\n", i.pin)
 	fmt.Fprintf(i.out, "  identity   %s\n", i.a.Issuer())
-	switch {
-	case i.o.InsideDocker:
-		fmt.Fprintf(i.out, "  admin      %s; the password is admin-password in the project folder\n", i.a.AdminEmail)
-	case i.zitadel != nil:
-		fmt.Fprintf(i.out, "  admin      %s; the password is in %s (readable by root only)\n", i.zitadel.AdminLoginName, secretPath(adminPasswordFile))
+	if l := i.adminLink; l != nil && l.URL != "" {
+		fmt.Fprintf(i.out, "  admin      %s signs in first: open %s (valid until %s, one use)\n", i.a.AdminEmail, l.URL, l.Expires.Local().Format("2006-01-02 15:04"))
 	}
 	if i.a.OfflineCAOut != "" {
 		fmt.Fprintf(i.out, "  offline CA %s.key: move it off this server; it signs the hub's certificate when it renews\n", i.a.OfflineCAOut)

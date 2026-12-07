@@ -9,7 +9,7 @@ import (
 
 func TestDockerRefusesLinuxOnlyFlags(t *testing.T) {
 	for _, a := range []install.Answers{
-		{Nest: true}, {NestName: "nest"}, {NoFirewallConfirm: true}, {Images: "images.tar"},
+		{Nest: true}, {NestName: "nest"}, {NoFirewallConfirm: true},
 		{Private: true}, {IdentityPort: 8443},
 		{OIDCIssuer: "https://id.example.test", OIDCClient: "cli"}, {OIDCAudience: "aud"},
 		{HubPort: install.DockerEdgePort},

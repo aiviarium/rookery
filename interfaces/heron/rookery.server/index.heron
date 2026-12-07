@@ -14,11 +14,11 @@ server: service {
   set_auto_upgrade(request: Bool): call(ServerInfo)
   /// Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set.
   upgrade(request: UpgradeRequest): call(JobRef)
-  /// A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates, the identity provider's database and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256.
+  /// A backup of the server as a byte stream: a consistent copy of Rookery's state, which holds the built-in issuer's accounts, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256.
   backup(): call(ServerBackup)
   /// The backups in the server's backups folder, newest first. Admins only.
   backups(): call(List(Backup))
-  /// Restores a backup from the server's backups folder: the state, the keys, the mesh's certificates and the identity provider's database go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
+  /// Restores a backup from the server's backups folder: the state, the keys and the mesh's certificates go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
   restore(name: String): call(JobRef)
   /// Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields from server.json, so a server moved here from another address keeps the one it has. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
   restore_here(name: String): call(JobRef)

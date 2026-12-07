@@ -177,13 +177,13 @@
   },
   {
     "interface": "rookery.accounts@1",
-    "version": "1.0.0",
-    "hash": "01b418a23c2ada65b65d6588082aa8cb6236f120e84a7fc914155acea2a7c065cc",
-    "implementers": "rookery.accounts on node rookery, on a server whose identity provider Rookery installed",
+    "version": "1.1.0",
+    "hash": "0142572e26a789386efb5b1678d0f72ed2780fbccb5a6b59b64e202ac5758e4dea",
+    "implementers": "rookery.accounts on node rookery",
     "vectors": "vectors/rookery.accounts@1.json",
-    "types": 9,
+    "types": 12,
     "services": 1,
-    "methods": 6,
+    "methods": 11,
     "sigils": 4
   },
   {
@@ -222,7 +222,7 @@
   {
     "interface": "rookery.server@1",
     "version": "1.8.0",
-    "hash": "018453e883eb6ed2fd0b30149bb2fdffa38966be4fb7535bcef0707ff783a432da",
+    "hash": "010944f0aac4017760cdc968526ce4634d057dc8ad2b4051e61374e4772edca8c9",
     "implementers": "rookery.server on node rookery",
     "vectors": "vectors/rookery.server@1.json",
     "types": 25,

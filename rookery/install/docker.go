@@ -26,9 +26,9 @@ import (
 
 // Docker mode (spec: rookery.setup.docker_install): the server runs as a
 // Compose project of published images on a machine that has only Docker.
-// The mesh container's network namespace is the host: hub, serve and caddy
-// join it, and every secret lives in the state volume where it lives on a
-// host.
+// The mesh container's network namespace is the host: hub and serve join
+// it, serve serves the sign-in in it, and every secret lives in the state
+// volume where it lives on a host.
 const (
 	// DockerImageRepo is where the release publishes the server image.
 	DockerImageRepo = "ghcr.io/aiviarium/rookery"
@@ -44,16 +44,6 @@ const (
 
 	dockerCompose = "compose.yaml"
 )
-
-// DockerCredentialFiles are the files in the etc directory, by their path
-// there, that a Docker project's services read at start and that its first
-// install makes: the identity provider's machine key and the login client's
-// token. A backup takes them along, since a restored identity database
-// knows only the ones it was made with.
-var DockerCredentialFiles = []string{
-	"login-client.pat",
-	"zitadel-setup-key.json",
-}
 
 // DockerStepTimeout bounds one long step: an image pull, a setup stage, or
 // a restore.
@@ -119,80 +109,11 @@ func dockerPorts(edge string, hubPort int) []string {
 	}
 }
 
-// dockerComposeTemplate writes the project the design lists: postgres,
-// zitadel, login, caddy, hub, serve, mesh, a one-off setup service, the
-// upgrader, and a host beside it with --local-host.
+// dockerComposeTemplate writes the project the design lists: hub, serve,
+// mesh, a one-off setup service, the upgrader, and a host beside it with
+// --local-host.
 var dockerComposeTemplate = template.Must(template.New("compose").Parse(`name: ` + DockerProjectName + `
 services:
-  postgres:
-    image: ` + PostgresImage + `
-    restart: unless-stopped
-    environment:
-      PGDATA: ` + config.DataDir + `/postgres
-      POSTGRES_PASSWORD_FILE: ` + config.SecretsDir(config.DataDir) + `/postgres-password
-    volumes:
-      - state:` + config.DataDir + `
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-  zitadel:
-    image: ` + ZitadelImage + `
-    restart: unless-stopped
-    user: "0"
-    command: ["start-from-init", "--masterkeyFile", "` + filepath.Join(config.SecretsDir(config.DataDir), masterkeyFile) + `", "--config", "` + filepath.Join(config.SecretsDir(config.DataDir), zitadelConfigFile) + `", "--steps", "` + filepath.Join(config.SecretsDir(config.DataDir), zitadelStepsFile) + `"]
-    environment:
-      ZITADEL_PORT: "8080"
-      ZITADEL_TLS_ENABLED: "false"
-      ZITADEL_EXTERNALDOMAIN: "{{.IdentityName}}"
-      ZITADEL_EXTERNALPORT: "443"
-      ZITADEL_EXTERNALSECURE: "true"
-      ZITADEL_FIRSTINSTANCE_ORG_NAME: Instance
-      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME: iam-admin
-      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: "false"
-      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: rookery-setup
-      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Rookery setup
-      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINEKEY_TYPE: "1"
-      ZITADEL_FIRSTINSTANCE_MACHINEKEYPATH: /zitadel/bootstrap/zitadel-setup-key.json
-      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /zitadel/bootstrap/login-client.pat
-      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME: login-client
-      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME: Login client
-      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
-      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "true"
-      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: "https://{{.IdentityName}}/ui/v2/login/"
-      ZITADEL_OIDC_DEFAULTLOGINURLV2: "https://{{.IdentityName}}/ui/v2/login/login?authRequest="
-      ZITADEL_OIDC_DEFAULTLOGOUTURLV2: "https://{{.IdentityName}}/ui/v2/login/logout?post_logout_redirect="
-      ZITADEL_SAML_DEFAULTLOGINURLV2: "https://{{.IdentityName}}/ui/v2/login/login?samlRequest="
-    volumes:
-      - etc:/zitadel/bootstrap
-      - state:` + config.DataDir + `:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      default:
-        aliases:
-          - ` + ZitadelName + `
-  login:
-    image: ` + LoginImage + `
-    restart: unless-stopped
-    user: "0"
-    entrypoint: ["/bin/sh", "-c", "set -a && . ` + filepath.Join(config.SecretsDir(config.DataDir), zitadelLoginEnvFile) + ` && set +a && exec /app/entrypoint.sh node apps/login/server.js"]
-    environment:
-      ZITADEL_API_URL: http://` + ZitadelName + `:8080
-      NEXT_PUBLIC_BASE_PATH: /ui/v2/login
-      ZITADEL_SERVICE_USER_TOKEN_FILE: ` + config.EtcDir + `/login-client.pat
-      CUSTOM_REQUEST_HEADERS: "Host:{{.IdentityName}},X-Forwarded-Proto:https"
-    volumes:
-      - etc:` + config.EtcDir + `:ro
-      - state:` + config.DataDir + `:ro
-    depends_on:
-      - zitadel
-    networks:
-      default:
-        aliases:
-          - ` + LoginName + `
   mesh:
     image: ` + DockerImageRepo + `:{{.Tag}}
     restart: unless-stopped
@@ -236,21 +157,6 @@ services:
     depends_on:
       - mesh
       - hub
-      - caddy
-      - zitadel
-      - login
-  caddy:
-    image: ` + ProxyImage + `
-    restart: unless-stopped
-    network_mode: service:mesh
-    command: ["caddy", "run", "--config", "` + config.EtcDir + `/Caddyfile", "--adapter", "caddyfile"]
-    volumes:
-      - etc:` + config.EtcDir + `:ro
-      - state:` + config.DataDir + `:ro
-    depends_on:
-      - mesh
-      - zitadel
-      - login
   setup:
     image: ` + DockerImageRepo + `:{{.Tag}}
     profiles:
@@ -314,7 +220,6 @@ func pullImages(ctx context.Context, sys System, out io.Writer, tag string, loca
 	if localHost {
 		images = append(images, DockerMachineImageRepo+":"+tag)
 	}
-	images = append(images, PostgresImage, ZitadelImage, LoginImage, ProxyImage)
 	for _, image := range images {
 		if _, err := sys.Run(ctx, nil, "docker", "image", "inspect", image); err == nil {
 			continue
@@ -403,7 +308,7 @@ func dockerAnswerProblems(a Answers) ProblemsError {
 		add("--identity-port is for a Linux host's edge", "leave out --identity-port: a Docker project publishes port 443")
 	}
 	if a.OIDCIssuer != "" || a.OIDCClient != "" || a.OIDCAudience != "" {
-		add("--oidc-issuer, --oidc-client and --oidc-audience are for a Linux host", "leave them out: a Docker project installs Zitadel")
+		add("--oidc-issuer, --oidc-client and --oidc-audience are for a Linux host", "leave them out: a Docker project serves its own sign-in")
 	}
 	if a.HubPort == DockerEdgePort {
 		add(fmt.Sprintf("the hub's port %d is the edge's port inside the project", DockerEdgePort), "pass --hub-port with another port, such as 7443")
@@ -535,21 +440,14 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	if err := runLong(ctx, o.System, nil, o.Out, "docker", stage(DockerStageFiles)...); err != nil {
 		return fmt.Errorf("the setup's files stage: %w", err)
 	}
-	if err := def("starting Postgres, the mesh, the proxy and Zitadel", "docker", "compose", "-f", project, "up", "-d",
-		"postgres", "mesh", "caddy", "zitadel", "login"); err != nil {
-		return err
-	}
 	fmt.Fprintln(o.Out, "Running the server's setup: its configuration.")
 	if err := runLong(ctx, o.System, nil, o.Out, "docker", stage(DockerStageConfig)...); err != nil {
 		return fmt.Errorf("the setup's config stage: %w", err)
 	}
-	if err := def("restarting the login pages for their new look", "docker", "compose", "-f", project, "restart", "login"); err != nil {
-		return err
-	}
 	if meshWasRunning {
 		// The mesh container is the host the services share: a changed
 		// profile only takes effect when it is made again.
-		if err := def("recreating the services on the changed mesh", "docker", "compose", "-f", project, "up", "-d", "--force-recreate", "mesh", "caddy", "hub", "serve"); err != nil {
+		if err := def("recreating the services on the changed mesh", "docker", "compose", "-f", project, "up", "-d", "--force-recreate", "mesh", "hub", "serve"); err != nil {
 			return err
 		}
 	}
@@ -557,24 +455,16 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 		return err
 	}
 	caFile := filepath.Join(dir, "ca.pem")
-	passwordFile := filepath.Join(dir, "admin-password")
-	for _, f := range []struct {
-		what, from, to string
-	}{
-		{"the CA", "serve:" + config.CAFile, caFile},
-		{"the admin's password", "serve:" + secretPath(adminPasswordFile), passwordFile},
-	} {
-		if err := runLong(ctx, o.System, nil, o.Out, "docker", "compose", "-f", project, "cp", f.from, f.to); err != nil {
-			return fmt.Errorf("copying %s into the project folder: %w", f.what, err)
-		}
-		if err := os.Chmod(f.to, 0o600); err != nil {
-			return err
-		}
+	if err := runLong(ctx, o.System, nil, o.Out, "docker", "compose", "-f", project, "cp", "serve:"+config.CAFile, caFile); err != nil {
+		return fmt.Errorf("copying the CA into the project folder: %w", err)
+	}
+	if err := os.Chmod(caFile, 0o600); err != nil {
+		return err
 	}
 	finish := []string{"compose", "-f", project, "exec", "-T", "serve", "rookery", "server", "install", "--inside-docker", "--docker-stage", DockerStageFinish}
 	finish = append(finish, dockerSetupArgs(a)...)
 	finish = append(finish, "--yes")
-	fmt.Fprintln(o.Out, "Finishing the server's setup: the hub, serve and the invite.")
+	fmt.Fprintln(o.Out, "Finishing the server's setup: the hub, serve, the first administrator and the invite.")
 	if err := runLong(ctx, o.System, nil, o.Out, "docker", finish...); err != nil {
 		return fmt.Errorf("the setup's finish stage: %w", err)
 	}
@@ -590,8 +480,8 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 			nest = "a local host container, joined, but not a nest yet: " + err.Error()
 		}
 	}
-	fmt.Fprintf(o.Out, "\nRookery is installed from %s.\n\n  project %s\n  hub     https://%s\n  ca      %s\n  admin   the password is in %s\n",
-		tag, dir, net.JoinHostPort(a.HubName, strconv.Itoa(a.HubPort)), caFile, passwordFile)
+	fmt.Fprintf(o.Out, "\nRookery is installed from %s.\n\n  project %s\n  hub     https://%s\n  ca      %s\n",
+		tag, dir, net.JoinHostPort(a.HubName, strconv.Itoa(a.HubPort)), caFile)
 	if o.LocalHost {
 		fmt.Fprintln(o.Out, "  host    "+nest)
 	}
@@ -780,21 +670,12 @@ func localNest(ctx context.Context, sys System, project string, out io.Writer) (
 	return "a local nest, applied, which makes machines with Docker", nil
 }
 
-// setupKeyPath is Zitadel's setup key: the file its container writes into
-// the etc volume, which the setup shares.
-func (i *Installer) setupKeyPath() string {
-	if i.o.InsideDocker {
-		return filepath.Join(config.EtcDir, setupKeyFile)
-	}
-	return secretPath(setupKeyFile)
-}
-
 // networkConfig is where the services listen and how they are named. In
 // Docker the mesh container's namespace is the host, so the answers give
 // it unchanged.
 func (i *Installer) networkConfig() network { return i.a.Network() }
 
-// issuer is the identity provider's issuer.
+// issuer is the sign-in's issuer.
 func (i *Installer) issuer() string { return i.a.Issuer() }
 
 // ComposeSystem runs systemctl's stop, start, restart and is-active for
@@ -869,7 +750,14 @@ func DockerStatus(ctx context.Context, sys System, dir string) (*ServerStatus, e
 	for _, e := range entries {
 		byService[e.service] = e
 	}
-	services := []string{"postgres", "zitadel", "login", "mesh", "hub", "serve", "caddy", "upgrader"}
+	services := []string{"mesh", "hub", "serve", "upgrader"}
+	// A project of an earlier release still has the identity stack's
+	// services, which keep running until the accounts move.
+	for _, legacy := range LegacyComposeServices {
+		if composeHasService(project, legacy) {
+			services = append(services, legacy)
+		}
+	}
 	if composeHasService(project, "host") {
 		services = append(services, "host")
 	}
@@ -956,6 +844,23 @@ func jsonField(m map[string]json.RawMessage, name string) string {
 		}
 	}
 	return ""
+}
+
+// LegacyComposeServices are the services of a project made before the
+// sign-in moved into rookery serve: the identity stack's, which an upgrade
+// leaves running.
+var LegacyComposeServices = []string{"postgres", "zitadel", "login", "caddy"}
+
+// UpServices are the services an upgrade brings up, in the order they
+// depend on each other: the mesh, whose network namespace the others share
+// and which the upgrade replaces, the proxy of an earlier release's
+// project, which shares it too, then the hub and serve.
+func UpServices(project string) []string {
+	out := []string{"mesh"}
+	if composeHasService(project, "caddy") {
+		out = append(out, "caddy")
+	}
+	return append(out, "hub", "serve")
 }
 
 // composeHasService reports whether a Compose file has a service.
@@ -1057,7 +962,7 @@ func DockerRestore(ctx context.Context, sys System, dir, archive string, force, 
 	if err := runLong(ctx, sys, nil, io.Discard, "docker", args...); err != nil {
 		return fmt.Errorf("restoring the backup in its container: %w", err)
 	}
-	if err := runDocker(ctx, sys, "compose", "-f", project, "restart", "zitadel", "login", "hub"); err != nil {
+	if err := runDocker(ctx, sys, "compose", "-f", project, "restart", "hub", "serve"); err != nil {
 		return fmt.Errorf("restarting the services after the restore: %w", err)
 	}
 	return nil

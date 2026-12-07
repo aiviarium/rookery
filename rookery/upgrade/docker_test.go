@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +126,7 @@ func hasArg(got []string, want string) bool {
 }
 
 // The services that share the mesh's network namespace come up together,
-// because caddy and serve depend on the mesh container that the upgrade
+// because hub and serve depend on the mesh container that the upgrade
 // replaces.
 func TestDockerUpgraderRecreatesTheMeshNamespace(t *testing.T) {
 	_, project := projectFile(t)
@@ -135,16 +136,39 @@ func TestDockerUpgraderRecreatesTheMeshNamespace(t *testing.T) {
 	if _, err := u.Handle(context.Background(), Request{ID: "abc", Version: "0.9.1"}); err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	if got := upped(t, sys); got != "mesh hub serve" {
+		t.Fatalf("the services are %q: %v", got, sys.calls)
+	}
+}
+
+// A project of an earlier release has a proxy in the mesh's namespace
+// too, which comes up with it.
+func TestDockerUpgraderKeepsAnEarlierReleasesProxyWithTheMesh(t *testing.T) {
+	_, project := projectFile(t)
+	old, _ := os.ReadFile(project)
+	if err := os.WriteFile(project, append(old, []byte("  caddy:\n    image: example.test/proxy:1\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sys := &fakeDocker{}
+	u := &DockerUpgrader{Project: project, System: sys, Healthy: func(context.Context, string) error { return nil },
+		HealthTimeout: time.Second, HealthEvery: time.Millisecond, Out: io.Discard}
+	if _, err := u.Handle(context.Background(), Request{ID: "abc", Version: "0.9.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := upped(t, sys); got != "mesh caddy hub serve" {
+		t.Fatalf("the services are %q: %v", got, sys.calls)
+	}
+}
+
+// upped is the services of the one `up -d` that is not the upgrader's.
+func upped(t *testing.T, sys *fakeDocker) string {
+	t.Helper()
 	for _, c := range sys.calls {
 		if hasArg(c, "up") && hasArg(c, "-d") && !hasArg(c, "upgrader") {
-			found = true
-			if got := strings.Join(c[len(c)-4:], " "); got != "mesh caddy hub serve" {
-				t.Fatalf("the services are %q: %v", got, c)
-			}
+			i := slices.Index(c, "-d")
+			return strings.Join(c[i+1:], " ")
 		}
 	}
-	if !found {
-		t.Fatalf("no up of the services: %v", sys.calls)
-	}
+	t.Fatalf("no up of the services: %v", sys.calls)
+	return ""
 }

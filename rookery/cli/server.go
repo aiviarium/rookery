@@ -45,20 +45,18 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&f.insideD, "inside-docker", false, "run the setup inside the server's own container (used by --docker)")
 	fs.StringVar(&f.dockerStage, "docker-stage", "", "with --inside-docker: the stage: files, config or finish")
 	fs.StringVar(&a.Address, "address", a.Address, "this server's public address, where machines reach its lighthouse (default: the address of the default route)")
-	fs.StringVar(&a.AdminEmail, "admin-email", a.AdminEmail, "the email address of the first admin, made in Zitadel")
+	fs.StringVar(&a.AdminEmail, "admin-email", a.AdminEmail, "the email address of the first admin, who gets an invite to the sign-in rookery serve serves")
 	fs.IntVar(&a.HubPort, "hub-port", a.HubPort, "the hub's port, TCP and UDP (default 7443)")
-	fs.IntVar(&a.IdentityPort, "identity-port", a.IdentityPort, "Zitadel's HTTPS port (default 443)")
-	fs.BoolVar(&a.Private, "private", a.Private, "no client edge: the hub and the sign-in pages are on the mesh only, as hub.mesh.internal and id.mesh.internal")
-	fs.StringVar(&a.EdgeAddress, "edge-address", a.EdgeAddress, "the address the client edge (the hub and the sign-in pages) listens on, such as a Tailscale address (default: --address); Let's Encrypt certifies a public one, Rookery's CA any other")
+	fs.IntVar(&a.IdentityPort, "identity-port", a.IdentityPort, "the sign-in's HTTPS port (default 443)")
+	fs.BoolVar(&a.Private, "private", a.Private, "no client edge: the hub and the sign-in are on the mesh only, as hub.mesh.internal and id.mesh.internal")
+	fs.StringVar(&a.EdgeAddress, "edge-address", a.EdgeAddress, "the address the client edge (the hub and the sign-in) listens on, such as a Tailscale address (default: --address); Let's Encrypt certifies a public one, Rookery's CA any other")
 	fs.StringVar(&a.Domain, "domain", a.Domain, "name the hub hub.DOMAIN and the identity provider id.DOMAIN (default: names on sslip.io for the edge's address)")
 	fs.StringVar(&a.HubName, "hub-name", a.HubName, "the hub's name on the edge (default hub.DOMAIN)")
 	fs.BoolVar(&f.relay, "relay", false, "pair with a relay (rookery relay install), whose link is read from standard input or asked for without echo: the relay's public address becomes the edge, and nothing is open here but SSH")
-	fs.StringVar(&a.IdentityName, "identity-name", a.IdentityName, "the identity provider's name on the edge, which may be behind a proxy such as Cloudflare's (default id.DOMAIN)")
-	fs.IntVar(&a.PostgresPort, "postgres-port", a.PostgresPort, "Postgres's port on 127.0.0.1 (default 5433)")
-	fs.StringVar(&a.OIDCIssuer, "oidc-issuer", a.OIDCIssuer, "use this OpenID provider instead of installing Zitadel")
+	fs.StringVar(&a.IdentityName, "identity-name", a.IdentityName, "the sign-in's name on the edge, which may be behind a proxy such as Cloudflare's (default id.DOMAIN)")
+	fs.StringVar(&a.OIDCIssuer, "oidc-issuer", a.OIDCIssuer, "use this OpenID provider instead of the sign-in rookery serve serves")
 	fs.StringVar(&a.OIDCClient, "oidc-client", a.OIDCClient, "with --oidc-issuer: the client ID of Rookery's CLI app there")
 	fs.StringVar(&a.OIDCAudience, "oidc-audience", a.OIDCAudience, "with --oidc-issuer: the audience the hub expects (default: the client ID)")
-	fs.StringVar(&a.Images, "images", "", "load the container images from this file (docker save) instead of pulling them")
 	fs.StringVar(&a.Bun, "bun", "", "install Bun from this file (its release's bun-linux-ARCH.zip, or a bun binary) instead of downloading it")
 	fs.StringVar(&a.Sparrow, "sparrow", "", "install the hub's sparrow program from this file (the Sparrow release's sparrow-linux-ARCH) instead of downloading it")
 	fs.StringVar(&a.Overlay, "overlay", a.Overlay, "the mesh's overlay network (default "+install.DefaultOverlay+")")
@@ -198,11 +196,8 @@ func refuseOutsideDocker(f *installFlags) error {
 	if f.a.NoFirewallConfirm {
 		bad = append(bad, "--no-firewall-confirm")
 	}
-	if f.a.Images != "" || f.a.Bun != "" || f.a.Sparrow != "" {
-		bad = append(bad, "--images, --bun, --sparrow")
-	}
-	if f.a.PostgresPort != 0 {
-		bad = append(bad, "--postgres-port")
+	if f.a.Bun != "" || f.a.Sparrow != "" {
+		bad = append(bad, "--bun, --sparrow")
 	}
 	if f.a.Private {
 		bad = append(bad, "--private")

@@ -344,7 +344,7 @@ func TestMemberBuiltinGrants(t *testing.T) {
 	wantUse := []string{
 		"rookery.hosts", "rookery.provisioners", "rookery.machines", "rookery.services",
 		"rookery.p.*", "rookery.console",
-		"rookery.access", "rookery.jobs", "rookery.secrets",
+		"rookery.access", "rookery.jobs", "rookery.secrets", "rookery.accounts",
 	}
 	for _, f := range wantUse {
 		if !hasGrant(gs, testenv.MemberGroup, f) {

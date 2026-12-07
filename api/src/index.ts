@@ -5032,12 +5032,12 @@ export namespace secrets {
 
 // ---- rookery.accounts@1
 
-/** The accounts at the identity provider Rookery installed: list, invite, deactivate, reactivate, remove and start a password reset, for administrators. */
+/** The accounts at the issuer the server serves: list, invite, deactivate, reactivate, remove, reset a sign-in, change a role and end a pause, for administrators, and each signed-in person's own credentials. A server that trusts another issuer answers every method with unavailable. */
 export namespace accounts {
-  /** Where an account at the identity provider is. Readers treat values they don't know as inactive. */
+  /** Where an account at the issuer is. Readers treat values they don't know as inactive. */
   export type AccountState = "active" | "inactive" | "initial" | "locked"
 
-  /** A person or service account at the identity provider. */
+  /** A person's account at the issuer. */
   export interface Account {
     /** Their id there, the subject of their tokens. */
     subject: string
@@ -5049,8 +5049,10 @@ export namespace accounts {
     email?: string
     /** Where the account is. */
     state: AccountState
-    /** A service account, not a person. */
+    /** A service account, not a person. Always false at the embedded issuer, which has none. */
     machine: boolean
+    /** Their role: admin, ops or member. Absent when the issuer does not say. */
+    role?: string
   }
 
   /** Which accounts. */
@@ -5075,15 +5077,17 @@ export namespace accounts {
     email: string
     /** Their name. */
     name: string
-    /** Have the provider email the invitation; it needs mail set up there. Otherwise the answer holds a link to pass on. */
+    /** Must be false: the issuer sends no mail, and the answer holds the link to pass on. */
     mail: boolean
+    /** Their role, member by default. */
+    role?: string
   }
 
   /** A person added. */
   export interface Invited {
     /** Their account. */
     account: Account
-    /** A one-time link that sets the account up, to pass on; absent when it was mailed. */
+    /** A one-time link that sets the account up, to pass on. */
     link?: string
   }
 
@@ -5091,30 +5095,70 @@ export namespace accounts {
   export interface PasswordReset {
     /** The account. */
     subject: string
-    /** Have the provider email the link. Otherwise the answer holds it. */
+    /** Must be false: the issuer sends no mail, and the answer holds the link to pass on. */
     mail: boolean
   }
 
   /** A password reset started. */
   export interface ResetStarted {
-    /** A one-time link that sets a new password, to pass on; absent when it was mailed. */
+    /** A one-time link that sets new credentials, to pass on. It lasts 24 hours. */
     link?: string
+  }
+
+  /** A role to give. */
+  export interface RoleChange {
+    /** The account. */
+    subject: string
+    /** The role: admin, ops or member. */
+    role: string
+  }
+
+  /** A way an account signs in. */
+  export interface Credential {
+    /** Its id, to remove it by: a passkey's, or password. */
+    id: string
+    /** passkey or password. */
+    kind: string
+    /** What the person called it. */
+    name: string
+    /** When it was added. */
+    createdAt: Date
+    /** When it was last used. */
+    lastUsedAt?: Date
+  }
+
+  /** A link that adds a credential. */
+  export interface CredentialLink {
+    /** The link, to open on the issuer's own page. */
+    link: string
+    /** When it stops working. */
+    expiresAt: Date
   }
 
   /** Every method, by Service.method. */
   export interface Methods {
-    /** The provider's accounts, those who never signed in too. */
+    /** The issuer's accounts, those who never signed in too. */
     "Accounts.list": { input: AccountQuery; output: AccountPage; kind: "unary" }
-    /** Adds a person at the provider. */
+    /** Adds a person at the issuer and answers the one-time link that sets their first credential, to pass on. The issuer sends no mail: a request that asks for it is refused with invalid_argument. */
     "Accounts.invite": { input: Invite; output: Invited; kind: "unary" }
     /** Stops an account from signing in. An administrator may not deactivate their own. */
     "Accounts.deactivate": { input: string; output: Account; kind: "unary" }
     /** Lets a deactivated account sign in again. */
     "Accounts.reactivate": { input: string; output: Account; kind: "unary" }
-    /** Removes an account at the provider. An administrator may not remove their own. */
+    /** Removes an account at the issuer. An administrator may not remove their own. */
     "Accounts.remove": { input: string; output: null; kind: "unary" }
-    /** Starts a password reset. */
+    /** Resets an account's sign-in: ends its sessions and answers a one-time link that sets new credentials, to pass on. A request that asks for mail is refused with invalid_argument. */
     "Accounts.reset": { input: PasswordReset; output: ResetStarted; kind: "unary" }
+    /** Changes an account's role. A change that would leave no active administrator is refused with failed_precondition. */
+    "Accounts.setRole": { input: RoleChange; output: Account; kind: "unary" }
+    /** Ends the pause of an account's password sign-in after failed attempts. */
+    "Accounts.unlock": { input: string; output: Account; kind: "unary" }
+    /** The caller's own credentials: their passkeys and whether they have a password. */
+    "Accounts.credentials": { input: null; output: Credential[]; kind: "unary" }
+    /** Removes one of the caller's own credentials by its id. The last one is refused with failed_precondition. */
+    "Accounts.removeCredential": { input: string; output: null; kind: "unary" }
+    /** Makes a link, valid for ten minutes, that adds a credential to the caller's own account. */
+    "Accounts.credentialLink": { input: null; output: CredentialLink; kind: "unary" }
   }
 }
 
@@ -5729,13 +5773,13 @@ export namespace server {
     "Server.setAutoUpgrade": { input: boolean; output: ServerInfo; kind: "unary" }
     /** Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set. */
     "Server.upgrade": { input: UpgradeRequest; output: JobRef; kind: "unary" }
-    /** A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates, the identity provider's database and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. */
+    /** A backup of the server as a byte stream: a consistent copy of Rookery's state, which holds the built-in issuer's accounts, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. */
     "Server.backup": { input: null; output: ServerBackup; kind: "unary" }
     /** The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only. */
     "Server.problems": { input: null; output: ServerProblem[]; kind: "unary" }
     /** The backups in the server's backups folder, newest first. Admins only. */
     "Server.backups": { input: null; output: Backup[]; kind: "unary" }
-    /** Restores a backup from the server's backups folder: the state, the keys, the mesh's certificates and the identity provider's database go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. */
+    /** Restores a backup from the server's backups folder: the state, the keys and the mesh's certificates go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. */
     "Server.restore": { input: string; output: JobRef; kind: "unary" }
     /** A backup's bytes from the server's backups folder, as a byte stream, after its record. Admins only. Check it against its manifest. */
     "Server.downloadBackup": { input: DownloadBackupInput; output: BackupData; kind: "unary" }
@@ -6358,8 +6402,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.accounts": {
     name: "rookery.accounts",
-    version: "1.0.0",
-    hash: "01b418a23c2ada65b65d6588082aa8cb6236f120e84a7fc914155acea2a7c065cc",
+    version: "1.1.0",
+    hash: "0142572e26a789386efb5b1678d0f72ed2780fbccb5a6b59b64e202ac5758e4dea",
     methods: {
       "Accounts.list": { kind: "unary", level: "manage", idempotent: true },
       "Accounts.invite": { kind: "unary", level: "manage", idempotent: false },
@@ -6367,6 +6411,11 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Accounts.reactivate": { kind: "unary", level: "manage", idempotent: true },
       "Accounts.remove": { kind: "unary", level: "manage", idempotent: true },
       "Accounts.reset": { kind: "unary", level: "manage", idempotent: false },
+      "Accounts.setRole": { kind: "unary", level: "manage", idempotent: false },
+      "Accounts.unlock": { kind: "unary", level: "manage", idempotent: true },
+      "Accounts.credentials": { kind: "unary", level: "use", idempotent: true },
+      "Accounts.removeCredential": { kind: "unary", level: "use", idempotent: true },
+      "Accounts.credentialLink": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.jobs": {
@@ -6410,7 +6459,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.server": {
     name: "rookery.server",
     version: "1.8.0",
-    hash: "018453e883eb6ed2fd0b30149bb2fdffa38966be4fb7535bcef0707ff783a432da",
+    hash: "010944f0aac4017760cdc968526ce4634d057dc8ad2b4051e61374e4772edca8c9",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },

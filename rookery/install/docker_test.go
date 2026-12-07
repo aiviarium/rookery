@@ -98,7 +98,7 @@ func parseCompose(t *testing.T, text string) composeDoc {
 func TestComposeServices(t *testing.T) {
 	text, _ := composeFor(t, false)
 	d := parseCompose(t, text)
-	for _, name := range []string{"hub", "serve", "caddy"} {
+	for _, name := range []string{"hub", "serve"} {
 		if got := d.Services[name].NetworkMode; got != "service:mesh" {
 			t.Errorf("%s's network mode is %q, not the mesh's", name, got)
 		}
@@ -118,25 +118,11 @@ func TestComposeServices(t *testing.T) {
 	if cmd := strings.Join(mesh.Command, " "); !strings.Contains(cmd, "ip addr replace 192.0.2.2/32 dev lo") {
 		t.Errorf("mesh's command lacks the server's address: %q", cmd)
 	}
-	zitadel := d.Services["zitadel"]
-	if zitadel.User != "0" {
-		t.Errorf("zitadel runs as user %q", zitadel.User)
-	}
-	for _, want := range []string{masterkeyFile, zitadelConfigFile, zitadelStepsFile} {
-		if !strings.Contains(strings.Join(zitadel.Command, " "), filepath.Join(config.SecretsDir(config.DataDir), want)) {
-			t.Errorf("zitadel's command lacks %s: %v", want, zitadel.Command)
+	// The sign-in is rookery serve's: no identity container is in the project.
+	for _, gone := range []string{"postgres", "zitadel", "login", "caddy"} {
+		if _, ok := d.Services[gone]; ok {
+			t.Errorf("the project has the service %s, which rookery serve replaced", gone)
 		}
-	}
-	if aliases := zitadel.Networks["default"].Aliases; len(aliases) != 1 || aliases[0] != ZitadelName {
-		t.Errorf("zitadel's alias is %v", aliases)
-	}
-	login := d.Services["login"]
-	if len(login.Entrypoint) != 3 || login.Entrypoint[0] != "/bin/sh" || login.Entrypoint[1] != "-c" ||
-		!strings.Contains(login.Entrypoint[2], zitadelLoginEnvFile) || !strings.Contains(login.Entrypoint[2], "exec /app/entrypoint.sh") {
-		t.Errorf("login's entrypoint is %v", login.Entrypoint)
-	}
-	if strings.Contains(text, "_COOKIE_SECRET_FILE") {
-		t.Errorf("login still reads a Compose secret:\n%s", text)
 	}
 	if p := d.Services["setup"].Profiles; len(p) != 1 || p[0] != "setup" {
 		t.Errorf("setup's profiles are %v", p)
@@ -262,12 +248,9 @@ func TestInstallDockerCommandOrder(t *testing.T) {
 		exact bool
 	}{
 		{"run --rm setup server install --inside-docker --docker-stage files", false},
-		{prefix + " up -d postgres mesh caddy zitadel login", true},
 		{"run --rm setup server install --inside-docker --docker-stage config", false},
-		{prefix + " restart login", true},
 		{prefix + " up -d", true},
 		{"cp serve:" + config.CAFile + " " + filepath.Join(dir, "ca.pem"), false},
-		{"cp serve:" + secretPath(adminPasswordFile) + " " + filepath.Join(dir, "admin-password"), false},
 		{"exec -T serve rookery server install --inside-docker --docker-stage finish", false},
 		{"exec -T host test -f " + hostd.IdentityFile, false},
 		{"exec -T host systemctl is-system-running", false},
@@ -291,8 +274,15 @@ func TestInstallDockerCommandOrder(t *testing.T) {
 	if index("docker image inspect "+DockerImageRepo+":0.9.0") > index("--docker-stage files") {
 		t.Errorf("an image was pulled after the setup began: %v", calls)
 	}
-	for _, image := range []string{DockerMachineImageRepo + ":0.9.0", PostgresImage, ZitadelImage, LoginImage, ProxyImage} {
+	for _, image := range []string{DockerMachineImageRepo + ":0.9.0"} {
 		index("docker pull " + image)
+	}
+	for _, c := range calls {
+		for _, gone := range []string{"postgres", "zitadel", "caddy", "login "} {
+			if strings.Contains(c, "docker pull") && strings.Contains(c, gone) {
+				t.Errorf("an identity image was pulled: %q", c)
+			}
+		}
 	}
 	// The invite's token is on standard input only.
 	join := index("host join -")
@@ -427,9 +417,9 @@ func TestDockerStageSteps(t *testing.T) {
 		stage string
 		want  []string
 	}{
-		{DockerStageFiles, []string{"directories", "mesh files", "secrets", "certificates", "zitadel config", "proxy config"}},
-		{DockerStageConfig, []string{"identity", "zitadel setup", "server config"}},
-		{DockerStageFinish, []string{"hub and serve", "invite"}},
+		{DockerStageFiles, []string{"directories", "mesh files", "secrets", "certificates"}},
+		{DockerStageConfig, []string{"server config"}},
+		{DockerStageFinish, []string{"hub and serve", "first administrator", "invite"}},
 	} {
 		got := stageNames(t, tc.stage)
 		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
@@ -440,7 +430,7 @@ func TestDockerStageSteps(t *testing.T) {
 
 func TestHostStepsDropDockerOnly(t *testing.T) {
 	got := stepNames(&Installer{a: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true}})
-	for _, skip := range []string{"mesh files", "zitadel config", "proxy config", "identity"} {
+	for _, skip := range []string{"mesh files"} {
 		for _, n := range got {
 			if n == skip {
 				t.Errorf("the host install keeps the Docker-only step %q: %v", skip, got)
@@ -560,7 +550,7 @@ func dockerStatusSystem(entries string, inner string, innerErr error) *fakeSyste
 func TestDockerStatusNDJSON(t *testing.T) {
 	dir, project := composeProject(t, true)
 	entries := ""
-	for _, s := range []string{"postgres", "zitadel", "login", "mesh", "hub", "serve", "caddy", "upgrader", "host"} {
+	for _, s := range []string{"mesh", "hub", "serve", "upgrader", "host"} {
 		entries += fmt.Sprintf("{\"Service\":%q,\"State\":\"running\",\"Health\":\"healthy\"}\n", s)
 	}
 	inner := `{"installed":true,"components":[{"name":"rookery serve","ok":true,"state":"linked"}],"serve":{"linked":true,"version":"0.9.0"}}`
@@ -578,7 +568,7 @@ func TestDockerStatusNDJSON(t *testing.T) {
 			t.Errorf("%s is not ok: %+v", c.Name, c)
 		}
 	}
-	want := "postgres zitadel login mesh hub serve caddy upgrader host rookery serve"
+	want := "mesh hub serve upgrader host rookery serve"
 	if strings.Join(names, " ") != want {
 		t.Errorf("components are %v, want %s", names, want)
 	}
@@ -612,8 +602,11 @@ func TestDockerStatusArrayAndMissing(t *testing.T) {
 	if byName["hub"].OK || byName["hub"].Fix == "" {
 		t.Errorf("hub is %+v", byName["hub"])
 	}
-	if byName["postgres"].State != "missing" || byName["postgres"].OK {
-		t.Errorf("postgres is %+v", byName["postgres"])
+	if byName["serve"].State != "missing" || byName["serve"].OK {
+		t.Errorf("serve is %+v", byName["serve"])
+	}
+	if _, ok := byName["zitadel"]; ok {
+		t.Error("a project made by this release lists the earlier identity stack")
 	}
 	if _, ok := byName["host"]; ok {
 		t.Error("a project without a host lists one")
@@ -670,7 +663,7 @@ func TestDockerRestoreSequence(t *testing.T) {
 	if !containsAll(restore, "compose", "-f", project, "exec", "-T", "upgrader", "rookery", "server", "restore", "--compose", "/project/compose.yaml", "--force", "--offline-ca", "/var/lib/rookery/restore-offline-ca.key") {
 		t.Fatalf("the restore is %v", restore)
 	}
-	if !containsAll(sys.calls[3], "compose", "-f", project, "restart", "zitadel", "login", "hub") {
+	if !containsAll(sys.calls[3], "compose", "-f", project, "restart", "hub", "serve") {
 		t.Fatalf("the restart is %v", sys.calls[3])
 	}
 	if !containsAll(sys.calls[4], "exec", "-T", "upgrader", "rm", "-f", "/var/lib/rookery/restore-offline-ca.key") {
@@ -711,4 +704,27 @@ func containsAll(got []string, want ...string) bool {
 		}
 	}
 	return true
+}
+
+// A project made by an earlier release has the identity stack's services,
+// which the status lists beside the new ones while they run.
+func TestDockerStatusListsALegacyStack(t *testing.T) {
+	dir := t.TempDir()
+	text, _ := composeFor(t, false)
+	text = strings.Replace(text, "services:\n", "services:\n  zitadel:\n    image: example.test/identity:1\n  caddy:\n    image: example.test/proxy:1\n", 1)
+	if err := os.WriteFile(filepath.Join(dir, dockerCompose), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries := `[{"Service":"zitadel","State":"running"},{"Service":"caddy","State":"exited"}]`
+	s, err := DockerStatus(context.Background(), dockerStatusSystem(entries, `{"components":[]}`, nil), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]Component{}
+	for _, c := range s.Components {
+		byName[c.Name] = c
+	}
+	if !byName["zitadel"].OK || byName["caddy"].OK {
+		t.Errorf("the legacy services are %+v and %+v", byName["zitadel"], byName["caddy"])
+	}
 }

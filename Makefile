@@ -96,7 +96,7 @@ TEST_SHARD ?= 0
 # -count=1 stays only where a test reads what Go's test cache can't see:
 # deprule runs `go list` and `git ls-files`, integration builds Sparrow with
 # `go build`, and e2e and engine-contract use
-# Incus, Docker and Chrome.
+# Incus and Docker.
 test:
 ifeq ($(TEST_SHARD),0)
 	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule
@@ -121,8 +121,8 @@ integration:
 go-test:
 	$(GO) test -timeout $(TEST_TIMEOUT) $(DOMAIN)
 
-# rookery/e2e is its own module (chromedp), outside the workspace. It needs
-# Incus (a member of incus-admin) and Docker; e2e also Chrome. e2e is the
+# rookery/e2e is its own module, outside the workspace. It needs Incus (a
+# member of incus-admin) and Docker. e2e is the
 # whole of it, from the install over SSH; e2e-machines only the machines,
 # from a server in the test's process (pull requests run it).
 E2E = cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) GOWORK=off $(GO) test -tags e2e -count=1 -v

@@ -1,10 +1,8 @@
 package install
 
 import (
-	"archive/tar"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -93,62 +91,6 @@ func (i *Installer) run(ctx context.Context, name string, args ...string) (strin
 	return strings.TrimSpace(string(out)), err
 }
 
-func (i *Installer) runIn(ctx context.Context, stdin []byte, name string, args ...string) (string, error) {
-	out, err := i.sys.Run(ctx, bytes.NewReader(stdin), name, args...)
-	return strings.TrimSpace(string(out)), err
-}
-
-// file is one file copied into a container.
-type file struct {
-	name     string
-	data     []byte
-	mode     int64
-	uid, gid int
-}
-
-// copyIn copies files into a container's directory with their owners and
-// modes, through a tar stream on stdin (docker cp -a), so no secret is on
-// a command line or in a bind mount.
-func (i *Installer) copyIn(ctx context.Context, container, dir string, files ...file) error {
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	for _, f := range files {
-		h := &tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.data)), Uid: f.uid, Gid: f.gid, ModTime: time.Now(), Typeflag: tar.TypeReg}
-		if strings.HasSuffix(f.name, "/") {
-			h.Typeflag, h.Size = tar.TypeDir, 0
-		}
-		if err := tw.WriteHeader(h); err != nil {
-			return err
-		}
-		if _, err := tw.Write(f.data); err != nil {
-			return err
-		}
-	}
-	if err := tw.Close(); err != nil {
-		return err
-	}
-	_, err := i.runIn(ctx, buf.Bytes(), "docker", "cp", "-a", "-", container+":"+dir)
-	return err
-}
-
-// copyOut reads one file from a container.
-func (i *Installer) copyOut(ctx context.Context, container, path string) ([]byte, error) {
-	out, err := i.sys.Run(ctx, nil, "docker", "cp", container+":"+path, "-")
-	if err != nil {
-		return nil, err
-	}
-	tr := tar.NewReader(bytes.NewReader(out))
-	for {
-		h, err := tr.Next()
-		if err != nil {
-			return nil, fmt.Errorf("%s in %s: %w", path, container, err)
-		}
-		if h.Typeflag == tar.TypeReg {
-			return io.ReadAll(tr)
-		}
-	}
-}
-
 // poll calls cond every interval until it returns nil or limit passes;
 // the error says what was waited for and the last failure.
 func poll(ctx context.Context, what string, limit, interval time.Duration, cond func(context.Context) error) error {
@@ -166,5 +108,3 @@ func poll(ctx context.Context, what string, limit, interval time.Duration, cond 
 		}
 	}
 }
-
-var errMissing = errors.New("missing")

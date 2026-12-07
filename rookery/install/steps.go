@@ -5,15 +5,11 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -21,13 +17,11 @@ import (
 	"strings"
 	"time"
 
-	oidc "github.com/aiviarium/sparrow/go/client"
-
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/issuer"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
-	"github.com/aiviarium/rookery/rookery/zitadel"
 )
 
 // ReadyTimeout bounds each wait for a service to come up.
@@ -55,21 +49,14 @@ type step struct {
 
 // Secret files, in the secrets directory.
 const (
-	sealKeyFile         = "seal.key"
-	bootstrapFile       = "hub-bootstrap"
-	postgresPassFile    = "postgres-password"
-	zitadelDBPassFile   = "postgres-zitadel-password"
-	masterkeyFile       = "zitadel-masterkey"
-	iamPasswordFile     = "zitadel-iam-password"
-	cookieSecretFile    = "zitadel-login-cookie-secret"
-	setupKeyFile        = "zitadel-setup-key.json"
-	adminPasswordFile   = zitadel.AdminPasswordFile
-	hubSecretFile       = zitadel.HubSecretFile
-	usersKeyFile        = zitadel.UsersKeyFile
-	caKeyFile           = "ca.key"
-	identityCertFile    = "identity.pem"
-	identityKeyFile     = "identity.key"
-	redirectPortDefault = config.DefaultRedirectPort
+	sealKeyFile      = "seal.key"
+	bootstrapFile    = "hub-bootstrap"
+	caKeyFile        = "ca.key"
+	identityCertFile = "identity.pem"
+	identityKeyFile  = "identity.key"
+	// adminLinkName holds the first administrator's invite link until
+	// that account is active, in rookery serve's directory.
+	adminLinkName = "first-admin-link.json"
 )
 
 func secretPath(name string) string { return filepath.Join(config.SecretsDir(config.DataDir), name) }
@@ -86,8 +73,7 @@ func (i *Installer) steps() []step {
 	if i.a.Mesh {
 		s = append(s,
 			step{name: "mesh", plan: "Nebula as " + MeshUnit + ", kept until every host has moved to the edge: the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", do: i.meshStep},
-			step{name: "mesh files", plan: "the mesh's CAs, the control host's certificate and " + meshProfile, docker: DockerStageFiles, dockerOnly: true, do: i.meshFilesStep},
-			step{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", do: i.docker})
+			step{name: "mesh files", plan: "the mesh's CAs, the control host's certificate and " + meshProfile, docker: DockerStageFiles, dockerOnly: true, do: i.meshFilesStep})
 	} else {
 		if n := i.a.Network(); n.Edge != "" {
 			s = append(s, step{name: "names", plan: n.HubName + " and " + n.IdentityName + " at " + n.Bind + " in /etc/hosts, so this server reaches its edge by name", do: i.namesStep})
@@ -97,41 +83,19 @@ func (i *Installer) steps() []step {
 		} else if relayLinked() {
 			s = append(s, step{name: "no relay", plan: "stop " + RelayLinkUnit + " and forget the relay: the edge is no longer relayed", do: i.noRelayStep})
 		}
-		s = append(s, step{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing", do: i.docker})
 	}
-	s = append(s,
-		step{name: "images", plan: "load --images, or pull the images that are missing", do: i.images},
-		step{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", docker: DockerStageFiles, do: i.secrets},
-		step{name: "docker network", plan: "the Docker network " + Network, do: i.network},
-	)
-	if i.a.Zitadel() {
-		s = append(s,
-			step{name: "postgres", plan: PostgresImage + " as " + PostgresName + ", Zitadel's database, on 127.0.0.1:" + strconv.Itoa(i.a.PostgresPort), do: i.postgres},
-			step{name: "databases", plan: "the database zitadel", do: i.databases})
-	}
+	s = append(s, step{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", docker: DockerStageFiles, do: i.secrets})
 	if i.certified() {
 		s = append(s, step{name: "certificates", plan: "a CA of Rookery's own (" + config.CAFile + "), and " + i.certPlan(), docker: DockerStageFiles, do: i.certificates})
-	}
-	if i.a.Zitadel() {
-		s = append(s,
-			step{name: "zitadel", plan: ZitadelImage + " as " + ZitadelName, do: i.zitadelContainer},
-			step{name: "login pages", plan: LoginImage + " as " + LoginName, do: i.loginContainer},
-			step{name: "zitadel config", plan: "Zitadel's and the login pages' configuration in " + config.SecretsDir(config.DataDir), docker: DockerStageFiles, dockerOnly: true, do: i.zitadelConfigStep})
-	}
-	if i.proxied() {
-		s = append(s, step{name: "proxy", plan: ProxyImage + " as " + ProxyName + ", " + i.proxyPlan(), do: i.proxy})
-		s = append(s, step{name: "proxy config", plan: config.EtcDir + "/Caddyfile, for the proxy in its container namespace", docker: DockerStageFiles, dockerOnly: true, do: i.proxyConfigStep})
-	}
-	if i.a.Zitadel() {
-		s = append(s,
-			step{name: "identity", plan: "wait until Zitadel, its login pages and its setup key are ready", docker: DockerStageConfig, dockerOnly: true, do: i.identity},
-			step{name: "zitadel setup", plan: "the organisation, project, roles, apps and first admin in Zitadel", docker: DockerStageConfig, do: i.zitadelSetup})
 	}
 	s = append(s,
 		step{name: "server config", plan: config.ServerFile + ", the hub's and rookery serve's", docker: DockerStageConfig, do: i.serverConfig},
 		step{name: "systemd units", plan: HubUnit + " and " + ServeUnit + ", enabled and started", do: i.units},
 		step{name: "hub and serve", plan: "wait until rookery serve is linked to the hub", docker: DockerStageFinish, do: i.waitLinked},
 	)
+	if i.a.Embedded() {
+		s = append(s, step{name: "first administrator", plan: "an invite for " + i.a.AdminEmail + " as the first administrator of the sign-in at " + i.a.Issuer() + ", which rookery serve serves", docker: DockerStageFinish, do: i.firstAdmin})
+	}
 	if i.nest() {
 		s = append(s, step{name: "nest", plan: i.nestPlan(), do: i.nestStep})
 	}
@@ -180,14 +144,44 @@ func (i *Installer) edgePlan() string {
 	if n.EdgeTLS == EdgeACME {
 		tcp = append(tcp, "80")
 	}
-	if i.proxied() {
-		tcp = append(tcp, strconv.Itoa(n.IdentityPort))
+	for _, p := range i.edgeTCP() {
+		tcp = append(tcp, strconv.Itoa(p))
 	}
 	s := " and the edge at " + n.Edge + " ("
 	if len(tcp) > 0 {
 		s += "TCP " + strings.Join(tcp, ", ") + ", "
 	}
 	return s + fmt.Sprintf("TCP and UDP %d)", n.HubPort)
+}
+
+// edgeTCP are the TCP ports rookery serve listens on at the edge besides
+// the hub's: the sign-in's, and port 443 for the hub's name where the
+// sign-in does not share it.
+func (i *Installer) edgeTCP() []int {
+	var ports []int
+	if i.a.Embedded() {
+		ports = append(ports, i.a.Network().IdentityPort)
+	}
+	if f := i.hubFront(); f != nil && len(f.Listen) > 0 {
+		ports = append(ports, 443)
+	}
+	return ports
+}
+
+// hubFront is how rookery serve carries the hub's WebSocket endpoint on
+// port 443 under the hub's name (rookery.network.edge.edge_ports): on the
+// sign-in's own listeners where it is at 443, on listeners of its own
+// otherwise. A Compose project publishes its edge itself.
+func (i *Installer) hubFront() *config.HubFront {
+	n := i.a.Network()
+	if n.Edge == "" || i.a.Docker {
+		return nil
+	}
+	f := &config.HubFront{Name: n.HubName, Target: net.JoinHostPort(n.Bind, strconv.Itoa(n.HubPort))}
+	if !i.a.Embedded() || n.IdentityPort != 443 {
+		f.Listen = []string{net.JoinHostPort(n.Bind, "443")}
+	}
+	return f
 }
 
 func (i *Installer) account(ctx context.Context) (string, error) {
@@ -259,6 +253,7 @@ func (i *Installer) directories(ctx context.Context) (string, error) {
 		{config.HubDir(config.DataDir), 0o711, uid, gid},
 		{config.ModulesDir(config.HubDir(config.DataDir)), 0o750, uid, gid},
 		{config.ServeDir(config.DataDir), 0o700, uid, gid},
+		{acmeDir(), 0o700, uid, gid},
 	} {
 		c, err := ensureDir(d.path, d.mode, d.uid, d.gid)
 		if err != nil {
@@ -321,63 +316,6 @@ func (i *Installer) bubblewrap(ctx context.Context) (string, error) {
 	return "installed bubblewrap", nil
 }
 
-func (i *Installer) docker(ctx context.Context) (string, error) {
-	detail := "present"
-	if _, err := i.run(ctx, "sh", "-c", "command -v docker"); err != nil {
-		if _, err := i.run(ctx, "apt-get", "update", "-q"); err != nil {
-			return "", fmt.Errorf("apt-get update: %w", err)
-		}
-		if _, err := i.run(ctx, "apt-get", "install", "-y", "-q", "--no-install-recommends", "docker.io"); err != nil {
-			return "", fmt.Errorf("installing docker.io: %w", err)
-		}
-		detail = "installed docker.io"
-	}
-	if _, err := i.run(ctx, "systemctl", "enable", "--now", "docker"); err != nil {
-		return "", err
-	}
-	err := poll(ctx, "Docker", ReadyTimeout, time.Second, func(ctx context.Context) error {
-		_, err := i.run(ctx, "docker", "info", "--format", "{{.ServerVersion}}")
-		return err
-	})
-	return detail, err
-}
-
-func (i *Installer) images(ctx context.Context) (string, error) {
-	want := []string{PostgresImage}
-	if i.a.Zitadel() {
-		want = append(want, ZitadelImage, LoginImage)
-	}
-	if i.proxied() {
-		want = append(want, ProxyImage)
-	}
-	var missing []string
-	for _, im := range want {
-		if _, err := i.run(ctx, "docker", "image", "inspect", im); err != nil {
-			missing = append(missing, im)
-		}
-	}
-	if len(missing) == 0 {
-		return "present", nil
-	}
-	if i.a.Images != "" {
-		if _, err := i.run(ctx, "docker", "load", "-i", i.a.Images); err != nil {
-			return "", err
-		}
-		for _, im := range missing {
-			if _, err := i.run(ctx, "docker", "image", "inspect", im); err != nil {
-				return "", fmt.Errorf("%s holds no %s; make it with docker save %s", i.a.Images, im, strings.Join(want, " "))
-			}
-		}
-		return "loaded " + strings.Join(missing, ", "), nil
-	}
-	for _, im := range missing {
-		if _, err := i.run(ctx, "docker", "pull", "-q", im); err != nil {
-			return "", fmt.Errorf("pulling %s: %w (or pass --images FILE made by docker save)", im, err)
-		}
-	}
-	return "pulled " + strings.Join(missing, ", "), nil
-}
-
 func randHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
@@ -411,10 +349,6 @@ func (i *Installer) ensureSecret(name string, gen func() string, rookery bool) (
 	return created, os.Chown(path, uid, gid)
 }
 
-func readSecret(name string) (string, error) { return config.ReadSecret(secretPath(name)) }
-
-func password() string { return "Rk-" + randHex(12) + "-Aa1!" }
-
 func (i *Installer) secrets(ctx context.Context) (string, error) {
 	if i.o.NewSecretKey == nil {
 		return "", errors.New("this build cannot make a sealing key")
@@ -424,19 +358,10 @@ func (i *Installer) secrets(ctx context.Context) (string, error) {
 		name    string
 		gen     func() string
 		rookery bool
-		zitadel bool
 	}{
-		{sealKeyFile, i.o.NewSecretKey, true, false},
-		{bootstrapFile, func() string { return randHex(32) }, true, false},
-		{postgresPassFile, func() string { return randHex(24) }, false, true},
-		{zitadelDBPassFile, func() string { return randHex(24) }, false, true},
-		{masterkeyFile, func() string { return randHex(16) }, false, true},
-		{iamPasswordFile, password, false, true},
-		{cookieSecretFile, func() string { return randHex(24) }, false, true},
+		{sealKeyFile, i.o.NewSecretKey, true},
+		{bootstrapFile, func() string { return randHex(32) }, true},
 	} {
-		if s.zitadel && !i.a.Zitadel() {
-			continue
-		}
 		c, err := i.ensureSecret(s.name, s.gen, s.rookery)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", s.name, err)
@@ -451,162 +376,14 @@ func (i *Installer) secrets(ctx context.Context) (string, error) {
 	return fmt.Sprintf("made %d in %s", n, config.SecretsDir(config.DataDir)), nil
 }
 
-func (i *Installer) network(ctx context.Context) (string, error) {
-	if _, err := i.run(ctx, "docker", "network", "inspect", Network); err == nil {
-		return "exists", nil
-	}
-	if _, err := i.run(ctx, "docker", "network", "create", Network); err != nil {
-		return "", err
-	}
-	return "created", nil
-}
-
-// argsLabel is the label that holds the hash of a container's create
-// arguments, so a run with other arguments makes it again.
-const argsLabel = "dev.rookery.args"
-
-// container makes and starts a container unless it runs. create gets the
-// arguments of docker create; files are copied in before the first start.
-// With recreate, a container made with other arguments (or before they
-// were labelled) is removed and made again: its state is in volumes and
-// in Postgres, never in the container.
-func (i *Installer) container(ctx context.Context, name string, create []string, files func() (string, []file, error), recreate bool) (string, error) {
-	sum := sha256.Sum256([]byte(strings.Join(create, "\x00")))
-	hash := hex.EncodeToString(sum[:8])
-	state, err := i.run(ctx, "docker", "inspect", "-f", "{{.State.Running}} {{index .Config.Labels \""+argsLabel+"\"}}", name)
-	remade := false
-	if err == nil && recreate {
-		if running, label, _ := strings.Cut(state, " "); label != hash {
-			if _, err := i.run(ctx, "docker", "rm", "-f", name); err != nil {
-				return "", err
-			}
-			remade, err = true, errors.New("removed")
-		} else {
-			state = running
-		}
-	} else if err == nil {
-		state, _, _ = strings.Cut(state, " ")
-	}
-	if err == nil {
-		if state == "true" {
-			return "running", nil
-		}
-		if _, err := i.run(ctx, "docker", "start", name); err != nil {
-			return "", err
-		}
-		return "started", nil
-	}
-	args := []string{"create", "--name", name, "--network", Network, "--restart", "unless-stopped"}
-	if recreate {
-		args = append(args, "--label", argsLabel+"="+hash)
-	}
-	args = append(args, create...)
-	if _, err := i.run(ctx, "docker", args...); err != nil {
-		return "", err
-	}
-	if files != nil {
-		dir, fs, err := files()
-		if err != nil {
-			return "", err
-		}
-		if err := i.copyIn(ctx, name, dir, fs...); err != nil {
-			return "", err
-		}
-	}
-	if _, err := i.run(ctx, "docker", "start", name); err != nil {
-		return "", err
-	}
-	if remade {
-		return "made again with the new settings", nil
-	}
-	return "created", nil
-}
-
-func (i *Installer) postgres(ctx context.Context) (string, error) {
-	// The image's entrypoint reads the password file as the postgres
-	// user (uid 70 in the Alpine image).
-	detail, err := i.container(ctx, PostgresName, []string{
-		"-p", fmt.Sprintf("127.0.0.1:%d:5432", i.a.PostgresPort),
-		"-v", PostgresVolume + ":/var/lib/postgresql/data",
-		"-e", "POSTGRES_PASSWORD_FILE=/run/rookery/postgres-password",
-		PostgresImage,
-	}, func() (string, []file, error) {
-		pw, err := readSecret(postgresPassFile)
-		if err != nil {
-			return "", nil, err
-		}
-		return "/run", []file{{name: "rookery/", mode: 0o700, uid: 70, gid: 70}, {name: "rookery/postgres-password", data: []byte(pw), mode: 0o400, uid: 70, gid: 70}}, nil
-	}, false)
-	if err != nil {
-		return "", err
-	}
-	err = poll(ctx, "Postgres", ReadyTimeout, time.Second, func(ctx context.Context) error {
-		_, err := i.run(ctx, "docker", "exec", PostgresName, "pg_isready", "-q", "-U", "postgres", "-h", "127.0.0.1")
-		return err
-	})
-	return detail, err
-}
-
-func (i *Installer) psql(ctx context.Context, sql string) (string, error) {
-	return i.runIn(ctx, []byte(sql), "docker", "exec", "-i", PostgresName, "psql", "-q", "-At", "-U", "postgres", "-v", "ON_ERROR_STOP=1")
-}
-
-func (i *Installer) databases(ctx context.Context) (string, error) {
-	type db struct {
-		name     string
-		password func() (string, error)
-	}
-	dbs := []db{{"zitadel", func() (string, error) { return readSecret(zitadelDBPassFile) }}}
-	var made []string
-	for _, d := range dbs {
-		pw, err := d.password()
-		if err != nil {
-			return "", err
-		}
-		// The password goes on stdin, not on a command line. It is hex.
-		if _, err := i.psql(ctx, fmt.Sprintf(`DO $$ BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '%[1]s') THEN CREATE ROLE %[1]s LOGIN; END IF;
-END $$;
-ALTER ROLE %[1]s PASSWORD '%[2]s';
-`, d.name, pw)); err != nil {
-			return "", err
-		}
-		out, err := i.psql(ctx, fmt.Sprintf("SELECT 1 FROM pg_database WHERE datname = '%s';\n", d.name))
-		if err != nil {
-			return "", err
-		}
-		if out != "1" {
-			if _, err := i.psql(ctx, fmt.Sprintf("CREATE DATABASE %[1]s OWNER %[1]s;\n", d.name)); err != nil {
-				return "", err
-			}
-			made = append(made, d.name)
-		}
-	}
-	detail := "exist"
-	if len(made) > 0 {
-		detail = "made " + strings.Join(made, ", ")
-	}
-	return detail, nil
-}
-
-// certified says whether the install keeps Rookery's CA: for Zitadel, or
-// for the hub's name on an edge.
+// certified says whether the install keeps Rookery's CA: for the
+// built-in issuer's name, or for the hub's name on an edge.
 func (i *Installer) certified() bool {
 	if i.a.Mesh {
-		return i.a.Zitadel() || !i.a.Private
+		return i.a.Embedded() || !i.a.Private
 	}
 	return i.a.EdgeTLS() == EdgeCA
 }
-
-// proxied says whether the proxy runs: for Zitadel, or to fetch the hub's
-// certificate from Let's Encrypt.
-func (i *Installer) proxied() bool {
-	return i.a.Zitadel() || i.a.EdgeTLS() == EdgeACME || i.hubOn443()
-}
-
-// hubOn443 says whether the proxy serves the hub's WebSocket on TCP 443
-// under the hub's name: on every edge but a Compose project's.
-func (i *Installer) hubOn443() bool { return i.a.Network().Edge != "" && !i.a.Docker }
 
 // caNames are the names Rookery's CA certifies: the mesh's, and the edge's
 // unless Let's Encrypt certifies them.
@@ -618,7 +395,7 @@ func (i *Installer) caNames() (hub []string, identity string) {
 	if n.EdgeTLS == EdgeCA {
 		hub = append(hub, n.HubName)
 	}
-	if i.a.Zitadel() && n.EdgeTLS != EdgeACME {
+	if i.a.Embedded() && n.EdgeTLS != EdgeACME {
 		identity = n.IdentityName
 	}
 	return hub, identity
@@ -628,33 +405,9 @@ func (i *Installer) certPlan() string {
 	hub, id := i.caNames()
 	s := "the hub's certificate for " + strings.Join(hub, ", ")
 	if id != "" {
-		s = "the identity provider's for " + id + " and " + s
+		s = "the sign-in's for " + id + " and " + s
 	}
 	return s
-}
-
-func (i *Installer) proxyPlan() string {
-	n := i.a.Network()
-	var names []string
-	if i.a.Zitadel() {
-		names = append(names, "serving "+i.a.Issuer())
-	}
-	if n.EdgeTLS == EdgeACME {
-		names = append(names, "with certificates from Let's Encrypt for "+strings.Join(i.acmeNames(), " and "))
-	}
-	return strings.Join(names, ", ")
-}
-
-// acmeNames are the names the proxy gets from Let's Encrypt.
-func (i *Installer) acmeNames() []string {
-	n := i.a.Network()
-	if n.EdgeTLS != EdgeACME {
-		return nil
-	}
-	if i.a.Zitadel() {
-		return []string{n.IdentityName, n.HubName}
-	}
-	return []string{n.HubName}
 }
 
 func (i *Installer) certificates(ctx context.Context) (string, error) {
@@ -672,588 +425,20 @@ func (i *Installer) certificates(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// rookery serve, the rookery account's, serves the sign-in with them.
+	if id != "" {
+		for _, f := range []string{identityCertFile, identityKeyFile} {
+			if err := os.Chown(secretPath(f), uid, gid); err != nil {
+				return "", err
+			}
+		}
+	}
 	hd, changed, err := ensureHubCert(hub, uid, gid)
 	if err != nil {
 		return "", err
 	}
 	i.unitsChanged = i.unitsChanged || changed
-	// The proxy serves the hub's certificate too, under the hub's name.
-	i.certChanged = i.certChanged || changed
 	return d + "; " + hd, nil
-}
-
-func yamlString(s string) string { return strconv.Quote(s) }
-
-// zitadelConfigYAML is Zitadel's config.yaml: its database on host, with
-// the user's and the administrator's passwords.
-func zitadelConfigYAML(host, zitadelPW, postgresPW string) string {
-	return fmt.Sprintf(`Database:
-  postgres:
-    Host: %s
-    Port: 5432
-    Database: zitadel
-    User:
-      Username: zitadel
-      Password: %s
-      SSL:
-        Mode: disable
-    Admin:
-      Username: postgres
-      Password: %s
-      SSL:
-        Mode: disable
-`, host, yamlString(zitadelPW), yamlString(postgresPW))
-}
-
-// zitadelStepsYAML is Zitadel's steps.yaml: the first instance's admin
-// password, which the setup then replaces with the owner's.
-func zitadelStepsYAML(iamPW string) string {
-	return fmt.Sprintf("FirstInstance:\n  Org:\n    Human:\n      Password: %s\n", yamlString(iamPW))
-}
-
-// The files the Docker setup writes for Zitadel and its login pages.
-const (
-	zitadelConfigFile   = "zitadel.yaml"
-	zitadelStepsFile    = "zitadel-steps.yaml"
-	zitadelLoginEnvFile = "zitadel-login.env"
-)
-
-// zitadelConfigStep writes Zitadel's configuration into the state's
-// secrets folder, where its container and the login pages read it.
-func (i *Installer) zitadelConfigStep(ctx context.Context) (string, error) {
-	zpw, err := readSecret(zitadelDBPassFile)
-	if err != nil {
-		return "", err
-	}
-	ppw, err := readSecret(postgresPassFile)
-	if err != nil {
-		return "", err
-	}
-	iam, err := readSecret(iamPasswordFile)
-	if err != nil {
-		return "", err
-	}
-	cookie, err := readSecret(cookieSecretFile)
-	if err != nil {
-		return "", err
-	}
-	mk, err := readSecret(masterkeyFile)
-	if err != nil {
-		return "", err
-	}
-	// Zitadel reads this file itself and needs exactly 32 bytes; the
-	// secrets step writes every secret with a newline, so it goes again
-	// without one.
-	changed, err := writeIfChanged(secretPath(masterkeyFile), []byte(mk), 0o600)
-	if err != nil {
-		return "", err
-	}
-	wrote := changed
-	for _, f := range []struct {
-		name string
-		data string
-	}{
-		{zitadelConfigFile, zitadelConfigYAML("postgres", zpw, ppw)},
-		{zitadelStepsFile, zitadelStepsYAML(iam)},
-		{zitadelLoginEnvFile, "ZITADEL_SESSION_COOKIE_SECRET=" + cookie + "\n"},
-	} {
-		changed, err := writeIfChanged(secretPath(f.name), []byte(f.data), 0o600)
-		if err != nil {
-			return "", err
-		}
-		wrote = wrote || changed
-	}
-	if !wrote {
-		return "exist", nil
-	}
-	return "written", nil
-}
-
-func (i *Installer) zitadelContainer(ctx context.Context) (string, error) {
-	n := i.a.Network()
-	issuer := i.a.Issuer()
-	detail, err := i.container(ctx, ZitadelName, []string{
-		"--user", "0",
-		"-e", "ZITADEL_PORT=8080", "-e", "ZITADEL_TLS_ENABLED=false",
-		"-e", "ZITADEL_EXTERNALDOMAIN=" + n.IdentityName, "-e", "ZITADEL_EXTERNALPORT=" + strconv.Itoa(n.IdentityPort), "-e", "ZITADEL_EXTERNALSECURE=true",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_NAME=Instance",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME=iam-admin",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED=false",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME=rookery-setup",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME=Rookery setup",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINEKEY_TYPE=1",
-		"-e", "ZITADEL_FIRSTINSTANCE_MACHINEKEYPATH=/zitadel/bootstrap/setup-key.json",
-		"-e", "ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH=/zitadel/bootstrap/login-client.pat",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME=login-client",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME=Login client",
-		"-e", "ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE=2099-01-01T00:00:00Z",
-		"-e", "ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED=true",
-		"-e", "ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI=" + issuer + "/ui/v2/login/",
-		"-e", "ZITADEL_OIDC_DEFAULTLOGINURLV2=" + issuer + "/ui/v2/login/login?authRequest=",
-		"-e", "ZITADEL_OIDC_DEFAULTLOGOUTURLV2=" + issuer + "/ui/v2/login/logout?post_logout_redirect=",
-		"-e", "ZITADEL_SAML_DEFAULTLOGINURLV2=" + issuer + "/ui/v2/login/login?samlRequest=",
-		"-v", BootstrapVolume + ":/zitadel/bootstrap",
-		// start-from-init runs Zitadel's setup, which adds a changed
-		// external domain to the instance (its config_change step), so a
-		// new identity name only needs the container made again.
-		ZitadelImage, "start-from-init", "--masterkeyFile", "/zitadel/config/masterkey",
-		"--config", "/zitadel/config/config.yaml", "--steps", "/zitadel/config/steps.yaml",
-	}, func() (string, []file, error) {
-		mk, err := readSecret(masterkeyFile)
-		if err != nil {
-			return "", nil, err
-		}
-		zpw, err := readSecret(zitadelDBPassFile)
-		if err != nil {
-			return "", nil, err
-		}
-		ppw, err := readSecret(postgresPassFile)
-		if err != nil {
-			return "", nil, err
-		}
-		iam, err := readSecret(iamPasswordFile)
-		if err != nil {
-			return "", nil, err
-		}
-		cfg := zitadelConfigYAML(PostgresName, zpw, ppw)
-		steps := zitadelStepsYAML(iam)
-		return "/", []file{{name: "zitadel/", mode: 0o755}, {name: "zitadel/config/", mode: 0o700}, {name: "zitadel/config/masterkey", data: []byte(mk), mode: 0o600},
-			{name: "zitadel/config/config.yaml", data: []byte(cfg), mode: 0o600}, {name: "zitadel/config/steps.yaml", data: []byte(steps), mode: 0o600}}, nil
-	}, true)
-	if err != nil {
-		return "", err
-	}
-	if err := poll(ctx, "Zitadel", ReadyTimeout, time.Second, func(ctx context.Context) error {
-		_, err := i.run(ctx, "docker", "exec", ZitadelName, "/app/zitadel", "ready")
-		return err
-	}); err != nil {
-		return "", fmt.Errorf("%w; see docker logs %s", err, ZitadelName)
-	}
-	// The setup account's key, which Zitadel writes once.
-	if _, err := os.Stat(secretPath(setupKeyFile)); err != nil {
-		var key []byte
-		if err := poll(ctx, "Zitadel's setup key", ReadyTimeout, time.Second, func(ctx context.Context) error {
-			b, err := i.copyOut(ctx, ZitadelName, "/zitadel/bootstrap/setup-key.json")
-			if err == nil && len(bytes.TrimSpace(b)) == 0 {
-				err = errMissing
-			}
-			key = b
-			return err
-		}); err != nil {
-			return "", err
-		}
-		if err := config.WriteFile(secretPath(setupKeyFile), key, 0o600); err != nil {
-			return "", err
-		}
-	}
-	return detail, nil
-}
-
-func (i *Installer) loginContainer(ctx context.Context) (string, error) {
-	cookie, err := readSecret(cookieSecretFile)
-	if err != nil {
-		return "", err
-	}
-	host := strings.TrimPrefix(i.a.Issuer(), "https://")
-	return i.container(ctx, LoginName, []string{
-		"--user", "0",
-		"-e", "ZITADEL_API_URL=http://" + ZitadelName + ":8080", "-e", "NEXT_PUBLIC_BASE_PATH=/ui/v2/login",
-		"-e", "ZITADEL_SERVICE_USER_TOKEN_FILE=/zitadel/bootstrap/login-client.pat",
-		"-e", "ZITADEL_SESSION_COOKIE_SECRET=" + cookie,
-		"-e", "CUSTOM_REQUEST_HEADERS=Host:" + host + ",X-Forwarded-Proto:https",
-		"-v", BootstrapVolume + ":/zitadel/bootstrap:ro",
-		LoginImage,
-	}, nil, true)
-}
-
-// The proxy's Let's Encrypt storage: Caddy's data directory, in
-// Rookery's, where the hub reads its certificate.
-const (
-	proxyDataDir = "proxy"
-	// acmeIssuerKey is where Caddy keeps what Let's Encrypt issued.
-	acmeIssuerKey = "acme-v02.api.letsencrypt.org-directory"
-)
-
-func proxyData() string { return filepath.Join(config.DataDir, proxyDataDir) }
-
-// acmeFile is Caddy's file for name with the extension ext (crt or key).
-func acmeFile(name, ext string) string {
-	return filepath.Join(proxyData(), "caddy", "certificates", acmeIssuerKey, name, name+"."+ext)
-}
-
-// caddyfile is the proxy's configuration. With Zitadel it serves the
-// issuer: the login pages to zitadel-login, the rest to Zitadel (h2c).
-// Its certificate is Rookery's CA's, or with acme Let's Encrypt's, which
-// Caddy fetches over HTTP-01 only, so the identity name works behind a
-// proxy such as Cloudflare's. With acme it also keeps the hub's
-// certificate for the hub's own key (reuse_private_keys, the key put in
-// its storage before), which the hub reads, so the pin stays. Clients
-// that dial an address send no SNI, so default_sni picks the certificate.
-func caddyfile(n network, zitadel bool, email, certDir string, hubWS bool) string {
-	login := `
-	@login path /ui/v2/login /ui/v2/login/*
-	handle @login {
-		reverse_proxy ` + LoginName + `:3000
-	}
-	handle {
-		reverse_proxy h2c://` + ZitadelName + `:8080
-	}
-`
-	defaultName := n.IdentityName
-	if !zitadel {
-		defaultName = n.HubName
-	}
-	hubURL := "https://" + net.JoinHostPort(n.HubName, strconv.Itoa(n.HubPort))
-	if n.EdgeTLS != EdgeACME {
-		g := `{
-	admin off
-	persist_config off
-	auto_https disable_redirects
-	skip_install_trust
-	default_sni ` + defaultName + `
-}
-`
-		if !hubWS {
-			return g + `
-https://:443 {
-	tls ` + filepath.Join(certDir, identityCertFile) + ` ` + filepath.Join(certDir, identityKeyFile) + `
-` + login + `}
-`
-		}
-		if zitadel {
-			g += "\nhttps://" + n.IdentityName + ":443 {\n\ttls " + filepath.Join(certDir, identityCertFile) + " " + filepath.Join(certDir, identityKeyFile) + "\n" + login + "}\n"
-		}
-		return g + "\nhttps://" + n.HubName + ":443 {\n\ttls " + filepath.Join(certDir, proxyHubCert) + " " + filepath.Join(certDir, proxyHubKey) + "\n" +
-			hubSite(n, hubURL, filepath.Join(certDir, proxyHubCA)) + "}\n"
-	}
-	acme := `issuer acme {
-			disable_tlsalpn_challenge
-		}`
-	g := "{\n\tadmin off\n\tpersist_config off\n\tskip_install_trust\n"
-	if email != "" {
-		g += "\temail " + email + "\n"
-	}
-	g += "\tdefault_sni " + defaultName + "\n}\n"
-	if zitadel {
-		g += "\n" + n.IdentityName + " {\n\ttls {\n\t\t" + acme + "\n\t}\n" + login + "}\n"
-	}
-	g += "\n" + n.HubName + " {\n\ttls {\n\t\treuse_private_keys\n\t\t" + acme + "\n\t}\n"
-	if hubWS {
-		return g + hubSite(n, hubURL, "") + "}\n"
-	}
-	return g + "\tredir " + hubURL + "{uri}\n}\n"
-}
-
-// hubSite is the hub's site on 443: its WebSocket endpoint goes to the
-// hub's edge listener, where every session signs in, and everything
-// else to the hub's own port. The certificate it serves has the hub's
-// key, so the pin holds there too. ca, if set, is Rookery's CA, which
-// certifies the hub's name on its listener; else the system's roots do.
-func hubSite(n network, hubURL, ca string) string {
-	trust := ""
-	if ca != "" {
-		trust = "\t\t\ttls_trust_pool file " + ca + "\n"
-	}
-	return "\t@ws path /sparrow/ws\n\thandle @ws {\n\t\treverse_proxy https://" + net.JoinHostPort(n.Bind, strconv.Itoa(n.HubPort)) + " {\n" +
-		"\t\t\ttransport http {\n\t\t\t\ttls_server_name " + n.HubName + "\n" + strings.ReplaceAll(trust, "\t\t\t", "\t\t\t\t") + "\t\t\t}\n\t\t}\n\t}\n" +
-		"\thandle {\n\t\tredir " + hubURL + "{uri}\n\t}\n"
-}
-
-// The hub's certificate, its key and Rookery's CA, in the proxy's
-// certificate directory when it serves the hub's WebSocket under Rookery's
-// CA.
-const (
-	proxyHubCert = "hub.pem"
-	proxyHubKey  = "hub.key"
-	proxyHubCA   = "ca.pem"
-)
-
-// proxyConfigStep writes the Caddyfile the proxy container reads, with
-// the identity provider's certificate where the state volume holds it.
-func (i *Installer) proxyConfigStep(ctx context.Context) (string, error) {
-	path := filepath.Join(config.EtcDir, "Caddyfile")
-	changed, err := writeIfChanged(path, []byte(caddyfile(i.a.Network(), i.a.Zitadel(), i.a.AdminEmail, config.SecretsDir(config.DataDir), i.hubOn443())), 0o644)
-	if err != nil {
-		return "", err
-	}
-	if !changed {
-		return "up to date", nil
-	}
-	return "written", nil
-}
-
-func (i *Installer) proxy(ctx context.Context) (string, error) {
-	n := i.a.Network()
-	acme := n.EdgeTLS == EdgeACME
-	args := []string{}
-	for _, h := range n.ProxyListen() {
-		args = append(args, "-p", net.JoinHostPort(h, strconv.Itoa(n.IdentityPort))+":443")
-	}
-	if i.hubOn443() && n.IdentityPort != 443 && !n.EdgeOnMesh() {
-		args = append(args, "-p", net.JoinHostPort(n.Bind, "443")+":443")
-	}
-	if acme {
-		// Let's Encrypt's HTTP-01 challenge comes to port 80 of the edge.
-		// Caddy runs as the rookery account, so the hub reads what it
-		// writes; Docker lets a container's user bind low ports.
-		uid, gid, err := i.ids()
-		if err != nil {
-			return "", err
-		}
-		if _, err := ensureDir(proxyData(), 0o700, uid, gid); err != nil {
-			return "", err
-		}
-		if err := i.seedHubKey(uid, gid); err != nil {
-			return "", err
-		}
-		args = append(args, "-p", net.JoinHostPort(n.Bind, "80")+":80", "--user", fmt.Sprintf("%d:%d", uid, gid), "-v", proxyData()+":/data")
-	}
-	args = append(args, ProxyImage)
-	files := func() (string, []file, error) {
-		fs := []file{{name: "etc/caddy/Caddyfile", data: []byte(caddyfile(n, i.a.Zitadel(), i.a.AdminEmail, "/certs", i.hubOn443())), mode: 0o644}}
-		if acme {
-			return "/", fs, nil
-		}
-		fs = append(fs, file{name: "certs/", mode: 0o700})
-		var copies [][3]string
-		if i.a.Zitadel() {
-			copies = append(copies, [3]string{secretPath(identityCertFile), identityCertFile, "0644"}, [3]string{secretPath(identityKeyFile), identityKeyFile, "0600"})
-		}
-		if i.hubOn443() {
-			copies = append(copies, [3]string{hubCertFile(), proxyHubCert, "0644"},
-				[3]string{filepath.Join(config.HubDir(config.DataDir), config.HubKeyFile), proxyHubKey, "0600"},
-				[3]string{config.CAFile, proxyHubCA, "0644"})
-		}
-		for _, c := range copies {
-			b, err := os.ReadFile(c[0])
-			if err != nil {
-				return "", nil, err
-			}
-			mode := int64(0o600)
-			if c[2] == "0644" {
-				mode = 0o644
-			}
-			fs = append(fs, file{name: "certs/" + c[1], data: b, mode: mode})
-		}
-		return "/", fs, nil
-	}
-	detail, err := i.container(ctx, ProxyName, args, files, true)
-	if err != nil {
-		return "", err
-	}
-	if i.certChanged && !acme && (detail == "running" || detail == "started") {
-		dir, fs, err := files()
-		if err != nil {
-			return "", err
-		}
-		if err := i.copyIn(ctx, ProxyName, dir, fs...); err != nil {
-			return "", err
-		}
-		if _, err := i.run(ctx, "docker", "restart", ProxyName); err != nil {
-			return "", err
-		}
-		detail = "restarted with the new certificate"
-	}
-	why := ""
-	if acme {
-		why = fmt.Sprintf("; Let's Encrypt reaches %s over HTTP on port 80: check that DNS gives %s (see docker logs %s)", strings.Join(i.acmeNames(), " and "), n.Edge, ProxyName)
-		if err := poll(ctx, "the hub's certificate from Let's Encrypt", ReadyTimeout, time.Second, func(context.Context) error {
-			_, err := os.Stat(acmeFile(n.HubName, "crt"))
-			return err
-		}); err != nil {
-			return "", fmt.Errorf("%w%s", err, why)
-		}
-	}
-	if !i.a.Zitadel() {
-		return detail, nil
-	}
-	if err := i.waitIdentity(ctx); err != nil {
-		return "", fmt.Errorf("%w%s", err, why)
-	}
-	return detail, nil
-}
-
-// waitIdentity waits until Zitadel and its login pages answer through the
-// issuer's name.
-func (i *Installer) waitIdentity(ctx context.Context) error {
-	hc, err := i.issuerHTTP()
-	if err != nil {
-		return err
-	}
-	if err := zitadel.WaitReady(withTimeout(ctx, ReadyTimeout), hc, i.a.Issuer()); err != nil {
-		return fmt.Errorf("%w; check the proxy's and Zitadel's logs", err)
-	}
-	if err := poll(ctx, "Zitadel's login pages", ReadyTimeout, time.Second, func(ctx context.Context) error {
-		return get(ctx, hc, i.a.Issuer()+"/ui/v2/login/healthy")
-	}); err != nil {
-		return fmt.Errorf("%w; check the login pages' logs", err)
-	}
-	return nil
-}
-
-// identity is the Docker setup's config-stage wait for Zitadel, its login
-// pages and the setup key Zitadel writes once.
-func (i *Installer) identity(ctx context.Context) (string, error) {
-	if err := i.waitIdentity(ctx); err != nil {
-		return "", err
-	}
-	if err := poll(ctx, "Zitadel's setup key", ReadyTimeout, time.Second, func(context.Context) error {
-		b, err := os.ReadFile(i.setupKeyPath())
-		if err != nil {
-			return err
-		}
-		if len(bytes.TrimSpace(b)) == 0 {
-			return errMissing
-		}
-		return nil
-	}); err != nil {
-		return "", err
-	}
-	return "ready", nil
-}
-
-// seedHubKey puts the hub's key where Caddy looks for a key to reuse for
-// the hub's name, so Let's Encrypt certifies the hub's own key and its pin
-// stays. It is written only when missing or different.
-func (i *Installer) seedHubKey(uid, gid int) error {
-	keyFile := filepath.Join(config.HubDir(config.DataDir), config.HubKeyFile)
-	if _, err := hubKey(keyFile, uid, gid); err != nil {
-		return fmt.Errorf("the hub's key: %w", err)
-	}
-	key, err := os.ReadFile(keyFile)
-	if err != nil {
-		return fmt.Errorf("the hub's key: %w", err)
-	}
-	path := acmeFile(i.a.Network().HubName, "key")
-	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, key) {
-		return nil
-	}
-	dir := proxyData()
-	for _, d := range []string{"caddy", "certificates", acmeIssuerKey, i.a.Network().HubName} {
-		dir = filepath.Join(dir, d)
-		if _, err := ensureDir(dir, 0o700, uid, gid); err != nil {
-			return err
-		}
-	}
-	// A certificate for another key would be renewed with that key.
-	for _, ext := range []string{"crt", "json"} {
-		if err := os.Remove(acmeFile(i.a.Network().HubName, ext)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	if err := config.WriteFile(path, key, 0o600); err != nil {
-		return err
-	}
-	return os.Chown(path, uid, gid)
-}
-
-// issuerHTTP reaches the identity provider: through the system's roots
-// for Let's Encrypt's certificate, else Rookery's CA only. On the server
-// its name is the control host's overlay address (the mesh's names in
-// /etc/hosts), so the call stays on this machine, with the public name as
-// its host, also when the name is behind a proxy such as Cloudflare's.
-func (i *Installer) issuerHTTP() (*http.Client, error) {
-	if i.a.EdgeTLS() == EdgeACME {
-		return &http.Client{Timeout: 20 * time.Second}, nil
-	}
-	return caClient()
-}
-
-// withTimeout is a context that ends after d; its cancel runs when ctx
-// ends, which is when the install ends.
-func withTimeout(ctx context.Context, d time.Duration) context.Context {
-	c, cancel := context.WithTimeout(ctx, d)
-	go func() { <-c.Done(); cancel() }()
-	return c
-}
-
-func get(ctx context.Context, hc *http.Client, u string) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	resp, err := hc.Do(req)
-	if err != nil {
-		return err
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s", u, resp.Status)
-	}
-	return nil
-}
-
-// caClient trusts Rookery's CA only.
-func caClient() (*http.Client, error) {
-	b, err := os.ReadFile(config.CAFile)
-	if err != nil {
-		return nil, err
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(b) {
-		return nil, fmt.Errorf("%s holds no certificate", config.CAFile)
-	}
-	return &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}, TLSHandshakeTimeout: 10 * time.Second}}, nil
-}
-
-// zitadelRedirects are the redirects of the CLI's app: the CLI's loopback
-// one, and the hub's root, where the web client the hub serves signs in.
-func zitadelRedirects(n network) []string {
-	return []string{oidc.RedirectURI(redirectPortDefault), "https://" + net.JoinHostPort(n.HubName, strconv.Itoa(n.HubPort)) + "/"}
-}
-
-func (i *Installer) zitadelSetup(ctx context.Context) (string, error) {
-	hc, err := i.issuerHTTP()
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(ctx, ReadyTimeout)
-	defer cancel()
-	var r *zitadel.Result
-	for {
-		r, err = zitadel.Setup(ctx, zitadel.Options{Issuer: i.issuer(), HTTP: hc, SetupKeyFile: i.setupKeyPath(),
-			SecretsDir: config.SecretsDir(config.DataDir), AdminEmail: i.a.AdminEmail,
-			RedirectURIs: zitadelRedirects(i.networkConfig())})
-		// Zitadel's gRPC gateway can answer 503 for a moment while its
-		// own gRPC server starts: the setup is idempotent, so it goes
-		// again until the deadline.
-		if err == nil || !strings.Contains(err.Error(), "connection refused") && !strings.Contains(err.Error(), "503") {
-			break
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(time.Second):
-			continue
-		}
-		break
-	}
-	if err != nil {
-		return "", err
-	}
-	// The hub reads its client secret, and rookery serve the key it
-	// manages people with, as the rookery account.
-	uid, gid, err := i.ids()
-	if err != nil {
-		return "", err
-	}
-	for _, f := range []string{hubSecretFile, usersKeyFile} {
-		if err := os.Chown(secretPath(f), uid, gid); err != nil {
-			return "", err
-		}
-	}
-	if r.Branded {
-		if i.o.InsideDocker {
-			// Compose has no socket in serve; the login service takes its
-			// look from Zitadel when it next starts.
-		} else if _, err := i.run(ctx, "docker", "restart", LoginName); err != nil {
-			return "", fmt.Errorf("restarting the login pages for their new look: %w", err)
-		}
-	}
-	i.zitadel = &zitadelResult{OrgID: r.OrgID, ProjectID: r.ProjectID, CLIClientID: r.CLIClientID, HubClientID: r.HubClientID, AdminLoginName: r.AdminLoginName}
-	if r.Changes == 0 {
-		return "nothing changed", nil
-	}
-	return fmt.Sprintf("%d change(s)", r.Changes), nil
 }
 
 // writeConfig writes a config file if its content changed.
@@ -1278,8 +463,7 @@ func keepEdits(c, cur *config.Server) {
 	c.Hub.WebDir = cur.Hub.WebDir
 }
 
-// hubConfig is the hub's section of server.json.
-func (i *Installer) hubConfig() (config.Hub, error) {
+func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	n := i.networkConfig()
 	names := []string{"hub", "127.0.0.1", "localhost"}
 	if i.a.Mesh {
@@ -1300,6 +484,7 @@ func (i *Installer) hubConfig() (config.Hub, error) {
 		h.CertFile = hubCertFile()
 	}
 	caFile := config.CAFile
+	var acme *config.ACME
 	if n.Edge != "" {
 		h.Edge = &config.HubEdge{Name: n.HubName}
 		if i.o.InsideDocker {
@@ -1315,34 +500,46 @@ func (i *Installer) hubConfig() (config.Hub, error) {
 			h.Edge.Relays = []string{n.Relay}
 		}
 		if n.EdgeTLS == EdgeACME {
-			h.Edge.CertFile = acmeFile(n.HubName, "crt")
+			// rookery serve certifies the hub's own key, so its pin stays:
+			// it is made here when the hub has not made it yet.
+			uid, gid, err := i.ids()
+			if err != nil {
+				return "", err
+			}
+			if _, err := hubKey(filepath.Join(config.HubDir(config.DataDir), config.HubKeyFile), uid, gid); err != nil {
+				return "", fmt.Errorf("the hub's key: %w", err)
+			}
+			h.Edge.CertFile = acmeFile("hub.pem")
+			acme = &config.ACME{Email: i.a.AdminEmail, Listen: net.JoinHostPort(n.Bind, "80"), Dir: acmeDir()}
 			caFile = ""
 		}
 	}
-	if i.a.Zitadel() {
-		if i.zitadel == nil {
-			return config.Hub{}, errors.New("the Zitadel setup did not run")
-		}
-		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.zitadel.CLIClientID, Audience: i.zitadel.ProjectID,
-			IntrospectionURL: i.issuer() + "/oauth/v2/introspect", IntrospectionClientID: i.zitadel.HubClientID,
-			IntrospectionClientSecretFile: secretPath(hubSecretFile), CAFile: caFile}
-	} else {
-		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
-	}
-	return h, nil
-}
-
-func (i *Installer) serverConfig(ctx context.Context) (string, error) {
-	h, err := i.hubConfig()
-	if err != nil {
-		return "", err
-	}
-	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile), Hub: h, Install: i.saved}
+	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile), Hub: h, Install: i.saved, ACME: acme, HubFront: i.hubFront()}
 	if i.a.Mesh {
 		c.Mesh = i.serverMesh()
 	}
-	if i.a.Zitadel() {
-		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: secretPath(usersKeyFile)}
+	if i.a.Embedded() {
+		listen := n.IssuerListen()
+		if i.o.InsideDocker {
+			// The project publishes the sign-in's port from the mesh
+			// container, whose namespace holds the edge's address only
+			// as the host's.
+			listen = []string{net.JoinHostPort("0.0.0.0", strconv.Itoa(n.IdentityPort))}
+		}
+		iss := &config.Issuer{Listen: listen, CertFile: secretPath(identityCertFile), KeyFile: secretPath(identityKeyFile),
+			Redirects:     []string{n.HubWeb() + "/"},
+			Admin:         &config.IssuerAdmin{Email: i.a.AdminEmail, Name: adminName(i.a.AdminEmail)},
+			AdminLinkFile: adminLinkFile()}
+		if n.EdgeTLS == EdgeACME {
+			iss.CertFile, iss.KeyFile = acmeFile("identity.pem"), acmeFile("identity.key")
+			if acme == nil {
+				return "", errors.New("the edge is certified by Let's Encrypt without an edge")
+			}
+		}
+		c.Issuer = iss
+		c.Hub.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: issuer.ClientID, Audience: issuer.ClientID, CAFile: caFile}
+	} else {
+		c.Hub.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
 	}
 	if cur, err := config.ReadServer(config.ServerFile); err == nil {
 		keepEdits(&c, cur)
@@ -1356,6 +553,53 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		return "written", nil
 	}
 	return "up to date", nil
+}
+
+// adminName is the first administrator's name until they choose another:
+// what comes before the @ of their address.
+func adminName(email string) string {
+	name, _, _ := strings.Cut(email, "@")
+	return name
+}
+
+func adminLinkFile() string { return filepath.Join(config.ServeDir(config.DataDir), adminLinkName) }
+
+// acmeDir is where rookery serve keeps what Let's Encrypt issued: the
+// account's key, the hub's certificate and the sign-in's.
+func acmeDir() string { return filepath.Join(config.DataDir, "acme") }
+
+func acmeFile(name string) string { return filepath.Join(acmeDir(), name) }
+
+// firstAdmin waits for the invite rookery serve makes for the first
+// administrator and keeps its link for the install's closing words.
+func (i *Installer) firstAdmin(ctx context.Context) (string, error) {
+	link, err := waitAdminLink(ctx, adminLinkFile(), ReadyTimeout, time.Second)
+	if err != nil {
+		if i.o.InsideDocker {
+			return "", fmt.Errorf("%w; see `docker compose logs serve`", err)
+		}
+		return "", fmt.Errorf("%w; see journalctl -u %s", err, ServeUnit)
+	}
+	if link.URL == "" {
+		return "an administrator is active already", nil
+	}
+	i.adminLink = link
+	return "link valid until " + link.Expires.Local().Format("15:04 on Jan 2"), nil
+}
+
+// waitAdminLink reads the file in which serve keeps the first
+// administrator's link, until it is there.
+func waitAdminLink(ctx context.Context, path string, limit, every time.Duration) (*config.AdminLink, error) {
+	var link *config.AdminLink
+	err := poll(ctx, "the first administrator's invite", limit, every, func(context.Context) error {
+		l, err := config.ReadAdminLink(path)
+		if err != nil {
+			return err
+		}
+		link = l
+		return nil
+	})
+	return link, err
 }
 
 func (i *Installer) waitLinked(ctx context.Context) (string, error) {
@@ -1395,8 +639,8 @@ func jsonIndent(v any) ([]byte, error) {
 }
 
 // namesStep puts the edge's names in /etc/hosts at the edge's address,
-// so that the hub reaches the identity provider, and this server its
-// edge, without a round trip through DNS or a proxy in front of it.
+// so that the hub reaches the sign-in, and this server its edge, without
+// a round trip through DNS.
 func (i *Installer) namesStep(ctx context.Context) (string, error) {
 	n := i.a.Network()
 	changed, err := hostsfile.Update(hostsfile.Path, map[string]string{n.HubName: n.Bind, n.IdentityName: n.Bind})

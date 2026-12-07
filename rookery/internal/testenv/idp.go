@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/aiviarium/rookery/rookery/rk"
 )
@@ -67,11 +68,12 @@ func (p *IdentityProvider) Invite(_ context.Context, in rk.Invite) (rk.Invited, 
 	p.next++
 	a := rk.Account{Subject: fmt.Sprintf("s%d", p.next), Name: in.Name, Login: in.Email, Email: in.Email, State: rk.AccountInitial}
 	p.People = append(p.People, a)
-	link := ""
-	if !in.Mail {
-		link = "https://id.example.test/setup/" + a.Subject
+	a.Role = in.Role
+	if a.Role == "" {
+		a.Role = "member"
 	}
-	return rk.Invited{Account: a, Link: link}, nil
+	p.People[len(p.People)-1] = a
+	return rk.Invited{Account: a, Link: rk.Link{URL: "https://id.example.test/setup/" + a.Subject}}, nil
 }
 
 func (p *IdentityProvider) SetActive(_ context.Context, sub string, active bool) (rk.Account, error) {
@@ -103,14 +105,78 @@ func (p *IdentityProvider) Remove(_ context.Context, sub string) error {
 	return nil
 }
 
-func (p *IdentityProvider) ResetPassword(_ context.Context, sub string, mail bool) (string, error) {
+func (p *IdentityProvider) Reset(_ context.Context, sub, _ string) (rk.Link, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, err := p.find(sub); err != nil {
+		return rk.Link{}, err
+	}
+	return rk.Link{URL: "https://id.example.test/reset/" + sub}, nil
+}
+
+func (p *IdentityProvider) SetRole(_ context.Context, sub, role string) (rk.Account, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	a, err := p.find(sub)
+	if err != nil {
+		return rk.Account{}, err
+	}
+	if role != "admin" && role != "member" {
+		return rk.Account{}, fmt.Errorf("the role %q: %w", role, rk.ErrInvalid)
+	}
+	a.Role = role
+	return *a, nil
+}
+
+func (p *IdentityProvider) Unlock(_ context.Context, sub string) (rk.Account, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	a, err := p.find(sub)
+	if err != nil {
+		return rk.Account{}, err
+	}
+	if a.State == rk.AccountLocked {
+		a.State = rk.AccountActive
+	}
+	return *a, nil
+}
+
+// Own finds the account of a person's principal, user:<subject>.
+func (p *IdentityProvider) Own(principal string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	sub, _ := rk.PersonSubject(principal)
+	if _, err := p.find(sub); err != nil {
 		return "", err
 	}
-	if mail {
-		return "", nil
+	return sub, nil
+}
+
+// Credentials are one password each, made when the account is.
+func (p *IdentityProvider) Credentials(_ context.Context, sub string) ([]rk.Credential, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, err := p.find(sub); err != nil {
+		return nil, err
 	}
-	return "https://id.example.test/reset/" + sub, nil
+	return []rk.Credential{{ID: "c-" + sub, Kind: "password", Name: "Password", CreatedAt: time.Unix(1700000000, 0).UTC()}}, nil
+}
+
+// RemoveCredential refuses the last credential, as the issuer does.
+func (p *IdentityProvider) RemoveCredential(_ context.Context, sub, _ string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, err := p.find(sub); err != nil {
+		return err
+	}
+	return fmt.Errorf("the last credential stays: %w", rk.ErrPrecondition)
+}
+
+func (p *IdentityProvider) CredentialLink(_ context.Context, sub, _ string) (rk.Link, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, err := p.find(sub); err != nil {
+		return rk.Link{}, err
+	}
+	return rk.Link{URL: "https://id.example.test/credential/" + sub, Expires: time.Unix(1700086400, 0).UTC()}, nil
 }

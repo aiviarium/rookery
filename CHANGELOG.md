@@ -17,15 +17,16 @@ the earlier releases: install a new server and enrol the hosts again.
 - `rookery help --json` writes the command reference as data, and releases carry it as `cli.json`, listed in `SHA256SUMS`, for the documentation site to render.
 - The hub is a plain `sparrow hub` of the Sparrow release Rookery is built with, installed as `/usr/lib/rookery/sparrow` by `rookery server install` and `server refresh` (so an upgrade switches existing servers), its config written from the server's hub section by `rookery hub-config` before each start. `--sparrow FILE` installs it on a server that cannot reach GitHub, as `--bun FILE` does Bun. `rookery hub` and `endpoints.json` are gone; the hub writes `addrs.json`, readable by root and the rookery account only.
 - Releases carry `SHA256SUMS.sig`, a hybrid ML-DSA-65 and Ed25519 signature of `SHA256SUMS`. `rookery update`, the server upgrade and `install.sh` (with openssl 3.5 or newer) refuse a bad signature and warn about a missing one.
-- `rookery.accounts` serves the accounts of the Zitadel that `rookery server install` set up (list, invite, deactivate, reactivate, remove, reset), for administrators, and `rookery user` calls it.
+- `rookery.accounts` 1.1.0 serves the accounts of the built-in issuer (list, invite, deactivate, reactivate, remove, reset, change a role, unlock a paused account), for administrators, and each signed-in person's own credentials (list, remove, add by a link). `rookery user` calls it. Under another issuer every method answers `unavailable`.
+- The built-in issuer is Sparrow's sign-in module, which `rookery serve` embeds on Rookery's own SQLite state, with passwords and passkeys, invites and device sign-in. `rookery server install` no longer sets up Postgres, a login container or a reverse proxy, and `--images` and `--postgres-port` are gone: serve serves the sign-in over HTTPS itself, and gets Let's Encrypt certificates for an edge by HTTP-01 on the edge's port 80, keeping the hub's own key so its pin stays. The first administrator signs in with an invite link that the install prints. A backup holds no identity database; a restore refuses an archive of an earlier build that does. A server of an earlier build keeps trusting the identity stack it runs, which stays running, and answers the accounts methods with `unavailable`.
 - One program, `rookery`, is the CLI, the hub, `rookery serve`, rookeryd, box
   and the mesh daemon, for Linux, and the CLI for macOS and Windows.
 - Every call goes through a Sparrow hub. The JSON-RPC API, `/ws`, `/rpc` and
   rookeryd's HTTP API are gone.
 - Rookery runs its own Nebula mesh and is its certificate authority, with an
   offline CA for the infrastructure. No other VPN is needed.
-- People sign in at Zitadel, which the server install sets up, or another
-  OpenID provider. Local accounts and one-time links are gone; `rookery mesh
+- People sign in at the issuer `rookery serve` runs, or at another OpenID
+  provider. Local accounts and one-time links are gone; `rookery mesh
   invite` makes the first credential of a machine.
 - `rookery server install`, here or over SSH as `root@ADDRESS`, replaces the
   `rookery-server` recipe and the server's container. `rookery host add` and

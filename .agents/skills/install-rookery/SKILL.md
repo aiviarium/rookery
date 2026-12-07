@@ -13,11 +13,11 @@ Install and set up Rookery: the CLI, a server, hosts and nests, a person's machi
 
 - must_not: The system must not write an invite, enrolment token, password or other secret into the repository, argv or a log: a private file or standard input carries it (`host join -`, `--password-stdin`). `install_rookery.no_secrets_in_repo`
 
-- must_not: The system must not read, print or copy the files in /var/lib/rookery/secrets on a server, an invite beyond handing it to the user, or the offline CA's key; tell the user where the first admin's password is. `install_rookery.no_secret_reads`
+- must_not: The system must not read, print or copy the files in /var/lib/rookery/secrets on a server, an invite beyond handing it to the user, or the offline CA's key; hand the user the first administrator's invite link, which the install prints. `install_rookery.no_secret_reads`
 
 ## Guidance
 
-- **Hand over** (`install_rookery.hand_over`): Hand the server over: the user is signed in on their own machine, `rookery host list` works for them, they know the first admin's password is in `/var/lib/rookery/secrets/zitadel-admin-password` on the server (readable by root), and the offline CA is somewhere safe.
+- **Hand over** (`install_rookery.hand_over`): Hand the server over: the user is signed in on their own machine, `rookery host list` works for them, they redeemed the first administrator's invite link, which the install prints and rookery serve keeps afresh in `/var/lib/rookery/serve/first-admin-link.json` (readable by root) until an administrator is active, and the offline CA is somewhere safe.
 
 ## Procedure
 

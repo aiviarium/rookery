@@ -174,6 +174,11 @@ func dsn(path string, reader bool, synchronous string) string {
 // dsnPath is a file name as a URI's path.
 func dsnPath(path string) string { return (&url.URL{Path: path}).EscapedPath() }
 
+// DB is the state's writer: one connection that begins every transaction
+// immediately, which the embedded issuer keeps its own tables in, beside
+// Rookery's.
+func (s *Store) DB() *sql.DB { return s.w }
+
 // Close folds the journal into the database, closes it and gives up the
 // file's lock. It is safe to call more than once.
 func (s *Store) Close() {
