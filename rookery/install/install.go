@@ -35,8 +35,11 @@ import (
 const (
 	PostgresImage = "postgres:17-alpine"
 	ZitadelImage  = "ghcr.io/zitadel/zitadel:v4.20.1"
-	LoginImage    = "ghcr.io/zitadel/zitadel-login:v4.20.1"
-	ProxyImage    = "caddy:2.11.8-alpine"
+	// LoginImage's image runs /app/entrypoint.sh: a bump must check that
+	// the file is still there, because the service runs it after reading
+	// the cookie secret from the state volume.
+	LoginImage = "ghcr.io/zitadel/zitadel-login:v4.20.1"
+	ProxyImage = "caddy:2.11.8-alpine"
 )
 
 // Docker names.
@@ -127,6 +130,10 @@ type Answers struct {
 	Nest         bool
 	NestName     string
 	NestFeatures []string
+	// Docker says the install runs as a Compose project: its setup runs
+	// inside the server's own container, and its services share the mesh
+	// container's network namespace.
+	Docker bool
 }
 
 // Saved is what server.json keeps of the answers (config.Install). given
@@ -136,7 +143,8 @@ func Saved(given, resolved Answers) *config.Install {
 	return &config.Install{Address: resolved.Address, AdminEmail: resolved.AdminEmail, HubPort: given.HubPort, IdentityPort: given.IdentityPort,
 		PostgresPort: given.PostgresPort, OIDCIssuer: given.OIDCIssuer, OIDCClient: given.OIDCClient, OIDCAudience: given.OIDCAudience,
 		Overlay: resolved.Overlay, Private: given.Private, EdgeAddress: given.EdgeAddress, Domain: given.Domain, HubName: given.HubName,
-		IdentityName: given.IdentityName, Relay: given.Relay, Nest: given.Nest, NestName: given.NestName, NestFeatures: given.NestFeatures}
+		IdentityName: given.IdentityName, Relay: given.Relay, Nest: given.Nest, NestName: given.NestName, NestFeatures: given.NestFeatures,
+		Docker: given.Docker}
 }
 
 // FromSaved is the answers server.json kept: what an install again starts
@@ -148,7 +156,7 @@ func FromSaved(c *config.Install) Answers {
 	return Answers{Address: c.Address, AdminEmail: c.AdminEmail, HubPort: c.HubPort, IdentityPort: c.IdentityPort, PostgresPort: c.PostgresPort,
 		OIDCIssuer: c.OIDCIssuer, OIDCClient: c.OIDCClient, OIDCAudience: c.OIDCAudience, Overlay: c.Overlay, Private: c.Private,
 		EdgeAddress: c.EdgeAddress, Domain: c.Domain, HubName: c.HubName, IdentityName: c.IdentityName, Relay: c.Relay, Nest: c.Nest,
-		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...)}
+		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...), Docker: c.Docker}
 }
 
 // Zitadel reports whether the install sets Zitadel up.
@@ -224,6 +232,11 @@ const (
 func (a *Answers) EdgeTLS() string {
 	if a.Private {
 		return ""
+	}
+	if a.Docker {
+		// Docker mode publishes the edge on an address of the machine,
+		// which Let's Encrypt cannot reach: Rookery's CA signs it.
+		return EdgeCA
 	}
 	if a.Relay != "" {
 		return EdgeACME
@@ -400,11 +413,11 @@ type Options struct {
 	// system's, with its rookeryd run by the test.
 	Socket     string
 	NestLayout *hostd.Layout
-	// InsideDocker runs only the steps that apply inside the server's own
-	// container (`server install --inside-docker`).
+	// InsideDocker runs only the steps of one setup stage inside the
+	// server's own container (`server install --inside-docker`).
 	InsideDocker bool
-	// LocalHost writes the invite the local-host container joins with.
-	LocalHost bool
+	// DockerStage is the stage: files, config or finish.
+	DockerStage string
 }
 
 // Installer is one run.
@@ -457,6 +470,13 @@ func Run(ctx context.Context, o Options) error {
 	if o.Out == nil {
 		o.Out = io.Discard
 	}
+	if o.InsideDocker {
+		// The setup runs in the project's container, whose network
+		// namespace is the server's host, and the project has no second
+		// machine for the offline CA: it lives in the state volume, as a
+		// single-machine install's does.
+		o.Answers.Docker, o.Answers.Single = true, true
+	}
 	i := &Installer{o: o, a: o.Answers, sys: o.System, out: o.Out}
 	i.a.Defaults()
 	if err := i.ask(); err != nil {
@@ -482,6 +502,10 @@ func Run(ctx context.Context, o Options) error {
 			return fmt.Errorf("%s: %w\nThe steps are safe to run again: fix the cause and rerun `rookery server install` with the same answers", s.name, err)
 		}
 		fmt.Fprintf(i.out, "%s (%s)\n", detail, round(time.Since(t)))
+	}
+	if o.InsideDocker && o.DockerStage != DockerStageFinish {
+		fmt.Fprintf(i.out, "\nStage %s done.\n", o.DockerStage)
+		return nil
 	}
 	i.printResult(time.Since(start))
 	return nil
@@ -635,7 +659,10 @@ func (i *Installer) printResult(took time.Duration) {
 	fmt.Fprintf(i.out, "  hub        %s\n", n.HubWeb())
 	fmt.Fprintf(i.out, "  pin        %s\n", i.pin)
 	fmt.Fprintf(i.out, "  identity   %s\n", i.a.Issuer())
-	if i.zitadel != nil {
+	switch {
+	case i.o.InsideDocker:
+		fmt.Fprintf(i.out, "  admin      %s; the password is admin-password in the project folder\n", i.a.AdminEmail)
+	case i.zitadel != nil:
 		fmt.Fprintf(i.out, "  admin      %s; the password is in %s (readable by root only)\n", i.zitadel.AdminLoginName, secretPath(adminPasswordFile))
 	}
 	if i.a.OfflineCAOut != "" {
@@ -644,12 +671,18 @@ func (i *Installer) printResult(took time.Duration) {
 	if link := i.desktopLink(); link != "" {
 		fmt.Fprintf(i.out, "  desktop    %s\n", link)
 	}
-	fmt.Fprintf(i.out, "  status     rookery server status\n\n")
-	fmt.Fprintln(i.out, "On this server: rookery login --device, then rookery host list.")
+	if !i.o.InsideDocker {
+		fmt.Fprintf(i.out, "  status     rookery server status\n\n")
+		fmt.Fprintln(i.out, "On this server: rookery login --device, then rookery host list.")
+	}
 	if n.Edge != "" {
 		fmt.Fprintf(i.out, "Elsewhere, without the mesh: rookery login --hub %s --pin %s", n.HubWeb(), i.pin)
 		if n.EdgeTLS == EdgeCA {
-			fmt.Fprintf(i.out, " --ca ca.pem (a copy of %s)", config.CAFile)
+			if i.o.InsideDocker {
+				fmt.Fprint(i.out, " --ca ca.pem (in the project folder)")
+			} else {
+				fmt.Fprintf(i.out, " --ca ca.pem (a copy of %s)", config.CAFile)
+			}
 		}
 		fmt.Fprintln(i.out, "; the Sparrow desktop app opens the desktop link.")
 	}

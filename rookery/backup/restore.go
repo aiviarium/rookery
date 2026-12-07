@@ -32,6 +32,9 @@ type RestoreOptions struct {
 	// it is written.
 	Server     *config.Server
 	ServerFile string
+	// Identity is the install's identity provider, or nil when it has
+	// none. It defaults to IdentityFor(Server).
+	Identity *Identity
 	// EtcDir is where the machine's own configuration and the mesh's
 	// certificates are (default config.EtcDir).
 	EtcDir string
@@ -98,6 +101,9 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 	}
 	if o.Socket == "" {
 		o.Socket = o.Server.Socket()
+	}
+	if o.Identity == nil {
+		o.Identity = IdentityFor(o.Server)
 	}
 	if o.HealthTimeout == 0 {
 		o.HealthTimeout = DefaultHealthTimeout
@@ -482,8 +488,12 @@ func (r *restoreRun) replace(name string, b []byte, mode os.FileMode) error {
 // it back.
 func (r *restoreRun) putIdentity(ctx context.Context, dump string) error {
 	if r.o.Server.Zitadel != nil {
+		if r.o.Identity == nil {
+			return errors.New("backup: this install has no identity provider to dump")
+		}
 		path := filepath.Join(r.st.dir, "previous-identity.dump")
-		b, err := r.o.System.Run(ctx, nil, "docker", "exec", install.PostgresName, "pg_dump", "-Fc", "-U", "postgres", install.IdentityDatabase)
+		name, args := r.o.Identity.Command(false, "pg_dump", "-Fc", "-U", "postgres", r.o.Identity.Database)
+		b, err := r.o.System.Run(ctx, nil, name, args...)
 		if err != nil {
 			return fmt.Errorf("backup: keeping this install's identity database: %w", err)
 		}
@@ -503,21 +513,28 @@ func (r *restoreRun) putIdentity(ctx context.Context, dump string) error {
 }
 
 func (r *restoreRun) restoreIdentity(ctx context.Context, dump string) error {
+	if r.o.Identity == nil {
+		return errors.New("backup: this install has no identity provider to restore")
+	}
 	run := func(stdin io.Reader, name string, args ...string) error {
 		if _, err := r.o.System.Run(ctx, stdin, name, args...); err != nil {
 			return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 		}
 		return nil
 	}
-	terminate := "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" + install.IdentityDatabase + "' AND pid <> pg_backend_pid()"
-	if err := run(nil, "docker", "exec", install.PostgresName, "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-c", terminate); err != nil {
+	psql := func(sql string) error {
+		name, args := r.o.Identity.Command(false, "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-c", sql)
+		return run(nil, name, args...)
+	}
+	terminate := "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" + r.o.Identity.Database + "' AND pid <> pg_backend_pid()"
+	if err := psql(terminate); err != nil {
 		return fmt.Errorf("backup: stopping the identity provider's database: %w", err)
 	}
 	for _, sql := range []string{
-		"DROP DATABASE IF EXISTS " + install.IdentityDatabase,
-		"CREATE DATABASE " + install.IdentityDatabase + " OWNER " + install.IdentityDatabase,
+		"DROP DATABASE IF EXISTS " + r.o.Identity.Database,
+		"CREATE DATABASE " + r.o.Identity.Database + " OWNER " + r.o.Identity.Database,
 	} {
-		if err := run(nil, "docker", "exec", install.PostgresName, "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-c", sql); err != nil {
+		if err := psql(sql); err != nil {
 			return fmt.Errorf("backup: %w", err)
 		}
 	}
@@ -526,7 +543,12 @@ func (r *restoreRun) restoreIdentity(ctx context.Context, dump string) error {
 		return err
 	}
 	defer f.Close()
-	if err := run(f, "docker", "exec", "-i", install.PostgresName, "pg_restore", "-U", "postgres", "-d", install.IdentityDatabase, "--clean", "--if-exists", "--no-owner"); err != nil {
+	// The objects are created as the database's own role, which Zitadel
+	// then runs as: with --no-owner and a superuser connection they would
+	// be Postgres's, and Zitadel's init could not grant on its schema.
+	name, args := r.o.Identity.Command(true, "pg_restore", "-U", "postgres", "-d", r.o.Identity.Database,
+		"--clean", "--if-exists", "--no-owner", "--role="+r.o.Identity.Database)
+	if err := run(f, name, args...); err != nil {
 		return fmt.Errorf("backup: restoring the identity provider's database: %w", err)
 	}
 	return nil

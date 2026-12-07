@@ -173,6 +173,9 @@ type Install struct {
 	Nest         bool     `json:"nest,omitempty"`
 	NestName     string   `json:"nestName,omitempty"`
 	NestFeatures []string `json:"nestFeatures,omitempty"`
+	// Docker says the server runs as a Compose project whose mesh
+	// container's network namespace is the host.
+	Docker bool `json:"docker,omitempty"`
 }
 
 // Socket is rookery serve's local socket: SocketPath for the installed
@@ -254,6 +257,10 @@ type HubEdge struct {
 	// to clients that ask for Name. The hub reads it again when it
 	// changes. Without it, CertFile of the hub names Name too.
 	CertFile string `json:"certFile,omitempty"`
+	// PublicPort is the port clients reach the edge on when it differs
+	// from the listener's, as in a Docker project, which publishes the
+	// edge's internal port at the hub's public one.
+	PublicPort int `json:"publicPort,omitempty"`
 }
 
 // Bootstrap is the bootstrap administrator.

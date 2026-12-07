@@ -401,3 +401,26 @@ func sum(b []byte) string {
 	h := sha256.Sum256(b)
 	return fmt.Sprintf("%x", h)
 }
+
+// A Docker project's tools reach Postgres over the project's network and
+// read the password from its file, never from argv; a host install's use
+// the container.
+func TestIdentityCommand(t *testing.T) {
+	id := &backup.Identity{Host: "postgres", PasswordFile: "/var/lib/rookery/secrets/postgres-password", Database: "zitadel"}
+	name, args := id.Command(false, "pg_dump", "-Fc", "-U", "postgres", "zitadel")
+	if name != "sh" || len(args) != 9 || args[0] != "-c" ||
+		args[1] != `PGPASSWORD="$(cat '/var/lib/rookery/secrets/postgres-password')" exec "$0" "$@"` ||
+		args[2] != "pg_dump" || args[3] != "-h" || args[4] != "postgres" || args[5] != "-Fc" || args[6] != "-U" || args[8] != "zitadel" {
+		t.Fatalf("the network command is %s %v", name, args)
+	}
+	for _, a := range append([]string{name}, args...) {
+		if strings.Contains(a, "Rk-") || strings.Contains(a, "password=") {
+			t.Fatalf("a password is in argv: %v", args)
+		}
+	}
+	id = &backup.Identity{Container: "rookery-postgres"}
+	name, args = id.Command(true, "pg_restore", "-U", "postgres", "-d", "zitadel")
+	if name != "docker" || strings.Join(args, " ") != "exec -i rookery-postgres pg_restore -U postgres -d zitadel" {
+		t.Fatalf("the container command is %s %v", name, args)
+	}
+}

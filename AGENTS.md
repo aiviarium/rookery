@@ -79,6 +79,7 @@ Everything runs through `make`, the same locally and in CI (`.github/workflows/c
 | `make bun-check`, `make host-bundle-check`, `make exthost-test` | biome, tsc and bun test for `sdk/` and `host/`, the embedded bundle against its sources, and the real Bun host from Go |
 | `make dev-hub` | The hub with fakes for a client's console; `FRONTEND=DIR` serves a web build at its root |
 | `make e2e` | `rookery server install root@ADDRESS` into a fresh Incus container, then hosts, a nest and its machines. `make e2e-machines` is the nest and its machines alone, from a server in the test's process. `ROOKERY_E2E_VM=0` leaves the Incus VM out. Needs Incus (`incus-admin`), Docker and Chrome |
+| `make e2e-docker` | Docker mode's whole install on this machine's Docker: it builds the server and machine images, installs a project under `~/work`, and checks health, the local host, backup and restore. It is not in CI, and a later testing pass runs it |
 | `make engine-contract`, `make apply-contract` | The Incus and Docker fakes against the real engines, and the fake Ansible against `ansible-playbook` |
 | `make dist` | The release's files: `rookery-<os>-<arch>` for each system, `webdev-linux-amd64`, `install.sh`, `install.ps1`, `release.json` and `SHA256SUMS` over them all |
 | `make sh-check`, `make vale` | The scripts' syntax, and Vale on the plugins' guides |

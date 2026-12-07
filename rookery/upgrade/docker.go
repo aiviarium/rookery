@@ -170,8 +170,8 @@ func (u *DockerUpgrader) Handle(ctx context.Context, r Request) (State, error) {
 	if err := config.WriteFile(project, []byte(next), 0o600); err != nil {
 		return fail(Failed, "writing %s: %v", project, err)
 	}
-	fmt.Fprintf(u.Out, "bringing hub, serve and mesh up on %s\n", st.To)
-	if _, err := u.System.Run(ctx, nil, "docker", "compose", "-f", project, "up", "-d", "hub", "serve", "mesh"); err != nil {
+	fmt.Fprintf(u.Out, "bringing the mesh, caddy, hub and serve up on %s\n", st.To)
+	if _, err := u.System.Run(ctx, nil, "docker", "compose", "-f", project, "up", "-d", "mesh", "caddy", "hub", "serve"); err != nil {
 		return u.rollback(ctx, st, fmt.Sprintf("bringing the services up: %v", err))
 	}
 	if err := u.waitHealthy(ctx, st.To); err != nil {
@@ -200,7 +200,7 @@ func (u *DockerUpgrader) rollback(ctx context.Context, st State, cause string) (
 			st.State, st.Message, st.At = Failed, fmt.Sprintf("%s; and putting the project back failed: %v. The project before is %s", cause, err, previous), time.Now().UTC()
 			return st, u.writeState(st)
 		}
-		if _, err := u.System.Run(ctx, nil, "docker", "compose", "-f", u.Project, "up", "-d", "hub", "serve", "mesh"); err != nil {
+		if _, err := u.System.Run(ctx, nil, "docker", "compose", "-f", u.Project, "up", "-d", "mesh", "caddy", "hub", "serve"); err != nil {
 			st.State, st.Message, st.At = Failed, fmt.Sprintf("%s; and rolling back failed: %v. The project before is %s", cause, err, previous), time.Now().UTC()
 			return st, u.writeState(st)
 		}

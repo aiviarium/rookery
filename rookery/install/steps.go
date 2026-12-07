@@ -32,13 +32,24 @@ import (
 // ReadyTimeout bounds each wait for a service to come up.
 const ReadyTimeout = 2 * time.Minute
 
+// The stages of a Docker install's setup. The outer CLI runs files and
+// config in a one-off setup service, then finish through the running
+// serve, because the invite needs serve's socket.
+const (
+	DockerStageFiles  = "files"
+	DockerStageConfig = "config"
+	DockerStageFinish = "finish"
+)
+
 type step struct {
 	name, plan string
-	// linuxHost marks a step that changes the Linux host itself (its
-	// account, packages, units, firewall). Docker mode runs the steps
-	// that only touch the server's own files instead.
-	linuxHost bool
-	do        func(ctx context.Context) (string, error)
+	// docker is the Docker setup stage the step belongs to, or "" when it
+	// only runs on a Linux host.
+	docker string
+	// dockerOnly marks a step that makes the files Docker mode's services
+	// mount and a Linux host does not need.
+	dockerOnly bool
+	do         func(ctx context.Context) (string, error)
 }
 
 // Secret files, in the secrets directory.
@@ -64,61 +75,67 @@ func secretPath(name string) string { return filepath.Join(config.SecretsDir(con
 
 func (i *Installer) steps() []step {
 	s := []step{
-		{name: "account", plan: "the system account " + config.Account + ", which runs the hub and rookery serve", linuxHost: true, do: i.account},
-		{name: "directories", plan: config.EtcDir + ", " + config.DataDir + " and its secrets directory", do: i.directories},
-		{name: "binary", plan: "this binary as " + BinaryPath, linuxHost: true, do: i.binary},
-		{name: "sparrow", plan: "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", linuxHost: true, do: i.sparrowStep},
-		{name: "bun", plan: "Bun " + BunVersion + " as " + BunPath + ", for evaluating plugins and building their client halves", linuxHost: true, do: i.bunStep},
-		{name: "bubblewrap", plan: "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", linuxHost: true, do: i.bubblewrap},
-		{name: "mesh", plan: "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", linuxHost: true, do: i.meshStep},
-		{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", linuxHost: true, do: i.docker},
-		{name: "images", plan: "load --images, or pull the images that are missing", linuxHost: true, do: i.images},
-		{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", do: i.secrets},
-		{name: "docker network", plan: "the Docker network " + Network, linuxHost: true, do: i.network},
+		{name: "account", plan: "the system account " + config.Account + ", which runs the hub and rookery serve", do: i.account},
+		{name: "directories", plan: config.EtcDir + ", " + config.DataDir + " and its secrets directory", docker: DockerStageFiles, do: i.directories},
+		{name: "binary", plan: "this binary as " + BinaryPath, do: i.binary},
+		{name: "sparrow", plan: "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", do: i.sparrowStep},
+		{name: "bun", plan: "Bun " + BunVersion + " as " + BunPath + ", for evaluating plugins and building their client halves", do: i.bunStep},
+		{name: "bubblewrap", plan: "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", do: i.bubblewrap},
+		{name: "mesh", plan: "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", do: i.meshStep},
+		{name: "mesh files", plan: "the mesh's CAs, the control host's certificate and " + meshProfile, docker: DockerStageFiles, dockerOnly: true, do: i.meshFilesStep},
+		{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", do: i.docker},
+		{name: "images", plan: "load --images, or pull the images that are missing", do: i.images},
+		{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", docker: DockerStageFiles, do: i.secrets},
+		{name: "docker network", plan: "the Docker network " + Network, do: i.network},
 	}
 	if i.a.Zitadel() {
 		s = append(s,
-			step{name: "postgres", plan: PostgresImage + " as " + PostgresName + ", Zitadel's database, on 127.0.0.1:" + strconv.Itoa(i.a.PostgresPort), linuxHost: true, do: i.postgres},
+			step{name: "postgres", plan: PostgresImage + " as " + PostgresName + ", Zitadel's database, on 127.0.0.1:" + strconv.Itoa(i.a.PostgresPort), do: i.postgres},
 			step{name: "databases", plan: "the database zitadel", do: i.databases})
 	}
 	if i.certified() {
-		s = append(s, step{name: "certificates", plan: "a CA of Rookery's own (" + config.CAFile + "), and " + i.certPlan(), do: i.certificates})
+		s = append(s, step{name: "certificates", plan: "a CA of Rookery's own (" + config.CAFile + "), and " + i.certPlan(), docker: DockerStageFiles, do: i.certificates})
 	}
 	if i.a.Zitadel() {
 		s = append(s,
-			step{name: "zitadel", plan: ZitadelImage + " as " + ZitadelName, linuxHost: true, do: i.zitadelContainer},
-			step{name: "login pages", plan: LoginImage + " as " + LoginName, linuxHost: true, do: i.loginContainer})
+			step{name: "zitadel", plan: ZitadelImage + " as " + ZitadelName, do: i.zitadelContainer},
+			step{name: "login pages", plan: LoginImage + " as " + LoginName, do: i.loginContainer},
+			step{name: "zitadel config", plan: "Zitadel's and the login pages' configuration in " + config.SecretsDir(config.DataDir), docker: DockerStageFiles, dockerOnly: true, do: i.zitadelConfigStep})
 	}
 	if i.proxied() {
-		s = append(s, step{name: "proxy", plan: ProxyImage + " as " + ProxyName + ", " + i.proxyPlan(), linuxHost: true, do: i.proxy})
+		s = append(s, step{name: "proxy", plan: ProxyImage + " as " + ProxyName + ", " + i.proxyPlan(), do: i.proxy})
+		s = append(s, step{name: "proxy config", plan: config.EtcDir + "/Caddyfile, for the proxy in its container namespace", docker: DockerStageFiles, dockerOnly: true, do: i.proxyConfigStep})
 	}
 	if i.a.Zitadel() {
-		s = append(s, step{name: "zitadel setup", plan: "the organisation, project, roles, apps and first admin in Zitadel", do: i.zitadelSetup})
+		s = append(s,
+			step{name: "identity", plan: "wait until Zitadel, its login pages and its setup key are ready", docker: DockerStageConfig, dockerOnly: true, do: i.identity},
+			step{name: "zitadel setup", plan: "the organisation, project, roles, apps and first admin in Zitadel", docker: DockerStageConfig, do: i.zitadelSetup})
 	}
 	s = append(s,
-		step{name: "server config", plan: config.ServerFile + ", the hub's and rookery serve's", do: i.serverConfig},
-		step{name: "systemd units", plan: HubUnit + " and " + ServeUnit + ", enabled and started", linuxHost: true, do: i.units},
-		step{name: "hub and serve", plan: "wait until rookery serve is linked to the hub", linuxHost: true, do: i.waitLinked},
+		step{name: "server config", plan: config.ServerFile + ", the hub's and rookery serve's", docker: DockerStageConfig, do: i.serverConfig},
+		step{name: "systemd units", plan: HubUnit + " and " + ServeUnit + ", enabled and started", do: i.units},
+		step{name: "hub and serve", plan: "wait until rookery serve is linked to the hub", docker: DockerStageFinish, do: i.waitLinked},
 	)
 	if i.nest() {
-		s = append(s, step{name: "nest", plan: i.nestPlan(), linuxHost: true, do: i.nestStep})
+		s = append(s, step{name: "nest", plan: i.nestPlan(), do: i.nestStep})
 	}
 	s = append(s,
-		step{name: "firewall", plan: "nftables: only SSH, UDP 4242" + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", linuxHost: true, do: i.firewall},
+		step{name: "firewall", plan: "nftables: only SSH, UDP 4242" + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", do: i.firewall},
 	)
 	if !i.a.NoInvite {
-		s = append(s, step{name: "invite", plan: "a one-time invite for your own machine, valid for a day", do: i.inviteStep})
+		s = append(s, step{name: "invite", plan: "a one-time invite for your own machine, valid for a day", docker: DockerStageFinish, do: i.inviteStep})
 	}
-	if i.o.InsideDocker {
-		kept := s[:0]
-		for _, st := range s {
-			if !st.linuxHost {
+	kept := s[:0]
+	for _, st := range s {
+		if i.o.InsideDocker {
+			if st.docker == i.o.DockerStage {
 				kept = append(kept, st)
 			}
+		} else if !st.dockerOnly {
+			kept = append(kept, st)
 		}
-		s = kept
 	}
-	return s
+	return kept
 }
 
 func (i *Installer) guestPlan() string {
@@ -376,18 +393,6 @@ func readSecret(name string) (string, error) { return config.ReadSecret(secretPa
 func password() string { return "Rk-" + randHex(12) + "-Aa1!" }
 
 func (i *Installer) secrets(ctx context.Context) (string, error) {
-	if i.o.InsideDocker {
-		var missing []string
-		for _, name := range dockerSecretNames {
-			if _, err := os.Stat(i.secretPath(name)); err != nil {
-				missing = append(missing, name)
-			}
-		}
-		if len(missing) > 0 {
-			return "", fmt.Errorf("the Compose secrets are missing: %s", strings.Join(missing, ", "))
-		}
-		return "present", nil
-	}
 	if i.o.NewSecretKey == nil {
 		return "", errors.New("this build cannot make a sealing key")
 	}
@@ -520,12 +525,6 @@ func (i *Installer) postgres(ctx context.Context) (string, error) {
 }
 
 func (i *Installer) psql(ctx context.Context, sql string) (string, error) {
-	if i.o.InsideDocker {
-		// The password is read in the shell from the secret file, never
-		// on the command line, and the SQL goes on standard input.
-		return i.runIn(ctx, []byte(sql), "sh", "-c",
-			`PGPASSWORD="$(cat /run/secrets/`+postgresPassFile+`)" exec psql -q -At -v ON_ERROR_STOP=1 -h postgres -U postgres`)
-	}
 	return i.runIn(ctx, []byte(sql), "docker", "exec", "-i", PostgresName, "psql", "-q", "-At", "-U", "postgres", "-v", "ON_ERROR_STOP=1")
 }
 
@@ -534,7 +533,7 @@ func (i *Installer) databases(ctx context.Context) (string, error) {
 		name     string
 		password func() (string, error)
 	}
-	dbs := []db{{"zitadel", func() (string, error) { return i.readSecret(zitadelDBPassFile) }}}
+	dbs := []db{{"zitadel", func() (string, error) { return readSecret(zitadelDBPassFile) }}}
 	var made []string
 	for _, d := range dbs {
 		pw, err := d.password()
@@ -647,6 +646,91 @@ func (i *Installer) certificates(ctx context.Context) (string, error) {
 
 func yamlString(s string) string { return strconv.Quote(s) }
 
+// zitadelConfigYAML is Zitadel's config.yaml: its database on host, with
+// the user's and the administrator's passwords.
+func zitadelConfigYAML(host, zitadelPW, postgresPW string) string {
+	return fmt.Sprintf(`Database:
+  postgres:
+    Host: %s
+    Port: 5432
+    Database: zitadel
+    User:
+      Username: zitadel
+      Password: %s
+      SSL:
+        Mode: disable
+    Admin:
+      Username: postgres
+      Password: %s
+      SSL:
+        Mode: disable
+`, host, yamlString(zitadelPW), yamlString(postgresPW))
+}
+
+// zitadelStepsYAML is Zitadel's steps.yaml: the first instance's admin
+// password, which the setup then replaces with the owner's.
+func zitadelStepsYAML(iamPW string) string {
+	return fmt.Sprintf("FirstInstance:\n  Org:\n    Human:\n      Password: %s\n", yamlString(iamPW))
+}
+
+// The files the Docker setup writes for Zitadel and its login pages.
+const (
+	zitadelConfigFile   = "zitadel.yaml"
+	zitadelStepsFile    = "zitadel-steps.yaml"
+	zitadelLoginEnvFile = "zitadel-login.env"
+)
+
+// zitadelConfigStep writes Zitadel's configuration into the state's
+// secrets folder, where its container and the login pages read it.
+func (i *Installer) zitadelConfigStep(ctx context.Context) (string, error) {
+	zpw, err := readSecret(zitadelDBPassFile)
+	if err != nil {
+		return "", err
+	}
+	ppw, err := readSecret(postgresPassFile)
+	if err != nil {
+		return "", err
+	}
+	iam, err := readSecret(iamPasswordFile)
+	if err != nil {
+		return "", err
+	}
+	cookie, err := readSecret(cookieSecretFile)
+	if err != nil {
+		return "", err
+	}
+	mk, err := readSecret(masterkeyFile)
+	if err != nil {
+		return "", err
+	}
+	// Zitadel reads this file itself and needs exactly 32 bytes; the
+	// secrets step writes every secret with a newline, so it goes again
+	// without one.
+	changed, err := writeIfChanged(secretPath(masterkeyFile), []byte(mk), 0o600)
+	if err != nil {
+		return "", err
+	}
+	wrote := changed
+	for _, f := range []struct {
+		name string
+		data string
+	}{
+		{zitadelConfigFile, zitadelConfigYAML("postgres", zpw, ppw)},
+		{zitadelStepsFile, zitadelStepsYAML(iam)},
+		{zitadelLoginEnvFile, "ZITADEL_SESSION_COOKIE_SECRET=" + cookie + "\n"},
+	} {
+		changed, err := writeIfChanged(secretPath(f.name), []byte(f.data), 0o600)
+		if err != nil {
+			return "", err
+		}
+		wrote = wrote || changed
+	}
+	if !wrote {
+		return "exist", nil
+	}
+	return "written", nil
+}
+
 func (i *Installer) zitadelContainer(ctx context.Context) (string, error) {
 	n := i.a.Network()
 	issuer := i.a.Issuer()
@@ -693,23 +777,8 @@ func (i *Installer) zitadelContainer(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", nil, err
 		}
-		cfg := fmt.Sprintf(`Database:
-  postgres:
-    Host: %s
-    Port: 5432
-    Database: zitadel
-    User:
-      Username: zitadel
-      Password: %s
-      SSL:
-        Mode: disable
-    Admin:
-      Username: postgres
-      Password: %s
-      SSL:
-        Mode: disable
-`, PostgresName, yamlString(zpw), yamlString(ppw))
-		steps := fmt.Sprintf("FirstInstance:\n  Org:\n    Human:\n      Password: %s\n", yamlString(iam))
+		cfg := zitadelConfigYAML(PostgresName, zpw, ppw)
+		steps := zitadelStepsYAML(iam)
 		return "/", []file{{name: "zitadel/", mode: 0o755}, {name: "zitadel/config/", mode: 0o700}, {name: "zitadel/config/masterkey", data: []byte(mk), mode: 0o600},
 			{name: "zitadel/config/config.yaml", data: []byte(cfg), mode: 0o600}, {name: "zitadel/config/steps.yaml", data: []byte(steps), mode: 0o600}}, nil
 	}, true)
@@ -782,7 +851,7 @@ func acmeFile(name, ext string) string {
 // certificate for the hub's own key (reuse_private_keys, the key put in
 // its storage before), which the hub reads, so the pin stays. Clients
 // that dial an address send no SNI, so default_sni picks the certificate.
-func caddyfile(n network, zitadel bool, email string) string {
+func caddyfile(n network, zitadel bool, email, certDir string) string {
 	login := `
 	@login path /ui/v2/login /ui/v2/login/*
 	handle @login {
@@ -802,7 +871,7 @@ func caddyfile(n network, zitadel bool, email string) string {
 }
 
 https://:443 {
-	tls /certs/identity.pem /certs/identity.key
+	tls ` + filepath.Join(certDir, identityCertFile) + ` ` + filepath.Join(certDir, identityKeyFile) + `
 ` + login + `}
 `
 	}
@@ -820,6 +889,20 @@ https://:443 {
 	hub := "https://" + net.JoinHostPort(n.HubName, strconv.Itoa(n.HubPort))
 	g += "\n" + n.HubName + " {\n\ttls {\n\t\treuse_private_keys\n\t\t" + acme + "\n\t}\n\tredir " + hub + "{uri}\n}\n"
 	return g
+}
+
+// proxyConfigStep writes the Caddyfile the proxy container reads, with
+// the identity provider's certificate where the state volume holds it.
+func (i *Installer) proxyConfigStep(ctx context.Context) (string, error) {
+	path := filepath.Join(config.EtcDir, "Caddyfile")
+	changed, err := writeIfChanged(path, []byte(caddyfile(i.a.Network(), i.a.Zitadel(), i.a.AdminEmail, config.SecretsDir(config.DataDir))), 0o644)
+	if err != nil {
+		return "", err
+	}
+	if !changed {
+		return "up to date", nil
+	}
+	return "written", nil
 }
 
 func (i *Installer) proxy(ctx context.Context) (string, error) {
@@ -847,7 +930,7 @@ func (i *Installer) proxy(ctx context.Context) (string, error) {
 	}
 	args = append(args, ProxyImage)
 	files := func() (string, []file, error) {
-		fs := []file{{name: "etc/caddy/Caddyfile", data: []byte(caddyfile(n, i.a.Zitadel(), i.a.AdminEmail)), mode: 0o644}}
+		fs := []file{{name: "etc/caddy/Caddyfile", data: []byte(caddyfile(n, i.a.Zitadel(), i.a.AdminEmail, "/certs")), mode: 0o644}}
 		if acme {
 			return "/", fs, nil
 		}
@@ -891,19 +974,49 @@ func (i *Installer) proxy(ctx context.Context) (string, error) {
 	if !i.a.Zitadel() {
 		return detail, nil
 	}
+	if err := i.waitIdentity(ctx); err != nil {
+		return "", fmt.Errorf("%w%s", err, why)
+	}
+	return detail, nil
+}
+
+// waitIdentity waits until Zitadel and its login pages answer through the
+// issuer's name.
+func (i *Installer) waitIdentity(ctx context.Context) error {
 	hc, err := i.issuerHTTP()
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := zitadel.WaitReady(withTimeout(ctx, ReadyTimeout), hc, i.a.Issuer()); err != nil {
-		return "", fmt.Errorf("%w; see docker logs %s and %s%s", err, ProxyName, ZitadelName, why)
+		return fmt.Errorf("%w; check the proxy's and Zitadel's logs", err)
 	}
 	if err := poll(ctx, "Zitadel's login pages", ReadyTimeout, time.Second, func(ctx context.Context) error {
 		return get(ctx, hc, i.a.Issuer()+"/ui/v2/login/healthy")
 	}); err != nil {
-		return "", fmt.Errorf("%w; see docker logs %s", err, LoginName)
+		return fmt.Errorf("%w; check the login pages' logs", err)
 	}
-	return detail, nil
+	return nil
+}
+
+// identity is the Docker setup's config-stage wait for Zitadel, its login
+// pages and the setup key Zitadel writes once.
+func (i *Installer) identity(ctx context.Context) (string, error) {
+	if err := i.waitIdentity(ctx); err != nil {
+		return "", err
+	}
+	if err := poll(ctx, "Zitadel's setup key", ReadyTimeout, time.Second, func(context.Context) error {
+		b, err := os.ReadFile(i.setupKeyPath())
+		if err != nil {
+			return err
+		}
+		if len(bytes.TrimSpace(b)) == 0 {
+			return errMissing
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	return "ready", nil
 }
 
 // seedHubKey puts the hub's key where Caddy looks for a key to reuse for
@@ -999,9 +1112,24 @@ func (i *Installer) zitadelSetup(ctx context.Context) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, ReadyTimeout)
 	defer cancel()
-	r, err := zitadel.Setup(ctx, zitadel.Options{Issuer: i.issuer(), HTTP: hc, SetupKeyFile: i.setupKeyPath(),
-		SecretsDir: config.SecretsDir(config.DataDir), AdminEmail: i.a.AdminEmail,
-		RedirectURIs: zitadelRedirects(i.networkConfig())})
+	var r *zitadel.Result
+	for {
+		r, err = zitadel.Setup(ctx, zitadel.Options{Issuer: i.issuer(), HTTP: hc, SetupKeyFile: i.setupKeyPath(),
+			SecretsDir: config.SecretsDir(config.DataDir), AdminEmail: i.a.AdminEmail,
+			RedirectURIs: zitadelRedirects(i.networkConfig())})
+		// Zitadel's gRPC gateway can answer 503 for a moment while its
+		// own gRPC server starts: the setup is idempotent, so it goes
+		// again until the deadline.
+		if err == nil || !strings.Contains(err.Error(), "connection refused") && !strings.Contains(err.Error(), "503") {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+			continue
+		}
+		break
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1060,7 +1188,7 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		Names:     []string{nebcfg.HubName, "hub", n.Address, "127.0.0.1", "localhost"},
 		Anonymous: true,
 		Enroll:    true,
-		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: i.secretPath(bootstrapFile)},
+		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
 	}
 	if i.certified() {
 		h.CertFile = hubCertFile()
@@ -1068,12 +1196,13 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	caFile := config.CAFile
 	if n.Edge != "" {
 		h.Edge = &config.HubEdge{Name: n.HubName}
-		l := n.EdgeListen()
 		if i.o.InsideDocker {
-			// Caddy reaches the hub on the container network.
-			l = net.JoinHostPort("0.0.0.0", strconv.Itoa(n.HubPort))
-		}
-		if l != "" {
+			// The mesh container's namespace is the host: the hub serves
+			// the edge on DockerEdgePort, which the project publishes at
+			// the public hub port.
+			h.Edge.Listen = []string{net.JoinHostPort("0.0.0.0", strconv.Itoa(DockerEdgePort))}
+			h.Edge.PublicPort = n.HubPort
+		} else if l := n.EdgeListen(); l != "" {
 			h.Edge.Listen = []string{l}
 		}
 		if n.Relay != "" {
@@ -1090,14 +1219,14 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		}
 		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.zitadel.CLIClientID, Audience: i.zitadel.ProjectID,
 			IntrospectionURL: i.issuer() + "/oauth/v2/introspect", IntrospectionClientID: i.zitadel.HubClientID,
-			IntrospectionClientSecretFile: i.secretPath(hubSecretFile), CAFile: caFile}
+			IntrospectionClientSecretFile: secretPath(hubSecretFile), CAFile: caFile}
 	} else {
 		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
 	}
-	c := config.Server{DataDir: config.DataDir, SecretKeyFile: i.secretPath(sealKeyFile),
+	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile),
 		Hub: h, Mesh: i.serverMesh(), Install: i.saved}
 	if i.a.Zitadel() {
-		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: i.secretPath(usersKeyFile)}
+		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: secretPath(usersKeyFile)}
 	}
 	if cur, err := config.ReadServer(config.ServerFile); err == nil {
 		keepEdits(&c, cur)
@@ -1136,6 +1265,9 @@ func (i *Installer) waitLinked(ctx context.Context) (string, error) {
 		st = s
 		return nil
 	}); err != nil {
+		if i.o.InsideDocker {
+			return "", fmt.Errorf("%w; see `docker compose logs hub serve`", err)
+		}
 		return "", fmt.Errorf("%w; see journalctl -u %s -u %s", err, ServeUnit, HubUnit)
 	}
 	return fmt.Sprintf("linked, hub document revision %d", st.Revision), nil

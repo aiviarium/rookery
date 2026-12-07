@@ -19,6 +19,12 @@ func IdentityFiles(dataDir string) []string {
 	return out
 }
 
+// PostgresPasswordFile is the superuser password of the install's
+// Postgres: a file in the data directory's secrets folder.
+func PostgresPasswordFile(dataDir string) string {
+	return filepath.Join(config.SecretsDir(dataDir), postgresPassFile)
+}
+
 // HubURL is the hub's base URL that a server.json describes, which hosts
 // are told when the server moves.
 func HubURL(c *config.Server) string {

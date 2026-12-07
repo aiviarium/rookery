@@ -168,9 +168,7 @@ func BackupFor(c *config.Server, serverFile string) *Backup {
 	b := &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
 		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert},
 		BackupsDir: filepath.Join(c.DataDir, "backups"), System: install.Exec{}}
-	if c.Zitadel != nil {
-		b.Identity = &backup.Identity{Container: install.PostgresName, Database: install.IdentityDatabase, Files: install.IdentityFiles(c.DataDir)}
-	}
+	b.Identity = backup.IdentityFor(c)
 	return b
 }
 

@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Docker mode's end-to-end check (spec: rookery.setup.docker_install and
+# rookery.setup.docker_edge): build this checkout's server and machine
+# images, install a Compose project on this machine's Docker, and check
+# that it comes up, joins a local host, backs up and restores.
+#
+# It is not in CI: a later testing pass runs it with `make e2e-docker`.
+# Every wait has a deadline. The project is its own Compose project under
+# ~/work, and the trap removes it, its volumes and network, the images it
+# built and its folder whichever way the run ends.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+command -v docker >/dev/null 2>&1 || { echo "e2e-docker needs Docker" >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "e2e-docker: Docker does not answer" >&2; exit 1; }
+command -v curl >/dev/null 2>&1 || { echo "e2e-docker needs curl" >&2; exit 1; }
+
+commit=$(git rev-parse HEAD)
+sha12=${commit:0:12}
+arch=$(go env GOARCH)
+tag="dev-$sha12"
+server_image="ghcr.io/aiviarium/rookery:$tag"
+machine_image="ghcr.io/aiviarium/rookery-machine:$tag"
+
+# Its own project, so nothing here touches another Rookery install. The
+# upgrader's Compose commands read the same name from its environment,
+# which the project's upgrader service interpolates.
+export COMPOSE_PROJECT_NAME="rk-e2e-$sha12-$$"
+work="$HOME/work"
+mkdir -p "$work"
+dir=$(mktemp -d "$work/e2e-docker.XXXXXX")
+bin="$dir/rookery"
+dist="dist/rookery-linux-$arch"
+made_dist=0
+[ -e "$dist" ] || made_dist=1
+
+# The edge is on loopback by default. tailscaled may hold 443 on its own
+# addresses, which does not matter; a listener on every address does.
+edge=127.0.0.1
+if ss -lntH 'sport = :443' 2>/dev/null | awk '{print $4}' | grep -qE '^(127\.0\.0\.1|0\.0\.0\.0|\[::\]|\*):443$'; then
+  edge=127.0.0.2
+fi
+
+cleanup() {
+  rc=$?
+  trap - EXIT
+  if [ "$rc" -ne 0 ] && [ -d "$dir" ]; then
+    echo "--- e2e-docker: the project's services" >&2
+    docker compose -f "$dir/compose.yaml" ps -a >&2 2>/dev/null || true
+    echo "--- e2e-docker: server status" >&2
+    "$bin" server status --docker "$dir" >&2 2>/dev/null || true
+    echo "--- e2e-docker: the local host" >&2
+    docker compose -f "$dir/compose.yaml" exec -T serve rookery host list --local >&2 2>/dev/null || true
+    for service in serve hub caddy zitadel login mesh postgres; do
+      echo "--- e2e-docker: $service logs" >&2
+      docker compose -f "$dir/compose.yaml" logs --tail 40 "$service" >&2 2>/dev/null || true
+    done
+  fi
+  if [ -f "$dir/compose.yaml" ]; then
+    docker compose -f "$dir/compose.yaml" down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+  docker rmi -f "$server_image" "$machine_image" >/dev/null 2>&1 || true
+  rm -rf "$dir"
+  if [ "$made_dist" = 1 ]; then
+    rm -f "$dist"
+  fi
+  if [ "$rc" -ne 0 ]; then
+    echo "e2e-docker failed (exit $rc)" >&2
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+step() { printf '\n== %s\n' "$*"; }
+die() { echo "e2e-docker: $*" >&2; exit 1; }
+
+# wait_until WHAT SECONDS COMMAND... calls COMMAND until it succeeds or
+# the deadline passes.
+wait_until() {
+  local what=$1
+  local limit=$2
+  local deadline=$((SECONDS + limit))
+  shift 2
+  while :; do
+    if "$@"; then return 0; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "e2e-docker: $what did not happen within $limit s" >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+status_ok() {
+  "$bin" server status --docker "$dir" --json > "$dir/status.json" 2>/dev/null || return 1
+  python3 - "$dir/status.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+bad = [c for c in s.get("components", []) if not c.get("ok")]
+if bad:
+    for c in bad:
+        print("  %s: %s %s" % (c.get("name"), c.get("state"), c.get("detail", "")), file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+host_connected() {
+  local out
+  out=$(docker compose -f "$dir/compose.yaml" exec -T serve rookery host list --local --json 2>/dev/null) || return 1
+  python3 - "$out" <<'PY'
+import json, sys
+try:
+    hosts = json.loads(sys.argv[1])
+except Exception:
+    sys.exit(1)
+sys.exit(0 if any(h.get("name") == "local" and h.get("state") == "online" for h in hosts) else 1)
+PY
+}
+
+restart_counts() {
+  docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" |
+    xargs -r docker inspect -f '{{.Name}} {{.RestartCount}}' | sort
+}
+
+step "Build the server binary and its images"
+CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
+  -ldflags "-s -w -X main.version=0.0.0-dev+$sha12 -X main.commit=$commit" \
+  -o "$dist" ./rookery/cmd/rookery
+cp "$dist" "$bin"
+chmod 0755 "$bin"
+sparrow_version=$(awk '$1=="github.com/aiviarium/sparrow/go" {print $2}' rookery/go.mod)
+[ -n "$sparrow_version" ] || die "rookery/go.mod names no Sparrow version"
+docker build -f docker/rookery.Dockerfile --build-arg "SPARROW_VERSION=$sparrow_version" -t "$server_image" . >/dev/null
+docker build -f rookery/machine/image/Dockerfile --target machine -t "$machine_image" rookery/machine/image >/dev/null
+
+step "Install the project with its edge on $edge"
+"$bin" server install --docker --dir "$dir" --local-host --domain localhost \
+  --edge-address "$edge" --admin-email admin@example.test --yes
+
+step "Check its status"
+wait_until "the project to be healthy" 180 status_ok || die "the project is unhealthy after the install"
+
+step "Check that nothing restarts"
+before=$(restart_counts)
+sleep 15
+after=$(restart_counts)
+[ "$before" = "$after" ] || die "a service restarted within 15 s:"$'\n'"$before"$'\n'"$after"
+
+step "Check the local host"
+wait_until "the local host to connect" 120 host_connected || die "the local host did not connect"
+
+step "Check the edge"
+curl --fail --silent --show-error --cacert "$dir/ca.pem" \
+  --resolve "id.localhost:443:$edge" https://id.localhost/.well-known/openid-configuration -o /dev/null
+curl --fail --silent --show-error --insecure \
+  --resolve "hub.localhost:7443:$edge" https://hub.localhost:7443/sparrow/auth -o /dev/null
+
+step "Back up"
+"$bin" server backup --docker "$dir" --out "$dir/b.tar.gz"
+listing=$(tar tzf "$dir/b.tar.gz")
+if ! printf '%s\n' "$listing" | grep -qx 'identity/zitadel.dump'; then
+  echo "e2e-docker: the backup holds:" >&2
+  printf '%s\n' "$listing" >&2
+  echo "e2e-docker: its manifest:" >&2
+  tar xzOf "$dir/b.tar.gz" manifest.json >&2 || true
+  die "the backup holds no identity/zitadel.dump"
+fi
+
+step "Restore and check its status"
+"$bin" server restore --docker "$dir" "$dir/b.tar.gz" --force
+wait_until "the restored server to be healthy" 180 status_ok || die "the restored server is unhealthy"
+
+step "Install again"
+"$bin" server install --docker --dir "$dir" --local-host --domain localhost \
+  --edge-address "$edge" --admin-email admin@example.test --yes
+wait_until "the installed server to be healthy" 180 status_ok || die "the server is unhealthy after a second install"
+
+echo
+echo "e2e-docker passed."
