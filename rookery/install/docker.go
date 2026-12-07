@@ -283,10 +283,12 @@ services:
       - /run/lock
     volumes:
       - host-docker:/var/lib/docker
+      - host-containerd:/var/lib/containerd
 {{end}}volumes:
   state:
   etc:
 {{if .LocalHost}}  host-docker:
+  host-containerd:
 {{end}}`))
 
 // pullError is an image the install could not pull, with where the images

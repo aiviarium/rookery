@@ -187,13 +187,18 @@ func TestComposeLocalHost(t *testing.T) {
 	if h.Image != DockerMachineImageRepo+":0.9.0" {
 		t.Errorf("host's image is %q", h.Image)
 	}
-	// Its Docker engine keeps its state in a volume, so overlay storage
-	// works inside it and its machines outlive the container.
-	if !containsString(h.Volumes, "host-docker:/var/lib/docker") {
-		t.Errorf("host's volumes are %v", h.Volumes)
+	// Its Docker engine keeps its state in volumes, so overlay storage
+	// works inside it and its machines outlive the container: the
+	// containerd snapshotter builds images under /var/lib/containerd.
+	for _, v := range []string{"host-docker:/var/lib/docker", "host-containerd:/var/lib/containerd"} {
+		if !containsString(h.Volumes, v) {
+			t.Errorf("host's volumes are %v, without %s", h.Volumes, v)
+		}
 	}
-	if _, ok := d.Volumes["host-docker"]; !ok {
-		t.Errorf("the project declares no volume host-docker: %v", d.Volumes)
+	for _, v := range []string{"host-docker", "host-containerd"} {
+		if _, ok := d.Volumes[v]; !ok {
+			t.Errorf("the project declares no volume %s: %v", v, d.Volumes)
+		}
 	}
 }
 
