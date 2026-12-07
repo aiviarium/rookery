@@ -90,7 +90,12 @@ func (i *Installer) steps() []step {
 			step{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", do: i.docker})
 	} else {
 		if n := i.a.Network(); n.Edge != "" {
-			s = append(s, step{name: "names", plan: n.HubName + " and " + n.IdentityName + " at " + n.Edge + " in /etc/hosts, so this server reaches its edge by name", do: i.namesStep})
+			s = append(s, step{name: "names", plan: n.HubName + " and " + n.IdentityName + " at " + n.Bind + " in /etc/hosts, so this server reaches its edge by name", do: i.namesStep})
+		}
+		if n := i.a.Network(); n.Relayed() {
+			s = append(s, step{name: "relay", plan: "pair with the relay at " + n.Relay + " when given its link, and run " + RelayLinkUnit + ", which carries the edge from it to " + RelayBind, do: i.relayStep})
+		} else if relayLinked() {
+			s = append(s, step{name: "no relay", plan: "stop " + RelayLinkUnit + " and forget the relay: the edge is no longer relayed", do: i.noRelayStep})
 		}
 		s = append(s, step{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing", do: i.docker})
 	}
@@ -167,6 +172,9 @@ func (i *Installer) edgePlan() string {
 	}
 	if n.EdgeOnMesh() {
 		return " (the edge is on the mesh, through the relay at " + n.Relay + ")"
+	}
+	if n.Relayed() {
+		return " (the edge comes through the relay at " + n.Relay + ", over a link this server dials)"
 	}
 	var tcp []string
 	if n.EdgeTLS == EdgeACME {
@@ -946,7 +954,7 @@ func hubSite(n network, hubURL, ca string) string {
 	if ca != "" {
 		trust = "\t\t\ttls_trust_pool file " + ca + "\n"
 	}
-	return "\t@ws path /sparrow/ws\n\thandle @ws {\n\t\treverse_proxy https://" + net.JoinHostPort(n.Edge, strconv.Itoa(n.HubPort)) + " {\n" +
+	return "\t@ws path /sparrow/ws\n\thandle @ws {\n\t\treverse_proxy https://" + net.JoinHostPort(n.Bind, strconv.Itoa(n.HubPort)) + " {\n" +
 		"\t\t\ttransport http {\n\t\t\t\ttls_server_name " + n.HubName + "\n" + strings.ReplaceAll(trust, "\t\t\t", "\t\t\t\t") + "\t\t\t}\n\t\t}\n\t}\n" +
 		"\thandle {\n\t\tredir " + hubURL + "{uri}\n\t}\n"
 }
@@ -982,7 +990,7 @@ func (i *Installer) proxy(ctx context.Context) (string, error) {
 		args = append(args, "-p", net.JoinHostPort(h, strconv.Itoa(n.IdentityPort))+":443")
 	}
 	if i.hubOn443() && n.IdentityPort != 443 && !n.EdgeOnMesh() {
-		args = append(args, "-p", net.JoinHostPort(n.Edge, "443")+":443")
+		args = append(args, "-p", net.JoinHostPort(n.Bind, "443")+":443")
 	}
 	if acme {
 		// Let's Encrypt's HTTP-01 challenge comes to port 80 of the edge.
@@ -998,7 +1006,7 @@ func (i *Installer) proxy(ctx context.Context) (string, error) {
 		if err := i.seedHubKey(uid, gid); err != nil {
 			return "", err
 		}
-		args = append(args, "-p", net.JoinHostPort(n.Edge, "80")+":80", "--user", fmt.Sprintf("%d:%d", uid, gid), "-v", proxyData()+":/data")
+		args = append(args, "-p", net.JoinHostPort(n.Bind, "80")+":80", "--user", fmt.Sprintf("%d:%d", uid, gid), "-v", proxyData()+":/data")
 	}
 	args = append(args, ProxyImage)
 	files := func() (string, []file, error) {
@@ -1302,7 +1310,7 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		} else if l := n.EdgeListen(); l != "" {
 			h.Edge.Listen = []string{l}
 		}
-		if n.Relay != "" {
+		if n.Relay != "" && !n.Relayed() {
 			h.Edge.Relays = []string{n.Relay}
 		}
 		if n.EdgeTLS == EdgeACME {
@@ -1382,7 +1390,7 @@ func jsonIndent(v any) ([]byte, error) {
 // edge, without a round trip through DNS or a proxy in front of it.
 func (i *Installer) namesStep(ctx context.Context) (string, error) {
 	n := i.a.Network()
-	changed, err := hostsfile.Update(hostsfile.Path, map[string]string{n.HubName: n.Edge, n.IdentityName: n.Edge})
+	changed, err := hostsfile.Update(hostsfile.Path, map[string]string{n.HubName: n.Bind, n.IdentityName: n.Bind})
 	if err != nil {
 		return "", err
 	}

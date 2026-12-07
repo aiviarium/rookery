@@ -116,6 +116,8 @@ type archiveFiles struct {
 	// offlineCAKey and offlineCACert are files to put in the archive,
 	// as a single-machine install's key and the mesh's offline CA.
 	offlineCAKey, offlineCACert string
+	// relay puts the server's pairing with its relay in the archive.
+	relay bool
 }
 
 func makeArchiveWith(t *testing.T, dir string, f archiveFiles) string {
@@ -143,6 +145,14 @@ func makeArchiveWith(t *testing.T, dir string, f archiveFiles) string {
 	}
 	if f.offlineCAKey != "" {
 		o.OfflineCAKey = write(t, filepath.Join(current, "secrets", rkinstall.OfflineCAKeyFile), string(must(t, f.offlineCAKey)))
+	}
+	if f.relay {
+		o.RelayFile = write(t, filepath.Join(current, "etc", "relay.json"), `{"address":"198.51.100.7","credential":"made-up-credential"}`)
+		if err := os.Chmod(o.RelayFile, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		o.RelayFile = filepath.Join(current, "etc", "relay.json")
 	}
 	out := filepath.Join(dir, "archive.tar.gz")
 	if _, err := backup.Create(context.Background(), o, out); err != nil {
@@ -587,5 +597,36 @@ func TestIdentityCommand(t *testing.T) {
 	name, args = id.Command(true, "pg_restore", "-U", "postgres", "-d", "zitadel")
 	if name != "docker" || strings.Join(args, " ") != "exec -i rookery-postgres pg_restore -U postgres -d zitadel" {
 		t.Fatalf("the container command is %s %v", name, args)
+	}
+}
+
+// A server restored from a backup keeps its relay: the pairing, with its
+// credential, goes in the archive and back, as private as the rest.
+func TestBackupKeepsTheRelay(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeArchiveWith(t, dir, archiveFiles{relay: true})
+	files := readArchive(t, archive)
+	if _, ok := files[backup.RelayFileName]; !ok {
+		t.Fatalf("the archive holds no %s", backup.RelayFileName)
+	}
+	if mode := tarMode(t, archive, backup.RelayFileName); mode != 0o600 {
+		t.Fatalf("the pairing's mode in the archive: %o", mode)
+	}
+	c, _ := install(t, dir, false)
+	o := opts(c)
+	o.Force = true
+	if err := backup.Restore(context.Background(), o, archive); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(o.EtcDir, "relay.json")
+	if got := string(must(t, p)); !strings.Contains(got, "made-up-credential") {
+		t.Fatalf("the restored pairing %q", got)
+	}
+	if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the restored pairing's mode: %v %v", fi.Mode(), err)
+	}
+	// Without a relay the archive holds none.
+	if _, ok := readArchive(t, makeArchiveWith(t, t.TempDir(), archiveFiles{}))[backup.RelayFileName]; ok {
+		t.Fatal("an archive without a relay holds a pairing")
 	}
 }

@@ -5631,6 +5631,8 @@ export namespace server {
     connect?: string
     /** How the hosts are moving off the mesh an earlier release set up. Absent when the server has no mesh. */
     mesh?: MeshMove
+    /** The server's link to the relay that carries its edge. Absent when no relay does. */
+    relay?: RelayStatus
   }
 
   /** How the hosts are moving off the mesh. */
@@ -5649,6 +5651,22 @@ export namespace server {
     host: string
     /** Why: offline, behind (its daemon is older than the server's build and is updating), or linking (it is told the edge's address and links there next). */
     reason: string
+  }
+
+  /** The server's link to its relay. */
+  export interface RelayStatus {
+    /** The relay's public address. */
+    address: string
+    /** Whether the link is up. */
+    up: boolean
+    /** When the link came up last. */
+    since?: Date
+    /** The transport the link runs over: quic, or tls when QUIC fails. */
+    transport?: string
+    /** The relay's version, from when the link came up last. */
+    version?: string
+    /** The last error of the link, such as why the last dial failed. */
+    error?: string
   }
 
   /** The web build the hub serves, and how the last follow of the server's upgrade went. */
@@ -6387,8 +6405,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.7.0",
-    hash: "01eb0248cd81035cb1759cfb8f54bfdc454ddec1ba4d7b59926734dda854fc3559",
+    version: "1.8.0",
+    hash: "018453e883eb6ed2fd0b30149bb2fdffa38966be4fb7535bcef0707ff783a432da",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },

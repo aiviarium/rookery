@@ -29,6 +29,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
+	"github.com/aiviarium/rookery/rookery/relay"
 )
 
 // Images Rookery runs in Docker.
@@ -133,6 +134,10 @@ type Answers struct {
 	// names point at the relay, and Let's Encrypt reaches the proxy
 	// through it.
 	Relay string
+	// RelayLink is a first-party relay's link, read from standard input
+	// for --relay and never kept: a server without a mesh pairs with the
+	// relay, whose public address becomes Relay and the edge address.
+	RelayLink string
 	// Nest makes the server a nest host of its own, NestName (default:
 	// its host name) with NestFeatures (default DefaultNestFeatures), whose
 	// rookeryd uses the server's Nebula. A server that is one stays one.
@@ -197,8 +202,10 @@ func (a *Answers) Defaults() {
 	if !a.Private || a.EdgeAddress != "" {
 		if a.EdgeAddress == "" {
 			a.EdgeAddress = a.Address
-			if a.Relay != "" {
+			if a.Relay != "" && a.Mesh {
 				a.EdgeAddress = a.ControlAddress().String()
+			} else if a.Relay != "" {
+				a.EdgeAddress = a.Relay
 			}
 		}
 		if a.HubName == "" {
@@ -285,9 +292,17 @@ type network struct {
 	// reached from outside the mesh.
 	Public string
 	// Edge is the client edge's address, "" without one; EdgeTLS is
-	// EdgeACME or EdgeCA. Relay is a relay host's overlay address.
+	// EdgeACME or EdgeCA. Relay is a relay host's overlay address, or a
+	// first-party relay's public address on a server without a mesh.
 	Edge, EdgeTLS, Relay string
+	// Bind is where the edge's listeners are: Edge, or RelayBind when a
+	// first-party relay carries the edge.
+	Bind string
 }
+
+// Relayed says a first-party relay carries the edge: the listeners are
+// on RelayBind, and nothing is open from outside but SSH.
+func (n network) Relayed() bool { return n.Relay != "" && n.Address == "" }
 
 // Network is where the services listen and how they are named: loopback,
 // the overlay address on a server that keeps a mesh, and the edge.
@@ -300,6 +315,10 @@ func (a *Answers) Network() network {
 	}
 	if !a.Private || a.EdgeAddress != "" {
 		n.HubName, n.IdentityName, n.Edge, n.EdgeTLS, n.Relay = a.HubName, a.IdentityName, a.EdgeAddress, a.EdgeTLS(), a.Relay
+		n.Bind = n.Edge
+		if n.Relayed() {
+			n.Bind = RelayBind
+		}
 	}
 	return n
 }
@@ -314,7 +333,7 @@ func (n network) ProxyListen() []string {
 	if n.Edge == "" || n.EdgeOnMesh() {
 		return n.Listen
 	}
-	return append(append([]string(nil), n.Listen...), n.Edge)
+	return append(append([]string(nil), n.Listen...), n.Bind)
 }
 
 // EdgeListen is the hub's listen address on the edge, "" without one or
@@ -323,7 +342,7 @@ func (n network) EdgeListen() string {
 	if n.Edge == "" || n.EdgeOnMesh() {
 		return ""
 	}
-	return net.JoinHostPort(n.Edge, strconv.Itoa(n.HubPort))
+	return net.JoinHostPort(n.Bind, strconv.Itoa(n.HubPort))
 }
 
 // HubListen returns host:port for every listen address of the hub.
@@ -500,6 +519,16 @@ func Run(ctx context.Context, o Options) error {
 	if c, err := config.ReadServer(config.ServerFile); err == nil && c.Mesh != nil {
 		o.Answers.Mesh = true
 	}
+	if o.Answers.RelayLink != "" && o.Answers.Mesh {
+		return ProblemsError{{"this server keeps its mesh until every host has moved off it, and a relay is for a server without one", "pair it with a relay once `rookery server remove-mesh` has run"}}
+	}
+	if o.Answers.RelayLink != "" {
+		l, err := relay.ParseLink(o.Answers.RelayLink)
+		if err != nil {
+			return ProblemsError{{err.Error(), "run `rookery relay token` on the relay's machine and give the link it prints on standard input"}}
+		}
+		o.Answers.Relay = l.Address
+	}
 	i := &Installer{o: o, a: o.Answers, sys: o.System, out: o.Out}
 	i.a.Defaults()
 	if err := i.ask(); err != nil {
@@ -609,7 +638,14 @@ func (i *Installer) ask() error {
 			probs = append(probs, Problem{"the hub and the identity provider have the same name " + i.a.HubName, "give them two names: --hub-name and --identity-name"})
 		}
 		if i.a.Relay != "" && !i.a.Mesh {
-			probs = append(probs, Problem{"--relay names a relay host on the mesh, and this server has none", "leave out --relay"})
+			if i.a.RelayLink == "" {
+				if _, err := os.Stat(config.RelayFile); err != nil {
+					probs = append(probs, Problem{"this server is not paired with its relay at " + i.a.Relay, "pass --relay and give the relay link `rookery relay token` prints on the relay, on standard input"})
+				}
+			}
+			if i.o.Answers.EdgeAddress != "" && i.o.Answers.EdgeAddress != i.a.Relay {
+				probs = append(probs, Problem{"with a relay, the relay's address is the edge address", "leave out --edge-address with --relay"})
+			}
 		}
 		if i.a.Relay != "" && i.a.Mesh {
 			if ip, err := netip.ParseAddr(i.a.Relay); err != nil || !i.a.overlay().Contains(ip) || ip == i.a.ControlAddress() {
@@ -686,6 +722,8 @@ func (i *Installer) printPlan(steps []step) {
 	}
 	fmt.Fprintf(i.out, "  hub              %s (listening on %s)\n", n.HubWeb(), strings.Join(listen, ", "))
 	switch {
+	case n.Relayed():
+		fmt.Fprintf(i.out, "  edge             %s, the relay's public address, which carries it to this server's link; nothing open here but SSH; certificates from Let's Encrypt (DNS must give %s for %s and %s)\n", n.Edge, n.Edge, n.HubName, n.IdentityName)
 	case n.Relay != "":
 		fmt.Fprintf(i.out, "  edge             %s on the mesh, through the relay at %s; certificates from Let's Encrypt (DNS must give the relay's public address for %s and %s)\n", n.Edge, n.Relay, n.HubName, n.IdentityName)
 	case n.EdgeTLS == EdgeACME:

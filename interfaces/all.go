@@ -68,7 +68,7 @@ var (
 	Release = define("rookery.release", "1.0.0", "rookery.release on node rookery",
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.")
 	// Server is the server itself: its version and what is newer.
-	Server = define("rookery.server", "1.7.0", "rookery.server on node rookery",
+	Server = define("rookery.server", "1.8.0", "rookery.server on node rookery",
 		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address.")
 	// Web is the web build the hub serves.
 	Web = define("rookery.web", "1.0.0", "rookery.web on node rookery",

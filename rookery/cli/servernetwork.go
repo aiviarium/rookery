@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 )
@@ -90,10 +91,21 @@ func runServerRemoveMesh(ctx context.Context, e *Env, args []string) error {
 
 // serverNetwork is rookery.server's ServerNetwork as the CLI prints it.
 type serverNetwork struct {
-	Edge    string    `json:"edge,omitempty"`
-	Hub     string    `json:"hub,omitempty"`
-	Connect string    `json:"connect,omitempty"`
-	Mesh    *meshMove `json:"mesh,omitempty"`
+	Edge    string     `json:"edge,omitempty"`
+	Hub     string     `json:"hub,omitempty"`
+	Connect string     `json:"connect,omitempty"`
+	Mesh    *meshMove  `json:"mesh,omitempty"`
+	Relay   *relayLink `json:"relay,omitempty"`
+}
+
+// relayLink is the server's link to the relay that carries its edge.
+type relayLink struct {
+	Address   string `json:"address"`
+	Up        bool   `json:"up"`
+	Since     string `json:"since,omitempty"`
+	Transport string `json:"transport,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 type meshMove struct {
@@ -118,6 +130,16 @@ func readNetwork(t *sval.Types, info map[string]any) *serverNetwork {
 		return nil
 	}
 	n := &serverNetwork{Edge: sval.String(f, "edge"), Hub: sval.String(f, "hub"), Connect: sval.String(f, "connect")}
+	if rv, ok := f["relay"]; ok && rv != nil {
+		if rf, err := t.Fields("RelayStatus", rv); err == nil {
+			up, _ := rf["up"].(bool)
+			r := &relayLink{Address: sval.String(rf, "address"), Up: up, Transport: sval.String(rf, "transport"), Version: sval.String(rf, "version"), Error: sval.String(rf, "error")}
+			if at, ok := rf["since"].(time.Time); ok {
+				r.Since = at.UTC().Format(time.RFC3339)
+			}
+			n.Relay = r
+		}
+	}
 	mv, ok := f["mesh"]
 	if !ok || mv == nil {
 		return n
@@ -154,6 +176,13 @@ func (n *serverNetwork) print(e *Env) {
 	}
 	if n.Connect != "" {
 		fmt.Fprintf(e.Stdout, "desktop: %s\n", n.Connect)
+	}
+	if r := n.Relay; r != nil {
+		if r.Up {
+			fmt.Fprintf(e.Stdout, "relay:   %s, linked over %s since %s (relay %s)\n", r.Address, r.Transport, r.Since, r.Version)
+		} else {
+			fmt.Fprintf(e.Stdout, "relay:   %s, the link is down: %s\n", r.Address, r.Error)
+		}
 	}
 	m := n.Mesh
 	if m == nil {

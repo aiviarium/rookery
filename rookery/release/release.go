@@ -243,3 +243,6 @@ func SetAutoUpdate(ctx context.Context, p rk.State, on bool) error {
 	_, err := p.Storage().Set(ctx, autoKey, rk.Values{"on": on}, nil)
 	return err
 }
+
+// Path is where the build's program is.
+func (b Build) Path() string { return b.path }

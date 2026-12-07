@@ -60,6 +60,24 @@ ServerNetwork: type {
   connect?: String
   /// How the hosts are moving off the mesh an earlier release set up. Absent when the server has no mesh.
   mesh?: MeshMove
+  /// The server's link to the relay that carries its edge. Absent when no relay does.
+  relay?: RelayStatus
+}
+
+/// The server's link to its relay.
+RelayStatus: type {
+  /// The relay's public address.
+  address: String
+  /// Whether the link is up.
+  up: Bool
+  /// When the link came up last.
+  since?: Timestamp
+  /// The transport the link runs over: quic, or tls when QUIC fails.
+  transport?: String
+  /// The relay's version, from when the link came up last.
+  version?: String
+  /// The last error of the link, such as why the last dial failed.
+  error?: String
 }
 
 /// How the hosts are moving off the mesh.
@@ -263,7 +281,7 @@ ServerProblem: type {
   attrs: Map(String, String)
 }
 
-rookery_server_v1: sparrow.interface("rookery.server", version = "1.7.0", case = camel, doc_key = "doc") {
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.8.0", case = camel, doc_key = "doc") {
   service(server, id = 0, name = "Server") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -342,4 +360,5 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.7.0", case =
   ServerNetwork = struct(141)
   MeshMove = struct(142)
   HostWaiting = struct(143)
+  RelayStatus = struct(144)
 }

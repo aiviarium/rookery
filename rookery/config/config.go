@@ -46,7 +46,14 @@ const (
 	// blocklist rookery serve writes and the daemon reloads.
 	MeshStateDir  = DataDir + "/mesh"
 	BlocklistFile = MeshStateDir + "/blocklist"
+	// RelayFile is the server's pairing with its relay: the relay's
+	// address, pin and credential, readable by the rookery account only.
+	RelayFile = EtcDir + "/relay.json"
 )
+
+// RelayStatusFile is where the server's link to its relay says how it
+// runs, for rookery serve.
+func RelayStatusFile(dataDir string) string { return filepath.Join(dataDir, "relay-status.json") }
 
 // The data directory's parts.
 const (

@@ -149,9 +149,13 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	o.EdgeURL = serverEdgeURL(c)
 	if o.EdgeURL != "" && c.Install != nil {
 		a := install.FromSaved(c.Install)
+		a.Mesh = c.Mesh != nil
 		a.Defaults()
 		n := a.Network()
 		o.EdgeAddress, o.EdgeName = n.Edge, n.HubName
+		if n.Relayed() {
+			o.RelayStatusFile = config.RelayStatusFile(c.DataDir)
+		}
 	}
 	o.LocalHub = func() (string, error) {
 		eps, err := config.ReadEndpoints(config.HubDir(c.DataDir))

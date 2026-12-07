@@ -78,6 +78,9 @@ type Options struct {
 	// EdgeAddress is the edge's address, and EdgeName the hub's name on
 	// it; "" without an edge.
 	EdgeAddress, EdgeName string
+	// RelayStatusFile is where the server's link to its relay writes its
+	// status; "" when no relay carries the edge.
+	RelayStatusFile string
 	// HubPin answers the hex pin of the hub's key.
 	HubPin func() (string, error)
 	// LocalHub answers the hub's base URL on loopback, which this server's
@@ -235,7 +238,7 @@ func (s *Server) Deps() facet.Deps {
 	}
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
-		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, MeshMove: s.MeshMove,
+		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, MeshMove: s.MeshMove, RelayStatusFile: s.o.RelayStatusFile,
 		Web: s.o.Web, WebDir: s.o.WebDir, WebFollow: s.follow, Identity: s.o.Identity,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {

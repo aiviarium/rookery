@@ -139,3 +139,45 @@ func TestEdgeAndMeshRemoval(t *testing.T) {
 		t.Fatalf("problem %v", p)
 	}
 }
+
+// A relayed edge: status answers the link to the relay as its status
+// file says, and a link that never ran is down.
+func TestRelayStatus(t *testing.T) {
+	e := testenv.New(t)
+	st := statetest.New(t)
+	var who testenv.Actor
+	who.Set(rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}})
+	file := filepath.Join(t.TempDir(), "relay-status.json")
+	d := facet.Deps{State: st, Caller: who.Get, EdgeURL: "https://hub.example.test:7443", EdgeAddress: "198.51.100.7", EdgeName: "hub.example.test",
+		RelayStatusFile: file}
+	f, err := serverfacet.Build(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Direct(f)
+	ty := testenv.Types(c, serverfacet.Name)
+	relayOf := func() map[string]any {
+		t.Helper()
+		res, err := c.Call(e.Ctx, serverfacet.Name, "Server.status", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, _ := ty.Fields("ServerInfo", res)
+		n, err := ty.Fields("ServerNetwork", info["network"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := ty.Fields("RelayStatus", n["relay"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := relayOf(); r["up"] != false || sval.String(r, "address") != "198.51.100.7" || !strings.Contains(sval.String(r, "error"), "has not run") {
+		t.Fatalf("a link that never ran: %v", r)
+	}
+	put(t, file, `{"address": "198.51.100.7", "up": true, "since": "2026-12-07T10:00:00Z", "transport": "quic", "version": "1.2.3"}`)
+	if r := relayOf(); r["up"] != true || sval.String(r, "transport") != "quic" || sval.String(r, "version") != "1.2.3" || r["since"] == nil {
+		t.Fatalf("a link that is up: %v", r)
+	}
+}

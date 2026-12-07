@@ -31,6 +31,7 @@ type installFlags struct {
 	ro          install.RemoteOptions
 	sshOptions  multiFlag
 	j           joinFlags
+	relay       bool
 }
 
 // bind defines the flags; each takes the value in f as its default.
@@ -51,7 +52,7 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&a.EdgeAddress, "edge-address", a.EdgeAddress, "the address the client edge (the hub and the sign-in pages) listens on, such as a Tailscale address (default: --address); Let's Encrypt certifies a public one, Rookery's CA any other")
 	fs.StringVar(&a.Domain, "domain", a.Domain, "name the hub hub.DOMAIN and the identity provider id.DOMAIN (default: names on sslip.io for the edge's address)")
 	fs.StringVar(&a.HubName, "hub-name", a.HubName, "the hub's name on the edge (default hub.DOMAIN)")
-	fs.StringVar(&a.Relay, "relay", a.Relay, "the mesh address of a relay host that forwards 80, 443 and the hub's port from its public address to this server over the mesh; the edge is then this server's overlay address")
+	fs.BoolVar(&f.relay, "relay", false, "pair with a relay (rookery relay install), whose link is read from standard input or asked for without echo: the relay's public address becomes the edge, and nothing is open here but SSH")
 	fs.StringVar(&a.IdentityName, "identity-name", a.IdentityName, "the identity provider's name on the edge, which may be behind a proxy such as Cloudflare's (default id.DOMAIN)")
 	fs.IntVar(&a.PostgresPort, "postgres-port", a.PostgresPort, "Postgres's port on 127.0.0.1 (default 5433)")
 	fs.StringVar(&a.OIDCIssuer, "oidc-issuer", a.OIDCIssuer, "use this OpenID provider instead of installing Zitadel")
@@ -154,6 +155,13 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 		return install.InstallDocker(ctx, install.DockerOptions{Dir: f.dir, LocalHost: f.localHost, Answers: f.a,
 			Version: e.Version, Commit: e.Commit, NewSecretKey: e.Wiring.NewSecretKey, System: install.Exec{}, Out: e.Stdout})
 	}
+	if f.relay {
+		link, err := readRelayLink(e)
+		if err != nil {
+			return err
+		}
+		f.a.RelayLink = link
+	}
 	if target != "" {
 		if f.plan {
 			return usagef("--plan is for an install from the server's shell")
@@ -199,7 +207,7 @@ func refuseOutsideDocker(f *installFlags) error {
 	if f.a.Private {
 		bad = append(bad, "--private")
 	}
-	if f.a.Relay != "" {
+	if f.relay {
 		bad = append(bad, "--relay")
 	}
 	if f.a.IdentityPort != 0 {

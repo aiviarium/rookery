@@ -142,6 +142,9 @@ type Snapshotter interface {
 	Snapshot(ctx context.Context, out string) error
 }
 
+// RelayFileName is the server's pairing with its relay in an archive.
+const RelayFileName = "etc/relay.json"
+
 // Options say what a backup holds and where it reads it.
 type Options struct {
 	// State is a consistent copy of Rookery's state.
@@ -154,6 +157,10 @@ type Options struct {
 	BootstrapFile string
 	HubKeyFile    string
 	MeshCerts     []string
+	// RelayFile is the server's pairing with its relay, which holds the
+	// relay credential: a restored server keeps its relay. "" or missing
+	// when it has none.
+	RelayFile string
 	// Identity is the identity provider, or nil when the install has
 	// none.
 	Identity *Identity
@@ -215,6 +222,9 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 	}
 	if o.OfflineCAKey != "" {
 		srcs = append(srcs, source{OfflineCAKeyName, o.OfflineCAKey, true})
+	}
+	if o.RelayFile != "" {
+		srcs = append(srcs, source{RelayFileName, o.RelayFile, true})
 	}
 	for _, c := range o.MeshCerts {
 		srcs = append(srcs, source{"mesh/ca/" + filepath.Base(c), c, true})
