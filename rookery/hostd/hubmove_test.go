@@ -139,18 +139,21 @@ func TestServerMoveNamesUnreachableHosts(t *testing.T) {
 	}
 	st := sval.New(h.ada.Session().PeerFacet("rookery.server"))
 	in := st.MustStruct("Move", map[string]any{"to": "https://new.example.test:7443"})
-	res, err := h.ada.Call(h.e.Ctx, "rookery.server", "Server.move", in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := st.Fields("MoveResult", res)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hosts := sval.List(out, "hosts")
-	if len(hosts) != 1 {
-		t.Fatalf("the answer: %v", out)
-	}
+	// The server's view of which hosts are connected can trail the host's
+	// own connection by a status round, so ask until it counts web-1.
+	var out map[string]any
+	var hosts []any
+	h.e.Eventually("the server counts web-1 as connected", func() bool {
+		res, err := h.ada.Call(h.e.Ctx, "rookery.server", "Server.move", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err = st.Fields("MoveResult", res); err != nil {
+			t.Fatal(err)
+		}
+		hosts = sval.List(out, "hosts")
+		return len(hosts) == 1
+	})
 	moved, err := st.Fields("HostMoved", hosts[0])
 	if err != nil {
 		t.Fatal(err)
