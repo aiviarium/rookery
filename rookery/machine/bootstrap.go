@@ -114,7 +114,7 @@ func Bootstrap(ctx context.Context, sh Shell, r BootstrapRequest, ev Events) err
 		return fmt.Errorf("rookery host join: %w", err)
 	}
 	if code != 0 {
-		return Precondition("machine.join_failed", "look at the machine's log above", "rookery host join exited %d: %s", code, lw.last())
+		return Precondition("machine.join_failed", "look at the machine's log", "rookery host join exited %d: %s", code, lw.last())
 	}
 	ev.Progress(2, 2, "joined")
 	return nil
