@@ -45,6 +45,16 @@ const (
 	dockerCompose = "compose.yaml"
 )
 
+// DockerCredentialFiles are the files in the etc directory, by their path
+// there, that a Docker project's services read at start and that its first
+// install makes: the identity provider's machine key and the login client's
+// token. A backup takes them along, since a restored identity database
+// knows only the ones it was made with.
+var DockerCredentialFiles = []string{
+	"login-client.pat",
+	"zitadel-setup-key.json",
+}
+
 // DockerStepTimeout bounds one long step: an image pull, a setup stage, or
 // a restore.
 const DockerStepTimeout = 10 * time.Minute

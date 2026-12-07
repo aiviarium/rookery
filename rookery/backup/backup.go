@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
@@ -58,6 +59,9 @@ type ManifestFile struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+	// Mode is the file's permission bits, kept for the files a restore
+	// writes into the etc directory, which services read at start.
+	Mode uint32 `json:"mode,omitempty"`
 }
 
 // Skipped is a file left out, and why.
@@ -78,6 +82,14 @@ const OfflineCAKeyName = "secrets/" + install.OfflineCAKeyFile
 // Required are the files every archive holds. A restore refuses one
 // without them.
 var Required = []string{"state/rookery.db", "secrets/seal.key", "etc/server.json", "hub/selfsigned.key"}
+
+// DockerCredential is a credential a Docker project's services read at
+// start, which a backup takes along: its path in the etc directory, such as
+// "login-client.pat", and where it is.
+type DockerCredential struct {
+	Name string
+	Path string
+}
 
 // Identity is the identity provider a backup takes along: its database
 // in the install's Postgres, and the files the install writes for it. Host
@@ -227,6 +239,7 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 		m.Skipped = append(m.Skipped, Skipped{Path: "identity/", Reason: "this server has no identity provider containers"})
 	}
 	var present []source
+	modes := map[string]os.FileMode{}
 	for _, s := range srcs {
 		if s.path == "" {
 			if s.optional {
@@ -245,6 +258,9 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 			}
 			return nil, fmt.Errorf("backup: cannot read %s: %s", s.name, reason(err))
 		}
+		if strings.HasPrefix(s.name, "etc/") {
+			modes[s.name] = fi.Mode().Perm()
+		}
 		present = append(present, s)
 	}
 	// The files' sums go in the manifest, which comes first.
@@ -257,7 +273,11 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 			}
 			return nil, fmt.Errorf("backup: cannot read %s: %s", s.name, reason(err))
 		}
-		m.Files = append(m.Files, ManifestFile{Path: s.name, SHA256: hex.EncodeToString(sum), Size: size})
+		mf := ManifestFile{Path: s.name, SHA256: hex.EncodeToString(sum), Size: size}
+		if mode, ok := modes[s.name]; ok {
+			mf.Mode = uint32(mode)
+		}
+		m.Files = append(m.Files, mf)
 	}
 	for _, mf := range m.Files {
 		if mf.Path == OfflineCAKeyName {

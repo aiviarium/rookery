@@ -105,24 +105,6 @@ if bad:
 PY
 }
 
-# restored_ok checks the parts a restore puts back. The identity provider's
-# login credential in the project's etc volume is the fresh project's, which
-# the restored database does not know (the backup holds no etc files), so the
-# login service is left out.
-restored_ok() {
-  "$bin" server status --docker "$dir" --json > "$dir/status.json" 2>/dev/null || return 1
-  python3 - "$dir/status.json" <<'PY'
-import json, sys
-s = json.load(open(sys.argv[1]))
-names = ("postgres", "mesh", "hub", "serve")
-bad = [c for c in s.get("components", []) if c.get("name") in names and not c.get("ok")]
-if bad:
-    for c in bad:
-        print("  %s: %s %s" % (c.get("name"), c.get("state"), c.get("detail", "")), file=sys.stderr)
-    sys.exit(1)
-PY
-}
-
 host_connected() {
   local out
   out=$(docker compose -f "$dir/compose.yaml" exec -T serve rookery host list --local --json 2>/dev/null) || return 1
@@ -211,7 +193,7 @@ wait_until "the installed server to be healthy" 180 status_ok || die "the server
 
 step "Restore the first project's backup onto it, and check its status"
 "$bin" server restore --docker "$dir" "$backup" --force
-wait_until "the restored server to be healthy" 180 restored_ok || die "the restored server is unhealthy"
+wait_until "the restored server to be healthy" 180 status_ok || die "the restored server is unhealthy"
 # The offline CA's key came back with the archive, and is the restored CA's.
 docker compose -f "$dir/compose.yaml" exec -T serve cat /var/lib/rookery/secrets/mesh-offline-ca.key > "$dir/key"
 tar xzOf "$backup" secrets/mesh-offline-ca.key > "$dir/archive-key"
