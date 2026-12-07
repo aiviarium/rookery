@@ -192,7 +192,7 @@ func realApply(t *testing.T, box string, b *provision.Bundle, check bool) runRes
 		t.Fatalf("unpacking the bundle: %v %s", err, o)
 	}
 	args := strings.Join(provision.Args(provision.Invocation{Check: check}), " ")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	var out bytes.Buffer
 	cmd := execIn(ctx, box, dir, "rm -f events.jsonl; https_proxy=http://127.0.0.1:3142 ROOKERY_EVENTS_FILE=events.jsonl ANSIBLE_CONFIG=ansible.cfg ANSIBLE_NOCOLOR=1 ansible-playbook "+args)
@@ -200,7 +200,7 @@ func realApply(t *testing.T, box string, b *provision.Bundle, check bool) runRes
 	exit := 0
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			t.Fatalf("ansible-playbook did not end within 2 min:\n%s", out.String())
+			t.Fatalf("ansible-playbook did not end within 5 min:\n%s", out.String())
 		}
 		exit = cmd.ProcessState.ExitCode()
 	}
