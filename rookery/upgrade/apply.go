@@ -133,7 +133,7 @@ func Apply(ctx context.Context, o Options) (State, error) {
 		o.System = install.Exec{}
 	}
 	if o.Units == nil {
-		o.Units = []string{install.HubUnit, install.ServeUnit}
+		o.Units = install.ServerUnits()
 	}
 	if o.Request.ID == "" {
 		o.Request.ID = NewID()

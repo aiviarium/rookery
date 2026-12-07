@@ -10,7 +10,7 @@ import (
 func TestDockerRefusesLinuxOnlyFlags(t *testing.T) {
 	for _, a := range []install.Answers{
 		{Nest: true}, {NestName: "nest"}, {NoFirewallConfirm: true}, {Images: "images.tar"},
-		{Private: true}, {Relay: "10.42.1.5"}, {IdentityPort: 8443},
+		{Private: true}, {IdentityPort: 8443},
 		{OIDCIssuer: "https://id.example.test", OIDCClient: "cli"}, {OIDCAudience: "aud"},
 		{HubPort: install.DockerEdgePort},
 		{EdgeAddress: "0.0.0.0"},
@@ -18,6 +18,9 @@ func TestDockerRefusesLinuxOnlyFlags(t *testing.T) {
 		if err := refuseOutsideDocker(&installFlags{a: a}); err == nil {
 			t.Errorf("--docker accepted %+v, which a Docker project cannot do", a)
 		}
+	}
+	if err := refuseOutsideDocker(&installFlags{relay: true}); err == nil {
+		t.Error("--docker accepted --relay, which a Docker project cannot do")
 	}
 	if err := refuseOutsideDocker(&installFlags{a: install.Answers{Address: "192.0.2.1", AdminEmail: "ada@example.com"}}); err != nil {
 		t.Fatalf("--docker refused a plain install: %v", err)

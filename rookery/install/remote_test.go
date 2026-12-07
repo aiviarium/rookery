@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/relay"
 )
 
 // fakeServer answers the commands InstallRemote runs over SSH.
@@ -20,6 +21,8 @@ type fakeServer struct {
 	key   pki.KeyPair
 	// mesh says an earlier release left a mesh on the server.
 	mesh bool
+	// installIn is what the install read on standard input.
+	installIn string
 }
 
 func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args ...string) ([]byte, error) {
@@ -43,6 +46,10 @@ func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args
 	case strings.HasSuffix(cmd, "mesh keygen"):
 		return f.key.PublicPEM(), nil
 	case strings.Contains(cmd, "'server' 'install'"):
+		if stdin != nil {
+			b, _ := io.ReadAll(stdin)
+			f.installIn = string(b)
+		}
 		if out != nil {
 			_, _ = io.WriteString(out, "Rookery is installed.\n")
 		}
@@ -81,6 +88,21 @@ func TestInstallRemoteWithoutMesh(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.Dir, "offline-ca.key")); err == nil {
 		t.Error("an offline CA was made for a server without a mesh")
+	}
+	// A relay's link goes on the install's standard input, never in its
+	// arguments, and the relay's address is the edge.
+	link := relay.Link{Address: "198.51.100.7", Port: relay.DefaultLinkPort, Pin: strings.Repeat("ab", 32), Token: "made-up-pairing-token"}.String()
+	f.cmds = nil
+	if _, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh,
+		Answers: Answers{AdminEmail: "ada@example.com", RelayLink: link}}); err != nil {
+		t.Fatal(err)
+	}
+	all = strings.Join(f.cmds, "\n")
+	if strings.Contains(all, "made-up-pairing-token") || strings.Contains(all, link) || !strings.Contains(all, "'--relay'") {
+		t.Errorf("the relay link went in the arguments, or --relay is missing:\n%s", all)
+	}
+	if strings.TrimSpace(f.installIn) != link {
+		t.Errorf("the install read %q on standard input", f.installIn)
 	}
 	// A private edge brings Rookery's CA home.
 	r, err = InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh,

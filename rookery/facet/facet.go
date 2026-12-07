@@ -105,6 +105,9 @@ type Deps struct {
 	// MeshMove answers how the hosts are moving off the mesh an earlier
 	// release set up; nil, or a nil answer, when the server has no mesh.
 	MeshMove func() *MeshMove
+	// RelayStatusFile is where the server's link to its relay writes its
+	// status; "" when no relay carries the edge.
+	RelayStatusFile string
 }
 
 // MeshMove is how the hosts are moving off the mesh.
@@ -203,6 +206,8 @@ type Backup struct {
 	// OfflineCAKey is the single-machine offline CA's key; "" when this
 	// install keeps none.
 	OfflineCAKey string
+	// RelayFile is the server's pairing with its relay.
+	RelayFile string
 	// DockerCredentials are the credentials a Docker project's services
 	// read at start, which a backup takes along.
 	DockerCredentials []backup.DockerCredential
@@ -221,7 +226,7 @@ type Backup struct {
 func BackupFor(c *config.Server, serverFile string) *Backup {
 	b := &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
 		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert},
-		OfflineCAKey: install.OfflineCAKeyPath(c.DataDir), BackupsDir: filepath.Join(c.DataDir, "backups"), System: install.Exec{}}
+		OfflineCAKey: install.OfflineCAKeyPath(c.DataDir), RelayFile: config.RelayFile, BackupsDir: filepath.Join(c.DataDir, "backups"), System: install.Exec{}}
 	b.Identity = backup.IdentityFor(c)
 	if c.Install != nil && c.Install.Docker {
 		for _, n := range install.DockerCredentialFiles {

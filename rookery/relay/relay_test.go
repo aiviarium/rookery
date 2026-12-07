@@ -1,0 +1,241 @@
+package relay
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// ports finds n port numbers free on both 127.0.0.1 (the relay) and
+// 127.0.0.2 (the NAT'd server's edge), with the edge's listeners on them:
+// a TCP and UDP echo on each.
+func edgePorts(t *testing.T, n int) []int {
+	t.Helper()
+	var out []int
+	for tries := 0; len(out) < n && tries < 100; tries++ {
+		ln, err := net.Listen("tcp", "127.0.0.2:0")
+		if err != nil {
+			t.Skipf("no 127.0.0.2 here: %v", err)
+		}
+		p := ln.Addr().(*net.TCPAddr).Port
+		probe, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)))
+		if err != nil {
+			ln.Close()
+			continue
+		}
+		probe.Close()
+		pc, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.2", strconv.Itoa(p)))
+		if err != nil {
+			ln.Close()
+			continue
+		}
+		t.Cleanup(func() { ln.Close(); pc.Close() })
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() { defer c.Close(); _, _ = io.Copy(c, c) }()
+			}
+		}()
+		go func() {
+			buf := make([]byte, 2048)
+			for {
+				n, from, err := pc.ReadFrom(buf)
+				if err != nil {
+					return
+				}
+				_, _ = pc.WriteTo(append([]byte("echo "), buf[:n]...), from)
+			}
+		}()
+		out = append(out, p)
+	}
+	return out
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func eventually(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for !f() {
+		if time.Now().After(deadline) {
+			t.Fatalf("not within 15 s: %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func echoTCP(addr, msg string) (string, error) {
+	c, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.WriteString(c, msg+"\n"); err != nil {
+		return "", err
+	}
+	return bufio.NewReader(c).ReadString('\n')
+}
+
+// A NAT'd server pairs with a relay, links to it, and clients reach the
+// edge's TCP and UDP ports through it; a token works once, a new pairing
+// replaces the server, and the relay refuses clients while no server is
+// linked.
+func TestRelayCarriesTheEdge(t *testing.T) {
+	for _, tls := range []bool{false, true} {
+		name := "quic"
+		if tls {
+			name = "tls"
+		}
+		t.Run(name, func(t *testing.T) {
+			noQUIC = tls
+			t.Cleanup(func() { noQUIC = false })
+			testRelay(t)
+		})
+	}
+}
+
+func testRelay(t *testing.T) {
+	ps := edgePorts(t, 2)
+	web, hub := ps[0], ps[1]
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r, err := New(Options{Dir: t.TempDir(), Address: "127.0.0.1", Host: "127.0.0.1", LinkPort: freePort(t), HubPort: hub, TCPPorts: []int{web, hub}, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = r.Run(ctx) }()
+	relayWeb := net.JoinHostPort("127.0.0.1", strconv.Itoa(web))
+	eventually(t, "the relay listens", func() bool {
+		c, err := net.Dial("tcp", relayWeb)
+		if err == nil {
+			c.Close()
+		}
+		return err == nil
+	})
+	// No server yet: refused at once.
+	if _, err := echoTCP(relayWeb, "hi"); err == nil {
+		t.Fatal("a connection was carried without a server")
+	}
+
+	link, err := r.NewLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseLink(link.String())
+	if err != nil || parsed != link {
+		t.Fatalf("link %v %v", parsed, err)
+	}
+	paired, err := Pair(ctx, parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Pair(ctx, parsed); err == nil || !strings.Contains(err.Error(), "used already") {
+		t.Fatalf("a token twice: %v", err)
+	}
+	statusFile := filepath.Join(t.TempDir(), "relay-status.json")
+	c := NewClient(ClientOptions{Paired: paired, Bind: "127.0.0.2", HubPort: hub, Ports: []int{web, hub}, StatusFile: statusFile, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond})
+	cctx, ccancel := context.WithCancel(ctx)
+	cdone := make(chan struct{})
+	go func() { defer close(cdone); _ = c.Run(cctx) }()
+	eventually(t, "the link is up", func() bool { return c.Status().Up })
+	want := TransportQUIC
+	if noQUIC {
+		want = TransportTLS
+	}
+	if st, err := ReadStatus(statusFile); err != nil || !st.Up || st.Transport != want || st.Version != "test" || st.Address != "127.0.0.1" {
+		t.Fatalf("status %+v %v", st, err)
+	}
+	for _, p := range []int{web, hub} {
+		got, err := echoTCP(net.JoinHostPort("127.0.0.1", strconv.Itoa(p)), "hello "+strconv.Itoa(p))
+		if err != nil || got != "hello "+strconv.Itoa(p)+"\n" {
+			t.Fatalf("TCP %d through the relay: %q %v", p, got, err)
+		}
+	}
+	u, err := net.Dial("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(hub)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	buf := make([]byte, 64)
+	eventually(t, "a datagram through the relay", func() bool {
+		_, _ = u.Write([]byte("ping"))
+		_ = u.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		n, err := u.Read(buf)
+		return err == nil && string(buf[:n]) == "echo ping"
+	})
+
+	// A new pairing replaces the server: the first one's credential is
+	// refused when it links again.
+	link2, _ := r.NewLink()
+	if _, err := Pair(ctx, link2); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the replaced server's link is refused", func() bool {
+		st := c.Status()
+		return !st.Up && strings.Contains(st.Error, "not the paired server's")
+	})
+	ccancel()
+	<-cdone
+	if _, err := echoTCP(relayWeb, "hi"); err == nil {
+		t.Fatal("a connection was carried after the server's link ended")
+	}
+}
+
+// The server offers its build when the relay runs another; the relay
+// fetches it over the link, checks it, replaces its program and restarts.
+func TestRelayUpdatesToTheServersBuild(t *testing.T) {
+	dir := t.TempDir()
+	prog := filepath.Join(dir, "rookery")
+	if err := os.WriteFile(prog, []byte("#!/bin/sh\necho rookery 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	build := filepath.Join(dir, "rookery-linux-test")
+	newer := []byte("#!/bin/sh\necho rookery 2\n")
+	if err := os.WriteFile(build, newer, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ps := edgePorts(t, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	restarted := make(chan struct{}, 1)
+	r, err := New(Options{Dir: filepath.Join(dir, "state"), Address: "127.0.0.1", Host: "127.0.0.1", LinkPort: freePort(t), HubPort: ps[0], TCPPorts: ps,
+		Version: "1", Program: prog, Restart: func() { restarted <- struct{}{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = r.Run(ctx) }()
+	var link Link
+	eventually(t, "a link", func() bool { link, err = r.NewLink(); return err == nil })
+	var paired Paired
+	eventually(t, "pairing", func() bool { paired, err = Pair(ctx, link); return err == nil })
+	c := NewClient(ClientOptions{Paired: paired, Bind: "127.0.0.2", HubPort: ps[0], Version: "2",
+		Build: func(goos, arch string) (string, string, bool) { return build, "2", true }})
+	go func() { _ = c.Run(ctx) }()
+	select {
+	case <-restarted:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the relay did not update")
+	}
+	if b, _ := os.ReadFile(prog); string(b) != string(newer) {
+		t.Fatalf("the program is %q", b)
+	}
+}

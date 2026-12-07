@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/relay"
 )
 
 // noSystem fails every command: the plan and the questions run none.
@@ -270,7 +271,8 @@ func TestEdgeProblems(t *testing.T) {
 		{Answers{Private: true}, "--private needs the edge's address"},
 		{Answers{Private: true, EdgeAddress: "54.37.87.209"}, "globally routable"},
 		{Answers{Private: true, EdgeAddress: "10.8.0.1", Relay: "198.51.100.4"}, "--relay carries a public edge"},
-		{Answers{Relay: "10.42.1.5"}, "this server has none"},
+		{Answers{Relay: "10.42.1.5"}, "not paired with its relay"},
+		{Answers{Relay: "198.51.100.4", EdgeAddress: "198.51.100.5"}, "leave out --edge-address with --relay"},
 	} {
 		tc.a.Address, tc.a.AdminEmail = "10.0.0.5", "a@example.com"
 		if _, err := plan(t, Options{Answers: tc.a, Yes: true}); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -461,5 +463,52 @@ func TestKeepEdits(t *testing.T) {
 func TestHostdUnitProtectedFromOOM(t *testing.T) {
 	if !strings.Contains(hostdUnit(), "\nOOMScoreAdjust=-900\n") {
 		t.Fatal("rookeryd's unit lacks OOMScoreAdjust=-900")
+	}
+}
+
+// A first-party relay: the relay's public address is the edge, the
+// edge's listeners are on RelayBind, and nothing but SSH is open here.
+func TestFirstPartyRelay(t *testing.T) {
+	link := relay.Link{Address: "198.51.100.7", Port: relay.DefaultLinkPort, Pin: strings.Repeat("ab", 32), Token: "made-up-pairing-token"}.String()
+	o := Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", RelayLink: link, Domain: "example.com"}, Yes: true}
+	out, err := plan(t, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"pair with the relay at 198.51.100.7", RelayLinkUnit, "the edge comes through the relay at 198.51.100.7", "the relay's public address", "https://hub.example.com:7443"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the plan lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "made-up-pairing-token") || strings.Contains(out, link) {
+		t.Errorf("the plan shows the relay link:\n%s", out)
+	}
+	a := o.Answers
+	a.Relay = "198.51.100.7"
+	a.Defaults()
+	n := a.Network()
+	if !n.Relayed() || n.Edge != "198.51.100.7" || n.Bind != RelayBind || n.EdgeTLS != EdgeACME ||
+		n.EdgeListen() != RelayBind+":7443" || strings.Join(n.ProxyListen(), " ") != "127.0.0.1 "+RelayBind {
+		t.Fatalf("network %+v, edge %s, proxy %v", n, n.EdgeListen(), n.ProxyListen())
+	}
+	if site := hubSite(n, "https://hub.example.com:7443", ""); !strings.Contains(site, "reverse_proxy https://"+RelayBind+":7443") {
+		t.Errorf("the proxy's hub site:\n%s", site)
+	}
+	if rules := FirewallRules("", 22, "", n.HubPort, nil); strings.Contains(rules, "7443") || strings.Contains(rules, "198.51.100.7") {
+		t.Errorf("the firewall lets the edge in:\n%s", rules)
+	}
+	// A server that keeps its mesh moves off it before it takes a relay,
+	// and the link is checked before anything runs.
+	for _, bad := range []Answers{
+		{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, Mesh: true, RelayLink: link},
+		{Address: "10.0.0.5", AdminEmail: "a@example.com", RelayLink: "rkrelay1.damaged"},
+		{Address: "10.0.0.5", AdminEmail: "a@example.com", RelayLink: link, EdgeAddress: "198.51.100.8"},
+	} {
+		if _, err := plan(t, Options{Answers: bad, Yes: true}); err == nil {
+			t.Errorf("%+v was taken", bad)
+		}
+	}
+	if !strings.Contains(relayLinkUnit(7443), "relay link --hub-port 7443") || !strings.Contains(relayLinkUnit(7443), "User="+config.Account) {
+		t.Errorf("the link unit:\n%s", relayLinkUnit(7443))
 	}
 }

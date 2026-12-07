@@ -97,6 +97,15 @@ func readHealth(ctx context.Context, n *node.Node, full bool) *health {
 			if u, _ := h.Server["upgrade"].(map[string]any); u["state"] == "failed" || u["state"] == "rolledBack" {
 				add("error", "server", fmt.Sprintf("the upgrade to %s %s: %s", str(u["to"]), u["state"], str(u["message"])))
 			}
+			if nw, _ := h.Server["network"].(map[string]any); nw != nil {
+				if r, _ := nw["relay"].(map[string]any); r != nil && r["up"] != true {
+					msg := "the link to the relay at " + str(r["address"]) + " is down, and with it the edge"
+					if e := str(r["error"]); e != "" {
+						msg += ": " + e
+					}
+					add("error", "server", msg)
+				}
+			}
 		}
 		if res, err := call(serverFacet, "Server.problems", nil); err != nil {
 			h.Unread = append(h.Unread, "the server's problems: "+err.Error())

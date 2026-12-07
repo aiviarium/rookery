@@ -19,6 +19,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/mesh/pki"
+	"github.com/aiviarium/rookery/rookery/relay"
 )
 
 // Installing from the owner's machine over SSH: the
@@ -220,6 +221,16 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	if out, err := o.ssh(ctx, sshTimeout, nil, nil, "test -e "+shellQuote(meshProfile)+" && echo mesh || true"); err == nil && strings.TrimSpace(string(out)) == "mesh" {
 		a.Mesh = true
 	}
+	if a.RelayLink != "" {
+		if a.Mesh {
+			return nil, usageErr("server install: the server keeps its mesh until every host has moved off it; pair it with a relay once it has none (rookery server remove-mesh)")
+		}
+		l, err := relay.ParseLink(a.RelayLink)
+		if err != nil {
+			return nil, usageErr("server install: %v", err)
+		}
+		a.Relay = l.Address
+	}
 	a.Defaults()
 	overlay := a.overlay()
 	dir := o.Dir
@@ -343,17 +354,24 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		}
 	}
 	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--images", a.Images}, {"--bun", a.Bun}, {"--sparrow", a.Sparrow},
-		{"--edge-address", o.Answers.EdgeAddress}, {"--domain", a.Domain}, {"--hub-name", o.Answers.HubName}, {"--identity-name", o.Answers.IdentityName}, {"--relay", a.Relay}, {"--nest-name", a.NestName}} {
+		{"--edge-address", o.Answers.EdgeAddress}, {"--domain", a.Domain}, {"--hub-name", o.Answers.HubName}, {"--identity-name", o.Answers.IdentityName}, {"--nest-name", a.NestName}} {
 		if f.v != "" {
 			args = append(args, f.flag, f.v)
 		}
+	}
+	// The relay link holds a pairing token: it goes on the install's
+	// standard input, never in its arguments.
+	var stdin io.Reader
+	if a.RelayLink != "" {
+		args = append(args, "--relay")
+		stdin = strings.NewReader(a.RelayLink + "\n")
 	}
 	var q []string
 	for _, s := range args {
 		q = append(q, shellQuote(s))
 	}
 	fmt.Fprintln(o.Out)
-	if _, err := o.ssh(ctx, installTimeout, nil, indent(o.Out), strings.Join(q, " ")+" 2>&1"); err != nil {
+	if _, err := o.ssh(ctx, installTimeout, stdin, indent(o.Out), strings.Join(q, " ")+" 2>&1"); err != nil {
 		return nil, fmt.Errorf("the install on the server failed: %w", err)
 	}
 

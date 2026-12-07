@@ -3,7 +3,9 @@ package serverfacet
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/install"
+	"github.com/aiviarium/rookery/rookery/relay"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 )
@@ -187,7 +190,39 @@ func (f *serverFacet) network() map[string]any {
 			n["mesh"] = f.t.MustStruct("MeshMove", mm)
 		}
 	}
+	if st := f.relayStatus(); st != nil {
+		if st.Address == "" {
+			// A relay carries the edge at its own address.
+			st.Address = f.d.EdgeAddress
+		}
+		r := map[string]any{"address": st.Address, "up": st.Up}
+		if !st.Since.IsZero() {
+			r["since"] = st.Since.UTC().Truncate(time.Millisecond)
+		}
+		for k, v := range map[string]string{"transport": st.Transport, "version": st.Version, "error": st.Error} {
+			if v != "" {
+				r[k] = v
+			}
+		}
+		n["relay"] = f.t.MustStruct("RelayStatus", r)
+	}
 	return n
+}
+
+// relayStatus is how the server's link to its relay runs, nil when no
+// relay carries the edge. A link that has written no status yet is down.
+func (f *serverFacet) relayStatus() *relay.Status {
+	if f.d.RelayStatusFile == "" {
+		return nil
+	}
+	st, err := relay.ReadStatus(f.d.RelayStatusFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return &relay.Status{Error: "the link to the relay has not run (systemctl status " + install.RelayLinkUnit + ")"}
+	}
+	if err != nil {
+		return &relay.Status{Error: err.Error()}
+	}
+	return st
 }
 
 // meshProblem is the problem a server that keeps a mesh but has no edge

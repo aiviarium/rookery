@@ -71,6 +71,9 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	if meshErr == nil {
 		units = append([]string{MeshUnit}, units...)
 	}
+	if relayLinked() {
+		units = append(units, RelayLinkUnit)
+	}
 	// A server that is a nest of its own runs rookeryd too.
 	if _, err := os.Stat(hostd.IdentityFile); err == nil {
 		units = append(units, HostdUnit)

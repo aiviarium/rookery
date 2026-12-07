@@ -100,7 +100,7 @@ func (f *serverFacet) backup(ctx context.Context, call *session.ServerCall) (any
 func (f *serverFacet) backupOptions(snap backup.Snapshotter) backup.Options {
 	b := f.d.Backup
 	return backup.Options{State: snap, ServerFile: b.ServerFile, SecretKeyFile: b.SecretKeyFile, BootstrapFile: b.BootstrapFile,
-		HubKeyFile: b.HubKeyFile, MeshCerts: b.MeshCerts, OfflineCAKey: b.OfflineCAKey, Identity: b.Identity, Version: f.version(), System: b.System}
+		HubKeyFile: b.HubKeyFile, MeshCerts: b.MeshCerts, OfflineCAKey: b.OfflineCAKey, RelayFile: b.RelayFile, Identity: b.Identity, Version: f.version(), System: b.System}
 }
 
 func (f *serverFacet) admin(ctx context.Context, call *session.ServerCall) error {

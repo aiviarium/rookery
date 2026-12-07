@@ -172,8 +172,9 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	}
 	n := i.a.Network()
 	edge := n.Edge
-	if n.EdgeOnMesh() {
-		// A relay reaches it over nebula1, which the rules let in.
+	if n.EdgeOnMesh() || n.Relayed() {
+		// A relay reaches it over nebula1, which the rules let in, or
+		// over the link this server dials out.
 		edge = ""
 	}
 	var bridges []string

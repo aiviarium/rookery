@@ -38,7 +38,7 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 	if !localAddress(i.a.Address) {
 		add(fmt.Sprintf("%s is not an address of this machine", i.a.Address), "pass --address with one of this machine's addresses (ip -br addr)")
 	}
-	if n := i.a.Network(); n.Edge != "" && n.Edge != i.a.Address && !n.EdgeOnMesh() && !localAddress(n.Edge) {
+	if n := i.a.Network(); n.Edge != "" && n.Edge != i.a.Address && !n.EdgeOnMesh() && !n.Relayed() && !localAddress(n.Edge) {
 		add(fmt.Sprintf("the edge address %s is not an address of this machine", n.Edge), "pass --edge-address with one of this machine's addresses (ip -br addr), such as its Tailscale address")
 	}
 	dir := "/var/lib"
