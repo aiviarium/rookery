@@ -59,9 +59,10 @@ type SparrowHub struct {
 }
 
 type SparrowListen struct {
-	Addr   string `json:"addr"`
-	Host   string `json:"host,omitempty"`
-	SignIn bool   `json:"signIn,omitempty"`
+	Addr          string `json:"addr"`
+	Host          string `json:"host,omitempty"`
+	SignIn        bool   `json:"signIn,omitempty"`
+	ProxyProtocol bool   `json:"proxyProtocol,omitempty"`
 }
 
 type SparrowTLS struct {
@@ -143,7 +144,7 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 	s.Listen = append(s.Listen, loopback...)
 	if e := c.Edge; e != nil {
 		for _, a := range e.Listen {
-			s.Listen = append(s.Listen, SparrowListen{Addr: a, Host: e.Name, SignIn: true})
+			s.Listen = append(s.Listen, SparrowListen{Addr: a, Host: e.Name, SignIn: true, ProxyProtocol: e.ProxyProtocol})
 		}
 		s.SignInFrom = e.Relays
 		port := ""

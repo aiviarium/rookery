@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,4 +102,34 @@ func dialAnonymous(base string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return n.Dial(ctx, "ws://"+strings.TrimPrefix(base, "http://")+"/sparrow/ws", node.DialOptions{})
+}
+
+// A PROXY header is expected on an edge listener only when the edge takes
+// one: the relay's link end sends it to the loopback listener it forwards
+// to (rookery.network.relay.relayed_proxy_header).
+func TestEdgeProxyProtocol(t *testing.T) {
+	const edge = "127.0.0.2:7443"
+	h := &Hub{Listen: []string{"127.0.0.1:7443"}, Names: []string{"hub.example.test"},
+		Edge: &HubEdge{Name: "hub.example.test", Listen: []string{edge}, ProxyProtocol: true}}
+	s, err := h.Sparrow(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var edgeSeen bool
+	for _, l := range s.Listen {
+		if want := l.Addr == edge; l.ProxyProtocol != want {
+			t.Errorf("the listener at %s: proxyProtocol = %v, want %v", l.Addr, l.ProxyProtocol, want)
+		}
+		edgeSeen = edgeSeen || l.Addr == edge
+	}
+	if !edgeSeen {
+		t.Fatalf("no edge listener: %+v", s.Listen)
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"proxyProtocol":true`) {
+		t.Fatalf("the edge listener has no proxyProtocol: %s", b)
+	}
 }

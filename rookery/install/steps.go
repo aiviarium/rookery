@@ -1278,7 +1278,8 @@ func keepEdits(c, cur *config.Server) {
 	c.Hub.WebDir = cur.Hub.WebDir
 }
 
-func (i *Installer) serverConfig(ctx context.Context) (string, error) {
+// hubConfig is the hub's section of server.json.
+func (i *Installer) hubConfig() (config.Hub, error) {
 	n := i.networkConfig()
 	names := []string{"hub", "127.0.0.1", "localhost"}
 	if i.a.Mesh {
@@ -1313,6 +1314,10 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		if n.Relay != "" && !n.Relayed() {
 			h.Edge.Relays = []string{n.Relay}
 		}
+		// A first-party relay forwards to RelayBind, on loopback, where its
+		// link end writes PROXY headers: the hub then names each relayed
+		// client by its own address (rookery.network.relay.relayed_proxy_header).
+		h.Edge.ProxyProtocol = n.Relayed()
 		if n.EdgeTLS == EdgeACME {
 			h.Edge.CertFile = acmeFile(n.HubName, "crt")
 			caFile = ""
@@ -1320,13 +1325,21 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	}
 	if i.a.Zitadel() {
 		if i.zitadel == nil {
-			return "", errors.New("the Zitadel setup did not run")
+			return config.Hub{}, errors.New("the Zitadel setup did not run")
 		}
 		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.zitadel.CLIClientID, Audience: i.zitadel.ProjectID,
 			IntrospectionURL: i.issuer() + "/oauth/v2/introspect", IntrospectionClientID: i.zitadel.HubClientID,
 			IntrospectionClientSecretFile: secretPath(hubSecretFile), CAFile: caFile}
 	} else {
 		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
+	}
+	return h, nil
+}
+
+func (i *Installer) serverConfig(ctx context.Context) (string, error) {
+	h, err := i.hubConfig()
+	if err != nil {
+		return "", err
 	}
 	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile), Hub: h, Install: i.saved}
 	if i.a.Mesh {

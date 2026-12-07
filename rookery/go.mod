@@ -4,13 +4,14 @@ go 1.27.3
 
 require (
 	github.com/aiviarium/rookery/interfaces v0.0.0
-	github.com/aiviarium/sparrow/go v0.6.1-0.20261207151717-70f004a3bdb9
+	github.com/aiviarium/sparrow/go v0.6.1-0.20261207183411-11c92199a41d
 	github.com/charmbracelet/ultraviolet v0.0.0-20260303162955-0b88c25f3fff
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/charmbracelet/x/exp/ordered v0.1.0
 	github.com/coder/websocket v1.8.14
 	github.com/creack/pty v1.1.24
 	github.com/ncruces/go-sqlite3 v0.38.2
+	github.com/pires/go-proxyproto v0.16.0
 	github.com/quic-go/quic-go v0.60.0
 	github.com/slackhq/nebula v1.12.0
 	go.yaml.in/yaml/v3 v3.0.5

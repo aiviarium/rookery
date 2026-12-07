@@ -256,6 +256,11 @@ type HubEdge struct {
 	// clients from their public addresses to the overlay listener. A
 	// session from one is the edge's: it signs in.
 	Relays []string `json:"relays,omitempty"`
+	// ProxyProtocol makes the edge's listeners take PROXY protocol
+	// headers from the relay's link end, so that the hub names each
+	// relayed client by its own address. Only a first-party relay sets
+	// it: it is allowed only on a loopback listener.
+	ProxyProtocol bool `json:"proxyProtocol,omitempty"`
 	// Name names the hub in the edge's URLs, such as hub.example.com. The
 	// Web Profile advertises the edge's endpoints.
 	Name string `json:"name"`

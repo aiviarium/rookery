@@ -4,19 +4,24 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/pires/go-proxyproto"
 )
 
 // ports finds n port numbers free on both 127.0.0.1 (the relay) and
 // 127.0.0.2 (the NAT'd server's edge), with the edge's listeners on them:
-// a TCP and UDP echo on each.
-func edgePorts(t *testing.T, n int) []int {
+// a TCP and UDP echo on each. The TCP listener at each index in proxy is
+// wrapped in a PROXY protocol listener, as the hub port's is.
+func edgePorts(t *testing.T, n int, proxy ...int) []int {
 	t.Helper()
 	var out []int
 	for tries := 0; len(out) < n && tries < 100; tries++ {
@@ -37,9 +42,17 @@ func edgePorts(t *testing.T, n int) []int {
 			continue
 		}
 		t.Cleanup(func() { ln.Close(); pc.Close() })
+		lnc := net.Listener(ln)
+		for _, p := range proxy {
+			if p == len(out) {
+				lnc = &proxyproto.Listener{Listener: ln, ConnPolicy: func(proxyproto.ConnPolicyOptions) (proxyproto.Policy, error) {
+					return proxyproto.USE, nil
+				}}
+			}
+		}
 		go func() {
 			for {
-				c, err := ln.Accept()
+				c, err := lnc.Accept()
 				if err != nil {
 					return
 				}
@@ -114,7 +127,7 @@ func TestRelayCarriesTheEdge(t *testing.T) {
 }
 
 func testRelay(t *testing.T) {
-	ps := edgePorts(t, 2)
+	ps := edgePorts(t, 2, 1)
 	web, hub := ps[0], ps[1]
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -216,7 +229,7 @@ func TestRelayUpdatesToTheServersBuild(t *testing.T) {
 	if err := os.WriteFile(build, newer, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ps := edgePorts(t, 1)
+	ps := edgePorts(t, 1, 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	restarted := make(chan struct{}, 1)
@@ -241,4 +254,182 @@ func TestRelayUpdatesToTheServersBuild(t *testing.T) {
 	if b, _ := os.ReadFile(prog); string(b) != string(newer) {
 		t.Fatalf("the program is %q", b)
 	}
+}
+
+// logBuffer is a log sink the link end writes while the test reads it.
+type logBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// edgePortsFree finds n distinct ports free on both 127.0.0.1 (the relay)
+// and 127.0.0.2 (the NAT'd server's edge).
+func edgePortsFree(t *testing.T, n int) []int {
+	t.Helper()
+	var lns []net.Listener
+	for len(lns) < n {
+		ln, err := net.Listen("tcp", "127.0.0.2:0")
+		if err != nil {
+			t.Skipf("no 127.0.0.2 here: %v", err)
+		}
+		p := ln.Addr().(*net.TCPAddr).Port
+		probe, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)))
+		if err != nil {
+			ln.Close()
+			continue
+		}
+		probe.Close()
+		lns = append(lns, ln)
+	}
+	out := make([]int, len(lns))
+	for i, ln := range lns {
+		out[i] = ln.Addr().(*net.TCPAddr).Port
+		ln.Close()
+	}
+	return out
+}
+
+// The link end writes a PROXY header for a forwarded connection to the hub
+// port only, and logs a forwarded datagram's client beside its local
+// socket (rookery.network.relay.relayed_proxy_header, relayed_datagrams).
+func TestRelaySendsTheClientAddress(t *testing.T) {
+	ports := edgePortsFree(t, 2)
+	hubPort, webPort := ports[0], ports[1]
+	hubLn, err := net.Listen("tcp", net.JoinHostPort("127.0.0.2", strconv.Itoa(hubPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hubLn.Close() })
+	hubLn = &proxyproto.Listener{Listener: hubLn, ConnPolicy: func(proxyproto.ConnPolicyOptions) (proxyproto.Policy, error) {
+		return proxyproto.USE, nil
+	}}
+	peers := make(chan string, 4)
+	go func() {
+		for {
+			c, err := hubLn.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				peers <- c.RemoteAddr().String()
+				_, _ = io.Copy(c, c)
+			}()
+		}
+	}()
+	webLn, err := net.Listen("tcp", net.JoinHostPort("127.0.0.2", strconv.Itoa(webPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { webLn.Close() })
+	go func() {
+		for {
+			c, err := webLn.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				// The plain payload: a PROXY header would come first.
+				line, _ := bufio.NewReader(c).ReadString('\n')
+				_, _ = io.WriteString(c, line)
+			}()
+		}
+	}()
+	hubUDP, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.2", strconv.Itoa(hubPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hubUDP.Close() })
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, from, err := hubUDP.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			_, _ = hubUDP.WriteTo(buf[:n], from)
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r, err := New(Options{Dir: t.TempDir(), Address: "127.0.0.1", Host: "127.0.0.1", LinkPort: freePort(t), HubPort: hubPort, TCPPorts: []int{webPort, hubPort}, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = r.Run(ctx) }()
+	eventually(t, "the relay listens", func() bool {
+		c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(hubPort)))
+		if err == nil {
+			c.Close()
+		}
+		return err == nil
+	})
+	var link Link
+	eventually(t, "a link", func() bool { link, err = r.NewLink(); return err == nil })
+	paired, err := Pair(ctx, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs logBuffer
+	c := NewClient(ClientOptions{Paired: paired, Bind: "127.0.0.2", HubPort: hubPort, Ports: []int{webPort, hubPort},
+		BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
+		Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))})
+	go func() { _ = c.Run(ctx) }()
+	eventually(t, "the link is up", func() bool { return c.Status().Up })
+
+	// The hub port's listener takes the header: it sees the client.
+	client, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(hubPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	local := client.LocalAddr().String()
+	if _, err := io.WriteString(client, "hello hub\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case peer := <-peers:
+		if peer != local {
+			t.Fatalf("the edge sees %s, want the client %s", peer, local)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the connection did not reach the edge")
+	}
+
+	// The web port's listener is not wrapped: the payload is unchanged.
+	if got, err := echoTCP(net.JoinHostPort("127.0.0.1", strconv.Itoa(webPort)), "hello web"); err != nil || got != "hello web\n" {
+		t.Fatalf("TCP %d through the relay: %q %v", webPort, got, err)
+	}
+
+	// A datagram: the link end logs its client and the socket it uses.
+	u, err := net.Dial("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(hubPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	buf := make([]byte, 64)
+	eventually(t, "a datagram through the relay", func() bool {
+		_, _ = u.Write([]byte("ping"))
+		_ = u.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		n, err := u.Read(buf)
+		return err == nil && string(buf[:n]) == "ping"
+	})
+	eventually(t, "the datagram's addresses are logged", func() bool {
+		s := logs.String()
+		return strings.Contains(s, "client=") && strings.Contains(s, "local=")
+	})
 }
