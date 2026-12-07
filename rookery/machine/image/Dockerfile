@@ -14,9 +14,13 @@ FROM ubuntu:24.04 AS machine
 LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 container=docker
+# systemd-resolved is only a recommends of systemd. It takes the name servers
+# DHCP hands out (an Incus container gets them from its bridge) and serves
+# them at the stub that resolv.conf links to; build.sh makes that link in the
+# Incus image, and Docker mounts its own resolv.conf.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      systemd systemd-sysv dbus iproute2 iputils-ping netplan.io procps kmod \
+      systemd systemd-sysv systemd-resolved dbus iproute2 iputils-ping netplan.io procps kmod \
       ansible-core python3-apt python3 \
       sudo ca-certificates curl gnupg locales tzdata git jq rsync unzip xz-utils zstd unattended-upgrades \
  && apt-get clean && rm -rf /var/lib/apt/lists/* \
