@@ -397,11 +397,18 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 	}
 	names := make([]string, 0, len(want))
 	for name, f := range want {
-		// A provisioner facet that is there already stays; a feature's
-		// is replaced, as its definition may be another version's.
+		// A provisioner facet stays while its definition does, such as the
+		// defaults it reads from the offering feature's config on this host,
+		// and is replaced when that changes. A feature's facet is replaced,
+		// as its definition may be another version's.
 		if had[name] && strings.Contains(name, ".prov.") {
-			names = append(names, name)
-			continue
+			if id, ok := hub.FacetID(name); ok && cur != nil {
+				if prev := cur.Facet(id); prev != nil && sameDefinition(prev, &f.Def) {
+					names = append(names, name)
+					continue
+				}
+			}
+			_ = hub.Remove(ctx, name)
 		}
 		// A live major version bump must remove the existing facet first so
 		// the node allocates a new local facet ID instead of mutating major
@@ -428,6 +435,13 @@ func (d *Daemon) publishFeatures(ctx context.Context) {
 	}
 	sort.Strings(names)
 	d.apl.published = names
+}
+
+// sameDefinition reports whether two facets are the same document.
+func sameDefinition(a, b *schema.Facet) bool {
+	ab, aerr := a.Encode()
+	bb, berr := b.Encode()
+	return aerr == nil && berr == nil && bytes.Equal(ab, bb)
 }
 
 // featureFacet builds a feature's facet: state, and each action.
