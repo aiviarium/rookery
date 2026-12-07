@@ -1279,8 +1279,11 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	h := config.Hub{
 		Listen: n.HubListen(),
 		Names:  names,
-		// Anonymous sessions only join the mesh, and only off the edge.
-		Anonymous: i.a.Mesh,
+		// Anonymous sessions are for the listeners that don't sign in:
+		// loopback, and the mesh while one is kept, where mesh hosts join.
+		// The edge's listeners and the sources its relays forward sign in
+		// (config.Hub.Sparrow; rookery.network.edge.no_anonymous_on_edge).
+		Anonymous: true,
 		Enroll:    true,
 		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
 	}
