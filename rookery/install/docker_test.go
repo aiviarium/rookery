@@ -187,6 +187,19 @@ func TestComposeLocalHost(t *testing.T) {
 	if h.Image != DockerMachineImageRepo+":0.9.0" {
 		t.Errorf("host's image is %q", h.Image)
 	}
+	// Its Docker engine keeps its state in volumes, so overlay storage
+	// works inside it and its machines outlive the container: the
+	// containerd snapshotter builds images under /var/lib/containerd.
+	for _, v := range []string{"host-docker:/var/lib/docker", "host-containerd:/var/lib/containerd"} {
+		if !containsString(h.Volumes, v) {
+			t.Errorf("host's volumes are %v, without %s", h.Volumes, v)
+		}
+	}
+	for _, v := range []string{"host-docker", "host-containerd"} {
+		if _, ok := d.Volumes[v]; !ok {
+			t.Errorf("the project declares no volume %s: %v", v, d.Volumes)
+		}
+	}
 }
 
 func TestDockerSetupArgs(t *testing.T) {
@@ -214,23 +227,7 @@ func TestInstallDockerCommandOrder(t *testing.T) {
 		}
 	}
 	invite := `{"invite":{"token":"one-time-token"}}`
-	sys := &fakeSystem{fail: func(name string, args []string) error {
-		if name == "docker" && containsAll(args, "image", "inspect") {
-			return errors.New("missing")
-		}
-		if name == "docker" && containsAll(args, "test", "-f") {
-			return errors.New("not joined yet")
-		}
-		return nil
-	}, out: func(name string, args []string) []byte {
-		if name == "docker" && containsAll(args, "host", "invite") {
-			return []byte(invite)
-		}
-		if name == "docker" && containsAll(args, "systemctl", "is-system-running") {
-			return []byte("running\n")
-		}
-		return nil
-	}}
+	sys := localHostSystem(invite, `{"type":"nest","features":[{"feature":"docker/engine"}]}`)
 	var out strings.Builder
 	err := InstallDocker(context.Background(), DockerOptions{Dir: dir, LocalHost: true, Answers: installAnswers(),
 		Version: "v0.9.0", System: sys, Out: &out})
@@ -276,6 +273,9 @@ func TestInstallDockerCommandOrder(t *testing.T) {
 		{"exec -T host systemctl is-system-running", false},
 		{"exec -T serve cat " + BinaryPath, false},
 		{"exec -T host /usr/local/bin/rookery host join -", false},
+		{"exec -T serve rookery host list --local --json --name local", false},
+		{"exec -T serve rookery profile show local --local --json", false},
+		{"exec -T serve rookery apply local --local", false},
 	}
 	last := -1
 	for _, s := range stages {
@@ -301,6 +301,85 @@ func TestInstallDockerCommandOrder(t *testing.T) {
 	}
 	if got := sys.stdins[join]; got != "one-time-token\n" {
 		t.Errorf("the join's stdin is %q", got)
+	}
+	// The local host is invited as a nest with the Docker engine, and its
+	// profile, which the invite set, is not set again.
+	if i := index("host invite local"); !strings.HasSuffix(calls[i], "--type nest --feature docker/engine") {
+		t.Errorf("the local host's invite: %s", calls[i])
+	}
+	for _, c := range calls {
+		if strings.Contains(c, "profile set") {
+			t.Errorf("the profile the invite set was set again: %s", c)
+		}
+	}
+	if !strings.Contains(out.String(), "a local nest, applied") {
+		t.Errorf("the summary:\n%s", out.String())
+	}
+}
+
+// localHostSystem answers a Docker install with a local host whose
+// profile is profile.
+func localHostSystem(invite, profile string) *fakeSystem {
+	return &fakeSystem{fail: func(name string, args []string) error {
+		if name == "docker" && containsAll(args, "image", "inspect") {
+			return errors.New("missing")
+		}
+		if name == "docker" && containsAll(args, "test", "-f") {
+			return errors.New("not joined yet")
+		}
+		return nil
+	}, out: func(name string, args []string) []byte {
+		switch {
+		case name != "docker":
+		case containsAll(args, "host", "invite"):
+			return []byte(invite)
+		case containsAll(args, "systemctl", "is-system-running"):
+			return []byte("running\n")
+		case containsAll(args, "host", "list"):
+			return []byte(`[{"name":"local","state":"online","type":"nest","profileRevision":1}]`)
+		case containsAll(args, "profile", "show"):
+			return []byte(profile)
+		}
+		return nil
+	}}
+}
+
+// TestInstallDockerMakesABareLocalHostANest: a local host an earlier
+// install joined as a bare managed host becomes a nest with the Docker
+// engine and is applied; one whose profile someone changed is left alone.
+func TestInstallDockerMakesABareLocalHostANest(t *testing.T) {
+	for _, c := range []struct {
+		profile    string
+		set, apply bool
+	}{
+		{`{"type":"managed","features":[]}`, true, true},
+		{`{"type":"workstation","features":[{"feature":"workstation/desktop"}]}`, false, false},
+	} {
+		dir := t.TempDir()
+		for _, name := range []string{"ca.pem", "admin-password"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sys := localHostSystem(`{"invite":{"token":"one-time-token"}}`, c.profile)
+		var out strings.Builder
+		if err := InstallDocker(context.Background(), DockerOptions{Dir: dir, LocalHost: true, Answers: installAnswers(),
+			Version: "v0.9.0", System: sys, Out: &out}); err != nil {
+			t.Fatal(err)
+		}
+		set, apply := false, false
+		for _, call := range sys.calls {
+			line := strings.Join(call, " ")
+			if strings.Contains(line, "rookery profile set local --type nest --local --feature docker/engine") {
+				set = true
+			}
+			if strings.Contains(line, "rookery apply local --local") {
+				apply = true
+			}
+		}
+		if set != c.set || apply != c.apply {
+			t.Errorf("a local host whose profile is %s: set %v, applied %v\n%s", c.profile, set, apply, out.String())
+		}
 	}
 }
 

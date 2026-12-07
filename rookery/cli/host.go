@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/hex"
+	"flag"
 	"fmt"
 	"sort"
 	"strings"
@@ -23,6 +24,12 @@ import (
 // Connector opens a session through which Rookery's facets are reached.
 type Connector interface {
 	Connect(ctx context.Context) (*node.Node, error)
+}
+
+// localFlag is --local: the command reaches rookery serve's local socket
+// on the server, as the global `rookery --local` does (rookery.cli.local_flag).
+func localFlag(fs *flag.FlagSet) *bool {
+	return fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
 }
 
 // CallTimeout bounds one call.
