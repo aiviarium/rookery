@@ -3807,6 +3807,58 @@ export namespace plugins {
     data: ByteToken
   }
 
+  /** A feature a plugin brings. */
+  export interface SourceFeature {
+    /** Its id. */
+    id: string
+    /** Its name for people. */
+    label: string
+  }
+
+  /** One plugin of a source, as its last read saw it. */
+  export interface SourcePlugin {
+    /** Its id. */
+    name: string
+    /** Its name for people. */
+    label: string
+    /** What it says it is. */
+    description?: string
+    /** Its version. */
+    version: string
+    /** The features it brings. */
+    features: SourceFeature[]
+    /** What it asks for. */
+    permissions: string[]
+    /** The key whose good signature it holds, when it is signed. */
+    signer?: string
+    /** The version installed now, when it is installed. */
+    installed?: string
+  }
+
+  /** A page of a source's plugins. */
+  export interface SourcePluginsPage {
+    /** The plugins, sorted by label. */
+    items: SourcePlugin[]
+    /** The cursor of the next page, when there is one. */
+    next?: string
+    /** How many match the query, across every page. */
+    total: number
+  }
+
+  /** What to list of a source's plugins. */
+  export interface SourcePluginsQuery {
+    /** The source. */
+    source: SourceId
+    /** Only plugins whose name, label or description holds this text. */
+    search?: string
+    /** Only installed (true) or uninstalled (false) plugins. Absent: both. */
+    installed?: boolean
+    /** The cursor a page's next names. Absent: the first page. */
+    cursor?: string
+    /** At most this many: 50 by default, 200 at most. */
+    limit?: number
+  }
+
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
 
@@ -3914,6 +3966,8 @@ export namespace plugins {
     "Sources.set": { input: SetSource; output: JobRef; kind: "unary" }
     /** Takes a folder source's content from a client as a tar.gz archive: makes a source, or replaces one an upload made, and reads it, as a job. */
     "Sources.upload": { input: SourceUpload; output: SourceAdded; kind: "unary" }
+    /** Lists a source's plugins from its last read, a page at a time, filtered by a search text and by whether each is installed. */
+    "Sources.plugins": { input: SourcePluginsQuery; output: SourcePluginsPage; kind: "unary" }
     /** The installed plugins. */
     "Plugins.list": { input: null; output: PluginInfo[]; kind: "unary" }
     /** One installed plugin. */
@@ -5836,8 +5890,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.4.0",
-    hash: "017195849db86c08de92f7dd2ba3ab2a42441f6e9d7c5f6a5a87faa4a3fcc6063c",
+    version: "2.5.0",
+    hash: "01e131c41f11a911d0ab4f64872827f1594246fa44a6297ce40889e2ec75ca637e",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -5847,6 +5901,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Sources.trust": { kind: "unary", level: "manage", idempotent: true },
       "Sources.set": { kind: "unary", level: "manage", idempotent: true },
       "Sources.upload": { kind: "unary", level: "manage", idempotent: false },
+      "Sources.plugins": { kind: "unary", level: "use", idempotent: true },
       "Plugins.list": { kind: "unary", level: "use", idempotent: true },
       "Plugins.get": { kind: "unary", level: "use", idempotent: true },
       "Plugins.install": { kind: "unary", level: "manage", idempotent: false },

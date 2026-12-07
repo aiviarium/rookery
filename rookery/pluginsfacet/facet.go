@@ -75,6 +75,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Sources.accept":     session.HandlerFunc(f.accept),
 		"Sources.trust":      session.HandlerFunc(f.trust),
 		"Sources.set":        session.HandlerFunc(f.setSource),
+		"Sources.plugins":    session.HandlerFunc(f.listSourcePlugins),
 		"Plugins.list":       session.HandlerFunc(f.listPlugins),
 		"Plugins.get":        session.HandlerFunc(f.getPlugin),
 		"Plugins.install":    session.HandlerFunc(f.install),
@@ -501,6 +502,7 @@ func (f *pluginsFacet) trust(ctx context.Context, call *session.ServerCall) (any
 	if err := f.s.PutSource(ctx, src); err != nil {
 		return nil, err
 	}
+	clearSourceCache(src.ID)
 	return f.sourceOut(src), nil
 }
 
@@ -537,6 +539,7 @@ func (f *pluginsFacet) removeSource(ctx context.Context, call *session.ServerCal
 	if err := f.s.RemoveSource(ctx, id); err != nil {
 		return nil, err
 	}
+	clearSourceCache(id)
 	root := SourcesRoot(f.d.Web)
 	if err == nil && uploaded(root, src) {
 		if err := removeContent(root, id); err != nil {
@@ -1031,6 +1034,9 @@ func (f *pluginsFacet) readJob(ctx context.Context, run rk.JobRun) (rk.Value, er
 // read reads a source: a new one is pinned to the newest commit, a
 // pinned one only learns of a newer one.
 func (f *pluginsFacet) read(ctx context.Context, src *Source) error {
+	// A read can bring a new commit; the list and reviews of the old one
+	// go with it.
+	clearSourceCache(src.ID)
 	if src.Releases {
 		return f.readRelease(ctx, src)
 	}

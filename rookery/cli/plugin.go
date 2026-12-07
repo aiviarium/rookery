@@ -30,6 +30,9 @@ import (
 
 const pluginsFacet = "rookery.plugins"
 
+// pluginsPageMax is the most a source's plugins page answers.
+const pluginsPageMax = 200
+
 // builtinSourceID is the built-in source's id (pluginsfacet.BuiltinSource).
 const builtinSourceID = "01930000000070008000000000000001"
 
@@ -544,28 +547,147 @@ func runPluginList(ctx context.Context, e *Env, args []string) error {
 	})
 }
 
+// installGroups splits install's arguments: SOURCE/PLUGIN pairs, one
+// group per source in their first order, or a source followed by plugins.
+func installGroups(pos []string) ([][]string, error) {
+	if !strings.Contains(pos[0], "/") {
+		return [][]string{pos}, nil
+	}
+	order := []string{}
+	bySource := map[string][]string{}
+	for _, a := range pos {
+		source, plugin, ok := strings.Cut(a, "/")
+		if !ok || source == "" || plugin == "" {
+			return nil, usagef("%q is not SOURCE/PLUGIN", a)
+		}
+		if _, seen := bySource[source]; !seen {
+			order = append(order, source)
+		}
+		bySource[source] = append(bySource[source], plugin)
+	}
+	out := make([][]string, 0, len(order))
+	for _, source := range order {
+		out = append(out, append([]string{source}, bySource[source]...))
+	}
+	return out, nil
+}
+
 func runPluginInstall(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin install")
 	yes := fs.Bool("yes", false, "install without asking, after printing the review")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
-	pos, err := leading(fs, args, 2, "plugin install SOURCE PLUGIN... [--yes]")
+	pos, err := leading(fs, args, 2, "plugin install SOURCE/PLUGIN... | SOURCE PLUGIN... [--yes]")
 	if err != nil {
 		return err
+	}
+	groups, err := installGroups(pos)
+	if err != nil {
+		return err
+	}
+	type plan struct {
+		id       value.UUID
+		accepted []any
+	}
+	var plans []plan
+	var all []pluginReview
+	for _, g := range groups {
+		id, err := sourceArg(g[0])
+		if err != nil {
+			return err
+		}
+		rs, accepted, err := review(ctx, e, id, "", g[1:])
+		if err != nil {
+			return err
+		}
+		all = append(all, rs...)
+		plans = append(plans, plan{id: id, accepted: accepted})
+	}
+	if err := confirmReviews(e, all, "install", *yes); err != nil {
+		return err
+	}
+	for _, p := range plans {
+		if err := pluginsCall(ctx, e, "install", "Plugins.install", func(t *sval.Types) (any, error) {
+			return t.MustStruct("InstallPlugins", map[string]any{"source": p.id, "plugins": p.accepted}), nil
+		}, func(n *node.Node, t *sval.Types, res any) error {
+			return startedJob(ctx, e, n, t, res, *noFollow)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func runPluginSearch(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "plugin search")
+	installed := fs.Bool("installed", false, "only the plugins installed from the source")
+	available := fs.Bool("available", false, "only the plugins not installed from the source")
+	limit := fs.Int("limit", 0, "stop after this many plugins")
+	pos, err := leading(fs, args, 1, "plugin search SOURCE [TEXT] [--installed|--available] [--limit N]")
+	if err != nil {
+		return err
+	}
+	if *installed && *available {
+		return usagef("--installed and --available name opposite filters")
+	}
+	if *limit < 0 {
+		return usagef("--limit is a count of plugins")
 	}
 	id, err := sourceArg(pos[0])
 	if err != nil {
 		return err
 	}
-	rs, accepted, err := review(ctx, e, id, "", pos[1:])
-	if err != nil {
-		return err
+	text := strings.TrimSpace(strings.Join(pos[1:], " "))
+	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tVERSION\tLABEL\tINSTALLED")
+	cursor := ""
+	shown := 0
+	for {
+		size := pluginsPageMax
+		if *limit > 0 {
+			if left := *limit - shown; left < size {
+				size = left
+			}
+		}
+		if size <= 0 {
+			break
+		}
+		next := ""
+		got := 0
+		err := pluginsCall(ctx, e, "search the plugins", "Sources.plugins", func(t *sval.Types) (any, error) {
+			in := map[string]any{"source": id, "limit": uint64(size)}
+			if text != "" {
+				in["search"] = text
+			}
+			if *installed {
+				in["installed"] = true
+			}
+			if *available {
+				in["installed"] = false
+			}
+			if cursor != "" {
+				in["cursor"] = cursor
+			}
+			return t.MustStruct("SourcePluginsQuery", in), nil
+		}, func(_ *node.Node, t *sval.Types, res any) error {
+			page := plainOf(t, "SourcePluginsPage", res)
+			for _, x := range anyList(page["items"]) {
+				p, _ := x.(map[string]any)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", p["name"], p["version"], p["label"], p["installed"])
+				got++
+			}
+			next = str(page["next"])
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		shown += got
+		if next == "" || (*limit > 0 && shown >= *limit) {
+			break
+		}
+		cursor = next
 	}
-	if err := confirmReviews(e, rs, "install", *yes); err != nil {
-		return err
-	}
-	return pluginsCall(ctx, e, "install", "Plugins.install", func(t *sval.Types) (any, error) {
-		return t.MustStruct("InstallPlugins", map[string]any{"source": id, "plugins": accepted}), nil
-	}, func(n *node.Node, t *sval.Types, res any) error { return startedJob(ctx, e, n, t, res, *noFollow) })
+	return tw.Flush()
 }
 
 func runPluginUninstall(ctx context.Context, e *Env, args []string) error {

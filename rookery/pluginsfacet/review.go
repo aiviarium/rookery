@@ -11,6 +11,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/facet"
@@ -109,19 +110,58 @@ func (f *pluginsFacet) review(ctx context.Context, call *session.ServerCall) (an
 	if err != nil {
 		return nil, err
 	}
-	out := []any{}
+	ids := make([]string, 0, len(sval.List(r, "plugins")))
 	for _, v := range sval.List(r, "plugins") {
 		id, _ := v.(string)
 		if _, ok := sn[id]; !ok {
 			return nil, f.t.NotFound("plugin in the source", id)
 		}
-		rv, err := f.reviewOne(ctx, src, sn, id)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rv)
+		ids = append(ids, id)
+	}
+	// Up to four evaluations at a time; each answer keeps its request's place.
+	out := make([]any, len(ids))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(reviewConcurrency)
+	for i, id := range ids {
+		i, id := i, id
+		g.Go(func() error {
+			rv, err := f.reviewCached(gctx, src, commit, sn, id)
+			if err != nil {
+				return err
+			}
+			out[i] = rv
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	return out, nil
+}
+
+// reviewConcurrency is how many plugins are evaluated at once.
+const reviewConcurrency = 4
+
+// reviewCached reuses a review of the same source commit and plugin files,
+// until the source is read again and clearSourceCache forgets them.
+func (f *pluginsFacet) reviewCached(ctx context.Context, src Source, commit string, sn Snapshot, id string) (value.Struct, error) {
+	key := hexID(src.ID) + "/" + commit + "/" + id + "/" + contentCommit(sn[id]) + "/" + strings.Join(src.Keys, "\x00")
+	if f.d.Runtime != nil {
+		key += fmt.Sprintf("/server:%t", f.d.Runtime.ServerRuntime())
+		// A test runtime changes its definition for the same files.
+		if g, ok := f.d.Runtime.(interface{ ReviewGeneration() uint64 }); ok {
+			key += fmt.Sprintf("/generation:%d", g.ReviewGeneration())
+		}
+	}
+	if v, ok := cachedReview(key); ok {
+		return v, nil
+	}
+	v, err := f.reviewOne(ctx, src, sn, id)
+	if err != nil {
+		return value.Struct{}, err
+	}
+	storeReview(key, v)
+	return v, nil
 }
 
 func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, id string) (value.Struct, error) {

@@ -66,12 +66,23 @@ func newWorld(t *testing.T) *world {
 // hooks, so it can't run beside the others.
 func newSerialWorld(t *testing.T) *world {
 	t.Helper()
+	return newSerialWorldWith(t, nil)
+}
+
+// newSerialWorldWith is newSerialWorld with the runtime wrapped, as a
+// test counts or holds its evaluations.
+func newSerialWorldWith(t *testing.T, wrap func(*pluginfake.PluginRuntime) facet.PluginRuntime) *world {
+	t.Helper()
 	e := testenv.New(t)
 	o := e.ServeOptions()
 	recs := pluginfake.NewPluginRecords()
 	rt := pluginfake.NewPluginRuntime(recs)
+	var runtime facet.PluginRuntime = rt
+	if wrap != nil {
+		runtime = wrap(rt)
+	}
 	web := &webbuild.Store{Dir: filepath.Join(t.TempDir(), "hub", "web")}
-	o.PluginRuntime, o.PluginRecords, o.StateDir, o.Web = rt, recs, t.TempDir(), web
+	o.PluginRuntime, o.PluginRecords, o.StateDir, o.Web = runtime, recs, t.TempDir(), web
 	e.Serve(o, true)
 	ada := e.Client(testenv.AdminToken)
 	// The session's list of facets is the hub's at connect time, which may

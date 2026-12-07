@@ -1,4 +1,4 @@
-// rookery.plugins 2.4.0, generated from its document by heron's
+// rookery.plugins 2.5.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -22,6 +22,8 @@ sources: service {
   trust(request: TrustKeys): call(PluginSource)
   /// Changes whether a git source follows a ref or its releases, in place, and reads it again, as a job. Its installed plugins, their features and config stay; accepting the commit the read finds moves them to it. Setting what it already has reads it again.
   set(request: SetSource): call(JobRef)
+  /// Lists a source's plugins from its last read, a page at a time, filtered by a search text and by whether each is installed.
+  plugins(request: SourcePluginsQuery): call(SourcePluginsPage)
 }
 
 /// Installed plugins.
@@ -117,6 +119,58 @@ SourceUpload: type {
   size?: u64
   /// The tar.gz archive of the folder.
   data: sparrow.ByteStream
+}
+
+/// What to list of a source's plugins.
+SourcePluginsQuery: type {
+  /// The source.
+  source: SourceId
+  /// Only plugins whose name, label or description holds this text.
+  search?: String
+  /// Only installed (true) or uninstalled (false) plugins. Absent: both.
+  installed?: Bool
+  /// The cursor a page's next names. Absent: the first page.
+  cursor?: String
+  /// At most this many: 50 by default, 200 at most.
+  limit?: u32
+}
+
+/// One plugin of a source, as its last read saw it.
+SourcePlugin: type {
+  /// Its id.
+  name: String
+  /// Its name for people.
+  label: String
+  /// What it says it is.
+  description?: String
+  /// Its version.
+  version: String
+  /// The features it brings.
+  features: List(SourceFeature)
+  /// What it asks for.
+  permissions: List(String)
+  /// The key whose good signature it holds, when it is signed.
+  signer?: String
+  /// The version installed now, when it is installed.
+  installed?: String
+}
+
+/// A feature a plugin brings.
+SourceFeature: type {
+  /// Its id.
+  id: String
+  /// Its name for people.
+  label: String
+}
+
+/// A page of a source's plugins.
+SourcePluginsPage: type {
+  /// The plugins, sorted by label.
+  items: List(SourcePlugin)
+  /// The cursor of the next page, when there is one.
+  next?: String
+  /// How many match the query, across every page.
+  total: u64
 }
 
 /// A source being read.
@@ -275,7 +329,7 @@ SetSource: type {
   release_url?: String
 }
 
-rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.4.0", case = camel, doc_key = "doc") {
+rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.5.0", case = camel, doc_key = "doc") {
   service(sources, id = 0, name = "Sources") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -306,6 +360,10 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.4.0", case
     set = method<idempotent, unwrap>(6) {
       annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition"])
       annotation("sparrow.level", "manage")
+    }
+    plugins = method<idempotent, unwrap>(8) {
+      annotation("rookery.errors", ["invalid_argument", "not_found"])
+      annotation("sparrow.level", "use")
     }
   }
   service(plugins, id = 1, name = "Plugins") {
@@ -365,6 +423,10 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.4.0", case
   TrustKeys = struct(145)
   SetSource = struct(146)
   SourceUpload = struct(147)
+  SourceFeature = struct(148)
+  SourcePlugin = struct(149)
+  SourcePluginsPage = struct(150)
+  SourcePluginsQuery = struct(151)
   HostType = enum(560, sigils = [560, 561, 562])
   PluginDefinition = struct(576) {
     /// Removed: Rookery keeps no collections for plugins.
