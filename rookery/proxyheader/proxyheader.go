@@ -35,7 +35,7 @@ func Listen(l net.Listener) net.Listener {
 // policy uses a header from a loopback source and refuses one from any
 // other.
 func policy() proxyproto.ConnPolicyFunc {
-	p, err := proxyproto.ConnStrictWhiteListPolicy(loopback)
+	p, err := proxyproto.PolicyFromRanges(loopback, proxyproto.USE, proxyproto.REJECT)
 	if err != nil {
 		panic(err) // loopback is constant
 	}
