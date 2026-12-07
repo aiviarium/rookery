@@ -18,48 +18,26 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
-	"github.com/aiviarium/rookery/rookery/release"
+	sparrowupgrade "github.com/aiviarium/sparrow/upgrade"
 )
 
-// Layout is where an upgrade's files are.
-type Layout struct {
-	// Binary is the program the units run, and Previous the one it
-	// replaced.
-	Binary, Previous string
-	// ReleaseDir holds the programs for other systems that hosts of those
-	// systems fetch (release.Dir).
-	ReleaseDir string
-	// Dir is the upgrade's own directory, root's: its state and log, and
-	// what the last upgrade replaced. RequestDir is where rookery serve
-	// asks.
-	Dir, RequestDir string
-	// ServerFile is server.json, and UnitDir the systemd units.
-	ServerFile, UnitDir string
-	// Socket is rookery serve's local socket.
-	Socket string
-}
+// Layout is where an upgrade's files are: Binary and Previous, the
+// upgrade's Dir and the RequestDir rookery serve asks in, the ServerFile
+// and the UnitDir, and rookery serve's local Socket.
+type Layout = sparrowupgrade.Layout
 
 // DefaultLayout is where an installed server has them.
 func DefaultLayout() Layout {
-	return Layout{Binary: install.BinaryPath, Previous: install.BinaryPath + ".previous", ReleaseDir: release.Dir, Dir: config.UpgradeDir,
+	return Layout{Binary: install.BinaryPath, Previous: install.BinaryPath + ".previous", Dir: config.UpgradeDir,
 		RequestDir: config.UpgradeRequestDir, ServerFile: config.ServerFile, UnitDir: install.UnitDir, Socket: config.SocketPath}
 }
 
-// Files of the upgrade directory.
-func (l Layout) requestFile() string { return filepath.Join(l.RequestDir, install.UpgradeRequestFile) }
-func (l Layout) stateFile() string   { return filepath.Join(l.Dir, "status.json") }
-func (l Layout) logFile() string     { return filepath.Join(l.Dir, "upgrade.log") }
-
-// beforeDir holds what the upgrade is about to replace: server.json and
-// the units, as they were.
-func (l Layout) beforeDir() string { return filepath.Join(l.Dir, "before") }
-
 // stateBefore is the copy of rookery serve's state an upgrade keeps.
-func (l Layout) stateBefore() string { return filepath.Join(l.beforeDir(), "rookery.db") }
+func stateBefore(l Layout) string { return filepath.Join(l.BeforeDir(), "rookery.db") }
 
 // statePath is rookery serve's state, in the data directory server.json
 // names; "" when it names none or cannot be read.
-func (l Layout) statePath() string {
+func statePath(l Layout) string {
 	var c config.Server
 	if err := config.Read(l.ServerFile, &c); err != nil || c.DataDir == "" {
 		return ""
@@ -67,5 +45,5 @@ func (l Layout) statePath() string {
 	return config.StateFile(c.DataDir)
 }
 
-// UnitNames are the units whose files an upgrade keeps and puts back.
+// unitFiles are the units whose files an upgrade keeps and puts back.
 var unitFiles = []string{install.HubUnit, install.ServeUnit, install.UpgradeUnit, install.UpgradePath, install.HostdUnit}

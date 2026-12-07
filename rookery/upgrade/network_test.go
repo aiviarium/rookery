@@ -78,7 +78,7 @@ func TestNetworkActions(t *testing.T) {
 	if st, _ := Apply(context.Background(), o); st.State != Done || len(got) != n || removed != 1 {
 		t.Fatalf("%+v installs %d removed %d", st, len(got), removed)
 	}
-	b, _ := os.ReadFile(w.l.logFile())
+	b, _ := os.ReadFile(w.l.LogFile())
 	if len(b) == 0 {
 		t.Fatal("no log")
 	}

@@ -99,7 +99,7 @@ func upgradeHere(ctx context.Context, e *Env, to string, noWeb bool) error {
 // upgradeHereWith is upgradeHere over a server.json and a layout, with mod
 // for tests.
 func upgradeHereWith(ctx context.Context, e *Env, c *config.Server, l upgrade.Layout, to string, noWeb bool, mod func(*upgrade.Options)) error {
-	o := upgrade.Options{Layout: l, Version: e.Version, Request: upgrade.Request{Version: to, By: "root"},
+	o := upgrade.Options{Layout: l, ReleaseDir: release.Dir, Version: e.Version, Request: upgrade.Request{Version: to, By: "root"},
 		Log: func(level, text string) {
 			prefix := ""
 			if level == "warn" || level == "error" {
@@ -246,7 +246,7 @@ func runServerUpgradeApply(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	o := upgrade.Options{Layout: upgrade.DefaultLayout(), Version: e.Version, Request: req, NewSecretKey: e.Wiring.NewSecretKey,
+	o := upgrade.Options{Layout: upgrade.DefaultLayout(), ReleaseDir: release.Dir, Version: e.Version, Request: req, NewSecretKey: e.Wiring.NewSecretKey,
 		Log: func(level, text string) { fmt.Fprintf(e.Stdout, "%s: %s\n", level, text) }}
 	if c.Release != nil {
 		o.Source = release.Source{Repo: c.Release.Repo, URL: c.Release.URL}

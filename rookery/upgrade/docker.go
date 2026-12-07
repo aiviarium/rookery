@@ -103,7 +103,7 @@ func (u *DockerUpgrader) Heartbeat() {
 // that does not parse is removed and reported, so it does not wedge the
 // upgrader.
 func (u *DockerUpgrader) readRequest() (Request, bool) {
-	p := u.Layout.requestFile()
+	p := u.Layout.RequestFile()
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return Request{}, false
@@ -257,11 +257,7 @@ func (u *DockerUpgrader) writeState(st State) error {
 	if err := os.MkdirAll(u.Layout.Dir, 0o755); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	return config.WriteFile(u.Layout.stateFile(), append(b, '\n'), 0o644)
+	return u.Layout.WriteState(st)
 }
 
 // currentTag is the rookery image tag the project uses now.

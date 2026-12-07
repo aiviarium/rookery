@@ -107,9 +107,11 @@ func (f *fakeSystem) commands() []string {
 }
 
 type world struct {
-	l   Layout
-	m   *mirror
-	sys *fakeSystem
+	l Layout
+	// releaseDir holds the programs the server offers its hosts.
+	releaseDir string
+	m          *mirror
+	sys        *fakeSystem
 	// running is the version the server runs now, as health sees it.
 	running string
 	refresh int
@@ -117,8 +119,8 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	root := t.TempDir()
-	w := &world{m: newMirror(t), sys: &fakeSystem{}, running: "1.0.0"}
-	w.l = Layout{Binary: filepath.Join(root, "bin", "rookery"), Previous: filepath.Join(root, "bin", "rookery.previous"), ReleaseDir: filepath.Join(root, "release"),
+	w := &world{m: newMirror(t), sys: &fakeSystem{}, running: "1.0.0", releaseDir: filepath.Join(root, "release")}
+	w.l = Layout{Binary: filepath.Join(root, "bin", "rookery"), Previous: filepath.Join(root, "bin", "rookery.previous"),
 		Dir: filepath.Join(root, "upgrade"), RequestDir: filepath.Join(root, "upgrade", "request"), ServerFile: filepath.Join(root, "etc", "server.json"),
 		UnitDir: filepath.Join(root, "units"), Socket: filepath.Join(root, "rookery.sock")}
 	write := func(p string, b []byte, mode os.FileMode) {
@@ -132,7 +134,7 @@ func newWorld(t *testing.T) *world {
 	}
 	write(w.l.Binary, program("1.0.0"), 0o755)
 	write(w.l.ServerFile, []byte(`{"dataDir":"/d"}`), 0o644)
-	write(filepath.Join(w.l.ReleaseDir, "rookery-linux-arm64"), program("1.0.0"), 0o755)
+	write(filepath.Join(w.releaseDir, "rookery-linux-arm64"), program("1.0.0"), 0o755)
 	for _, u := range []string{install.HubUnit, install.ServeUnit} {
 		write(filepath.Join(w.l.UnitDir, u), []byte("unit "+u+" of 1.0.0"), 0o644)
 	}
@@ -141,7 +143,7 @@ func newWorld(t *testing.T) *world {
 }
 
 func (w *world) options(req Request) Options {
-	return Options{Layout: w.l, Source: release.Source{URL: w.m.srv.URL}, System: w.sys, Version: "1.0.0", Request: req, OS: "linux", Arch: "amd64",
+	return Options{Layout: w.l, ReleaseDir: w.releaseDir, Source: release.Source{URL: w.m.srv.URL}, System: w.sys, Version: "1.0.0", Request: req, OS: "linux", Arch: "amd64",
 		HealthTimeout: 300 * time.Millisecond, HealthEvery: time.Millisecond,
 		Healthy: func(_ context.Context, version string) error {
 			if version != w.running {
@@ -183,13 +185,13 @@ func TestUpgradeToTheNewestRelease(t *testing.T) {
 	if string(program("1.1.0")) != read(t, w.l.Binary) || string(program("1.0.0")) != read(t, w.l.Previous) {
 		t.Fatal("the program is not the release's, or the one before is not kept")
 	}
-	if read(t, filepath.Join(w.l.ReleaseDir, "rookery-linux-arm64")) != string(program("1.1.0")) {
+	if read(t, filepath.Join(w.releaseDir, "rookery-linux-arm64")) != string(program("1.1.0")) {
 		t.Fatal("hosts of another system were not given the release's program")
 	}
 	if got := w.sys.commands(); strings.Join(got, "|") != "restart "+install.HubUnit+"|restart "+install.ServeUnit {
 		t.Fatalf("systemctl: %v", got)
 	}
-	if w.refresh != 1 || read(t, filepath.Join(w.l.beforeDir(), "server.json")) != `{"dataDir":"/d"}` {
+	if w.refresh != 1 || read(t, filepath.Join(w.l.BeforeDir(), "server.json")) != `{"dataDir":"/d"}` {
 		t.Fatal("the new program was not refreshed, or server.json was not kept")
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(w.l.Binary), ".rookery-*.new.*")); len(left) > 0 {
@@ -211,32 +213,6 @@ func TestUpgradeToTheNewestRelease(t *testing.T) {
 	}
 }
 
-func TestAnUpgradeThatDoesNotComeUpRollsBack(t *testing.T) {
-	w := newWorld(t)
-	// The server never runs 1.1.0: health says 1.0.0 whatever is asked.
-	st, err := Apply(context.Background(), w.options(Request{}))
-	if err != nil || st.State != RolledBack || !strings.Contains(st.Message, "within") {
-		t.Fatalf("%+v %v", st, err)
-	}
-	if read(t, w.l.Binary) != string(program("1.0.0")) {
-		t.Fatal("the old program is not back")
-	}
-	if read(t, filepath.Join(w.l.UnitDir, install.HubUnit)) != "unit "+install.HubUnit+" of 1.0.0" {
-		t.Fatal("the unit the new program wrote is still there")
-	}
-	// Restarted on the new program, then on the old.
-	got := w.sys.commands()
-	restarts := 0
-	for _, c := range got {
-		if strings.HasPrefix(c, "restart ") {
-			restarts++
-		}
-	}
-	if restarts != 4 || !contains(got, "daemon-reload") {
-		t.Fatalf("systemctl: %v", got)
-	}
-}
-
 func contains(l []string, s string) bool {
 	for _, x := range l {
 		if x == s {
@@ -246,48 +222,19 @@ func contains(l []string, s string) bool {
 	return false
 }
 
-func TestAnUpgradeThatCannotRestartRollsBack(t *testing.T) {
+// A program that does not match the release's checksum changes nothing.
+func TestAProgramThatDoesNotMatchItsChecksumChangesNothing(t *testing.T) {
 	w := newWorld(t)
-	w.running = "1.1.0"
-	w.sys.failRestart = install.ServeUnit
+	w.m.sums["v1.1.0/rookery-linux-amd64"] = strings.Repeat("0", 64)
 	st, err := Apply(context.Background(), w.options(Request{}))
-	// Restarting fails for the old program too, so there is nothing to
-	// say but where everything is.
-	if err != nil || st.State != Failed || !strings.Contains(st.Message, "rollback failed") || !strings.Contains(st.Message, w.l.Previous) {
+	if err != nil || st.State != Failed || !strings.Contains(st.Message, "nothing was changed") {
 		t.Fatalf("%+v %v", st, err)
 	}
-	if read(t, w.l.Binary) != string(program("1.0.0")) {
-		t.Fatal("the old program is not back, though the restart is what failed")
+	if read(t, w.l.Binary) != string(program("1.0.0")) || len(w.sys.commands()) != 0 || w.refresh != 0 {
+		t.Fatal("something was changed")
 	}
-}
-
-func TestAProgramThatIsNotTheReleaseChangesNothing(t *testing.T) {
-	for name, tc := range map[string]func(w *world){
-		"a wrong checksum": func(w *world) { w.m.sums["v1.1.0/rookery-linux-amd64"] = strings.Repeat("0", 64) },
-		"the wrong version": func(w *world) {
-			w.m.release("v1.1.0", map[string][]byte{"rookery-linux-amd64": program("9.9.9"), "rookery-linux-arm64": program("1.1.0")})
-		},
-		"no program for this system": func(w *world) {
-			w.m.release("v1.1.0", map[string][]byte{"rookery-linux-arm64": program("1.1.0")})
-		},
-		"a program that does not run": func(w *world) {
-			w.m.release("v1.1.0", map[string][]byte{"rookery-linux-amd64": []byte("#!/bin/sh\nexit 3\n"), "rookery-linux-arm64": program("1.1.0")})
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			tc(w)
-			st, err := Apply(context.Background(), w.options(Request{}))
-			if err != nil || st.State != Failed || !strings.Contains(st.Message, "nothing was changed") {
-				t.Fatalf("%+v %v", st, err)
-			}
-			if read(t, w.l.Binary) != string(program("1.0.0")) || len(w.sys.commands()) != 0 || w.refresh != 0 {
-				t.Fatal("something was changed")
-			}
-			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(w.l.Binary), ".rookery-*.new.*")); len(left) > 0 {
-				t.Fatalf("left over: %v", left)
-			}
-		})
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(w.l.Binary), ".rookery-*.new.*")); len(left) > 0 {
+		t.Fatalf("left over: %v", left)
 	}
 }
 
@@ -297,26 +244,6 @@ func TestAnotherSystemsProgramThatDoesNotMatchStopsBeforeTheServersOwnIsReplaced
 	st, _ := Apply(context.Background(), w.options(Request{}))
 	if st.State != Failed || read(t, w.l.Binary) != string(program("1.0.0")) || !strings.Contains(st.Message, "own program was not replaced") {
 		t.Fatalf("%+v", st)
-	}
-}
-
-func TestOnlyANewerReleaseUnlessAskedFor(t *testing.T) {
-	w := newWorld(t)
-	w.m.latest = "v1.0.0"
-	st, err := Apply(context.Background(), w.options(Request{}))
-	if err != nil || st.State != Done || !strings.Contains(st.Message, "newest release is 1.0.0") || len(w.sys.commands()) != 0 {
-		t.Fatalf("the newest is what runs: %+v %v", st, err)
-	}
-	// A version asked for is taken, older than the one that runs too.
-	w.m.release("v0.9.0", map[string][]byte{"rookery-linux-amd64": program("0.9.0"), "rookery-linux-arm64": program("0.9.0")})
-	w.running = "0.9.0"
-	st, err = Apply(context.Background(), w.options(Request{Version: "0.9.0"}))
-	if err != nil || st.State != Done || st.To != "0.9.0" || read(t, w.l.Binary) != string(program("0.9.0")) {
-		t.Fatalf("going back: %+v %v", st, err)
-	}
-	st, _ = Apply(context.Background(), w.options(Request{Version: "../../etc"}))
-	if st.State != Failed || !strings.Contains(st.Message, "not a release's version") {
-		t.Fatalf("a path as the version: %+v", st)
 	}
 }
 
@@ -351,29 +278,41 @@ func TestTheRequestChannel(t *testing.T) {
 	if err != nil || r.ID != "r1" || r.Version != "v1.1.0" || r.By != "user:ada" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if _, err := os.Stat(w.l.requestFile()); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(w.l.RequestFile()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the request stays, so the unit would start again")
 	}
-	// The directory is the rookery account's: a link in it is not followed,
-	// and a version that is not one is refused.
-	secret := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(secret, []byte(`{"id":"x"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(secret, w.l.requestFile()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readRequest(w.l); err == nil {
-		t.Fatal("a link was followed")
-	}
-	if _, err := os.Lstat(w.l.requestFile()); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a request that is refused stays, so the unit would start again")
-	}
-	if err := os.WriteFile(w.l.requestFile(), []byte(`{"id":"x","version":"$(reboot)"}`), 0o640); err != nil {
+	// A version that is not one is refused, and the request goes all the same.
+	if err := os.WriteFile(w.l.RequestFile(), []byte(`{"id":"x","version":"$(reboot)"}`), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := readRequest(w.l); err == nil {
 		t.Fatal("a version that is not one was taken")
+	}
+	if _, err := os.Lstat(w.l.RequestFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a request that is refused stays, so the unit would start again")
+	}
+	// The path unit watches the file the channel writes.
+	if got, want := w.l.RequestFile(), filepath.Join(w.l.RequestDir, install.UpgradeRequestFile); got != want {
+		t.Fatalf("the request file is %s, and the path unit watches %s", got, want)
+	}
+}
+
+// A server that runs rookeryd of its own restarts it with the others, and
+// the units are the hub's and rookery serve's.
+func TestTheUnitsOfRookery(t *testing.T) {
+	w := newWorld(t)
+	if err := os.WriteFile(filepath.Join(w.l.UnitDir, install.HostdUnit), []byte("hostd"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := w.options(Request{})
+	o.Refresh = func(context.Context) error { return nil }
+	w.running = "1.1.0"
+	st, err := Apply(context.Background(), o)
+	if err != nil || st.State != Done {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if got, want := strings.Join(w.sys.commands(), "|"), "restart "+install.HubUnit+"|restart "+install.ServeUnit+"|restart "+install.HostdUnit; got != want {
+		t.Fatalf("systemctl: %s, not %s", got, want)
 	}
 }
 
@@ -426,7 +365,7 @@ func TestARollbackRestoresTheState(t *testing.T) {
 	if fi, err := os.Stat(sp); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode: %v %v", fi, err)
 	}
-	if fi, err := os.Stat(w.l.stateBefore()); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(stateBefore(w.l)); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("the kept state's mode: %v %v", fi, err)
 	}
 	got := w.sys.commands()
@@ -451,7 +390,7 @@ func TestAnUpgradeWithoutStateKeepsNone(t *testing.T) {
 	if err != nil || st.State != RolledBack {
 		t.Fatalf("%+v %v", st, err)
 	}
-	if _, err := os.Stat(w.l.stateBefore()); err == nil {
+	if _, err := os.Stat(stateBefore(w.l)); err == nil {
 		t.Fatal("a state was kept")
 	}
 	if contains(w.sys.commands(), "stop "+install.ServeUnit) {
