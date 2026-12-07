@@ -259,7 +259,7 @@ func stage(ctx context.Context, o RestoreOptions, path string) (*staged, error) 
 			}
 			continue
 		}
-		if _, ok := destOf(o, h.Name); !ok || !safeName(h.Name) {
+		if _, ok := destOf(o, h.Name); !ok || !safeName(h.Name) || strings.Contains(h.Name, "..") {
 			// A file a later format added, or one that leaves the
 			// archive's own folders: it is skipped.
 			if _, err := io.Copy(io.Discard, tr); err != nil {
