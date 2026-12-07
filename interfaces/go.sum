@@ -1,7 +1,5 @@
-github.com/aiviarium/sparrow/go v0.5.1 h1:wMi0Ohq3pO9oxAOddTbwb/p+F7cD0yPgefMuOuDw07w=
-github.com/aiviarium/sparrow/go v0.5.1/go.mod h1:rR5R2ZRMvdtXrzYurdQg8b4ot35BZE46rwquvTL8/ZI=
-github.com/aiviarium/sparrow/go v0.6.1-0.20261207131552-10868d9aa672 h1:KWCJk8SnhF759y1ZVEfOEbUbNi0A6Tm4wBnf5oaQ43w=
-github.com/aiviarium/sparrow/go v0.6.1-0.20261207131552-10868d9aa672/go.mod h1:rR5R2ZRMvdtXrzYurdQg8b4ot35BZE46rwquvTL8/ZI=
+github.com/aiviarium/sparrow/go v0.6.1-0.20261207151717-70f004a3bdb9 h1:a8saERQLgi3A7oPJHPeC0SDxQgm4kgYVFG9PAQFpNmQ=
+github.com/aiviarium/sparrow/go v0.6.1-0.20261207151717-70f004a3bdb9/go.mod h1:rR5R2ZRMvdtXrzYurdQg8b4ot35BZE46rwquvTL8/ZI=
 github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=
 github.com/coder/websocket v1.8.14/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/dunglas/httpsfv v1.1.0 h1:Jw76nAyKWKZKFrpMMcL76y35tOpYHqQPzHQiwDvpe54=
