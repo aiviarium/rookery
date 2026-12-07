@@ -52,6 +52,35 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 	}
 }
 
+// TestFeatureConfigDefaults: the offering feature's image is the default,
+// and sysbox makes the machine's runtime sysbox-runc.
+func TestFeatureConfigDefaults(t *testing.T) {
+	f := fakedocker.New(t.TempDir())
+	f.Images = []string{"studio-machine:1"}
+	p := docker.New()
+	p.Connect = func() (docker.Engine, error) { return f, nil }
+	p.Config = map[string]any{"image": "studio-machine:1", "sysbox": true}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if d := machine.Defaults(p.Arguments(), rk.Values{}); d["image"] != "studio-machine:1" {
+		t.Fatalf("defaults: %v", d)
+	}
+	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{7}, Name: "dock", Arguments: rk.Values{}}, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Made["dock"]; n.Image != "studio-machine:1" || n.Runtime != "sysbox-runc" {
+		t.Fatalf("asked for %+v", n)
+	}
+	// A machine's own image still wins.
+	f.Images = append(f.Images, "other:2")
+	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{8}, Name: "other", Arguments: rk.Values{"image": "other:2"}}, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Made["other"]; n.Image != "other:2" {
+		t.Fatalf("the overridden image: %+v", n)
+	}
+}
+
 func TestTheNestBuildsTheMachineImage(t *testing.T) {
 	f := fakedocker.New(t.TempDir())
 	f.Images = []string{}

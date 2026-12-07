@@ -35,15 +35,28 @@ type Provisioner struct {
 	// Connect makes the engine; nil: the local socket.
 	Connect func() (Engine, error)
 	Version string
+	// Config is the offering feature's config on this host: its image is
+	// the default of the argument, and sysbox makes the machine's runtime
+	// sysbox-runc.
+	Config map[string]any
 }
 
 // New is the docker/container provisioner.
 func New() *Provisioner { return &Provisioner{} }
 
-// Arguments are what making a machine takes.
+// image is the machine image the offering feature names, or DefaultImage.
+func (p *Provisioner) image() string {
+	if v := machine.TextOf(p.Config, "image"); v != "" {
+		return v
+	}
+	return DefaultImage
+}
+
+// Arguments are what making a machine takes. The offering feature's image
+// is the default.
 func (p *Provisioner) Arguments() []schema.Field {
 	return []schema.Field{
-		machine.UI(machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest builds it the first time.", DefaultImage), "mono", true),
+		machine.UI(machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest builds it the first time.", p.image()), "mono", true),
 		machine.UI(machine.NumberArg("cpus", "CPUs", "How many CPUs it may use, such as 1.5. Empty sets no limit.", nil), "placeholder", "No limit"),
 		machine.UI(machine.SizeArg("memory", "Memory", "How much memory it may use. Empty sets no limit.", nil), "placeholder", "No limit"),
 		machine.ChoiceArg("network", "Network", "The Docker network it is on.", "The default bridge", p.networks()),
@@ -110,8 +123,8 @@ func (p *Provisioner) Check(ctx context.Context) machine.Health {
 		return machine.Health{State: machine.Unreachable, Message: err.Error()}
 	}
 	h := machine.Health{State: machine.Ready, Details: []machine.Detail{{Label: "Docker", Value: v}}}
-	if ok, err := e.HasImage(ctx, DefaultImage); err == nil && !ok {
-		h.Details = append(h.Details, machine.Detail{Label: "Machine image", Value: DefaultImage + " is missing: make machine-images"})
+	if ok, err := e.HasImage(ctx, p.image()); err == nil && !ok {
+		h.Details = append(h.Details, machine.Detail{Label: "Machine image", Value: p.image() + " is missing: make machine-images"})
 	}
 	return h
 }
@@ -163,6 +176,10 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 		return machine.Provisioned{}, unavailable(err)
 	}
 	image := machine.TextOf(args, "image")
+	runtime := ""
+	if machine.BoolOf(p.Config, "sysbox") {
+		runtime = "sysbox-runc"
+	}
 	if ok, err := e.HasImage(ctx, image); err != nil {
 		return machine.Provisioned{}, unavailable(err)
 	} else if !ok && image == DefaultImage {
@@ -186,7 +203,8 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 	}
 	ev.Log("info", fmt.Sprintf("making the container %s from %s", r.Name, image))
 	id, err := e.Create(ctx, NewContainer{Name: r.Name, Image: image, Hostname: r.Name, Labels: labels, Privileged: true, CgroupnsPrivate: true,
-		Tmpfs: []string{"/run", "/run/lock"}, StopSignal: "SIGRTMIN+3", Network: machine.TextOf(args, "network"), NanoCPUs: nano, Memory: mem})
+		Tmpfs: []string{"/run", "/run/lock"}, StopSignal: "SIGRTMIN+3", Network: machine.TextOf(args, "network"), NanoCPUs: nano, Memory: mem,
+		Runtime: runtime})
 	if err != nil {
 		return machine.Provisioned{}, unavailable(err)
 	}

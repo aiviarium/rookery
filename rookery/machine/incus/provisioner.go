@@ -45,6 +45,9 @@ type Provisioner struct {
 	Socket string
 	// Version is the provisioner's version.
 	Version string
+	// Config is the offering feature's config on this host: its pool,
+	// bridge and images are the defaults of the arguments.
+	Config map[string]any
 }
 
 // NewContainers is the incus/container provisioner.
@@ -65,21 +68,40 @@ func (p *Provisioner) itype() string {
 	return Container
 }
 
-// Arguments are what making a machine takes.
+// Arguments are what making a machine takes. The offering feature's config
+// on this host gives the pool, the bridge and the images their defaults.
 func (p *Provisioner) Arguments() []schema.Field {
 	image := map[bool]string{false: "images:ubuntu/24.04", true: "images:ubuntu/24.04/cloud"}[p.vm]
+	imageConfig := map[bool]string{false: "container_image", true: "vm_image"}[p.vm]
+	if v := machine.TextOf(p.Config, imageConfig); v != "" {
+		image = v
+	}
 	var cpus, memory any
 	if p.vm {
 		cpus, memory = "2", "4GiB"
+		if v := machine.TextOf(p.Config, "vm_cpus"); v != "" {
+			cpus = v
+		}
+		if v := machine.TextOf(p.Config, "vm_memory"); v != "" {
+			memory = v
+		}
 	}
 	pools, networks := p.choices()
+	pool := machine.ChoiceArg("pool", "Storage pool", "The storage pool of its root disk.", "The default profile's", pools)
+	if v := machine.TextOf(p.Config, "pool"); v != "" {
+		pool = machine.UI(pool, "default", v)
+	}
+	network := machine.ChoiceArg("network", "Network", "The network it is attached to.", "The default profile's", networks)
+	if v := machine.TextOf(p.Config, "bridge"); v != "" {
+		network = machine.UI(network, "default", v)
+	}
 	args := []schema.Field{
 		machine.UI(machine.Arg("image", machine.Text, "Image", "The image to start from: a local alias such as rookery-machine, or images:ALIAS on images.linuxcontainers.org.", image), "mono", true),
 		machine.UI(machine.UI(machine.UI(machine.NumberArg("cpus", "CPUs", "How many CPUs it may use. Empty sets no limit.", cpus), "min", 1), "step", 1), "placeholder", "No limit"),
 		machine.UI(machine.SizeArg("memory", "Memory", "How much memory it may use. Empty sets no limit.", memory), "placeholder", "No limit"),
 		machine.UI(machine.SizeArg("disk", "Disk size", "The size of its root disk. Empty takes the profile's.", nil), "placeholder", "The profile's"),
-		machine.ChoiceArg("pool", "Storage pool", "The storage pool of its root disk.", "The default profile's", pools),
-		machine.ChoiceArg("network", "Network", "The network it is attached to.", "The default profile's", networks),
+		pool,
+		network,
 	}
 	if p.vm {
 		return append(args, machine.Arg("network_config", machine.Text, "Network configuration",

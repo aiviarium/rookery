@@ -72,10 +72,13 @@ type NewContainer struct {
 	Tmpfs           []string
 	StopSignal      string
 	Network         string
-	NanoCPUs        int64
-	Memory          int64
-	Devices         []string
-	CapAdd          []string
+	// Runtime is the container runtime's name, such as sysbox-runc; empty
+	// uses Docker's default.
+	Runtime  string
+	NanoCPUs int64
+	Memory   int64
+	Devices  []string
+	CapAdd   []string
 }
 
 // Engine is the part of the Docker Engine API the provisioner uses.
@@ -333,6 +336,9 @@ func (c *Client) Create(ctx context.Context, n NewContainer) (string, error) {
 	}
 	if n.Network != "" {
 		hc["NetworkMode"] = n.Network
+	}
+	if n.Runtime != "" {
+		hc["Runtime"] = n.Runtime
 	}
 	if n.NanoCPUs > 0 {
 		hc["NanoCpus"] = n.NanoCPUs

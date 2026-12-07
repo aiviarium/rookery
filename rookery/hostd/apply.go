@@ -455,20 +455,22 @@ func ProvisionerFacet(node, typ string) string {
 	return node + ".prov." + strings.Replace(typ, "/", ".", 1)
 }
 
-// provisioner is the engine behind a type, or nil.
-func (d *Daemon) provisioner(typ string) machine.Provisioner {
+// provisioner is the engine behind a type, or nil. config is the offering
+// feature's config on this host, whose values are the arguments' defaults.
+func (d *Daemon) provisioner(typ string, config map[string]any) machine.Provisioner {
 	if d.o.Provisioners != nil {
 		return d.o.Provisioners[typ]
 	}
 	switch typ {
 	case incus.TypeContainer:
-		return &incus.Provisioner{Version: d.o.Version}
+		return &incus.Provisioner{Version: d.o.Version, Config: config}
 	case incus.TypeVM:
 		p := incus.NewVMs()
 		p.Version = d.o.Version
+		p.Config = config
 		return p
 	case docker.Type:
-		return &docker.Provisioner{Version: d.o.Version}
+		return &docker.Provisioner{Version: d.o.Version, Config: config}
 	}
 	return nil
 }
