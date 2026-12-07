@@ -32,6 +32,14 @@ const (
 	RevertAfter = 3 * time.Minute
 )
 
+// The relay host's firewall: it is a public machine, so from outside only
+// SSH, the web ports and the ports the relay serves are open.
+const (
+	RelayFirewallTable = "rookery-relay"
+	RelayFirewallFile  = config.EtcDir + "/relay-firewall.nft"
+	RelayFirewallUnit  = "rookery-relay-firewall.service"
+)
+
 // FirewallRules is the nft script: it replaces the table whole. control
 // is the control host's overlay address on a server that keeps a mesh, ""
 // without one: then Nebula's port and nebula1 are not let in. edge, if
@@ -111,6 +119,34 @@ table inet %[1]s {
 `, FirewallTable, control, sshPort, nebcfg.Port, edgeRules, guests)
 }
 
+// RelayFirewallRules is the relay host's nft script: it replaces the table
+// whole. From outside only SSH, the web ports, and the hub's and the link's
+// ports, which the relay serves, are open.
+func RelayFirewallRules(sshPort, hubPort, linkPort int) string {
+	return fmt.Sprintf(`# Written by rookery relay install. From outside: SSH, 80 and 443, and the
+# hub's and link's ports, which the relay serves.
+table inet %[1]s
+delete table inet %[1]s
+table inet %[1]s {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept
+		ct state invalid drop
+		meta l4proto { icmp, ipv6-icmp } accept
+		tcp dport %[2]d accept
+		tcp dport 80 accept
+		tcp dport 443 accept
+		tcp dport %[3]d accept
+		udp dport %[3]d accept
+		tcp dport %[4]d accept
+		udp dport %[4]d accept
+		udp sport { 67, 547 } udp dport { 68, 546 } accept
+	}
+}
+`, RelayFirewallTable, sshPort, hubPort, linkPort)
+}
+
 // guestRules let a nest's machines on bridges reach DHCP and DNS here.
 func guestRules(bridges []string) string {
 	guests := ""
@@ -158,6 +194,25 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f ` + FirewallFile + `
 ExecStop=/usr/sbin/nft delete table inet ` + FirewallTable + `
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+// relayFirewallUnit loads the relay host's firewall at boot. It has no mesh
+// unit to run before: a relay keeps no overlay.
+func relayFirewallUnit(file string) string {
+	return `[Unit]
+Description=Rookery relay host firewall (nftables)
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f ` + file + `
+ExecStop=/usr/sbin/nft delete table inet ` + RelayFirewallTable + `
 
 [Install]
 WantedBy=multi-user.target
