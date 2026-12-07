@@ -15,8 +15,10 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
+	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/plugindef"
@@ -125,7 +127,8 @@ func (w *WebFollow) Last() *WebFollowResult {
 // state's database: Server.backup puts them in its archive. The key to
 // seal values, the bootstrap credential, server.json and the hub's key are
 // needed; the mesh's CA certificates are kept when the rookery account can
-// read them.
+// read them; the identity provider's database and keys are kept when the
+// install has one.
 type Backup struct {
 	ServerFile    string
 	SecretKeyFile string
@@ -133,13 +136,26 @@ type Backup struct {
 	HubKeyFile    string
 	// MeshCerts are the mesh's CA certificates.
 	MeshCerts []string
+	// BackupsDir is the server's backups folder, where it keeps the
+	// archives a restore, a download or an upload names.
+	BackupsDir string
+	// Identity is the identity provider a backup takes along; nil when
+	// the install has none.
+	Identity *backup.Identity
+	// System runs docker; tests replace it.
+	System install.System
 }
 
 // BackupFor is where an installed server with this server.json (read from
 // serverFile) has its files.
 func BackupFor(c *config.Server, serverFile string) *Backup {
-	return &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
-		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert}}
+	b := &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
+		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert},
+		BackupsDir: filepath.Join(c.DataDir, "backups"), System: install.Exec{}}
+	if c.Zitadel != nil {
+		b.Identity = &backup.Identity{Container: install.PostgresName, Database: install.IdentityDatabase, Files: install.IdentityFiles(c.DataDir)}
+	}
+	return b
 }
 
 // AvailablePlugins are the plugins profiles can use.

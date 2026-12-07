@@ -5044,7 +5044,7 @@ export namespace release {
 
 // ---- rookery.server@1
 
-/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, and upgrading it. */
+/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, and its backups. */
 export namespace server {
   /** What the last look at the release source found. */
   export interface ReleaseCheck {
@@ -5163,6 +5163,38 @@ export namespace server {
     followError?: string
   }
 
+  /** A backup in the server's backups folder. */
+  export interface Backup {
+    /** Its file name, rookery-backup-<UTC time>.tar.gz. */
+    name: string
+    /** Its size in bytes. */
+    size: number
+    /** When it was made. */
+    createdAt: Date
+  }
+
+  /** A backup's bytes. */
+  export interface BackupData {
+    /** The backup. */
+    backup: Backup
+    /** Its bytes. */
+    data: ByteToken
+  }
+
+  /** A backup to keep. */
+  export interface BackupPut {
+    /** Its file name, rookery-backup-<UTC time>.tar.gz. */
+    name: string
+    /** Its size in bytes. */
+    size: number
+    /** Its bytes. */
+    data: ByteToken
+  }
+
+  export interface DownloadBackupInput {
+    name: string
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** The version the server runs, and what the last release check found. */
@@ -5173,10 +5205,18 @@ export namespace server {
     "Server.setAutoUpgrade": { input: boolean; output: ServerInfo; kind: "unary" }
     /** Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set. */
     "Server.upgrade": { input: UpgradeRequest; output: JobRef; kind: "unary" }
-    /** A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. */
+    /** A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates, the identity provider's database and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. */
     "Server.backup": { input: null; output: ServerBackup; kind: "unary" }
     /** The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only. */
     "Server.problems": { input: null; output: ServerProblem[]; kind: "unary" }
+    /** The backups in the server's backups folder, newest first. Admins only. */
+    "Server.backups": { input: null; output: Backup[]; kind: "unary" }
+    /** Restores a backup from the server's backups folder: the state, the keys, the mesh's certificates and the identity provider's database go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. */
+    "Server.restore": { input: string; output: JobRef; kind: "unary" }
+    /** A backup's bytes from the server's backups folder, as a byte stream, after its record. Admins only. Check it against its manifest. */
+    "Server.downloadBackup": { input: DownloadBackupInput; output: BackupData; kind: "unary" }
+    /** Keeps a backup in the server's backups folder from a byte stream, refusing a name that is there already or isn't rookery-backup-<UTC time>.tar.gz. Answers the backup it kept. Admins only. */
+    "Server.uploadBackup": { input: BackupPut; output: Backup; kind: "unary" }
   }
 }
 
@@ -5800,8 +5840,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.4.0",
-    hash: "01dcd6babce70c16649b46c8c308746d2722d5383f8eeda00f4a07fae1eb992b67",
+    version: "1.5.0",
+    hash: "0167f6eb3d6016fba8cae14836d654ddabb23d2db4f35329e0f60a9791e3e38a71",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
@@ -5809,6 +5849,10 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Server.upgrade": { kind: "unary", level: "manage", idempotent: false },
       "Server.backup": { kind: "unary", level: "manage", idempotent: false },
       "Server.problems": { kind: "unary", level: "manage", idempotent: true },
+      "Server.backups": { kind: "unary", level: "manage", idempotent: true },
+      "Server.restore": { kind: "unary", level: "manage", idempotent: false },
+      "Server.downloadBackup": { kind: "unary", level: "manage", idempotent: false },
+      "Server.uploadBackup": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.web": {

@@ -41,13 +41,15 @@ const (
 
 // Docker names.
 const (
-	Network          = "rookery"
-	PostgresName     = "rookery-postgres"
-	ZitadelName      = "rookery-zitadel"
-	LoginName        = "rookery-login"
-	ProxyName        = "rookery-proxy"
-	PostgresVolume   = "rookery-pg"
-	BootstrapVolume  = "rookery-zitadel-bootstrap"
+	Network         = "rookery"
+	PostgresName    = "rookery-postgres"
+	ZitadelName     = "rookery-zitadel"
+	LoginName       = "rookery-login"
+	ProxyName       = "rookery-proxy"
+	PostgresVolume  = "rookery-pg"
+	BootstrapVolume = "rookery-zitadel-bootstrap"
+	// IdentityDatabase is Zitadel's database in PostgresName.
+	IdentityDatabase = "zitadel"
 	BinaryPath       = "/usr/local/bin/rookery"
 	UnitDir          = "/etc/systemd/system"
 	HubUnit          = "rookery-hub.service"

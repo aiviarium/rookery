@@ -188,13 +188,13 @@
   },
   {
     "interface": "rookery.server@1",
-    "version": "1.4.0",
-    "hash": "01dcd6babce70c16649b46c8c308746d2722d5383f8eeda00f4a07fae1eb992b67",
+    "version": "1.5.0",
+    "hash": "0167f6eb3d6016fba8cae14836d654ddabb23d2db4f35329e0f60a9791e3e38a71",
     "implementers": "rookery.server on node rookery",
     "vectors": "vectors/rookery.server@1.json",
-    "types": 12,
+    "types": 16,
     "services": 1,
-    "methods": 6,
+    "methods": 10,
     "sigils": 5
   },
   {

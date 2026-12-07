@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,13 +12,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/facet"
+	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
@@ -47,6 +52,7 @@ type world struct {
 	e   *testenv.Env
 	who testenv.Actor
 	dir string
+	c   *node.Node
 }
 
 func newWorld(t *testing.T) (*world, func(*testing.T) (map[string]any, io.Reader, error)) {
@@ -65,12 +71,14 @@ func newWorld(t *testing.T) (*world, func(*testing.T) (map[string]any, io.Reader
 		BootstrapFile: put(t, filepath.Join(dir, "secrets", "hub-bootstrap"), "bootstrap"),
 		HubKeyFile:    put(t, filepath.Join(dir, "hub", "selfsigned.key"), "hub-key"),
 		MeshCerts:     []string{put(t, filepath.Join(dir, "mesh", "online.crt"), "online cert"), filepath.Join(dir, "mesh", "offline.crt")},
+		BackupsDir:    filepath.Join(dir, "backups"),
 	}
 	f, err := serverfacet.Build(facet.Deps{State: st, StateDir: filepath.Join(dir, "serve"), Backup: b, Caller: w.who.Get})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := e.Direct(f)
+	w.c = c
 	call := func(t *testing.T) (map[string]any, io.Reader, error) {
 		cc, err := c.Open(e.Ctx, serverfacet.Name, "Server.backup", nil, nil)
 		if err != nil {
@@ -140,7 +148,7 @@ func TestBackupArchive(t *testing.T) {
 			t.Fatalf("%s: %q", f.Path, data)
 		}
 	}
-	if len(m.Skipped) != 1 || m.Skipped[0].Path != "mesh/ca/offline.crt" || len(m.Excluded) == 0 {
+	if len(m.Skipped) != 2 || m.Skipped[0].Path != "identity/" || m.Skipped[1].Path != "mesh/ca/offline.crt" || len(m.Excluded) == 0 {
 		t.Fatalf("skipped %+v, excluded %v", m.Skipped, m.Excluded)
 	}
 	// The snapshot is a database that opens and has the hosts.
@@ -158,6 +166,120 @@ func TestBackupArchive(t *testing.T) {
 			left, _ = filepath.Glob(filepath.Join(w.dir, "serve", "backup-*"))
 			return len(left) == 0
 		})
+	}
+}
+
+func TestBackupMethodsAreForAdminsOnly(t *testing.T) {
+	w, _ := newWorld(t)
+	w.who.Set(rk.Actor{Principal: testenv.MemberPrincipal, Groups: []string{testenv.MemberGroup}})
+	ty := testenv.Types(w.c, serverfacet.Name)
+	calls := map[string]any{
+		"Server.backups":        nil,
+		"Server.downloadBackup": ty.MustStruct("DownloadBackupInput", map[string]any{"name": "rookery-backup-20260101T000000Z.tar.gz"}),
+		"Server.uploadBackup":   ty.MustStruct("BackupPut", map[string]any{"name": "rookery-backup-20260101T000000Z.tar.gz", "size": uint64(1), "data": value.Token(1)}),
+		"Server.restore":        "rookery-backup-20260101T000000Z.tar.gz",
+	}
+	for m, in := range calls {
+		cc, err := w.c.Open(w.e.Ctx, serverfacet.Name, m, in, nil)
+		if err == nil {
+			_, err = cc.Response(w.e.Ctx)
+		}
+		if code(err) != status.PermissionDenied {
+			t.Fatalf("%s: %v", m, err)
+		}
+	}
+}
+
+// dumpSystem answers the docker commands a backup runs, with a made-up
+// identity database dump.
+type dumpSystem struct {
+	calls []string
+}
+
+func (d *dumpSystem) Run(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
+	d.calls = append(d.calls, name+" "+strings.Join(args, " "))
+	if name == "docker" {
+		return []byte("identity-database-dump"), nil
+	}
+	return nil, errors.New("no " + name)
+}
+
+func TestBackupHoldsTheIdentityProvider(t *testing.T) {
+	e := testenv.New(t)
+	st := statetest.New(t)
+	dir := t.TempDir()
+	sys := &dumpSystem{}
+	b := &facet.Backup{
+		ServerFile:    put(t, filepath.Join(dir, "etc", "server.json"), `{"dataDir":"/d"}`),
+		SecretKeyFile: put(t, filepath.Join(dir, "secrets", "seal.key"), "seal"),
+		BootstrapFile: put(t, filepath.Join(dir, "secrets", "hub-bootstrap"), "bootstrap"),
+		HubKeyFile:    put(t, filepath.Join(dir, "hub", "selfsigned.key"), "hub-key"),
+		MeshCerts:     []string{put(t, filepath.Join(dir, "mesh", "online.crt"), "online cert")},
+		Identity: &backup.Identity{Container: install.PostgresName, Database: install.IdentityDatabase,
+			Files: []string{put(t, filepath.Join(dir, "secrets", "zitadel-masterkey"), "masterkey")}},
+		System: sys,
+	}
+	w := &world{e: e}
+	w.who.Set(rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}})
+	f, err := serverfacet.Build(facet.Deps{State: st, StateDir: filepath.Join(dir, "serve"), Backup: b, Caller: w.who.Get})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Direct(f)
+	cc, err := c.Open(e.Ctx, serverfacet.Name, "Server.backup", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cc.Response(e.Ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := testenv.Types(c, serverfacet.Name).Fields("ServerBackup", res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(cc.Reader(uint64(r["data"].(value.Token))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[h.Name], _ = io.ReadAll(tr)
+	}
+	if string(files["identity/zitadel.dump"]) != "identity-database-dump" {
+		t.Fatalf("the identity dump: %q", files["identity/zitadel.dump"])
+	}
+	if string(files["identity/zitadel-masterkey"]) != "masterkey" {
+		t.Fatalf("the identity key: %q", files["identity/zitadel-masterkey"])
+	}
+	if len(sys.calls) != 1 || !strings.Contains(sys.calls[0], "pg_dump -Fc -U postgres zitadel") {
+		t.Fatalf("docker calls: %v", sys.calls)
+	}
+	var m serverfacet.Manifest
+	if err := json.Unmarshal(files["manifest.json"], &m); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, mf := range m.Files {
+		seen[mf.Path] = true
+		if sum := sha256.Sum256(files[mf.Path]); hex.EncodeToString(sum[:]) != mf.SHA256 || int64(len(files[mf.Path])) != mf.Size {
+			t.Fatalf("%s does not match the manifest", mf.Path)
+		}
+	}
+	if !seen["identity/zitadel.dump"] || !seen["identity/zitadel-masterkey"] {
+		t.Fatalf("the manifest: %+v", m.Files)
 	}
 }
 
