@@ -66,7 +66,7 @@ func golden(t *testing.T, name, got string) {
 }
 
 func TestRenderFull(t *testing.T) {
-	r, err := Render(full(), Target{ID: testID, MeshAddress: "100.64.0.7"})
+	r, err := Render(full(), Target{ID: testID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,10 +125,14 @@ func TestRenderRawCompose(t *testing.T) {
 	}
 }
 
-func TestRenderMeshNeedsAnAddress(t *testing.T) {
-	_, err := Render(Spec{Image: "redis:7", Ports: []Port{{Container: 6379}}}, Target{ID: testID})
-	if err == nil || !strings.Contains(err.Error(), "no mesh address") {
+// An earlier release's mesh bind, and the default, publish on loopback.
+func TestRenderMeshBindIsLoopback(t *testing.T) {
+	r, err := Render(Spec{Image: "redis:7", Ports: []Port{{Container: 6379}, {Container: 6380, Bind: BindMesh}}}, Target{ID: testID})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Count(r.Compose, "host_ip: 127.0.0.1") != 2 {
+		t.Fatal(r.Compose)
 	}
 }
 

@@ -15,9 +15,9 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -76,7 +76,7 @@ func TestRunActionFollowsAJob(t *testing.T) {
 	plugins["demo"] = runJobPlugin(t)
 	o.Plugins = func(context.Context) (map[string]*provision.Plugin, error) { return plugins, nil }
 	te.Serve(o, true)
-	link, err := hubctl.EnsureLink(te.Ctx, te.State, authority.HostNode(h.ID))
+	link, err := hubctl.EnsureLink(te.Ctx, te.State, hosts.NodeID(h.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestRunActionFollowsAJob(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(scripts, "demo-job"), []byte("#!/bin/sh\necho one\necho two\necho three\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	id := &hostd.Identity{ID: strings.TrimPrefix(authority.HostNode(h.ID), "host."), Name: "anvil"}
+	id := &hostd.Identity{ID: strings.TrimPrefix(hosts.NodeID(h.ID), "host."), Name: "anvil"}
 	d, err := hostd.New(hostd.Options{Layout: hostd.SingleLayout(dir), Scripts: scripts, Version: "test", Log: te.Log, Identity: id, Credential: link.Credential,
 		Dial: te.Dial, Ansible: &fakeansible.Ansible{}})
 	if err != nil {
@@ -97,7 +97,7 @@ func TestRunActionFollowsAJob(t *testing.T) {
 	t.Cleanup(func() { cancel(); <-done })
 	client := te.Client(testenv.AdminToken)
 	te.Eventually("anvil is online", func() bool {
-		return testenv.Sees(client, authority.HostNode(h.ID)) && testenv.Sees(client, "rookery.hosts")
+		return testenv.Sees(client, hosts.NodeID(h.ID)) && testenv.Sees(client, "rookery.hosts")
 	})
 	if _, err := (profiles.Store{P: te.State}).Put(te.Ctx, h, 0, provision.Profile{Type: provision.TypeWorkstation,
 		Features: []provision.FeatureUse{{Feature: "demo/job"}}, Settings: map[string]any{}}, "test"); err != nil {
@@ -121,7 +121,7 @@ func TestRunActionFollowsAJob(t *testing.T) {
 	if job, _ := te.State.Jobs().Get(te.Ctx, jobID); job.State != rk.JobSucceeded {
 		t.Fatalf("the apply: %s %+v", job.State, job.Failure)
 	}
-	te.Eventually("anvil publishes demo/job", func() bool { return testenv.Sees(client, hostd.FeatureFacet(authority.HostNode(h.ID), "demo/job")) })
+	te.Eventually("anvil publishes demo/job", func() bool { return testenv.Sees(client, hostd.FeatureFacet(hosts.NodeID(h.ID), "demo/job")) })
 
 	env := &Env{Version: "test", Hub: connector(func(context.Context) (*node.Node, error) { return te.Client(testenv.AdminToken), nil })}
 	code, out, errOut := run(t, env, "run", "anvil", "demo/job.run")

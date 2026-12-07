@@ -846,10 +846,14 @@ var LegacyComposeServices = []string{"postgres", "zitadel", "login", "caddy"}
 
 // UpServices are the services an upgrade brings up, in the order they
 // depend on each other: the edge, whose network namespace the others share
-// and which the upgrade replaces, the proxy of an earlier release's
+// and which the upgrade replaces (an earlier release's mesh, when a
+// rollback puts its project back), the proxy of an earlier release's
 // project, which shares it too, then the hub and serve.
 func UpServices(project string) []string {
 	out := []string{"edge"}
+	if !composeHasService(project, "edge") && composeHasService(project, "mesh") {
+		out[0] = "mesh"
+	}
 	if composeHasService(project, "caddy") {
 		out = append(out, "caddy")
 	}

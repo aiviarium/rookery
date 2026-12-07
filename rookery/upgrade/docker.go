@@ -170,11 +170,17 @@ func (u *DockerUpgrader) Handle(ctx context.Context, r Request) (State, error) {
 		return st, err
 	}
 	next := RewriteRookeryImage(string(current), st.To)
+	// An earlier release's mesh service becomes the edge, and its
+	// container goes as an orphan (rookery.network.mesh_leftovers.server_leftovers).
+	next, fromMesh := install.EdgeFromMesh(next)
 	if err := config.WriteFile(project, []byte(next), 0o600); err != nil {
 		return fail(Failed, "writing %s: %v", project, err)
 	}
 	fmt.Fprintf(u.Out, "bringing the services up on %s\n", st.To)
-	if _, err := u.up(ctx, project); err != nil {
+	if fromMesh {
+		fmt.Fprintln(u.Out, "the mesh service becomes the edge")
+	}
+	if _, err := u.up(ctx, project, fromMesh); err != nil {
 		return u.rollback(ctx, st, fmt.Sprintf("bringing the services up: %v", err))
 	}
 	if err := u.waitHealthy(ctx, st.To); err != nil {
@@ -193,9 +199,14 @@ func (u *DockerUpgrader) Handle(ctx context.Context, r Request) (State, error) {
 	return st, nil
 }
 
-// up brings the project's services up, the mesh first.
-func (u *DockerUpgrader) up(ctx context.Context, project string) ([]byte, error) {
-	args := append([]string{"compose", "-f", project, "up", "-d"}, install.UpServices(project)...)
+// up brings the project's services up, the edge first. orphans removes
+// the containers of services the project no longer has, as a mesh's.
+func (u *DockerUpgrader) up(ctx context.Context, project string, orphans bool) ([]byte, error) {
+	args := []string{"compose", "-f", project, "up", "-d"}
+	if orphans {
+		args = append(args, "--remove-orphans")
+	}
+	args = append(args, install.UpServices(project)...)
 	return u.System.Run(ctx, nil, "docker", args...)
 }
 
@@ -209,7 +220,9 @@ func (u *DockerUpgrader) rollback(ctx context.Context, st State, cause string) (
 			st.State, st.Message, st.At = Failed, fmt.Sprintf("%s; and putting the project back failed: %v. The project before is %s", cause, err, previous), time.Now().UTC()
 			return st, u.writeState(st)
 		}
-		if _, err := u.up(ctx, u.Project); err != nil {
+		// A project of a mesh release takes its mesh back from the edge.
+		_, wasMesh := install.EdgeFromMesh(string(old))
+		if _, err := u.up(ctx, u.Project, wasMesh); err != nil {
 			st.State, st.Message, st.At = Failed, fmt.Sprintf("%s; and rolling back failed: %v. The project before is %s", cause, err, previous), time.Now().UTC()
 			return st, u.writeState(st)
 		}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,10 +23,10 @@ import (
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/machine"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -65,11 +64,7 @@ func newWorld(t *testing.T, docker bool) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.State.Mesh().Allocate(e.Ctx, rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: hexID(h.ID)},
-		rk.MeshRange{First: netip.MustParseAddr("100.64.0.7"), Last: netip.MustParseAddr("100.64.0.7")}); err != nil {
-		t.Fatal(err)
-	}
-	nodeID := authority.HostNode(h.ID)
+	nodeID := hosts.NodeID(h.ID)
 	link, err := hubctl.EnsureLink(e.Ctx, o.State, nodeID)
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +287,7 @@ func TestServiceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(compose), "image: nginx:1.28") || !strings.Contains(string(compose), "host_ip: 100.64.0.7") || strings.Contains(string(compose), "t0ken") {
+	if !strings.Contains(string(compose), "image: nginx:1.28") || !strings.Contains(string(compose), "host_ip: 127.0.0.1") || strings.Contains(string(compose), "t0ken") {
 		t.Fatal(string(compose))
 	}
 	ctr := w.fake.Containers()["rookery-"+idHex+"-app-1"]
@@ -308,7 +303,7 @@ func TestServiceLifecycle(t *testing.T) {
 		t.Fatalf("%v", st)
 	}
 	port := st["containers"].([]any)[0].(map[string]any)["ports"].([]any)[0].(map[string]any)
-	if port["reach"] != "100.64.0.7" || port["host"] != uint64(8080) {
+	if port["reach"] != "127.0.0.1" || port["host"] != uint64(8080) {
 		t.Fatalf("%v", port)
 	}
 	term := w.must(t, "Deploys.terminal", w.t.MustStruct("TerminalRequest", map[string]any{"id": sid}))

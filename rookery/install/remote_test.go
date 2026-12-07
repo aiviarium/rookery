@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/relay"
 )
 
@@ -18,9 +16,6 @@ import (
 type fakeServer struct {
 	files map[string][]byte
 	cmds  []string
-	key   pki.KeyPair
-	// mesh says an earlier release left a mesh on the server.
-	mesh bool
 	// installIn is what the install read on standard input.
 	installIn string
 }
@@ -31,11 +26,6 @@ func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args
 	switch {
 	case strings.HasPrefix(cmd, "sha256sum"):
 		return nil, nil
-	case strings.HasPrefix(cmd, "test -e "):
-		if f.mesh {
-			return []byte("mesh\n"), nil
-		}
-		return nil, nil
 	case strings.HasPrefix(cmd, "cat ") && strings.HasSuffix(cmd, "ca.pem'"):
 		return []byte("-----BEGIN CERTIFICATE-----\n"), nil
 	case strings.Contains(cmd, "cat > "):
@@ -43,8 +33,6 @@ func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args
 		path := strings.ReplaceAll(strings.Fields(cmd[strings.Index(cmd, "cat > ")+6:])[0], "'", "")
 		f.files[strings.TrimSuffix(path, ".new")] = b
 		return nil, nil
-	case strings.HasSuffix(cmd, "mesh keygen"):
-		return f.key.PublicPEM(), nil
 	case strings.Contains(cmd, "'server' 'install'"):
 		if stdin != nil {
 			b, _ := io.ReadAll(stdin)
@@ -54,16 +42,14 @@ func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args
 			_, _ = io.WriteString(out, "Rookery is installed.\n")
 		}
 		return nil, nil
-	case strings.Contains(cmd, "mesh invite"):
-		return []byte(`{"token": "rkinv1.x", "expiresAt": "2026-11-30T00:00:00Z", "uses": 1}`), nil
 	case strings.HasPrefix(cmd, "cat ") && strings.HasSuffix(cmd, "addrs.json'"):
-		return []byte(`{"websocket": "wss://hub.example.com:7443/sparrow/ws", "webtransport": "https://hub.example.com:7443/sparrow/wt", "pin": "00", "listeners": [{"websocket": "wss://hub.mesh.internal:7443/sparrow/ws", "webtransport": "https://hub.mesh.internal:7443/sparrow/wt"}]}`), nil
+		return []byte(`{"websocket": "wss://hub.example.com:7443/sparrow/ws", "webtransport": "https://hub.example.com:7443/sparrow/wt", "pin": "00", "listeners": [{"websocket": "wss://localhost:7443/sparrow/ws", "webtransport": "https://localhost:7443/sparrow/wt"}]}`), nil
 	}
 	return nil, nil
 }
 
-// A new server gets no mesh: no offline CA, no control host's
-// certificate and no invite, and the result is the edge and its pin.
+// A server gets no mesh: no offline CA, no control host's certificate and
+// no invite, and the result is the edge and its pin.
 func TestInstallRemoteWithoutMesh(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	f := &fakeServer{files: map[string][]byte{}}
@@ -77,7 +63,7 @@ func TestInstallRemoteWithoutMesh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if r.Invite != nil || r.Edge != "https://hub.example.com:7443" || r.Pin != "00" || r.CAFile != "" {
+	if r.Edge != "https://hub.example.com:7443" || r.Pin != "00" || r.CAFile != "" {
 		t.Fatalf("remote %+v", r)
 	}
 	all := strings.Join(f.cmds, "\n")
@@ -114,43 +100,19 @@ func TestInstallRemoteWithoutMesh(t *testing.T) {
 
 func TestInstallRemote(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	kp, err := pki.NewKeyPair()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &fakeServer{files: map[string][]byte{}, key: kp, mesh: true}
+	f := &fakeServer{files: map[string][]byte{}}
 	bin := filepath.Join(t.TempDir(), "rookery")
 	if err := os.WriteFile(bin, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
 	r, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh, Out: &out,
-		Answers: Answers{AdminEmail: "ada@example.com"}, InviteName: "laptop"})
+		Answers: Answers{AdminEmail: "ada@example.com"}})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if r.Invite != nil || r.Address != "203.0.113.7" || r.Edge != "https://hub.example.com:7443" {
+	if r.Address != "203.0.113.7" || r.Edge != "https://hub.example.com:7443" {
 		t.Fatalf("remote %+v", r)
-	}
-	// Only certificates go to the server, never the offline key.
-	ca, err := pki.LoadCA(filepath.Join(r.Dir, "offline-ca.crt"), filepath.Join(r.Dir, "offline-ca.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for p, b := range f.files {
-		if bytes.Contains(b, ca.KeyPEM()) || bytes.Contains(b, []byte("PRIVATE KEY")) {
-			t.Fatalf("%s on the server holds a private key", p)
-		}
-	}
-	crt, err := pki.ParseCertificate(f.files[RemoteDir+"/control.crt"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(crt.PublicKey(), kp.Public) || crt.Networks()[0].Addr() != netip.MustParseAddr("10.42.0.1") {
-		t.Fatalf("control certificate %v %v", crt.Networks(), crt.Groups())
-	}
-	if err := pki.Verify(crt, nil, nil, crt.NotBefore()); err == nil {
-		t.Fatal("a certificate verifies without its CA")
 	}
 	if !bytes.Equal(f.files[RemoteDir+"/rookery"], []byte("binary")) {
 		t.Fatal("the binary did not go to the server")
@@ -161,7 +123,7 @@ func TestInstallRemote(t *testing.T) {
 			install = c
 		}
 	}
-	for _, want := range []string{"'--offline-ca' '" + RemoteDir + "/offline-ca.crt'", "'--control-cert'", "'--no-firewall-confirm'", "'--no-invite'", "'--address' '203.0.113.7'", "'--admin-email' 'ada@example.com'"} {
+	for _, want := range []string{"'--no-firewall-confirm'", "'--address' '203.0.113.7'", "'--admin-email' 'ada@example.com'"} {
 		if !strings.Contains(install, want) {
 			t.Errorf("the install lacks %s: %s", want, install)
 		}
@@ -172,21 +134,6 @@ func TestInstallRemote(t *testing.T) {
 	if last := f.cmds[len(f.cmds)-2]; !strings.Contains(last, "server firewall confirm") {
 		t.Fatalf("the last commands: %q", f.cmds)
 	}
-	// A second run keeps the same offline CA; a private one an earlier
-	// release made has no edge, and gets a mesh invite.
-	if r, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh, Answers: Answers{Private: true}, InviteName: "laptop"}); err != nil || r.Edge != "" || r.Invite == nil || r.Invite.Token != "rkinv1.x" {
-		t.Fatal(err)
-	}
-	if last := f.cmds[len(f.cmds)-1]; !strings.Contains(last, "mesh invite --local --json --name 'laptop'") {
-		t.Fatalf("the last command: %q", last)
-	}
-	if !strings.Contains(f.cmds[len(f.cmds)-2], "'--private'") && !strings.Contains(strings.Join(f.cmds, "\n"), "'--private'") {
-		t.Fatal("--private was not passed on")
-	}
-	again, err := pki.LoadCA(filepath.Join(r.Dir, "offline-ca.crt"), filepath.Join(r.Dir, "offline-ca.key"))
-	if err != nil || again.Fingerprint() != ca.Fingerprint() {
-		t.Fatalf("the offline CA changed: %v", err)
-	}
 	// --nest and its name and features go on to the server's install; the
 	// name's default is the server's host name, so it is not passed.
 	f.cmds = nil
@@ -196,8 +143,5 @@ func TestInstallRemote(t *testing.T) {
 	}
 	if all := strings.Join(f.cmds, "\n"); !strings.Contains(all, "'--nest' '--nest-feature' 'incus/server'") || strings.Contains(all, "--nest-name") {
 		t.Fatalf("--nest was not passed on as it was given:\n%s", all)
-	}
-	if _, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", SSH: f.ssh, Answers: Answers{Single: true}}); !IsUsage(err) {
-		t.Fatalf("--single over SSH: %v", err)
 	}
 }
