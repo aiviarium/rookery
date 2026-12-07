@@ -53,14 +53,19 @@ RUN set -eux; \
     rm -rf /tmp/bun /tmp/bun.zip
 
 # The Sparrow hub: the release rookery/go.mod names, checked as the
-# install checks it.
+# install checks it. A pseudo-version names a commit on Sparrow's main,
+# whose files are in the rolling dev release, stamped with its short SHA.
 RUN set -eux; \
     test -n "${SPARROW_VERSION}"; \
     mkdir -p /usr/lib/rookery /tmp/sparrow-dl; \
-    base="https://github.com/aiviarium/sparrow/releases/download/${SPARROW_VERSION}"; \
-    curl -fsSL -o "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" "${base}/sparrow-linux-${TARGETARCH}"; \
-    curl -fsSL -o /tmp/sparrow-dl/SHA256SUMS "${base}/SHA256SUMS"; \
-    (cd /tmp/sparrow-dl && grep " sparrow-linux-${TARGETARCH}\$" SHA256SUMS | sha256sum -c -); \
+    tag="${SPARROW_VERSION}"; suffix=""; \
+    sha=$(printf '%s' "${SPARROW_VERSION}" | sed -n 's/^v.*[.-][0-9]\{14\}-\([0-9a-f]\{12\}\)$/\1/p'); \
+    if [ -n "$sha" ]; then tag=dev; suffix="-$sha"; fi; \
+    base="https://github.com/aiviarium/sparrow/releases/download/${tag}"; \
+    curl -fsSL -o "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}${suffix}" "${base}/sparrow-linux-${TARGETARCH}${suffix}"; \
+    curl -fsSL -o /tmp/sparrow-dl/SHA256SUMS "${base}/SHA256SUMS${suffix}"; \
+    (cd /tmp/sparrow-dl && grep " sparrow-linux-${TARGETARCH}${suffix}\$" SHA256SUMS | sha256sum -c -); \
+    mv "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}${suffix}" "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}"; \
     install -m 0755 "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" /usr/lib/rookery/sparrow; \
     rm -rf /tmp/sparrow-dl
 

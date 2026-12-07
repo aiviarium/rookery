@@ -410,7 +410,7 @@ func TestInstallOverSSH(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	si := installSignedIn(t, ctx, bin, imgs, key, knownHosts, "--private")
+	si := installSignedIn(t, ctx, bin, imgs, key, knownHosts, "--private", "--edge-address", address)
 	installed := si.at.Sub(start)
 	stderr, admin, pw := si.stderr, si.admin, si.pw
 	var leaf string
