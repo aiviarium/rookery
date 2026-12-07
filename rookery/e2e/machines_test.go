@@ -372,7 +372,8 @@ func nestNames(t *testing.T, node, vmDNS string) {
 	if vmDNS != "" {
 		raw += "\nlisten-address=" + vmDNS
 	}
-	script := fmt.Sprintf(`incus network set incusbr0 raw.dnsmasq '%s'
+	script := fmt.Sprintf(`set -e
+incus network set incusbr0 raw.dnsmasq '%s'
 mkdir -p /etc/systemd/resolved.conf.d
 printf '[Resolve]\nDNS=10.77.0.1\n' > /etc/systemd/resolved.conf.d/rk-edge.conf
 systemctl restart systemd-resolved`, raw)
