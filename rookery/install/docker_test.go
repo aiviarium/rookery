@@ -114,6 +114,11 @@ func TestComposeServices(t *testing.T) {
 	if cmd := strings.Join(edge.Command, " "); cmd != "ip addr replace 192.0.2.2/32 dev lo && exec sleep infinity" {
 		t.Errorf("edge's command is %q", cmd)
 	}
+	// Sparrow names the hub's 0.0.0.0 listener hub, which the other
+	// containers reach through the edge.
+	if !containsString(edge.Networks["default"].Aliases, "hub") {
+		t.Errorf("the edge's aliases are %v", edge.Networks["default"].Aliases)
+	}
 	if _, ok := d.Services["mesh"]; ok || strings.Contains(text, "/dev/net/tun") {
 		t.Errorf("the project keeps the mesh:\n%s", text)
 	}

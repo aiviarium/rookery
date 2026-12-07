@@ -127,6 +127,7 @@ services:
     networks:
       default:
         aliases:
+          - hub
           - "{{.HubName}}"
           - "{{.IdentityName}}"
   hub:

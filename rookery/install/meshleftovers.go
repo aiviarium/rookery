@@ -75,12 +75,21 @@ var (
 func EdgeFromMesh(project string) (string, bool) {
 	lines := strings.Split(project, "\n")
 	out := make([]string, 0, len(lines))
-	changed := false
+	changed, inMesh := false, false
 	for i := 0; i < len(lines); i++ {
 		l := lines[i]
+		if strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "   ") {
+			inMesh = l == "  mesh:"
+		}
 		switch {
 		case l == "  mesh:":
 			l = "  edge:"
+		case inMesh && l == "        aliases:" && (i+1 >= len(lines) || lines[i+1] != "          - hub"):
+			// The hub's 0.0.0.0 listener is named hub, which the other
+			// containers reach through the edge.
+			out = append(out, l, "          - hub")
+			changed = true
+			continue
 		case meshDaemon.MatchString(l):
 			l = meshDaemon.ReplaceAllString(l, "exec sleep infinity")
 		case strings.TrimSpace(l) == "devices:" && i+1 < len(lines) && strings.TrimSpace(lines[i+1]) == "- /dev/net/tun":

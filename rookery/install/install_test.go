@@ -124,6 +124,18 @@ func TestNetwork(t *testing.T) {
 	if n.HubWeb() != "https://hub.10-0-0-5.sslip.io:7443" || n.EdgeTLS != EdgeCA {
 		t.Fatalf("names %s %s", n.HubWeb(), n.EdgeTLS)
 	}
+	// A Docker project's hub listens on every address of the edge
+	// container, inside the project.
+	a = Answers{Address: "192.0.2.2", Docker: true}
+	a.Defaults()
+	if got := strings.Join(a.Network().HubListen(), " "); got != "0.0.0.0:7443" {
+		t.Fatalf("Docker listen %s", got)
+	}
+	a = Answers{Address: "2001:db8::2", Docker: true}
+	a.Defaults()
+	if got := strings.Join(a.Network().HubListen(), " "); got != "0.0.0.0:7443 [2001:db8::2]:7443" {
+		t.Fatalf("Docker IPv6 listen %s", got)
+	}
 }
 
 func TestFirewallRules(t *testing.T) {

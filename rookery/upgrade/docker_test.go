@@ -194,6 +194,10 @@ services:
     ports:
       - "0.0.0.0:4242:4242/udp"
       - "127.0.0.1:443:443/tcp"
+    networks:
+      default:
+        aliases:
+          - "hub.example.test"
   hub:
     image: ` + install.DockerImageRepo + `:0.9.0
     network_mode: service:mesh
@@ -227,7 +231,7 @@ func TestDockerUpgraderTurnsTheMeshIntoTheEdge(t *testing.T) {
 	}
 	b, _ := os.ReadFile(project)
 	text := string(b)
-	for _, want := range []string{"  edge:\n", "ip addr replace 192.0.2.2/32 dev lo && exec sleep infinity", "network_mode: service:edge", "      - edge\n      - hub", "- NET_ADMIN", `"127.0.0.1:443:443/tcp"`, ":0.9.1"} {
+	for _, want := range []string{"  edge:\n", "ip addr replace 192.0.2.2/32 dev lo && exec sleep infinity", "network_mode: service:edge", "      - edge\n      - hub", "aliases:\n          - hub\n          - \"hub.example.test\"", "- NET_ADMIN", `"127.0.0.1:443:443/tcp"`, ":0.9.1"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the project lacks %q:\n%s", want, text)
 		}

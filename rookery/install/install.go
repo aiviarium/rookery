@@ -218,7 +218,8 @@ type network struct {
 	// host reaches the hub there; "" outside Docker.
 	Address string
 	// Listen are the addresses services bind besides the edge's:
-	// 127.0.0.1, and Address in a Docker project.
+	// 127.0.0.1, or every address of the edge container in a Docker
+	// project.
 	Listen []string
 	// HubName and IdentityName name the hub and the identity provider in
 	// the URLs people use and in certificates: the edge's names, or
@@ -245,8 +246,16 @@ func (a *Answers) Network() network {
 	n := network{Listen: []string{"127.0.0.1"}, HubName: "localhost", IdentityName: "localhost",
 		HubPort: a.HubPort, IdentityPort: a.IdentityPort, Public: a.Address}
 	if a.Docker {
+		// The hub listens on every address of the edge container's
+		// namespace: the server's own address on its loopback, and the
+		// project network's, where the local host and the machines it
+		// makes reach it by the edge's names. The project publishes only
+		// the edge's port, so this listener stays inside the project.
 		n.Address = a.Address
-		n.Listen = append(n.Listen, n.Address)
+		n.Listen = []string{"0.0.0.0"}
+		if ip, err := netip.ParseAddr(a.Address); err == nil && !ip.Unmap().Is4() {
+			n.Listen = append(n.Listen, a.Address)
+		}
 	}
 	if !a.Private || a.EdgeAddress != "" {
 		n.HubName, n.IdentityName, n.Edge, n.EdgeTLS, n.Relay = a.HubName, a.IdentityName, a.EdgeAddress, a.EdgeTLS(), a.Relay
