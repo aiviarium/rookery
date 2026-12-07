@@ -46,6 +46,9 @@ type Options struct {
 	Log     *slog.Logger
 	// Dial, if set, replaces dialing the hub of host.json (tests).
 	Dial func(ctx context.Context) (transport.Conn, error)
+	// DialURL, if set, replaces hubclient.Dial, which dials one hub
+	// address, for tests of the fallbacks.
+	DialURL func(ctx context.Context, url, pin string) (transport.Conn, error)
 	// LspDir, if set, replaces LspDir, where more language servers are declared (tests).
 	LspDir string
 	// Holder, if set, starts a role's terminal holder of a build serving
@@ -408,16 +411,44 @@ func (d *Daemon) connect(ctx context.Context, n *node.Node) error {
 }
 
 // dialHub opens a transport connection to the hub of host.json: a new
-// TLS (QUIC) handshake through the mesh.
+// TLS (QUIC) handshake through the mesh. It tries the primary address,
+// then each fallback in order; a host that reached a fallback keeps the
+// identity it has and does not reorder anything.
 func (d *Daemon) dialHub(ctx context.Context) (transport.Conn, error) {
 	if d.o.Dial != nil {
 		return d.o.Dial(ctx)
 	}
-	pin, err := tlspin.Parse(d.id.Pin)
+	d.mu.Lock()
+	hub, fallbacks, pin := d.id.Hub, append([]string(nil), d.id.HubFallbacks...), d.id.Pin
+	d.mu.Unlock()
+	p, err := tlspin.Parse(pin)
 	if err != nil {
 		return nil, fmt.Errorf("the hub's pin in host.json: %w", err)
 	}
-	return hubclient.Dial(ctx, d.id.Hub, pin, nil)
+	dial := d.o.DialURL
+	if dial == nil {
+		dial = func(ctx context.Context, url, pin string) (transport.Conn, error) {
+			return hubclient.Dial(ctx, url, p, nil)
+		}
+	}
+	var last error
+	for _, u := range append([]string{hub}, fallbacks...) {
+		if u == "" {
+			continue
+		}
+		conn, err := dial(ctx, u, pin)
+		if err == nil {
+			if u != hub {
+				d.log.Info("reached the hub at a fallback", "hub", u)
+			}
+			return conn, nil
+		}
+		last = err
+	}
+	if last == nil {
+		last = errors.New("host.json names no hub address")
+	}
+	return nil, last
 }
 
 // caller is who a call acts for.
@@ -485,6 +516,7 @@ func (d *Daemon) handlers() map[string]handler {
 		"Host.update": d.update,
 
 		"Host.updateRookeryd": d.updateRookeryd,
+		"Host.setHub":         d.setHub,
 		"Host.watchEvents":    d.watchEvents,
 
 		"Desktop.reportWindow": d.reportWindow,

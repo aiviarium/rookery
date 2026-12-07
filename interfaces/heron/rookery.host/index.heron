@@ -1,4 +1,4 @@
-// rookery.host 1.17.0, generated from its document by heron's
+// rookery.host 1.18.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -16,6 +16,8 @@ host: service {
   update(): call(Session)
   /// Replaces rookeryd with the server's build for the host's system: fetches it from rookery.release, checks its SHA-256, puts it in place of the program in one rename and restarts rookeryd through systemd once the call is answered. Nothing changes when the build that runs is the server's, unless forced.
   update_rookeryd(request: RookerydUpdate): call(RookerydUpdated)
+  /// Points the host at another hub: writes the primary address and its fallbacks to host.json atomically and answers them, leaving the current connection up. The next dial after a drop tries the primary, then each fallback in order.
+  set_hub(request: SetHub): call(SetHub)
   /// Events about the host itself, such as low disk space or the agent's quota, until the caller ends the call: first each condition that is active, then each as it begins. A condition is told once and again only after it has cleared.
   watch_events(): call(Stream(HostEvent))
 }
@@ -1765,6 +1767,14 @@ WindowAction: enum {
   leave: Self
 }
 
+/// The hub a host reaches, and the addresses it tries when that one does not answer.
+SetHub: type {
+  /// The hub's base URL, such as https://hub.mesh.internal:7443.
+  primary: String
+  /// Addresses to try, in order, when the primary does not answer.
+  fallbacks: List(String)
+}
+
 /// A window that opened on the host's desktop, and what the policy did with it.
 WindowEvent: type {
   /// Its X window id.
@@ -1785,7 +1795,7 @@ WindowEvent: type {
   at: Timestamp
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.17.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.18.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -1803,6 +1813,10 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.17.0", case = ca
     }
     update_rookeryd = method<unwrap>(5) {
       annotation("rookery.errors", ["failed_precondition", "unavailable", "data_loss"])
+      annotation("sparrow.level", "manage")
+    }
+    set_hub = method<unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "unavailable"])
       annotation("sparrow.level", "manage")
     }
     watch_events = method(6) {
@@ -2285,6 +2299,7 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.17.0", case = ca
   OpenRoute = enum(590, sigils = [563, 564])
   OpenResult = struct(591)
   OpenRequest = struct(592)
+  SetHub = struct(596)
   WindowEvent = struct(594)
   WindowAction = enum(595, sigils = [565, 566, 567, 568])
 }

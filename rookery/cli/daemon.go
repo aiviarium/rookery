@@ -14,6 +14,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubclient"
+	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
@@ -25,6 +26,20 @@ import (
 	"github.com/aiviarium/rookery/rookery/webbuild"
 	"github.com/aiviarium/rookery/rookery/zitadel"
 )
+
+// serverHubURL is the hub's base URL that a server.json describes, which
+// a move tells hosts and a restored server pushes as their primary.
+func serverHubURL(c *config.Server) string {
+	if c.Install != nil && c.Install.Address != "" {
+		a := install.FromSaved(c.Install)
+		a.Defaults()
+		return a.Network().HubWeb()
+	}
+	if c.Hub.Edge != nil && c.Hub.Edge.Name != "" {
+		return "https://" + c.Hub.Edge.Name
+	}
+	return ""
+}
 
 func logger(w io.Writer, level string) *slog.Logger {
 	l := slog.LevelInfo
@@ -95,6 +110,8 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		}
 	}
 	o.Backup = facet.BackupFor(c, *path)
+	o.HubURL = serverHubURL(c)
+	o.RehomeFile = filepath.Join(config.ServeDir(c.DataDir), "rehome")
 	// Without the machine user's key, or with another provider, rookery
 	// serves no rookery.accounts.
 	if idp, err := zitadel.FromServer(c); err != nil {
