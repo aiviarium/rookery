@@ -69,14 +69,11 @@ func (s Store) Current(ctx context.Context, h rk.Host) (Record, error) {
 }
 
 // Revision is a host's profile at an earlier revision; rk.ErrNotFound
-// when there is none.
+// when there is none. Revisions start at 1, so 0 is not found too.
 func (s Store) Revision(ctx context.Context, h rk.Host, rev uint64) (Record, error) {
 	var r Record
 	e, err := s.read(ctx, revKey(h.ID, rev), &r)
 	if err == nil && e == nil {
-		if rev == 0 {
-			return s.Current(ctx, h)
-		}
 		err = rk.ErrNotFound
 	}
 	return r, err
@@ -106,14 +103,17 @@ func (s Store) Put(ctx context.Context, h rk.Host, base uint64, p provision.Prof
 		p.Settings = map[string]any{}
 	}
 	r := Record{Revision: base + 1, Profile: p, At: time.Now().UTC().Truncate(time.Millisecond), By: by}
-	if err := s.write(ctx, key("current", h.ID), r, &at); err != nil {
+	// The revision and the current pointer are one write: a failure leaves
+	// neither.
+	err = s.records().PutMany(ctx, []stored.Update{
+		{Key: revKey(h.ID, r.Revision), Value: r},
+		{Key: key("current", h.ID), Value: r, IfRevision: &at},
+	})
+	if err != nil {
 		if errors.Is(err, rk.ErrConflict) {
 			return Record{}, fmt.Errorf("%w: the profile changed meanwhile", rk.ErrConflict)
 		}
 		return Record{}, err
-	}
-	if err := s.write(ctx, revKey(h.ID, r.Revision), r, nil); err != nil {
-		return r, err
 	}
 	if err := s.applySecrets(ctx, h, by, changes); err != nil {
 		return r, err
