@@ -60,7 +60,7 @@ type Deps struct {
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
 	// Runtime evaluates plugins and runs their halves; nil when it is
 	// off.
-	Runtime PluginRuntime
+	Runtime PluginManager
 	// PluginRecords are the installed plugins' records; nil: none can be
 	// installed.
 	PluginRecords PluginRecords
@@ -344,10 +344,10 @@ type PluginRecord struct {
 	UpdatedAt   time.Time
 }
 
-// PluginRuntime evaluates plugins and runs their server and client
-// halves: the extension host and its plugin manager. It is nil when the
-// plugin runtime could not start.
-type PluginRuntime interface {
+// PluginManager evaluates and migrates plugins in this process, and
+// installs them: their records and their client halves. It is nil when
+// rookery serve leaves plugins off.
+type PluginManager interface {
 	// Evaluate reads the plugin in dir: its metadata, its definition,
 	// its warnings and its migration steps.
 	Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error)
@@ -359,22 +359,9 @@ type PluginRuntime interface {
 	Install(ctx context.Context, in PluginInstall) error
 	Uninstall(ctx context.Context, id string) error
 	SetEnabled(ctx context.Context, id string, on bool) error
-	// ServerRuntime reports whether plugins' server halves can run. When
-	// it is false, plugins with a server half are refused and their
-	// records stay inactive.
-	ServerRuntime() bool
 	// State is a plugin's state in the runtime; ok is false for one it
 	// does not hold.
 	State(ctx context.Context, id string) (st RuntimePlugin, ok bool, err error)
-}
-
-// ServerRuntimeOffReason is why a plugin with a server half is refused while
-// the server-side plugin runtime is off.
-const ServerRuntimeOffReason = "plugins.server_runtime_off"
-
-// ServerRuntimeOffMessage says why the plugin id's server half does not run.
-func ServerRuntimeOffMessage(id string) string {
-	return id + " has a server half, and the server-side plugin runtime is off on this server (server.json plugins.serverRuntime)"
 }
 
 // PluginInstall is a plugin to install as reviewed: its folder, its
@@ -390,8 +377,7 @@ type RuntimePlugin struct {
 	Enabled bool
 	Active  bool
 	Problem string
-	Facets  []string
-	// Restarts is how often its server half ended by itself within the
-	// restart window.
-	Restarts int
+	// Facets are those node rookery publishes for it: the one that
+	// carries its client half.
+	Facets []string
 }

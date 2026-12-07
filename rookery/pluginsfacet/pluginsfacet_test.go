@@ -51,7 +51,7 @@ type world struct {
 	p    rk.State
 	ada  *node.Node
 	t    *sval.Types
-	rt   *pluginfake.PluginRuntime
+	rt   *pluginfake.PluginManager
 	recs facet.PluginRecords
 	web  *webbuild.Store
 }
@@ -71,18 +71,18 @@ func newSerialWorld(t *testing.T) *world {
 
 // newSerialWorldWith is newSerialWorld with the runtime wrapped, as a
 // test counts or holds its evaluations.
-func newSerialWorldWith(t *testing.T, wrap func(*pluginfake.PluginRuntime) facet.PluginRuntime) *world {
+func newSerialWorldWith(t *testing.T, wrap func(*pluginfake.PluginManager) facet.PluginManager) *world {
 	t.Helper()
 	e := testenv.New(t)
 	o := e.ServeOptions()
 	recs := pluginfake.NewPluginRecords()
-	rt := pluginfake.NewPluginRuntime(recs)
-	var runtime facet.PluginRuntime = rt
+	rt := pluginfake.NewPluginManager(recs)
+	var runtime facet.PluginManager = rt
 	if wrap != nil {
 		runtime = wrap(rt)
 	}
 	web := &webbuild.Store{Dir: filepath.Join(t.TempDir(), "hub", "web")}
-	o.PluginRuntime, o.PluginRecords, o.StateDir, o.Web = runtime, recs, t.TempDir(), web
+	o.PluginManager, o.PluginRecords, o.StateDir, o.Web = runtime, recs, t.TempDir(), web
 	e.Serve(o, true)
 	ada := e.Client(testenv.AdminToken)
 	// The session's list of facets is the hub's at connect time, which may
@@ -159,8 +159,8 @@ func (w *world) source(t *testing.T, id [16]byte) map[string]any {
 }
 
 const (
-	notesV1 = `{"id":"notes","version":"1.0.0","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["jobs"]}`
-	notesV2 = `{"id":"notes","version":"1.1.0","name":"Notes","entry":{"definition":"plugin.ts","server":"host.ts"},"permissions":["jobs"]}`
+	notesV1 = `{"id":"notes","version":"1.0.0","name":"Notes","entry":{"definition":"plugin.ts","client":"client.js"},"permissions":["jobs"]}`
+	notesV2 = `{"id":"notes","version":"1.1.0","name":"Notes","entry":{"definition":"plugin.ts","client":"client.js"},"permissions":["jobs"]}`
 	shelfV1 = `{"id":"shelf","version":"1.0.0","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
 	shelfV2 = `{"id":"shelf","version":"2.0.0","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
 )
@@ -170,7 +170,7 @@ func writePlugins(t *testing.T, dir, notes, shelf string) {
 	for name, data := range heronFiles(t, map[string]string{
 		"notes/plugin.json":          notes,
 		"notes/plugin.ts":            "// evaluated by the test's runtime\n",
-		"notes/host.ts":              "export default {}\n",
+		"notes/client.js":            "export default {}\n",
 		"more/shelf/plugin.json":     shelf,
 		"more/shelf/plugin.ts":       "// evaluated by the test's runtime\n",
 		"more/shelf/tasks/books.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
@@ -193,7 +193,6 @@ func books(version string, shelves schema.TypeRef, def any) *plugindef.Definitio
 }
 
 func (w *world) define() {
-	w.rt.Server("notes", "host.ts")
 	w.rt.Define("notes", "1.0.0", &plugindef.Definition{})
 	w.rt.Define("notes", "1.1.0", &plugindef.Definition{})
 	w.rt.Define("shelf", "1.0.0", books("1.0.0", schema.Named(schema.TypeInt), int64(1)))
@@ -573,7 +572,7 @@ func TestSignedPlugins(t *testing.T) {
 	bent := t.TempDir()
 	writePlugins(t, bent, notesV1, shelfV1)
 	_ = os.WriteFile(filepath.Join(bent, "notes", plugindef.SignatureFile), sign(digest), 0o644)
-	_ = os.WriteFile(filepath.Join(bent, "notes", "host.ts"), []byte("export default {changed: true}\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(bent, "notes", "client.js"), []byte("export default {changed: true}\n"), 0o644)
 	if r := w.review(t, addFolder(bent, pub), "", "notes")["notes"]; !strings.Contains(fmt.Sprint(r["refused"]), "does not match") || r["signer"] != nil {
 		t.Fatalf("notes changed after signing: %v", r)
 	}
@@ -676,119 +675,6 @@ func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
 	})), "plugins.requires")
 	if p := w.plugins(t)["shelf"]; sval.String(p, "version") != "1.0.0" {
 		t.Fatalf("failed upgrade altered installed shelf: %v", p)
-	}
-}
-
-func TestServerHalvesAreRefusedWhileTheRuntimeIsOff(t *testing.T) {
-	w := newWorld(t)
-	dir := t.TempDir()
-	for id, entry := range map[string]string{"sync": "host.ts", "later": "host.ts", "plain": ""} {
-		if entry != "" {
-			w.rt.Server(id, entry)
-		}
-		for name, data := range heronFiles(t, map[string]string{
-			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["jobs"]}`,
-		}) {
-			p := filepath.Join(dir, name)
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		w.rt.Define(id, "1.0.0", &plugindef.Definition{})
-	}
-	added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
-		"kind": w.t.Enum("SourceKind.folder"), "location": dir,
-	})))
-	w.succeeds(t, added["job"])
-	srcID := [16]byte(added["source"].(value.UUID))
-	install := func(rs map[string]map[string]any, id string) any {
-		return w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
-			"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{id: rs[id]}),
-		}))
-	}
-
-	// On, the plugin with a server half installs.
-	rs := w.review(t, srcID, "", "sync", "later", "plain")
-	w.succeeds(t, install(rs, "sync"))
-
-	// Off, a new review refuses it, and so does the install of what was reviewed on.
-	w.rt.SetServerRuntime(false)
-	rs2 := w.review(t, srcID, "", "sync", "later", "plain")
-	if why, _ := rs2["sync"]["refused"].(string); why != facet.ServerRuntimeOffMessage("sync") {
-		t.Errorf("sync's review is refused for %q", why)
-	}
-	if why, _ := rs2["plain"]["refused"].(string); why != "" {
-		t.Errorf("a plugin with no server half was refused: %q", why)
-	}
-	w.jobFails(t, install(rs, "later"), facet.ServerRuntimeOffReason)
-	if _, ok := w.plugins(t)["later"]; ok {
-		t.Error("later was installed")
-	}
-
-	// The one installed earlier is failed, and says why.
-	p := w.plugins(t)["sync"]
-	if w.t.EnumName(p["state"]) != "failed" {
-		t.Fatalf("sync's state: %v", p["state"])
-	}
-	if prob, _ := w.t.Fields("Failure", p["problem"]); sval.String(prob, "message") != facet.ServerRuntimeOffMessage("sync") {
-		t.Errorf("sync's problem: %v", p["problem"])
-	}
-	w.succeeds(t, install(rs2, "plain"))
-	if w.t.EnumName(w.plugins(t)["plain"]["state"]) != "active" {
-		t.Errorf("plain's state: %v", w.plugins(t)["plain"]["state"])
-	}
-}
-
-// A plugin whose definition still declares platform parts is refused on
-// its own: the rest of its source reviews and installs.
-func TestPlatformPartsRefuseOnlyTheirPlugin(t *testing.T) {
-	w := newWorld(t)
-	dir := t.TempDir()
-	for _, id := range []string{"shelf", "ledger"} {
-		for name, data := range heronFiles(t, map[string]string{
-			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["jobs"]}`,
-		}) {
-			p := filepath.Join(dir, name)
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	w.rt.Define("shelf", "1.0.0", &plugindef.Definition{})
-	w.rt.Define("ledger", "1.0.0", &plugindef.Definition{PlatformParts: []string{"collections", "migrateData"}})
-	added, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
-		"kind": w.t.Enum("SourceKind.folder"), "location": dir,
-	})))
-	w.succeeds(t, added["job"])
-	srcID := [16]byte(added["source"].(value.UUID))
-
-	rs := w.review(t, srcID, "", "shelf", "ledger")
-	if why, _ := rs["shelf"]["refused"].(string); why != "" {
-		t.Errorf("shelf was refused: %q", why)
-	}
-	want := "it declares collections, migrateData, which Rookery no longer keeps for plugins (" + plugindef.PlatformPartsReason + ")"
-	if why, _ := rs["ledger"]["refused"].(string); why != want {
-		t.Errorf("ledger's review is refused for %q", why)
-	}
-	install := func(id string) any {
-		return w.must(t, "Plugins.install", w.t.MustStruct("InstallPlugins", map[string]any{
-			"source": value.UUID(srcID), "plugins": w.accepted(map[string]map[string]any{id: rs[id]}),
-		}))
-	}
-	w.jobFails(t, install("ledger"), "plugins.invalid")
-	w.succeeds(t, install("shelf"))
-	ps := w.plugins(t)
-	if _, ok := ps["ledger"]; ok {
-		t.Error("ledger was installed")
-	}
-	if w.t.EnumName(ps["shelf"]["state"]) != "active" {
-		t.Errorf("shelf's state: %v", ps["shelf"]["state"])
 	}
 }
 

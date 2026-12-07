@@ -25,8 +25,8 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
+	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
@@ -287,17 +287,11 @@ func TestLoadDevPluginsValidation(t *testing.T) {
 	ctx := context.Background()
 	p := statetest.New(t)
 	recs := pluginfake.NewPluginRecords()
-	rt := pluginfake.NewPluginRuntime(recs)
+	rt := pluginfake.NewPluginManager(recs)
 
 	if err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{""}); err == nil {
 		t.Fatal("expected error for empty -plugin path")
 	}
-
-	bun, err := exthost.FindBun()
-	if err != nil {
-		t.Skip(err)
-	}
-	_ = bun
 
 	if err := loadDevPlugins(ctx, p, recs, rt, t.TempDir(), []string{filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Fatal("expected error for missing -plugin directory")
@@ -385,13 +379,10 @@ func TestWebdevFakeApplyPreservesService(t *testing.T) {
 }
 
 // TestIntegrationDevPlugin exercises -plugin end to end against webdev:
-// sandbox evaluation, dev source markers, catalogue config schemas, fake apply
+// evaluation, dev source markers, catalogue config schemas, fake apply
 // with task progress events, feature state, -service survival, and a plugin's
 // own feature service.
 func TestIntegrationDevPlugin(t *testing.T) {
-	if _, err := exthost.FindBun(); err != nil {
-		t.Skip(err)
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -407,7 +398,7 @@ func TestIntegrationDevPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmdJSON, _ := json.Marshal([]string{exe, "feature-service"})
-	beaconHeron := `import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+	beacon := `import("` + plugin.Import + `")
 
 /// A second dev plugin.
 beacon: plugin(name = "Beacon", version = "0.2.0", permissions = [machines_apply], interfaces = ["echo.cbor"]) {
@@ -417,11 +408,11 @@ beacon: plugin(name = "Beacon", version = "0.2.0", permissions = [machines_apply
       label: String = "default"
     }
 
-    daemon(command = ` + string(cmdJSON) + `, facets = ["echo"])
+    run: daemon(command = ` + string(cmdJSON) + `, facets = ["echo"])
   }
 }
 `
-	if err := os.WriteFile(filepath.Join(beaconDir, "plugin.heron"), []byte(beaconHeron), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(beaconDir, "plugin.heron"), []byte(beacon), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

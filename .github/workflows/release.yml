@@ -1,6 +1,6 @@
 name: Release
 # The rookery binary for every system, from one Linux runner: Go
-# cross-compiles it with no C, and it embeds the extension host's bundle,
+# cross-compiles it with no C, and it embeds
 # the Ansible role and the built-in plugins. A tag
 # vX.Y.Z publishes the files as release X.Y.Z, where install.sh and
 # install.ps1 fetch them, with webdev-linux-amd64 for clients' CI, the
@@ -35,14 +35,6 @@ jobs:
       - uses: ./.github/actions/go
         with:
           cache: release
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.3
-      # What the binary embeds is what its sources build.
-      - name: The embedded bundle
-        run: |
-          bun install --frozen-lockfile
-          make host-bundle-check
       # A tag vX.Y.Z builds version X.Y.Z; any other build is a development one.
       # A push to main also sets DEV_SHA, so the pack scripts stamp the JS
       # tarballs with the commit for the rolling dev prerelease (the dev

@@ -25,8 +25,8 @@ import (
 type Wiring struct {
 	// NewSecretKey returns a new sealing key in its file format.
 	NewSecretKey func() string
-	// ServePlugins adds the plugin manager, the extension host and the
-	// plugins' records to `rookery serve` before it starts.
+	// ServePlugins adds the plugin manager and the plugins' records to
+	// `rookery serve` before it starts.
 	ServePlugins func(ctx context.Context, st *state.Store, c *config.Server, o *serve.Options) error
 	// EvaluatePlugin reads the plugin in a folder and evaluates its
 	// definition, for `rookery plugin check`; nil evaluates it with
@@ -168,7 +168,7 @@ func commands() []command {
 		{"server upgrade", "[--to VERSION] [--force] [--via-hub] [--no-follow]", "upgrade the server to a release, through the hub from here, or on the server as root", runServerUpgrade},
 		{"server upgrade-apply", "", "the upgrade rookery serve asked for (the rookery-upgrade unit runs this)", runServerUpgradeApply},
 		{"server upgrader", "--project DIR", "watch a Docker project for the server's upgrade request and recreate its services", runServerUpgrader},
-		{"server refresh", "", "bring the units and Bun in step with this program, after an upgrade replaced it", runServerRefresh},
+		{"server refresh", "", "bring the units and the hub's program in step with this program, after an upgrade replaced it", runServerRefresh},
 		{"server backup", "[--out FILE] [--local]", "write a backup of the server (its state, the mesh's CA certificates and the keys that open them); it holds secrets", runServerBackup},
 		{"server backup upload", "FILE [--local]", "keep a local backup archive in the server's backups folder", runServerBackupUpload},
 		{"server backup list", "[--json] [--local]", "list the backups in the server's backups folder, newest first", runServerBackupList},

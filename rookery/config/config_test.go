@@ -46,11 +46,11 @@ func writeServer(t *testing.T, body string) string {
 // longer has are named in Ignored, for rookery serve to warn about.
 func TestReadServerReadsPastRemovedFields(t *testing.T) {
 	c, err := ReadServer(writeServer(t, minimalServer+`, "databaseUrlFile": "/srv/rookery/secrets/database-url", "hooks": ":8444",
-		"settings": {"defaults": {"rookery.timezone": "\"Europe/Berlin\""}}, "log": "debug"`))
+		"settings": {"defaults": {"rookery.timezone": "\"Europe/Berlin\""}}, "plugins": {}, "log": "debug"`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"databaseUrlFile", "hooks", "settings"}; !slices.Equal(c.Ignored, want) {
+	if want := []string{"databaseUrlFile", "hooks", "settings", "plugins"}; !slices.Equal(c.Ignored, want) {
 		t.Fatalf("Ignored = %v, want %v", c.Ignored, want)
 	}
 	if c.DataDir != "/srv/rookery" || c.Log != "debug" {

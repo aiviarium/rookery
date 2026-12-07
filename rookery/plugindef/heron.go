@@ -419,7 +419,7 @@ func featureOf(ctx context.Context, t *library.Tree, m *Manifest, n *library.Nod
 	}
 	f.Facet = fac
 	// The definition's checks of what it read, as for any definition.
-	t2, c := SandboxTypes()
+	t2, c := DefinitionTypes()
 	_ = c
 	v, err := f.Value(t2)
 	if err != nil {
@@ -706,7 +706,7 @@ func complete(d *Definition, fsys fs.FS, id string) (*Definition, error) {
 	if _, err := d.Encode(); err != nil {
 		return nil, fmt.Errorf("plugin %s: %v: %w", id, err, rk.ErrInvalid)
 	}
-	t, c := SandboxTypes()
+	t, c := DefinitionTypes()
 	v, err := d.Value()
 	if err != nil {
 		return nil, err

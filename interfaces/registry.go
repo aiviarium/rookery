@@ -45,8 +45,6 @@ type Def struct {
 	// Summary is a short paragraph on what it covers, for its reference
 	// page. Interface documents carry no annotations of their own.
 	Summary string
-	// Internal marks an interface between parts of Rookery (defineInternal).
-	Internal bool
 
 	once    sync.Once
 	iface   *schema.Interface
@@ -125,7 +123,7 @@ func (d *Def) Err() error {
 	return d.err
 }
 
-var registry, internal []*Def
+var registry []*Def
 
 func define(name, version, implementers, summary string) *Def {
 	d := &Def{Name: name, Version: version, Implementers: implementers, Summary: summary}
@@ -133,20 +131,8 @@ func define(name, version, implementers, summary string) *Def {
 	return d
 }
 
-// defineInternal defines an interface between parts of Rookery that ship
-// together, such as rookery serve and its extension host. It has no
-// vectors or reference page, and may change in any release.
-func defineInternal(name, version, implementers, summary string) *Def {
-	d := &Def{Name: name, Version: version, Implementers: implementers, Summary: summary, Internal: true}
-	internal = append(internal, d)
-	return d
-}
-
 // All returns every published interface, in the order of the reference.
 func All() []*Def { return append([]*Def{}, registry...) }
-
-// Internal returns the internal interfaces.
-func Internal() []*Def { return append([]*Def{}, internal...) }
 
 // TypeErrorDetail is the core library's ErrorDetail, the typed details of
 // an error, which travel in Error.details as the dynamic value [82, detail].

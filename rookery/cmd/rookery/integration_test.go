@@ -45,10 +45,8 @@ func TestIntegrationServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	sock := c.Socket()
-	// rookery serve writes only beneath its directory, and starts and
-	// links without Bun, with plugins off.
+	// rookery serve writes only beneath its directory.
 	serveDir := config.ServeDir(dir)
-	t.Setenv("ROOKERY_BUN", filepath.Join(dir, "no-bun"))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

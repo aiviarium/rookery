@@ -10,7 +10,7 @@
 //
 // Installing a plugin is reviewed first: review evaluates its
 // plugin.heron and shows its metadata and its definition together, with
-// their digest; install and accept take the digest, and the plugin runtime
+// their digest; install and accept take the digest, and the plugin manager
 // (pluginmanager.Manager) keeps one record of it with the definition
 // as accepted. Profiles use its features through Available, from that
 // record.

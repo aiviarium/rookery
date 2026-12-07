@@ -26,11 +26,11 @@ import (
 func TestPluginCommands(t *testing.T) {
 	te := testenv.New(t)
 	recs := pluginfake.NewPluginRecords()
-	rt := pluginfake.NewPluginRuntime(recs)
+	rt := pluginfake.NewPluginManager(recs)
 	rt.Define("shelf", "1.0.0", &plugindef.Definition{Features: []plugindef.Feature{{ID: "books", Label: "Books", HostTypes: []string{"nest"},
 		Tasks: "tasks/books.yml", Facet: plugindef.FeatureFacet("shelf.books", "1.0.0", plugindef.ConfigField("shelves", schema.Named(schema.TypeInt), "Shelves", int64(1)))}}})
 	o := te.ServeOptions()
-	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
+	o.PluginManager, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
 	o.Web = &webbuild.Store{Dir: filepath.Join(t.TempDir(), "hub", "web")}
 	te.Serve(o, true)
 	probe := te.Client(testenv.AdminToken)
@@ -261,9 +261,9 @@ func TestSourceArchive(t *testing.T) {
 func TestPluginMinimumRookeryRefusedInCLI(t *testing.T) {
 	te := testenv.New(t)
 	recs := pluginfake.NewPluginRecords()
-	rt := pluginfake.NewPluginRuntime(recs)
+	rt := pluginfake.NewPluginManager(recs)
 	o := te.ServeOptions()
-	o.PluginRuntime, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
+	o.PluginManager, o.PluginRecords, o.StateDir = rt, recs, t.TempDir()
 	te.Serve(o, true)
 	probe := te.Client(testenv.AdminToken)
 	te.Eventually("the hub lists rookery.plugins", func() bool { return testenv.Sees(probe, "rookery.plugins") })

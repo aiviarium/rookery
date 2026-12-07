@@ -3,15 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,56 +15,35 @@ import (
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/node"
-	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
-	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/transport/mem"
 	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
-	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
-	prt "github.com/aiviarium/rookery/rookery/pluginruntime"
-	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
-func repoRoot() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "..")
-}
-
 // pluginEnv is a hub with the Web Profile on, `rookery serve` on a fake
-// state with the extension host running the fixture plugin, and the
-// hub's web server over the modules directory, all in this process.
+// state with the plugin manager, and the hub's web server over the
+// modules directory, all in this process.
 type pluginEnv struct {
 	t       *testing.T
 	ctx     context.Context
 	hub     *hub.Hub
-	p       *state.Store
-	rt      *prt.Runtime
+	plugins *pluginmanager.Manager
 	modules string
-	srv     *serve.Server
 }
 
-// startPlugins starts the environment on the fake platform.
-func startPlugins(t *testing.T) *pluginEnv {
+// startPlugins starts the environment with the plugin in dir installed.
+func startPlugins(t *testing.T, dir string) *pluginEnv {
 	t.Helper()
-	bun, err := exthost.FindBun()
-	if err != nil {
-		t.Skip(err)
-	}
-	if err := exthost.CheckCheckout(repoRoot()); err != nil {
-		t.Skip(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	t.Cleanup(cancel)
 	store, err := admin.OpenStore(t.TempDir())
@@ -82,7 +57,6 @@ func startPlugins(t *testing.T) *pluginEnv {
 		Bootstrap: []hub.Credential{{Token: testenv.BootstrapCredential, Principal: testenv.BootstrapPrincipal}},
 		Tokens: []hub.Credential{
 			{Token: testenv.AdminToken, Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}},
-			{Token: testenv.MemberToken, Principal: testenv.MemberPrincipal, Groups: []string{testenv.MemberGroup}},
 		},
 		ConnectTimeout: 2 * time.Second,
 		Logger:         log,
@@ -92,59 +66,27 @@ func startPlugins(t *testing.T) *pluginEnv {
 	}
 	t.Cleanup(func() { h.Close(2 * time.Second) })
 	e := &pluginEnv{t: t, ctx: ctx, hub: h, modules: t.TempDir()}
-	e.p = statetest.New(t)
-	nodes := &wiring.Nodes{}
-	e.rt, err = prt.New(ctx, prt.Options{
-		State: e.p,
-		Facets: func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error) {
-			return wiring.PipeFacets(e.p, log, caller, nodes)
-		},
-		Bun:           bun,
-		HostCommand:   exthost.SourceCommand(bun, filepath.Join(repoRoot(), "host", "src", "main.ts")),
-		ModulesDir:    e.modules,
-		ServerRuntime: true,
-		Caller:        func(ctx context.Context, call *session.ServerCall) rk.Actor { return e.srv.Caller(ctx, call) },
-		Log:           log,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The plugin kinds have no server entry yet (#229): the fixture is
-	// installed with the entries its plugin.json named.
-	fixtureDir := filepath.Join(repoRoot(), "rookery", "pluginmanager", "testdata", "fixture")
-	ev, err := plugindef.ReadDir(ctx, fixtureDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ev.Manifest.Entry.Server = "host.ts"
-	ev.Manifest.Entry.Client = "client.ts"
-	raw, err := json.Marshal(ev.Manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	man, err := plugindef.ParseManifest(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.rt.Plugins.Install(ctx, pluginmanager.Install{Dir: fixtureDir, Source: "builtin", Manifest: man, Definition: ev.Definition}); err != nil {
+	p := statetest.New(t)
+	e.plugins = pluginmanager.New(pluginmanager.Options{Store: pluginmanager.NewMemoryStore(), ModulesDir: e.modules, Log: log})
+	if _, err := e.plugins.InstallDir(ctx, dir, "builtin", ""); err != nil {
 		t.Fatal(err)
 	}
 	o := serve.Options{
-		State:               e.p,
+		State:               p,
 		Dial:                e.dial,
 		BootstrapCredential: testenv.BootstrapCredential,
 		Hub: hubctl.Options{IssuerID: testenv.Issuer, ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second,
-			Timeout: 3 * time.Second, Dynamic: e.rt},
-		Background: []func(context.Context) error{e.rt.Run},
+			Timeout: 3 * time.Second, Dynamic: e.plugins},
+		Background: []func(context.Context) error{e.plugins.Run},
 		Version:    "test",
 		Log:        log,
 	}
-	e.srv = serve.New(nodes.Capture(wiring.ServeOptions(o)))
+	srv := serve.New(wiring.ServeOptions(o))
 	sctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = e.srv.Run(sctx)
+		_ = srv.Run(sctx)
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -155,7 +97,7 @@ func startPlugins(t *testing.T) *pluginEnv {
 		}
 	})
 	select {
-	case <-e.srv.Ready():
+	case <-srv.Ready():
 	case <-time.After(15 * time.Second):
 		t.Fatal("rookery serve did not lead and reconcile within 15 s")
 	}
@@ -190,176 +132,28 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// open starts a call by facet and method name: in holds the input
-// struct's fields, a field of type Value as an api value.
-func open(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (*session.ClientCall, func(any) (rk.Value, error), error) {
-	f := s.PeerFacet(facet)
-	if f == nil {
-		return nil, nil, session.Errorf(status.Unimplemented, "no facet %s", facet)
-	}
-	m, err := node.MethodByName(f, method)
-	if err != nil {
-		return nil, nil, err
-	}
-	t := sval.New(f)
-	input, err := typedIn(t, m.Input, in)
-	if err != nil {
-		return nil, nil, err
-	}
-	out := m.Output
-	if out.Kind == schema.RefStream {
-		out = *out.Elem
-	}
-	cc, err := s.Call(ctx, f.ID, m.ID, input, &session.CallOptions{})
-	return cc, func(v any) (rk.Value, error) { return typedOut(t, out, v) }, err
-}
+// A plugin's client half, as its definition names it: node rookery
+// publishes it in the web.modules of rookery.p.<plugin>, in the plugin's
+// namespace, and the hub's web server serves the file by its hash.
+func TestClientHalfThroughTheHub(t *testing.T) {
+	dir := t.TempDir()
+	client := []byte("export default { activate() {} }\n")
+	for name, data := range map[string][]byte{
+		"plugin.heron": []byte(`import("` + plugin.Import + `")
 
-func unary(ctx context.Context, s *session.Session, facet, method string, in map[string]any) (rk.Value, error) {
-	cc, decode, err := open(ctx, s, facet, method, in)
-	if err != nil {
-		return nil, err
-	}
-	out, err := cc.Response(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return decode(out)
-}
-
-func isValue(r schema.TypeRef) bool { return r.Kind == schema.RefNamed && r.ID == 79 }
-
-func typedIn(t *sval.Types, r schema.TypeRef, in map[string]any) (any, error) {
-	td := t.Facet().Type(r.ID)
-	if r.Kind != schema.RefNamed || td == nil {
-		return nil, nil
-	}
-	fields := map[string]any{}
-	for k, v := range in {
-		for _, fd := range td.Fields {
-			if fd.Name == k && isValue(fd.Type) {
-				v = sval.ValueOut(t, v)
-			}
-		}
-		fields[k] = v
-	}
-	return t.Struct(td.Name, fields)
-}
-
-// typedOut is a struct's fields as rk.Values, a Value as an api value,
-// and anything else as it decoded.
-func typedOut(t *sval.Types, r schema.TypeRef, v any) (rk.Value, error) {
-	if isValue(r) {
-		return sval.ValueIn(t, v)
-	}
-	td := t.Facet().Type(r.ID)
-	if r.Kind != schema.RefNamed || td == nil || td.Kind != schema.KindStruct {
-		return v, nil
-	}
-	m, err := t.Fields(td.Name, v)
-	if err != nil {
-		return nil, err
-	}
-	out := rk.Values{}
-	for _, fd := range td.Fields {
-		if x, ok := m[fd.Name]; ok {
-			if out[fd.Name], err = typedOut(t, fd.Type, x); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return out, nil
-}
-
-// The fixture plugin, both halves, in one process: its host half runs in
-// the extension host and answers through the hub as the caller; it calls
-// back into rookery.hosts as the caller; its stream and job work; its
-// admin method is the admins'; and its client half is a signed module
-// that a client checks against Rookery's root key and fetches from the
-// hub's web server by hash.
-func TestFixturePluginThroughTheHub(t *testing.T) {
-	e := startPlugins(t)
-	ada := e.client(testenv.AdminToken)
-	eventually(t, "the hub lists rookery.p.fixture", func() bool {
-		return ada.PeerFacet("rookery.p.fixture") != nil && ada.PeerFacet("rookery.p.fixture.ticker") != nil
-	})
-	ctx, cancel := context.WithTimeout(e.ctx, 20*time.Second)
-	defer cancel()
-
-	start := time.Now()
-	out, err := unary(ctx, ada, "rookery.p.fixture", "greet", map[string]any{"name": "Ada"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m := out.(rk.Values); m["greeting"] != "Hello, Ada" || m["as"] != strings.TrimPrefix(testenv.AdminPrincipal, "user:") || m["from"] != "fixture" {
-		t.Fatalf("greet: %v", out)
-	}
-	t.Logf("a call through the hub to the host half and back: %v", time.Since(start))
-
-	// The read-only rookery.hosts, through the SDK's hosts client, as
-	// the person: the fixture asks for hosts:view.
-	if _, err := e.p.Hosts().Create(ctx, rk.Host{Name: "web-1", Type: rk.HostManaged}); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := unary(ctx, ada, "rookery.p.fixture", "hosts", map[string]any{}); err != nil || fmt.Sprint(out.(rk.Values)["names"]) != "[web-1]" || out.(rk.Values)["first"] != "web-1" {
-		t.Fatalf("hosts: %v, %v", out, err)
-	}
-
-	// A stream of a facet of its own name.
-	cc, decode, err := open(ctx, ada, "rookery.p.fixture.ticker", "count", map[string]any{"to": int64(3)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []rk.Value
-	for {
-		item, err := cc.Recv(ctx)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
+/// A plugin with a client half.
+fixture: plugin(name = "Fixture", version = "2.0.0", client = "client.js")
+`),
+		"client.js": client,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		v, _ := decode(item)
-		got = append(got, v)
 	}
-	if len(got) != 3 || got[0] != int64(1) || got[2] != int64(3) {
-		t.Fatalf("the stream: %v", got)
-	}
+	e := startPlugins(t, dir)
+	ada := e.client(testenv.AdminToken)
+	eventually(t, "the hub lists rookery.p.fixture", func() bool { return ada.PeerFacet("rookery.p.fixture") != nil })
 
-	// Its admin method: a member is refused, an admin is not.
-	mo := e.client(testenv.MemberToken)
-	eventually(t, "a member sees the plugin", func() bool { return mo.PeerFacet("rookery.p.fixture") != nil })
-	if _, err := unary(ctx, mo, "rookery.p.fixture", "wipe", map[string]any{}); session.Code(err) != status.PermissionDenied {
-		t.Fatalf("a member's wipe: %v", err)
-	}
-	if out, err := unary(ctx, mo, "rookery.p.fixture", "greet", map[string]any{"name": "Mo"}); err != nil || out.(rk.Values)["as"] != strings.TrimPrefix(testenv.MemberPrincipal, "user:") {
-		t.Fatalf("a member's greet: %v, %v", out, err)
-	}
-	if out, err := unary(ctx, ada, "rookery.p.fixture", "wipe", map[string]any{}); err != nil || out.(rk.Values)["wiped"] != true {
-		t.Fatalf("an admin's wipe: %v, %v", out, err)
-	}
-
-	// A job of the plugin's kind runs in its host half.
-	job, err := e.p.Jobs().Enqueue(ctx, rk.NewJob{Kind: "fixture.double", Params: rk.Values{"n": int64(21)}, CreatedBy: testenv.AdminPrincipal})
-	if err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the job succeeds", func() bool {
-		j, err := e.p.Jobs().Get(ctx, job.ID)
-		if err == nil && j.State.Done() && j.State != rk.JobSucceeded {
-			t.Fatalf("the job ended %s: %+v", j.State, j.Failure)
-		}
-		return err == nil && j.State == rk.JobSucceeded
-	})
-	j, _ := e.p.Jobs().Get(ctx, job.ID)
-	if r, _ := j.Result.(rk.Values); r["doubled"] != int64(42) {
-		t.Fatalf("the job's result: %v", j.Result)
-	}
-	if j.Progress == nil || j.Progress.Note != "doubled" {
-		t.Errorf("the job's progress: %+v", j.Progress)
-	}
-
-	// The client half: a web module in the facet's web.modules, in the
-	// plugin's namespace.
 	f := ada.PeerFacet("rookery.p.fixture")
 	es, err := web.FacetEntries(f)
 	if err != nil || len(es) != 1 {
@@ -369,7 +163,6 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 		t.Fatalf("the module: %s %s", es[0].ID, es[0].Version)
 	}
 
-	// The hub's web server serves the file by its hash.
 	ws, err := web.NewServer(web.ServerOptions{
 		Tickets: &web.Tickets{Audience: "https://hub.test"},
 		Auth: web.AuthenticatorFunc(func(*http.Request) (*web.Login, error) {
@@ -389,8 +182,13 @@ func TestFixturePluginThroughTheHub(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || !bytes.Equal(web.FileHash(body), es[0].Hash) {
-		t.Fatalf("GET the module: %d, hash ok %v", resp.StatusCode, bytes.Equal(web.FileHash(body), es[0].Hash))
+	if resp.StatusCode != 200 || !bytes.Equal(body, client) {
+		t.Fatalf("GET the module: %d %q", resp.StatusCode, body)
 	}
-	t.Logf("client half: %d bytes", len(body))
+
+	// Disabled, it no longer publishes its client half.
+	if _, err := e.plugins.SetEnabled(e.ctx, "fixture", false); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the hub drops rookery.p.fixture", func() bool { return ada.PeerFacet("rookery.p.fixture") == nil })
 }

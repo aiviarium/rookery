@@ -3,7 +3,7 @@ package interfaces
 import "testing"
 
 func TestDefinitions(t *testing.T) {
-	for _, d := range append(All(), Internal()...) {
+	for _, d := range All() {
 		if err := d.Err(); err != nil {
 			t.Errorf("%s: %v", d.ID(), err)
 			continue

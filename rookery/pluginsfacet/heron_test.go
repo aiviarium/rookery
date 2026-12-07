@@ -30,6 +30,9 @@ func heronOf(t testing.TB, manifest string) string {
 		fmt.Fprintf(&b, "/// %s\n", m.Description)
 	}
 	args := []string{fmt.Sprintf("name = %q", m.Name), fmt.Sprintf("version = %q", m.Version)}
+	if m.Entry.Client != "" {
+		args = append(args, fmt.Sprintf("client = %q", m.Entry.Client))
+	}
 	var perms []string
 	for _, p := range m.Permissions {
 		perms = append(perms, strings.NewReplacer(":", "_").Replace(p))

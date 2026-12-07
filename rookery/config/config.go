@@ -86,8 +86,8 @@ const HubKeyFile = "selfsigned.key"
 // HubDir is the hub's directory in a data directory.
 func HubDir(data string) string { return filepath.Join(data, hubDir) }
 
-// ServeDir is rookery serve's directory in a data directory: blobs, the
-// extension host's state, the plugins' folders.
+// ServeDir is rookery serve's directory in a data directory: blobs and
+// the plugins' folders.
 func ServeDir(data string) string { return filepath.Join(data, serveDir) }
 
 // StateFile is Rookery's own state, the SQLite database of rookery serve, in
@@ -116,8 +116,6 @@ type Server struct {
 	// hub's edge name and the issuer's name from Let's Encrypt. Nil keeps
 	// the certificates the install made, from Rookery's CA.
 	ACME *ACME `json:"acme,omitempty"`
-	// Plugins configures rookery serve's plugins. Nil is the default.
-	Plugins *ServerPlugins `json:"plugins,omitempty"`
 	// Log is debug, info, warn or error, for the hub and rookery serve.
 	Log string `json:"log,omitempty"`
 	// Release is where newer releases of rookery come from; nil is
@@ -149,7 +147,8 @@ type LegacyZitadel struct {
 // legacyServer reads server.json with the fields of older releases that
 // Rookery no longer has, so that an existing file still reads: the
 // database's URL (Rookery's state is a SQLite file, StateFile), the
-// address of a webhooks listener that is gone, the platform's settings
+// address of a webhooks listener that is gone, the platform's settings,
+// the plugins' settings, whose one switch ran plugin code on the server,
 // and the identity stack of an install that predates the built-in issuer,
 // which keeps running at hub.oidc's issuer as an external provider.
 type legacyServer struct {
@@ -158,22 +157,12 @@ type legacyServer struct {
 	Hooks           json.RawMessage `json:"hooks"`
 	Settings        json.RawMessage `json:"settings"`
 	LegacyIdentity  json.RawMessage `json:"zitadel"`
+	Plugins         json.RawMessage `json:"plugins"`
 }
 
 // LegacyIdentity says server.json is an earlier release's, whose identity
 // stack (containers made then) still runs at hub.oidc's issuer.
 func (c *Server) LegacyIdentity() bool { return slices.Contains(c.Ignored, "zitadel") }
-
-// ServerPlugins is the plugins' part of server.json.
-type ServerPlugins struct {
-	// ServerRuntime runs plugins' server halves in the extension host, on
-	// Bun. It is experimental and off by default: off, rookery serve starts
-	// no extension host, and a plugin with a server half is refused.
-	ServerRuntime bool `json:"serverRuntime,omitempty"`
-}
-
-// ServerRuntime reports whether the server-side plugin runtime is on.
-func (c *Server) ServerRuntime() bool { return c.Plugins != nil && c.Plugins.ServerRuntime }
 
 // ReleaseSource names where releases come from: a GitHub repository, or a
 // mirror (see release.Source).
@@ -453,7 +442,7 @@ func ReadServer(path string) (*Server, error) {
 	for _, f := range []struct {
 		v    json.RawMessage
 		name string
-	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.Settings, "settings"}, {l.LegacyIdentity, "zitadel"}} {
+	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.Settings, "settings"}, {l.LegacyIdentity, "zitadel"}, {l.Plugins, "plugins"}} {
 		if f.v != nil {
 			c.Ignored = append(c.Ignored, f.name)
 		}

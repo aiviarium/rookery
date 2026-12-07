@@ -67,8 +67,6 @@ func (i *Installer) steps() []step {
 		{name: "directories", plan: config.EtcDir + ", " + config.DataDir + " and its secrets directory", docker: DockerStageFiles, do: i.directories},
 		{name: "binary", plan: "this binary as " + BinaryPath, do: i.binary},
 		{name: "sparrow", plan: "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", do: i.sparrowStep},
-		{name: "bun", plan: "Bun " + BunVersion + " as " + BunPath + ", for evaluating plugins and building their client halves", do: i.bunStep},
-		{name: "bubblewrap", plan: "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", do: i.bubblewrap},
 	}
 	if i.a.Mesh {
 		s = append(s,
@@ -301,21 +299,6 @@ func (i *Installer) binary(ctx context.Context) (string, error) {
 	}
 	i.binaryChanged = true
 	return "installed", nil
-}
-
-// bubblewrap installs the jail tool the plugin sandbox uses when it is
-// there. The install goes on without it.
-func (i *Installer) bubblewrap(ctx context.Context) (string, error) {
-	if _, err := i.run(ctx, "sh", "-c", "command -v bwrap"); err == nil {
-		return "present", nil
-	}
-	if _, err := i.run(ctx, "apt-get", "update", "-q"); err != nil {
-		return "skipped: apt-get update failed, definitions will be evaluated without a jail", nil
-	}
-	if _, err := i.run(ctx, "apt-get", "install", "-y", "-q", "--no-install-recommends", "bubblewrap"); err != nil {
-		return "skipped: bubblewrap did not install, definitions will be evaluated without a jail", nil
-	}
-	return "installed bubblewrap", nil
 }
 
 func randHex(n int) string {

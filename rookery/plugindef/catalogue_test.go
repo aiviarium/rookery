@@ -12,7 +12,7 @@ import (
 // name, as plugin.ts evaluates it.
 func catalogueValue(t *testing.T, file string) any {
 	t.Helper()
-	tp, _ := plugindef.SandboxTypes()
+	tp, _ := plugindef.DefinitionTypes()
 	cat, err := tp.Struct("PackageCatalogue", map[string]any{"file": file})
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +27,7 @@ func catalogueValue(t *testing.T, file string) any {
 // TestCatalogueRead: the entries are read from the file in the plugin's
 // folder and kept in the definition, with a recipe's tasks files.
 func TestCatalogueRead(t *testing.T) {
-	tp, _ := plugindef.SandboxTypes()
+	tp, _ := plugindef.DefinitionTypes()
 	files := fstest.MapFS{
 		"catalogue.json":                   {Data: []byte(`{"entries":[{"id":"recipe:demo/firefox","label":"Firefox (Mozilla)","description":"Mozilla's build.","group":"browsers","recipe":"tasks/recipes/firefox.yml","remove":"tasks/recipes/firefox-remove.yml"}]}`)},
 		"tasks/recipes/firefox.yml":        {Data: []byte("---\n")},
@@ -46,7 +46,7 @@ func TestCatalogueRead(t *testing.T) {
 // names another source, or has a recipe that is not this plugin's, or has
 // no tasks file, is refused.
 func TestCatalogueRefused(t *testing.T) {
-	tp, _ := plugindef.SandboxTypes()
+	tp, _ := plugindef.DefinitionTypes()
 	for name, tc := range map[string]struct {
 		file  string
 		entry string
