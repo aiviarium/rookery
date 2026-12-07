@@ -1331,7 +1331,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.exthost": {
     name: "rookery.exthost",
     version: "1.2.0",
-    hash: "01db92b96847030cbb0beb48f2f4bd5386422c669d3d24c995db204597c355172c",
+    hash: "013e064609294d94c55413f07949d699f1bdefd99b8108efbae93959cdc18e827f",
     facet:
       "iQBvcm9va2VyeS5leHRob3N0ZTEuMi4wk4UDGEBpUHJpbmNpcGFsBqFjZG9jeGdXaG8gYWN0cyBvciBpcyBncmFudGVkOiB1" +
       "c2VyOjxzdWI+LCBncm91cDo8aWQ+IG9yIG5vZGU6PGlkPiwgYW5kICogZm9yIGV2ZXJ5b25lIGluIGEgZ3JhbnQgKGNvcmUg" +
@@ -1395,18 +1395,18 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "bm5pbmcgdGhlIGpvYnMgb2YgYSBraW5kIHRoZSB0b2tlbidzIHBsdWdpbiBoYW5kbGVzLiBJdHMgcXVldWVkIGpvYnMgd2Fp" +
       "dC5tc3BhcnJvdy5sZXZlbGN1c2Vucm9va2VyeS5lcnJvcnOBcXBlcm1pc3Npb25fZGVuaWVkhwdnam9iU3RlcBiVAIAAo2Nk" +
       "b2N4LlJlcG9ydHMgYSBzdGVwIG9mIHRoZSBqb2Igb2YgdGhlIGNhbGwncyB0b2tlbi5tc3BhcnJvdy5sZXZlbGN1c2Vucm9v" +
-      "a2VyeS5lcnJvcnOCcGludmFsaWRfYXJndW1lbnRxcGVybWlzc2lvbl9kZW5pZWShY2RvY3iNV2hhdCB0aGUgZXh0ZW5zaW9u" +
-      "IGhvc3QgdGVsbHMgcm9va2VyeSBzZXJ2ZS4gVGhlIHRva2VuIGluIGEgY2FsbCdzIG1ldGFkYXRhIG5hbWVzIHRoZSBwbHVn" +
-      "aW4sIG9yIHRoZSBqb2IgZm9yIGpvYlByb2dyZXNzLCBqb2JTdGVwIGFuZCBqb2JMb2cujIQYQGpMZXZlbC52aWV3AKFjZG9j" +
-      "dVNlZSBpdCBhbmQgaXRzIHN0YXRlLoQYQWlMZXZlbC51c2UAoWNkb2N4NVdvcmsgd2l0aCBpdDogb3BlbiBzZXNzaW9ucywg" +
-      "cmVhZCBhbmQgd3JpdGUgaXRzIGRhdGEuhBhCbExldmVsLm1hbmFnZQChY2RvY3g1Q2hhbmdlIGl0LCBhY3Qgb24gaXQgYXMg" +
-      "cm9vdCwgYW5kIGdyYW50IGxldmVscyBvbiBpdC6EGENuTG9nTGV2ZWwuZGVidWcAoWNkb2N1RGV0YWlsIGZvciBkZWJ1Z2dp" +
-      "bmcuhBhEbUxvZ0xldmVsLmluZm8AoWNkb2NwTm9ybWFsIHByb2dyZXNzLoQYRW1Mb2dMZXZlbC53YXJuAKFjZG9jdVNvbWV0" +
-      "aGluZyB0byBsb29rIGF0LoQYRm5Mb2dMZXZlbC5lcnJvcgChY2RvY3FTb21ldGhpbmcgZmFpbGVkLoQYhXFTdGVwU3RhdGUu" +
-      "cGVuZGluZwChY2RvY3ZSZXBvcnRlZCwgbm90IHN0YXJ0ZWQuhBiGcVN0ZXBTdGF0ZS5ydW5uaW5nAKFjZG9jalVuZGVyIHdh" +
-      "eS6EGIdzU3RlcFN0YXRlLnN1Y2NlZWRlZAChY2RvY25JdCBlbmRlZCB3ZWxsLoQYiHBTdGVwU3RhdGUuZmFpbGVkAKFjZG9j" +
-      "b0l0IGVuZGVkIGJhZGx5LoQYiXFTdGVwU3RhdGUuc2tpcHBlZAChY2RvY25Ob3RoaW5nIHRvIGRvLlghAduSuWhHAwy7C+tI" +
-      "8vS9U4ZCLGadPSTJldsgRZfDVRcsgoIAGISCAgag",
+      "a2VyeS5lcnJvcnOBcXBlcm1pc3Npb25fZGVuaWVkoWNkb2N4jVdoYXQgdGhlIGV4dGVuc2lvbiBob3N0IHRlbGxzIHJvb2tl" +
+      "cnkgc2VydmUuIFRoZSB0b2tlbiBpbiBhIGNhbGwncyBtZXRhZGF0YSBuYW1lcyB0aGUgcGx1Z2luLCBvciB0aGUgam9iIGZv" +
+      "ciBqb2JQcm9ncmVzcywgam9iU3RlcCBhbmQgam9iTG9nLoyEGEBqTGV2ZWwudmlldwChY2RvY3VTZWUgaXQgYW5kIGl0cyBz" +
+      "dGF0ZS6EGEFpTGV2ZWwudXNlAKFjZG9jeDVXb3JrIHdpdGggaXQ6IG9wZW4gc2Vzc2lvbnMsIHJlYWQgYW5kIHdyaXRlIGl0" +
+      "cyBkYXRhLoQYQmxMZXZlbC5tYW5hZ2UAoWNkb2N4NUNoYW5nZSBpdCwgYWN0IG9uIGl0IGFzIHJvb3QsIGFuZCBncmFudCBs" +
+      "ZXZlbHMgb24gaXQuhBhDbkxvZ0xldmVsLmRlYnVnAKFjZG9jdURldGFpbCBmb3IgZGVidWdnaW5nLoQYRG1Mb2dMZXZlbC5p" +
+      "bmZvAKFjZG9jcE5vcm1hbCBwcm9ncmVzcy6EGEVtTG9nTGV2ZWwud2FybgChY2RvY3VTb21ldGhpbmcgdG8gbG9vayBhdC6E" +
+      "GEZuTG9nTGV2ZWwuZXJyb3IAoWNkb2NxU29tZXRoaW5nIGZhaWxlZC6EGIVxU3RlcFN0YXRlLnBlbmRpbmcAoWNkb2N2UmVw" +
+      "b3J0ZWQsIG5vdCBzdGFydGVkLoQYhnFTdGVwU3RhdGUucnVubmluZwChY2RvY2pVbmRlciB3YXkuhBiHc1N0ZXBTdGF0ZS5z" +
+      "dWNjZWVkZWQAoWNkb2NuSXQgZW5kZWQgd2VsbC6EGIhwU3RlcFN0YXRlLmZhaWxlZAChY2RvY29JdCBlbmRlZCBiYWRseS6E" +
+      "GIlxU3RlcFN0YXRlLnNraXBwZWQAoWNkb2NuTm90aGluZyB0byBkby5YIQE+BkYJKU2UxVQT8HlJ1pnxve/Zm4EI77rpOVnN" +
+      "wY6Cf4KCABiEggIGoA==",
     methods: {
       "ExtHost.log": { kind: "unary", level: "use", idempotent: false },
       "ExtHost.jobProgress": { kind: "unary", level: "use", idempotent: false },

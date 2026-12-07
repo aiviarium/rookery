@@ -72,7 +72,7 @@ rookery_exthost_v1: sparrow.interface("rookery.exthost", version = "1.2.0", case
       annotation("sparrow.level", "use")
     }
     job_step = method<unwrap>(7) {
-      annotation("rookery.errors", ["invalid_argument", "permission_denied"])
+      annotation("rookery.errors", ["permission_denied"])
       annotation("sparrow.level", "use")
     }
     exited = notification<unwrap>(3) {
