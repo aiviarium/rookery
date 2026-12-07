@@ -534,7 +534,7 @@ func descOf(ctx context.Context, t *library.Tree, ty library.Type, depth int) (*
 				return &desc{kind: "map", of: e}, err
 			}
 		}
-		return nil, fmt.Errorf("Sparrow can't hold a value of type %s", typeText(ty))
+		return nil, fmt.Errorf("a value of type %s doesn't fit in Sparrow", typeText(ty))
 	}
 	if len(ty.Variants) > 0 {
 		return &desc{kind: "enum", name: ty.Name, values: ty.Variants}, nil
@@ -550,7 +550,7 @@ func descOf(ctx context.Context, t *library.Tree, ty library.Type, depth int) (*
 		}
 		return d, nil
 	}
-	return nil, fmt.Errorf("Sparrow can't hold a value of type %s", typeText(ty))
+	return nil, fmt.Errorf("a value of type %s doesn't fit in Sparrow", typeText(ty))
 }
 
 func typeText(ty library.Type) string {
