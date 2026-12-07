@@ -25,10 +25,10 @@ const (
 	AddrsFile = "addrs.json"
 )
 
-// ModulesDir is the directory of the web modules the hub in dir serves
-// (plugins' client halves and the console's, which rookery serve writes
-// there, named by their hash).
-func ModulesDir(dir string) string { return filepath.Join(dir, "modules") }
+// AssetsDir is the directory of the assets the hub in dir serves: the
+// plugins' client halves and their facets' manifests, which rookery serve
+// writes there; the hub finds them by the hash of their contents.
+func AssetsDir(dir string) string { return filepath.Join(dir, "assets") }
 
 // WebBuildsDir is the directory of the web builds the hub in dir serves
 // when Hub.WebDir is not set: rookery serve keeps them there (webbuild),
@@ -95,7 +95,7 @@ type SparrowIssuer struct {
 }
 
 type SparrowWeb struct {
-	ModulesDir string `json:"modulesDir"`
+	AssetsDir string `json:"assetsDir"`
 }
 
 type SparrowGateway struct {
@@ -185,7 +185,7 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 		s.Issuers = []SparrowIssuer{{ID: id, Issuer: o.Issuer, ClientID: o.ClientID, Audience: o.Audience, Scopes: o.Scopes,
 			IntrospectionURL: o.IntrospectionURL, IntrospectionClientID: o.IntrospectionClientID,
 			IntrospectionClientSecretFile: o.IntrospectionClientSecretFile, CAFile: o.CAFile}}
-		s.Web = &SparrowWeb{ModulesDir: ModulesDir(dir)}
+		s.Web = &SparrowWeb{AssetsDir: AssetsDir(dir)}
 		s.WebDir = c.WebDir
 		if s.WebDir == "" {
 			s.WebDir = filepath.Join(WebBuildsDir(dir), webBuildsCurrent)

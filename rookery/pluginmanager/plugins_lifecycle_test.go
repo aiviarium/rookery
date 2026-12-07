@@ -40,15 +40,15 @@ func TestFailedInstallDoesNotLeaveModuleInMemory(t *testing.T) {
 	}
 
 	m := New(Options{
-		Store:      st,
-		ModulesDir: t.TempDir(),
+		Store:     st,
+		AssetsDir: t.TempDir(),
 	})
 
 	// Failing Store.Put leaves m.modules clean.
 	fs := &failSaveStore{Store: st, fail: errors.New("save failed")}
 	mSave := New(Options{
-		Store:      fs,
-		ModulesDir: t.TempDir(),
+		Store:     fs,
+		AssetsDir: t.TempDir(),
 	})
 	if _, err := mSave.Install(ctx, Install{Dir: dir, Manifest: man, Definition: def}); err == nil {
 		t.Fatal("expected Install to fail when Store.Put fails")

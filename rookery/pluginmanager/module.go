@@ -17,33 +17,39 @@ const HostAPI = "^3.3.0"
 // ModuleID is the id of a plugin's client half.
 func ModuleID(plugin string) string { return "rookery.p." + plugin + ".client" }
 
-// Module is a plugin's client half.
+// Module is a plugin's client half: its file, and the asset manifest of
+// its facet that names it as a web module (sparrow.web.modules).
 type Module struct {
-	Entry cbor.Raw // the web-module entry
-	Hash  []byte   // the file's, 0x01 || SHA-256
-	File  []byte
+	Hash         []byte // the file's, 0x01 || SHA-256
+	File         []byte
+	Manifest     []byte // the facet's asset manifest
+	ManifestHash []byte
 }
 
 // NewModule makes a plugin's client half, a single-file ES module, into
-// a web module loaded on demand.
+// a web module loaded on demand, in the manifest of rookery.p.<plugin>.
 func NewModule(plugin, version string, file []byte) (*Module, error) {
-	hash := web.FileHash(file)
-	b := cbor.AppendMapHead(nil, 7)
-	b = cbor.AppendText(cbor.AppendText(b, "id"), ModuleID(plugin))
-	b = cbor.AppendText(cbor.AppendText(b, "url"), web.FileName(hash, "js")) // fetched as it is
-	b = cbor.AppendArrayHead(cbor.AppendText(b, "deps"), 0)
-	b = cbor.AppendBytes(cbor.AppendText(b, "hash"), hash)
-	b = cbor.AppendText(cbor.AppendText(b, "load"), "lazy")
-	b = cbor.AppendText(cbor.AppendText(b, "hostApi"), HostAPI)
-	b = cbor.AppendText(cbor.AppendText(b, "version"), version)
-	if _, err := web.DecodeEntry(b); err != nil {
-		return nil, fmt.Errorf("the client half's entry: %w", err)
+	meta := cbor.AppendMapHead(nil, 4)
+	meta = cbor.AppendArrayHead(cbor.AppendText(meta, "deps"), 0)
+	meta = cbor.AppendText(cbor.AppendText(meta, "load"), "lazy")
+	meta = cbor.AppendText(cbor.AppendText(meta, "hostApi"), HostAPI)
+	meta = cbor.AppendText(cbor.AppendText(meta, "version"), version)
+	hash := web.AssetHash(file)
+	m := &web.Manifest{Assets: []web.AssetEntry{{Hash: hash, Kind: web.KindModule, MediaType: "text/javascript",
+		Size: uint64(len(file)), Name: ModuleID(plugin), Meta: meta}}}
+	manifest := web.EncodeManifest(m)
+	decoded, err := web.DecodeManifest(manifest)
+	if err != nil {
+		return nil, fmt.Errorf("the client half's manifest: %w", err)
 	}
-	return &Module{Entry: b, Hash: hash, File: file}, nil
+	if _, rejected := web.ModulesOf(FacetPrefix+plugin, decoded); len(rejected) > 0 {
+		return nil, fmt.Errorf("the client half's entry: %s", rejected[0].Reason)
+	}
+	return &Module{Hash: hash, File: file, Manifest: manifest, ManifestHash: web.AssetHash(manifest)}, nil
 }
 
-// WriteModule puts a module's file in dir, named by its hash, where the
-// hub's web server finds it (web.ModuleDir).
+// WriteModule puts a module's file and its manifest in dir, where the
+// hub finds them by the hash of their contents (web.AssetDir).
 func WriteModule(dir string, m *Module) error {
 	if dir == "" {
 		return nil
@@ -51,13 +57,21 @@ func WriteModule(dir string, m *Module) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	p := filepath.Join(dir, web.EncodeHash(m.Hash)+".js")
-	if _, err := os.Stat(p); err == nil {
-		return nil
+	for _, f := range []struct {
+		name string
+		b    []byte
+	}{{web.EncodeHash(m.Hash) + ".js", m.File}, {web.EncodeHash(m.ManifestHash) + ".manifest", m.Manifest}} {
+		p := filepath.Join(dir, f.name)
+		if _, err := os.Stat(p); err == nil {
+			continue
+		}
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, f.b, 0o644); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			return err
+		}
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, m.File, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return nil
 }

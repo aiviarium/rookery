@@ -78,8 +78,13 @@ func newWorld(t *testing.T) *world {
 	w := &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{},
 		incus: fakeincus.New(t.TempDir()), dock: fakedocker.New(t.TempDir()), joined: map[string]string{}, failJoin: map[string]int{}}
 	w.incus.Hook, w.dock.Hook = w.hook(t), w.hook(t)
-	machine.Self = func() ([]byte, error) { return []byte("#!/bin/sh\necho rookery-test\n"), nil }
 	return w
+}
+
+// TestMain stubs the program machines copy in, once: the tests run in parallel.
+func TestMain(m *testing.M) {
+	machine.Self = func() ([]byte, error) { return []byte("#!/bin/sh\necho rookery-test\n"), nil }
+	os.Exit(m.Run())
 }
 
 // hook answers systemctl and rookery host join in a machine.

@@ -336,7 +336,7 @@ func run(ctx context.Context, opts options) error {
 			{Token: owner, Principal: names.PersonPrincipal(devIssuer, "ada"), Groups: []string{names.IssuerGroup(devIssuer, "admin")}},
 			{Token: member, Principal: names.PersonPrincipal(devIssuer, "mo"), Groups: []string{names.IssuerGroup(devIssuer, "member")}},
 		}},
-		Modules: &web.ModuleDir{Dir: mods}})
+		Assets: h.AssetSource(&web.AssetDir{Dir: mods})})
 	if err != nil {
 		return err
 	}

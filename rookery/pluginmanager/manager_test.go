@@ -1,6 +1,7 @@
 package pluginmanager_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -30,7 +31,7 @@ func TestManager(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	st := pluginmanager.NewMemoryStore()
-	m := pluginmanager.New(pluginmanager.Options{Store: st, ModulesDir: t.TempDir()})
+	m := pluginmanager.New(pluginmanager.Options{Store: st, AssetsDir: t.TempDir()})
 
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "client.js"), []byte("export default {}\n"), 0o644); err != nil {
@@ -46,9 +47,18 @@ func TestManager(t *testing.T) {
 	if len(fs) != 1 || fs[0].Def.Name != "rookery.p.board" || !slices.Equal(m.FacetsOf("board"), []string{"rookery.p.board"}) {
 		t.Fatalf("the facets: %v", fs)
 	}
-	es, err := web.FacetEntries(&fs[0].Def)
-	if err != nil || len(es) != 1 || es[0].ID != "rookery.p.board.client" {
-		t.Fatalf("web.modules: %v, %v", es, err)
+	mh, ok, err := web.ManifestHash(&fs[0].Def)
+	mod := m.ModuleOf("board")
+	if err != nil || !ok || mod == nil || !bytes.Equal(mh, web.AssetHash(mod.Manifest)) {
+		t.Fatalf("sparrow.assets: %x %v %v", mh, ok, err)
+	}
+	man, err := web.DecodeManifest(mod.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	es, rejected := web.ModulesOf("rookery.p.board", man)
+	if len(rejected) != 0 || len(es) != 1 || es[0].ID != "rookery.p.board.client" || es[0].Load != "lazy" {
+		t.Fatalf("the web modules: %v, %v", es, rejected)
 	}
 
 	changed := m.Changed()
