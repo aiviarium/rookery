@@ -570,13 +570,18 @@ func (i *Installer) desktopLink() string {
 	if n.Edge == "" {
 		return ""
 	}
-	return DesktopLink(n.HubWeb(), n.HubName)
+	return DesktopLink(n.HubWeb(), n.HubName, i.pin)
 }
 
 // DesktopLink is the link that adds the hub to the Sparrow desktop app,
-// which reads the hub's sign-in from GET /sparrow/auth.
-func DesktopLink(hub, name string) string {
+// which reads the hub's sign-in from GET /sparrow/auth. The pin is the
+// hub certificate's public-key pin, which the app trusts instead of
+// asking for the certificate's fingerprint.
+func DesktopLink(hub, name, pin string) string {
 	q := url.Values{"url": {hub}, "name": {name}, "auth": {"oidc"}}
+	if pin != "" {
+		q.Set("pin", pin)
+	}
 	return "sparrow://connect?" + q.Encode()
 }
 
