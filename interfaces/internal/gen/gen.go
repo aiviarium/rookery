@@ -1,7 +1,6 @@
 // Package gen makes the files generated from the interface definitions:
 // vectors/ holds each interface's canonical encoding, hash and test
-// vectors, and the TypeScript files of the SDK and the API package
-// (SDKFile, APIFile) their types. cmd/gen writes them, and a test
+// vectors, and the API package's TypeScript file (APIFile) their types. cmd/gen writes them, and a test
 // fails when the files on disk are stale.
 package gen
 

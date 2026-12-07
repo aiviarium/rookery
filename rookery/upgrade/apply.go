@@ -44,7 +44,7 @@ type Options struct {
 	// HealthTimeout and HealthEvery bound the wait and space the tries.
 	HealthTimeout, HealthEvery time.Duration
 	// Refresh runs the new program's `server refresh`, which brings the
-	// units and Bun in step with it (default: run it).
+	// units and the hub's program in step with it (default: run it).
 	Refresh func(ctx context.Context) error
 	// BeforeReplace runs once the release to install is known and it is
 	// worth installing, before anything is replaced. It is where the web

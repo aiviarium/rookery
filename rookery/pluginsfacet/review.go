@@ -14,7 +14,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
-	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
@@ -153,7 +152,6 @@ const reviewConcurrency = 4
 func (f *pluginsFacet) reviewCached(ctx context.Context, src Source, commit string, sn Snapshot, id string) (value.Struct, error) {
 	key := hexID(src.ID) + "/" + commit + "/" + id + "/" + contentCommit(sn[id]) + "/" + strings.Join(src.Keys, "\x00")
 	if f.d.Runtime != nil {
-		key += fmt.Sprintf("/server:%t", f.d.Runtime.ServerRuntime())
 		// A test runtime changes its definition for the same files.
 		if g, ok := f.d.Runtime.(interface{ ReviewGeneration() uint64 }); ok {
 			key += fmt.Sprintf("/generation:%d", g.ReviewGeneration())
@@ -211,13 +209,7 @@ func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, i
 	case err != nil:
 		return value.Struct{}, err
 	}
-	refused := ev.plugin.Definition.PlatformPartsProblem()
-	if refused == "" {
-		refused = ev.untrusted
-	}
-	if refused == "" && f.serverRuntimeOff(ev.plugin.Manifest) {
-		refused = facet.ServerRuntimeOffMessage(id)
-	}
+	refused := ev.untrusted
 	if refused == "" {
 		refused = f.requiresProblem(ctx, ev.plugin.Manifest)
 	}

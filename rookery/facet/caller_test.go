@@ -32,17 +32,13 @@ func TestIsAdmin(t *testing.T) {
 }
 
 func TestPluginMay(t *testing.T) {
-	a := rk.Actor{Plugin: "demo", Permissions: []string{"jobs"}}
-	for facetName, want := range map[string]bool{"rookery.jobs": true, "rookery.audit": true, "rookery.secrets": false,
+	// No plugin code runs on the server, so no permission lets it call a facet;
+	// the audit facet is free because what it holds is the plugin's own.
+	a := rk.Actor{Plugin: "demo", Permissions: []string{"machines:apply"}}
+	for facetName, want := range map[string]bool{"rookery.audit": true, "rookery.jobs": false, "rookery.secrets": false,
 		"rookery.hosts": false, "rookery.access": false, "rookery.machines": false} {
 		if err := facet.PluginMay(a, facetName, "X.y"); (err == nil) != want {
-			t.Errorf("a plugin with jobs calls %s: %v", facetName, err)
-		}
-	}
-	a.Permissions = []string{"secrets:read", "hosts:view"}
-	for _, f := range []string{"rookery.secrets", "rookery.hosts"} {
-		if err := facet.PluginMay(a, f, "X.y"); err != nil {
-			t.Errorf("%s: %v", f, err)
+			t.Errorf("a plugin calls %s: %v", facetName, err)
 		}
 	}
 }

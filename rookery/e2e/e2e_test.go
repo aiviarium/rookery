@@ -330,19 +330,6 @@ func journal(t *testing.T, name string) string {
 	return o
 }
 
-// bunBinary is the Bun the server gets: $ROOKERY_BUN or bun on the PATH,
-// which has to be Bun 1.4.3. The container cannot download it.
-func bunBinary(t *testing.T) string {
-	p := os.Getenv("ROOKERY_BUN")
-	if p == "" {
-		var err error
-		if p, err = exec.LookPath("bun"); err != nil {
-			t.Fatal("the e2e test needs Bun 1.4.3 here, to install on the server: set ROOKERY_BUN or put bun on the PATH")
-		}
-	}
-	return p
-}
-
 func keep() bool { return os.Getenv("ROOKERY_E2E_KEEP") == "1" }
 
 // spki returns the base64 SHA-256 of a PEM certificate's public key, the
@@ -421,11 +408,6 @@ func TestInstallOverSSH(t *testing.T) {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("the install's result lacks %q:\n%s", want, stderr.String())
 		}
-	}
-
-	// Bun came with the install; the server-side plugin runtime is off by default.
-	if o, err := inside(t, 10*time.Second, "/usr/lib/rookery/bun --version"); err != nil || strings.TrimSpace(o) != "1.4.3" {
-		t.Fatalf("Bun and the plugins on the server: %v\n%s", err, o)
 	}
 
 	timed(t, "rookery host list on the edge", func() {
@@ -573,7 +555,7 @@ func installSignedIn(t *testing.T, ctx context.Context, bin, key, knownHosts str
 	go func() {
 		code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, append([]string{"server", "install", "root@" + address,
 			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin,
-			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t), "--sparrow", sparrowBinary(t, bin)}, extra...))
+			"--admin-email", adminMail, "--no-browser", "--sparrow", sparrowBinary(t, bin)}, extra...))
 	}()
 	var url string
 	timed(t, "rookery server install root@ADDRESS", func() {

@@ -65,27 +65,6 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	})
 }
 
-// BuildView makes the read-only part of rookery.hosts that plugins' host
-// halves call on the extension host's pipe: list, get and watch, for
-// plugins whose manifest asks for hosts:view. may is the platform's
-// check of a plugin's permissions (facets.PluginMay).
-func BuildView(d facet.Deps, may func(a rk.Actor, facet, method string) error) (*node.Facet, error) {
-	h := &hostsFacet{d: d, t: sval.New(conform.Facet(interfaces.Hosts, Name))}
-	hs := map[string]session.Handler{}
-	for n, f := range map[string]session.HandlerFunc{"Hosts.list": h.list, "Hosts.get": h.get,
-		"Hosts.getByName": h.getByName, "Hosts.watch": h.watch} {
-		hs[n] = session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
-			if a := d.Caller(ctx, call); a.ForPlugin() {
-				if err := may(a, Name, n); err != nil {
-					return nil, err
-				}
-			}
-			return f(ctx, call)
-		})
-	}
-	return conform.Bind(interfaces.Hosts, Name, hs)
-}
-
 func (h *hostsFacet) list(ctx context.Context, call *session.ServerCall) (any, error) {
 	in, err := call.Input()
 	if err != nil {

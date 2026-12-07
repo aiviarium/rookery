@@ -58,7 +58,6 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&a.OIDCClient, "oidc-client", a.OIDCClient, "with --oidc-issuer: the client ID of Rookery's CLI app there")
 	fs.StringVar(&a.OIDCAudience, "oidc-audience", a.OIDCAudience, "with --oidc-issuer: the audience the hub expects (default: the client ID)")
 	fs.BoolVar(&a.NoPasswords, "no-passwords", a.NoPasswords, "turn passwords off at the built-in issuer, so that only passkeys sign in (--no-passwords=false turns them on again)")
-	fs.StringVar(&a.Bun, "bun", "", "install Bun from this file (its release's bun-linux-ARCH.zip, or a bun binary) instead of downloading it")
 	fs.StringVar(&a.Sparrow, "sparrow", "", "install the hub's sparrow program from this file (the Sparrow release's sparrow-linux-ARCH) instead of downloading it")
 	fs.StringVar(&a.Overlay, "overlay", a.Overlay, "the mesh's overlay network (default "+install.DefaultOverlay+")")
 	fs.BoolVar(&a.Single, "single", false, "keep both mesh CAs on this server (a lab: whoever holds the server holds every identity on the mesh)")
@@ -197,8 +196,8 @@ func refuseOutsideDocker(f *installFlags) error {
 	if f.a.NoFirewallConfirm {
 		bad = append(bad, "--no-firewall-confirm")
 	}
-	if f.a.Bun != "" || f.a.Sparrow != "" {
-		bad = append(bad, "--bun, --sparrow")
+	if f.a.Sparrow != "" {
+		bad = append(bad, "--sparrow")
 	}
 	if f.a.Private {
 		bad = append(bad, "--private")

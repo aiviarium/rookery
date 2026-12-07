@@ -15,7 +15,7 @@ The reference of every interface is on the
 | `heron/<name>/index.heron` | One Heron tree per interface, such as `heron/rookery.host/index.heron`. `heron/lib.heron` holds the library types every interface may reach, such as `Principal`, `JobRef`, `Failure` and `ErrorDetail`; `heron/lib/` those a few include. |
 | `heron/generate.sh` | Writes `documents/` from the trees with `heron generate sparrow`, at the heron version it pins; `--check` fails on a stale document. |
 | `documents/` | Generated. Each interface's canonical document, which the Go package embeds. |
-| `all.go` | The interfaces in order, with who implements them, their summaries and their retired ids. The internal interfaces, `rookery.ext@1`, `rookery.exthost@1` and `rookery.plugin@2`, ship with Rookery and get no vectors or reference page. |
+| `all.go` | The interfaces in order, with who implements them, their summaries and their retired ids. |
 | `conform/` | Helpers for implementers: `Facet` derives a facet from an interface, `Bind` attaches handlers by method name, `AssertImplements` checks a facet in one line. |
 | `internal/gen/`, `cmd/gen/` | The generator. |
 | `vectors/` | Generated. Per interface: the canonical encoding, the hash, a conforming facet, a facet that does not conform, and a sample value of every type. `index.json` lists them. `interfaces.cbor` is the list of the current documents. |

@@ -57,9 +57,6 @@ type Answers struct {
 	OIDCIssuer   string
 	OIDCClient   string
 	OIDCAudience string
-	// Bun is Bun's release archive (bun-linux-ARCH.zip) or a bun binary,
-	// for machines that cannot download it.
-	Bun string
 	// Sparrow is the sparrow program of the release this Rookery is built
 	// with (sparrow-linux-ARCH), for machines that cannot download it.
 	Sparrow string

@@ -1,6 +1,6 @@
 // Package plugindef is what a plugin declares: its plugin.heron, read in
 // this process with Heron's library into its metadata (a manifest, kept as
-// plugin.json was) and its definition (rookery.plugin@2 PluginDefinition).
+// plugin.json was) and its definition (rookery.plugins@2 PluginDefinition).
 // Both are data, which the domain reads too.
 package plugindef
 
@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -66,11 +65,22 @@ type Requires struct {
 // Entry are a plugin's entry points, relative to its folder.
 type Entry struct {
 	Definition string `json:"definition"`
-	Server     string `json:"server,omitempty"`
-	Client     string `json:"client,omitempty"`
+	// Server is the server half a plugin.ts definition could declare. A
+	// record installed with one still reads, and the half doesn't run
+	// (ServerHalfMessage).
+	Server string `json:"server,omitempty"`
+	Client string `json:"client,omitempty"`
+}
+
+// ServerHalfMessage says why the server half of the installed plugin id,
+// from an earlier format, doesn't run.
+func ServerHalfMessage(id string) string {
+	return id + " has a server half, and Rookery no longer runs plugin code on the server"
 }
 
 // Permissions a manifest may ask for, each in plain words for the review.
+// The three server-half permissions stay for manifests stored before no
+// plugin code ran on the server: a definition can't ask for them now.
 var Permissions = map[string]string{
 	"machines:apply": "run its features as root on the hosts whose profiles list them",
 	"jobs":           "run jobs of its own kinds",
@@ -198,15 +208,6 @@ func ParseManifest(b []byte) (*Manifest, error) {
 		return nil, err
 	}
 	return m, nil
-}
-
-// ReadManifest reads dir/plugin.json.
-func ReadManifest(dir string) (*Manifest, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
-	if err != nil {
-		return nil, fmt.Errorf("plugin folder %s: %w", dir, err)
-	}
-	return ParseManifest(b)
 }
 
 // Allows reports whether the manifest asks for a permission.

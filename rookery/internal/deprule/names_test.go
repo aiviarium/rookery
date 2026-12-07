@@ -33,7 +33,7 @@ var skipped = []struct {
 }{
 	{func(r string) bool { return path.Ext(r) == ".md" || path.Ext(r) == ".mdx" },
 		"Markdown is documentation prose (READMEs, AGENTS.md, guides, the generated interface docs, the command reference): a separate, deferred cleanup"},
-	{func(r string) bool { return strings.HasSuffix(r, ".sum") || r == "bun.lock" },
+	{func(r string) bool { return strings.HasSuffix(r, ".sum") },
 		"lock files hold hashes and other projects' module paths, not Rookery's own words"},
 }
 

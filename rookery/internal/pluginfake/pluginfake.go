@@ -1,10 +1,9 @@
-// Package pluginfake holds plugin records and a plugin runtime in memory,
-// for tests and the development hub: no extension host.
+// Package pluginfake holds plugin records and a plugin manager in memory,
+// for tests and the development hub.
 package pluginfake
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -74,55 +73,27 @@ func (p *PluginRecords) Delete(_ context.Context, id string) error {
 	return nil
 }
 
-// PluginRuntime is a plugin runtime that holds what it was given. It
+// PluginManager is a plugin manager that holds what it was given. It
 // "evaluates" a plugin by the metadata of its plugin.heron and the
 // definition Define gave for its id and version, and migrates by
 // Migrates.
-type PluginRuntime struct {
+type PluginManager struct {
 	mu         sync.Mutex
 	recs       facet.PluginRecords
 	plugins    map[string]*facet.RuntimePlugin
 	commits    map[string]string
 	defs       map[string]*plugindef.Definition
-	servers    map[string]string
 	generation uint64
 	Migrates   func(feature, from string, config map[string]any) map[string]any
-	noServer   bool
 }
 
-// SetServerRuntime says whether plugins' server halves can run, as the
-// server-side runtime's flag does. A new runtime has it on; off, it refuses
-// plugins with a server half.
-func (r *PluginRuntime) SetServerRuntime(on bool) {
-	r.mu.Lock()
-	r.noServer = !on
-	r.mu.Unlock()
-}
-
-// ServerRuntime reports whether plugins' server halves can run.
-func (r *PluginRuntime) ServerRuntime() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return !r.noServer
-}
-
-// NewPluginRuntime keeps its records in recs.
-func NewPluginRuntime(recs facet.PluginRecords) *PluginRuntime {
-	return &PluginRuntime{recs: recs, plugins: map[string]*facet.RuntimePlugin{}, commits: map[string]string{}, defs: map[string]*plugindef.Definition{},
-		servers: map[string]string{}}
-}
-
-// Server gives the plugin id a server half, entry, which a definition
-// can't declare.
-func (r *PluginRuntime) Server(id, entry string) {
-	r.mu.Lock()
-	r.servers[id] = entry
-	r.generation++
-	r.mu.Unlock()
+// NewPluginManager keeps its records in recs.
+func NewPluginManager(recs facet.PluginRecords) *PluginManager {
+	return &PluginManager{recs: recs, plugins: map[string]*facet.RuntimePlugin{}, commits: map[string]string{}, defs: map[string]*plugindef.Definition{}}
 }
 
 // Define is what the plugin id evaluates to at a version.
-func (r *PluginRuntime) Define(id, version string, d *plugindef.Definition) {
+func (r *PluginManager) Define(id, version string, d *plugindef.Definition) {
 	if _, err := d.Encode(); err != nil {
 		panic(err)
 	}
@@ -134,13 +105,13 @@ func (r *PluginRuntime) Define(id, version string, d *plugindef.Definition) {
 
 // ReviewGeneration rises with each definition, so a cache of reviews can
 // see that a plugin changed without its files changing.
-func (r *PluginRuntime) ReviewGeneration() uint64 {
+func (r *PluginManager) ReviewGeneration() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.generation
 }
 
-func (r *PluginRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error) {
+func (r *PluginManager) Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error) {
 	if err := plugindef.RefuseTypeScript(os.DirFS(dir), filepath.Base(dir)); err != nil {
 		return nil, err
 	}
@@ -153,12 +124,6 @@ func (r *PluginRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Ev
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if s := r.servers[m.ID]; s != "" {
-		m.Entry.Server = s
-		if m.Raw, err = json.Marshal(m); err != nil {
-			return nil, err
-		}
-	}
 	d := r.defs[m.ID+"@"+m.Version]
 	if d == nil {
 		return nil, fmt.Errorf("%w: plugin.heron of %s %s does not evaluate", rk.ErrInvalid, m.ID, m.Version)
@@ -166,18 +131,15 @@ func (r *PluginRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Ev
 	return &plugindef.Evaluation{Manifest: m, Definition: d}, m.CheckDefinition(d)
 }
 
-func (r *PluginRuntime) Migrate(_ context.Context, _ string, _ *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error) {
+func (r *PluginManager) Migrate(_ context.Context, _ string, _ *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error) {
 	if r.Migrates == nil {
 		return config, nil
 	}
 	return r.Migrates(feature, from, config), nil
 }
 
-func (r *PluginRuntime) Install(ctx context.Context, in facet.PluginInstall) error {
+func (r *PluginManager) Install(ctx context.Context, in facet.PluginInstall) error {
 	id := in.Manifest.ID
-	if in.Manifest.Entry.Server != "" && !r.ServerRuntime() {
-		return rk.Fail(9, facet.ServerRuntimeOffReason, facet.ServerRuntimeOffMessage(id))
-	}
 	rec := facet.PluginRecord{ID: id, Source: in.Source, Commit: in.Commit, Version: in.Manifest.Version, Manifest: in.Manifest.Raw,
 		Definition: in.Definition.Encoded, Dir: in.Dir, Enabled: true}
 	if old, err := r.recs.Get(ctx, id); err == nil {
@@ -192,21 +154,21 @@ func (r *PluginRuntime) Install(ctx context.Context, in facet.PluginInstall) err
 		r.plugins[id] = &facet.RuntimePlugin{Enabled: true}
 	}
 	r.plugins[id].Active = r.plugins[id].Enabled
-	if in.Manifest.Entry.Server != "" {
-		r.plugins[id].Facets = []string{"rookery.p." + id + ".notes"}
+	if in.Manifest.Entry.Client != "" {
+		r.plugins[id].Facets = []string{"rookery.p." + id}
 	}
 	r.commits[id] = in.Commit
 	return nil
 }
 
-func (r *PluginRuntime) Uninstall(ctx context.Context, id string) error {
+func (r *PluginManager) Uninstall(ctx context.Context, id string) error {
 	r.mu.Lock()
 	delete(r.plugins, id)
 	r.mu.Unlock()
 	return r.recs.Delete(ctx, id)
 }
 
-func (r *PluginRuntime) SetEnabled(ctx context.Context, id string, on bool) error {
+func (r *PluginManager) SetEnabled(ctx context.Context, id string, on bool) error {
 	rec, err := r.recs.Get(ctx, id)
 	if err != nil {
 		return err
@@ -221,7 +183,7 @@ func (r *PluginRuntime) SetEnabled(ctx context.Context, id string, on bool) erro
 	return nil
 }
 
-func (r *PluginRuntime) State(_ context.Context, id string) (facet.RuntimePlugin, bool, error) {
+func (r *PluginManager) State(_ context.Context, id string) (facet.RuntimePlugin, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.plugins[id]
@@ -232,7 +194,7 @@ func (r *PluginRuntime) State(_ context.Context, id string) (facet.RuntimePlugin
 }
 
 // Commit is the commit a plugin was last installed at.
-func (r *PluginRuntime) Commit(id string) string {
+func (r *PluginManager) Commit(id string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.commits[id]

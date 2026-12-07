@@ -373,7 +373,7 @@ func TestRelay(t *testing.T) {
 // time only.
 func TestSavedAnswers(t *testing.T) {
 	given := Answers{Address: "192.0.2.10", AdminEmail: "ada@example.com", Domain: "example.net", Nest: true, NestFeatures: []string{"incus/server"},
-		Bun: "/tmp/bun.zip", Sparrow: "/tmp/sparrow", Single: true, NoInvite: true, NoFirewallConfirm: true, OfflineCAOut: "/tmp/ca"}
+		Sparrow: "/tmp/sparrow", Single: true, NoInvite: true, NoFirewallConfirm: true, OfflineCAOut: "/tmp/ca"}
 	resolved := given
 	resolved.Defaults()
 	saved := Saved(given, resolved)
@@ -384,7 +384,7 @@ func TestSavedAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, first := range []string{"bun", "sparrow", "single", "offline", "firewall", "invite"} {
+	for _, first := range []string{"sparrow", "single", "offline", "firewall", "invite"} {
 		if strings.Contains(strings.ToLower(string(b)), first) {
 			t.Errorf("saved keeps %q, which is for the first install only: %s", first, b)
 		}

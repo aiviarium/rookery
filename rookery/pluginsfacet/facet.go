@@ -660,12 +660,6 @@ func (f *pluginsFacet) entries(ctx context.Context) ([]entry, error) {
 	return out, nil
 }
 
-// serverRuntimeOff says a plugin has a server half and this server's
-// server-side plugin runtime is off.
-func (f *pluginsFacet) serverRuntimeOff(m *plugindef.Manifest) bool {
-	return m.Entry.Server != "" && f.d.Runtime != nil && !f.d.Runtime.ServerRuntime()
-}
-
 // halves says a plugin needs the runtime: it has a server or client half.
 func halves(p *provision.Plugin) bool {
 	m := p.Manifest
@@ -673,31 +667,31 @@ func halves(p *provision.Plugin) bool {
 }
 
 // state is whether a plugin runs, and why not.
-func (f *pluginsFacet) state(ctx context.Context, e entry) (st string, problem string, facets []string, restarts int) {
+func (f *pluginsFacet) state(ctx context.Context, e entry) (st string, problem string, facets []string) {
 	switch {
 	case !e.rec.Enabled:
-		return "disabled", "", nil, 0
+		return "disabled", "", nil
 	case e.plugin == nil:
-		return "failed", "its record or its snapshot could not be read", nil, 0
+		return "failed", "its record or its snapshot could not be read", nil
 	case e.builtin || !halves(e.plugin):
-		return "active", "", nil, 0
+		return "active", "", nil
+	case e.plugin.Manifest.Entry.Server != "":
+		return "failed", plugindef.ServerHalfMessage(e.rec.ID), nil
 	case f.d.Runtime == nil:
-		return "failed", "the plugin runtime is off on this server", nil, 0
-	case e.plugin.Manifest.Entry.Server != "" && !f.d.Runtime.ServerRuntime():
-		return "failed", facet.ServerRuntimeOffMessage(e.rec.ID), nil, 0
+		return "failed", "the plugin runtime is off on this server", nil
 	}
 	rs, ok, err := f.d.Runtime.State(ctx, e.rec.ID)
 	switch {
 	case err != nil:
-		return "failed", err.Error(), nil, 0
+		return "failed", err.Error(), nil
 	case !ok:
-		return "installing", "", nil, 0
+		return "installing", "", nil
 	case rs.Problem != "":
-		return "failed", rs.Problem, rs.Facets, rs.Restarts
+		return "failed", rs.Problem, rs.Facets
 	case rs.Active:
-		return "active", "", rs.Facets, rs.Restarts
+		return "active", "", rs.Facets
 	}
-	return "installing", "", rs.Facets, rs.Restarts
+	return "installing", "", rs.Facets
 }
 
 // definitionOut is a stored definition as rookery.plugins's
@@ -711,7 +705,7 @@ func definitionOut(b []byte) (any, error) {
 }
 
 func (f *pluginsFacet) pluginOut(ctx context.Context, e entry) (value.Struct, error) {
-	st, problem, facets, restarts := f.state(ctx, e)
+	st, problem, facets := f.state(ctx, e)
 	fs := []any{}
 	for _, x := range facets {
 		fs = append(fs, x)
@@ -747,9 +741,6 @@ func (f *pluginsFacet) pluginOut(ctx context.Context, e entry) (value.Struct, er
 		}
 	}
 	fields["definition"] = def
-	if restarts > 0 {
-		fields["restarts"] = uint64(restarts)
-	}
 	if problem != "" {
 		fields["problem"] = f.failure(9, problem)
 	}
@@ -1209,17 +1200,11 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snap
 	case err != nil:
 		return nil, rk.Fail(3, "plugins.invalid", id+": "+err.Error())
 	}
-	if why := ev.plugin.Definition.PlatformPartsProblem(); why != "" {
-		return nil, rk.Fail(3, "plugins.invalid", id+": "+why)
-	}
 	if hex.EncodeToString(ev.digest) != want {
 		return nil, rk.Fail(3, "plugins.changed", id+" evaluates to something other than what was reviewed; review it again")
 	}
 	if ev.untrusted != "" {
 		return nil, rk.Fail(7, "plugins.untrusted", id+": "+ev.untrusted)
-	}
-	if f.serverRuntimeOff(ev.plugin.Manifest) {
-		return nil, rk.Fail(9, facet.ServerRuntimeOffReason, facet.ServerRuntimeOffMessage(id))
 	}
 	if why := f.requiresProblem(ctx, ev.plugin.Manifest); why != "" {
 		return nil, rk.Fail(9, "plugins.requires", id+": "+why)

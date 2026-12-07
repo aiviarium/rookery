@@ -21,7 +21,7 @@ import (
 // validates it, stores its dev source and snapshot, and installs it
 // into recs/rt so its features appear in the catalogue. The interface
 // documents a plugin declares go to a host with its applied features.
-func loadDevPlugins(ctx context.Context, p rk.State, recs facet.PluginRecords, rt *pluginfake.PluginRuntime, stateDir string, dirs []string) error {
+func loadDevPlugins(ctx context.Context, p rk.State, recs facet.PluginRecords, rt *pluginfake.PluginManager, stateDir string, dirs []string) error {
 	if len(dirs) == 0 {
 		return nil
 	}
@@ -48,9 +48,6 @@ func loadDevPlugins(ctx context.Context, p rk.State, recs facet.PluginRecords, r
 			return fmt.Errorf("-plugin %s: %w", rawDir, err)
 		}
 		m, d := ev.Manifest, ev.Definition
-		if why := d.PlatformPartsProblem(); why != "" {
-			return fmt.Errorf("-plugin %s: %s", rawDir, why)
-		}
 		if prev, dup := seen[m.ID]; dup {
 			return fmt.Errorf("-plugin %s: plugin %s was already loaded from %s", rawDir, m.ID, prev)
 		}

@@ -22,7 +22,7 @@ import (
 
 // countingRuntime counts evaluations and the most that ran at once.
 type countingRuntime struct {
-	*pluginfake.PluginRuntime
+	*pluginfake.PluginManager
 	mu        sync.Mutex
 	evaluated int
 	inFlight  int
@@ -47,7 +47,7 @@ func (r *countingRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.
 	if hold > 0 {
 		time.Sleep(hold)
 	}
-	return r.PluginRuntime.Evaluate(ctx, dir)
+	return r.PluginManager.Evaluate(ctx, dir)
 }
 
 func (r *countingRuntime) counts() (evaluated, max int) {
@@ -56,7 +56,7 @@ func (r *countingRuntime) counts() (evaluated, max int) {
 	return r.evaluated, r.max
 }
 
-func newRuntimeWorld(t *testing.T, wrap func(*pluginfake.PluginRuntime) facet.PluginRuntime) *world {
+func newRuntimeWorld(t *testing.T, wrap func(*pluginfake.PluginManager) facet.PluginManager) *world {
 	t.Helper()
 	t.Parallel()
 	return newSerialWorldWith(t, wrap)
@@ -213,8 +213,8 @@ func TestSourcePluginsPagingSearchAndInstalled(t *testing.T) {
 
 func TestSourcePluginsRunsNoPluginCode(t *testing.T) {
 	var counter *countingRuntime
-	w := newRuntimeWorld(t, func(rt *pluginfake.PluginRuntime) facet.PluginRuntime {
-		counter = &countingRuntime{PluginRuntime: rt}
+	w := newRuntimeWorld(t, func(rt *pluginfake.PluginManager) facet.PluginManager {
+		counter = &countingRuntime{PluginManager: rt}
 		return counter
 	})
 	w.define()
@@ -230,8 +230,8 @@ func TestSourcePluginsRunsNoPluginCode(t *testing.T) {
 
 func TestReviewRunsFourAtOnceKeepsOrderAndCaches(t *testing.T) {
 	var counter *countingRuntime
-	w := newRuntimeWorld(t, func(rt *pluginfake.PluginRuntime) facet.PluginRuntime {
-		counter = &countingRuntime{PluginRuntime: rt, hold: 20 * time.Millisecond}
+	w := newRuntimeWorld(t, func(rt *pluginfake.PluginManager) facet.PluginManager {
+		counter = &countingRuntime{PluginManager: rt, hold: 20 * time.Millisecond}
 		return counter
 	})
 	w.define()

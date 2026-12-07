@@ -35,7 +35,6 @@ jobs:
     outputs:
       go: ${{ steps.f.outputs.go }}
       integration: ${{ steps.f.outputs.integration }}
-      exthost: ${{ steps.f.outputs.exthost }}
       machines: ${{ steps.f.outputs.machines }}
       apply: ${{ steps.f.outputs.apply }}
       scripts: ${{ steps.f.outputs.scripts }}
@@ -60,14 +59,12 @@ jobs:
         id: f
         with:
           filters: |
-            # sdk, host and api are here for the dependency-direction check
+            # api is here for the dependency-direction check
             # (rookery/internal/deprule): it reads every tracked source
             # file, so a name in any of them has to run it.
             go:
               - 'rookery/**'
               - 'interfaces/**'
-              - 'sdk/**'
-              - 'host/**'
               - 'api/**'
               - 'go.work'
               - 'go.work.sum'
@@ -75,19 +72,6 @@ jobs:
               - '.golangci.yml'
               - '.github/workflows/ci.yml'
               - '.github/actions/go/**'
-            exthost:
-              - 'sdk/**'
-              - 'host/**'
-              - 'rookery/exthost/**'
-              - 'rookery/pluginmanager/**'
-              - 'rookery/pluginruntime/**'
-              - 'rookery/cmd/rookery/plugins_test.go'
-              - 'package.json'
-              - 'bun.lock'
-              - 'tsconfig.base.json'
-              - 'biome.json'
-              - 'Makefile'
-              - '.github/workflows/ci.yml'
             machines:
               - 'rookery/machine/**'
               - 'rookery/resources/**'
@@ -116,11 +100,7 @@ jobs:
             integration:
               - 'rookery/cmd/**'
               - 'rookery/plugindef/**'
-              - 'rookery/pluginruntime/**'
               - 'rookery/pluginmanager/**'
-              - 'rookery/exthost/**'
-              - 'host/**'
-              - 'sdk/**'
               - 'interfaces/**'
               - 'go.work'
               - 'go.work.sum'
@@ -224,44 +204,7 @@ jobs:
       - uses: ./.github/actions/go
         with:
           cache: integration
-      # The fixture plugin runs the real Bun host.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.3
-      - run: bun install --frozen-lockfile
-      # Plugin definitions are evaluated in a bubblewrap jail where there is one;
-      # the runner has no AppArmor profile for it, so lift Ubuntu's restriction.
-      - run: |
-          sudo apt-get install -y -q bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: make integration
-      - uses: ./.github/actions/go/save
-
-  # The plugin SDK and the extension host: biome, tsc and bun test, the
-  # embedded bundle against its sources, and the Go tests that run the
-  # real Bun host. It needs nothing from check, so it starts at once.
-  exthost:
-    needs: changes
-    if: needs.changes.outputs.exthost == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/go
-        with:
-          cache: exthost
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.3
-      - run: bun install --frozen-lockfile
-      # Plugin definitions are evaluated in a bubblewrap jail; Ubuntu 24.04
-      # restricts the unprivileged user namespaces it needs.
-      - run: |
-          sudo apt-get install -y -q bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: make bun-check
-      - run: make host-bundle-check
-      - run: make exthost-test
       - uses: ./.github/actions/go/save
 
   # Real machines: the engine fakes' contract against
@@ -334,10 +277,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.3
-      - run: bun install --frozen-lockfile
       - name: The machines, from a server in the test's process
         if: github.event_name == 'pull_request' && needs.changes.outputs.machines == 'true'
         run: sg incus-admin -c "make e2e-machines E2E_TIMEOUT=15m"
@@ -356,7 +295,7 @@ jobs:
   # and passes when the paths skipped them.
   ci:
     if: always()
-    needs: [check, cross, test, scripts, integration, exthost, machines]
+    needs: [check, cross, test, scripts, integration, machines]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -375,7 +314,7 @@ jobs:
   # the ones still in use.
   caches:
     if: always() && github.event_name != 'pull_request'
-    needs: [check, cross, test, integration, exthost, machines]
+    needs: [check, cross, test, integration, machines]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
