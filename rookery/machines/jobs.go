@@ -210,7 +210,9 @@ func (w *worker) make(ctx context.Context, run rk.JobRun, r *store.Machine) (rk.
 		logf(ctx, run, rk.LogInfo, "%s is made", r.Name)
 		return out, nil
 	}
-	if w.connected(host.ID) {
+	// A host that ever connected has joined, whether or not it is at the
+	// hub now (rookery.machines.retry_skips_done_steps).
+	if w.connected(host.ID) || host.LastSeenAt != nil {
 		logf(ctx, run, rk.LogInfo, "%s has joined already", host.Name)
 	} else {
 		if err := w.join(ctx, run, c, *r, *host, ev); err != nil {
