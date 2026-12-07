@@ -142,7 +142,7 @@ jobs:
       - name: Tags
         id: tags
         run: |
-          echo "SPARROW_VERSION=$(awk '$1=="github.com/aiviarium/sparrow/go" {print $2}' go.mod)" >> "$GITHUB_ENV"
+          echo "SPARROW_VERSION=$(awk '$1=="github.com/aiviarium/sparrow/go" {print $2}' rookery/go.mod)" >> "$GITHUB_ENV"
           server=ghcr.io/aiviarium/rookery
           machine=ghcr.io/aiviarium/rookery-machine
           if [ "$GITHUB_REF_TYPE" = tag ]; then
