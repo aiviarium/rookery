@@ -34,7 +34,11 @@ func newEnrolWorld(t *testing.T) (*world, string) {
 	o.EdgeURL = "https://hub.example.test:7443"
 	o.HubPin = func() (string, error) { return strings.Repeat("ab", 32), nil }
 	e.Serve(o, true)
-	return &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}, o.StateDir
+	ada := e.Client(testenv.AdminToken)
+	// The tests read the facet's types from the session: wait until it
+	// has the facet.
+	e.Eventually("rookery.hosts at the hub", func() bool { return testenv.Sees(ada, hosts.Name) })
+	return &world{e: e, p: o.State, ada: ada, fake: &fakeansible.Ansible{}}, o.StateDir
 }
 
 func TestAddOverSSH(t *testing.T) {
