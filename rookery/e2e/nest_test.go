@@ -33,7 +33,7 @@ func TestServerNest(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 
-	si := installSignedIn(t, ctx, bin, imgs, key, knownHosts, "--private", "--nest", "--nest-name", container)
+	si := installSignedIn(t, ctx, bin, imgs, key, knownHosts, "--private", "--edge-address", address, "--nest", "--nest-name", container)
 	if out := si.stderr.String(); !strings.Contains(out, "enrolled as "+container+", applied (job ") {
 		t.Fatalf("the install did not make the server a nest:\n%s", out)
 	}
