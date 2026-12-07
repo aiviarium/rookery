@@ -50,6 +50,12 @@ jobs:
             echo "$plans"
             exit 1
           fi
+      # A built-in plugin's version is what installed hosts see; raise it with the change.
+      - name: Plugin versions
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=200 origin "$GITHUB_BASE_REF"
+          scripts/plugin-version-check.sh "origin/$GITHUB_BASE_REF"
       - uses: dorny/paths-filter@v3
         id: f
         with:

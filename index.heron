@@ -4,6 +4,8 @@
 // installs them before the tree checks (scripts/spec-check.sh).
 import(
   "std/impl@1",
+  "std/doc@1",
+  "std/agents@1",
   "git+https://github.com/aiviarium/specs//rookery/spec@v0",
   "git+https://github.com/aiviarium/specs//sparrow/spec@v2",
 )
@@ -16,4 +18,58 @@ project(".") {
   setup(update: Bool = false): task do {
     install_packages(update = update)
   }
+}
+
+install_rookery: skill(
+  rookery.setup.install.preflight,
+  rookery.setup.install.resumable_steps,
+  rookery.setup.install.firewall_revert,
+  rookery.setup.install.offline_ca_stays,
+  rookery.setup.install.secrets_in_files,
+  rookery.setup.install.server_status,
+  rookery.hosts.enrolment.invite_prints_join,
+  rookery.hosts.enrolment.ssh_secret_handling,
+  rookery.hosts.enrolment.host_key_confirmed,
+  rookery.setup.health.health_command,
+  level = Guidance.strict
+) {
+  | Install and set up Rookery: the CLI, a server, hosts and nests, a person's machine, or Ubuntu from a rescue system.
+
+  cli: trigger {{ installing the rookery CLI }}
+  server: trigger {{ installing a server over SSH or from its own shell }}
+  enrol: trigger {{ enrolling a host or nest for Incus or Docker machines }}
+  person: trigger {{ joining a person's machine to the mesh }}
+  rescue: trigger {{ installing Ubuntu from a provider's rescue system }}
+
+  wipe_needs_word: rule<critical> {
+    must {{ get the user's word before anything destructive: wiping disks, for that machine and those disks; the firewall on a server that serves other things; --single }}
+  }
+
+  no_secrets_in_repo: rule<critical> {
+    must_not {{ write an invite, enrolment token, password or other secret into the repository, argv or a log: a private file or standard input carries it (`host join -`, `--password-stdin`) }}
+  }
+
+  no_secret_reads: rule<critical> {
+    must_not {{ read, print or copy the files in /var/lib/rookery/secrets on a server, an invite beyond handing it to the user, or the offline CA's key; tell the user where the first admin's password is }}
+  }
+
+  hand_over: guidance {
+    | Hand the server over: the user is signed in on their own machine, `rookery host list` works for them, they know the first admin's password is in `/var/lib/rookery/secrets/zitadel-admin-password` on the server (readable by root), and the offline CA is somewhere safe. Don't stop at "it is installed".
+  }
+
+  steps: procedure {{
+    1. Ask what the user has or wants: only the CLI; a server reachable over SSH; a server they can reach only from its own shell; a rented server whose installer fails; a server for many machines; a laptop to set up from scratch.
+    2. The CLI: `curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh` (`irm https://raw.githubusercontent.com/aiviarium/rookery/main/install.ps1 | iex` on Windows), then `rookery --version`, and `rookery mesh join INVITE` with an invite from an admin.
+    3. A server over SSH, from the user's machine: `rookery server install root@ADDRESS --admin-email owner@example.com`. Ask which edge they want (public on sslip.io, their domain, another tunnel, a relay, or mesh only) and pass it; `--plan` prints what it would do. Rerunning is safe and resumes.
+    4. Have the user export the offline CA somewhere safe: `rookery mesh ca export --out /media/usb/rookery-ca --server ADDRESS`.
+    5. A server from its own shell: `curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- server --offline-ca-out /media/usb/rookery-ca`. Then on the user's machine `rookery login --hub https://HUB:7443 --pin PIN` and `rookery mesh join INVITE`.
+    6. Hosts and nests, signed in to the server: `rookery host add NAME root@ADDRESS --type nest --feature incus/server --feature docker/engine`, then `rookery apply NAME`. From the host's own shell: `rookery host invite NAME --type nest ...` on a signed-in machine, then `curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sudo sh -s -- host INVITE`. Then `rookery machine create box1 --provisioner NEST-incus-container --type workstation`.
+    7. A person's machine: `rookery mesh invite --name alice-laptop` as an admin; there, after the CLI, `rookery mesh join INVITE` (`--system` runs Nebula as a service).
+    8. rescue-install: `curl -fsSL https://github.com/aiviarium/rookery/archive/refs/heads/main.tar.gz | tar xz --strip-components=1 --wildcards '*/recipes'`, `cd recipes/rescue-install`, `./install.sh --disks /dev/nvme0n1 --key ~/.ssh/authorized_keys --hostname big`. Then `rookery server install root@ADDRESS` or `rookery host add NAME root@ADDRESS`.
+    9. A blank machine: `rookery host invite NAME --type workstation --expires 4h` on a signed-in machine, then its line on the new machine as root (`--cloud-init` prints an autoinstall instead).
+    10. Check before reporting: `rookery server status` and `rookery server doctor` on the server, `rookery host list` from the user's machine, `rookery mesh status` anywhere.
+  }}
+
+  server_status: verify(run = "rookery server status") {{ what runs on the server, and what is unhealthy }}
+  doctor: verify(run = "rookery server doctor") {{ each problem with the command that fixes it }}
 }

@@ -1,5 +1,3 @@
-# Rookery
-
-The guide for working in this repository is [AGENTS.md](AGENTS.md):
-
+<!-- heron:begin -->
 @AGENTS.md
+<!-- heron:end -->

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "heron": {
+      "command": "heron",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}
