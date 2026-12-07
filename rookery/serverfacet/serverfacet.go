@@ -314,7 +314,8 @@ func (f *serverFacet) upgrade(ctx context.Context, call *session.ServerCall) (an
 
 // blockers are what refuses an upgrade to the release target without
 // force: the installed plugins whose requires its manifest doesn't meet,
-// or its manifest that is missing. The manifest is the one the last check
+// or its manifest that is missing, and the hosts still on the mesh when
+// the release runs none (rookery.network.mesh_leftovers.upgrade_waits_for_mesh_hosts). The manifest is the one the last check
 // read when target is that check's newest release, else it is read now.
 func (f *serverFacet) blockers(ctx context.Context, target string, c release.Check) ([]release.Blocker, error) {
 	var m *compat.Manifest
@@ -331,7 +332,15 @@ func (f *serverFacet) blockers(ctx context.Context, target string, c release.Che
 	if err != nil {
 		return nil, err
 	}
-	return release.Blockers(target, m, missing, plugins), nil
+	bs := release.Blockers(target, m, missing, plugins)
+	notMoved, err := f.notMoved(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if b := release.MeshBlocker(target, m, notMoved); b != nil {
+		bs = append(bs, *b)
+	}
+	return bs, nil
 }
 
 // installedPlugins are the manifests of the plugins installed from

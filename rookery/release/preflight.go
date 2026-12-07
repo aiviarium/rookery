@@ -93,3 +93,25 @@ func Blockers(target string, m *compat.Manifest, missing string, plugins []*plug
 	}
 	return out
 }
+
+// MeshContract is the interface a release that runs the mesh provides.
+const MeshContract = "rookery.mesh"
+
+// MeshBlocker is the blocker of a release that runs no mesh, which its
+// manifest says by providing no rookery.mesh, while hosts are still on the
+// mesh: they would lose their link
+// (rookery.network.mesh_leftovers.upgrade_waits_for_mesh_hosts). Nil
+// without such hosts, or without a manifest, which is a blocker already.
+func MeshBlocker(target string, m *compat.Manifest, notMoved []string) *Blocker {
+	if m == nil || len(notMoved) == 0 {
+		return nil
+	}
+	if _, ok := m.Provides[MeshContract]; ok {
+		return nil
+	}
+	names := append([]string{}, notMoved...)
+	sort.Strings(names)
+	return &Blocker{Message: fmt.Sprintf(
+		"Rookery %s runs no mesh, and these hosts are still on it: %s. They would lose their link. Let them move to a direct link first (each needs to be online), or upgrade with force and run rookery host rehome as root on each.",
+		strings.TrimPrefix(target, "v"), strings.Join(names, ", "))}
+}
