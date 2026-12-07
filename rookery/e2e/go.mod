@@ -8,7 +8,7 @@ go 1.27.3
 
 require (
 	github.com/aiviarium/rookery/rookery v0.0.0
-	github.com/aiviarium/sparrow/go v0.6.1-0.20261207151717-70f004a3bdb9
+	github.com/aiviarium/sparrow/go v0.6.1-0.20261207195625-97cfe56e6576
 	github.com/chromedp/chromedp v0.24.0
 )
 
@@ -50,6 +50,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.38.2 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.7.35401 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
+	github.com/pires/go-proxyproto v0.16.0 // indirect
 	github.com/prometheus/client_golang v1.25.0 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.0 // indirect

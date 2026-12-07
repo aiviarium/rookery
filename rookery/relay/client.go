@@ -17,6 +17,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
+	"github.com/pires/go-proxyproto"
 )
 
 // ClientOptions configure the server's link to its relay.
@@ -230,6 +231,23 @@ func (c *Client) stream(st io.ReadWriteCloser, of *offered) {
 			c.o.Log.Warn("cannot reach the edge for a relayed connection", "port", h.Port, "client", h.Client, "err", err)
 			return
 		}
+		if h.Port == c.o.HubPort {
+			// The hub's listener takes PROXY headers from here, so that it
+			// logs and rate-limits the client by its own address
+			// (rookery.network.relay.relayed_proxy_header).
+			src, err := netip.ParseAddrPort(h.Client)
+			if err != nil {
+				c.o.Log.Warn("a relayed connection has no client address", "client", h.Client, "err", err)
+				dst.Close()
+				return
+			}
+			hdr := proxyproto.HeaderProxyFromAddrs(2, net.TCPAddrFromAddrPort(src), dst.RemoteAddr())
+			if _, err := hdr.WriteTo(dst); err != nil {
+				c.o.Log.Warn("cannot write the PROXY header for a relayed connection", "client", h.Client, "err", err)
+				dst.Close()
+				return
+			}
+		}
 		c.o.Log.Debug("a relayed connection", "port", h.Port, "client", h.Client)
 		pipe(dst, st)
 	case kindBuild:
@@ -299,6 +317,10 @@ func (u *udpForward) conn(ap netip.AddrPort) (*udpConn, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The hub sees this socket's address, not the client's, so the pair is
+	// logged for tracing a relayed WebTransport session
+	// (rookery.network.relay.relayed_datagrams).
+	u.c.o.Log.Info("a relayed QUIC client", "client", ap.String(), "local", c.LocalAddr().String())
 	uc := &udpConn{c: c, last: time.Now()}
 	u.conns[ap] = uc
 	go func() {

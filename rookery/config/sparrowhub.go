@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -59,9 +60,10 @@ type SparrowHub struct {
 }
 
 type SparrowListen struct {
-	Addr   string `json:"addr"`
-	Host   string `json:"host,omitempty"`
-	SignIn bool   `json:"signIn,omitempty"`
+	Addr          string `json:"addr"`
+	Host          string `json:"host,omitempty"`
+	SignIn        bool   `json:"signIn,omitempty"`
+	ProxyProtocol bool   `json:"proxyProtocol,omitempty"`
 }
 
 type SparrowTLS struct {
@@ -143,7 +145,20 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 	s.Listen = append(s.Listen, loopback...)
 	if e := c.Edge; e != nil {
 		for _, a := range e.Listen {
-			s.Listen = append(s.Listen, SparrowListen{Addr: a, Host: e.Name, SignIn: true})
+			l := SparrowListen{Addr: a, Host: e.Name, SignIn: true}
+			// A relayed server reaches its edge through its relay's link
+			// end, which forwards to RelayBind: a loopback listener, and
+			// where it writes PROXY headers. The hub takes them only on a
+			// literal loopback address
+			// (sparrow.reference_server.proxy_protocol_loopback), so the
+			// address decides, not a stored setting
+			// (rookery.network.relay.relayed_proxy_header).
+			if h, _, err := net.SplitHostPort(a); err == nil {
+				if ip, err := netip.ParseAddr(h); err == nil && ip.IsLoopback() {
+					l.ProxyProtocol = true
+				}
+			}
+			s.Listen = append(s.Listen, l)
 		}
 		s.SignInFrom = e.Relays
 		port := ""

@@ -270,6 +270,25 @@ type HubEdge struct {
 	PublicPort int `json:"publicPort,omitempty"`
 }
 
+// UnmarshalJSON reads the edge, ignoring proxyProtocol: an older
+// server.json stored it, and a relayed edge's loopback listeners take
+// PROXY headers by their address now
+// (rookery.network.relay.relayed_proxy_header).
+func (e *HubEdge) UnmarshalJSON(b []byte) error {
+	type edge HubEdge
+	var v struct {
+		edge
+		ProxyProtocol json.RawMessage `json:"proxyProtocol"`
+	}
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	*e = HubEdge(v.edge)
+	return nil
+}
+
 // Bootstrap is the bootstrap administrator.
 type Bootstrap struct {
 	Principal string `json:"principal"`
