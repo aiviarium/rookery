@@ -226,7 +226,7 @@ workstation: plugin(
 
   /// Carries an applications config from before the package selection, which
   /// named the programs and the browsers as fields of their own, to it.
-  package_selection(feature: String, from: String, config: Map(String, Any)): task(Map(String, Any)) do {
+  package_selection(feature: String, from: String, config: Map(String, Any)): task(returns = Map(String, Any)) do {
     if not ("programs" in config or "firefox" in config or "playwright" in config) {
       return config
     }

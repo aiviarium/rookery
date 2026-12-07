@@ -108,7 +108,7 @@ unity: plugin(
 
   /// Writes each module id of an earlier version's free list with `_` for
   /// `-`, as the enum names them.
-  module_names(feature: String, from: String, config: Map(String, Any)): task(Map(String, Any)) do {
+  module_names(feature: String, from: String, config: Map(String, Any)): task(returns = Map(String, Any)) do {
     let stream = if "stream" in config { config.stream } else { null }
     let written = if "editor_modules" in config { config.editor_modules } else { [] }
     let modules = for name in written { name.replace("-", "_") }
