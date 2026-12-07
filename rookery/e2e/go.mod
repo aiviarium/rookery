@@ -19,7 +19,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/aiviarium/heron v0.6.1-0.20261207163753-17c282327920 // indirect
 	github.com/aiviarium/rookery/interfaces v0.0.0 // indirect
-	github.com/aiviarium/sparrow/signin v0.0.0-20261207175810-d1cbce37d4b0 // indirect
+	github.com/aiviarium/sparrow/signin v0.0.0-20261207233923-ddca52646778 // indirect
 	github.com/aiviarium/sparrow/upgrade v0.0.0-20261207184424-06088fd36470 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
