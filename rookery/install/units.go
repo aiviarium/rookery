@@ -54,7 +54,9 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + config.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + `
+# The mesh's state exists only on a server still on the mesh; "-" lets
+# systemd skip it when it's missing.
+ReadWritePaths=-` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + config.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + `
 
 [Install]
 WantedBy=multi-user.target
