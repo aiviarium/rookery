@@ -86,6 +86,20 @@ func (s Store) records() stored.Records {
 	return stored.Records{Storage: s.P.Storage(), Namespace: Namespace}
 }
 
+// opened is a machine as a reader after an upgrade sees it: a machine
+// stored before the lifecycle existed, as running with a host and a
+// problem that a failed host join left (#202), is failed, with the create
+// to retry. A problem since the lifecycle carries a fix or a retryable
+// flag, so a power or other later failure stays as it is. Nothing is
+// written, so reading it again gives the same.
+func opened(m Machine) Machine {
+	if m.Lifecycle == "" && m.State == machine.StateRunning && m.Host != nil && m.Problem != nil &&
+		m.Problem.Fix == "" && !m.Problem.Retryable {
+		m.Lifecycle, m.FailedWork = Failed, Create
+	}
+	return m
+}
+
 // Get is one machine; rk.ErrNotFound when there is none.
 func (s Store) Get(ctx context.Context, id [16]byte) (Machine, error) {
 	var m Machine
@@ -93,6 +107,7 @@ func (s Store) Get(ctx context.Context, id [16]byte) (Machine, error) {
 	if err == nil && e == nil {
 		err = rk.ErrNotFound
 	}
+	m = opened(m)
 	if m.Arguments == nil {
 		m.Arguments = map[string]any{}
 	}
@@ -103,6 +118,7 @@ func (s Store) Get(ctx context.Context, id [16]byte) (Machine, error) {
 func (s Store) List(ctx context.Context) ([]Machine, error) {
 	out, err := stored.List[Machine](ctx, s.records(), "")
 	for i := range out {
+		out[i] = opened(out[i])
 		if out[i].Arguments == nil {
 			out[i].Arguments = map[string]any{}
 		}
