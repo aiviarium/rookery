@@ -45,7 +45,10 @@ const UpgradeKind = "server.upgrade"
 // repeat, and a person sees why it stopped.
 func Jobs(d facet.Deps) []facet.Job {
 	f := &serverFacet{d: d}
-	return []facet.Job{{Kind: UpgradeKind, Handler: rk.JobHandlerFunc(f.upgradeJob), Options: rk.HandlerOptions{Once: true}}}
+	return []facet.Job{
+		{Kind: UpgradeKind, Handler: rk.JobHandlerFunc(f.upgradeJob), Options: rk.HandlerOptions{Once: true}},
+		{Kind: RestoreKind, Handler: rk.JobHandlerFunc(f.restoreJob), Options: rk.HandlerOptions{Once: true}},
+	}
 }
 
 // CheckEvery is how often the server reads the release source.
@@ -68,6 +71,10 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Server.setAutoUpgrade": wired(f.setAutoUpgrade),
 		"Server.upgrade":        wired(f.upgrade),
 		"Server.backup":         wired(f.backup),
+		"Server.backups":        wired(f.backups),
+		"Server.downloadBackup": wired(f.downloadBackup),
+		"Server.uploadBackup":   wired(f.uploadBackup),
+		"Server.restore":        wired(f.restore),
 		"Server.problems":       wired(f.problems),
 	})
 }

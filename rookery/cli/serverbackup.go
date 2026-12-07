@@ -15,22 +15,24 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/config"
 )
 
 func runServerBackup(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server backup")
-	out := fs.String("out", "", "the file to write the backup to (a .tar.gz); it must not exist")
+	out := fs.String("out", "", "the file to write the backup to (a .tar.gz); it must not exist (default: the server's backups folder, with --local)")
 	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	if *out == "" {
-		return usagef("rookery server backup --out FILE [--local]")
-	}
-	if _, err := os.Lstat(*out); err == nil {
-		return fmt.Errorf("%s exists: a backup is never written over a file; name another", *out)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+	if *out != "" {
+		if _, err := os.Lstat(*out); err == nil {
+			return fmt.Errorf("%s exists: a backup is never written over a file; name another", *out)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else if !*local {
+		return usagef("rookery server backup --out FILE, or --local to keep it in the server's backups folder")
 	}
 	n, err := connect(ctx, e, *local)
 	if err != nil {
@@ -61,9 +63,22 @@ func runServerBackup(ctx context.Context, e *Env, args []string) error {
 	size, _ := f["size"].(uint64)
 	// Written beside the target, which the archive takes its name by only
 	// once it is whole and its sum matches.
+	dir := ""
+	if *out != "" {
+		dir = filepath.Dir(*out)
+	} else {
+		c, err := config.ReadServer(config.ServerFile)
+		if err != nil {
+			return fmt.Errorf("finding the server's backups folder: %w", err)
+		}
+		dir = filepath.Join(c.DataDir, "backups")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
 	var rnd [6]byte
 	_, _ = rand.Read(rnd[:])
-	tmp := filepath.Join(filepath.Dir(*out), "."+filepath.Base(*out)+"."+hex.EncodeToString(rnd[:]))
+	tmp := filepath.Join(dir, "."+hex.EncodeToString(rnd[:])+".part")
 	w, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -84,11 +99,15 @@ func runServerBackup(ctx context.Context, e *Env, args []string) error {
 	if uint64(got) != size || !bytes.Equal(h.Sum(nil), sum) {
 		return fmt.Errorf("the backup received (%d bytes, SHA-256 %x) is not the one the server named (%d bytes, %x); nothing was written", got, h.Sum(nil)[:6], size, sum[:min(6, len(sum))])
 	}
-	// A link, not a rename: it fails when the file appeared meanwhile.
-	if err := os.Link(tmp, *out); err != nil {
-		return fmt.Errorf("writing %s: %w", *out, err)
+	target := *out
+	if target == "" {
+		target = filepath.Join(dir, sval.String(f, "name"))
 	}
-	fmt.Fprintf(e.Stdout, "wrote %s (%s, %d bytes, SHA-256 %s)\n", *out, sval.String(f, "name"), size, hex.EncodeToString(sum))
+	// A link, not a rename: it fails when the file appeared meanwhile.
+	if err := os.Link(tmp, target); err != nil {
+		return fmt.Errorf("writing %s: %w", target, err)
+	}
+	fmt.Fprintf(e.Stdout, "wrote %s (%s, %d bytes, SHA-256 %s)\n", target, sval.String(f, "name"), size, hex.EncodeToString(sum))
 	fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the offline CA.")
 	return nil
 }

@@ -101,6 +101,9 @@ func (r *run) fail(state, format string, args ...any) State {
 // Apply upgrades the server. The state it ends in is the answer; an error
 // is for what stopped it from saying so.
 func Apply(ctx context.Context, o Options) (State, error) {
+	if o.Request.Action == ActionRestore {
+		return restoreApply(ctx, o)
+	}
 	if o.OS == "" {
 		o.OS = runtime.GOOS
 	}

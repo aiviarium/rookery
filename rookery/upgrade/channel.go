@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/install"
 )
 
@@ -42,6 +43,10 @@ type State struct {
 // or the program before, or an admin has to look.
 func (s State) Ended() bool { return s.State == Done || s.State == RolledBack || s.State == Failed }
 
+// ActionRestore makes the upgrade unit restore a backup instead of
+// upgrading.
+const ActionRestore = "restore"
+
 // Request is what rookery serve asks of the upgrade unit.
 type Request struct {
 	ID string `json:"id"`
@@ -49,6 +54,13 @@ type Request struct {
 	Version string `json:"version,omitempty"`
 	Job     string `json:"job,omitempty"`
 	By      string `json:"by,omitempty"`
+	// Action is what to do: "" upgrades, and ActionRestore restores the
+	// backup Backup.
+	Action string `json:"action,omitempty"`
+	// Backup is a backup's file name in the server's backups folder.
+	Backup      string `json:"backup,omitempty"`
+	Force       bool   `json:"force,omitempty"`
+	KeepAddress bool   `json:"keepAddress,omitempty"`
 }
 
 // Line is a line of the upgrade's log.
@@ -178,6 +190,15 @@ func readRequest(l Layout) (Request, error) {
 	var r Request
 	if err := json.NewDecoder(io.LimitReader(fd, 4096)).Decode(&r); err != nil {
 		return Request{}, fmt.Errorf("the request: %w", err)
+	}
+	if r.Action != "" && r.Action != ActionRestore {
+		return Request{}, fmt.Errorf("the request names the action %q, which is not one rookery knows", r.Action)
+	}
+	if r.Action == ActionRestore {
+		if !backup.Valid(r.Backup) {
+			return Request{}, fmt.Errorf("the request names %q, which is not a backup in the server's folder", r.Backup)
+		}
+		return r, nil
 	}
 	if r.Version != "" && !ValidVersion(r.Version) {
 		return Request{}, fmt.Errorf("the request names %q, which is not a release's version", r.Version)

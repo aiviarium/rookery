@@ -1,4 +1,4 @@
-// rookery.server 1.4.0, generated from its document by heron's
+// rookery.server 1.5.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -14,10 +14,46 @@ server: service {
   set_auto_upgrade(request: Bool): call(ServerInfo)
   /// Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set.
   upgrade(request: UpgradeRequest): call(JobRef)
-  /// A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256.
+  /// A backup of the server as a byte stream: a consistent copy of Rookery's state, the mesh's CA certificates, the identity provider's database and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256.
   backup(): call(ServerBackup)
+  /// The backups in the server's backups folder, newest first. Admins only.
+  backups(): call(List(Backup))
+  /// Restores a backup from the server's backups folder: the state, the keys, the mesh's certificates and the identity provider's database go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only.
+  restore(name: String): call(JobRef)
+  /// A backup's bytes from the server's backups folder, as a byte stream, after its record. Admins only. Check it against its manifest.
+  download_backup(name: String): call(BackupData)
+  /// Keeps a backup in the server's backups folder from a byte stream, refusing a name that is there already or isn't rookery-backup-\<UTC time\>.tar.gz. Answers the backup it kept. Admins only.
+  upload_backup(request: BackupPut): call(Backup)
   /// The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only.
   problems(): call(List(ServerProblem))
+}
+
+/// A backup in the server's backups folder.
+Backup: type {
+  /// Its file name, rookery-backup-\<UTC time\>.tar.gz.
+  name: String
+  /// Its size in bytes.
+  size: u64
+  /// When it was made.
+  created_at: Timestamp
+}
+
+/// A backup's bytes.
+BackupData: type {
+  /// The backup.
+  backup: Backup
+  /// Its bytes.
+  data: sparrow.ByteStream
+}
+
+/// A backup to keep.
+BackupPut: type {
+  /// Its file name, rookery-backup-\<UTC time\>.tar.gz.
+  name: String
+  /// Its size in bytes.
+  size: u64
+  /// Its bytes.
+  data: sparrow.ByteStream
 }
 
 /// What the last look at the release source found.
@@ -148,7 +184,7 @@ ServerProblem: type {
   attrs: Map(String, String)
 }
 
-rookery_server_v1: sparrow.interface("rookery.server", version = "1.4.0", case = camel, doc_key = "doc") {
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.5.0", case = camel, doc_key = "doc") {
   service(server, id = 0, name = "Server") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -168,6 +204,21 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.4.0", case =
       annotation("rookery.errors", ["unavailable"])
       annotation("sparrow.level", "manage")
     }
+    backups = method<idempotent>(6) {
+      annotation("sparrow.level", "manage")
+    }
+    restore = method<unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "not_found", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    download_backup = method(8) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    upload_backup = method<unwrap>(9) {
+      annotation("rookery.errors", ["already_exists", "invalid_argument", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
     problems = method<idempotent>(5) {
       annotation("sparrow.level", "manage")
     }
@@ -185,4 +236,7 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.4.0", case =
   ReleaseBlocker = struct(134)
   ServerProblem = struct(135)
   ServerWeb = struct(593)
+  Backup = struct(594)
+  BackupData = struct(595)
+  BackupPut = struct(596)
 }
