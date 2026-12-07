@@ -155,9 +155,9 @@ step "Make a machine on the local nest"
 # A fresh install makes machines with no further step: the local host is
 # a nest whose Docker engine makes them (rookery.setup.docker_local_nest).
 rk() { docker compose -f "$dir/compose.yaml" exec -T serve rookery --local "$@"; }
-provisioner_ready() { rk provisioner list 2>/dev/null | grep -q "local-docker-container"; }
+provisioner_ready() { rk provisioner list 2>/dev/null | grep -q "docker/container"; }
 wait_until "the local nest's provisioner" 120 provisioner_ready || die "the local host offers no docker/container provisioner"
-rk machine create box1 --provisioner local-docker-container --type managed || die "the local nest could not make a machine"
+rk machine create box1 --provisioner docker/container --type managed || die "the local nest could not make a machine"
 machine_host_online() { rk host list --json 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if any(h.get("name")=="box1" and h.get("state")=="online" for h in json.load(sys.stdin)) else 1)'; }
 wait_until "box1 online" 120 machine_host_online || die "box1 did not join"
 rk machine exec box1 -- true || die "a command in box1 failed"
