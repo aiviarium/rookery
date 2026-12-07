@@ -1,43 +1,14 @@
-// The host's message channel to a plugin's server half. A built-in keeps the
-// worker's message port; a third-party plugin gets its own Bun process whose
-// standard input and output carry newline-delimited protocol messages.
+// The host's message channel to a plugin's server half: its own Bun process,
+// whose standard input and output carry newline-delimited protocol messages.
 import { fileURLToPath } from "node:url"
-import type { Worker } from "node:worker_threads"
 import { decodeMessage, encodeMessage, type FromWorker, type ToWorker, type WorkerData } from "./protocol"
 
 export interface Channel {
-  /** Whether this half is a built-in, which keeps the worker and its data. */
-  readonly builtin: boolean
   readonly id: string
   post(m: ToWorker): void
   terminate(): Promise<void>
   onMessage(fn: (m: FromWorker) => void): void
   onExit(fn: (code: number) => void): void
-}
-
-/** A built-in host half, which stays a worker until documents leave Rookery. */
-export class WorkerChannel implements Channel {
-  readonly builtin = true
-  constructor(
-    readonly id: string,
-    private readonly worker: Worker,
-  ) {}
-
-  post(m: ToWorker) {
-    this.worker.postMessage(m)
-  }
-
-  async terminate() {
-    await this.worker.terminate()
-  }
-
-  onMessage(fn: (m: FromWorker) => void) {
-    this.worker.on("message", (m: FromWorker) => fn(m))
-  }
-
-  onExit(fn: (code: number) => void) {
-    this.worker.on("exit", (code) => fn(code))
-  }
 }
 
 function sibling(name: string): string {
@@ -55,7 +26,6 @@ export const PROCESS_ADDRESS_LIMIT = 1 << 30
  * messages to and from this host.
  */
 export class ProcessChannel implements Channel {
-  readonly builtin = false
   private readonly proc: ReturnType<typeof Bun.spawn>
   private readonly reader: ReadableStreamDefaultReader<Uint8Array>
   private readonly decoder = new TextDecoder()

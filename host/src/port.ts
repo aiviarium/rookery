@@ -14,10 +14,7 @@ export class Port {
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
 
-  constructor(
-    private readonly send: (m: FromWorker) => void,
-    private readonly token?: string,
-  ) {}
+  constructor(private readonly send: (m: FromWorker) => void) {}
 
   post(m: FromWorker) {
     this.send(m)
@@ -68,7 +65,6 @@ export class Port {
         id,
         op: "unary",
         ...(as !== undefined ? { as } : {}),
-        ...(this.token !== undefined ? { token: this.token } : {}),
         facet,
         method,
         input,
@@ -111,7 +107,6 @@ export class Port {
           id,
           op: "stream",
           ...(as !== undefined ? { as } : {}),
-          ...(port.token !== undefined ? { token: port.token } : {}),
           facet,
           method,
           input,
