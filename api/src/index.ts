@@ -5348,6 +5348,8 @@ export namespace server {
     "Server.uploadBackup": { input: BackupPut; output: Backup; kind: "unary" }
     /** Tells every connected host the new hub address, with this server's current one as its fallback, and answers each host's result and the hosts it could not reach, by name. Hosts that are not connected keep the old address until `rookery host rehome`. Admins only. */
     "Server.move": { input: Move; output: MoveResult; kind: "unary" }
+    /** Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields from server.json, so a server moved here from another address keeps the one it has. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. */
+    "Server.restoreHere": { input: string; output: JobRef; kind: "unary" }
   }
 }
 
@@ -5984,8 +5986,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.5.0",
-    hash: "01fd865e4c2eef9970d133f51753417e3a98aef73347753d663684b155f9d691b5",
+    version: "1.6.0",
+    hash: "01c106a8f745263c54aea95342516dff2b6bd28fe11a6b92adbad4b687bd6c7f8b",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
@@ -5998,6 +6000,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Server.downloadBackup": { kind: "unary", level: "manage", idempotent: false },
       "Server.uploadBackup": { kind: "unary", level: "manage", idempotent: false },
       "Server.move": { kind: "unary", level: "manage", idempotent: false },
+      "Server.restoreHere": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.web": {

@@ -167,7 +167,10 @@ func commands() []command {
 		{"server upgrader", "--project DIR", "watch a Docker project for the server's upgrade request and recreate its services", runServerUpgrader},
 		{"server refresh", "", "bring the units and Bun in step with this program, after an upgrade replaced it", runServerRefresh},
 		{"server backup", "[--out FILE] [--local]", "write a backup of the server (its state, the identity provider, the mesh's CA certificates and the keys that open them); it holds secrets", runServerBackup},
+		{"server backup upload", "FILE [--local]", "keep a local backup archive in the server's backups folder", runServerBackupUpload},
+		{"server backup list", "[--json] [--local]", "list the backups in the server's backups folder, newest first", runServerBackupList},
 		{"server restore", "ARCHIVE [--force] [--keep-address]", "restore a backup on this server (root on the server); it checks every file first and puts the old files back if the server does not come up", runServerRestore},
+		{"server restore-here", "NAME [--no-follow] [--local]", "restore a backup from the server's backups folder, keeping this machine's address", runServerRestoreHere},
 		{"server move", "--to URL [--local]", "tell every connected host the server's new hub address, with the current one as fallback", runServerMove},
 		{"server auto-upgrade", "[on|off] [--local]", "whether the server upgrades itself to a newer release (off unless turned on)", runServerAutoUpgrade},
 		{"server doctor", "", "check this server and say how to fix each problem", runServerDoctor},
@@ -244,6 +247,8 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run `rookery COMMAND --help` for a command's flags.")
 	fmt.Fprintln(w, "On the server, `rookery --local COMMAND` reaches rookery serve over its local socket (as root or the rookery account), not the hub.")
+	fmt.Fprintln(w, "ROOKERY_CONFIG_DIR is the CLI's config folder, which keeps its sign-in, instead of the user's config directory.")
+	fmt.Fprintln(w, "ROOKERY_SOCKET is rookeryd's socket, for box's commands.")
 }
 
 // usageError is a mistake on the command line.

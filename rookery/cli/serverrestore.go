@@ -2,14 +2,20 @@ package cli
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
+	"github.com/aiviarium/sparrow/go/value"
+
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/upgrade"
 )
 
 // runServerRestore restores a backup on this server, as root: the same
@@ -40,4 +46,96 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 		HubURL: install.HubURL(c), Version: e.Version, System: install.Exec{},
 		Log: func(level, text string) { fmt.Fprintf(e.Stdout, "%s: %s\n", level, text) }}
 	return backup.Restore(ctx, o, fs.Arg(0))
+}
+
+// runServerRestoreHere restores a backup through the hub, keeping this
+// machine's own address, and follows the job until the server is back.
+func runServerRestoreHere(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server restore-here")
+	noFollow := fs.Bool("no-follow", false, "do not stream the job's log; wait for the server to say how it came out")
+	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
+	pos, err := leading(fs, args, 1, "server restore-here NAME [--no-follow] [--local]")
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usagef("usage: rookery server restore-here NAME [--no-follow] [--local]")
+	}
+	name := pos[0]
+	if !backup.Valid(name) {
+		return usagef("%s is not a backup's name: a backup is rookery-backup-<UTC time>.tar.gz", name)
+	}
+	n, err := connect(ctx, e, *local)
+	if err != nil {
+		return err
+	}
+	t, err := facetTypes(n, serverFacet, *local)
+	if err != nil {
+		n.Close()
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*CallTimeout)
+	res, err := n.Call(cctx, serverFacet, "Server.restoreHere", name)
+	cancel()
+	if err != nil {
+		n.Close()
+		return callError("restore the backup", err)
+	}
+	ref, err := t.Fields("JobRef", res)
+	if err != nil {
+		n.Close()
+		return err
+	}
+	jobID, _ := ref["id"].(value.UUID)
+	job := hex.EncodeToString(jobID[:])
+	fmt.Fprintf(e.Stderr, "job %s (%s)\n", job, sval.String(ref, "kind"))
+	// The server stops while the backup goes back, so a stream that is cut
+	// is not yet a failure.
+	var followErr error
+	if !*noFollow {
+		followErr = followJob(ctx, e, n, jobID)
+	}
+	n.Close()
+	return waitRestoreHere(ctx, e, job, followErr)
+}
+
+// waitRestoreHere reads how the restore the job asked for came out, once
+// the server is back.
+func waitRestoreHere(ctx context.Context, e *Env, job string, followErr error) error {
+	if followErr == nil {
+		fmt.Fprintln(e.Stderr, "waiting for the server to come back")
+	}
+	ctx, cancel := context.WithTimeout(ctx, upgradeWait)
+	defer cancel()
+	tries := 0
+	for {
+		i, err := serverCall(ctx, e, false, "the server's status", "Server.status", nil)
+		switch {
+		case err == nil && i.Upgrade != nil && i.Upgrade.Job == job && i.Upgrade.isEnded():
+			switch i.Upgrade.State {
+			case upgrade.Done:
+				fmt.Fprintf(e.Stderr, "done: %s\n", i.Upgrade.Message)
+				return nil
+			case upgrade.RolledBack:
+				return fmt.Errorf("the restore did not hold: %s", i.Upgrade.Message)
+			default:
+				return fmt.Errorf("the restore failed: %s", i.Upgrade.Message)
+			}
+		case err == nil && followErr != nil:
+			// The server answers, and holds no restore of this job: the
+			// job failed before one started.
+			return followErr
+		}
+		tries++
+		if ctx.Err() != nil || followErr != nil && tries > 30 {
+			if followErr != nil {
+				return followErr
+			}
+			return errors.New("the server did not report how the restore came out in time; `rookery server status` says when it does")
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(upgradePoll):
+		}
+	}
 }

@@ -11,10 +11,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"text/tabwriter"
 
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
 )
@@ -124,4 +126,110 @@ func runServerBackup(ctx context.Context, e *Env, args []string) error {
 	fmt.Fprintf(e.Stdout, "wrote %s (%s, %d bytes, SHA-256 %s)\n", target, sval.String(f, "name"), size, hex.EncodeToString(sum))
 	fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the offline CA.")
 	return nil
+}
+
+// runServerBackupUpload keeps a local archive in the server's backups
+// folder, so it can be restored there.
+func runServerBackupUpload(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server backup upload")
+	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
+	pos, err := leading(fs, args, 1, "server backup upload FILE [--local]")
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usagef("usage: rookery server backup upload FILE [--local]")
+	}
+	name := filepath.Base(pos[0])
+	if !backup.Valid(name) {
+		return usagef("%s is not a backup's name: a backup is rookery-backup-<UTC time>.tar.gz", name)
+	}
+	f, err := os.Open(pos[0])
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a file", pos[0])
+	}
+	n, err := connect(ctx, e, *local)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	t, err := facetTypes(n, serverFacet, *local)
+	if err != nil {
+		return err
+	}
+	in, err := t.Struct("BackupPut", map[string]any{"name": name, "size": uint64(st.Size()), "data": value.Token(1)})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, FetchWait)
+	defer cancel()
+	h := sha256.New()
+	cc, err := n.Open(ctx, serverFacet, "Server.uploadBackup", in, nil)
+	if err != nil {
+		return callError("upload the backup", err)
+	}
+	w := cc.Writer(ctx, 1)
+	if _, err := io.Copy(w, io.TeeReader(f, h)); err != nil {
+		return fmt.Errorf("sending %s: %w", pos[0], err)
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	res, err := cc.Response(ctx)
+	if err != nil {
+		return callError("upload the backup", err)
+	}
+	b, err := t.Fields("Backup", res)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "kept %s (%s, SHA-256 %s)\n", sval.String(b, "name"), size(sval.Uint(b, "size")), hex.EncodeToString(h.Sum(nil)))
+	return nil
+}
+
+// runServerBackupList lists the backups in the server's backups folder.
+func runServerBackupList(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server backup list")
+	asJSON := fs.Bool("json", false, "print JSON")
+	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	n, err := connect(ctx, e, *local)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	t, err := facetTypes(n, serverFacet, *local)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*CallTimeout)
+	defer cancel()
+	res, err := n.Call(cctx, serverFacet, "Server.backups", nil)
+	if err != nil {
+		return callError("list the backups", err)
+	}
+	list := plainList(t, "Backup", res)
+	if *asJSON {
+		return printJSON(e.Stdout, list)
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(e.Stdout, "no backups")
+		return nil
+	}
+	tw := tabwriter.NewWriter(e.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tSIZE\tCREATED")
+	for _, b := range list {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", str(b["name"]), size(sval.Uint(b, "size")), whenOf(b["createdAt"]))
+	}
+	return tw.Flush()
 }

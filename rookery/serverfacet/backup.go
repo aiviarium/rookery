@@ -167,7 +167,11 @@ func (f *serverFacet) downloadBackup(ctx context.Context, call *session.ServerCa
 	if err := f.admin(ctx, call); err != nil {
 		return nil, err
 	}
-	in, err := callFields(call)
+	raw, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	in, err := f.t.Fields("DownloadBackupInput", raw)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +205,11 @@ func (f *serverFacet) uploadBackup(ctx context.Context, call *session.ServerCall
 	if err := f.admin(ctx, call); err != nil {
 		return nil, err
 	}
-	in, err := callFields(call)
+	raw, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	in, err := f.t.Fields("BackupPut", raw)
 	if err != nil {
 		return nil, err
 	}
@@ -257,6 +265,16 @@ func (f *serverFacet) uploadBackup(ctx context.Context, call *session.ServerCall
 // restore asks the upgrade unit to put a backup back, and follows it
 // until the server restarts.
 func (f *serverFacet) restore(ctx context.Context, call *session.ServerCall) (any, error) {
+	return f.restoreCall(ctx, call, false)
+}
+
+// restoreHere is a restore that keeps this machine's own address fields,
+// for a server whose backup came from another address.
+func (f *serverFacet) restoreHere(ctx context.Context, call *session.ServerCall) (any, error) {
+	return f.restoreCall(ctx, call, true)
+}
+
+func (f *serverFacet) restoreCall(ctx context.Context, call *session.ServerCall, keepAddress bool) (any, error) {
 	who, err := f.d.Who(ctx, call)
 	if err != nil {
 		return nil, err
@@ -264,11 +282,12 @@ func (f *serverFacet) restore(ctx context.Context, call *session.ServerCall) (an
 	if err := facet.NeedAdmin(who); err != nil {
 		return nil, err
 	}
-	in, err := callFields(call)
+	in, err := call.Input()
 	if err != nil {
 		return nil, err
 	}
-	name := sval.String(in, "name")
+	// restore names the backup as its input, not in a struct.
+	name, _ := in.(string)
 	if name == "" {
 		return nil, invalid("a restore names a backup")
 	}
@@ -279,7 +298,7 @@ func (f *serverFacet) restore(ctx context.Context, call *session.ServerCall) (an
 		return nil, err
 	}
 	j, err := f.d.State.Jobs().Enqueue(ctx, rk.NewJob{Kind: RestoreKind, Subject: "server://rookery", MaxAttempts: 1, CreatedBy: who.Principal,
-		Params: rk.Values{"name": name, "by": who.Principal}})
+		Params: rk.Values{"name": name, "by": who.Principal, "keepAddress": keepAddress}})
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +311,13 @@ func (f *serverFacet) restoreJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	job := run.Job()
 	name, _ := job.Params["name"].(string)
 	by, _ := job.Params["by"].(string)
-	ch := f.d.Upgrade
+	keepAddress, _ := job.Params["keepAddress"].(bool)
+	var ch facet.Restorer
+	if f.d.Restore != nil {
+		ch = f.d.Restore
+	} else if f.d.Upgrade != nil {
+		ch = f.d.Upgrade
+	}
 	if ch == nil {
 		return nil, rk.Fail(9, "server.no_upgrade_unit", "this server cannot restore itself")
 	}
@@ -301,7 +326,7 @@ func (f *serverFacet) restoreJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	}
 	logf := func(level, text string) { _ = run.Log(ctx, rk.LogLine{Level: level, Text: text}) }
 	id := upgrade.NewID()
-	if err := ch.Ask(upgrade.Request{ID: id, Action: upgrade.ActionRestore, Backup: name, Job: hex.EncodeToString(job.ID[:]), By: by}); err != nil {
+	if err := ch.Ask(upgrade.Request{ID: id, Action: upgrade.ActionRestore, Backup: name, KeepAddress: keepAddress, Job: hex.EncodeToString(job.ID[:]), By: by}); err != nil {
 		return nil, rk.Fail(9, "server.restore_asked", err.Error())
 	}
 	logf(rk.LogInfo, "asked the upgrade unit to restore "+name)
@@ -342,20 +367,6 @@ func (f *serverFacet) restoreJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 		case <-tick.C:
 		}
 	}
-}
-
-// callFields is a call's input as fields, which these methods read by
-// name.
-func callFields(call *session.ServerCall) (map[string]any, error) {
-	in, err := call.Input()
-	if err != nil {
-		return nil, err
-	}
-	m, _ := in.(map[string]any)
-	if m == nil {
-		return map[string]any{}, nil
-	}
-	return m, nil
 }
 
 // invalid answers a call whose input names nothing it can act on.

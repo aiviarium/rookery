@@ -448,8 +448,19 @@ func WriteFile(path string, b []byte, mode os.FileMode) error {
 // sign-in redirect.
 const DefaultRedirectPort = 47999
 
-// UserDir is the CLI's directory in the user's config directory.
+// ConfigDirEnv names the config folder when it is not the user's own, so
+// a client can keep one sign-in per environment.
+const ConfigDirEnv = "ROOKERY_CONFIG_DIR"
+
+// UserDir is the CLI's directory in the user's config directory, or the
+// folder ROOKERY_CONFIG_DIR names.
 func UserDir() (string, error) {
+	if d := os.Getenv(ConfigDirEnv); d != "" {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return "", fmt.Errorf("cannot make the config folder %s: %w", d, err)
+		}
+		return d, nil
+	}
 	d, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("no config directory: %w (set XDG_CONFIG_HOME or HOME)", err)
