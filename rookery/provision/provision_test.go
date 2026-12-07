@@ -124,8 +124,12 @@ func TestBuildDropsRemovedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := provision.DecodeConfig(b.Features[0].Feature, b.Features[0].Config, true); err != nil || cfg["sysbox_version"] != nil {
-		t.Fatalf("the dropped field: %v %v", cfg, err)
+	features, err := provision.RoleFeatures(b.Features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vars, _ := features[0].(map[string]any)["vars"].(map[string]any); vars["rookery_docker_sysbox_version"] != nil {
+		t.Fatalf("the dropped field is in the feature's vars: %v", vars)
 	}
 }
 

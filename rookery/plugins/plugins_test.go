@@ -138,12 +138,23 @@ func TestConfigScope(t *testing.T) {
 	}
 	host := definition("host")
 	cockpit, ok := host.Feature("cockpit")
-	if !ok || len(cockpit.Packages) != 4 {
+	if !ok || len(cockpit.Packages) != 0 {
 		t.Fatalf("host/cockpit: %+v", cockpit)
 	}
 	for _, fd := range plugindef.ConfigType(cockpit.Facet).Fields {
 		if fd.Name == "packages" {
 			t.Error("host/cockpit still takes a package list")
+		}
+	}
+	// Its package list is the task's, which installs a missing one by name
+	// instead of failing the whole apply.
+	b, err := fs.ReadFile(plugins.FS(), "host/tasks/cockpit.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cockpit", "cockpit-storaged", "cockpit-packagekit", "cockpit-files"} {
+		if !strings.Contains(string(b), "'"+name+"'") {
+			t.Errorf("host/tasks/cockpit.yml has no %s", name)
 		}
 	}
 }

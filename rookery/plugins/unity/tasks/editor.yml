@@ -11,13 +11,13 @@
   changed_when: false
 - name: Require a release of the stream
   ansible.builtin.assert:
-    that: rookery_unity_releases.results | length > 0
+    that: rookery_unity_releases.json.results | length > 0
     fail_msg: "Unity's release API named no editor for the {{ rookery_unity_editor_stream }} stream."
 - name: Take the newest editor's version
   ansible.builtin.set_fact:
-    rookery_unity_editor_version: "{{ rookery_unity_releases.results[0].version }}"
+    rookery_unity_editor_version: "{{ rookery_unity_releases.json.results[0].version }}"
     # The response names the changeset shortRevision.
-    rookery_unity_editor_changeset: "{{ rookery_unity_releases.results[0].shortRevision }}"
+    rookery_unity_editor_changeset: "{{ rookery_unity_releases.json.results[0].shortRevision }}"
 # The editor is installed through the CLI, so the CLI feature has to be on too.
 - name: Check that the Unity CLI is installed
   ansible.builtin.stat:
