@@ -6,6 +6,7 @@ import {
   defineServer,
   disposable,
   feature,
+  packages,
   RookeryError,
   results,
   t,
@@ -457,5 +458,46 @@ describe("plugin definitions", () => {
       "migrateData",
     ])
     expect(platformParts(definePlugin({}), { migrate: () => ({}) })).toEqual([])
+  })
+})
+
+describe("packages", () => {
+  type StructDesc = {
+    kind: "struct"
+    fields: Record<string, { kind: string; of?: { kind: string } }>
+    ann?: Record<string, unknown>
+  }
+
+  test("a selection is add and remove lists, annotated with its sources, defaults and groups", () => {
+    const field = packages({
+      label: "Packages",
+      help: "Add or remove.",
+      sources: ["apt", "recipe"],
+      defaults: ["apt:gimp"],
+      groups: ["graphics"],
+    })
+    const desc = field.desc as StructDesc
+    expect(desc.kind).toBe("struct")
+    expect(desc.fields.add.kind).toBe("list")
+    expect(desc.fields.add.of?.kind).toBe("string")
+    expect(desc.fields.remove.kind).toBe("list")
+    expect(desc.ann).toEqual({
+      "rookery.ui.label": "Packages",
+      "rookery.ui.help": "Add or remove.",
+      "rookery.ui.default": { add: [], remove: [] },
+      "rookery.ui.packages": { sources: ["apt", "recipe"], defaults: ["apt:gimp"], groups: ["graphics"] },
+    })
+  })
+
+  test("without defaults and groups, the annotation has neither", () => {
+    const desc = packages({ label: "Packages", sources: ["apt"] }).desc as StructDesc
+    expect(desc.ann?.["rookery.ui.packages"]).toEqual({ sources: ["apt"], defaults: [] })
+  })
+
+  test("a plugin's catalogue file goes to Rookery, which reads its entries", () => {
+    const def = toDefinition("demo", "1.0.0", definePlugin({ catalogue: "catalogue.json" }), {
+      migrate: false,
+    })
+    expect(def.catalogue).toEqual({ file: "catalogue.json" })
   })
 })

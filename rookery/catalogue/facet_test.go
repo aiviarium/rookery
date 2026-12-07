@@ -162,3 +162,31 @@ func TestSearchUnknownHost(t *testing.T) {
 		t.Fatalf("an unknown host gave %v", err)
 	}
 }
+
+// TestPluginEntries: the catalogue lists the entries the installed
+// plugins' definitions add, and a plugin's entry wins over the core's on
+// the same id.
+func TestPluginEntries(t *testing.T) {
+	core := Core()
+	f := testFacet(t, statetest.New(t), nil, nil)
+	f.source = func() []Entry {
+		return []Entry{
+			{ID: "apt:zebra", Label: "Zebra", Description: "A package no core entry has.", Group: "cli"},
+			{ID: core[0].ID, Label: core[0].Label + " (a plugin's)", Description: core[0].Description, Group: core[0].Group},
+		}
+	}
+	page, err := f.list(context.Background(), listInput{Text: "zebra"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || page.Items[0].ID != "apt:zebra" || !page.Items[0].Curated {
+		t.Fatalf("a plugin's entry: %+v", page.Items)
+	}
+	page, err = f.list(context.Background(), listInput{Text: core[0].ID, Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || page.Items[0].Label != core[0].Label+" (a plugin's)" {
+		t.Fatalf("an entry a plugin redefines: %+v", page.Items)
+	}
+}

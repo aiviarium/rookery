@@ -976,6 +976,12 @@ export namespace host {
     config: Uint8Array
     /** For a feature with a service: the canonical interface documents its plugin declares, which the service's facets may claim. rookeryd lists them in its node's sparrow.interfaceDocuments, so the hub holds none of them. */
     interfaces?: Uint8Array[]
+    /** The packages its selections resolve to, which the core packages role installs and removes. */
+    packages?: PackageSelection[]
+    /** Each selection's packages, by its config field's name, which the feature's tasks read as rookery_<plugin>_<field>. */
+    packageFields?: Record<string, PackageSelection[]>
+    /** The catalogue file in the plugin's folder, whose entries the packages role reads for a recipe's removal tasks file. */
+    catalogue?: string
   }
 
   /** A port on the host's loopback that an applied feature declares. */
@@ -1737,6 +1743,20 @@ export namespace host {
     file?: string
     /** The file's mode when it names one: four octal digits, 0600 when absent. */
     mode?: string
+  }
+
+  /** A package a feature's selection resolves to. */
+  export interface PackageSelection {
+    /** Its id, <source>:<name>. */
+    id: string
+    /** Its source: apt, npm, pipx or recipe. */
+    source: string
+    /** Its name within its source. */
+    name: string
+    /** For a recipe, the tasks file in the plugin's folder that installs it. */
+    recipe?: string
+    /** For a recipe, the tasks file in the plugin's folder that removes it, when it has one. */
+    remove?: string
   }
 
   /** Every method, by Service.method. */
@@ -3922,6 +3942,8 @@ export namespace plugins {
     migrates: boolean
     /** Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims. */
     interfaces?: InterfaceDocument[]
+    /** The entries it adds to the package catalogue, read from a file in its folder when it is evaluated, so they are reviewed with it. */
+    catalogue?: PackageCatalogue
   }
 
   /** A host feature: what an apply installs and runs on a host that lists it, and the actions it brings. */
@@ -4014,6 +4036,32 @@ export namespace plugins {
     file?: string
     /** The file's mode when it names one: four octal digits, 0600 when absent. */
     mode?: string
+  }
+
+  /** A plugin's package catalogue: the entries it adds, in a file in its folder. */
+  export interface PackageCatalogue {
+    /** Its file in the plugin's folder: {"entries": [...]}. */
+    file: string
+    /** Its entries, read from file when the plugin is evaluated. */
+    entries?: PackageEntry[]
+  }
+
+  /** A package a plugin adds to the catalogue. */
+  export interface PackageEntry {
+    /** Its id, <source>:<name>, with a source of apt, npm, pipx or recipe. */
+    id: string
+    /** Its name for people. */
+    label: string
+    /** What it is, in one line. */
+    description: string
+    /** Its catalogue group, such as browsers or cli. */
+    group: string
+    /** Its approximate installed size in bytes, when known. */
+    size?: number
+    /** For a recipe, the tasks file in the plugin's folder that installs it. */
+    recipe?: string
+    /** For a recipe, the tasks file in the plugin's folder that removes it, when it has one. */
+    remove?: string
   }
 
   /** Every method, by Service.method. */
@@ -5863,8 +5911,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.19.0",
-    hash: "0148214f4268e4e98325c449a49738cb16db5dee912acd99ff0fdb07e8d4e0acd7",
+    version: "1.20.0",
+    hash: "017576baf29975103c2d9d4a6db72cbe57dc7f0aa48056559ad6ebe308f3be1a70",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6086,8 +6134,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.6.0",
-    hash: "012e14b941aa721db1c60598d3d32d3f0505f4bb158d74403d9a62761c73cfd481",
+    version: "2.7.0",
+    hash: "0106d94f229ce765a475009d6eb58e8f1e79e3ea58eb9646482d11f5fccc74a8fb",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

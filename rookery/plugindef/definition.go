@@ -28,6 +28,11 @@ type Definition struct {
 	// go to a host with the features that have a service, and the host's
 	// node brings them to the hub with the service's facets.
 	Interfaces []InterfaceDoc
+	// CatalogueFile is the file in the plugin's folder that holds its
+	// package catalogue, and Catalogue its entries, read when the plugin
+	// is evaluated.
+	CatalogueFile string
+	Catalogue     []PackageEntry
 	// PlatformParts are what plugin.ts still declares of the parts the
 	// platform kept for plugins (collections, settings, spaceKinds,
 	// migrateData), as the sandbox found them. Rookery refuses such a
@@ -205,6 +210,11 @@ func definitionIn(t *sval.Types, v any) (*Definition, error) {
 	}
 	if d.Interfaces, err = interfacesIn(t, sval.List(m, "interfaces")); err != nil {
 		return nil, err
+	}
+	if raw, ok := m["catalogue"]; ok && raw != nil {
+		if d.CatalogueFile, d.Catalogue, err = catalogueIn(t, raw); err != nil {
+			return nil, err
+		}
 	}
 	return d, nil
 }
@@ -495,6 +505,13 @@ func (d *Definition) Encode() ([]byte, error) {
 			docs = append(docs, t.MustStruct("InterfaceDocument", map[string]any{"file": i.File, "document": i.Document}))
 		}
 		m["interfaces"] = docs
+	}
+	if d.CatalogueFile != "" || len(d.Catalogue) > 0 {
+		cat, err := CatalogueValue(t, d.CatalogueFile, d.Catalogue)
+		if err != nil {
+			return nil, err
+		}
+		m["catalogue"] = cat
 	}
 	v, err := t.Struct("PluginDefinition", m)
 	if err != nil {

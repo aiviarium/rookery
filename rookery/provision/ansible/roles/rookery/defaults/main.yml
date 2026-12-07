@@ -15,7 +15,12 @@ rookery_start_services: true
 # The role's settings, as the catalogue declares them.
 rookery_timezone: Etc/UTC
 rookery_security_updates: true
-rookery_packages: []
+rookery_packages:
+  add: []
+  remove: []
+# The apt names it adds, less the ones it removes; npm and pipx ones go in
+# with the extra packages.
+rookery_packages_apt: "{{ (rookery_packages.add | default([]) | difference(rookery_packages.remove | default([]))) | select('match', '^apt:') | map('regex_replace', '^apt:', '') | list }}"
 rookery_queue_tiers: {}
 rookery_queue_max_timeout: 120
 # The window policy of the desktop (box desktop watch-windows): rules with a

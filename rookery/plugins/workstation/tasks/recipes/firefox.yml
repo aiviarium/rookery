@@ -1,0 +1,30 @@
+---
+# Ubuntu's firefox is a snap, which a container without snapd cannot run,
+# so this installs Mozilla's own build instead.
+- name: Install Mozilla's signing key
+  ansible.builtin.get_url:
+    url: https://packages.mozilla.org/apt/repo-signing-key.gpg
+    dest: /usr/share/keyrings/rookery-mozilla.asc
+    mode: "0644"
+- name: Add Mozilla's apt source
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/rookery-mozilla.list
+    content: "deb [signed-by=/usr/share/keyrings/rookery-mozilla.asc] https://packages.mozilla.org/apt mozilla main\n"
+    mode: "0644"
+  register: rookery_recipe_firefox_source
+- name: Prefer Mozilla's Firefox to the snap
+  ansible.builtin.copy:
+    dest: /etc/apt/preferences.d/rookery-mozilla
+    mode: "0644"
+    content: |
+      Package: firefox*
+      Pin: origin packages.mozilla.org
+      Pin-Priority: 1001
+- name: Install Firefox
+  ansible.builtin.apt:
+    name: firefox
+    state: present
+    update_cache: "{{ rookery_recipe_firefox_source.changed }}"
+    lock_timeout: 300
+  environment:
+    DEBIAN_FRONTEND: noninteractive

@@ -326,6 +326,48 @@ PluginDefinition: type {
   migrates: Bool
   /// Sparrow interface documents that its features' services implement. They go to a host with each feature that has a service, and the host's node brings them to the hub, so the hub accepts the services' implements claims.
   interfaces?: List(InterfaceDocument)
+  /// The entries it adds to the package catalogue, read from a file in its folder when it is evaluated, so they are reviewed with it.
+  catalogue?: PackageCatalogue
+}
+
+/// A plugin's package catalogue: the entries it adds, in a file in its folder.
+PackageCatalogue: type {
+  /// Its file in the plugin's folder: {"entries": [...]}.
+  file: String
+  /// Its entries, read from file when the plugin is evaluated.
+  entries?: List(PackageEntry)
+}
+
+/// A package a plugin adds to the catalogue.
+PackageEntry: type {
+  /// Its id, \<source>:\<name>, with a source of apt, npm, pipx or recipe.
+  id: String
+  /// Its name for people.
+  label: String
+  /// What it is, in one line.
+  description: String
+  /// Its catalogue group, such as browsers or cli.
+  group: String
+  /// Its approximate installed size in bytes, when known.
+  size?: Int
+  /// For a recipe, the tasks file in the plugin's folder that installs it.
+  recipe?: String
+  /// For a recipe, the tasks file in the plugin's folder that removes it, when it has one.
+  remove?: String
+}
+
+/// A package a feature's selection resolves to.
+PackageSelection: type {
+  /// Its id, \<source>:\<name>.
+  id: String
+  /// Its source: apt, npm, pipx or recipe.
+  source: String
+  /// Its name within its source.
+  name: String
+  /// For a recipe, the tasks file in the plugin's folder that installs it.
+  recipe?: String
+  /// For a recipe, the tasks file in the plugin's folder that removes it, when it has one.
+  remove?: String
 }
 
 /// A host feature: what an apply installs and runs on a host that lists it, and the actions it brings.

@@ -1,4 +1,4 @@
-// rookery.host 1.18.0, generated from its document by heron's
+// rookery.host 1.20.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -1091,6 +1091,12 @@ AppliedFeature: type {
   config: Bytes
   /// For a feature with a service: the canonical interface documents its plugin declares, which the service's facets may claim. rookeryd lists them in its node's sparrow.interfaceDocuments, so the hub holds none of them.
   interfaces?: List(Bytes)
+  /// The packages its selections resolve to, which the core packages role installs and removes.
+  packages?: List(PackageSelection)
+  /// Each selection's packages, by its config field's name, which the feature's tasks read as rookery_\<plugin>_\<field>.
+  package_fields?: Map(String, List(PackageSelection))
+  /// The catalogue file in the plugin's folder, whose entries the packages role reads for a recipe's removal tasks file.
+  catalogue?: String
 }
 
 /// A port on the host's loopback that an applied feature declares.
@@ -1795,7 +1801,7 @@ WindowEvent: type {
   at: Timestamp
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.19.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.20.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -2298,6 +2304,7 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.19.0", case = ca
   OpenUrl = struct(589)
   OpenRoute = enum(590, sigils = [563, 564])
   FeatureSecret = struct(600)
+  PackageSelection = struct(601)
   OpenResult = struct(591)
   OpenRequest = struct(592)
   SetHub = struct(596)

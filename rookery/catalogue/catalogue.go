@@ -31,12 +31,9 @@ type Entry struct {
 	Size int64 `json:"size,omitempty"`
 }
 
-// Source answers entries a plugin adds. Rookery sets it while it builds
-// its facets; nil means the catalogue alone.
+// Source answers entries a plugin adds. A facet reads the plugins serve
+// keeps; nil means the catalogue alone.
 type Source func() []Entry
-
-// Plugin is where plugin entries come from; nil means there are none.
-var Plugin Source
 
 // groups is the catalogue's order of groups.
 var groups = []string{"office", "graphics", "documents-ocr", "build", "cli", "fonts", "python", "node"}

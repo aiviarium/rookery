@@ -1,4 +1,4 @@
-// rookery.plugin 2.0.0, generated from its document by heron's
+// rookery.plugin 2.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -46,7 +46,7 @@ Evaluation: type {
   platform_parts?: List(String)
 }
 
-rookery_plugin_v2: sparrow.interface("rookery.plugin", version = "2.1.0", case = camel, doc_key = "doc") {
+rookery_plugin_v2: sparrow.interface("rookery.plugin", version = "2.2.0", case = camel, doc_key = "doc") {
   service(sandbox, id = 0, name = "Sandbox") {
     evaluate = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument"])
@@ -92,4 +92,6 @@ rookery_plugin_v2: sparrow.interface("rookery.plugin", version = "2.1.0", case =
   ServiceDefinition = struct(588)
   InterfaceDocument = struct(589)
   FeatureSecret = struct(600)
+  PackageCatalogue = struct(601)
+  PackageEntry = struct(602)
 }

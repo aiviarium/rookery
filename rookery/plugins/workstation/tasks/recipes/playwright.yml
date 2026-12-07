@@ -1,0 +1,90 @@
+---
+# Playwright and its Chromium, in the Python tools' environment, as the
+# agent. The recipe runs before the feature's own tasks, so it makes the
+# environment when it is not there yet.
+- name: Read the agent's account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ rookery_user }}"
+- name: Name the agent's home
+  ansible.builtin.set_fact:
+    rookery_playwright_home: "{{ ansible_facts.getent_passwd[rookery_user][4] }}"
+# sudo drops a proxy from the environment; what runs as the agent keeps it.
+- name: Keep the proxy for what runs as the agent
+  ansible.builtin.set_fact:
+    rookery_playwright_proxy: "{{ dict(['https_proxy', 'http_proxy', 'no_proxy', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY'] | zip(query('ansible.builtin.env', 'https_proxy', 'http_proxy', 'no_proxy', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY'))) | dict2items | rejectattr('value', 'equalto', '') | items2dict }}"
+- name: Install Playwright
+  ansible.builtin.pip:
+    name: playwright
+    # Its Chromium is fetched for the version it installs, so a newer Playwright brings its browser along.
+    state: latest
+    virtualenv: /opt/rookery-tools/venv
+    virtualenv_command: /usr/bin/python3 -m venv
+- name: Install what Playwright's Chromium needs
+  ansible.builtin.command: /opt/rookery-tools/venv/bin/playwright install-deps chromium
+  changed_when: false
+- name: Install Playwright's Chromium as the agent
+  ansible.builtin.command: /opt/rookery-tools/venv/bin/playwright install chromium
+  become: true
+  become_user: "{{ rookery_user }}"
+  environment: "{{ rookery_playwright_proxy | combine({'HOME': rookery_playwright_home}) }}"
+  changed_when: false
+- name: Check whether this machine is a container
+  ansible.builtin.command: systemd-detect-virt --container
+  register: rookery_playwright_container
+  changed_when: false
+  failed_when: false
+# A container's processes are unconfined in the AppArmor of the machine
+# that runs it, so on Ubuntu that machine takes away what Chromium needs in
+# a user namespace. Chromium then sandboxes itself with its setuid helper,
+# which it looks for beside its binary and which only root may own.
+- name: Give Playwright's Chromium its sandbox helper in a container
+  ansible.builtin.shell: |
+    set -euo pipefail
+    cache={{ rookery_playwright_home | quote }}/.cache/ms-playwright
+    for helper in "$cache"/chromium-*/chrome-linux*/chrome_sandbox; do
+      [[ -f $helper ]] || continue
+      build=${helper#"$cache"/chromium-}
+      build=${build%%/*}
+      for dir in "${helper%/*}" "$cache"/chromium_headless_shell-"$build"/chrome-headless-shell-linux*; do
+        [[ -d $dir ]] || continue
+        if ! cmp -s "$helper" "$dir/chrome-sandbox" || [[ $(stat -c %u:%g:%a "$dir/chrome-sandbox") != 0:0:4755 ]]; then
+          install -o root -g root -m 4755 "$helper" "$dir/chrome-sandbox"
+          echo "$dir/chrome-sandbox"
+        fi
+      done
+    done
+  args:
+    executable: /bin/bash
+  register: rookery_playwright_helper
+  changed_when: rookery_playwright_helper.stdout | length > 0
+  when: rookery_playwright_container.rc == 0
+# Ubuntu lets only programs with an AppArmor profile make user namespaces;
+# Playwright's Chromium and its headless shell have none, so their sandbox
+# would refuse to start.
+- name: Let Playwright's Chromium sandbox itself
+  ansible.builtin.copy:
+    dest: /etc/apparmor.d/rookery-playwright-chromium
+    mode: "0644"
+    content: |
+      abi <abi/4.0>,
+      include <tunables/global>
+
+      profile rookery-playwright-chromium {{ rookery_playwright_home }}/.cache/ms-playwright/chromium*/chrome-{linux,headless-shell-linux}*/{chrome,chrome-headless-shell,headless_shell} flags=(unconfined) {
+        userns,
+        include if exists <local/rookery-playwright-chromium>
+      }
+  register: rookery_playwright_apparmor
+# A container has no AppArmor interface of its own, and loading the profile
+# through its machine's would change that machine's policy.
+- name: Check for an AppArmor interface of this machine's own
+  ansible.builtin.stat:
+    path: /sys/kernel/security/apparmor
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: rookery_playwright_aa
+  when: rookery_playwright_apparmor is changed and rookery_start_services
+- name: Load the AppArmor profile
+  ansible.builtin.command: apparmor_parser -r /etc/apparmor.d/rookery-playwright-chromium
+  when: rookery_playwright_apparmor is changed and rookery_start_services and rookery_playwright_aa.stat.exists and rookery_playwright_container.rc != 0

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,8 @@ type catalogueFacet struct {
 	d      facet.Deps
 	t      *sval.Types
 	caller hostCaller
+	// source are the entries the installed plugins add, or nil.
+	source Source
 }
 
 // Build makes the facet.
@@ -60,7 +63,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 
 // build makes the facet with a caller, which tests replace.
 func build(d facet.Deps, caller hostCaller) (*node.Facet, error) {
-	f := &catalogueFacet{d: d, t: sval.New(conform.Facet(interfaces.Catalogue, Name)), caller: caller}
+	f := &catalogueFacet{d: d, t: sval.New(conform.Facet(interfaces.Catalogue, Name)), caller: caller, source: pluginSource(d)}
 	return conform.Bind(interfaces.Catalogue, Name, map[string]session.Handler{
 		"Catalogue.list":   session.HandlerFunc(f.listHandler),
 		"Catalogue.search": session.HandlerFunc(f.searchHandler),
@@ -301,13 +304,46 @@ func (f *catalogueFacet) connected(h rk.Host) bool {
 	return ok && state == "connected"
 }
 
-// all is the catalogue with the plugin's entries.
+// all is the catalogue with the entries the installed plugins add.
 func (f *catalogueFacet) all() []Entry {
 	core := Core()
-	if Plugin == nil {
+	if f.source == nil {
 		return core
 	}
-	return Merge(core, Plugin())
+	return Merge(core, f.source())
+}
+
+// pluginSource reads the entries of every installed plugin's definition,
+// in the order of their ids. It reads the plugins serve keeps; nil when
+// there are none.
+func pluginSource(d facet.Deps) Source {
+	if d.Plugins == nil {
+		return nil
+	}
+	return func() []Entry {
+		all, err := d.Plugins(context.Background())
+		if err != nil {
+			if d.Log != nil {
+				d.Log.Warn("the plugins' package catalogue", "error", err)
+			}
+			return nil
+		}
+		ids := make([]string, 0, len(all))
+		for id := range all {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		var out []Entry
+		for _, id := range ids {
+			if all[id].Definition == nil {
+				continue
+			}
+			for _, e := range all[id].Definition.Catalogue {
+				out = append(out, Entry{ID: e.ID, Label: e.Label, Description: e.Description, Group: e.Group, Size: e.Size})
+			}
+		}
+		return out
+	}
 }
 
 // hubPackages calls a host's rookery.packages through the hub.
