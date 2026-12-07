@@ -52,13 +52,14 @@ RUN set -eux; \
 # The Sparrow hub: the release rookery/go.mod names, checked as the
 # install checks it.
 RUN set -eux; \
-    mkdir -p /usr/lib/rookery; \
+    test -n "${SPARROW_VERSION}"; \
+    mkdir -p /usr/lib/rookery /tmp/sparrow-dl; \
     base="https://github.com/aiviarium/sparrow/releases/download/${SPARROW_VERSION}"; \
-    curl -fsSL -o /tmp/sparrow "${base}/sparrow-linux-${TARGETARCH}"; \
-    curl -fsSL -o /tmp/SHA256SUMS "${base}/SHA256SUMS"; \
-    (cd /tmp && grep " sparrow-linux-${TARGETARCH}\$" SHA256SUMS | sha256sum -c -); \
-    install -m 0755 /tmp/sparrow /usr/lib/rookery/sparrow; \
-    rm -f /tmp/sparrow /tmp/SHA256SUMS
+    curl -fsSL -o "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" "${base}/sparrow-linux-${TARGETARCH}"; \
+    curl -fsSL -o /tmp/sparrow-dl/SHA256SUMS "${base}/SHA256SUMS"; \
+    (cd /tmp/sparrow-dl && grep " sparrow-linux-${TARGETARCH}\$" SHA256SUMS | sha256sum -c -); \
+    install -m 0755 "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" /usr/lib/rookery/sparrow; \
+    rm -rf /tmp/sparrow-dl
 
 COPY dist/rookery-linux-${TARGETARCH} /usr/local/bin/rookery
 RUN chmod 0755 /usr/local/bin/rookery \
