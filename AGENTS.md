@@ -6,7 +6,7 @@ Skills for tasks on this product are in .agents/skills; regenerate them with her
 
 # Working on Rookery
 
-Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`), the daemon on each host and the mesh, on Sparrow and Nebula. Hosts are applied with Ansible from bundles it builds; plugins add features, host halves on Bun and client halves that are web modules.
+Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`), the daemon on each host and the mesh, on Sparrow and Nebula. Hosts are applied with Ansible from bundles it builds; plugins, defined in Heron, add features and client halves that are web modules.
 
 Name the spec rules a pull request implements as `rookery.<section>.<rule>`; after a spec change merges, move the pin with `heron run setup --update`.
 
