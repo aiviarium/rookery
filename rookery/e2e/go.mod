@@ -18,7 +18,7 @@ require (
 	github.com/DefinedNet/dnsconfig v0.0.0-20261028201825-617c971e7a6a // indirect
 	github.com/DefinedNet/netlink v1.3.2-dn.1 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
-	github.com/aiviarium/heron v0.6.1-0.20261207140833-b3fa8aec9532 // indirect
+	github.com/aiviarium/heron v0.6.1-0.20261207163753-17c282327920 // indirect
 	github.com/aiviarium/rookery/interfaces v0.0.0 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
