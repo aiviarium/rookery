@@ -1,0 +1,16 @@
+{
+  "$schema": "../../plugindef/plugin.schema.json",
+  "id": "forgejo",
+  "name": "Forgejo and Gitea",
+  "version": "0.1.0",
+  "description": "Forgejo's and Gitea's CLI and sign-in for rookery machines.",
+  "icon": "git-fork",
+  "license": "MIT OR Apache-2.0",
+  "requires": {
+    "rookery": "^1.0.0"
+  },
+  "entry": {
+    "definition": "plugin.ts"
+  },
+  "permissions": ["machines:apply"]
+}

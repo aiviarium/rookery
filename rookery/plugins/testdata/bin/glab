@@ -1,0 +1,8 @@
+#!/bin/sh
+# GitLab's CLI for the built-in plugins' action tests.
+case "$1 $2" in
+  "auth status") exit 0 ;;
+  "auth login"|"auth setup-git") exit 0 ;;
+  "api --hostname") echo '{"username":"ada"}' ;;
+  *) exit 0 ;;
+esac

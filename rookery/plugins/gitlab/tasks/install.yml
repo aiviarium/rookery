@@ -1,0 +1,114 @@
+---
+# glab, from GitLab's latest release. Its actions run as the agent: the
+# host is written for them, and its token reaches glab on standard input.
+- name: Read glab's latest release
+  ansible.builtin.uri:
+    url: https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/releases/permalink/latest
+    return_content: true
+    timeout: 60
+  register: rookery_glab_release
+  changed_when: false
+
+- name: Read the installed glab version
+  ansible.builtin.command:
+    argv: [glab, --version]
+  register: rookery_glab_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install glab from its latest release
+  when: rookery_glab_release.json.tag_name[1:] not in rookery_glab_installed.stdout
+  vars:
+    rookery_glab_version: "{{ rookery_glab_release.json.tag_name[1:] }}"
+    rookery_glab_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
+    rookery_glab_package: "glab_{{ rookery_glab_version }}_linux_{{ rookery_glab_arch }}.deb"
+    rookery_glab_checksums: "/var/tmp/glab-{{ rookery_glab_version }}-checksums.txt"
+  block:
+    - name: Download glab's package
+      ansible.builtin.get_url:
+        url: "https://gitlab.com/gitlab-org/cli/-/releases/{{ rookery_glab_release.json.tag_name }}/downloads/{{ rookery_glab_package }}"
+        dest: "/var/tmp/{{ rookery_glab_package }}"
+        mode: "0600"
+        timeout: 60
+    - name: Download glab's checksums
+      ansible.builtin.get_url:
+        url: "https://gitlab.com/gitlab-org/cli/-/releases/{{ rookery_glab_release.json.tag_name }}/downloads/checksums.txt"
+        dest: "{{ rookery_glab_checksums }}"
+        mode: "0600"
+        timeout: 60
+    - name: Keep glab's package checksum
+      ansible.builtin.shell: |
+        set -eu
+        grep "  {{ rookery_glab_package }}$" {{ rookery_glab_checksums }} > {{ rookery_glab_checksums }}.line
+      changed_when: false
+    - name: Verify glab's package
+      ansible.builtin.command:
+        argv: [sha256sum, --check, "{{ rookery_glab_checksums }}.line"]
+        chdir: /var/tmp
+      changed_when: false
+    - name: Install glab
+      ansible.builtin.apt:
+        deb: "/var/tmp/{{ rookery_glab_package }}"
+        lock_timeout: 300
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+    - name: Remove glab's package and checksums
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "/var/tmp/{{ rookery_glab_package }}"
+        - "{{ rookery_glab_checksums }}"
+        - "{{ rookery_glab_checksums }}.line"
+
+# The actions read the host here, since a feature's config does not reach
+# its script.
+- name: Write the host glab's actions use
+  ansible.builtin.copy:
+    dest: "{{ rookery_etc }}/gitlab-host"
+    content: "{{ rookery_gitlab_host }}\n"
+    mode: "0644"
+
+# A token given to the feature signs glab in without the browser. It travels
+# on standard input, never in an argument. With no token, a browser sign-in
+# is left as it is.
+- name: Sign glab in with the access token
+  ansible.builtin.command:
+    argv: [glab, auth, login, --hostname, "{{ rookery_gitlab_host }}", --stdin]
+    stdin: "{{ rookery_gitlab_token }}"
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_home }}"
+  when: (rookery_gitlab_token | default('')) | length > 0
+  no_log: true
+
+- name: See whether glab can set git up
+  ansible.builtin.command:
+    argv: [glab, auth, setup-git, --help]
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_home }}"
+  register: rookery_glab_setup_git
+  changed_when: false
+  failed_when: false
+  when: (rookery_gitlab_token | default('')) | length > 0
+
+- name: Let git use glab's login
+  ansible.builtin.command:
+    argv: [glab, auth, setup-git, --hostname, "{{ rookery_gitlab_host }}"]
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_home }}"
+  when:
+    - (rookery_gitlab_token | default('')) | length > 0
+    - rookery_glab_setup_git.rc | default(1) == 0
+
+- name: Let git use https with glab's login
+  ansible.builtin.command:
+    argv: [glab, config, set, -g, git_protocol, https]
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_home }}"
+  when:
+    - (rookery_gitlab_token | default('')) | length > 0
+    - rookery_glab_setup_git.rc | default(1) != 0

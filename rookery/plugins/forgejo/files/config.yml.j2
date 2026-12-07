@@ -1,0 +1,7 @@
+# written by rookery
+logins:
+  - name: {{ rookery_forgejo_url | urlsplit('hostname') | to_json }}
+    url: {{ rookery_forgejo_url | to_json }}
+    token: {{ rookery_forgejo_token | to_json }}
+    default: true
+    user: ""

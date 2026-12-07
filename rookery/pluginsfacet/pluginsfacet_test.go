@@ -258,7 +258,7 @@ func TestSourcesAndPlugins(t *testing.T) {
 	if def, _ := w.t.Fields("PluginDefinition", ps["docker"]["definition"]); len(sval.List(def, "features")) != 1 {
 		t.Fatalf("docker's definition: %v", def)
 	}
-	if b := w.source(t, pluginsfacet.BuiltinSource); w.t.EnumName(b["kind"]) != "builtin" || len(sval.List(b, "plugins")) != 7 {
+	if b := w.source(t, pluginsfacet.BuiltinSource); w.t.EnumName(b["kind"]) != "builtin" || len(sval.List(b, "plugins")) != 9 {
 		t.Fatalf("the built-in source: %v", b)
 	}
 

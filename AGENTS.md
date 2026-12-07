@@ -33,7 +33,7 @@ What Rookery does is specified in [aiviarium/specs](https://github.com/aiviarium
 | `sdk/` | `@rookery/sdk`: `definePlugin` and its builders for a plugin's definition (`plugin.ts`), `defineServer` for server halves, `defineClient` for client halves. `src/generated.ts` holds the wire types it names |
 | `host/` | `@rookery/host`, the extension host on Bun. `rookery serve` starts it and speaks Sparrow with it over a pipe |
 | `api/` | `@rookery/api`: the TypeScript types of every interface, generated (`cd interfaces && go run ./cmd/gen`). Rookery has no UI; Crow's Rookery integration draws the console from these |
-| `rookery/plugins/` | The plugins that come with Rookery (`backup`, `docker`, `github`, `host`, `incus`, `unity`, `workstation`), embedded: each `ID/` has `plugin.json`, `plugin.ts`, its tasks, scripts and `guide.md`. `definitions/` holds their evaluated definitions (`make plugin-definitions`) |
+| `rookery/plugins/` | The plugins that come with Rookery (`backup`, `docker`, `forgejo`, `github`, `gitlab`, `host`, `incus`, `unity`, `workstation`), embedded: each `ID/` has `plugin.json`, `plugin.ts`, its tasks, scripts and `guide.md`. `definitions/` holds their evaluated definitions (`make plugin-definitions`) |
 | `recipes/` | `rescue-install`: Ubuntu from a provider's rescue system |
 | `install.sh`, `install.ps1` | Install the release's binary: the CLI, or `sh -s -- server` / `host INVITE` |
 | `rookery help --json` | The command reference as data, which releases carry as `cli.json` and the guide renders. The guide is in aiviarium/specs (`rookery/docs/`, https://aiviarium.helight.dev/rookery/) |

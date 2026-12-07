@@ -1,0 +1,107 @@
+---
+# tea, from Gitea's latest release. Its actions run as the agent: the server
+# address is written for them, and its token goes into tea's own config.
+- name: Read tea's latest release
+  ansible.builtin.uri:
+    url: https://gitea.com/api/v1/repos/gitea/tea/releases/latest
+    return_content: true
+    timeout: 60
+  register: rookery_tea_release
+  changed_when: false
+
+- name: Read the installed tea version
+  ansible.builtin.command:
+    argv: [tea, --version]
+  register: rookery_tea_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install tea from its latest release
+  when: rookery_tea_release.json.tag_name[1:] not in rookery_tea_installed.stdout
+  vars:
+    rookery_tea_version: "{{ rookery_tea_release.json.tag_name[1:] }}"
+    rookery_tea_arch: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
+    rookery_tea_binary: "tea-{{ rookery_tea_version }}-linux-{{ rookery_tea_arch }}"
+    rookery_tea_checksums: "/var/tmp/tea-{{ rookery_tea_version }}-checksums.txt"
+  block:
+    - name: Download tea's binary
+      ansible.builtin.get_url:
+        url: "https://gitea.com/gitea/tea/releases/download/{{ rookery_tea_release.json.tag_name }}/{{ rookery_tea_binary }}"
+        dest: "/var/tmp/{{ rookery_tea_binary }}"
+        mode: "0600"
+        timeout: 60
+    - name: Download tea's checksums
+      ansible.builtin.get_url:
+        url: "https://gitea.com/gitea/tea/releases/download/{{ rookery_tea_release.json.tag_name }}/checksums.txt"
+        dest: "{{ rookery_tea_checksums }}"
+        mode: "0600"
+        timeout: 60
+    - name: Keep tea's binary checksum
+      ansible.builtin.shell: |
+        set -eu
+        grep "  {{ rookery_tea_binary }}$" {{ rookery_tea_checksums }} > {{ rookery_tea_checksums }}.line
+      changed_when: false
+    - name: Verify tea's binary
+      ansible.builtin.command:
+        argv: [sha256sum, --check, "{{ rookery_tea_checksums }}.line"]
+        chdir: /var/tmp
+      changed_when: false
+    - name: Install tea
+      ansible.builtin.copy:
+        src: "/var/tmp/{{ rookery_tea_binary }}"
+        dest: /usr/local/bin/tea
+        mode: "0755"
+        remote_src: true
+    - name: Remove tea's binary and checksums
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "/var/tmp/{{ rookery_tea_binary }}"
+        - "{{ rookery_tea_checksums }}"
+        - "{{ rookery_tea_checksums }}.line"
+
+# The actions read the server address here, since a feature's config does
+# not reach its script.
+- name: Write the server tea's actions use
+  ansible.builtin.copy:
+    dest: "{{ rookery_etc }}/forgejo-url"
+    content: "{{ rookery_forgejo_url }}\n"
+    mode: "0644"
+
+# A token given to the feature is written to tea's own config, as tea login
+# add would write it, so it never goes in an argument. Clearing it removes
+# only the config Rookery wrote.
+- name: Make tea's config folder
+  ansible.builtin.file:
+    path: "{{ rookery_home }}/.config/tea"
+    state: directory
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0700"
+  when: (rookery_forgejo_token | default('')) | length > 0
+
+- name: Write tea's login with the access token
+  ansible.builtin.template:
+    src: "{{ rookery_plugin_dir }}/files/config.yml.j2"
+    dest: "{{ rookery_home }}/.config/tea/config.yml"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+    mode: "0600"
+  when: (rookery_forgejo_token | default('')) | length > 0
+  no_log: true
+
+- name: Read tea's config
+  ansible.builtin.slurp:
+    path: "{{ rookery_home }}/.config/tea/config.yml"
+  register: rookery_tea_config
+  failed_when: false
+  when: (rookery_forgejo_token | default('')) | length == 0
+
+- name: Remove the tea config Rookery wrote
+  ansible.builtin.file:
+    path: "{{ rookery_home }}/.config/tea/config.yml"
+    state: absent
+  when:
+    - (rookery_forgejo_token | default('')) | length == 0
+    - (rookery_tea_config.content | default('') | b64decode).startswith('# written by rookery')
