@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/mesh/daemon"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
 // MinFreeBytes is the space the state, the plugins and the machines'
@@ -38,7 +36,7 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 	if !localAddress(i.a.Address) {
 		add(fmt.Sprintf("%s is not an address of this machine", i.a.Address), "pass --address with one of this machine's addresses (ip -br addr)")
 	}
-	if n := i.a.Network(); n.Edge != "" && n.Edge != i.a.Address && !n.EdgeOnMesh() && !n.Relayed() && !localAddress(n.Edge) {
+	if n := i.a.Network(); n.Edge != "" && n.Edge != i.a.Address && !n.Relayed() && !localAddress(n.Edge) {
 		add(fmt.Sprintf("the edge address %s is not an address of this machine", n.Edge), "pass --edge-address with one of this machine's addresses (ip -br addr), such as its Tailscale address")
 	}
 	dir := "/var/lib"
@@ -51,17 +49,9 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 		add("this server still runs the identity stack of an earlier release, which this install would replace with the sign-in rookery serve serves, with new accounts",
 			"keep it as it is: `rookery server upgrade` updates the program and leaves the stack running")
 	}
-	if err := daemon.CheckTUN(); err != nil && i.a.Mesh {
-		add(err.Error(), "load the tun module (modprobe tun), or give the container /dev/net/tun")
-	}
-	// Ports, unless Rookery's own services hold them (a second run). The
-	// overlay address is not there before the mesh is, so only loopback
-	// is checked for the hub and the sign-in.
+	// Ports, unless Rookery's own services hold them (a second run).
 	ours := i.running(ctx)
 	n := i.a.Network()
-	if i.a.Mesh && !ours[MeshUnit] {
-		p = append(p, portFree("udp", net.JoinHostPort("0.0.0.0", strconv.Itoa(nebcfg.Port)), "nothing (Nebula's port is fixed)")...)
-	}
 	present := func(h string) bool { return h == "127.0.0.1" || localAddress(h) }
 	if !ours[HubUnit] {
 		for _, h := range n.Listen {
@@ -102,7 +92,7 @@ func (i *Installer) dockerPreflight() []Problem {
 // running says which of Rookery's units run now.
 func (i *Installer) running(ctx context.Context) map[string]bool {
 	m := map[string]bool{}
-	for _, u := range []string{HubUnit, ServeUnit, MeshUnit} {
+	for _, u := range []string{HubUnit, ServeUnit} {
 		if out, err := i.run(ctx, "systemctl", "is-active", u); err == nil && out == "active" {
 			m[u] = true
 		}

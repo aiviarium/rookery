@@ -12,13 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/slackhq/nebula/cert"
-
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/localsock"
-	"github.com/aiviarium/rookery/rookery/mesh/pki"
 )
 
 // Component is one part of the server and how it is.
@@ -68,10 +65,6 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	docker := sc.Install != nil && sc.Install.Docker
 	oidc := sc.Hub.OIDC
 	units := []string{HubUnit, ServeUnit}
-	_, meshErr := os.Stat(meshProfile)
-	if meshErr == nil {
-		units = append([]string{MeshUnit}, units...)
-	}
 	if relayLinked() {
 		units = append(units, RelayLinkUnit)
 	}
@@ -96,7 +89,7 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		s.Endpoints = eps
 		c := Component{Name: "hub", Detail: eps.Web[0] + ", pin " + eps.Pin}
 		if eps.Edge != "" {
-			c.Detail = eps.Edge + " (and " + eps.Web[0] + " on the mesh), pin " + eps.Pin
+			c.Detail = eps.Edge + " (and " + eps.Web[0] + "), pin " + eps.Pin
 		}
 		if err := hubHealthy(ctx, eps); err != nil {
 			c.State, c.Detail, c.Fix = "unreachable", err.Error(), "journalctl -u "+HubUnit+" -n 50"
@@ -150,9 +143,6 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 			add(releaseComponent(st.Version, r))
 		}
 	}
-	if meshErr == nil && !docker {
-		add(i.meshComponent(ctx))
-	}
 	if oidc != nil {
 		c := Component{Name: "identity", Detail: oidc.Issuer}
 		if err := IssuerAnswers(ctx, oidc); err != nil {
@@ -182,36 +172,6 @@ func releaseComponent(version string, r *localsock.Release) Component {
 	}
 	if r.Problem != "" {
 		c.Detail += "; the last check failed: " + r.Problem
-	}
-	return c
-}
-
-// meshComponent is the control host's certificate and the firewall.
-func (i *Installer) meshComponent(ctx context.Context) Component {
-	c := Component{Name: "mesh"}
-	b, err := os.ReadFile(meshHostCert)
-	if err == nil {
-		var crt cert.Certificate
-		if crt, err = pki.ParseCertificate(b); err == nil {
-			left := time.Until(crt.NotAfter())
-			c.Detail = fmt.Sprintf("%s, certificate valid %d more days", crt.Networks()[0].Addr(), int(left.Hours()/24))
-			c.State, c.OK = "up", true
-			if left < 30*24*time.Hour {
-				c.State, c.OK = "certificate expiring", false
-				c.Fix = "sign a new one with the offline CA: run rookery server install root@ADDRESS again from the machine that holds it"
-			}
-		}
-	}
-	if err != nil {
-		return Component{Name: "mesh", State: "no certificate", Detail: err.Error(), Fix: "run rookery server install again"}
-	}
-	if _, err := i.run(ctx, "nft", "list", "table", "inet", FirewallTable); err != nil {
-		c.Detail += "; no host firewall"
-	} else if i.revertPending(ctx) {
-		c.Detail += "; the firewall reverts soon unless confirmed"
-		c.State, c.OK, c.Fix = "firewall unconfirmed", false, "from a new SSH connection: sudo rookery server firewall confirm"
-	} else {
-		c.Detail += "; firewall on"
 	}
 	return c
 }

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/aiviarium/rookery/rookery/config"
 )
 
 // HostdUnit runs rookeryd on an enrolled host; BoxPath is box, a link to
@@ -17,8 +19,8 @@ const (
 func hostdUnit() string {
 	return `[Unit]
 Description=Rookery host daemon (rookeryd)
-After=network-online.target ` + MeshUnit + `
-Wants=network-online.target ` + MeshUnit + `
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 ExecStart=` + BinaryPath + ` hostd
@@ -35,17 +37,12 @@ WantedBy=multi-user.target
 }
 
 // StartHost runs rookeryd on a host that just joined, with the binary in
-// place, and the rookery-mesh unit first on a host an earlier release put
-// on the mesh.
+// place.
 func StartHost(ctx context.Context, sys System) error {
 	if sys == nil {
 		sys = Exec{}
 	}
-	if _, err := os.Stat(meshProfile); err == nil {
-		if err := StartMeshUnit(ctx, sys); err != nil {
-			return err
-		}
-	} else if err := placeBinary(); err != nil {
+	if err := placeBinary(); err != nil {
 		return err
 	}
 	// box is rookery under another name, for programs on the host.
@@ -64,4 +61,20 @@ func StartHost(ctx context.Context, sys System) error {
 		}
 	}
 	return nil
+}
+
+// placeBinary copies this binary to BinaryPath, unless it is there.
+func placeBinary() error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if fileHash(self) == fileHash(BinaryPath) {
+		return nil
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		return err
+	}
+	return config.WriteFile(BinaryPath, b, 0o755)
 }

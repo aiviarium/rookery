@@ -38,7 +38,6 @@ func EmbedIssuer(cur *config.Server) (*config.Server, error) {
 		return nil, errors.New("server.json keeps no answers of the install, which say where the sign-in listens: run `rookery server install` of the earlier release's version again, or write them")
 	}
 	a := FromSaved(cur.Install)
-	a.Mesh = cur.Mesh != nil
 	a.Defaults()
 	switch {
 	case !a.Embedded():
@@ -78,7 +77,6 @@ func EmbedIssuer(cur *config.Server) (*config.Server, error) {
 // account; from Let's Encrypt it is rookery serve's to get.
 func CertifyIdentity(c *config.Server) error {
 	a := FromSaved(c.Install)
-	a.Mesh = c.Mesh != nil
 	a.Defaults()
 	hub, id := caNamesOf(&a)
 	if id == "" {

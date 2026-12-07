@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,16 +16,12 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/localsock"
-	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/relay"
 )
 
-// Installing from the owner's machine over SSH: the
-// offline CA is made and kept here, it signs the control host's
-// certificate here, and only certificates go to the server. The server
-// runs the same install as from its own shell, then this machine joins
-// the mesh with an invite the server makes.
+// Installing from the owner's machine over SSH: the server runs the same
+// install as from its own shell, and this machine keeps the hub's address
+// and pin, and Rookery's CA when it certifies the edge.
 
 // RemoteDir is where the files of an install over SSH go on the server.
 const RemoteDir = "/root/.rookery-install"
@@ -41,25 +36,20 @@ type RemoteOptions struct {
 	Binary string
 	// Answers are passed on; Address defaults to HOST.
 	Answers Answers
-	// Dir keeps the offline CA (default ~/.config/rookery/servers/HOST).
+	// Dir keeps the copy of Rookery's CA (default
+	// ~/.config/rookery/servers/HOST).
 	Dir string
-	// InviteName names this machine's invite.
-	InviteName string
-	Out        io.Writer
+	Out io.Writer
 	// SSH, if set, replaces running ssh (tests).
 	SSH func(ctx context.Context, stdin io.Reader, out io.Writer, args ...string) ([]byte, error)
 }
 
 // Remote is what an install over SSH leaves for this machine.
 type Remote struct {
-	// Invite is a mesh invite, from a server that keeps a mesh and has no
-	// edge; nil otherwise.
-	Invite  *localsock.Invite
 	Dir     string
 	Address string
-	// Edge is the hub's URL on the edge, "" for a server that keeps a
-	// mesh and has none. Pin is the hub's pin, and CAFile the copy of
-	// Rookery's CA in Dir when it certifies the edge.
+	// Edge is the hub's URL on the edge. Pin is the hub's pin, and CAFile
+	// the copy of Rookery's CA in Dir when it certifies the edge.
 	Edge, Pin, CAFile string
 }
 
@@ -155,33 +145,8 @@ func ServerDir(host string) (string, error) {
 	return filepath.Join(d, "servers", host), nil
 }
 
-// OfflineCA loads the offline CA in dir, making it for overlay if there
-// is none. made says it is new.
-func OfflineCA(dir string, overlay netip.Prefix) (ca *pki.CA, made bool, err error) {
-	crt, key := filepath.Join(dir, "offline-ca.crt"), filepath.Join(dir, "offline-ca.key")
-	if ca, err := pki.LoadCA(crt, key); err == nil {
-		return ca, false, nil
-	} else if _, serr := os.Stat(crt); !errors.Is(serr, os.ErrNotExist) {
-		return nil, false, err
-	}
-	ca, err = NewOfflineCA(overlay)
-	if err != nil {
-		return nil, false, err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, false, err
-	}
-	if err := config.WriteFile(key, ca.KeyPEM(), 0o600); err != nil {
-		return nil, false, err
-	}
-	if err := config.WriteFile(crt, ca.CertPEM(), 0o644); err != nil {
-		return nil, false, err
-	}
-	return ca, true, nil
-}
-
-// InstallRemote installs Rookery on the server over SSH and returns an
-// invite for this machine.
+// InstallRemote installs Rookery on the server over SSH and returns where
+// this machine reaches its hub.
 func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	if o.Out == nil {
 		o.Out = io.Discard
@@ -200,9 +165,6 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		}
 		a.Address = host
 	}
-	if a.Single || a.OfflineCAOut != "" || a.OfflineCA != "" || a.ControlCert != "" {
-		return nil, usageErr("server install over SSH keeps the offline CA on this machine; --single, --offline-ca-out, --offline-ca and --control-cert are for an install from the server's shell")
-	}
 	start := time.Now()
 	step := func(what string) func(string) {
 		t := time.Now()
@@ -216,15 +178,7 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		return nil, fmt.Errorf("%w; the install needs root on the server (ssh root@ADDRESS, with your key in its authorized_keys)", err)
 	}
 	done("reached as root")
-	// A server an earlier release installed keeps its mesh until every
-	// host has moved; a new one has none, and no offline CA.
-	if out, err := o.ssh(ctx, sshTimeout, nil, nil, "test -e "+shellQuote(meshProfile)+" && echo mesh || true"); err == nil && strings.TrimSpace(string(out)) == "mesh" {
-		a.Mesh = true
-	}
 	if a.RelayLink != "" {
-		if a.Mesh {
-			return nil, usageErr("server install: the server keeps its mesh until every host has moved off it; pair it with a relay once it has none (rookery server remove-mesh)")
-		}
 		l, err := relay.ParseLink(a.RelayLink)
 		if err != nil {
 			return nil, usageErr("server install: %v", err)
@@ -232,29 +186,11 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		a.Relay = l.Address
 	}
 	a.Defaults()
-	overlay := a.overlay()
 	dir := o.Dir
 	if dir == "" {
 		var err error
 		if dir, err = ServerDir(host); err != nil {
 			return nil, err
-		}
-	}
-	var ca *pki.CA
-	if a.Mesh {
-		done = step("offline CA")
-		var made bool
-		var err error
-		if ca, made, err = OfflineCA(dir, overlay); err != nil {
-			return nil, err
-		}
-		if ca.Cert.Networks()[0] != overlay {
-			return nil, fmt.Errorf("the offline CA in %s is for %v, not %v; pass --overlay %v", dir, ca.Cert.Networks()[0], overlay, ca.Cert.Networks()[0])
-		}
-		if made {
-			done("made " + filepath.Join(dir, "offline-ca.key") + "; keep a copy (rookery mesh ca export)")
-		} else {
-			done("in " + dir)
 		}
 	}
 	var err error
@@ -284,30 +220,7 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		done(map[bool]string{true: "copied", false: "up to date"}[changed])
 	}
 
-	args := []string{remoteBin, "server", "install", "--yes", "--address", a.Address, "--no-firewall-confirm", "--no-invite"}
-	if a.Mesh {
-		done = step("control host's certificate")
-		pub, err := o.ssh(ctx, sshTimeout, nil, nil, remoteBin+" mesh keygen")
-		if err != nil {
-			return nil, err
-		}
-		pk, err := pki.ParsePublicKey(pub)
-		if err != nil {
-			return nil, fmt.Errorf("the server's Nebula key: %w", err)
-		}
-		crt, err := ca.Sign(ControlRequest(overlay, pk))
-		if err != nil {
-			return nil, err
-		}
-		if err := o.put(ctx, ca.CertPEM(), RemoteDir+"/offline-ca.crt"); err != nil {
-			return nil, err
-		}
-		if err := o.put(ctx, pki.MustPEM(crt), RemoteDir+"/control.crt"); err != nil {
-			return nil, err
-		}
-		done("signed here, for " + a.ControlAddress().String())
-		args = append(args, "--overlay", overlay.String(), "--offline-ca", RemoteDir+"/offline-ca.crt", "--control-cert", RemoteDir+"/control.crt")
-	}
+	args := []string{remoteBin, "server", "install", "--yes", "--address", a.Address, "--no-firewall-confirm"}
 	if a.AdminEmail != "" {
 		args = append(args, "--admin-email", a.AdminEmail)
 	}
@@ -361,44 +274,26 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	done("confirmed from a new SSH connection")
 
 	r := &Remote{Dir: dir, Address: a.Address}
-	if a.Network().Edge == "" {
-		done = step("invite")
-		name := o.InviteName
-		if name == "" {
-			name, _ = os.Hostname()
-		}
-		out, err := o.ssh(ctx, sshTimeout, nil, nil, shellQuote(BinaryPath)+" mesh invite --local --json --name "+shellQuote(name))
+	b, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(filepath.Join(config.HubDir(config.DataDir), config.AddrsFile)))
+	if err != nil {
+		return nil, err
+	}
+	eps, err := config.ParseEndpoints(b)
+	if err != nil || eps.Edge == "" {
+		return nil, fmt.Errorf("the hub lists no edge in its endpoints: %v: %q", err, b)
+	}
+	r.Edge, r.Pin = eps.Edge, eps.Pin
+	if a.Network().EdgeTLS == EdgeCA {
+		pem, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(config.CAFile))
 		if err != nil {
 			return nil, err
 		}
-		var inv localsock.Invite
-		if err := json.Unmarshal(out, &inv); err != nil || inv.Token == "" {
-			return nil, fmt.Errorf("the server's invite: %v: %q", err, out)
-		}
-		done("for " + name)
-		r.Invite = &inv
-	} else {
-		b, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(filepath.Join(config.HubDir(config.DataDir), config.AddrsFile)))
-		if err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
-		eps, err := config.ParseEndpoints(b)
-		if err != nil || eps.Edge == "" {
-			return nil, fmt.Errorf("the hub lists no edge in its endpoints: %v: %q", err, b)
-		}
-		r.Edge, r.Pin = eps.Edge, eps.Pin
-		if a.Network().EdgeTLS == EdgeCA {
-			pem, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(config.CAFile))
-			if err != nil {
-				return nil, err
-			}
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return nil, err
-			}
-			r.CAFile = filepath.Join(dir, "ca.pem")
-			if err := os.WriteFile(r.CAFile, pem, 0o644); err != nil {
-				return nil, err
-			}
+		r.CAFile = filepath.Join(dir, "ca.pem")
+		if err := os.WriteFile(r.CAFile, pem, 0o644); err != nil {
+			return nil, err
 		}
 	}
 	fmt.Fprintf(o.Out, "The server is installed (%v).\n", time.Since(start).Round(time.Second))

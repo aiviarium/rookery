@@ -296,11 +296,7 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	s.ctrl = ctrl
 	s.mu.Unlock()
 	var work sync.WaitGroup
-	work.Add(6)
-	go func() {
-		defer work.Done()
-		s.distribute(ctx)
-	}()
+	work.Add(5)
 	go func() {
 		defer work.Done()
 		s.rehomeHosts(ctx)

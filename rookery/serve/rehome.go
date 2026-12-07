@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/hosts"
 )
 
 // rehomeHosts tells every host this server's own address after a restore
@@ -53,7 +54,7 @@ func (s *Server) rehomeHosts(ctx context.Context) {
 			}
 			continue
 		}
-		hosts, err := allHosts(ctx, s.o.State)
+		list, err := allHosts(ctx, s.o.State)
 		if err != nil {
 			s.log.Warn("cannot list the hosts to tell them the new hub address", "err", err)
 			if !waitRehome(ctx, every) {
@@ -62,20 +63,20 @@ func (s *Server) rehomeHosts(ctx context.Context) {
 			continue
 		}
 		sess := handle.Session()
-		all := true
-		for _, x := range hosts {
+		everyone := true
+		for _, x := range list {
 			id := hosts.NodeID(x.ID)
 			if done[id] {
 				continue
 			}
 			st, _, ok := ctrl.Node(id)
 			if !ok || st != "connected" {
-				all = false
+				everyone = false
 				continue
 			}
 			f := sess.PeerFacet(id)
 			if f == nil {
-				all = false
+				everyone = false
 				continue
 			}
 			t := sval.New(f)
@@ -84,14 +85,14 @@ func (s *Server) rehomeHosts(ctx context.Context) {
 			_, err := handle.Call(cctx, id, "Host.setHub", in)
 			cancel()
 			if err != nil {
-				all = false
+				everyone = false
 				s.log.Warn("cannot tell a host the new hub address", "host", x.Name, "err", err)
 				continue
 			}
 			done[id] = true
 			s.log.Info("a host reaches this server at its new address", "host", x.Name)
 		}
-		if all {
+		if everyone {
 			if err := os.Remove(s.o.RehomeFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 				s.log.Warn("cannot remove the hosts' new hub address marker", "file", s.o.RehomeFile, "err", err)
 			}
