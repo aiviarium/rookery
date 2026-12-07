@@ -23,12 +23,6 @@ const (
 	TypeVM        = "incus/vm"
 )
 
-// NebulaProfile is the profile every container Rookery makes gets: the
-// host's /dev/net/tun, so the machine runs Nebula with a TUN device of its
-// own (spec: rookery.mesh). Virtual machines have their own kernel's TUN and
-// cannot take a unix-char device, so they do not get it.
-const NebulaProfile = "rookery-nebula"
-
 // The config keys Rookery keeps on an instance.
 const (
 	keyToken = "user.rookery-token"
@@ -144,7 +138,7 @@ func (p *Provisioner) About() machine.About {
 			Description: "KVM guests on the nest's Incus, which join as hosts with no SSH. The nest needs KVM."}
 	}
 	return machine.About{Label: "Incus container", Version: p.Version,
-		Description: "System containers on the nest's Incus, which join as hosts with no SSH, with Nebula on a TUN device of their own (profile rookery-nebula)."}
+		Description: "System containers on the nest's Incus, which join as hosts with no SSH and connect to the hub directly."}
 }
 
 func (p *Provisioner) engine() (Engine, error) {
@@ -193,23 +187,6 @@ func source(image string) Source {
 	return Source{Alias: image}
 }
 
-func (p *Provisioner) ensureProfile(ctx context.Context, e Engine) error {
-	if p.vm {
-		return nil
-	}
-	if _, err := e.Profile(ctx, NebulaProfile); err == nil {
-		return nil
-	} else if !IsNotFound(err) {
-		return err
-	}
-	err := e.CreateProfile(ctx, Profile{Name: NebulaProfile, Description: "Rookery: /dev/net/tun for Nebula",
-		Devices: map[string]map[string]string{"tun": {"type": "unix-char", "source": "/dev/net/tun", "path": "/dev/net/tun"}}})
-	if err != nil && strings.Contains(err.Error(), "already exists") {
-		return nil
-	}
-	return err
-}
-
 // Create makes and starts an instance. The same token again answers the
 // same instance.
 func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev machine.Events) (machine.Provisioned, error) {
@@ -233,9 +210,6 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 		return p.provisioned(ctx, e, r.Name)
 	} else if !IsNotFound(err) {
 		return machine.Provisioned{}, unavailable(err)
-	}
-	if err := p.ensureProfile(ctx, e); err != nil {
-		return machine.Provisioned{}, fmt.Errorf("the profile %s: %w", NebulaProfile, err)
 	}
 	cfg := map[string]string{keyToken: token}
 	for k, v := range r.Labels {
@@ -273,9 +247,6 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 		devs["eth0"] = map[string]string{"type": "nic", "network": n, "name": "eth0"}
 	}
 	profiles := []string{"default"}
-	if !p.vm {
-		profiles = append(profiles, NebulaProfile)
-	}
 	image := machine.TextOf(args, "image")
 	ev.Log("info", fmt.Sprintf("making the %s %s from %s", p.itype(), r.Name, image))
 	err = e.Create(ctx, NewInstance{Name: r.Name, Type: p.itype(), Description: "Made by Rookery", Source: source(image), Config: cfg,

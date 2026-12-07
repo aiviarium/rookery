@@ -29,8 +29,9 @@ const DefaultImage = "rookery-machine:latest"
 const labelToken = "rookery-token"
 
 // Provisioner makes Docker containers that become hosts: systemd as PID
-// 1, privileged, with a cgroup tree of its own, so the host runs Nebula
-// and rookeryd as services. It uses the nest's own Docker.
+// 1, with a cgroup tree of its own, so the host runs rookeryd as a
+// service. It is privileged unless its runtime is sysbox-runc, because
+// systemd and nested Docker need it. It uses the nest's own Docker.
 type Provisioner struct {
 	// Connect makes the engine; nil: the local socket.
 	Connect func() (Engine, error)
@@ -101,7 +102,7 @@ func (p *Provisioner) networks() []string {
 // About says what the provisioner is.
 func (p *Provisioner) About() machine.About {
 	return machine.About{Label: "Docker container", Version: p.Version,
-		Description: "Privileged containers with systemd on the nest's Docker, which join as hosts with Nebula of their own and no SSH. Root in one is root on the nest."}
+		Description: "Containers with systemd on the nest's Docker, which join as hosts with no SSH. They are privileged unless the runtime is sysbox-runc, because of systemd and nested Docker; root in a privileged one is root on the nest."}
 }
 
 func (p *Provisioner) engine() (Engine, error) {
@@ -214,7 +215,7 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 		labels[k] = v
 	}
 	ev.Log("info", fmt.Sprintf("making the container %s from %s", r.Name, image))
-	id, err := e.Create(ctx, NewContainer{Name: r.Name, Image: image, Hostname: r.Name, Labels: labels, Privileged: true, CgroupnsPrivate: true,
+	id, err := e.Create(ctx, NewContainer{Name: r.Name, Image: image, Hostname: r.Name, Labels: labels, Privileged: runtime != "sysbox-runc", CgroupnsPrivate: true,
 		Tmpfs: []string{"/run", "/run/lock"}, StopSignal: "SIGRTMIN+3", Network: machine.TextOf(args, "network"), NanoCPUs: nano, Memory: mem,
 		Runtime: runtime})
 	if err != nil {

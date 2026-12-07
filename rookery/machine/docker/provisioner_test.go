@@ -52,6 +52,30 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 	}
 }
 
+// TestSysboxMakesTheContainerUnprivileged: sysbox-runc gives systemd and
+// nested Docker without privilege, and Docker's default runtime needs it.
+func TestSysboxMakesTheContainerUnprivileged(t *testing.T) {
+	f := fakedocker.New(t.TempDir())
+	f.Images = []string{docker.DefaultImage}
+	p := docker.New()
+	p.Connect = func() (docker.Engine, error) { return f, nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{9}, Name: "runc", Arguments: rk.Values{}}, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Made["runc"]; !n.Privileged || n.Runtime != "" {
+		t.Fatalf("the default runtime: %+v", n)
+	}
+	p.Config = map[string]any{"sysbox": true}
+	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{10}, Name: "sysbox", Arguments: rk.Values{}}, machine.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Made["sysbox"]; n.Privileged || n.Runtime != "sysbox-runc" {
+		t.Fatalf("the sysbox runtime: %+v", n)
+	}
+}
+
 // TestFeatureConfigDefaults: the offering feature's image, network, CPUs
 // and memory are the defaults, and sysbox makes the machine's runtime
 // sysbox-runc.

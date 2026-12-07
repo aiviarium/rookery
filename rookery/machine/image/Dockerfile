@@ -1,10 +1,10 @@
-# The machine image (spec: rookery.machines): Ubuntu 24.04 with systemd, what
-# Nebula needs, ansible-core and the role's base packages, so a new
-# machine is a clone, a `rookery host join` and an apply that checks more
-# than it installs. One recipe for both engines: the Docker image is
-# built from it, and the Incus container image is its root file system
-# (make machine-images). The rookery binary is not in it: the node pushes
-# its own when the machine joins, so the image never holds a stale one.
+# The machine image (spec: rookery.machines): Ubuntu 24.04 with systemd,
+# ansible-core and the role's base packages, so a new machine is a clone, a
+# `rookery host join` and an apply that checks more than it installs. One
+# recipe for both engines: the Docker image is built from it, and the Incus
+# container image is its root file system (make machine-images). The
+# rookery binary is not in it: the node pushes its own when the machine
+# joins, so the image never holds a stale one.
 #
 # The target apply is the same machine with what an apply installs
 # already there (Docker, Incus and the workstation's build tools), for the
