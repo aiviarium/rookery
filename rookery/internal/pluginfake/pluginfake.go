@@ -75,13 +75,14 @@ func (p *PluginRecords) Delete(_ context.Context, id string) error {
 // "evaluates" a plugin by its manifest and the definition Define gave
 // for its id and version, and migrates by Migrates.
 type PluginRuntime struct {
-	mu       sync.Mutex
-	recs     facet.PluginRecords
-	plugins  map[string]*facet.RuntimePlugin
-	commits  map[string]string
-	defs     map[string]*plugindef.Definition
-	Migrates func(feature, from string, config map[string]any) map[string]any
-	noServer bool
+	mu         sync.Mutex
+	recs       facet.PluginRecords
+	plugins    map[string]*facet.RuntimePlugin
+	commits    map[string]string
+	defs       map[string]*plugindef.Definition
+	generation uint64
+	Migrates   func(feature, from string, config map[string]any) map[string]any
+	noServer   bool
 }
 
 // SetServerRuntime says whether plugins' server halves can run, as the
@@ -112,7 +113,16 @@ func (r *PluginRuntime) Define(id, version string, d *plugindef.Definition) {
 	}
 	r.mu.Lock()
 	r.defs[id+"@"+version] = d
+	r.generation++
 	r.mu.Unlock()
+}
+
+// ReviewGeneration rises with each definition, so a cache of reviews can
+// see that a plugin changed without its files changing.
+func (r *PluginRuntime) ReviewGeneration() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.generation
 }
 
 func (r *PluginRuntime) Evaluate(_ context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error) {

@@ -100,13 +100,13 @@
   },
   {
     "interface": "rookery.plugins@2",
-    "version": "2.4.0",
-    "hash": "017195849db86c08de92f7dd2ba3ab2a42441f6e9d7c5f6a5a87faa4a3fcc6063c",
+    "version": "2.5.0",
+    "hash": "01e131c41f11a911d0ab4f64872827f1594246fa44a6297ce40889e2ec75ca637e",
     "implementers": "rookery.plugins on node rookery",
     "vectors": "vectors/rookery.plugins@2.json",
-    "types": 38,
+    "types": 42,
     "services": 2,
-    "methods": 14,
+    "methods": 15,
     "sigils": 14
   },
   {

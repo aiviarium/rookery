@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,6 +98,19 @@ func TestPluginCommands(t *testing.T) {
 	if code, out, _ = run(t, e, "plugin", "review", srcs[1].ID, "shelf"); code != 0 || !strings.Contains(out, "digest: ") || !strings.Contains(out, "signed by: "+id) {
 		t.Fatalf("plugin review: %q", out)
 	}
+	if code, out, errOut = run(t, e, "plugin", "search", srcs[1].ID); code != 0 || !strings.Contains(out, "NAME") ||
+		!strings.Contains(out, "shelf") || !strings.Contains(out, "Shelf") || !strings.Contains(out, "1.0.0") {
+		t.Fatalf("plugin search: %d %q %s", code, out, errOut)
+	}
+	if code, out, _ = run(t, e, "plugin", "search", srcs[1].ID, "shelf"); code != 0 || !strings.Contains(out, "shelf") {
+		t.Fatalf("plugin search with a text: %q", out)
+	}
+	if code, out, _ = run(t, e, "plugin", "search", srcs[1].ID, "--installed"); code != 0 || strings.Contains(out, "shelf") {
+		t.Fatalf("plugin search --installed before installing: %q", out)
+	}
+	if code, out, _ = run(t, e, "plugin", "search", srcs[1].ID, "--available", "--limit", "1"); code != 0 || !strings.Contains(out, "shelf") {
+		t.Fatalf("plugin search --available: %q", out)
+	}
 	_, other, _ := plugindef.NewKey(plugindef.Ed25519)
 	if code, out, errOut = run(t, e, "plugin", "source", "trust", srcs[1].ID, other); code != 0 || !strings.Contains(out, other) {
 		t.Fatalf("plugin source trust: %d %q %s", code, out, errOut)
@@ -112,6 +126,12 @@ func TestPluginCommands(t *testing.T) {
 	}
 	if code, out, errOut = run(t, e, "plugin", "install", srcs[1].ID, "shelf", "--yes", "--no-follow"); code != 0 || !strings.Contains(out, "feature shelf/books") {
 		t.Fatalf("plugin install: %d %q %s", code, out, errOut)
+	}
+	if code, out, _ = run(t, e, "plugin", "search", srcs[1].ID, "--installed"); code != 0 || !strings.Contains(out, "shelf") {
+		t.Fatalf("plugin search --installed: %q", out)
+	}
+	if code, out, _ = run(t, e, "plugin", "search", srcs[1].ID, "--available"); code != 0 || strings.Contains(out, "shelf") {
+		t.Fatalf("plugin search --available after installing: %q", out)
 	}
 	eventually(t, "shelf is installed", func() bool {
 		_, out, _ := run(t, e, "profile", "features")
@@ -150,6 +170,23 @@ func TestPluginCommands(t *testing.T) {
 	})
 	if code, out, errOut = run(t, e, "plugin", "source", "upload", uploaded, dir, "--no-follow"); code != 0 || !strings.Contains(out, "plugins.read") {
 		t.Fatalf("plugin source upload, replacing: %d %q %s", code, out, errOut)
+	}
+}
+
+func TestInstallGroups(t *testing.T) {
+	got, err := installGroups([]string{"aaa/shelf", "bbb/notes", "aaa/books"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"aaa", "shelf", "books"}, {"bbb", "notes"}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("source/plugin groups: %v, want %v", got, want)
+	}
+	if got, err = installGroups([]string{"aaa", "shelf", "books"}); err != nil || fmt.Sprint(got) != "[[aaa shelf books]]" {
+		t.Fatalf("a source and plugins: %v %v", got, err)
+	}
+	if _, err = installGroups([]string{"aaa/shelf", "books"}); err == nil {
+		t.Fatal("a mixed source and source/plugin was accepted")
 	}
 }
 
