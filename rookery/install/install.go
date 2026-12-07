@@ -400,6 +400,11 @@ type Options struct {
 	// system's, with its rookeryd run by the test.
 	Socket     string
 	NestLayout *hostd.Layout
+	// InsideDocker runs only the steps that apply inside the server's own
+	// container (`server install --inside-docker`).
+	InsideDocker bool
+	// LocalHost writes the invite the local-host container joins with.
+	LocalHost bool
 }
 
 // Installer is one run.

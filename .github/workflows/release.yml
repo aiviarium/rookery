@@ -112,6 +112,83 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # The server and machine images, for every architecture the release
+  # supports. A tag publishes <version>; a push to main publishes
+  # dev-<sha12> and moves dev.
+  images:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: rookery-dist
+          path: dist
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The tags, and the Sparrow release the hub comes from (the version
+      # rookery's go.mod names, as install/sparrow.go reads it).
+      - name: Tags
+        id: tags
+        run: |
+          echo "SPARROW_VERSION=$(awk '$1=="github.com/aiviarium/sparrow/go" {print $2}' go.mod)" >> "$GITHUB_ENV"
+          server=ghcr.io/aiviarium/rookery
+          machine=ghcr.io/aiviarium/rookery-machine
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=${GITHUB_REF_NAME#v}
+            {
+              echo "version=$version"
+              echo "server<<EOF"
+              echo "$server:$version"
+              echo EOF
+              echo "machine<<EOF"
+              echo "$machine:$version"
+              echo EOF
+            } >> "$GITHUB_OUTPUT"
+          else
+            sha=$(git rev-parse --short=12 HEAD)
+            {
+              echo "version=dev-$sha"
+              echo "server<<EOF"
+              echo "$server:dev-$sha"
+              echo "$server:dev"
+              echo EOF
+              echo "machine<<EOF"
+              echo "$machine:dev-$sha"
+              echo "$machine:dev"
+              echo EOF
+            } >> "$GITHUB_OUTPUT"
+          fi
+      - name: Server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/rookery.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            ROOKERY_VERSION=${{ steps.tags.outputs.version }}
+            SPARROW_VERSION=${{ env.SPARROW_VERSION }}
+          tags: ${{ steps.tags.outputs.server }}
+      - name: Machine image
+        uses: docker/build-push-action@v6
+        with:
+          context: rookery/machine/image
+          file: rookery/machine/image/Dockerfile
+          target: machine
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.machine }}
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build]

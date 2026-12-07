@@ -34,7 +34,11 @@ const ReadyTimeout = 2 * time.Minute
 
 type step struct {
 	name, plan string
-	do         func(ctx context.Context) (string, error)
+	// linuxHost marks a step that changes the Linux host itself (its
+	// account, packages, units, firewall). Docker mode runs the steps
+	// that only touch the server's own files instead.
+	linuxHost bool
+	do        func(ctx context.Context) (string, error)
 }
 
 // Secret files, in the secrets directory.
@@ -60,50 +64,59 @@ func secretPath(name string) string { return filepath.Join(config.SecretsDir(con
 
 func (i *Installer) steps() []step {
 	s := []step{
-		{"account", "the system account " + config.Account + ", which runs the hub and rookery serve", i.account},
-		{"directories", config.EtcDir + ", " + config.DataDir + " and its secrets directory", i.directories},
-		{"binary", "this binary as " + BinaryPath, i.binary},
-		{"sparrow", "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", i.sparrowStep},
-		{"bun", "Bun " + BunVersion + " as " + BunPath + ", for evaluating plugins and building their client halves", i.bunStep},
-		{"bubblewrap", "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", i.bubblewrap},
-		{"mesh", "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", i.meshStep},
-		{"docker", "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", i.docker},
-		{"images", "load --images, or pull the images that are missing", i.images},
-		{"secrets", "generate the keys and passwords, into files only root or rookery can read", i.secrets},
-		{"docker network", "the Docker network " + Network, i.network},
+		{name: "account", plan: "the system account " + config.Account + ", which runs the hub and rookery serve", linuxHost: true, do: i.account},
+		{name: "directories", plan: config.EtcDir + ", " + config.DataDir + " and its secrets directory", do: i.directories},
+		{name: "binary", plan: "this binary as " + BinaryPath, linuxHost: true, do: i.binary},
+		{name: "sparrow", plan: "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", linuxHost: true, do: i.sparrowStep},
+		{name: "bun", plan: "Bun " + BunVersion + " as " + BunPath + ", for evaluating plugins and building their client halves", linuxHost: true, do: i.bunStep},
+		{name: "bubblewrap", plan: "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", linuxHost: true, do: i.bubblewrap},
+		{name: "mesh", plan: "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", linuxHost: true, do: i.meshStep},
+		{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", linuxHost: true, do: i.docker},
+		{name: "images", plan: "load --images, or pull the images that are missing", linuxHost: true, do: i.images},
+		{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", do: i.secrets},
+		{name: "docker network", plan: "the Docker network " + Network, linuxHost: true, do: i.network},
 	}
 	if i.a.Zitadel() {
 		s = append(s,
-			step{"postgres", PostgresImage + " as " + PostgresName + ", Zitadel's database, on 127.0.0.1:" + strconv.Itoa(i.a.PostgresPort), i.postgres},
-			step{"databases", "the database zitadel", i.databases})
+			step{name: "postgres", plan: PostgresImage + " as " + PostgresName + ", Zitadel's database, on 127.0.0.1:" + strconv.Itoa(i.a.PostgresPort), linuxHost: true, do: i.postgres},
+			step{name: "databases", plan: "the database zitadel", do: i.databases})
 	}
 	if i.certified() {
-		s = append(s, step{"certificates", "a CA of Rookery's own (" + config.CAFile + "), and " + i.certPlan(), i.certificates})
+		s = append(s, step{name: "certificates", plan: "a CA of Rookery's own (" + config.CAFile + "), and " + i.certPlan(), do: i.certificates})
 	}
 	if i.a.Zitadel() {
 		s = append(s,
-			step{"zitadel", ZitadelImage + " as " + ZitadelName, i.zitadelContainer},
-			step{"login pages", LoginImage + " as " + LoginName, i.loginContainer})
+			step{name: "zitadel", plan: ZitadelImage + " as " + ZitadelName, linuxHost: true, do: i.zitadelContainer},
+			step{name: "login pages", plan: LoginImage + " as " + LoginName, linuxHost: true, do: i.loginContainer})
 	}
 	if i.proxied() {
-		s = append(s, step{"proxy", ProxyImage + " as " + ProxyName + ", " + i.proxyPlan(), i.proxy})
+		s = append(s, step{name: "proxy", plan: ProxyImage + " as " + ProxyName + ", " + i.proxyPlan(), linuxHost: true, do: i.proxy})
 	}
 	if i.a.Zitadel() {
-		s = append(s, step{"zitadel setup", "the organisation, project, roles, apps and first admin in Zitadel", i.zitadelSetup})
+		s = append(s, step{name: "zitadel setup", plan: "the organisation, project, roles, apps and first admin in Zitadel", do: i.zitadelSetup})
 	}
 	s = append(s,
-		step{"server config", config.ServerFile + ", the hub's and rookery serve's", i.serverConfig},
-		step{"systemd units", HubUnit + " and " + ServeUnit + ", enabled and started", i.units},
-		step{"hub and serve", "wait until rookery serve is linked to the hub", i.waitLinked},
+		step{name: "server config", plan: config.ServerFile + ", the hub's and rookery serve's", do: i.serverConfig},
+		step{name: "systemd units", plan: HubUnit + " and " + ServeUnit + ", enabled and started", linuxHost: true, do: i.units},
+		step{name: "hub and serve", plan: "wait until rookery serve is linked to the hub", linuxHost: true, do: i.waitLinked},
 	)
 	if i.nest() {
-		s = append(s, step{"nest", i.nestPlan(), i.nestStep})
+		s = append(s, step{name: "nest", plan: i.nestPlan(), linuxHost: true, do: i.nestStep})
 	}
 	s = append(s,
-		step{"firewall", "nftables: only SSH, UDP 4242" + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", i.firewall},
+		step{name: "firewall", plan: "nftables: only SSH, UDP 4242" + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", linuxHost: true, do: i.firewall},
 	)
 	if !i.a.NoInvite {
-		s = append(s, step{"invite", "a one-time invite for your own machine, valid for a day", i.inviteStep})
+		s = append(s, step{name: "invite", plan: "a one-time invite for your own machine, valid for a day", do: i.inviteStep})
+	}
+	if i.o.InsideDocker {
+		kept := s[:0]
+		for _, st := range s {
+			if !st.linuxHost {
+				kept = append(kept, st)
+			}
+		}
+		s = kept
 	}
 	return s
 }
@@ -363,6 +376,18 @@ func readSecret(name string) (string, error) { return config.ReadSecret(secretPa
 func password() string { return "Rk-" + randHex(12) + "-Aa1!" }
 
 func (i *Installer) secrets(ctx context.Context) (string, error) {
+	if i.o.InsideDocker {
+		var missing []string
+		for _, name := range dockerSecretNames {
+			if _, err := os.Stat(i.secretPath(name)); err != nil {
+				missing = append(missing, name)
+			}
+		}
+		if len(missing) > 0 {
+			return "", fmt.Errorf("the Compose secrets are missing: %s", strings.Join(missing, ", "))
+		}
+		return "present", nil
+	}
 	if i.o.NewSecretKey == nil {
 		return "", errors.New("this build cannot make a sealing key")
 	}
@@ -495,6 +520,12 @@ func (i *Installer) postgres(ctx context.Context) (string, error) {
 }
 
 func (i *Installer) psql(ctx context.Context, sql string) (string, error) {
+	if i.o.InsideDocker {
+		// The password is read in the shell from the secret file, never
+		// on the command line, and the SQL goes on standard input.
+		return i.runIn(ctx, []byte(sql), "sh", "-c",
+			`PGPASSWORD="$(cat /run/secrets/`+postgresPassFile+`)" exec psql -q -At -v ON_ERROR_STOP=1 -h postgres -U postgres`)
+	}
 	return i.runIn(ctx, []byte(sql), "docker", "exec", "-i", PostgresName, "psql", "-q", "-At", "-U", "postgres", "-v", "ON_ERROR_STOP=1")
 }
 
@@ -503,7 +534,7 @@ func (i *Installer) databases(ctx context.Context) (string, error) {
 		name     string
 		password func() (string, error)
 	}
-	dbs := []db{{"zitadel", func() (string, error) { return readSecret(zitadelDBPassFile) }}}
+	dbs := []db{{"zitadel", func() (string, error) { return i.readSecret(zitadelDBPassFile) }}}
 	var made []string
 	for _, d := range dbs {
 		pw, err := d.password()
@@ -547,7 +578,7 @@ func (i *Installer) proxied() bool { return i.a.Zitadel() || i.a.EdgeTLS() == Ed
 // caNames are the names Rookery's CA certifies: the mesh's, and the edge's
 // unless Let's Encrypt certifies them.
 func (i *Installer) caNames() (hub []string, identity string) {
-	n := i.a.Network()
+	n := i.networkConfig()
 	hub = []string{nebcfg.HubName}
 	if n.EdgeTLS == EdgeCA {
 		hub = append(hub, n.HubName)
@@ -968,9 +999,9 @@ func (i *Installer) zitadelSetup(ctx context.Context) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, ReadyTimeout)
 	defer cancel()
-	r, err := zitadel.Setup(ctx, zitadel.Options{Issuer: i.a.Issuer(), HTTP: hc, SetupKeyFile: secretPath(setupKeyFile),
+	r, err := zitadel.Setup(ctx, zitadel.Options{Issuer: i.issuer(), HTTP: hc, SetupKeyFile: i.setupKeyPath(),
 		SecretsDir: config.SecretsDir(config.DataDir), AdminEmail: i.a.AdminEmail,
-		RedirectURIs: zitadelRedirects(i.a.Network())})
+		RedirectURIs: zitadelRedirects(i.networkConfig())})
 	if err != nil {
 		return "", err
 	}
@@ -986,7 +1017,10 @@ func (i *Installer) zitadelSetup(ctx context.Context) (string, error) {
 		}
 	}
 	if r.Branded {
-		if _, err := i.run(ctx, "docker", "restart", LoginName); err != nil {
+		if i.o.InsideDocker {
+			// Compose has no socket in serve; the login service takes its
+			// look from Zitadel when it next starts.
+		} else if _, err := i.run(ctx, "docker", "restart", LoginName); err != nil {
 			return "", fmt.Errorf("restarting the login pages for their new look: %w", err)
 		}
 	}
@@ -1020,13 +1054,13 @@ func keepEdits(c, cur *config.Server) {
 }
 
 func (i *Installer) serverConfig(ctx context.Context) (string, error) {
-	n := i.a.Network()
+	n := i.networkConfig()
 	h := config.Hub{
 		Listen:    n.HubListen(),
-		Names:     []string{nebcfg.HubName, n.Address, "127.0.0.1", "localhost"},
+		Names:     []string{nebcfg.HubName, "hub", n.Address, "127.0.0.1", "localhost"},
 		Anonymous: true,
 		Enroll:    true,
-		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
+		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: i.secretPath(bootstrapFile)},
 	}
 	if i.certified() {
 		h.CertFile = hubCertFile()
@@ -1034,7 +1068,12 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	caFile := config.CAFile
 	if n.Edge != "" {
 		h.Edge = &config.HubEdge{Name: n.HubName}
-		if l := n.EdgeListen(); l != "" {
+		l := n.EdgeListen()
+		if i.o.InsideDocker {
+			// Caddy reaches the hub on the container network.
+			l = net.JoinHostPort("0.0.0.0", strconv.Itoa(n.HubPort))
+		}
+		if l != "" {
 			h.Edge.Listen = []string{l}
 		}
 		if n.Relay != "" {
@@ -1049,16 +1088,16 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		if i.zitadel == nil {
 			return "", errors.New("the Zitadel setup did not run")
 		}
-		h.OIDC = &config.OIDC{Issuer: i.a.Issuer(), ClientID: i.zitadel.CLIClientID, Audience: i.zitadel.ProjectID,
-			IntrospectionURL: i.a.Issuer() + "/oauth/v2/introspect", IntrospectionClientID: i.zitadel.HubClientID,
-			IntrospectionClientSecretFile: secretPath(hubSecretFile), CAFile: caFile}
+		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.zitadel.CLIClientID, Audience: i.zitadel.ProjectID,
+			IntrospectionURL: i.issuer() + "/oauth/v2/introspect", IntrospectionClientID: i.zitadel.HubClientID,
+			IntrospectionClientSecretFile: i.secretPath(hubSecretFile), CAFile: caFile}
 	} else {
-		h.OIDC = &config.OIDC{Issuer: i.a.Issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
+		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
 	}
-	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile),
+	c := config.Server{DataDir: config.DataDir, SecretKeyFile: i.secretPath(sealKeyFile),
 		Hub: h, Mesh: i.serverMesh(), Install: i.saved}
 	if i.a.Zitadel() {
-		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: secretPath(usersKeyFile)}
+		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: i.secretPath(usersKeyFile)}
 	}
 	if cur, err := config.ReadServer(config.ServerFile); err == nil {
 		keepEdits(&c, cur)

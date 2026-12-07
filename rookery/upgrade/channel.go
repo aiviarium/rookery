@@ -90,11 +90,23 @@ type Channel struct{ L Layout }
 // DefaultChannel is the installed server's.
 func DefaultChannel() Channel { return Channel{L: DefaultLayout()} }
 
-// Installed reports whether the server has the upgrade unit, which the
-// install of a release that has this puts in place.
+// Installed reports whether the server can upgrade itself: it has the
+// upgrade path unit, or a Docker upgrader that said it is alive.
 func (c Channel) Installed() bool {
-	_, err := os.Stat(filepath.Join(c.L.UnitDir, install.UpgradePath))
-	return err == nil
+	if _, err := os.Stat(filepath.Join(c.L.UnitDir, install.UpgradePath)); err == nil {
+		return true
+	}
+	return c.UpgraderAlive()
+}
+
+// UpgraderAlive reports whether a Docker upgrader wrote its heartbeat
+// recently.
+func (c Channel) UpgraderAlive() bool {
+	if c.L.Dir == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(c.L.Dir, DockerHeartbeat))
+	return err == nil && time.Since(fi.ModTime()) < 2*HeartbeatEvery
 }
 
 // ErrAsked is Ask's error when a request is waiting already.
