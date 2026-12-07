@@ -15,14 +15,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/rookery/rookery/proxyheader"
 	"github.com/pires/go-proxyproto"
 )
 
 // ports finds n port numbers free on both 127.0.0.1 (the relay) and
 // 127.0.0.2 (the NAT'd server's edge), with the edge's listeners on them:
-// a TCP and UDP echo on each. The TCP listener at each index in proxy is
-// wrapped in a PROXY protocol listener, as the hub port's is.
-func edgePorts(t *testing.T, n int, proxy ...int) []int {
+// a TCP and UDP echo on each. Every TCP listener takes PROXY headers, as
+// the hub's and rookery serve's on a relayed edge do.
+func edgePorts(t *testing.T, n int) []int {
 	t.Helper()
 	var out []int
 	for tries := 0; len(out) < n && tries < 100; tries++ {
@@ -43,14 +44,7 @@ func edgePorts(t *testing.T, n int, proxy ...int) []int {
 			continue
 		}
 		t.Cleanup(func() { ln.Close(); pc.Close() })
-		lnc := net.Listener(ln)
-		for _, p := range proxy {
-			if p == len(out) {
-				lnc = &proxyproto.Listener{Listener: ln, ConnPolicy: func(proxyproto.ConnPolicyOptions) (proxyproto.Policy, error) {
-					return proxyproto.USE, nil
-				}}
-			}
-		}
+		lnc := proxyheader.Listen(ln)
 		go func() {
 			for {
 				c, err := lnc.Accept()
@@ -128,7 +122,7 @@ func TestRelayCarriesTheEdge(t *testing.T) {
 }
 
 func testRelay(t *testing.T) {
-	ps := edgePorts(t, 2, 1)
+	ps := edgePorts(t, 2)
 	web, hub := ps[0], ps[1]
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -230,7 +224,7 @@ func TestRelayUpdatesToTheServersBuild(t *testing.T) {
 	if err := os.WriteFile(build, newer, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ps := edgePorts(t, 1, 0)
+	ps := edgePorts(t, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	restarted := make(chan struct{}, 1)
@@ -335,6 +329,8 @@ func TestRelaySendsTheClientAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { webLn.Close() })
+	webLn = proxyheader.Listen(webLn)
+	webPeers := make(chan string, 4)
 	go func() {
 		for {
 			c, err := webLn.Accept()
@@ -343,8 +339,8 @@ func TestRelaySendsTheClientAddress(t *testing.T) {
 			}
 			go func() {
 				defer c.Close()
-				// The plain payload: a PROXY header would come first.
 				line, _ := bufio.NewReader(c).ReadString('\n')
+				webPeers <- c.RemoteAddr().String()
 				_, _ = io.WriteString(c, line)
 			}()
 		}
@@ -411,9 +407,28 @@ func TestRelaySendsTheClientAddress(t *testing.T) {
 		t.Fatal("the connection did not reach the edge")
 	}
 
-	// The web port's listener is not wrapped: the payload is unchanged.
-	if got, err := echoTCP(net.JoinHostPort("127.0.0.1", strconv.Itoa(webPort)), "hello web"); err != nil || got != "hello web\n" {
+	// A web port's listener, as rookery serve's on 80 and 443, takes the
+	// header too: it sees the client, and the payload is unchanged
+	// (rookery.network.relay.relayed_web_source).
+	web, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(webPort)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer web.Close()
+	if _, err := io.WriteString(web, "hello web\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = web.SetReadDeadline(time.Now().Add(15 * time.Second))
+	if got, err := bufio.NewReader(web).ReadString('\n'); err != nil || got != "hello web\n" {
 		t.Fatalf("TCP %d through the relay: %q %v", webPort, got, err)
+	}
+	select {
+	case peer := <-webPeers:
+		if peer != web.LocalAddr().String() {
+			t.Fatalf("the web port sees %s, want the client %s", peer, web.LocalAddr())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the web connection did not reach the edge")
 	}
 
 	// A datagram: the link end logs its client and the socket it uses.

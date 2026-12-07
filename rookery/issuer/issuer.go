@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aiviarium/rookery/rookery/proxyheader"
 	"github.com/aiviarium/sparrow/signin"
 	"github.com/aiviarium/sparrow/signin/sqlitestore"
 
@@ -140,6 +141,9 @@ func (i *Issuer) Serve(ctx context.Context, addrs []string, certFile, keyFile st
 			}
 			return fmt.Errorf("the sign-in's address %s: %w", a, err)
 		}
+		// A relayed client's address comes in a PROXY header
+		// (rookery.network.relay.relayed_web_source).
+		l = proxyheader.Listen(l)
 		if i.front != nil {
 			l = i.front(l)
 		}

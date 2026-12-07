@@ -17,6 +17,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aiviarium/rookery/rookery/proxyheader"
+	"github.com/pires/go-proxyproto"
 )
 
 // cert is a self-signed certificate for name, made for the test.
@@ -83,7 +86,7 @@ func listen(t *testing.T) net.Listener {
 func TestHubsNameGoesToTheHub(t *testing.T) {
 	hub := listen(t)
 	serve(t, hub, cert(t, "hub.example.test"), "the hub")
-	front := Split(listen(t), "hub.example.test", hub.Addr().String(), slog.Default())
+	front := Split(listen(t), "hub.example.test", hub.Addr().String(), false, slog.Default())
 	serve(t, front, cert(t, "id.example.test"), "the sign-in")
 	addr := front.Addr().String()
 
@@ -106,7 +109,7 @@ func TestHubsNameGoesToTheHub(t *testing.T) {
 // a client that says nothing holds nobody up.
 func TestOthersAreLeftAlone(t *testing.T) {
 	hub := listen(t)
-	front := Split(listen(t), "hub.example.test", hub.Addr().String(), slog.Default())
+	front := Split(listen(t), "hub.example.test", hub.Addr().String(), false, slog.Default())
 	got := make(chan string, 1)
 	go func() {
 		c, err := front.Accept()
@@ -151,7 +154,7 @@ func TestOnlyTheHubIsCarried(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		serveOn(ctx, []net.Listener{l}, "hub.example.test", hub.Addr().String(), slog.Default())
+		serveOn(ctx, []net.Listener{l}, "hub.example.test", hub.Addr().String(), false, slog.Default())
 		close(done)
 	}()
 	addr := l.Addr().String()
@@ -170,7 +173,7 @@ func TestOnlyTheHubIsCarried(t *testing.T) {
 // A taken address is an error at once.
 func TestServeNamesATakenAddress(t *testing.T) {
 	l := listen(t)
-	err := Serve(context.Background(), []string{l.Addr().String()}, "hub.example.test", "127.0.0.1:1", slog.Default())
+	err := Serve(context.Background(), []string{l.Addr().String()}, "hub.example.test", "127.0.0.1:1", false, slog.Default())
 	if err == nil || !strings.Contains(err.Error(), l.Addr().String()) {
 		t.Fatalf("err %v", err)
 	}
@@ -210,7 +213,7 @@ func (f *fragmenting) Write(p []byte) (int, error) {
 func TestHubsNameAcrossRecords(t *testing.T) {
 	hub := listen(t)
 	serve(t, hub, cert(t, "hub.example.test"), "the hub")
-	front := Split(listen(t), "hub.example.test", hub.Addr().String(), slog.Default())
+	front := Split(listen(t), "hub.example.test", hub.Addr().String(), false, slog.Default())
 	serve(t, front, cert(t, "id.example.test"), "the sign-in")
 
 	raw, err := net.Dial("tcp", front.Addr().String())
@@ -238,7 +241,7 @@ func TestHubsNameAcrossRecords(t *testing.T) {
 
 // Bytes a non-TLS client sent before it paused are put back.
 func TestShortReadIsPutBack(t *testing.T) {
-	front := Split(listen(t), "hub.example.test", "127.0.0.1:1", slog.Default())
+	front := Split(listen(t), "hub.example.test", "127.0.0.1:1", false, slog.Default())
 	c, err := net.Dial("tcp", front.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -266,7 +269,7 @@ func TestShortReadIsPutBack(t *testing.T) {
 func TestCloseEndsForwarded(t *testing.T) {
 	hub := listen(t)
 	l := listen(t)
-	front := Split(l, "hub.example.test", hub.Addr().String(), slog.Default())
+	front := Split(l, "hub.example.test", hub.Addr().String(), false, slog.Default())
 	raw, err := net.Dial("tcp", front.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -307,5 +310,68 @@ func TestCloseEndsForwarded(t *testing.T) {
 			}
 			t.Fatalf("the forwarded connection did not end: %v", err)
 		}
+	}
+}
+
+// whoAsks answers every request with the address the hub saw, on a
+// listener that takes PROXY headers, as the hub's loopback edge listener
+// does on a relayed server.
+func whoAsks(t *testing.T, l net.Listener, c tls.Certificate) {
+	t.Helper()
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, r.RemoteAddr) }),
+		TLSConfig: &tls.Config{Certificates: []tls.Certificate{c}}, ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = srv.ServeTLS(&proxyproto.Listener{Listener: l}, "", "") }()
+	t.Cleanup(func() { _ = srv.Close() })
+}
+
+// getFrom is get over a connection that starts with a PROXY header naming
+// client, as a relay's link end sends it.
+func getFrom(t *testing.T, addr, serverName string, client *net.TCPAddr) string {
+	t.Helper()
+	tr := &http.Transport{TLSClientConfig: &tls.Config{ServerName: serverName, InsecureSkipVerify: true}, DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, network, a string) (net.Conn, error) {
+			c, err := (&net.Dialer{}).DialContext(ctx, network, a)
+			if err != nil {
+				return nil, err
+			}
+			if client != nil {
+				if err := proxyheader.Write(c, client); err != nil {
+					_ = c.Close()
+					return nil, err
+				}
+			}
+			return c, nil
+		}}
+	defer tr.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+addr+"/", nil)
+	res, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		t.Fatalf("the request for %q: %v", serverName, err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return string(b)
+}
+
+// A connection relayed to 443 reaches the hub with the client's address:
+// the front takes the link end's PROXY header and writes its own to the
+// hub's loopback listener (rookery.network.relay.relayed_web_to_hub).
+func TestRelayedClientReachesTheHub(t *testing.T) {
+	hub := listen(t)
+	whoAsks(t, hub, cert(t, "hub.example"))
+	front := listen(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go serveOn(ctx, []net.Listener{proxyheader.Listen(front)}, "hub.example", hub.Addr().String(), true, slog.New(slog.DiscardHandler))
+
+	client := &net.TCPAddr{IP: net.ParseIP("203.0.113.7"), Port: 40000}
+	if got := getFrom(t, front.Addr().String(), "hub.example", client); got != client.String() {
+		t.Errorf("the hub saw %q, want %s", got, client)
+	}
+	// A direct connection is seen as itself.
+	if got := getFrom(t, front.Addr().String(), "hub.example", nil); !strings.HasPrefix(got, "127.0.0.1:") {
+		t.Errorf("the hub saw %q for a direct connection", got)
 	}
 }

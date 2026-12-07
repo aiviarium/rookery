@@ -17,7 +17,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
-	"github.com/pires/go-proxyproto"
+	"github.com/aiviarium/rookery/rookery/proxyheader"
 )
 
 // ClientOptions configure the server's link to its relay.
@@ -231,22 +231,20 @@ func (c *Client) stream(st io.ReadWriteCloser, of *offered) {
 			c.o.Log.Warn("cannot reach the edge for a relayed connection", "port", h.Port, "client", h.Client, "err", err)
 			return
 		}
-		if h.Port == c.o.HubPort {
-			// The hub's listener takes PROXY headers from here, so that it
-			// logs and rate-limits the client by its own address
-			// (rookery.network.relay.relayed_proxy_header).
-			src, err := netip.ParseAddrPort(h.Client)
-			if err != nil {
-				c.o.Log.Warn("a relayed connection has no client address", "client", h.Client, "err", err)
-				dst.Close()
-				return
-			}
-			hdr := proxyproto.HeaderProxyFromAddrs(2, net.TCPAddrFromAddrPort(src), dst.RemoteAddr())
-			if _, err := hdr.WriteTo(dst); err != nil {
-				c.o.Log.Warn("cannot write the PROXY header for a relayed connection", "client", h.Client, "err", err)
-				dst.Close()
-				return
-			}
+		// The hub's listener and rookery serve's on ports 80 and 443 take
+		// PROXY headers from here, so that they log and rate-limit the
+		// client by its own address
+		// (rookery.network.relay.relayed_proxy_header).
+		src, err := netip.ParseAddrPort(h.Client)
+		if err != nil {
+			c.o.Log.Warn("a relayed connection has no client address", "client", h.Client, "err", err)
+			dst.Close()
+			return
+		}
+		if err := proxyheader.Write(dst, net.TCPAddrFromAddrPort(src)); err != nil {
+			c.o.Log.Warn("cannot write the PROXY header for a relayed connection", "client", h.Client, "err", err)
+			dst.Close()
+			return
 		}
 		c.o.Log.Debug("a relayed connection", "port", h.Port, "client", h.Client)
 		pipe(dst, st)
