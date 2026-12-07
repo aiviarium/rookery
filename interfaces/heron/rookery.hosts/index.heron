@@ -77,8 +77,6 @@ HostInfo: type {
   state: HostState
   /// Its labels.
   labels: Labels
-  /// Its overlay address.
-  address?: String
   /// The version of its rookeryd.
   version?: String
   /// Whether its rookeryd is another build than the one the server offers for its system (rookery.release).
@@ -339,7 +337,7 @@ QuarantinedFacet: type {
   reason: String
 }
 
-rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.7.0", case = camel, doc_key = "doc") {
+rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.8.0", case = camel, doc_key = "doc") {
   service(hosts, id = 0, name = "Hosts") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -412,7 +410,10 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.7.0", case = c
   Precondition = struct(83)
   HostState = enum(128, sigils = [128, 129, 130])
   AppliedInfo = struct(129)
-  HostInfo = struct(130)
+  HostInfo = struct(130) {
+    /// Removed: its overlay address; this release runs no mesh.
+    removed(address?: String, after = labels)
+  }
   HostQuery = struct(131)
   HostPage = struct(132)
   HostUpdate = struct(133)

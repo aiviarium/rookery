@@ -5,9 +5,10 @@ import "github.com/aiviarium/sparrow/go/schema"
 // The interfaces, in the order of the reference.
 var (
 	// Host is the host controller.
-	Host = define("rookery.host", "1.21.0", "host.<id>, published by rookeryd on every managed host",
-		"The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.").
-		retire(schema.SpaceType, 430, 445).retire(schema.SpaceMethod, 420, 427)
+	Host = define("rookery.host", "1.22.0", "host.<id>, published by rookeryd on every managed host",
+		"The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.").
+		retire(schema.SpaceType, 430, 445).retire(schema.SpaceMethod, 420, 427).
+		retire(schema.SpaceType, 192, 197).retire(schema.SpaceMethod, 80, 83).retire(schema.SpaceService, 10, 10)
 	// Provisioner is an engine adapter that makes things.
 	Provisioner = define("rookery.provisioner", "1.1.0", "host.<id>.prov.<plugin>.<type>, published by a node's rookeryd for each provisioner type its features offer",
 		"An engine adapter on the nest's own engine: describe, check, destroy, power, status, list, logs, exec and first contact through the engine. Each kind it makes is a method the facet adds, createMachine, whose input struct holds the kind's arguments as a struct of the facet's own. Work that takes time streams its progress; Rookery runs it inside its own jobs.")
@@ -15,7 +16,7 @@ var (
 	Feature = define("rookery.feature", "1.1.0", "host.<id>.f2.<plugin>.<feature>, published by rookeryd for each feature its last apply applied",
 		"An applied plugin feature: its state (the config it was applied with, its units, the plugin's version, the apply, its actions' availability and the last account result). The facet's other methods are the feature's actions, from the plugin's definition: each takes a struct and streams lines, or bytes for a terminal.")
 	// Hosts is the hosts Rookery keeps.
-	Hosts = define("rookery.hosts", "1.7.0", "rookery.hosts on node rookery",
+	Hosts = define("rookery.hosts", "1.8.0", "rookery.hosts on node rookery",
 		"The hosts Rookery keeps, by id: listing, watching, renaming, enrolling with an invite, removing, applying, roll-outs and their features' actions as jobs.")
 	// Profiles is hosts' profiles.
 	Profiles = define("rookery.profiles", "1.4.0", "rookery.profiles on node rookery",
@@ -27,11 +28,8 @@ var (
 	Machines = define("rookery.machines", "1.1.0", "rookery.machines on node rookery",
 		"The machines provisioners made, each with the provisioner facet that holds it: create, destroy and power as jobs, refresh, exec, logs, and byte streams to their endpoints.")
 	// Services is Docker services on hosts.
-	Services = define("rookery.services", "1.1.0", "rookery.services on node rookery",
+	Services = define("rookery.services", "1.2.0", "rookery.services on node rookery",
 		"Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.")
-	// Mesh is the mesh's certificate authority.
-	Mesh = define("rookery.mesh", "1.2.0", "rookery.mesh on node rookery",
-		"Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation.")
 	// Plugins is plugin sources and installed plugins.
 	Plugins = define("rookery.plugins", "2.8.0", "rookery.plugins on node rookery",
 		"Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
@@ -68,8 +66,9 @@ var (
 	Release = define("rookery.release", "1.0.0", "rookery.release on node rookery",
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.")
 	// Server is the server itself: its version and what is newer.
-	Server = define("rookery.server", "1.9.0", "rookery.server on node rookery",
-		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release.")
+	Server = define("rookery.server", "1.10.0", "rookery.server on node rookery",
+		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release.").
+		retire(schema.SpaceType, 139, 140).retire(schema.SpaceType, 142, 143).retire(schema.SpaceMethod, 13, 13)
 	// Web is the web build the hub serves.
 	Web = define("rookery.web", "1.0.0", "rookery.web on node rookery",
 		"The web build the hub serves in a browser: a source it is fetched from, which an admin checks and accepts, or an upload, kept in versions and switched atomically.")
