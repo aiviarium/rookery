@@ -337,13 +337,18 @@ func stage(ctx context.Context, o RestoreOptions, path string) (*staged, error) 
 	return st, nil
 }
 
-func (s *staged) listed(name string) bool {
+func (s *staged) manifestFile(name string) (ManifestFile, bool) {
 	for _, mf := range s.manifest.Files {
 		if mf.Path == name {
-			return true
+			return mf, true
 		}
 	}
-	return false
+	return ManifestFile{}, false
+}
+
+func (s *staged) listed(name string) bool {
+	_, ok := s.manifestFile(name)
+	return ok
 }
 
 // destOf maps an archive's path to where it goes on this machine. A file
@@ -355,6 +360,8 @@ func destOf(o RestoreOptions, name string) (string, bool) {
 		return config.StateFile(data), true
 	case name == "etc/server.json":
 		return o.ServerFile, true
+	case strings.HasPrefix(name, "etc/") && base != "":
+		return filepath.Join(o.EtcDir, filepath.FromSlash(strings.TrimPrefix(name, "etc/"))), true
 	case strings.HasPrefix(name, "secrets/") && base != "":
 		return filepath.Join(config.SecretsDir(data), base), true
 	case strings.HasPrefix(name, "identity/") && base != "":
@@ -525,6 +532,10 @@ func (r *restoreRun) replaceFile(name, src string) error {
 	mode := os.FileMode(0o600)
 	if name == "etc/server.json" {
 		mode = 0o644
+	}
+	// The etc files are read by services, which need the mode they had.
+	if mf, ok := r.st.manifestFile(name); ok && mf.Mode != 0 {
+		mode = os.FileMode(mf.Mode)
 	}
 	return r.replace(name, b, mode)
 }

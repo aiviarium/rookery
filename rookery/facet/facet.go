@@ -155,6 +155,9 @@ type Backup struct {
 	// OfflineCAKey is the single-machine offline CA's key; "" when this
 	// install keeps none.
 	OfflineCAKey string
+	// DockerCredentials are the credentials a Docker project's services
+	// read at start, which a backup takes along.
+	DockerCredentials []backup.DockerCredential
 	// BackupsDir is the server's backups folder, where it keeps the
 	// archives a restore, a download or an upload names.
 	BackupsDir string
@@ -172,6 +175,11 @@ func BackupFor(c *config.Server, serverFile string) *Backup {
 		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert},
 		OfflineCAKey: install.OfflineCAKeyPath(c.DataDir), BackupsDir: filepath.Join(c.DataDir, "backups"), System: install.Exec{}}
 	b.Identity = backup.IdentityFor(c)
+	if c.Install != nil && c.Install.Docker {
+		for _, n := range install.DockerCredentialFiles {
+			b.DockerCredentials = append(b.DockerCredentials, backup.DockerCredential{Name: n, Path: filepath.Join(config.EtcDir, filepath.FromSlash(n))})
+		}
+	}
 	return b
 }
 
