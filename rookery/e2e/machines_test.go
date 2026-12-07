@@ -362,14 +362,20 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied, names 
 
 // nestNames makes the machines of a nest resolve the edge's names: the
 // nest's Incus bridge answers them, the nest's Docker machines take that
-// bridge as their DNS, and, given the nest's address on the e2e bridge as
+// bridge as their DNS (through systemd-resolved when the nest runs it,
+// else resolv.conf: the machine image has none), and, given the nest's address on the e2e bridge as
 // vmDNS, a proxy device carries it there for the VM.
 func nestNames(t *testing.T, node, vmDNS string) {
 	t.Helper()
 	script := fmt.Sprintf(`incus network set incusbr0 raw.dnsmasq 'address=/%s/%s'
-mkdir -p /etc/systemd/resolved.conf.d
-printf '[Resolve]\nDNS=10.77.0.1\n' > /etc/systemd/resolved.conf.d/rk-edge.conf
-systemctl restart systemd-resolved`, sslip, address)
+if systemctl cat systemd-resolved.service >/dev/null 2>&1; then
+  mkdir -p /etc/systemd/resolved.conf.d
+  printf '[Resolve]\nDNS=10.77.0.1\n' > /etc/systemd/resolved.conf.d/rk-edge.conf
+  systemctl restart systemd-resolved
+else
+  rm -f /etc/resolv.conf
+  printf 'nameserver 10.77.0.1\n' > /etc/resolv.conf
+fi`, sslip, address)
 	if o, err := run(t, time.Minute, nil, "incus", "exec", node, "--", "sh", "-c", script); err != nil {
 		t.Fatalf("the edge's names in the nest: %v %s", err, o)
 	}
