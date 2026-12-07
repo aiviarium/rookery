@@ -37,10 +37,6 @@ type Options struct {
 	// pipe, with the caller that reads the call's token
 	// (wiring.PipeFacets).
 	Facets func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error)
-	// ServeFacets are more Go facets on the pipe, for the built-in host
-	// halves (the documents' rookery.doctable). The token is made at each
-	// start and is given only to the built-in documents worker.
-	ServeFacets func(token string) ([]*node.Facet, error)
 	// Store keeps the installed plugins (pluginmanager.PGStore); nil
 	// keeps them in memory.
 	Store pluginmanager.Store
@@ -100,9 +96,8 @@ func New(ctx context.Context, o Options) (*Runtime, error) {
 			cmd = exthost.BundleCommand(o.Bun, filepath.Join(dir, "exthost"))
 		}
 		r.Host = exthost.New(exthost.Options{
-			Command:     cmd,
-			Facets:      o.Facets,
-			ServeFacets: o.ServeFacets,
+			Command: cmd,
+			Facets:  o.Facets,
 			OnExited: func(plugin, message string) {
 				if mgr != nil {
 					mgr.Exited(plugin, message)

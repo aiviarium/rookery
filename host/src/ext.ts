@@ -1,7 +1,7 @@
 // The extension host's main thread: one Sparrow session with rookery serve, on the pipe binding. Go
 // started this process, so Go is the server and the host the client (core 4.7). The host publishes
-// rookery.ext, the facets of every active plugin and those of the built-ins; each plugin's server
-// half runs in a worker of its own, which reaches the session only through this thread.
+// rookery.ext and the facets of every active plugin; each plugin's server half runs in a worker of
+// its own, which reaches the session only through this thread.
 //
 // Who a call acts for: Go gives each plugin a token when it activates it, and a fresh token with
 // every call it relays to the plugin or job it runs. The tokens stay on this thread; a worker names
@@ -9,7 +9,6 @@
 // calls. Go reads the plugin and the person from the token alone, so a worker cannot speak for
 // another plugin or another person. Workers share this process, so they are not a sandbox against a
 // plugin that means harm: they keep a plugin's mistakes from reaching others.
-import { Worker } from "node:worker_threads"
 import {
   type CallContext,
   type Conn,
@@ -22,8 +21,7 @@ import {
 } from "@aiviarium/sparrow"
 import { ERROR_DETAIL_TYPE, type ErrorBody, RookeryError } from "@rookery/sdk/errors"
 import { descriptors, type ext } from "@rookery/sdk/generated"
-import type { Builtin, BuiltinLink } from "./builtins"
-import { type Channel, ProcessChannel, WorkerChannel } from "./channel"
+import { type Channel, ProcessChannel } from "./channel"
 import { bodyOf, errorOf } from "./port"
 import type { FromWorker, LogLevel, ToWorker, WorkerCall, WorkerData } from "./protocol"
 
@@ -35,10 +33,6 @@ export const PRINCIPAL = "rookery.principal"
 export const SPACE = "rookery.space"
 export const EXT = "rookery.ext"
 export const EXTHOST = "rookery.exthost"
-export const DOCTABLE = "rookery.doctable"
-
-/** Built-ins keep the worker transport until documents become a separate part. */
-const BUILTIN_SERVERS = new Set(["rookery.documents"])
 
 /** The platform facets a plugin's server half may call. Everything else is refused. */
 export const PLATFORM_FACETS = new Set([
@@ -59,11 +53,6 @@ const WORKER_EXTHOST = new Set([
   "ExtHost.jobStep",
   "ExtHost.jobLog",
 ])
-
-/** A module beside this one: its source when the host runs from source, its bundle in `dist/`. */
-function sibling(name: string): URL {
-  return new URL(import.meta.url.endsWith(".ts") ? `./${name}.ts` : `./${name}.js`, import.meta.url)
-}
 
 const DEACTIVATE_GRACE_MS = 3000
 
@@ -106,7 +95,6 @@ interface Slot {
 }
 
 export interface ExtOptions {
-  builtins?: Builtin[]
   log?: (line: string) => void
 }
 
@@ -116,18 +104,12 @@ export class Ext {
   private readonly ids = new Map<string, number>()
   private nextFacetId = 16
   private nextId = 1
-  private readonly builtins: Builtin[]
   private readonly stopping = new AbortController()
   private publishing: Promise<void> = Promise.resolve()
   private readonly log: (line: string) => void
-  /** The token only the built-in documents worker receives for its table. */
-  private readonly doctableToken: string
 
   constructor(opts: ExtOptions = {}) {
-    this.builtins = opts.builtins ?? []
     this.log = opts.log ?? ((l) => process.stderr.write(`${l}\n`))
-    const secret = crypto.getRandomValues(new Uint8Array(32))
-    this.doctableToken = [...secret].map((b) => b.toString(16).padStart(2, "0")).join("")
   }
 
   /** The facet ID of a name: the same for as long as this host runs. */
@@ -152,14 +134,6 @@ export class Ext {
     router.handle(EXT, "status", (): ext.PluginState[] =>
       [...this.slots.values()].map((s) => ({ plugin: s.plugin, facets: s.facets.map((f) => f.name) })),
     )
-    const link: BuiltinLink = {
-      call: (facet, method, input, opts) => this.session.call(facet, method, input, opts),
-      stream: (facet, method, input, opts) => this.session.stream(facet, method, input, opts),
-      session: () => this.session,
-      stopping: this.stopping.signal,
-      log: (level, message) => this.logTo("", level, message),
-    }
-    for (const b of this.builtins) router.add(b.handlers(link))
     router.fallback((input, ctx) => this.relayed(input, ctx))
     this.session = await Session.connect(conn, {
       schema: this.schema(),
@@ -172,7 +146,6 @@ export class Ext {
 
   private schema() {
     const facets: Facet[] = [extFacet(this.facetId(EXT))]
-    for (const b of this.builtins) facets.push(...b.facets(this.facetId))
     for (const s of this.slots.values()) facets.push(...s.facets)
     return makeSchema("rookery-exthost", "1.0.0", facets)
   }
@@ -236,16 +209,10 @@ export class Ext {
     const manifest = JSON.parse(input.manifest)
     if (this.slots.has(input.plugin)) await this.stop(input.plugin, false)
     if (!manifest?.entry?.server) return { facets: [] }
-    const builtin = BUILTIN_SERVERS.has(input.plugin)
-    const data: WorkerData = {
-      plugin: input.plugin,
-      dir: input.dir,
-      manifest,
-      ...(builtin ? { token: this.doctableToken } : {}),
-    }
-    const worker: Channel = builtin
-      ? new WorkerChannel(input.plugin, new Worker(sibling("worker"), { workerData: data }))
-      : new ProcessChannel(input.plugin, data, (line) => this.logTo(input.plugin, "warn", line))
+    const data: WorkerData = { plugin: input.plugin, dir: input.dir, manifest }
+    const worker: Channel = new ProcessChannel(input.plugin, data, (line) =>
+      this.logTo(input.plugin, "warn", line),
+    )
     const slot: Slot = {
       plugin: input.plugin,
       worker,
@@ -351,12 +318,7 @@ export class Ext {
     }
     const token = m.as === undefined ? slot.token : slot.tokens.get(m.as)
     if (!token) return refuse(new RookeryError("not_found", `${slot.plugin} has no running call ${m.as}`))
-    if (m.facet === DOCTABLE) {
-      if (!slot.worker.builtin || !("token" in m) || m.token !== this.doctableToken)
-        return refuse(
-          new RookeryError("permission_denied", "only the built-in documents may call the doctable"),
-        )
-    } else if (!PLATFORM_FACETS.has(m.facet) || (m.facet === EXTHOST && !WORKER_EXTHOST.has(m.method))) {
+    if (!PLATFORM_FACETS.has(m.facet) || (m.facet === EXTHOST && !WORKER_EXTHOST.has(m.method))) {
       return refuse(new RookeryError("permission_denied", `a plugin does not call ${m.facet} ${m.method}`))
     }
     const ac = new AbortController()

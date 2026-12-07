@@ -16,7 +16,7 @@ func TestWebdevStartsWithoutPlatformFacets(t *testing.T) {
 	for _, f := range []string{"rookery.hosts", "rookery.jobs", "rookery.plugins"} {
 		c.waitFacet(ctx, f)
 	}
-	for _, f := range []string{"rookery.spaces", "rookery.documents", "rookery.users"} {
+	for _, f := range []string{"rookery.spaces", "rookery.users"} {
 		if c.sess.PeerFacet(f) != nil {
 			t.Errorf("webdev serves %s", f)
 		}

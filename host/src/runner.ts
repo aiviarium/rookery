@@ -1,6 +1,6 @@
-// The server half's message loop, shared by the built-in documents worker and
-// the child process a third-party plugin runs in. The transport only moves the
-// messages; the protocol and the token for each call stay the same.
+// A plugin's server half's message loop, in the child process it runs in. The
+// transport only moves the messages; the protocol and the token for each call
+// stay the same.
 import { join } from "node:path"
 import * as sdk from "@rookery/sdk"
 import { RookeryError } from "@rookery/sdk/errors"
@@ -25,7 +25,7 @@ export function runServer(
   send: (m: FromWorker) => void,
   onMessage: (fn: (m: ToWorker) => void) => void,
 ) {
-  const port = new Port(send, data.token)
+  const port = new Port(send)
   const log = (level: LogLevel, message: string) => port.post({ type: "log", level, message })
 
   // What a plugin prints goes to rookery serve's log, under its id.

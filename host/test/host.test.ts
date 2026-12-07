@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url"
 import { type Facet, makeSchema, memPair, Session, SparrowError, schema } from "@aiviarium/sparrow"
 import { descriptors } from "@rookery/sdk/generated"
 import { fromValue, toValue } from "@rookery/sdk/value"
-import { EXT, EXTHOST, Ext, PLATFORM_FACETS, TOKEN } from "../src/ext"
+import { EXT, EXTHOST, Ext, TOKEN } from "../src/ext"
 
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url))
 
@@ -235,11 +235,6 @@ describe("the extension host on Sparrow", () => {
     const env = (await call("rookery.p.echo", "env", null)) as { names: string[]; home: string }
     expect(env.names).toEqual(["HOME", "PATH", "ROOKERY_PLUGIN"])
     expect(env.home).toBe(fixture("echo"))
-  })
-
-  test("the platform allow-list leaves the doctable out", () => {
-    expect(PLATFORM_FACETS.has("rookery.secrets")).toBe(true)
-    expect(PLATFORM_FACETS.has("rookery.doctable")).toBe(false)
   })
 
   test("a module that is no plugin is refused", async () => {

@@ -1,8 +1,7 @@
 // Package exthost runs the extension host: one Bun process, a child of
-// rookery serve, that runs the plugins' host halves and the built-in ones
-// (the documents' replica among them). Go starts it with the pipe binding
-// on its standard input and output and is the session's server (core
-// 4.7); the host is the client.
+// rookery serve, that runs the plugins' host halves. Go starts it with the
+// pipe binding on its standard input and output and is the session's
+// server (core 4.7); the host is the client.
 //
 // On the pipe session Go serves rookery.exthost@1 (what the host reports:
 // logs, job progress, a plugin's worker ending, the job kinds a plugin
@@ -19,8 +18,6 @@ package exthost
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -47,8 +44,7 @@ const (
 	HostFacet    = "rookery.exthost"
 )
 
-// Link reaches the extension host's session: the built-in host halves'
-// Go sides (the documents) call the host through it.
+// Link reaches the extension host's session.
 type Link interface {
 	// Session waits for the host's current session.
 	Session(ctx context.Context) (*session.Session, error)
@@ -63,11 +59,6 @@ type Options struct {
 	// Facets builds Rookery's facets the host may call, with the
 	// caller that reads the token. It is called once.
 	Facets func(caller func(context.Context, *session.ServerCall) rk.Actor) ([]*node.Facet, error)
-	// ServeFacets adds facets of other parts on the pipe session (the
-	// documents' rookery.doctable). The token is made at this start and is
-	// given only to the built-in documents worker; the facet checks it on
-	// every call.
-	ServeFacets func(token string) ([]*node.Facet, error)
 	// OnSession runs, in its own goroutine, each time a host session is
 	// ready: package plugins activates the plugins on it.
 	OnSession func(ctx context.Context, s *session.Session)
@@ -93,8 +84,6 @@ type Host struct {
 	o      Options
 	log    *slog.Logger
 	tokens *Tokens
-	// doctableToken lets only the built-in documents call a served facet.
-	doctableToken string
 
 	mu      sync.Mutex
 	sess    *session.Session
@@ -121,17 +110,6 @@ func New(o Options) *Host {
 
 // Tokens are the tokens the host's calls carry.
 func (h *Host) Tokens() *Tokens { return h.tokens }
-
-// DoctableToken is the token for this start's built-in documents worker.
-func (h *Host) DoctableToken() string { return h.doctableToken }
-
-// DoctableCall reports whether a call to a served facet carries the token.
-func DoctableCall(md wire.Metadata, token string) error {
-	if token == "" || TokenOf(md) != token {
-		return session.Errorf(status.PermissionDenied, "the call carries no token for the documents' table")
-	}
-	return nil
-}
 
 // Session implements Link.
 func (h *Host) Session(ctx context.Context) (*session.Session, error) {
@@ -213,11 +191,6 @@ func (h *Host) Run(ctx context.Context) error {
 	if h.o.Command == nil {
 		return errors.New("exthost: no command")
 	}
-	var secret [32]byte
-	if _, err := rand.Read(secret[:]); err != nil {
-		return fmt.Errorf("exthost: the documents' token: %w", err)
-	}
-	h.doctableToken = hex.EncodeToString(secret[:])
 	fs, err := h.facets()
 	if err != nil {
 		return err
@@ -271,13 +244,6 @@ func (h *Host) facets() ([]*node.Facet, error) {
 		fs, err := h.o.Facets(h.Caller)
 		if err != nil {
 			return nil, fmt.Errorf("exthost: the platform's facets: %w", err)
-		}
-		out = append(out, fs...)
-	}
-	if h.o.ServeFacets != nil {
-		fs, err := h.o.ServeFacets(h.doctableToken)
-		if err != nil {
-			return nil, fmt.Errorf("exthost: served facets: %w", err)
 		}
 		out = append(out, fs...)
 	}

@@ -28,8 +28,6 @@ export type WorkerCall =
       id: number
       op: "unary" | "stream"
       as?: string
-      /** The built-in documents' token, present only on its calls. */
-      token?: string
       facet: string
       method: string
       input: unknown
@@ -53,8 +51,6 @@ export interface WorkerData {
   plugin: string
   dir: string
   manifest: Record<string, any>
-  /** Only the built-in documents worker gets the token for its table. */
-  token?: string
 }
 
 /** JSON lines need an explicit escape for bytes, which postMessage carries as they are. */
