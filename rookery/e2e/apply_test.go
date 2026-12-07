@@ -187,7 +187,8 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		{desk.name, "id -nG ops; cat /etc/sudoers.d/99-rookery-operator", "sudo"},
 		{desk.name, "cat /var/lib/rookeryd/record.json", `"workstation"`},
 		{desk.name, "/opt/rookery-tools/venv/bin/python -c 'import docx, pypdf; print(\"tools\")'; command -v tree", "tools\n/usr/bin/tree"},
-		{desk.name, "runuser -u agent -- sh -c 'cd && ~/.local/share/mise/shims/node --version'", "v22."},
+		// Node tracks mise's lts, so any version will do: that it runs is the check.
+		{desk.name, "runuser -u agent -- sh -c 'cd && ~/.local/share/mise/shims/node --version'", "v"},
 	}
 	for _, c := range checks {
 		o, err := run(t, 30*time.Second, nil, "incus", "exec", c.box, "--", "sh", "-c", c.script)
