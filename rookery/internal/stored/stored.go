@@ -47,6 +47,28 @@ func (r Records) Put(ctx context.Context, key string, v any, ifRevision *uint64)
 	return err
 }
 
+// Update is one record of Records.PutMany.
+type Update struct {
+	Key        string
+	Value      any
+	IfRevision *uint64
+}
+
+// PutMany writes records together, in one transaction: none is written
+// when one fails, each under its own ifRevision rule.
+func (r Records) PutMany(ctx context.Context, updates []Update) error {
+	sets := make([]rk.StorageSet, len(updates))
+	for i, u := range updates {
+		val, err := Encode(u.Value)
+		if err != nil {
+			return fmt.Errorf("%s/%s: %w", r.Namespace, u.Key, err)
+		}
+		sets[i] = rk.StorageSet{Key: r.key(u.Key), Value: val, IfRevision: u.IfRevision}
+	}
+	_, err := r.Storage.SetMany(ctx, sets)
+	return err
+}
+
 // Delete removes a record, if there is one.
 func (r Records) Delete(ctx context.Context, key string) error {
 	_, err := r.Storage.Delete(ctx, r.key(key), nil)

@@ -55,7 +55,8 @@ func (x storage) Get(ctx context.Context, k rk.StorageKey) (*rk.Entry, error) {
 	return &e, err
 }
 
-func (x storage) Set(ctx context.Context, k rk.StorageKey, v rk.Value, ifRevision *uint64) (uint64, error) {
+// setTx stores one value in an open transaction and answers its revision.
+func (x storage) setTx(ctx context.Context, tx *sql.Tx, k rk.StorageKey, v rk.Value, ifRevision *uint64) (int64, error) {
 	if err := checkStorageKey(k); err != nil {
 		return 0, err
 	}
@@ -66,25 +67,49 @@ func (x storage) Set(ctx context.Context, k rk.StorageKey, v rk.Value, ifRevisio
 	if len(val) > maxValue {
 		return 0, fmt.Errorf("a stored value is at most 1 MiB: %w", rk.ErrInvalid)
 	}
+	var cur int64
+	err = tx.QueryRowContext(ctx, "SELECT revision FROM storage WHERE namespace = ? AND scope = 'global' AND owner = '' AND key = ?",
+		k.Namespace, k.Key).Scan(&cur)
+	found := !errors.Is(err, sql.ErrNoRows)
+	if err != nil && found {
+		return 0, err
+	}
+	if ifRevision != nil && (!found && *ifRevision != 0 || found && int64(*ifRevision) != cur) {
+		return 0, fmt.Errorf("%s is not at revision %d: %w", k.Key, *ifRevision, rk.ErrConflict)
+	}
+	rev := cur + 1
+	_, err = tx.ExecContext(ctx, `INSERT INTO storage (namespace, scope, owner, key, value, revision, updated_at) VALUES (?, 'global', '', ?, ?, ?, ?)
+		ON CONFLICT (namespace, scope, owner, key) DO UPDATE SET value = excluded.value, revision = excluded.revision, updated_at = excluded.updated_at`,
+		k.Namespace, k.Key, string(val), rev, toDB(now()))
+	return rev, err
+}
+
+func (x storage) Set(ctx context.Context, k rk.StorageKey, v rk.Value, ifRevision *uint64) (uint64, error) {
 	var rev int64
-	err = x.s.write(ctx, func(tx *sql.Tx, _ *notes) error {
-		var cur int64
-		err := tx.QueryRowContext(ctx, "SELECT revision FROM storage WHERE namespace = ? AND scope = 'global' AND owner = '' AND key = ?",
-			k.Namespace, k.Key).Scan(&cur)
-		found := !errors.Is(err, sql.ErrNoRows)
-		if err != nil && found {
-			return err
-		}
-		if ifRevision != nil && (!found && *ifRevision != 0 || found && int64(*ifRevision) != cur) {
-			return fmt.Errorf("%s is not at revision %d: %w", k.Key, *ifRevision, rk.ErrConflict)
-		}
-		rev = cur + 1
-		_, err = tx.ExecContext(ctx, `INSERT INTO storage (namespace, scope, owner, key, value, revision, updated_at) VALUES (?, 'global', '', ?, ?, ?, ?)
-			ON CONFLICT (namespace, scope, owner, key) DO UPDATE SET value = excluded.value, revision = excluded.revision, updated_at = excluded.updated_at`,
-			k.Namespace, k.Key, string(val), rev, toDB(now()))
+	err := x.s.write(ctx, func(tx *sql.Tx, _ *notes) error {
+		var err error
+		rev, err = x.setTx(ctx, tx, k, v, ifRevision)
 		return err
 	})
 	return uint64(rev), err
+}
+
+func (x storage) SetMany(ctx context.Context, sets []rk.StorageSet) ([]uint64, error) {
+	revs := make([]uint64, len(sets))
+	err := x.s.write(ctx, func(tx *sql.Tx, _ *notes) error {
+		for i, s := range sets {
+			rev, err := x.setTx(ctx, tx, s.Key, s.Value, s.IfRevision)
+			if err != nil {
+				return err
+			}
+			revs[i] = uint64(rev)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return revs, nil
 }
 
 func (x storage) Delete(ctx context.Context, k rk.StorageKey, ifRevision *uint64) (bool, error) {

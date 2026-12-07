@@ -327,6 +327,13 @@ type Entry struct {
 	UpdatedAt time.Time
 }
 
+// StorageSet is one value of Storage.SetMany.
+type StorageSet struct {
+	Key        StorageKey
+	Value      Value
+	IfRevision *uint64
+}
+
 // StorageList selects stored values by prefix, in key order.
 type StorageList struct {
 	Namespace string
@@ -345,6 +352,10 @@ type Storage interface {
 	// only while the key is at that revision (0: not there); else
 	// ErrConflict.
 	Set(ctx context.Context, k StorageKey, v Value, ifRevision *uint64) (uint64, error)
+	// SetMany stores values together, in one transaction: none is stored
+	// when one fails, each under its own ifRevision rule. It answers the
+	// new revision of each, in order.
+	SetMany(ctx context.Context, sets []StorageSet) ([]uint64, error)
 	// Delete removes a value and answers whether there was one;
 	// ErrConflict when ifRevision does not hold.
 	Delete(ctx context.Context, k StorageKey, ifRevision *uint64) (bool, error)
