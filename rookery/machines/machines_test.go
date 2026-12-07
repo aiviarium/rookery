@@ -62,8 +62,9 @@ type world struct {
 	incus *fakeincus.Fake
 	dock  *fakedocker.Fake
 
-	mu     sync.Mutex
-	joined map[string]string // machine → host name
+	mu       sync.Mutex
+	joined   map[string]string // machine → host name
+	failJoin map[string]int    // host name → joins that fail first
 }
 
 func newWorld(t *testing.T) *world {
@@ -85,7 +86,7 @@ func newWorld(t *testing.T) *world {
 	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: make([]byte, 32)})
 	e.Serve(o, true)
 	w := &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{},
-		incus: fakeincus.New(t.TempDir()), dock: fakedocker.New(t.TempDir()), joined: map[string]string{}}
+		incus: fakeincus.New(t.TempDir()), dock: fakedocker.New(t.TempDir()), joined: map[string]string{}, failJoin: map[string]int{}}
 	w.incus.Hook, w.dock.Hook = w.hook(t), w.hook(t)
 	machine.Self = func() ([]byte, error) { return []byte("#!/bin/sh\necho rookery-test\n"), nil }
 	return w
@@ -104,6 +105,16 @@ func (w *world) hook(t *testing.T) func(ctx context.Context, m string, cmd []str
 				if a == "--name" && i+1 < len(cmd) {
 					name = cmd[i+1]
 				}
+			}
+			w.mu.Lock()
+			fail := w.failJoin[name] > 0
+			if fail {
+				w.failJoin[name]--
+			}
+			w.mu.Unlock()
+			if fail {
+				_, _ = io.WriteString(stderr, "join: the lighthouse at 192.0.2.1 does not answer\n")
+				return 1, true
 			}
 			token, _ := bufio.NewReader(bytes.NewReader(stdin)).ReadString('\n')
 			if err := w.join(t, strings.TrimSpace(token), name); err != nil {
@@ -494,4 +505,144 @@ func TestMachinesBecomeHosts(t *testing.T) {
 		}
 		return strings.Join(types, " ") == "docker/container"
 	})
+}
+
+// TestFailedMachineRetryAndRemove: a machine whose host does not join is
+// failed, never running, with Rookery's error detail and its raw output in
+// the job's log; its host offers no capability and says why; a retry goes
+// on from the made container and joins it; a machine that failed again is
+// removed with its container and host (rookery.machines.failed_state,
+// machine_retry, retry_skips_done_steps and rookery.hosts.capabilities_live).
+func TestFailedMachineRetryAndRemove(t *testing.T) {
+	w := newWorld(t)
+	w.forge(t)
+	dc := w.provisioner(t, "docker/container")
+	rt := w.types(t, machines.Name)
+	ht := w.types(t, hosts.Name)
+	w.mu.Lock()
+	w.failJoin["flaky"], w.failJoin["doomed"] = 1, 5
+	w.mu.Unlock()
+	mk := func(name string) map[string]any {
+		t.Helper()
+		v, err := w.call(w.ada, machines.Name, "Machines.create", rt.MustStruct("CreateMachine", map[string]any{"name": name,
+			"provisioner": dc["facet"], "arguments": map[string]any{},
+			"host": rt.MustStruct("NewHost", map[string]any{"name": name, "type": rt.Enum("HostType.managed"), "features": []any{}, "labels": map[string]any{}})}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := rt.Fields("Created", v)
+		return c
+	}
+	get := func(c map[string]any) map[string]any {
+		t.Helper()
+		v, err := w.call(w.ada, machines.Name, "Machines.get", c["machine"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := rt.Fields("Machine", v)
+		return m
+	}
+	detail := func(ts *sval.Types, failure any) map[string]any {
+		t.Helper()
+		f, _ := ts.Fields("Failure", failure)
+		name, d := ts.Variant("ErrorDetail", f["detail"])
+		p, _ := ts.Fields("Precondition", d)
+		if name != "precondition" {
+			t.Fatalf("a failure without Rookery's detail: %v", f)
+		}
+		return p
+	}
+	hostInfo := func(c map[string]any) map[string]any {
+		t.Helper()
+		v, err := w.call(w.ada, hosts.Name, "Hosts.get", c["host"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, _ := ht.Fields("HostInfo", v)
+		return h
+	}
+	capabilities := func(h map[string]any) map[string]string {
+		out := map[string]string{}
+		for _, x := range sval.List(h, "capabilities") {
+			c, _ := ht.Fields("HostCapability", x)
+			why := "ready"
+			if ready, _ := c["ready"].(bool); !ready {
+				p, _ := ht.Fields("Precondition", c["problem"])
+				why = sval.String(p, "reason")
+			}
+			out[ht.EnumName(c["name"])] = why
+		}
+		return out
+	}
+
+	flaky := mk("flaky")
+	if st := rt.EnumName(get(flaky)["state"]); st != "creating" && st != "failed" {
+		t.Fatalf("flaky as its job starts: %s", st)
+	}
+	jid := jobID(t, rt, flaky["job"])
+	if j := w.waitJob(t, jid); j.State != rk.JobFailed || j.Failure == nil || j.Failure.Reason != "machine.join_failed" || !j.Failure.Retryable ||
+		strings.Contains(j.Failure.Message, "sparrow:") {
+		t.Fatalf("flaky's job: %s %+v", j.State, j.Failure)
+	}
+	if log := w.jobLog(jid); !strings.Contains(log, "192.0.2.1 does not answer") {
+		t.Fatalf("the raw output is not in the job's log:\n%s", log)
+	}
+	m := get(flaky)
+	if rt.EnumName(m["state"]) != "failed" || sval.String(m, "externalId") == "" {
+		t.Fatalf("flaky after its join failed: %v", m)
+	}
+	if p := detail(rt, m["problem"]); sval.String(p, "reason") != "machine.join_failed" || p["retryable"] != true || sval.String(p, "fix") == "" {
+		t.Fatalf("flaky's problem: %v", p)
+	}
+	h := hostInfo(flaky)
+	if ht.EnumName(h["state"]) != "pending" || h["machine"] != flaky["machine"] {
+		t.Fatalf("flaky's host: %v", h)
+	}
+	if hp, _ := ht.Fields("Precondition", h["problem"]); sval.String(hp, "reason") != "host.machine_failed" {
+		t.Fatalf("flaky's host problem: %v", h["problem"])
+	}
+	if c := capabilities(h); c["terminals"] != "host.not_joined" || c["files"] != "host.not_joined" || c["units"] != "host.not_joined" {
+		t.Fatalf("flaky's capabilities before it joined: %v", c)
+	}
+
+	rv, err := w.call(w.ada, machines.Name, "Machines.retry", flaky["machine"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	rid := jobID(t, rt, rv)
+	if j := w.waitJob(t, rid); j.State != rk.JobSucceeded {
+		t.Fatalf("retrying flaky: %s %+v\n%s", j.State, j.Failure, w.jobLog(rid))
+	}
+	if log := w.jobLog(rid); !strings.Contains(log, "flaky exists already") || strings.Contains(log, "making the machine flaky") {
+		t.Fatalf("the retry made the container again:\n%s", log)
+	}
+	if m := get(flaky); rt.EnumName(m["state"]) != "running" || m["problem"] != nil {
+		t.Fatalf("flaky after its retry: %v", m)
+	}
+	w.e.Eventually("flaky's capabilities are ready", func() bool {
+		c := capabilities(hostInfo(flaky))
+		return c["terminals"] == "ready" && c["files"] == "ready" && c["units"] == "ready"
+	})
+	if _, err := w.call(w.ada, machines.Name, "Machines.retry", flaky["machine"]); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("retrying a running machine: %v", err)
+	}
+
+	doomed := mk("doomed")
+	if j := w.waitJob(t, jobID(t, rt, doomed["job"])); j.State != rk.JobFailed {
+		t.Fatalf("doomed's job: %s", j.State)
+	}
+	ext := sval.String(get(doomed), "externalId")
+	dv, err := w.call(w.ada, machines.Name, "Machines.destroy", doomed["machine"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := w.waitJob(t, jobID(t, rt, dv)); j.State != rk.JobSucceeded {
+		t.Fatalf("removing doomed: %s %+v", j.State, j.Failure)
+	}
+	if _, err := w.p.Hosts().Get(w.e.Ctx, [16]byte(doomed["host"].(value.UUID))); !errors.Is(err, rk.ErrNotFound) {
+		t.Fatalf("doomed's host stays: %v", err)
+	}
+	if _, err := w.dock.Inspect(w.e.Ctx, ext); err == nil {
+		t.Fatalf("doomed's container %s stays", ext)
+	}
 }

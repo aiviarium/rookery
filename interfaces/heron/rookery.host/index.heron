@@ -1,4 +1,4 @@
-// rookery.host 1.20.0, generated from its document by heron's
+// rookery.host 1.21.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -1801,7 +1801,7 @@ WindowEvent: type {
   at: Timestamp
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.20.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.21.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")

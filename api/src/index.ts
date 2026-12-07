@@ -126,14 +126,16 @@ export type ErrorDetail =
   | { variant: "denied"; value: Denied }
   | { variant: "retry"; value: Retry }
 
-/** A state that a call needs and that is not there. */
+/** Why a call or a job failed: a state it needs that is not there, or what went wrong. Rookery's error detail. */
 export interface Precondition {
-  /** A stable dotted code, such as host.offline or provisioner.holds_resources. */
+  /** A stable dotted code, such as host.offline or machine.join_failed, or a core status's name when nothing more specific is known. */
   reason: string
-  /** What is wrong, for a person. */
+  /** What is wrong, for a person. Never protocol text, a stack trace or a secret. */
   message: string
   /** What to do next: a command, or the method to call. */
   fix?: string
+  /** Whether the same call or job may succeed when tried again unchanged, such as once a nest is back. Absent: no. */
+  retryable?: boolean
 }
 
 /** What an input conflicts with. */
@@ -2054,7 +2056,7 @@ export namespace provisioner {
   }
 
   /** What a machine is doing. Readers treat values they don't know as unknown. */
-  export type MachineState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
+  export type MachineState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown" | "creating" | "removing"
 
   /** Whether a provisioner can be used now. */
   export type ProvisionerState = "ready" | "degraded" | "unreachable"
@@ -2220,6 +2222,8 @@ export namespace hosts {
     arch?: string
     /** Facets of the host the hub quarantined rather than admitting, each with why. */
     quarantined?: QuarantinedFacet[]
+    /** What a client can offer on it, each with whether the hub serves it now. Read from the hub's live schema, never from Rookery's records alone. */
+    capabilities?: HostCapability[]
   }
 
   /** Which hosts. */
@@ -2426,6 +2430,19 @@ export namespace hosts {
     action: string
     /** The action method's input, by field name, as key=value inputs. */
     args: Record<string, string>
+  }
+
+  /** Something a client offers on a host. Readers treat values they don't know as not offered. */
+  export type Capability = "terminals" | "files" | "units"
+
+  /** Whether a client can offer a capability on a host now. */
+  export interface HostCapability {
+    /** Which capability. */
+    name: Capability
+    /** Whether the hub serves it now: the host's facet is admitted, with the capability's service. */
+    ready: boolean
+    /** Why not, with what to do, when it is not ready: host.not_joined, host.offline, host.quarantined or host.capability_missing. */
+    problem?: Precondition
   }
 
   /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
@@ -2737,7 +2754,7 @@ export namespace machines {
     host?: HostId
     /** The engine's id of it. */
     externalId?: string
-    /** What it was doing when last checked. */
+    /** Where it stands: creating, removing or failed while Rookery's work on it runs or has failed, else what it was doing when last checked. */
     state: MachineState
     /** Where it is reached. */
     address?: string
@@ -2749,7 +2766,7 @@ export namespace machines {
     createdAt: Date
     /** When its state was last asked. */
     checkedAt?: Date
-    /** What went wrong last, until it is fixed. */
+    /** What went wrong last, until it is fixed, with Rookery's error detail. A failed machine keeps its engine machine (external_id) and its host for its log and a retry, until it is destroyed. */
     problem?: Failure
     /** The caller's level on it. */
     level: Level
@@ -2869,7 +2886,7 @@ export namespace machines {
   }
 
   /** What a machine is doing. Readers treat values they don't know as unknown. */
-  export type MachineState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown"
+  export type MachineState = "pending" | "running" | "stopped" | "failed" | "gone" | "unknown" | "creating" | "removing"
 
   /** What Rookery does with a host. Readers handle values they don't know. */
   export type HostType = "managed" | "nest" | "workstation"
@@ -2894,6 +2911,8 @@ export namespace machines {
     "Machines.logs": { input: LogsRequest; output: LogItem; kind: "serverStream" }
     /** A byte stream to one of a machine's endpoints, dialed from its nest. Needs use on it. */
     "Machines.connect": { input: ConnectRequest; output: ByteToken; kind: "unary" }
+    /** Repeats the failed work of a failed machine, as a job: making it again skips the steps that are done, and removing it again destroys what is left. Needs manage on it. */
+    "Machines.retry": { input: MachineId; output: JobRef; kind: "unary" }
   }
 }
 
@@ -5911,8 +5930,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.20.0",
-    hash: "017576baf29975103c2d9d4a6db72cbe57dc7f0aa48056559ad6ebe308f3be1a70",
+    version: "1.21.0",
+    hash: "01642f1efb8be6745ffe7be976baa6dc992e99a9a29ea2362492608412508dd4d8",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6002,8 +6021,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.provisioner": {
     name: "rookery.provisioner",
-    version: "1.0.0",
-    hash: "01703e96e9ee07175ce26c0c2a665600843645eedcedac5f06451858d73c44b959",
+    version: "1.1.0",
+    hash: "01b2c3d8b2a2394569ce2ec86e7e1b5cf2c4e3d3980b98fa339b6f903837d798bf",
     methods: {
       "Provisioner.describe": { kind: "unary", level: "use", idempotent: true },
       "Provisioner.check": { kind: "unary", level: "use", idempotent: true },
@@ -6026,8 +6045,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.hosts": {
     name: "rookery.hosts",
-    version: "1.6.0",
-    hash: "0159e4477e851d228b8858dc121e061db6807e0417ef2b2ec3983fddf9feb47539",
+    version: "1.7.0",
+    hash: "01038b9499a3c1678ca2f3e95b23661c1f97c661f0fe19c462f76c4f209f71d583",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -6072,8 +6091,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.machines": {
     name: "rookery.machines",
-    version: "1.0.0",
-    hash: "01fb0d9585887ba0c4e48df3dbcf6b1816cf83c47672e05fb7a41cd29ff1eae1ec",
+    version: "1.1.0",
+    hash: "01accd6e5ab9dd62254d0b83af8b89298df21e038d74493b28ad60d39c6b164b67",
     methods: {
       "Machines.list": { kind: "unary", level: "use", idempotent: true },
       "Machines.get": { kind: "unary", level: "use", idempotent: true },
@@ -6084,12 +6103,13 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Machines.exec": { kind: "unary", level: "use", idempotent: false },
       "Machines.logs": { kind: "serverStream", level: "use", idempotent: false },
       "Machines.connect": { kind: "unary", level: "use", idempotent: false },
+      "Machines.retry": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.services": {
     name: "rookery.services",
-    version: "1.0.0",
-    hash: "01c94dfe59220f7f61af79bae4c29b3bda94d5a2cf47063f601642222698a631b4",
+    version: "1.1.0",
+    hash: "01b08d604a0ed1218c2b73146dcd030a055eb03476fe3fcd6b1a01d5112319b212",
     methods: {
       "Services.list": { kind: "unary", level: "use", idempotent: true },
       "Services.get": { kind: "unary", level: "use", idempotent: true },
@@ -6134,8 +6154,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.7.0",
-    hash: "0106d94f229ce765a475009d6eb58e8f1e79e3ea58eb9646482d11f5fccc74a8fb",
+    version: "2.8.0",
+    hash: "017504eeaab5052913d832cebdb11e622029c2044a2ee317d29030f5ce6e77015a",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },
@@ -6265,8 +6285,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.jobs": {
     name: "rookery.jobs",
-    version: "1.1.0",
-    hash: "01c3b6ecc1ffebfa544df175c1c65f068fe1a4a355c602b1484f02a1224e956e00",
+    version: "1.2.0",
+    hash: "01ca571b1120acd3615bbdb771daefe5575af4899f4bcb0e75139a850569c18cb4",
     methods: {
       "Jobs.get": { kind: "unary", level: "use", idempotent: true },
       "Jobs.list": { kind: "unary", level: "use", idempotent: true },
@@ -6283,8 +6303,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.audit": {
     name: "rookery.audit",
-    version: "1.0.0",
-    hash: "01a319112a1f68c14dbb579e196ddfee4dea9df2ef834e1b5c6d773ea7b2de65c3",
+    version: "1.1.0",
+    hash: "01e767a3925191c54155b45d2e018e60957c80d9df176983293bb9dca4b4597c81",
     methods: {
       "Audit.list": { kind: "unary", level: "manage", idempotent: true },
       "Audit.follow": { kind: "serverStream", level: "manage", idempotent: false },

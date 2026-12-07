@@ -1,4 +1,4 @@
-// rookery.provisioner 1.0.0, generated from its document by heron's
+// rookery.provisioner 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -156,7 +156,7 @@ BootstrapRequest: type {
   join: List(String)
 }
 
-rookery_provisioner_v1: sparrow.interface("rookery.provisioner", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_provisioner_v1: sparrow.interface("rookery.provisioner", version = "1.1.0", case = camel, doc_key = "doc") {
   service(provisioner, id = 0, name = "Provisioner") {
     describe = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -213,7 +213,7 @@ rookery_provisioner_v1: sparrow.interface("rookery.provisioner", version = "1.0.
   ExecRequest = struct(138)
   ExecEvent = union(139)
   BootstrapRequest = struct(140)
-  MachineState = enum(521, sigils = [524, 525, 526, 527, 528, 529])
+  MachineState = enum(521, sigils = [524, 525, 526, 527, 528, 529, 533, 534])
   ProvisionerState = enum(522, sigils = [530, 531, 532])
   Detail = struct(523)
   Health = struct(524)

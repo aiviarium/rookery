@@ -5,6 +5,7 @@
 package sval
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -167,6 +168,60 @@ func (t *Types) Error(code status.Code, message, variant, detailType string, fie
 		e.Details = raw
 	}
 	return e
+}
+
+// Detail is Rookery's error detail: the ErrorDetail variant precondition.
+type Detail struct {
+	Reason, Message, Fix string
+	Retryable            bool
+}
+
+// Fields are the detail as Precondition's fields.
+func (d Detail) Fields() map[string]any {
+	f := map[string]any{"reason": d.Reason, "message": d.Message}
+	if d.Fix != "" {
+		f["fix"] = d.Fix
+	}
+	if d.Retryable {
+		f["retryable"] = true
+	}
+	return f
+}
+
+// Detailed returns a call error with Rookery's error detail.
+func (t *Types) Detailed(code status.Code, d Detail) error {
+	return t.Error(code, d.Message, "precondition", "Precondition", d.Fields())
+}
+
+// DetailOf reads the precondition detail of a call error, when it has
+// one that the facet's types decode.
+func (t *Types) DetailOf(err error) (Detail, bool) {
+	var se *session.Error
+	if !errors.As(err, &se) || len(se.Details) == 0 || t.types["ErrorDetail"] == nil {
+		return Detail{}, false
+	}
+	c, cerr := value.New(t.f)
+	if cerr != nil {
+		return Detail{}, false
+	}
+	v, derr := c.Decode(schema.Named(schema.TypeDynamic), se.Details)
+	if derr != nil {
+		return Detail{}, false
+	}
+	dyn, ok := v.(value.Dynamic)
+	if !ok || dyn.Type != t.types["ErrorDetail"].ID {
+		return Detail{}, false
+	}
+	name, x := t.Variant("ErrorDetail", dyn.Value)
+	if name != "precondition" {
+		return Detail{}, false
+	}
+	m, ferr := t.Fields("Precondition", x)
+	if ferr != nil {
+		return Detail{}, false
+	}
+	r, _ := m["retryable"].(bool)
+	return Detail{Reason: String(m, "reason"), Message: String(m, "message"), Fix: String(m, "fix"), Retryable: r}, true
 }
 
 // NotFound is a not_found error with a Missing detail.

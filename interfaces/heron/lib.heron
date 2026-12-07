@@ -97,7 +97,7 @@ Problem: type {
 ErrorDetail: union {
   /// invalid_argument: what is wrong with the input.
   problems: List(Problem)
-  /// failed_precondition: the state that is missing, and how to get there.
+  /// failed_precondition, unavailable, a failed job, or any error with no more specific detail: the reason, and how to get on.
   precondition: Precondition
   /// aborted or already_exists: what the input conflicts with.
   conflict: Conflict
@@ -109,14 +109,16 @@ ErrorDetail: union {
   retry: Retry
 }
 
-/// A state that a call needs and that is not there.
+/// Why a call or a job failed: a state it needs that is not there, or what went wrong. Rookery's error detail.
 Precondition: type {
-  /// A stable dotted code, such as host.offline or provisioner.holds_resources.
+  /// A stable dotted code, such as host.offline or machine.join_failed, or a core status's name when nothing more specific is known.
   reason: String
-  /// What is wrong, for a person.
+  /// What is wrong, for a person. Never protocol text, a stack trace or a secret.
   message: String
   /// What to do next: a command, or the method to call.
   fix?: String
+  /// Whether the same call or job may succeed when tried again unchanged, such as once a nest is back. Absent: no.
+  retryable?: Bool
 }
 
 /// What an input conflicts with.
@@ -264,12 +266,16 @@ MachineState: enum {
   running: Self
   /// Made and stopped.
   stopped: Self
-  /// It exists but is broken.
+  /// It exists but is broken, or Rookery's work on it failed; its problem says why.
   failed: Self
   /// It no longer exists.
   gone: Self
   /// The engine could not say.
   unknown: Self
+  /// Rookery is making it: its create job is queued or runs. Rookery's own; a provisioner never answers it.
+  creating: Self
+  /// Rookery is destroying it: its destroy job is queued or runs. Rookery's own; a provisioner never answers it.
+  removing: Self
 }
 
 /// Whether a provisioner can be used now.

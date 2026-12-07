@@ -1,4 +1,4 @@
-// rookery.services 1.0.0, generated from its document by heron's
+// rookery.services 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -566,7 +566,7 @@ PruneVolumes: type {
   dry_run: Bool
 }
 
-rookery_services_v1: sparrow.interface("rookery.services", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_services_v1: sparrow.interface("rookery.services", version = "1.1.0", case = camel, doc_key = "doc") {
   service(services, id = 0, name = "Services") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")

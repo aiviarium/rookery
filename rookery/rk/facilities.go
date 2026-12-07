@@ -40,6 +40,11 @@ type Failure struct {
 	Message string
 	// Reason is a stable dotted code for programs, when there is one.
 	Reason string
+	// Fix says what to do next, when there is something.
+	Fix string
+	// Retryable says the same work may succeed when tried again
+	// unchanged.
+	Retryable bool
 }
 
 // FailureError is an error that carries a failure as it is, such as a

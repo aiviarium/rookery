@@ -14,6 +14,7 @@ import (
 	"weak"
 
 	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 	"github.com/aiviarium/sparrow/go/session"
@@ -147,8 +148,9 @@ func BindDef(d *interfaces.Def, def *schema.Facet, handlers map[string]session.H
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	t := sval.New(def)
 	for _, n := range names {
-		svc.RawMethod(n, schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit), handlers[n], node.MethodID(ids[n]))
+		svc.RawMethod(n, schema.Named(schema.TypeUnit), schema.Named(schema.TypeUnit), Detailed(t, handlers[n]), node.MethodID(ids[n]))
 	}
 	nf, err := b.Build()
 	if err != nil {

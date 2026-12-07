@@ -1,4 +1,4 @@
-// rookery.machines 1.0.0, generated from its document by heron's
+// rookery.machines 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -24,6 +24,8 @@ machines: service {
   logs(request: LogsRequest): call(Stream(LogItem))
   /// A byte stream to one of a machine's endpoints, dialed from its nest. Needs use on it.
   connect(request: ConnectRequest): call(Bytes)
+  /// Repeats the failed work of a failed machine, as a job: making it again skips the steps that are done, and removing it again destroys what is left. Needs manage on it.
+  retry(request: MachineId): call(JobRef)
 }
 
 /// A machine a provisioner made.
@@ -38,7 +40,7 @@ Machine: type {
   host?: HostId
   /// The engine's id of it.
   external_id?: String
-  /// What it was doing when last checked.
+  /// Where it stands: creating, removing or failed while Rookery's work on it runs or has failed, else what it was doing when last checked.
   state: MachineState
   /// Where it is reached.
   address?: String
@@ -50,7 +52,7 @@ Machine: type {
   created_at: Timestamp
   /// When its state was last asked.
   checked_at?: Timestamp
-  /// What went wrong last, until it is fixed.
+  /// What went wrong last, until it is fixed, with Rookery's error detail. A failed machine keeps its engine machine (external_id) and its host for its log and a retry, until it is destroyed.
   problem?: Failure
   /// The caller's level on it.
   level: Level
@@ -174,7 +176,7 @@ FeatureUse: type {
   config: ValueMap
 }
 
-rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.1.0", case = camel, doc_key = "doc") {
   service(machines, id = 0, name = "Machines") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -209,6 +211,10 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.0.0", ca
     }
     connect = method<unwrap, byte_stream>(8) {
       annotation("rookery.errors", ["not_found", "permission_denied", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    retry = method<unwrap>(9) {
+      annotation("rookery.errors", ["not_found", "permission_denied", "failed_precondition"])
       annotation("sparrow.level", "use")
     }
   }
@@ -249,6 +255,6 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.0.0", ca
   ExecRequest = struct(138)
   ExecResult = struct(139)
   FeatureUse = struct(140)
-  MachineState = enum(521, sigils = [524, 525, 526, 527, 528, 529])
+  MachineState = enum(521, sigils = [524, 525, 526, 527, 528, 529, 533, 534])
   HostType = enum(560, sigils = [560, 561, 562])
 }

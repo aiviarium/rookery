@@ -5,10 +5,15 @@ package codes
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync"
 
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
 
+	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -45,7 +50,10 @@ func Of(err error) status.Code {
 	return status.Internal
 }
 
-// Failure turns an error into a failure, keeping a failure's own reason.
+// Failure turns an error into a failure with Rookery's error detail
+// (rookery.topology.detail_in_failures): a failure keeps its own, a call
+// error the detail it carries, and any other error gets its code's name as
+// its reason. Sparrow's protocol prefixes are dropped from the message.
 func Failure(err error) *rk.Failure {
 	if err == nil {
 		return nil
@@ -53,10 +61,26 @@ func Failure(err error) *rk.Failure {
 	var f *rk.FailureError
 	if errors.As(err, &f) {
 		c := f.Failure
+		c.Message = conform.CleanMessage(c.Message)
 		return &c
 	}
-	return &rk.Failure{Code: uint64(Of(err)), Message: err.Error()}
+	code := Of(err)
+	out := &rk.Failure{Code: uint64(code), Message: conform.CleanMessage(err.Error()), Reason: code.String(), Retryable: conform.Retryable(code)}
+	if d, ok := detailTypes().DetailOf(err); ok {
+		out.Reason, out.Fix, out.Retryable = d.Reason, d.Fix, d.Retryable
+		if d.Message != "" {
+			out.Message = d.Message
+		}
+	}
+	if out.Message == "" {
+		out.Message = strings.ReplaceAll(code.String(), "_", " ")
+	}
+	return out
 }
+
+// detailTypes decode Rookery's error detail, which every interface's
+// facet carries with the same type ids.
+var detailTypes = sync.OnceValue(func() *sval.Types { return sval.New(conform.Facet(interfaces.Jobs, "")) })
 
 // Permanent reports whether an error says the work cannot succeed by
 // trying again: the input or the state is wrong, not the moment.
