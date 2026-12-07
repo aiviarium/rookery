@@ -61,7 +61,7 @@ func TestDockerUpgraderUpgrades(t *testing.T) {
 	if last := sys.last(); !hasArg(last, "upgrader") {
 		t.Fatalf("the upgrader was not recreated last: %v", sys.calls)
 	}
-	b, err := os.ReadFile(u.Layout.stateFile())
+	b, err := os.ReadFile(u.Layout.StateFile())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestDockerUpgraderRollsBack(t *testing.T) {
 	if string(got) != string(before) {
 		t.Fatalf("the project was not put back:\n%s", got)
 	}
-	b, err := os.ReadFile(u.Layout.stateFile())
+	b, err := os.ReadFile(u.Layout.StateFile())
 	if err != nil {
 		t.Fatal(err)
 	}

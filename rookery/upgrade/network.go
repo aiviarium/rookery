@@ -6,12 +6,12 @@ import (
 	"errors"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
+	sparrowupgrade "github.com/aiviarium/sparrow/upgrade"
 )
 
 // networkApply changes where the server is reached, as root in the
@@ -20,27 +20,6 @@ import (
 // release set up. It records its state and log where the server follows
 // an upgrade, so a client follows it as it follows one.
 func networkApply(ctx context.Context, o Options) (State, error) {
-	if o.OS == "" {
-		o.OS = runtime.GOOS
-	}
-	if o.Arch == "" {
-		o.Arch = runtime.GOARCH
-	}
-	if o.HealthTimeout == 0 {
-		o.HealthTimeout = DefaultHealthTimeout
-	}
-	if o.HealthEvery == 0 {
-		o.HealthEvery = 2 * time.Second
-	}
-	if o.System == nil {
-		o.System = install.Exec{}
-	}
-	if o.Units == nil {
-		o.Units = []string{install.HubUnit, install.ServeUnit}
-	}
-	if o.Request.ID == "" {
-		o.Request.ID = NewID()
-	}
 	if o.Reinstall == nil {
 		o.Reinstall = func(ctx context.Context, a install.Answers, out io.Writer) error {
 			return install.Run(ctx, install.Options{Answers: a, Yes: true, Out: out, Version: o.Version, NewSecretKey: o.NewSecretKey, System: o.System})
@@ -53,29 +32,23 @@ func networkApply(ctx context.Context, o Options) (State, error) {
 	if o.Request.Action == ActionRemoveMesh {
 		to = "no mesh"
 	}
-	r := &run{o: o, st: State{ID: o.Request.ID, From: o.Version, To: to, Job: o.Request.Job}}
-	if l := o.Layout; l.Dir != "" {
-		if err := os.MkdirAll(l.Dir, 0o755); err != nil {
-			return r.st, err
-		}
-		f, err := os.OpenFile(l.logFile(), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-		if err != nil {
-			return r.st, err
-		}
-		defer f.Close()
-		r.logf = f
+	st := State{ID: o.Request.ID, From: o.Version, To: to, Job: o.Request.Job}
+	j, err := sparrowupgrade.OpenJournal(o.Layout, st, o.Log)
+	if err != nil {
+		return st, err
 	}
-	r.set(Running, "")
+	defer j.Close()
+	j.Set(Running, "")
 	before, err := os.ReadFile(o.Layout.ServerFile)
 	if err != nil {
-		return r.fail(Failed, "reading server.json: %v", err), nil
+		return j.Fail(Failed, "reading server.json: %v", err), nil
 	}
 	c, err := config.ReadServer(o.Layout.ServerFile)
 	if err != nil {
-		return r.fail(Failed, "reading server.json: %v", err), nil
+		return j.Fail(Failed, "reading server.json: %v", err), nil
 	}
 	if c.Install == nil || c.Install.Address == "" {
-		return r.fail(Failed, "server.json keeps no install answers to install again from: run `rookery server install` on the server once"), nil
+		return j.Fail(Failed, "server.json keeps no install answers to install again from: run `rookery server install` on the server once"), nil
 	}
 	switch o.Request.Action {
 	case ActionEdge:
@@ -86,24 +59,24 @@ func networkApply(ctx context.Context, o Options) (State, error) {
 			c.Install.Private = false
 		}
 		c.Install.Relay = ""
-		r.log("info", "setting the edge address to %s", o.Request.EdgeAddress)
+		j.Logf("info", "setting the edge address to %s", o.Request.EdgeAddress)
 	case ActionRemoveMesh:
 		if c.Mesh == nil {
-			r.log("info", "there is no mesh to remove")
-			r.set(Done, "there is no mesh")
-			return r.st, nil
+			j.Logf("info", "there is no mesh to remove")
+			j.Set(Done, "there is no mesh")
+			return j.State(), nil
 		}
-		r.log("info", "removing the mesh")
+		j.Logf("info", "removing the mesh")
 		if err := o.RemoveMesh(ctx); err != nil {
-			return r.fail(Failed, "removing the mesh: %v", err), nil
+			return j.Fail(Failed, "removing the mesh: %v", err), nil
 		}
 		c.Mesh = nil
 		c.Install.Relay = ""
 	}
 	if err := config.Write(o.Layout.ServerFile, c, 0o644); err != nil {
-		return r.fail(Failed, "writing server.json: %v", err), nil
+		return j.Fail(Failed, "writing server.json: %v", err), nil
 	}
-	r.set(Restarting, "installing the server again")
+	j.Set(Restarting, "installing the server again")
 	pr, pw := io.Pipe()
 	done := make(chan struct{})
 	go func() {
@@ -111,7 +84,7 @@ func networkApply(ctx context.Context, o Options) (State, error) {
 		sc := bufio.NewScanner(pr)
 		for sc.Scan() {
 			if t := strings.TrimSpace(sc.Text()); t != "" {
-				r.log("info", "%s", t)
+				j.Logf("info", "%s", t)
 			}
 		}
 	}()
@@ -120,20 +93,20 @@ func networkApply(ctx context.Context, o Options) (State, error) {
 	<-done
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			return r.st, err
+			return j.State(), err
 		}
 		if o.Request.Action == ActionEdge {
 			if werr := config.WriteFile(o.Layout.ServerFile, before, 0o644); werr != nil {
-				r.log("error", "cannot put server.json back: %v", werr)
+				j.Logf("error", "cannot put server.json back: %v", werr)
 			}
 		}
-		return r.fail(Failed, "installing again: %v", err), nil
+		return j.Fail(Failed, "installing again: %v", err), nil
 	}
 	hctx, cancel := context.WithTimeout(ctx, o.HealthTimeout)
 	defer cancel()
 	healthy := o.Healthy
 	if healthy == nil {
-		healthy = r.defaultHealthy
+		healthy = func(ctx context.Context, version string) error { return defaultHealthy(ctx, o, version) }
 	}
 	for {
 		err := healthy(hctx, o.Version)
@@ -142,11 +115,11 @@ func networkApply(ctx context.Context, o Options) (State, error) {
 		}
 		select {
 		case <-hctx.Done():
-			return r.fail(Failed, "the server did not come up healthy: %v", err), nil
+			return j.Fail(Failed, "the server did not come up healthy: %v", err), nil
 		case <-time.After(o.HealthEvery):
 		}
 	}
-	r.log("info", "the server runs with %s", to)
-	r.set(Done, "the server runs with "+to)
-	return r.st, nil
+	j.Logf("info", "the server runs with %s", to)
+	j.Set(Done, "the server runs with "+to)
+	return j.State(), nil
 }

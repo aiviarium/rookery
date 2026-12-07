@@ -56,10 +56,12 @@ func (s *recordingSystem) Run(ctx context.Context, in io.Reader, name string, ar
 // of an installed server, and the upgrade unit, played here by a goroutine
 // that runs what the path unit would start when a request appears.
 type serverWorld struct {
-	l       upgrade.Layout
-	mirror  *httptest.Server
-	latest  atomic.Value
-	running atomic.Value
+	l upgrade.Layout
+	// releaseDir holds the programs the server offers its hosts: none here.
+	releaseDir string
+	mirror     *httptest.Server
+	latest     atomic.Value
+	running    atomic.Value
 	// healthy says whether the server comes up on the new program.
 	healthy atomic.Bool
 	sys     *recordingSystem
@@ -77,12 +79,12 @@ func (w *serverWorld) manifest(tag string) []byte {
 
 func newServerWorld(t *testing.T) *serverWorld {
 	root := t.TempDir()
-	w := &serverWorld{sys: &recordingSystem{}}
+	w := &serverWorld{sys: &recordingSystem{}, releaseDir: filepath.Join(root, "release")}
 	w.latest.Store("v2.1.0")
 	w.running.Store("2.0.0")
 	w.healthy.Store(true)
 	w.pluginAPI.Store(plugindef.APIVersion)
-	w.l = upgrade.Layout{Binary: filepath.Join(root, "bin", "rookery"), Previous: filepath.Join(root, "bin", "rookery.previous"), ReleaseDir: filepath.Join(root, "release"),
+	w.l = upgrade.Layout{Binary: filepath.Join(root, "bin", "rookery"), Previous: filepath.Join(root, "bin", "rookery.previous"),
 		Dir: filepath.Join(root, "upgrade"), RequestDir: filepath.Join(root, "upgrade", "request"), ServerFile: filepath.Join(root, "server.json"), UnitDir: filepath.Join(root, "units")}
 	for p, b := range map[string][]byte{w.l.Binary: script("2.0.0"), w.l.ServerFile: []byte("{}"), filepath.Join(w.l.UnitDir, install.UpgradePath): nil,
 		filepath.Join(w.l.UnitDir, install.HubUnit): []byte("hub"), filepath.Join(w.l.UnitDir, install.ServeUnit): []byte("serve")} {
@@ -144,7 +146,7 @@ func (w *serverWorld) unit(t *testing.T) {
 				continue
 			}
 			w.applies.Add(1)
-			_, _ = upgrade.Apply(ctx, upgrade.Options{Layout: w.l, Source: w.source(), System: w.sys, Version: w.running.Load().(string), Request: req, OS: "linux", Arch: "amd64",
+			_, _ = upgrade.Apply(ctx, upgrade.Options{Layout: w.l, ReleaseDir: w.releaseDir, Source: w.source(), System: w.sys, Version: w.running.Load().(string), Request: req, OS: "linux", Arch: "amd64",
 				HealthTimeout: 300 * time.Millisecond, HealthEvery: time.Millisecond,
 				Healthy: func(_ context.Context, version string) error {
 					if version != w.running.Load().(string) {
@@ -330,6 +332,7 @@ func TestServerUpgradeHereNoWeb(t *testing.T) {
 	var out, errOut strings.Builder
 	e := &Env{Version: "2.0.0", Stdout: &out, Stderr: &errOut}
 	mod := func(o *upgrade.Options) {
+		o.ReleaseDir = w.releaseDir
 		o.System = w.sys
 		o.HealthTimeout = 300 * time.Millisecond
 		o.HealthEvery = time.Millisecond
