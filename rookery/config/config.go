@@ -131,6 +131,19 @@ type Server struct {
 	// Ignored are the fields of an older server.json that ReadServer
 	// read past: databaseUrlFile, hooks, settings and the Zitadel stack's.
 	Ignored []string `json:"-"`
+	// Zitadel is what an earlier release's server.json recorded of the
+	// Zitadel it set up, which migrate-identity reads people from; nil
+	// without it. Writing server.json leaves it out.
+	Zitadel *LegacyZitadel `json:"-"`
+}
+
+// LegacyZitadel is the Zitadel of an earlier release, as its server.json
+// named it: the organisation and project the people are in, and the
+// machine key, readable by the rookery account, that manages them.
+type LegacyZitadel struct {
+	OrgID     string `json:"orgId"`
+	ProjectID string `json:"projectId"`
+	KeyFile   string `json:"keyFile"`
 }
 
 // legacyServer reads server.json with the fields of older releases that
@@ -198,6 +211,8 @@ type Install struct {
 	// Docker says the server runs as a Compose project whose mesh
 	// container's network namespace is the host.
 	Docker bool `json:"docker,omitempty"`
+	// NoPasswords turns passwords off at the built-in issuer.
+	NoPasswords bool `json:"noPasswords,omitempty"`
 }
 
 // Socket is rookery serve's local socket: SocketPath for the installed
@@ -375,6 +390,9 @@ type Issuer struct {
 	// invite link (mode 0600) until that account is active, when the file
 	// holds no link.
 	AdminLinkFile string `json:"adminLinkFile,omitempty"`
+	// NoPasswords turns passwords off, so that only passkeys sign in.
+	// Passwords are on unless it is set.
+	NoPasswords bool `json:"noPasswords,omitempty"`
 }
 
 // HubFront is how rookery serve carries the hub's WebSocket endpoint on the
@@ -439,6 +457,12 @@ func ReadServer(path string) (*Server, error) {
 		if f.v != nil {
 			c.Ignored = append(c.Ignored, f.name)
 		}
+	}
+	if l.LegacyIdentity != nil {
+		// A file that does not read still marks the stack, and the
+		// migration says what is missing from it.
+		c.Zitadel = new(LegacyZitadel)
+		_ = json.Unmarshal(l.LegacyIdentity, c.Zitadel)
 	}
 	switch {
 	case c.DataDir == "":

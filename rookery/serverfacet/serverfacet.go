@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,13 +43,17 @@ var Module = facet.Module{Name: Name, Build: Build, Jobs: Jobs}
 const UpgradeKind = "server.upgrade"
 
 // Jobs are the facet's job kinds. An upgrade runs once: it is not safe to
-// repeat, and a person sees why it stopped.
+// repeat, and a person sees why it stopped. The move off the identity stack
+// has more attempts only to see its own switch through: a restart that cuts
+// an attempt off leaves the job running, and the server that comes back runs
+// the next, which finishes it with how the switch came out.
 func Jobs(d facet.Deps) []facet.Job {
 	f := &serverFacet{d: d}
 	return []facet.Job{
 		{Kind: UpgradeKind, Handler: rk.JobHandlerFunc(f.upgradeJob), Options: rk.HandlerOptions{Once: true}},
 		{Kind: RestoreKind, Handler: rk.JobHandlerFunc(f.restoreJob), Options: rk.HandlerOptions{Once: true}},
 		{Kind: NetworkKind, Handler: rk.JobHandlerFunc(f.networkJob), Options: rk.HandlerOptions{Once: true}},
+		{Kind: MigrateIdentityKind, Handler: rk.JobHandlerFunc(f.migrateIdentityJob), Options: rk.HandlerOptions{MaxAttempts: migrateAttempts}},
 	}
 }
 
@@ -67,20 +72,21 @@ func Build(d facet.Deps) (*node.Facet, error) {
 	}
 	f := &serverFacet{d: d, t: sval.New(conform.Facet(interfaces.Server, Name))}
 	return conform.Bind(interfaces.Server, Name, map[string]session.Handler{
-		"Server.status":         wired(f.status),
-		"Server.checkRelease":   wired(f.checkRelease),
-		"Server.setAutoUpgrade": wired(f.setAutoUpgrade),
-		"Server.upgrade":        wired(f.upgrade),
-		"Server.backup":         wired(f.backup),
-		"Server.backups":        wired(f.backups),
-		"Server.downloadBackup": wired(f.downloadBackup),
-		"Server.uploadBackup":   wired(f.uploadBackup),
-		"Server.restore":        wired(f.restore),
-		"Server.restoreHere":    wired(f.restoreHere),
-		"Server.move":           wired(f.move),
-		"Server.problems":       wired(f.problems),
-		"Server.setEdgeAddress": wired(f.setEdgeAddress),
-		"Server.removeMesh":     wired(f.removeMesh),
+		"Server.status":          wired(f.status),
+		"Server.checkRelease":    wired(f.checkRelease),
+		"Server.setAutoUpgrade":  wired(f.setAutoUpgrade),
+		"Server.upgrade":         wired(f.upgrade),
+		"Server.backup":          wired(f.backup),
+		"Server.backups":         wired(f.backups),
+		"Server.downloadBackup":  wired(f.downloadBackup),
+		"Server.uploadBackup":    wired(f.uploadBackup),
+		"Server.restore":         wired(f.restore),
+		"Server.restoreHere":     wired(f.restoreHere),
+		"Server.move":            wired(f.move),
+		"Server.problems":        wired(f.problems),
+		"Server.setEdgeAddress":  wired(f.setEdgeAddress),
+		"Server.removeMesh":      wired(f.removeMesh),
+		"Server.migrateIdentity": wired(f.migrateIdentity),
 	})
 }
 
@@ -156,6 +162,9 @@ func (f *serverFacet) value(ctx context.Context) (any, error) {
 			}
 			info["upgrade"] = f.t.MustStruct("Upgrade", u)
 		}
+	}
+	if f.d.IdentityStack {
+		info["identityStack"] = true
 	}
 	if w, err := webfacet.Status(ctx, f.d); err != nil {
 		return nil, err
@@ -382,10 +391,13 @@ func (f *serverFacet) enqueue(ctx context.Context, by, version string, web bool)
 // The upgrade job's waits: for the upgrade unit to take the request, and
 // for the upgrade to hand over to the restart.
 const (
-	UnitStartTimeout = 2 * time.Minute
-	UpgradeTimeout   = 30 * time.Minute
-	followEvery      = 250 * time.Millisecond
+	UpgradeTimeout = 30 * time.Minute
+	followEvery    = 250 * time.Millisecond
 )
+
+// UnitStartTimeout is how long the unit has to take a request; a test
+// shortens it.
+var UnitStartTimeout = 2 * time.Minute
 
 // upgradeJob asks the upgrade unit for the upgrade and streams its log
 // until the server restarts on the new program, which ends the job: this
@@ -417,6 +429,26 @@ func (f *serverFacet) upgradeJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 		return nil, rk.Fail(9, "server.upgrade_asked", err.Error())
 	}
 	logf(rk.LogInfo, "asked the upgrade unit to upgrade the server")
+	st, err := followUnit(ctx, ch, id, "upgrade", logf)
+	if err != nil {
+		return nil, err
+	}
+	if st.State == upgrade.Restarting {
+		logf(rk.LogInfo, "the server restarts on "+st.To+" now; `Server.status` says how it came out")
+	}
+	return rk.Values{"from": st.From, "to": st.To, "state": st.State}, nil
+}
+
+// followUnit streams the log of the upgrade unit's work on request id
+// until it hands over to the restart of the server, which ends the job
+// that asked (this process is the one that restarts), or is done; until
+// names the states that end it instead. The unit rolling back or failing is
+// the job's failure, under the reason server.WHAT_STATE. A unit that does
+// not take the request in time is asked no more.
+func followUnit(ctx context.Context, ch facet.Restorer, id, what string, logf func(level, text string), until ...string) (*upgrade.State, error) {
+	if len(until) == 0 {
+		until = []string{upgrade.Restarting, upgrade.Done}
+	}
 	ctx, cancel := context.WithTimeout(ctx, UpgradeTimeout)
 	defer cancel()
 	started := time.Now()
@@ -440,16 +472,13 @@ func (f *serverFacet) upgradeJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 			}
 		}
 		switch {
-		case mine && st.State == upgrade.Restarting:
-			logf(rk.LogInfo, "the server restarts on "+st.To+" now; `Server.status` says how it came out")
-			return rk.Values{"from": st.From, "to": st.To, "state": st.State}, nil
-		case mine && st.State == upgrade.Done:
-			return rk.Values{"from": st.From, "to": st.To, "state": st.State}, nil
-		case mine && st.State == upgrade.RolledBack, mine && st.State == upgrade.Failed:
-			return nil, rk.Fail(9, "server.upgrade_"+st.State, st.Message)
+		case mine && slices.Contains(until, st.State):
+			return st, nil
+		case mine && (st.State == upgrade.RolledBack || st.State == upgrade.Failed):
+			return nil, rk.Fail(9, "server."+what+"_"+st.State, st.Message)
 		case !mine && time.Since(started) > UnitStartTimeout:
 			ch.Withdraw()
-			return nil, rk.Fail(14, "server.upgrade_unit", "the upgrade unit did not start within "+UnitStartTimeout.String()+"; see `systemctl status "+install.UpgradeUnit+"` on the server")
+			return nil, rk.Fail(14, "server."+what+"_unit", "the upgrade unit did not start within "+UnitStartTimeout.String()+"; see `systemctl status "+install.UpgradeUnit+"` on the server")
 		}
 		select {
 		case <-ctx.Done():

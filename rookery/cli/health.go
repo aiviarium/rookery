@@ -94,6 +94,9 @@ func readHealth(ctx context.Context, n *node.Node, full bool) *health {
 			if r, _ := h.Server["release"].(map[string]any); str(r["problem"]) != "" {
 				add("warn", "server", "the release check failed: "+str(r["problem"]))
 			}
+			if b, _ := h.Server["identityStack"].(bool); b {
+				add("warn", "server", "the identity stack of an earlier release still signs people in, and is no longer upgraded or backed up: `rookery server migrate-identity` moves its people to the built-in issuer")
+			}
 			if u, _ := h.Server["upgrade"].(map[string]any); u["state"] == "failed" || u["state"] == "rolledBack" {
 				add("error", "server", fmt.Sprintf("the upgrade to %s %s: %s", str(u["to"]), u["state"], str(u["message"])))
 			}

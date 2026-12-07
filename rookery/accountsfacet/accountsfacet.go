@@ -51,6 +51,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Accounts.credentials":      f.own(f.credentials),
 		"Accounts.removeCredential": f.own(f.removeCredential),
 		"Accounts.credentialLink":   f.own(f.credentialLink),
+		"Accounts.firstAdmin":       f.manage(f.firstAdmin),
 	})
 }
 
@@ -269,6 +270,21 @@ func (f *accountsFacet) removeCredential(ctx context.Context, call *session.Serv
 	err = f.idp.RemoveCredential(ctx, sub, id)
 	f.Audit(ctx, c, "account.remove_credential", "account://"+sub, rk.Values{"credential": id}, err)
 	return nil, err
+}
+
+// firstAdmin is the break-glass for an operator who lost the first
+// administrator's invite: it is asked on the server's local socket, and the
+// issuer refuses it while an administrator is active.
+func (f *accountsFacet) firstAdmin(ctx context.Context, _ *session.ServerCall, c facet.Caller) (any, error) {
+	if !c.Local {
+		return nil, session.Errorf(status.PermissionDenied, "this is asked on the server's local socket: run `rookery server first-admin` there")
+	}
+	link, err := f.idp.FirstAdmin(ctx)
+	f.Audit(ctx, c, "account.first_admin", "issuer://", nil, err)
+	if err != nil {
+		return nil, err
+	}
+	return f.Struct("FirstAdminLink", map[string]any{"link": link.URL, "expiresAt": link.Expires}), nil
 }
 
 func (f *accountsFacet) credentialLink(ctx context.Context, _ *session.ServerCall, c facet.Caller, sub string) (any, error) {

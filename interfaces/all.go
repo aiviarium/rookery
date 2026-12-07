@@ -56,7 +56,7 @@ var (
 	Secrets = define("rookery.secrets", "1.0.0", "rookery.secrets on node rookery",
 		"Secrets sealed at rest, globally for a namespace or for one person.")
 	// Accounts is the embedded issuer's accounts.
-	Accounts = define("rookery.accounts", "1.1.0", "rookery.accounts on node rookery",
+	Accounts = define("rookery.accounts", "1.2.0", "rookery.accounts on node rookery",
 		"The accounts at the issuer the server serves: list, invite, deactivate, reactivate, remove, reset a sign-in, change a role and end a pause, for administrators, and each signed-in person's own credentials. A server that trusts another issuer answers every method with unavailable.")
 	// Jobs is jobs and leases.
 	Jobs = define("rookery.jobs", "1.2.0", "rookery.jobs on node rookery",
@@ -68,8 +68,8 @@ var (
 	Release = define("rookery.release", "1.0.0", "rookery.release on node rookery",
 		"The rookery program the server runs, for each system it holds, which hosts fetch to update their rookeryd, and whether they do so as they link.")
 	// Server is the server itself: its version and what is newer.
-	Server = define("rookery.server", "1.8.0", "rookery.server on node rookery",
-		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address.")
+	Server = define("rookery.server", "1.9.0", "rookery.server on node rookery",
+		"The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release.")
 	// Web is the web build the hub serves.
 	Web = define("rookery.web", "1.0.0", "rookery.web on node rookery",
 		"The web build the hub serves in a browser: a source it is fetched from, which an admin checks and accepts, or an upload, kept in versions and switched atomically.")

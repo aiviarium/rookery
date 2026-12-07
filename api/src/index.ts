@@ -5135,6 +5135,14 @@ export namespace accounts {
     expiresAt: Date
   }
 
+  /** The first administrator's invite. */
+  export interface FirstAdminLink {
+    /** A one-time link that makes the first administrator, to pass on. It lasts 7 days. */
+    link: string
+    /** When it stops working. */
+    expiresAt: Date
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** The issuer's accounts, those who never signed in too. */
@@ -5159,6 +5167,8 @@ export namespace accounts {
     "Accounts.removeCredential": { input: string; output: null; kind: "unary" }
     /** Makes a link, valid for ten minutes, that adds a credential to the caller's own account. */
     "Accounts.credentialLink": { input: null; output: CredentialLink; kind: "unary" }
+    /** Makes the invite for the first administrator while no administrator is active, ending the one made before that nobody redeemed, and answers its link, to pass on. Only on the server's local socket, for an operator who lost the invite the install printed. Refused with failed_precondition while an administrator is active. */
+    "Accounts.firstAdmin": { input: null; output: FirstAdminLink; kind: "unary" }
   }
 }
 
@@ -5524,7 +5534,7 @@ export namespace release {
 
 // ---- rookery.server@1
 
-/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address. */
+/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release. */
 export namespace server {
   /** What the last look at the release source found. */
   export interface ReleaseCheck {
@@ -5564,6 +5574,8 @@ export namespace server {
     web?: ServerWeb
     /** Where the server is reached, and how its hosts are moving off the mesh. */
     network?: ServerNetwork
+    /** Whether the server still keeps the identity stack of an earlier release, which Rookery no longer upgrades or backs up. `migrate_identity` moves its people off it. */
+    identityStack?: boolean
   }
 
   /** How the last upgrade of the server is. Readers treat values they don't know as failed. */
@@ -5717,6 +5729,12 @@ export namespace server {
     error?: string
   }
 
+  /** What to do with the identity stack of an earlier release. */
+  export interface MigrateIdentity {
+    /** Remove the stopped stack's containers and volumes, after a move that kept them. Without it the call moves the people and keeps the stack. */
+    removeStack?: boolean
+  }
+
   /** The web build the hub serves, and how the last follow of the server's upgrade went. */
   export interface ServerWeb {
     /** The digest of the build the hub serves. Absent when it serves none. */
@@ -5793,6 +5811,8 @@ export namespace server {
     "Server.setEdgeAddress": { input: string; output: JobRef; kind: "unary" }
     /** Removes the mesh an earlier release set up: its daemon, certificate authorities, certificates, keys, names and firewall rules. Without force it refuses with failed_precondition, naming the hosts that haven't moved to the edge yet. With force it removes the mesh anyway and answers those hosts. With no mesh it answers at once, with no hosts and no job. Admins only. */
     "Server.removeMesh": { input: RemoveMesh; output: RemoveMeshResult; kind: "unary" }
+    /** Moves the people of the identity stack that an earlier release installed into the built-in issuer, keeping each one's subject, then stops the stack and serves the issuer at the stack's name and port. The job's result holds an invite for each person, which sets their first credential and lasts 7 days; it holds links, so keep it as safely as a backup. Nothing is removed: the stack's containers and data stay until the call is made again with remove_stack. A person imported by an earlier run is skipped, so a run that stopped can be repeated. Refuses with failed_precondition when the server keeps no stack. The job fails with failed_precondition, before it changes anything and naming each problem, when the server runs as a Docker Compose project, Zitadel cannot be reached or two people share a login. The job ends once the server is back, which a restart in between does not interrupt: it succeeds when the server serves the issuer, and fails with failed_precondition and the reason migration.rolled_back, naming the cause, when the server did not come up healthy on it and the stack and its configuration are back as they were. Admins only. */
+    "Server.migrateIdentity": { input: MigrateIdentity; output: JobRef; kind: "unary" }
   }
 }
 
@@ -6402,8 +6422,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.accounts": {
     name: "rookery.accounts",
-    version: "1.1.0",
-    hash: "0142572e26a789386efb5b1678d0f72ed2780fbccb5a6b59b64e202ac5758e4dea",
+    version: "1.2.0",
+    hash: "01feb814fad4bd189dc08c64e0dfd7dfc21f939fc0fdada59e6dc5f06dca996673",
     methods: {
       "Accounts.list": { kind: "unary", level: "manage", idempotent: true },
       "Accounts.invite": { kind: "unary", level: "manage", idempotent: false },
@@ -6416,6 +6436,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Accounts.credentials": { kind: "unary", level: "use", idempotent: true },
       "Accounts.removeCredential": { kind: "unary", level: "use", idempotent: true },
       "Accounts.credentialLink": { kind: "unary", level: "use", idempotent: false },
+      "Accounts.firstAdmin": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.jobs": {
@@ -6458,8 +6479,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.8.0",
-    hash: "010944f0aac4017760cdc968526ce4634d057dc8ad2b4051e61374e4772edca8c9",
+    version: "1.9.0",
+    hash: "0157963d24c0dec36179b26af492fa697a9e852126ec6a4b9837052dd7f9b316a3",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
@@ -6475,6 +6496,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Server.restoreHere": { kind: "unary", level: "manage", idempotent: false },
       "Server.setEdgeAddress": { kind: "unary", level: "manage", idempotent: false },
       "Server.removeMesh": { kind: "unary", level: "manage", idempotent: false },
+      "Server.migrateIdentity": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.web": {

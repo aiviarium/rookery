@@ -1,4 +1,4 @@
-// rookery.accounts 1.1.0, generated from its document by heron's
+// rookery.accounts 1.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -28,6 +28,8 @@ accounts: service {
   remove_credential(request: String): call
   /// Makes a link, valid for ten minutes, that adds a credential to the caller's own account.
   credential_link(): call(CredentialLink)
+  /// Makes the invite for the first administrator while no administrator is active, ending the one made before that nobody redeemed, and answers its link, to pass on. Only on the server's local socket, for an operator who lost the invite the install printed. Refused with failed_precondition while an administrator is active.
+  first_admin(): call(FirstAdminLink)
 }
 
 /// Where an account at the issuer is. Readers treat values they don't know as inactive.
@@ -140,7 +142,15 @@ CredentialLink: type {
   expires_at: Timestamp
 }
 
-rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.1.0", case = camel, doc_key = "doc") {
+/// The first administrator's invite.
+FirstAdminLink: type {
+  /// A one-time link that makes the first administrator, to pass on. It lasts 7 days.
+  link: String
+  /// When it stops working.
+  expires_at: Timestamp
+}
+
+rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.2.0", case = camel, doc_key = "doc") {
   service(accounts, id = 0, name = "Accounts") {
     list = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["unavailable"])
@@ -186,6 +196,10 @@ rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.1.0", ca
       annotation("rookery.errors", ["not_found", "unavailable"])
       annotation("sparrow.level", "use")
     }
+    first_admin = method(11) {
+      annotation("rookery.errors", ["permission_denied", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
   }
 
   Cursor = alias(66)
@@ -200,4 +214,5 @@ rookery_accounts_v1: sparrow.interface("rookery.accounts", version = "1.1.0", ca
   RoleChange = struct(136)
   Credential = struct(137)
   CredentialLink = struct(138)
+  FirstAdminLink = struct(139)
 }

@@ -41,6 +41,14 @@ const (
 	ActionRemoveMesh = "remove-mesh"
 )
 
+// ActionMigrateIdentity makes the upgrade unit move the server from the
+// identity stack of an earlier release to the built-in issuer, and
+// ActionRemoveIdentityStack remove the stack that move left stopped.
+const (
+	ActionMigrateIdentity     = "migrate-identity"
+	ActionRemoveIdentityStack = "remove-identity-stack"
+)
+
 // Request is what rookery serve asks of the upgrade unit.
 type Request struct {
 	ID string `json:"id"`
@@ -48,8 +56,9 @@ type Request struct {
 	Version string `json:"version,omitempty"`
 	Job     string `json:"job,omitempty"`
 	By      string `json:"by,omitempty"`
-	// Action is what to do: "" upgrades, and ActionRestore restores the
-	// backup Backup.
+	// Action is what to do: "" upgrades, ActionRestore restores the
+	// backup Backup, and the identity actions move to the built-in
+	// issuer or remove what that left.
 	Action string `json:"action,omitempty"`
 	// Backup is a backup's file name in the server's backups folder.
 	Backup      string `json:"backup,omitempty"`
@@ -128,6 +137,8 @@ func readRequest(l Layout) (Request, error) {
 		if _, err := netip.ParseAddr(r.EdgeAddress); err != nil {
 			return Request{}, fmt.Errorf("the request names %q, which is not an IP address", r.EdgeAddress)
 		}
+		return r, nil
+	case ActionMigrateIdentity, ActionRemoveIdentityStack:
 		return r, nil
 	default:
 		return Request{}, fmt.Errorf("the request names the action %q, which is not one rookery knows", r.Action)

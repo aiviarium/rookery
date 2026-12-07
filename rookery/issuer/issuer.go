@@ -10,7 +10,6 @@ import (
 	"context"
 	"crypto/tls"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/proxyheader"
+	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/signin"
 	"github.com/aiviarium/sparrow/signin/sqlitestore"
 
@@ -37,6 +37,27 @@ const (
 	Brand        = "Rookery"
 	CookiePrefix = "rookery"
 )
+
+// The roles Rookery declares for its accounts, which the hub sees as the
+// groups `admin`, `ops` and `member` of the issuer.
+const (
+	RoleAdmin  signin.Role = "admin"
+	RoleOps    signin.Role = "ops"
+	RoleMember signin.Role = "member"
+)
+
+// roles are the roles of identity.sign_in.issuer_roles: an administrator
+// and an operator are members too, an administrator administers accounts
+// and an invite gives member.
+var roles = signin.Roles{
+	Defs: []signin.RoleDef{
+		{Name: RoleAdmin, Groups: []string{"admin", "member"}},
+		{Name: RoleOps, Groups: []string{"ops", "member"}},
+		{Name: RoleMember, Groups: []string{"member"}},
+	},
+	Administrator: RoleAdmin,
+	Default:       RoleMember,
+}
 
 // sealContext binds the sealed signing keys to this use of the key.
 const sealContext = "signin"
@@ -72,8 +93,10 @@ type Options struct {
 type Issuer struct {
 	sign  *signin.Issuer
 	front func(net.Listener) net.Listener
-	log   *slog.Logger
-	now   func() time.Time
+	// issuerID is the name the hub gives the issuer.
+	issuerID string
+	log      *slog.Logger
+	now      func() time.Time
 	// certWait is how long Serve waits between looks for its certificate
 	// (default 5 seconds).
 	certWait time.Duration
@@ -95,12 +118,12 @@ func New(ctx context.Context, o Options) (*Issuer, error) {
 		now = time.Now
 	}
 	s, err := signin.New(ctx, signin.Options{Storage: sqlitestore.Storage{DB: o.DB}, Sealer: sealer{o.Key}, Audit: auditor{o.Audit},
-		Issuer: o.Issuer, IssuerID: o.IssuerID, ClientID: ClientID, Brand: Brand, CookiePrefix: CookiePrefix,
+		Issuer: o.Issuer, IssuerID: o.IssuerID, ClientID: ClientID, Brand: Brand, CookiePrefix: CookiePrefix, Roles: roles,
 		Passwords: !o.NoPasswords, Redirects: o.Redirects, TrustedProxies: o.TrustedProxies, HSTS: o.HSTS, Now: o.Now, Log: log.With("part", "signin")})
 	if err != nil {
 		return nil, err
 	}
-	return &Issuer{sign: s, front: o.Front, log: log, now: now}, nil
+	return &Issuer{sign: s, front: o.Front, issuerID: o.IssuerID, log: log, now: now}, nil
 }
 
 // Handler serves the issuer's pages and endpoints.
@@ -215,13 +238,14 @@ func (i *Issuer) certs(ctx context.Context, certFile, keyFile string) (*signin.C
 	}
 }
 
-// id reads an account's subject, which is its id in hex.
-func id(subject string) ([16]byte, error) {
-	b, err := hex.DecodeString(subject)
-	if err != nil || len(b) != 16 {
+// id is the account whose subject is given: its id in hex, or the subject
+// it was imported with.
+func (i *Issuer) id(subject string) ([16]byte, error) {
+	aid, ok := i.sign.AccountOf(names.PersonPrincipal(i.issuerID, subject))
+	if !ok {
 		return [16]byte{}, fmt.Errorf("%q names no account here: %w", subject, rk.ErrNotFound)
 	}
-	return [16]byte(b), nil
+	return aid, nil
 }
 
 // wrap puts the sign-in's errors in Rookery's.
@@ -293,11 +317,7 @@ func (i *Issuer) one(ctx context.Context, a signin.Account, err error) (rk.Accou
 // Invite adds a person and makes the link that sets their first
 // credential.
 func (i *Issuer) Invite(ctx context.Context, in rk.Invite) (rk.Invited, error) {
-	role := signin.Role(in.Role)
-	if role == "" {
-		role = signin.Member
-	}
-	inv, err := i.sign.Invite(ctx, signin.Invitation{Name: in.Name, Email: in.Email, Role: role, By: in.By})
+	inv, err := i.sign.Invite(ctx, signin.Invitation{Name: in.Name, Email: in.Email, Role: signin.Role(in.Role), By: in.By})
 	if err != nil {
 		return rk.Invited{}, wrap(err)
 	}
@@ -307,7 +327,7 @@ func (i *Issuer) Invite(ctx context.Context, in rk.Invite) (rk.Invited, error) {
 
 // SetActive deactivates an account, or lets it sign in again.
 func (i *Issuer) SetActive(ctx context.Context, subject string, active bool) (rk.Account, error) {
-	aid, err := id(subject)
+	aid, err := i.id(subject)
 	if err != nil {
 		return rk.Account{}, err
 	}
@@ -317,7 +337,7 @@ func (i *Issuer) SetActive(ctx context.Context, subject string, active bool) (rk
 
 // Remove removes an account.
 func (i *Issuer) Remove(ctx context.Context, subject string) error {
-	aid, err := id(subject)
+	aid, err := i.id(subject)
 	if err != nil {
 		return err
 	}
@@ -327,7 +347,7 @@ func (i *Issuer) Remove(ctx context.Context, subject string) error {
 // Reset ends an account's sessions and makes the link that replaces its
 // credentials.
 func (i *Issuer) Reset(ctx context.Context, subject, by string) (rk.Link, error) {
-	aid, err := id(subject)
+	aid, err := i.id(subject)
 	if err != nil {
 		return rk.Link{}, err
 	}
@@ -337,7 +357,7 @@ func (i *Issuer) Reset(ctx context.Context, subject, by string) (rk.Link, error)
 
 // SetRole changes an account's role.
 func (i *Issuer) SetRole(ctx context.Context, subject, role string) (rk.Account, error) {
-	aid, err := id(subject)
+	aid, err := i.id(subject)
 	if err != nil {
 		return rk.Account{}, err
 	}
@@ -347,7 +367,7 @@ func (i *Issuer) SetRole(ctx context.Context, subject, role string) (rk.Account,
 
 // Unlock ends the pause of an account's password sign-in.
 func (i *Issuer) Unlock(ctx context.Context, subject string) (rk.Account, error) {
-	aid, err := id(subject)
+	aid, err := i.id(subject)
 	if err != nil {
 		return rk.Account{}, err
 	}
@@ -357,16 +377,16 @@ func (i *Issuer) Unlock(ctx context.Context, subject string) (rk.Account, error)
 
 // Own is the subject of the account a principal names at this issuer.
 func (i *Issuer) Own(principal string) (string, error) {
-	aid, ok := i.sign.AccountOf(principal)
-	if !ok {
+	sub, ok := rk.PersonSubject(principal)
+	if _, here := i.sign.AccountOf(principal); !ok || !here {
 		return "", fmt.Errorf("%s is no account of this issuer: %w", principal, rk.ErrNotFound)
 	}
-	return hex.EncodeToString(aid[:]), nil
+	return sub, nil
 }
 
 // Credentials are the ways an account signs in.
 func (i *Issuer) Credentials(ctx context.Context, subject string) ([]rk.Credential, error) {
-	aid, err := id(subject)
+	aid, err := i.id(subject)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +403,7 @@ func (i *Issuer) Credentials(ctx context.Context, subject string) ([]rk.Credenti
 
 // RemoveCredential removes one of an account's ways to sign in.
 func (i *Issuer) RemoveCredential(ctx context.Context, subject, credential string) error {
-	aid, err := id(subject)
+	aid, err := i.id(subject)
 	if err != nil {
 		return err
 	}
@@ -392,7 +412,7 @@ func (i *Issuer) RemoveCredential(ctx context.Context, subject, credential strin
 
 // CredentialLink makes the link that adds a credential to an account.
 func (i *Issuer) CredentialLink(ctx context.Context, subject, by string) (rk.Link, error) {
-	aid, err := id(subject)
+	aid, err := i.id(subject)
 	if err != nil {
 		return rk.Link{}, err
 	}
@@ -408,7 +428,7 @@ func (i *Issuer) Administrators(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, wrap(err)
 		}
-		if slices.ContainsFunc(as, func(a signin.Account) bool { return a.Role == signin.Admin && a.Active && !a.Disabled }) {
+		if slices.ContainsFunc(as, func(a signin.Account) bool { return a.Role == RoleAdmin && a.Active && !a.Disabled }) {
 			return true, nil
 		}
 		if next == "" {
@@ -418,53 +438,57 @@ func (i *Issuer) Administrators(ctx context.Context) (bool, error) {
 	}
 }
 
-// FirstAdmin makes the invite for the first administrator while no
-// administrator is active, ending the one made before that nobody
-// redeemed. The link is the caller's to hand to its operator once.
-func (i *Issuer) FirstAdmin(ctx context.Context, email, name string) (rk.Link, error) {
-	active, err := i.Administrators(ctx)
-	if err != nil {
-		return rk.Link{}, err
-	}
-	if active {
-		return rk.Link{}, fmt.Errorf("an administrator is active: ask them for an invite, or reset their sign-in: %w", rk.ErrPrecondition)
-	}
-	after := ""
-	for {
-		as, next, err := i.sign.Accounts(ctx, signin.AccountQuery{IncludeInactive: true, After: after, Limit: 200})
-		if err != nil {
-			return rk.Link{}, wrap(err)
-		}
-		for _, a := range as {
-			if a.Role != signin.Admin || a.Active || a.Disabled || a.LastSignIn != nil {
-				continue
-			}
-			if cs, err := i.sign.Credentials(ctx, a.ID); err == nil && len(cs) == 0 {
-				if err := i.sign.Remove(ctx, a.ID); err != nil {
-					return rk.Link{}, wrap(err)
-				}
-			}
-		}
-		if next == "" {
-			break
-		}
-		after = next
-	}
-	inv, err := i.sign.Invite(ctx, signin.Invitation{Name: name, Email: email, Role: signin.Admin, By: "install"})
-	if err != nil {
+// Imported is an account of an issuer that served before, such as the
+// Zitadel of an earlier release, which this issuer keeps with its subject.
+type Imported struct {
+	Subject, Name, Login, Email string
+	// Role is admin, ops or member.
+	Role string
+}
+
+// ErrImported says an account has that subject already: it was imported
+// before, or had been made here and removed.
+var ErrImported = errors.New("an account has that subject already")
+
+// Import keeps an account of another issuer, inactive and with no
+// credential, and answers the link that sets its first credential. It
+// answers ErrImported for a subject it has had, so that a second run of an
+// import skips the accounts the first made, and an error wrapping
+// rk.ErrExists for a login that another account has.
+func (i *Issuer) Import(ctx context.Context, in Imported, by string) (rk.Link, error) {
+	inv, err := i.sign.Import(ctx, signin.ImportedAccount{Subject: in.Subject, Name: in.Name, Login: in.Login, Email: in.Email, Role: signin.Role(in.Role), By: by})
+	switch {
+	case errors.Is(err, signin.ErrSubjectTaken):
+		return rk.Link{}, ErrImported
+	case err != nil:
 		return rk.Link{}, wrap(err)
 	}
 	return rk.Link{URL: inv.Link, Expires: inv.Expires}, nil
 }
 
-// KeepFirstAdmin keeps the first administrator's invite in file while no
-// administrator is active: a link that has not ended stays and a new one
-// is made otherwise. Once an administrator is active the file holds no
-// link, which tells the install to say nothing of one. It looks again
-// every few minutes until then.
-func (i *Issuer) KeepFirstAdmin(ctx context.Context, email, name, file string) error {
+// FirstAdmin makes the invite for the first administrator while no
+// administrator is active, ending the one made before that nobody
+// redeemed. The link is the caller's to hand to its operator once.
+func (i *Issuer) FirstAdmin(ctx context.Context) (rk.Link, error) {
+	expires := i.now().Add(signin.InviteLifetime)
+	link, err := i.sign.FirstAdministrator(ctx)
+	if err != nil {
+		return rk.Link{}, wrap(err)
+	}
+	return rk.Link{URL: link, Expires: expires}, nil
+}
+
+// KeepFirstAdmin keeps the first administrator's invite in file until it
+// is redeemed. The first time, while no administrator is active and there
+// is no file, it makes the invite; it never makes another by itself, so a
+// link that ended is not replaced behind the operator's back: `rookery
+// server first-admin` makes the next, on the local socket. Once an
+// administrator is active or the link has ended the file holds no link,
+// which tells the install to say nothing of one. It looks again every few
+// minutes until then.
+func (i *Issuer) KeepFirstAdmin(ctx context.Context, file string) error {
 	for {
-		done, err := i.keepFirstAdmin(ctx, email, name, file)
+		done, err := i.keepFirstAdmin(ctx, file)
 		if err != nil {
 			i.log.Warn("the first administrator's invite: "+err.Error(), "err", err)
 		}
@@ -479,7 +503,7 @@ func (i *Issuer) KeepFirstAdmin(ctx context.Context, email, name, file string) e
 	}
 }
 
-func (i *Issuer) keepFirstAdmin(ctx context.Context, email, name, file string) (done bool, err error) {
+func (i *Issuer) keepFirstAdmin(ctx context.Context, file string) (done bool, err error) {
 	active, err := i.Administrators(ctx)
 	if err != nil {
 		return false, err
@@ -490,10 +514,16 @@ func (i *Issuer) keepFirstAdmin(ctx context.Context, email, name, file string) (
 		}
 		return true, config.Write(file, config.AdminLink{}, 0o600)
 	}
-	if l, err := config.ReadAdminLink(file); err == nil && l.Expires.After(i.now().Add(time.Hour)) {
-		return false, nil
+	if l, err := config.ReadAdminLink(file); err == nil {
+		if l.URL == "" || l.Expires.After(i.now()) {
+			// A link that has not ended stays. An empty one is the file of an
+			// administrator who was active once: there is none now, and the
+			// operator makes the next invite.
+			return l.URL == "", nil
+		}
+		return true, config.Write(file, config.AdminLink{}, 0o600)
 	}
-	link, err := i.FirstAdmin(ctx, email, name)
+	link, err := i.FirstAdmin(ctx)
 	if err != nil {
 		return false, err
 	}

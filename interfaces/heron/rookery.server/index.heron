@@ -34,6 +34,8 @@ server: service {
   set_edge_address(address: String): call(JobRef)
   /// Removes the mesh an earlier release set up: its daemon, certificate authorities, certificates, keys, names and firewall rules. Without force it refuses with failed_precondition, naming the hosts that haven't moved to the edge yet. With force it removes the mesh anyway and answers those hosts. With no mesh it answers at once, with no hosts and no job. Admins only.
   remove_mesh(request: RemoveMesh): call(RemoveMeshResult)
+  /// Moves the people of the identity stack that an earlier release installed into the built-in issuer, keeping each one's subject, then stops the stack and serves the issuer at the stack's name and port. The job's result holds an invite for each person, which sets their first credential and lasts 7 days; it holds links, so keep it as safely as a backup. Nothing is removed: the stack's containers and data stay until the call is made again with remove_stack. A person imported by an earlier run is skipped, so a run that stopped can be repeated. Refuses with failed_precondition when the server keeps no stack. The job fails with failed_precondition, before it changes anything and naming each problem, when the server runs as a Docker Compose project, Zitadel cannot be reached or two people share a login. The job ends once the server is back, which a restart in between does not interrupt: it succeeds when the server serves the issuer, and fails with failed_precondition and the reason migration.rolled_back, naming the cause, when the server did not come up healthy on it and the stack and its configuration are back as they were. Admins only.
+  migrate_identity(request: MigrateIdentity): call(JobRef)
 }
 
 /// How to remove the mesh.
@@ -189,6 +191,8 @@ ServerInfo: type {
   web?: ServerWeb
   /// Where the server is reached, and how its hosts are moving off the mesh.
   network?: ServerNetwork
+  /// Whether the server still keeps the identity stack of an earlier release, which Rookery no longer upgrades or backs up. `migrate_identity` moves its people off it.
+  identity_stack?: Bool
 }
 
 /// The web build the hub serves, and how the last follow of the server's upgrade went.
@@ -247,6 +251,12 @@ UpgradeRequest: type {
   web?: Bool
 }
 
+/// What to do with the identity stack of an earlier release.
+MigrateIdentity: type {
+  /// Remove the stopped stack's containers and volumes, after a move that kept them. Without it the call moves the people and keeps the stack.
+  remove_stack?: Bool
+}
+
 /// A backup of the server, as a byte stream.
 ServerBackup: type {
   /// The archive's name, such as rookery-backup-20260102T150405Z.tar.gz.
@@ -281,7 +291,7 @@ ServerProblem: type {
   attrs: Map(String, String)
 }
 
-rookery_server_v1: sparrow.interface("rookery.server", version = "1.8.0", case = camel, doc_key = "doc") {
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.9.0", case = camel, doc_key = "doc") {
   service(server, id = 0, name = "Server") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -335,6 +345,10 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.8.0", case =
       annotation("rookery.errors", ["failed_precondition", "unavailable"])
       annotation("sparrow.level", "manage")
     }
+    migrate_identity = method<unwrap>(14) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
   }
 
   Uri = alias(65)
@@ -361,4 +375,5 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.8.0", case =
   MeshMove = struct(142)
   HostWaiting = struct(143)
   RelayStatus = struct(144)
+  MigrateIdentity = struct(145)
 }

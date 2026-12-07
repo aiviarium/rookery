@@ -70,6 +70,24 @@ func TestDockerUpgraderUpgrades(t *testing.T) {
 	}
 }
 
+// A request to move the identity stack is no upgrade: a project does not
+// move it, and nothing is pulled or recreated.
+func TestDockerUpgraderRefusesTheIdentityMove(t *testing.T) {
+	dir, project := projectFile(t)
+	before, _ := os.ReadFile(project)
+	sys := &fakeDocker{}
+	u := &DockerUpgrader{Project: project, Layout: Layout{Dir: filepath.Join(dir, "upgrade")}, System: sys, Out: io.Discard}
+	for _, action := range []string{ActionMigrateIdentity, ActionRemoveIdentityStack} {
+		st, err := u.Handle(context.Background(), Request{ID: "abc", Action: action})
+		if err != nil || st.State != Failed || !strings.Contains(st.Message, "nothing was changed") {
+			t.Fatalf("%s: %+v, %v", action, st, err)
+		}
+	}
+	if after, _ := os.ReadFile(project); string(after) != string(before) || len(sys.calls) != 0 {
+		t.Fatalf("something changed: %v", sys.calls)
+	}
+}
+
 func TestDockerUpgraderRollsBack(t *testing.T) {
 	dir, project := projectFile(t)
 	before, _ := os.ReadFile(project)

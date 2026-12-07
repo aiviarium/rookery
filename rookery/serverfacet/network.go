@@ -166,8 +166,13 @@ func (f *serverFacet) networkJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	if action == upgrade.ActionEdge {
 		what = "set the edge address to " + address
 	}
-	_ = run.Log(ctx, rk.LogLine{Level: rk.LogInfo, Text: "asked the upgrade unit to " + what})
-	return followUnit(ctx, run, ch, id, "network")
+	logf := func(level, text string) { _ = run.Log(ctx, rk.LogLine{Level: level, Text: text}) }
+	logf(rk.LogInfo, "asked the upgrade unit to "+what)
+	st, err := followUnit(ctx, ch, id, "network", logf)
+	if err != nil {
+		return nil, err
+	}
+	return rk.Values{"to": st.To, "state": st.State}, nil
 }
 
 // network is ServerInfo's network: the edge, the desktop app's link, and

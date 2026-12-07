@@ -12,10 +12,12 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubfront"
 	"github.com/aiviarium/rookery/rookery/issuer"
+	"github.com/aiviarium/rookery/rookery/migrateidentity"
 	"github.com/aiviarium/rookery/rookery/proxyheader"
 	"github.com/aiviarium/rookery/rookery/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/zitadelread"
 )
 
 // wireIssuer makes rookery serve run the built-in issuer that server.json
@@ -39,7 +41,7 @@ func wireIssuer(ctx context.Context, c *config.Server, st *state.Store, log *slo
 		}
 	}
 	iss, err := issuer.New(ctx, issuer.Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: oc.Issuer, IssuerID: id,
-		Redirects: ic.Redirects, HSTS: c.ACME != nil, Front: front, Log: log})
+		Redirects: ic.Redirects, HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, Front: front, Log: log})
 	if err != nil {
 		return fmt.Errorf("the sign-in: %w", err)
 	}
@@ -47,12 +49,48 @@ func wireIssuer(ctx context.Context, c *config.Server, st *state.Store, log *slo
 	o.Background = append(o.Background,
 		iss.Run,
 		func(ctx context.Context) error { return iss.Serve(ctx, ic.Listen, ic.CertFile, ic.KeyFile) })
-	if a := ic.Admin; a != nil && ic.AdminLinkFile != "" {
+	if ic.Admin != nil && ic.AdminLinkFile != "" {
 		o.Background = append(o.Background, func(ctx context.Context) error {
-			return iss.KeepFirstAdmin(ctx, a.Email, a.Name, ic.AdminLinkFile)
+			return iss.KeepFirstAdmin(ctx, ic.AdminLinkFile)
 		})
 	}
 	return nil
+}
+
+// wireMove lets an administrator move the people of an earlier release's
+// identity stack into the built-in issuer: it reads them from the Zitadel
+// that server.json names, with the key file the earlier install left, and
+// imports them into an issuer on the state that serves nothing yet, so the
+// state is touched only when a move starts. The invites it makes are kept
+// in a file of rookery serve's directory.
+func wireMove(c *config.Server, st *state.Store, log *slog.Logger, o *serve.Options) error {
+	zc, err := zitadelread.FromServer(c)
+	if err != nil {
+		return err
+	}
+	id, err := c.Hub.OIDC.IssuerID()
+	if err != nil {
+		return err
+	}
+	o.IdentityMove = &migrateidentity.Mover{
+		Read: func(ctx context.Context) ([]zitadelread.Account, error) { return zitadelread.Read(ctx, zc) },
+		Issuer: func(ctx context.Context) (migrateidentity.Importer, error) {
+			key, err := seal.LoadKey(c.SecretKeyFile)
+			if err != nil {
+				return nil, fmt.Errorf("the sign-in's sealing key: %w", err)
+			}
+			return issuer.New(ctx, issuer.Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: c.Hub.OIDC.Issuer, IssuerID: id, Log: log})
+		},
+		InvitesFile: migrateInvites(c),
+		Docker:      c.Install != nil && c.Install.Docker,
+	}
+	return nil
+}
+
+// migrateInvites is the file the move keeps its invites in, in rookery
+// serve's directory.
+func migrateInvites(c *config.Server) string {
+	return filepath.Join(config.ServeDir(c.DataDir), "migrate-invites.json")
 }
 
 // wireACME has rookery serve fetch the certificates server.json asks for:

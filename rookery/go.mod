@@ -6,7 +6,7 @@ require (
 	github.com/aiviarium/heron v0.6.1-0.20261207163753-17c282327920
 	github.com/aiviarium/rookery/interfaces v0.0.0
 	github.com/aiviarium/sparrow/go v0.6.1-0.20261207195625-97cfe56e6576
-	github.com/aiviarium/sparrow/signin v0.0.0-20261207144239-00603b3f12ff
+	github.com/aiviarium/sparrow/signin v0.0.0-20261207175810-d1cbce37d4b0
 	github.com/aiviarium/sparrow/upgrade v0.0.0-20261207184424-06088fd36470
 	github.com/charmbracelet/ultraviolet v0.0.0-20260303162955-0b88c25f3fff
 	github.com/charmbracelet/x/ansi v0.11.7

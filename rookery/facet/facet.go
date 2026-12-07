@@ -78,6 +78,17 @@ type Deps struct {
 	// Restore is the upgrade unit for a restore, in place of Upgrade
 	// (tests); nil uses Upgrade.
 	Restore Restorer
+	// IdentityStack says the server still keeps the identity stack of an
+	// earlier release, which Rookery no longer upgrades or backs up.
+	IdentityStack bool
+	// IdentityMove moves the people of an earlier release's identity stack
+	// into the built-in issuer; nil when this server keeps no such stack.
+	IdentityMove IdentityMover
+	// MigrationResult answers what the move's job gives, from the invites
+	// the move kept: a restart cuts the job short, and the server that
+	// comes back, which serves the built-in issuer, finishes it. nil keeps
+	// none.
+	MigrationResult func() (rk.Values, error)
 	// Backup says where the files of a backup are; nil: the server cannot
 	// make one.
 	Backup *Backup
@@ -144,6 +155,13 @@ func (m *MeshMove) NotMoved() []string {
 		out = append(out, w.Host)
 	}
 	return out
+}
+
+// IdentityMover imports the people of the identity stack of an earlier
+// release into the built-in issuer, and answers each one's invite as a
+// job's result. *migrateidentity.Mover is one.
+type IdentityMover interface {
+	Migrate(ctx context.Context, by string, log func(level, text string)) (rk.Values, error)
 }
 
 // Restorer is the upgrade unit's channel, as far as a restore uses it:

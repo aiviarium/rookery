@@ -22,7 +22,9 @@ import (
 	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
+	"github.com/aiviarium/rookery/rookery/migrateidentity"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/upgrade"
@@ -181,9 +183,21 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	// With the built-in issuer, rookery serve serves the sign-in and
 	// manages its accounts. With another provider, rookery.accounts
 	// answers unavailable.
-	if c.Issuer != nil {
+	if c.Issuer != nil || c.LegacyIdentity() {
+		o.MigrationResult = func() (rk.Values, error) { return migrateidentity.KeptValues(migrateInvites(c)) }
+	}
+	switch {
+	case c.Issuer != nil:
 		if err := wireIssuer(ctx, c, st, log, &o); err != nil {
 			return err
+		}
+	case c.LegacyIdentity():
+		// A server of an earlier release keeps its identity stack until an
+		// administrator moves it off: a fault in what the move needs is a
+		// warning, not a reason to stop the server.
+		o.IdentityStack = true
+		if err := wireMove(c, st, log, &o); err != nil {
+			log.Warn("moving off the identity stack of an earlier release is not possible: "+err.Error(), "err", err)
 		}
 	}
 	wireHubFront(c, log, &o)

@@ -108,7 +108,8 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	// An earlier release's identity stack is kept as it was, not managed.
 	if sc.LegacyIdentity() {
 		add(Component{Name: "identity stack", State: "not managed", OK: true,
-			Detail: "an earlier release's identity stack runs on as the issuer; Rookery no longer upgrades or backs it up, and rookery.accounts answers unavailable while it does"})
+			Detail: "an earlier release's identity stack runs on as the issuer; Rookery no longer upgrades or backs it up, and rookery.accounts answers unavailable while it does",
+			Fix:    "rookery server migrate-identity moves its people to the built-in issuer"})
 	}
 	// The edge, and its certificate from Let's Encrypt.
 	if e := sc.Hub.Edge; e != nil {
@@ -154,11 +155,7 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	}
 	if oidc != nil {
 		c := Component{Name: "identity", Detail: oidc.Issuer}
-		hcl, err := issuerClient(oidc.CAFile)
-		if err == nil {
-			err = get(ctx, hcl, oidc.Issuer+"/.well-known/openid-configuration")
-		}
-		if err != nil {
+		if err := IssuerAnswers(ctx, oidc); err != nil {
 			c.State, c.Detail, c.Fix = "unreachable", err.Error(), "journalctl -u "+ServeUnit+" -n 50"
 			if sc.LegacyIdentity() {
 				c.Fix = "docker ps shows the earlier release's identity stack, which `rookery server upgrade` leaves running"

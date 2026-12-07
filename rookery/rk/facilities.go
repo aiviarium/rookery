@@ -633,4 +633,8 @@ type IdentityProvider interface {
 	Credentials(ctx context.Context, subject string) ([]Credential, error)
 	RemoveCredential(ctx context.Context, subject, id string) error
 	CredentialLink(ctx context.Context, subject, by string) (Link, error)
+	// FirstAdmin makes the invite for the first administrator, ending the
+	// one made before that nobody redeemed. It answers ErrPrecondition
+	// while an administrator is active.
+	FirstAdmin(ctx context.Context) (Link, error)
 }

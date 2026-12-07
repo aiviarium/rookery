@@ -152,15 +152,41 @@ const FollowTimeout = 2 * time.Hour
 
 // followJob prints a job's log as it comes and fails when the job does.
 func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
+	_, err := followJobResult(ctx, e, n, id)
+	return err
+}
+
+// followJobResult is followJob, answering what the job gave when it
+// succeeded, as plain values.
+func followJobResult(ctx context.Context, e *Env, n *node.Node, id value.UUID) (any, error) {
+	var after uint64
+	return followJobAfter(ctx, e, n, id, &after)
+}
+
+// errCut is the error of following a job whose stream ended before the job
+// did: the server stopped, as one does to restart. The job may go on.
+type errCut struct{ error }
+
+func (e errCut) Unwrap() error { return e.error }
+
+// followJobAfter follows the job's log after the item *after, which it
+// moves past every item it prints, so that following again prints only what
+// is new. A stream that ends before the job does is an errCut.
+func followJobAfter(ctx context.Context, e *Env, n *node.Node, id value.UUID, after *uint64) (any, error) {
 	jt, err := facetTypes(n, "rookery.jobs", false)
 	if err != nil {
-		return err
+		// A server that is coming back does not publish it yet.
+		return nil, errCut{err}
 	}
 	ctx, cancel := context.WithTimeout(ctx, FollowTimeout)
 	defer cancel()
-	cc, err := n.Open(ctx, "rookery.jobs", "Jobs.watch", jt.MustStruct("WatchJob", map[string]any{"id": id, "log": true}), nil)
+	watch := map[string]any{"id": id, "log": true}
+	if *after > 0 {
+		watch["after"] = *after
+	}
+	cc, err := n.Open(ctx, "rookery.jobs", "Jobs.watch", jt.MustStruct("WatchJob", watch), nil)
 	if err != nil {
-		return callError("follow the job", err)
+		return nil, errCut{callError("follow the job", err)}
 	}
 	var last map[string]any
 	for {
@@ -169,12 +195,15 @@ func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
 			break
 		}
 		if err != nil {
-			return callError("follow the job", err)
+			return nil, errCut{callError("follow the job", err)}
 		}
 		kind, x := jt.Variant("JobEvent", v)
 		switch kind {
 		case "log":
 			li, _ := jt.Fields("LogItem", x)
+			if seq, ok := li["seq"].(uint64); ok {
+				*after = max(*after, seq)
+			}
 			level := jt.EnumName(li["level"])
 			prefix := ""
 			if level == "warn" || level == "error" {
@@ -186,12 +215,15 @@ func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
 		}
 	}
 	if last == nil {
-		return fmt.Errorf("the job's stream ended without its state")
+		return nil, errCut{fmt.Errorf("the job's stream ended without its state")}
 	}
 	switch st := jt.EnumName(last["state"]); st {
 	case "succeeded":
 		fmt.Fprintln(e.Stderr, "succeeded")
-		return nil
+		if r, ok := last["result"]; ok && r != nil {
+			return sval.ValueIn(jt, r)
+		}
+		return nil, nil
 	case "failed", "cancelled":
 		msg := st
 		if fv, ok := last["failure"]; ok && fv != nil {
@@ -199,9 +231,9 @@ func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
 				msg = st + ": " + sval.String(f, "message")
 			}
 		}
-		return errors.New(msg)
+		return nil, errors.New(msg)
 	default:
-		return fmt.Errorf("the job is %s", st)
+		return nil, errCut{fmt.Errorf("the job is %s", st)}
 	}
 }
 
