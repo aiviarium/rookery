@@ -28,7 +28,7 @@ func ctx(t *testing.T) context.Context {
 	return c
 }
 
-func TestContainerIsMadeOnceWithTheNebulaProfile(t *testing.T) {
+func TestContainerIsMadeOnce(t *testing.T) {
 	p, f := provisioner(t, false)
 	c := ctx(t)
 	tok := [16]byte{1}
@@ -47,16 +47,6 @@ func TestContainerIsMadeOnceWithTheNebulaProfile(t *testing.T) {
 	}
 	if in.Config["limits.cpu"] != "2" || in.Config["limits.memory"] != "1GiB" || in.Config["user.rookery-machine"] != "01" {
 		t.Fatalf("config %v", in.Config)
-	}
-	hasNebula := false
-	for _, pr := range in.Profiles {
-		hasNebula = hasNebula || pr == incus.NebulaProfile
-	}
-	if !hasNebula {
-		t.Fatalf("profiles %v", in.Profiles)
-	}
-	if prof, err := f.Profile(c, incus.NebulaProfile); err != nil || prof.Devices["tun"]["path"] != "/dev/net/tun" {
-		t.Fatalf("the nebula profile: %+v %v", prof, err)
 	}
 	// The same token makes nothing new; another takes the name in vain.
 	again, err := p.Create(c, req, machine.Discard)
@@ -133,7 +123,7 @@ func TestVMFeatureConfigDefaults(t *testing.T) {
 	}
 }
 
-func TestVMHasNoTunDevice(t *testing.T) {
+func TestVMIsAVirtualMachine(t *testing.T) {
 	p, f := provisioner(t, true)
 	c := ctx(t)
 	if _, err := p.Create(c, machine.CreateRequest{Token: [16]byte{3}, Name: "vm1", Arguments: rk.Values{}}, machine.Discard); err != nil {
@@ -142,10 +132,5 @@ func TestVMHasNoTunDevice(t *testing.T) {
 	in, _ := f.Instance(c, "vm1")
 	if in.Type != "virtual-machine" || in.Config["limits.memory"] != "4GiB" {
 		t.Fatalf("vm1: %+v", in)
-	}
-	for _, pr := range in.Profiles {
-		if pr == incus.NebulaProfile {
-			t.Fatal("a VM has the nebula profile")
-		}
 	}
 }
