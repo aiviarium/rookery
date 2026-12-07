@@ -13,7 +13,7 @@ import (
 	"sort"
 )
 
-//go:embed backup docker github host incus unity workstation definitions
+//go:embed backup docker forgejo github gitlab host incus unity workstation definitions
 var files embed.FS
 
 // IDs are the built-in plugins' ids.

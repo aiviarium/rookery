@@ -12,6 +12,9 @@ exceptions:
   - Pi
   - T3 Code
   - GitHub
+  - GitLab
+  - Gitea
+  - Forgejo
   - Unity
   - Cockpit
   - Docker

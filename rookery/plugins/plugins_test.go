@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/plugins"
 )
@@ -14,7 +16,7 @@ import (
 // TestDefinitions checks each built-in plugin's stored definition against
 // its manifest and its files.
 func TestDefinitions(t *testing.T) {
-	if len(plugins.IDs()) != 7 {
+	if len(plugins.IDs()) != 9 {
 		t.Fatalf("built-in plugins: %v", plugins.IDs())
 	}
 	for _, id := range plugins.IDs() {
@@ -66,6 +68,56 @@ func TestDefinitions(t *testing.T) {
 	}
 	if _, err := fs.Stat(plugins.FS(), "docker/plugin.ts"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestFeatureTokensNeverInArgv checks the GitLab and Forgejo features pass
+// their token on standard input or into the CLI's own config, never in an
+// argument, and hide the task that carries it from the log.
+func TestFeatureTokensNeverInArgv(t *testing.T) {
+	for id, token := range map[string]string{"gitlab": "rookery_gitlab_token", "forgejo": "rookery_forgejo_token"} {
+		files, err := plugins.Files(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := fs.ReadFile(files, "tasks/install.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc any
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		var walk func(v any, noLog bool)
+		walk = func(v any, noLog bool) {
+			switch v := v.(type) {
+			case map[string]any:
+				hidden, _ := v["no_log"].(bool)
+				if argv, ok := v["argv"].([]any); ok {
+					for _, a := range argv {
+						if s, ok := a.(string); ok && strings.Contains(s, token) {
+							t.Errorf("%s: the token is an argument: %q", id, s)
+						}
+					}
+				}
+				for k, x := range v {
+					// A condition names the variable, never its value.
+					if k == "when" || k == "changed_when" || k == "failed_when" || k == "name" {
+						continue
+					}
+					walk(x, noLog || hidden)
+				}
+			case []any:
+				for _, x := range v {
+					walk(x, noLog)
+				}
+			case string:
+				if strings.Contains(v, token) && !noLog {
+					t.Errorf("%s: a value carries the token without no_log", id)
+				}
+			}
+		}
+		walk(doc, false)
 	}
 }
 
