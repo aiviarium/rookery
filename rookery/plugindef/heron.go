@@ -376,7 +376,10 @@ func featureOf(ctx context.Context, t *library.Tree, m *Manifest, n *library.Nod
 	roles := map[string]string{}
 	for _, c := range n.Children {
 		switch {
-		case c.Kind == "type" && c.Name == "Config":
+		case c.Name == "Config":
+			if c.Kind != "type" {
+				return Feature{}, nil, fmt.Errorf("Config is of kind %q, not a record type, and a feature's configuration is a record", c.Kind)
+			}
 			fields, w, err := configFields(ctx, t, f.ID, c)
 			if err != nil {
 				return Feature{}, nil, err
