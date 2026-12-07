@@ -218,6 +218,7 @@ func run(ctx context.Context, opts options) error {
 		Bootstrap:      []hub.Credential{{Token: bootstrap, Principal: "user:bootstrap"}},
 		Authenticate:   ticketAuth(tickets),
 		Web:            true,
+		Enroll:         &hub.EnrollOptions{},
 		ConnectTimeout: 3 * time.Second,
 		Logger:         log,
 	})
@@ -269,8 +270,9 @@ func run(ctx context.Context, opts options) error {
 		return err
 	}
 	sock := filepath.Join(dir, "rookery.sock")
-	// The page's own origin stands in for the edge, and a made-up pin for
-	// the hub's key, so host invites show a join command.
+	// A made-up https edge on the page's address and a made-up pin stand in
+	// for the hub's edge and key, and the hub enrols, so host invites show a
+	// join command (one no host can follow).
 	devPin := func() (string, error) { return strings.Repeat("0", 64), nil }
 	so := wiring.ServeOptions(serve.Options{
 		State:               p,
@@ -280,7 +282,7 @@ func run(ctx context.Context, opts options) error {
 		Mesh:                mesh,
 		Backup:              backup,
 		SocketPath:          sock,
-		EdgeURL:             origin,
+		EdgeURL:             "https://" + ln.Addr().String(),
 		HubPin:              devPin,
 		LocalUIDs:           []uint32{uint32(os.Getuid())},
 		PluginRuntime:       rt,
