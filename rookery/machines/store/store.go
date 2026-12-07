@@ -33,13 +33,47 @@ type Machine struct {
 	CreatedAt   time.Time          `json:"createdAt"`
 	CheckedAt   *time.Time         `json:"checkedAt,omitempty"`
 	Problem     *Problem           `json:"problem,omitempty"`
+	// Lifecycle is where Rookery's own work on it stands: Creating,
+	// Removing or Failed, and "" once it is made.
+	Lifecycle string `json:"lifecycle,omitempty"`
+	// FailedWork is what a failed machine's failed job did: Create or
+	// Destroy, which a retry repeats.
+	FailedWork string `json:"failedWork,omitempty"`
 }
 
-// Problem is what went wrong last.
+// The lifecycle of a machine, and the work that failed.
+const (
+	Creating = "creating"
+	Removing = "removing"
+	Failed   = "failed"
+
+	Create  = "create"
+	Destroy = "destroy"
+)
+
+// Problem is what went wrong last, as Rookery's error detail.
 type Problem struct {
-	Status  uint64 `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message"`
+	Status    uint64 `json:"status"`
+	Reason    string `json:"reason,omitempty"`
+	Message   string `json:"message"`
+	Fix       string `json:"fix,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
+}
+
+// ProblemOf is a failure as a problem.
+func ProblemOf(f *rk.Failure) *Problem {
+	if f == nil {
+		return nil
+	}
+	return &Problem{Status: f.Code, Reason: f.Reason, Message: f.Message, Fix: f.Fix, Retryable: f.Retryable}
+}
+
+// Failure is the problem as a failure.
+func (p *Problem) Failure() *rk.Failure {
+	if p == nil {
+		return nil
+	}
+	return &rk.Failure{Code: p.Status, Reason: p.Reason, Message: p.Message, Fix: p.Fix, Retryable: p.Retryable}
 }
 
 // URI is a machine's name for grants.
@@ -130,4 +164,56 @@ func NewID() [16]byte {
 	u[6] = u[6]&0x0f | 0x70
 	u[8] = u[8]&0x3f | 0x80
 	return u
+}
+
+// Job kinds of a machine's lifecycle, as rookery.machines and rookery.hosts
+// enqueue them.
+const (
+	CreateKind  = "machines.create"
+	DestroyKind = "machines.destroy"
+)
+
+// Interrupted is the problem of a machine whose create or destroy job
+// stopped before it finished, such as with the server.
+var Interrupted = Problem{Status: 14, Reason: "machine.interrupted", Retryable: true,
+	Message: "Rookery stopped before this machine's work finished", Fix: "retry the machine, or remove it"}
+
+// Standing is where a machine stands for its callers, and its problem
+// (rookery.machines.lifecycle_from_jobs, failed_state and made_state):
+// creating or removing while such a job is queued or runs, failed when
+// one failed or stopped before it finished, else the engine's state.
+func Standing(ctx context.Context, p rk.State, m Machine) (string, *Problem) {
+	page, err := p.Jobs().List(ctx, rk.JobQuery{Subject: URI(m.ID), States: []rk.JobState{rk.JobQueued, rk.JobRunning}, Limit: 1})
+	if err == nil && len(page.Jobs) > 0 {
+		switch page.Jobs[0].Kind {
+		case CreateKind:
+			return Creating, nil
+		case DestroyKind:
+			return Removing, nil
+		}
+	}
+	switch m.Lifecycle {
+	case Failed:
+		return Failed, m.Problem
+	case Creating, Removing:
+		pr := m.Problem
+		if pr == nil {
+			x := Interrupted
+			pr = &x
+		}
+		return Failed, pr
+	}
+	return m.State, m.Problem
+}
+
+// RetryWork is the job kind a retry of a failed machine runs, or "" when
+// it has not failed.
+func RetryWork(m Machine) string {
+	switch {
+	case m.Lifecycle == Removing, m.Lifecycle == Failed && m.FailedWork == Destroy:
+		return DestroyKind
+	case m.Lifecycle == Creating, m.Lifecycle == Failed:
+		return CreateKind
+	}
+	return ""
 }

@@ -22,7 +22,7 @@ const RemoveKind = "hosts.remove"
 
 // DestroyMachineKind is the job that destroys a machine and removes its
 // host: rookery.machines' destroy job, which is machines.DestroyKind.
-const DestroyMachineKind = "machines.destroy"
+const DestroyMachineKind = store.DestroyKind
 
 // WatchEvery is how often Hosts.watch looks again without a change to the
 // desired state, for hosts that come online or go offline.
@@ -208,7 +208,7 @@ func (h *hostsFacet) watch(ctx context.Context, call *session.ServerCall) (any, 
 				f := h.infoFields(ctx, x, c)
 				// When a connected host was last seen moves all the time.
 				key := fmt.Sprint(f["name"], f["type"], f["state"], f["labels"], f["profileRevision"], f["applied"], f["level"],
-					f["version"], f["build"], f["behind"], f["quarantined"])
+					f["version"], f["build"], f["behind"], f["quarantined"], f["capabilities"], f["problem"], f["machine"])
 				if sent[x.ID] == key {
 					continue
 				}

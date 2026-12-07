@@ -63,6 +63,7 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Machines.exec":     session.HandlerFunc(f.exec),
 		"Machines.logs":     session.HandlerFunc(f.logs),
 		"Machines.connect":  session.HandlerFunc(f.connect),
+		"Machines.retry":    session.HandlerFunc(f.retry),
 	})
 }
 
@@ -112,8 +113,9 @@ func (f *machinesFacet) info(ctx context.Context, r store.Machine, level rk.Leve
 	if args == nil {
 		args = map[string]any{}
 	}
+	state, problem := store.Standing(ctx, f.d.State, r)
 	m := map[string]any{"id": value.UUID(r.ID), "name": r.Name, "provisioner": r.Provisioner,
-		"state": f.t.Enum("MachineState." + orUnknown(r.State)), "endpoints": machine.EndpointsOut(f.t, r.Endpoints),
+		"state": f.t.Enum("MachineState." + orUnknown(state)), "endpoints": machine.EndpointsOut(f.t, r.Endpoints),
 		"arguments": args, "createdAt": r.CreatedAt,
 		"level": f.t.Enum("Level." + level.String())}
 	if r.Host != nil {
@@ -128,15 +130,16 @@ func (f *machinesFacet) info(ctx context.Context, r store.Machine, level rk.Leve
 	if r.CheckedAt != nil {
 		m["checkedAt"] = *r.CheckedAt
 	}
-	if r.Problem != nil {
-		m["problem"] = f.t.MustStruct("Failure", map[string]any{"status": r.Problem.Status, "message": r.Problem.Message})
+	if problem != nil {
+		m["problem"] = facet.FailureValue(f.t, problem.Failure())
 	}
 	return f.t.MustStruct("Machine", m)
 }
 
 func orUnknown(s string) string {
 	switch s {
-	case machine.StatePending, machine.StateRunning, machine.StateStopped, machine.StateFailed, machine.StateGone:
+	case machine.StatePending, machine.StateRunning, machine.StateStopped, machine.StateFailed, machine.StateGone,
+		store.Creating, store.Removing:
 		return s
 	}
 	return machine.StateUnknown
@@ -226,11 +229,7 @@ func (f *machinesFacet) denied(uri, name string, need rk.Level) error {
 }
 
 func (f *machinesFacet) precondition(code status.Code, reason, msg, fix string) error {
-	fields := map[string]any{"reason": reason, "message": msg}
-	if fix != "" {
-		fields["fix"] = fix
-	}
-	return f.t.Error(code, msg, "precondition", "Precondition", fields)
+	return f.t.Detailed(code, sval.Detail{Reason: reason, Message: msg, Fix: fix, Retryable: conform.Retryable(code)})
 }
 
 func (f *machinesFacet) get(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -372,7 +371,7 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		}
 	}
 	res := store.Machine{ID: store.NewID(), Name: r.name, Provisioner: r.facet, State: machine.StatePending,
-		Arguments: r.args, CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
+		Arguments: r.args, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), Lifecycle: store.Creating}
 	var host *rk.Host
 	if r.host != nil {
 		if f.d.Mesh == nil || f.d.Mesh() == nil {
@@ -482,6 +481,28 @@ func (f *machinesFacet) destroy(ctx context.Context, call *session.ServerCall) (
 	return f.enqueue(ctx, call, r, DestroyKind, rk.Values{})
 }
 
+// retry repeats the failed work of a failed machine as a job
+// (rookery.machines.machine_retry): making it again, or destroying it again.
+func (f *machinesFacet) retry(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	r, _, err := f.lookup(ctx, call, in, rk.LevelManage)
+	if err != nil {
+		return nil, err
+	}
+	name := DisplayName(ctx, f.d.State, r)
+	if j, ok := busy(ctx, f.d, r.ID); ok {
+		return nil, f.precondition(status.FailedPrecondition, "machine.busy", name+" has a job running: "+j.Kind, "wait for the job to end")
+	}
+	kind := store.RetryWork(r)
+	if kind == "" {
+		return nil, f.precondition(status.FailedPrecondition, "machine.not_failed", name+" has not failed, so there is nothing to retry", "")
+	}
+	return f.enqueue(ctx, call, r, kind, rk.Values{})
+}
+
 func (f *machinesFacet) setPower(ctx context.Context, call *session.ServerCall) (any, error) {
 	in, err := call.Input()
 	if err != nil {
@@ -561,10 +582,11 @@ func (f *machinesFacet) wire(err error) error {
 	}
 	var fe *rk.FailureError
 	if errors.As(err, &fe) {
-		if fe.Failure.Code == 9 || fe.Failure.Code == 14 {
-			return f.precondition(status.Code(fe.Failure.Code), fe.Failure.Reason, fe.Failure.Message, "")
+		x := fe.Failure
+		if x.Reason == "" {
+			return &session.Error{Code: status.Code(x.Code), Message: x.Message}
 		}
-		return &session.Error{Code: status.Code(fe.Failure.Code), Message: fe.Failure.Message}
+		return f.t.Detailed(status.Code(x.Code), sval.Detail{Reason: x.Reason, Message: x.Message, Fix: x.Fix, Retryable: x.Retryable})
 	}
 	return err
 }

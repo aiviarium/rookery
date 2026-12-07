@@ -25,16 +25,18 @@ const jobCols = `id, kind, coalesce(subject, ''), params, state, attempt, max_at
 	progress, result, failure, log_size, created_by, parent, created_at, started_at, finished_at`
 
 type failureJSON struct {
-	Code    uint64 `json:"code"`
-	Message string `json:"message"`
-	Reason  string `json:"reason,omitempty"`
+	Code      uint64 `json:"code"`
+	Message   string `json:"message"`
+	Reason    string `json:"reason,omitempty"`
+	Fix       string `json:"fix,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
 }
 
 func failureArg(f *rk.Failure) any {
 	if f == nil {
 		return nil
 	}
-	b, _ := json.Marshal(failureJSON{f.Code, f.Message, f.Reason})
+	b, _ := json.Marshal(failureJSON{f.Code, f.Message, f.Reason, f.Fix, f.Retryable})
 	return string(b)
 }
 
@@ -46,7 +48,7 @@ func parseFailure(b []byte) *rk.Failure {
 	if json.Unmarshal(b, &f) != nil {
 		return &rk.Failure{Code: 13, Message: "an unreadable failure"}
 	}
-	return &rk.Failure{Code: f.Code, Message: f.Message, Reason: f.Reason}
+	return &rk.Failure{Code: f.Code, Message: f.Message, Reason: f.Reason, Fix: f.Fix, Retryable: f.Retryable}
 }
 
 type progressJSON struct {

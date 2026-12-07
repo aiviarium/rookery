@@ -15,6 +15,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/internal/codes"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -136,12 +137,20 @@ func (b Base) FailureOut(f *rk.Failure) any {
 	if f == nil {
 		return nil
 	}
-	m := map[string]any{"status": f.Code, "message": f.Message}
-	if f.Reason != "" {
-		m["detail"] = b.T.MustUnion("ErrorDetail", "precondition",
-			b.Struct("Precondition", map[string]any{"reason": f.Reason, "message": f.Message}))
+	return FailureValue(b.T, f)
+}
+
+// FailureValue is a failure as the core type Failure, always with
+// Rookery's error detail: a failure without a reason gets its code's name.
+func FailureValue(t *sval.Types, f *rk.Failure) value.Struct {
+	reason := f.Reason
+	if reason == "" {
+		reason = status.Code(f.Code).String()
 	}
-	return b.Struct("Failure", m)
+	d := sval.Detail{Reason: reason, Message: f.Message, Fix: f.Fix, Retryable: f.Retryable}
+	m := map[string]any{"status": f.Code, "message": f.Message,
+		"detail": t.MustUnion("ErrorDetail", "precondition", t.MustStruct("Precondition", d.Fields()))}
+	return t.MustStruct("Failure", m)
 }
 
 // FailureIn reads the core type Failure.
@@ -153,7 +162,8 @@ func (b Base) FailureIn(v any) (rk.Failure, error) {
 	f := rk.Failure{Code: sval.Uint(m, "status"), Message: sval.String(m, "message")}
 	if name, d := b.T.Variant("ErrorDetail", m["detail"]); name == "precondition" {
 		if p, err := b.T.Fields("Precondition", d); err == nil {
-			f.Reason = sval.String(p, "reason")
+			f.Reason, f.Fix = sval.String(p, "reason"), sval.String(p, "fix")
+			f.Retryable, _ = p["retryable"].(bool)
 		}
 	}
 	return f, nil
@@ -178,17 +188,7 @@ func (b Base) LevelIn(v any) (rk.Level, error) {
 
 // FailureOf turns an error into a failure, keeping a failure's own reason;
 // nil for no error.
-func FailureOf(err error) *rk.Failure {
-	if err == nil {
-		return nil
-	}
-	var f *rk.FailureError
-	if errors.As(err, &f) {
-		c := f.Failure
-		return &c
-	}
-	return &rk.Failure{Code: uint64(Code(err)), Message: err.Error()}
-}
+func FailureOf(err error) *rk.Failure { return codes.Failure(err) }
 
 // Code is the core status code of an error.
 func Code(err error) status.Code {

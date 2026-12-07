@@ -19,8 +19,10 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
+	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 )
 
@@ -516,7 +518,13 @@ func (d *Daemon) unitValue(r unitRow, enabled string) value.Struct {
 func (d *Daemon) listUnits(ctx context.Context, call *session.ServerCall, c *caller) (any, error) {
 	rows, err := d.units(ctx)
 	if err != nil {
-		return nil, err
+		if !d.systemd() {
+			return nil, err // host.no_systemd
+		}
+		// rookery.hosts.units_failure_reason: what systemd said, as the reason's message.
+		return nil, d.t.Detailed(status.FailedPrecondition, sval.Detail{Reason: "host.units_unavailable", Retryable: true,
+			Message: "systemd could not list the units: " + conform.CleanMessage(message(err, errPrecondition)),
+			Fix:     "look at systemctl list-units on the host"})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Unit < rows[j].Unit })
 	out := []any{}

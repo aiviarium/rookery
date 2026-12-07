@@ -231,6 +231,7 @@ func (h *hostsFacet) infoFields(ctx context.Context, x rk.Host, c rk.Actor) map[
 		f["lastSeenAt"] = *seen
 	}
 	h.agentFields(x, f)
+	h.capabilityFields(ctx, x, h.state(x), f)
 	if a := h.d.HostMeshAddress(ctx, x.ID); a.IsValid() {
 		f["address"] = a.String()
 	}

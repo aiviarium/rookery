@@ -1,4 +1,4 @@
-// rookery.hosts 1.6.0, generated from its document by heron's
+// rookery.hosts 1.7.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -105,6 +105,8 @@ HostInfo: type {
   arch?: String
   /// Facets of the host the hub quarantined rather than admitting, each with why.
   quarantined?: List(QuarantinedFacet)
+  /// What a client can offer on it, each with whether the hub serves it now. Read from the hub's live schema, never from Rookery's records alone.
+  capabilities?: List(HostCapability)
 }
 
 /// Which hosts.
@@ -309,6 +311,26 @@ ActionRun: type {
   args: Map(String, String)
 }
 
+/// Something a client offers on a host. Readers treat values they don't know as not offered.
+Capability: enum {
+  /// Terminals and sessions: the Sessions service of the host's facet.
+  terminals: Self
+  /// Files: the Files service of the host's facet.
+  files: Self
+  /// Systemd units: the Units service of the host's facet.
+  units: Self
+}
+
+/// Whether a client can offer a capability on a host now.
+HostCapability: type {
+  /// Which capability.
+  name: Capability
+  /// Whether the hub serves it now: the host's facet is admitted, with the capability's service.
+  ready: Bool
+  /// Why not, with what to do, when it is not ready: host.not_joined, host.offline, host.quarantined or host.capability_missing.
+  problem?: Precondition
+}
+
 /// A facet of the host the hub quarantined rather than admitting, and why.
 QuarantinedFacet: type {
   /// The quarantined facet's name.
@@ -317,7 +339,7 @@ QuarantinedFacet: type {
   reason: String
 }
 
-rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.6.0", case = camel, doc_key = "doc") {
+rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.7.0", case = camel, doc_key = "doc") {
   service(hosts, id = 0, name = "Hosts") {
     list = method<idempotent, unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -410,6 +432,8 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.6.0", case = c
   FeatureUse = struct(149)
   QuarantinedFacet = struct(150)
   ActionRun = struct(151)
+  Capability = enum(152, sigils = [131, 132, 133])
+  HostCapability = struct(153)
   Invite = struct(544)
   InviteKind = enum(545, sigils = [544, 545])
   HostType = enum(560, sigils = [560, 561, 562])
