@@ -171,7 +171,11 @@ func (f *serverFacet) network() map[string]any {
 		if name == "" {
 			name = f.d.EdgeURL
 		}
-		n["connect"] = install.DesktopLink(f.d.EdgeURL, name)
+		pin := ""
+		if f.d.HubPin != nil {
+			pin, _ = f.d.HubPin()
+		}
+		n["connect"] = install.DesktopLink(f.d.EdgeURL, name, pin)
 	}
 	if f.d.MeshMove != nil {
 		if m := f.d.MeshMove(); m != nil {
