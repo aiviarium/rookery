@@ -269,6 +269,9 @@ func run(ctx context.Context, opts options) error {
 		return err
 	}
 	sock := filepath.Join(dir, "rookery.sock")
+	// The page's own origin stands in for the edge, and a made-up pin for
+	// the hub's key, so host invites show a join command.
+	devPin := func() (string, error) { return strings.Repeat("0", 64), nil }
 	so := wiring.ServeOptions(serve.Options{
 		State:               p,
 		Dial:                dial,
@@ -277,6 +280,8 @@ func run(ctx context.Context, opts options) error {
 		Mesh:                mesh,
 		Backup:              backup,
 		SocketPath:          sock,
+		EdgeURL:             origin,
+		HubPin:              devPin,
 		LocalUIDs:           []uint32{uint32(os.Getuid())},
 		PluginRuntime:       rt,
 		PluginRecords:       recs,
