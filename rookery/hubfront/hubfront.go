@@ -30,8 +30,13 @@ const (
 	dialTimeout  = 10 * time.Second
 )
 
-// maxRecord is the largest TLS record's payload.
-const maxRecord = 1 << 14
+// errPeeked stops the TLS server once the ClientHello's name is in hand.
+var errPeeked = errors.New("the ClientHello is read")
+
+// errNoWrite is what the TLS server gets when it answers a peeked
+// connection: nothing is sent, because the side the connection goes to does
+// the handshake.
+var errNoWrite = errors.New("nothing is written while peeking")
 
 // Split wraps l: a TLS connection whose server name is name goes to the
 // hub's listener at target (host:port) and is not returned by Accept;
@@ -41,7 +46,7 @@ func Split(l net.Listener, name, target string, log *slog.Logger) net.Listener {
 		log = slog.Default()
 	}
 	s := &splitter{Listener: l, name: name, target: target, log: log,
-		ready: make(chan net.Conn), done: make(chan struct{})}
+		ready: make(chan net.Conn), done: make(chan struct{}), conns: map[net.Conn]struct{}{}}
 	go s.run()
 	return s
 }
@@ -98,6 +103,8 @@ type splitter struct {
 	once         sync.Once
 	mu           sync.Mutex
 	err          error
+	// conns are the forwarded connections, closed when the splitter is.
+	conns map[net.Conn]struct{}
 }
 
 // run accepts, and sorts every connection in a goroutine of its own, so
@@ -116,18 +123,31 @@ func (s *splitter) run() {
 	}
 }
 
-func (s *splitter) stop() { s.once.Do(func() { close(s.done) }) }
+// stop closes the splitter: the connections waiting to be sorted or
+// forwarded end with it.
+func (s *splitter) stop() {
+	s.once.Do(func() {
+		close(s.done)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for c := range s.conns {
+			_ = c.Close()
+		}
+		s.conns = nil
+	})
+}
 
 func (s *splitter) sort(c net.Conn) {
 	_ = c.SetReadDeadline(time.Now().Add(helloTimeout))
-	name, hello := serverName(c)
+	name, recorded := peekName(c)
 	_ = c.SetReadDeadline(time.Time{})
+	conn := &replay{Conn: c, r: io.MultiReader(bytes.NewReader(recorded), c)}
 	if name != "" && strings.EqualFold(name, s.name) {
-		s.forward(c, hello)
+		s.forward(conn)
 		return
 	}
 	select {
-	case s.ready <- &replay{Conn: c, r: io.MultiReader(bytes.NewReader(hello), c)}:
+	case s.ready <- conn:
 	case <-s.done:
 		_ = c.Close()
 	}
@@ -148,16 +168,15 @@ func (s *splitter) Accept() (net.Conn, error) {
 	}
 }
 
-// Close stops accepting.
+// Close stops accepting, and ends the connections already forwarded.
 func (s *splitter) Close() error {
 	err := s.Listener.Close()
 	s.stop()
 	return err
 }
 
-// forward joins a client to the hub's listener, after the bytes already
-// read from it.
-func (s *splitter) forward(c net.Conn, hello []byte) {
+// forward joins a client to the hub's listener.
+func (s *splitter) forward(c net.Conn) {
 	defer c.Close()
 	h, err := net.DialTimeout("tcp", s.target, dialTimeout)
 	if err != nil {
@@ -165,9 +184,10 @@ func (s *splitter) forward(c net.Conn, hello []byte) {
 		return
 	}
 	defer h.Close()
-	if _, err := h.Write(hello); err != nil {
+	if !s.track(c, h) {
 		return
 	}
+	defer s.untrack(c, h)
 	var wg sync.WaitGroup
 	wg.Add(2)
 	pipe := func(dst, src net.Conn) {
@@ -185,6 +205,30 @@ func (s *splitter) forward(c net.Conn, hello []byte) {
 	wg.Wait()
 }
 
+// track keeps the forwarded connections, to close them when the splitter
+// is, and says whether the splitter still runs.
+func (s *splitter) track(conns ...net.Conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.done:
+		return false
+	default:
+	}
+	for _, c := range conns {
+		s.conns[c] = struct{}{}
+	}
+	return true
+}
+
+func (s *splitter) untrack(conns ...net.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range conns {
+		delete(s.conns, c)
+	}
+}
+
 // replay is a connection that reads what was taken from it first.
 type replay struct {
 	net.Conn
@@ -193,53 +237,35 @@ type replay struct {
 
 func (c *replay) Read(p []byte) (int, error) { return c.r.Read(p) }
 
-// serverName reads the first TLS record of c and answers the server name
-// of the ClientHello in it, and every byte it read. The name is "" when c
-// does not start with a ClientHello that names one.
-func serverName(c net.Conn) (string, []byte) {
-	hdr := make([]byte, 5)
-	if _, err := io.ReadFull(c, hdr); err != nil {
-		return "", hdr[:0]
-	}
-	const handshake = 0x16
-	n := int(hdr[3])<<8 | int(hdr[4])
-	if hdr[0] != handshake || n == 0 || n > maxRecord {
-		return "", hdr
-	}
-	rec := make([]byte, 5+n)
-	copy(rec, hdr)
-	if got, err := io.ReadFull(c, rec[5:]); err != nil {
-		return "", rec[:5+got]
-	}
-	return helloName(rec), rec
-}
-
-// helloName has the TLS library read a ClientHello: it stops at the config
-// it asks for, with the name in hand.
-func helloName(record []byte) string {
+// peekName has the TLS server read c's ClientHello and answers the server
+// name it asks for, and every byte read, which the side c goes to reads
+// again. The name is "" when c does not start with a ClientHello that names
+// one. Reading through the TLS server handles a hello that spans records,
+// and one that comes a few bytes at a time.
+func peekName(c net.Conn) (string, []byte) {
+	r := &recorder{Conn: c}
 	var name string
-	errStop := errors.New("stop")
-	conn := &hello{r: bytes.NewReader(record)}
 	cfg := &tls.Config{GetConfigForClient: func(h *tls.ClientHelloInfo) (*tls.Config, error) {
 		name = h.ServerName
-		return nil, errStop
+		return nil, errPeeked
 	}}
-	_ = tls.Server(conn, cfg).Handshake()
-	return name
+	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
+	defer cancel()
+	_ = tls.Server(r, cfg).HandshakeContext(ctx)
+	return name, r.buf.Bytes()
 }
 
-// hello is a connection that holds a ClientHello and takes what the TLS
-// server answers.
-type hello struct {
+// recorder keeps every byte read from the connection, and drops what the
+// TLS server answers: the connection is only peeked at.
+type recorder struct {
 	net.Conn
-	r io.Reader
+	buf bytes.Buffer
 }
 
-func (h *hello) Read(p []byte) (int, error)       { return h.r.Read(p) }
-func (h *hello) Write(p []byte) (int, error)      { return len(p), nil }
-func (h *hello) Close() error                     { return nil }
-func (h *hello) SetDeadline(time.Time) error      { return nil }
-func (h *hello) SetReadDeadline(time.Time) error  { return nil }
-func (h *hello) SetWriteDeadline(time.Time) error { return nil }
-func (h *hello) LocalAddr() net.Addr              { return &net.TCPAddr{} }
-func (h *hello) RemoteAddr() net.Addr             { return &net.TCPAddr{} }
+func (r *recorder) Read(p []byte) (int, error) {
+	n, err := r.Conn.Read(p)
+	r.buf.Write(p[:n])
+	return n, err
+}
+
+func (r *recorder) Write(p []byte) (int, error) { return 0, errNoWrite }

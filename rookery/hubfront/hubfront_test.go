@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"io"
 	"log/slog"
 	"math/big"
@@ -172,5 +173,139 @@ func TestServeNamesATakenAddress(t *testing.T) {
 	err := Serve(context.Background(), []string{l.Addr().String()}, "hub.example.test", "127.0.0.1:1", slog.Default())
 	if err == nil || !strings.Contains(err.Error(), l.Addr().String()) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// fragmenting is a connection that splits the first TLS handshake record it
+// writes into two records, as a client may: a handshake message spans
+// records.
+type fragmenting struct {
+	net.Conn
+	fragmented bool
+}
+
+func (f *fragmenting) Write(p []byte) (int, error) {
+	if !f.fragmented && len(p) > 10 && p[0] == 22 && 5+(int(p[3])<<8|int(p[4])) == len(p) {
+		f.fragmented = true
+		hs := p[5:]
+		at := len(hs) / 2
+		record := func(q []byte) []byte {
+			r := make([]byte, 5+len(q))
+			r[0] = p[0]
+			copy(r[1:3], p[1:3])
+			r[3] = byte(len(q) >> 8)
+			r[4] = byte(len(q))
+			copy(r[5:], q)
+			return r
+		}
+		if _, err := f.Conn.Write(append(record(hs[:at]), record(hs[at:])...)); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
+	return f.Conn.Write(p)
+}
+
+// The hub's name reaches the hub when the ClientHello spans two records.
+func TestHubsNameAcrossRecords(t *testing.T) {
+	hub := listen(t)
+	serve(t, hub, cert(t, "hub.example.test"), "the hub")
+	front := Split(listen(t), "hub.example.test", hub.Addr().String(), slog.Default())
+	serve(t, front, cert(t, "id.example.test"), "the sign-in")
+
+	raw, err := net.Dial("tcp", front.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	f := &fragmenting{Conn: raw}
+	c := tls.Client(f, &tls.Config{ServerName: "hub.example.test", InsecureSkipVerify: true})
+	defer c.Close()
+	if _, err := io.WriteString(c, "GET / HTTP/1.1\r\nHost: hub.example.test\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.fragmented {
+		t.Fatal("the ClientHello was not split")
+	}
+	if !strings.HasSuffix(string(b), "the hub") {
+		t.Fatalf("the split hello reached %q", b)
+	}
+}
+
+// Bytes a non-TLS client sent before it paused are put back.
+func TestShortReadIsPutBack(t *testing.T) {
+	front := Split(listen(t), "hub.example.test", "127.0.0.1:1", slog.Default())
+	c, err := net.Dial("tcp", front.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Write([]byte("GET")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := front.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	b := make([]byte, 3)
+	if _, err := io.ReadFull(conn, b); err != nil || string(b) != "GET" {
+		t.Fatalf("the sign-in read %q, %v", b, err)
+	}
+}
+
+// Close ends the connections that were forwarded.
+func TestCloseEndsForwarded(t *testing.T) {
+	hub := listen(t)
+	l := listen(t)
+	front := Split(l, "hub.example.test", hub.Addr().String(), slog.Default())
+	raw, err := net.Dial("tcp", front.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	cc, sc := net.Pipe()
+	defer sc.Close()
+	go func() {
+		_ = tls.Client(cc, &tls.Config{ServerName: "hub.example.test", InsecureSkipVerify: true}).Handshake()
+		_ = cc.Close()
+	}()
+	hdr := make([]byte, 5)
+	if _, err := io.ReadFull(sc, hdr); err != nil {
+		t.Fatal(err)
+	}
+	hello := make([]byte, 5+(int(hdr[3])<<8|int(hdr[4])))
+	copy(hello, hdr)
+	if _, err := io.ReadFull(sc, hello[5:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Write(hello); err != nil {
+		t.Fatal(err)
+	}
+	h, err := hub.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if err := front.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = h.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 4096)
+	for {
+		if _, err := h.Read(buf); err != nil {
+			if errors.Is(err, io.EOF) {
+				return
+			}
+			t.Fatalf("the forwarded connection did not end: %v", err)
+		}
 	}
 }
