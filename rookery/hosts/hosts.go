@@ -286,7 +286,7 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	inv, exp, err := hostInvite(ctx, h.d, x, life)
+	inv, exp, err := HostInvite(ctx, h.d, x, life)
 	if err != nil {
 		_ = h.d.State.Hosts().Remove(ctx, x.ID)
 		return nil, h.t.Error(status.Unavailable, err.Error(), "unavailable", "Unavailable", map[string]any{"message": err.Error()})

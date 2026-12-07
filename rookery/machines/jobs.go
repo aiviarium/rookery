@@ -15,7 +15,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/codes"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machines/store"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
@@ -258,24 +257,22 @@ func (w *worker) make(ctx context.Context, run rk.JobRun, r *store.Machine) (rk.
 	return out, nil
 }
 
-// join puts rookery into the machine with a one-time invite, has it join
-// as its host and waits for its rookeryd at the hub. The invite is revoked
-// when the join fails (rookery.machines.join_failure_revokes).
+// join puts rookery into the machine with a host invite, has it join as
+// its host and waits for its rookeryd at the hub. A failed join revokes the
+// invite (rookery.machines.join_failure_revokes): the hub has no way to
+// withdraw a token, so what it may have enrolled is removed, and the token
+// itself ends in an hour.
 func (w *worker) join(ctx context.Context, run rk.JobRun, c *machine.Client, r store.Machine, host rk.Host, ev events) error {
-	job := run.Job()
-	mesh := w.d.Mesh
-	if mesh == nil || mesh() == nil {
-		return rk.Fail(9, "hosts.no_mesh", "this server has no mesh for "+host.Name+" to join")
-	}
-	id := host.ID
-	inv, err := mesh().NewInvite(ctx, authority.InviteRequest{Kind: "host", Label: host.Name, Host: &id, Life: InviteLife, By: job.CreatedBy})
+	inv, _, err := hosts.HostInvite(ctx, w.d, host, InviteLife)
 	if err != nil {
 		return err
 	}
 	logf(ctx, run, rk.LogInfo, "putting rookery into %s and joining it as %s", r.Name, host.Name)
 	t := machine.Target{ID: r.ExternalID}
-	if _, err := c.Bootstrap(ctx, machine.BootstrapRequest{Target: t, Invite: inv.Token, Join: []string{"--name", host.Name}}, nil, ev); err != nil {
-		_ = mesh().RevokeInvite(context.WithoutCancel(ctx), inv.ID, job.CreatedBy)
+	if _, err := c.Bootstrap(ctx, machine.BootstrapRequest{Target: t, Invite: inv.String(), Join: []string{"--name", host.Name}}, nil, ev); err != nil {
+		if rerr := w.d.State.HubLinks().Remove(ctx, hosts.NodeID(host.ID)); rerr != nil && !errors.Is(rerr, rk.ErrNotFound) {
+			logf(ctx, run, rk.LogWarn, "cannot remove what the invite enrolled for %s: %v", host.Name, rerr)
+		}
 		return stepFailed(ctx, run, err, "machine.join_failed", host.Name+" did not join: rookery host join failed inside the machine")
 	}
 	if err := w.online(ctx, host.ID); err != nil {

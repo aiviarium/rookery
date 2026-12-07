@@ -278,7 +278,7 @@ func (a *applier) enrolHost(ctx context.Context, run rk.JobRun, x rk.Host, pw []
 	if a.d.StateDir == "" {
 		return nil, rk.Fail(9, "hosts.no_state_dir", "this server has no state directory for its SSH key")
 	}
-	inv, _, err := hostInvite(ctx, a.d, x, InviteLife)
+	inv, _, err := HostInvite(ctx, a.d, x, InviteLife)
 	if errors.Is(err, errNoEdge) {
 		return nil, rk.Fail(9, "hosts.no_edge", err.Error())
 	}

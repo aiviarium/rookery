@@ -15,11 +15,11 @@ import (
 // errNoEdge says why a server cannot invite hosts yet.
 var errNoEdge = errors.New("this server has no edge address for hosts to link to yet: set one with rookery.server set_edge_address (`rookery server edge ADDRESS`)")
 
-// hostInvite makes a host invite for a pending host: the hub's edge URL,
+// HostInvite makes a host invite for a pending host: the hub's edge URL,
 // the hub's pin, the host's id and a one-time token that the hub's
 // enrolment minted for the host's node in Rookery's slice
 // (rookery.hosts.enrolment.invite_token).
-func hostInvite(ctx context.Context, d facet.Deps, x rk.Host, life time.Duration) (*enrol.Invite, time.Time, error) {
+func HostInvite(ctx context.Context, d facet.Deps, x rk.Host, life time.Duration) (*enrol.Invite, time.Time, error) {
 	if d.EdgeURL == "" {
 		return nil, time.Time{}, errNoEdge
 	}
