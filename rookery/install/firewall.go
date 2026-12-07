@@ -32,8 +32,10 @@ const (
 	RevertAfter = 3 * time.Minute
 )
 
-// FirewallRules is the nft script: it replaces the table whole. edge, if
-// set, is the client edge's address, where the hub's port is open.
+// FirewallRules is the nft script: it replaces the table whole. control
+// is the control host's overlay address on a server that keeps a mesh, ""
+// without one: then Nebula's port and nebula1 are not let in. edge, if
+// set, is the edge's address, where the hub's port is open.
 // bridges, on a server that is a nest of its own, are the Incus bridges
 // its machines are on (names may end in *): they get DHCP and DNS from
 // the bridge's dnsmasq here. Everything else of theirs passes forward, and
@@ -41,6 +43,9 @@ const (
 // over the mesh.
 func FirewallRules(control string, sshPort int, edge string, hubPort int, bridges []string) string {
 	head := "# Written by rookery server install. Only SSH and Nebula from outside;\n# the hub and the sign-in pages are on the mesh (nebula1).\n"
+	if control == "" {
+		head = "# Written by rookery server install. Only SSH from outside.\n"
+	}
 	edgeRules := ""
 	if edge != "" {
 		fam := "ip"
@@ -48,12 +53,35 @@ func FirewallRules(control string, sshPort int, edge string, hubPort int, bridge
 			fam = "ip6"
 		}
 		head = "# Written by rookery server install. From outside: SSH, Nebula, and the\n# client edge at " + edge + " (the hub here; the proxy's 80 and 443 pass forward).\n"
+		if control == "" {
+			head = "# Written by rookery server install. From outside: SSH and the edge at\n# " + edge + " (the hub here; the proxy's 80 and 443 pass forward).\n"
+		}
 		edgeRules = fmt.Sprintf("\t\t%[1]s daddr %[2]s tcp dport %[3]d accept\n\t\t%[1]s daddr %[2]s udp dport %[3]d accept\n", fam, edge, hubPort)
 	}
-	guests := ""
-	for _, b := range bridges {
-		guests += fmt.Sprintf("\t\tiifname %[1]q udp dport { 53, 67, 547 } accept\n\t\tiifname %[1]q tcp dport 53 accept\n", b)
+	if control == "" {
+		return head + fmt.Sprintf(`table inet %[1]s
+delete table inet %[1]s
+table inet %[1]s {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept
+		ct state invalid drop
+		meta l4proto { icmp, ipv6-icmp } accept
+		tcp dport %[2]d accept
+%[3]s		udp sport { 67, 547 } udp dport { 68, 546 } accept
+%[4]s		iifname "docker0" accept
+		iifname "br-*" accept
 	}
+	chain forward {
+		type filter hook forward priority filter - 1; policy accept;
+		iifname "docker0" accept
+		iifname "br-*" accept
+	}
+}
+`, FirewallTable, sshPort, edgeRules, guestRules(bridges))
+	}
+	guests := guestRules(bridges)
 	return head + fmt.Sprintf(`table inet %[1]s
 delete table inet %[1]s
 table inet %[1]s {
@@ -81,6 +109,15 @@ table inet %[1]s {
 	}
 }
 `, FirewallTable, control, sshPort, nebcfg.Port, edgeRules, guests)
+}
+
+// guestRules let a nest's machines on bridges reach DHCP and DNS here.
+func guestRules(bridges []string) string {
+	guests := ""
+	for _, b := range bridges {
+		guests += fmt.Sprintf("\t\tiifname %[1]q udp dport { 53, 67, 547 } accept\n\t\tiifname %[1]q tcp dport 53 accept\n", b)
+	}
+	return guests
 }
 
 // incusBridges are the bridges a self-nest's machines may be on: Incus's
@@ -143,7 +180,7 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	if i.nest() {
 		bridges = i.incusBridges(ctx)
 	}
-	rules := FirewallRules(i.a.ControlAddress().String(), 22, edge, n.HubPort, bridges)
+	rules := FirewallRules(n.Address, 22, edge, n.HubPort, bridges)
 	fileChanged, err := writeIfChanged(FirewallFile, []byte(rules), 0o644)
 	if err != nil {
 		return "", err
@@ -162,10 +199,14 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	if err := ConfirmFirewall(ctx, i.sys); err != nil {
 		return "", err
 	}
-	if edge != "" {
-		return "applied and kept: from outside only SSH, UDP " + strconv.Itoa(nebcfg.Port) + " and the edge at " + n.Edge, nil
+	mesh := ""
+	if n.Address != "" {
+		mesh = ", UDP " + strconv.Itoa(nebcfg.Port)
 	}
-	return "applied and kept: only SSH and UDP " + strconv.Itoa(nebcfg.Port) + " from outside", nil
+	if edge != "" {
+		return "applied and kept: from outside only SSH" + mesh + " and the edge at " + n.Edge, nil
+	}
+	return "applied and kept: only SSH" + mesh + " from outside", nil
 }
 
 func (i *Installer) revertPending(ctx context.Context) bool {

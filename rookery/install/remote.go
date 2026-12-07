@@ -51,11 +51,15 @@ type RemoteOptions struct {
 
 // Remote is what an install over SSH leaves for this machine.
 type Remote struct {
+	// Invite is a mesh invite, from a server that keeps a mesh and has no
+	// edge; nil otherwise.
 	Invite  *localsock.Invite
 	Dir     string
 	Address string
-	// Edge is the hub's URL on the client edge, "" for a private server.
-	Edge string
+	// Edge is the hub's URL on the edge, "" for a server that keeps a
+	// mesh and has none. Pin is the hub's pin, and CAFile the copy of
+	// Rookery's CA in Dir when it certifies the edge.
+	Edge, Pin, CAFile string
 }
 
 // SSH timeouts: one command, and the install itself.
@@ -198,6 +202,24 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	if a.Single || a.OfflineCAOut != "" || a.OfflineCA != "" || a.ControlCert != "" {
 		return nil, usageErr("server install over SSH keeps the offline CA on this machine; --single, --offline-ca-out, --offline-ca and --control-cert are for an install from the server's shell")
 	}
+	start := time.Now()
+	step := func(what string) func(string) {
+		t := time.Now()
+		fmt.Fprintf(o.Out, "  %-28s ", what)
+		return func(detail string) { fmt.Fprintf(o.Out, "%s (%v)\n", detail, time.Since(t).Round(time.Millisecond)) }
+	}
+	fmt.Fprintf(o.Out, "Installing Rookery on %s over SSH.\n", o.Target)
+
+	done := step("ssh")
+	if _, err := o.ssh(ctx, sshTimeout, nil, nil, "test \"$(id -u)\" = 0 && uname -m"); err != nil {
+		return nil, fmt.Errorf("%w; the install needs root on the server (ssh root@ADDRESS, with your key in its authorized_keys)", err)
+	}
+	done("reached as root")
+	// A server an earlier release installed keeps its mesh until every
+	// host has moved; a new one has none, and no offline CA.
+	if out, err := o.ssh(ctx, sshTimeout, nil, nil, "test -e "+shellQuote(meshProfile)+" && echo mesh || true"); err == nil && strings.TrimSpace(string(out)) == "mesh" {
+		a.Mesh = true
+	}
 	a.Defaults()
 	overlay := a.overlay()
 	dir := o.Dir
@@ -207,33 +229,24 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 			return nil, err
 		}
 	}
-	start := time.Now()
-	step := func(what string) func(string) {
-		t := time.Now()
-		fmt.Fprintf(o.Out, "  %-28s ", what)
-		return func(detail string) { fmt.Fprintf(o.Out, "%s (%v)\n", detail, time.Since(t).Round(time.Millisecond)) }
+	var ca *pki.CA
+	if a.Mesh {
+		done = step("offline CA")
+		var made bool
+		var err error
+		if ca, made, err = OfflineCA(dir, overlay); err != nil {
+			return nil, err
+		}
+		if ca.Cert.Networks()[0] != overlay {
+			return nil, fmt.Errorf("the offline CA in %s is for %v, not %v; pass --overlay %v", dir, ca.Cert.Networks()[0], overlay, ca.Cert.Networks()[0])
+		}
+		if made {
+			done("made " + filepath.Join(dir, "offline-ca.key") + "; keep a copy (rookery mesh ca export)")
+		} else {
+			done("in " + dir)
+		}
 	}
-	fmt.Fprintf(o.Out, "Installing Rookery on %s over SSH; the offline CA stays in %s.\n", o.Target, dir)
-
-	done := step("ssh")
-	if _, err := o.ssh(ctx, sshTimeout, nil, nil, "test \"$(id -u)\" = 0 && uname -m"); err != nil {
-		return nil, fmt.Errorf("%w; the install needs root on the server (ssh root@ADDRESS, with your key in its authorized_keys)", err)
-	}
-	done("reached as root")
-
-	done = step("offline CA")
-	ca, made, err := OfflineCA(dir, overlay)
-	if err != nil {
-		return nil, err
-	}
-	if ca.Cert.Networks()[0] != overlay {
-		return nil, fmt.Errorf("the offline CA in %s is for %v, not %v; pass --overlay %v", dir, ca.Cert.Networks()[0], overlay, ca.Cert.Networks()[0])
-	}
-	if made {
-		done("made " + filepath.Join(dir, "offline-ca.key") + "; keep a copy (rookery mesh ca export)")
-	} else {
-		done("in " + dir)
-	}
+	var err error
 
 	done = step("binary")
 	bin := o.Binary
@@ -285,29 +298,30 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		done(map[bool]string{true: "copied", false: "up to date"}[changed])
 	}
 
-	done = step("control host's certificate")
-	pub, err := o.ssh(ctx, sshTimeout, nil, nil, remoteBin+" mesh keygen")
-	if err != nil {
-		return nil, err
+	args := []string{remoteBin, "server", "install", "--yes", "--address", a.Address, "--no-firewall-confirm", "--no-invite"}
+	if a.Mesh {
+		done = step("control host's certificate")
+		pub, err := o.ssh(ctx, sshTimeout, nil, nil, remoteBin+" mesh keygen")
+		if err != nil {
+			return nil, err
+		}
+		pk, err := pki.ParsePublicKey(pub)
+		if err != nil {
+			return nil, fmt.Errorf("the server's Nebula key: %w", err)
+		}
+		crt, err := ca.Sign(ControlRequest(overlay, pk))
+		if err != nil {
+			return nil, err
+		}
+		if err := o.put(ctx, ca.CertPEM(), RemoteDir+"/offline-ca.crt"); err != nil {
+			return nil, err
+		}
+		if err := o.put(ctx, pki.MustPEM(crt), RemoteDir+"/control.crt"); err != nil {
+			return nil, err
+		}
+		done("signed here, for " + a.ControlAddress().String())
+		args = append(args, "--overlay", overlay.String(), "--offline-ca", RemoteDir+"/offline-ca.crt", "--control-cert", RemoteDir+"/control.crt")
 	}
-	pk, err := pki.ParsePublicKey(pub)
-	if err != nil {
-		return nil, fmt.Errorf("the server's Nebula key: %w", err)
-	}
-	crt, err := ca.Sign(ControlRequest(overlay, pk))
-	if err != nil {
-		return nil, err
-	}
-	if err := o.put(ctx, ca.CertPEM(), RemoteDir+"/offline-ca.crt"); err != nil {
-		return nil, err
-	}
-	if err := o.put(ctx, pki.MustPEM(crt), RemoteDir+"/control.crt"); err != nil {
-		return nil, err
-	}
-	done("signed here, for " + a.ControlAddress().String())
-
-	args := []string{remoteBin, "server", "install", "--yes", "--address", a.Address, "--overlay", overlay.String(),
-		"--offline-ca", RemoteDir + "/offline-ca.crt", "--control-cert", RemoteDir + "/control.crt", "--no-firewall-confirm", "--no-invite"}
 	if a.AdminEmail != "" {
 		args = append(args, "--admin-email", a.AdminEmail)
 	}
@@ -350,22 +364,24 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	}
 	done("confirmed from a new SSH connection")
 
-	done = step("invite")
-	name := o.InviteName
-	if name == "" {
-		name, _ = os.Hostname()
-	}
-	out, err := o.ssh(ctx, sshTimeout, nil, nil, shellQuote(BinaryPath)+" mesh invite --local --json --name "+shellQuote(name))
-	if err != nil {
-		return nil, err
-	}
-	var inv localsock.Invite
-	if err := json.Unmarshal(out, &inv); err != nil || inv.Token == "" {
-		return nil, fmt.Errorf("the server's invite: %v: %q", err, out)
-	}
-	done("for " + name)
-	r := &Remote{Invite: &inv, Dir: dir, Address: a.Address}
-	if !a.Private {
+	r := &Remote{Dir: dir, Address: a.Address}
+	if a.Network().Edge == "" {
+		done = step("invite")
+		name := o.InviteName
+		if name == "" {
+			name, _ = os.Hostname()
+		}
+		out, err := o.ssh(ctx, sshTimeout, nil, nil, shellQuote(BinaryPath)+" mesh invite --local --json --name "+shellQuote(name))
+		if err != nil {
+			return nil, err
+		}
+		var inv localsock.Invite
+		if err := json.Unmarshal(out, &inv); err != nil || inv.Token == "" {
+			return nil, fmt.Errorf("the server's invite: %v: %q", err, out)
+		}
+		done("for " + name)
+		r.Invite = &inv
+	} else {
 		b, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(filepath.Join(config.HubDir(config.DataDir), config.AddrsFile)))
 		if err != nil {
 			return nil, err
@@ -374,7 +390,20 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 		if err != nil || eps.Edge == "" {
 			return nil, fmt.Errorf("the hub lists no edge in its endpoints: %v: %q", err, b)
 		}
-		r.Edge = eps.Edge
+		r.Edge, r.Pin = eps.Edge, eps.Pin
+		if a.Network().EdgeTLS == EdgeCA {
+			pem, err := o.ssh(ctx, sshTimeout, nil, nil, "cat "+shellQuote(config.CAFile))
+			if err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return nil, err
+			}
+			r.CAFile = filepath.Join(dir, "ca.pem")
+			if err := os.WriteFile(r.CAFile, pem, 0o644); err != nil {
+				return nil, err
+			}
+		}
 	}
 	fmt.Fprintf(o.Out, "The server is installed (%v).\n", time.Since(start).Round(time.Second))
 	return r, nil

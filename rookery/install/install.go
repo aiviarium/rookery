@@ -87,8 +87,13 @@ type Answers struct {
 	// Sparrow is the sparrow program of the release this Rookery is built
 	// with (sparrow-linux-ARCH), for machines that cannot download it.
 	Sparrow string
-	// Overlay is the mesh's network (default 10.42.0.0/16).
+	// Overlay is the mesh's network (default 10.42.0.0/16), on a server
+	// that keeps one.
 	Overlay string
+	// Mesh keeps the Nebula mesh an earlier release set up, until every
+	// host has moved to the edge. Run sets it when server.json has a mesh;
+	// a new install has none.
+	Mesh bool
 	// Where the offline CA comes from, the first time: Single keeps its
 	// key on this server (one machine, nothing to lose but this one);
 	// OfflineCAOut writes it to OfflineCAOut.key (and .crt) for the owner
@@ -102,14 +107,18 @@ type Answers struct {
 	// NoFirewallConfirm leaves the firewall to revert unless `rookery
 	// server firewall confirm` comes from a new connection.
 	NoFirewallConfirm bool
-	// NoInvite makes no invite at the end.
+	// NoInvite makes no mesh invite at the end, on a server that keeps a
+	// mesh.
 	NoInvite bool
-	// Private keeps the hub and the sign-in pages on the mesh: there is
-	// no client edge.
+	// Private puts the edge on EdgeAddress, an address that is not
+	// globally routable, such as a LAN, WireGuard or Tailscale one, and
+	// nothing of Rookery's on a public address. A server that kept a mesh
+	// from an earlier release may be private without an edge address:
+	// its hub is then on the mesh only, until it is given one.
 	Private bool
-	// EdgeAddress is the address the client edge listens on (default
-	// Address). Let's Encrypt certifies its names when it is a public
-	// address; otherwise Rookery's CA does.
+	// EdgeAddress is the address the edge listens on (default Address).
+	// Let's Encrypt certifies its names when it is a public address;
+	// otherwise Rookery's CA does.
 	EdgeAddress string
 	// Domain names the hub hub.DOMAIN and the identity provider
 	// id.DOMAIN; HubName and IdentityName name them one by one. Without
@@ -164,6 +173,11 @@ func (a *Answers) Zitadel() bool { return a.OIDCIssuer == "" }
 
 // Defaults fills in what has a default.
 func (a *Answers) Defaults() {
+	if a.Docker {
+		// A Compose project's services share the mesh container's
+		// network namespace: it keeps its mesh.
+		a.Mesh = true
+	}
 	if a.Address == "" {
 		a.Address = DefaultAddress()
 	}
@@ -180,7 +194,7 @@ func (a *Answers) Defaults() {
 		a.PostgresPort = 5433
 	}
 	a.HubName, a.IdentityName = strings.ToLower(a.HubName), strings.ToLower(a.IdentityName)
-	if !a.Private {
+	if !a.Private || a.EdgeAddress != "" {
 		if a.EdgeAddress == "" {
 			a.EdgeAddress = a.Address
 			if a.Relay != "" {
@@ -231,7 +245,10 @@ const (
 // It is "" without an edge.
 func (a *Answers) EdgeTLS() string {
 	if a.Private {
-		return ""
+		if a.EdgeAddress == "" {
+			return ""
+		}
+		return EdgeCA
 	}
 	if a.Docker {
 		// Docker mode publishes the edge on an address of the machine,
@@ -254,10 +271,10 @@ func (a *Answers) EdgeTLS() string {
 
 // network is where the services listen and how they are named.
 type network struct {
-	// Address is the control host's overlay address.
+	// Address is the control host's overlay address, "" without a mesh.
 	Address string
-	// Listen are the addresses services bind on the mesh: 127.0.0.1 and
-	// Address.
+	// Listen are the addresses services bind besides the edge's:
+	// 127.0.0.1, and Address on a server that keeps a mesh.
 	Listen []string
 	// HubName and IdentityName name the hub and the identity provider in
 	// the URLs people use and in certificates: the edge's names, or
@@ -272,13 +289,16 @@ type network struct {
 	Edge, EdgeTLS, Relay string
 }
 
-// Network is where the services listen and how they are named: loopback
-// and the overlay address, and the edge unless the install is private.
+// Network is where the services listen and how they are named: loopback,
+// the overlay address on a server that keeps a mesh, and the edge.
 func (a *Answers) Network() network {
-	ctl := a.ControlAddress().String()
-	n := network{Address: ctl, Listen: []string{"127.0.0.1", ctl}, HubName: nebcfg.HubName, IdentityName: nebcfg.IdentityName,
+	n := network{Listen: []string{"127.0.0.1"}, HubName: nebcfg.HubName, IdentityName: nebcfg.IdentityName,
 		HubPort: a.HubPort, IdentityPort: a.IdentityPort, Public: a.Address}
-	if !a.Private {
+	if a.Mesh {
+		n.Address = a.ControlAddress().String()
+		n.Listen = append(n.Listen, n.Address)
+	}
+	if !a.Private || a.EdgeAddress != "" {
 		n.HubName, n.IdentityName, n.Edge, n.EdgeTLS, n.Relay = a.HubName, a.IdentityName, a.EdgeAddress, a.EdgeTLS(), a.Relay
 	}
 	return n
@@ -477,6 +497,9 @@ func Run(ctx context.Context, o Options) error {
 		// single-machine install's does.
 		o.Answers.Docker, o.Answers.Single = true, true
 	}
+	if c, err := config.ReadServer(config.ServerFile); err == nil && c.Mesh != nil {
+		o.Answers.Mesh = true
+	}
 	i := &Installer{o: o, a: o.Answers, sys: o.System, out: o.Out}
 	i.a.Defaults()
 	if err := i.ask(); err != nil {
@@ -559,10 +582,21 @@ func (i *Installer) ask() error {
 	if i.a.AdminEmail != "" && !strings.Contains(i.a.AdminEmail, "@") {
 		probs = append(probs, Problem{fmt.Sprintf("%q is not an email address", i.a.AdminEmail), "pass --admin-email NAME@DOMAIN"})
 	}
-	if i.a.Private && (i.a.Domain != "" || i.a.HubName != "" || i.a.IdentityName != "" || i.a.EdgeAddress != "" || i.a.Relay != "") {
-		probs = append(probs, Problem{"--private has no edge to name or place", "leave out --domain, --hub-name, --identity-name, --edge-address and --relay, or --private"})
+	if i.a.Private {
+		switch {
+		case i.a.Relay != "":
+			probs = append(probs, Problem{"--relay carries a public edge, and --private has none", "leave out --relay, or --private"})
+		case i.a.EdgeAddress == "" && !i.a.Mesh:
+			probs = append(probs, Problem{"--private needs the edge's address on your private network", "add --edge-address with this server's LAN, WireGuard or Tailscale address"})
+		case i.a.EdgeAddress != "" && GloballyRoutable(i.a.EdgeAddress):
+			probs = append(probs, Problem{fmt.Sprintf("the edge address %s is globally routable, and --private keeps Rookery off public addresses", i.a.EdgeAddress),
+				"pass --edge-address with a private, carrier-grade NAT or unique local address, or leave out --private"})
+		}
+		if i.a.EdgeAddress == "" && (i.a.Domain != "" || i.a.HubName != "" || i.a.IdentityName != "") {
+			probs = append(probs, Problem{"--private without --edge-address has no edge to name", "add --edge-address, or leave out --domain, --hub-name and --identity-name"})
+		}
 	}
-	if !i.a.Private {
+	if !i.a.Private || i.a.EdgeAddress != "" {
 		if i.a.EdgeAddress != i.a.Address && net.ParseIP(i.a.EdgeAddress) == nil {
 			probs = append(probs, Problem{fmt.Sprintf("the edge address %q is not an IP address", i.a.EdgeAddress), "pass --edge-address with an address of this server that people reach, or --private"})
 		}
@@ -574,7 +608,10 @@ func (i *Installer) ask() error {
 		if i.a.HubName == i.a.IdentityName {
 			probs = append(probs, Problem{"the hub and the identity provider have the same name " + i.a.HubName, "give them two names: --hub-name and --identity-name"})
 		}
-		if i.a.Relay != "" {
+		if i.a.Relay != "" && !i.a.Mesh {
+			probs = append(probs, Problem{"--relay names a relay host on the mesh, and this server has none", "leave out --relay"})
+		}
+		if i.a.Relay != "" && i.a.Mesh {
 			if ip, err := netip.ParseAddr(i.a.Relay); err != nil || !i.a.overlay().Contains(ip) || ip == i.a.ControlAddress() {
 				probs = append(probs, Problem{fmt.Sprintf("the relay %q is not a host's address on the mesh %s", i.a.Relay, i.a.Overlay), "pass --relay with the relay host's mesh address (rookery host list)"})
 			}
@@ -596,7 +633,10 @@ func (i *Installer) ask() error {
 		probs = append(probs, Problem{fmt.Sprintf("%q is not a host name for this server's nest", i.a.nestName()), "pass --nest-name NAME: letters, digits and -, at most 63"})
 	}
 	if net.ParseIP(i.a.Address) == nil {
-		probs = append(probs, Problem{fmt.Sprintf("the address %q is not an IP address", i.a.Address), "pass --address with this server's public IP address, where the mesh's lighthouse is reached"})
+		probs = append(probs, Problem{fmt.Sprintf("the address %q is not an IP address", i.a.Address), "pass --address with this server's IP address"})
+	}
+	if !i.a.Mesh {
+		return probs.orNil()
 	}
 	if p, err := netip.ParsePrefix(i.a.Overlay); err != nil || !p.Addr().Is4() || p.Bits() > 22 {
 		probs = append(probs, Problem{fmt.Sprintf("the overlay %q is not an IPv4 network of at least a /22", i.a.Overlay), "pass --overlay such as " + DefaultOverlay})
@@ -608,17 +648,38 @@ func (i *Installer) ask() error {
 	if i.a.OfflineCA != "" && i.a.ControlCert == "" {
 		probs = append(probs, Problem{"--offline-ca needs --control-cert", "sign the control host's certificate with the offline CA; `rookery server install root@ADDRESS` does it"})
 	}
-	if len(probs) > 0 {
-		return probs
+	return probs.orNil()
+}
+
+// orNil is p, or a nil error without problems.
+func (p ProblemsError) orNil() error {
+	if len(p) == 0 {
+		return nil
 	}
-	return nil
+	return p
+}
+
+// GloballyRoutable reports whether an address is reachable from the
+// internet: not private, carrier-grade NAT, unique local, link-local or
+// loopback. A name that is not an address counts as routable.
+func GloballyRoutable(address string) bool {
+	ip, err := netip.ParseAddr(address)
+	if err != nil {
+		return true
+	}
+	ip = ip.Unmap()
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
 }
 
 func (i *Installer) printPlan(steps []step) {
 	n := i.a.Network()
 	fmt.Fprintf(i.out, "Rookery %s would be installed with:\n\n", i.o.Version)
-	fmt.Fprintf(i.out, "  address          %s (the lighthouse, UDP %d)\n", i.a.Address, nebcfg.Port)
-	fmt.Fprintf(i.out, "  mesh             %s, this server at %s\n", i.a.Overlay, n.Address)
+	if i.a.Mesh {
+		fmt.Fprintf(i.out, "  address          %s (the lighthouse, UDP %d)\n", i.a.Address, nebcfg.Port)
+		fmt.Fprintf(i.out, "  mesh             %s, this server at %s, kept until every host has moved to the edge\n", i.a.Overlay, n.Address)
+	} else {
+		fmt.Fprintf(i.out, "  address          %s\n", i.a.Address)
+	}
 	listen := n.HubListen()
 	if n.Edge != "" {
 		listen = append(listen, n.EdgeListen())
@@ -629,6 +690,8 @@ func (i *Installer) printPlan(steps []step) {
 		fmt.Fprintf(i.out, "  edge             %s on the mesh, through the relay at %s; certificates from Let's Encrypt (DNS must give the relay's public address for %s and %s)\n", n.Edge, n.Relay, n.HubName, n.IdentityName)
 	case n.EdgeTLS == EdgeACME:
 		fmt.Fprintf(i.out, "  edge             %s, certificates from Let's Encrypt (DNS must give %s for %s and %s)\n", n.Edge, n.Edge, n.HubName, n.IdentityName)
+	case n.EdgeTLS == EdgeCA && i.a.Private:
+		fmt.Fprintf(i.out, "  edge             %s, private: nothing on a public address; certificates from Rookery's CA (%s), which clients must trust\n", n.Edge, config.CAFile)
 	case n.EdgeTLS == EdgeCA:
 		fmt.Fprintf(i.out, "  edge             %s, certificates from Rookery's CA (%s), which clients must trust\n", n.Edge, config.CAFile)
 	default:
@@ -655,7 +718,9 @@ func (i *Installer) printPlan(steps []step) {
 func (i *Installer) printResult(took time.Duration) {
 	n := i.a.Network()
 	fmt.Fprintf(i.out, "\nRookery is installed (%s).\n\n", round(took))
-	fmt.Fprintf(i.out, "  mesh       %s, lighthouse %s:%d\n", i.a.Overlay, i.a.Address, nebcfg.Port)
+	if i.a.Mesh {
+		fmt.Fprintf(i.out, "  mesh       %s, lighthouse %s:%d, until every host has moved to the edge\n", i.a.Overlay, i.a.Address, nebcfg.Port)
+	}
 	fmt.Fprintf(i.out, "  hub        %s\n", n.HubWeb())
 	fmt.Fprintf(i.out, "  pin        %s\n", i.pin)
 	fmt.Fprintf(i.out, "  identity   %s\n", i.a.Issuer())
@@ -676,7 +741,7 @@ func (i *Installer) printResult(took time.Duration) {
 		fmt.Fprintln(i.out, "On this server: rookery login --device, then rookery host list.")
 	}
 	if n.Edge != "" {
-		fmt.Fprintf(i.out, "Elsewhere, without the mesh: rookery login --hub %s --pin %s", n.HubWeb(), i.pin)
+		fmt.Fprintf(i.out, "Elsewhere: rookery login --hub %s --pin %s", n.HubWeb(), i.pin)
 		if n.EdgeTLS == EdgeCA {
 			if i.o.InsideDocker {
 				fmt.Fprint(i.out, " --ca ca.pem (in the project folder)")
@@ -689,7 +754,7 @@ func (i *Installer) printResult(took time.Duration) {
 	if i.invite != "" {
 		fmt.Fprintf(i.out, "\nTo put your own machine on the mesh (for tunnels) and sign in (the invite works once, until %s):\n", i.inviteUntil.Local().Format("2006-01-02 15:04"))
 		fmt.Fprintf(i.out, "  rookery mesh join %s\n", i.invite)
-	} else if !i.a.NoInvite {
+	} else if !i.a.NoInvite && i.a.Mesh && n.Edge == "" {
 		fmt.Fprintln(i.out, "\nTo put a machine on the mesh: rookery mesh invite --local, then rookery mesh join TOKEN there.")
 	}
 }

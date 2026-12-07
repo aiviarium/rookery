@@ -30,19 +30,36 @@ func plan(t *testing.T, o Options) (string, error) {
 }
 
 func TestPlan(t *testing.T) {
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true}, Yes: true, Version: "test"})
+	// An earlier release's private server, which keeps its mesh.
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true, Mesh: true}, Yes: true, Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"https://hub.mesh.internal:7443", "Zitadel at https://id.mesh.internal", "zitadel setup", "firewall", "first admin ada@example.com", "server config", "edge             none"} {
+	for _, want := range []string{"https://hub.mesh.internal:7443", "Zitadel at https://id.mesh.internal", "zitadel setup", "firewall", "first admin ada@example.com", "server config", "edge             none", "kept until every host has moved"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan lacks %q:\n%s", want, out)
+		}
+	}
+	// A new server: no mesh, its edge's names in /etc/hosts, and only
+	// SSH and the edge open.
+	out, err = plan(t, Options{Answers: Answers{Address: "54.37.87.209", AdminEmail: "ada@example.com"}, Yes: true, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"names", "nftables: only SSH and the edge at 54.37.87.209"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the plan lacks %q:\n%s", want, out)
+		}
+	}
+	for _, no := range []string{"Nebula", "4242", "mesh.internal", "invite"} {
+		if strings.Contains(out, no) {
+			t.Errorf("the plan has %q:\n%s", no, out)
 		}
 	}
 }
 
 func TestPlanWithAnotherProvider(t *testing.T) {
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Single: true, Private: true}, Yes: true})
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Private: true, EdgeAddress: "10.0.0.5"}, Yes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,13 +113,15 @@ func TestQuestions(t *testing.T) {
 	}
 	// Every problem at once.
 	_, err = plan(t, Options{Answers: Answers{Address: "not-an-ip", AdminEmail: "nope", OIDCIssuer: "https://id.example.com"}, Yes: true})
-	if !errors.As(err, &p) || len(p) != 4 {
+	if !errors.As(err, &p) || len(p) != 3 {
 		t.Fatalf("err %v", err)
 	}
 }
 
 func TestNetwork(t *testing.T) {
-	a := Answers{Address: "10.0.0.5", Private: true}
+	// An earlier release's private server keeps its mesh, and its hub
+	// on it, until it is given an edge.
+	a := Answers{Address: "10.0.0.5", Private: true, Mesh: true}
 	a.Defaults()
 	n := a.Network()
 	if got := strings.Join(n.HubListen(), " "); got != "127.0.0.1:7443 10.42.0.1:7443" {
@@ -111,14 +130,28 @@ func TestNetwork(t *testing.T) {
 	if n.Issuer() != "https://id.mesh.internal" || n.HubWeb() != "https://hub.mesh.internal:7443" || n.Public != "10.0.0.5" {
 		t.Fatalf("names %s %s %s", n.Issuer(), n.HubWeb(), n.Public)
 	}
+	// Without a mesh: loopback and the private edge, under Rookery's CA.
+	a = Answers{Address: "10.0.0.5", Private: true, EdgeAddress: "10.0.0.5"}
+	a.Defaults()
+	n = a.Network()
+	if got := strings.Join(n.HubListen(), " "); got != "127.0.0.1:7443" || n.EdgeListen() != "10.0.0.5:7443" || n.Address != "" {
+		t.Fatalf("listen %s, edge %s, overlay %q", got, n.EdgeListen(), n.Address)
+	}
+	if n.HubWeb() != "https://hub.10-0-0-5.sslip.io:7443" || n.EdgeTLS != EdgeCA {
+		t.Fatalf("names %s %s", n.HubWeb(), n.EdgeTLS)
+	}
 }
 
 func TestMeshNeedsAnOfflineCA(t *testing.T) {
-	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com"}, Yes: true})
+	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Mesh: true}, Yes: true})
 	if err == nil || !strings.Contains(err.Error(), "offline CA") {
 		t.Fatalf("err %v", err)
 	}
-	_, err = plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", ControlCert: "c.crt"}, Yes: true})
+	// A new server has no mesh, and needs no offline CA.
+	if _, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com"}, Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", ControlCert: "c.crt", Mesh: true}, Yes: true})
 	if err == nil || !strings.Contains(err.Error(), "--offline-ca") {
 		t.Fatalf("err %v", err)
 	}
@@ -224,17 +257,33 @@ func TestEdgeNames(t *testing.T) {
 	a := Answers{Address: "54.37.87.209"}
 	a.Defaults()
 	n := a.Network()
-	if n.EdgeListen() != "54.37.87.209:7443" || strings.Join(n.ProxyListen(), " ") != "127.0.0.1 10.42.0.1 54.37.87.209" {
+	if n.EdgeListen() != "54.37.87.209:7443" || strings.Join(n.ProxyListen(), " ") != "127.0.0.1 54.37.87.209" {
 		t.Fatalf("edge %s, proxy %v", n.EdgeListen(), n.ProxyListen())
 	}
 }
 
 func TestEdgeProblems(t *testing.T) {
-	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, Private: true, Domain: "example.com"}, Yes: true})
-	if err == nil || !strings.Contains(err.Error(), "--private has no edge") {
-		t.Fatalf("err %v", err)
+	for _, tc := range []struct {
+		a    Answers
+		want string
+	}{
+		{Answers{Private: true}, "--private needs the edge's address"},
+		{Answers{Private: true, EdgeAddress: "54.37.87.209"}, "globally routable"},
+		{Answers{Private: true, EdgeAddress: "10.8.0.1", Relay: "198.51.100.4"}, "--relay carries a public edge"},
+		{Answers{Relay: "10.42.1.5"}, "this server has none"},
+	} {
+		tc.a.Address, tc.a.AdminEmail = "10.0.0.5", "a@example.com"
+		if _, err := plan(t, Options{Answers: tc.a, Yes: true}); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: err %v", tc.a, err)
+		}
 	}
-	_, err = plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, HubName: "same.example.com", IdentityName: "same.example.com"}, Yes: true})
+	for _, edge := range []string{"10.8.0.1", "100.101.102.103", "fd00::5"} {
+		out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Private: true, EdgeAddress: edge, Domain: "example.com"}, Yes: true})
+		if err != nil || !strings.Contains(out, "private: nothing on a public address") || strings.Contains(out, "UDP 4242") {
+			t.Errorf("private edge %s: %v\n%s", edge, err, out)
+		}
+	}
+	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, HubName: "same.example.com", IdentityName: "same.example.com"}, Yes: true})
 	if err == nil || !strings.Contains(err.Error(), "same name") {
 		t.Fatalf("err %v", err)
 	}
@@ -259,7 +308,7 @@ func TestEdgeProblems(t *testing.T) {
 func TestCaddyfile(t *testing.T) {
 	a := Answers{Address: "54.37.87.209", HubName: "hub.example.com", IdentityName: "idp.example.com"}
 	a.Defaults()
-	c := caddyfile(a.Network(), true, "ada@example.com", "/certs")
+	c := caddyfile(a.Network(), true, "ada@example.com", "/certs", false)
 	for _, want := range []string{"email ada@example.com", "idp.example.com {", "hub.example.com {", "reuse_private_keys", "disable_tlsalpn_challenge",
 		"redir https://hub.example.com:7443{uri}", "reverse_proxy h2c://rookery-zitadel:8080", "persist_config off"} {
 		if !strings.Contains(c, want) {
@@ -269,13 +318,33 @@ func TestCaddyfile(t *testing.T) {
 	if strings.Count(c, "disable_tlsalpn_challenge") != 2 || strings.Count(c, "reuse_private_keys") != 1 {
 		t.Errorf("Caddyfile:\n%s", c)
 	}
-	if c := caddyfile(a.Network(), false, "", "/certs"); strings.Contains(c, "idp.example.com {") || strings.Contains(c, "email") {
+	if c := caddyfile(a.Network(), false, "", "/certs", false); strings.Contains(c, "idp.example.com {") || strings.Contains(c, "email") {
 		t.Errorf("without Zitadel:\n%s", c)
 	}
 	a = Answers{Address: "10.77.44.10"}
 	a.Defaults()
-	if c := caddyfile(a.Network(), true, "", "/certs"); !strings.Contains(c, "tls /certs/identity.pem") || !strings.Contains(c, "default_sni id.10-77-44-10.sslip.io") {
+	if c := caddyfile(a.Network(), true, "", "/certs", false); !strings.Contains(c, "tls /certs/identity.pem") || !strings.Contains(c, "default_sni id.10-77-44-10.sslip.io") {
 		t.Errorf("Rookery's CA:\n%s", c)
+	}
+	// The hub's WebSocket on 443 under its name, to its edge listener.
+	a = Answers{Address: "54.37.87.209", HubName: "hub.example.com", IdentityName: "idp.example.com"}
+	a.Defaults()
+	c = caddyfile(a.Network(), true, "", "/certs", true)
+	for _, want := range []string{"hub.example.com {", "reuse_private_keys", "@ws path /sparrow/ws", "reverse_proxy https://54.37.87.209:7443", "tls_server_name hub.example.com", "redir https://hub.example.com:7443{uri}"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the Caddyfile lacks %q:\n%s", want, c)
+		}
+	}
+	a = Answers{Address: "10.77.44.10"}
+	a.Defaults()
+	c = caddyfile(a.Network(), false, "", "/certs", true)
+	for _, want := range []string{"default_sni hub.10-77-44-10.sslip.io", "https://hub.10-77-44-10.sslip.io:443 {", "tls /certs/hub.pem /certs/hub.key", "tls_trust_pool file /certs/ca.pem", "reverse_proxy https://10.77.44.10:7443"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("the Caddyfile lacks %q:\n%s", want, c)
+		}
+	}
+	if strings.Contains(c, "identity.pem") {
+		t.Errorf("an identity site without Zitadel:\n%s", c)
 	}
 	if got := acmeFile("hub.example.com", "crt"); got != "/var/lib/rookery/proxy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/hub.example.com/hub.example.com.crt" {
 		t.Errorf("acme file %s", got)
@@ -293,7 +362,7 @@ func TestDesktopLink(t *testing.T) {
 // through the relay, nothing more open on the server, and the relay let
 // in to the proxy over Nebula.
 func TestRelay(t *testing.T) {
-	o := Options{Answers: Answers{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "10.42.1.5",
+	o := Options{Answers: Answers{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "10.42.1.5", Mesh: true,
 		HubName: "hub.cloud.example.com", IdentityName: "idp.example.com"}, Yes: true}
 	out, err := plan(t, o)
 	if err != nil {

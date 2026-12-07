@@ -47,6 +47,15 @@ type Deps struct {
 	Hub func() *node.Node
 	// HubURL is this server's hub address, which a move tells hosts.
 	HubURL string
+	// EdgeURL is the hub's URL on the edge, which host invites name; ""
+	// when the server has no edge yet (rookery.network.edge).
+	EdgeURL string
+	// EdgeAddress is the edge's address, and EdgeName the hub's name on
+	// it; "" without an edge.
+	EdgeAddress, EdgeName string
+	// HubPin answers the hex pin of the hub's key, which every host
+	// checks; nil: the server does not know it.
+	HubPin func() (string, error)
 	// Plugins are the plugins profiles can use, by id: the built-in ones
 	// and those installed from sources. Nil: the built-in ones.
 	Plugins func(ctx context.Context) (map[string]*provision.Plugin, error)
@@ -93,6 +102,45 @@ type Deps struct {
 	WebFollow *WebFollow
 	// AgentsEvery is how often the server checks linked hosts (tests).
 	AgentsEvery time.Duration
+	// MeshMove answers how the hosts are moving off the mesh an earlier
+	// release set up; nil, or a nil answer, when the server has no mesh.
+	MeshMove func() *MeshMove
+}
+
+// MeshMove is how the hosts are moving off the mesh.
+type MeshMove struct {
+	// Moved are the hosts linked over the edge, by name.
+	Moved []string
+	// Waiting are the hosts that haven't moved yet, and why.
+	Waiting []HostWaiting
+	// Blocked says why no host can move, such as a server without an
+	// edge address; "" when they can.
+	Blocked string
+}
+
+// Why a host hasn't moved off the mesh yet.
+const (
+	WaitingOffline = "offline"
+	WaitingBehind  = "behind"
+	WaitingLinking = "linking"
+)
+
+// HostWaiting is a host that hasn't moved off the mesh yet.
+type HostWaiting struct {
+	Host, Reason string
+}
+
+// NotMoved are the names of the hosts that haven't moved: every host
+// while the move is blocked.
+func (m *MeshMove) NotMoved() []string {
+	if m == nil {
+		return nil
+	}
+	out := []string{}
+	for _, w := range m.Waiting {
+		out = append(out, w.Host)
+	}
+	return out
 }
 
 // Restorer is the upgrade unit's channel, as far as a restore uses it:

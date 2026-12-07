@@ -48,6 +48,7 @@ func Jobs(d facet.Deps) []facet.Job {
 	return []facet.Job{
 		{Kind: UpgradeKind, Handler: rk.JobHandlerFunc(f.upgradeJob), Options: rk.HandlerOptions{Once: true}},
 		{Kind: RestoreKind, Handler: rk.JobHandlerFunc(f.restoreJob), Options: rk.HandlerOptions{Once: true}},
+		{Kind: NetworkKind, Handler: rk.JobHandlerFunc(f.networkJob), Options: rk.HandlerOptions{Once: true}},
 	}
 }
 
@@ -78,6 +79,8 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Server.restoreHere":    wired(f.restoreHere),
 		"Server.move":           wired(f.move),
 		"Server.problems":       wired(f.problems),
+		"Server.setEdgeAddress": wired(f.setEdgeAddress),
+		"Server.removeMesh":     wired(f.removeMesh),
 	})
 }
 
@@ -159,6 +162,7 @@ func (f *serverFacet) value(ctx context.Context) (any, error) {
 	} else if w != nil {
 		info["web"] = f.t.MustStruct("ServerWeb", w)
 	}
+	info["network"] = f.t.MustStruct("ServerNetwork", f.network())
 	return f.t.Struct("ServerInfo", info)
 }
 
@@ -486,6 +490,9 @@ func (f *serverFacet) problems(ctx context.Context, call *session.ServerCall) (a
 		return nil, err
 	}
 	out := []any{}
+	if p, ok := f.meshProblem(); ok {
+		out = append(out, p)
+	}
 	if f.d.Problems == nil {
 		return out, nil
 	}

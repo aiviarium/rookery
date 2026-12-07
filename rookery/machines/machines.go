@@ -3,8 +3,8 @@
 // machines of hosts. Rookery keeps the records (machines/store), each
 // with the provisioner facet that holds it, and runs the work as jobs
 // (jobs.go); the provisioner, on its nest, does it. A machine for a host
-// is made, gets the nest's own rookery binary and a one-time invite
-// through the engine, joins the mesh with rookery host join, and is
+// is made, gets the nest's own rookery binary and a host invite
+// through the engine, joins the hub with rookery host join, and is
 // applied with its profile: no SSH anywhere.
 package machines
 
@@ -374,8 +374,8 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 		Arguments: r.args, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), Lifecycle: store.Creating}
 	var host *rk.Host
 	if r.host != nil {
-		if f.d.Mesh == nil || f.d.Mesh() == nil {
-			return nil, f.precondition(status.FailedPrecondition, "hosts.no_mesh", "this server has no mesh for the machine to join", "")
+		if f.d.EdgeURL == "" {
+			return nil, f.precondition(status.FailedPrecondition, "hosts.no_edge", "this server has no edge address for the machine's host to join", "set the edge address with `rookery server edge ADDRESS`")
 		}
 		if _, err := f.d.State.Hosts().GetByName(ctx, r.host.name); err == nil {
 			return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + r.host.name + " exists"}

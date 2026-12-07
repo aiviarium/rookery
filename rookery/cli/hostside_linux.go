@@ -13,9 +13,9 @@ import (
 	"strings"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/install"
-	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
 	"github.com/aiviarium/rookery/rookery/term/holder"
 )
 
@@ -74,16 +74,16 @@ func runHostJoin(ctx context.Context, e *Env, args []string) error {
 		l = hostd.SingleLayout(*single)
 	} else {
 		if os.Geteuid() != 0 {
-			return errors.New("rookery host join needs root: it runs Nebula with a TUN device and rookeryd as services; run it with sudo")
+			return errors.New("rookery host join needs root: it keeps the host's key where only root reads it and runs rookeryd as a service; run it with sudo")
 		}
-		o.HostsFile = hostsfile.Path
+		o.ServerFile = config.ServerFile
 	}
 	o.Layout = l
 	id, err := hostd.Join(ctx, token, o)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Stderr, "Joined the mesh as %s; the hub is %s.\n", id.Node(), id.Hub)
+	fmt.Fprintf(e.Stderr, "Enrolled as %s; the hub is %s.\n", id.Node(), id.Hub)
 	if *single != "" {
 		fmt.Fprintf(e.Stdout, "Enrolled as %s. Run it with: rookery hostd --single %s\n", id.Node(), *single)
 		return nil

@@ -57,7 +57,7 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 			add(fmt.Sprintf("the images file %s: %v", i.a.Images, err), "pass --images with a file made by docker save, or leave it out to pull")
 		}
 	}
-	if err := daemon.CheckTUN(); err != nil {
+	if err := daemon.CheckTUN(); err != nil && i.a.Mesh {
 		add(err.Error(), "load the tun module (modprobe tun), or give the container /dev/net/tun")
 	}
 	// Ports, unless Rookery's own services hold them (a second run). The
@@ -65,7 +65,7 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 	// is checked for the hub and the sign-in pages.
 	ours := i.running(ctx)
 	n := i.a.Network()
-	if !ours[MeshUnit] {
+	if i.a.Mesh && !ours[MeshUnit] {
 		p = append(p, portFree("udp", net.JoinHostPort("0.0.0.0", strconv.Itoa(nebcfg.Port)), "nothing (Nebula's port is fixed)")...)
 	}
 	present := func(h string) bool { return h == "127.0.0.1" || localAddress(h) }

@@ -274,13 +274,8 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if life > MaxInviteLife {
 		return nil, h.t.Invalid([]string{"expiresInMs"}, "a host invite works for a day at most")
 	}
-	var mesh *authority.Authority
-	if h.d.Mesh != nil {
-		mesh = h.d.Mesh()
-	}
-	if mesh == nil {
-		return nil, h.t.Error(status.FailedPrecondition, "this server has no mesh to invite hosts to", "precondition", "Precondition",
-			map[string]any{"reason": "hosts.no_mesh", "message": "this server has no mesh to invite hosts to"})
+	if h.d.EdgeURL == "" {
+		return nil, h.noEdge()
 	}
 	c := h.d.Caller(ctx, call)
 	dr, err := h.draft(r, c.Principal)
@@ -291,22 +286,24 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	id := x.ID
-	inv, err := mesh.NewInvite(ctx, authority.InviteRequest{Kind: "host", Label: x.Name, Host: &id, Life: life, By: c.Principal})
+	inv, exp, err := HostInvite(ctx, h.d, x, life)
 	if err != nil {
 		_ = h.d.State.Hosts().Remove(ctx, x.ID)
-		return nil, err
+		return nil, h.t.Error(status.Unavailable, err.Error(), "unavailable", "Unavailable", map[string]any{"message": err.Error()})
 	}
 	if !c.Local && strings.HasPrefix(c.Principal, "user:") {
 		_ = h.d.State.Access().SetOwner(ctx, Resource(x.ID), c.Principal)
 	}
-	iv := h.t.MustStruct("Invite", map[string]any{"id": value.UUID(inv.ID), "kind": h.t.Enum("InviteKind.host"), "token": inv.Token,
-		"expiresAt": inv.ExpiresAt, "uses": uint64(inv.Uses)})
+	token := inv.String()
+	// The invite is named by its host: the hub's token has no id of its
+	// own, and removing the pending host is how an invite is withdrawn.
+	iv := h.t.MustStruct("Invite", map[string]any{"id": value.UUID(x.ID), "kind": h.t.Enum("InviteKind.host"), "token": token,
+		"expiresAt": exp, "uses": uint64(1)})
 	out := map[string]any{"host": h.info(ctx, x, c), "invite": iv}
-	if ud, err := seed.HostUserData(x.Name, inv.Token); err == nil {
+	if ud, err := seed.HostUserData(x.Name, token); err == nil {
 		out["cloudInit"] = ud
 	}
-	if line, err := seed.JoinScript(inv.Token); err == nil {
+	if line, err := seed.JoinScript(token); err == nil {
 		out["joinScript"] = line
 	}
 	return h.t.Struct("HostInvited", out)
@@ -430,6 +427,12 @@ func validName(s string) bool {
 		}
 	}
 	return true
+}
+
+// noEdge refuses to invite a host to a server without an edge.
+func (h *hostsFacet) noEdge() error {
+	return h.t.Error(status.FailedPrecondition, errNoEdge.Error(), "precondition", "Precondition",
+		map[string]any{"reason": "hosts.no_edge", "message": errNoEdge.Error(), "fix": "set the edge address with `rookery server edge ADDRESS`"})
 }
 
 // Forget removes a host with everything Rookery keeps for it: its

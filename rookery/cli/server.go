@@ -260,6 +260,13 @@ func runServerStatus(ctx context.Context, e *Env, args []string) error {
 		if err := tw.Flush(); err != nil {
 			return err
 		}
+		if *docker == "" {
+			// How the hosts move off the mesh, from rookery serve, when
+			// it answers on its local socket.
+			if i, err := serverCall(ctx, e, true, "the server's status", "Server.status", nil); err == nil {
+				i.Network.print(e)
+			}
+		}
 	}
 	if !s.Healthy() {
 		return fmt.Errorf("something is unhealthy; `rookery server doctor` says how to fix it")

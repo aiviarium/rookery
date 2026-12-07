@@ -2,7 +2,9 @@ package serve
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"fmt"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -50,11 +52,7 @@ func (s *Server) enrolNest(ctx context.Context, t *sval.Types, call *session.Ser
 	if err != nil {
 		return nil, err
 	}
-	a := s.Mesh()
-	if a == nil {
-		return nil, &session.Error{Code: status.FailedPrecondition, Message: "this server has no mesh"}
-	}
-	hub, err := a.Config().Hub()
+	hubURL, pin, err := s.nestHub()
 	if err != nil {
 		return nil, &session.Error{Code: status.FailedPrecondition, Message: "the hub's address is not known yet: " + err.Error()}
 	}
@@ -78,5 +76,33 @@ func (s *Server) enrolNest(ctx context.Context, t *sval.Types, call *session.Ser
 		return nil, err
 	}
 	s.log.Info("this server is a nest of its own", "host", h.Name, "node", hosts.NodeID(h.ID))
-	return t.Struct("Nest", map[string]any{"id": value.UUID(h.ID), "hub": hub.URL, "pin": hub.Pin, "credential": cred})
+	return t.Struct("Nest", map[string]any{"id": value.UUID(h.ID), "hub": hubURL, "pin": pin, "credential": cred})
+}
+
+// nestHub is where this server's own nest reaches the hub: on the mesh
+// while the server keeps one, else on loopback.
+func (s *Server) nestHub() (string, []byte, error) {
+	if a := s.Mesh(); a != nil {
+		hub, err := a.Config().Hub()
+		if err != nil {
+			return "", nil, err
+		}
+		return hub.URL, hub.Pin, nil
+	}
+	if s.o.LocalHub == nil || s.o.HubPin == nil {
+		return "", nil, errors.New("this server has neither a mesh nor a local hub address")
+	}
+	u, err := s.o.LocalHub()
+	if err != nil {
+		return "", nil, err
+	}
+	p, err := s.o.HubPin()
+	if err != nil {
+		return "", nil, err
+	}
+	pin, err := hex.DecodeString(p)
+	if err != nil {
+		return "", nil, fmt.Errorf("the hub's pin: %w", err)
+	}
+	return u, pin, nil
 }

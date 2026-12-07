@@ -158,7 +158,7 @@ func TestHostCommands(t *testing.T) {
 func TestHostJoinFlagsFirst(t *testing.T) {
 	e := &Env{Stdin: strings.NewReader("not-an-invite\n")}
 	code, _, errOut := run(t, e, "host", "join", "--single", t.TempDir(), "--name", "x", "-")
-	if code == 0 || !strings.Contains(errOut, "not a Rookery invite") {
+	if code == 0 || !strings.Contains(errOut, "not a Rookery host invite") {
 		t.Fatalf("%d %s", code, errOut)
 	}
 	if code, _, errOut := run(t, &Env{}, "host", "join", "--name", "x"); code != 2 || !strings.Contains(errOut, "INVITE") {

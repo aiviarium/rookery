@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net"
 	"path/filepath"
 	"strconv"
@@ -16,7 +17,6 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostadd"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -199,9 +199,8 @@ func (h *hostsFacet) addOverSSH(ctx context.Context, call *session.ServerCall) (
 	if _, err := h.sshDir(); err != nil {
 		return nil, err
 	}
-	if h.d.Mesh == nil || h.d.Mesh() == nil {
-		return nil, h.t.Error(status.FailedPrecondition, "this server has no mesh to invite hosts to", "precondition", "Precondition",
-			map[string]any{"reason": "hosts.no_mesh", "message": "this server has no mesh to invite hosts to"})
+	if h.d.EdgeURL == "" {
+		return nil, h.noEdge()
 	}
 	pw, _ := r["password"].([]byte)
 	c := h.d.Caller(ctx, call)
@@ -279,31 +278,28 @@ func (a *applier) enrolHost(ctx context.Context, run rk.JobRun, x rk.Host, pw []
 	if a.d.StateDir == "" {
 		return nil, rk.Fail(9, "hosts.no_state_dir", "this server has no state directory for its SSH key")
 	}
-	if a.d.Mesh == nil || a.d.Mesh() == nil {
-		return nil, rk.Fail(9, "hosts.no_mesh", "this server has no mesh for "+x.Name+" to join")
+	inv, _, err := HostInvite(ctx, a.d, x, InviteLife)
+	if errors.Is(err, errNoEdge) {
+		return nil, rk.Fail(9, "hosts.no_edge", err.Error())
 	}
-	mesh := a.d.Mesh()
-	id := x.ID
-	inv, err := mesh.NewInvite(ctx, authority.InviteRequest{Kind: "host", Label: x.Name, Host: &id, Life: InviteLife, By: job.CreatedBy})
 	if err != nil {
-		return nil, err
+		return nil, rk.Fail(14, "hosts.invite", err.Error())
 	}
 	w := &jobWriter{ctx: ctx, run: run}
 	user := str("user")
 	o := hostadd.Options{Target: user + "@" + str("address"), Port: int(port), Password: pw, Agent: str("agent"), Name: x.Name,
 		Binary: binary, Dir: filepath.Join(a.d.StateDir, "ssh"), HostKey: str("hostKey"), NoAgent: true, Out: w}
 	logf(ctx, run, rk.LogInfo, "logging in to %s as %s", str("address"), user)
-	err = hostadd.Add(ctx, inv.Token, o)
+	err = hostadd.Add(ctx, inv.String(), o)
 	w.Flush()
 	if err != nil {
-		_ = mesh.RevokeInvite(context.WithoutCancel(ctx), inv.ID, job.CreatedBy)
 		return nil, rk.Fail(9, "hosts.ssh_enrol", err.Error())
 	}
 	*joined = true
 	out := rk.Values{"host": x.Name}
 	if err := a.online(ctx, x.ID); err != nil {
 		return nil, rk.Fail(14, "hosts.not_online", x.Name+" joined but its rookeryd is not at the hub after "+AddOnlineTimeout.String()+
-			" (on the host: journalctl -u rookeryd -u rookery-mesh)")
+			" (on the host: journalctl -u rookeryd)")
 	}
 	logf(ctx, run, rk.LogInfo, "%s is at the hub; SSH is no longer needed", x.Name)
 	rec, err := a.s.Current(ctx, x)

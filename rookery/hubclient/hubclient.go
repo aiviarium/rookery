@@ -367,3 +367,116 @@ func (h *Hub) Connect(ctx context.Context) (*node.Node, error) {
 	}
 	return n, nil
 }
+
+// QUICTimeout is how long a host link waits for QUIC before it tries
+// WebSocket on TCP port 443 (rookery.network.links.quic_first).
+const QUICTimeout = 5 * time.Second
+
+// Transports a link runs over.
+const (
+	TransportQUIC      = "quic"
+	TransportWebSocket = "websocket"
+)
+
+// LinkOptions tune DialLink.
+type LinkOptions struct {
+	// QUICTimeout replaces QUICTimeout (tests).
+	QUICTimeout time.Duration
+	// WebSocketPort is the TCP port the WebSocket fallback dials under the
+	// hub's name; "" is 443.
+	WebSocketPort string
+	// Net, if set, carries every connection.
+	Net Net
+}
+
+// Linked is a link DialLink opened, and how.
+type Linked struct {
+	Conn transport.Conn
+	// URL is the endpoint it reached.
+	URL string
+	// Transport is TransportQUIC or TransportWebSocket.
+	Transport string
+	// Group is the TLS key exchange group it settled on, such as
+	// X25519MLKEM768.
+	Group string
+}
+
+// Hybrid reports whether the link settled on a post-quantum hybrid key
+// exchange.
+func (l *Linked) Hybrid() bool { return strings.Contains(l.Group, "MLKEM") }
+
+// DialLink opens a host's link to the hub at base (https://name:port), as
+// rookery.network.links says: QUIC on the hub port first, and WebSocket
+// over TLS on TCP port 443 under the hub's name when QUIC has not
+// connected within QUICTimeout. When base names a port other than 443,
+// WebSocket on that port is tried last, for an address whose port 443
+// carries no hub, such as loopback or a mesh address. The hub's
+// certificate is checked by its pin on every try, before anything is
+// sent.
+func DialLink(ctx context.Context, base string, pin []byte, o LinkOptions) (*Linked, error) {
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("%q is not a hub URL", base)
+	}
+	qt := o.QUICTimeout
+	if qt <= 0 {
+		qt = QUICTimeout
+	}
+	wsPort := o.WebSocketPort
+	if wsPort == "" {
+		wsPort = "443"
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	host := u.Hostname()
+	var errs []error
+	wt := "https://" + net.JoinHostPort(host, port) + "/sparrow/wt"
+	qctx, cancel := context.WithTimeout(ctx, qt)
+	opts := &webtransport.DialOptions{TLSConfig: tlspin.Config(pin)}
+	if o.Net != nil {
+		opts.DialAddr = o.Net.DialQUIC
+	}
+	c, err := webtransport.Dial(qctx, wt, opts)
+	cancel()
+	if err == nil {
+		return linked(c, wt, TransportQUIC), nil
+	}
+	errs = append(errs, fmt.Errorf("%s: %w", wt, err))
+	wss := []string{"wss://" + net.JoinHostPort(host, wsPort) + "/sparrow/ws"}
+	if port != wsPort {
+		wss = append(wss, "wss://"+net.JoinHostPort(host, port)+"/sparrow/ws")
+	}
+	for i, w := range wss {
+		if ctx.Err() != nil {
+			break
+		}
+		d := TryTimeout
+		if dl, ok := ctx.Deadline(); ok {
+			if share := time.Until(dl) / time.Duration(len(wss)-i); share < d {
+				d = share
+			}
+		}
+		t := &http.Transport{TLSClientConfig: tlspin.Config(pin), TLSHandshakeTimeout: d}
+		if o.Net != nil {
+			t.DialContext = o.Net.DialContext
+		}
+		wctx, cancel := context.WithTimeout(ctx, d)
+		c, err := websocket.Dial(wctx, w, &websocket.DialOptions{HTTPClient: &http.Client{Transport: t}})
+		cancel()
+		if err == nil {
+			return linked(c, w, TransportWebSocket), nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", w, err))
+	}
+	return nil, fmt.Errorf("cannot reach the hub at %s: %w", base, errors.Join(errs...))
+}
+
+func linked(c transport.Conn, u, tr string) *Linked {
+	l := &Linked{Conn: c, URL: u, Transport: tr}
+	if st := transport.TLSState(c); st != nil {
+		l.Group = st.CurveID.String()
+	}
+	return l
+}

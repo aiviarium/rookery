@@ -15,9 +15,11 @@ package hubctl
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -32,6 +34,7 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces"
+	mstore "github.com/aiviarium/rookery/rookery/machines/store"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -71,6 +74,12 @@ type Options struct {
 	Log     *slog.Logger
 	// Mutate, for tests, changes the computed document before a commit.
 	Mutate func(*admin.Config)
+	// EnrolledSecret reads the value of a secret the hub's enrolment
+	// stored in Rookery's slice, so that a hub link it adopts keeps its
+	// credential in Rookery's state, and a server restored elsewhere
+	// stores it at its new hub again. Nil, or a secret it can't read,
+	// keeps the link without it.
+	EnrolledSecret func(name string) ([]byte, bool)
 }
 
 // Dynamic are facets that change while node rookery is dialed in.
@@ -97,6 +106,11 @@ type Controller struct {
 	linked   bool
 	ready    chan struct{}
 	dynamic  []string // the dynamic facets the last dial published
+	// enrolled are the enrolment secrets of hub links this controller
+	// has seen: only those are removed once nothing refers to them, so
+	// a secret the hub's enrolment stored just before committing its
+	// node is never taken away.
+	enrolled map[string]bool
 }
 
 // QuarantinedFacet is a facet of a node that the hub quarantined rather
@@ -489,13 +503,6 @@ var errPending = errors.New("the hub has a pending commit")
 // confirms it with confirm. It returns the revision, or 0 when nothing
 // changed.
 func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(context.Context, uint64) error) (uint64, error) {
-	want, err := Desired(ctx, c.o.State, c.o.IssuerID)
-	if err != nil {
-		return 0, err
-	}
-	if c.o.Mutate != nil {
-		c.o.Mutate(want)
-	}
 	cctx, cancel := c.call(ctx)
 	defer cancel()
 	snap, err := ac.Get(cctx)
@@ -504,6 +511,18 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	}
 	if snap.State == admin.Pending {
 		return 0, errPending
+	}
+	// Before computing the document: a host the hub's enrolment added
+	// must be in it, or this commit would take it out again.
+	if err := c.adoptEnrolled(ctx, snap.Config); err != nil {
+		return 0, err
+	}
+	want, err := Desired(ctx, c.o.State, c.o.IssuerID)
+	if err != nil {
+		return 0, err
+	}
+	if c.o.Mutate != nil {
+		c.o.Mutate(want)
 	}
 	if snap.Config.Equal(want) {
 		c.setRevision(snap.Revision)
@@ -539,6 +558,79 @@ func (c *Controller) commit(ctx context.Context, ac *admin.Client, confirm func(
 	return rev, nil
 }
 
+// EnrolledPrefix starts the name of every secret the hub's enrolment
+// stores for a node it adopted.
+const EnrolledPrefix = "enr-"
+
+// adoptEnrolled takes into Rookery's records each node that the hub's
+// enrolment added to the slice with a token Rookery minted for a host it
+// keeps: the host gets a hub link with the hub's secret, which every later
+// commit keeps (rookery.hosts.enrolment.joined_node_kept). A node no host
+// of Rookery's is for stays out of the records, and so out of the next
+// commit.
+func (c *Controller) adoptEnrolled(ctx context.Context, doc *admin.Config) error {
+	if doc == nil {
+		return nil
+	}
+	var ids []string
+	for id, nc := range doc.Nodes {
+		if nc != nil && strings.HasPrefix(nc.CredentialName(), EnrolledPrefix) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if _, err := c.o.State.HubLinks().Get(ctx, id); err == nil {
+			continue
+		} else if !errors.Is(err, rk.ErrNotFound) {
+			return err
+		}
+		hexID, ok := strings.CutPrefix(id, "host.")
+		if !ok {
+			continue
+		}
+		hid, err := hex.DecodeString(hexID)
+		if err != nil || len(hid) != 16 {
+			continue
+		}
+		if _, err := c.o.State.Hosts().Get(ctx, [16]byte(hid)); err != nil {
+			if !errors.Is(err, rk.ErrNotFound) {
+				return err
+			}
+			c.log.Warn("the hub enrolled a node that is no host of Rookery's; the next commit takes it out", "node", id)
+			continue
+		}
+		// A failed machine keeps its host record for its log and a retry
+		// (rookery.machines.failed_keeps_resources), but not its hub node:
+		// the failed join revoked the invite, and adopting the node again
+		// would undo that. A retry mints a fresh invite.
+		if m, err := (mstore.Store{P: c.o.State}).OfHost(ctx, [16]byte(hid)); err != nil {
+			return err
+		} else if m != nil {
+			if st, _ := mstore.Standing(ctx, c.o.State, *m); st == mstore.Failed {
+				c.log.Warn("the host of a failed machine is not adopted at the hub", "node", id, "machine", m.Name)
+				continue
+			}
+		}
+		sec := doc.Nodes[id].CredentialName()
+		var cred []byte
+		if c.o.EnrolledSecret != nil {
+			cred, _ = c.o.EnrolledSecret(sec)
+		}
+		if len(cred) == 0 {
+			c.log.Warn("cannot read an enrolled host's credential from the hub's files; a restore onto another machine has the host join again", "node", id)
+		}
+		if err := c.o.State.HubLinks().Put(ctx, rk.HubLink{Node: id, SecretName: sec, Credential: cred}); err != nil {
+			return err
+		}
+		c.log.Info("took the host the hub enrolled into Rookery's records", "node", id)
+	}
+	return nil
+}
+
 func (c *Controller) setRevision(rev uint64) {
 	c.mu.Lock()
 	c.revision = rev
@@ -562,7 +654,7 @@ func (c *Controller) ensureSecrets(ctx context.Context, ac *admin.Client) error 
 		known[s] = true
 	}
 	for _, l := range links {
-		if known[l.SecretName] {
+		if known[l.SecretName] || len(l.Credential) == 0 {
 			continue
 		}
 		if err := ac.SetSecret(cctx, l.SecretName, l.Credential); err != nil && session.Code(err) != status.AlreadyExists {
@@ -583,8 +675,24 @@ func (c *Controller) cleanSecrets(ctx context.Context, ac *admin.Client, doc *ad
 	if err != nil {
 		return
 	}
+	links, err := c.o.State.HubLinks().List(ctx)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	if c.enrolled == nil {
+		c.enrolled = map[string]bool{}
+	}
+	for _, l := range links {
+		if strings.HasPrefix(l.SecretName, EnrolledPrefix) {
+			c.enrolled[l.SecretName] = true
+		}
+	}
+	seen := maps.Clone(c.enrolled)
+	c.mu.Unlock()
 	for _, s := range have {
-		if strings.HasPrefix(s, SecretPrefix) && !used[s] {
+		gone := strings.HasPrefix(s, SecretPrefix) || strings.HasPrefix(s, EnrolledPrefix) && seen[s]
+		if gone && !used[s] {
 			if err := ac.DeleteSecret(cctx, s); err == nil {
 				c.log.Info("removed a hub secret no document refers to", "secret", s)
 			}

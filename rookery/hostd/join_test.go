@@ -4,47 +4,71 @@ package hostd_test
 
 import (
 	"context"
+	"encoding/hex"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubclient"
-	"github.com/aiviarium/rookery/rookery/internal/race"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/internal/tlspin"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
-	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
-	"github.com/aiviarium/rookery/rookery/meshclient"
 )
 
-// TestJoin: an admin invites a host through rookery.hosts; the host joins
-// the mesh with the invite, dials the hub over it as host.<id>, takes the
-// mesh configuration Rookery pushes, and renews its certificate as
-// itself. rookery.hosts reports it online.
+// edge serves the test hub on loopback as an edge would: QUIC on a UDP
+// port and WebSocket on the TCP port of the same number, unless noQUIC
+// leaves the UDP port bound but unserved, as a network that drops UDP
+// does. It returns the hub's URL, its TCP port and the pin.
+func edge(t *testing.T, e *testenv.Env, noQUIC bool) (string, string, string) {
+	t.Helper()
+	for range 20 {
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := pc.LocalAddr().(*net.UDPAddr).Port
+		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", itoa(port)))
+		if err != nil {
+			_ = pc.Close()
+			continue
+		}
+		var pin []byte
+		if noQUIC {
+			t.Cleanup(func() { _ = pc.Close() })
+			dead, err := net.ListenPacket("udp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pin = e.ServeOver(ln, dead, "localhost")
+		} else {
+			pin = e.ServeOver(ln, pc, "localhost")
+		}
+		return "https://localhost:" + itoa(port), itoa(port), hex.EncodeToString(pin)
+	}
+	t.Fatal("no free port pair")
+	return "", "", ""
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// TestJoin: an admin invites a host through rookery.hosts; the host makes
+// its key, redeems the invite at the hub's edge for its link credential
+// (no mesh, no Nebula), Rookery takes the node the hub's enrolment added
+// into its records, and rookeryd links over QUIC as host.<id>.
+// rookery.hosts reports it online, and Host.status says how it links.
 func TestJoin(t *testing.T) {
-	race.SkipNebula(t)
 	t.Parallel()
 	e := testenv.New(t)
-	m := meshtest.New(t)
-	ln, err := m.Control.Listen(meshtest.HubPort)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pc, err := m.Control.ListenUDP(meshtest.HubPort)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pin := e.ServeOver(ln, pc, nebcfg.HubName)
+	hub, port, pin := edge(t, e, false)
 	o := e.ServeOptions()
-	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: pin})
+	o.EdgeURL = hub
+	o.HubPin = func() (string, error) { return pin, nil }
 	e.Serve(o, true)
 
 	ada := e.Client(testenv.AdminToken)
@@ -52,7 +76,7 @@ func TestJoin(t *testing.T) {
 	ht := sval.New(ada.Session().PeerFacet("rookery.hosts"))
 	ctx, cancel := context.WithTimeout(e.Ctx, 40*time.Second)
 	defer cancel()
-	res, err := ada.Call(ctx, "rookery.hosts", "Hosts.invite", ht.MustStruct("HostInviteRequest", map[string]any{"name": "web-2",
+	res, err := ada.Call(ctx, "rookery.hosts", "Hosts.invite", ht.MustStruct("HostInviteRequest", map[string]any{"name": "studio",
 		"type": ht.Enum("HostType.managed"), "features": []any{}, "labels": map[string]any{"env": "test"}}))
 	if err != nil {
 		t.Fatal(err)
@@ -60,50 +84,62 @@ func TestJoin(t *testing.T) {
 	inv, _ := ht.Fields("HostInvited", res)
 	iv, _ := ht.Fields("Invite", inv["invite"])
 	hi, _ := ht.Fields("HostInfo", inv["host"])
-	if ht.EnumName(hi["state"]) != "pending" || ht.EnumName(hi["level"]) != "manage" {
-		t.Fatalf("invited: %v", hi)
+	token := sval.String(iv, "token")
+	if ht.EnumName(hi["state"]) != "pending" || !strings.HasPrefix(token, "rkhost1.") {
+		t.Fatalf("invited: %v %q", hi, token)
 	}
-	if ud := sval.String(inv, "cloudInit"); !strings.HasPrefix(ud, "#cloud-config\n") || !strings.Contains(ud, "sh -s -- host "+sval.String(iv, "token")+"'") {
-		t.Fatalf("cloudInit: %q", ud)
-	}
-	if js := sval.String(inv, "joinScript"); !strings.HasPrefix(js, "curl -fsSL ") || !strings.HasSuffix(js, " | sudo sh -s -- host "+sval.String(iv, "token")) {
+	if js := sval.String(inv, "joinScript"); !strings.HasSuffix(js, " | sudo sh -s -- host "+token) {
 		t.Fatalf("joinScript: %q", js)
-	}
-	if _, err := ada.Call(ctx, "rookery.hosts", "Hosts.invite", ht.MustStruct("HostInviteRequest", map[string]any{"name": "web-2",
-		"type": ht.Enum("HostType.managed"), "features": []any{}, "labels": map[string]any{}})); err == nil {
-		t.Fatal("a second host of the same name was invited")
 	}
 
 	dir := t.TempDir()
 	l := hostd.SingleLayout(dir)
+	link := hubclient.LinkOptions{WebSocketPort: port}
 	start := time.Now()
-	id, err := hostd.Join(ctx, sval.String(iv, "token"), hostd.JoinOptions{Layout: l, Hostname: "web-2", Listen: "127.0.0.1:0", Timers: 1})
+	id, err := hostd.Join(ctx, token, hostd.JoinOptions{Layout: l, Hostname: "studio", Link: link})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("joined in %v", time.Since(start).Round(time.Millisecond))
 	hid := hi["id"].(value.UUID)
-	if id.Node() != hostNode(hid) || id.Hub != "https://hub.mesh.internal:7443" {
+	if id.Node() != "host."+hex.EncodeToString(hid[:]) || id.Hub != hub || id.Pin != pin {
 		t.Fatalf("identity: %+v", id)
 	}
-	if _, err := hostd.Join(ctx, sval.String(iv, "token"), hostd.JoinOptions{Layout: l}); err == nil {
-		t.Fatal("an enrolled host joined again")
+	for _, f := range []string{l.Key, l.Credential, l.Identity} {
+		fi, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f != l.Identity && fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s is %v", f, fi.Mode())
+		}
 	}
-	mn, err := meshclient.Open(l.Mesh, nil)
-	if err != nil {
-		t.Fatal(err)
+	if b, _ := os.ReadFile(l.Key); !strings.HasPrefix(string(b), "mldsa65-ed25519 ") {
+		t.Fatal("the host's key is not mldsa65-ed25519")
 	}
-	defer mn.Close()
-	hubPin, err := tlspin.Parse(id.Pin)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := hostd.Join(ctx, token, hostd.JoinOptions{Layout: l, Link: link}); err == nil || !strings.Contains(err.Error(), "enrolled already") {
+		t.Fatalf("an enrolled host joined again: %v", err)
 	}
+	// The token works once: a fresh machine with it is refused, and
+	// leaves nothing behind.
+	other := hostd.SingleLayout(t.TempDir())
+	if _, err := hostd.Join(ctx, token, hostd.JoinOptions{Layout: other, Link: link}); err == nil {
+		t.Fatal("a used invite enrolled a second machine")
+	}
+	if _, err := os.Stat(other.Identity); err == nil {
+		t.Fatal("a failed join left host.json")
+	}
+	cred, _ := os.ReadFile(l.Credential)
+	e.Eventually("Rookery records the enrolled host's link with its credential", func() bool {
+		hl, err := e.State.HubLinks().Get(e.Ctx, id.Node())
+		return err == nil && strings.HasPrefix(hl.SecretName, "enr-") && string(hl.Credential) == string(cred)
+	})
+
 	if err := os.MkdirAll(filepath.Join(dir, "home"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: e.Log, ProbeAfter: 100 * time.Millisecond,
-		BackoffMin: 10 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
-		Dial: func(ctx context.Context) (transport.Conn, error) { return hubclient.Dial(ctx, id.Hub, hubPin, mn) }})
+	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: e.Log, Link: link,
+		BackoffMin: 10 * time.Millisecond, BackoffMax: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,40 +147,55 @@ func TestJoin(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = d.Run(rctx) }()
 	defer func() { stop(); <-done }()
-	e.Eventually("ada sees the host", func() bool { return testenv.Sees(ada, id.Node()) })
 	e.Eventually("rookery.hosts says it is online", func() bool {
 		res, err := ada.Call(ctx, "rookery.hosts", "Hosts.get", hid)
 		f, _ := ht.Fields("HostInfo", res)
 		return err == nil && ht.EnumName(f["state"]) == "online"
 	})
 	t.Logf("online %v after the invite", time.Since(start).Round(time.Millisecond))
+	e.Eventually("ada sees the host", func() bool { return testenv.Sees(ada, id.Node()) })
 	hf := sval.New(ada.Session().PeerFacet(id.Node()))
-	if _, err := ada.Call(ctx, id.Node(), "Host.status", nil); err != nil {
-		t.Fatal(err)
-	}
-	// Rookery pushes the mesh configuration, which the host confirms.
-	e.Eventually("the host takes the mesh configuration", func() bool {
-		res, err := ada.Call(ctx, id.Node(), "Mesh.status", nil)
-		f, _ := hf.Fields("MeshStatus", res)
-		return err == nil && f["revision"].(uint64) > 0 && f["pending"] == nil
-	})
-	res, err = ada.Call(ctx, id.Node(), "Mesh.status", nil)
+	res, err = ada.Call(ctx, id.Node(), "Host.status", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, _ := hf.Fields("MeshStatus", res)
-	res, err = ada.Call(ctx, id.Node(), "Mesh.renew", nil)
-	if err != nil {
-		t.Fatal(err)
+	st, _ := hf.Fields("HostStatus", res)
+	lk, err := hf.Fields("HostLink", st["link"])
+	if err != nil || lk["hub"] != hub || lk["transport"] != hubclient.TransportQUIC || sval.String(lk, "group") == "" {
+		t.Fatalf("link: %v %v", lk, err)
 	}
-	ren, _ := hf.Fields("Renewed", res)
-	if string(ren["fingerprint"].([]byte)) == string(before["fingerprint"].([]byte)) {
-		t.Fatal("the renewal kept the certificate")
-	}
-	p, err := nebcfg.Load(filepath.Join(l.Mesh, nebcfg.FileName))
-	if err != nil || p.Role != "host" || p.Blocklist == "" {
-		t.Fatalf("the host's profile: %+v %v", p, err)
+	// Commits after the enrolment keep the node.
+	snap, err := e.Admin().Get(ctx)
+	if err != nil || snap.Config.Nodes[id.Node()] == nil {
+		t.Fatalf("the slice lost the enrolled node: %v", err)
 	}
 }
 
-func hostNode(id value.UUID) string { return authority.HostNode(id) }
+// TestLinkFallsBackToWebSocket: where UDP does not get through, the host
+// links over WebSocket once QUIC has not connected in time, and says so in
+// its status.
+func TestLinkFallsBackToWebSocket(t *testing.T) {
+	t.Parallel()
+	e := testenv.New(t)
+	hub, port, pin := edge(t, e, true)
+	pinBytes, _ := hex.DecodeString(pin)
+	ctx, cancel := context.WithTimeout(e.Ctx, 20*time.Second)
+	defer cancel()
+	start := time.Now()
+	l, err := hubclient.DialLink(ctx, hub, pinBytes, hubclient.LinkOptions{QUICTimeout: 300 * time.Millisecond, WebSocketPort: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Conn.Close(0, "done")
+	if l.Transport != hubclient.TransportWebSocket || !strings.HasPrefix(l.URL, "wss://localhost:"+port+"/") {
+		t.Fatalf("linked over %s at %s", l.Transport, l.URL)
+	}
+	if took := time.Since(start); took < 300*time.Millisecond {
+		t.Fatalf("WebSocket before QUIC had its time: %v", took)
+	}
+	// A key that is not the pin is refused on both transports.
+	wrong := make([]byte, 32)
+	if _, err := hubclient.DialLink(ctx, hub, wrong, hubclient.LinkOptions{QUICTimeout: 300 * time.Millisecond, WebSocketPort: port}); err == nil || !strings.Contains(err.Error(), "pin") {
+		t.Fatalf("a wrong pin: %v", err)
+	}
+}

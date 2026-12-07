@@ -47,6 +47,13 @@ func (s *Server) Mesh() *authority.Authority {
 
 func (s *Server) loadMesh(ctx context.Context) error {
 	if s.o.Mesh == nil {
+		// A server without a mesh keeps no mesh CA key: one that removed
+		// its mesh drops the online CA's key it kept.
+		if gone, err := s.o.State.Secrets().Delete(ctx, rk.SecretKey{Namespace: authority.Namespace, Name: authority.SecretCAKey}); err != nil {
+			s.log.Warn("cannot remove the mesh's online CA key", "err", err)
+		} else if gone {
+			s.log.Info("removed the online CA key of the mesh this server no longer has")
+		}
 		return nil
 	}
 	cfg := s.o.Mesh.Config

@@ -4,15 +4,17 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/keyauth"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -21,10 +23,12 @@ import (
 	"github.com/aiviarium/rookery/interfaces"
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/enrol"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
+	"github.com/aiviarium/rookery/rookery/internal/bulk"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/docker"
@@ -32,10 +36,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
 	"github.com/aiviarium/rookery/rookery/machines"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
-	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
-	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/provisioners"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -50,10 +50,10 @@ func TestImplementsMachinesInterface(t *testing.T) {
 	conform.AssertImplements(t, f, interfaces.Machines)
 }
 
-// world is a rookery serve with a mesh authority, a node whose rookeryd
-// runs in this process with Incus and Docker fakes behind its
-// provisioners, and machines whose rookery host join a hook answers in
-// process: it redeems the invite at rookery.mesh and starts a rookeryd.
+// world is a rookery serve with no mesh, a node whose rookeryd runs in
+// this process with Incus and Docker fakes behind its provisioners, and
+// machines whose rookery host join a hook answers in process: it redeems
+// the host invite at the hub's enrolment and starts a rookeryd.
 type world struct {
 	e     *testenv.Env
 	p     rk.State
@@ -71,19 +71,9 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
 	e := testenv.New(t)
-	online, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, []netip.Prefix{meshtest.Network}, 24*time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	offline, err := pki.NewCA("rookery-offline", nebcfg.OfflineGroups, []netip.Prefix{meshtest.Network}, 24*time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The mesh is never started: the machines join at rookery.mesh and
-	// reach the hub over the test's pipe.
-	m := &meshtest.Mesh{T: t, Online: online, Offline: offline, LighthouseListen: "127.0.0.1:4242"}
 	o := e.ServeOptions()
-	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: make([]byte, 32)})
+	o.EdgeURL, o.EdgeAddress, o.EdgeName = "https://hub.example.test:7443", "192.0.2.10", "hub.example.test"
+	o.HubPin = func() (string, error) { return strings.Repeat("ab", 32), nil }
 	e.Serve(o, true)
 	w := &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{},
 		incus: fakeincus.New(t.TempDir()), dock: fakedocker.New(t.TempDir()), joined: map[string]string{}, failJoin: map[string]int{}}
@@ -99,31 +89,36 @@ func (w *world) hook(t *testing.T) func(ctx context.Context, m string, cmd []str
 		case len(cmd) >= 1 && cmd[0] == "systemctl":
 			_, _ = io.WriteString(stdout, "running\n")
 			return 0, true
-		case len(cmd) >= 3 && cmd[0] == machine.BinaryPath && cmd[1] == "host" && cmd[2] == "join":
-			name := ""
-			for i, a := range cmd {
-				if a == "--name" && i+1 < len(cmd) {
-					name = cmd[i+1]
-				}
+		case len(cmd) >= 4 && cmd[0] == machine.BinaryPath && cmd[1] == "host" && cmd[2] == "join" && cmd[3] == "-":
+			line, _ := bufio.NewReader(bytes.NewReader(stdin)).ReadString('\n')
+			inv, err := enrol.ParseInvite(line)
+			if err != nil {
+				fmt.Fprintf(stderr, "join: %v\n", err)
+				return 1, true
+			}
+			hid, _ := hex.DecodeString(inv.Host)
+			x, err := w.p.Hosts().Get(ctx, [16]byte(hid))
+			if err != nil {
+				fmt.Fprintf(stderr, "join: %v\n", err)
+				return 1, true
 			}
 			w.mu.Lock()
-			fail := w.failJoin[name] > 0
+			fail := w.failJoin[x.Name] > 0
 			if fail {
-				w.failJoin[name]--
+				w.failJoin[x.Name]--
 			}
 			w.mu.Unlock()
 			if fail {
-				_, _ = io.WriteString(stderr, "join: the lighthouse at 192.0.2.1 does not answer\n")
+				_, _ = io.WriteString(stderr, "join: the hub at 192.0.2.1 does not answer\n")
 				return 1, true
 			}
-			token, _ := bufio.NewReader(bytes.NewReader(stdin)).ReadString('\n')
-			if err := w.join(t, strings.TrimSpace(token), name); err != nil {
-				_, _ = io.WriteString(stderr, "join: "+err.Error()+"\n")
+			if err := w.join(t, ctx, inv, x); err != nil {
+				fmt.Fprintf(stderr, "join: %v\n", err)
 				return 1, true
 			}
-			_, _ = io.WriteString(stdout, "Enrolled as "+name+"\n")
+			fmt.Fprintf(stdout, "Enrolled as %s\n", x.Name)
 			w.mu.Lock()
-			w.joined[m] = name
+			w.joined[m] = x.Name
 			w.mu.Unlock()
 			return 0, true
 		}
@@ -131,32 +126,49 @@ func (w *world) hook(t *testing.T) func(ctx context.Context, m string, cmd []str
 	}
 }
 
-// join redeems an invite at rookery.mesh and starts the host's rookeryd.
-func (w *world) join(t *testing.T, token, name string) error {
-	an := w.e.Anonymous()
-	mt := sval.New(an.Session().PeerFacet("rookery.mesh"))
-	kp, err := pki.NewKeyPair()
+// join redeems a host invite at the hub's enrolment, as the machine's
+// rookery host join does, and starts the host's rookeryd with the link
+// credential it got.
+func (w *world) join(t *testing.T, ctx context.Context, inv *enrol.Invite, x rk.Host) error {
+	key, err := keyauth.GenerateType(keyauth.MLDSA65Ed25519)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(w.e.Ctx, 15*time.Second)
+	n := node.New(node.Options{Auth: key.Auth(keyauth.Audience(inv.Hub), time.Now()), Session: bulk.Configure})
+	conn, err := w.e.Dial(ctx)
+	if err != nil {
+		return err
+	}
+	if err := n.Connect(ctx, conn, false); err != nil {
+		return err
+	}
+	defer n.Close()
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	res, err := an.Call(ctx, "rookery.mesh", "Join.join", mt.MustStruct("JoinRequest", map[string]any{"invite": token, "publicKey": kp.Public, "hostname": name}))
+	c, err := n.Open(cctx, enrol.EnrollFacet, "request", value.Struct{0: inv.Node(), 2: inv.Token}, nil)
 	if err != nil {
 		return err
 	}
-	j, _ := mt.Fields("Joined", res)
-	jh, err := mt.Fields("JoinedHost", j["host"])
-	if err != nil {
-		return err
+	for {
+		v, err := c.Recv(cctx)
+		if err != nil {
+			return err
+		}
+		u, _ := v.(value.Struct)
+		switch st, _ := u[0].(string); st {
+		case "approved":
+			cred, _ := u[2].(string)
+			if cred == "" {
+				return errors.New("the hub approved the host without a credential")
+			}
+			w.start(t, x, []byte(cred), nil)
+			return nil
+		case "rejected":
+			return fmt.Errorf("the hub refused the invite: %v", u[3])
+		default:
+			return fmt.Errorf("the hub answered %q to the invite", st)
+		}
 	}
-	id := jh["id"].(value.UUID)
-	x, err := w.p.Hosts().Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	w.start(t, x, jh["credential"].([]byte), nil)
-	return nil
 }
 
 // start runs a host's rookeryd in this process.

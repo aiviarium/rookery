@@ -30,6 +30,9 @@ type serverInfo struct {
 	Upgrade *upgradeState `json:"upgrade,omitempty"`
 	// Web is the web build the hub serves, when the server keeps one.
 	Web *serverWeb `json:"web,omitempty"`
+	// Network is where the server is reached, and how its hosts move off
+	// the mesh.
+	Network *serverNetwork `json:"network,omitempty"`
 }
 
 // serverWeb is rookery.server's ServerWeb as the CLI prints it.
@@ -97,6 +100,7 @@ func readServerInfo(t *sval.Types, res any) (serverInfo, error) {
 		}
 		i.Web = w
 	}
+	i.Network = readNetwork(t, f)
 	return i, nil
 }
 
@@ -167,6 +171,7 @@ func (i serverInfo) print(e *Env) {
 			fmt.Fprintf(e.Stdout, "web build follow failed: %s\n", i.Web.FollowError)
 		}
 	}
+	i.Network.print(e)
 }
 
 // printRemoteStatus is `server status` from a machine that is not the

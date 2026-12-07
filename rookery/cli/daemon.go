@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hubclient"
+	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/logring"
@@ -39,6 +42,38 @@ func serverHubURL(c *config.Server) string {
 		return "https://" + c.Hub.Edge.Name
 	}
 	return ""
+}
+
+// serverEdgeURL is the hub's URL on the edge, "" for a server installed
+// without one (an earlier release's --private).
+func serverEdgeURL(c *config.Server) string {
+	if c.Install != nil && c.Install.Address != "" {
+		a := install.FromSaved(c.Install)
+		a.Defaults()
+		if !a.Private || a.EdgeAddress != "" {
+			return a.Network().HubWeb()
+		}
+		return ""
+	}
+	if c.Hub.Edge != nil && c.Hub.Edge.Name != "" {
+		return "https://" + c.Hub.Edge.Name
+	}
+	return ""
+}
+
+// enrolledSecret reads a secret the hub's enrolment stored in Rookery's
+// slice from the hub's own files, which the rookery account owns too.
+func enrolledSecret(hubDir string) func(name string) ([]byte, bool) {
+	return func(name string) ([]byte, bool) {
+		if !strings.HasPrefix(name, hubctl.EnrolledPrefix) || strings.ContainsAny(name, "/\\") {
+			return nil, false
+		}
+		b, err := os.ReadFile(filepath.Join(hubDir, "slices", hubctl.SliceID, "secrets", name))
+		if err != nil || len(b) == 0 {
+			return nil, false
+		}
+		return b, true
+	}
 }
 
 func logger(w io.Writer, level string) *slog.Logger {
@@ -111,6 +146,34 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 	o.Backup = facet.BackupFor(c, *path)
 	o.HubURL = serverHubURL(c)
+	o.EdgeURL = serverEdgeURL(c)
+	if o.EdgeURL != "" && c.Install != nil {
+		a := install.FromSaved(c.Install)
+		a.Defaults()
+		n := a.Network()
+		o.EdgeAddress, o.EdgeName = n.Edge, n.HubName
+	}
+	o.LocalHub = func() (string, error) {
+		eps, err := config.ReadEndpoints(config.HubDir(c.DataDir))
+		if err != nil {
+			return "", fmt.Errorf("the hub's endpoints: %w", err)
+		}
+		for _, w := range eps.Web {
+			if u, err := url.Parse(w); err == nil && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") {
+				return "https://" + u.Host, nil
+			}
+		}
+		return "", errors.New("the hub lists no loopback address")
+	}
+	hubDir := config.HubDir(c.DataDir)
+	o.HubPin = func() (string, error) {
+		eps, err := config.ReadEndpoints(hubDir)
+		if err != nil {
+			return "", fmt.Errorf("the hub's endpoints: %w", err)
+		}
+		return eps.Pin, nil
+	}
+	o.Hub.EnrolledSecret = enrolledSecret(hubDir)
 	o.RehomeFile = filepath.Join(config.ServeDir(c.DataDir), "rehome")
 	// Without the machine user's key, or with another provider, rookery
 	// serves no rookery.accounts.

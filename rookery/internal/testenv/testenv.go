@@ -68,6 +68,8 @@ type Env struct {
 	State *state.Store
 	Ctx   context.Context
 	Log   *slog.Logger
+	// HubDir is the hub's state folder.
+	HubDir string
 }
 
 // Logger logs to the test when ROOKERY_TEST_LOG is set.
@@ -92,7 +94,8 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), life)
 	t.Cleanup(cancel)
-	store, err := admin.OpenStore(hubDir(t))
+	dir := hubDir(t)
+	store, err := admin.OpenStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,12 +118,16 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 		},
 		ConnectTimeout: 2 * time.Second,
 		Logger:         log,
+		// Hosts enrol with a key and a token Rookery mints for its slice,
+		// as the real hub's hub.enroll lets them.
+		Keys:   true,
+		Enroll: &hub.EnrollOptions{},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { h.Close(2 * time.Second) })
-	return &Env{T: t, Hub: h, State: statetest.New(t), Ctx: ctx, Log: log}
+	return &Env{T: t, Hub: h, State: statetest.New(t), Ctx: ctx, Log: log, HubDir: dir}
 }
 
 // Dial connects to the hub in memory.
@@ -144,6 +151,10 @@ func (e *Env) ServeOptions() serve.Options {
 			MinInterval:   50 * time.Millisecond,
 			Resync:        time.Second,
 			Timeout:       3 * time.Second,
+			EnrolledSecret: func(name string) ([]byte, bool) {
+				b, err := os.ReadFile(filepath.Join(e.HubDir, "slices", hubctl.SliceID, "secrets", name))
+				return b, err == nil
+			},
 		},
 		Version: "test",
 		Log:     e.Log,

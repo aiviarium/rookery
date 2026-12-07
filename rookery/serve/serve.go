@@ -72,9 +72,23 @@ type Options struct {
 	HostStatusEvery time.Duration
 	// HubURL is this server's hub address, which Server.move tells hosts.
 	HubURL string
+	// EdgeURL is the hub's URL on the edge, which host invites name and
+	// hosts leaving the mesh move to; "" without an edge.
+	EdgeURL string
+	// EdgeAddress is the edge's address, and EdgeName the hub's name on
+	// it; "" without an edge.
+	EdgeAddress, EdgeName string
+	// HubPin answers the hex pin of the hub's key.
+	HubPin func() (string, error)
+	// LocalHub answers the hub's base URL on loopback, which this server's
+	// own nest links to when there is no mesh.
+	LocalHub func() (string, error)
 	// RehomeFile, when it exists, holds the hub address every host is
 	// told to use; rookery serve drops it once every host has answered.
 	RehomeFile string
+	// MoveEvery is how often a server that keeps a mesh looks at how its
+	// hosts move to the edge (tests; default MoveEvery).
+	MoveEvery time.Duration
 	// RehomeEvery is how often that file is looked for (tests; default
 	// 2 seconds).
 	RehomeEvery time.Duration
@@ -130,7 +144,11 @@ type Server struct {
 	mesh  *authority.Authority
 	ctrl  *hubctl.Controller
 	since time.Time
-	ready chan struct{}
+	// move is how the hosts move off the mesh; meshRemovalAsked says the
+	// upgrade unit was asked to remove it.
+	move             *facet.MeshMove
+	meshRemovalAsked bool
+	ready            chan struct{}
 }
 
 // New makes a server.
@@ -215,9 +233,9 @@ func (s *Server) Deps() facet.Deps {
 	if plugins == nil {
 		plugins = pluginsfacet.Available(s.o.State, s.o.PluginRecords)
 	}
-	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, Mesh: s.Mesh, Plugins: plugins,
+	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Mesh: s.Mesh, Plugins: plugins,
 		Runtime: s.o.PluginRuntime, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
-		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery,
+		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, MeshMove: s.MeshMove,
 		Web: s.o.Web, WebDir: s.o.WebDir, WebFollow: s.follow, Identity: s.o.Identity,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
@@ -282,6 +300,11 @@ func (s *Server) start(ctx context.Context, facets []*node.Facet) {
 	go func() {
 		defer work.Done()
 		s.rehomeHosts(ctx)
+	}()
+	work.Add(1)
+	go func() {
+		defer work.Done()
+		s.leaveMesh(ctx)
 	}()
 	// The job runner first ends what a previous process left running.
 	go func() {

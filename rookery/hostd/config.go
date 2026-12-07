@@ -3,7 +3,7 @@
 
 // Package hostd is rookeryd, the controller on every managed host (spec:
 // rookery.topology and rookery.hosts). It is node host.<id> of the hub: it dials in over the
-// mesh with the link credential it got at enrolment and publishes the
+// hub's edge with the link credential it got at enrolment and publishes the
 // facet host.<id>, which implements rookery.host@1. Box reaches it over
 // the pipe binding on a unix socket, where the peer's credentials say who
 // it is; it never reaches the hub itself.
@@ -29,6 +29,9 @@ const (
 	EtcDir         = config.EtcDir
 	IdentityFile   = EtcDir + "/host.json"
 	CredentialFile = EtcDir + "/host.credential"
+	// KeyFile is the host's own key, mldsa65-ed25519, which it enrolled
+	// with; only root reads it.
+	KeyFile = EtcDir + "/host.key"
 	// StateDir is rookeryd's own: its record (record.go), the mesh
 	// revision and the applies' working folders.
 	StateDir   = "/var/lib/rookeryd"
@@ -47,8 +50,8 @@ type Identity struct {
 	// ID is the host's id, 32 hex digits; its node is host.<id>.
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
-	// Hub is the hub's base URL on the mesh, such as
-	// https://hub.mesh.internal:7443.
+	// Hub is the hub's base URL on its edge, such as
+	// https://hub.example.com:7443.
 	Hub string `json:"hub"`
 	// HubFallbacks are addresses rookeryd tries, in order, when Hub does
 	// not answer: the server before a move.
@@ -70,6 +73,8 @@ type Layout struct {
 	Socket     string
 	Mesh       string
 	Credential string
+	// Key is the host's key, which it enrolled with.
+	Key string
 	// Home, in single mode, is every account's home instead of the
 	// user's own.
 	Home string
@@ -90,7 +95,7 @@ type Layout struct {
 
 // SystemLayout is a host's layout.
 func SystemLayout() Layout {
-	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile, Browse: "/", Services: dockerhost.Dir, Queue: "/etc/rookery/queue.json", OpenRules: "/etc/rookery/open-rules.json"}
+	return Layout{Identity: IdentityFile, State: StateDir, Socket: SocketPath, Mesh: MeshDir, Credential: CredentialFile, Key: KeyFile, Browse: "/", Services: dockerhost.Dir, Queue: "/etc/rookery/queue.json", OpenRules: "/etc/rookery/open-rules.json"}
 }
 
 // SingleLayout keeps everything in dir, for a rookeryd that runs as its
@@ -98,7 +103,7 @@ func SystemLayout() Layout {
 func SingleLayout(dir string) Layout {
 	etc := filepath.Join(dir, "etc")
 	return Layout{Single: true, Identity: filepath.Join(etc, "host.json"), State: filepath.Join(dir, "state"),
-		Socket: filepath.Join(dir, "rookeryd.sock"), Mesh: filepath.Join(etc, "mesh"), Credential: filepath.Join(etc, "host.credential"),
+		Socket: filepath.Join(dir, "rookeryd.sock"), Mesh: filepath.Join(etc, "mesh"), Credential: filepath.Join(etc, "host.credential"), Key: filepath.Join(etc, "host.key"),
 		Home: filepath.Join(dir, "home"), Services: filepath.Join(dir, "services"), Queue: filepath.Join(etc, "queue.json"),
 		OpenRules: filepath.Join(etc, "open-rules.json")}
 }

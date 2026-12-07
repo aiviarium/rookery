@@ -498,18 +498,8 @@ func StartMeshUnit(ctx context.Context, sys System) error {
 	if err := daemon.CheckTUN(); err != nil {
 		return err
 	}
-	self, err := os.Executable()
-	if err != nil {
+	if err := placeBinary(); err != nil {
 		return err
-	}
-	if fileHash(self) != fileHash(BinaryPath) {
-		b, err := os.ReadFile(self)
-		if err != nil {
-			return err
-		}
-		if err := config.WriteFile(BinaryPath, b, 0o755); err != nil {
-			return err
-		}
 	}
 	if _, err := writeIfChanged(filepath.Join(UnitDir, MeshUnit), []byte(meshUnit()), 0o644); err != nil {
 		return err
@@ -524,4 +514,48 @@ func StartMeshUnit(ctx context.Context, sys System) error {
 		return fmt.Errorf("start %s: %w (journalctl -u %s)", MeshUnit, err, MeshUnit)
 	}
 	return nil
+}
+
+// placeBinary copies this binary to BinaryPath, unless it is there.
+func placeBinary() error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if fileHash(self) == fileHash(BinaryPath) {
+		return nil
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		return err
+	}
+	return config.WriteFile(BinaryPath, b, 0o755)
+}
+
+// RemoveMesh takes away the mesh an earlier release set up on the
+// server: it stops and removes its unit, and removes its certificate
+// authorities, certificates, keys, state, names in /etc/hosts and the
+// Docker drop-in that started Docker after it. server.json's mesh is the
+// caller's to drop, and the firewall's rules go with the next install.
+func RemoveMesh(ctx context.Context, sys System) error {
+	if sys == nil {
+		sys = Exec{}
+	}
+	i := &Installer{sys: sys}
+	_, _ = i.run(ctx, "systemctl", "disable", "--now", MeshUnit)
+	for _, p := range []string{filepath.Join(UnitDir, MeshUnit), dockerDropIn, meshOnlineKey, OfflineCAKeyPath(config.DataDir)} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	for _, d := range []string{config.MeshDir, config.MeshStateDir} {
+		if err := os.RemoveAll(d); err != nil {
+			return err
+		}
+	}
+	if _, err := hostsfile.Update(hostsfile.Path, nil); err != nil {
+		return err
+	}
+	_, err := i.run(ctx, "systemctl", "daemon-reload")
+	return err
 }
