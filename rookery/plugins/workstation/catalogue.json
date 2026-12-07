@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "id": "recipe:workstation/firefox",
+      "label": "Firefox (Mozilla)",
+      "description": "Firefox from Mozilla's own apt source, which a container without snapd can run.",
+      "group": "browsers",
+      "recipe": "tasks/recipes/firefox.yml"
+    },
+    {
+      "id": "recipe:workstation/playwright",
+      "label": "Playwright with Chromium",
+      "description": "Playwright and its Chromium in the Python tools' environment, as the agent.",
+      "group": "browsers",
+      "recipe": "tasks/recipes/playwright.yml"
+    }
+  ]
+}

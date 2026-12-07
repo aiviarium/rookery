@@ -1,15 +1,19 @@
 package plugins_test
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/plugins"
 )
 
@@ -48,6 +52,19 @@ func TestDefinitions(t *testing.T) {
 		}
 		if len(d.Features) == 0 {
 			t.Fatalf("%s has no features", id)
+		}
+		for _, e := range d.Catalogue {
+			for _, p := range []string{e.Recipe, e.Remove} {
+				if p == "" {
+					continue
+				}
+				if _, err := fs.Stat(files, p); err != nil {
+					t.Errorf("%s's catalogue names %s for %s, which the plugin lacks", id, p, e.ID)
+				}
+			}
+			if e.ID != "" && e.Group == "" {
+				t.Errorf("%s's catalogue entry %s is in no group", id, e.ID)
+			}
 		}
 		for _, f := range d.Features {
 			for _, p := range []string{f.Tasks, f.Script, f.Guide} {
@@ -364,5 +381,63 @@ func TestRecommended(t *testing.T) {
 	}
 	if _, err := plugindef.DecodeFeature(enc); err == nil {
 		t.Error("a feature recommended for a type it does not take was taken")
+	}
+}
+
+// TestWorkstationMigrate: an applications config from before the package
+// selection becomes one: what its programs added and removed, and the
+// browsers it turned off.
+func TestWorkstationMigrate(t *testing.T) {
+	bun, err := exthost.FindBun()
+	if err != nil {
+		t.Skip(err)
+	}
+	dir, err := filepath.Abs("workstation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := pluginmanager.Sandbox{Bun: bun, Dir: t.TempDir()}
+	ctx := context.Background()
+	m, _, err := s.Read(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Migrate(ctx, dir, m, "applications", "0.11.0", map[string]any{
+		"programs": []any{"mousepad", "krita"},
+		"firefox":  false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	packages, _ := got["packages"].(map[string]any)
+	if packages == nil {
+		t.Fatalf("the migrated config: %v", got)
+	}
+	add, _ := packages["add"].([]any)
+	remove, _ := packages["remove"].([]any)
+	if len(add) != 1 || add[0] != "apt:krita" {
+		t.Errorf("what the programs added: %v", add)
+	}
+	for _, want := range []string{"apt:gimp", "apt:libreoffice-impress", "recipe:workstation/firefox"} {
+		if !slices.Contains(remove, any(want)) {
+			t.Errorf("%s is not removed: %v", want, remove)
+		}
+	}
+	if slices.Contains(remove, any("apt:mousepad")) || slices.Contains(remove, any("recipe:workstation/playwright")) {
+		t.Errorf("a kept program or the browser still on is removed: %v", remove)
+	}
+	for _, old := range []string{"programs", "firefox", "playwright"} {
+		if _, ok := got[old]; ok {
+			t.Errorf("the old field %s is still there: %v", old, got)
+		}
+	}
+	// A config with no old field passes through.
+	same := map[string]any{"packages": map[string]any{"add": []any{"apt:krita"}, "remove": []any{}}}
+	got, err = s.Migrate(ctx, dir, m, "applications", "0.11.0", same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(got) != fmt.Sprint(same) {
+		t.Errorf("a new config changed: %v", got)
 	}
 }

@@ -1,0 +1,227 @@
+---
+# The packages a feature's selections resolve to, after the feature's fixed
+# packages and before its tasks: apt, npm, pipx and recipes, and the ones
+# that left every selection and that this feature installed itself. The
+# state file records only what this feature installed, so Rookery never
+# removes what it did not.
+- name: Read the agent's account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ rookery_user }}"
+- name: Name the packages this feature selects
+  ansible.builtin.set_fact:
+    rookery_packages_home: "{{ ansible_facts.getent_passwd[rookery_user][4] }}"
+    rookery_packages_path: "{{ ansible_facts.getent_passwd[rookery_user][4] }}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
+    rookery_packages_state: "/var/lib/rookery/packages/{{ rookery_feature.id | replace('/', '.') }}.json"
+    rookery_packages_apt: "{{ rookery_feature.packages | selectattr('source', 'equalto', 'apt') | list }}"
+    rookery_packages_npm: "{{ rookery_feature.packages | selectattr('source', 'equalto', 'npm') | list }}"
+    rookery_packages_pipx: "{{ rookery_feature.packages | selectattr('source', 'equalto', 'pipx') | list }}"
+    rookery_packages_recipes: "{{ rookery_feature.packages | selectattr('source', 'equalto', 'recipe') | list }}"
+- name: Make the folder of what the features installed
+  ansible.builtin.file:
+    path: /var/lib/rookery/packages
+    state: directory
+    mode: "0755"
+- name: Read what this feature installed before
+  ansible.builtin.slurp:
+    src: "{{ rookery_packages_state }}"
+  register: rookery_packages_state_file
+  failed_when: false
+  changed_when: false
+- name: Name the packages that left every selection
+  ansible.builtin.set_fact:
+    rookery_packages_installed: "{{ (rookery_packages_state_file.content | b64decode | from_json).installed | default([]) if rookery_packages_state_file.content is defined else [] }}"
+- name: Name what is no longer selected anywhere
+  ansible.builtin.set_fact:
+    rookery_packages_drop: "{{ rookery_packages_installed | difference(rookery_all_package_ids | default([])) }}"
+# The plugin's catalogue names the tasks file that removes a recipe, which
+# a selection that dropped it no longer carries.
+- name: Read the plugin's catalogue
+  ansible.builtin.include_vars:
+    file: "{{ rookery_plugin_dir }}/{{ rookery_feature.catalogue }}"
+    name: rookery_packages_catalogue
+  when: rookery_feature.catalogue | length > 0
+# apt: those that dpkg-query showed absent are this role's to remove later.
+- name: Ask whether the selected apt packages are installed
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, -f, "${Status}", "{{ item.name }}"]
+  loop: "{{ rookery_packages_apt }}"
+  loop_control:
+    label: "{{ item.id }}"
+  register: rookery_packages_apt_status
+  changed_when: false
+  failed_when: false
+- name: Name the apt packages it installs now
+  ansible.builtin.set_fact:
+    rookery_packages_apt_new: "{{ rookery_packages_apt_status.results | default([]) | rejectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
+# One that cannot be installed is named and left for the next apply.
+- name: Install the selected apt packages
+  when: rookery_packages_apt | length > 0
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  block:
+    - name: Install the apt packages together
+      ansible.builtin.apt:
+        name: "{{ rookery_packages_apt | map(attribute='name') | list }}"
+        state: present
+        lock_timeout: 300
+  rescue:
+    - name: Install the apt packages one at a time
+      ansible.builtin.apt:
+        name: "{{ item }}"
+        state: present
+        lock_timeout: 300
+      loop: "{{ rookery_packages_apt | map(attribute='name') | list }}"
+      register: rookery_packages_apt_one
+      ignore_errors: true
+    - name: Name the apt packages that are missing
+      ansible.builtin.debug:
+        msg: >-
+          Not installed: {{ rookery_packages_apt_one.results | selectattr('failed') | map(attribute='item') | join(', ') }}.
+          The host is set up without them, and the next apply tries them again.
+- name: Look for npm and pipx
+  ansible.builtin.command:
+    argv: [which, "{{ item }}"]
+  environment:
+    PATH: "{{ rookery_packages_path }}"
+  loop: [npm, pipx]
+  loop_control:
+    label: "{{ item }}"
+  register: rookery_packages_which
+  changed_when: false
+  failed_when: false
+- name: Name whether npm and pipx are there
+  ansible.builtin.set_fact:
+    rookery_packages_npm_present: "{{ (rookery_packages_which.results | selectattr('item', 'equalto', 'npm') | first).rc == 0 }}"
+    rookery_packages_pipx_present: "{{ (rookery_packages_which.results | selectattr('item', 'equalto', 'pipx') | first).rc == 0 }}"
+# npm: those that npm did not list are this role's to remove later.
+- name: List the npm packages installed globally
+  ansible.builtin.command:
+    argv: [npm, list, -g, --depth=0, --json]
+  become: true
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_packages_home }}"
+    PATH: "{{ rookery_packages_path }}"
+  register: rookery_packages_npm_list
+  changed_when: false
+  failed_when: false
+  when:
+    - rookery_packages_npm_present | bool
+    - rookery_packages_npm | length > 0
+- name: Name the npm packages that are there
+  ansible.builtin.set_fact:
+    rookery_packages_npm_names: "{{ (((rookery_packages_npm_list.stdout | default('{}', true)) | from_json).dependencies | default({}) | list) if (rookery_packages_npm_list.stdout | default('', true)) | length > 0 else [] }}"
+- name: Name the npm packages it installs now
+  ansible.builtin.set_fact:
+    rookery_packages_npm_new: "{{ rookery_packages_npm | rejectattr('name', 'in', rookery_packages_npm_names) | list if rookery_packages_npm_present | bool else [] }}"
+- name: Install the selected npm packages
+  ansible.builtin.command:
+    argv: [npm, install, -g, "{{ item.name }}@latest"]
+  become: true
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_packages_home }}"
+    PATH: "{{ rookery_packages_path }}"
+  loop: "{{ rookery_packages_npm_new }}"
+  loop_control:
+    label: "{{ item.id }}"
+  changed_when: true
+- name: Say npm is missing
+  ansible.builtin.debug:
+    msg: "npm is not installed, so {{ rookery_feature.id }} installs none of {{ rookery_packages_npm | map(attribute='id') | join(', ') }} now; the next apply tries again."
+  when:
+    - not (rookery_packages_npm_present | bool)
+    - rookery_packages_npm | length > 0
+# pipx: those that pipx did not list are this role's to remove later; the
+# others are upgraded.
+- name: List the pipx packages of the agent
+  ansible.builtin.command:
+    argv: [pipx, list, --short]
+  become: true
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_packages_home }}"
+    PATH: "{{ rookery_packages_path }}"
+  register: rookery_packages_pipx_list
+  changed_when: false
+  failed_when: false
+  when:
+    - rookery_packages_pipx_present | bool
+    - rookery_packages_pipx | length > 0
+- name: Name the pipx packages that are there
+  ansible.builtin.set_fact:
+    rookery_packages_pipx_names: "{{ rookery_packages_pipx_list.stdout_lines | default([]) | map('trim') | reject('equalto', '') | map('regex_replace', '\\s.*$', '') | list }}"
+- name: Name the pipx packages it installs now
+  ansible.builtin.set_fact:
+    rookery_packages_pipx_new: "{{ rookery_packages_pipx | rejectattr('name', 'in', rookery_packages_pipx_names) | list if rookery_packages_pipx_present | bool else [] }}"
+- name: Install or upgrade the selected pipx packages
+  ansible.builtin.command:
+    argv: "{{ ['pipx', ('upgrade' if item.name in rookery_packages_pipx_names else 'install'), item.name] }}"
+  become: true
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_packages_home }}"
+    PATH: "{{ rookery_packages_path }}"
+  loop: "{{ rookery_packages_pipx }}"
+  loop_control:
+    label: "{{ item.id }}"
+  when: rookery_packages_pipx_present | bool
+  changed_when: true
+- name: Say pipx is missing
+  ansible.builtin.debug:
+    msg: "pipx is not installed, so {{ rookery_feature.id }} installs none of {{ rookery_packages_pipx | map(attribute='id') | join(', ') }} now; the next apply tries again."
+  when:
+    - not (rookery_packages_pipx_present | bool)
+    - rookery_packages_pipx | length > 0
+# Recipes are the plugin's own tasks files, and every one it selects is this
+# role's to remove later.
+- name: Run the recipes this feature selects
+  ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/{{ item.recipe }}"
+  loop: "{{ rookery_packages_recipes }}"
+  loop_control:
+    label: "{{ item.id }}"
+- name: Name what this feature installed
+  ansible.builtin.set_fact:
+    rookery_packages_new: "{{ (rookery_packages_apt_new | map(attribute='id') | list) + (rookery_packages_npm_new | map(attribute='id') | list) + (rookery_packages_pipx_new | map(attribute='id') | list) + (rookery_packages_recipes | map(attribute='id') | list) }}"
+# Removal: only what is in this feature's state file and in no applied
+# feature's selection. No purge and no autoremove.
+- name: Remove the apt packages that left every selection
+  ansible.builtin.command:
+    argv: [apt-get, remove, -y, "{{ item }}"]
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  loop: "{{ rookery_packages_drop | select('match', '^apt:') | map('regex_replace', '^apt:', '') | list }}"
+  changed_when: true
+- name: Remove the npm packages that left every selection
+  ansible.builtin.command:
+    argv: [npm, uninstall, -g, "{{ item }}"]
+  become: true
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_packages_home }}"
+    PATH: "{{ rookery_packages_path }}"
+  loop: "{{ rookery_packages_drop | select('match', '^npm:') | map('regex_replace', '^npm:', '') | list }}"
+  when: rookery_packages_npm_present | bool
+  changed_when: true
+- name: Remove the pipx packages that left every selection
+  ansible.builtin.command:
+    argv: [pipx, uninstall, "{{ item }}"]
+  become: true
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_packages_home }}"
+    PATH: "{{ rookery_packages_path }}"
+  loop: "{{ rookery_packages_drop | select('match', '^pipx:') | map('regex_replace', '^pipx:', '') | list }}"
+  when: rookery_packages_pipx_present | bool
+  changed_when: true
+- name: Remove the recipes that left every selection
+  ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/{{ item.remove }}"
+  loop: "{{ rookery_packages_catalogue.entries | default([]) | selectattr('id', 'in', rookery_packages_drop) | selectattr('remove', 'defined') | selectattr('remove', 'ne', '') | list }}"
+  loop_control:
+    label: "{{ item.id }}"
+- name: Record what this feature installed
+  ansible.builtin.copy:
+    dest: "{{ rookery_packages_state }}"
+    mode: "0644"
+    content: "{{ {'installed': (rookery_packages_installed | union(rookery_packages_new)) | difference(rookery_packages_drop)} | to_nice_json }}\n"

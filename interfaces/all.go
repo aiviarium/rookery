@@ -5,7 +5,7 @@ import "github.com/aiviarium/sparrow/go/schema"
 // The interfaces, in the order of the reference.
 var (
 	// Host is the host controller.
-	Host = define("rookery.host", "1.19.0", "host.<id>, published by rookeryd on every managed host",
+	Host = define("rookery.host", "1.20.0", "host.<id>, published by rookeryd on every managed host",
 		"The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.").
 		retire(schema.SpaceType, 430, 445).retire(schema.SpaceMethod, 420, 427)
 	// Provisioner is an engine adapter that makes things.
@@ -33,7 +33,7 @@ var (
 	Mesh = define("rookery.mesh", "1.2.0", "rookery.mesh on node rookery",
 		"Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation.")
 	// Plugins is plugin sources and installed plugins.
-	Plugins = define("rookery.plugins", "2.6.0", "rookery.plugins on node rookery",
+	Plugins = define("rookery.plugins", "2.7.0", "rookery.plugins on node rookery",
 		"Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins evaluated in the sandbox, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
 		retire(schema.SpaceType, 141, 143).retire(schema.SpaceType, 579, 586).
 		retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 20, 21)
@@ -111,6 +111,6 @@ var (
 // with no network, files, processes or environment, run once per call by
 // rookery/pluginmanager (one method per run: its name in argv, the encoded
 // input on stdin, the encoded output on stdout).
-var Plugin = defineInternal("rookery.plugin", "2.1.0", "the plugin sandbox, one run of bun per call",
+var Plugin = defineInternal("rookery.plugin", "2.2.0", "the plugin sandbox, one run of bun per call",
 	"Evaluating a plugin's definition, and carrying a feature's config values from an earlier version with the plugin's migrate.").
 	retire(schema.SpaceType, 579, 586)

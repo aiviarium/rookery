@@ -177,6 +177,9 @@ func (s Sandbox) Evaluate(ctx context.Context, dir string, m *plugindef.Manifest
 	if out, err = plugindef.ReadInterfaces(t, out, root.FS()); err != nil {
 		return nil, fmt.Errorf("plugin %s: %v: %w", m.ID, err, rk.ErrInvalid)
 	}
+	if out, err = plugindef.ReadCatalogue(t, out, root.FS(), m.ID); err != nil {
+		return nil, fmt.Errorf("plugin %s: %v: %w", m.ID, err, rk.ErrInvalid)
+	}
 	b, err := c.Encode(plugindef.TypeOf(t, "PluginDefinition"), out)
 	if err != nil {
 		return nil, err

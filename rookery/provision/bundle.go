@@ -10,11 +10,13 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Bundle is what one apply streams to a host: a gzipped tar of the
@@ -98,11 +100,15 @@ func Features(p Profile, plugins map[string]*Plugin) ([]AppliedFeature, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", u.Feature, err)
 		}
-		a := AppliedFeature{Plugin: id, Version: pl.Version, Feature: f, Config: cfg}
+		a := AppliedFeature{Plugin: id, Version: pl.Version, Feature: f, Config: cfg,
+			Catalogue: pl.Definition.Catalogue, CatalogueFile: pl.Definition.CatalogueFile}
 		if f.Service != nil {
 			for _, d := range pl.Definition.Interfaces {
 				a.Interfaces = append(a.Interfaces, d.Document)
 			}
+		}
+		if err := a.resolvePackages(); err != nil {
+			return nil, fmt.Errorf("%s: %w", u.Feature, err)
 		}
 		out = append(out, a)
 	}
@@ -111,9 +117,11 @@ func Features(p Profile, plugins map[string]*Plugin) ([]AppliedFeature, error) {
 
 // dropUnknownConfig leaves out the config fields a feature no longer has,
 // so a stored profile written before a field was removed still applies.
-// EncodeConfig would drop them anyway; this lets Check pass.
+// EncodeConfig would drop them anyway; this lets Check pass. It also
+// carries a stored value written for an older field into the one there is.
 func dropUnknownConfig(p Profile, c Catalogue) Profile {
 	out := p
+	out.Settings = migrateSettings(p.Settings)
 	out.Features = make([]FeatureUse, len(p.Features))
 	for i, u := range p.Features {
 		f, ok := c.Feature(u.Feature)
@@ -139,6 +147,48 @@ func dropUnknownConfig(p Profile, c Catalogue) Profile {
 	return out
 }
 
+// migrateSettings carries a stored role setting written for an older
+// field into this one: the extra packages were a list before they became
+// a selection, and the list is what the profile adds.
+func migrateSettings(settings map[string]any) map[string]any {
+	v, ok := settings["packages"]
+	if !ok {
+		return settings
+	}
+	var add []any
+	switch l := v.(type) {
+	case []any:
+		add = l
+	case []string:
+		add = make([]any, len(l))
+		for i, s := range l {
+			add[i] = s
+		}
+	default:
+		return settings
+	}
+	out := make(map[string]any, len(settings))
+	for k, x := range settings {
+		out[k] = x
+	}
+	out["packages"] = map[string]any{"add": add, "remove": []any{}}
+	return out
+}
+
+// checkExtraPackages refuses an extra package id the role cannot install,
+// naming it: it takes apt, npm and pipx ids, and no recipes, which belong
+// to the plugin whose catalogue names their tasks.
+func checkExtraPackages(v any) error {
+	m, _ := v.(map[string]any)
+	for _, id := range append(stringsOf(m["add"]), stringsOf(m["remove"])...) {
+		source, name := plugindef.PackageID(id)
+		if name == "" || !slices.Contains([]string{"apt", "npm", "pipx"}, source) {
+			return fmt.Errorf("the package %s is not <source>:<name> with a source of apt, npm or pipx: %w", id, rk.ErrInvalid)
+		}
+	}
+	return nil
+}
+
 func toAny(ss []string) []any {
 	out := make([]any, len(ss))
 	for i, s := range ss {
@@ -155,6 +205,9 @@ func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, err
 	if probs := Check(p, c); len(probs) > 0 {
 		return nil, fmt.Errorf("the profile: %s: %s", strings.Join(probs[0].Path, "."), probs[0].Message)
 	}
+	if err := checkExtraPackages(p.Settings["packages"]); err != nil {
+		return nil, fmt.Errorf("the profile's extra packages: %w", err)
+	}
 	if !p.Applies() {
 		return nil, fmt.Errorf("a %s host is not applied", p.Type)
 	}
@@ -163,6 +216,9 @@ func Build(p Profile, revision uint64, plugins map[string]*Plugin) (*Bundle, err
 	if err != nil {
 		return nil, err
 	}
+	// The union beside each feature's own list: the role removes a
+	// package only when no applied feature selects it.
+	vars[AllPackageIDsVar] = toAny(PackageIDs(features))
 	files := map[string][]byte{}
 	add := func(prefix string, fsys fs.FS) error {
 		return fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {

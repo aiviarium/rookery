@@ -10,5 +10,7 @@
 - name: Set up the workstation's accounts and programs
   ansible.builtin.include_tasks: workstation.yml
   when: rookery_type == 'workstation'
+- name: Install the packages the profile adds for the host
+  ansible.builtin.import_tasks: extra-packages.yml
 - name: Apply the plugin features
   ansible.builtin.import_tasks: features.yml

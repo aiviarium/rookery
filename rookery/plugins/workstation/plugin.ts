@@ -1,4 +1,4 @@
-import { definePlugin, feature, t, ui } from "@rookery/sdk"
+import { definePlugin, feature, packages, t, ui } from "@rookery/sdk"
 
 // The packages of the shared desktop.
 const desktop = [
@@ -59,7 +59,7 @@ const remoteDesktop = [
   "fonts-dejavu",
 ]
 
-// The programs the applications feature installs by default.
+// The Ubuntu programs the applications feature installs by default.
 const programs = [
   "mousepad",
   "thunar-archive-plugin",
@@ -111,7 +111,36 @@ const programs = [
   "npm",
 ]
 
+// What the applications feature installs unless a profile removes it.
+const applicationDefaults = [
+  ...programs.map((name) => `apt:${name}`),
+  "recipe:workstation/firefox",
+  "recipe:workstation/playwright",
+]
+
+/** Carries an applications feature's config from before the package selection to it. */
+export const migrate = (feature: string, from: string, config: Record<string, unknown>) => {
+  if (feature !== "applications") return config
+  // Every 0.x version before 0.12.0 said the programs and the browsers as fields of their own.
+  if (from !== "" && !/^0\.(?:[0-9]|1[01])\./.test(from)) return config
+  if (!("programs" in config || "firefox" in config || "playwright" in config)) return config
+  const aptDefaults = programs.map((name) => `apt:${name}`)
+  const chosen = Array.isArray(config.programs)
+    ? config.programs.filter((name): name is string => typeof name === "string")
+    : programs
+  const add = chosen.map((name) => `apt:${name}`).filter((id) => !aptDefaults.includes(id))
+  const remove = aptDefaults.filter((id) => !chosen.includes(id.slice("apt:".length)))
+  if (config.firefox === false) remove.push("recipe:workstation/firefox")
+  if (config.playwright === false) remove.push("recipe:workstation/playwright")
+  const rest = { ...config }
+  delete rest.programs
+  delete rest.firefox
+  delete rest.playwright
+  return { ...rest, packages: { add, remove } }
+}
+
 export default definePlugin({
+  catalogue: "catalogue.json",
   features: [
     feature("desktop", {
       label: "Shared desktop",
@@ -190,16 +219,11 @@ export default definePlugin({
       recommended: true,
       tasks: "tasks/applications.yml",
       config: t.struct({
-        firefox: ui(t.bool, { label: "Firefox", help: "From Mozilla's apt source.", default: true }),
-        playwright: ui(t.bool, {
-          label: "Playwright",
-          help: "With its Chromium.",
-          default: true,
-        }),
-        programs: ui(t.list(t.string), {
-          label: "Programs",
-          help: "Replaces the default list.",
-          default: programs,
+        packages: packages({
+          label: "Packages",
+          help: "Add or remove packages; the defaults stay unless removed.",
+          sources: ["apt", "npm", "pipx", "recipe"],
+          defaults: applicationDefaults,
         }),
       }),
     }),

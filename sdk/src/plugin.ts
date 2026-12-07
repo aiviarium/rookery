@@ -44,6 +44,33 @@ export function ui<X extends Type<unknown>>(type: X, u: Ui): X {
 
 type Struct = Type<Record<string, unknown>>
 
+/** What a package selection offers: its sources, its defaults and its catalogue groups. */
+export interface PackagesSpec {
+  label: string
+  help?: string
+  /** The sources its ids come from. */
+  sources: readonly ("apt" | "npm" | "pipx" | "recipe")[]
+  /** The plugin's own packages: what a profile gets when it gives none. */
+  defaults?: readonly string[]
+  /** The catalogue groups to show first. */
+  groups?: readonly string[]
+}
+
+/**
+ * A config field that selects packages: the plugin's defaults plus what a profile adds minus what it removes,
+ * worked out at apply, and the plugin's tasks read it as rookery_<plugin>_<field>.
+ */
+export function packages(spec: PackagesSpec): Struct {
+  const field = ui(t.struct({ add: t.list(t.string), remove: t.list(t.string) }), {
+    label: spec.label,
+    help: spec.help,
+    default: { add: [], remove: [] },
+  })
+  const ann: Record<string, unknown> = { sources: [...spec.sources], defaults: [...(spec.defaults ?? [])] }
+  if (spec.groups) ann.groups = [...spec.groups]
+  return annotate(field, { "rookery.ui.packages": ann })
+}
+
 /** The value an action answers instead of lines. */
 export type ResultKind = "status" | "table" | "link"
 
@@ -183,6 +210,11 @@ export interface PluginSpec {
    * and the host brings them to the hub with the service's facets.
    */
   interfaces?: readonly string[]
+  /**
+   * The file in its folder that holds the entries it adds to the package catalogue, {"entries": [...]},
+   * read when it is installed.
+   */
+  catalogue?: string
 }
 
 /** A plugin's definition, the default export of plugin.ts. */
@@ -336,6 +368,8 @@ export function toDefinition(
     migrates: exports.migrate,
     // The sandbox may not read files: Rookery reads each document after evaluating plugin.ts.
     ...(def.interfaces?.length ? { interfaces: def.interfaces.map((file) => ({ file })) } : {}),
+    // Likewise its package catalogue, whose entries Rookery reads from the file after evaluating it.
+    ...(def.catalogue ? { catalogue: { file: def.catalogue } } : {}),
   }
   return out
 }

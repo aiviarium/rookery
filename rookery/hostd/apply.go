@@ -279,10 +279,27 @@ func (d *Daemon) requestFeatures(f map[string]any) ([]provision.AppliedFeature, 
 			return nil, err
 		}
 		cfg, _ := m["config"].([]byte)
-		a := provision.AppliedFeature{Plugin: sval.String(m, "plugin"), Version: sval.String(m, "version"), Feature: feat, Config: cfg}
+		a := provision.AppliedFeature{Plugin: sval.String(m, "plugin"), Version: sval.String(m, "version"), Feature: feat, Config: cfg,
+			CatalogueFile: sval.String(m, "catalogue")}
 		for _, x := range sval.List(m, "interfaces") {
 			if b, ok := x.([]byte); ok {
 				a.Interfaces = append(a.Interfaces, b)
+			}
+		}
+		// The packages its selections resolve to, which the role installs
+		// and removes, and each selection's list for its tasks.
+		if a.Packages, err = provision.PackagesIn(d.t, sval.List(m, "packages")); err != nil {
+			return nil, err
+		}
+		if fields, ok := m["packageFields"].(map[string]any); ok {
+			a.PackageFields = make(map[string][]provision.Package, len(fields))
+			for name, v := range fields {
+				list, _ := v.([]any)
+				ps, err := provision.PackagesIn(d.t, list)
+				if err != nil {
+					return nil, err
+				}
+				a.PackageFields[name] = ps
 			}
 		}
 		if err := plugindef.ValidID(a.Plugin); err != nil {

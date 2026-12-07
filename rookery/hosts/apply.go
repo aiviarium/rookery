@@ -246,6 +246,11 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	}
 	b, err := provision.Build(full, rec.Revision, plugins)
 	if err != nil {
+		// A package id no catalogue has and whose source is unknown is the
+		// input's: say so as invalid_argument.
+		if errors.Is(err, rk.ErrInvalid) {
+			return nil, rk.Fail(uint64(status.InvalidArgument), "hosts.profile", strings.TrimSuffix(err.Error(), ": "+rk.ErrInvalid.Error()))
+		}
 		return nil, rk.Fail(9, "hosts.profile", err.Error())
 	}
 	n, err := a.d.HubNode()

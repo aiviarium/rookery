@@ -32,12 +32,14 @@
     label: "{{ item.key }}"
 - name: Install the feature's packages
   ansible.builtin.apt:
-    name: "{{ rookery_feature.packages }}"
+    name: "{{ rookery_feature.fixed_packages }}"
     state: present
     lock_timeout: 300
   environment:
     DEBIAN_FRONTEND: noninteractive
-  when: rookery_feature.packages | length > 0
+  when: rookery_feature.fixed_packages | length > 0
+- name: Install and remove the feature's selected packages
+  ansible.builtin.include_tasks: packages.yml
 # A declared secret that names a file is written before the feature's tasks,
 # owned by the agent. Only the agent's home gets a folder of the agent's; a
 # folder elsewhere is root's, and an existing one keeps its owner and mode.

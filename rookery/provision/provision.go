@@ -68,7 +68,8 @@ func RoleFacet() *schema.Facet {
 		fields := []schema.Field{
 			roleField("timezone", str, "Time zone", "The host's time zone, such as Europe/Berlin.", "Etc/UTC", nil),
 			roleField("securityUpdates", boolean, "Security updates", "Install Ubuntu's security updates every day, without rebooting.", true, nil),
-			roleField("packages", schema.List(str), "Packages", "More Ubuntu packages to install.", []any{}, nil),
+			roleField("packages", schema.Named(131), "Packages", "More packages to install: apt, npm and pipx ids to add or remove.", map[string]any{"add": []any{}, "remove": []any{}}, nil,
+				"rookery.ui.packages", map[string]any{"sources": []any{"apt", "npm", "pipx"}, "defaults": []any{}}),
 			roleField("queueTiers", schema.MapOf(str, integer), "Queue tiers", "How many commands of each tier of the heavy-command queue run at once, such as heavy 2 and medium 4. Empty: rookeryd sizes heavy for a quarter of the processors and medium for half.", map[string]any{}, nil),
 			roleField("queueMaxTimeout", integer, "Queue's longest timeout", "The longest a queued command may run, in minutes.", int64(120), nil),
 			roleField("openRules", schema.List(schema.Named(129)), "Browser sign-in rules", "Where a URL a program on the host asks to open goes, as {match, to}: match is a regular expression and to is desktop or user, and the first match wins. Empty: Rookery sends sign-ins to the user and opens the rest on the desktop.", []any{}, nil),
@@ -107,10 +108,20 @@ func RoleFacet() *schema.Facet {
 		for i := range rules {
 			rules[i].Tag = uint64(i)
 		}
+		// The extra packages a profile installs: the same selection a
+		// feature's packages() field holds, with no defaults.
+		selection := schema.TypeDef{ID: 131, Kind: schema.KindStruct, Name: "PackageSelection", Fields: []schema.Field{
+			roleField("add", schema.List(str), "Add", "Package ids to install, such as apt:gimp, npm:@biomejs/biome or pipx:ocrmypdf.", nil, nil),
+			roleField("remove", schema.List(str), "Remove", "Package ids the profile adds that are not installed.", nil, nil),
+		}}
+		for i := range selection.Fields {
+			selection.Fields[i].Tag = uint64(i)
+		}
 		roleFacet = &schema.Facet{Name: "rookery.role", Version: "1.0.0", Types: []schema.TypeDef{
 			{ID: 128, Kind: schema.KindStruct, Name: "Settings", Fields: fields, Annotations: schema.Annotations{}},
 			openRule,
 			{ID: 130, Kind: schema.KindStruct, Name: "WindowRule", Fields: rules, Annotations: schema.Annotations{}},
+			selection,
 		}}
 	})
 	return roleFacet
