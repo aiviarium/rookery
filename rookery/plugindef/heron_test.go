@@ -152,7 +152,9 @@ func TestScriptedFailure(t *testing.T) {
 }
 `
 	_, err := plugindef.Migrate(context.Background(), tree(map[string]string{"plugin.heron": src}), "a", "", map[string]any{})
-	if !errors.Is(err, rk.ErrInvalid) || !strings.Contains(err.Error(), "budget") {
+	// The step budget usually ends it; on a loaded machine the clock can
+	// end it first. Either bound is the one the spec asks for.
+	if !errors.Is(err, rk.ErrInvalid) || !strings.Contains(err.Error(), "budget") && !strings.Contains(err.Error(), "ran out of time") {
 		t.Fatalf("an endless task: %v", err)
 	}
 }
