@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aiviarium/rookery/rookery/proxyheader"
 )
 
 // Deadlines: the ClientHello must come, and the hub must answer.
@@ -40,12 +42,15 @@ var errNoWrite = errors.New("nothing is written while peeking")
 
 // Split wraps l: a TLS connection whose server name is name goes to the
 // hub's listener at target (host:port) and is not returned by Accept;
-// every other connection is, with the bytes read from it put back.
-func Split(l net.Listener, name, target string, log *slog.Logger) net.Listener {
+// every other connection is, with the bytes read from it put back. With
+// header, a connection handed to the hub starts with a PROXY header naming
+// its client, for a hub listener that takes them
+// (proxyheader.TakesHeader).
+func Split(l net.Listener, name, target string, header bool, log *slog.Logger) net.Listener {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &splitter{Listener: l, name: name, target: target, log: log,
+	s := &splitter{Listener: l, name: name, target: target, header: header, log: log,
 		ready: make(chan net.Conn), done: make(chan struct{}), conns: map[net.Conn]struct{}{}}
 	go s.run()
 	return s
@@ -54,7 +59,7 @@ func Split(l net.Listener, name, target string, log *slog.Logger) net.Listener {
 // Serve listens on addrs, for the hub's connections only: it hands those
 // to target and closes the rest. It returns when ctx ends, or at once when
 // an address cannot be bound.
-func Serve(ctx context.Context, addrs []string, name, target string, log *slog.Logger) error {
+func Serve(ctx context.Context, addrs []string, name, target string, header bool, log *slog.Logger) error {
 	var lns []net.Listener
 	for _, a := range addrs {
 		l, err := net.Listen("tcp", a)
@@ -64,17 +69,19 @@ func Serve(ctx context.Context, addrs []string, name, target string, log *slog.L
 			}
 			return fmt.Errorf("the hub's address %s: %w", a, err)
 		}
-		lns = append(lns, l)
+		// A relayed client's address comes in a PROXY header
+		// (rookery.network.relay.relayed_web_source).
+		lns = append(lns, proxyheader.Listen(l))
 	}
-	serveOn(ctx, lns, name, target, log)
+	serveOn(ctx, lns, name, target, header, log)
 	return nil
 }
 
 // serveOn is Serve on listeners that are bound.
-func serveOn(ctx context.Context, lns []net.Listener, name, target string, log *slog.Logger) {
+func serveOn(ctx context.Context, lns []net.Listener, name, target string, header bool, log *slog.Logger) {
 	var wg sync.WaitGroup
 	for _, l := range lns {
-		l = Split(l, name, target, log)
+		l = Split(l, name, target, header, log)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -97,6 +104,7 @@ func serveOn(ctx context.Context, lns []net.Listener, name, target string, log *
 type splitter struct {
 	net.Listener
 	name, target string
+	header       bool
 	log          *slog.Logger
 	ready        chan net.Conn
 	done         chan struct{}
@@ -184,6 +192,15 @@ func (s *splitter) forward(c net.Conn) {
 		return
 	}
 	defer h.Close()
+	// The hub's loopback listener on a relayed edge takes PROXY headers:
+	// it learns the client's address from this one
+	// (rookery.network.relay.relayed_web_to_hub).
+	if s.header {
+		if err := proxyheader.Write(h, c.RemoteAddr()); err != nil {
+			s.log.Warn("cannot write the PROXY header to the hub", "target", s.target, "client", c.RemoteAddr().String(), "err", err)
+			return
+		}
+	}
 	if !s.track(c, h) {
 		return
 	}

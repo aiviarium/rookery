@@ -12,6 +12,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubfront"
 	"github.com/aiviarium/rookery/rookery/issuer"
+	"github.com/aiviarium/rookery/rookery/proxyheader"
 	"github.com/aiviarium/rookery/rookery/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/state"
@@ -34,7 +35,7 @@ func wireIssuer(ctx context.Context, c *config.Server, st *state.Store, log *slo
 	var front func(net.Listener) net.Listener
 	if h := c.HubFront; h != nil {
 		front = func(l net.Listener) net.Listener {
-			return hubfront.Split(l, h.Name, h.Target, log.With("part", "hubfront"))
+			return hubfront.Split(l, h.Name, h.Target, proxyheader.TakesHeader(h.Target), log.With("part", "hubfront"))
 		}
 	}
 	iss, err := issuer.New(ctx, issuer.Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: oc.Issuer, IssuerID: id,
@@ -83,6 +84,6 @@ func wireHubFront(c *config.Server, log *slog.Logger, o *serve.Options) {
 		return
 	}
 	o.Background = append(o.Background, func(ctx context.Context) error {
-		return hubfront.Serve(ctx, h.Listen, h.Name, h.Target, log.With("part", "hubfront"))
+		return hubfront.Serve(ctx, h.Listen, h.Name, h.Target, proxyheader.TakesHeader(h.Target), log.With("part", "hubfront"))
 	})
 }

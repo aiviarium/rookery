@@ -24,6 +24,8 @@ import (
 	"time"
 
 	xacme "golang.org/x/crypto/acme"
+
+	"github.com/aiviarium/rookery/rookery/proxyheader"
 )
 
 // LetsEncrypt is Let's Encrypt's production directory.
@@ -91,7 +93,9 @@ func Run(ctx context.Context, c Config) error {
 		return fmt.Errorf("the address for Let's Encrypt's challenges, %s: %w", c.Listen, err)
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(m.challenge), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = srv.Serve(ln) }()
+	// A relayed client's address comes in a PROXY header
+	// (rookery.network.relay.relayed_web_source).
+	go func() { _ = srv.Serve(proxyheader.Listen(ln)) }()
 	defer func() {
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
