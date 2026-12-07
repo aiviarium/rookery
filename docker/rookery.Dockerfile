@@ -46,7 +46,7 @@ RUN set -eux; \
     curl -fsSL -o /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/${bun}"; \
     echo "${sum}  /tmp/bun.zip" | sha256sum -c -; \
     unzip -q /tmp/bun.zip -d /tmp/bun; \
-    install -m 0755 "/tmp/bun/${bun%.zip}/bun" /usr/lib/rookery/bun; \
+    install -D -m 0755 "/tmp/bun/${bun%.zip}/bun" /usr/lib/rookery/bun; \
     rm -rf /tmp/bun /tmp/bun.zip
 
 # The Sparrow hub: the release rookery/go.mod names, checked as the
