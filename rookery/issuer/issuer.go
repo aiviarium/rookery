@@ -100,8 +100,8 @@ type Issuer struct {
 	issuerID string
 	// adminEmail is the first administrator's.
 	adminEmail string
-	log      *slog.Logger
-	now      func() time.Time
+	log        *slog.Logger
+	now        func() time.Time
 	// certWait is how long Serve waits between looks for its certificate
 	// (default 5 seconds).
 	certWait time.Duration
