@@ -174,7 +174,7 @@ func TestRefusals(t *testing.T) {
     Config: enum { on: Self }
   }
 }
-`}, rk.ErrInvalid, `plugin x: Config is of kind "enum"`},
+`}, rk.ErrInvalid, `plugin x: feature a: Config is of kind "enum"`},
 		"a newer kinds major": {map[string]string{"plugin.heron": strings.Replace(head, "@v1", "@v2", 1) + `x: plugin(name = "X", version = "1.0.0")
 `}, plugindef.ErrIncompatibleRookery, "version 2 of the plugin kinds"},
 		"requires before errors": {map[string]string{"plugin.heron": head + `x: plugin(name = "X", version = "1.0.0", requires = Requires(rookery = ">=9.0.0")) {

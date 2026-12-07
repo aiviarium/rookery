@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +32,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	prt "github.com/aiviarium/rookery/rookery/pluginruntime"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
@@ -100,11 +103,30 @@ func startPlugins(t *testing.T) *pluginEnv {
 		HostCommand:   exthost.SourceCommand(bun, filepath.Join(repoRoot(), "host", "src", "main.ts")),
 		ModulesDir:    e.modules,
 		ServerRuntime: true,
-		Builtin:       []string{filepath.Join(repoRoot(), "rookery", "pluginmanager", "testdata", "fixture")},
 		Caller:        func(ctx context.Context, call *session.ServerCall) rk.Actor { return e.srv.Caller(ctx, call) },
 		Log:           log,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	// The plugin kinds have no server entry yet (#229): the fixture is
+	// installed with the entries its plugin.json named.
+	fixtureDir := filepath.Join(repoRoot(), "rookery", "pluginmanager", "testdata", "fixture")
+	ev, err := plugindef.ReadDir(ctx, fixtureDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev.Manifest.Entry.Server = "host.ts"
+	ev.Manifest.Entry.Client = "client.ts"
+	raw, err := json.Marshal(ev.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	man, err := plugindef.ParseManifest(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.rt.Plugins.Install(ctx, pluginmanager.Install{Dir: fixtureDir, Source: "builtin", Manifest: man, Definition: ev.Definition}); err != nil {
 		t.Fatal(err)
 	}
 	o := serve.Options{

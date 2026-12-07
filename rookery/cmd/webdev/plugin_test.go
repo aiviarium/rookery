@@ -406,30 +406,22 @@ func TestIntegrationDevPlugin(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(beaconDir, "echo.cbor"), ifaceBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	beaconManifest := `{"id":"beacon","name":"Beacon","version":"0.2.0","description":"A second dev plugin.","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`
-	if err := os.WriteFile(filepath.Join(beaconDir, "plugin.json"), []byte(beaconManifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	cmdJSON, _ := json.Marshal([]string{exe, "feature-service"})
-	beaconTS := `import { definePlugin, feature, t, ui } from "@rookery/sdk"
-export default definePlugin({
-  interfaces: ["echo.cbor"],
-  features: [
-    feature("ping", {
-      label: "Beacon ping",
-      hostTypes: ["nest", "workstation"],
-      config: t.struct({
-        label: ui(t.string, { label: "Label", default: "default" }),
-      }),
-      service: {
-        command: ` + string(cmdJSON) + `,
-        facets: ["echo"],
-      },
-    }),
-  ],
-})
+	beaconHeron := `import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// A second dev plugin.
+beacon: plugin(name = "Beacon", version = "0.2.0", permissions = [machines_apply], interfaces = ["echo.cbor"]) {
+  ping: feature(label = "Beacon ping", host_types = [nest, workstation]) {
+    Config: type {
+      @label("Label")
+      label: String = "default"
+    }
+
+    daemon(command = ` + string(cmdJSON) + `, facets = ["echo"])
+  }
+}
 `
-	if err := os.WriteFile(filepath.Join(beaconDir, "plugin.ts"), []byte(beaconTS), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(beaconDir, "plugin.heron"), []byte(beaconHeron), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

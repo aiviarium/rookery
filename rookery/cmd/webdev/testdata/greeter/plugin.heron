@@ -1,0 +1,17 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// A sample plugin for webdev tests.
+greeter: plugin(name = "Greeter", version = "0.1.0", permissions = [machines_apply]) {
+  /// Shows a greeting banner on the host.
+  banner: feature(label = "Greeting banner", host_types = [nest, workstation], tasks = "tasks/banner.yml") {
+    Config: type {
+      /// Whether the greeting banner is shown.
+      @label("Enabled")
+      enabled: Bool = true
+
+      /// Text shown on the banner.
+      @label("Greeting")
+      greeting: String = "Hello"
+    }
+  }
+}
