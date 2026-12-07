@@ -121,7 +121,7 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 	// through mise, the Python tools and one program.
 	rkMust(t, ctx, "profile", "set", desk.name, "--keep", "--setting", "agentPrivileges=limited",
 		"--feature", `workstation/toolchains:native=false,jvm=false,dotnet=false,scripting=false,scientific=false,chrome=false`,
-		"--feature", `workstation/applications:firefox=false,playwright=false,programs=["tree"]`)
+		"--feature", "workstation/applications:packages="+lightApplications())
 
 	var applied time.Duration
 	timed(t, "rookery rollout (both hosts)", func() {
@@ -205,4 +205,61 @@ func applyHosts(t *testing.T, ready <-chan error, bin string) {
 		showSlowest(t, "the apply again", out)
 	})
 	t.Logf("the roll-out of a nest and a workstation: %.1f s", applied.Seconds())
+}
+
+// lightApplications is the applications feature's package selection with
+// every default removed but tree, so the rollout stays short.
+func lightApplications() string {
+	remove := []string{
+		"apt:mousepad",
+		"apt:thunar-archive-plugin",
+		"apt:xarchiver",
+		"apt:xsel",
+		"apt:at-spi2-core",
+		"apt:libreoffice-writer",
+		"apt:libreoffice-calc",
+		"apt:libreoffice-impress",
+		"apt:libreoffice-draw",
+		"apt:evince",
+		"apt:gimp",
+		"apt:inkscape",
+		"apt:ristretto",
+		"apt:ffmpeg",
+		"apt:poppler-utils",
+		"apt:tesseract-ocr",
+		"apt:tesseract-ocr-eng",
+		"apt:tesseract-ocr-deu",
+		"apt:ocrmypdf",
+		"apt:pandoc",
+		"apt:fonts-liberation",
+		"apt:fonts-noto-core",
+		"apt:fonts-noto-cjk",
+		"apt:fonts-noto-color-emoji",
+		"apt:bash-completion",
+		"apt:tmux",
+		"apt:git-lfs",
+		"apt:fzf",
+		"apt:less",
+		"apt:file",
+		"apt:7zip",
+		"apt:cmake",
+		"apt:ninja-build",
+		"apt:python3-tk",
+		"apt:pipx",
+		"apt:htop",
+		"apt:ncdu",
+		"apt:lsof",
+		"apt:strace",
+		"apt:pciutils",
+		"apt:usbutils",
+		"apt:dnsutils",
+		"apt:yq",
+		"apt:restic",
+		"apt:libssl-dev",
+		"apt:nodejs",
+		"apt:npm",
+		"recipe:workstation/firefox", "recipe:workstation/playwright",
+	}
+	b, _ := json.Marshal(map[string]any{"remove": remove})
+	return string(b)
 }
