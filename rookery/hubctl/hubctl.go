@@ -34,6 +34,7 @@ import (
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/interfaces"
+	mstore "github.com/aiviarium/rookery/rookery/machines/store"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -601,6 +602,18 @@ func (c *Controller) adoptEnrolled(ctx context.Context, doc *admin.Config) error
 			}
 			c.log.Warn("the hub enrolled a node that is no host of Rookery's; the next commit takes it out", "node", id)
 			continue
+		}
+		// A failed machine keeps its host record for its log and a retry
+		// (rookery.machines.failed_keeps_resources), but not its hub node:
+		// the failed join revoked the invite, and adopting the node again
+		// would undo that. A retry mints a fresh invite.
+		if m, err := (mstore.Store{P: c.o.State}).OfHost(ctx, [16]byte(hid)); err != nil {
+			return err
+		} else if m != nil {
+			if st, _ := mstore.Standing(ctx, c.o.State, *m); st == mstore.Failed {
+				c.log.Warn("the host of a failed machine is not adopted at the hub", "node", id, "machine", m.Name)
+				continue
+			}
 		}
 		sec := doc.Nodes[id].CredentialName()
 		var cred []byte
