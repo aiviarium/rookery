@@ -16,14 +16,28 @@ import (
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/install"
 )
 
 func runServerBackup(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server backup")
 	out := fs.String("out", "", "the file to write the backup to (a .tar.gz); it must not exist (default: the server's backups folder, with --local)")
 	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
+	docker := fs.String("docker", "", "back up the Docker project in this folder, inside its serve service, and copy the archive out")
 	if err := parse(fs, args); err != nil {
 		return err
+	}
+	if *docker != "" {
+		if err := install.DockerBackup(ctx, install.Exec{}, *docker, *out); err != nil {
+			return err
+		}
+		if *out == "" {
+			fmt.Fprintf(e.Stdout, "wrote a backup in %s\n", *docker)
+		} else {
+			fmt.Fprintf(e.Stdout, "wrote %s\n", *out)
+		}
+		fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the offline CA.")
+		return nil
 	}
 	if *out != "" {
 		if _, err := os.Lstat(*out); err == nil {

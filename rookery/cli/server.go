@@ -19,6 +19,10 @@ import (
 // own copy of the answers.
 type installFlags struct {
 	plan, yes  bool
+	docker     bool
+	insideD    bool
+	localHost  bool
+	dir        string
 	a          install.Answers
 	nest       replacingFlag
 	ro         install.RemoteOptions
@@ -31,6 +35,10 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	a := &f.a
 	fs.BoolVar(&f.plan, "plan", false, "print what would be done, and change nothing")
 	fs.BoolVar(&f.yes, "yes", false, "take the defaults and ask nothing")
+	fs.BoolVar(&f.docker, "docker", false, "run the server as a Docker Compose project of published images, on any machine with Docker (Linux, or macOS and Windows with Docker Desktop)")
+	fs.StringVar(&f.dir, "dir", "", "with --docker: the project folder (default ~/.rookery/docker)")
+	fs.BoolVar(&f.localHost, "local-host", false, "with --docker: add a host container beside the server, which joins it by itself")
+	fs.BoolVar(&f.insideD, "inside-docker", false, "run the setup inside the server's own container (used by --docker)")
 	fs.StringVar(&a.Address, "address", a.Address, "this server's public address, where machines reach its lighthouse (default: the address of the default route)")
 	fs.StringVar(&a.AdminEmail, "admin-email", a.AdminEmail, "the email address of the first admin, made in Zitadel")
 	fs.IntVar(&a.HubPort, "hub-port", a.HubPort, "the hub's port, TCP and UDP (default 7443)")
@@ -117,6 +125,23 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if f.insideD {
+		return install.Run(ctx, install.Options{Answers: f.a, Plan: f.plan, Yes: f.yes, In: e.Stdin, Out: e.Stdout,
+			NewSecretKey: e.Wiring.NewSecretKey, Version: e.Version, InsideDocker: true, LocalHost: f.localHost})
+	}
+	if f.docker {
+		if target != "" {
+			return usagef("--docker installs the server on this machine; it does not take one over SSH")
+		}
+		if err := refuseOutsideDocker(f); err != nil {
+			return err
+		}
+		if f.plan {
+			return usagef("--plan is for an install from the server's shell; --docker starts the project, so there is no plan to print")
+		}
+		return install.InstallDocker(ctx, install.DockerOptions{Dir: f.dir, LocalHost: f.localHost, Answers: f.a,
+			Version: e.Version, Commit: e.Commit, NewSecretKey: e.Wiring.NewSecretKey, System: install.Exec{}, Out: e.Stdout})
+	}
 	if target != "" {
 		if f.plan {
 			return usagef("--plan is for an install from the server's shell")
@@ -138,6 +163,37 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 	}
 	return install.Run(ctx, install.Options{Answers: f.a, Plan: f.plan, Yes: f.yes, In: e.Stdin, Out: e.Stdout, Interactive: interactive,
 		NewSecretKey: e.Wiring.NewSecretKey, Version: e.Version})
+}
+
+// refuseOutsideDocker refuses the flags of a Linux-host install, which a
+// Docker project does not have, with what to use instead.
+func refuseOutsideDocker(f *installFlags) error {
+	var bad []string
+	if f.a.Nest || f.a.NestName != "" || len(f.a.NestFeatures) > 0 {
+		bad = append(bad, "--nest, --nest-name, --nest-feature")
+	}
+	if f.a.Single {
+		bad = append(bad, "--single")
+	}
+	if f.a.OfflineCAOut != "" || f.a.OfflineCA != "" || f.a.ControlCert != "" {
+		bad = append(bad, "--offline-ca-out, --offline-ca, --control-cert")
+	}
+	if f.a.NoFirewallConfirm {
+		bad = append(bad, "--no-firewall-confirm")
+	}
+	if f.a.Images != "" || f.a.Bun != "" || f.a.Sparrow != "" {
+		bad = append(bad, "--images, --bun, --sparrow")
+	}
+	if f.a.PostgresPort != 0 {
+		bad = append(bad, "--postgres-port")
+	}
+	if f.ro.SSHKey != "" || len(f.sshOptions) > 0 || f.ro.Binary != "" || f.j.noLogin || f.j.noBrowser || f.j.device {
+		bad = append(bad, "the SSH options")
+	}
+	if len(bad) > 0 {
+		return usagef("%s change a Linux host; a Docker project installs with Docker alone (use --local-host to add a host container)", strings.Join(bad, ", "))
+	}
+	return nil
 }
 
 func runServerStatus(ctx context.Context, e *Env, args []string) error {
