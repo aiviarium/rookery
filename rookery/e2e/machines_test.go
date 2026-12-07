@@ -6,10 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,8 +17,8 @@ import (
 )
 
 // The nest makes machines through its provisioners,
-// and each joins the mesh and is applied without SSH: the nest puts its
-// own rookery binary and a one-time invite into the machine through the
+// and each joins the hub and is applied without SSH: the nest puts its
+// own rookery binary and a host invite into the machine through the
 // engine's API (Incus's REST API, Docker's Engine API) and runs rookery
 // host join there. An Incus container and a Docker container are made in
 // the nest; an Incus VM is made on this machine's Incus (KVM does not
@@ -163,8 +161,10 @@ type provJSON struct {
 
 // provisionMachines makes the three machines, checks they are applied
 // hosts, and destroys them. applied says the nest was applied with
-// docker/engine and incus/server without virtual machines already.
-func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
+// docker/engine and incus/server without virtual machines already, and
+// names that the host invites name the hub by the edge's sslip.io names,
+// which the machines have no DNS to resolve.
+func provisionMachines(t *testing.T, images <-chan machineFiles, applied, names bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	node := applyBoxes[0].name
@@ -184,6 +184,13 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 			rkMust(t, ctx, "profile", "set", node, "--type", "nest", "--feature", "docker/engine", "--feature", incusServer, "--setting", "timezone=Europe/Berlin")
 			showSlowest(t, "the nest's apply", rkMust(t, ctx, "apply", node))
 		})
+	}
+	if names {
+		vmDNS := ""
+		if withVM() {
+			vmDNS = applyBoxes[0].addr
+		}
+		nestNames(t, node, vmDNS)
 	}
 	timed(t, "the machine images into the nest", func() {
 		var f machineFiles
@@ -236,6 +243,9 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 	// apply makes it a node.
 	netcfg := fmt.Sprintf("network:\n  version: 2\n  ethernets:\n    lan:\n      match: {name: \"en*\"}\n      dhcp4: false\n      addresses: [%s/24]\n      routes: [{to: default, via: %s.1}]\n",
 		vmAddress, subnet)
+	if names {
+		netcfg += fmt.Sprintf("      nameservers: {addresses: [%s]}\n", applyBoxes[0].addr)
+	}
 	machines := []struct {
 		name, prov, proxy string
 		args              []string
@@ -252,9 +262,7 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 	if !withVM() {
 		machines = machines[:2]
 	}
-	// One rookery command at a time: each is a mesh client of its own
-	// with the same certificate, and two at once confuse the lighthouse.
-	// The jobs run side by side on the server all the same.
+	// The jobs run side by side on the server.
 	start := time.Now()
 	jobs := make([]string, len(machines))
 	for i, m := range machines {
@@ -277,11 +285,12 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 		t.FailNow()
 	}
 
-	// Each is a host on the mesh, made without SSH.
+	// Each is a host linked to the hub, made without SSH.
 	for _, m := range machines {
 		if out := rkMust(t, ctx, "host", "status", m.name, "--json"); !strings.Contains(out, m.name) {
 			t.Fatalf("%s's status:\n%s", m.name, out)
 		}
+		checkLink(t, ctx, m.name)
 		if out := rkMust(t, ctx, "exec", m.name, "--", "sh", "-c", "test ! -e /usr/sbin/sshd && echo no-ssh; systemctl is-active rookeryd"); !strings.Contains(out, "no-ssh") || !strings.Contains(out, "active") {
 			t.Fatalf("%s: %s", m.name, out)
 		}
@@ -351,6 +360,25 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied bool) {
 	}
 }
 
+// nestNames makes the machines of a nest resolve the edge's names: the
+// nest's Incus bridge answers them, the nest's Docker machines take that
+// bridge as their DNS, and, given the nest's address on the e2e bridge as
+// vmDNS, a proxy device carries it there for the VM.
+func nestNames(t *testing.T, node, vmDNS string) {
+	t.Helper()
+	script := fmt.Sprintf(`incus network set incusbr0 raw.dnsmasq 'address=/%s/%s'
+mkdir -p /etc/systemd/resolved.conf.d
+printf '[Resolve]\nDNS=10.77.0.1\n' > /etc/systemd/resolved.conf.d/rk-edge.conf
+systemctl restart systemd-resolved`, sslip, address)
+	if o, err := run(t, time.Minute, nil, "incus", "exec", node, "--", "sh", "-c", script); err != nil {
+		t.Fatalf("the edge's names in the nest: %v %s", err, o)
+	}
+	if vmDNS != "" {
+		incus(t, "config", "device", "add", node, "nestdns", "proxy", "bind=container",
+			"listen=udp:"+vmDNS+":53", "connect=udp:10.77.0.1:53")
+	}
+}
+
 // hostIncusInNode proxies this machine's Incus socket into the nest and
 // points the nest's incus/vm provisioner at it, then restarts rookeryd.
 func hostIncusInNode(t *testing.T, ctx context.Context, node string) {
@@ -388,9 +416,9 @@ func TestMachines(t *testing.T) {
 	ensureBridge(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	box := applyBoxes[0]
-	f := startFixture(t, net.JoinHostPort(box.addr, strconv.Itoa(lighthousePort)), 15*time.Minute)
-	hub = f
-	t.Cleanup(func() { hub = nil })
+	f := startFixture(t, box.addr, 15*time.Minute)
+	hub, linkHub = f, f.url
+	t.Cleanup(func() { hub, linkHub = nil, "" })
 	images := exportMachineImages(t)
 	port := aptProxy(t)
 	if !keep() {
@@ -405,7 +433,7 @@ func TestMachines(t *testing.T) {
 		if err := <-booted; err != nil {
 			t.Fatal(err)
 		}
-		f.carryLighthouse(t, box.name)
+		f.carryHub(t, box.name)
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -426,13 +454,13 @@ func TestMachines(t *testing.T) {
 				break
 			}
 			if time.Now().After(deadline) {
-				o, _ := run(t, 30*time.Second, nil, "incus", "exec", box.name, "--", "sh", "-c", "journalctl -n 40 --no-pager -u rookeryd -u rookery-mesh")
+				o, _ := run(t, 30*time.Second, nil, "incus", "exec", box.name, "--", "sh", "-c", "journalctl -n 40 --no-pager -u rookeryd")
 				t.Fatalf("%s is not online within 2 min:\n%s", box.name, o)
 			}
 			time.Sleep(500 * time.Millisecond)
 		}
 	})
 	machinesAt := time.Now()
-	provisionMachines(t, images, false)
+	provisionMachines(t, images, false, false)
 	t.Logf("the machines: %.1f s; end to end: %.1f s", time.Since(machinesAt).Seconds(), time.Since(start).Seconds())
 }

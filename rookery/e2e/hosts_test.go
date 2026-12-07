@@ -28,7 +28,8 @@ var hostBoxes = []hostBox{{prefix + "-add", subnet + ".21"}, {prefix + "-join", 
 
 // prepareHosts makes the containers in the background, while the server
 // installs: Ubuntu 24.04 with a TUN device and an agent account, and on
-// the first an SSH server that lets the test's key in as root. It runs no
+// the first an SSH server that lets the test's key in as root. Each has the
+// edge's names in its hosts file. It runs no
 // t.Fatal: the error comes back on the channel.
 func prepareHosts(t *testing.T, key string) <-chan error {
 	done := make(chan error, 1)
@@ -76,7 +77,7 @@ func prepareHosts(t *testing.T, key string) <-chan error {
 					time.Sleep(time.Second)
 				}
 				if o, err := run(t, 30*time.Second, nil, "incus", "exec", h.name, "--", "sh", "-c",
-					`useradd -m -s /bin/bash agent && echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk-proxy`); err != nil {
+					`useradd -m -s /bin/bash agent && echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk-proxy && echo '`+edgeNames()+`' >> /etc/hosts`); err != nil {
 					return fmt.Errorf("%s: %v %s", h.name, err, o)
 				}
 			}
@@ -96,6 +97,27 @@ func prepareHosts(t *testing.T, key string) <-chan error {
 		}()
 	}()
 	return done
+}
+
+// linkHub is the hub URL on the edge that the hosts' links reach.
+var linkHub string
+
+// checkLink checks the host's own report of its link (rookery.network.links.link_status):
+// it reached the edge's hub, over QUIC or WebSocket.
+func checkLink(t *testing.T, ctx context.Context, name string) {
+	t.Helper()
+	var st struct {
+		Status struct {
+			Link *struct{ Hub, Transport string }
+		}
+	}
+	out := rkMust(t, ctx, "host", "status", name, "--json")
+	if err := json.Unmarshal([]byte(out), &st); err != nil || st.Status.Link == nil {
+		t.Fatalf("%s reports no link: %v\n%s", name, err, out)
+	}
+	if l := st.Status.Link; !strings.HasPrefix(l.Hub, linkHub) || (l.Transport != "quic" && l.Transport != "websocket") {
+		t.Fatalf("%s's link: %+v, want the hub %s over quic or websocket", name, *l, linkHub)
+	}
 }
 
 // hub, if set, is how the CLI reaches the server (TestMachines's
@@ -177,11 +199,12 @@ func enrolHosts(t *testing.T, ready <-chan error, bin, key string) {
 					break
 				}
 				if time.Now().After(deadline) {
-					o, _ := run(t, 30*time.Second, nil, "incus", "exec", h.name, "--", "sh", "-c", "journalctl -n 40 --no-pager -u rookeryd -u rookery-mesh")
+					o, _ := run(t, 30*time.Second, nil, "incus", "exec", h.name, "--", "sh", "-c", "journalctl -n 40 --no-pager -u rookeryd")
 					t.Fatalf("%s is not online within 2 min: %s\n%s", h.name, errOut, o)
 				}
 				time.Sleep(time.Second)
 			}
+			checkLink(t, ctx, h.name)
 			if out := rkMust(t, ctx, "exec", h.name, "--", "id", "-un"); strings.TrimSpace(out) != "agent" {
 				t.Fatalf("exec runs as %q, not the agent", out)
 			}
@@ -227,7 +250,7 @@ func enrolHosts(t *testing.T, ready <-chan error, bin, key string) {
 			}
 
 			// A unit and its logs.
-			if out := rkMust(t, ctx, "unit", "list", h.name); !strings.Contains(out, "rookeryd.service") || !strings.Contains(out, "rookery-mesh.service") {
+			if out := rkMust(t, ctx, "unit", "list", h.name); !strings.Contains(out, "rookeryd.service") {
 				t.Fatalf("units:\n%s", out)
 			}
 			if out := rkMust(t, ctx, "unit", "show", h.name, "rookeryd"); !strings.Contains(out, "rookeryd.service: active (running)") {

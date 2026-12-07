@@ -46,11 +46,15 @@ func ensureBridge(t *testing.T) {
 
 // proxyEnv is the environment of the boxes' applies: HTTPS through the
 // test proxy (the bridge has no NAT), for the features that download.
-const proxyEnv = "Environment=https_proxy=http://127.0.0.1:3142 no_proxy=localhost,127.0.0.1,.mesh.internal,10.42.0.0/16"
+var proxyEnv = "Environment=https_proxy=http://127.0.0.1:3142 no_proxy=localhost,127.0.0.1,.sslip.io," + subnet + ".0/24"
+
+// edgeNames is the hosts-file line that gives the edge's hub and sign-in
+// names to a container, which has no DNS of its own here.
+func edgeNames() string { return address + " hub." + sslip + " id." + sslip }
 
 // startBox starts a container from the apply image on the bridge at
-// addr, with nesting for Docker and Incus in it, a TUN device and apt
-// through the host's proxy, and waits for it to boot.
+// addr, with nesting for Docker and Incus in it, a TUN device, apt
+// through the host's proxy and the edge's names, and waits for it to boot.
 func startBox(t *testing.T, name, addr string, port int) {
 	t.Helper()
 	if err := bootBox(t, name, addr, port); err != nil {
@@ -90,6 +94,7 @@ func bootBox(t *testing.T, name, addr string, port int) error {
 	}
 	if o, err := run(t, 30*time.Second, nil, "incus", "exec", name, "--", "sh", "-c",
 		`echo 'Acquire::http::Proxy "http://127.0.0.1:3142";' > /etc/apt/apt.conf.d/01rk-proxy; id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent
+echo '`+edgeNames()+`' >> /etc/hosts
 mkdir -p /etc/systemd/system/rookeryd.service.d
 printf '[Service]\n%s\n' "`+proxyEnv+`" > /etc/systemd/system/rookeryd.service.d/rk-proxy.conf`); err != nil {
 		return fmt.Errorf("%s: %v %s", name, err, o)
