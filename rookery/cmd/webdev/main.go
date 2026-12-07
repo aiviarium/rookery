@@ -60,6 +60,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/cmd/internal/wiring"
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
+	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
@@ -232,7 +233,8 @@ func run(ctx context.Context, opts options) error {
 		return c, nil
 	}
 
-	key, err := seal.ParseKey(seal.Generate())
+	keyText := seal.Generate()
+	key, err := seal.ParseKey(keyText)
 	if err != nil {
 		return err
 	}
@@ -262,6 +264,10 @@ func run(ctx context.Context, opts options) error {
 	if err != nil {
 		return err
 	}
+	backup, err := devBackup(dir, keyText, bootstrap)
+	if err != nil {
+		return err
+	}
 	sock := filepath.Join(dir, "rookery.sock")
 	so := wiring.ServeOptions(serve.Options{
 		State:               p,
@@ -269,6 +275,7 @@ func run(ctx context.Context, opts options) error {
 		BootstrapCredential: bootstrap,
 		Hub:                 hubctl.Options{IssuerID: devIssuer, ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second, Timeout: 3 * time.Second},
 		Mesh:                mesh,
+		Backup:              backup,
 		SocketPath:          sock,
 		LocalUIDs:           []uint32{uint32(os.Getuid())},
 		PluginRuntime:       rt,
@@ -426,6 +433,43 @@ export default definePlugin({ features: [feature("server", { label: "Caddy", hos
 		return "", fmt.Errorf("adding the plugin source: %w", err)
 	}
 	return src, nil
+}
+
+// devBackup writes the files a backup holds in dir, as an installed server
+// has them, and makes the folder its uploads and downloads use.
+func devBackup(dir, keyText, bootstrap string) (*facet.Backup, error) {
+	write := func(name, body string) (string, error) {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			return "", err
+		}
+		return path, nil
+	}
+	server, err := write("server.json", "{}\n")
+	if err != nil {
+		return nil, err
+	}
+	sealKey, err := write("seal.key", keyText+"\n")
+	if err != nil {
+		return nil, err
+	}
+	boot, err := write("hub-bootstrap", bootstrap+"\n")
+	if err != nil {
+		return nil, err
+	}
+	hubKey, err := write("selfsigned.key", token()+"\n")
+	if err != nil {
+		return nil, err
+	}
+	backups := filepath.Join(dir, "backups")
+	if err := os.MkdirAll(backups, 0o700); err != nil {
+		return nil, err
+	}
+	return &facet.Backup{
+		ServerFile: server, SecretKeyFile: sealKey, BootstrapFile: boot, HubKeyFile: hubKey,
+		MeshCerts:  []string{filepath.Join(dir, "online.crt"), filepath.Join(dir, "offline.crt")},
+		BackupsDir: backups,
+	}, nil
 }
 
 // meshOptions are a mesh with fresh CAs. Nothing runs Nebula: the
