@@ -178,6 +178,7 @@ func TestBackupMethodsAreForAdminsOnly(t *testing.T) {
 		"Server.downloadBackup": ty.MustStruct("DownloadBackupInput", map[string]any{"name": "rookery-backup-20260101T000000Z.tar.gz"}),
 		"Server.uploadBackup":   ty.MustStruct("BackupPut", map[string]any{"name": "rookery-backup-20260101T000000Z.tar.gz", "size": uint64(1), "data": value.Token(1)}),
 		"Server.restore":        "rookery-backup-20260101T000000Z.tar.gz",
+		"Server.restoreHere":    "rookery-backup-20260101T000000Z.tar.gz",
 	}
 	for m, in := range calls {
 		cc, err := w.c.Open(w.e.Ctx, serverfacet.Name, m, in, nil)

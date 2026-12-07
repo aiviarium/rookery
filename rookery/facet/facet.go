@@ -67,6 +67,9 @@ type Deps struct {
 	// Upgrade is how an upgrade of the server is asked for and followed;
 	// nil: this server cannot upgrade itself.
 	Upgrade *upgrade.Channel
+	// Restore is the upgrade unit for a restore, in place of Upgrade
+	// (tests); nil uses Upgrade.
+	Restore Restorer
 	// Backup says where the files of a backup are; nil: the server cannot
 	// make one.
 	Backup *Backup
@@ -90,6 +93,17 @@ type Deps struct {
 	WebFollow *WebFollow
 	// AgentsEvery is how often the server checks linked hosts (tests).
 	AgentsEvery time.Duration
+}
+
+// Restorer is the upgrade unit's channel, as far as a restore uses it:
+// asking for a restore, following it, and withdrawing a request the unit
+// did not take. *upgrade.Channel is one.
+type Restorer interface {
+	Installed() bool
+	Ask(upgrade.Request) error
+	State() (*upgrade.State, error)
+	Lines(from int64) ([]upgrade.Line, int64, error)
+	Withdraw()
 }
 
 // WebFollow is the last time the server took its web build from its web

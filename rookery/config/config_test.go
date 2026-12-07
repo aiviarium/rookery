@@ -8,6 +8,22 @@ import (
 	"testing"
 )
 
+// ROOKERY_CONFIG_DIR is the config folder, made 0700, ahead of the
+// user's own.
+func TestUserDirHonoursTheOverride(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	d := filepath.Join(t.TempDir(), "envs", "local", "rookery")
+	t.Setenv(ConfigDirEnv, d)
+	got, err := UserDir()
+	if err != nil || got != d {
+		t.Fatalf("UserDir = %q, %v; want %q", got, err, d)
+	}
+	fi, err := os.Stat(d)
+	if err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("the config folder: %v, %v", fi, err)
+	}
+}
+
 func TestStateFileIsInTheServeDirectory(t *testing.T) {
 	if got, want := StateFile("/srv/rookery"), filepath.Join(ServeDir("/srv/rookery"), "rookery.db"); got != want {
 		t.Fatalf("StateFile = %s, want %s", got, want)
