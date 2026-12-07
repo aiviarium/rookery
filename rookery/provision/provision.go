@@ -227,7 +227,7 @@ type Plugin struct {
 	Description  string
 	Features     []Feature
 	Provisioners []Provisioner
-	// Files are the plugin's files, rooted at its plugin.json.
+	// Files are the plugin's files, rooted at its plugin.heron.
 	Files      fs.FS
 	Manifest   *plugindef.Manifest
 	Definition *plugindef.Definition
@@ -291,22 +291,11 @@ func Builtin() (map[string]*Plugin, error) {
 		if err != nil {
 			return nil, err
 		}
-		raw, err := fs.ReadFile(files, "plugin.json")
+		ev, err := builtin.Evaluated(id)
 		if err != nil {
 			return nil, err
 		}
-		m, err := plugindef.ParseManifest(raw)
-		if err != nil {
-			return nil, fmt.Errorf("built-in plugin %s: %w", id, err)
-		}
-		b, err := builtin.Definition(id)
-		if err != nil {
-			return nil, fmt.Errorf("built-in plugin %s: %w", id, err)
-		}
-		d, err := plugindef.DecodeDefinition(b)
-		if err != nil {
-			return nil, fmt.Errorf("built-in plugin %s: %w", id, err)
-		}
+		m, d := ev.Manifest, ev.Definition
 		p, err := NewPlugin(m, d, files)
 		if err != nil {
 			return nil, err

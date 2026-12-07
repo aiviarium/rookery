@@ -40,8 +40,6 @@ type Options struct {
 	// Bun builds a client half that is TypeScript into a single-file
 	// module; "" takes only client halves that are .js already.
 	Bun string
-	// Sandbox evaluates definitions, for InstallDir.
-	Sandbox Sandbox
 	// Caller says who a call that came through the hub acts for.
 	Caller func(ctx context.Context, call *session.ServerCall) rk.Actor
 	// Now is the clock; time.Now by default.
@@ -200,17 +198,17 @@ type Install struct {
 	Definition          *plugindef.Definition
 }
 
-// InstallDir evaluates the plugin in dir in the sandbox and installs it.
+// InstallDir evaluates the plugin in dir and installs it.
 func (m *Manager) InstallDir(ctx context.Context, dir, source, commit string) (Record, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return Record{}, err
 	}
-	man, def, err := m.o.Sandbox.Read(ctx, dir)
+	ev, err := plugindef.ReadDir(ctx, dir)
 	if err != nil {
 		return Record{}, err
 	}
-	return m.Install(ctx, Install{Dir: dir, Source: source, Commit: commit, Manifest: man, Definition: def})
+	return m.Install(ctx, Install{Dir: dir, Source: source, Commit: commit, Manifest: ev.Manifest, Definition: ev.Definition})
 }
 
 // Install installs a plugin or updates it, and starts it: its parts, its

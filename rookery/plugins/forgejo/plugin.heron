@@ -1,0 +1,35 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// Forgejo's and Gitea's CLI and sign-in for rookery machines.
+forgejo: plugin(
+  name = "Forgejo and Gitea",
+  version = "0.2.0",
+  icon = "git-fork",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+) {
+  /// tea, for Forgejo and Gitea servers such as Codeberg.
+  cli: feature(
+    label = "Forgejo and Gitea CLI",
+    tasks = "tasks/install.yml",
+    script = "scripts/tea.sh",
+    guide = "guide.md",
+  ) {
+    Config: type {
+      /// Your Forgejo or Gitea server's address.
+      @label("Server address")
+      url: String = "https://codeberg.org"
+    }
+
+    /// An access token with repository read and write. Signs tea in.
+    token: secret(label = "Access token")
+
+    /// Whether tea is signed in for the agent, and to which server.
+    status: action(label = "Forgejo account", role = account, result = status)
+
+    /// Runs tea login add as the agent for the feature's server. It asks for
+    /// an access token.
+    login: action(label = "Sign in to Forgejo", group = "Sign-In", role = sign_in, terminal = true)
+  }
+}

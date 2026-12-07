@@ -203,12 +203,12 @@ func TestBundle(t *testing.T) {
 	if modes[provision.VarsFile] != 0o600 {
 		t.Errorf("vars.json, which carries the secrets, is %o", modes[provision.VarsFile])
 	}
-	for _, f := range []string{"apply.yml", "ansible.cfg", "vars.json", "roles/rookery/tasks/main.yml", "plugins/incus/plugin.json", "plugins/incus/tasks/server.yml"} {
+	for _, f := range []string{"apply.yml", "ansible.cfg", "vars.json", "roles/rookery/tasks/main.yml", "plugins/incus/plugin.heron", "plugins/incus/tasks/server.yml"} {
 		if _, ok := files[f]; !ok {
 			t.Errorf("the bundle has no %s", f)
 		}
 	}
-	if _, ok := files["plugins/docker/plugin.json"]; ok {
+	if _, ok := files["plugins/docker/plugin.heron"]; ok {
 		t.Error("the bundle holds a plugin the profile does not use")
 	}
 	other := a.SHA256

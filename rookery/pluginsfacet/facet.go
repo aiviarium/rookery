@@ -682,7 +682,7 @@ func (f *pluginsFacet) state(ctx context.Context, e entry) (st string, problem s
 	case e.builtin || !halves(e.plugin):
 		return "active", "", nil, 0
 	case f.d.Runtime == nil:
-		return "failed", "the plugin runtime is off on this server: install Bun (rookery server install does)", nil, 0
+		return "failed", "the plugin runtime is off on this server", nil, 0
 	case e.plugin.Manifest.Entry.Server != "" && !f.d.Runtime.ServerRuntime():
 		return "failed", facet.ServerRuntimeOffMessage(e.rec.ID), nil, 0
 	}
@@ -1194,8 +1194,14 @@ func (f *pluginsFacet) evaluateAccepted(ctx context.Context, src Source, sn Snap
 	if f.d.StateDir == "" {
 		return nil, rk.Fail(9, "plugins.no_runtime", "this server keeps no plugin folders")
 	}
+	if sn.TypeScript(id) {
+		return nil, plugindef.TypeScriptError(id)
+	}
 	ev, err := f.evaluate(ctx, src, sn, id, filepath.Join(f.d.StateDir, "plugins", id))
+	var fe *rk.FailureError
 	switch {
+	case errors.As(err, &fe):
+		return nil, err
 	case errors.Is(err, plugindef.ErrIncompatibleRookery):
 		return nil, rk.Fail(9, "plugins.requires", err.Error())
 	case errors.Is(err, rk.ErrPrecondition):

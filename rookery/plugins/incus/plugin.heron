@@ -1,0 +1,74 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// Incus on a nest, and virtual machines and system containers on it that
+/// join as hosts.
+incus: plugin(
+  name = "Incus",
+  version = "0.8.0",
+  icon = "boxes",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+) {
+  /// Incus, set up for Rookery's machines with a bridge and a storage pool.
+  /// An Incus already set up keeps its pools, networks and trust.
+  server: feature(
+    label = "Incus server",
+    host_types = [nest],
+    recommended = [nest],
+    tasks = "tasks/server.yml",
+    script = "scripts/incus.sh",
+    units = ["incus"],
+  ) {
+    Config: type {
+      /// Installs QEMU, for virtual machines as well as containers.
+      @label("Virtual machines")
+      virtual_machines: Bool = true
+
+      @label("Storage pool")
+      pool: String = "default"
+
+      /// A pool is never made on a disk.
+      @label("Pool driver")
+      @choices(["dir", "btrfs", "zfs", "lvm"])
+      pool_driver: String = "dir"
+
+      /// An existing directory, btrfs file system, ZFS pool or LVM volume
+      /// group. Never a disk.
+      @label("Pool source")
+      pool_source?: String
+
+      @label("Bridge")
+      bridge: String = "incusbr0"
+
+      /// Address and prefix.
+      @label("Bridge address")
+      bridge_address: String = "10.77.0.1/24"
+
+      /// The image a new container starts from.
+      @label("Container image")
+      container_image: String = "images:ubuntu/24.04"
+
+      /// The image a new virtual machine starts from.
+      @label("Virtual machine image")
+      vm_image: String = "images:ubuntu/24.04/cloud"
+
+      /// How many CPUs a new virtual machine may use.
+      @label("Virtual machine CPUs")
+      vm_cpus: Int = 2
+
+      /// How much memory a new virtual machine may use, such as 4GiB.
+      @label("Virtual machine memory")
+      vm_memory: String = "4GiB"
+    }
+
+    /// A KVM guest. The nest needs KVM.
+    vm: offer(label = "Incus virtual machine")
+
+    /// A system container, with nesting on.
+    container: offer(label = "Incus container")
+
+    /// Incus's version, storage pools and instances.
+    status: action(label = "Incus server", account = root, role = status, result = status)
+  }
+}

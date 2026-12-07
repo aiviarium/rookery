@@ -1,0 +1,36 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// GitLab's CLI and sign-in for rookery machines.
+gitlab: plugin(
+  name = "GitLab",
+  version = "0.2.0",
+  icon = "gitlab",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+) {
+  /// glab, with git using its login. gitlab.com or a self-managed GitLab.
+  cli: feature(
+    label = "GitLab CLI",
+    tasks = "tasks/install.yml",
+    script = "scripts/glab.sh",
+    guide = "guide.md",
+  ) {
+    Config: type {
+      /// gitlab.com, or your GitLab's host name.
+      @label("GitLab host")
+      host: String = "gitlab.com"
+    }
+
+    /// A personal access token with api and write_repository. Signs glab in
+    /// without the browser.
+    token: secret(label = "Access token")
+
+    /// Whether glab is signed in for the agent, and as whom.
+    status: action(label = "GitLab account", role = account, result = status)
+
+    /// Runs glab auth login as the agent for the feature's host. Sign in
+    /// through your browser or paste a token.
+    login: action(label = "Sign in to GitLab", group = "Sign-In", role = sign_in, terminal = true)
+  }
+}

@@ -1,10 +1,13 @@
 // Package pluginfake holds plugin records and a plugin runtime in memory,
-// for tests and the development hub: no extension host, no Bun.
+// for tests and the development hub: no extension host.
 package pluginfake
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -72,14 +75,16 @@ func (p *PluginRecords) Delete(_ context.Context, id string) error {
 }
 
 // PluginRuntime is a plugin runtime that holds what it was given. It
-// "evaluates" a plugin by its manifest and the definition Define gave
-// for its id and version, and migrates by Migrates.
+// "evaluates" a plugin by the metadata of its plugin.heron and the
+// definition Define gave for its id and version, and migrates by
+// Migrates.
 type PluginRuntime struct {
 	mu         sync.Mutex
 	recs       facet.PluginRecords
 	plugins    map[string]*facet.RuntimePlugin
 	commits    map[string]string
 	defs       map[string]*plugindef.Definition
+	servers    map[string]string
 	generation uint64
 	Migrates   func(feature, from string, config map[string]any) map[string]any
 	noServer   bool
@@ -103,7 +108,17 @@ func (r *PluginRuntime) ServerRuntime() bool {
 
 // NewPluginRuntime keeps its records in recs.
 func NewPluginRuntime(recs facet.PluginRecords) *PluginRuntime {
-	return &PluginRuntime{recs: recs, plugins: map[string]*facet.RuntimePlugin{}, commits: map[string]string{}, defs: map[string]*plugindef.Definition{}}
+	return &PluginRuntime{recs: recs, plugins: map[string]*facet.RuntimePlugin{}, commits: map[string]string{}, defs: map[string]*plugindef.Definition{},
+		servers: map[string]string{}}
+}
+
+// Server gives the plugin id a server half, entry, which a definition
+// can't declare.
+func (r *PluginRuntime) Server(id, entry string) {
+	r.mu.Lock()
+	r.servers[id] = entry
+	r.generation++
+	r.mu.Unlock()
 }
 
 // Define is what the plugin id evaluates to at a version.
@@ -125,18 +140,30 @@ func (r *PluginRuntime) ReviewGeneration() uint64 {
 	return r.generation
 }
 
-func (r *PluginRuntime) Evaluate(_ context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error) {
-	m, err := plugindef.ReadManifest(dir)
+func (r *PluginRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error) {
+	if err := plugindef.RefuseTypeScript(os.DirFS(dir), filepath.Base(dir)); err != nil {
+		return nil, err
+	}
+	m, err := plugindef.Metadata(ctx, os.DirFS(dir))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
+	}
+	if err := m.CheckRookery(); err != nil {
+		return nil, err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if s := r.servers[m.ID]; s != "" {
+		m.Entry.Server = s
+		if m.Raw, err = json.Marshal(m); err != nil {
+			return nil, err
+		}
+	}
 	d := r.defs[m.ID+"@"+m.Version]
 	if d == nil {
-		return nil, nil, fmt.Errorf("%w: plugin.ts of %s %s does not evaluate", rk.ErrInvalid, m.ID, m.Version)
+		return nil, fmt.Errorf("%w: plugin.heron of %s %s does not evaluate", rk.ErrInvalid, m.ID, m.Version)
 	}
-	return m, d, m.CheckDefinition(d)
+	return &plugindef.Evaluation{Manifest: m, Definition: d}, m.CheckDefinition(d)
 }
 
 func (r *PluginRuntime) Migrate(_ context.Context, _ string, _ *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error) {

@@ -18,8 +18,8 @@ Name the spec rules a pull request implements as `rookery.<section>.<rule>`; aft
 | `rookery/install/` | `rookery server install` here and over SSH, `server status` and `doctor`, the firewall and the units |
 | `rookery/serve/` + facets | `rookery serve`, its slice of the hub, and the facets of node `rookery` (`hosts`, `profiles`, `provisioners`, `machines`, `mesh`, `plugins`, `console`, `jobs`, `access`, `audit`, `secrets`); `serve.Modules` lists them |
 | `rookery/state/` + `rookery/rk/` | Rookery's own state on SQLite, and the contract it implements |
-| plugin system | `rookery/plugindef/`, `pluginmanager/`, `pluginruntime/` and `exthost/`: what a plugin declares, installing and running it, the runtime, and the Bun extension host |
-| `rookery/plugins/` | The plugins that come with Rookery, embedded; `definitions/` holds their evaluated definitions (`make plugin-definitions`) |
+| plugin system | `rookery/plugin/` (the plugin kinds, a Heron package), `plugindef/` (reading `plugin.heron` with Heron's library), `pluginmanager/`, `pluginruntime/` and `exthost/`: installing and running a plugin, the runtime, and the Bun extension host |
+| `rookery/plugins/` | The plugins that come with Rookery, embedded, each defined by its `plugin.heron` |
 | `rookery/term/` | Terminals: the headless emulator, the holder, key encoding and recorded casts |
 | `rookery/mesh/` | Nebula: the CAs, certificates, config, the TUN daemon, user space, and a mesh for tests |
 | `rookery/machine/` | `rookery.provisioner@1` in Go: Incus and Docker clients and fakes, the image and cloud-init seeds |
@@ -37,7 +37,7 @@ Name the spec rules a pull request implements as `rookery.<section>.<rule>`; aft
 ## Changes that need a step more
 
 - A new interface or a change to one: edit `interfaces/`, then `cd interfaces && go run ./cmd/gen`; `gen -check` fails while the generated files are stale.
-- A built-in plugin: edit `rookery/plugins/ID/`, raise its `version` in `plugin.json`, then `make plugin-definitions` when `plugin.ts` changed.
+- A built-in plugin: edit `rookery/plugins/ID/` and raise the `version` of its `plugin` node in `plugin.heron`. A change to the plugin kinds, `rookery/plugin/package.heron`, raises its `version` too, and a breaking one is a new major of the kinds.
 - The extension host or the console: `make host-bundle` or `make web-bundle`, and commit the bundle.
 - A migration of the state is a new numbered file in `rookery/state/migrations/`; a migration that ran is never edited, and a test checks it.
 - Long work is a job: the method returns a job id, followed with `rookery.jobs.watch`.

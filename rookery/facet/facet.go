@@ -333,15 +333,15 @@ type PluginRecord struct {
 	UpdatedAt   time.Time
 }
 
-// PluginRuntime evaluates plugins in the sandbox and runs their server
-// and client halves: the extension host and its plugin manager. It is
-// nil when the runtime is off (no Bun).
+// PluginRuntime evaluates plugins and runs their server and client
+// halves: the extension host and its plugin manager. It is nil when the
+// plugin runtime could not start.
 type PluginRuntime interface {
-	// Evaluate reads the plugin in dir: its manifest, and its definition
-	// as the sandbox evaluates it.
-	Evaluate(ctx context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error)
-	// Migrate calls the migrate of the plugin in dir on a feature's
-	// config, written for version from.
+	// Evaluate reads the plugin in dir: its metadata, its definition,
+	// its warnings and its migration steps.
+	Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error)
+	// Migrate applies the migration steps of the plugin in dir to a
+	// feature's config, written for version from.
 	Migrate(ctx context.Context, dir string, m *plugindef.Manifest, feature, from string, config map[string]any) (map[string]any, error)
 	// Install installs or updates a plugin as it was reviewed, writes
 	// its record and starts it.
