@@ -97,19 +97,9 @@ func (f *serverFacet) removeMesh(ctx context.Context, call *session.ServerCall) 
 	if f.d.Mesh == nil || f.d.Mesh() == nil {
 		return f.t.Struct("RemoveMeshResult", map[string]any{"notMoved": []any{}})
 	}
-	var notMoved []string
-	if f.d.MeshMove != nil {
-		notMoved = f.d.MeshMove().NotMoved()
-	}
-	if notMoved == nil {
-		// Before the first look at the hosts, every host counts.
-		hosts, err := allHosts(ctx, f.d)
-		if err != nil {
-			return nil, err
-		}
-		for _, x := range hosts {
-			notMoved = append(notMoved, x.Name)
-		}
+	notMoved, err := f.notMoved(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if len(notMoved) > 0 && !force {
 		return nil, &session.Error{Code: status.FailedPrecondition, Message: "these hosts haven't moved to the edge yet: " + strings.Join(notMoved, ", ") +
@@ -130,6 +120,28 @@ func (f *serverFacet) removeMesh(ctx context.Context, call *session.ServerCall) 
 		names = append(names, n)
 	}
 	return f.t.Struct("RemoveMeshResult", map[string]any{"notMoved": names, "job": job})
+}
+
+// notMoved are the hosts still on the mesh, not moved to a direct link:
+// none without a mesh, and every host before the first look at them.
+func (f *serverFacet) notMoved(ctx context.Context) ([]string, error) {
+	if f.d.Mesh == nil || f.d.Mesh() == nil {
+		return nil, nil
+	}
+	var notMoved []string
+	if f.d.MeshMove != nil {
+		notMoved = f.d.MeshMove().NotMoved()
+	}
+	if notMoved == nil {
+		hosts, err := allHosts(ctx, f.d)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range hosts {
+			notMoved = append(notMoved, x.Name)
+		}
+	}
+	return notMoved, nil
 }
 
 // networkJob asks the upgrade unit to set the edge address or remove the
