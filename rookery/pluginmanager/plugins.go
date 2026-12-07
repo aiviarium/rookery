@@ -13,9 +13,11 @@ import (
 
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/web"
 
 	"github.com/aiviarium/rookery/rookery/plugindef"
+	"github.com/aiviarium/rookery/rookery/rk"
 )
 
 // Options configure a Manager.
@@ -24,7 +26,16 @@ type Options struct {
 	// ModulesDir is where client halves' files go for the hub's web
 	// server (the hub's modules directory); "" serves none.
 	ModulesDir string
-	Log        *slog.Logger
+	// Jobs fails a plugin's waiting jobs when it is uninstalled; nil
+	// fails none. rk.Jobs has it.
+	Jobs JobQueue
+	Log  *slog.Logger
+}
+
+// JobQueue fails the jobs of a kind prefix. It is the part of rk.Jobs the
+// manager needs, so a test needn't a whole job store.
+type JobQueue interface {
+	FailQueued(ctx context.Context, kindPrefix string, why rk.Failure) (int, error)
 }
 
 // FacetPrefix starts the name of every plugin facet.
@@ -136,6 +147,18 @@ func (m *Manager) Install(ctx context.Context, in Install) (Record, error) {
 func (m *Manager) Uninstall(ctx context.Context, id string) error {
 	if _, err := m.o.Store.Get(ctx, id); err != nil {
 		return err
+	}
+	// Its waiting jobs have no runtime to run them any more, so they fail
+	// with it (rookery.plugins.lifecycle.uninstall).
+	if m.o.Jobs != nil {
+		n, err := m.o.Jobs.FailQueued(ctx, id+".", rk.Failure{Code: uint64(status.FailedPrecondition),
+			Message: "plugin " + id + " was uninstalled", Reason: "plugin.uninstalled"})
+		if err != nil {
+			return fmt.Errorf("plugin %s: its waiting jobs: %w", id, err)
+		}
+		if n > 0 {
+			m.log.Info("failed the waiting jobs of an uninstalled plugin", "plugin", id, "jobs", n)
+		}
 	}
 	if err := m.o.Store.Delete(ctx, id); err != nil {
 		return err
