@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/value"
 
@@ -56,9 +58,17 @@ func runServerMigrateIdentity(ctx context.Context, e *Env, args []string) error 
 	}
 	jobID, _ := ref["id"].(value.UUID)
 	fmt.Fprintf(e.Stderr, "job %s (%s)\n", hex.EncodeToString(jobID[:]), sval.String(ref, "kind"))
-	// The job ends when the server is about to restart on the built-in
-	// issuer, and its result holds the invites.
-	result, err := followJobResult(ctx, e, n, jobID)
+	// The job ends once the server is back on the built-in issuer, or is
+	// back as it was after a rollback; the restart cuts the stream, and the
+	// job's result holds the invites.
+	var after uint64
+	result, err := followJobAfter(ctx, e, n, jobID, &after)
+	var cut errCut
+	if errors.As(err, &cut) {
+		n.Close()
+		fmt.Fprintln(e.Stderr, "waiting for the server to come back")
+		result, err = followJobAgain(ctx, e, *local, jobID, &after, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -71,6 +81,31 @@ func runServerMigrateIdentity(ctx context.Context, e *Env, args []string) error 
 	fmt.Fprintln(e.Stderr, "then `rookery server status` says how the move came out (a move that did not hold puts the stack back as it was).")
 	fmt.Fprintln(e.Stderr, "The stopped stack is kept until you remove it with `rookery server migrate-identity --remove-stack`.")
 	return nil
+}
+
+// followJobAgain follows a job again through a new connection once the
+// server answers, as long as its stream is cut: a server that restarts
+// finishes the job it left running. cause is why the first stream ended.
+func followJobAgain(ctx context.Context, e *Env, local bool, id value.UUID, after *uint64, cause error) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, upgradeWait)
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("the server did not finish the job in time (%v); `rookery server status` and `rookery job watch %s` say how it came out", cause, hex.EncodeToString(id[:]))
+		case <-time.After(upgradePoll):
+		}
+		n, err := connect(ctx, e, local)
+		if err != nil {
+			continue
+		}
+		result, err := followJobAfter(ctx, e, n, id, after)
+		n.Close()
+		var cut errCut
+		if !errors.As(err, &cut) {
+			return result, err
+		}
+	}
 }
 
 // confirmRemoval asks whether to remove what cannot come back; anything but

@@ -2,9 +2,11 @@ package serverfacet_test
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/status"
@@ -25,10 +27,16 @@ import (
 type unit struct {
 	fakeRestorer
 	end, msg string
+	// stale makes its state another request's.
+	stale bool
 }
 
 func (u *unit) State() (*upgrade.State, error) {
-	return &upgrade.State{ID: u.asked.ID, State: u.end, Message: u.msg}, nil
+	id := u.asked.ID
+	if u.stale {
+		id = "another"
+	}
+	return &upgrade.State{ID: id, State: u.end, Message: u.msg}, nil
 }
 
 // mover is the part of the move that serve does.
@@ -37,6 +45,11 @@ type mover struct {
 	calls int
 	res   rk.Values
 	err   error
+}
+
+// kept answers the invites a move kept, as MigrationResult does.
+func kept() (rk.Values, error) {
+	return rk.Values{"invites": []any{}, "imported": int64(2), "file": "/kept.json"}, nil
 }
 
 func (m *mover) Migrate(_ context.Context, by string, _ func(level, text string)) (rk.Values, error) {
@@ -65,7 +78,7 @@ func newRig(t *testing.T, u facet.Restorer, mv facet.IdentityMover, stack bool) 
 	put(t, filepath.Join(l.UnitDir, install.UpgradePath), "")
 	var who testenv.Actor
 	who.Set(rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}})
-	d := facet.Deps{State: statetest.New(t), Caller: who.Get, Upgrade: &upgrade.Channel{L: l}, Restore: u, IdentityStack: stack}
+	d := facet.Deps{State: statetest.New(t), Caller: who.Get, Upgrade: &upgrade.Channel{L: l}, Restore: u, IdentityStack: stack, MigrationResult: kept}
 	if mv != nil {
 		d.IdentityMove = mv
 	}
@@ -111,6 +124,15 @@ func (r *rig) migrate(remove bool) (rk.Job, error) {
 	return job, nil
 }
 
+// failCode is the status code a job's failure carries.
+func failCode(err error) uint64 {
+	var fe *rk.FailureError
+	if errors.As(err, &fe) {
+		return fe.Failure.Code
+	}
+	return 0
+}
+
 func reason(err error) string {
 	var fe *rk.FailureError
 	if errors.As(err, &fe) {
@@ -123,7 +145,7 @@ func reason(err error) string {
 // one, and its job imports first and has the unit switch the server on the
 // import's answer.
 func TestMigrateIdentityJob(t *testing.T) {
-	u := &unit{end: upgrade.Restarting}
+	u := &unit{end: upgrade.Done}
 	mv := &mover{res: rk.Values{"imported": int64(2)}}
 	r := newRig(t, u, mv, true)
 	job, err := r.migrate(false)
@@ -140,11 +162,12 @@ func TestMigrateIdentityJob(t *testing.T) {
 	if mv.by != testenv.AdminPrincipal || mv.calls != 1 {
 		t.Fatalf("the mover was called %d times by %q", mv.calls, mv.by)
 	}
-	if u.asked.Action != upgrade.ActionMigrateIdentity || u.asked.By != testenv.AdminPrincipal {
+	if u.asked.Action != upgrade.ActionMigrateIdentity || u.asked.By != testenv.AdminPrincipal ||
+		u.asked.ID != hex.EncodeToString(job.ID[:]) || u.asked.Job != u.asked.ID {
 		t.Fatalf("the unit was asked %+v", u.asked)
 	}
 	values, ok := res.(rk.Values)
-	if !ok || values["imported"] != int64(2) || values["state"] != upgrade.Restarting {
+	if !ok || values["imported"] != int64(2) || values["state"] != upgrade.Done {
 		t.Fatalf("the result: %#v", res)
 	}
 }
@@ -203,9 +226,9 @@ func TestMigrateIdentityFailures(t *testing.T) {
 }
 
 // A switch the unit rolls back or fails is the job's failure, with the
-// unit's own message.
+// unit's own message as its cause, and no other attempt takes it up.
 func TestMigrateIdentityUnitFails(t *testing.T) {
-	for _, end := range []string{upgrade.RolledBack, upgrade.Failed} {
+	for end, want := range map[string]string{upgrade.RolledBack: "migration.rolled_back", upgrade.Failed: "migration.failed"} {
 		t.Run(end, func(t *testing.T) {
 			u := &unit{end: end, msg: "the unit says so"}
 			r := newRig(t, u, &mover{res: rk.Values{}}, true)
@@ -214,10 +237,109 @@ func TestMigrateIdentityUnitFails(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = r.handler.Run(r.e.Ctx, fakeRun{job: job})
-			if reason(err) != "server.migrate_"+end || err.Error() != "the unit says so" {
+			if reason(err) != want || err.Error() != "the unit says so" || failCode(err) != uint64(status.FailedPrecondition) {
 				t.Fatalf("the failure: %v (reason %q)", err, reason(err))
 			}
 		})
+	}
+}
+
+// The restart of the switch cuts the first attempt off, which is no end of
+// the job: the unit is still working when the server stops.
+func TestMigrateIdentityRestartLeavesTheJobRunning(t *testing.T) {
+	u := &unit{end: upgrade.Restarting}
+	r := newRig(t, u, &mover{res: rk.Values{}}, true)
+	job, err := r.migrate(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(r.e.Ctx, 100*time.Millisecond)
+	defer cancel()
+	_, err = r.handler.Run(ctx, fakeRun{job: job})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the first attempt ended with %v", err)
+	}
+}
+
+// The attempt after the restart finishes the job with how the switch came
+// out: the invites the move kept when it held, the rollback and its cause
+// when it did not.
+func TestMigrateIdentityResumesAfterTheRestart(t *testing.T) {
+	for name, c := range map[string]struct {
+		end, reason string
+	}{
+		"held":        {upgrade.Done, ""},
+		"rolled back": {upgrade.RolledBack, "migration.rolled_back"},
+		"failed":      {upgrade.Failed, "migration.failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := &unit{end: c.end, msg: "the cause"}
+			mv := &mover{}
+			r := newRig(t, u, mv, true)
+			job, err := r.migrate(false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// What the first attempt asked, under the job's id.
+			u.asked = upgrade.Request{ID: hex.EncodeToString(job.ID[:])}
+			job.Attempt = 2
+			res, err := r.handler.Run(r.e.Ctx, fakeRun{job: job})
+			if mv.calls != 0 {
+				t.Fatalf("the people were imported again: %d calls", mv.calls)
+			}
+			if c.reason != "" {
+				if reason(err) != c.reason || err.Error() != "the cause" {
+					t.Fatalf("the failure: %v (reason %q)", err, reason(err))
+				}
+				return
+			}
+			values, ok := res.(rk.Values)
+			if err != nil || !ok || values["imported"] != int64(2) || values["state"] != upgrade.Done {
+				t.Fatalf("the result: %#v, %v", res, err)
+			}
+		})
+	}
+}
+
+// A unit that does not take the request ends the first attempt for good: a
+// failure the job's other attempts would not take up.
+func TestMigrateIdentityUnitNeverStarts(t *testing.T) {
+	old := serverfacet.UnitStartTimeout
+	serverfacet.UnitStartTimeout = 10 * time.Millisecond
+	t.Cleanup(func() { serverfacet.UnitStartTimeout = old })
+	u := &unit{end: upgrade.Done}
+	r := newRig(t, u, &mover{res: rk.Values{}}, true)
+	job, err := r.migrate(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first attempt's request is not the unit's state.
+	u.stale = true
+	job.Attempt = 1
+	_, err = r.handler.Run(r.e.Ctx, fakeRun{job: job})
+	if reason(err) != "server.migrate_unit" || failCode(err) != uint64(status.FailedPrecondition) {
+		t.Fatalf("the failure: %v (reason %q, code %d)", err, reason(err), failCode(err))
+	}
+}
+
+// A restart that came before the unit took the request leaves the people
+// imported and nothing else, and says so.
+func TestMigrateIdentityResumeWithoutTheUnit(t *testing.T) {
+	old := serverfacet.UnitStartTimeout
+	serverfacet.UnitStartTimeout = 10 * time.Millisecond
+	t.Cleanup(func() { serverfacet.UnitStartTimeout = old })
+	u := &unit{end: upgrade.Done}
+	r := newRig(t, u, &mover{}, true)
+	job, err := r.migrate(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The unit's state is of another request.
+	u.asked = upgrade.Request{ID: "another"}
+	job.Attempt = 2
+	_, err = r.handler.Run(r.e.Ctx, fakeRun{job: job})
+	if reason(err) != "migration.interrupted" || failCode(err) != uint64(status.FailedPrecondition) {
+		t.Fatalf("the failure: %v (reason %q)", err, reason(err))
 	}
 }
 

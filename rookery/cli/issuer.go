@@ -41,7 +41,7 @@ func wireIssuer(ctx context.Context, c *config.Server, st *state.Store, log *slo
 		}
 	}
 	iss, err := issuer.New(ctx, issuer.Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: oc.Issuer, IssuerID: id,
-		Redirects: ic.Redirects, HSTS: c.ACME != nil, Front: front, Log: log})
+		Redirects: ic.Redirects, HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, Front: front, Log: log})
 	if err != nil {
 		return fmt.Errorf("the sign-in: %w", err)
 	}
@@ -81,9 +81,16 @@ func wireMove(c *config.Server, st *state.Store, log *slog.Logger, o *serve.Opti
 			}
 			return issuer.New(ctx, issuer.Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: c.Hub.OIDC.Issuer, IssuerID: id, Log: log})
 		},
-		InvitesFile: filepath.Join(config.ServeDir(c.DataDir), "migrate-invites.json"),
+		InvitesFile: migrateInvites(c),
+		Docker:      c.Install != nil && c.Install.Docker,
 	}
 	return nil
+}
+
+// migrateInvites is the file the move keeps its invites in, in rookery
+// serve's directory.
+func migrateInvites(c *config.Server) string {
+	return filepath.Join(config.ServeDir(c.DataDir), "migrate-invites.json")
 }
 
 // wireACME has rookery serve fetch the certificates server.json asks for:

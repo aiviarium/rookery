@@ -84,6 +84,11 @@ type Deps struct {
 	// IdentityMove moves the people of an earlier release's identity stack
 	// into the built-in issuer; nil when this server keeps no such stack.
 	IdentityMove IdentityMover
+	// MigrationResult answers what the move's job gives, from the invites
+	// the move kept: a restart cuts the job short, and the server that
+	// comes back, which serves the built-in issuer, finishes it. nil keeps
+	// none.
+	MigrationResult func() (rk.Values, error)
 	// Backup says where the files of a backup are; nil: the server cannot
 	// make one.
 	Backup *Backup

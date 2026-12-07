@@ -298,3 +298,45 @@ func TestOwnCredentials(t *testing.T) {
 		}
 	}
 }
+
+// The first administrator's invite is made on the local socket and nowhere
+// else, and only while no administrator is active: the break-glass of an
+// operator who lost the link the install printed.
+func TestFirstAdminIsForTheLocalSocket(t *testing.T) {
+	t.Parallel()
+	e := testenv.New(t)
+	idp := &testenv.IdentityProvider{}
+	var who testenv.Actor
+	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Identity: idp, Caller: who.Get})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Direct(f)
+	ty := testenv.Types(c, accountsfacet.Name)
+
+	// An administrator at the hub is refused: the call is the server's own.
+	who.Set(rk.Actor{Principal: "user:ada1@issuer", Groups: []string{rk.AdminGroup("issuer")}})
+	if _, err := e.Call(c, accountsfacet.Name, "Accounts.firstAdmin", nil); code(err) != status.PermissionDenied {
+		t.Fatalf("at the hub: %v", err)
+	}
+	who.Set(rk.Actor{Principal: "local", Local: true})
+	res, err := e.Call(c, accountsfacet.Name, "Accounts.firstAdmin", nil)
+	if err != nil {
+		t.Fatalf("on the local socket: %v", err)
+	}
+	link, _ := ty.Fields("FirstAdminLink", res)
+	if link["link"] != "https://id.example.test/first/1" {
+		t.Fatalf("the link: %v", link)
+	}
+	if res, err = e.Call(c, accountsfacet.Name, "Accounts.firstAdmin", nil); err != nil {
+		t.Fatalf("asking again: %v", err)
+	}
+	if l, _ := ty.Fields("FirstAdminLink", res); l["link"] != "https://id.example.test/first/2" {
+		t.Fatalf("the second link: %v", l)
+	}
+	// With an active administrator it is refused.
+	idp.People = append(idp.People, rk.Account{Subject: "s1", Role: "admin", State: rk.AccountActive})
+	if _, err := e.Call(c, accountsfacet.Name, "Accounts.firstAdmin", nil); code(err) != status.FailedPrecondition {
+		t.Fatalf("with an administrator active: %v", err)
+	}
+}

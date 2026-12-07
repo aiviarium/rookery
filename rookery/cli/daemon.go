@@ -22,7 +22,9 @@ import (
 	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
+	"github.com/aiviarium/rookery/rookery/migrateidentity"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
 	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/upgrade"
@@ -181,6 +183,9 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	// With the built-in issuer, rookery serve serves the sign-in and
 	// manages its accounts. With another provider, rookery.accounts
 	// answers unavailable.
+	if c.Issuer != nil || c.LegacyIdentity() {
+		o.MigrationResult = func() (rk.Values, error) { return migrateidentity.KeptValues(migrateInvites(c)) }
+	}
 	switch {
 	case c.Issuer != nil:
 		if err := wireIssuer(ctx, c, st, log, &o); err != nil {

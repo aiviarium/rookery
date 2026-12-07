@@ -328,6 +328,9 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	if a.Private {
 		args = append(args, "--private")
 	}
+	if a.NoPasswords {
+		args = append(args, "--no-passwords")
+	}
 	if a.Nest {
 		args = append(args, "--nest")
 	}

@@ -523,7 +523,7 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		c.Mesh = i.serverMesh()
 	}
 	if i.a.Embedded() {
-		iss := embeddedIssuer(n, i.o.InsideDocker, &config.IssuerAdmin{Email: i.a.AdminEmail, Name: adminName(i.a.AdminEmail)})
+		iss := embeddedIssuer(n, i.o.InsideDocker, &config.IssuerAdmin{Email: i.a.AdminEmail, Name: adminName(i.a.AdminEmail)}, i.a.NoPasswords)
 		if n.EdgeTLS == EdgeACME && acme == nil {
 			return "", errors.New("the edge is certified by Let's Encrypt without an edge")
 		}
@@ -556,7 +556,7 @@ func adminName(email string) string {
 // embeddedIssuer is server.json's built-in issuer: where it listens, with
 // which certificate, and the first administrator's invite when admin is
 // set. It takes its certificate from Let's Encrypt where the edge does.
-func embeddedIssuer(n network, inDocker bool, admin *config.IssuerAdmin) *config.Issuer {
+func embeddedIssuer(n network, inDocker bool, admin *config.IssuerAdmin, noPasswords bool) *config.Issuer {
 	listen := n.IssuerListen()
 	if inDocker {
 		// The project publishes the sign-in's port from the mesh
@@ -565,7 +565,7 @@ func embeddedIssuer(n network, inDocker bool, admin *config.IssuerAdmin) *config
 		listen = []string{net.JoinHostPort("0.0.0.0", strconv.Itoa(n.IdentityPort))}
 	}
 	iss := &config.Issuer{Listen: listen, CertFile: secretPath(identityCertFile), KeyFile: secretPath(identityKeyFile),
-		Redirects: []string{n.HubWeb() + "/"}}
+		Redirects: []string{n.HubWeb() + "/"}, NoPasswords: noPasswords}
 	if admin != nil {
 		iss.Admin, iss.AdminLinkFile = admin, adminLinkFile()
 	}

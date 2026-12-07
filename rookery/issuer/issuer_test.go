@@ -49,7 +49,7 @@ type site struct {
 	http *http.Client
 }
 
-func newSite(t *testing.T) *site {
+func newSite(t *testing.T, mod ...func(*Options)) *site {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
@@ -71,8 +71,12 @@ func newSite(t *testing.T) *site {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
 	s.http = &http.Client{Transport: tr}
-	s.iss, err = New(ctx, Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: s.base, IssuerID: issuerID,
-		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}})
+	o := Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: s.base, IssuerID: issuerID,
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
+	for _, m := range mod {
+		m(&o)
+	}
+	s.iss, err = New(ctx, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +316,65 @@ func TestOperatorRole(t *testing.T) {
 	}
 	if _, err := s.iss.SetRole(s.ctx, in.Account.Subject, "root"); !errors.Is(err, rk.ErrInvalid) {
 		t.Fatalf("a role that is not declared: %v", err)
+	}
+}
+
+// The server makes the first administrator's invite once, and does not
+// make another when it ends: the operator asks for it on the local socket,
+// which ends the one before.
+func TestFirstAdministratorInviteIsNotRemadeWhenItEnds(t *testing.T) {
+	s := newSite(t)
+	file := filepath.Join(t.TempDir(), "first-admin-link.json")
+	if done, err := s.iss.keepFirstAdmin(s.ctx, file); err != nil || done {
+		t.Fatalf("the first look: done %v, err %v", done, err)
+	}
+	old, err := config.ReadAdminLink(file)
+	if err != nil || old.URL == "" {
+		t.Fatalf("the link: %+v, %v", old, err)
+	}
+	// It ends unredeemed: the file is cleared and nothing replaces it.
+	if err := config.Write(file, config.AdminLink{URL: old.URL, Expires: time.Now().Add(-time.Minute)}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if done, err := s.iss.keepFirstAdmin(s.ctx, file); err != nil || !done {
+			t.Fatalf("after it ended: done %v, err %v", done, err)
+		}
+		if l, err := config.ReadAdminLink(file); err != nil || l.URL != "" {
+			t.Fatalf("the file after it ended: %+v, %v", l, err)
+		}
+	}
+	fresh, err := s.iss.FirstAdmin(s.ctx)
+	if err != nil || fresh.URL == "" || fresh.URL == old.URL {
+		t.Fatalf("the invite the operator asks for: %+v, %v", fresh, err)
+	}
+	if res, _ := s.browser().redeem(old.URL, "Ada Example", "correct horse battery"); res.StatusCode == 200 {
+		t.Fatal("the earlier invite still works")
+	}
+	if res, body := s.browser().redeem(fresh.URL, "Ada Example", "correct horse battery"); res.StatusCode != 200 {
+		t.Fatalf("redeeming the new invite: %d %s", res.StatusCode, body)
+	}
+	if _, err := s.iss.FirstAdmin(s.ctx); !errors.Is(err, rk.ErrPrecondition) {
+		t.Fatalf("asking with an administrator active: %v", err)
+	}
+}
+
+// Passwords are on unless the operator turns them off: with NoPasswords an
+// invite's page takes no password and a person cannot set one.
+func TestNoPasswordsTurnsPasswordsOff(t *testing.T) {
+	on, off := newSite(t), newSite(t, func(o *Options) { o.NoPasswords = true })
+	for name, c := range map[string]struct {
+		s    *site
+		want int
+	}{"on": {on, 200}, "off": {off, 0}} {
+		link, err := c.s.iss.FirstAdmin(c.s.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, body := c.s.browser().redeem(link.URL, "Ada Example", "correct horse battery")
+		if (res.StatusCode == 200) != (c.want == 200) {
+			t.Fatalf("passwords %s: redeeming with one answered %d %.200s", name, res.StatusCode, body)
+		}
 	}
 }
 

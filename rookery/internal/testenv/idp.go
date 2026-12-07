@@ -180,3 +180,17 @@ func (p *IdentityProvider) CredentialLink(_ context.Context, sub, _ string) (rk.
 	}
 	return rk.Link{URL: "https://id.example.test/credential/" + sub, Expires: time.Unix(1700086400, 0).UTC()}, nil
 }
+
+// FirstAdmin makes the first administrator's invite, and refuses while an
+// administrator is active.
+func (p *IdentityProvider) FirstAdmin(context.Context) (rk.Link, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, a := range p.People {
+		if a.Role == "admin" && a.State == rk.AccountActive {
+			return rk.Link{}, fmt.Errorf("an administrator is active: %w", rk.ErrPrecondition)
+		}
+	}
+	p.next++
+	return rk.Link{URL: fmt.Sprintf("https://id.example.test/first/%d", p.next), Expires: time.Unix(1700086400, 0).UTC()}, nil
+}

@@ -131,6 +131,57 @@ func TestMoveDropsEndedInvites(t *testing.T) {
 	}
 }
 
+// A server that runs as a Compose project is refused before anyone is read
+// or imported, and the issuer is not even opened.
+func TestMoveRefusesADockerProject(t *testing.T) {
+	f := &fake{}
+	m := mover(t, f, people)
+	m.Docker = true
+	m.Read = func(context.Context) ([]zitadelread.Account, error) { t.Fatal("Zitadel was read"); return nil, nil }
+	m.Issuer = func(context.Context) (Importer, error) { t.Fatal("the issuer was opened"); return nil, nil }
+	_, err := m.Move(context.Background(), "user:test", quiet)
+	var ps Problems
+	if !errors.As(err, &ps) || len(ps) != 1 || !strings.Contains(ps[0].What, "Docker Compose project") || !strings.Contains(ps[0].Fix, "nothing was changed") {
+		t.Fatalf("error: %v", err)
+	}
+	if len(f.accounts) != 0 {
+		t.Fatalf("imported %+v", f.accounts)
+	}
+	if _, err := os.Stat(m.InvitesFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the invites file: %v", err)
+	}
+}
+
+// What a run left in its file is what a job that a restart cut short
+// answers: the invites that have not ended, and how the run went. A file
+// that is not there is a run that kept nothing.
+func TestKeptIsWhatTheRunLeft(t *testing.T) {
+	f := &fake{}
+	m := mover(t, f, people)
+	if _, err := m.Move(context.Background(), "user:test", quiet); err != nil {
+		t.Fatal(err)
+	}
+	m.Read = func(context.Context) ([]zitadelread.Account, error) { return people[:2], nil }
+	ran, err := m.Move(context.Background(), "user:test", quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Kept(m.InvitesFile, m.Now)
+	if err != nil || len(got.Invites) != 3 || got.Imported != 0 || got.Skipped != 2 {
+		t.Fatalf("kept: %+v, %v", got, err)
+	}
+	if v := got.Values(m.InvitesFile); v["imported"] != int64(0) || v["skipped"] != int64(2) || len(v["invites"].([]any)) != len(ran.Invites) {
+		t.Fatalf("values: %+v", v)
+	}
+	late := func() time.Time { return time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC) }
+	if got, err := Kept(m.InvitesFile, late); err != nil || len(got.Invites) != 0 {
+		t.Fatalf("kept after the invites ended: %+v, %v", got, err)
+	}
+	if got, err := Kept(filepath.Join(t.TempDir(), "none.json"), nil); err != nil || len(got.Invites) != 0 {
+		t.Fatalf("kept without a file: %+v, %v", got, err)
+	}
+}
+
 // What stops the move says so before anything is imported.
 func TestMoveStopsOnProblems(t *testing.T) {
 	dup := append(slices.Clone(people), zitadelread.Account{Subject: "281474976710659", Name: "Dee", Login: "BO@example.test", Role: "member"})

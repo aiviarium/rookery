@@ -119,6 +119,9 @@ func (r *migration) moveIdentity(ctx context.Context) State {
 	if err != nil {
 		return r.fail(Failed, "reading server.json: %v; nothing was changed", err)
 	}
+	if c.Install != nil && c.Install.Docker {
+		return r.fail(Failed, "this server runs as a Docker Compose project, whose identity stack is not moved; nothing was changed")
+	}
 	if !c.LegacyIdentity() {
 		return r.fail(Failed, "server.json names no identity stack of an earlier release, so there is none to move off; nothing was changed")
 	}
@@ -215,6 +218,9 @@ func (r *migration) removeStack(ctx context.Context) State {
 	c, err := config.ReadServer(r.o.Layout.ServerFile)
 	if err != nil {
 		return r.fail(Failed, "reading server.json: %v; nothing was removed", err)
+	}
+	if c.Install != nil && c.Install.Docker {
+		return r.fail(Failed, "this server runs as a Docker Compose project, whose identity stack is not moved; nothing was removed")
 	}
 	if c.LegacyIdentity() {
 		return r.fail(Failed, "the identity stack still serves this server: move it to the built-in issuer first with `rookery server migrate-identity`; nothing was removed")

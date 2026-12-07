@@ -136,6 +136,9 @@ func (u *DockerUpgrader) Handle(ctx context.Context, r Request) (State, error) {
 		fmt.Fprintf(u.Out, "%s: %s\n", state, st.Message)
 		return st, u.writeState(st)
 	}
+	if r.Action == ActionMigrateIdentity || r.Action == ActionRemoveIdentityStack {
+		return fail(Failed, "a Docker Compose project does not move its identity stack; nothing was changed")
+	}
 	if r.Version == "" {
 		tag, _, err := u.Source.Latest(ctx)
 		if err != nil {

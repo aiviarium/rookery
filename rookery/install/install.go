@@ -123,6 +123,9 @@ type Answers struct {
 	// inside the server's own container, and its services share the mesh
 	// container's network namespace.
 	Docker bool
+	// NoPasswords turns passwords off at the built-in issuer, so that only
+	// passkeys sign in; they are on unless it is set.
+	NoPasswords bool
 }
 
 // Saved is what server.json keeps of the answers (config.Install). given
@@ -133,7 +136,7 @@ func Saved(given, resolved Answers) *config.Install {
 		OIDCIssuer: given.OIDCIssuer, OIDCClient: given.OIDCClient, OIDCAudience: given.OIDCAudience,
 		Overlay: resolved.Overlay, Private: given.Private, EdgeAddress: given.EdgeAddress, Domain: given.Domain, HubName: given.HubName,
 		IdentityName: given.IdentityName, Relay: given.Relay, Nest: given.Nest, NestName: given.NestName, NestFeatures: given.NestFeatures,
-		Docker: given.Docker}
+		Docker: given.Docker, NoPasswords: given.NoPasswords}
 }
 
 // FromSaved is the answers server.json kept: what an install again starts
@@ -145,7 +148,7 @@ func FromSaved(c *config.Install) Answers {
 	return Answers{Address: c.Address, AdminEmail: c.AdminEmail, HubPort: c.HubPort, IdentityPort: c.IdentityPort,
 		OIDCIssuer: c.OIDCIssuer, OIDCClient: c.OIDCClient, OIDCAudience: c.OIDCAudience, Overlay: c.Overlay, Private: c.Private,
 		EdgeAddress: c.EdgeAddress, Domain: c.Domain, HubName: c.HubName, IdentityName: c.IdentityName, Relay: c.Relay, Nest: c.Nest,
-		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...), Docker: c.Docker}
+		NestName: c.NestName, NestFeatures: append([]string(nil), c.NestFeatures...), Docker: c.Docker, NoPasswords: c.NoPasswords}
 }
 
 // Embedded reports whether people sign in at the issuer rookery serve
@@ -573,6 +576,9 @@ func (i *Installer) ask() error {
 		if i.a.OIDCClient == "" {
 			probs = append(probs, Problem{"--oidc-issuer needs --oidc-client", "add --oidc-client ID, the client ID of Rookery's CLI app at the provider"})
 		}
+		if i.a.NoPasswords {
+			probs = append(probs, Problem{"--no-passwords is for the sign-in rookery serve serves", "leave it out with --oidc-issuer: that provider decides how people sign in"})
+		}
 	}
 	if i.a.Embedded() && i.a.AdminEmail == "" {
 		switch {
@@ -715,7 +721,7 @@ func (i *Installer) printPlan(steps []step) {
 		fmt.Fprintf(i.out, "  edge             none (--private): the hub and the sign-in is on the mesh only\n")
 	}
 	if i.a.Embedded() {
-		fmt.Fprintf(i.out, "  identity         the sign-in rookery serve serves at %s, first admin %s\n", i.a.Issuer(), i.a.AdminEmail)
+		fmt.Fprintf(i.out, "  identity         the sign-in rookery serve serves at %s, first admin %s%s\n", i.a.Issuer(), i.a.AdminEmail, map[bool]string{true: ", passkeys only (--no-passwords)"}[i.a.NoPasswords])
 	} else {
 		fmt.Fprintf(i.out, "  identity         %s, client %s (another provider)\n", i.a.Issuer(), i.a.OIDCClient)
 	}

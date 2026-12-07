@@ -252,6 +252,25 @@ func TestMoveChangesNothingWithoutAStackOrWithoutAnswers(t *testing.T) {
 	}
 }
 
+// A server that runs as a Docker Compose project is not moved: the unit
+// changes nothing, whichever action asks.
+func TestMoveRefusesADockerProject(t *testing.T) {
+	server := strings.Replace(legacyServer, `"private": true`, `"private": true, "docker": true`, 1)
+	for _, action := range []string{ActionMigrateIdentity, ActionRemoveIdentityStack} {
+		m := newMove(t, server)
+		st := m.apply(action)
+		if st.State != Failed || !strings.Contains(st.Message, "Docker Compose project") {
+			t.Errorf("%s: %+v", action, st)
+		}
+		if b, _ := os.ReadFile(m.l.ServerFile); string(b) != server {
+			t.Errorf("%s: server.json changed", action)
+		}
+		if len(m.sys.docker("stop")) != 0 || len(m.sys.docker("rm")) != 0 || len(m.sys.restarts()) != 0 {
+			t.Errorf("%s: it stopped, removed or restarted something", action)
+		}
+	}
+}
+
 func TestRemoveTheStoppedStack(t *testing.T) {
 	m := newMove(t, legacyServer)
 	// While the stack serves the server, it is not removed.

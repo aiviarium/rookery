@@ -291,6 +291,9 @@ func dockerSetupArgs(a Answers) []string {
 	if a.NoInvite {
 		args = append(args, "--no-invite")
 	}
+	if a.NoPasswords {
+		args = append(args, "--no-passwords")
+	}
 	return args
 }
 

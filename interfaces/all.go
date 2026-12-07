@@ -56,7 +56,7 @@ var (
 	Secrets = define("rookery.secrets", "1.0.0", "rookery.secrets on node rookery",
 		"Secrets sealed at rest, globally for a namespace or for one person.")
 	// Accounts is the embedded issuer's accounts.
-	Accounts = define("rookery.accounts", "1.1.0", "rookery.accounts on node rookery",
+	Accounts = define("rookery.accounts", "1.2.0", "rookery.accounts on node rookery",
 		"The accounts at the issuer the server serves: list, invite, deactivate, reactivate, remove, reset a sign-in, change a role and end a pause, for administrators, and each signed-in person's own credentials. A server that trusts another issuer answers every method with unavailable.")
 	// Jobs is jobs and leases.
 	Jobs = define("rookery.jobs", "1.2.0", "rookery.jobs on node rookery",

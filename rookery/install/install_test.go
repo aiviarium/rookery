@@ -538,3 +538,37 @@ func TestWaitAdminLink(t *testing.T) {
 		t.Fatalf("the empty link: %+v, %v", l, err)
 	}
 }
+
+// Passwords are on unless the operator turns them off with --no-passwords,
+// which server.json keeps for the issuer and the saved answers keep for the
+// next install; another provider decides that for itself.
+func TestNoPasswords(t *testing.T) {
+	n := Answers{Address: "10.0.0.5", Private: true}
+	n.Defaults()
+	if embeddedIssuer(n.Network(), false, nil, false).NoPasswords {
+		t.Fatal("passwords are off by default")
+	}
+	if !embeddedIssuer(n.Network(), false, nil, true).NoPasswords {
+		t.Fatal("--no-passwords did not reach the issuer")
+	}
+	given := Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", NoPasswords: true}
+	saved := Saved(given, given)
+	if !saved.NoPasswords || !FromSaved(saved).NoPasswords {
+		t.Fatalf("the saved answers lose it: %+v", saved)
+	}
+	if FromSaved(Saved(Answers{Address: "10.0.0.5"}, Answers{Address: "10.0.0.5"})).NoPasswords {
+		t.Fatal("a server installed without the flag has passwords off")
+	}
+
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true})
+	if err != nil || !strings.Contains(out, "passkeys only") {
+		t.Fatalf("the plan: %v\n%s", err, out)
+	}
+	if _, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Single: true, Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true}); err == nil ||
+		!strings.Contains(err.Error(), "--no-passwords") {
+		t.Fatalf("--no-passwords with another provider: %v", err)
+	}
+	if !slices.Contains(dockerSetupArgs(Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", NoPasswords: true}), "--no-passwords") {
+		t.Fatal("a Docker project's setup stages are not told")
+	}
+}

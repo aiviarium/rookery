@@ -211,6 +211,8 @@ type Install struct {
 	// Docker says the server runs as a Compose project whose mesh
 	// container's network namespace is the host.
 	Docker bool `json:"docker,omitempty"`
+	// NoPasswords turns passwords off at the built-in issuer.
+	NoPasswords bool `json:"noPasswords,omitempty"`
 }
 
 // Socket is rookery serve's local socket: SocketPath for the installed
@@ -388,6 +390,9 @@ type Issuer struct {
 	// invite link (mode 0600) until that account is active, when the file
 	// holds no link.
 	AdminLinkFile string `json:"adminLinkFile,omitempty"`
+	// NoPasswords turns passwords off, so that only passkeys sign in.
+	// Passwords are on unless it is set.
+	NoPasswords bool `json:"noPasswords,omitempty"`
 }
 
 // HubFront is how rookery serve carries the hub's WebSocket endpoint on the

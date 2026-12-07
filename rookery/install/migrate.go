@@ -50,7 +50,7 @@ func EmbedIssuer(cur *config.Server) (*config.Server, error) {
 	c := *cur
 	c.Zitadel = nil
 	c.Ignored = slices.DeleteFunc(slices.Clone(cur.Ignored), func(s string) bool { return s == "zitadel" })
-	c.Issuer = embeddedIssuer(n, false, &config.IssuerAdmin{Email: a.AdminEmail, Name: adminName(a.AdminEmail)})
+	c.Issuer = embeddedIssuer(n, false, &config.IssuerAdmin{Email: a.AdminEmail, Name: adminName(a.AdminEmail)}, a.NoPasswords)
 	// The proxy, which carried the hub's name on port 443 beside the
 	// sign-in, stops: rookery serve carries it.
 	c.HubFront = hubFrontOf(&a)

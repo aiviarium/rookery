@@ -38,6 +38,10 @@ type Mover struct {
 	// InvitesFile keeps their invites, readable by root and the rookery
 	// account only.
 	InvitesFile string
+	// Docker says the server runs as a Compose project, whose identity
+	// stack the upgrade unit cannot move: Move refuses before it reads
+	// anyone.
+	Docker bool
 	// Now is the time (default time.Now).
 	Now func() time.Time
 }
@@ -54,9 +58,12 @@ type Invite struct {
 }
 
 // File is what InvitesFile holds: the invites of every run of the move
-// that has not ended.
+// that has not ended, and how the last run went, which is what its job
+// answers when a restart cut it short.
 type File struct {
-	Invites []Invite `json:"invites"`
+	Invites  []Invite `json:"invites"`
+	Imported int      `json:"imported,omitempty"`
+	Skipped  int      `json:"skipped,omitempty"`
 }
 
 // Problem is something that stops the move before it changes anything,
@@ -77,13 +84,17 @@ func (p Problems) Error() string {
 
 // Move imports every person that is not imported yet, and answers each
 // one's invite, those made by an earlier run that have not ended too. It
-// changes nothing when it finds a problem: Zitadel does not answer, two
-// people share a login, or a login belongs to an account the issuer has
-// already.
+// changes nothing when it finds a problem: the server is a Compose
+// project, Zitadel does not answer, two people share a login, or a login
+// belongs to an account the issuer has already.
 func (m *Mover) Move(ctx context.Context, by string, log func(level, text string)) (*Result, error) {
 	now := time.Now
 	if m.Now != nil {
 		now = m.Now
+	}
+	if m.Docker {
+		return nil, Problems{{"the server runs as a Docker Compose project, whose identity stack the upgrade unit does not move",
+			"nothing was changed; keep the stack for now, or move the people with a new install of the built-in issuer"}}
 	}
 	people, err := m.Read(ctx)
 	if err != nil {
@@ -131,8 +142,12 @@ func (m *Mover) Move(ctx context.Context, by string, log func(level, text string
 			return nil, fmt.Errorf("keeping the invites in %s: %w", m.InvitesFile, err)
 		}
 	}
-	res.Invites = file.Invites
-	log(rk.LogInfo, fmt.Sprintf("imported %d people, skipped %d that were imported before; their invites are in %s", len(res.New), res.Skipped, m.InvitesFile))
+	res.Invites, res.Imported = file.Invites, len(res.New)
+	file.Imported, file.Skipped = res.Imported, res.Skipped
+	if err := config.Write(m.InvitesFile, file, 0o600); err != nil {
+		return nil, fmt.Errorf("keeping the invites in %s: %w", m.InvitesFile, err)
+	}
+	log(rk.LogInfo, fmt.Sprintf("imported %d people, skipped %d that were imported before; their invites are in %s", res.Imported, res.Skipped, m.InvitesFile))
 	return res, nil
 }
 
@@ -148,10 +163,10 @@ func (m *Mover) Migrate(ctx context.Context, by string, log func(level, text str
 // Result is what a run of Move did.
 type Result struct {
 	// New are the invites this run made, Invites all that have not ended
-	// (those of an earlier run included), and Skipped the people imported
-	// before.
-	New, Invites []Invite
-	Skipped      int
+	// (those of an earlier run included), Imported how many people it
+	// imported and Skipped the people imported before.
+	New, Invites      []Invite
+	Imported, Skipped int
 }
 
 // Values is the result as a job answers it.
@@ -160,7 +175,33 @@ func (r *Result) Values(file string) rk.Values {
 	for _, i := range r.Invites {
 		list = append(list, rk.Values{"subject": i.Subject, "name": i.Name, "login": i.Login, "email": i.Email, "role": i.Role, "link": i.Link, "expires": i.Expires.UTC().Format(time.RFC3339)})
 	}
-	return rk.Values{"invites": list, "imported": int64(len(r.New)), "skipped": int64(r.Skipped), "file": file}
+	return rk.Values{"invites": list, "imported": int64(r.Imported), "skipped": int64(r.Skipped), "file": file}
+}
+
+// Kept is what the last run of the move left in file: the invites that have
+// not ended, and how it went. A job that a restart cut short answers it,
+// once the server serves the issuer and Zitadel is gone. A file that is not
+// there is a run that kept nothing.
+func Kept(file string, now func() time.Time) (*Result, error) {
+	m := Mover{InvitesFile: file}
+	f, err := m.read()
+	if err != nil {
+		return nil, err
+	}
+	if now == nil {
+		now = time.Now
+	}
+	f.Invites = slices.DeleteFunc(f.Invites, func(i Invite) bool { return !i.Expires.After(now()) })
+	return &Result{Invites: f.Invites, Imported: f.Imported, Skipped: f.Skipped}, nil
+}
+
+// KeptValues is Kept as a job answers it.
+func KeptValues(file string) (rk.Values, error) {
+	r, err := Kept(file, nil)
+	if err != nil {
+		return nil, err
+	}
+	return r.Values(file), nil
 }
 
 // read is the invites file as it is, or empty.

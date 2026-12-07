@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
@@ -46,27 +50,22 @@ func (i *importer) Import(_ context.Context, in issuer.Imported, _ string) (rk.L
 	return rk.Link{URL: "https://id.mesh.internal/invite#" + in.Subject, Expires: time.Now().Add(7 * 24 * time.Hour)}, nil
 }
 
-// The whole move, as an admin asks for it: serve imports the people, the
-// upgrade unit stops the stack and switches the server, and the invites are
-// printed to the terminal and to nothing else. The stopped stack is then removed on request.
-func TestServerMigrateIdentityThroughTheHub(t *testing.T) {
+// movePeople are the people of the stack, as Zitadel lists them.
+var movePeople = []zitadelread.Account{
+	{Subject: "281474976710656", Name: "Ada Example", Login: "ada@example.test", Role: "admin"},
+	{Subject: "281474976710657", Name: "Bo Example", Login: "bo@example.test", Role: "member"},
+}
+
+// moveWorld is a server with the stack running, over the upgrade unit: the
+// world, the environment that asks through the hub, the issuer that takes
+// the people and the file that keeps their invites. mod changes what serve
+// is given.
+func moveWorld(t *testing.T, world func(*serverWorld), mod func(*serve.Options)) (*serverWorld, *Env, *importer, string) {
+	t.Helper()
 	w := newServerWorld(t)
-	var mu sync.Mutex
-	var stopped, removed []string
 	w.sys.docker = func(args []string) []byte {
-		mu.Lock()
-		defer mu.Unlock()
-		switch {
-		case args[0] == "ps":
+		if args[0] == "ps" {
 			return []byte("rookery-proxy running\nrookery-postgres running\nsomething-else running\n")
-		case args[0] == "stop":
-			stopped = append(stopped, args[1])
-		case args[0] == "rm":
-			removed = append(removed, args[2])
-		case args[0] == "volume" && args[1] == "ls":
-			return []byte("rookery-pg\nunrelated\n")
-		case args[0] == "volume" && args[1] == "rm":
-			removed = append(removed, args[2])
 		}
 		return nil
 	}
@@ -74,15 +73,14 @@ func TestServerMigrateIdentityThroughTheHub(t *testing.T) {
 	if err := os.WriteFile(w.l.ServerFile, []byte(legacyServerJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	w.unit(t)
-	people := []zitadelread.Account{
-		{Subject: "281474976710656", Name: "Ada Example", Login: "ada@example.test", Role: "admin"},
-		{Subject: "281474976710657", Name: "Bo Example", Login: "bo@example.test", Role: "member"},
+	if world != nil {
+		world(w)
 	}
+	w.unit(t)
 	iss := &importer{}
 	invites := filepath.Join(t.TempDir(), "migrate-invites.json")
 	mv := &migrateidentity.Mover{
-		Read:        func(context.Context) ([]zitadelread.Account, error) { return people, nil },
+		Read:        func(context.Context) ([]zitadelread.Account, error) { return movePeople, nil },
 		Issuer:      func(context.Context) (migrateidentity.Importer, error) { return iss, nil },
 		InvitesFile: invites,
 	}
@@ -96,7 +94,40 @@ func TestServerMigrateIdentityThroughTheHub(t *testing.T) {
 		o.Upgrade = &ch
 		o.IdentityStack = true
 		o.IdentityMove = mv
+		o.MigrationResult = func() (rk.Values, error) { return migrateidentity.KeptValues(invites) }
+		if mod != nil {
+			mod(o)
+		}
 	})
+	return w, e, iss, invites
+}
+
+// The whole move, as an admin asks for it: serve imports the people, the
+// upgrade unit stops the stack and switches the server, and the invites are
+// printed to the terminal and to nothing else. The stopped stack is then removed on request.
+func TestServerMigrateIdentityThroughTheHub(t *testing.T) {
+	var mu sync.Mutex
+	var stopped, removed []string
+	w, e, iss, invites := moveWorld(t, func(w *serverWorld) {
+		w.sys.docker = func(args []string) []byte {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case args[0] == "ps":
+				return []byte("rookery-proxy running\nrookery-postgres running\nsomething-else running\n")
+			case args[0] == "stop":
+				stopped = append(stopped, args[1])
+			case args[0] == "rm":
+				removed = append(removed, args[2])
+			case args[0] == "volume" && args[1] == "ls":
+				return []byte("rookery-pg\nunrelated\n")
+			case args[0] == "volume" && args[1] == "rm":
+				removed = append(removed, args[2])
+			}
+			return nil
+		}
+	}, nil)
+	people := movePeople
 
 	code, out, errOut := run(t, e, "server", "migrate-identity")
 	if code != 0 {
@@ -136,6 +167,78 @@ func TestServerMigrateIdentityThroughTheHub(t *testing.T) {
 	defer mu.Unlock()
 	if !slices.Equal(removed, []string{"rookery-proxy", "rookery-postgres", "rookery-pg"}) {
 		t.Fatalf("removed %v", removed)
+	}
+}
+
+// A switch that does not hold ends the job as rolled back, with its cause:
+// the command fails with it, prints no invites, and the people stay imported
+// for the next try.
+func TestServerMigrateIdentityRolledBack(t *testing.T) {
+	_, e, iss, invites := moveWorld(t, func(w *serverWorld) {
+		w.identity.IssuerAnswers = func(context.Context, *config.OIDC) error { return errors.New("connection refused") }
+	}, nil)
+	code, out, errOut := run(t, e, "server", "migrate-identity")
+	if code == 0 || !strings.Contains(errOut, "back as they were") || !strings.Contains(errOut, "connection refused") {
+		t.Fatalf("migrate-identity: %d\n%s\n%s", code, out, errOut)
+	}
+	if strings.Contains(out+errOut, "invite#") {
+		t.Fatalf("an invite was printed:\n%s\n%s", out, errOut)
+	}
+	if len(iss.accounts) != 2 {
+		t.Fatalf("the issuer has %+v", iss.accounts)
+	}
+	if _, err := os.Stat(invites); err != nil {
+		t.Fatalf("the invites file: %v", err)
+	}
+	if code, out, _ = run(t, e, "server", "status"); code != 0 || !strings.Contains(out, "last upgrade: rolledBack") {
+		t.Fatalf("status: %d %s", code, out)
+	}
+}
+
+// A job that the restart left running is followed again through a new
+// connection until the server has finished it, and what is printed is what
+// is new.
+func TestFollowJobAgainFinishesWhatTheRestartLeft(t *testing.T) {
+	_, e, _, _ := moveWorld(t, nil, nil)
+	var out, errOut bytes.Buffer
+	e.Stdout, e.Stderr = &out, &errOut
+	n, err := connect(context.Background(), e, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ty, err := facetTypes(n, serverFacet, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := n.Call(context.Background(), serverFacet, "Server.migrateIdentity", ty.MustStruct("MigrateIdentity", map[string]any{"removeStack": false}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := ty.Fields("JobRef", res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := ref["id"].(value.UUID)
+	n.Close()
+	var after uint64
+	result, err := followJobAgain(context.Background(), e, false, id, &after, errors.New("the stream ended"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	printInvites(&b, result)
+	for _, p := range movePeople {
+		if !strings.Contains(b.String(), p.Login) {
+			t.Fatalf("no invite of %s:\n%s", p.Login, b.String())
+		}
+	}
+	if after == 0 {
+		t.Fatal("the log position did not move")
+	}
+	// Following the finished job again prints no log, only its end.
+	out.Reset()
+	if _, err := followJobAgain(context.Background(), e, false, id, &after, nil); err != nil || out.Len() != 0 {
+		t.Fatalf("following again: %v, printed %q", err, out.String())
 	}
 }
 

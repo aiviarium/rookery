@@ -478,11 +478,14 @@ func (i *Issuer) FirstAdmin(ctx context.Context) (rk.Link, error) {
 	return rk.Link{URL: link, Expires: expires}, nil
 }
 
-// KeepFirstAdmin keeps the first administrator's invite in file while no
-// administrator is active: a link that has not ended stays and a new one
-// is made otherwise. Once an administrator is active the file holds no
-// link, which tells the install to say nothing of one. It looks again
-// every few minutes until then.
+// KeepFirstAdmin keeps the first administrator's invite in file until it
+// is redeemed. The first time, while no administrator is active and there
+// is no file, it makes the invite; it never makes another by itself, so a
+// link that ended is not replaced behind the operator's back: `rookery
+// server first-admin` makes the next, on the local socket. Once an
+// administrator is active or the link has ended the file holds no link,
+// which tells the install to say nothing of one. It looks again every few
+// minutes until then.
 func (i *Issuer) KeepFirstAdmin(ctx context.Context, file string) error {
 	for {
 		done, err := i.keepFirstAdmin(ctx, file)
@@ -511,8 +514,14 @@ func (i *Issuer) keepFirstAdmin(ctx context.Context, file string) (done bool, er
 		}
 		return true, config.Write(file, config.AdminLink{}, 0o600)
 	}
-	if l, err := config.ReadAdminLink(file); err == nil && l.Expires.After(i.now().Add(time.Hour)) {
-		return false, nil
+	if l, err := config.ReadAdminLink(file); err == nil {
+		if l.URL == "" || l.Expires.After(i.now()) {
+			// A link that has not ended stays. An empty one is the file of an
+			// administrator who was active once: there is none now, and the
+			// operator makes the next invite.
+			return l.URL == "", nil
+		}
+		return true, config.Write(file, config.AdminLink{}, 0o600)
 	}
 	link, err := i.FirstAdmin(ctx)
 	if err != nil {
