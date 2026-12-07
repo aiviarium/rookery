@@ -132,6 +132,17 @@
     "sigils": 24
   },
   {
+    "interface": "rookery.forges@1",
+    "version": "1.0.0",
+    "hash": "019875cc5906e57526958dbc80ad6c09bdbc32ba78b1b06cd79fdd534483dbf957",
+    "implementers": "host.<id>.forges, published by rookeryd for the code hosts the host's agent account is signed in to",
+    "vectors": "vectors/rookery.forges@1.json",
+    "types": 6,
+    "services": 1,
+    "methods": 4,
+    "sigils": 0
+  },
+  {
     "interface": "rookery.secrets@1",
     "version": "1.0.0",
     "hash": "0121bc594d51d44f35ba2f990e0d1db6683a78cd37bf2b68f05ddfaa8e78045330",
