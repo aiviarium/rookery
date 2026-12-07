@@ -3,7 +3,6 @@ package facet
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/session"
@@ -94,34 +93,18 @@ func (c Caller) By() string {
 	return c.Principal
 }
 
-// pluginNeeds is the permission of plugin.json a plugin's host half needs
-// to call a facet. A facet that is not here is refused to plugins, except
-// those of pluginFree.
-var pluginNeeds = map[string]string{
-	"rookery.jobs":    "jobs",
-	"rookery.secrets": "secrets:read",
-	"rookery.hosts":   "hosts:view",
-}
-
 // pluginFree are the facets every plugin may call: what they hold is the
 // plugin's own (its audit entries).
 var pluginFree = map[string]bool{"rookery.audit": true}
 
-// PluginMay checks that a plugin's manifest asks for the permission a
-// method (Service.method) of rookery.jobs, .access, .audit, .secrets or
-// .hosts needs. Plugins call no other facet through this check.
+// PluginMay refuses a plugin every facet but those of pluginFree: no plugin
+// code runs on the server, and a plugin's one permission, machines:apply,
+// is for its features on hosts.
 func PluginMay(a rk.Actor, facet, method string) error {
-	need, ok := pluginNeeds[facet]
-	if !ok {
-		if pluginFree[facet] {
-			return nil
-		}
-		return session.Errorf(status.PermissionDenied, "a plugin does not call %s", facet)
-	}
-	if slices.Contains(a.Permissions, need) {
+	if pluginFree[facet] {
 		return nil
 	}
-	return session.Errorf(status.PermissionDenied, "plugin %s calls %s %s, which needs the permission %s in its plugin.json", a.Plugin, facet, method, need)
+	return session.Errorf(status.PermissionDenied, "a plugin does not call %s", facet)
 }
 
 // AccessLevel is a caller's level on a resource: the highest of what the

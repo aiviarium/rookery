@@ -79,6 +79,8 @@ func ServerHalfMessage(id string) string {
 }
 
 // Permissions a manifest may ask for, each in plain words for the review.
+// The three server-half permissions stay for manifests stored before no
+// plugin code ran on the server: a definition can't ask for them now.
 var Permissions = map[string]string{
 	"machines:apply": "run its features as root on the hosts whose profiles list them",
 	"jobs":           "run jobs of its own kinds",

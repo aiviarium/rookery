@@ -138,12 +138,4 @@ func TestTrustedReachRookeryNamespace(t *testing.T) {
 	if v, err := p.Secrets().Get(e.Ctx, rk.SecretKey{Namespace: rk.RookeryNamespace, Name: "token"}); err != nil || string(v) != "v" {
 		t.Fatalf("the stored secret: %q, %v", v, err)
 	}
-	// A plugin's host half reaches its own namespace, and no other's.
-	who.Set(rk.Actor{Plugin: "demo", Permissions: []string{"secrets:read"}})
-	if _, err := e.Call(c, secretsfacet.Name, "Secrets.set", set("demo", "token", "global", "v")); err != nil {
-		t.Fatalf("a plugin's own namespace: %v", err)
-	}
-	if _, err := e.Call(c, secretsfacet.Name, "Secrets.set", set("other", "token", "global", "v")); code(err) != status.PermissionDenied {
-		t.Fatalf("another plugin's namespace: %v", err)
-	}
 }
