@@ -69,7 +69,7 @@ func TestApplyContract(t *testing.T) {
 		// Node.js through mise only, and a few programs, to keep it short.
 		{"workstation with toolchains and applications", provision.Profile{Type: "workstation", Settings: ws,
 			Features: []provision.FeatureUse{
-				{Feature: "workstation/toolchains", Config: map[string]any{"web": false, "native": false, "jvm": false, "dotnet": false, "scripting": false, "scientific": false, "chrome": false, "node_versions": []any{"22"}}},
+				{Feature: "workstation/toolchains", Config: map[string]any{"native": false, "jvm": false, "dotnet": false, "scripting": false, "scientific": false, "chrome": false}},
 				{Feature: "workstation/applications", Config: map[string]any{"programs": []any{"tree", "no-such-program-rk"}, "firefox": false, "playwright": false}}}},
 			"runuser -u agent -- sh -c 'cd && ~/.local/share/mise/shims/node --version'; /opt/rookery-tools/venv/bin/python -c 'import docx, pypdf; print(\"tools\")'; command -v tree",
 			"tools"},

@@ -20,6 +20,7 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/bulk"
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provisioners"
@@ -215,6 +216,20 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	_, plugins, err := a.d.Catalogue(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// A profile stored before a field was removed keeps applying: the field
+	// is dropped, and the log says which.
+	if a.d.Log != nil {
+		cat := provision.NewCatalogue(plugins)
+		for _, u := range rec.Profile.Features {
+			f, ok := cat.Feature(u.Feature)
+			if !ok {
+				continue
+			}
+			if names := provision.UnknownConfig(plugindef.ConfigType(f.Facet), u.Config); len(names) > 0 {
+				a.d.Log.Warn("a profile sets fields the feature no longer has; they are dropped", "host", x.Name, "feature", u.Feature, "fields", names)
+			}
+		}
 	}
 	// A step is named for people by its feature's label, or by the id when
 	// the catalogue does not know it.

@@ -1,4 +1,23 @@
 ---
+# The newest editor of the requested stream comes from Unity's public release
+# API, so the config names a stream, never a version.
+- name: Find the newest editor of the release stream
+  ansible.builtin.uri:
+    url: "https://services.api.unity.com/unity/editor/release/v1/releases?stream={{ rookery_unity_editor_stream | upper }}&order=RELEASE_DATE_DESC&limit=1"
+    return_content: true
+    status_code: 200
+    timeout: 30
+  register: rookery_unity_releases
+  changed_when: false
+- name: Require a release of the stream
+  ansible.builtin.assert:
+    that: rookery_unity_releases.json.results | length > 0
+    fail_msg: "Unity's release API named no editor for the {{ rookery_unity_editor_stream }} stream."
+- name: Take the newest editor's version
+  ansible.builtin.set_fact:
+    rookery_unity_editor_version: "{{ rookery_unity_releases.json.results[0].version }}"
+    # The response names the changeset shortRevision.
+    rookery_unity_editor_changeset: "{{ rookery_unity_releases.json.results[0].shortRevision }}"
 # The editor is installed through the CLI, so the CLI feature has to be on too.
 - name: Check that the Unity CLI is installed
   ansible.builtin.stat:

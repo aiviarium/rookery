@@ -1,10 +1,10 @@
 ---
 # Node.js and the chosen categories' toolchains, for the agent: through
-# mise and Ubuntu's packages. Third-party tools follow their latest stable
-# release, or the channel named next to them, and every download is checked
-# against the checksums its publisher releases, on every architecture. None is
-# pinned to a version: a tool that moves fast stays current, and mise, the
-# language managers and the tools' own updaters keep it so between applies.
+# mise and Ubuntu's packages. Third-party tools follow mise's latest release
+# or the channel named next to them, and every download is checked against
+# the checksums its publisher releases, on every architecture. The two LTS
+# lines below name a support line, not a version: mise installs the newest
+# release of each, and the tools' own updaters keep them current.
 - name: Read the agent's account
   ansible.builtin.getent:
     database: passwd
@@ -65,10 +65,10 @@
       rust: stable
       gradle: latest
       kotlin: latest
-      # The long-term support lines: the .NET and Scala releases that stay
-      # supported for years, not their newest. Moving to the next line is an edit here.
+      # LTS line; mise installs its newest release.
       scala: "3.3"
       sbt: latest
+      # LTS line; mise installs its newest release.
       dotnet: "10"
 - name: Install the toolchains' packages
   ansible.builtin.apt:
@@ -115,7 +115,9 @@
     content: |
       # Managed by Rookery. A project's own mise.toml may choose other versions.
       [tools]
-      node = {{ rookery_workstation_node_versions | default(['24', '22']) | to_json }}
+      {% if rookery_workstation_web | default(true) | bool %}
+      node = "lts"
+      {% endif %}
       {% for name in rookery_toolchains_tools %}
       {{ name | to_json }} = {{ rookery_toolchains_versions[name] | to_json }}
       {% endfor %}

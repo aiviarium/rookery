@@ -66,13 +66,6 @@ export default definePlugin({
       hostTypes: ["nest", "workstation"],
       tasks: "tasks/cockpit.yml",
       units: ["cockpit.socket"],
-      config: t.struct({
-        packages: ui(t.list(t.string), {
-          label: "Packages",
-          help: "Ones this Ubuntu lacks are skipped.",
-          default: ["cockpit", "cockpit-storaged", "cockpit-packagekit", "cockpit-files"],
-        }),
-      }),
     }),
   ],
 })

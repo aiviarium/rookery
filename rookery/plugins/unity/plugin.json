@@ -2,7 +2,7 @@
   "$schema": "../../plugindef/plugin.schema.json",
   "id": "unity",
   "name": "Unity",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Unity CLI and editor for rookery machines.",
   "icon": "gamepad-2",
   "license": "MIT OR Apache-2.0",

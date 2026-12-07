@@ -2,7 +2,7 @@
   "$schema": "../../plugindef/plugin.schema.json",
   "id": "workstation",
   "name": "Workstation",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "The shared desktop, the toolchains and the applications of a rookery workstation.",
   "icon": "monitor",
   "license": "MIT OR Apache-2.0",

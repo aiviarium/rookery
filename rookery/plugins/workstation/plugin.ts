@@ -176,11 +176,6 @@ export default definePlugin({
         scripting: ui(t.bool, { label: "Scripting", help: "Ruby, PHP, Erlang and Elixir.", default: true }),
         scientific: ui(t.bool, { label: "Scientific", help: "R.", default: true }),
         chrome: ui(t.bool, { label: "Chrome", help: "Google Chrome.", default: true }),
-        node_versions: ui(t.list(t.string), {
-          label: "Node.js versions",
-          help: "Major lines, each at its latest release. The first is the default.",
-          default: ["24", "22"],
-        }),
         build_caches: ui(t.bool, {
           label: "Build caches",
           help: "Set up compiler caches and faster linkers for the toolchains it installs.",

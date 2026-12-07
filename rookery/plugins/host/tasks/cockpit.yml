@@ -1,14 +1,14 @@
 ---
-# Cockpit, the web console, on port 9090. A package this Ubuntu does not
-# have (cockpit-files came after 24.04's first release) is named and
-# skipped. On a machine with NetworkManager it gets that page too.
+# Cockpit, the web console, on port 9090. Its own fixed list: a package this
+# Ubuntu does not have (cockpit-files came after 24.04's first release) is
+# named and skipped. On a machine with NetworkManager it gets that page too.
 - name: Look for NetworkManager
   ansible.builtin.stat:
     path: /usr/sbin/NetworkManager
   register: rookery_cockpit_nm
 - name: Choose Cockpit's packages
   ansible.builtin.set_fact:
-    rookery_cockpit_packages: "{{ (rookery_host_packages | default(['cockpit'])) + (['cockpit-networkmanager'] if rookery_cockpit_nm.stat.exists else []) }}"
+    rookery_cockpit_packages: "{{ ['cockpit', 'cockpit-storaged', 'cockpit-packagekit', 'cockpit-files'] + (['cockpit-networkmanager'] if rookery_cockpit_nm.stat.exists else []) }}"
 - name: Install Cockpit
   environment:
     DEBIAN_FRONTEND: noninteractive

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
@@ -105,6 +106,30 @@ func TestCheck(t *testing.T) {
 		if got != tc.code {
 			t.Errorf("%+v: %v, want %q", tc.p, probs, tc.code)
 		}
+	}
+	// The dropped fields are named for the warning.
+	st := plugindef.ConfigType(c.Features[0].Facet)
+	if names := provision.UnknownConfig(st, map[string]any{"color": "red"}); len(names) != 1 || names[0] != "color" {
+		t.Fatalf("unknown fields: %v", names)
+	}
+}
+
+// TestBuildDropsRemovedFields: an apply of a profile stored before a field
+// was removed drops the field and goes ahead, while a write is still
+// checked strictly.
+func TestBuildDropsRemovedFields(t *testing.T) {
+	p := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "docker/engine",
+		Config: map[string]any{"sysbox": true, "sysbox_version": "old"}}}}
+	b, err := provision.Build(p, 1, builtin(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := provision.RoleFeatures(b.Features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vars, _ := features[0].(map[string]any)["vars"].(map[string]any); vars["rookery_docker_sysbox_version"] != nil {
+		t.Fatalf("the dropped field is in the feature's vars: %v", vars)
 	}
 }
 

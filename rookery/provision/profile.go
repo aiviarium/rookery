@@ -176,6 +176,19 @@ func checkConfig(f *schema.Facet, st *schema.TypeDef, what string, v map[string]
 	return out
 }
 
+// UnknownConfig are the keys of v that struct st has no field for, sorted:
+// the fields a profile written before a field was removed still sets.
+func UnknownConfig(st *schema.TypeDef, v map[string]any) []string {
+	var out []string
+	for k := range v {
+		if field(st, k) == nil {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // field is a struct's field by name, or nil.
 func field(st *schema.TypeDef, name string) *schema.Field {
 	for i := range st.Fields {

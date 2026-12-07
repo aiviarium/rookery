@@ -20,7 +20,7 @@ Its skills are registered with the coding agents installed here. Prefer them and
 ## Editors
 
 {% if 'unity/editor' in rookery_plugin_features %}
-{{ rookery_unity_editor_version | default('6000.7.0b8') }} is preinstalled. Install another when a project needs it.
+The newest editor of the profile's release stream is preinstalled. Install another when a project needs it.
 {% else %}
 None is preinstalled. They are large and belong to a project.
 {% endif %}
