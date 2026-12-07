@@ -123,7 +123,7 @@ func New(ctx context.Context, o Options) (*Runtime, error) {
 	}
 	r.Sandbox = pluginmanager.Sandbox{Bun: o.Bun, Dir: sandboxDir}
 	mgr = pluginmanager.New(pluginmanager.Options{Host: r.Host, State: o.State, Store: o.Store,
-		ModulesDir: o.ModulesDir, Bun: o.Bun, Caller: o.Caller, Sandbox: r.Sandbox,
+		ModulesDir: o.ModulesDir, Bun: o.Bun, Caller: o.Caller,
 		Log: o.Log.With("part", "plugins")})
 	r.Plugins = mgr
 	return r, nil

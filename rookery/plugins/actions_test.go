@@ -23,14 +23,11 @@ import (
 // type, and every other action must exit 0.
 func TestBuiltinActions(t *testing.T) {
 	for _, id := range plugins.IDs() {
-		b, err := plugins.Definition(id)
+		ev, err := plugins.Evaluated(id)
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
-		d, err := plugindef.DecodeDefinition(b)
-		if err != nil {
-			t.Fatalf("%s: %v", id, err)
-		}
+		d := ev.Definition
 		files, err := plugins.Files(id)
 		if err != nil {
 			t.Fatal(err)

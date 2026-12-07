@@ -18,6 +18,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
+	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 )
@@ -46,8 +47,7 @@ func TestPluginCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{
-		"shelf/plugin.json":     `{"id":"shelf","name":"Shelf","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`,
-		"shelf/plugin.ts":       "// evaluated by the test's runtime\n",
+		"shelf/plugin.heron":    "import(\"" + plugin.Import + "\")\n\nshelf: plugin(name = \"Shelf\", version = \"1.0.0\", permissions = [machines_apply])\n",
 		"shelf/tasks/books.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
@@ -61,6 +61,19 @@ func TestPluginCommands(t *testing.T) {
 	}
 	if !strings.Contains(out, "not signed") {
 		t.Fatalf("plugin check of an unsigned plugin: %q", out)
+	}
+	// A folder still written in TypeScript is refused before any call.
+	old := filepath.Join(t.TempDir(), "old")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "plugin.ts"), []byte("export default {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"plugin", "check", old}, {"plugin", "source", "upload", "team", old}} {
+		if code, out, errOut := run(t, e, args...); code == 0 || !strings.Contains(errOut, plugindef.TypeScriptMessage("old")) {
+			t.Fatalf("%v: %d %q %s", args, code, out, errOut)
+		}
 	}
 	// A key, and shelf signed with it.
 	keyFile := filepath.Join(t.TempDir(), "plugins.key")
@@ -261,14 +274,8 @@ func TestPluginMinimumRookeryRefusedInCLI(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "future"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "future", "plugin.json"), []byte(`{
-		"id":"future","name":"Future","version":"1.0.0",
-		"requires":{"rookery":">=2.0.0","capabilities":["plugin-v2"]},
-		"entry":{"definition":"plugin.ts"}
-	}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "future", "plugin.ts"), []byte("// newer rookery\n"), 0o644); err != nil {
+	future := "import(\"" + plugin.Import + "\")\n\nfuture: plugin(name = \"Future\", version = \"1.0.0\", requires = Requires(rookery = \">=2.0.0\", capabilities = [\"plugin-v2\"]))\n"
+	if err := os.WriteFile(filepath.Join(dir, "future", "plugin.heron"), []byte(future), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, errOut := run(t, e, "plugin", "source", "add", "folder", dir, "--no-follow"); code != 0 {

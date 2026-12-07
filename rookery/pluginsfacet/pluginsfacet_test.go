@@ -167,14 +167,14 @@ const (
 
 func writePlugins(t *testing.T, dir, notes, shelf string) {
 	t.Helper()
-	for name, data := range map[string]string{
+	for name, data := range heronFiles(t, map[string]string{
 		"notes/plugin.json":          notes,
 		"notes/plugin.ts":            "// evaluated by the test's runtime\n",
 		"notes/host.ts":              "export default {}\n",
 		"more/shelf/plugin.json":     shelf,
 		"more/shelf/plugin.ts":       "// evaluated by the test's runtime\n",
 		"more/shelf/tasks/books.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
-	} {
+	}) {
 		p := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -193,6 +193,7 @@ func books(version string, shelves schema.TypeRef, def any) *plugindef.Definitio
 }
 
 func (w *world) define() {
+	w.rt.Server("notes", "host.ts")
 	w.rt.Define("notes", "1.0.0", &plugindef.Definition{})
 	w.rt.Define("notes", "1.1.0", &plugindef.Definition{})
 	w.rt.Define("shelf", "1.0.0", books("1.0.0", schema.Named(schema.TypeInt), int64(1)))
@@ -615,7 +616,7 @@ func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles := func(files map[string]string) {
 		t.Helper()
-		for name, data := range files {
+		for name, data := range heronFiles(t, files) {
 			p := filepath.Join(dir, name)
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)
@@ -681,11 +682,13 @@ func TestRequiresRookeryRefusesInstallAndUpgrade(t *testing.T) {
 func TestServerHalvesAreRefusedWhileTheRuntimeIsOff(t *testing.T) {
 	w := newWorld(t)
 	dir := t.TempDir()
-	for id, entry := range map[string]string{"sync": `,"server":"host.ts"`, "later": `,"server":"host.ts"`, "plain": ""} {
-		for name, data := range map[string]string{
-			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"` + entry + `},"permissions":["jobs"]}`,
-			id + "/plugin.ts":   "// evaluated by the test's runtime\n",
-		} {
+	for id, entry := range map[string]string{"sync": "host.ts", "later": "host.ts", "plain": ""} {
+		if entry != "" {
+			w.rt.Server(id, entry)
+		}
+		for name, data := range heronFiles(t, map[string]string{
+			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["jobs"]}`,
+		}) {
 			p := filepath.Join(dir, name)
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)
@@ -739,16 +742,15 @@ func TestServerHalvesAreRefusedWhileTheRuntimeIsOff(t *testing.T) {
 	}
 }
 
-// A plugin whose plugin.ts still declares platform parts is refused on
+// A plugin whose definition still declares platform parts is refused on
 // its own: the rest of its source reviews and installs.
 func TestPlatformPartsRefuseOnlyTheirPlugin(t *testing.T) {
 	w := newWorld(t)
 	dir := t.TempDir()
 	for _, id := range []string{"shelf", "ledger"} {
-		for name, data := range map[string]string{
+		for name, data := range heronFiles(t, map[string]string{
 			id + "/plugin.json": `{"id":"` + id + `","name":"X","version":"1.0.0","entry":{"definition":"plugin.ts"},"permissions":["jobs"]}`,
-			id + "/plugin.ts":   "// evaluated by the test's runtime\n",
-		} {
+		}) {
 			p := filepath.Join(dir, name)
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)
@@ -896,14 +898,14 @@ func (w *world) contentDirs(t *testing.T, id [16]byte) []string {
 	return out
 }
 
-func pluginFiles(notes, shelf string) map[string]string {
-	return map[string]string{
+func pluginFiles(t *testing.T, notes, shelf string) map[string]string {
+	return heronFiles(t, map[string]string{
 		"notes/plugin.json":      notes,
 		"notes/plugin.ts":        "// evaluated by the test's runtime\n",
 		"more/shelf/plugin.json": shelf,
 		"more/shelf/plugin.ts":   "// evaluated by the test's runtime\n",
 		"more/shelf/tasks/b.yml": "---\n- name: Shelve\n  ansible.builtin.debug:\n    msg: books\n",
-	}
+	})
 }
 
 func TestUploadASource(t *testing.T) {
@@ -912,7 +914,7 @@ func TestUploadASource(t *testing.T) {
 	root := pluginsfacet.SourcesRoot(w.web)
 
 	// A new source, made by an upload, pinned to the hash of the files.
-	v1 := tgz(t, pluginFiles(notesV1, shelfV1))
+	v1 := tgz(t, pluginFiles(t, notesV1, shelfV1))
 	srcID, _ := w.addedSource(t, "team", v1)
 	src := w.source(t, srcID)
 	c1 := sval.String(src, "commit")
@@ -921,7 +923,7 @@ func TestUploadASource(t *testing.T) {
 	if c1 == "" || len(sval.List(src, "plugins")) != 2 || sval.String(src, "location") != loc || sval.String(src, "name") != "team" {
 		t.Fatalf("the uploaded source: %v", src)
 	}
-	if _, err := os.Stat(filepath.Join(loc, "notes", "plugin.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(loc, "notes", "plugin.heron")); err != nil {
 		t.Fatalf("the folder: %v", err)
 	}
 	if len(w.contentDirs(t, srcID)) != 1 {
@@ -941,7 +943,7 @@ func TestUploadASource(t *testing.T) {
 
 	// A replace puts the new content beside the old and waits to be
 	// accepted, as a folder's newer commit does.
-	v2 := tgz(t, pluginFiles(notesV2, shelfV2))
+	v2 := tgz(t, pluginFiles(t, notesV2, shelfV2))
 	added, err := w.upload(t, map[string]any{"source": value.UUID(srcID)}, v2)
 	if err != nil {
 		t.Fatal(err)
@@ -963,7 +965,7 @@ func TestUploadASource(t *testing.T) {
 	}
 
 	// Only the current content and the one before it stay.
-	v3 := tgz(t, pluginFiles(notesV1, shelfV2))
+	v3 := tgz(t, pluginFiles(t, notesV1, shelfV2))
 	added, err = w.upload(t, map[string]any{"source": value.UUID(srcID)}, v3)
 	if err != nil {
 		t.Fatal(err)
@@ -1018,17 +1020,17 @@ func TestUploadRefused(t *testing.T) {
 	})))
 	w.succeeds(t, added["job"])
 	folderID := [16]byte(added["source"].(value.UUID))
-	if _, err := w.upload(t, map[string]any{"source": value.UUID(folderID)}, tgz(t, pluginFiles(notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
+	if _, err := w.upload(t, map[string]any{"source": value.UUID(folderID)}, tgz(t, pluginFiles(t, notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("replacing a folder source add made: %v", err)
 	}
 	git, _ := w.t.Fields("SourceAdded", w.must(t, "Sources.add", w.t.MustStruct("AddSource", map[string]any{
 		"kind": w.t.Enum("SourceKind.git"), "location": "file://" + t.TempDir(),
 	})))
 	gitID := [16]byte(git["source"].(value.UUID))
-	if _, err := w.upload(t, map[string]any{"source": value.UUID(gitID)}, tgz(t, pluginFiles(notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
+	if _, err := w.upload(t, map[string]any{"source": value.UUID(gitID)}, tgz(t, pluginFiles(t, notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("replacing a git source: %v", err)
 	}
-	if _, err := w.upload(t, map[string]any{"source": value.UUID(pluginsfacet.BuiltinSource)}, tgz(t, pluginFiles(notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
+	if _, err := w.upload(t, map[string]any{"source": value.UUID(pluginsfacet.BuiltinSource)}, tgz(t, pluginFiles(t, notesV2, shelfV2))); session.Code(err) != status.FailedPrecondition {
 		t.Fatalf("replacing the built-in source: %v", err)
 	}
 	if len(w.contentDirs(t, folderID)) != 0 {
@@ -1080,7 +1082,7 @@ func TestUploadRefused(t *testing.T) {
 		t.Fatalf("an archive that unpacks to too much: %v", err)
 	}
 	// And a digest that does not match.
-	if _, err := w.upload(t, map[string]any{"name": "summed", "sha256": strings.Repeat("0", 64)}, tgz(t, pluginFiles(notesV1, shelfV1))); session.Code(err) != status.DataLoss {
+	if _, err := w.upload(t, map[string]any{"name": "summed", "sha256": strings.Repeat("0", 64)}, tgz(t, pluginFiles(t, notesV1, shelfV1))); session.Code(err) != status.DataLoss {
 		t.Fatalf("an archive whose SHA-256 is not the one given: %v", err)
 	}
 	if got := len(w.must(t, "Sources.list", nil).([]any)); got != before {

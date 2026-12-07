@@ -4,21 +4,18 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/aiviarium/rookery/rookery/exthost"
 	"github.com/aiviarium/rookery/rookery/plugindef"
-	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/plugins"
 )
 
-// TestDefinitions checks each built-in plugin's stored definition against
-// its manifest and its files.
+// TestDefinitions checks each built-in plugin's evaluated definition
+// against its metadata and its files.
 func TestDefinitions(t *testing.T) {
 	if len(plugins.IDs()) != 9 {
 		t.Fatalf("built-in plugins: %v", plugins.IDs())
@@ -28,24 +25,16 @@ func TestDefinitions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := fs.ReadFile(files, "plugin.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, err := plugindef.ParseManifest(raw)
+		ev, err := plugins.Evaluated(id)
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
+		m, d := ev.Manifest, ev.Definition
 		if m.ID != id {
-			t.Fatalf("%s: plugin.json says %s", id, m.ID)
+			t.Fatalf("%s: plugin.heron says %s", id, m.ID)
 		}
-		b, err := plugins.Definition(id)
-		if err != nil {
-			t.Fatalf("%s: %v; run make plugin-definitions", id, err)
-		}
-		d, err := plugindef.DecodeDefinition(b)
-		if err != nil {
-			t.Fatalf("%s: %v", id, err)
+		for _, w := range ev.Warnings {
+			t.Errorf("%s: a warning: %s", id, w)
 		}
 		if err := m.CheckDefinition(d); err != nil {
 			t.Fatalf("%s: %v", id, err)
@@ -80,10 +69,7 @@ func TestDefinitions(t *testing.T) {
 			}
 		}
 	}
-	if _, err := fs.Stat(plugins.FS(), "definitions"); err == nil {
-		t.Fatal("FS shows definitions/")
-	}
-	if _, err := fs.Stat(plugins.FS(), "docker/plugin.ts"); err != nil {
+	if _, err := fs.Stat(plugins.FS(), "docker/plugin.heron"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -168,14 +154,11 @@ func TestDockerNetworkTask(t *testing.T) {
 // apply writes them to (secrets_sealed, secrets_not_returned,
 // secrets_delivered, secrets_as_files).
 func TestBackupSecrets(t *testing.T) {
-	b, err := plugins.Definition("backup")
+	ev, err := plugins.Evaluated("backup")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := plugindef.DecodeDefinition(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := ev.Definition
 	f, ok := d.Feature("restic")
 	if !ok {
 		t.Fatal("the backup plugin has no restic feature")
@@ -204,14 +187,11 @@ func TestBackupSecrets(t *testing.T) {
 func TestConfigScope(t *testing.T) {
 	definition := func(id string) *plugindef.Definition {
 		t.Helper()
-		b, err := plugins.Definition(id)
+		ev, err := plugins.Evaluated(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		d, err := plugindef.DecodeDefinition(b)
-		if err != nil {
-			t.Fatal(err)
-		}
+		d := ev.Definition
 		return d
 	}
 	fields := func(id, feature string) map[string]bool {
@@ -259,14 +239,11 @@ func TestConfigScope(t *testing.T) {
 // TestWorkstationPorts checks the ports the workstation's desktops
 // declare, which are all Network.connect reaches on a workstation.
 func TestWorkstationPorts(t *testing.T) {
-	b, err := plugins.Definition("workstation")
+	ev, err := plugins.Evaluated("workstation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := plugindef.DecodeDefinition(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := ev.Definition
 	want := map[string][]plugindef.Port{
 		"desktop": {{Port: 5901, Name: "vnc", Label: "Shared desktop (VNC)", Protocol: "vnc"},
 			{Port: 6080, Name: "novnc", Label: "Shared desktop in a browser (noVNC)", Protocol: "http"}},
@@ -309,14 +286,11 @@ func TestWorkstationPorts(t *testing.T) {
 
 // TestPortsAreChecked refuses a definition whose ports are not ones.
 func TestPortsAreChecked(t *testing.T) {
-	b, err := plugins.Definition("workstation")
+	ev, err := plugins.Evaluated("workstation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := plugindef.DecodeDefinition(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := ev.Definition
 	f, _ := d.Feature("remote-desktop")
 	for _, p := range [][]plugindef.Port{
 		{{Port: 0, Name: "rdp", Label: "x"}},
@@ -347,14 +321,11 @@ func TestPortsAreChecked(t *testing.T) {
 func TestRecommended(t *testing.T) {
 	got := map[string][]string{}
 	for _, id := range plugins.IDs() {
-		b, err := plugins.Definition(id)
+		ev, err := plugins.Evaluated(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		d, err := plugindef.DecodeDefinition(b)
-		if err != nil {
-			t.Fatal(err)
-		}
+		d := ev.Definition
 		for _, f := range d.Features {
 			for _, r := range f.Recommended {
 				got[r] = append(got[r], id+"/"+f.ID)
@@ -371,9 +342,8 @@ func TestRecommended(t *testing.T) {
 	}
 
 	// A feature is recommended only for a type it takes.
-	b, _ := plugins.Definition("incus")
-	d, _ := plugindef.DecodeDefinition(b)
-	f, _ := d.Feature("server")
+	ev, _ := plugins.Evaluated("incus")
+	f, _ := ev.Definition.Feature("server")
 	f.Recommended = []string{"workstation"}
 	enc, err := plugindef.EncodeFeature(f)
 	if err != nil {
@@ -388,21 +358,12 @@ func TestRecommended(t *testing.T) {
 // selection becomes one: what its programs added and removed, and the
 // browsers it turned off.
 func TestWorkstationMigrate(t *testing.T) {
-	bun, err := exthost.FindBun()
-	if err != nil {
-		t.Skip(err)
-	}
-	dir, err := filepath.Abs("workstation")
+	files, err := plugins.Files("workstation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := pluginmanager.Sandbox{Bun: bun, Dir: t.TempDir()}
 	ctx := context.Background()
-	m, _, err := s.Read(ctx, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Migrate(ctx, dir, m, "applications", "0.11.0", map[string]any{
+	got, err := plugindef.Migrate(ctx, files, "applications", "0.11.0", map[string]any{
 		"programs": []any{"mousepad", "krita"},
 		"firefox":  false,
 	})
@@ -433,7 +394,7 @@ func TestWorkstationMigrate(t *testing.T) {
 	}
 	// A config with no old field passes through.
 	same := map[string]any{"packages": map[string]any{"add": []any{"apt:krita"}, "remove": []any{}}}
-	got, err = s.Migrate(ctx, dir, m, "applications", "0.11.0", same)
+	got, err = plugindef.Migrate(ctx, files, "applications", "0.11.0", same)
 	if err != nil {
 		t.Fatal(err)
 	}

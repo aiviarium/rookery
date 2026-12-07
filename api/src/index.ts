@@ -3876,6 +3876,10 @@ export namespace plugins {
     refused?: string
     /** Rookery capabilities it needs, such as plugin-sources. */
     capabilities?: string[]
+    /** Its definition's warnings, and the configuration members a reviewer should look at, in words. */
+    warnings?: string[]
+    /** Its migration steps in the order they apply, each in words with its feature. */
+    migrations?: string[]
   }
 
   /** The keys a source trusts. */
@@ -6237,7 +6241,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.plugins": {
     name: "rookery.plugins",
     version: "2.8.0",
-    hash: "017504eeaab5052913d832cebdb11e622029c2044a2ee317d29030f5ce6e77015a",
+    hash: "01a5e8aecdd0be9ffd2f7b303d29ff04adf7001f11c4680e33927a2ec69dfb8153",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

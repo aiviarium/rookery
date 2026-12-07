@@ -21,8 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// evaluated is a plugin of a snapshot as the sandbox evaluated it, in a
-// folder of its own.
+// evaluated is a plugin of a snapshot as evaluated in a folder of its own.
 type evaluated struct {
 	dir    string
 	plugin *provision.Plugin
@@ -31,13 +30,16 @@ type evaluated struct {
 	signer string
 	// untrusted says why the source does not install it, or "".
 	untrusted string
+	// warnings and migrations are the definition's warnings and its
+	// migration steps, in words, for the review.
+	warnings, migrations []string
 }
 
 // evaluate writes a plugin of a snapshot of src into dir, evaluates it
 // and checks its signature against the keys src trusts.
 func (f *pluginsFacet) evaluate(ctx context.Context, src Source, sn Snapshot, id, dir string) (*evaluated, error) {
 	if f.d.Runtime == nil {
-		return nil, fmt.Errorf("%w: evaluating a plugin needs the plugin runtime, which is off on this server: install Bun (rookery server install does)", rk.ErrPrecondition)
+		return nil, fmt.Errorf("%w: the plugin runtime is off on this server", rk.ErrPrecondition)
 	}
 	files, ok := sn[id]
 	if !ok {
@@ -49,10 +51,11 @@ func (f *pluginsFacet) evaluate(ctx context.Context, src Source, sn Snapshot, id
 	if err := extract(dir, files); err != nil {
 		return nil, err
 	}
-	m, d, err := f.d.Runtime.Evaluate(ctx, dir)
+	e, err := f.d.Runtime.Evaluate(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
+	m, d := e.Manifest, e.Definition
 	if m.ID != id {
 		return nil, fmt.Errorf("%w: the folder of plugin %s says its id is %s", rk.ErrInvalid, id, m.ID)
 	}
@@ -60,7 +63,10 @@ func (f *pluginsFacet) evaluate(ctx context.Context, src Source, sn Snapshot, id
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", rk.ErrInvalid, err)
 	}
-	ev := &evaluated{dir: dir, plugin: p, digest: plugindef.Digest(m.Raw, d.Encoded, files)}
+	ev := &evaluated{dir: dir, plugin: p, digest: plugindef.Digest(m.Raw, d.Encoded, files), warnings: e.Warnings}
+	for _, s := range e.Steps {
+		ev.migrations = append(ev.migrations, s.Words())
+	}
 	ev.signer, ev.untrusted = plugindef.Trusted(src.Keys, files, ev.digest)
 	return ev, nil
 }
@@ -166,16 +172,23 @@ func (f *pluginsFacet) reviewCached(ctx context.Context, src Source, commit stri
 
 func (f *pluginsFacet) reviewOne(ctx context.Context, src Source, sn Snapshot, id string) (value.Struct, error) {
 	if files, ok := sn[id]; ok {
-		if m, err := plugindef.ParseManifestSyntax(files["plugin.json"]); err == nil {
+		empty := &plugindef.Definition{}
+		enc, err := empty.Encode()
+		if err != nil {
+			return value.Struct{}, err
+		}
+		// A plugin of the earlier format is listed, and refused.
+		if sn.TypeScript(id) {
+			m := typeScriptManifest(files, id)
+			digest := plugindef.Digest(m.Raw, enc, files)
+			signer, _ := plugindef.Trusted(src.Keys, files, digest)
+			return f.buildReview(ctx, id, m, empty, digest, signer, plugindef.TypeScriptMessage(id), nil)
+		}
+		if m, err := plugindef.Metadata(ctx, sn.FS(id)); err == nil {
 			if m.ID != id {
 				return value.Struct{}, f.t.Invalid([]string{"plugins"}, fmt.Sprintf("the folder of plugin %s says its id is %s", id, m.ID))
 			}
 			if reqErr := m.CheckRookery(); reqErr != nil {
-				empty := &plugindef.Definition{}
-				enc, err := empty.Encode()
-				if err != nil {
-					return value.Struct{}, err
-				}
 				digest := plugindef.Digest(m.Raw, enc, files)
 				signer, _ := plugindef.Trusted(src.Keys, files, digest)
 				return f.buildReview(ctx, id, m, empty, digest, signer, reqErr.Error(), nil)
@@ -254,6 +267,12 @@ func (f *pluginsFacet) buildReview(ctx context.Context, id string, m *plugindef.
 	if refused != "" {
 		fields["refused"] = refused
 	}
+	if ev != nil && len(ev.warnings) > 0 {
+		fields["warnings"] = anyStrings(ev.warnings)
+	}
+	if ev != nil && len(ev.migrations) > 0 {
+		fields["migrations"] = anyStrings(ev.migrations)
+	}
 	return f.t.Struct("PluginReview", fields)
 }
 
@@ -291,9 +310,9 @@ type profileChange struct {
 
 // upgrade checks the profiles that list a feature of the plugin against
 // its new version. Values that no longer fit the new config are carried
-// over by the plugin's migrate, when it has one, into the changes to
-// store once the plugin is updated; without one, or when migrate's
-// values do not fit either, refused says why.
+// over by the plugin's migration steps, when it has any, into the
+// changes to store once the plugin is updated; without any, or when the
+// migrated values do not fit either, refused says why.
 func (f *pluginsFacet) upgrade(ctx context.Context, ev *evaluated, from string) ([]profileChange, string, error) {
 	p := ev.plugin
 	avail, err := f.d.AvailablePlugins(ctx)
@@ -317,7 +336,7 @@ func (f *pluginsFacet) upgrade(ctx context.Context, ev *evaluated, from string) 
 			return nil
 		}
 		if !p.Definition.Migrates {
-			refused = append(refused, fmt.Sprintf("%s: %s; %s %s brings no migrate", h.Name, probs[0].Message, p.ID, p.Version))
+			refused = append(refused, fmt.Sprintf("%s: %s; %s %s brings no migration steps", h.Name, probs[0].Message, p.ID, p.Version))
 			return nil
 		}
 		np := r.Profile
@@ -339,7 +358,7 @@ func (f *pluginsFacet) upgrade(ctx context.Context, ev *evaluated, from string) 
 			np.Features[i] = provision.FeatureUse{Feature: u.Feature, Config: got, Secrets: u.Secrets}
 		}
 		if probs := ofPlugin(np, provision.Check(np, cat), p.ID); len(probs) > 0 {
-			refused = append(refused, fmt.Sprintf("%s: after migrate, %s", h.Name, probs[0].Message))
+			refused = append(refused, fmt.Sprintf("%s: after its migration steps, %s", h.Name, probs[0].Message))
 			return nil
 		}
 		changes = append(changes, profileChange{host: h, base: r.Revision, profile: np})

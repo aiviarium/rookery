@@ -8,9 +8,9 @@
 // storage, so every server builds bundles from the same files, and a
 // newer commit is only seen by check until someone accepts it.
 //
-// Installing a plugin is reviewed first: review evaluates it in the
-// sandbox and shows its manifest and its definition together, with their
-// digest; install and accept take the digest, and the plugin runtime
+// Installing a plugin is reviewed first: review evaluates its
+// plugin.heron and shows its metadata and its definition together, with
+// their digest; install and accept take the digest, and the plugin runtime
 // (pluginmanager.Manager) keeps one record of it with the definition
 // as accepted. Profiles use its features through Available, from that
 // record.
@@ -23,7 +23,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -218,14 +217,32 @@ func (s Store) RemoveSource(ctx context.Context, id [16]byte) error {
 // path inside the plugin.
 type Snapshot map[string]map[string][]byte
 
-// Manifests reads the snapshot's manifests, checking their syntax without
-// refusing plugins written for a newer Rookery so a source check can list them.
-func (sn Snapshot) Manifests() (map[string]*plugindef.Manifest, error) {
+// TypeScript says the snapshot's plugin id is of the earlier format: its
+// folder holds plugin.ts or plugin.json and lacks plugin.heron.
+func (sn Snapshot) TypeScript(id string) bool {
+	files := sn[id]
+	return plugindef.Format(func(n string) bool { _, ok := files[n]; return ok }) == "typescript"
+}
+
+// Manifests reads the snapshot's plugins' metadata, calling none of their
+// tasks and refusing none written for a newer Rookery, so a source check
+// can list them. A plugin of the earlier format is listed by its
+// plugin.json, and one whose definition doesn't read by its id alone, with
+// no version: its review says why.
+func (sn Snapshot) Manifests(ctx context.Context) (map[string]*plugindef.Manifest, error) {
 	out := map[string]*plugindef.Manifest{}
 	for id, files := range sn {
-		m, err := plugindef.ParseManifestSyntax(files["plugin.json"])
+		if sn.TypeScript(id) {
+			out[id] = typeScriptManifest(files, id)
+			continue
+		}
+		m, err := plugindef.Metadata(ctx, sn.FS(id))
 		if err != nil {
-			return nil, fmt.Errorf("plugin %s: %w", id, err)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			out[id] = &plugindef.Manifest{ID: id, Name: id}
+			continue
 		}
 		if m.ID != id {
 			return nil, fmt.Errorf("the folder of plugin %s says its id is %s", id, m.ID)
@@ -233,6 +250,15 @@ func (sn Snapshot) Manifests() (map[string]*plugindef.Manifest, error) {
 		out[id] = m
 	}
 	return out, nil
+}
+
+// typeScriptManifest is a plugin of the earlier format as a source lists
+// it: its plugin.json, or its id alone when that doesn't read.
+func typeScriptManifest(files map[string][]byte, id string) *plugindef.Manifest {
+	if m, err := plugindef.ParseManifestSyntax(files["plugin.json"]); err == nil && m.ID == id {
+		return m
+	}
+	return &plugindef.Manifest{ID: id, Name: id}
 }
 
 // FS is a plugin's files as a file system.
@@ -383,10 +409,14 @@ func contentCommit(files map[string][]byte) string {
 }
 
 // readTree finds the plugins in a checked-out tree: every folder with a
-// plugin.json, at most four levels down, by the id it declares.
+// plugin.heron, at most four levels down, by the id its plugin node
+// declares. A folder of the earlier format, with plugin.ts or plugin.json
+// and no plugin.heron, is kept by plugin.json's id or its folder's name,
+// so its review can refuse it.
 func readTree(dir string) (Snapshot, error) {
 	sn := Snapshot{}
 	root := os.DirFS(dir)
+	seen := map[string]bool{}
 	err := fs.WalkDir(root, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -397,32 +427,43 @@ func readTree(dir string) (Snapshot, error) {
 			}
 			return nil
 		}
-		if d.Name() != "plugin.json" {
+		switch d.Name() {
+		case plugindef.DefinitionFile, "plugin.ts", "plugin.json":
+		default:
 			return nil
 		}
 		pdir := path.Dir(name)
+		if seen[pdir] {
+			return nil
+		}
+		seen[pdir] = true
 		files, err := collect(root, pdir)
 		if err != nil {
 			return err
 		}
-		var m struct{ ID string }
-		if err := json.Unmarshal(files["plugin.json"], &m); err != nil || m.ID == "" {
-			return fmt.Errorf("%s: no id in plugin.json", name)
+		folder := path.Base(pdir)
+		if pdir == "." {
+			folder = filepath.Base(dir)
 		}
-		if _, dup := sn[m.ID]; dup {
-			return fmt.Errorf("two folders hold the plugin %s", m.ID)
+		var id string
+		if src, ok := files[plugindef.DefinitionFile]; ok {
+			if id = plugindef.HeronID(src); id == "" {
+				return fmt.Errorf("%s: %s declares no plugin node", pdir, plugindef.DefinitionFile)
+			}
+		} else {
+			id = plugindef.TypeScriptID(files["plugin.json"], folder)
 		}
-		sn[m.ID] = files
+		if _, dup := sn[id]; dup {
+			return fmt.Errorf("two folders hold the plugin %s", id)
+		}
+		sn[id] = files
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	if len(sn) == 0 {
-		return nil, fmt.Errorf("%w: no plugin.json in %s or below it", rk.ErrInvalid, dir)
-	}
-	if _, err := sn.Manifests(); err != nil {
-		return nil, fmt.Errorf("%w: %v", rk.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: no %s in %s or below it", rk.ErrInvalid, plugindef.DefinitionFile, dir)
 	}
 	return sn, nil
 }

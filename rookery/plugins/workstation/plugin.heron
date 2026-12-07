@@ -1,0 +1,244 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// The Ubuntu programs the applications feature installs by default.
+let programs = [
+  "mousepad",
+  "thunar-archive-plugin",
+  "xarchiver",
+  "xsel",
+  "at-spi2-core",
+  "libreoffice-writer",
+  "libreoffice-calc",
+  "libreoffice-impress",
+  "libreoffice-draw",
+  "evince",
+  "gimp",
+  "inkscape",
+  "ristretto",
+  "ffmpeg",
+  "poppler-utils",
+  "tesseract-ocr",
+  "tesseract-ocr-eng",
+  "tesseract-ocr-deu",
+  "ocrmypdf",
+  "pandoc",
+  "fonts-liberation",
+  "fonts-noto-core",
+  "fonts-noto-cjk",
+  "fonts-noto-color-emoji",
+  "bash-completion",
+  "tmux",
+  "git-lfs",
+  "fzf",
+  "tree",
+  "less",
+  "file",
+  "7zip",
+  "cmake",
+  "ninja-build",
+  "python3-tk",
+  "pipx",
+  "htop",
+  "ncdu",
+  "lsof",
+  "strace",
+  "pciutils",
+  "usbutils",
+  "dnsutils",
+  "yq",
+  "restic",
+  "libssl-dev",
+  "nodejs",
+  "npm",
+]
+
+/// The shared desktop, the toolchains and the applications of a rookery
+/// workstation.
+workstation: plugin(
+  name = "Workstation",
+  version = "0.13.0",
+  icon = "monitor",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+  catalogue = "catalogue.json",
+) {
+  /// An XFCE session as the agent, in TigerVNC with noVNC, which the Remote
+  /// desktop tab shows.
+  desktop: feature(
+    label = "Shared desktop",
+    recommended = [workstation],
+    packages = [
+      "dbus-user-session",
+      "dbus-x11",
+      "xfce4",
+      "xfce4-terminal",
+      "tigervnc-standalone-server",
+      "tigervnc-tools",
+      "novnc",
+      "websockify",
+      "xauth",
+      "x11-utils",
+      "x11-xserver-utils",
+      "xdotool",
+      "wmctrl",
+      "xclip",
+      "scrot",
+      "at-spi2-core",
+      "python3-pyatspi",
+      "xdg-utils",
+      "xdg-user-dirs",
+      "xdg-desktop-portal-gtk",
+      "gnome-keyring",
+      "libsecret-tools",
+      "libgl1-mesa-dri",
+      "libgl1",
+      "libglu1-mesa",
+      "libegl1",
+      "libgbm1",
+      "libvulkan1",
+      "mesa-vulkan-drivers",
+      "mesa-utils",
+      "vulkan-tools",
+      "xvfb",
+      "imagemagick",
+      "fonts-dejavu",
+      "pipewire",
+      "pipewire-pulse",
+      "wireplumber",
+      "pulseaudio-utils",
+      "ffmpeg",
+    ],
+    tasks = "tasks/desktop.yml",
+    guide = "templates/desktop.md.j2",
+  ) {
+    Config: type {
+      /// Force CPU rendering even when the host has a GPU.
+      @label("CPU rendering")
+      software_rendering: Bool = false
+
+      /// WIDTHxHEIGHT at start. A viewer may resize it.
+      @label("Size")
+      geometry: String = "1600x900"
+
+      /// A render node such as /dev/dri/renderD129, or a PCI address such as
+      /// 0000:01:00.0; empty picks the discrete GPU.
+      @label("GPU")
+      render_node: String = ""
+    }
+
+    vnc: port(5901, label = "Shared desktop (VNC)", protocol = vnc)
+    novnc: port(6080, label = "Shared desktop in a browser (noVNC)", protocol = http)
+  }
+
+  /// An RDP server for a native client, through `rookery desktop HOST`. Each
+  /// login gets its own XFCE session. The password is in the agent's
+  /// ~/.config/rookery/remote-desktop.
+  remote_desktop: feature(
+    label = "Remote desktop",
+    packages = [
+      "xrdp",
+      "xorgxrdp",
+      "libpam-pwdfile",
+      "dbus-x11",
+      "xfce4",
+      "xfce4-terminal",
+      "xauth",
+      "xclip",
+      "xdg-utils",
+      "openssl",
+      "fonts-dejavu",
+    ],
+    tasks = "tasks/remote-desktop.yml",
+    guide = "templates/remote-desktop.md.j2",
+  ) {
+    Config: type {
+      /// Plays the session's sound on the client.
+      @label("Sound")
+      audio: Bool = true
+    }
+
+    rdp: port(3389, label = "Remote desktop (RDP)", protocol = rdp)
+  }
+
+  /// Node.js and the chosen toolchains for the agent, through mise and
+  /// Ubuntu's packages.
+  toolchains: feature(
+    label = "Toolchains",
+    recommended = [workstation],
+    tasks = "tasks/toolchains.yml",
+  ) {
+    Config: type {
+      /// Bun, Deno and pnpm.
+      @label("Web")
+      web: Bool = true
+
+      /// Rust, Clang and Go.
+      @label("Native")
+      native: Bool = true
+
+      /// OpenJDK 21, Maven, Gradle, Kotlin, Scala and sbt.
+      @label("JVM")
+      jvm: Bool = true
+
+      /// The .NET SDK.
+      @label(".NET")
+      dotnet: Bool = true
+
+      /// Ruby, PHP, Erlang and Elixir.
+      @label("Scripting")
+      scripting: Bool = true
+
+      /// R.
+      @label("Scientific")
+      scientific: Bool = true
+
+      /// Google Chrome.
+      @label("Chrome")
+      chrome: Bool = true
+
+      /// Set up compiler caches and faster linkers for the toolchains it
+      /// installs.
+      @label("Build caches")
+      build_caches: Bool = true
+    }
+  }
+
+  /// LibreOffice, GIMP, Inkscape, OCR, Pandoc, Firefox, command line tools,
+  /// and Python tools for documents and desktop automation.
+  applications: feature(
+    label = "Applications",
+    recommended = [workstation],
+    tasks = "tasks/applications.yml",
+  ) {
+    Config: type {
+      /// Add or remove packages; the defaults stay unless removed.
+      @label("Packages")
+      @packages(
+        sources = [apt, npm, pipx, recipe],
+        defaults = (for p in programs { "apt:" + p }) + ["recipe:workstation/firefox", "recipe:workstation/playwright"],
+      )
+      packages: Packages = Packages()
+    }
+  }
+
+  selection: scripted(applications, task = package_selection, before = "0.12.0")
+
+  /// Carries an applications config from before the package selection, which
+  /// named the programs and the browsers as fields of their own, to it.
+  package_selection(feature: String, from: String, config: Map(String, Any)): task(returns = Map(String, Any)) do {
+    if not ("programs" in config or "firefox" in config or "playwright" in config) {
+      return config
+    }
+    let chosen = if "programs" in config { for p in config.programs { String(p) } } else { programs }
+    let added = (for p in chosen { if p in programs { "" } else { "apt:" + p + "\n" } }).join("")
+    let dropped = (for p in programs { if p in chosen { "" } else { "apt:" + p + "\n" } }).join("")
+    let firefox = if config.get("firefox") == false { "recipe:workstation/firefox\n" } else { "" }
+    let playwright = if config.get("playwright") == false { "recipe:workstation/playwright\n" } else { "" }
+    let removed = dropped + firefox + playwright
+    return {packages = {
+      add = if added == "" { [] } else { added.lines },
+      remove = if removed == "" { [] } else { removed.lines },
+    }}
+  }
+}

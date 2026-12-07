@@ -1,19 +1,21 @@
 // Package plugins holds the plugins that come with Rookery: their
-// folders, embedded so a release carries what it applies, and their
-// definitions as the sandbox evaluated them, in definitions/, so a
-// machine without Bun has them too. make plugin-definitions writes
-// definitions/ again; make exthost-test says when it is stale.
+// folders, embedded so a release carries what it applies, each evaluated
+// from its plugin.heron in this process the first time it's asked for.
 package plugins
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io/fs"
 	"path"
 	"sort"
+	"sync"
+
+	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 
-//go:embed backup docker forgejo github gitlab host incus unity workstation definitions
+//go:embed backup docker forgejo github gitlab host incus unity workstation
 var files embed.FS
 
 // IDs are the built-in plugins' ids.
@@ -24,7 +26,7 @@ func IDs() []string {
 	}
 	var out []string
 	for _, e := range ents {
-		if e.IsDir() && e.Name() != "definitions" {
+		if e.IsDir() {
 			out = append(out, e.Name())
 		}
 	}
@@ -32,49 +34,40 @@ func IDs() []string {
 	return out
 }
 
-// Files is a built-in plugin's folder, rooted at its plugin.json.
+// Files is a built-in plugin's folder, rooted at its plugin.heron.
 func Files(id string) (fs.FS, error) {
-	if _, err := fs.Stat(files, path.Join(id, "plugin.json")); err != nil {
+	if _, err := fs.Stat(files, path.Join(id, plugindef.DefinitionFile)); err != nil {
 		return nil, fmt.Errorf("no built-in plugin %s", id)
 	}
 	return fs.Sub(files, id)
 }
 
 // FS is every built-in plugin's folder, one per id.
-func FS() fs.FS {
-	return filesOnly{files}
+func FS() fs.FS { return files }
+
+type evaluation struct {
+	once sync.Once
+	ev   *plugindef.Evaluation
+	err  error
 }
 
-// Definition is a built-in plugin's evaluated definition, encoded as
-// rookery.plugin@2 PluginDefinition.
-func Definition(id string) ([]byte, error) {
-	return fs.ReadFile(files, DefinitionFile(id))
-}
+var evaluations sync.Map // id → *evaluation
 
-// DefinitionFile is where a built-in plugin's definition is kept, below
-// this folder.
-func DefinitionFile(id string) string { return "definitions/" + id + ".cbor" }
-
-// filesOnly hides definitions/.
-type filesOnly struct{ fs.FS }
-
-func (f filesOnly) Open(name string) (fs.File, error) {
-	if name == "definitions" || path.Dir(name) == "definitions" {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
-	}
-	return f.FS.Open(name)
-}
-
-func (f filesOnly) ReadDir(name string) ([]fs.DirEntry, error) {
-	ents, err := fs.ReadDir(f.FS, name)
-	if err != nil || name != "." {
-		return ents, err
-	}
-	out := ents[:0:0]
-	for _, e := range ents {
-		if e.Name() != "definitions" {
-			out = append(out, e)
+// Evaluated is a built-in plugin's plugin.heron as evaluated, once per
+// process.
+func Evaluated(id string) (*plugindef.Evaluation, error) {
+	v, _ := evaluations.LoadOrStore(id, &evaluation{})
+	e := v.(*evaluation)
+	e.once.Do(func() {
+		fsys, err := Files(id)
+		if err != nil {
+			e.err = err
+			return
 		}
-	}
-	return out, nil
+		e.ev, e.err = plugindef.Evaluate(context.Background(), fsys)
+		if e.err != nil {
+			e.err = fmt.Errorf("built-in plugin %s: %w", id, e.err)
+		}
+	})
+	return e.ev, e.err
 }

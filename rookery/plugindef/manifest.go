@@ -1,11 +1,11 @@
-// Package plugindef is what a plugin declares: its manifest (plugin.json)
-// and its definition (plugin.ts, rookery.plugin@2 PluginDefinition as
-// the sandbox evaluates it). Both are data, which the domain reads too.
+// Package plugindef is what a plugin declares: its plugin.heron, read in
+// this process with Heron's library into its metadata (a manifest, kept as
+// plugin.json was) and its definition (rookery.plugin@2 PluginDefinition).
+// Both are data, which the domain reads too.
 package plugindef
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -19,27 +19,22 @@ import (
 
 // APIVersion is the version of Rookery's plugin API, which a manifest's
 // requires.rookery is a range of.
-const APIVersion = "1.5.0"
+const APIVersion = "1.6.0"
 
 // ErrIncompatibleRookery reports that a plugin manifest requires a newer
 // Rookery plugin API version or capability than this release supports.
 var ErrIncompatibleRookery = fmt.Errorf("%w: incompatible rookery", rk.ErrPrecondition)
 
 // Capabilities lists the optional/versioned Rookery plugin capabilities this
-// release provides, which plugin.json's requires.capabilities may require.
+// release provides, which a plugin's requires.capabilities may require.
 var Capabilities = map[string]bool{
 	"plugin-sources":  true, // rookery_plugin_source_kind / _location / _commit feature vars
 	"plugin-releases": true, // rookery_plugin_source_version / _release / _sha256 for sources that follow releases
 	"service-uses":    true, // a service definition's uses: hub interfaces rookeryd lets the service call
 }
 
-// ManifestSchema is the JSON Schema of plugin.json, for editors.
-// ParseManifest checks the same rules in Go.
-//
-//go:embed plugin.schema.json
-var ManifestSchema []byte
-
-// Manifest is plugin.json. Raw is the file as read.
+// Manifest is a plugin's metadata, as plugin.json held it for plugins of
+// the earlier format. Raw is its JSON, which a record keeps.
 type Manifest struct {
 	// Schema names the JSON Schema, for editors.
 	Schema      string `json:"$schema,omitempty"`

@@ -1,0 +1,32 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// GitHub's CLI and sign-in for rookery machines.
+github: plugin(
+  name = "GitHub",
+  version = "0.6.0",
+  icon = "github",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+) {
+  /// gh, with git using its login for github.com.
+  cli: feature(
+    label = "GitHub CLI",
+    recommended = [workstation],
+    packages = ["gh"],
+    tasks = "tasks/install.yml",
+    script = "scripts/gh.sh",
+    guide = "guide.md",
+  ) {
+    /// A personal access token or fine-grained token. Signs gh in without
+    /// the browser.
+    token: secret(label = "Access token")
+
+    /// Whether gh is signed in for the agent, and as whom.
+    status: action(label = "GitHub account", role = account, result = status)
+
+    /// Runs gh auth login as the agent. Open github.com/login/device and
+    /// enter the code it shows.
+    login: action(label = "Sign in to GitHub", group = "Sign-In", role = sign_in, terminal = true)
+  }
+}

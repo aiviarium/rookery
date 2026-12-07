@@ -1,0 +1,70 @@
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+
+/// What a host needs of the machine under it: firmware, disk health and a
+/// laptop's power and lid on a physical machine, and the Cockpit web console.
+host: plugin(
+  name = "Host",
+  version = "0.7.0",
+  icon = "server",
+  license = "MIT OR Apache-2.0",
+  requires = Requires(rookery = "^1.6.0"),
+  permissions = [machines_apply],
+) {
+  /// What fills the disk, and a cleanup that runs as root, so it works when
+  /// the agent is over its quota. Features that own caches add their own
+  /// places to the report and the cleanup.
+  storage: feature(
+    label = "Storage",
+    host_types = [managed, nest, workstation],
+    recommended = [managed, nest, workstation],
+    tasks = "tasks/storage.yml",
+    script = "scripts/storage.sh",
+  ) {
+    /// How much room the agent's folders, the journal, the package cache,
+    /// temporary files, the largest build and dependency folders and each
+    /// feature's caches take.
+    storage: action(label = "Storage", account = root, role = status, result = status)
+
+    /// Empties the package cache, trims the journal to 7 days, removes
+    /// temporary files older than 3 days that nothing holds, and clears each
+    /// feature's caches. Projects and volumes stay.
+    cleanup(
+      /// Also delete target folders that cargo marked as cache.
+      @label("Build folders")
+      targets: Bool = false,
+    ): action(label = "Clean up", account = root, job = true, confirm = "Clean up caches and old temporary files on this host?")
+  }
+
+  /// Firmware, smartmontools and nvme-cli for a host on its own hardware. On
+  /// a laptop the lid only turns the panel off, NetworkManager runs Wi-Fi and
+  /// XFCE gets power defaults. Does nothing in a VM or container.
+  physical: feature(
+    label = "Physical machine",
+    host_types = [nest, workstation],
+    tasks = "tasks/physical.yml",
+  ) {
+    Config: type {
+      /// auto checks the chassis type and for a battery.
+      @label("Laptop")
+      @choices(["auto", "yes", "no"])
+      laptop: String = "auto"
+
+      /// On battery, closing the lid suspends.
+      @label("Suspend on battery")
+      lid_suspends_on_battery: Bool = false
+
+      /// LightDM and XFCE on a workstation's own screen.
+      @label("Graphical login")
+      login: Bool = true
+    }
+  }
+
+  /// A web console for services, storage, packages and files, on port 9090
+  /// over the mesh. Log in with a password set on the host.
+  cockpit: feature(
+    label = "Cockpit",
+    host_types = [nest, workstation],
+    tasks = "tasks/cockpit.yml",
+    units = ["cockpit.socket"],
+  )
+}

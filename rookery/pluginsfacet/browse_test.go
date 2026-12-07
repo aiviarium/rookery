@@ -30,7 +30,7 @@ type countingRuntime struct {
 	hold      time.Duration
 }
 
-func (r *countingRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Manifest, *plugindef.Definition, error) {
+func (r *countingRuntime) Evaluate(ctx context.Context, dir string) (*plugindef.Evaluation, error) {
 	r.mu.Lock()
 	r.evaluated++
 	r.inFlight++
@@ -88,10 +88,9 @@ func writeBrowsePlugins(t *testing.T, dir string, n int) {
 			description = "A searchable lantern"
 		}
 		manifest := fmt.Sprintf(`{"id":%q,"version":"1.0.0","name":%q,"description":%q,"entry":{"definition":"plugin.ts"},"permissions":["jobs"]}`, id, label, description)
-		for name, data := range map[string]string{
+		for name, data := range heronFiles(t, map[string]string{
 			id + "/plugin.json": manifest,
-			id + "/plugin.ts":   "// evaluated by the test's runtime\n",
-		} {
+		}) {
 			p := filepath.Join(dir, name)
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)

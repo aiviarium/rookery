@@ -307,6 +307,10 @@ PluginReview: type {
   refused?: String
   /// Rookery capabilities it needs, such as plugin-sources.
   capabilities?: List(String)
+  /// Its definition's warnings, and the configuration members a reviewer should look at, in words.
+  warnings?: List(String)
+  /// Its migration steps in the order they apply, each in words with its feature.
+  migrations?: List(String)
 }
 
 /// The keys a source trusts.
