@@ -161,9 +161,12 @@ func testRelay(t *testing.T) {
 	if noQUIC {
 		want = TransportTLS
 	}
-	if st, err := ReadStatus(statusFile); err != nil || !st.Up || st.Transport != want || st.Version != "test" || st.Address != "127.0.0.1" {
-		t.Fatalf("status %+v %v", st, err)
-	}
+	// The status file is written after the in-memory status changes: wait
+	// for it, as relay_status's answer is what serve reads.
+	eventually(t, "the link's status is written", func() bool {
+		st, err := ReadStatus(statusFile)
+		return err == nil && st.Up && st.Transport == want && st.Version == "test" && st.Address == "127.0.0.1"
+	})
 	for _, p := range []int{web, hub} {
 		got, err := echoTCP(net.JoinHostPort("127.0.0.1", strconv.Itoa(p)), "hello "+strconv.Itoa(p))
 		if err != nil || got != "hello "+strconv.Itoa(p)+"\n" {
