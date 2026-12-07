@@ -38,8 +38,7 @@ type FeatureRecord struct {
 	// Definition is the feature as rookery.plugin's FeatureDefinition,
 	// encoded (plugindef.EncodeFeature).
 	Definition []byte `json:"definition"`
-	// Config is its Config, encoded, without the fields marked
-	// rookery.ui.secret.
+	// Config is its Config, encoded. Its declared secrets are not in it.
 	Config []byte `json:"config"`
 	// Interfaces are the interface documents its plugin declares for the
 	// feature's service, canonical.

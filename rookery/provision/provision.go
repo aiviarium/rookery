@@ -184,6 +184,8 @@ type Feature struct {
 	// Offers are the provisioner types it offers once applied on a nest,
 	// without the plugin's id.
 	Offers []string
+	// Secrets are the secrets it declares, kept sealed apart from config.
+	Secrets []plugindef.FeatureSecret
 }
 
 // ForType reports whether the feature applies to a host type.
@@ -256,7 +258,8 @@ func NewPlugin(m *plugindef.Manifest, d *plugindef.Definition, files fs.FS) (*Pl
 			return nil, fmt.Errorf("plugin %s: feature %s: its facet has no struct Config", m.ID, f.ID)
 		}
 		ft := Feature{ID: m.ID + "/" + f.ID, Plugin: m.ID, Name: f.ID, Label: f.Label, Description: f.Description, Facet: f.Facet,
-			Types: f.HostTypes, Recommended: f.Recommended, Requires: f.Requires, Packages: f.Packages, Tasks: f.Tasks, Script: f.Script, Units: f.Units, Guide: f.Guide}
+			Types: f.HostTypes, Recommended: f.Recommended, Requires: f.Requires, Packages: f.Packages, Tasks: f.Tasks, Script: f.Script, Units: f.Units, Guide: f.Guide,
+			Secrets: f.Secrets}
 		for _, o := range f.Offers {
 			ft.Offers = append(ft.Offers, o.Type)
 			if !seen[o.Type] {

@@ -289,8 +289,7 @@ func TestFeatureActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := startWith(t, func(o *hostd.Options) { o.Ansible = &fakeansible.Ansible{}; o.Scripts = scripts })
-	b := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing",
-		Config: map[string]any{"token": "s3cret"}}}}, 2)
+	b := bundle(t, provision.Profile{Type: provision.TypeNest, Features: []provision.FeatureUse{{Feature: "demo/thing"}}}, 2)
 	if res, err := h.applyBundle(t, b, b.Data, 2, false); err != nil || res.result["ok"] != true {
 		t.Fatalf("apply: %v %v", res, err)
 	}

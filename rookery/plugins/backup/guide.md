@@ -24,4 +24,4 @@ Taking, listing and restoring snapshots needs root: `/usr/local/sbin/rookery-bac
 A restore writes over files in place. Leave it to the owner unless you were asked.
 
 The repository password is `~/.config/rookery-backup/password` and the rclone
-configuration `~/.config/rclone/rclone.conf`. Both are secrets. Never print them, copy them or commit them. Do not change them either, or the snapshots become unreadable. They come from the backup feature's sealed settings in Rookery. Clearing a setting keeps the file the host has.
+configuration `~/.config/rclone/rclone.conf`. Both are secrets. Never print them, copy them or commit them. Do not change them either, or the snapshots become unreadable. They come from the backup feature's credentials in Rookery. Clearing a secret removes the file on the next apply.

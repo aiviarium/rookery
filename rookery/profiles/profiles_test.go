@@ -117,12 +117,18 @@ func TestRestoreSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := profiles.Store{P: p}
-	one := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{}, Secrets: []string{"token"}}}}
-	if _, err := s.Put(ctx, h, 0, one, "user:ada", provision.SecretChange{Feature: "demo/thing", Field: "token", Value: "made-up-token"}); err != nil {
+	one := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{}}}}
+	if _, err := s.Put(ctx, h, 0, one, "user:ada"); err != nil {
 		t.Fatal(err)
 	}
-	two := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/other", Config: map[string]any{}, Secrets: []string{"key"}}}}
-	if _, err := s.Put(ctx, h, 1, two, "user:ada", provision.SecretChange{Feature: "demo/other", Field: "key", Value: "made-up-key"}); err != nil {
+	two := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{}}, {Feature: "demo/other", Config: map[string]any{}}}}
+	if _, err := s.Put(ctx, h, 1, two, "user:ada"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSecret(ctx, h, "demo/thing", "token", "made-up-token", "user:ada", []string{"token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSecret(ctx, h, "demo/other", "key", "made-up-key", "user:ada", []string{"key"}); err != nil {
 		t.Fatal(err)
 	}
 	r, err := s.Restore(ctx, h, 1, "user:bo")
@@ -130,11 +136,11 @@ func TestRestoreSecrets(t *testing.T) {
 		t.Fatalf("restore: %+v %v", r, err)
 	}
 	full, err := s.Unseal(ctx, h, r.Profile)
-	if err != nil || full.Features[0].Config["token"] != "made-up-token" {
+	if err != nil || full.Features[0].SecretValues["token"] != "made-up-token" {
 		t.Fatalf("the secret of a feature it still lists: %+v %v", full, err)
 	}
-	if _, err := s.Unseal(ctx, h, two); err == nil {
-		t.Fatal("the secret of a feature it dropped is still there")
+	if names, err := s.SecretNames(ctx, h, "demo/other"); err != nil || len(names) != 0 {
+		t.Fatalf("the secret of a feature it dropped is still there: %v %v", names, err)
 	}
 }
 
@@ -181,30 +187,53 @@ func TestStoreSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := profiles.Store{P: p}
-	one := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{}, Secrets: []string{"token"}}}}
-	set := provision.SecretChange{Feature: "demo/thing", Field: "token", Value: "made-up-token"}
-	if _, err := s.Put(ctx, h, 0, one, "user:ada", set); err != nil {
+	one := provision.Profile{Type: "nest", Features: []provision.FeatureUse{{Feature: "demo/thing", Config: map[string]any{}}}}
+	if _, err := s.Put(ctx, h, 0, one, "user:ada"); err != nil {
 		t.Fatal(err)
 	}
-	// The record holds the name, and Unseal alone brings the value back.
+	if err := s.SetSecret(ctx, h, "demo/thing", "token", "made-up-token", "user:ada", []string{"token"}); err != nil {
+		t.Fatal(err)
+	}
+	// The record holds no value, and Unseal alone brings it back.
 	cur, err := s.Current(ctx, h)
 	if err != nil || cur.Profile.Features[0].Config["token"] != nil {
 		t.Fatalf("the stored profile: %+v %v", cur, err)
 	}
 	full, err := s.Unseal(ctx, h, cur.Profile)
-	if err != nil || full.Features[0].Config["token"] != "made-up-token" {
+	if err != nil || full.Features[0].SecretValues["token"] != "made-up-token" {
 		t.Fatalf("unseal: %+v %v", full, err)
+	}
+	if names, err := s.SecretNames(ctx, h, "demo/thing"); err != nil || !reflect.DeepEqual(names, []string{"token"}) {
+		t.Fatalf("the names: %v %v", names, err)
+	}
+	// A name the feature does not declare, and a feature the profile does
+	// not list, are refused.
+	if err := s.SetSecret(ctx, h, "demo/thing", "other", "x", "user:ada", []string{"token"}); !errors.Is(err, rk.ErrInvalid) {
+		t.Fatalf("an undeclared name: %v", err)
+	}
+	if err := s.SetSecret(ctx, h, "demo/other", "token", "x", "user:ada", []string{"token"}); !errors.Is(err, rk.ErrPrecondition) {
+		t.Fatalf("a feature the profile does not list: %v", err)
 	}
 	// Another host does not see it.
 	other, _ := p.Hosts().Create(ctx, rk.Host{Name: "anvil", Type: rk.HostNest})
-	if _, err := s.Unseal(ctx, other, cur.Profile); err == nil {
-		t.Fatal("another host's profile unsealed this host's secret")
+	otherFull, err := s.Unseal(ctx, other, cur.Profile)
+	if err != nil || len(otherFull.Features[0].SecretValues) != 0 {
+		t.Fatalf("another host's profile unsealed this host's secret: %+v %v", otherFull, err)
 	}
-	// Forgetting the host forgets its secrets.
+	// Clearing forgets it, and so does forgetting the host.
+	if err := s.ClearSecret(ctx, h, "demo/thing", "token", []string{"token"}); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := s.SecretNames(ctx, h, "demo/thing"); err != nil || len(names) != 0 {
+		t.Fatalf("after clearing: %v %v", names, err)
+	}
+	if err := s.SetSecret(ctx, h, "demo/thing", "token", "made-up-token", "user:ada", []string{"token"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Forget(ctx, h); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Unseal(ctx, h, cur.Profile); err == nil {
-		t.Fatal("a forgotten host's secret is still there")
+	if names, err := s.SecretNames(ctx, h, "demo/thing"); err != nil || len(names) != 0 {
+		t.Fatalf("a forgotten host's secret is still there: %v %v", names, err)
 	}
 }

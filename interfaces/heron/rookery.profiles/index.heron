@@ -1,4 +1,4 @@
-// rookery.profiles 1.3.0, generated from its document by heron's
+// rookery.profiles 1.4.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -20,15 +20,19 @@ profiles: service {
   history(request: HistoryRequest): call(List(ProfileRevision))
   /// The host types, the role's settings and the installed plugins' features.
   catalogue(): call(Catalogue)
+  /// Sets a feature's declared secret, sealed apart from the profile. Needs manage on the host.
+  set_secret(request: SetSecret): call
+  /// Forgets a feature's declared secret. Needs manage on the host.
+  clear_secret(request: SecretRef): call
 }
 
 /// A plugin feature a profile applies.
 FeatureUse: type {
   /// The feature, as plugin/feature.
   feature: String
-  /// Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. A field marked rookery.ui.secret is not read back: a write sets it with a value, clears it with an empty one and keeps it when it is left out, and secrets lists the ones that have a value.
+  /// Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default.
   config: ValueMap
-  /// The fields of its config marked rookery.ui.secret that have a value, never the values. Set by Rookery; a write ignores it.
+  /// The feature's declared secrets that have a value, never the values. Set by Rookery; a write ignores it.
   secrets?: List(String)
 }
 
@@ -136,6 +140,38 @@ FeatureInfo: type {
   facet: Bytes
   /// The host types it is on by default for, in a new profile.
   recommended?: List(HostType)
+  /// The secrets it declares, which a client draws a Credentials section from.
+  secrets?: List(FeatureSecretInfo)
+}
+
+/// A secret a feature declares, as a client shows it.
+FeatureSecretInfo: type {
+  /// Its name.
+  name: String
+  /// Its name for people.
+  label: String
+  /// What it is for, for people.
+  help?: String
+  /// A path on the host it is written to, ~ being the agent's home.
+  file?: String
+}
+
+/// A feature's declared secret.
+SecretRef: type {
+  /// The host.
+  host: HostId
+  /// The feature, as plugin/feature.
+  feature: String
+  /// The secret's name.
+  name: String
+}
+
+/// A feature's declared secret to set.
+SetSecret: type {
+  /// The secret.
+  ref: SecretRef
+  /// Its new value.
+  value: String
 }
 
 /// What a profile can hold.
@@ -148,7 +184,7 @@ Catalogue: type {
   features: List(FeatureInfo)
 }
 
-rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.3.0", case = camel, doc_key = "doc") {
+rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.4.0", case = camel, doc_key = "doc") {
   service(profiles, id = 0, name = "Profiles") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -176,6 +212,14 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.3.0", ca
       annotation("rookery.errors", ["not_found", "permission_denied", "aborted"])
       annotation("sparrow.level", "use")
     }
+    set_secret = method<unwrap>(7) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
+    clear_secret = method<unwrap>(8) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "permission_denied", "failed_precondition"])
+      annotation("sparrow.level", "use")
+    }
   }
 
   Principal = alias(64)
@@ -195,5 +239,8 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.3.0", ca
   TypeInfo = struct(136)
   FeatureInfo = struct(137)
   Catalogue = struct(138)
+  SecretRef = struct(139)
+  SetSecret = struct(140)
+  FeatureSecretInfo = struct(141)
   HostType = enum(560, sigils = [560, 561, 562])
 }

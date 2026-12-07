@@ -393,14 +393,10 @@ func Add(ctx context.Context, d facet.Deps, x Draft) (rk.Host, error) {
 	}
 	features = append(features, x.Uses...)
 	draft := provision.Profile{Type: string(x.Type), Features: features}
-	var changes []provision.SecretChange
 	if len(features) > 0 {
 		cat, _, err := d.Catalogue(ctx)
 		if err != nil {
 			return rk.Host{}, err
-		}
-		if draft, changes, err = provision.SplitSecrets(draft, provision.Profile{}, cat); err != nil {
-			return rk.Host{}, &Problem{status.InvalidArgument, []string{"featureUses"}, err.Error()}
 		}
 		if probs := provision.Check(draft, cat); len(probs) > 0 {
 			return rk.Host{}, &Problem{status.InvalidArgument, probs[0].Path, probs[0].Message}
@@ -414,7 +410,7 @@ func Add(ctx context.Context, d facet.Deps, x Draft) (rk.Host, error) {
 		return rk.Host{}, err
 	}
 	if len(features) > 0 {
-		if _, err := (profiles.Store{P: d.State}).Put(ctx, h, 0, draft, x.By, changes...); err != nil {
+		if _, err := (profiles.Store{P: d.State}).Put(ctx, h, 0, draft, x.By); err != nil {
 			_ = d.State.Hosts().Remove(ctx, h.ID)
 			return rk.Host{}, err
 		}

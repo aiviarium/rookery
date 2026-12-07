@@ -73,6 +73,38 @@ func TestBuiltin(t *testing.T) {
 	}
 }
 
+// TestDeclaredSecretsReachTheRole: a feature's declared secrets reach the
+// role as declarations with their files, and the apply's vars as
+// rookery_<plugin>_<name>, never in the feature's config.
+func TestDeclaredSecretsReachTheRole(t *testing.T) {
+	p := provision.Profile{Type: "workstation", Features: []provision.FeatureUse{{Feature: "backup/restic",
+		Config: map[string]any{"repository": "rclone:b2:made-up/laptop"}, Secrets: []string{"password"},
+		SecretValues: map[string]string{"password": "made-up-password"}}}}
+	b, err := provision.Build(p, 1, builtin(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rf, err := provision.RoleFeatures(b.Features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := rf[0].(map[string]any)
+	secrets, _ := backup["secrets"].([]any)
+	if len(secrets) != 2 {
+		t.Fatalf("backup's secrets: %v", secrets)
+	}
+	password := secrets[0].(map[string]any)
+	if password["name"] != "password" || password["file"] != "~/.config/rookery-backup/password" || password["mode"] != "0600" {
+		t.Fatalf("password: %v", password)
+	}
+	if v := backup["vars"].(map[string]any); v["rookery_backup_password"] != nil {
+		t.Fatalf("the secret is in the feature's config: %v", v)
+	}
+	if v := provision.Vars(p, 1); v["rookery_backup_password"] != "made-up-password" {
+		t.Fatalf("the apply's vars: %v", v)
+	}
+}
+
 func TestCheck(t *testing.T) {
 	c := provision.NewCatalogue(builtin(t))
 	for _, tc := range []struct {
@@ -153,18 +185,23 @@ func TestBundle(t *testing.T) {
 	if a.Vars["rookery_agent_memory_high"] != "85%" || a.Vars["rookery_agent_memory_max"] != "92%" || a.Vars["rookery_zram"] != "auto" {
 		t.Fatalf("memory vars: %v", a.Vars)
 	}
-	args, err := provision.DecodeConfig(a.Features[0].Feature, a.Features[0].Config, true)
+	args, err := provision.DecodeConfig(a.Features[0].Feature, a.Features[0].Config)
 	if err != nil || args["pool"] != "tank" || args["bridge"] != "incusbr0" {
 		t.Fatalf("feature config with defaults: %v %v", args, err)
 	}
 	files := map[string]string{}
+	modes := map[string]int64{}
 	err = provision.Unpack(bytes.NewReader(a.Data), a.SHA256[:], func(name string, mode int64, r io.Reader) error {
 		bb, err := io.ReadAll(r)
 		files[name] = string(bb)
+		modes[name] = mode
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if modes[provision.VarsFile] != 0o600 {
+		t.Errorf("vars.json, which carries the secrets, is %o", modes[provision.VarsFile])
 	}
 	for _, f := range []string{"apply.yml", "ansible.cfg", "vars.json", "roles/rookery/tasks/main.yml", "plugins/incus/plugin.json", "plugins/incus/tasks/server.yml"} {
 		if _, ok := files[f]; !ok {

@@ -541,13 +541,10 @@ func TestFeatureServiceConfig(t *testing.T) {
 	h := startServing(t, func(*serve.Options) {},
 		func(_ *host, o *hostd.Options) { o.Ansible = &fakeansible.Ansible{} })
 	str := schema.Named(schema.TypeString)
-	token := plugindef.ConfigField("token", schema.Optional(str), "Token", nil)
-	token.Annotations["rookery.ui.secret"] = cbor.AppendBool(nil, true)
 	fields := func() []schema.Field {
 		return []schema.Field{
 			plugindef.ConfigField("greeting", str, "Greeting", "hello"),
 			plugindef.ConfigField("names", schema.Optional(schema.List(str)), "Names", nil),
-			token,
 		}
 	}
 	apply := func(rev uint64, cfg map[string]any) {
@@ -583,8 +580,8 @@ func TestFeatureServiceConfig(t *testing.T) {
 	}
 
 	// The service gets the config the profile gave, and the defaults of the
-	// fields it left out, and never a secret.
-	apply(2, map[string]any{"greeting": "hi", "names": []any{"ada", "grace"}, "token": "made-up-secret"})
+	// fields it left out.
+	apply(2, map[string]any{"greeting": "hi", "names": []any{"ada", "grace"}})
 	h.e.Eventually("ada sees "+name, func() bool { return testenv.Sees(h.ada, name) })
 	await("the service has the profile's config", map[string]any{"greeting": "hi", "names": []any{"ada", "grace"}})
 

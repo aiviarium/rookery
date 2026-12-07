@@ -316,7 +316,7 @@ func (d *Daemon) appliedFeatures() []applied {
 			d.log.Warn("the record holds a feature that does not decode", "plugin", fr.Plugin, "err", err)
 			continue
 		}
-		cfg, err := provision.DecodeConfig(f, fr.Config, false)
+		cfg, err := provision.DecodeConfig(f, fr.Config)
 		if err != nil {
 			d.log.Warn("the record holds a config that does not decode", "feature", fr.Plugin+"/"+f.ID, "err", err)
 			continue

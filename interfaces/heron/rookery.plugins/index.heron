@@ -329,7 +329,7 @@ SetSource: type {
   release_url?: String
 }
 
-rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.5.0", case = camel, doc_key = "doc") {
+rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.6.0", case = camel, doc_key = "doc") {
   service(sources, id = 0, name = "Sources") {
     list = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -454,4 +454,5 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.5.0", case
   PortDefinition = struct(587)
   ServiceDefinition = struct(588)
   InterfaceDocument = struct(589)
+  FeatureSecret = struct(600)
 }

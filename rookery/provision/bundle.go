@@ -69,6 +69,15 @@ func Vars(p Profile, revision uint64) map[string]any {
 	for k, v := range settings {
 		vars[Var(k)] = v
 	}
+	// A feature's declared secrets reach its tasks as variables, as its
+	// config does; Unseal put their values on the features for this apply.
+	for _, u := range p.Features {
+		plugin, _, _ := strings.Cut(u.Feature, "/")
+		prefix := "rookery_" + strings.ReplaceAll(plugin, "-", "_") + "_"
+		for name, v := range u.SecretValues {
+			vars[prefix+name] = v
+		}
+	}
 	return vars
 }
 
@@ -219,6 +228,10 @@ func pack(files map[string][]byte) ([]byte, error) {
 	for _, n := range names {
 		b := files[n]
 		mode := int64(0o644)
+		if n == VarsFile {
+			// It carries the apply's secret values, for root's ansible only.
+			mode = 0o600
+		}
 		if strings.HasSuffix(n, ".sh") || strings.HasPrefix(path.Base(path.Dir(n)), "bin") {
 			mode = 0o755
 		}

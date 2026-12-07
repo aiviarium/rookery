@@ -360,6 +360,22 @@ FeatureDefinition: type {
   recommended?: List(HostType)
   /// A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node.
   service?: ServiceDefinition
+  /// The secrets it declares, kept sealed apart from its config and delivered with the apply.
+  secrets?: List(FeatureSecret)
+}
+
+/// A secret a feature declares: a value kept sealed apart from the profile and delivered with the apply.
+FeatureSecret: type {
+  /// Its name, which names its task variable rookery_\<plugin>_\<name>: lowercase letters, digits and _, at most 20 per feature.
+  name: String
+  /// Its name for people.
+  label: String
+  /// What it is for, for people.
+  help?: String
+  /// A path on the host to write the value to, ~ being the agent's home.
+  file?: String
+  /// The file's mode when it names one: four octal digits, 0600 when absent.
+  mode?: String
 }
 
 /// A provisioner type a feature offers.

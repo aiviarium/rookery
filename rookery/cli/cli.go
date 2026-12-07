@@ -78,7 +78,7 @@ func commands() []command {
 		{"profile show", "HOST [--revision N] [--json]", "a host's profile", runProfileShow},
 		{"profile history", "HOST [--limit N] [--json]", "the revisions of a host's profile, newest first", runProfileHistory},
 		{"profile restore", "HOST REVISION", "store a new revision that restores an earlier one", runProfileRestore},
-		{"profile set", "HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--secret F:FIELD] [--clear-secret F:FIELD] [--keep]", "store a new revision of a host's profile", runProfileSet},
+		{"profile set", "HOST [--type T] [--feature F[:K=V,..]] [--setting K=V] [--secret F:NAME] [--clear-secret F:NAME] [--keep]", "store a new revision of a host's profile", runProfileSet},
 		{"profile features", "", "the features a profile can hold", runProfileFeatures},
 		{"provisioner list", "[--json]", "the provisioners nests offer, and how many machines each holds", runProvisionerList},
 		{"provisioner check", "PROVISIONER", "ask the engine whether the provisioner can be used", runProvisionerCheck},

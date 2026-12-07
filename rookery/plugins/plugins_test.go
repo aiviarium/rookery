@@ -3,6 +3,7 @@ package plugins_test
 import (
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,9 +69,10 @@ func TestDefinitions(t *testing.T) {
 	}
 }
 
-// TestBackupSecrets checks the backup feature takes its repository password
-// and rclone configuration as sealed settings, which the apply writes to the
-// host (secrets_sealed, secrets_not_returned, secrets_delivered).
+// TestBackupSecrets checks the backup feature declares its repository
+// password and rclone configuration apart from config, with the files the
+// apply writes them to (secrets_sealed, secrets_not_returned,
+// secrets_delivered, secrets_as_files).
 func TestBackupSecrets(t *testing.T) {
 	b, err := plugins.Definition("backup")
 	if err != nil {
@@ -84,19 +86,20 @@ func TestBackupSecrets(t *testing.T) {
 	if !ok {
 		t.Fatal("the backup plugin has no restic feature")
 	}
+	want := []plugindef.FeatureSecret{
+		{Name: "password", Label: "Repository password", Help: "restic's repository password.", File: "~/.config/rookery-backup/password", Mode: "0600"},
+		{Name: "rclone_config", Label: "rclone configuration", Help: "The contents of rclone.conf for the repository's remote.", File: "~/.config/rclone/rclone.conf", Mode: "0600"},
+	}
+	if !slices.Equal(f.Secrets, want) {
+		t.Errorf("the restic secrets: %+v, want %+v", f.Secrets, want)
+	}
 	td := plugindef.ConfigType(f.Facet)
 	if td == nil {
 		t.Fatal("the restic feature has no config")
 	}
-	secret := map[string]bool{}
 	for _, fd := range td.Fields {
-		if b, _ := plugindef.Annotation(fd.Annotations, "rookery.ui.secret"); b == true {
-			secret[fd.Name] = true
-		}
-	}
-	for _, name := range []string{"password", "rclone_config"} {
-		if !secret[name] {
-			t.Errorf("%s is not a secret field", name)
+		if fd.Name == "password" || fd.Name == "rclone_config" {
+			t.Errorf("%s is still a config field", fd.Name)
 		}
 	}
 }

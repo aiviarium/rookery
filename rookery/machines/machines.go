@@ -382,14 +382,10 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 			return nil, &session.Error{Code: status.AlreadyExists, Message: "a host named " + r.host.name + " exists"}
 		}
 		draft := provision.Profile{Type: string(r.host.typ), Features: r.host.features}
-		var changes []provision.SecretChange
 		if len(r.host.features) > 0 {
 			cat, _, err := f.d.Catalogue(ctx)
 			if err != nil {
 				return nil, err
-			}
-			if draft, changes, err = provision.SplitSecrets(draft, provision.Profile{}, cat); err != nil {
-				return nil, f.t.Invalid([]string{"host", "features"}, err.Error())
 			}
 			if probs := provision.Check(draft, cat); len(probs) > 0 {
 				return nil, f.t.Invalid(append([]string{"host"}, probs[0].Path...), probs[0].Message)
@@ -407,7 +403,7 @@ func (f *machinesFacet) create(ctx context.Context, call *session.ServerCall) (a
 			return nil, err
 		}
 		if len(r.host.features) > 0 {
-			if _, err := (profiles.Store{P: f.d.State}).Put(ctx, x, 0, draft, c.Principal, changes...); err != nil {
+			if _, err := (profiles.Store{P: f.d.State}).Put(ctx, x, 0, draft, c.Principal); err != nil {
 				_ = f.d.State.Hosts().Remove(ctx, x.ID)
 				return nil, err
 			}

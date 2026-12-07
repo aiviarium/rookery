@@ -42,6 +42,8 @@ func Build(d facet.Deps) (*node.Facet, error) {
 		"Profiles.check":       session.HandlerFunc(f.check),
 		"Profiles.history":     session.HandlerFunc(f.history),
 		"Profiles.catalogue":   session.HandlerFunc(f.catalogue),
+		"Profiles.setSecret":   session.HandlerFunc(f.setSecret),
+		"Profiles.clearSecret": session.HandlerFunc(f.clearSecret),
 	})
 }
 
@@ -71,7 +73,7 @@ func (f *profilesFacet) get(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	return f.profileOut(h, r)
+	return f.profileOut(ctx, h, r)
 }
 
 func (f *profilesFacet) getRevision(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -94,7 +96,7 @@ func (f *profilesFacet) getRevision(ctx context.Context, call *session.ServerCal
 	if err != nil {
 		return nil, err
 	}
-	return f.profileOut(h, r)
+	return f.profileOut(ctx, h, r)
 }
 
 func (f *profilesFacet) put(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -122,27 +124,17 @@ func (f *profilesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
-	// The secrets of the profile now stand are the ones it had, changed by what
-	// this write gives; none of their values is stored with the profile.
-	cur, err := f.s.Current(ctx, h)
-	if err != nil {
-		return nil, err
-	}
-	p, changes, err := provision.SplitSecrets(p, cur.Profile, cat)
-	if err != nil {
-		return nil, f.t.Invalid([]string{"profile", "features"}, err.Error())
-	}
 	if probs := provision.Check(p, cat); len(probs) > 0 {
 		return nil, f.t.Invalid(append([]string{"profile"}, probs[0].Path...), probs[0].Message)
 	}
-	r, err := f.s.Put(ctx, h, sval.Uint(pp, "base"), p, c.Principal, changes...)
+	r, err := f.s.Put(ctx, h, sval.Uint(pp, "base"), p, c.Principal)
 	if errors.Is(err, rk.ErrConflict) {
 		return nil, &session.Error{Code: status.Aborted, Message: strings.TrimPrefix(err.Error(), rk.ErrConflict.Error()+": ")}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return f.profileOut(h, r)
+	return f.profileOut(ctx, h, r)
 }
 
 func (f *profilesFacet) restore(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -172,7 +164,73 @@ func (f *profilesFacet) restore(ctx context.Context, call *session.ServerCall) (
 	if err != nil {
 		return nil, err
 	}
-	return f.profileOut(h, r)
+	return f.profileOut(ctx, h, r)
+}
+
+func (f *profilesFacet) setSecret(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	ss, err := f.t.Fields("SetSecret", in)
+	if err != nil {
+		return nil, err
+	}
+	ref, err := f.t.Fields("SecretRef", ss["ref"])
+	if err != nil {
+		return nil, err
+	}
+	return nil, f.secret(ctx, call, ref, func(h rk.Host, feature, name string, declared []string, by string) error {
+		return f.s.SetSecret(ctx, h, feature, name, sval.String(ss, "value"), by, declared)
+	})
+}
+
+func (f *profilesFacet) clearSecret(ctx context.Context, call *session.ServerCall) (any, error) {
+	in, err := call.Input()
+	if err != nil {
+		return nil, err
+	}
+	ref, err := f.t.Fields("SecretRef", in)
+	if err != nil {
+		return nil, err
+	}
+	return nil, f.secret(ctx, call, ref, func(h rk.Host, feature, name string, declared []string, _ string) error {
+		return f.s.ClearSecret(ctx, h, feature, name, declared)
+	})
+}
+
+// secret runs a write of one of a feature's declared secrets after
+// checking the caller manages the host and the feature declares the name.
+func (f *profilesFacet) secret(ctx context.Context, call *session.ServerCall, ref map[string]any, write func(rk.Host, string, string, []string, string) error) error {
+	h, err := f.host(ctx, ref["host"])
+	if err != nil {
+		return err
+	}
+	c := f.d.Caller(ctx, call)
+	if f.d.HostLevel(ctx, h.ID, c) < rk.LevelManage {
+		return &session.Error{Code: status.PermissionDenied, Message: "changing " + h.Name + "'s profile needs manage on it"}
+	}
+	feature, name := sval.String(ref, "feature"), sval.String(ref, "name")
+	cat, _, err := f.d.Catalogue(ctx)
+	if err != nil {
+		return err
+	}
+	ft, ok := cat.Feature(feature)
+	if !ok {
+		return f.t.Invalid([]string{"feature"}, "no installed plugin has the feature "+feature)
+	}
+	declared := make([]string, 0, len(ft.Secrets))
+	for _, s := range ft.Secrets {
+		declared = append(declared, s.Name)
+	}
+	err = write(h, feature, name, declared, c.Principal)
+	switch {
+	case errors.Is(err, rk.ErrInvalid):
+		return f.t.Invalid([]string{"feature", "name"}, strings.TrimPrefix(err.Error(), rk.ErrInvalid.Error()+": "))
+	case errors.Is(err, rk.ErrPrecondition):
+		return &session.Error{Code: status.FailedPrecondition, Message: strings.TrimPrefix(err.Error(), rk.ErrPrecondition.Error()+": ")}
+	}
+	return err
 }
 
 func (f *profilesFacet) check(ctx context.Context, call *session.ServerCall) (any, error) {
@@ -196,23 +254,6 @@ func (f *profilesFacet) check(ctx context.Context, call *session.ServerCall) (an
 	cat, _, err := f.d.Catalogue(ctx)
 	if err != nil {
 		return nil, err
-	}
-	// As a write would see it: a secret the host's profile already has counts
-	// as given. Nothing is stored, and a value given here is not kept.
-	var prev provision.Profile
-	if v, ok := cp["host"]; ok && v != nil {
-		h, err := f.host(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		cur, err := f.s.Current(ctx, h)
-		if err != nil {
-			return nil, err
-		}
-		prev = cur.Profile
-	}
-	if p, _, err = provision.SplitSecrets(p, prev, cat); err != nil {
-		return nil, f.t.Invalid([]string{"profile", "features"}, err.Error())
 	}
 	out := []any{}
 	for _, pr := range provision.Check(p, cat) {
@@ -272,8 +313,18 @@ func (f *profilesFacet) catalogue(ctx context.Context, call *session.ServerCall)
 		for _, x := range ft.Types {
 			ts = append(ts, f.t.Enum("HostType."+x))
 		}
+		secrets := []any{}
+		for _, s := range ft.Secrets {
+			sm := map[string]any{"name": s.Name, "label": s.Label}
+			for k, v := range map[string]string{"help": s.Help, "file": s.File} {
+				if v != "" {
+					sm[k] = v
+				}
+			}
+			secrets = append(secrets, f.t.MustStruct("FeatureSecretInfo", sm))
+		}
 		fi := map[string]any{"feature": ft.ID, "plugin": ft.Plugin, "label": ft.Label, "types": ts,
-			"requires": strs(ft.Requires), "offers": strs(ft.Offers), "facet": fb}
+			"requires": strs(ft.Requires), "offers": strs(ft.Offers), "facet": fb, "secrets": secrets}
 		if ft.Description != "" {
 			fi["description"] = ft.Description
 		}
@@ -329,12 +380,16 @@ func itoa(i int) string {
 	return itoa(i/10) + digits[i%10:i%10+1]
 }
 
-func (f *profilesFacet) profileOut(h rk.Host, r Record) (any, error) {
+func (f *profilesFacet) profileOut(ctx context.Context, h rk.Host, r Record) (any, error) {
 	features := []any{}
 	for _, u := range r.Profile.Features {
 		fu := map[string]any{"feature": u.Feature, "config": sval.ValuesOut(f.t, u.Config)}
-		if len(u.Secrets) > 0 {
-			fu["secrets"] = strs(u.Secrets)
+		names, err := f.s.SecretNames(ctx, h, u.Feature)
+		if err != nil {
+			return nil, err
+		}
+		if len(names) > 0 {
+			fu["secrets"] = strs(names)
 		}
 		features = append(features, f.t.MustStruct("FeatureUse", fu))
 	}

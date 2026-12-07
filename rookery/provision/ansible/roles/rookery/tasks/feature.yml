@@ -38,6 +38,71 @@
   environment:
     DEBIAN_FRONTEND: noninteractive
   when: rookery_feature.packages | length > 0
+# A declared secret that names a file is written before the feature's tasks,
+# owned by the agent. Only the agent's home gets a folder of the agent's; a
+# folder elsewhere is root's, and an existing one keeps its owner and mode.
+- name: Make room for the feature's declared secret files
+  ansible.builtin.file:
+    path: "{{ (((rookery_home ~ '/' ~ item.file[2:]) if item.file.startswith('~/') else item.file) | dirname) }}"
+    state: directory
+    mode: "0700"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+  loop: "{{ rookery_feature.secrets | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item.file is defined
+    - lookup('vars', 'rookery_' ~ (rookery_plugin_id | replace('-', '_')) ~ '_' ~ item.name, default='') != ''
+    - item.file.startswith('~/') or item.file.startswith(rookery_home ~ '/')
+  no_log: true
+- name: Look for declared secret files outside the agent's home
+  ansible.builtin.stat:
+    path: "{{ (((rookery_home ~ '/' ~ item.file[2:]) if item.file.startswith('~/') else item.file) | dirname) }}"
+  loop: "{{ rookery_feature.secrets | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item.file is defined
+    - lookup('vars', 'rookery_' ~ (rookery_plugin_id | replace('-', '_')) ~ '_' ~ item.name, default='') != ''
+    - not (item.file.startswith('~/') or item.file.startswith(rookery_home ~ '/'))
+  register: rookery_secret_folders
+  no_log: true
+- name: Make a missing declared secret file's folder outside the agent's home
+  ansible.builtin.file:
+    path: "{{ (((rookery_home ~ '/' ~ item.item.file[2:]) if item.item.file.startswith('~/') else item.item.file) | dirname) }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ rookery_secret_folders.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.stat is defined and not item.stat.exists
+  no_log: true
+- name: Write the feature's declared secrets
+  ansible.builtin.copy:
+    dest: "{{ ((rookery_home ~ '/' ~ item.file[2:]) if item.file.startswith('~/') else item.file) }}"
+    content: "{{ lookup('vars', 'rookery_' ~ (rookery_plugin_id | replace('-', '_')) ~ '_' ~ item.name) }}"
+    mode: "{{ item.mode | default('0600') }}"
+    owner: "{{ rookery_user }}"
+    group: "{{ rookery_user }}"
+  loop: "{{ rookery_feature.secrets | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.file is defined and lookup('vars', 'rookery_' ~ (rookery_plugin_id | replace('-', '_')) ~ '_' ~ item.name, default='') != ''
+  no_log: true
+# A secret with no value has no file of its own: clearing the secret removes
+# the file the host had, so the value does not outlive it.
+- name: Remove the feature's declared secret files that have no value
+  ansible.builtin.file:
+    path: "{{ ((rookery_home ~ '/' ~ item.file[2:]) if item.file.startswith('~/') else item.file) }}"
+    state: absent
+  loop: "{{ rookery_feature.secrets | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item.file is defined
+    - lookup('vars', 'rookery_' ~ (rookery_plugin_id | replace('-', '_')) ~ '_' ~ item.name, default='') == ''
+  no_log: true
 - name: Run the feature's tasks
   ansible.builtin.include_tasks: "{{ rookery_plugin_dir }}/{{ rookery_feature.tasks }}"
   when: rookery_feature.tasks | length > 0

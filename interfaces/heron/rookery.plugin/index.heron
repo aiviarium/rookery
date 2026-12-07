@@ -46,7 +46,7 @@ Evaluation: type {
   platform_parts?: List(String)
 }
 
-rookery_plugin_v2: sparrow.interface("rookery.plugin", version = "2.0.0", case = camel, doc_key = "doc") {
+rookery_plugin_v2: sparrow.interface("rookery.plugin", version = "2.1.0", case = camel, doc_key = "doc") {
   service(sandbox, id = 0, name = "Sandbox") {
     evaluate = method<unwrap>(0) {
       annotation("rookery.errors", ["invalid_argument"])
@@ -91,4 +91,5 @@ rookery_plugin_v2: sparrow.interface("rookery.plugin", version = "2.0.0", case =
   PortDefinition = struct(587)
   ServiceDefinition = struct(588)
   InterfaceDocument = struct(589)
+  FeatureSecret = struct(600)
 }
