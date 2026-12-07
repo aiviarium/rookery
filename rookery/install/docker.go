@@ -891,7 +891,7 @@ func DockerBackup(ctx context.Context, sys System, dir, out string) error {
 // DockerRestore restores an archive on a Docker project: it copies the
 // archive into the upgrader, which runs the server's restore against the
 // project's Compose file, then restarts the services the database feeds.
-func DockerRestore(ctx context.Context, sys System, dir, archive string, force, keepAddress bool) error {
+func DockerRestore(ctx context.Context, sys System, dir, archive string, force, keepAddress bool, offlineCA string) error {
 	if sys == nil {
 		sys = Exec{}
 	}
@@ -917,6 +917,15 @@ func DockerRestore(ctx context.Context, sys System, dir, archive string, force, 
 	}
 	if keepAddress {
 		args = append(args, "--keep-address")
+	}
+	if offlineCA != "" {
+		// The key is copied in beside the archive, and read there.
+		key := filepath.Join(config.DataDir, "restore-offline-ca.key")
+		if err := runDocker(ctx, sys, "compose", "-f", project, "cp", offlineCA, "upgrader:"+key); err != nil {
+			return fmt.Errorf("copying the offline CA's key in: %w", err)
+		}
+		defer func() { _ = runDocker(ctx, sys, "compose", "-f", project, "exec", "-T", "upgrader", "rm", "-f", key) }()
+		args = append(args, "--offline-ca", key)
 	}
 	if err := runLong(ctx, sys, nil, io.Discard, "docker", args...); err != nil {
 		return fmt.Errorf("restoring the backup in its container: %w", err)

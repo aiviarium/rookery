@@ -71,6 +71,7 @@ func newWorld(t *testing.T) (*world, func(*testing.T) (map[string]any, io.Reader
 		BootstrapFile: put(t, filepath.Join(dir, "secrets", "hub-bootstrap"), "bootstrap"),
 		HubKeyFile:    put(t, filepath.Join(dir, "hub", "selfsigned.key"), "hub-key"),
 		MeshCerts:     []string{put(t, filepath.Join(dir, "mesh", "online.crt"), "online cert"), filepath.Join(dir, "mesh", "offline.crt")},
+		OfflineCAKey:  put(t, filepath.Join(dir, "secrets", install.OfflineCAKeyFile), "offline-ca-key"),
 		BackupsDir:    filepath.Join(dir, "backups"),
 	}
 	f, err := serverfacet.Build(facet.Deps{State: st, StateDir: filepath.Join(dir, "serve"), Backup: b, Caller: w.who.Get})
@@ -132,7 +133,7 @@ func TestBackupArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"secrets/seal.key": "seal-key-bytes", "secrets/hub-bootstrap": "bootstrap", "etc/server.json": `{"dataDir":"/d"}`,
-		"hub/selfsigned.key": "hub-key", "mesh/ca/online.crt": "online cert"}
+		"hub/selfsigned.key": "hub-key", "mesh/ca/online.crt": "online cert", backup.OfflineCAKeyName: "offline-ca-key"}
 	if len(m.Files) != len(want)+1 || len(files) != len(m.Files)+1 {
 		t.Fatalf("manifest %+v, archive holds %d files", m.Files, len(files))
 	}
@@ -150,6 +151,9 @@ func TestBackupArchive(t *testing.T) {
 	}
 	if len(m.Skipped) != 2 || m.Skipped[0].Path != "identity/" || m.Skipped[1].Path != "mesh/ca/offline.crt" || len(m.Excluded) == 0 {
 		t.Fatalf("skipped %+v, excluded %v", m.Skipped, m.Excluded)
+	}
+	if !m.OfflineCA {
+		t.Fatal("the manifest does not record the offline CA key")
 	}
 	// The snapshot is a database that opens and has the hosts.
 	db := filepath.Join(t.TempDir(), "rookery.db")

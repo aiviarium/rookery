@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -29,8 +30,8 @@ const (
 	OfflineCALife  = 10 * 365 * 24 * time.Hour
 	InfraCertLife  = 365 * 24 * time.Hour
 	dockerDropIn   = "/etc/systemd/system/docker.service.d/10-rookery-mesh.conf"
-	// meshOfflineKeyFile holds the offline CA's key with --single only.
-	meshOfflineKeyFile = "mesh-offline-ca.key"
+	// OfflineCAKeyFile holds the offline CA's key with --single only.
+	OfflineCAKeyFile = "mesh-offline-ca.key"
 )
 
 // Files in the mesh's directory.
@@ -108,13 +109,44 @@ func writeIfChanged(path string, b []byte, mode os.FileMode) (bool, error) {
 	return true, config.WriteFile(path, b, mode)
 }
 
+// OfflineCAKeyPath is where a single-machine install keeps the offline
+// CA's key.
+func OfflineCAKeyPath(dataDir string) string {
+	return filepath.Join(config.SecretsDir(dataDir), OfflineCAKeyFile)
+}
+
+// ShareOfflineCAKey lets the rookery account read the offline CA's key,
+// which `server backup` runs as: with --single the key is on the machine
+// already, and rookery serve builds the backups. Docker mode's services
+// run as root, so there the key stays root's alone.
+func ShareOfflineCAKey(dataDir string) error {
+	path := OfflineCAKeyPath(dataDir)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	g, err := user.LookupGroup(config.Account)
+	if err != nil {
+		return nil // no rookery group here: root alone reads it, as in a container
+	}
+	gid, err := strconv.Atoi(g.Gid)
+	if err != nil {
+		return err
+	}
+	if err := os.Chown(path, 0, gid); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o640)
+}
+
 // offlineKey is the offline CA's key when this install holds it: with
 // --single, or with --offline-ca-out on its first run.
 func (i *Installer) offlineKey(ca cert.Certificate) (*pki.CA, error) {
 	var path string
 	switch {
 	case i.a.Single:
-		path = secretPath(meshOfflineKeyFile)
+		path = secretPath(OfflineCAKeyFile)
 	case i.a.OfflineCAOut != "":
 		path = i.a.OfflineCAOut + ".key"
 	default:
@@ -187,7 +219,7 @@ func (i *Installer) meshFiles(ctx context.Context) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			keyPath := secretPath(meshOfflineKeyFile)
+			keyPath := secretPath(OfflineCAKeyFile)
 			if !i.a.Single {
 				keyPath = i.a.OfflineCAOut + ".key"
 				if err := config.WriteFile(i.a.OfflineCAOut+".crt", ca.CertPEM(), 0o644); err != nil {
@@ -213,6 +245,13 @@ func (i *Installer) meshFiles(ctx context.Context) ([]string, error) {
 		}
 		if !bytes.Equal(bytes.TrimSpace(have), bytes.TrimSpace(got)) {
 			return nil, fmt.Errorf("this server trusts another offline CA (%s); remove %s to start the mesh over", meshOfflineCert, config.MeshDir)
+		}
+	}
+	// The single-machine key is the rookery account's to read as well,
+	// so that a backup can take it along. Docker mode's services are root.
+	if i.a.Single && !i.o.InsideDocker {
+		if err := ShareOfflineCAKey(config.DataDir); err != nil {
+			return nil, err
 		}
 	}
 	online, err := pki.LoadCA(meshOnlineCert, "")

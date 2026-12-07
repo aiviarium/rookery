@@ -152,6 +152,9 @@ type Backup struct {
 	HubKeyFile    string
 	// MeshCerts are the mesh's CA certificates.
 	MeshCerts []string
+	// OfflineCAKey is the single-machine offline CA's key; "" when this
+	// install keeps none.
+	OfflineCAKey string
 	// BackupsDir is the server's backups folder, where it keeps the
 	// archives a restore, a download or an upload names.
 	BackupsDir string
@@ -167,7 +170,7 @@ type Backup struct {
 func BackupFor(c *config.Server, serverFile string) *Backup {
 	b := &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
 		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert},
-		BackupsDir: filepath.Join(c.DataDir, "backups"), System: install.Exec{}}
+		OfflineCAKey: install.OfflineCAKeyPath(c.DataDir), BackupsDir: filepath.Join(c.DataDir, "backups"), System: install.Exec{}}
 	b.Identity = backup.IdentityFor(c)
 	return b
 }

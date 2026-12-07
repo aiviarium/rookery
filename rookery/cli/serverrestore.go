@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/value"
@@ -26,6 +27,7 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server restore")
 	force := fs.Bool("force", false, "restore even when this install holds hosts or users")
 	keep := fs.Bool("keep-address", false, "keep this machine's address fields from server.json, for a server moved to a new address")
+	offlineCA := fs.String("offline-ca", "", "the offline CA's key, for a backup that holds none")
 	cfgPath := fs.String("config", config.ServerFile, "server.json")
 	docker := fs.String("docker", "", "restore into the Docker project in this folder, inside its serve service")
 	compose := fs.String("compose", "", "restore inside the Docker project this Compose file describes (used by --docker)")
@@ -42,11 +44,11 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 		args = fs.Args()[1:]
 	}
 	if len(rest) != 1 {
-		return usagef("rookery server restore ARCHIVE [--force] [--keep-address] [--docker DIR]")
+		return usagef("rookery server restore ARCHIVE [--force] [--keep-address] [--offline-ca FILE] [--docker DIR]")
 	}
 	archive := rest[0]
 	if *docker != "" {
-		return install.DockerRestore(ctx, install.Exec{}, *docker, archive, *force, *keep)
+		return install.DockerRestore(ctx, install.Exec{}, *docker, archive, *force, *keep, *offlineCA)
 	}
 	if *compose != "" {
 		c, err := config.ReadServer(*cfgPath)
@@ -54,7 +56,7 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 			return err
 		}
 		o := backup.RestoreOptions{Server: c, ServerFile: *cfgPath, NewestSchema: state.NewestVersion(), Force: *force, KeepAddress: *keep,
-			HubURL: install.HubURL(c), Version: e.Version,
+			OfflineCAKey: *offlineCA, HubURL: install.HubURL(c), Version: e.Version,
 			System: install.ComposeSystem{Project: *compose, Inner: install.Exec{}},
 			Healthy: func(ctx context.Context) error {
 				return composeHealthy(ctx, *compose, e.Version)
@@ -70,7 +72,7 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	o := backup.RestoreOptions{Server: c, ServerFile: *cfgPath, NewestSchema: state.NewestVersion(), Force: *force, KeepAddress: *keep,
-		HubURL: install.HubURL(c), Version: e.Version, System: install.Exec{},
+		OfflineCAKey: *offlineCA, HubURL: install.HubURL(c), Version: e.Version, System: install.Exec{},
 		Log: func(level, text string) { fmt.Fprintf(e.Stdout, "%s: %s\n", level, text) }}
 	return backup.Restore(ctx, o, archive)
 }
@@ -103,16 +105,29 @@ func runServerRestoreHere(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server restore-here")
 	noFollow := fs.Bool("no-follow", false, "do not stream the job's log; wait for the server to say how it came out")
 	local := fs.Bool("local", false, "use the local socket on the server (root or the rookery account), not the hub")
-	pos, err := leading(fs, args, 1, "server restore-here NAME [--no-follow] [--local]")
+	offlineCA := fs.String("offline-ca", "", "the offline CA's key, for a backup that holds none (with --local as root: a file on this machine)")
+	pos, err := leading(fs, args, 1, "server restore-here NAME [--no-follow] [--local] [--offline-ca FILE]")
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usagef("usage: rookery server restore-here NAME [--no-follow] [--local]")
+		return usagef("usage: rookery server restore-here NAME [--no-follow] [--local] [--offline-ca FILE]")
 	}
 	name := pos[0]
 	if !backup.Valid(name) {
 		return usagef("%s is not a backup's name: a backup is rookery-backup-<UTC time>.tar.gz", name)
+	}
+	if *offlineCA != "" {
+		// The key is a file on the server, not something the hub carries:
+		// the restore runs here, as `server restore --keep-address` does.
+		if !*local || os.Geteuid() != 0 {
+			return usagef("--offline-ca needs the key on the server: run `rookery server restore --keep-address --offline-ca FILE` there")
+		}
+		c, err := config.ReadServer(config.ServerFile)
+		if err != nil {
+			return err
+		}
+		return runServerRestore(ctx, e, []string{"--keep-address", "--offline-ca", *offlineCA, backup.Path(filepath.Join(c.DataDir, "backups"), name)})
 	}
 	n, err := connect(ctx, e, *local)
 	if err != nil {

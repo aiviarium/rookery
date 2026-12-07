@@ -19,6 +19,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
+	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/state"
 )
 
@@ -43,6 +44,9 @@ type RestoreOptions struct {
 	NewestSchema int
 	// Force replaces an install that holds hosts or users.
 	Force bool
+	// OfflineCAKey is the offline CA's key the caller gave, which is
+	// used instead of the archive's; "" uses the archive's alone.
+	OfflineCAKey string
 	// KeepAddress takes this machine's address fields from Server, so
 	// that a server moved to a new address keeps it.
 	KeepAddress bool
@@ -130,6 +134,9 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 		return err
 	}
 	defer os.RemoveAll(st.dir)
+	if err := checkOfflineCA(o, st); err != nil {
+		return err
+	}
 	if st.identity() && o.Server.Zitadel == nil {
 		return fmt.Errorf("backup: %s holds an identity provider's database, and this install has none", path)
 	}
@@ -360,6 +367,60 @@ func destOf(o RestoreOptions, name string) (string, bool) {
 	return "", false
 }
 
+// checkOfflineCA refuses a restore that would leave this machine's
+// single-machine offline CA key for another CA. It changes nothing, so it
+// runs before the server stops.
+func checkOfflineCA(o RestoreOptions, st *staged) error {
+	if st.manifest.OfflineCA && st.file(OfflineCAKeyName) == "" {
+		return errors.New("backup: the archive records an offline CA key and holds none; make it again with `rookery server backup`")
+	}
+	have := filepath.Join(o.EtcDir, "mesh", "ca", filepath.Base(config.MeshOfflineCert))
+	if o.OfflineCAKey != "" {
+		if _, err := os.Stat(o.OfflineCAKey); err != nil {
+			return fmt.Errorf("--offline-ca: %w", err)
+		}
+		cert := st.file("mesh/ca/offline.crt")
+		if cert == "" {
+			cert = have
+		}
+		if _, err := pki.LoadCA(cert, o.OfflineCAKey); err != nil {
+			return fmt.Errorf("%s is not the key of the restored mesh CA", o.OfflineCAKey)
+		}
+		return nil
+	}
+	if st.manifest.OfflineCA {
+		return nil
+	}
+	if _, err := os.Stat(install.OfflineCAKeyPath(o.Server.DataDir)); err != nil {
+		return nil // this install keeps no offline CA key
+	}
+	restored := st.file("mesh/ca/offline.crt")
+	if restored == "" {
+		return nil
+	}
+	a, err := pki.LoadCA(restored, "")
+	if err != nil {
+		return fmt.Errorf("backup: the archive's offline CA: %w", err)
+	}
+	b, err := pki.LoadCA(have, "")
+	if err != nil {
+		return nil // nothing readable to compare with
+	}
+	if a.Fingerprint() != b.Fingerprint() {
+		return errors.New("this backup has no offline CA key and the restored mesh CA doesn't match this machine's; restore with --offline-ca FILE (the key from the original machine)")
+	}
+	return nil
+}
+
+// shareOfflineCAKey lets the rookery account read the offline CA's key, so
+// that the next backup takes it along. Docker mode's services are root.
+func shareOfflineCAKey(o RestoreOptions) error {
+	if o.Server.Install != nil && o.Server.Install.Docker {
+		return nil
+	}
+	return install.ShareOfflineCAKey(o.Server.DataDir)
+}
+
 // restoreRun is one restore, with what it replaced so that it can undo it.
 type restoreRun struct {
 	o    RestoreOptions
@@ -435,6 +496,23 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 	// log beside the one it replaced.
 	for _, ext := range []string{"-wal", "-shm"} {
 		_ = os.Remove(config.StateFile(r.o.Server.DataDir) + ext)
+	}
+	// The key the caller gave goes in last, so it wins over the
+	// archive's, and the rookery account can read it for the next backup.
+	if r.o.OfflineCAKey != "" {
+		b, err := os.ReadFile(r.o.OfflineCAKey)
+		if err != nil {
+			return err
+		}
+		if err := r.replace(OfflineCAKeyName, b, 0o600); err != nil {
+			return err
+		}
+		r.log("info", "put the offline CA's key back")
+	}
+	if r.st.file(OfflineCAKeyName) != "" || r.o.OfflineCAKey != "" {
+		if err := shareOfflineCAKey(r.o); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -570,6 +648,9 @@ func (r *restoreRun) undo(ctx context.Context, cause error) error {
 		if err := r.restoreIdentity(ctx, r.identityDump); err != nil {
 			r.log("error", fmt.Sprintf("cannot put this install's identity database back: %v", err))
 		}
+	}
+	if err := shareOfflineCAKey(r.o); err != nil {
+		r.log("error", fmt.Sprintf("cannot share the offline CA's key: %v", err))
 	}
 	if _, err := r.o.System.Run(ctx, nil, "systemctl", "start", r.o.Service); err != nil {
 		r.log("error", fmt.Sprintf("cannot start %s: %v", r.o.Service, err))
