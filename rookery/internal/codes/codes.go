@@ -61,6 +61,7 @@ func Failure(err error) *rk.Failure {
 	var f *rk.FailureError
 	if errors.As(err, &f) {
 		c := f.Failure
+		c.Message = conform.CleanMessage(c.Message)
 		return &c
 	}
 	code := Of(err)
