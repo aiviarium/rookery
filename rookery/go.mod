@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/aiviarium/rookery/interfaces v0.0.0
-	github.com/aiviarium/sparrow/go v0.6.1-0.20261207183411-11c92199a41d
+	github.com/aiviarium/sparrow/go v0.6.1-0.20261207184229-fa0a093b2cca
 	github.com/charmbracelet/ultraviolet v0.0.0-20260303162955-0b88c25f3fff
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/charmbracelet/x/exp/ordered v0.1.0
