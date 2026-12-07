@@ -398,8 +398,14 @@ func (e *applyEvents) task(ev provision.Event) {
 		e.skipped++
 	}
 	e.mu.Unlock()
-	_ = e.send(context.Background(), "task", e.d.t.MustStruct("TaskEvent", map[string]any{"play": ev.Play, "task": ev.Task,
-		"status": e.d.t.Enum("TaskStatus." + ev.Status), "durationMs": ev.Ms}))
+	item := map[string]any{"play": ev.Play, "task": ev.Task, "status": e.d.t.Enum("TaskStatus." + ev.Status), "durationMs": ev.Ms}
+	if ev.Feature != "" {
+		item["feature"] = ev.Feature
+	}
+	if ev.Message != "" {
+		item["message"] = ev.Message
+	}
+	_ = e.send(context.Background(), "task", e.d.t.MustStruct("TaskEvent", item))
 }
 
 // lineWriter turns output into lines.

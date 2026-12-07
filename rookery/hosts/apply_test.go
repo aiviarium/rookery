@@ -147,9 +147,9 @@ func jobID(t *testing.T, ts *sval.Types, v any) [16]byte {
 	return r["id"].(value.UUID)
 }
 
-// TestApplySteps: an apply reports connect and a step per play, a failing
-// play names the failed task and the last error line, and the job's
-// failure starts with the step's name and summary.
+// TestApplySteps: an apply reports connect, the host's own tasks and a
+// step per feature, a failing feature names the failed task and what it
+// said, and the job's failure starts with the step's name and summary.
 func TestApplySteps(t *testing.T) {
 	demo, err := fakeansible.Demo()
 	if err != nil {
@@ -163,12 +163,6 @@ func TestApplySteps(t *testing.T) {
 	w := newWorldWith(t, func(o *serve.Options) {
 		o.Plugins = func(context.Context) (map[string]*provision.Plugin, error) { return plugins, nil }
 	})
-	w.fake.PlayName = func(task string) string {
-		if task == "Run the feature's tasks demo/thing" {
-			return "play2"
-		}
-		return "play1"
-	}
 	forge := w.host(t, "forge", rk.HostNest)
 	ht := sval.New(w.ada.Session().PeerFacet(hosts.Name))
 
@@ -193,20 +187,23 @@ func TestApplySteps(t *testing.T) {
 	if j.State != rk.JobFailed {
 		t.Fatalf("the apply: %s %+v", j.State, j.Failure)
 	}
-	if len(j.Steps) != 3 {
+	if len(j.Steps) != 4 {
 		t.Fatalf("%d steps: %+v", len(j.Steps), j.Steps)
 	}
 	if s := j.Steps[0]; s.ID != "connect" || s.Ordinal != 1 || s.State != rk.StepSucceeded || s.StartedAt == nil || s.EndedAt == nil {
 		t.Fatalf("the connect step: %+v", s)
 	}
-	if s := j.Steps[1]; s.ID != "play:play1" || s.Name != "play1" || s.Ordinal != 2 || s.State != rk.StepSucceeded || s.EndedAt == nil {
-		t.Fatalf("play1: %+v", s)
+	if s := j.Steps[1]; s.ID != "host" || s.Name != "Host setup" || s.Ordinal != 2 || s.State != rk.StepSucceeded || s.EndedAt == nil {
+		t.Fatalf("the host step: %+v", s)
 	}
-	if s := j.Steps[2]; s.ID != "play:play2" || s.Name != "play2" || s.Ordinal != 3 || s.State != rk.StepFailed ||
-		s.Summary != "Run the feature's tasks demo/thing: failed: Run the feature's tasks demo/thing" || s.EndedAt == nil {
-		t.Fatalf("play2: %+v", s)
+	if s := j.Steps[2]; s.ID != "feature:demo/other" || s.Name != "Another thing" || s.Ordinal != 3 || s.State != rk.StepSucceeded || s.EndedAt == nil {
+		t.Fatalf("demo/other's step: %+v", s)
 	}
-	if j.Failure == nil || !strings.HasPrefix(j.Failure.Message, "play2: ") {
+	if s := j.Steps[3]; s.ID != "feature:demo/thing" || s.Name != "A thing" || s.Ordinal != 4 || s.State != rk.StepFailed ||
+		s.Summary != "Run the feature's tasks demo/thing: the profile asked for a failure" || s.EndedAt == nil {
+		t.Fatalf("demo/thing's step: %+v", s)
+	}
+	if j.Failure == nil || !strings.HasPrefix(j.Failure.Message, "A thing: ") {
 		t.Fatalf("the job's failure: %+v", j.Failure)
 	}
 	logs, err := w.p.Jobs().Log(w.e.Ctx, j.ID, 0, 0)
@@ -219,7 +216,7 @@ func TestApplySteps(t *testing.T) {
 			steps = append(steps, l.Step)
 		}
 	}
-	if len(steps) != 1 || steps[0] != "play:play2" {
+	if len(steps) != 1 || steps[0] != "feature:demo/thing" {
 		t.Fatalf("the failed task's log line names %v", steps)
 	}
 }

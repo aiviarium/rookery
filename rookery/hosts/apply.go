@@ -216,6 +216,14 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A step is named for people by its feature's label, or by the id when
+	// the catalogue does not know it.
+	labels := map[string]string{}
+	for _, p := range plugins {
+		for _, f := range p.Features {
+			labels[f.ID] = f.Label
+		}
+	}
 	// Secret fields come out of the seal only here, for this request to the host.
 	full, err := a.s.Unseal(ctx, x, rec.Profile)
 	if err != nil {
@@ -265,7 +273,6 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	var tasks uint64
 	var times []taskTime
 	var current *rk.Step
-	lastErr := ""
 	for {
 		v, err := cc.Recv(cctx)
 		if errors.Is(err, io.EOF) {
@@ -285,26 +292,30 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 		switch name {
 		case "log":
 			li, _ := ht.Fields("LogItem", ev)
-			level, text := ht.EnumName(li["level"]), sval.String(li, "text")
-			if level == rk.LogError {
-				lastErr = oneLine(text)
-			}
-			// A line between plays belongs to the play that ended last:
-			// the new one starts with its first task.
-			_ = run.Log(ctx, rk.LogLine{Level: level, Text: text, Step: stepID(current)})
+			// A line between features belongs to the feature that ended
+			// last: the next one starts with its first task.
+			_ = run.Log(ctx, rk.LogLine{Level: ht.EnumName(li["level"]), Text: sval.String(li, "text"), Step: stepID(current)})
 		case "task":
 			te, _ := ht.Fields("TaskEvent", ev)
-			play, task := sval.String(te, "play"), sval.String(te, "task")
+			task, feature := sval.String(te, "task"), sval.String(te, "feature")
 			st := ht.EnumName(te["status"])
 			tasks++
-			if current == nil || current.ID != "play:"+play {
+			id, stepName := "host", "Host setup"
+			if feature != "" {
+				id, stepName = "feature:"+feature, feature
+				if label := labels[feature]; label != "" {
+					stepName = label
+				}
+			}
+			// A step is one feature's tasks, or the host's own. The host's
+			// tasks after the features come back to the same host step.
+			if current == nil || current.ID != id {
 				if current != nil {
 					endStep(ctx, run, current, current.State, current.Summary)
 				}
-				// The play began when its first task did.
+				// The step began when its first task did.
 				at := time.Now().UTC().Add(-time.Duration(sval.Uint(te, "durationMs")) * time.Millisecond)
-				current = &rk.Step{ID: "play:" + play, Name: play, State: rk.StepRunning, StartedAt: &at}
-				lastErr = ""
+				current = &rk.Step{ID: id, Name: stepName, State: rk.StepRunning, StartedAt: &at}
 				_ = run.Step(ctx, *current)
 			}
 			level := rk.LogInfo
@@ -315,11 +326,13 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 			_ = run.Log(ctx, rk.LogLine{Level: level, Text: st + ": " + task, Step: current.ID,
 				Fields: rk.Values{"task": task, "status": st, "ms": int64(sval.Uint(te, "durationMs"))}})
 			if level == rk.LogError {
-				// The failed task's line is the last error this play has:
-				// the summary names the task and that line.
-				lastErr = oneLine(st + ": " + task)
+				// The step fails at its first failed task, with what the
+				// task said.
 				current.State = rk.StepFailed
-				current.Summary = cut(task+": "+lastErr, 300)
+				current.Summary = cut(task+" failed", 300)
+				if said := oneLine(sval.String(te, "message")); said != "" {
+					current.Summary = cut(task+": "+said, 300)
+				}
 				_ = run.Step(ctx, *current)
 			}
 			_ = run.Progress(ctx, rk.Progress{Done: tasks, Note: task})
@@ -348,12 +361,7 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 		} else if current.State != rk.StepFailed || current.Summary == "" {
 			current.State = rk.StepFailed
 			if current.Summary == "" {
-				// No task marked it failed: the last error line the play
-				// logged is the cause, if it logged one.
 				current.Summary = "the apply failed"
-				if lastErr != "" {
-					current.Summary = cut(lastErr, 300)
-				}
 			}
 		}
 		endStep(ctx, run, current, current.State, current.Summary)

@@ -4,7 +4,8 @@
 # the default callback's output stays the apply's log.
 #
 # A line is {"play": str, "task": str, "status": "ok|changed|failed|skipped",
-# "ms": int}, with "message": str for a failed task, and the last one {"end": true, "ok": bool, "changed": int,
+# "ms": int}, with "feature": str for a feature's tasks and "message": str
+# for a failed task, and the last one {"end": true, "ok": bool, "changed": int,
 # "failed": int, "skipped": int}.
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ class CallbackModule(CallbackBase):
         elif path:
             self._out = open(path, "a", buffering=1)
         self._play = ""
+        self._feature = ""
         self._started = {}
         self._counts = {"changed": 0, "failed": 0, "skipped": 0}
 
@@ -54,14 +56,23 @@ class CallbackModule(CallbackBase):
     def _task(self, result, status, message=""):
         task = result._task
         start = self._started.get(task._uuid, time.monotonic())
-        if status in self._counts:
-            self._counts[status] += 1
         name = task.get_name().strip()
         # A role's tasks are named "role : task"; the events name the task.
         if getattr(task, "_role", None) is not None and " : " in name:
             name = name.split(" : ", 1)[1]
+        # The file that loops over the features marks where each one starts
+        # and where the host's own tasks start again. The marker itself is
+        # not a task event; it names the feature the lines after it belong
+        # to, "" for the host's own.
+        if name == "rookery_feature_start":
+            self._feature = result._result.get("msg", "")
+            return
+        if status in self._counts:
+            self._counts[status] += 1
         line = {"play": self._play, "task": name, "status": status,
                 "ms": int((time.monotonic() - start) * 1000)}
+        if self._feature:
+            line["feature"] = self._feature
         if message:
             line["message"] = message
         self._emit(line)

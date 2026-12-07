@@ -35,9 +35,6 @@ const Play = "Apply the profile"
 type Ansible struct {
 	// Delay is how long each task takes.
 	Delay time.Duration
-	// PlayName, if set, names the play a task belongs to; by default
-	// every task is in the one play, Play.
-	PlayName func(task string) string
 	// BeforeRun, if set, runs once at the start of Run after recording
 	// the invocation.
 	BeforeRun func(ctx context.Context)
@@ -95,7 +92,7 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 	}
 	fmt.Fprintf(out, "\nPLAY [%s] ***\n", Play)
 	var changed, failed, skipped uint64
-	task := func(name, status string) bool {
+	task := func(name, feature, status string) bool {
 		if a.Delay > 0 {
 			select {
 			case <-ctx.Done():
@@ -115,11 +112,7 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 			skipped++
 		}
 		fmt.Fprintf(out, "\nTASK [rookery : %s] ***\n%s: [localhost]\n", name, status)
-		play := Play
-		if a.PlayName != nil {
-			play = a.PlayName(name)
-		}
-		e := provision.Event{Play: play, Task: name, Status: status, Ms: uint64(a.Delay.Milliseconds())}
+		e := provision.Event{Play: Play, Task: name, Feature: feature, Status: status, Ms: uint64(a.Delay.Milliseconds())}
 		if status == "failed" {
 			e.Message = "the profile asked for a failure"
 		}
@@ -129,7 +122,7 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 	typ, _ := vars["rookery_type"].(string)
 	was, _ := vars["rookery_applied_type"].(string)
 	ok := (typ == "nest" || typ == "workstation") && (typ != "nest" || was != "workstation")
-	if !task("Check the host before any changes", okUnless(!ok)) {
+	if !task("Check the host before any changes", "", okUnless(!ok)) {
 		return -1, ctx.Err()
 	}
 	write := "changed"
@@ -137,9 +130,9 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 		write = "ok"
 	}
 	if ok {
-		task("Install the base packages", "ok")
+		task("Install the base packages", "", "ok")
 		if typ == "workstation" {
-			task("Create the agent's account", write)
+			task("Create the agent's account", "", write)
 		}
 		features, _ := vars[provision.FeaturesVar].([]any)
 		for _, x := range features {
@@ -151,7 +144,7 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 			if fail, _ := fv["rookery_"+strings.ReplaceAll(plugin, "-", "_")+"_fail"].(bool); fail {
 				status = "failed"
 			}
-			if !task("Run the feature's tasks "+id, status) {
+			if !task("Run the feature's tasks "+id, id, status) {
 				return -1, ctx.Err()
 			}
 			if status == "failed" {

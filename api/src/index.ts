@@ -832,6 +832,10 @@ export namespace host {
     status: TaskStatus
     /** How long it took. */
     durationMs: number
+    /** The feature the task belongs to, as plugin/feature. Absent for the host's own tasks. */
+    feature?: string
+    /** What a failed task said, one line. */
+    message?: string
   }
 
   /** How an apply ended. */
@@ -5437,8 +5441,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.16.0",
-    hash: "018cbbd444e6eadb5800d86807b9bb8536512cea242071ebfd06280270a9f84b25",
+    version: "1.17.0",
+    hash: "0150c69ec95cf74f3a77b146d153ceff2922f036f8d48364823188689a2408e52e",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },

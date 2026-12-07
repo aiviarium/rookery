@@ -1,4 +1,4 @@
-// rookery.host 1.16.0, generated from its document by heron's
+// rookery.host 1.17.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -941,6 +941,10 @@ TaskEvent: type {
   status: TaskStatus
   /// How long it took.
   duration_ms: u64
+  /// The feature the task belongs to, as plugin/feature. Absent for the host's own tasks.
+  feature?: String
+  /// What a failed task said, one line.
+  message?: String
 }
 
 /// How an apply ended.
@@ -1781,7 +1785,7 @@ WindowEvent: type {
   at: Timestamp
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.16.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.17.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")

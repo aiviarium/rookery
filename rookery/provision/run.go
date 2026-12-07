@@ -35,6 +35,9 @@ type Event struct {
 	Task   string `json:"task,omitempty"`
 	Status string `json:"status,omitempty"` // ok, changed, failed, skipped
 	Ms     uint64 `json:"ms,omitempty"`
+	// Feature is the feature the task belongs to, as plugin/feature; ""
+	// for the host's own tasks.
+	Feature string `json:"feature,omitempty"`
 	// Message is what a failed task said.
 	Message string `json:"message,omitempty"`
 	End     bool   `json:"end,omitempty"`
