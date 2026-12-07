@@ -83,6 +83,12 @@ for target in $TARGETS; do
   echo "making incus image $name from the docker image"
   t=$(date +%s)
   cid=$(docker create "$name:latest")
+  # docker create makes /etc/resolv.conf an empty mount point, which leaves
+  # the container no name server: put back the link to the stub of
+  # systemd-resolved, where DHCP's name servers go.
+  mkdir -p "$work/link/etc"
+  ln -sf ../run/systemd/resolve/stub-resolv.conf "$work/link/etc/resolv.conf"
+  tar -C "$work/link" --owner=0 --group=0 -cf - etc/resolv.conf | docker cp - "$cid:/"
   # A split image: the metadata as one tarball, and docker export's root
   # file system as it is for the other.
   sed "s/creation_date: 0/creation_date: $now/" "$HERE/metadata.yaml" >"$work/metadata.yaml"
