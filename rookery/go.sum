@@ -13,8 +13,8 @@ github.com/aiviarium/heron v0.6.1-0.20261207163753-17c282327920 h1:3IVUStqbOCj0F
 github.com/aiviarium/heron v0.6.1-0.20261207163753-17c282327920/go.mod h1:nBJlUv5adlO9CVq9qjVRGSQqEj+5eJA8wdL/XNf5M7Q=
 github.com/aiviarium/sparrow/go v0.6.1-0.20261207195625-97cfe56e6576 h1:C630MpYLcKzFy6btzWa8CoYMwGQaomOxjBCnNKuAWu0=
 github.com/aiviarium/sparrow/go v0.6.1-0.20261207195625-97cfe56e6576/go.mod h1:aW9aA9R0eS5L2Lg4u5MmM64W4Wkkqpp04khn2o3uofw=
-github.com/aiviarium/sparrow/signin v0.0.0-20261207144239-00603b3f12ff h1:6AZdP5rZOJ1dcVxRa7ixiKVhUSCfhdAdx4KDak5Td5A=
-github.com/aiviarium/sparrow/signin v0.0.0-20261207144239-00603b3f12ff/go.mod h1:/I5IguA6gAabXyeE/oN1+h5kSy8vePg+QU/7iKzgfEY=
+github.com/aiviarium/sparrow/signin v0.0.0-20261207175810-d1cbce37d4b0 h1:JRfxtr0YlxZ4Ck3VmkaVm18wzFvRhrbC6c/xl80uCAg=
+github.com/aiviarium/sparrow/signin v0.0.0-20261207175810-d1cbce37d4b0/go.mod h1:/I5IguA6gAabXyeE/oN1+h5kSy8vePg+QU/7iKzgfEY=
 github.com/aiviarium/sparrow/upgrade v0.0.0-20261207184424-06088fd36470 h1:U/hsRAg4e+SGnvYa4CSJuwuRG+6SBTO1muQahRek6ag=
 github.com/aiviarium/sparrow/upgrade v0.0.0-20261207184424-06088fd36470/go.mod h1:nKfkEqN995DFBUHqosVwptCmvaBa2eee/XEPktGuwQs=
 github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=

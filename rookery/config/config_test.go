@@ -91,12 +91,23 @@ func TestPublicPortInTheEdgeURL(t *testing.T) {
 // A server.json of an earlier release names the identity stack it set up.
 // It reads, and says so, for the server to keep trusting that issuer.
 func TestReadServerKnowsAnEarlierReleasesIdentityStack(t *testing.T) {
-	c, err := ReadServer(writeServer(t, minimalServer+`, "zitadel": {"orgId": "org", "projectId": "project"}`))
+	c, err := ReadServer(writeServer(t, minimalServer+`, "zitadel": {"orgId": "org", "projectId": "project", "keyFile": "/srv/rookery/secrets/zitadel-users-key.json"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !c.LegacyIdentity() || c.Issuer != nil {
 		t.Fatalf("legacy %v, issuer %+v", c.LegacyIdentity(), c.Issuer)
+	}
+	if z := c.Zitadel; z == nil || z.OrgID != "org" || z.ProjectID != "project" || z.KeyFile != "/srv/rookery/secrets/zitadel-users-key.json" {
+		t.Fatalf("the Zitadel it names: %+v", z)
+	}
+	// Writing it again leaves the stack out: the file is a current one.
+	out := filepath.Join(t.TempDir(), "server.json")
+	if err := Write(out, c, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := ReadServer(out); err != nil || again.LegacyIdentity() || again.Zitadel != nil {
+		t.Fatalf("written again: %+v, %v", again, err)
 	}
 	c, err = ReadServer(writeServer(t, minimalServer))
 	if err != nil || c.LegacyIdentity() {

@@ -138,39 +138,10 @@ func (b *browser) redeem(link, name, password string) (*http.Response, string) {
 	return b.post("/invite", page, url.Values{"token": {token}, "name": {name}, "password": {password}, "password2": {password}})
 }
 
-// A fresh install has no identity containers: the first administrator's
-// invite is a file that serve keeps, a person redeems it, signs in from a
-// client with code and PKCE, and the hub's authenticator takes the token
-// as a person of the issuer in its admin and member groups. Once the
-// administrator is active the file holds no link.
-func TestFirstAdministratorSignsIn(t *testing.T) {
-	s := newSite(t)
-	file := filepath.Join(t.TempDir(), "first-admin-link.json")
-
-	done, err := s.iss.keepFirstAdmin(s.ctx, "ada@example.test", "Ada Example", file)
-	if err != nil || done {
-		t.Fatalf("the first look: done %v, err %v", done, err)
-	}
-	link, err := config.ReadAdminLink(file)
-	if err != nil || link.URL == "" || !link.Expires.After(time.Now()) {
-		t.Fatalf("the link: %+v, %v", link, err)
-	}
-	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("the file: %v, %v", fi, err)
-	}
-	// Looking again keeps the same link rather than making one per look.
-	if _, err := s.iss.keepFirstAdmin(s.ctx, "ada@example.test", "Ada Example", file); err != nil {
-		t.Fatal(err)
-	}
-	if again, _ := config.ReadAdminLink(file); again.URL != link.URL {
-		t.Fatal("a new invite replaced one that had not ended")
-	}
-
-	b := s.browser()
-	if res, body := b.redeem(link.URL, "Ada Example", "correct horse battery"); res.StatusCode != 200 {
-		t.Fatalf("redeeming: %d %s", res.StatusCode, body)
-	}
-
+// hubLogin signs a person in from a client, with code and PKCE, and has
+// the hub's authenticator take the token: the login it answers.
+func (s *site) hubLogin(b *browser) *web.Login {
+	s.t.Helper()
 	errs := make(chan error, 1)
 	c := &client.OIDC{Issuer: s.base, ClientID: ClientID, HTTP: s.http, Out: io.Discard,
 		OpenBrowser: func(u string) error {
@@ -186,22 +157,58 @@ func TestFirstAdministratorSignsIn(t *testing.T) {
 		}}
 	tok, err := c.AuthCode(s.ctx)
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
 	if err := <-errs; err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
-
 	hub, err := web.NewOIDCAuthenticator(web.OIDCOptions{Issuer: s.base, ClientID: ClientID, IssuerID: issuerID, HTTPClient: s.http})
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
 	r := httptest.NewRequest("GET", "/sparrow/ws", nil)
 	r.Header.Set("Authorization", "Bearer "+tok.AccessToken)
 	l, err := hub.Authenticate(r)
 	if err != nil {
-		t.Fatalf("the hub refuses the token: %v", err)
+		s.t.Fatalf("the hub refuses the token: %v", err)
 	}
+	return l
+}
+
+// A fresh install has no identity containers: the first administrator's
+// invite is a file that serve keeps, a person redeems it, signs in from a
+// client with code and PKCE, and the hub's authenticator takes the token
+// as a person of the issuer in its admin and member groups. Once the
+// administrator is active the file holds no link.
+func TestFirstAdministratorSignsIn(t *testing.T) {
+	s := newSite(t)
+	file := filepath.Join(t.TempDir(), "first-admin-link.json")
+
+	done, err := s.iss.keepFirstAdmin(s.ctx, file)
+	if err != nil || done {
+		t.Fatalf("the first look: done %v, err %v", done, err)
+	}
+	link, err := config.ReadAdminLink(file)
+	if err != nil || link.URL == "" || !link.Expires.After(time.Now()) {
+		t.Fatalf("the link: %+v, %v", link, err)
+	}
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the file: %v, %v", fi, err)
+	}
+	// Looking again keeps the same link rather than making one per look.
+	if _, err := s.iss.keepFirstAdmin(s.ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := config.ReadAdminLink(file); again.URL != link.URL {
+		t.Fatal("a new invite replaced one that had not ended")
+	}
+
+	b := s.browser()
+	if res, body := b.redeem(link.URL, "Ada Example", "correct horse battery"); res.StatusCode != 200 {
+		t.Fatalf("redeeming: %d %s", res.StatusCode, body)
+	}
+
+	l := s.hubLogin(b)
 	if !strings.HasPrefix(l.Principal, "user:") || !strings.HasSuffix(l.Principal, "@"+issuerID) ||
 		!slices.Equal(l.Groups, []string{names.IssuerGroup(issuerID, "admin"), names.IssuerGroup(issuerID, "member")}) {
 		t.Fatalf("the hub's login: %+v", l)
@@ -217,15 +224,94 @@ func TestFirstAdministratorSignsIn(t *testing.T) {
 	}
 
 	// An administrator is active, so the file holds no link and the loop ends.
-	done, err = s.iss.keepFirstAdmin(s.ctx, "ada@example.test", "Ada Example", file)
+	done, err = s.iss.keepFirstAdmin(s.ctx, file)
 	if err != nil || !done {
 		t.Fatalf("after sign-in: done %v, err %v", done, err)
 	}
 	if after, err := config.ReadAdminLink(file); err != nil || after.URL != "" {
 		t.Fatalf("the link after sign-in: %+v, %v", after, err)
 	}
-	if _, err := s.iss.FirstAdmin(s.ctx, "ada@example.test", "Ada"); !errors.Is(err, rk.ErrPrecondition) {
+	if _, err := s.iss.FirstAdmin(s.ctx); !errors.Is(err, rk.ErrPrecondition) {
 		t.Fatalf("a second first administrator: %v", err)
+	}
+}
+
+// An account imported from the stack of an earlier release keeps its
+// subject: its link sets its first credential, the hub then sees the same
+// principal as before (the subject under the issuer's ID), with the groups
+// of its role, and the facet manages it by that subject. Importing it again
+// is answered with ErrImported, and a login another account has with
+// rk.ErrExists.
+func TestImportKeepsTheSubject(t *testing.T) {
+	s := newSite(t)
+	const sub = "281474976710656"
+	in := Imported{Subject: sub, Name: "Ada Example", Login: "Ada@Example.test", Email: "ada@example.test", Role: "ops"}
+	link, err := s.iss.Import(s.ctx, in, "user:test")
+	if err != nil || link.URL == "" || !link.Expires.After(time.Now()) {
+		t.Fatalf("import: %+v, %v", link, err)
+	}
+	// Until the person redeems it the account is not active and has no way in.
+	as, _, err := s.iss.Accounts(s.ctx, 10, "")
+	if err != nil || len(as) != 1 || as[0].Subject != sub || as[0].State == rk.AccountActive || as[0].Role != "ops" || as[0].Login != "ada@example.test" {
+		t.Fatalf("the accounts: %+v, %v", as, err)
+	}
+
+	if _, err := s.iss.Import(s.ctx, in, "user:test"); !errors.Is(err, ErrImported) {
+		t.Fatalf("a second import: %v", err)
+	}
+	other := Imported{Subject: "281474976710657", Name: "Other", Login: "ada@example.test", Role: "member"}
+	if _, err := s.iss.Import(s.ctx, other, "user:test"); !errors.Is(err, rk.ErrExists) {
+		t.Fatalf("a login that is taken: %v", err)
+	}
+
+	b := s.browser()
+	if res, body := b.redeem(link.URL, "Ada Example", "correct horse battery"); res.StatusCode != 200 {
+		t.Fatalf("redeeming: %d %s", res.StatusCode, body)
+	}
+	l := s.hubLogin(b)
+	want := names.PersonPrincipal(issuerID, sub)
+	groups := []string{names.IssuerGroup(issuerID, "member"), names.IssuerGroup(issuerID, "ops")}
+	slices.Sort(l.Groups)
+	if l.Principal != want || !slices.Equal(l.Groups, groups) {
+		t.Fatalf("the hub's login: %+v; want %s in %v", l, want, groups)
+	}
+	if got, err := s.iss.Own(want); err != nil || got != sub {
+		t.Fatalf("Own(%s) = %q, %v", want, got, err)
+	}
+	if a, err := s.iss.SetRole(s.ctx, sub, "admin"); err != nil || a.Subject != sub || a.Role != "admin" {
+		t.Fatalf("set role: %+v, %v", a, err)
+	}
+	if a, err := s.iss.SetActive(s.ctx, sub, false); !errors.Is(err, rk.ErrPrecondition) {
+		t.Fatalf("deactivating the only administrator: %+v, %v", a, err)
+	}
+	// An import that came after the first account is no "first administrator".
+	if _, err := s.iss.FirstAdmin(s.ctx); !errors.Is(err, rk.ErrPrecondition) {
+		t.Fatalf("a first administrator beside an active one: %v", err)
+	}
+}
+
+// The operator role is declared: an account in it is one of the ops and
+// member groups, and the facet lists its role.
+func TestOperatorRole(t *testing.T) {
+	s := newSite(t)
+	in, err := s.iss.Invite(s.ctx, rk.Invite{Email: "ops@example.test", Name: "Op Example", Role: "ops", By: "user:test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := s.browser()
+	if res, body := b.redeem(in.Link.URL, "Op Example", "another long passphrase"); res.StatusCode != 200 {
+		t.Fatalf("redeeming: %d %s", res.StatusCode, body)
+	}
+	l := s.hubLogin(b)
+	slices.Sort(l.Groups)
+	if want := []string{names.IssuerGroup(issuerID, "member"), names.IssuerGroup(issuerID, "ops")}; !slices.Equal(l.Groups, want) {
+		t.Fatalf("groups %v; want %v", l.Groups, want)
+	}
+	if a, err := s.iss.SetRole(s.ctx, in.Account.Subject, "ops"); err != nil || a.Role != "ops" {
+		t.Fatalf("set role: %+v, %v", a, err)
+	}
+	if _, err := s.iss.SetRole(s.ctx, in.Account.Subject, "root"); !errors.Is(err, rk.ErrInvalid) {
+		t.Fatalf("a role that is not declared: %v", err)
 	}
 }
 

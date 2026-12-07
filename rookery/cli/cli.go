@@ -174,6 +174,7 @@ func commands() []command {
 		{"server backup list", "[--json] [--local]", "list the backups in the server's backups folder, newest first", runServerBackupList},
 		{"server restore", "ARCHIVE [--force] [--keep-address]", "restore a backup on this server (root on the server); it checks every file first and puts the old files back if the server does not come up", runServerRestore},
 		{"server restore-here", "NAME [--no-follow] [--local]", "restore a backup from the server's backups folder, keeping this machine's address", runServerRestoreHere},
+		{"server migrate-identity", "[--remove-stack [--yes]] [--local]", "move the people of an earlier release's identity stack into the built-in issuer, keeping their subjects; with --remove-stack, remove the stopped stack", runServerMigrateIdentity},
 		{"server move", "--to URL [--local]", "tell every connected host the server's new hub address, with the current one as fallback", runServerMove},
 		{"server edge", "ADDRESS [--no-follow] [--local]", "set the edge address, where people and hosts reach the hub, and serve the edge there", runServerEdge},
 		{"server remove-mesh", "[--force] [--no-follow] [--local]", "remove the mesh an earlier release set up, once every host has moved to the edge (or at once with --force)", runServerRemoveMesh},

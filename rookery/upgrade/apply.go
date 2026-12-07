@@ -52,6 +52,9 @@ type Options struct {
 	BeforeReplace func(ctx context.Context, version string) error
 	// Units are restarted in this order.
 	Units []string
+	// Identity is what moving to the built-in issuer asks of the machine
+	// (nil fields: the install's).
+	Identity Identity
 	// Reinstall installs the server again from the answers server.json
 	// keeps, for the network actions (default: install.Run, as `rookery
 	// server install --yes` does).
@@ -97,6 +100,8 @@ func Apply(ctx context.Context, o Options) (State, error) {
 		return restoreApply(ctx, o)
 	case ActionEdge, ActionRemoveMesh:
 		return networkApply(ctx, o)
+	case ActionMigrateIdentity, ActionRemoveIdentityStack:
+		return migrateApply(ctx, o)
 	}
 	healthy := o.Healthy
 	if healthy == nil {

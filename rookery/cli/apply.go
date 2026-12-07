@@ -152,15 +152,22 @@ const FollowTimeout = 2 * time.Hour
 
 // followJob prints a job's log as it comes and fails when the job does.
 func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
+	_, err := followJobResult(ctx, e, n, id)
+	return err
+}
+
+// followJobResult is followJob, answering what the job gave when it
+// succeeded, as plain values.
+func followJobResult(ctx context.Context, e *Env, n *node.Node, id value.UUID) (any, error) {
 	jt, err := facetTypes(n, "rookery.jobs", false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, FollowTimeout)
 	defer cancel()
 	cc, err := n.Open(ctx, "rookery.jobs", "Jobs.watch", jt.MustStruct("WatchJob", map[string]any{"id": id, "log": true}), nil)
 	if err != nil {
-		return callError("follow the job", err)
+		return nil, callError("follow the job", err)
 	}
 	var last map[string]any
 	for {
@@ -169,7 +176,7 @@ func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
 			break
 		}
 		if err != nil {
-			return callError("follow the job", err)
+			return nil, callError("follow the job", err)
 		}
 		kind, x := jt.Variant("JobEvent", v)
 		switch kind {
@@ -186,12 +193,15 @@ func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
 		}
 	}
 	if last == nil {
-		return fmt.Errorf("the job's stream ended without its state")
+		return nil, fmt.Errorf("the job's stream ended without its state")
 	}
 	switch st := jt.EnumName(last["state"]); st {
 	case "succeeded":
 		fmt.Fprintln(e.Stderr, "succeeded")
-		return nil
+		if r, ok := last["result"]; ok && r != nil {
+			return sval.ValueIn(jt, r)
+		}
+		return nil, nil
 	case "failed", "cancelled":
 		msg := st
 		if fv, ok := last["failure"]; ok && fv != nil {
@@ -199,9 +209,9 @@ func followJob(ctx context.Context, e *Env, n *node.Node, id value.UUID) error {
 				msg = st + ": " + sval.String(f, "message")
 			}
 		}
-		return errors.New(msg)
+		return nil, errors.New(msg)
 	default:
-		return fmt.Errorf("the job is %s", st)
+		return nil, fmt.Errorf("the job is %s", st)
 	}
 }
 

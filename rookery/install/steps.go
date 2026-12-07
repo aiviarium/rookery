@@ -172,13 +172,15 @@ func (i *Installer) edgeTCP() []int {
 // port 443 under the hub's name (rookery.network.edge.edge_ports): on the
 // sign-in's own listeners where it is at 443, on listeners of its own
 // otherwise. A Compose project publishes its edge itself.
-func (i *Installer) hubFront() *config.HubFront {
-	n := i.a.Network()
-	if n.Edge == "" || i.a.Docker {
+func (i *Installer) hubFront() *config.HubFront { return hubFrontOf(&i.a) }
+
+func hubFrontOf(a *Answers) *config.HubFront {
+	n := a.Network()
+	if n.Edge == "" || a.Docker {
 		return nil
 	}
 	f := &config.HubFront{Name: n.HubName, Target: net.JoinHostPort(n.Bind, strconv.Itoa(n.HubPort))}
-	if !i.a.Embedded() || n.IdentityPort != 443 {
+	if !a.Embedded() || n.IdentityPort != 443 {
 		f.Listen = []string{net.JoinHostPort(n.Bind, "443")}
 	}
 	return f
@@ -387,15 +389,17 @@ func (i *Installer) certified() bool {
 
 // caNames are the names Rookery's CA certifies: the mesh's, and the edge's
 // unless Let's Encrypt certifies them.
-func (i *Installer) caNames() (hub []string, identity string) {
-	n := i.networkConfig()
-	if i.a.Mesh {
+func (i *Installer) caNames() (hub []string, identity string) { return caNamesOf(&i.a) }
+
+func caNamesOf(a *Answers) (hub []string, identity string) {
+	n := a.Network()
+	if a.Mesh {
 		hub = []string{nebcfg.HubName}
 	}
 	if n.EdgeTLS == EdgeCA {
 		hub = append(hub, n.HubName)
 	}
-	if i.a.Embedded() && n.EdgeTLS != EdgeACME {
+	if a.Embedded() && n.EdgeTLS != EdgeACME {
 		identity = n.IdentityName
 	}
 	return hub, identity
@@ -519,22 +523,9 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		c.Mesh = i.serverMesh()
 	}
 	if i.a.Embedded() {
-		listen := n.IssuerListen()
-		if i.o.InsideDocker {
-			// The project publishes the sign-in's port from the mesh
-			// container, whose namespace holds the edge's address only
-			// as the host's.
-			listen = []string{net.JoinHostPort("0.0.0.0", strconv.Itoa(n.IdentityPort))}
-		}
-		iss := &config.Issuer{Listen: listen, CertFile: secretPath(identityCertFile), KeyFile: secretPath(identityKeyFile),
-			Redirects:     []string{n.HubWeb() + "/"},
-			Admin:         &config.IssuerAdmin{Email: i.a.AdminEmail, Name: adminName(i.a.AdminEmail)},
-			AdminLinkFile: adminLinkFile()}
-		if n.EdgeTLS == EdgeACME {
-			iss.CertFile, iss.KeyFile = acmeFile("identity.pem"), acmeFile("identity.key")
-			if acme == nil {
-				return "", errors.New("the edge is certified by Let's Encrypt without an edge")
-			}
+		iss := embeddedIssuer(n, i.o.InsideDocker, &config.IssuerAdmin{Email: i.a.AdminEmail, Name: adminName(i.a.AdminEmail)})
+		if n.EdgeTLS == EdgeACME && acme == nil {
+			return "", errors.New("the edge is certified by Let's Encrypt without an edge")
 		}
 		c.Issuer = iss
 		c.Hub.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: issuer.ClientID, Audience: issuer.ClientID, CAFile: caFile}
@@ -560,6 +551,28 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 func adminName(email string) string {
 	name, _, _ := strings.Cut(email, "@")
 	return name
+}
+
+// embeddedIssuer is server.json's built-in issuer: where it listens, with
+// which certificate, and the first administrator's invite when admin is
+// set. It takes its certificate from Let's Encrypt where the edge does.
+func embeddedIssuer(n network, inDocker bool, admin *config.IssuerAdmin) *config.Issuer {
+	listen := n.IssuerListen()
+	if inDocker {
+		// The project publishes the sign-in's port from the mesh
+		// container, whose namespace holds the edge's address only
+		// as the host's.
+		listen = []string{net.JoinHostPort("0.0.0.0", strconv.Itoa(n.IdentityPort))}
+	}
+	iss := &config.Issuer{Listen: listen, CertFile: secretPath(identityCertFile), KeyFile: secretPath(identityKeyFile),
+		Redirects: []string{n.HubWeb() + "/"}}
+	if admin != nil {
+		iss.Admin, iss.AdminLinkFile = admin, adminLinkFile()
+	}
+	if n.EdgeTLS == EdgeACME {
+		iss.CertFile, iss.KeyFile = acmeFile("identity.pem"), acmeFile("identity.key")
+	}
+	return iss
 }
 
 func adminLinkFile() string { return filepath.Join(config.ServeDir(config.DataDir), adminLinkName) }

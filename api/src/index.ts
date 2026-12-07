@@ -5524,7 +5524,7 @@ export namespace release {
 
 // ---- rookery.server@1
 
-/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, and moving its hosts to a new address. */
+/** The server itself: the version of the rookery program it runs, the newest release its release source offers, whether it upgrades itself, upgrading it, its backups, moving its hosts to a new address, and moving its people off the identity stack of an earlier release. */
 export namespace server {
   /** What the last look at the release source found. */
   export interface ReleaseCheck {
@@ -5564,6 +5564,8 @@ export namespace server {
     web?: ServerWeb
     /** Where the server is reached, and how its hosts are moving off the mesh. */
     network?: ServerNetwork
+    /** Whether the server still keeps the identity stack of an earlier release, which Rookery no longer upgrades or backs up. `migrate_identity` moves its people off it. */
+    identityStack?: boolean
   }
 
   /** How the last upgrade of the server is. Readers treat values they don't know as failed. */
@@ -5717,6 +5719,12 @@ export namespace server {
     error?: string
   }
 
+  /** What to do with the identity stack of an earlier release. */
+  export interface MigrateIdentity {
+    /** Remove the stopped stack's containers and volumes, after a move that kept them. Without it the call moves the people and keeps the stack. */
+    removeStack?: boolean
+  }
+
   /** The web build the hub serves, and how the last follow of the server's upgrade went. */
   export interface ServerWeb {
     /** The digest of the build the hub serves. Absent when it serves none. */
@@ -5793,6 +5801,8 @@ export namespace server {
     "Server.setEdgeAddress": { input: string; output: JobRef; kind: "unary" }
     /** Removes the mesh an earlier release set up: its daemon, certificate authorities, certificates, keys, names and firewall rules. Without force it refuses with failed_precondition, naming the hosts that haven't moved to the edge yet. With force it removes the mesh anyway and answers those hosts. With no mesh it answers at once, with no hosts and no job. Admins only. */
     "Server.removeMesh": { input: RemoveMesh; output: RemoveMeshResult; kind: "unary" }
+    /** Moves the people of the identity stack that an earlier release installed into the built-in issuer, keeping each one's subject, then stops the stack and serves the issuer at the stack's name and port. The job's result holds an invite for each person, which sets their first credential and lasts 7 days; it holds links, so keep it as safely as a backup. Nothing is removed: the stack's containers and data stay until the call is made again with remove_stack. A person imported by an earlier run is skipped, so a run that stopped can be repeated. Refuses with failed_precondition when the server keeps no stack. The job fails with failed_precondition, before it changes anything and naming each problem, when Zitadel cannot be reached or two people share a login. If the server does not come up healthy on the issuer, it puts the stack and its configuration back and Server.status says so. Admins only. */
+    "Server.migrateIdentity": { input: MigrateIdentity; output: JobRef; kind: "unary" }
   }
 }
 
@@ -6458,8 +6468,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.8.0",
-    hash: "010944f0aac4017760cdc968526ce4634d057dc8ad2b4051e61374e4772edca8c9",
+    version: "1.9.0",
+    hash: "01e8335ffef400215508579a349b58f1a81d83257f3db6f0ee88e8976d088b8d0b",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
@@ -6475,6 +6485,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Server.restoreHere": { kind: "unary", level: "manage", idempotent: false },
       "Server.setEdgeAddress": { kind: "unary", level: "manage", idempotent: false },
       "Server.removeMesh": { kind: "unary", level: "manage", idempotent: false },
+      "Server.migrateIdentity": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.web": {
