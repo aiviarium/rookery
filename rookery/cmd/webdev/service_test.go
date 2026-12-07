@@ -53,7 +53,7 @@ func TestDevServiceRecord(t *testing.T) {
 	if f.Service == nil || !reflect.DeepEqual(f.Service.Command, s.command) || !reflect.DeepEqual(f.Service.Facets, s.facets) || f.Service.Account != "agent" {
 		t.Fatalf("the service: %+v", f.Service)
 	}
-	cfg, err := provision.DecodeConfig(f, rec.Config, false)
+	cfg, err := provision.DecodeConfig(f, rec.Config)
 	if err != nil {
 		t.Fatal(err)
 	}

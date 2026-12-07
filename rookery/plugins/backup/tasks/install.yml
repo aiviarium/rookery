@@ -17,44 +17,6 @@
       KEEP_DAILY={{ rookery_backup_keep_daily | int }}
       KEEP_WEEKLY={{ rookery_backup_keep_weekly | int }}
       KEEP_MONTHLY={{ rookery_backup_keep_monthly | int }}
-# The repository password and the rclone configuration are sealed settings of
-# the backup feature; an empty one leaves the file the host has.
-- name: Make room for the repository password
-  ansible.builtin.file:
-    path: "{{ rookery_home }}/.config/rookery-backup"
-    state: directory
-    mode: "0700"
-    owner: "{{ rookery_user }}"
-    group: "{{ rookery_user }}"
-  no_log: true
-  when: (rookery_backup_password | default('')) != ''
-- name: Write the repository password
-  ansible.builtin.copy:
-    dest: "{{ rookery_home }}/.config/rookery-backup/password"
-    content: "{{ rookery_backup_password }}"
-    mode: "0600"
-    owner: "{{ rookery_user }}"
-    group: "{{ rookery_user }}"
-  no_log: true
-  when: (rookery_backup_password | default('')) != ''
-- name: Make room for the rclone configuration
-  ansible.builtin.file:
-    path: "{{ rookery_home }}/.config/rclone"
-    state: directory
-    mode: "0700"
-    owner: "{{ rookery_user }}"
-    group: "{{ rookery_user }}"
-  no_log: true
-  when: (rookery_backup_rclone_config | default('')) != ''
-- name: Write the rclone configuration
-  ansible.builtin.copy:
-    dest: "{{ rookery_home }}/.config/rclone/rclone.conf"
-    content: "{{ rookery_backup_rclone_config }}"
-    mode: "0600"
-    owner: "{{ rookery_user }}"
-    group: "{{ rookery_user }}"
-  no_log: true
-  when: (rookery_backup_rclone_config | default('')) != ''
 - name: Write what backups leave out
   ansible.builtin.copy:
     dest: /etc/rookery-backup.exclude

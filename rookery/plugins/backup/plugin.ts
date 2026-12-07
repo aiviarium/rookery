@@ -5,7 +5,7 @@ export default definePlugin({
     feature("restic", {
       label: "Backups",
       description:
-        "Nightly encrypted restic snapshots of the agent's home and workspaces, stored through rclone. Set the repository password and the rclone configuration here: they are sealed and written to the host as files.",
+        "Nightly encrypted restic snapshots of the agent's home and workspaces, stored through rclone. Set the repository password and the rclone configuration under the feature's credentials: they are sealed and written to the host as files.",
       packages: ["restic", "rclone"],
       tasks: "tasks/install.yml",
       script: "scripts/backup.sh",
@@ -14,18 +14,6 @@ export default definePlugin({
         repository: ui(t.string, {
           label: "Repository",
           help: "Such as rclone:b2:my-bucket/laptop. Empty takes no snapshots.",
-          default: "",
-        }),
-        password: ui(t.string, {
-          label: "Repository password",
-          help: "restic's repository password. Sealed, and written to the host as ~/.config/rookery-backup/password. Empty keeps the file the host has.",
-          secret: true,
-          default: "",
-        }),
-        rclone_config: ui(t.string, {
-          label: "rclone configuration",
-          help: "The contents of rclone.conf for the repository's remote. Sealed, and written to the host as ~/.config/rclone/rclone.conf. Empty keeps the file the host has.",
-          secret: true,
           default: "",
         }),
         system_paths: ui(t.list(t.string), {
@@ -61,6 +49,18 @@ export default definePlugin({
           default: 6,
         }),
       }),
+      secrets: {
+        password: {
+          label: "Repository password",
+          help: "restic's repository password.",
+          file: "~/.config/rookery-backup/password",
+        },
+        rclone_config: {
+          label: "rclone configuration",
+          help: "The contents of rclone.conf for the repository's remote.",
+          file: "~/.config/rclone/rclone.conf",
+        },
+      },
       actions: {
         snapshot: action({
           label: "Back up now",

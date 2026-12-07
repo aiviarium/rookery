@@ -30,8 +30,6 @@ export interface Ui {
   help?: string
   /** The value a profile gets when it gives none. */
   default?: unknown
-  /** The value is a secret: it is delivered with the apply and never shown again. */
-  secret?: boolean
   /** The values to pick from, or the name of an action of the same feature whose output lines are the values, offered once the feature is applied. */
   choices?: readonly string[] | string
   group?: string
@@ -119,6 +117,20 @@ export interface Service {
   uses?: readonly string[]
 }
 
+/** A secret a feature declares: a value kept sealed apart from the profile. */
+export interface FeatureSecret {
+  /** Its name, which names its task variable rookery_<plugin>_<name>: lowercase letters, digits and _, up to 20 per feature. */
+  name: string
+  /** Its name for people. */
+  label: string
+  /** What it is for, for people. */
+  help?: string
+  /** A path on the host to write the value to, ~ being the agent's home. */
+  file?: string
+  /** The file's mode when it names one; 0600 when absent. */
+  mode?: string
+}
+
 export interface FeatureSpec<C extends Struct = Struct> {
   label: string
   description?: string
@@ -136,6 +148,8 @@ export interface FeatureSpec<C extends Struct = Struct> {
   guide?: string
   /** The values a profile gives it; none takes nothing. */
   config?: C
+  /** The secrets it declares, set apart from its config. */
+  secrets?: Record<string, { label: string; help?: string; file?: string; mode?: string }>
   offers?: readonly Offer[]
   /** The ports on the host's loopback its services listen on, which callers with use on the host may reach. */
   ports?: readonly Port[]
@@ -295,6 +309,17 @@ export function toDefinition(
       ...(f.guide ? { guide: f.guide } : {}),
       offers: [...(f.offers ?? [])],
       facet: featureFacet(pluginId, version, f),
+      ...(f.secrets
+        ? {
+            secrets: Object.entries(f.secrets).map(([name, s]) => ({
+              name,
+              label: s.label,
+              ...(s.help ? { help: s.help } : {}),
+              ...(s.file ? { file: s.file } : {}),
+              ...(s.mode ? { mode: s.mode } : {}),
+            })),
+          }
+        : {}),
       ...(f.ports?.length ? { ports: [...f.ports] } : {}),
       ...(f.service
         ? {

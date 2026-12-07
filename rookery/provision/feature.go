@@ -143,9 +143,8 @@ func coerce(t schema.TypeRef, v any) any {
 	return v
 }
 
-// DecodeConfig reads a feature's encoded Config by field name. secrets
-// false leaves out the fields marked rookery.ui.secret.
-func DecodeConfig(f plugindef.Feature, b []byte, secrets bool) (map[string]any, error) {
+// DecodeConfig reads a feature's encoded Config by field name.
+func DecodeConfig(f plugindef.Feature, b []byte) (map[string]any, error) {
 	ref, td, err := configRef(f.Facet)
 	if err != nil {
 		return nil, err
@@ -165,9 +164,6 @@ func DecodeConfig(f plugindef.Feature, b []byte, secrets bool) (map[string]any, 
 		if !ok || fd.Removed() {
 			continue
 		}
-		if sec, _ := plugindef.Annotation(fd.Annotations, "rookery.ui.secret"); sec == true && !secrets {
-			continue
-		}
 		out[fd.Name] = x
 	}
 	return out, nil
@@ -178,13 +174,14 @@ func DecodeConfig(f plugindef.Feature, b []byte, secrets bool) (map[string]any, 
 const FeaturesVar = "rookery_features"
 
 // RoleFeatures are the features as the role reads them from rookeryd, in
-// the profile's order: what the definition says to install and run, and
-// the config as variables rookery_<plugin>_<field>. The role reads
-// nothing else of a feature.
+// the profile's order: what the definition says to install and run, the
+// config as variables rookery_<plugin>_<field>, and the secrets it
+// declares, whose values the apply's vars carry. The role reads nothing
+// else of a feature.
 func RoleFeatures(fs []AppliedFeature) ([]any, error) {
 	out := make([]any, 0, len(fs))
 	for _, a := range fs {
-		cfg, err := DecodeConfig(a.Feature, a.Config, true)
+		cfg, err := DecodeConfig(a.Feature, a.Config)
 		if err != nil {
 			return nil, err
 		}
@@ -199,8 +196,18 @@ func RoleFeatures(fs []AppliedFeature) ([]any, error) {
 			vars[prefix+k] = plainValue(cfg[k])
 		}
 		f := a.Feature
+		secrets := make([]any, 0, len(f.Secrets))
+		for _, s := range f.Secrets {
+			sm := map[string]any{"name": s.Name, "label": s.Label, "mode": s.Mode}
+			for k, v := range map[string]string{"help": s.Help, "file": s.File} {
+				if v != "" {
+					sm[k] = v
+				}
+			}
+			secrets = append(secrets, sm)
+		}
 		out = append(out, map[string]any{"id": a.ID(), "plugin": a.Plugin, "packages": toAny(f.Packages),
-			"tasks": f.Tasks, "script": f.Script, "guide": f.Guide, "vars": vars})
+			"tasks": f.Tasks, "script": f.Script, "guide": f.Guide, "vars": vars, "secrets": secrets})
 	}
 	return out, nil
 }

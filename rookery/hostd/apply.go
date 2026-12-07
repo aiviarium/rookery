@@ -324,7 +324,7 @@ func FeatureRecords(features []provision.AppliedFeature) ([]FeatureRecord, error
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", a.ID(), err)
 		}
-		cfg, err := provision.DecodeConfig(a.Feature, a.Config, false)
+		cfg, err := provision.DecodeConfig(a.Feature, a.Config)
 		if err != nil {
 			return nil, err
 		}

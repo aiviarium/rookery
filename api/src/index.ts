@@ -1615,6 +1615,8 @@ export namespace host {
     recommended?: HostType[]
     /** A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. */
     service?: ServiceDefinition
+    /** The secrets it declares, kept sealed apart from its config and delivered with the apply. */
+    secrets?: FeatureSecret[]
   }
 
   /** A provisioner type a feature offers. */
@@ -1721,6 +1723,20 @@ export namespace host {
     primary: string
     /** Addresses to try, in order, when the primary does not answer. */
     fallbacks: string[]
+  }
+
+  /** A secret a feature declares: a value kept sealed apart from the profile and delivered with the apply. */
+  export interface FeatureSecret {
+    /** Its name, which names its task variable rookery_<plugin>_<name>: lowercase letters, digits and _, at most 20 per feature. */
+    name: string
+    /** Its name for people. */
+    label: string
+    /** What it is for, for people. */
+    help?: string
+    /** A path on the host to write the value to, ~ being the agent's home. */
+    file?: string
+    /** The file's mode when it names one: four octal digits, 0600 when absent. */
+    mode?: string
   }
 
   /** Every method, by Service.method. */
@@ -2453,9 +2469,9 @@ export namespace profiles {
   export interface FeatureUse {
     /** The feature, as plugin/feature. */
     feature: string
-    /** Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. A field marked rookery.ui.secret is not read back: a write sets it with a value, clears it with an empty one and keeps it when it is left out, and secrets lists the ones that have a value. */
+    /** Its config: a value of the feature's Config, by field name. A field left out takes its rookery.ui.default. */
     config: ValueMap
-    /** The fields of its config marked rookery.ui.secret that have a value, never the values. Set by Rookery; a write ignores it. */
+    /** The feature's declared secrets that have a value, never the values. Set by Rookery; a write ignores it. */
     secrets?: string[]
   }
 
@@ -2563,6 +2579,8 @@ export namespace profiles {
     facet: Uint8Array
     /** The host types it is on by default for, in a new profile. */
     recommended?: HostType[]
+    /** The secrets it declares, which a client draws a Credentials section from. */
+    secrets?: FeatureSecretInfo[]
   }
 
   /** What a profile can hold. */
@@ -2573,6 +2591,36 @@ export namespace profiles {
     role: Uint8Array
     /** The features of the installed plugins. */
     features: FeatureInfo[]
+  }
+
+  /** A feature's declared secret. */
+  export interface SecretRef {
+    /** The host. */
+    host: HostId
+    /** The feature, as plugin/feature. */
+    feature: string
+    /** The secret's name. */
+    name: string
+  }
+
+  /** A feature's declared secret to set. */
+  export interface SetSecret {
+    /** The secret. */
+    ref: SecretRef
+    /** Its new value. */
+    value: string
+  }
+
+  /** A secret a feature declares, as a client shows it. */
+  export interface FeatureSecretInfo {
+    /** Its name. */
+    name: string
+    /** Its name for people. */
+    label: string
+    /** What it is for, for people. */
+    help?: string
+    /** A path on the host it is written to, ~ being the agent's home. */
+    file?: string
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
@@ -2594,6 +2642,10 @@ export namespace profiles {
     "Profiles.catalogue": { input: null; output: Catalogue; kind: "unary" }
     /** Stores a new revision that restores an earlier one. Needs manage on it. Apply it with rookery.hosts. */
     "Profiles.restore": { input: ProfileAt; output: Profile; kind: "unary" }
+    /** Sets a feature's declared secret, sealed apart from the profile. Needs manage on the host. */
+    "Profiles.setSecret": { input: SetSecret; output: null; kind: "unary" }
+    /** Forgets a feature's declared secret. Needs manage on the host. */
+    "Profiles.clearSecret": { input: SecretRef; output: null; kind: "unary" }
   }
 }
 
@@ -3904,6 +3956,8 @@ export namespace plugins {
     recommended?: HostType[]
     /** A program rookeryd keeps running on a host where the feature is applied. It speaks Sparrow on its standard input and output, and rookeryd publishes its facets under the host's node. */
     service?: ServiceDefinition
+    /** The secrets it declares, kept sealed apart from its config and delivered with the apply. */
+    secrets?: FeatureSecret[]
   }
 
   /** A provisioner type a feature offers. */
@@ -3946,6 +4000,20 @@ export namespace plugins {
     file: string
     /** The document, read from file when the plugin is evaluated. */
     document?: Uint8Array
+  }
+
+  /** A secret a feature declares: a value kept sealed apart from the profile and delivered with the apply. */
+  export interface FeatureSecret {
+    /** Its name, which names its task variable rookery_<plugin>_<name>: lowercase letters, digits and _, at most 20 per feature. */
+    name: string
+    /** Its name for people. */
+    label: string
+    /** What it is for, for people. */
+    help?: string
+    /** A path on the host to write the value to, ~ being the agent's home. */
+    file?: string
+    /** The file's mode when it names one: four octal digits, 0600 when absent. */
+    mode?: string
   }
 
   /** Every method, by Service.method. */
@@ -5795,8 +5863,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.18.0",
-    hash: "01579e8b04a0e5670d3ed514bffb02a5438d5fe49a390715742bab1a06dfb6c12d",
+    version: "1.19.0",
+    hash: "019950c01df4f43907ab7d4bb142f64b7afdb4f967d08509e6d616f9e39ff8b6e2",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5931,8 +5999,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.profiles": {
     name: "rookery.profiles",
-    version: "1.3.0",
-    hash: "01a694ae8e3d2a6e84a5b15a2dc68c358db5775d58748639b8c56d46133d549491",
+    version: "1.4.0",
+    hash: "01357f5d4e41f46bea00b6e4cf9cbce700f32df7f8e00f8172c1c52cb5b42da3a3",
     methods: {
       "Profiles.get": { kind: "unary", level: "use", idempotent: true },
       "Profiles.getRevision": { kind: "unary", level: "use", idempotent: true },
@@ -5941,6 +6009,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Profiles.history": { kind: "unary", level: "use", idempotent: true },
       "Profiles.catalogue": { kind: "unary", level: "use", idempotent: true },
       "Profiles.restore": { kind: "unary", level: "use", idempotent: false },
+      "Profiles.setSecret": { kind: "unary", level: "use", idempotent: false },
+      "Profiles.clearSecret": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.provisioners": {
@@ -6016,8 +6086,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.5.0",
-    hash: "01e131c41f11a911d0ab4f64872827f1594246fa44a6297ce40889e2ec75ca637e",
+    version: "2.6.0",
+    hash: "012e14b941aa721db1c60598d3d32d3f0505f4bb158d74403d9a62761c73cfd481",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

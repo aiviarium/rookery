@@ -1795,7 +1795,7 @@ WindowEvent: type {
   at: Timestamp
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.18.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.19.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -2297,6 +2297,7 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.18.0", case = ca
   ServiceDefinition = struct(588)
   OpenUrl = struct(589)
   OpenRoute = enum(590, sigils = [563, 564])
+  FeatureSecret = struct(600)
   OpenResult = struct(591)
   OpenRequest = struct(592)
   SetHub = struct(596)

@@ -69,6 +69,15 @@ func Vars(p Profile, revision uint64) map[string]any {
 	for k, v := range settings {
 		vars[Var(k)] = v
 	}
+	// A feature's declared secrets reach its tasks as variables, as its
+	// config does; Unseal put their values on the features for this apply.
+	for _, u := range p.Features {
+		plugin, _, _ := strings.Cut(u.Feature, "/")
+		prefix := "rookery_" + strings.ReplaceAll(plugin, "-", "_") + "_"
+		for name, v := range u.SecretValues {
+			vars[prefix+name] = v
+		}
+	}
 	return vars
 }
 

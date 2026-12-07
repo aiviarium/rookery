@@ -22,13 +22,10 @@ import (
 
 const theSecret = "hunter2-made-up"
 
-// thing is a draft of a nest with demo/thing, whose token is a secret.
-// token nil leaves it out of the config.
-func thing(t *sval.Types, token *string, fail bool) value.Struct {
+// thing is a draft of a nest with demo/thing, whose token is a declared
+// secret, set apart from its config.
+func thing(t *sval.Types, fail bool) value.Struct {
 	cfg := map[string]any{"fail": fail}
-	if token != nil {
-		cfg["token"] = *token
-	}
 	use := t.MustStruct("FeatureUse", map[string]any{"feature": "demo/thing", "config": sval.ValuesOut(t, cfg)})
 	return t.MustStruct("ProfileDraft", map[string]any{"type": t.Enum("HostType.nest"), "features": []any{use}, "settings": map[string]any{}})
 }
@@ -50,11 +47,19 @@ func TestFeatureSecrets(t *testing.T) {
 	ht := sval.New(w.ada.Session().PeerFacet(hosts.Name))
 	pt := sval.New(w.ada.Session().PeerFacet("rookery.profiles"))
 	s := profiles.Store{P: w.p}
-	str := func(v string) *string { return &v }
 
-	put := func(base uint64, token *string, fail bool) (any, error) {
+	put := func(base uint64, fail bool) (any, error) {
 		return w.call(w.ada, "rookery.profiles", "Profiles.put", func(t *sval.Types) any {
-			return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(forge.ID), "base": base, "profile": thing(t, token, fail)})
+			return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(forge.ID), "base": base, "profile": thing(t, fail)})
+		})
+	}
+	secret := func(method, name, val string) (any, error) {
+		return w.call(w.ada, "rookery.profiles", method, func(t *sval.Types) any {
+			ref := t.MustStruct("SecretRef", map[string]any{"host": value.UUID(forge.ID), "feature": "demo/thing", "name": name})
+			if method == "Profiles.setSecret" {
+				return t.MustStruct("SetSecret", map[string]any{"ref": ref, "value": val})
+			}
+			return ref
 		})
 	}
 	// seen is what a read of the profile shows of the feature: its config and
@@ -85,7 +90,7 @@ func TestFeatureSecrets(t *testing.T) {
 		}
 		return seen(v)
 	}
-	unsealed := func() string {
+	unsealed := func() map[string]string {
 		cur, err := s.Current(w.e.Ctx, forge)
 		if err != nil {
 			t.Fatal(err)
@@ -97,17 +102,18 @@ func TestFeatureSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tok, _ := full.Features[0].Config["token"].(string)
-		return tok
+		return full.Features[0].SecretValues
 	}
 
-	// A write sets it: the write's answer and every read carry only its name.
-	out, err := put(0, str(theSecret), false)
-	if err != nil {
+	// A write stores the profile without the value; set_secret keeps it.
+	if _, err := put(0, false); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, sec := seen(out); cfg["token"] != nil || len(sec) != 1 || sec[0] != "token" {
-		t.Fatalf("the write's answer: %v %v", cfg, sec)
+	if cfg, sec := get(); cfg["token"] != nil || len(sec) != 0 {
+		t.Fatalf("before setting: %v %v", cfg, sec)
+	}
+	if _, err := secret("Profiles.setSecret", "token", theSecret); err != nil {
+		t.Fatal(err)
 	}
 	if cfg, sec := get(); cfg["token"] != nil || len(sec) != 1 || sec[0] != "token" {
 		t.Fatalf("get: %v %v", cfg, sec)
@@ -118,26 +124,23 @@ func TestFeatureSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen(rv)
-	if got := unsealed(); got != theSecret {
+	if _, sec := seen(rv); len(sec) != 1 {
+		t.Fatalf("a revision: %v", sec)
+	}
+	if got := unsealed(); got["token"] != theSecret {
 		t.Fatalf("the sealed value: %q", got)
 	}
 
-	// A write that leaves it out keeps it, and a check of one that does
-	// sees a profile that has it, though it never saw the value.
-	if _, err := put(1, nil, false); err != nil {
-		t.Fatal(err)
+	// A name the feature does not declare is invalid; a feature the profile
+	// does not list is a failed precondition.
+	if _, err := secret("Profiles.setSecret", "other", "x"); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("an undeclared name: %v", err)
 	}
-	if cfg, sec := get(); cfg["token"] != nil || len(sec) != 1 {
-		t.Fatalf("after a write that left it out: %v %v", cfg, sec)
-	}
-	if got := unsealed(); got != theSecret {
-		t.Fatalf("kept: %q", got)
-	}
-	if _, err := w.call(w.ada, "rookery.profiles", "Profiles.check", func(t *sval.Types) any {
-		return t.MustStruct("CheckProfile", map[string]any{"host": value.UUID(forge.ID), "profile": thing(t, nil, false)})
-	}); err != nil {
-		t.Fatal(err)
+	if _, err := w.call(w.ada, "rookery.profiles", "Profiles.setSecret", func(t *sval.Types) any {
+		ref := t.MustStruct("SecretRef", map[string]any{"host": value.UUID(forge.ID), "feature": "backup/restic", "name": "password"})
+		return t.MustStruct("SetSecret", map[string]any{"ref": ref, "value": "x"})
+	}); session.Code(err) != status.FailedPrecondition {
+		t.Fatalf("a feature the profile does not list: %v", err)
 	}
 
 	// Apply carries it to the host's tasks, and to nothing a person reads.
@@ -164,36 +167,49 @@ func TestFeatureSecrets(t *testing.T) {
 	if len(runs) == 0 {
 		t.Fatal("no run")
 	}
-	fs, _ := runs[len(runs)-1]["rookery_features"].([]any)
-	var vars map[string]any
-	if len(fs) == 1 {
-		vars, _ = fs[0].(map[string]any)["vars"].(map[string]any)
+	if runs[len(runs)-1]["rookery_demo_token"] != theSecret {
+		t.Fatalf("the tasks were not given the secret: %v", runs[len(runs)-1])
 	}
-	if vars["rookery_demo_token"] != theSecret {
-		t.Fatalf("the tasks were not given the secret: %v", runs)
+	fs, _ := runs[len(runs)-1]["rookery_features"].([]any)
+	if len(fs) != 1 || len(fs[0].(map[string]any)["secrets"].([]any)) != 1 {
+		t.Fatalf("the feature's declarations: %v", fs)
 	}
 	if st, err := w.call(w.ada, hosts.NodeID(forge.ID), "Host.status", nil); err != nil || strings.Contains(fmt.Sprintf("%#v", st), theSecret) {
 		t.Fatalf("the host's status: %v %v", st, err)
 	}
 
-	// A write clears it by saying so; a profile without the feature forgets it.
-	cur, _ := s.Current(w.e.Ctx, forge)
-	if _, err := put(cur.Revision, str(""), false); err != nil {
+	// Clear_secret forgets it, and the next apply leaves the file alone.
+	if _, err := secret("Profiles.clearSecret", "token", ""); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, sec := get(); cfg["token"] != nil || len(sec) != 0 {
 		t.Fatalf("after clearing: %v %v", cfg, sec)
 	}
-	if got := unsealed(); got != "" {
+	if got := unsealed(); len(got) != 0 {
 		t.Fatalf("cleared: %q", got)
 	}
 
-	// Setting a non-secret field to a value that is not text is refused.
+	// A profile write takes no secret value: one sent in config is an
+	// unknown field, as any other would be.
 	if _, err := w.call(w.ada, "rookery.profiles", "Profiles.put", func(t *sval.Types) any {
-		use := t.MustStruct("FeatureUse", map[string]any{"feature": "demo/thing", "config": sval.ValuesOut(t, map[string]any{"token": true})})
+		use := t.MustStruct("FeatureUse", map[string]any{"feature": "demo/thing", "config": sval.ValuesOut(t, map[string]any{"token": theSecret})})
 		d := t.MustStruct("ProfileDraft", map[string]any{"type": t.Enum("HostType.nest"), "features": []any{use}, "settings": map[string]any{}})
-		return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(forge.ID), "base": uint64(0), "profile": d})
-	}); session.Code(err) != status.InvalidArgument && session.Code(err) != status.Aborted {
-		t.Fatalf("a secret that is not text: %v", err)
+		return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(forge.ID), "base": uint64(1), "profile": d})
+	}); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a secret in a write's config: %v", err)
+	}
+
+	// Dropping the feature forgets its secret.
+	if _, err := secret("Profiles.setSecret", "token", theSecret); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.call(w.ada, "rookery.profiles", "Profiles.put", func(t *sval.Types) any {
+		d := t.MustStruct("ProfileDraft", map[string]any{"type": t.Enum("HostType.nest"), "features": []any{}, "settings": map[string]any{}})
+		return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(forge.ID), "base": uint64(1), "profile": d})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := s.SecretNames(w.e.Ctx, forge, "demo/thing"); err != nil || len(names) != 0 {
+		t.Fatalf("the dropped feature's secret is still there: %v %v", names, err)
 	}
 }

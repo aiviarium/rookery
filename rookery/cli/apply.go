@@ -425,8 +425,10 @@ func kv(m map[string]any) string {
 // Settings the settings are.
 type catalogue struct {
 	features map[string]*schema.Facet
-	role     *schema.Facet
-	plain    []map[string]any
+	// secrets are the names each feature declares.
+	secrets map[string]map[string]bool
+	role    *schema.Facet
+	plain   []map[string]any
 }
 
 func readCatalogue(ctx context.Context, n *node.Node, pt *sval.Types) (*catalogue, error) {
@@ -440,7 +442,7 @@ func readCatalogue(ctx context.Context, n *node.Node, pt *sval.Types) (*catalogu
 	if err != nil {
 		return nil, err
 	}
-	out := &catalogue{features: map[string]*schema.Facet{}}
+	out := &catalogue{features: map[string]*schema.Facet{}, secrets: map[string]map[string]bool{}}
 	b, _ := c["role"].([]byte)
 	if out.role, err = schema.DecodeFacet(b); err != nil {
 		return nil, fmt.Errorf("the catalogue's role settings: %w", err)
@@ -452,7 +454,16 @@ func readCatalogue(ctx context.Context, n *node.Node, pt *sval.Types) (*catalogu
 		if err != nil {
 			return nil, fmt.Errorf("the catalogue's %s: %w", sval.String(f, "feature"), err)
 		}
-		out.features[sval.String(f, "feature")] = ff
+		id := sval.String(f, "feature")
+		out.features[id] = ff
+		out.secrets[id] = map[string]bool{}
+		for _, s := range sval.List(f, "secrets") {
+			sm, err := pt.Fields("FeatureSecretInfo", s)
+			if err != nil {
+				return nil, err
+			}
+			out.secrets[id][sval.String(sm, "name")] = true
+		}
 		out.plain = append(out.plain, plainOf(pt, "FeatureInfo", x))
 	}
 	return out, nil
@@ -493,7 +504,7 @@ func parseFeature(c *catalogue, s string) (map[string]any, error) {
 		if st == nil {
 			return nil, fmt.Errorf("%s's facet has no struct Config", id)
 		}
-		secret := secretFieldsOf(f)
+		secret := c.secrets[id]
 		for _, w := range ws {
 			if k, _, _ := strings.Cut(w, "="); secret[k] {
 				return nil, usagef("%s is a secret, which is never on the command line; use --secret %s:%s and give it on standard input or at the prompt", k, id, k)
@@ -516,8 +527,8 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 	fs.Var(&features, "feature", "a plugin feature, plugin/feature[:name=value,...] (repeatable, in the order they apply)")
 	fs.Var(&settings, "setting", "a setting of the role, name=value (repeatable)")
 	var secrets, clears listFlag
-	fs.Var(&secrets, "secret", "set a secret field, plugin/feature:field; its value is read from standard input (a line each) or asked for (repeatable)")
-	fs.Var(&clears, "clear-secret", "remove a secret field's value, plugin/feature:field (repeatable)")
+	fs.Var(&secrets, "secret", "set a declared secret, plugin/feature:name; its value is read from standard input (a line each) or asked for (repeatable)")
+	fs.Var(&clears, "clear-secret", "forget a declared secret, plugin/feature:name (repeatable)")
 	asJSON := fs.Bool("json", false, "print the profile stored as JSON")
 	name, err := hostArg(fs, args, "profile set")
 	if err != nil {
@@ -624,25 +635,6 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	for i := range nextFeatures {
-		u := nextFeatures[i]
-		cfg := map[string]any{}
-		old, _ := u["config"].(map[string]any)
-		for k, v := range old {
-			cfg[k] = v
-		}
-		for j, r := range setRefs {
-			if r.feature == u["feature"] {
-				cfg[r.field] = values[j]
-			}
-		}
-		for _, r := range clearRefs {
-			if r.feature == u["feature"] {
-				cfg[r.field] = ""
-			}
-		}
-		nextFeatures[i] = map[string]any{"feature": u["feature"], "config": cfg}
-	}
 	fl := []any{}
 	for _, u := range nextFeatures {
 		cfg, _ := u["config"].(map[string]any)
@@ -659,6 +651,25 @@ func runProfileSet(ctx context.Context, e *Env, args []string) error {
 			return fmt.Errorf("%s's profile changed meanwhile; run the command again", name)
 		}
 		return callError("store the profile of "+name, err)
+	}
+	ref := func(r secretRef) any {
+		return pt.MustStruct("SecretRef", map[string]any{"host": id, "feature": r.feature, "name": r.field})
+	}
+	for j, r := range setRefs {
+		cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+		_, err = n.Call(cctx, "rookery.profiles", "Profiles.setSecret", pt.MustStruct("SetSecret", map[string]any{"ref": ref(r), "value": values[j]}))
+		cancel()
+		if err != nil {
+			return callError("set the secret "+r.feature+":"+r.field, err)
+		}
+	}
+	for _, r := range clearRefs {
+		cctx, cancel := context.WithTimeout(ctx, CallTimeout)
+		_, err = n.Call(cctx, "rookery.profiles", "Profiles.clearSecret", ref(r))
+		cancel()
+		if err != nil {
+			return callError("clear the secret "+r.feature+":"+r.field, err)
+		}
 	}
 	stored, err := getProfile(ctx, n, pt, name, id)
 	if err != nil {

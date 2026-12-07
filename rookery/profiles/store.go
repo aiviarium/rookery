@@ -80,10 +80,10 @@ func (s Store) Revision(ctx context.Context, h rk.Host, rev uint64) (Record, err
 }
 
 // Put stores a new revision made from base; rk.ErrConflict when the
-// current revision is not base. The profile holds no secret values
-// (provision.SplitSecrets takes them out): the changes are the secrets to
-// set and clear once the revision is stored.
-func (s Store) Put(ctx context.Context, h rk.Host, base uint64, p provision.Profile, by string, changes ...provision.SecretChange) (Record, error) {
+// current revision is not base. The profile holds no secret values: they
+// are set and cleared apart, with SetSecret and ClearSecret. A feature the
+// write drops loses its secrets.
+func (s Store) Put(ctx context.Context, h rk.Host, base uint64, p provision.Profile, by string) (Record, error) {
 	var cur Record
 	e, err := s.read(ctx, key("current", h.ID), &cur)
 	if err != nil {
@@ -115,7 +115,7 @@ func (s Store) Put(ctx context.Context, h rk.Host, base uint64, p provision.Prof
 		}
 		return Record{}, err
 	}
-	if err := s.applySecrets(ctx, h, by, changes); err != nil {
+	if err := s.forgetDroppedSecrets(ctx, h, cur.Profile, p); err != nil {
 		return r, err
 	}
 	// Pruning is best effort: the revision is stored, and a failed prune
@@ -142,20 +142,7 @@ func (s Store) Restore(ctx context.Context, h rk.Host, rev uint64, by string) (R
 	if err != nil {
 		return Record{}, err
 	}
-	kept := make(map[string]bool, len(old.Profile.Features))
-	for _, u := range old.Profile.Features {
-		kept[u.Feature] = true
-	}
-	var changes []provision.SecretChange
-	for _, u := range cur.Profile.Features {
-		if kept[u.Feature] {
-			continue
-		}
-		for _, field := range u.Secrets {
-			changes = append(changes, provision.SecretChange{Feature: u.Feature, Field: field, Clear: true})
-		}
-	}
-	return s.Put(ctx, h, cur.Revision, old.Profile, by, changes...)
+	return s.Put(ctx, h, cur.Revision, old.Profile, by)
 }
 
 // prune forgets the revision records older than the newest keepRevisions of

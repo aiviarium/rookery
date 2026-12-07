@@ -181,7 +181,8 @@ func Demo() (*provision.Plugin, error) {
 	both := []string{"nest", "workstation"}
 	d := &plugindef.Definition{Features: []plugindef.Feature{
 		{ID: "thing", Label: "A thing", HostTypes: both, Tasks: "tasks/thing.yml", Script: "scripts/thing.sh", Units: []string{"thing.service"},
-			Offers: []plugindef.Offer{{Type: "thing", Label: "Demo thing"}}, Facet: thingFacet()},
+			Offers: []plugindef.Offer{{Type: "thing", Label: "Demo thing"}}, Facet: thingFacet(),
+			Secrets: []plugindef.FeatureSecret{{Name: "token", Label: "Token", File: "~/.config/demo/token", Mode: "0600"}}},
 		{ID: "other", Label: "Another thing", HostTypes: both, Tasks: "tasks/other.yml", Facet: plugindef.FeatureFacet("demo.other", "1.0.0")},
 	}}
 	if _, err := d.Encode(); err != nil {
@@ -214,12 +215,10 @@ case $1 in
 esac
 `
 
-// thingFacet is demo/thing's facet: Config with fail and a secret token,
-// and the actions hello and boom.
+// thingFacet is demo/thing's facet: Config with fail, and the actions
+// hello and boom. Its token is a declared secret.
 func thingFacet() *schema.Facet {
-	f := plugindef.FeatureFacet("demo.thing", "1.0.0", plugindef.ConfigField("fail", schema.Named(schema.TypeBool), "Fail", false),
-		plugindef.ConfigField("token", schema.Named(schema.TypeString), "Token", ""))
-	f.Types[0].Fields[1].Annotations["rookery.ui.secret"] = cbor.AppendBool(nil, true)
+	f := plugindef.FeatureFacet("demo.thing", "1.0.0", plugindef.ConfigField("fail", schema.Named(schema.TypeBool), "Fail", false))
 	str := schema.Named(schema.TypeString)
 	f.Types = append(f.Types, schema.TypeDef{ID: 129, Kind: schema.KindStruct, Name: "HelloInput", Annotations: schema.Annotations{},
 		Fields: []schema.Field{{Tag: 0, Name: "who", Type: str, Annotations: schema.Annotations{}}}},

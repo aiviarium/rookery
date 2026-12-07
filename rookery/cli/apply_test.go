@@ -127,7 +127,7 @@ func TestProfileSecrets(t *testing.T) {
 		!strings.Contains(errOut, "never on the command line") || strings.Contains(errOut, secret) {
 		t.Fatalf("a secret in --secret: %d %s", code, errOut)
 	}
-	if code, _, errOut := run(t, e, "profile", "set", "forge", "--feature", "demo/thing", "--secret", "demo/thing:fail"); code != 2 || !strings.Contains(errOut, "no secret field fail") {
+	if code, _, errOut := run(t, e, "profile", "set", "forge", "--feature", "demo/thing", "--secret", "demo/thing:fail"); code != 2 || !strings.Contains(errOut, "no secret fail") {
 		t.Fatalf("a field that is not a secret: %d %s", code, errOut)
 	}
 	if code, _, errOut := run(t, e, "profile", "set", "forge", "--secret", "demo/thing:token"); code != 2 || !strings.Contains(errOut, "not among the features") {

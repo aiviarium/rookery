@@ -72,8 +72,16 @@ type Feature struct {
 	// Facet is the feature's facet document: the struct type Config and
 	// the service Actions.
 	Facet *schema.Facet
+	// Secrets are the secrets it declares, kept sealed apart from config
+	// and delivered with the apply.
+	Secrets []FeatureSecret
 	// Service is the program rookeryd keeps running for it, or nil.
 	Service *Service
+}
+
+// FeatureSecret is a secret a feature declares.
+type FeatureSecret struct {
+	Name, Label, Help, File, Mode string
 }
 
 // Offer is a provisioner type a feature offers.
@@ -89,8 +97,11 @@ type Port struct {
 }
 
 var (
-	portName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	protocols = map[string]bool{"rdp": true, "vnc": true, "http": true, "tcp": true}
+	portName          = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	protocols         = map[string]bool{"rdp": true, "vnc": true, "http": true, "tcp": true}
+	secretName        = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	secretMode        = regexp.MustCompile(`^0[0-7]{3}$`)
+	maxFeatureSecrets = 20
 )
 
 var (
@@ -235,8 +246,43 @@ func FeatureIn(t *sval.Types, v any) (Feature, error) {
 		return Feature{}, fmt.Errorf("feature %s: its facet: %v", f.ID, err)
 	}
 	f.Facet = fac
-	if ConfigType(fac) == nil {
+	cfg := ConfigType(fac)
+	if cfg == nil {
 		return Feature{}, fmt.Errorf("feature %s: its facet has no struct Config", f.ID)
+	}
+	for _, fd := range cfg.Fields {
+		if fd.Removed() {
+			continue
+		}
+		if b, _ := Annotation(fd.Annotations, "rookery.ui.secret"); b == true {
+			return Feature{}, fmt.Errorf("feature %s: a secret is declared under secrets, not in config: %s", f.ID, fd.Name)
+		}
+	}
+	secretNames := map[string]bool{}
+	for _, x := range sval.List(fm, "secrets") {
+		sm, err := t.Fields("FeatureSecret", x)
+		if err != nil {
+			return Feature{}, err
+		}
+		s := FeatureSecret{Name: sval.String(sm, "name"), Label: sval.String(sm, "label"), Help: sval.String(sm, "help"),
+			File: sval.String(sm, "file"), Mode: sval.String(sm, "mode")}
+		switch {
+		case !secretName.MatchString(s.Name):
+			return Feature{}, fmt.Errorf("feature %s: the secret name %q is not lowercase letters, digits and _", f.ID, s.Name)
+		case secretNames[s.Name]:
+			return Feature{}, fmt.Errorf("feature %s: two secrets are named %s", f.ID, s.Name)
+		case s.Label == "":
+			return Feature{}, fmt.Errorf("feature %s: the secret %s has no label", f.ID, s.Name)
+		case s.Mode == "":
+			s.Mode = "0600"
+		case !secretMode.MatchString(s.Mode):
+			return Feature{}, fmt.Errorf("feature %s: the mode of the secret %s is %q, not four octal digits", f.ID, s.Name, s.Mode)
+		}
+		secretNames[s.Name] = true
+		f.Secrets = append(f.Secrets, s)
+	}
+	if len(f.Secrets) > maxFeatureSecrets {
+		return Feature{}, fmt.Errorf("feature %s: it declares %d secrets, at most %d", f.ID, len(f.Secrets), maxFeatureSecrets)
 	}
 	if f.Service, err = serviceIn(t, f.ID, fm["service"]); err != nil {
 		return Feature{}, err
@@ -271,6 +317,19 @@ func (f Feature) Value(t *sval.Types) (value.Struct, error) {
 			rs = append(rs, t.Enum("HostType."+h))
 		}
 		fm["recommended"] = rs
+	}
+	if len(f.Secrets) > 0 {
+		secrets := []any{}
+		for _, s := range f.Secrets {
+			sm := map[string]any{"name": s.Name, "label": s.Label}
+			for k, v := range map[string]string{"help": s.Help, "file": s.File, "mode": s.Mode} {
+				if v != "" {
+					sm[k] = v
+				}
+			}
+			secrets = append(secrets, t.MustStruct("FeatureSecret", sm))
+		}
+		fm["secrets"] = secrets
 	}
 	if len(f.Ports) > 0 {
 		ports := []any{}
