@@ -76,3 +76,38 @@ func TestSecrets(t *testing.T) {
 		t.Fatalf("the secrets: %+v", f.Secrets)
 	}
 }
+
+// TestSecretsArePluginWide: a secret's task variable is named for the plugin
+// and the secret only, so two features may not declare one name, and no
+// secret may share a name with a config field of any feature of the plugin.
+func TestSecretsArePluginWide(t *testing.T) {
+	encode := func(t *testing.T, d *plugindef.Definition) []byte {
+		t.Helper()
+		b, err := d.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	feature := func(id string, fields ...schema.Field) plugindef.Feature {
+		return plugindef.Feature{ID: id, Label: strings.ToUpper(id), HostTypes: []string{"nest"},
+			Facet: plugindef.FeatureFacet("demo."+id, "1.0.0", fields...)}
+	}
+	token := func() plugindef.FeatureSecret {
+		return plugindef.FeatureSecret{Name: "token", Label: "Token", Mode: "0600"}
+	}
+
+	one, two := feature("one"), feature("two")
+	one.Secrets, two.Secrets = []plugindef.FeatureSecret{token()}, []plugindef.FeatureSecret{token()}
+	_, err := plugindef.DecodeDefinition(encode(t, &plugindef.Definition{Features: []plugindef.Feature{one, two}}))
+	if err == nil || !strings.Contains(err.Error(), "one and two both declare the secret token") {
+		t.Fatalf("two features declaring one secret name: %v", err)
+	}
+
+	one, two = feature("one", plugindef.ConfigField("token", schema.Optional(schema.Named(schema.TypeString)), "Token", nil)), feature("two")
+	two.Secrets = []plugindef.FeatureSecret{token()}
+	_, err = plugindef.DecodeDefinition(encode(t, &plugindef.Definition{Features: []plugindef.Feature{one, two}}))
+	if err == nil || !strings.Contains(err.Error(), "the secret token of two is a config field of one") {
+		t.Fatalf("a secret that is another feature's config field: %v", err)
+	}
+}

@@ -190,13 +190,18 @@ func TestBundle(t *testing.T) {
 		t.Fatalf("feature config with defaults: %v %v", args, err)
 	}
 	files := map[string]string{}
+	modes := map[string]int64{}
 	err = provision.Unpack(bytes.NewReader(a.Data), a.SHA256[:], func(name string, mode int64, r io.Reader) error {
 		bb, err := io.ReadAll(r)
 		files[name] = string(bb)
+		modes[name] = mode
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if modes[provision.VarsFile] != 0o600 {
+		t.Errorf("vars.json, which carries the secrets, is %o", modes[provision.VarsFile])
 	}
 	for _, f := range []string{"apply.yml", "ansible.cfg", "vars.json", "roles/rookery/tasks/main.yml", "plugins/incus/plugin.json", "plugins/incus/tasks/server.yml"} {
 		if _, ok := files[f]; !ok {

@@ -181,6 +181,28 @@ func definitionIn(t *sval.Types, v any) (*Definition, error) {
 		seen[f.ID] = true
 		d.Features = append(d.Features, f)
 	}
+	// A secret's task variable is named for the plugin and the secret only,
+	// and a config field of the same name would be stored in the clear, so
+	// neither may repeat across the plugin's features.
+	secretOwners := map[string]string{}
+	for _, f := range d.Features {
+		for _, s := range f.Secrets {
+			if owner, ok := secretOwners[s.Name]; ok {
+				return nil, fmt.Errorf("the features %s and %s both declare the secret %s", owner, f.ID, s.Name)
+			}
+			secretOwners[s.Name] = f.ID
+		}
+	}
+	for _, f := range d.Features {
+		for _, fd := range ConfigType(f.Facet).Fields {
+			if fd.Removed() {
+				continue
+			}
+			if owner, ok := secretOwners[fd.Name]; ok {
+				return nil, fmt.Errorf("the secret %s of %s is a config field of %s", fd.Name, owner, f.ID)
+			}
+		}
+	}
 	if d.Interfaces, err = interfacesIn(t, sval.List(m, "interfaces")); err != nil {
 		return nil, err
 	}

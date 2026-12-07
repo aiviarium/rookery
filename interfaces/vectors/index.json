@@ -2,7 +2,7 @@
   {
     "interface": "rookery.host@1",
     "version": "1.19.0",
-    "hash": "019950c01df4f43907ab7d4bb142f64b7afdb4f967d08509e6d616f9e39ff8b6e2",
+    "hash": "0148214f4268e4e98325c449a49738cb16db5dee912acd99ff0fdb07e8d4e0acd7",
     "implementers": "host.<id>, published by rookeryd on every managed host",
     "vectors": "vectors/rookery.host@1.json",
     "types": 151,

@@ -228,6 +228,10 @@ func pack(files map[string][]byte) ([]byte, error) {
 	for _, n := range names {
 		b := files[n]
 		mode := int64(0o644)
+		if n == VarsFile {
+			// It carries the apply's secret values, for root's ansible only.
+			mode = 0o600
+		}
 		if strings.HasSuffix(n, ".sh") || strings.HasPrefix(path.Base(path.Dir(n)), "bin") {
 			mode = 0o755
 		}

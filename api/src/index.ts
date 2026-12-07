@@ -972,7 +972,7 @@ export namespace host {
     version: string
     /** The feature, as the plugin's stored definition has it. */
     definition: FeatureDefinition
-    /** The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets. */
+    /** The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. Its declared secrets are not in it: they travel as the apply's variables. */
     config: Uint8Array
     /** For a feature with a service: the canonical interface documents its plugin declares, which the service's facets may claim. rookeryd lists them in its node's sparrow.interfaceDocuments, so the hub holds none of them. */
     interfaces?: Uint8Array[]
@@ -5864,7 +5864,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.19.0",
-    hash: "019950c01df4f43907ab7d4bb142f64b7afdb4f967d08509e6d616f9e39ff8b6e2",
+    hash: "0148214f4268e4e98325c449a49738cb16db5dee912acd99ff0fdb07e8d4e0acd7",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },

@@ -178,7 +178,7 @@ func TestFeatureSecrets(t *testing.T) {
 		t.Fatalf("the host's status: %v %v", st, err)
 	}
 
-	// Clear_secret forgets it, and the next apply leaves the file alone.
+	// Clear_secret forgets it, and the next apply removes the host's file.
 	if _, err := secret("Profiles.clearSecret", "token", ""); err != nil {
 		t.Fatal(err)
 	}

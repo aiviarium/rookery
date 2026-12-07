@@ -124,11 +124,16 @@ func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			return err
 		}
-		w, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_EXCL, os.FileMode(mode&0o755|0o600))
+		w, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 		if err != nil {
 			return err
 		}
 		if _, err := io.Copy(w, r); err != nil {
+			w.Close()
+			return err
+		}
+		// The mode of the file in the bundle, not the umask's.
+		if err := w.Chmod(os.FileMode(mode & 0o777)); err != nil {
 			w.Close()
 			return err
 		}

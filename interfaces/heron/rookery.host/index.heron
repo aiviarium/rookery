@@ -1087,7 +1087,7 @@ AppliedFeature: type {
   version: String
   /// The feature, as the plugin's stored definition has it.
   definition: FeatureDefinition
-  /// The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. It holds the feature's secrets.
+  /// The profile's value of the feature: a Config of the definition's facet, encoded, with every default filled in. Its declared secrets are not in it: they travel as the apply's variables.
   config: Bytes
   /// For a feature with a service: the canonical interface documents its plugin declares, which the service's facets may claim. rookeryd lists them in its node's sparrow.interfaceDocuments, so the hub holds none of them.
   interfaces?: List(Bytes)
