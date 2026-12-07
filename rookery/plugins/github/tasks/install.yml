@@ -1,0 +1,21 @@
+---
+# A token given to the feature signs gh in without the browser. It travels
+# on standard input, never in an argument. With no token, a browser sign-in
+# is left as it is.
+- name: Sign gh in with the access token
+  ansible.builtin.command:
+    argv: [gh, auth, login, --hostname, github.com, --with-token]
+    stdin: "{{ rookery_github_token }}"
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_home }}"
+  when: (rookery_github_token | default('')) | length > 0
+  no_log: true
+
+- name: Let git use gh's login
+  ansible.builtin.command:
+    argv: [gh, auth, setup-git]
+  become_user: "{{ rookery_user }}"
+  environment:
+    HOME: "{{ rookery_home }}"
+  when: (rookery_github_token | default('')) | length > 0

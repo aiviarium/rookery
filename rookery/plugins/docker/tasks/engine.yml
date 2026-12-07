@@ -41,6 +41,26 @@
     state: started
   when: rookery_start_services
 
+# The network a new machine joins. It is made once: an absent one is
+# created, and one with the name is kept as it is.
+- name: See whether the machine network is there
+  ansible.builtin.command:
+    argv: [docker, network, inspect, "{{ rookery_docker_network }}"]
+  register: rookery_docker_network_found
+  changed_when: false
+  failed_when: false
+  when:
+    - rookery_start_services | bool
+    - (rookery_docker_network | default('')) | length > 0
+
+- name: Make the machine network
+  ansible.builtin.command:
+    argv: [docker, network, create, --driver, bridge, "{{ rookery_docker_network }}"]
+  when:
+    - rookery_start_services | bool
+    - (rookery_docker_network | default('')) | length > 0
+    - rookery_docker_network_found.rc | default(0) != 0
+
 - name: Let the agent account use Docker
   ansible.builtin.user:
     name: "{{ rookery_user }}"
