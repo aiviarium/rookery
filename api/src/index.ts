@@ -4687,6 +4687,130 @@ export namespace forges {
   }
 }
 
+// ---- rookery.catalogue@1
+
+/** The curated package catalogue: entries in groups such as office, graphics, OCR, build tools, CLI tools, fonts, Python and Node, filtered and paged, and a search across the catalogue and a host's package managers. */
+export namespace catalogue {
+  /** What to list of the catalogue. */
+  export interface ListInput {
+    /** Only entries whose id, label or description holds this text. */
+    text?: string
+    /** Only this group, such as office or cli. */
+    group?: string
+    /** Only these sources, such as apt or npm. Empty: every source. */
+    sources?: string[]
+    /** The offset of the first entry, from next of the previous page. */
+    cursor?: string
+    /** At most this many items. 50 by default, 200 at most. */
+    limit?: number
+  }
+
+  /** A page of the catalogue. */
+  export interface EntryPage {
+    /** The entries. */
+    items: CatalogueEntry[]
+    /** The offset of the next page, as a decimal string. Absent on the last page. */
+    next?: string
+    /** How many entries match, before paging. */
+    total: number
+  }
+
+  /** A catalogue entry, from the catalogue or from a host. */
+  export interface CatalogueEntry {
+    /** Its id, <source>:<name>. */
+    id: string
+    /** A short name for people. */
+    label: string
+    /** What it is, in one line. */
+    description: string
+    /** The catalogue group, such as office or cli. */
+    group?: string
+    /** Its approximate installed size in bytes. */
+    size?: number
+    /** Whether it comes from the catalogue. */
+    curated: boolean
+    /** Whether the host has it installed, when the host reported it. */
+    installed?: boolean
+  }
+
+  /** What to search for, in one package source. */
+  export interface SearchInput {
+    /** What to search for. */
+    text: string
+    /** The package source: apt, npm or pipx. */
+    source: string
+    /** The host to search, by id or name. The first online workstation by default. */
+    host?: string
+  }
+
+  /** What a search found. */
+  export interface SearchResult {
+    /** The catalogue's matches first, then the host's. */
+    items: CatalogueEntry[]
+    /** The host that was searched, by name. */
+    host?: string
+    /** Why no host was searched, or why its search failed. */
+    note?: string
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** The catalogue's entries, filtered and paged. */
+    "Catalogue.list": { input: ListInput; output: EntryPage; kind: "unary" }
+    /** The catalogue's matches first, then a host's, with what is installed. */
+    "Catalogue.search": { input: SearchInput; output: SearchResult; kind: "unary" }
+  }
+}
+
+// ---- rookery.packages@1
+
+/** Packages from a host's sources: apt through apt-cache, npm through its registry, and pipx through PyPI, with descriptions, approximate installed sizes and what is installed. */
+export namespace packages {
+  /** What to search for, in one package source. */
+  export interface SearchInput {
+    /** The package source: apt, npm or pipx. */
+    source: string
+    /** What to search for: apt package names, npm registry text, or a pipx package's exact name. */
+    text: string
+    /** At most this many items. 20 by default, 50 at most. */
+    limit?: number
+  }
+
+  /** The packages to look up. */
+  export interface ShowInput {
+    /** Their ids, as <source>:<name>. */
+    ids: string[]
+  }
+
+  /** A list of packages. */
+  export interface PackageList {
+    /** The packages. */
+    items: Package[]
+  }
+
+  /** A package a host's package managers know. */
+  export interface Package {
+    /** Its id, <source>:<name>. */
+    id: string
+    /** Its name in the source. */
+    name: string
+    /** What it is, in one line. */
+    description: string
+    /** Its approximate installed size in bytes. */
+    size?: number
+    /** Whether the host has it installed. */
+    installed: boolean
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** Searches a package source on the host for packages, at most limit, 20 by default and 50 at most. */
+    "Packages.search": { input: SearchInput; output: PackageList; kind: "unary" }
+    /** Looks up packages by their ids, with what is installed. */
+    "Packages.show": { input: ShowInput; output: PackageList; kind: "unary" }
+  }
+}
+
 // ---- rookery.secrets@1
 
 /** Secrets sealed at rest, globally for a namespace or for one person. */
@@ -5640,6 +5764,8 @@ export interface Interfaces {
   "rookery.access": access.Methods
   "rookery.vcs": vcs.Methods
   "rookery.forges": forges.Methods
+  "rookery.catalogue": catalogue.Methods
+  "rookery.packages": packages.Methods
   "rookery.secrets": secrets.Methods
   "rookery.accounts": accounts.Methods
   "rookery.jobs": jobs.Methods
@@ -5974,6 +6100,24 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Forges.owners": { kind: "unary", level: "use", idempotent: true },
       "Forges.repositories": { kind: "unary", level: "use", idempotent: true },
       "Forges.clone": { kind: "serverStream", level: "use", idempotent: false },
+    },
+  },
+  "rookery.catalogue": {
+    name: "rookery.catalogue",
+    version: "1.0.0",
+    hash: "014bbd6bb330c9b20fb3628952d016ba420611598e5bc5bfd9ba1026440ed5cc88",
+    methods: {
+      "Catalogue.list": { kind: "unary", level: "use", idempotent: true },
+      "Catalogue.search": { kind: "unary", level: "use", idempotent: true },
+    },
+  },
+  "rookery.packages": {
+    name: "rookery.packages",
+    version: "1.0.0",
+    hash: "0128fdad7e1b034a52e8562b68d78ab5f7b94d1acfb5fd76296afdf45f521ca36f",
+    methods: {
+      "Packages.search": { kind: "unary", level: "use", idempotent: true },
+      "Packages.show": { kind: "unary", level: "use", idempotent: true },
     },
   },
   "rookery.secrets": {

@@ -300,6 +300,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if _, err := hub.Add(ctx, forgesFacet); err != nil {
 		return err
 	}
+	packagesFacet, err := d.packagesFacet()
+	if err != nil {
+		return err
+	}
+	if _, err := hub.Add(ctx, packagesFacet); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	d.hub = hub
 	d.mu.Unlock()

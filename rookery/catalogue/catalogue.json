@@ -1,0 +1,392 @@
+{
+  "entries": [
+    {
+      "id": "apt:libreoffice-writer",
+      "label": "LibreOffice Writer",
+      "description": "Word processor for documents and letters.",
+      "group": "office",
+      "size": 35755008
+    },
+    {
+      "id": "apt:libreoffice-calc",
+      "label": "LibreOffice Calc",
+      "description": "Spreadsheet editor for numbers, formulas and charts.",
+      "group": "office",
+      "size": 29851648
+    },
+    {
+      "id": "apt:libreoffice-impress",
+      "label": "LibreOffice Impress",
+      "description": "Presentation editor for slide decks.",
+      "group": "office",
+      "size": 3363840
+    },
+    {
+      "id": "apt:libreoffice-draw",
+      "label": "LibreOffice Draw",
+      "description": "Drawing and diagram editor for pages and shapes.",
+      "group": "office",
+      "size": 12653568
+    },
+    {
+      "id": "apt:evince",
+      "label": "Evince",
+      "description": "Document viewer for PDF and other formats.",
+      "group": "office",
+      "size": 967680
+    },
+    {
+      "id": "apt:mousepad",
+      "label": "Mousepad",
+      "description": "Simple text editor for the desktop.",
+      "group": "office",
+      "size": 1949696
+    },
+    {
+      "id": "apt:gimp",
+      "label": "GIMP",
+      "description": "Image editor for photos and raster graphics.",
+      "group": "graphics",
+      "size": 20035584
+    },
+    {
+      "id": "apt:inkscape",
+      "label": "Inkscape",
+      "description": "Vector graphics editor for drawings and logos.",
+      "group": "graphics",
+      "size": 97964032
+    },
+    {
+      "id": "apt:krita",
+      "label": "Krita",
+      "description": "Digital painting and illustration.",
+      "group": "graphics",
+      "size": 82734080
+    },
+    {
+      "id": "apt:ristretto",
+      "label": "Ristretto",
+      "description": "Image viewer for the desktop.",
+      "group": "graphics",
+      "size": 1273856
+    },
+    {
+      "id": "apt:imagemagick",
+      "label": "ImageMagick",
+      "description": "Command-line tools to convert and edit images.",
+      "group": "graphics",
+      "size": 75776
+    },
+    {
+      "id": "apt:ffmpeg",
+      "label": "FFmpeg",
+      "description": "Tools to convert and edit audio and video.",
+      "group": "graphics",
+      "size": 2527232
+    },
+    {
+      "id": "apt:tesseract-ocr",
+      "label": "Tesseract",
+      "description": "Optical character recognition engine.",
+      "group": "documents-ocr",
+      "size": 1129472
+    },
+    {
+      "id": "apt:tesseract-ocr-eng",
+      "label": "Tesseract English",
+      "description": "English text data for Tesseract.",
+      "group": "documents-ocr",
+      "size": 4127744
+    },
+    {
+      "id": "apt:tesseract-ocr-deu",
+      "label": "Tesseract German",
+      "description": "German text data for Tesseract.",
+      "group": "documents-ocr",
+      "size": 1540096
+    },
+    {
+      "id": "apt:ocrmypdf",
+      "label": "OCRmyPDF",
+      "description": "Adds a searchable text layer to scanned PDFs.",
+      "group": "documents-ocr",
+      "size": 610304
+    },
+    {
+      "id": "apt:pandoc",
+      "label": "Pandoc",
+      "description": "Converts documents between formats.",
+      "group": "documents-ocr",
+      "size": 199224320
+    },
+    {
+      "id": "apt:poppler-utils",
+      "label": "Poppler utilities",
+      "description": "PDF tools to extract text, images and pages.",
+      "group": "documents-ocr",
+      "size": 735232
+    },
+    {
+      "id": "apt:build-essential",
+      "label": "Build essentials",
+      "description": "C compiler, make and the headers builds need.",
+      "group": "build",
+      "size": 17408
+    },
+    {
+      "id": "apt:cmake",
+      "label": "CMake",
+      "description": "Build system generator for C and C++ projects.",
+      "group": "build",
+      "size": 37368832
+    },
+    {
+      "id": "apt:ninja-build",
+      "label": "Ninja",
+      "description": "Fast build runner for CMake projects.",
+      "group": "build",
+      "size": 363520
+    },
+    {
+      "id": "apt:pkg-config",
+      "label": "pkg-config",
+      "description": "Finds installed libraries' compiler flags.",
+      "group": "build",
+      "size": 29696
+    },
+    {
+      "id": "apt:libssl-dev",
+      "label": "OpenSSL headers",
+      "description": "OpenSSL headers and libraries for builds.",
+      "group": "build",
+      "size": 13322240
+    },
+    {
+      "id": "apt:bash-completion",
+      "label": "Bash completion",
+      "description": "Tab completion for common shell commands.",
+      "group": "cli",
+      "size": 1488896
+    },
+    {
+      "id": "apt:tmux",
+      "label": "tmux",
+      "description": "Terminal multiplexer for several sessions in one window.",
+      "group": "cli",
+      "size": 1187840
+    },
+    {
+      "id": "apt:git-lfs",
+      "label": "Git LFS",
+      "description": "Git extension for large files.",
+      "group": "cli",
+      "size": 11678720
+    },
+    {
+      "id": "apt:fzf",
+      "label": "fzf",
+      "description": "Fuzzy finder for files, history and lists.",
+      "group": "cli",
+      "size": 3827712
+    },
+    {
+      "id": "apt:tree",
+      "label": "tree",
+      "description": "Shows a folder's contents as a tree.",
+      "group": "cli",
+      "size": 110592
+    },
+    {
+      "id": "apt:less",
+      "label": "less",
+      "description": "Pager for reading long files.",
+      "group": "cli",
+      "size": 316416
+    },
+    {
+      "id": "apt:file",
+      "label": "file",
+      "description": "Identifies a file's type.",
+      "group": "cli",
+      "size": 64512
+    },
+    {
+      "id": "apt:7zip",
+      "label": "7-Zip",
+      "description": "Archiver for 7z, zip and other formats.",
+      "group": "cli",
+      "size": 6305792
+    },
+    {
+      "id": "apt:htop",
+      "label": "htop",
+      "description": "Interactive process viewer.",
+      "group": "cli",
+      "size": 434176
+    },
+    {
+      "id": "apt:ncdu",
+      "label": "ncdu",
+      "description": "Disk usage browser for folders.",
+      "group": "cli",
+      "size": 116736
+    },
+    {
+      "id": "apt:lsof",
+      "label": "lsof",
+      "description": "Lists open files and the processes using them.",
+      "group": "cli",
+      "size": 486400
+    },
+    {
+      "id": "apt:strace",
+      "label": "strace",
+      "description": "Traces the system calls a program makes.",
+      "group": "cli",
+      "size": 2153472
+    },
+    {
+      "id": "apt:pciutils",
+      "label": "PCI utilities",
+      "description": "Inspects PCI devices, as with lspci.",
+      "group": "cli",
+      "size": 186368
+    },
+    {
+      "id": "apt:usbutils",
+      "label": "USB utilities",
+      "description": "Inspects USB devices, as with lsusb.",
+      "group": "cli",
+      "size": 328704
+    },
+    {
+      "id": "apt:dnsutils",
+      "label": "DNS utilities",
+      "description": "DNS lookup tools such as dig and nslookup.",
+      "group": "cli",
+      "size": 35840
+    },
+    {
+      "id": "apt:yq",
+      "label": "yq",
+      "description": "Reads and edits YAML on the command line.",
+      "group": "cli",
+      "size": 70656
+    },
+    {
+      "id": "apt:ripgrep",
+      "label": "ripgrep",
+      "description": "Fast text search across files.",
+      "group": "cli",
+      "size": 5335040
+    },
+    {
+      "id": "apt:fd-find",
+      "label": "fd",
+      "description": "Fast file search by name.",
+      "group": "cli",
+      "size": 3463168
+    },
+    {
+      "id": "apt:jq",
+      "label": "jq",
+      "description": "Reads, filters and edits JSON.",
+      "group": "cli",
+      "size": 115712
+    },
+    {
+      "id": "apt:restic",
+      "label": "restic",
+      "description": "Backs up folders to local or remote storage.",
+      "group": "cli",
+      "size": 22119424
+    },
+    {
+      "id": "apt:fonts-liberation",
+      "label": "Liberation fonts",
+      "description": "Metric-compatible replacements for Arial, Times and Courier.",
+      "group": "fonts",
+      "size": 4387840
+    },
+    {
+      "id": "apt:fonts-noto-core",
+      "label": "Noto core fonts",
+      "description": "Noto fonts for many scripts.",
+      "group": "fonts",
+      "size": 43572224
+    },
+    {
+      "id": "apt:fonts-noto-cjk",
+      "label": "Noto CJK fonts",
+      "description": "Noto fonts for Chinese, Japanese and Korean.",
+      "group": "fonts",
+      "size": 93177856
+    },
+    {
+      "id": "apt:fonts-noto-color-emoji",
+      "label": "Noto colour emoji",
+      "description": "Colour emoji font.",
+      "group": "fonts",
+      "size": 10805248
+    },
+    {
+      "id": "apt:fonts-dejavu",
+      "label": "DejaVu fonts",
+      "description": "Wide-coverage sans, serif and mono fonts.",
+      "group": "fonts",
+      "size": 35840
+    },
+    {
+      "id": "apt:pipx",
+      "label": "pipx",
+      "description": "Installs Python applications in isolated environments.",
+      "group": "python",
+      "size": 3393536
+    },
+    {
+      "id": "apt:python3-tk",
+      "label": "Tkinter",
+      "description": "Tkinter, Python's standard GUI toolkit.",
+      "group": "python",
+      "size": 474112
+    },
+    {
+      "id": "pipx:ruff",
+      "label": "Ruff",
+      "description": "Fast Python linter and formatter.",
+      "group": "python"
+    },
+    {
+      "id": "pipx:uv",
+      "label": "uv",
+      "description": "Fast Python package and project manager.",
+      "group": "python"
+    },
+    {
+      "id": "apt:nodejs",
+      "label": "Node.js",
+      "description": "JavaScript runtime for programs and tools.",
+      "group": "node",
+      "size": 4020224
+    },
+    {
+      "id": "apt:npm",
+      "label": "npm",
+      "description": "Package manager for Node.js.",
+      "group": "node",
+      "size": 3001344
+    },
+    {
+      "id": "npm:@biomejs/biome",
+      "label": "Biome",
+      "description": "Formatter and linter for JavaScript and TypeScript.",
+      "group": "node"
+    },
+    {
+      "id": "npm:pnpm",
+      "label": "pnpm",
+      "description": "Fast, disk-efficient package manager for Node.js.",
+      "group": "node"
+    }
+  ]
+}

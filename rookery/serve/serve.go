@@ -22,6 +22,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/accessfacet"
 	"github.com/aiviarium/rookery/rookery/accountsfacet"
 	"github.com/aiviarium/rookery/rookery/auditfacet"
+	"github.com/aiviarium/rookery/rookery/catalogue"
 	"github.com/aiviarium/rookery/rookery/console"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hosts"
@@ -143,7 +144,7 @@ func New(o Options) *Server {
 
 // Modules are Rookery's own facets of node rookery.
 func Modules() []facet.Module {
-	return []facet.Module{accessfacet.Module, accountsfacet.Module, auditfacet.Module, console.Module, hosts.Module, hosts.ReleaseModule, jobsfacet.Module, secretsfacet.Module,
+	return []facet.Module{accessfacet.Module, accountsfacet.Module, auditfacet.Module, catalogue.Module, console.Module, hosts.Module, hosts.ReleaseModule, jobsfacet.Module, secretsfacet.Module,
 		serverfacet.Module, meshfacet.Module, pluginsfacet.Module, profiles.Module, provisioners.Module, machines.Module, services.Module, webfacet.Module}
 }
 
