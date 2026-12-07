@@ -52,14 +52,26 @@ func (p *Provisioner) image() string {
 	return DefaultImage
 }
 
-// Arguments are what making a machine takes. The offering feature's image
-// is the default.
+// Arguments are what making a machine takes. The offering feature's image,
+// network, CPUs and memory are the defaults.
 func (p *Provisioner) Arguments() []schema.Field {
+	cpus := machine.NumberArg("cpus", "CPUs", "How many CPUs it may use, such as 1.5. Empty sets no limit.", nil)
+	if v := machine.TextOf(p.Config, "cpus"); v != "" && v != "0" {
+		cpus = machine.UI(cpus, "default", v)
+	}
+	memory := machine.SizeArg("memory", "Memory", "How much memory it may use. Empty sets no limit.", nil)
+	if v := machine.TextOf(p.Config, "memory"); v != "" {
+		memory = machine.UI(memory, "default", v)
+	}
+	network := machine.ChoiceArg("network", "Network", "The Docker network it is on.", "The default bridge", p.networks())
+	if v := machine.TextOf(p.Config, "network"); v != "" {
+		network = machine.UI(network, "default", v)
+	}
 	return []schema.Field{
 		machine.UI(machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest builds it the first time.", p.image()), "mono", true),
-		machine.UI(machine.NumberArg("cpus", "CPUs", "How many CPUs it may use, such as 1.5. Empty sets no limit.", nil), "placeholder", "No limit"),
-		machine.UI(machine.SizeArg("memory", "Memory", "How much memory it may use. Empty sets no limit.", nil), "placeholder", "No limit"),
-		machine.ChoiceArg("network", "Network", "The Docker network it is on.", "The default bridge", p.networks()),
+		machine.UI(cpus, "placeholder", "No limit"),
+		machine.UI(memory, "placeholder", "No limit"),
+		network,
 	}
 }
 

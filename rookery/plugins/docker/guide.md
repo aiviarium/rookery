@@ -42,6 +42,16 @@ started from the machine image, that joins the mesh as a host:
 | `memory` | none | How much memory it may use, such as 4GiB |
 | `network` | the default bridge | The Docker network it is on |
 
+The feature's config gives new machines their defaults:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `network` | `rookery` | The bridge network it joins. The apply makes one with that name if it is missing. |
+| `cpus` | 0 | How many CPUs it may use. 0 means as many as the engine allows. |
+| `memory` | empty | How much memory it may use. Empty means as much as the engine allows. |
+
+A machine's own argument overrides them.
+
 Root in such a container is root on the Docker host, so give
 `docker/container` machines only to people you would give the nest.
 

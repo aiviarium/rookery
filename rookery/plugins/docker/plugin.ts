@@ -21,6 +21,21 @@ export default definePlugin({
           help: "The image a new machine starts from.",
           default: "rookery-machine:latest",
         }),
+        network: ui(t.string, {
+          label: "Machine network",
+          help: "The Docker network a new machine joins. It is made if it is missing.",
+          default: "rookery",
+        }),
+        cpus: ui(t.int, {
+          label: "Machine CPUs",
+          help: "How many CPUs a new machine may use. 0 sets no limit.",
+          default: 0,
+        }),
+        memory: ui(t.string, {
+          label: "Machine memory",
+          help: "How much memory a new machine may use, such as 4GiB. Empty sets no limit.",
+          default: "",
+        }),
       }),
       offers: [
         {

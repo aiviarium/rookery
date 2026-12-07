@@ -52,32 +52,41 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 	}
 }
 
-// TestFeatureConfigDefaults: the offering feature's image is the default,
-// and sysbox makes the machine's runtime sysbox-runc.
+// TestFeatureConfigDefaults: the offering feature's image, network, CPUs
+// and memory are the defaults, and sysbox makes the machine's runtime
+// sysbox-runc.
 func TestFeatureConfigDefaults(t *testing.T) {
 	f := fakedocker.New(t.TempDir())
 	f.Images = []string{"studio-machine:1"}
 	p := docker.New()
 	p.Connect = func() (docker.Engine, error) { return f, nil }
-	p.Config = map[string]any{"image": "studio-machine:1", "sysbox": true}
+	p.Config = map[string]any{"image": "studio-machine:1", "sysbox": true, "network": "rookery", "cpus": 3, "memory": "6GiB"}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if d := machine.Defaults(p.Arguments(), rk.Values{}); d["image"] != "studio-machine:1" {
+	if d := machine.Defaults(p.Arguments(), rk.Values{}); d["image"] != "studio-machine:1" || d["network"] != "rookery" ||
+		d["cpus"] != "3" || d["memory"] != "6GiB" {
 		t.Fatalf("defaults: %v", d)
 	}
 	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{7}, Name: "dock", Arguments: rk.Values{}}, machine.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.Made["dock"]; n.Image != "studio-machine:1" || n.Runtime != "sysbox-runc" {
+	if n := f.Made["dock"]; n.Image != "studio-machine:1" || n.Runtime != "sysbox-runc" || n.Network != "rookery" ||
+		n.NanoCPUs != 3e9 || n.Memory != 6<<30 {
 		t.Fatalf("asked for %+v", n)
 	}
-	// A machine's own image still wins.
+	// A machine's own arguments still win.
 	f.Images = append(f.Images, "other:2")
-	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{8}, Name: "other", Arguments: rk.Values{"image": "other:2"}}, machine.Discard); err != nil {
+	args := rk.Values{"image": "other:2", "network": "bridge", "cpus": "1", "memory": "1GiB"}
+	if _, err := p.Create(ctx, machine.CreateRequest{Token: [16]byte{8}, Name: "other", Arguments: args}, machine.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if n := f.Made["other"]; n.Image != "other:2" {
-		t.Fatalf("the overridden image: %+v", n)
+	if n := f.Made["other"]; n.Image != "other:2" || n.Network != "bridge" || n.NanoCPUs != 1e9 || n.Memory != 1<<30 {
+		t.Fatalf("the overridden arguments: %+v", n)
+	}
+	// Zero CPUs and empty memory set no limit.
+	p.Config = map[string]any{"cpus": 0, "memory": ""}
+	if d := machine.Defaults(p.Arguments(), rk.Values{}); d["cpus"] != nil || d["memory"] != nil {
+		t.Fatalf("no-limit defaults: %v", d)
 	}
 }
 

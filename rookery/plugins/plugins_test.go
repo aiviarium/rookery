@@ -75,7 +75,7 @@ func TestDefinitions(t *testing.T) {
 // their token on standard input or into the CLI's own config, never in an
 // argument, and hide the task that carries it from the log.
 func TestFeatureTokensNeverInArgv(t *testing.T) {
-	for id, token := range map[string]string{"gitlab": "rookery_gitlab_token", "forgejo": "rookery_forgejo_token"} {
+	for id, token := range map[string]string{"github": "rookery_github_token", "gitlab": "rookery_gitlab_token", "forgejo": "rookery_forgejo_token"} {
 		files, err := plugins.Files(id)
 		if err != nil {
 			t.Fatal(err)
@@ -118,6 +118,31 @@ func TestFeatureTokensNeverInArgv(t *testing.T) {
 			}
 		}
 		walk(doc, false)
+	}
+}
+
+// TestDockerNetworkTask checks the docker feature makes the bridge network
+// a new machine joins, and keeps one that is there.
+func TestDockerNetworkTask(t *testing.T) {
+	files, err := plugins.Files("docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := fs.ReadFile(files, "tasks/engine.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{
+		"docker, network, inspect",
+		"docker, network, create, --driver, bridge",
+		"{{ rookery_docker_network }}",
+		"(rookery_docker_network | default('')) | length > 0",
+		"rookery_start_services | bool",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("docker/tasks/engine.yml lacks %q", want)
+		}
 	}
 }
 
