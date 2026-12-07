@@ -205,10 +205,8 @@ func hostCmd(bun, main string) *exec.Cmd {
 // that run plugins from the checkout skip without them, rather than wait
 // for a host that cannot load them.
 func CheckCheckout(repo string) error {
-	for _, p := range []string{"@rookery/sdk/package.json", "yjs/package.json"} {
-		if _, err := os.Stat(filepath.Join(repo, "node_modules", p)); err != nil {
-			return fmt.Errorf("exthost: %s has no node_modules/%s; run `bun install` there (make bun-deps)", repo, filepath.Dir(p))
-		}
+	if _, err := os.Stat(filepath.Join(repo, "node_modules", "@rookery/sdk", "package.json")); err != nil {
+		return fmt.Errorf("exthost: %s has no node_modules/@rookery/sdk; run `bun install` there (make bun-deps)", repo)
 	}
 	return nil
 }

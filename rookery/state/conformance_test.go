@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/state/statetest"
 )
 
@@ -640,6 +642,81 @@ func TestJobs(t *testing.T) {
 	is(t, err, rk.ErrNotFound, "cancelling no job")
 	_, err = j.Log(c, [16]byte{1}, 0, 0)
 	is(t, err, rk.ErrNotFound, "the log of no job")
+}
+
+// JobsSteps: a step is an upsert numbered in the order it was first
+// reported, refused at a stale fence, cleared by the next attempt, and
+// named by the log lines that belong to it.
+func TestJobsSteps(t *testing.T) {
+	t.Parallel()
+	c := ctx(t)
+	s := statetest.New(t)
+	q := state.Queue(s)
+	job, err := q.Insert(c, rk.NewJob{Kind: "x.y", MaxAttempts: 2})
+	must(t, err)
+	claimed, err := q.Claim(c, []string{"x.y"}, "test", time.Minute)
+	must(t, err)
+	if claimed == nil {
+		t.Fatal("no claim")
+	}
+	at := time.Now().UTC()
+	must(t, q.SetStep(c, job.ID, claimed.Fence, rk.Step{ID: "connect", Name: "Connect", State: rk.StepRunning, StartedAt: &at}))
+	must(t, q.SetStep(c, job.ID, claimed.Fence, rk.Step{ID: "play:a", Name: "a", State: rk.StepRunning}))
+	// The same id replaces a step; it does not take a new ordinal.
+	must(t, q.SetStep(c, job.ID, claimed.Fence, rk.Step{ID: "connect", Name: "Connect", State: rk.StepSucceeded,
+		Summary: "done", StartedAt: &at, EndedAt: &at}))
+	got, err := q.Get(c, job.ID)
+	must(t, err)
+	if len(got.Steps) != 2 {
+		t.Fatalf("steps: %+v", got.Steps)
+	}
+	if s := got.Steps[0]; s.ID != "connect" || s.Ordinal != 1 || s.State != rk.StepSucceeded || s.Summary != "done" ||
+		s.StartedAt == nil || s.EndedAt == nil {
+		t.Fatalf("the replaced step: %+v", s)
+	}
+	if s := got.Steps[1]; s.ID != "play:a" || s.Ordinal != 2 {
+		t.Fatalf("the second step: %+v", s)
+	}
+	// Bad input is refused as invalid.
+	for _, bad := range []rk.Step{
+		{Name: "no id", State: rk.StepRunning},
+		{ID: "no name", State: rk.StepRunning},
+		{ID: "no state", Name: "x"},
+		{ID: "bad state", Name: "x", State: "done"},
+		{ID: "long summary", Name: "x", State: rk.StepRunning, Summary: strings.Repeat("x", 501)},
+	} {
+		var fe *rk.FailureError
+		if err := q.SetStep(c, job.ID, claimed.Fence, bad); !errors.As(err, &fe) || fe.Failure.Code != 3 ||
+			fe.Failure.Reason != "jobs.step_invalid" {
+			t.Errorf("%q: %v", bad.ID, err)
+		}
+	}
+	// A log line keeps the step it names.
+	must(t, q.Append(c, job.ID, claimed.Fence, []rk.LogLine{{Level: rk.LogInfo, Text: "in connect", Step: "connect"}}))
+	items, err := q.Log(c, job.ID, 0, 1000)
+	must(t, err)
+	if len(items) != 1 || items[0].Step != "connect" {
+		t.Fatalf("a log line's step: %+v", items)
+	}
+	// A stale fence is refused, whether it would add or replace.
+	for _, st := range []rk.Step{{ID: "connect", Name: "Connect", State: rk.StepFailed}, {ID: "late", Name: "Late", State: rk.StepRunning}} {
+		if err := q.SetStep(c, job.ID, claimed.Fence+1, st); !errors.Is(err, rk.ErrConflict) {
+			t.Fatalf("%s at a stale fence: %v", st.ID, err)
+		}
+	}
+	// The next attempt starts with no steps.
+	_, err = q.Finish(c, job.ID, claimed.Fence, nil, &rk.Failure{Code: 13, Message: "again"}, 0)
+	must(t, err)
+	next, err := q.Claim(c, []string{"x.y"}, "test", time.Minute)
+	must(t, err)
+	if next == nil || next.Job.ID != job.ID || next.Fence == claimed.Fence {
+		t.Fatalf("the next claim: %+v", next)
+	}
+	got, err = q.Get(c, job.ID)
+	must(t, err)
+	if len(got.Steps) != 0 {
+		t.Fatalf("the new attempt's steps: %+v", got.Steps)
+	}
 }
 
 // work runs the jobs of j's handlers until the test ends.

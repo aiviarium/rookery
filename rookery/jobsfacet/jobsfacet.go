@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
@@ -73,10 +74,28 @@ func (f *jobsFacet) logLevel(l string) uint64 {
 	return f.T.Enum("LogLevel.info")
 }
 
+// stepOut is a step as the core type Step.
+func (f *jobsFacet) stepOut(s rk.Step) value.Struct {
+	return f.Struct("Step", map[string]any{
+		"id": s.ID, "ordinal": s.Ordinal, "name": s.Name, "state": f.T.Enum("StepState." + string(s.State)),
+		"summary": facet.Opt(s.Summary), "startedAt": facet.OptTime(s.StartedAt), "endedAt": facet.OptTime(s.EndedAt),
+	})
+}
+
+// stepsOut is steps as the core type Step, in order.
+func (f *jobsFacet) stepsOut(steps []rk.Step) []any {
+	out := make([]any, len(steps))
+	for i, s := range steps {
+		out[i] = f.stepOut(s)
+	}
+	return out
+}
+
 func (f *jobsFacet) jobOut(j rk.Job) value.Struct {
 	m := map[string]any{
 		"id": value.UUID(j.ID), "kind": j.Kind, "subject": facet.Opt(j.Subject), "state": f.T.Enum("JobState." + string(j.State)),
 		"params": f.ValuesOut(j.Params), "failure": f.FailureOut(j.Failure), "progress": f.progressOut(j.Progress),
+		"steps":   f.stepsOut(j.Steps),
 		"attempt": uint64(j.Attempt), "maxAttempts": uint64(j.MaxAttempts), "cancelRequested": j.CancelRequested,
 		"logSize": j.LogSize, "createdAt": j.CreatedAt, "createdBy": j.CreatedBy,
 		"runAt": facet.OptTime(j.RunAt), "startedAt": facet.OptTime(j.StartedAt), "finishedAt": facet.OptTime(j.FinishedAt),
@@ -98,6 +117,9 @@ func (f *jobsFacet) logItemOut(it rk.LogItem) value.Struct {
 	m := map[string]any{"seq": it.Seq, "at": it.At, "level": f.logLevel(it.Level), "text": it.Text}
 	if len(it.Fields) > 0 {
 		m["fields"] = f.ValuesOut(it.Fields)
+	}
+	if it.Step != "" {
+		m["step"] = it.Step
 	}
 	return f.Struct("LogItem", m)
 }
@@ -231,6 +253,13 @@ func (f *jobsFacet) watch(ctx context.Context, call *session.ServerCall, c facet
 	if err := call.Send(ctx, f.event("state", f.jobOut(j))); err != nil {
 		return nil, err
 	}
+	// Every step the attempt has goes right after the first state, so a
+	// client can draw them before it reads on.
+	for _, s := range j.Steps {
+		if err := call.Send(ctx, f.event("step", f.stepOut(s))); err != nil {
+			return nil, err
+		}
+	}
 	last := j
 	for {
 		if withLog {
@@ -270,8 +299,42 @@ func (f *jobsFacet) watch(ctx context.Context, call *session.ServerCall, c facet
 				return nil, err
 			}
 		}
+		for _, s := range changedSteps(last.Steps, j.Steps) {
+			if err := call.Send(ctx, f.event("step", f.stepOut(s))); err != nil {
+				return nil, err
+			}
+		}
 		last = j
 	}
+}
+
+// changedSteps are the steps in cur that prev lacks or that changed.
+func changedSteps(prev, cur []rk.Step) []rk.Step {
+	was := make(map[string]rk.Step, len(prev))
+	for _, s := range prev {
+		was[s.ID] = s
+	}
+	var out []rk.Step
+	for _, s := range cur {
+		if p, ok := was[s.ID]; !ok || !sameStep(p, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// sameStep compares steps by value: a read makes new time pointers, so the
+// struct is not comparable as it is.
+func sameStep(a, b rk.Step) bool {
+	return a.ID == b.ID && a.Ordinal == b.Ordinal && a.Name == b.Name && a.State == b.State && a.Summary == b.Summary &&
+		sameTime(a.StartedAt, b.StartedAt) && sameTime(a.EndedAt, b.EndedAt)
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
 }
 
 func (f *jobsFacet) log(ctx context.Context, call *session.ServerCall, c facet.Caller) (any, error) {

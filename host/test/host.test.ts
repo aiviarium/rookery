@@ -49,6 +49,7 @@ async function start() {
           exits.push(e.plugin)
         },
         jobProgress: record("jobProgress"),
+        jobStep: record("jobStep"),
         jobLog: record("jobLog"),
         handle: record("handle"),
         unhandle: record("unhandle"),
@@ -186,7 +187,9 @@ describe("the extension host on Sparrow", () => {
     expect(out).toEqual({ built: 42, attempt: 1, kind: "echo.build" })
     expect(calls.filter((c) => c.method.startsWith("job")).map((c) => [c.method, c.token, c.input])).toEqual([
       ["jobProgress", "job-token", { done: 1, total: 2, note: "halfway" }],
+      ["jobStep", "job-token", { id: "build", ordinal: 0, name: "Build", state: "running" }],
       ["jobLog", "job-token", { level: "info", text: "building 21" }],
+      ["jobStep", "job-token", { id: "build", ordinal: 0, name: "Build", state: "succeeded" }],
     ])
   })
 

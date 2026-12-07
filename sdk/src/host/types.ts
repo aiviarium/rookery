@@ -60,6 +60,25 @@ export interface FacetOptions {
   service?: string
 }
 
+/** How a step of a job stands. */
+export type StepState = "pending" | "running" | "succeeded" | "failed" | "skipped"
+
+/** A named part of a job's attempt. Rookery numbers it in the attempt. */
+export interface Step {
+  /** Its id, stable within the attempt. */
+  id: string
+  /** Its name, for people. */
+  name: string
+  /** Where it is. */
+  state: StepState
+  /** One line about it, the cause first when it failed. */
+  summary?: string
+  /** When it started. */
+  startedAt?: Date
+  /** When it ended. */
+  endedAt?: Date
+}
+
 /** One attempt of a job. */
 export interface Job {
   readonly id: string
@@ -70,6 +89,8 @@ export interface Job {
   /** Aborted when the job is cancelled or its attempt times out. */
   readonly signal: AbortSignal
   progress(done: number, total?: number, note?: string): Promise<void>
+  /** Reports a step of the attempt, replacing one with the same id. */
+  step(step: Step): Promise<void>
   log(text: string, level?: LogLevel): Promise<void>
 }
 

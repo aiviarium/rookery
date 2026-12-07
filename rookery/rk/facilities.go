@@ -60,6 +60,29 @@ type Progress struct {
 	Note  string
 }
 
+// StepState is how a step of a job stands.
+type StepState string
+
+// Step states.
+const (
+	StepPending   StepState = "pending"
+	StepRunning   StepState = "running"
+	StepSucceeded StepState = "succeeded"
+	StepFailed    StepState = "failed"
+	StepSkipped   StepState = "skipped"
+)
+
+// Step is a named part of a job's attempt.
+type Step struct {
+	ID        string // stable within the attempt, at most 100 bytes
+	Ordinal   uint64 // from 1, in the order steps were first reported; set by the store
+	Name      string // at most 200 bytes
+	State     StepState
+	Summary   string // one line, the cause first when it failed; at most 500 bytes
+	StartedAt *time.Time
+	EndedAt   *time.Time
+}
+
 // Actor is who a call acts for.
 type Actor struct {
 	// Principal is user:<sub>, node:<id>, or "local" on the local socket.
@@ -121,7 +144,8 @@ type Job struct {
 	Result          Value
 	Failure         *Failure
 	Progress        *Progress
-	Attempt         int // the current or last attempt, from 1; 0 before the first
+	Steps           []Step // filled by get and watch; empty in list
+	Attempt         int    // the current or last attempt, from 1; 0 before the first
 	MaxAttempts     int
 	CancelRequested bool
 	LogSize         uint64 // the seq of its last log item
@@ -180,6 +204,8 @@ type LogLine struct {
 	Level  string // debug, info, warn or error
 	Text   string
 	Fields Values
+	// Step is the step it belongs to, by id; "" for none.
+	Step string
 }
 
 // LogItem is a line of a job's log, as kept.
@@ -222,6 +248,9 @@ type JobRun interface {
 	Log(ctx context.Context, lines ...LogLine) error
 	// Progress says how far the job is.
 	Progress(ctx context.Context, p Progress) error
+	// Step reports a step of the job's attempt, replacing one with the
+	// same id.
+	Step(ctx context.Context, s Step) error
 }
 
 // Claimed is a job the worker took.

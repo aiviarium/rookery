@@ -347,6 +347,17 @@ export class HostRuntime {
             ...(note ? { note } : {}),
           })
         },
+        step: async (s) => {
+          await this.transport.unary(j.callId, EXTHOST, "ExtHost.jobStep", {
+            id: s.id,
+            ordinal: 0,
+            name: s.name,
+            state: s.state,
+            ...(s.summary ? { summary: s.summary } : {}),
+            ...(s.startedAt ? { startedAt: s.startedAt } : {}),
+            ...(s.endedAt ? { endedAt: s.endedAt } : {}),
+          })
+        },
         log: async (text, level = "info") => {
           await this.transport.unary(j.callId, EXTHOST, "ExtHost.jobLog", { level, text })
         },

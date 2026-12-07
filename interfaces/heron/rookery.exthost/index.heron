@@ -1,10 +1,10 @@
-// rookery.exthost 1.1.0, generated from its document by heron's
+// rookery.exthost 1.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
 include("../lib.heron")
 
-/// What the extension host tells rookery serve. The token in a call's metadata names the plugin, or the job for jobProgress and jobLog.
+/// What the extension host tells rookery serve. The token in a call's metadata names the plugin, or the job for jobProgress, jobStep and jobLog.
 ext_host: service {
   /// Writes a line to rookery serve's log.
   log(request: LogEntry): notification
@@ -12,6 +12,8 @@ ext_host: service {
   job_progress(request: Progress): call
   /// Writes a line to the log of the job of the call's token.
   job_log(request: JobLine): call
+  /// Reports a step of the job of the call's token.
+  job_step(request: Step): call
   /// Says a plugin's worker ended by itself.
   exited(request: Exited): notification
   /// Runs the jobs of a kind in the server half of the token's plugin, from now until it stops. The kind is under the plugin's own id.
@@ -56,7 +58,7 @@ JobKind: type {
   timeout_ms?: u64
 }
 
-rookery_exthost_v1: sparrow.interface("rookery.exthost", version = "1.1.0", case = camel, doc_key = "doc") {
+rookery_exthost_v1: sparrow.interface("rookery.exthost", version = "1.2.0", case = camel, doc_key = "doc") {
   service(ext_host, id = 0, name = "ExtHost") {
     log = notification<unwrap>(0) {
       annotation("sparrow.level", "use")
@@ -66,6 +68,10 @@ rookery_exthost_v1: sparrow.interface("rookery.exthost", version = "1.1.0", case
       annotation("sparrow.level", "use")
     }
     job_log = method<unwrap>(2) {
+      annotation("rookery.errors", ["permission_denied"])
+      annotation("sparrow.level", "use")
+    }
+    job_step = method<unwrap>(7) {
       annotation("rookery.errors", ["permission_denied"])
       annotation("sparrow.level", "use")
     }
@@ -89,4 +95,6 @@ rookery_exthost_v1: sparrow.interface("rookery.exthost", version = "1.1.0", case
   JobLine = struct(129)
   Exited = struct(130)
   JobKind = struct(131)
+  StepState = enum(148, sigils = [133, 134, 135, 136, 137])
+  Step = struct(149)
 }

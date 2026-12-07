@@ -45,6 +45,9 @@ type Queue interface {
 	Heartbeat(ctx context.Context, id [16]byte, fence uint64, lease time.Duration) (rk.Reported, error)
 	Append(ctx context.Context, id [16]byte, fence uint64, lines []rk.LogLine) error
 	SetProgress(ctx context.Context, id [16]byte, fence uint64, p rk.Progress) error
+	// SetStep records a step of the attempt, replacing one with the same
+	// id and numbering a new one next.
+	SetStep(ctx context.Context, id [16]byte, fence uint64, s rk.Step) error
 	// Finish ends an attempt: succeeded with result, or failed. A failed
 	// one is queued again after retryIn while attempts are left, unless
 	// retryIn is negative. A job a cancel was asked for ends cancelled.
@@ -403,6 +406,10 @@ func (r *run) Log(ctx context.Context, lines ...rk.LogLine) error {
 
 func (r *run) Progress(ctx context.Context, p rk.Progress) error {
 	return r.j.q.SetProgress(ctx, r.job.ID, r.fence, p)
+}
+
+func (r *run) Step(ctx context.Context, s rk.Step) error {
+	return r.j.q.SetStep(ctx, r.job.ID, r.fence, s)
 }
 
 // attempt runs one claimed job to its end, or until this process stops

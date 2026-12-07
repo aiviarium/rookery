@@ -132,7 +132,37 @@ func (n *notes) job(j rk.Job) {
 
 func getJob(ctx context.Context, q querier, id [16]byte) (rk.Job, error) {
 	j, err := scanJob(q.QueryRowContext(ctx, "SELECT "+jobCols+" FROM jobs WHERE id = ?", idArg(id)))
-	return j, notFound(err, "job "+hexID(id))
+	if err != nil {
+		return j, notFound(err, "job "+hexID(id))
+	}
+	if j.Steps, err = stepsOf(ctx, q, id); err != nil {
+		return j, err
+	}
+	return j, nil
+}
+
+// stepsOf reads a job's steps, in the order they were first reported.
+func stepsOf(ctx context.Context, q querier, id [16]byte) ([]rk.Step, error) {
+	rows, err := q.QueryContext(ctx, `SELECT step_id, ordinal, name, state, summary, started_at, ended_at
+		FROM job_steps WHERE job_id = ? ORDER BY ordinal`, idArg(id))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []rk.Step
+	for rows.Next() {
+		var s rk.Step
+		var ordinal int64
+		var state string
+		var started, ended sql.NullInt64
+		if err := rows.Scan(&s.ID, &ordinal, &s.Name, &state, &s.Summary, &started, &ended); err != nil {
+			return nil, err
+		}
+		s.Ordinal, s.State = uint64(ordinal), rk.StepState(state)
+		s.StartedAt, s.EndedAt = timePtr(started), timePtr(ended)
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }
 
 func (q queue) Insert(ctx context.Context, n rk.NewJob) (rk.Job, error) {
@@ -264,7 +294,7 @@ func (q queue) Log(ctx context.Context, id [16]byte, after uint64, limit int) ([
 	if _, err := q.Get(ctx, id); err != nil {
 		return nil, err
 	}
-	rows, err := q.s.r.QueryContext(ctx, `SELECT seq, at, attempt, level, text, fields FROM job_log
+	rows, err := q.s.r.QueryContext(ctx, `SELECT seq, at, attempt, level, text, fields, step FROM job_log
 		WHERE job_id = ? AND seq > ? ORDER BY seq LIMIT ?`, idArg(id), int64(after), limit)
 	if err != nil {
 		return nil, err
@@ -275,10 +305,11 @@ func (q queue) Log(ctx context.Context, id [16]byte, after uint64, limit int) ([
 		var it rk.LogItem
 		var seq, at, attempt int64
 		var fields []byte
-		if err := rows.Scan(&seq, &at, &attempt, &it.Level, &it.Text, &fields); err != nil {
+		var step sql.NullString
+		if err := rows.Scan(&seq, &at, &attempt, &it.Level, &it.Text, &fields, &step); err != nil {
 			return nil, err
 		}
-		it.Seq, it.At, it.Attempt = uint64(seq), fromDB(at), int(attempt)
+		it.Seq, it.At, it.Attempt, it.Step = uint64(seq), fromDB(at), int(attempt), step.String
 		if it.Fields, err = dyn.UnmarshalValues(fields); err != nil {
 			return nil, err
 		}
@@ -317,6 +348,11 @@ func (q queue) Claim(ctx context.Context, kinds []string, worker string, lease t
 		}
 		jid, err := readID(id)
 		if err != nil {
+			return err
+		}
+		// A new attempt starts with no steps: what the last one reported
+		// is kept no longer.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM job_steps WHERE job_id = ?`, idArg(jid)); err != nil {
 			return err
 		}
 		j, err := getJob(ctx, tx, jid)
@@ -374,8 +410,8 @@ func (q queue) Append(ctx context.Context, id [16]byte, fence uint64, lines []rk
 				}
 				fields = string(b)
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO job_log (job_id, seq, at, attempt, level, text, fields) VALUES (?, ?, ?, ?, ?, ?, ?)",
-				idArg(id), base+int64(i)+1, at, attempt, l.Level, l.Text, fields); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO job_log (job_id, seq, at, attempt, level, text, fields, step) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+				idArg(id), base+int64(i)+1, at, attempt, l.Level, l.Text, fields, nullIfEmpty(l.Step)); err != nil {
 				if isCheck(err) {
 					return fmt.Errorf("a log line: %v: %w", err, rk.ErrInvalid)
 				}
@@ -400,6 +436,73 @@ func (q queue) SetProgress(ctx context.Context, id [16]byte, fence uint64, p rk.
 		n.add(signal.Job(id))
 		return nil
 	})
+}
+
+func (q queue) SetStep(ctx context.Context, id [16]byte, fence uint64, s rk.Step) error {
+	if err := checkStep(s); err != nil {
+		return err
+	}
+	return q.s.write(ctx, func(tx *sql.Tx, n *notes) error {
+		var held int64
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM jobs WHERE id = ? AND fence = ? AND state = 'running'`,
+			idArg(id), int64(fence)).Scan(&held)
+		if errors.Is(err, sql.ErrNoRows) {
+			return lostClaim(id, fence)
+		}
+		if err != nil {
+			return err
+		}
+		var ord int64
+		err = tx.QueryRowContext(ctx, `SELECT ordinal FROM job_steps WHERE job_id = ? AND step_id = ?`, idArg(id), s.ID).Scan(&ord)
+		switch {
+		case err == nil:
+			_, err = tx.ExecContext(ctx, `UPDATE job_steps SET name = ?, state = ?, summary = ?, started_at = ?, ended_at = ?
+				WHERE job_id = ? AND step_id = ?`,
+				s.Name, string(s.State), s.Summary, timeArg(s.StartedAt), timeArg(s.EndedAt), idArg(id), s.ID)
+			if err != nil {
+				return err
+			}
+		case errors.Is(err, sql.ErrNoRows):
+			// The step is new: it goes after the ones the attempt reported
+			// before it.
+			if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(ordinal), 0) + 1 FROM job_steps WHERE job_id = ?`,
+				idArg(id)).Scan(&ord); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO job_steps (job_id, step_id, ordinal, name, state, summary, started_at, ended_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				idArg(id), s.ID, ord, s.Name, string(s.State), s.Summary, timeArg(s.StartedAt), timeArg(s.EndedAt)); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+		n.add(signal.Job(id))
+		return nil
+	})
+}
+
+// checkStep refuses a step the store cannot keep, with the invalid code
+// callers of progress get for bad input.
+func checkStep(s rk.Step) error {
+	invalid := func(what string) error {
+		return rk.Fail(3, "jobs.step_invalid", "a step's "+what)
+	}
+	if s.ID == "" || len(s.ID) > 100 {
+		return invalid("id is 1 to 100 bytes")
+	}
+	if s.Name == "" || len(s.Name) > 200 {
+		return invalid("name is 1 to 200 bytes")
+	}
+	switch s.State {
+	case rk.StepPending, rk.StepRunning, rk.StepSucceeded, rk.StepFailed, rk.StepSkipped:
+	default:
+		return invalid("state is pending, running, succeeded, failed or skipped")
+	}
+	if len(s.Summary) > 500 {
+		return invalid("summary is at most 500 bytes")
+	}
+	return nil
 }
 
 func (q queue) Finish(ctx context.Context, id [16]byte, fence uint64, result rk.Value, failure *rk.Failure, retryIn time.Duration) (rk.Job, error) {

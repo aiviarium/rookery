@@ -34,3 +34,6 @@
   loop_control:
     loop_var: rookery_feature
     label: "{{ rookery_feature.id }}"
+- name: rookery_feature_start
+  ansible.builtin.debug:
+    msg: ""

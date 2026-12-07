@@ -333,6 +333,7 @@ describe("the host runtime", () => {
     )
     rk.jobs.handle("demo.sum", { maxAttempts: 5 }, async (job, p) => {
       await job.progress(1, 1, "done")
+      await job.step({ id: "sum", name: "Sum", state: "running" })
       return {
         sum: Number(p.a) + Number(p.b),
         stored: (await rk.api.secrets.get({ namespace: rk.id, name: "k", scope: "global" })).length,
@@ -373,7 +374,13 @@ describe("the host runtime", () => {
       method: "ExtHost.jobProgress",
       input: { done: 1, total: 1, note: "done" },
     })
-    expect(calls[3]).toMatchObject({
+    expect(calls[3]).toEqual({
+      as: "j1",
+      facet: "rookery.exthost",
+      method: "ExtHost.jobStep",
+      input: { id: "sum", ordinal: 0, name: "Sum", state: "running" },
+    })
+    expect(calls[4]).toMatchObject({
       facet: "rookery.secrets",
       method: "Secrets.get",
       input: { namespace: "demo", name: "k", scope: "global" },

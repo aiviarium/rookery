@@ -5,7 +5,7 @@ import "github.com/aiviarium/sparrow/go/schema"
 // The interfaces, in the order of the reference.
 var (
 	// Host is the host controller.
-	Host = define("rookery.host", "1.16.0", "host.<id>, published by rookeryd on every managed host",
+	Host = define("rookery.host", "1.17.0", "host.<id>, published by rookeryd on every managed host",
 		"The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd.").
 		retire(schema.SpaceType, 430, 445).retire(schema.SpaceMethod, 420, 427)
 	// Provisioner is an engine adapter that makes things.
@@ -50,8 +50,8 @@ var (
 	Accounts = define("rookery.accounts", "1.0.0", "rookery.accounts on node rookery, on a server whose identity provider Rookery installed",
 		"The accounts at the identity provider Rookery installed: list, invite, deactivate, reactivate, remove and start a password reset, for administrators.")
 	// Jobs is jobs and leases.
-	Jobs = define("rookery.jobs", "1.0.0", "rookery.jobs on node rookery",
-		"Jobs and how to follow them, and leases with fences.")
+	Jobs = define("rookery.jobs", "1.1.0", "rookery.jobs on node rookery",
+		"Jobs and how to follow them, with their steps, and leases with fences.")
 	// Audit is the audit record.
 	Audit = define("rookery.audit", "1.0.0", "rookery.audit on node rookery",
 		"The record of what was done, by whom, to what.")
@@ -93,8 +93,8 @@ var (
 		"Starting and stopping plugins' server halves, and running one attempt of a job.").
 		retire(schema.SpaceType, 131, 131).retire(schema.SpaceMethod, 3, 3)
 	// ExtHost is what the extension host tells rookery serve.
-	ExtHost = defineInternal("rookery.exthost", "1.1.0", "rookery serve, on the extension host's pipe session",
-		"Logs, a job's progress and log, a worker that ended, and the job kinds a plugin's server half handles.").
+	ExtHost = defineInternal("rookery.exthost", "1.2.0", "rookery serve, on the extension host's pipe session",
+		"Logs, a job's progress, steps and log, a worker that ended, and the job kinds a plugin's server half handles.").
 		retire(schema.SpaceType, 132, 132).retire(schema.SpaceMethod, 6, 6)
 )
 

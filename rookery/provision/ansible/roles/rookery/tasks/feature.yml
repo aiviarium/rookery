@@ -6,6 +6,10 @@
 # plugin's code was accepted from (rookery_plugin_sources).
 # Facts outrank a task's vars, so these have names of their own: the
 # facts of the feature before would win otherwise.
+- name: rookery_feature_start
+  ansible.builtin.debug:
+    msg: "{{ rookery_feature.id }}"
+  changed_when: false
 - name: Find the feature {{ rookery_feature.id }}
   ansible.builtin.set_fact:
     rookery_plugin_id: "{{ rookery_feature.plugin }}"
