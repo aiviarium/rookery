@@ -1,6 +1,7 @@
 // Package backup writes and restores a whole Rookery server as one
-// archive: a consistent copy of its state, the mesh's CA certificates,
-// the identity provider's database and the files its sealed values need.
+// archive: a consistent copy of its state, which holds the built-in
+// issuer's accounts and keys, the mesh's CA certificates and the files its
+// sealed values need.
 //
 // The archive is one tar.gz, with manifest.json first. Every file it
 // holds is listed there with its SHA-256 and size, and a restore checks
@@ -23,7 +24,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
 )
 
@@ -83,60 +83,6 @@ const OfflineCAKeyName = "secrets/" + install.OfflineCAKeyFile
 // without them.
 var Required = []string{"state/rookery.db", "secrets/seal.key", "etc/server.json", "hub/selfsigned.key"}
 
-// DockerCredential is a credential a Docker project's services read at
-// start, which a backup takes along: its path in the etc directory, such as
-// "login-client.pat", and where it is.
-type DockerCredential struct {
-	Name string
-	Path string
-}
-
-// Identity is the identity provider a backup takes along: its database
-// in the install's Postgres, and the files the install writes for it. Host
-// names that Postgres when the backup runs on the same network as it, as
-// a Docker project's upgrader does, and PasswordFile is its superuser
-// password there; otherwise Container is the Docker container to run
-// tools in.
-type Identity struct {
-	Container    string
-	Host         string
-	PasswordFile string
-	Database     string
-	Files        []string
-}
-
-// IdentityFor is the identity provider a server's backup takes along, or
-// nil when the install has none.
-func IdentityFor(c *config.Server) *Identity {
-	if c == nil || c.Zitadel == nil {
-		return nil
-	}
-	id := &Identity{Database: install.IdentityDatabase, Files: install.IdentityFiles(c.DataDir)}
-	if c.Install != nil && c.Install.Docker {
-		id.Host, id.PasswordFile = "postgres", install.PostgresPasswordFile(c.DataDir)
-	} else {
-		id.Container = install.PostgresName
-	}
-	return id
-}
-
-// Command is how a tool reaches the database: through the install's
-// Postgres container, or, on the project's network, as a client of the
-// postgres service with the password read from its file. The password is
-// never an argument.
-func (id *Identity) Command(stdinFlag bool, tool string, args ...string) (string, []string) {
-	if id.Host != "" {
-		script := `PGPASSWORD="$(cat '` + id.PasswordFile + `')" exec "$0" "$@"`
-		return "sh", append([]string{"-c", script, tool, "-h", id.Host}, args...)
-	}
-	argv := []string{"exec"}
-	if stdinFlag {
-		argv = append(argv, "-i")
-	}
-	argv = append(argv, id.Container, tool)
-	return "docker", append(argv, args...)
-}
-
 // Snapshotter is a state that takes a consistent copy of itself.
 type Snapshotter interface {
 	Snapshot(ctx context.Context, out string) error
@@ -161,16 +107,14 @@ type Options struct {
 	// relay credential: a restored server keeps its relay. "" or missing
 	// when it has none.
 	RelayFile string
-	// Identity is the identity provider, or nil when the install has
-	// none.
-	Identity *Identity
+	// LegacyIdentity says an earlier release's identity stack still runs:
+	// its database is not in the archive, and the manifest says so.
+	LegacyIdentity bool
 	// OfflineCAKey is the single-machine offline CA's key, which this
 	// machine keeps; "" when it keeps none.
 	OfflineCAKey string
 	// Version is the rookery program's version, which the manifest keeps.
 	Version string
-	// System runs docker; tests replace it.
-	System install.System
 	// Now is the clock, for tests.
 	Now func() time.Time
 }
@@ -192,10 +136,6 @@ type source struct {
 func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 	if o.State == nil {
 		return nil, errors.New("backup: a state to copy is required")
-	}
-	sys := o.System
-	if sys == nil {
-		sys = install.Exec{}
 	}
 	now := time.Now()
 	if o.Now != nil {
@@ -230,23 +170,9 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 		srcs = append(srcs, source{"mesh/ca/" + filepath.Base(c), c, true})
 	}
 	m := Manifest{Version: Version, Created: now.UTC(), Rookery: o.Version, Excluded: Excluded,
-		Restoring: "Run `rookery server restore ARCHIVE` as root on the server: it checks every file against this manifest, and puts the identity provider's database back too. Unpacking by hand leaves the identity provider behind."}
-	if o.Identity != nil {
-		dump := filepath.Join(work, "zitadel.dump")
-		name, args := o.Identity.Command(false, "pg_dump", "-Fc", "-U", "postgres", o.Identity.Database)
-		b, err := sys.Run(ctx, nil, name, args...)
-		if err != nil {
-			return nil, fmt.Errorf("the identity provider's database: %w", err)
-		}
-		if err := os.WriteFile(dump, b, 0o600); err != nil {
-			return nil, err
-		}
-		srcs = append(srcs, source{"identity/" + o.Identity.Database + ".dump", dump, false})
-		for _, f := range o.Identity.Files {
-			srcs = append(srcs, source{"identity/" + filepath.Base(f), f, true})
-		}
-	} else {
-		m.Skipped = append(m.Skipped, Skipped{Path: "identity/", Reason: "this server has no identity provider containers"})
+		Restoring: "Run `rookery server restore ARCHIVE` as root on the server: it checks every file against this manifest before it changes anything. Unpacking by hand skips those checks."}
+	if o.LegacyIdentity {
+		m.Skipped = append(m.Skipped, Skipped{Path: "identity/", Reason: "this server still runs an earlier release's identity stack, whose database is not in this archive: back it up with that stack's own tools"})
 	}
 	var present []source
 	modes := map[string]os.FileMode{}

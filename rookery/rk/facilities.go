@@ -547,7 +547,7 @@ type Audit interface {
 
 // ---- the identity provider
 
-// AccountState is where an account at the identity provider is.
+// AccountState is where an account at the embedded issuer is.
 type AccountState string
 
 // The states of an account.
@@ -556,57 +556,81 @@ const (
 	AccountActive AccountState = "active"
 	// AccountInactive was deactivated.
 	AccountInactive AccountState = "inactive"
-	// AccountInitial was invited and has not set up a password yet.
+	// AccountInitial was invited and has not set up a credential yet.
 	AccountInitial AccountState = "initial"
-	// AccountLocked was locked by too many wrong passwords.
+	// AccountLocked has its password sign-in paused after too many
+	// failures.
 	AccountLocked AccountState = "locked"
 )
 
-// Account is a person or a service account at the identity provider.
+// Account is a person's account at the embedded issuer.
 type Account struct {
 	// Subject is the subject of their tokens: they are user:<Subject>.
 	Subject string
 	Name    string
 	Login   string
 	Email   string
-	State   AccountState
-	// Machine is a service account, not a person.
-	Machine bool
+	// Role is admin, ops or member.
+	Role  string
+	State AccountState
 }
 
-// Invite is a person to add at the identity provider.
+// Invite is a person to add at the issuer.
 type Invite struct {
 	Email string
 	Name  string
-	// Mail has the provider email the invitation, which needs mail set
-	// up there; without it the answer holds a link to pass on.
-	Mail bool
+	// Role is member when empty.
+	Role string
+	// By is who invites, for the issuer's audit.
+	By string
+}
+
+// Link is a one-time link to pass on, and when it stops working.
+type Link struct {
+	URL     string
+	Expires time.Time
 }
 
 // Invited is a person just added.
 type Invited struct {
 	Account Account
-	// Link sets the account up, once; empty when it was mailed.
-	Link string
+	// Link sets the account's first credential, once.
+	Link Link
 }
 
-// IdentityProvider manages the accounts of the provider people sign in
-// with. Rookery's groups and grants stay Rookery's: this is only who
-// exists there. Zitadel's is the one implementation; with another OIDC
-// provider there is none. Errors wrap ErrNotFound, ErrExists, ErrInvalid
-// or ErrPrecondition where they apply.
+// Credential is a way an account signs in.
+type Credential struct {
+	// ID is a passkey's id, or "password".
+	ID string
+	// Kind is "passkey" or "password".
+	Kind      string
+	Name      string
+	CreatedAt time.Time
+	LastUsed  *time.Time
+}
+
+// IdentityProvider manages the accounts of the issuer the server serves.
+// Rookery's groups and grants stay Rookery's: this is only who exists
+// there. Errors wrap ErrNotFound, ErrExists, ErrInvalid or
+// ErrPrecondition where they apply.
 type IdentityProvider interface {
-	// Name names the provider, such as Zitadel.
-	Name() string
 	// Accounts lists the accounts, those who never signed in too, a page
 	// at a time; next is "" on the last page.
 	Accounts(ctx context.Context, limit int, after string) (accounts []Account, next string, err error)
-	Account(ctx context.Context, subject string) (Account, error)
 	Invite(ctx context.Context, in Invite) (Invited, error)
 	// SetActive deactivates an account, or reactivates it.
 	SetActive(ctx context.Context, subject string, active bool) (Account, error)
 	Remove(ctx context.Context, subject string) error
-	// ResetPassword starts a password reset: the provider mails a link
-	// when mail is true, else it returns one to pass on.
-	ResetPassword(ctx context.Context, subject string, mail bool) (link string, err error)
+	// Reset ends an account's sessions and answers the link that sets new
+	// credentials.
+	Reset(ctx context.Context, subject, by string) (Link, error)
+	SetRole(ctx context.Context, subject, role string) (Account, error)
+	// Unlock ends the pause of an account's password sign-in.
+	Unlock(ctx context.Context, subject string) (Account, error)
+	// Own names the account a principal is at this issuer; ErrNotFound
+	// when it is no one's here.
+	Own(principal string) (subject string, err error)
+	Credentials(ctx context.Context, subject string) ([]Credential, error)
+	RemoveCredential(ctx context.Context, subject, id string) error
+	CredentialLink(ctx context.Context, subject, by string) (Link, error)
 }

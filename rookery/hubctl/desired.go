@@ -90,6 +90,9 @@ func BuiltinGrants(issuerID string) []rk.Grant {
 		{Principal: g(RoleMember), Facet: "rookery.access", Level: "use"},
 		{Principal: g(RoleMember), Facet: "rookery.jobs", Level: "use"},
 		{Principal: g(RoleMember), Facet: "rookery.secrets", Level: "use"},
+		// A person's own credentials are use methods of the accounts; the
+		// methods on other accounts are manage.
+		{Principal: g(RoleMember), Facet: "rookery.accounts", Level: "use"},
 	}...)
 }
 

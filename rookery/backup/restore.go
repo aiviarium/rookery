@@ -33,9 +33,6 @@ type RestoreOptions struct {
 	// it is written.
 	Server     *config.Server
 	ServerFile string
-	// Identity is the install's identity provider, or nil when it has
-	// none. It defaults to IdentityFor(Server).
-	Identity *Identity
 	// EtcDir is where the machine's own configuration and the mesh's
 	// certificates are (default config.EtcDir).
 	EtcDir string
@@ -56,7 +53,7 @@ type RestoreOptions struct {
 	// Version is the program's version, which the restored server must
 	// report.
 	Version string
-	// System runs systemctl and docker (default install.Exec).
+	// System runs systemctl (default install.Exec).
 	System install.System
 	// Service is the unit a restore stops and starts (default
 	// install.ServeUnit); Units are the units health checks (default the
@@ -106,9 +103,6 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 	if o.Socket == "" {
 		o.Socket = o.Server.Socket()
 	}
-	if o.Identity == nil {
-		o.Identity = IdentityFor(o.Server)
-	}
 	if o.HealthTimeout == 0 {
 		o.HealthTimeout = DefaultHealthTimeout
 	}
@@ -137,8 +131,8 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 	if err := checkOfflineCA(o, st); err != nil {
 		return err
 	}
-	if st.identity() && o.Server.Zitadel == nil {
-		return fmt.Errorf("backup: %s holds an identity provider's database, and this install has none", path)
+	if st.identity() {
+		return fmt.Errorf("backup: %s holds the database of an earlier release's identity stack, which this release does not restore: restore it with the release that made it", path)
 	}
 	has, err := state.HasData(ctx, config.StateFile(dataDir))
 	if err != nil {
@@ -169,13 +163,6 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 	if err := r.putFiles(ctx); err != nil {
 		return r.undo(ctx, err)
 	}
-	if st.identity() {
-		if err := r.putIdentity(ctx, st.file("identity/"+identityDump)); err != nil {
-			return r.undo(ctx, err)
-		}
-	} else if o.Server.Zitadel != nil {
-		logf("info", "the archive has no identity provider's database; this install's is kept")
-	}
 	if err := start(ctx); err != nil {
 		return r.undo(ctx, err)
 	}
@@ -194,6 +181,8 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 	return nil
 }
 
+// identityDump is the name of an earlier release's identity database in
+// an archive.
 const identityDump = "zitadel.dump"
 
 // safeName reports whether an archive's name stays under the folder it is
@@ -365,6 +354,8 @@ func destOf(o RestoreOptions, name string) (string, bool) {
 	case strings.HasPrefix(name, "secrets/") && base != "":
 		return filepath.Join(config.SecretsDir(data), base), true
 	case strings.HasPrefix(name, "identity/") && base != "":
+		// An earlier release's identity files are read so that the
+		// restore can say it does not take them, not put back.
 		return filepath.Join(config.SecretsDir(data), base), true
 	case strings.HasPrefix(name, "hub/") && base != "":
 		return filepath.Join(config.HubDir(data), base), true
@@ -436,10 +427,6 @@ type restoreRun struct {
 	// replaced are files this restore put back, newest last, with the
 	// file they replaced and whether there was one.
 	replaced []replaced
-	// identityDump is the identity database before the restore, if this
-	// install has one.
-	identityDump string
-	identityDone bool
 }
 
 type replaced struct {
@@ -485,11 +472,11 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 			r.log("info", "put "+name+" back")
 		}
 	}
-	// The identity provider's keys, and the mesh's CAs.
+	// The mesh's CAs and the other files of the archive.
 	for _, mf := range r.st.manifest.Files {
 		switch mf.Path {
 		case "etc/server.json", "state/rookery.db", "secrets/seal.key", "secrets/hub-bootstrap",
-			"hub/selfsigned.key", "identity/" + identityDump:
+			"hub/selfsigned.key":
 			continue
 		}
 		if src := r.st.file(mf.Path); src != "" {
@@ -572,77 +559,6 @@ func (r *restoreRun) replace(name string, b []byte, mode os.FileMode) error {
 	return os.Rename(tmp, dest)
 }
 
-// putIdentity replaces the identity provider's database with the
-// archive's: the install's own is dumped first so that a rollback can put
-// it back.
-func (r *restoreRun) putIdentity(ctx context.Context, dump string) error {
-	if r.o.Server.Zitadel != nil {
-		if r.o.Identity == nil {
-			return errors.New("backup: this install has no identity provider to dump")
-		}
-		path := filepath.Join(r.st.dir, "previous-identity.dump")
-		name, args := r.o.Identity.Command(false, "pg_dump", "-Fc", "-U", "postgres", r.o.Identity.Database)
-		b, err := r.o.System.Run(ctx, nil, name, args...)
-		if err != nil {
-			return fmt.Errorf("backup: keeping this install's identity database: %w", err)
-		}
-		if err := os.WriteFile(path, b, 0o600); err != nil {
-			return err
-		}
-		r.identityDump = path
-	}
-	// From here the database may be gone, so a rollback puts this
-	// install's dump back.
-	r.identityDone = r.identityDump != ""
-	if err := r.restoreIdentity(ctx, dump); err != nil {
-		return err
-	}
-	r.log("info", "restored the identity provider's database")
-	return nil
-}
-
-func (r *restoreRun) restoreIdentity(ctx context.Context, dump string) error {
-	if r.o.Identity == nil {
-		return errors.New("backup: this install has no identity provider to restore")
-	}
-	run := func(stdin io.Reader, name string, args ...string) error {
-		if _, err := r.o.System.Run(ctx, stdin, name, args...); err != nil {
-			return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
-		}
-		return nil
-	}
-	psql := func(sql string) error {
-		name, args := r.o.Identity.Command(false, "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-c", sql)
-		return run(nil, name, args...)
-	}
-	terminate := "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '" + r.o.Identity.Database + "' AND pid <> pg_backend_pid()"
-	if err := psql(terminate); err != nil {
-		return fmt.Errorf("backup: stopping the identity provider's database: %w", err)
-	}
-	for _, sql := range []string{
-		"DROP DATABASE IF EXISTS " + r.o.Identity.Database,
-		"CREATE DATABASE " + r.o.Identity.Database + " OWNER " + r.o.Identity.Database,
-	} {
-		if err := psql(sql); err != nil {
-			return fmt.Errorf("backup: %w", err)
-		}
-	}
-	f, err := os.Open(dump)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	// The objects are created as the database's own role, which Zitadel
-	// then runs as: with --no-owner and a superuser connection they would
-	// be Postgres's, and Zitadel's init could not grant on its schema.
-	name, args := r.o.Identity.Command(true, "pg_restore", "-U", "postgres", "-d", r.o.Identity.Database,
-		"--clean", "--if-exists", "--no-owner", "--role="+r.o.Identity.Database)
-	if err := run(f, name, args...); err != nil {
-		return fmt.Errorf("backup: restoring the identity provider's database: %w", err)
-	}
-	return nil
-}
-
 // undo puts back what it replaced and starts the server again.
 func (r *restoreRun) undo(ctx context.Context, cause error) error {
 	ctx = context.WithoutCancel(ctx)
@@ -653,11 +569,6 @@ func (r *restoreRun) undo(ctx context.Context, cause error) error {
 			if err := copyFile(x.prev, x.dest, 0o600); err != nil {
 				r.log("error", fmt.Sprintf("cannot put %s back: %v", x.dest, err))
 			}
-		}
-	}
-	if r.identityDone && r.identityDump != "" {
-		if err := r.restoreIdentity(ctx, r.identityDump); err != nil {
-			r.log("error", fmt.Sprintf("cannot put this install's identity database back: %v", err))
 		}
 	}
 	if err := shareOfflineCAKey(r.o); err != nil {

@@ -2,11 +2,12 @@ package install
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -88,29 +89,6 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 			add(c)
 		}
 	}
-	var containers []string
-	if oidc != nil && oidc.IntrospectionClientSecretFile == secretPath(hubSecretFile) {
-		containers = append(containers, PostgresName, ZitadelName, LoginName, ProxyName)
-	} else if e := sc.Hub.Edge; e != nil && e.CertFile != "" {
-		containers = append(containers, ProxyName)
-	}
-	if !docker {
-		if _, err := exec.LookPath("docker"); err != nil {
-			add(Component{Name: "docker", State: "missing", Fix: "run sudo rookery server install again"})
-		} else {
-			for _, name := range containers {
-				out, err := i.run(ctx, "docker", "inspect", "-f", "{{.State.Status}}", name)
-				if err != nil {
-					out = "missing"
-				}
-				c := Component{Name: name, State: out, OK: out == "running"}
-				if !c.OK {
-					c.Fix = fmt.Sprintf("docker logs %s; then docker start %s, or run sudo rookery server install again", name, name)
-				}
-				add(c)
-			}
-		}
-	}
 	// The hub, through its endpoints and GET /sparrow/auth.
 	if eps, err := config.ReadEndpoints(config.HubDir(sc.DataDir)); err != nil {
 		add(Component{Name: "hub", State: "unknown", Detail: err.Error(), Fix: "run this as root (sudo), or check journalctl -u " + HubUnit})
@@ -127,18 +105,23 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		}
 		add(c)
 	}
+	// An earlier release's identity stack is kept as it was, not managed.
+	if sc.LegacyIdentity() {
+		add(Component{Name: "identity stack", State: "not managed", OK: true,
+			Detail: "an earlier release's identity stack runs on as the issuer; Rookery no longer upgrades or backs it up, and rookery.accounts answers unavailable while it does"})
+	}
 	// The edge, and its certificate from Let's Encrypt.
 	if e := sc.Hub.Edge; e != nil {
 		c := Component{Name: "edge", State: "listening", OK: true, Detail: strings.Join(e.Listen, ", ") + " as " + e.Name}
 		if e.CertFile != "" {
 			if b, err := readPEM(e.CertFile); err != nil {
 				c.State, c.OK, c.Detail = "no certificate", false, err.Error()
-				c.Fix = "check that DNS gives the edge's address for " + e.Name + " and that port 80 reaches it; docker logs " + ProxyName
+				c.Fix = "check that DNS gives the edge's address for " + e.Name + " and that port 80 reaches it; journalctl -u " + ServeUnit
 			} else if crt, err := x509.ParseCertificate(b); err == nil {
 				left := time.Until(crt.NotAfter)
 				c.Detail += fmt.Sprintf(", Let's Encrypt's certificate valid %d more days", int(left.Hours()/24))
 				if left < 7*24*time.Hour {
-					c.State, c.OK, c.Fix = "certificate expiring", false, "docker logs "+ProxyName+": the proxy renews it"
+					c.State, c.OK, c.Fix = "certificate expiring", false, "journalctl -u "+ServeUnit+": rookery serve renews it"
 				}
 			}
 		}
@@ -176,7 +159,10 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 			err = get(ctx, hcl, oidc.Issuer+"/.well-known/openid-configuration")
 		}
 		if err != nil {
-			c.State, c.Detail, c.Fix = "unreachable", err.Error(), "docker logs "+ProxyName+"; docker logs "+ZitadelName
+			c.State, c.Detail, c.Fix = "unreachable", err.Error(), "journalctl -u "+ServeUnit+" -n 50"
+			if sc.LegacyIdentity() {
+				c.Fix = "docker ps shows the earlier release's identity stack, which `rookery server upgrade` leaves running"
+			}
 		} else {
 			c.State, c.OK = "answering", true
 		}
@@ -286,4 +272,34 @@ func Doctor(ctx context.Context, sys System) []Problem {
 		}
 	}
 	return p
+}
+
+// get answers an error unless the address gives 200.
+func get(ctx context.Context, hc *http.Client, u string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s answered %s", u, resp.Status)
+	}
+	return nil
+}
+
+// caClient trusts Rookery's CA only.
+func caClient() (*http.Client, error) {
+	b, err := os.ReadFile(config.CAFile)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(b) {
+		return nil, fmt.Errorf("%s holds no certificate", config.CAFile)
+	}
+	return &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}, TLSHandshakeTimeout: 10 * time.Second}}, nil
 }

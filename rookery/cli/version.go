@@ -19,7 +19,7 @@ import (
 var calls = []*interfaces.Def{
 	interfaces.Hosts, interfaces.Feature, interfaces.Profiles, interfaces.Provisioners, interfaces.Machines,
 	interfaces.Services, interfaces.Mesh, interfaces.Plugins, interfaces.Secrets, interfaces.Jobs,
-	interfaces.Release, interfaces.Server, interfaces.Web,
+	interfaces.Release, interfaces.Server, interfaces.Web, interfaces.Accounts,
 }
 
 // manifest is this program's release manifest.

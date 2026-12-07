@@ -7,13 +7,15 @@ import (
 	"text/tabwriter"
 
 	"github.com/aiviarium/sparrow/go/node"
+	"github.com/aiviarium/sparrow/go/session"
+	"github.com/aiviarium/sparrow/go/status"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// `rookery user ...`: the accounts at the identity provider Rookery
-// installed, through rookery.accounts, for administrators.
+// `rookery user ...`: the accounts at the issuer the server serves, through
+// rookery.accounts, for administrators.
 
 const accountsFacet = "rookery.accounts"
 
@@ -33,7 +35,7 @@ func userConnect(ctx context.Context, e *Env, local bool) (*userConn, error) {
 		missing := n.Session() != nil && n.Session().PeerFacet(accountsFacet) == nil
 		n.Close()
 		if missing {
-			return nil, fmt.Errorf("this server does not serve %s: Rookery did not install its identity provider, so manage people there", accountsFacet)
+			return nil, fmt.Errorf("this server does not serve %s: upgrade it with `rookery server upgrade`", accountsFacet)
 		}
 		return nil, err
 	}
@@ -45,6 +47,9 @@ func (c *userConn) call(ctx context.Context, what, method string, in any) (any, 
 	defer cancel()
 	res, err := c.n.Call(cctx, accountsFacet, method, in)
 	if err != nil {
+		if session.Code(err) == status.Unavailable && strings.Contains(err.Error(), "trusts another issuer") {
+			return nil, fmt.Errorf("cannot %s: this server trusts another issuer, which manages its accounts: manage people there", what)
+		}
 		return nil, callError(what, err)
 	}
 	return res, nil

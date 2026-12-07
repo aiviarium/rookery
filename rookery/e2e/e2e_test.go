@@ -5,9 +5,10 @@
 // TestInstallOverSSH is the whole of it: from this machine, one
 // `rookery server install root@ADDRESS --private --edge-address ADDRESS`
 // over SSH installs a fresh Ubuntu 24.04 in an Incus container with the
-// hub, Zitadel and Rookery behind the edge, with no mesh, and ends with
-// this machine signed in through Zitadel's real login pages on the
-// edge's names, which Chrome reaches directly. From outside only SSH and
+// hub and Rookery, whose own sign-in is the issuer, behind the edge, with
+// no mesh, and ends with this machine signed in through the issuer's real
+// pages on the edge's names, which this process reaches directly: the
+// first administrator's invite, redeemed. From outside only SSH and
 // the edge's ports answer. Then two more containers become managed hosts
 // (hosts_test.go), one over SSH and one from its own shell, and are used
 // over the hub with SSH stopped. Last, two more join as a nest and a
@@ -21,16 +22,15 @@
 //
 // They need Incus (run them as a member of incus-admin) with /dev/net/tun,
 // Docker, the machine images (make machine-images) and Go;
-// TestInstallOverSSH also Chrome and ssh, and saves the server's images.
+// TestInstallOverSSH also ssh.
 // Everything they make is named $ROOKERY_E2E_PREFIX-* (default rk-e2e-*).
 // ROOKERY_E2E_KEEP=1 leaves the containers running.
 //
 // The containers have no internet here (firewalld refuses the bridge): each
-// gets a static address, the images come in as a docker save file,
-// apt reaches the archive through a proxy on the host, carried by an
-// Incus proxy device, and the edge's sslip.io names are answered from the
-// containers' own hosts files or bridge. The installer itself knows nothing
-// of this.
+// gets a static address, apt reaches the archive through a proxy on the
+// host, carried by an Incus proxy device, and the edge's sslip.io names are
+// answered from the containers' own hosts files or bridge. The installer
+// itself knows nothing of this.
 package e2e
 
 import (
@@ -61,6 +61,8 @@ const (
 	// image is Ubuntu 24.04 from images:, copied once and kept.
 	image     = "rkp1-ubuntu-2404"
 	adminMail = "admin@rookery.test"
+	// adminPassword is the first administrator's, made up for the test.
+	adminPassword = "e2e correct horse battery"
 )
 
 // The names of what the e2e makes, and its bridge's /24:
@@ -85,8 +87,6 @@ func envOr(name, def string) string {
 	}
 	return def
 }
-
-var images = []string{"postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.20.1", "ghcr.io/zitadel/zitadel-login:v4.20.1", "caddy:2.11.8-alpine"}
 
 // run runs a command with a deadline and returns its standard output.
 func run(t *testing.T, timeout time.Duration, stdin []byte, name string, args ...string) (string, error) {
@@ -208,24 +208,6 @@ func cacheDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return d
-}
-
-// imagesFile saves the images once into the cache.
-func imagesFile(t *testing.T) string {
-	p := filepath.Join(cacheDir(t), "images.tar")
-	if _, err := os.Stat(p); err == nil {
-		return p
-	}
-	for _, im := range images {
-		if _, err := run(t, 10*time.Second, nil, "docker", "image", "inspect", im); err != nil {
-			must(t, 2*time.Minute, "docker", "pull", "-q", im)
-		}
-	}
-	must(t, 2*time.Minute, "docker", append([]string{"save", "-o", p + ".tmp"}, images...)...)
-	if err := os.Rename(p+".tmp", p); err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 func build(t *testing.T) string {
@@ -364,7 +346,7 @@ func bunBinary(t *testing.T) string {
 func keep() bool { return os.Getenv("ROOKERY_E2E_KEEP") == "1" }
 
 // spki returns the base64 SHA-256 of a PEM certificate's public key, the
-// pin Chrome takes.
+// pin the person's browser takes.
 func spki(t *testing.T, pemText string) string {
 	blk, _ := pem.Decode([]byte(pemText))
 	if blk == nil {
@@ -376,6 +358,11 @@ func spki(t *testing.T, pemText string) string {
 	}
 	sum := sha256.Sum256(c.RawSubjectPublicKeyInfo)
 	return base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// inviteRedacted is text without the token of an invite link.
+func inviteRedacted(text string) string {
+	return regexp.MustCompile(`(/invite#)\S+`).ReplaceAllString(text, "${1}REDACTED")
 }
 
 // lineWriter collects output and reports the first line matching re.
@@ -401,8 +388,8 @@ func (w *lineWriter) String() string { w.mu.Lock(); defer w.mu.Unlock(); return 
 
 func TestInstallOverSSH(t *testing.T) {
 	start := time.Now()
-	var bin, imgs string
-	timed(t, "build and images", func() { bin, imgs = build(t), imagesFile(t) })
+	var bin string
+	timed(t, "build", func() { bin = build(t) })
 	timed(t, "fresh Ubuntu 24.04 container", func() { fresh(t) })
 	var key, knownHosts string
 	timed(t, "openssh-server and a key", func() { key, knownHosts = sshInto(t) })
@@ -414,7 +401,7 @@ func TestInstallOverSSH(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	si := installSignedIn(t, ctx, bin, imgs, key, knownHosts, "--private", "--edge-address", address)
+	si := installSignedIn(t, ctx, bin, key, knownHosts, "--private", "--edge-address", address)
 	installed := si.at.Sub(start)
 	stderr, admin, pw := si.stderr, si.admin, si.pw
 	linkHub = edgeHub
@@ -453,8 +440,8 @@ func TestInstallOverSSH(t *testing.T) {
 	})
 
 	// From outside, only the edge's ports answer (rookery.network.edge.edge_ports):
-	// SSH, the hub and the sign-in pages, not Postgres, Zitadel itself or
-	// port 80, which a private edge has no use for.
+	// SSH, the hub and the sign-in pages, not port 80, which a private edge
+	// has no use for.
 	timed(t, "the host firewall", func() {
 		for _, port := range []string{"7443", "443"} {
 			c, err := net.DialTimeout("tcp", net.JoinHostPort(address, port), 5*time.Second)
@@ -464,7 +451,7 @@ func TestInstallOverSSH(t *testing.T) {
 			}
 			c.Close()
 		}
-		for _, port := range []string{"5433", "8080", "80"} {
+		for _, port := range []string{"8080", "80"} {
 			c, err := net.DialTimeout("tcp", net.JoinHostPort(address, port), 2*time.Second)
 			if err == nil {
 				c.Close()
@@ -486,7 +473,7 @@ func TestInstallOverSSH(t *testing.T) {
 	// it changes nothing.
 	timed(t, "the install again, changing nothing", func() {
 		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --private --edge-address "+address+" --address "+address+" --admin-email "+adminMail+
-			" --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar --sparrow /root/.rookery-install/sparrow 2>&1")
+			" --no-firewall-confirm --no-invite --sparrow /root/.rookery-install/sparrow 2>&1")
 		if err != nil {
 			t.Fatalf("%v\n%s", err, o)
 		}
@@ -519,7 +506,7 @@ func TestInstallOverSSH(t *testing.T) {
 		t.Fatalf("the install printed no pin:\n%s", stderr.String())
 	}
 
-	// Sign in again at the edge: the CLI reaches the hub and Zitadel
+	// Sign in again at the edge: the CLI reaches the hub and the issuer
 	// directly, and so does the browser.
 	timed(t, "rookery login --hub EDGE --device", func() {
 		stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/device\?user_code=\S+`), found: make(chan string, 1)}
@@ -539,15 +526,8 @@ func TestInstallOverSSH(t *testing.T) {
 		if !strings.HasPrefix(url, edgeIssuer+"/") {
 			t.Fatalf("the sign-in is not on the edge: %s\n%s", url, stderr.String())
 		}
-		finished := make(chan struct{})
-		go func() {
-			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
-				time.Sleep(100 * time.Millisecond)
-			}
-			close(finished)
-		}()
 		userCode := regexp.MustCompile(`user_code=(\S+)`).FindStringSubmatch(url)[1]
-		if err := deviceSignIn(ctx, url, userCode, spki(t, leaf), admin[1], pw, finished); err != nil {
+		if err := newPerson(ctx, spki(t, leaf)).deviceSignIn(url, userCode, admin, pw); err != nil {
 			t.Fatal(err)
 		}
 		if c := <-code; c != 0 {
@@ -570,11 +550,11 @@ func TestInstallOverSSH(t *testing.T) {
 }
 
 // signedIn is what installSignedIn leaves: the install's output, and the
-// first admin's login and password, which stay in memory.
+// first admin's login and the password they chose, which stay in memory.
 type signedIn struct {
 	stdout *bytes.Buffer
 	stderr *lineWriter
-	admin  []string
+	admin  string
 	pw     string
 	// at is when the sign-in page came up.
 	at time.Time
@@ -584,15 +564,15 @@ type signedIn struct {
 // root@ADDRESS` with extra flags; everything after the install on the
 // server, keeping the hub's address and the browser sign-in on the edge,
 // happens in it.
-func installSignedIn(t *testing.T, ctx context.Context, bin, imgs, key, knownHosts string, extra ...string) *signedIn {
+func installSignedIn(t *testing.T, ctx context.Context, bin, key, knownHosts string, extra ...string) *signedIn {
 	t.Helper()
-	stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/oauth/v2/authorize\S+`), found: make(chan string, 1)}
+	stderr := &lineWriter{re: regexp.MustCompile(`https://\S+/authorize\?\S+`), found: make(chan string, 1)}
 	var stdout bytes.Buffer
 	code := make(chan int, 1)
 	var at time.Time
 	go func() {
 		code <- cli.Run(ctx, &cli.Env{Version: "e2e", Stdout: &stdout, Stderr: stderr}, append([]string{"server", "install", "root@" + address,
-			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin, "--images", imgs,
+			"--ssh-key", key, "--ssh-option", "UserKnownHostsFile=" + knownHosts, "--binary", bin,
 			"--admin-email", adminMail, "--no-browser", "--bun", bunBinary(t), "--sparrow", sparrowBinary(t, bin)}, extra...))
 	}()
 	var url string
@@ -606,43 +586,36 @@ func installSignedIn(t *testing.T, ctx context.Context, bin, imgs, key, knownHos
 		}
 		at = time.Now()
 	})
-	t.Log("\n" + stderr.String())
+	t.Log("\n" + inviteRedacted(stderr.String()))
 	if !strings.HasPrefix(url, edgeIssuer+"/") {
 		t.Fatalf("the sign-in is not on the edge: %s", url)
 	}
 
-	// The test reads the admin's password and the identity provider's
-	// certificate from the container; they stay in memory, never logged.
+	// The test reads the issuer's certificate from the container, and the
+	// first administrator's invite from the install's output; the invite
+	// stays in memory, never logged.
 	leaf, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/identity.pem")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The install names the admin's login.
-	admin := regexp.MustCompile(`admin\s+(\S+); the password is in`).FindStringSubmatch(stderr.String())
-	if admin == nil {
-		t.Fatalf("the install named no admin:\n%s", stderr.String())
+	invite := regexp.MustCompile(`admin\s+(\S+) signs in first: open (https://\S+/invite#\S+)`).FindStringSubmatch(stderr.String())
+	if invite == nil {
+		t.Fatalf("the install named no first administrator's invite:\n%s", inviteRedacted(stderr.String()))
 	}
-	pw, err := inside(t, 10*time.Second, "cat /var/lib/rookery/secrets/zitadel-admin-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pw = strings.TrimSpace(pw)
+	admin, pw := invite[1], adminPassword
 
 	timed(t, "sign-in on the edge (browser)", func() {
-		redirected := make(chan struct{})
-		go func() {
-			for !strings.Contains(stdout.String(), "Signed in") && len(code) == 0 && ctx.Err() == nil {
-				time.Sleep(100 * time.Millisecond)
-			}
-			close(redirected)
-		}()
-		if err := signIn(ctx, url, spki(t, leaf), admin[1], pw, redirected); err != nil {
-			t.Fatalf("%v\n%s", err, stderr.String())
+		me := newPerson(ctx, spki(t, leaf))
+		if err := me.redeem(invite[2], "Admin", pw); err != nil {
+			t.Fatalf("%v\n%s", err, inviteRedacted(stderr.String()))
+		}
+		if err := me.signIn(url); err != nil {
+			t.Fatalf("%v\n%s", err, inviteRedacted(stderr.String()))
 		}
 		select {
 		case c := <-code:
 			if c != 0 {
-				t.Fatalf("server install exited %d:\n%s", c, stderr.String())
+				t.Fatalf("server install exited %d:\n%s", c, inviteRedacted(stderr.String()))
 			}
 		case <-ctx.Done():
 			t.Fatal("server install did not finish")

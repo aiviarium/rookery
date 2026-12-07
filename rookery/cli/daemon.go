@@ -27,7 +27,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 	"github.com/aiviarium/rookery/rookery/webbuild"
-	"github.com/aiviarium/rookery/rookery/zitadel"
 )
 
 // serverHubURL is the hub's base URL that a server.json describes, which
@@ -179,12 +178,19 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 	o.Hub.EnrolledSecret = enrolledSecret(hubDir)
 	o.RehomeFile = filepath.Join(config.ServeDir(c.DataDir), "rehome")
-	// Without the machine user's key, or with another provider, rookery
-	// serves no rookery.accounts.
-	if idp, err := zitadel.FromServer(c); err != nil {
-		log.Warn("rookery.accounts is off: "+err.Error(), "err", err)
-	} else if idp != nil {
-		o.Identity = idp
+	// With the built-in issuer, rookery serve serves the sign-in and
+	// manages its accounts. With another provider, rookery.accounts
+	// answers unavailable.
+	if c.Issuer != nil {
+		if err := wireIssuer(ctx, c, st, log, &o); err != nil {
+			return err
+		}
+	}
+	wireHubFront(c, log, &o)
+	if c.ACME != nil {
+		if err := wireACME(c, log, &o); err != nil {
+			return err
+		}
 	}
 	o.Web, o.WebDir = &webbuild.Store{Dir: config.WebBuildsDir(config.HubDir(c.DataDir))}, c.Hub.WebDir
 	if ch := upgrade.DefaultChannel(); filepath.Clean(c.DataDir) == config.DataDir {
@@ -207,11 +213,11 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 // warnIgnored says which fields of server.json rookery serve no longer
 // reads, so an old file is not mistaken for one that works.
 func warnIgnored(log *slog.Logger, c *config.Server) {
-	ignored := c.Ignored
-	if c.Zitadel != nil {
-		ignored = append(ignored, "zitadel")
-	}
-	for _, name := range ignored {
+	for _, name := range c.Ignored {
+		if name == "zitadel" {
+			log.Warn("server.json still names the identity stack of an earlier release: it runs on as the provider hub.oidc names, and rookery.accounts answers unavailable while it does")
+			continue
+		}
 		log.Warn("server.json " + name + " is ignored: rookery serve keeps its state in a file and runs none of the platform's parts")
 	}
 }

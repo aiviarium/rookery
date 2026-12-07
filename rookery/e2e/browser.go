@@ -4,194 +4,166 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"errors"
 	"fmt"
-	"os"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
-
-	"github.com/chromedp/chromedp"
 )
 
-func browserOptions(spkiPin string) []chromedp.ExecAllocatorOption {
-	return append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(chromePath()),
-		chromedp.Flag("ignore-certificate-errors-spki-list", spkiPin),
-		// The edge's names, whatever this machine's DNS does.
-		chromedp.Flag("host-resolver-rules", "MAP *."+sslip+" "+address),
-	)
+// person is someone at a browser: it keeps cookies, sends what a browser
+// sends with a form, and trusts the sign-in's certificate by its SPKI pin
+// (base64). The sign-in's pages are plain HTML forms, so no browser
+// program is needed.
+type person struct {
+	ctx context.Context
+	c   *http.Client
 }
 
-func chromePath() string {
-	if p := os.Getenv("CHROME"); p != "" {
-		return p
+func newPerson(ctx context.Context, spkiPin string) *person {
+	jar, _ := cookiejar.New(nil)
+	dialer := &net.Dialer{Timeout: 15 * time.Second}
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			// The edge's names, whatever this machine's DNS does.
+			if host, port, err := net.SplitHostPort(addr); err == nil && strings.HasSuffix(host, "."+sslip) {
+				addr = net.JoinHostPort(address, port)
+			}
+			return dialer.DialContext(ctx, network, addr)
+		},
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			// The pin is the check: the certificate is Rookery's own.
+			InsecureSkipVerify: true,
+			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+				for _, der := range raw {
+					c, err := x509.ParseCertificate(der)
+					if err != nil {
+						continue
+					}
+					sum := sha256.Sum256(c.RawSubjectPublicKeyInfo)
+					if base64.StdEncoding.EncodeToString(sum[:]) == spkiPin {
+						return nil
+					}
+				}
+				return errors.New("the sign-in's certificate is not the pinned one")
+			},
+		},
 	}
-	return "google-chrome"
+	return &person{ctx: ctx, c: &http.Client{Transport: tr, Jar: jar, Timeout: 60 * time.Second}}
 }
 
-// signIn opens the sign-in URL in headless Chrome and goes through
-// Zitadel's login pages as a person would, until the provider redirects to
-// the CLI's loopback listener (done reports that). Chrome trusts the
-// identity provider's certificate by its SPKI pin (base64).
-func signIn(ctx context.Context, url, spkiPin, login, password string, done <-chan struct{}) error {
-	actx, cancelA := chromedp.NewExecAllocator(ctx, browserOptions(spkiPin)...)
-	defer cancelA()
-	bctx, cancel := chromedp.NewContext(actx)
-	defer cancel()
-	bctx, cancelT := context.WithTimeout(bctx, 90*time.Second)
-	defer cancelT()
+var csrfField = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
 
-	submit := chromedp.CSS(`button[data-testid="submit-button"]`)
-	isEnabled := chromedp.Evaluate[bool](`(function(){var b=document.querySelector('button[data-testid="submit-button"]');return !!b && !b.disabled})()`)
-	waitEnabled := chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
-		for {
-			ok, err := isEnabled(ctx, t)
-			if err != nil {
-				return err
-			}
-			if ok {
-				return nil
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
-	})
-	step := func(field chromedp.CSS, value string, then chromedp.CSS) error {
-		var last error
-		for attempt := 0; attempt < 3; attempt++ {
-			fctx, fc := context.WithTimeout(bctx, 20*time.Second)
-			err := chromedp.Do(fctx, chromedp.WaitVisible(field))
-			fc()
-			if err != nil {
-				last = err
-				continue
-			}
-			acts := []chromedp.Action[chromedp.Void]{chromedp.Sleep(300 * time.Millisecond)} // the Next.js page hydrates
-			if value != "" {
-				acts = append(acts, chromedp.SendKeys(field, value))
-			}
-			if err := chromedp.Do(bctx, append(acts, waitEnabled, chromedp.Click(submit))...); err != nil {
-				return err
-			}
-			if then == "" {
-				return nil
-			}
-			wctx, c := context.WithTimeout(bctx, 15*time.Second)
-			last = chromedp.Do(wctx, chromedp.WaitVisible(then))
-			c()
-			if last == nil {
-				return nil
-			}
-		}
-		return last
+// do sends a request, with a form when there is one, and answers the
+// last response's status and page after the redirects.
+func (p *person) do(method, to string, form url.Values) (int, string, error) {
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
 	}
-	// A fresh Chrome sometimes fails its first load with
-	// ERR_CERT_VERIFIER_CHANGED while its verifier starts: load again.
-	for attempt := 0; ; attempt++ {
-		err := chromedp.Do(bctx, chromedp.Navigate(url))
-		if err == nil {
-			break
-		}
-		if attempt == 2 || !strings.Contains(err.Error(), "ERR_CERT_VERIFIER_CHANGED") {
-			return fmt.Errorf("open %s: %w", url, err)
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	if err := step(`input[name="loginName"]`, login, `input[type="password"]`); err != nil {
-		loc, _ := chromedp.Run(bctx, chromedp.Location())
-		text, _ := chromedp.Run(bctx, chromedp.Evaluate[string](`document.body ? document.body.innerText.slice(0, 400) : ""`))
-		return fmt.Errorf("login name page (at %s, showing %q): %w", loc, text, err)
-	}
-	if err := step(`input[type="password"]`, password, ""); err != nil {
-		return fmt.Errorf("password page: %w", err)
-	}
-	pwAt := time.Now()
-	deadline := time.After(45 * time.Second)
-	for {
-		select {
-		case <-done:
-			return nil
-		case <-deadline:
-			loc, _ := chromedp.Run(bctx, chromedp.Location())
-			text, _ := chromedp.Run(bctx, chromedp.Evaluate[string](`document.body ? document.body.innerText.slice(0, 400) : ""`))
-			return fmt.Errorf("no redirect to the CLI; the browser stopped at %s, showing %q", loc, text)
-		case <-time.After(300 * time.Millisecond):
-			// A click the page lost before it hydrated: submit again.
-			if loc, _ := chromedp.Run(bctx, chromedp.Location()); strings.Contains(loc, "/login/password") && time.Since(pwAt) > 5*time.Second {
-				pwAt = time.Now()
-				_ = step(`input[type="password"]`, "", "")
-				continue
-			}
-			// An optional step such as setting up a second factor.
-			_, _ = chromedp.Run(bctx, chromedp.Evaluate[bool](`(function(){var b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Skip');if(b){b.click();return true}return false})()`))
-		}
-	}
-}
-
-// deviceSignIn goes through Zitadel's device pages (the v1 login, which
-// /device leads to): the user code, the login name, the password, then the
-// consent, until done.
-func deviceSignIn(ctx context.Context, url, userCode, spkiPin, login, password string, done <-chan struct{}) error {
-	actx, cancelA := chromedp.NewExecAllocator(ctx, browserOptions(spkiPin)...)
-	defer cancelA()
-	bctx, cancel := chromedp.NewContext(actx)
-	defer cancel()
-	bctx, cancelT := context.WithTimeout(bctx, 60*time.Second)
-	defer cancelT()
-	page := func() string {
-		loc, _ := chromedp.Run(bctx, chromedp.Location())
-		text, _ := chromedp.Run(bctx, chromedp.Evaluate[string](`document.body ? document.body.innerText.slice(0, 300) : ""`))
-		return fmt.Sprintf("at %s, showing %q", loc, text)
-	}
-	fill := func(field, value string) error {
-		fctx, c := context.WithTimeout(bctx, 20*time.Second)
-		defer c()
-		if err := chromedp.Do(fctx, chromedp.WaitVisible(chromedp.CSS(field)), chromedp.SendKeys(chromedp.CSS(field), value),
-			chromedp.Click(chromedp.CSS(`#submit-button`))); err != nil {
-			return fmt.Errorf("%s (%s): %w", field, page(), err)
-		}
-		return nil
-	}
-	for attempt := 0; ; attempt++ {
-		err := chromedp.Do(bctx, chromedp.Navigate(url))
-		if err == nil {
-			break
-		}
-		if attempt == 2 || !strings.Contains(err.Error(), "ERR_CERT_VERIFIER_CHANGED") {
-			return fmt.Errorf("open %s: %w", url, err)
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	// The page takes the code from the URL and goes on to the login;
-	// it asks for the code only when the URL lacks it.
-	wctx, c := context.WithTimeout(bctx, 20*time.Second)
-	err := chromedp.Do(wctx, chromedp.WaitVisible(chromedp.CSS(`#user_code, #loginName`)))
-	c()
+	req, err := http.NewRequestWithContext(p.ctx, method, to, body)
 	if err != nil {
-		return fmt.Errorf("the device page (%s): %w", page(), err)
+		return 0, "", err
 	}
-	if asks, _ := chromedp.Run(bctx, chromedp.Evaluate[bool](`!!document.querySelector('#user_code')`)); asks {
-		if err := fill(`#user_code`, userCode); err != nil {
-			return err
-		}
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
 	}
-	if err := fill(`#loginName`, login); err != nil {
+	res, err := p.c.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	return res.StatusCode, string(b), err
+}
+
+// post sends a form with the token of the page the person is on.
+func (p *person) post(to, page string, form url.Values) (int, string, error) {
+	if m := csrfField.FindStringSubmatch(page); m != nil {
+		form.Set("csrf", m[1])
+	}
+	return p.do(http.MethodPost, to, form)
+}
+
+// text is the start of a page, for an error.
+func text(page string) string {
+	page = regexp.MustCompile(`(?s)<[^>]*>`).ReplaceAllString(page, " ")
+	page = strings.Join(strings.Fields(page), " ")
+	if len(page) > 300 {
+		page = page[:300]
+	}
+	return page
+}
+
+// redeem opens an invite link and sets up the account, which signs the
+// person in at that issuer.
+func (p *person) redeem(link, name, password string) error {
+	path, token, ok := strings.Cut(link, "#")
+	u, err := url.Parse(path)
+	if err != nil || !ok || token == "" {
+		return fmt.Errorf("%q is no invite link", path)
+	}
+	origin := u.Scheme + "://" + u.Host
+	code, page, err := p.do(http.MethodGet, path, nil)
+	if err != nil || code != http.StatusOK {
+		return fmt.Errorf("the invite page: %d %s %v", code, text(page), err)
+	}
+	if code, page, err = p.post(origin+"/invite/open", page, url.Values{"token": {token}}); err != nil || code != http.StatusOK {
+		return fmt.Errorf("opening the invite: %d %s %v", code, text(page), err)
+	}
+	if code, page, err = p.post(origin+"/invite", page, url.Values{"token": {token}, "name": {name}, "password": {password}, "password2": {password}}); err != nil || code != http.StatusOK {
+		return fmt.Errorf("setting up the account: %d %s %v", code, text(page), err)
+	}
+	return nil
+}
+
+// signIn opens the sign-in URL as the person who redeemed an invite, who
+// is signed in already, so the issuer sends the browser on to the CLI's
+// loopback listener, which answers with its own page.
+func (p *person) signIn(to string) error {
+	code, page, err := p.do(http.MethodGet, to, nil)
+	if err != nil || code != http.StatusOK {
+		return fmt.Errorf("the sign-in: %d %s %v", code, text(page), err)
+	}
+	if strings.Contains(page, `name="password"`) {
+		return fmt.Errorf("the issuer asks for a password, so the person was not signed in: %s", text(page))
+	}
+	return nil
+}
+
+// deviceSignIn goes through the issuer's device page: it signs in with the
+// login and password when the person is not signed in, then approves the
+// user code.
+func (p *person) deviceSignIn(deviceURL, userCode, login, password string) error {
+	u, err := url.Parse(deviceURL)
+	if err != nil {
 		return err
 	}
-	if err := fill(`#password`, password); err != nil {
-		return err
+	origin := u.Scheme + "://" + u.Host
+	code, page, err := p.do(http.MethodGet, deviceURL, nil)
+	if err != nil || code != http.StatusOK {
+		return fmt.Errorf("the device page: %d %s %v", code, text(page), err)
 	}
-	deadline := time.After(30 * time.Second)
-	for {
-		select {
-		case <-done:
-			return nil
-		case <-deadline:
-			return fmt.Errorf("the device sign-in did not finish (%s)", page())
-		case <-time.After(300 * time.Millisecond):
-			_, _ = chromedp.Run(bctx, chromedp.Evaluate[bool](`(function(){var b=[...document.querySelectorAll('button')].find(b=>/^(allow|approve|accept|skip)$/i.test(b.textContent.trim()));if(b&&!b.disabled){b.click();return true}return false})()`))
+	if strings.Contains(page, `name="password"`) {
+		form := url.Values{"login": {login}, "password": {password}, "next": {"/device?user_code=" + userCode}}
+		if code, page, err = p.post(origin+"/login", page, form); err != nil || code != http.StatusOK {
+			return fmt.Errorf("signing in: %d %s %v", code, text(page), err)
 		}
 	}
+	form := url.Values{"user_code": {userCode}, "action": {"approve"}}
+	if code, page, err = p.post(origin+"/device", page, form); err != nil || code != http.StatusOK {
+		return fmt.Errorf("approving the device: %d %s %v", code, text(page), err)
+	}
+	return nil
 }

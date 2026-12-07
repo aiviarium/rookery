@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,21 +34,6 @@ func (f *fakeSystem) Run(ctx context.Context, stdin io.Reader, name string, args
 	f.calls = append(f.calls, line)
 	if name == "systemctl" {
 		return []byte("active"), nil
-	}
-	if name == "docker" {
-		for _, a := range args {
-			switch a {
-			case "pg_dump":
-				return []byte("identity-dump-bytes"), nil
-			case "pg_restore":
-				if stdin != nil {
-					_, _ = io.Copy(io.Discard, stdin)
-				}
-				return nil, nil
-			case "psql":
-				return nil, nil
-			}
-		}
 	}
 	return nil, fmt.Errorf("unexpected command: %s", line)
 }
@@ -105,14 +91,16 @@ func makeState(t *testing.T, path string, version int, hosts bool) {
 }
 
 // makeArchive writes a server backup into dir and answers its path.
-func makeArchive(t *testing.T, dir string, identity bool) string {
+func makeArchive(t *testing.T, dir string) string {
 	t.Helper()
-	return makeArchiveWith(t, dir, archiveFiles{identity: identity})
+	return makeArchiveWith(t, dir, archiveFiles{})
 }
 
 // archiveFiles says what an archive holds besides the required files.
 type archiveFiles struct {
-	identity bool
+	// legacyIdentity is a server that still runs an earlier release's
+	// identity stack.
+	legacyIdentity bool
 	// offlineCAKey and offlineCACert are files to put in the archive,
 	// as a single-machine install's key and the mesh's offline CA.
 	offlineCAKey, offlineCACert string
@@ -130,18 +118,14 @@ func makeArchiveWith(t *testing.T, dir string, f archiveFiles) string {
 		certs = append(certs, write(t, filepath.Join(current, "mesh", "offline.crt"), string(must(t, f.offlineCACert))))
 	}
 	o := backup.Options{
-		State:         snapshot{src: db},
-		ServerFile:    write(t, filepath.Join(current, "etc", "server.json"), `{"dataDir":"`+dir+`"}`),
-		SecretKeyFile: write(t, filepath.Join(current, "secrets", "seal.key"), "seal-key"),
-		BootstrapFile: write(t, filepath.Join(current, "secrets", "hub-bootstrap"), "bootstrap"),
-		HubKeyFile:    write(t, filepath.Join(current, "hub", "selfsigned.key"), "hub-key"),
-		MeshCerts:     certs,
-		System:        &fakeSystem{},
-		Version:       "test",
-	}
-	if f.identity {
-		o.Identity = &backup.Identity{Container: "rookery-postgres", Database: "zitadel",
-			Files: []string{write(t, filepath.Join(current, "secrets", "zitadel-masterkey"), "masterkey")}}
+		State:          snapshot{src: db},
+		ServerFile:     write(t, filepath.Join(current, "etc", "server.json"), `{"dataDir":"`+dir+`"}`),
+		SecretKeyFile:  write(t, filepath.Join(current, "secrets", "seal.key"), "seal-key"),
+		BootstrapFile:  write(t, filepath.Join(current, "secrets", "hub-bootstrap"), "bootstrap"),
+		HubKeyFile:     write(t, filepath.Join(current, "hub", "selfsigned.key"), "hub-key"),
+		MeshCerts:      certs,
+		Version:        "test",
+		LegacyIdentity: f.legacyIdentity,
 	}
 	if f.offlineCAKey != "" {
 		o.OfflineCAKey = write(t, filepath.Join(current, "secrets", rkinstall.OfflineCAKeyFile), string(must(t, f.offlineCAKey)))
@@ -192,7 +176,7 @@ func write(t *testing.T, path, text string) string {
 }
 
 // install is a server's directories with the files a restore replaces.
-func install(t *testing.T, dir string, identity bool) (*config.Server, map[string]string) {
+func install(t *testing.T, dir string) (*config.Server, map[string]string) {
 	t.Helper()
 	state := config.StateFile(dir)
 	makeState(t, state, 1, false)
@@ -204,10 +188,7 @@ func install(t *testing.T, dir string, identity bool) (*config.Server, map[strin
 	write(t, filepath.Join(config.SecretsDir(dir), "seal.key"), old["seal"])
 	write(t, filepath.Join(dir, "etc", "server.json"), old["server.json"])
 	write(t, filepath.Join(config.HubDir(dir), "selfsigned.key"), "old-hub-key")
-	c := &config.Server{DataDir: dir, SecretKeyFile: filepath.Join(config.SecretsDir(dir), "seal.key"), Zitadel: nil}
-	if identity {
-		c.Zitadel = &config.Zitadel{OrgID: "org", ProjectID: "project", KeyFile: filepath.Join(config.SecretsDir(dir), "zitadel-users-key")}
-	}
+	c := &config.Server{DataDir: dir, SecretKeyFile: filepath.Join(config.SecretsDir(dir), "seal.key")}
 	return c, old
 }
 
@@ -228,8 +209,8 @@ func opts(c *config.Server) backup.RestoreOptions {
 
 func TestRestorePutsTheArchiveBack(t *testing.T) {
 	dir := t.TempDir()
-	archive := makeArchive(t, dir, true)
-	c, _ := install(t, dir, true)
+	archive := makeArchive(t, dir)
+	c, _ := install(t, dir)
 	o := opts(c)
 	o.Force = true
 	if err := backup.Restore(context.Background(), o, archive); err != nil {
@@ -237,9 +218,6 @@ func TestRestorePutsTheArchiveBack(t *testing.T) {
 	}
 	if got := string(must(t, filepath.Join(config.SecretsDir(dir), "seal.key"))); got != "seal-key" {
 		t.Fatalf("seal key %q", got)
-	}
-	if got := string(must(t, filepath.Join(config.SecretsDir(dir), "zitadel-masterkey"))); got != "masterkey" {
-		t.Fatalf("identity file %q", got)
 	}
 	if got := string(must(t, filepath.Join(config.HubDir(dir), "selfsigned.key"))); got != "hub-key" {
 		t.Fatalf("hub key %q", got)
@@ -249,11 +227,8 @@ func TestRestorePutsTheArchiveBack(t *testing.T) {
 		t.Fatalf("state version %d, %v", v, err)
 	}
 	sys := o.System.(*fakeSystem)
-	if sys.index("systemctl stop") < 0 || sys.index("systemctl start") < 0 || sys.index("pg_restore") < 0 {
+	if sys.index("systemctl stop") < 0 || sys.index("systemctl start") < 0 || sys.index("systemctl stop") > sys.index("systemctl start") {
 		t.Fatalf("commands: %v", sys.calls)
-	}
-	if sys.index("systemctl stop") > sys.index("pg_restore") {
-		t.Fatal("the server was stopped after the identity database was replaced")
 	}
 }
 
@@ -295,7 +270,7 @@ func TestRestorePutsTheOfflineCAKeyBack(t *testing.T) {
 	bCert, bKey := caFiles(t, dir, "b")
 	singleInstall(t, dir, bCert, bKey)
 	archive := makeArchiveWith(t, dir, archiveFiles{offlineCAKey: aKey, offlineCACert: aCert})
-	c, _ := install(t, dir, false)
+	c, _ := install(t, dir)
 	o := opts(c)
 	o.Force = true
 	if err := backup.Restore(context.Background(), o, archive); err != nil {
@@ -317,7 +292,7 @@ func TestRestoreRefusesAKeyForAnotherCA(t *testing.T) {
 	bCert, _ := caFiles(t, dir, "b")
 	singleInstall(t, dir, aCert, aKey)
 	archive := makeArchiveWith(t, dir, archiveFiles{offlineCACert: bCert})
-	c, _ := install(t, dir, false)
+	c, _ := install(t, dir)
 	o := opts(c)
 	o.Force = true
 	err := backup.Restore(context.Background(), o, archive)
@@ -337,7 +312,7 @@ func TestRestoreOfflineCAFlag(t *testing.T) {
 	bCert, bKey := caFiles(t, dir, "b")
 	singleInstall(t, dir, aCert, aKey)
 	archive := makeArchiveWith(t, dir, archiveFiles{offlineCACert: bCert})
-	c, _ := install(t, dir, false)
+	c, _ := install(t, dir)
 	o := opts(c)
 	o.Force = true
 	o.OfflineCAKey = aKey
@@ -382,8 +357,8 @@ func tarMode(t *testing.T, path, name string) os.FileMode {
 
 func TestRestoreRefusesANewerSchema(t *testing.T) {
 	dir := t.TempDir()
-	archive := makeArchive(t, dir, false)
-	c, _ := install(t, dir, false)
+	archive := makeArchive(t, dir)
+	c, _ := install(t, dir)
 	o := opts(c)
 	// Patch the archive's state to a newer schema.
 	rewriteState(t, archive, 9999)
@@ -395,8 +370,8 @@ func TestRestoreRefusesANewerSchema(t *testing.T) {
 
 func TestRestoreRefusesDataWithoutForce(t *testing.T) {
 	dir := t.TempDir()
-	archive := makeArchive(t, dir, false)
-	c, _ := install(t, dir, false)
+	archive := makeArchive(t, dir)
+	c, _ := install(t, dir)
 	// The install holds a host already.
 	addHost(t, config.StateFile(dir))
 	o := opts(c)
@@ -419,7 +394,7 @@ func TestRestoreRefusesABadChecksum(t *testing.T) {
 		}
 	}
 	writeArchive(t, path, backup.Manifest{Version: backup.Version, Files: list}, files)
-	c, _ := install(t, dir, false)
+	c, _ := install(t, dir)
 	o := opts(c)
 	o.Force = true
 	if err := backup.Restore(context.Background(), o, path); err == nil || !strings.Contains(err.Error(), "does not match its manifest") {
@@ -429,8 +404,8 @@ func TestRestoreRefusesABadChecksum(t *testing.T) {
 
 func TestRestoreRollsBackWhenTheServerDoesNotComeUp(t *testing.T) {
 	dir := t.TempDir()
-	archive := makeArchive(t, dir, false)
-	c, old := install(t, dir, false)
+	archive := makeArchive(t, dir)
+	c, old := install(t, dir)
 	o := opts(c)
 	o.Force = true
 	o.HealthTimeout, o.HealthEvery = 50*time.Millisecond, 10*time.Millisecond
@@ -577,26 +552,52 @@ func sum(b []byte) string {
 	return fmt.Sprintf("%x", h)
 }
 
-// A Docker project's tools reach Postgres over the project's network and
-// read the password from its file, never from argv; a host install's use
-// the container.
-func TestIdentityCommand(t *testing.T) {
-	id := &backup.Identity{Host: "postgres", PasswordFile: "/var/lib/rookery/secrets/postgres-password", Database: "zitadel"}
-	name, args := id.Command(false, "pg_dump", "-Fc", "-U", "postgres", "zitadel")
-	if name != "sh" || len(args) != 9 || args[0] != "-c" ||
-		args[1] != `PGPASSWORD="$(cat '/var/lib/rookery/secrets/postgres-password')" exec "$0" "$@"` ||
-		args[2] != "pg_dump" || args[3] != "-h" || args[4] != "postgres" || args[5] != "-Fc" || args[6] != "-U" || args[8] != "zitadel" {
-		t.Fatalf("the network command is %s %v", name, args)
+// A server that still runs an earlier release's identity stack says in
+// its backup that the stack's database is not in it.
+func TestBackupSaysALegacyIdentityStackIsNotInIt(t *testing.T) {
+	dir := t.TempDir()
+	files := readArchive(t, makeArchiveWith(t, dir, archiveFiles{legacyIdentity: true}))
+	m := manifestOf(t, files)
+	if !slices.ContainsFunc(m.Skipped, func(s backup.Skipped) bool { return s.Path == "identity/" }) {
+		t.Fatalf("the manifest's skipped files: %+v", m.Skipped)
 	}
-	for _, a := range append([]string{name}, args...) {
-		if strings.Contains(a, "Rk-") || strings.Contains(a, "password=") {
-			t.Fatalf("a password is in argv: %v", args)
+	for name := range files {
+		if strings.HasPrefix(name, "identity/") {
+			t.Fatalf("the archive holds %s", name)
 		}
 	}
-	id = &backup.Identity{Container: "rookery-postgres"}
-	name, args = id.Command(true, "pg_restore", "-U", "postgres", "-d", "zitadel")
-	if name != "docker" || strings.Join(args, " ") != "exec -i rookery-postgres pg_restore -U postgres -d zitadel" {
-		t.Fatalf("the container command is %s %v", name, args)
+	other := readArchive(t, makeArchiveWith(t, t.TempDir(), archiveFiles{}))
+	if m := manifestOf(t, other); slices.ContainsFunc(m.Skipped, func(s backup.Skipped) bool { return s.Path == "identity/" }) {
+		t.Fatalf("an install without the stack skips %+v", m.Skipped)
+	}
+}
+
+// An archive of an earlier release holds the identity stack's database,
+// which the built-in issuer cannot take: the restore says so before it
+// changes anything.
+func TestRestoreRefusesAnEarlierReleasesIdentityDump(t *testing.T) {
+	dir := t.TempDir()
+	archive := makeArchive(t, dir)
+	files := readArchive(t, archive)
+	m := manifestOf(t, files)
+	dump := []byte("made-up identity dump")
+	m.Files = append(m.Files, backup.ManifestFile{Path: "identity/zitadel.dump", Size: int64(len(dump)), SHA256: sum(dump)})
+	files["identity/zitadel.dump"] = dump
+	files[backup.ManifestName], _ = json.Marshal(m)
+	writeTar(t, archive, files)
+
+	c, old := install(t, dir)
+	o := opts(c)
+	o.Force = true
+	err := backup.Restore(context.Background(), o, archive)
+	if err == nil || !strings.Contains(err.Error(), "earlier release's identity stack") {
+		t.Fatalf("err %v", err)
+	}
+	if got := string(must(t, filepath.Join(config.SecretsDir(dir), "seal.key"))); got != old["seal"] {
+		t.Fatalf("the restore changed the seal key to %q", got)
+	}
+	if calls := o.System.(*fakeSystem).calls; len(calls) != 0 {
+		t.Fatalf("the restore changed something first: %v", calls)
 	}
 }
 
@@ -612,7 +613,7 @@ func TestBackupKeepsTheRelay(t *testing.T) {
 	if mode := tarMode(t, archive, backup.RelayFileName); mode != 0o600 {
 		t.Fatalf("the pairing's mode in the archive: %o", mode)
 	}
-	c, _ := install(t, dir, false)
+	c, _ := install(t, dir)
 	o := opts(c)
 	o.Force = true
 	if err := backup.Restore(context.Background(), o, archive); err != nil {

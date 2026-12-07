@@ -22,8 +22,8 @@ import (
 func TestServerNest(t *testing.T) {
 	start := time.Now()
 	ensureApplyImage(t)
-	var bin, imgs string
-	timed(t, "build and images", func() { bin, imgs = build(t), imagesFile(t) })
+	var bin string
+	timed(t, "build", func() { bin = build(t) })
 	timed(t, "the server, from the apply image", func() { freshFrom(t, applyImage()) })
 	var key, knownHosts string
 	timed(t, "openssh-server and a key", func() { key, knownHosts = sshInto(t) })
@@ -32,7 +32,7 @@ func TestServerNest(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 
-	si := installSignedIn(t, ctx, bin, imgs, key, knownHosts, "--private", "--edge-address", address, "--nest", "--nest-name", container)
+	si := installSignedIn(t, ctx, bin, key, knownHosts, "--private", "--edge-address", address, "--nest", "--nest-name", container)
 	if out := si.stderr.String(); !strings.Contains(out, "enrolled as "+container+", applied (job ") {
 		t.Fatalf("the install did not make the server a nest:\n%s", out)
 	}
@@ -44,9 +44,9 @@ func TestServerNest(t *testing.T) {
 		}
 	}
 	healthy("after the install")
-	// When Docker and Rookery's containers started.
+	// When Docker started.
 	started := func() string {
-		o, err := inside(t, 30*time.Second, "systemctl show -p ActiveEnterTimestampMonotonic --value docker; docker inspect -f '{{.Name}} {{.State.StartedAt}}' rookery-postgres rookery-zitadel rookery-login rookery-proxy")
+		o, err := inside(t, 30*time.Second, "systemctl show -p ActiveEnterTimestampMonotonic --value docker")
 		if err != nil {
 			t.Fatalf("%v %s", err, o)
 		}
@@ -99,11 +99,11 @@ func TestServerNest(t *testing.T) {
 		t.Fatalf("the firewall: %v\n%s", err, o)
 	}
 
-	// An apply again changes nothing that runs: Docker and Rookery's
-	// containers keep running from when they started.
+	// An apply again changes nothing that runs: Docker keeps running from
+	// when it started.
 	timed(t, "apply the server again", func() { rkMust(t, ctx, "apply", container) })
 	if after := started(); after != before {
-		t.Fatalf("the apply restarted Docker or a container:\nbefore %s\nafter  %s", before, after)
+		t.Fatalf("the apply restarted Docker:\nbefore %s\nafter  %s", before, after)
 	}
 	healthy("after the apply")
 
@@ -129,7 +129,7 @@ func TestServerNest(t *testing.T) {
 	}
 	healthy("with a machine")
 	if after := started(); after != before {
-		t.Fatalf("the machine restarted Docker or a container:\nbefore %s\nafter  %s", before, after)
+		t.Fatalf("the machine restarted Docker:\nbefore %s\nafter  %s", before, after)
 	}
 	timed(t, "machine delete", func() { rkMust(t, ctx, "machine", "delete", m) })
 
@@ -137,7 +137,7 @@ func TestServerNest(t *testing.T) {
 	// server stays a nest, its rookeryd online.
 	timed(t, "the install again, without --nest", func() {
 		o, err := inside(t, 3*time.Minute, "/root/.rookery-install/rookery server install --yes --private --edge-address "+address+" --address "+address+" --admin-email "+adminMail+
-			" --no-firewall-confirm --no-invite --images /root/.rookery-install/images.tar --sparrow /root/.rookery-install/sparrow 2>&1")
+			" --no-firewall-confirm --no-invite --sparrow /root/.rookery-install/sparrow 2>&1")
 		if err != nil || !strings.Contains(o, container+", online") {
 			t.Fatalf("%v\n%s", err, o)
 		}

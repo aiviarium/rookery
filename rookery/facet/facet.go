@@ -15,7 +15,6 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/install"
@@ -87,8 +86,9 @@ type Deps struct {
 	Problems *logring.Ring
 	// ReleaseCheckEvery is how often the server reads it (tests).
 	ReleaseCheckEvery time.Duration
-	// Identity manages the accounts of the identity provider Rookery
-	// installed (rookery.accounts); nil: none, and the facet is not served.
+	// Identity manages the accounts of the built-in issuer
+	// (rookery.accounts); nil under another provider, and the facet
+	// answers unavailable.
 	Identity rk.IdentityProvider
 	// Web keeps the web builds the hub serves (rookery.web); nil: none.
 	Web *webbuild.Store
@@ -194,8 +194,7 @@ func (w *WebFollow) Last() *WebFollowResult {
 // state's database: Server.backup puts them in its archive. The key to
 // seal values, the bootstrap credential, server.json and the hub's key are
 // needed; the mesh's CA certificates are kept when the rookery account can
-// read them; the identity provider's database and keys are kept when the
-// install has one.
+// read them. The built-in issuer's accounts are in the state.
 type Backup struct {
 	ServerFile    string
 	SecretKeyFile string
@@ -208,17 +207,12 @@ type Backup struct {
 	OfflineCAKey string
 	// RelayFile is the server's pairing with its relay.
 	RelayFile string
-	// DockerCredentials are the credentials a Docker project's services
-	// read at start, which a backup takes along.
-	DockerCredentials []backup.DockerCredential
 	// BackupsDir is the server's backups folder, where it keeps the
 	// archives a restore, a download or an upload names.
 	BackupsDir string
-	// Identity is the identity provider a backup takes along; nil when
-	// the install has none.
-	Identity *backup.Identity
-	// System runs docker; tests replace it.
-	System install.System
+	// LegacyIdentity says an earlier release's identity stack still runs,
+	// whose database a backup does not take.
+	LegacyIdentity bool
 }
 
 // BackupFor is where an installed server with this server.json (read from
@@ -226,13 +220,7 @@ type Backup struct {
 func BackupFor(c *config.Server, serverFile string) *Backup {
 	b := &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
 		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile), MeshCerts: []string{config.MeshOnlineCert, config.MeshOfflineCert},
-		OfflineCAKey: install.OfflineCAKeyPath(c.DataDir), RelayFile: config.RelayFile, BackupsDir: filepath.Join(c.DataDir, "backups"), System: install.Exec{}}
-	b.Identity = backup.IdentityFor(c)
-	if c.Install != nil && c.Install.Docker {
-		for _, n := range install.DockerCredentialFiles {
-			b.DockerCredentials = append(b.DockerCredentials, backup.DockerCredential{Name: n, Path: filepath.Join(config.EtcDir, filepath.FromSlash(n))})
-		}
-	}
+		OfflineCAKey: install.OfflineCAKeyPath(c.DataDir), RelayFile: config.RelayFile, BackupsDir: filepath.Join(c.DataDir, "backups"), LegacyIdentity: c.LegacyIdentity()}
 	return b
 }
 

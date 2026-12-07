@@ -344,7 +344,7 @@ func (i *Installer) relayStep(ctx context.Context) (string, error) {
 		}
 	}
 	// Let's Encrypt reaches the edge through the link, so it is up
-	// before the proxy and the hub ask for certificates.
+	// before rookery serve and the hub ask for certificates.
 	deadline := time.Now().Add(60 * time.Second)
 	last := "no status yet"
 	for {

@@ -22,7 +22,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/names"
 )
@@ -104,10 +106,16 @@ type Server struct {
 	Hub Hub `json:"hub"`
 	// Mesh runs the mesh's certificate authority.
 	Mesh *ServerMesh `json:"mesh,omitempty"`
-	// Zitadel names the Zitadel the install set up, at hub.oidc's issuer;
-	// nil with another OIDC provider. rookery serve ignores it: it no
-	// longer manages people.
-	Zitadel *Zitadel `json:"zitadel,omitempty"`
+	// Issuer is the built-in issuer rookery serve runs: it is hub.oidc's
+	// issuer. Nil when people sign in at another OpenID provider.
+	Issuer *Issuer `json:"issuer,omitempty"`
+	// HubFront has rookery serve carry the hub's WebSocket endpoint on the
+	// edge's TCP port 443, beside the issuer. Nil serves none.
+	HubFront *HubFront `json:"hubFront,omitempty"`
+	// ACME has rookery serve fetch publicly trusted certificates for the
+	// hub's edge name and the issuer's name from Let's Encrypt. Nil keeps
+	// the certificates the install made, from Rookery's CA.
+	ACME *ACME `json:"acme,omitempty"`
 	// Plugins configures rookery serve's plugins. Nil is the default.
 	Plugins *ServerPlugins `json:"plugins,omitempty"`
 	// Log is debug, info, warn or error, for the hub and rookery serve.
@@ -121,21 +129,27 @@ type Server struct {
 	Install *Install `json:"install,omitempty"`
 
 	// Ignored are the fields of an older server.json that ReadServer
-	// read past: databaseUrlFile, hooks and settings.
+	// read past: databaseUrlFile, hooks, settings and the Zitadel stack's.
 	Ignored []string `json:"-"`
 }
 
 // legacyServer reads server.json with the fields of older releases that
 // Rookery no longer has, so that an existing file still reads: the
 // database's URL (Rookery's state is a SQLite file, StateFile), the
-// address of a webhooks listener that is gone, and the platform's
-// settings.
+// address of a webhooks listener that is gone, the platform's settings
+// and the identity stack of an install that predates the built-in issuer,
+// which keeps running at hub.oidc's issuer as an external provider.
 type legacyServer struct {
 	Server
 	DatabaseURLFile json.RawMessage `json:"databaseUrlFile"`
 	Hooks           json.RawMessage `json:"hooks"`
 	Settings        json.RawMessage `json:"settings"`
+	LegacyIdentity  json.RawMessage `json:"zitadel"`
 }
+
+// LegacyIdentity says server.json is an earlier release's, whose identity
+// stack (containers made then) still runs at hub.oidc's issuer.
+func (c *Server) LegacyIdentity() bool { return slices.Contains(c.Ignored, "zitadel") }
 
 // ServerPlugins is the plugins' part of server.json.
 type ServerPlugins struct {
@@ -162,10 +176,11 @@ type ReleaseSource struct {
 // Overlay are always kept as they were resolved, because a server's
 // address is not something to change by accident.
 type Install struct {
-	Address      string   `json:"address"`
-	AdminEmail   string   `json:"adminEmail,omitempty"`
-	HubPort      int      `json:"hubPort,omitempty"`
-	IdentityPort int      `json:"identityPort,omitempty"`
+	Address      string `json:"address"`
+	AdminEmail   string `json:"adminEmail,omitempty"`
+	HubPort      int    `json:"hubPort,omitempty"`
+	IdentityPort int    `json:"identityPort,omitempty"`
+	// PostgresPort is an older install's; it is read and never set.
 	PostgresPort int      `json:"postgresPort,omitempty"`
 	OIDCIssuer   string   `json:"oidcIssuer,omitempty"`
 	OIDCClient   string   `json:"oidcClient,omitempty"`
@@ -310,8 +325,8 @@ type OIDC struct {
 	// the node-ID grammar and is the issuer URL's host by default.
 	ID       string `json:"id,omitempty"`
 	ClientID string `json:"clientId"`
-	// Audience is what access tokens must carry; for Zitadel the
-	// project's ID.
+	// Audience is what access tokens must carry: the client's ID for the
+	// built-in issuer, the project's ID at some other providers.
 	Audience string   `json:"audience,omitempty"`
 	Scopes   []string `json:"scopes,omitempty"`
 	// Introspection checks opaque tokens (personal access tokens).
@@ -340,16 +355,74 @@ func (o *OIDC) IssuerID() (string, error) {
 	return id, nil
 }
 
-// Zitadel is how rookery serve reaches Zitadel's user management.
-type Zitadel struct {
-	// OrgID is the organisation Rookery's people are in.
-	OrgID string `json:"orgId"`
-	// ProjectID is Rookery's project, whose role member invited people
-	// get.
-	ProjectID string `json:"projectId"`
-	// KeyFile is the machine key of the account that manages them, which
-	// holds only ORG_USER_MANAGER; readable by the rookery account.
-	KeyFile string `json:"keyFile"`
+// Issuer is the built-in issuer: Sparrow's sign-in module, which rookery
+// serve runs on its own SQLite state. hub.oidc names it for the hub.
+type Issuer struct {
+	// Listen are the host:port addresses it serves HTTPS on: the control
+	// host's overlay address, loopback and, on an edge, the edge's.
+	Listen []string `json:"listen"`
+	// CertFile and KeyFile are the certificate and key for the name of
+	// hub.oidc's issuer.
+	CertFile string `json:"certFile"`
+	KeyFile  string `json:"keyFile"`
+	// Redirects are the web addresses besides loopback that clients sign
+	// in from, such as the hub's root.
+	Redirects []string `json:"redirects,omitempty"`
+	// Admin is the person to invite as the first administrator while no
+	// administrator is active.
+	Admin *IssuerAdmin `json:"admin,omitempty"`
+	// AdminLinkFile is where rookery serve keeps the first administrator's
+	// invite link (mode 0600) until that account is active, when the file
+	// holds no link.
+	AdminLinkFile string `json:"adminLinkFile,omitempty"`
+}
+
+// HubFront is how rookery serve carries the hub's WebSocket endpoint on the
+// edge's port 443 under the hub's name (rookery.network.edge.edge_ports):
+// a connection that asks for Name goes on, unopened, to the hub's own
+// listener at Target.
+type HubFront struct {
+	// Name is the hub's name on the edge.
+	Name string `json:"name"`
+	// Target is the hub's listener on the edge, host:port.
+	Target string `json:"target"`
+	// Listen are the addresses, host:port, that rookery serve listens on
+	// for the hub's connections alone, besides the issuer's own, which
+	// carry them too.
+	Listen []string `json:"listen,omitempty"`
+}
+
+// IssuerAdmin is the first administrator.
+type IssuerAdmin struct {
+	Email string `json:"email"`
+	Name  string `json:"name,omitempty"`
+}
+
+// AdminLink is the content of Issuer.AdminLinkFile: the first
+// administrator's invite.
+type AdminLink struct {
+	URL     string    `json:"url"`
+	Expires time.Time `json:"expires"`
+}
+
+// ReadAdminLink reads the first administrator's invite link, whose URL is
+// empty once that account is active.
+func ReadAdminLink(path string) (*AdminLink, error) {
+	var l AdminLink
+	if err := Read(path, &l); err != nil {
+		return nil, err
+	}
+	return &l, nil
+}
+
+// ACME is how rookery serve gets certificates from Let's Encrypt, over
+// HTTP-01.
+type ACME struct {
+	Email string `json:"email,omitempty"`
+	// Listen is the edge's host:80, where Let's Encrypt asks.
+	Listen string `json:"listen"`
+	// Dir is where the account's key and the certificates are kept.
+	Dir string `json:"dir"`
 }
 
 // ReadServer reads and checks server.json.
@@ -362,7 +435,7 @@ func ReadServer(path string) (*Server, error) {
 	for _, f := range []struct {
 		v    json.RawMessage
 		name string
-	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.Settings, "settings"}} {
+	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.Settings, "settings"}, {l.LegacyIdentity, "zitadel"}} {
 		if f.v != nil {
 			c.Ignored = append(c.Ignored, f.name)
 		}
@@ -383,6 +456,25 @@ func ReadServer(path string) (*Server, error) {
 	if o := c.Hub.OIDC; o != nil {
 		if _, err := o.IssuerID(); err != nil {
 			return nil, fmt.Errorf("%s: hub.%w", path, err)
+		}
+	}
+	if i := c.Issuer; i != nil {
+		switch {
+		case c.Hub.OIDC == nil:
+			return nil, fmt.Errorf("%s: issuer needs hub.oidc, which names its URL", path)
+		case len(i.Listen) == 0 || i.CertFile == "" || i.KeyFile == "":
+			return nil, fmt.Errorf("%s: issuer needs listen, certFile and keyFile", path)
+		}
+	}
+	if h := c.HubFront; h != nil && (h.Name == "" || h.Target == "") {
+		return nil, fmt.Errorf("%s: hubFront needs a name and a target", path)
+	}
+	if a := c.ACME; a != nil {
+		switch {
+		case c.Issuer == nil && (c.Hub.Edge == nil || c.Hub.Edge.CertFile == ""):
+			return nil, fmt.Errorf("%s: acme has nothing to certify: it needs issuer or hub.edge.certFile", path)
+		case a.Listen == "" || a.Dir == "":
+			return nil, fmt.Errorf("%s: acme needs listen and dir", path)
 		}
 	}
 	return &c, nil

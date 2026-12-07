@@ -39,7 +39,7 @@ func runRun(ctx context.Context, e *Env, args []string) error {
 	feature, action, ok := strings.Cut(pos[1], ".")
 	plugin, feat, ok2 := strings.Cut(feature, "/")
 	if !ok || !ok2 || plugin == "" || feat == "" || action == "" {
-		return usagef("%q is not PLUGIN/FEATURE.ACTION, such as caddy/server.reload", pos[1])
+		return usagef("%q is not PLUGIN/FEATURE.ACTION, such as nginx/server.reload", pos[1])
 	}
 	n, err := connect(ctx, e, false)
 	if err != nil {

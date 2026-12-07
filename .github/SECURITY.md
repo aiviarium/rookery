@@ -6,7 +6,7 @@ Rookery manages machines with root access, so it matters where its parts can be
 reached from.
 
 **Rookery's services are on its own mesh, not on the internet.** A server's
-host firewall lets in only SSH and Nebula's UDP port. The hub, Zitadel and
+host firewall lets in only SSH and Nebula's UDP port. The hub, the sign-in and
 everything else listen on the mesh's addresses.
 
 For each part:

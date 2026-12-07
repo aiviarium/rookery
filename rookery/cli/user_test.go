@@ -42,10 +42,10 @@ func TestUserCommands(t *testing.T) {
 	}
 }
 
-// A server that installed no identity provider says so.
+// A server that trusts another issuer says that its accounts are managed there.
 func TestUserWithoutProvider(t *testing.T) {
 	_, e := hubEnv(t, testenv.AdminToken)
-	if code, _, errOut := run(t, e, "user", "list"); code == 0 || !strings.Contains(errOut, "does not serve rookery.accounts") {
+	if code, _, errOut := run(t, e, "user", "list"); code == 0 || !strings.Contains(errOut, "trusts another issuer") {
 		t.Fatalf("list: %d %s", code, errOut)
 	}
 }

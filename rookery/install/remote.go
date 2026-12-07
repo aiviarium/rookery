@@ -273,17 +273,6 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	}
 	done(map[bool]string{true: "copied", false: "up to date"}[changed])
 
-	if a.Images != "" {
-		done = step("images")
-		remote := RemoteDir + "/images.tar"
-		changed, err := o.upload(ctx, a.Images, remote, 0o600)
-		if err != nil {
-			return nil, err
-		}
-		a.Images = remote
-		done(map[bool]string{true: "copied", false: "up to date"}[changed])
-	}
-
 	if a.Bun != "" {
 		done = step("bun")
 		remote := RemoteDir + "/" + filepath.Base(a.Bun)
@@ -348,12 +337,12 @@ func InstallRemote(ctx context.Context, o RemoteOptions) (*Remote, error) {
 	for _, f := range []struct {
 		flag string
 		v    int
-	}{{"--hub-port", o.Answers.HubPort}, {"--identity-port", o.Answers.IdentityPort}, {"--postgres-port", o.Answers.PostgresPort}} {
+	}{{"--hub-port", o.Answers.HubPort}, {"--identity-port", o.Answers.IdentityPort}} {
 		if f.v != 0 {
 			args = append(args, f.flag, fmt.Sprint(f.v))
 		}
 	}
-	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--images", a.Images}, {"--bun", a.Bun}, {"--sparrow", a.Sparrow},
+	for _, f := range []struct{ flag, v string }{{"--oidc-issuer", a.OIDCIssuer}, {"--oidc-client", a.OIDCClient}, {"--oidc-audience", a.OIDCAudience}, {"--bun", a.Bun}, {"--sparrow", a.Sparrow},
 		{"--edge-address", o.Answers.EdgeAddress}, {"--domain", a.Domain}, {"--hub-name", o.Answers.HubName}, {"--identity-name", o.Answers.IdentityName}, {"--nest-name", a.NestName}} {
 		if f.v != "" {
 			args = append(args, f.flag, f.v)

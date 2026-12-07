@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 
@@ -15,7 +14,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
-// MinFreeBytes is the space the images and databases need.
+// MinFreeBytes is the space the state, the plugins and the machines'
+// images need.
 const MinFreeBytes = 4 << 30
 
 // Preflight lists every problem that would stop the install, each with
@@ -27,7 +27,7 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 	var p []Problem
 	add := func(what, fix string) { p = append(p, Problem{what, fix}) }
 	if os.Geteuid() != 0 {
-		add("the install runs as root: it makes a system account, systemd units and containers", "run it with sudo: sudo rookery server install …")
+		add("the install runs as root: it makes a system account and systemd units", "run it with sudo: sudo rookery server install …")
 	}
 	if id, ver := osRelease(); id != "ubuntu" || (ver != "24.04" && ver != "26.04") {
 		add(fmt.Sprintf("this is %s %s; the install supports Ubuntu 24.04 and 26.04", id, ver), "install on Ubuntu 24.04 or 26.04")
@@ -44,25 +44,19 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 	dir := "/var/lib"
 	if free, ok := freeBytes(dir); ok {
 		if free < MinFreeBytes {
-			add(fmt.Sprintf("%s has %d MiB free; the images and databases need %d MiB", dir, free>>20, MinFreeBytes>>20), "free some space on "+dir)
+			add(fmt.Sprintf("%s has %d MiB free; the state needs %d MiB", dir, free>>20, MinFreeBytes>>20), "free some space on "+dir)
 		}
 	}
-	if _, err := exec.LookPath("docker"); err != nil {
-		if _, err := exec.LookPath("apt-get"); err != nil {
-			add("there is no docker and no apt-get to install it", "install Docker (docker.io), then run the install again")
-		}
-	}
-	if i.a.Images != "" {
-		if _, err := os.Stat(i.a.Images); err != nil {
-			add(fmt.Sprintf("the images file %s: %v", i.a.Images, err), "pass --images with a file made by docker save, or leave it out to pull")
-		}
+	if c, err := config.ReadServer(config.ServerFile); err == nil && c.LegacyIdentity() {
+		add("this server still runs the identity stack of an earlier release, which this install would replace with the sign-in rookery serve serves, with new accounts",
+			"keep it as it is: `rookery server upgrade` updates the program and leaves the stack running")
 	}
 	if err := daemon.CheckTUN(); err != nil && i.a.Mesh {
 		add(err.Error(), "load the tun module (modprobe tun), or give the container /dev/net/tun")
 	}
 	// Ports, unless Rookery's own services hold them (a second run). The
 	// overlay address is not there before the mesh is, so only loopback
-	// is checked for the hub and the sign-in pages.
+	// is checked for the hub and the sign-in.
 	ours := i.running(ctx)
 	n := i.a.Network()
 	if i.a.Mesh && !ours[MeshUnit] {
@@ -78,15 +72,15 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 			}
 		}
 	}
-	if i.a.Zitadel() && !ours[ProxyName] {
+	if i.a.Embedded() && !ours[ServeUnit] {
 		for _, h := range n.Listen {
 			if present(h) {
 				p = append(p, portFree("tcp", net.JoinHostPort(h, strconv.Itoa(i.a.IdentityPort)), "--identity-port")...)
 			}
 		}
-	}
-	if i.a.Zitadel() && !ours[PostgresName] {
-		p = append(p, portFree("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(i.a.PostgresPort)), "--postgres-port")...)
+		if n.EdgeTLS == EdgeACME && present(n.Edge) {
+			p = append(p, portFree("tcp", net.JoinHostPort(n.Edge, "80"), "nothing (Let's Encrypt asks on port 80)")...)
+		}
 	}
 	return p
 }
@@ -105,19 +99,12 @@ func (i *Installer) dockerPreflight() []Problem {
 	return p
 }
 
-// running says which of Rookery's units and containers run now.
+// running says which of Rookery's units run now.
 func (i *Installer) running(ctx context.Context) map[string]bool {
 	m := map[string]bool{}
 	for _, u := range []string{HubUnit, ServeUnit, MeshUnit} {
 		if out, err := i.run(ctx, "systemctl", "is-active", u); err == nil && out == "active" {
 			m[u] = true
-		}
-	}
-	if _, err := exec.LookPath("docker"); err == nil {
-		for _, c := range []string{PostgresName, ZitadelName, LoginName, ProxyName} {
-			if out, err := i.run(ctx, "docker", "inspect", "-f", "{{.State.Running}}", c); err == nil && out == "true" {
-				m[c] = true
-			}
 		}
 	}
 	return m

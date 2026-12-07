@@ -36,11 +36,41 @@ func TestImplementsInterface(t *testing.T) {
 	conform.AssertImplements(t, f, interfaces.Accounts)
 }
 
-// Without an identity provider there is no facet to serve.
-func TestNoProviderNoFacet(t *testing.T) {
-	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t)})
-	if f != nil || err != nil {
+// Under another issuer, which manages its own accounts, every method
+// answers unavailable, to an administrator and to a person's own too.
+func TestExternalIssuerAnswersUnavailable(t *testing.T) {
+	t.Parallel()
+	e := testenv.New(t)
+	var who testenv.Actor
+	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Caller: who.Get})
+	if err != nil || f == nil {
 		t.Fatalf("a facet without a provider: %v, %v", f, err)
+	}
+	c := e.Direct(f)
+	who.Set(rk.Actor{Principal: "user:ada1@issuer", Groups: []string{rk.AdminGroup("issuer")}})
+	in := map[string]func(*sval.Types) any{
+		"Accounts.list": func(t *sval.Types) any { return t.MustStruct("AccountQuery", map[string]any{}) },
+		"Accounts.invite": func(t *sval.Types) any {
+			return t.MustStruct("Invite", map[string]any{"email": "a@example.test", "name": "A", "mail": false})
+		},
+		"Accounts.deactivate": subject("s1"),
+		"Accounts.reactivate": subject("s1"),
+		"Accounts.remove":     subject("s1"),
+		"Accounts.reset": func(t *sval.Types) any {
+			return t.MustStruct("PasswordReset", map[string]any{"subject": "s1", "mail": false})
+		},
+		"Accounts.setRole": func(t *sval.Types) any {
+			return t.MustStruct("RoleChange", map[string]any{"subject": "s1", "role": "admin"})
+		},
+		"Accounts.unlock":           subject("s1"),
+		"Accounts.credentials":      nil,
+		"Accounts.removeCredential": subject("c1"),
+		"Accounts.credentialLink":   nil,
+	}
+	for m, mk := range in {
+		if _, err := e.Call(c, accountsfacet.Name, m, mk); code(err) != status.Unavailable {
+			t.Errorf("%s under another issuer: %v", m, err)
+		}
 	}
 }
 
@@ -130,11 +160,14 @@ func TestAdministratorManagesAccounts(t *testing.T) {
 		t.Fatalf("an unknown account: %v", err)
 	}
 
-	// The hub grants members nothing on it.
+	// The hub grants members use, which is their own credentials: the
+	// methods on other accounts need manage.
 	mo := e.Client(testenv.MemberToken)
-	e.Eventually("the member sees rookery.secrets", func() bool { return testenv.Sees(mo, "rookery.secrets") })
-	if testenv.Sees(mo, accountsfacet.Name) {
-		t.Fatal("a member sees rookery.accounts")
+	e.Eventually("the member sees rookery.accounts", func() bool { return testenv.Sees(mo, accountsfacet.Name) })
+	if _, err := e.Call(mo, accountsfacet.Name, "Accounts.list", func(t *sval.Types) any {
+		return t.MustStruct("AccountQuery", map[string]any{})
+	}); code(err) != status.PermissionDenied {
+		t.Fatalf("a member lists the accounts: %v", err)
 	}
 	if _, err := e.Call(ada, accountsfacet.Name, "Accounts.remove", subject("s2")); err != nil {
 		t.Fatalf("remove: %v", err)
@@ -170,14 +203,98 @@ func TestNotYourOwnAccount(t *testing.T) {
 	}
 }
 
-// Rookery serves rookery.accounts only when it manages a provider.
-func TestAbsentWithoutProvider(t *testing.T) {
+// An administrator changes another account's role and unlocks it, and may
+// not change their own. A role the issuer does not know is refused.
+func TestRoleAndUnlock(t *testing.T) {
 	t.Parallel()
 	e := testenv.New(t)
-	e.Serve(e.ServeOptions(), true)
-	ada := e.Client(testenv.AdminToken)
-	e.Eventually("the client sees rookery.secrets", func() bool { return testenv.Sees(ada, "rookery.secrets") })
-	if testenv.Sees(ada, accountsfacet.Name) {
-		t.Fatal("rookery.accounts is served without an identity provider")
+	idp := &testenv.IdentityProvider{People: []rk.Account{
+		{Subject: "root1", Login: "root@example.test", State: rk.AccountActive, Role: "admin"},
+		{Subject: "mo1", Login: "mo@example.test", State: rk.AccountLocked, Role: "member"},
+	}}
+	var who testenv.Actor
+	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Identity: idp, Caller: who.Get})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Direct(f)
+	role := func(sub, role string) func(*sval.Types) any {
+		return func(t *sval.Types) any {
+			return t.MustStruct("RoleChange", map[string]any{"subject": sub, "role": role})
+		}
+	}
+	who.Set(rk.Actor{Principal: "user:mo1@issuer"})
+	if _, err := e.Call(c, accountsfacet.Name, "Accounts.setRole", role("mo1", "admin")); code(err) != status.PermissionDenied {
+		t.Fatalf("a member makes themselves an administrator: %v", err)
+	}
+	who.Set(rk.Actor{Principal: "user:root1@issuer", Groups: []string{rk.AdminGroup("issuer")}})
+	res, err := e.Call(c, accountsfacet.Name, "Accounts.setRole", role("mo1", "admin"))
+	if err != nil {
+		t.Fatalf("setRole: %v", err)
+	}
+	if a, _ := testenv.Types(c, accountsfacet.Name).Fields("Account", res); a["role"] != "admin" {
+		t.Fatalf("the account after setRole: %v", a)
+	}
+	if _, err := e.Call(c, accountsfacet.Name, "Accounts.setRole", role("root1", "member")); code(err) != status.FailedPrecondition {
+		t.Fatalf("an administrator changes their own role: %v", err)
+	}
+	if _, err := e.Call(c, accountsfacet.Name, "Accounts.setRole", role("mo1", "owner")); code(err) != status.InvalidArgument {
+		t.Fatalf("a role that is none: %v", err)
+	}
+	if _, err := e.Call(c, accountsfacet.Name, "Accounts.unlock", subject("mo1")); err != nil {
+		t.Fatalf("unlock: %v", err)
+	}
+	if a, _ := idp.Account(e.Ctx, "mo1"); a.State != rk.AccountActive {
+		t.Fatalf("the account after unlock: %v", a.State)
+	}
+	if _, err := e.Call(c, accountsfacet.Name, "Accounts.unlock", subject("missing")); code(err) != status.NotFound {
+		t.Fatalf("an unknown account: %v", err)
+	}
+}
+
+// A signed-in person lists and changes their own credentials, found by
+// their principal, and nobody else's. Someone with no account has none.
+func TestOwnCredentials(t *testing.T) {
+	t.Parallel()
+	e := testenv.New(t)
+	idp := &testenv.IdentityProvider{People: []rk.Account{
+		{Subject: "mo1", Login: "mo@example.test", State: rk.AccountActive, Role: "member"},
+	}}
+	var who testenv.Actor
+	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Identity: idp, Caller: who.Get})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := e.Direct(f)
+	ty := testenv.Types(c, accountsfacet.Name)
+
+	who.Set(rk.Actor{Principal: "user:mo1@issuer"})
+	res, err := e.Call(c, accountsfacet.Name, "Accounts.credentials", nil)
+	if err != nil {
+		t.Fatalf("credentials: %v", err)
+	}
+	list, _ := res.([]any)
+	if len(list) != 1 {
+		t.Fatalf("the credentials: %v", res)
+	}
+	if cr, _ := ty.Fields("Credential", list[0]); cr["kind"] != "password" || cr["id"] != "c-mo1" {
+		t.Fatalf("the credential: %v", cr)
+	}
+	if _, err := e.Call(c, accountsfacet.Name, "Accounts.removeCredential", subject("c-mo1")); code(err) != status.FailedPrecondition {
+		t.Fatalf("removing the last credential: %v", err)
+	}
+	res, err = e.Call(c, accountsfacet.Name, "Accounts.credentialLink", nil)
+	if err != nil {
+		t.Fatalf("credentialLink: %v", err)
+	}
+	if l, _ := ty.Fields("CredentialLink", res); l["link"] != "https://id.example.test/credential/mo1" {
+		t.Fatalf("the link: %v", l)
+	}
+
+	who.Set(rk.Actor{Principal: "user:ghost@issuer"})
+	for _, m := range []string{"Accounts.credentials", "Accounts.credentialLink"} {
+		if _, err := e.Call(c, accountsfacet.Name, m, nil); code(err) != status.NotFound {
+			t.Fatalf("%s without an account: %v", m, err)
+		}
 	}
 }
