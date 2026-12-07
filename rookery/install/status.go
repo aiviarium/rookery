@@ -143,7 +143,7 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	}
 	// The desktop app's link to the edge.
 	if s.Endpoints != nil && s.Endpoints.Edge != "" {
-		s.DesktopLink = DesktopLink(s.Endpoints.Edge, sc.Hub.Edge.Name)
+		s.DesktopLink = DesktopLink(s.Endpoints.Edge, sc.Hub.Edge.Name, s.Endpoints.Pin)
 		add(Component{Name: "desktop link", State: "link", Detail: s.DesktopLink, OK: true})
 	}
 	// rookery serve, on the local socket.
