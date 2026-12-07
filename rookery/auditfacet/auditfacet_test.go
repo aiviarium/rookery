@@ -73,7 +73,7 @@ func TestAuditIsForAdministrators(t *testing.T) {
 	for _, a := range []rk.Actor{
 		{Principal: testenv.MemberPrincipal, Groups: []string{testenv.MemberGroup}},
 		{Principal: "user:ops", Groups: []string{"group:ops"}},
-		{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}, Plugin: "demo", Permissions: []string{"jobs"}},
+		{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}, Plugin: "demo"},
 	} {
 		who.Set(a)
 		if err := list(); code(err) != status.PermissionDenied {

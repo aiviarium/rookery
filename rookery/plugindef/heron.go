@@ -302,7 +302,7 @@ func boolArg(n *library.Node, name string) bool {
 }
 
 var permissionValues = map[string]string{
-	"machines_apply": "machines:apply", "jobs": "jobs", "secrets_read": "secrets:read", "hosts_view": "hosts:view",
+	"machines_apply": "machines:apply",
 }
 
 // manifestOf reads a plugin's metadata from its plugin node.

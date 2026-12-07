@@ -27,12 +27,6 @@ rookery_plugin: package(version = "1.6.0") {
   Permission: enum {
     /// Run its features as root on the hosts whose profiles list them.
     machines_apply: Self
-    /// Run jobs of its own kinds.
-    jobs: Self
-    /// Read the secrets it's given.
-    secrets_read: Self
-    /// See the hosts and their state.
-    hosts_view: Self
   }
 
   /// The typed value an action answers instead of lines.
