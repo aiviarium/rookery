@@ -1,0 +1,123 @@
+// rookery.forges 1.0.0, generated from its document by heron's
+// scripts/sparrow-import; edit it as source.
+
+import("std/types@2", "std/sparrow@2")
+include("../lib.heron")
+
+/// Code hosts the agent account is signed in to through their official CLIs.
+forges: service {
+  /// The code hosts each installed CLI is signed in to, with the host name and login.
+  accounts(): call(List(ForgeAccount))
+  /// The login of a signed-in code host account and the organisations or groups it belongs to.
+  owners(request: ForgeHost): call(List(String))
+  /// A signed-in code host's repositories, newest activity first, at most 1000.
+  repositories(request: RepoQuery): call(List(RemoteRepo))
+  /// Clones a repository into a new or empty folder inside the agent's file roots, streaming git's progress and then the path. invalid_argument for an address or branch it doesn't take.
+  clone(request: Clone): call(Stream(CloneEvent))
+}
+
+/// A code host an installed CLI is signed in to.
+ForgeAccount: type {
+  /// The code host's kind: github, gitlab or forgejo.
+  forge: String
+  /// Its host name, such as github.com.
+  host: String
+  /// The login there.
+  login: String
+  /// The CLI that holds the sign-in, such as gh.
+  cli: String
+}
+
+/// A code host and its host name.
+ForgeHost: type {
+  /// The code host's kind: github, gitlab or forgejo.
+  forge: String
+  /// Its host name, such as github.com.
+  host: String
+}
+
+/// What to list of a code host's repositories.
+RepoQuery: type {
+  /// The code host's kind: github, gitlab or forgejo.
+  forge: String
+  /// Its host name, such as github.com.
+  host: String
+  /// Only repositories this owner or organisation holds.
+  owner?: String
+  /// Only repositories whose full name or description holds this text.
+  search?: String
+}
+
+/// A repository on a code host.
+RemoteRepo: type {
+  /// The code host's kind.
+  forge: String
+  /// Its host name.
+  host: String
+  /// Who holds it.
+  owner: String
+  /// Its name there.
+  name: String
+  /// Its owner and name, such as owner/name.
+  full_name: String
+  /// What it says it is.
+  description?: String
+  /// Whether only its members see it.
+  private: Bool
+  /// The branch work goes onto.
+  default_branch?: String
+  /// Where git clones it over https.
+  clone_url: String
+  /// Where git clones it over ssh.
+  ssh_url?: String
+  /// Where people see it on the web.
+  web_url: String
+  /// When it last changed.
+  updated_at?: Timestamp
+}
+
+/// A repository to clone.
+Clone: type {
+  /// An https, ssh or scp-style address.
+  url: String
+  /// The new or empty folder, inside the agent's file roots.
+  path: String
+  /// The branch to check out.
+  branch?: String
+}
+
+/// A line of git's progress, then the cloned folder.
+CloneEvent: type {
+  /// A line of progress.
+  line?: String
+  /// The absolute path of the cloned folder, on success.
+  path?: String
+}
+
+rookery_forges_v1: sparrow.interface("rookery.forges", version = "1.0.0", case = camel, doc_key = "doc") {
+  service(forges, id = 0, name = "Forges") {
+    accounts = method<idempotent>(0) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    owners = method<idempotent, unwrap>(1) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    repositories = method<idempotent, unwrap>(2) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+    clone = method<unwrap>(3) {
+      annotation("rookery.errors", ["invalid_argument", "not_found", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "use")
+    }
+  }
+
+  ForgeAccount = struct(128)
+  ForgeHost = struct(129)
+  RepoQuery = struct(130)
+  RemoteRepo = struct(131)
+  Clone = struct(132)
+  CloneEvent = struct(133)
+}

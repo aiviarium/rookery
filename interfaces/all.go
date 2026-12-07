@@ -43,6 +43,9 @@ var (
 	// Vcs is a version control provider.
 	Vcs = define("rookery.vcs", "1.4.0", "a provider's facet, such as host.<id>.vcs, published by rookeryd for the git checkouts on a host, or by a plugin",
 		"A version control provider: a repository's branches, tags, revisions, diffs, trees and files, and, as the provider's abilities allow, its working copy, staging, commits, pushes, branches, merges, rewriting, stacks, locks, sparse workspaces and linked working copies. Revisions and branches are opaque ids.")
+	// Forges is a host's code hosts.
+	Forges = define("rookery.forges", "1.0.0", "host.<id>.forges, published by rookeryd for the code hosts the host's agent account is signed in to",
+		"Code hosts the agent account is signed in to through their official CLIs: the accounts, their owners, their repositories and cloning one into the agent's file roots with progress. Credentials stay with each CLI.")
 	// Secrets is sealed secrets.
 	Secrets = define("rookery.secrets", "1.0.0", "rookery.secrets on node rookery",
 		"Secrets sealed at rest, globally for a namespace or for one person.")

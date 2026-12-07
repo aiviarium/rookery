@@ -4528,6 +4528,101 @@ export namespace vcs {
   }
 }
 
+// ---- rookery.forges@1
+
+/** Code hosts the agent account is signed in to through their official CLIs: the accounts, their owners, their repositories and cloning one into the agent's file roots with progress. Credentials stay with each CLI. */
+export namespace forges {
+  /** A code host an installed CLI is signed in to. */
+  export interface ForgeAccount {
+    /** The code host's kind: github, gitlab or forgejo. */
+    forge: string
+    /** Its host name, such as github.com. */
+    host: string
+    /** The login there. */
+    login: string
+    /** The CLI that holds the sign-in, such as gh. */
+    cli: string
+  }
+
+  /** A code host and its host name. */
+  export interface ForgeHost {
+    /** The code host's kind: github, gitlab or forgejo. */
+    forge: string
+    /** Its host name, such as github.com. */
+    host: string
+  }
+
+  /** What to list of a code host's repositories. */
+  export interface RepoQuery {
+    /** The code host's kind: github, gitlab or forgejo. */
+    forge: string
+    /** Its host name, such as github.com. */
+    host: string
+    /** Only repositories this owner or organisation holds. */
+    owner?: string
+    /** Only repositories whose full name or description holds this text. */
+    search?: string
+  }
+
+  /** A repository on a code host. */
+  export interface RemoteRepo {
+    /** The code host's kind. */
+    forge: string
+    /** Its host name. */
+    host: string
+    /** Who holds it. */
+    owner: string
+    /** Its name there. */
+    name: string
+    /** Its owner and name, such as owner/name. */
+    fullName: string
+    /** What it says it is. */
+    description?: string
+    /** Whether only its members see it. */
+    private: boolean
+    /** The branch work goes onto. */
+    defaultBranch?: string
+    /** Where git clones it over https. */
+    cloneUrl: string
+    /** Where git clones it over ssh. */
+    sshUrl?: string
+    /** Where people see it on the web. */
+    webUrl: string
+    /** When it last changed. */
+    updatedAt?: Date
+  }
+
+  /** A repository to clone. */
+  export interface Clone {
+    /** An https, ssh or scp-style address. */
+    url: string
+    /** The new or empty folder, inside the agent's file roots. */
+    path: string
+    /** The branch to check out. */
+    branch?: string
+  }
+
+  /** A line of git's progress, then the cloned folder. */
+  export interface CloneEvent {
+    /** A line of progress. */
+    line?: string
+    /** The absolute path of the cloned folder, on success. */
+    path?: string
+  }
+
+  /** Every method, by Service.method. */
+  export interface Methods {
+    /** The code hosts each installed CLI is signed in to, with the host name and login. */
+    "Forges.accounts": { input: null; output: ForgeAccount[]; kind: "unary" }
+    /** The login of a signed-in code host account and the organisations or groups it belongs to. */
+    "Forges.owners": { input: ForgeHost; output: string[]; kind: "unary" }
+    /** A signed-in code host's repositories, newest activity first, at most 1000. */
+    "Forges.repositories": { input: RepoQuery; output: RemoteRepo[]; kind: "unary" }
+    /** Clones a repository into a new or empty folder inside the agent's file roots, streaming git's progress and then the path. invalid_argument for an address or branch it doesn't take. */
+    "Forges.clone": { input: Clone; output: CloneEvent; kind: "serverStream" }
+  }
+}
+
 // ---- rookery.secrets@1
 
 /** Secrets sealed at rest, globally for a namespace or for one person. */
@@ -5452,6 +5547,7 @@ export interface Interfaces {
   "rookery.plugins": plugins.Methods
   "rookery.access": access.Methods
   "rookery.vcs": vcs.Methods
+  "rookery.forges": forges.Methods
   "rookery.secrets": secrets.Methods
   "rookery.accounts": accounts.Methods
   "rookery.jobs": jobs.Methods
@@ -5773,6 +5869,17 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "WorkingCopy.removeWorktree": { kind: "unary", level: "use", idempotent: false },
       "WorkingCopy.discard": { kind: "unary", level: "use", idempotent: false },
       "WorkingCopy.apply": { kind: "unary", level: "use", idempotent: false },
+    },
+  },
+  "rookery.forges": {
+    name: "rookery.forges",
+    version: "1.0.0",
+    hash: "019875cc5906e57526958dbc80ad6c09bdbc32ba78b1b06cd79fdd534483dbf957",
+    methods: {
+      "Forges.accounts": { kind: "unary", level: "use", idempotent: true },
+      "Forges.owners": { kind: "unary", level: "use", idempotent: true },
+      "Forges.repositories": { kind: "unary", level: "use", idempotent: true },
+      "Forges.clone": { kind: "serverStream", level: "use", idempotent: false },
     },
   },
   "rookery.secrets": {
