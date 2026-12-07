@@ -62,7 +62,7 @@ notes: plugin(name = "Notes", version = "1.4.0", requires = Requires(rookery = "
   mode: setDefault(server, key = "mode", value = "safe")
   carry: scripted(server, task = carry_server, before = "1.3.0")
 
-  carry_server(feature: String, from: String, config: Map(String, Any)): task(Map(String, Any)) do {
+  carry_server(feature: String, from: String, config: Map(String, Any)): task(returns = Map(String, Any)) do {
     let keep = if "keep" in config { config.keep } else { 3 }
     return {keep = keep + 1, mode = config.get("mode"), dropped = null}
   }
@@ -144,7 +144,7 @@ func TestScriptedFailure(t *testing.T) {
   a: feature(label = "A")
   s: scripted(a, task = loop)
 
-  loop(feature: String, from: String, config: Map(String, Any)): task(Map(String, Any)) do {
+  loop(feature: String, from: String, config: Map(String, Any)): task(returns = Map(String, Any)) do {
     let xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     for a in xs { for b in xs { for c in xs { for d in xs { for e in xs { for f in xs { for g in xs { log("x") } } } } } } }
     return config
@@ -197,7 +197,7 @@ y: plugin(name = "Y", version = "1.0.0")
 		"a bad scripted task": {map[string]string{"plugin.heron": head + `x: plugin(name = "X", version = "1.0.0") {
   a: feature(label = "A")
   s: scripted(a, task = t)
-  t(config: Map(String, Any)): task(Map(String, Any)) do {
+  t(config: Map(String, Any)): task(returns = Map(String, Any)) do {
     return config
   }
 }
