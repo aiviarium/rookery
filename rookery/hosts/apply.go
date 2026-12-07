@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -246,9 +247,16 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The stream starts with a step of its own, so a client sees what an
+	// apply is waiting on before the host says anything.
+	connectAt := time.Now().UTC()
+	connect := rk.Step{ID: "connect", Name: "Connect to " + x.Name, State: rk.StepRunning, StartedAt: &connectAt}
+	_ = run.Step(ctx, connect)
+	connectDone := false
 	cc, err := n.Open(cctx, node, "Apply.apply", ht.MustStruct("ApplyRequest", map[string]any{"bundle": value.Token(1),
 		"sha256": b.SHA256[:], "revision": rec.Revision, "check": check, "tags": tags, "features": features}), bulk.CallOptions())
 	if err != nil {
+		endStep(ctx, run, &connect, rk.StepFailed, oneLine(err.Error()))
 		return nil, hostError(x, err)
 	}
 	sent := make(chan error, 1)
@@ -256,31 +264,65 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	var result map[string]any
 	var tasks uint64
 	var times []taskTime
+	var current *rk.Step
+	lastErr := ""
 	for {
 		v, err := cc.Recv(cctx)
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
+			if !connectDone {
+				endStep(ctx, run, &connect, rk.StepFailed, oneLine(err.Error()))
+			}
 			return nil, hostError(x, err)
+		}
+		if !connectDone {
+			endStep(ctx, run, &connect, rk.StepSucceeded, "")
+			connectDone = true
 		}
 		name, ev := ht.Variant("ApplyEvent", v)
 		switch name {
 		case "log":
 			li, _ := ht.Fields("LogItem", ev)
-			_ = run.Log(ctx, rk.LogLine{Level: ht.EnumName(li["level"]), Text: sval.String(li, "text")})
+			level, text := ht.EnumName(li["level"]), sval.String(li, "text")
+			if level == rk.LogError {
+				lastErr = oneLine(text)
+			}
+			// A line between plays belongs to the play that ended last:
+			// the new one starts with its first task.
+			_ = run.Log(ctx, rk.LogLine{Level: level, Text: text, Step: stepID(current)})
 		case "task":
 			te, _ := ht.Fields("TaskEvent", ev)
+			play, task := sval.String(te, "play"), sval.String(te, "task")
 			st := ht.EnumName(te["status"])
 			tasks++
+			if current == nil || current.ID != "play:"+play {
+				if current != nil {
+					endStep(ctx, run, current, current.State, current.Summary)
+				}
+				// The play began when its first task did.
+				at := time.Now().UTC().Add(-time.Duration(sval.Uint(te, "durationMs")) * time.Millisecond)
+				current = &rk.Step{ID: "play:" + play, Name: play, State: rk.StepRunning, StartedAt: &at}
+				lastErr = ""
+				_ = run.Step(ctx, *current)
+			}
 			level := rk.LogInfo
 			if st == "failed" {
 				level = rk.LogError
 			}
-			times = append(times, taskTime{name: sval.String(te, "task"), ms: int64(sval.Uint(te, "durationMs"))})
-			_ = run.Log(ctx, rk.LogLine{Level: level, Text: st + ": " + sval.String(te, "task"),
-				Fields: rk.Values{"task": sval.String(te, "task"), "status": st, "ms": int64(sval.Uint(te, "durationMs"))}})
-			_ = run.Progress(ctx, rk.Progress{Done: tasks, Note: sval.String(te, "task")})
+			times = append(times, taskTime{name: task, ms: int64(sval.Uint(te, "durationMs"))})
+			_ = run.Log(ctx, rk.LogLine{Level: level, Text: st + ": " + task, Step: current.ID,
+				Fields: rk.Values{"task": task, "status": st, "ms": int64(sval.Uint(te, "durationMs"))}})
+			if level == rk.LogError {
+				// The failed task's line is the last error this play has:
+				// the summary names the task and that line.
+				lastErr = oneLine(st + ": " + task)
+				current.State = rk.StepFailed
+				current.Summary = cut(task+": "+lastErr, 300)
+				_ = run.Step(ctx, *current)
+			}
+			_ = run.Progress(ctx, rk.Progress{Done: tasks, Note: task})
 		case "result":
 			result, _ = ht.Fields("ApplyResult", ev)
 		}
@@ -293,9 +335,29 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 		return nil, hostError(x, err)
 	}
 	if result == nil {
-		return nil, rk.Fail(13, "hosts.apply_ended", x.Name+"'s rookeryd ended the apply without a result")
+		msg := x.Name + "'s rookeryd ended the apply without a result"
+		if !connectDone {
+			endStep(ctx, run, &connect, rk.StepFailed, oneLine(msg))
+		}
+		return nil, rk.Fail(13, "hosts.apply_ended", msg)
 	}
 	ok, _ := result["ok"].(bool)
+	if current != nil {
+		if ok {
+			current.State, current.Summary = rk.StepSucceeded, ""
+		} else if current.State != rk.StepFailed || current.Summary == "" {
+			current.State = rk.StepFailed
+			if current.Summary == "" {
+				// No task marked it failed: the last error line the play
+				// logged is the cause, if it logged one.
+				current.Summary = "the apply failed"
+				if lastErr != "" {
+					current.Summary = cut(lastErr, 300)
+				}
+			}
+		}
+		endStep(ctx, run, current, current.State, current.Summary)
+	}
 	sum := fmt.Sprintf("%x", b.SHA256[:])
 	if !check {
 		if err := a.s.SetApplied(ctx, x.ID, profiles.Applied{Revision: rec.Revision, At: time.Now().UTC().Truncate(time.Millisecond),
@@ -307,7 +369,11 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 		"changed": int64(sval.Uint(result, "changed")), "failed": int64(sval.Uint(result, "failed")), "skipped": int64(sval.Uint(result, "skipped"))}
 	if !ok {
 		msg := x.Name + ": the apply failed"
-		if fv, okf := result["failure"]; okf && fv != nil {
+		if current != nil && current.State == rk.StepFailed {
+			// The name of the step and its cause lead, so a client's card
+			// says what went wrong first.
+			msg = current.Name + ": " + current.Summary
+		} else if fv, okf := result["failure"]; okf && fv != nil {
 			if ff, err := ht.Fields("Failure", fv); err == nil {
 				msg = x.Name + ": " + sval.String(ff, "message")
 			}
@@ -322,6 +388,39 @@ func (a *applier) apply(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 
 func logf(ctx context.Context, run rk.JobRun, level, format string, args ...any) {
 	_ = run.Log(ctx, rk.LogLine{Level: level, Text: fmt.Sprintf(format, args...)})
+}
+
+// stepID names the step a line belongs to; "" before the first one.
+func stepID(s *rk.Step) string {
+	if s == nil {
+		return ""
+	}
+	return s.ID
+}
+
+// endStep ends a step, succeeding one that never failed, and records it.
+func endStep(ctx context.Context, run rk.JobRun, s *rk.Step, state rk.StepState, summary string) {
+	if state == "" || state == rk.StepRunning || state == rk.StepPending {
+		state = rk.StepSucceeded
+	}
+	s.State, s.Summary = state, summary
+	at := time.Now().UTC()
+	s.EndedAt = &at
+	_ = run.Step(ctx, *s)
+}
+
+// oneLine is text as one line, for a summary.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// cut shortens s to at most n bytes, on a rune boundary.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func featureList(p provision.Profile) string {

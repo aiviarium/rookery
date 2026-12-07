@@ -1,4 +1,4 @@
-// rookery.jobs 1.0.0, generated from its document by heron's
+// rookery.jobs 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -86,6 +86,8 @@ Job: type {
   finished_at?: Timestamp
   /// The job that started it, such as a roll-out for each host's apply.
   parent?: JobId
+  /// Its steps, in order. Empty in list.
+  steps?: List(Step)
 }
 
 /// Which jobs, newest first.
@@ -132,6 +134,8 @@ JobEvent: union {
   log: LogItem
   /// How far it is.
   progress: Progress
+  /// A step started, changed or ended.
+  step: Step
 }
 
 /// A part of a job's log.
@@ -216,7 +220,7 @@ LeaseState: type {
   lease?: Lease
 }
 
-rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.0.0", case = camel, doc_key = "doc") {
+rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.1.0", case = camel, doc_key = "doc") {
   service(jobs, id = 0, name = "Jobs") {
     get = method<idempotent, unwrap>(0) {
       annotation("rookery.errors", ["not_found"])
@@ -296,4 +300,6 @@ rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.0.0", case = cam
   LeaseRenew = struct(145)
   LeaseRelease = struct(146)
   LeaseState = struct(147)
+  StepState = enum(148, sigils = [133, 134, 135, 136, 137])
+  Step = struct(149)
 }

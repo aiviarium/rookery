@@ -56,6 +56,7 @@ const WORKER_EXTHOST = new Set([
   "ExtHost.handle",
   "ExtHost.unhandle",
   "ExtHost.jobProgress",
+  "ExtHost.jobStep",
   "ExtHost.jobLog",
 ])
 

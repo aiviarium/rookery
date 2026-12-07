@@ -22,6 +22,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/machine/docker/fakedocker"
 	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
+	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
@@ -144,6 +145,83 @@ func jobID(t *testing.T, ts *sval.Types, v any) [16]byte {
 		t.Fatal(err)
 	}
 	return r["id"].(value.UUID)
+}
+
+// TestApplySteps: an apply reports connect and a step per play, a failing
+// play names the failed task and the last error line, and the job's
+// failure starts with the step's name and summary.
+func TestApplySteps(t *testing.T) {
+	demo, err := fakeansible.Demo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins, err := provision.Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins["demo"] = demo
+	w := newWorldWith(t, func(o *serve.Options) {
+		o.Plugins = func(context.Context) (map[string]*provision.Plugin, error) { return plugins, nil }
+	})
+	w.fake.PlayName = func(task string) string {
+		if task == "Run the feature's tasks demo/thing" {
+			return "play2"
+		}
+		return "play1"
+	}
+	forge := w.host(t, "forge", rk.HostNest)
+	ht := sval.New(w.ada.Session().PeerFacet(hosts.Name))
+
+	prof := func(t *sval.Types) value.Struct {
+		return t.MustStruct("ProfileDraft", map[string]any{"type": t.Enum("HostType.nest"), "settings": map[string]any{}, "features": []any{
+			t.MustStruct("FeatureUse", map[string]any{"feature": "demo/other", "config": sval.ValuesOut(t, map[string]any{})}),
+			t.MustStruct("FeatureUse", map[string]any{"feature": "demo/thing", "config": sval.ValuesOut(t, map[string]any{"fail": true})}),
+		}})
+	}
+	if _, err := w.call(w.ada, "rookery.profiles", "Profiles.put", func(t *sval.Types) any {
+		return t.MustStruct("PutProfile", map[string]any{"host": value.UUID(forge.ID), "base": uint64(0), "profile": prof(t)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := w.call(w.ada, hosts.Name, "Actions.apply", func(t *sval.Types) any {
+		return t.MustStruct("ApplyRequest", map[string]any{"host": value.UUID(forge.ID), "check": false, "tags": []any{}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := w.waitJob(t, jobID(t, ht, v))
+	if j.State != rk.JobFailed {
+		t.Fatalf("the apply: %s %+v", j.State, j.Failure)
+	}
+	if len(j.Steps) != 3 {
+		t.Fatalf("%d steps: %+v", len(j.Steps), j.Steps)
+	}
+	if s := j.Steps[0]; s.ID != "connect" || s.Ordinal != 1 || s.State != rk.StepSucceeded || s.StartedAt == nil || s.EndedAt == nil {
+		t.Fatalf("the connect step: %+v", s)
+	}
+	if s := j.Steps[1]; s.ID != "play:play1" || s.Name != "play1" || s.Ordinal != 2 || s.State != rk.StepSucceeded || s.EndedAt == nil {
+		t.Fatalf("play1: %+v", s)
+	}
+	if s := j.Steps[2]; s.ID != "play:play2" || s.Name != "play2" || s.Ordinal != 3 || s.State != rk.StepFailed ||
+		s.Summary != "Run the feature's tasks demo/thing: failed: Run the feature's tasks demo/thing" || s.EndedAt == nil {
+		t.Fatalf("play2: %+v", s)
+	}
+	if j.Failure == nil || !strings.HasPrefix(j.Failure.Message, "play2: ") {
+		t.Fatalf("the job's failure: %+v", j.Failure)
+	}
+	logs, err := w.p.Jobs().Log(w.e.Ctx, j.ID, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	for _, l := range logs {
+		if l.Step != "" && strings.Contains(l.Text, "failed: Run the feature's tasks demo/thing") {
+			steps = append(steps, l.Step)
+		}
+	}
+	if len(steps) != 1 || steps[0] != "play:play2" {
+		t.Fatalf("the failed task's log line names %v", steps)
+	}
 }
 
 func TestApplyThroughTheHub(t *testing.T) {

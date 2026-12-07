@@ -193,6 +193,8 @@ export interface LogItem {
   text: string
   /** Structured data that goes with it, such as the task of an apply. */
   fields?: ValueMap
+  /** The step it belongs to. */
+  step?: string
 }
 
 /** Where something is reached on the network. */
@@ -4678,7 +4680,7 @@ export namespace accounts {
 
 // ---- rookery.jobs@1
 
-/** Jobs and how to follow them, and leases with fences. */
+/** Jobs and how to follow them, with their steps, and leases with fences. */
 export namespace jobs {
   /** Where a job is. Readers treat values they don't know as running. */
   export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled"
@@ -4721,6 +4723,8 @@ export namespace jobs {
     finishedAt?: Date
     /** The job that started it, such as a roll-out for each host's apply. */
     parent?: JobId
+    /** Its steps, in order. Empty in list. */
+    steps?: Step[]
   }
 
   /** Which jobs, newest first. */
@@ -4764,6 +4768,7 @@ export namespace jobs {
     | { variant: "state"; value: Job }
     | { variant: "log"; value: LogItem }
     | { variant: "progress"; value: Progress }
+    | { variant: "step"; value: Step }
 
   /** A part of a job's log. */
   export interface LogRequest {
@@ -4845,6 +4850,27 @@ export namespace jobs {
     name: string
     /** The lease. Absent: free. */
     lease?: Lease
+  }
+
+  /** How a step of a job stands. */
+  export type StepState = "pending" | "running" | "succeeded" | "failed" | "skipped"
+
+  /** A named part of a job's attempt. */
+  export interface Step {
+    /** Its id, stable within the attempt, at most 100 bytes. */
+    id: string
+    /** Where it comes in the attempt, from 1, in the order steps were first reported. */
+    ordinal: number
+    /** Its name, at most 200 bytes. */
+    name: string
+    /** Where it is. */
+    state: StepState
+    /** One line about it, the cause first when it failed, at most 500 bytes. */
+    summary?: string
+    /** When it started. */
+    startedAt?: Date
+    /** When it ended. */
+    endedAt?: Date
   }
 
   /** Every method, by Service.method. */
@@ -5412,7 +5438,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.16.0",
-    hash: "01378b9fea76bd1cec9c0a6256fc5456d986f45b7c6c1fb6d9f778b32d98b8884f",
+    hash: "018cbbd444e6eadb5800d86807b9bb8536512cea242071ebfd06280270a9f84b25",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -5502,7 +5528,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.provisioner": {
     name: "rookery.provisioner",
     version: "1.0.0",
-    hash: "010279414f50adb0747db5b7ee83873ee39bc601ae3191472dadc20c2a310bd868",
+    hash: "01703e96e9ee07175ce26c0c2a665600843645eedcedac5f06451858d73c44b959",
     methods: {
       "Provisioner.describe": { kind: "unary", level: "use", idempotent: true },
       "Provisioner.check": { kind: "unary", level: "use", idempotent: true },
@@ -5570,7 +5596,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.machines": {
     name: "rookery.machines",
     version: "1.0.0",
-    hash: "01fdf0f644e670f44dea63740d66f760dc093c6c728d0d169e9c9bbee2d9fbf364",
+    hash: "01fb0d9585887ba0c4e48df3dbcf6b1816cf83c47672e05fb7a41cd29ff1eae1ec",
     methods: {
       "Machines.list": { kind: "unary", level: "use", idempotent: true },
       "Machines.get": { kind: "unary", level: "use", idempotent: true },
@@ -5586,7 +5612,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.services": {
     name: "rookery.services",
     version: "1.0.0",
-    hash: "0114902db9de86c1764fab9e070d4d8e57c5171d1ec99e63425c9034ef724f62b8",
+    hash: "01c94dfe59220f7f61af79bae4c29b3bda94d5a2cf47063f601642222698a631b4",
     methods: {
       "Services.list": { kind: "unary", level: "use", idempotent: true },
       "Services.get": { kind: "unary", level: "use", idempotent: true },
@@ -5732,8 +5758,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.jobs": {
     name: "rookery.jobs",
-    version: "1.0.0",
-    hash: "01c84a693601606cc8091ecb2c8f22cc06d64c0a9a2d81e066c3a5e1a17ff75ee7",
+    version: "1.1.0",
+    hash: "01c3b6ecc1ffebfa544df175c1c65f068fe1a4a355c602b1484f02a1224e956e00",
     methods: {
       "Jobs.get": { kind: "unary", level: "use", idempotent: true },
       "Jobs.list": { kind: "unary", level: "use", idempotent: true },

@@ -63,7 +63,9 @@ export default defineServer((rk) => {
   )
   rk.jobs.handle("echo.build", async (job, { n }) => {
     await job.progress(1, 2, "halfway")
+    await job.step({ id: "build", name: "Build", state: "running" })
     await job.log(`building ${n}`)
+    await job.step({ id: "build", name: "Build", state: "succeeded" })
     return { built: Number(n) * 2, attempt: job.attempt, kind: job.kind }
   })
   rk.onDispose(async () => {

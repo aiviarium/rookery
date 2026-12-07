@@ -179,6 +179,8 @@ export interface LogItem {
   text: string
   /** Structured data that goes with it, such as the task of an apply. */
   fields?: ValueMap
+  /** The step it belongs to. */
+  step?: string
 }
 
 /** How far some work is. */
@@ -281,7 +283,7 @@ export namespace audit {
 
 // ---- rookery.jobs@1
 
-/** Jobs and how to follow them, and leases with fences. */
+/** Jobs and how to follow them, with their steps, and leases with fences. */
 export namespace jobs {
   /** Where a job is. Readers treat values they don't know as running. */
   export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled"
@@ -324,6 +326,8 @@ export namespace jobs {
     finishedAt?: Date
     /** The job that started it, such as a roll-out for each host's apply. */
     parent?: JobId
+    /** Its steps, in order. Empty in list. */
+    steps?: Step[]
   }
 
   /** Which jobs, newest first. */
@@ -367,6 +371,7 @@ export namespace jobs {
     | { variant: "state"; value: Job }
     | { variant: "log"; value: LogItem }
     | { variant: "progress"; value: Progress }
+    | { variant: "step"; value: Step }
 
   /** A part of a job's log. */
   export interface LogRequest {
@@ -448,6 +453,27 @@ export namespace jobs {
     name: string
     /** The lease. Absent: free. */
     lease?: Lease
+  }
+
+  /** How a step of a job stands. */
+  export type StepState = "pending" | "running" | "succeeded" | "failed" | "skipped"
+
+  /** A named part of a job's attempt. */
+  export interface Step {
+    /** Its id, stable within the attempt, at most 100 bytes. */
+    id: string
+    /** Where it comes in the attempt, from 1, in the order steps were first reported. */
+    ordinal: number
+    /** Its name, at most 200 bytes. */
+    name: string
+    /** Where it is. */
+    state: StepState
+    /** One line about it, the cause first when it failed, at most 500 bytes. */
+    summary?: string
+    /** When it started. */
+    startedAt?: Date
+    /** When it ended. */
+    endedAt?: Date
   }
 
   /** Every method, by Service.method. */
@@ -930,7 +956,7 @@ export namespace ext {
 
 // ---- rookery.exthost@1
 
-/** Logs, a job's progress and log, a worker that ended, and the job kinds a plugin's server half handles. */
+/** Logs, a job's progress, steps and log, a worker that ended, and the job kinds a plugin's server half handles. */
 export namespace exthost {
   /** A line of a plugin's log, or the host's. */
   export interface LogEntry {
@@ -968,6 +994,27 @@ export namespace exthost {
     timeoutMs?: number
   }
 
+  /** How a step of a job stands. */
+  export type StepState = "pending" | "running" | "succeeded" | "failed" | "skipped"
+
+  /** A named part of a job's attempt. */
+  export interface Step {
+    /** Its id, stable within the attempt, at most 100 bytes. */
+    id: string
+    /** Where it comes in the attempt, from 1, in the order steps were first reported. */
+    ordinal: number
+    /** Its name, at most 200 bytes. */
+    name: string
+    /** Where it is. */
+    state: StepState
+    /** One line about it, the cause first when it failed, at most 500 bytes. */
+    summary?: string
+    /** When it started. */
+    startedAt?: Date
+    /** When it ended. */
+    endedAt?: Date
+  }
+
   /** Every method, by Service.method. */
   export interface Methods {
     /** Writes a line to rookery serve's log. */
@@ -982,6 +1029,8 @@ export namespace exthost {
     "ExtHost.handle": { input: JobKind; output: null; kind: "unary" }
     /** Stops running the jobs of a kind the token's plugin handles. Its queued jobs wait. */
     "ExtHost.unhandle": { input: string; output: null; kind: "unary" }
+    /** Reports a step of the job of the call's token. */
+    "ExtHost.jobStep": { input: Step; output: null; kind: "unary" }
   }
 }
 
@@ -1160,8 +1209,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.jobs": {
     name: "rookery.jobs",
-    version: "1.0.0",
-    hash: "01c84a693601606cc8091ecb2c8f22cc06d64c0a9a2d81e066c3a5e1a17ff75ee7",
+    version: "1.1.0",
+    hash: "01c3b6ecc1ffebfa544df175c1c65f068fe1a4a355c602b1484f02a1224e956e00",
     methods: {
       "Jobs.get": { kind: "unary", level: "use", idempotent: true },
       "Jobs.list": { kind: "unary", level: "use", idempotent: true },
@@ -1281,10 +1330,10 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.exthost": {
     name: "rookery.exthost",
-    version: "1.1.0",
-    hash: "01e105f741dabc6d2887aa61c051e12d8c9c2aa7a37941a4ad486a0ebf75f99a6b",
+    version: "1.2.0",
+    hash: "01db92b96847030cbb0beb48f2f4bd5386422c669d3d24c995db204597c355172c",
     facet:
-      "iQBvcm9va2VyeS5leHRob3N0ZTEuMS4wkYUDGEBpUHJpbmNpcGFsBqFjZG9jeGdXaG8gYWN0cyBvciBpcyBncmFudGVkOiB1" +
+      "iQBvcm9va2VyeS5leHRob3N0ZTEuMi4wk4UDGEBpUHJpbmNpcGFsBqFjZG9jeGdXaG8gYWN0cyBvciBpcyBncmFudGVkOiB1" +
       "c2VyOjxzdWI+LCBncm91cDo8aWQ+IG9yIG5vZGU6PGlkPiwgYW5kICogZm9yIGV2ZXJ5b25lIGluIGEgZ3JhbnQgKGNvcmUg" +
       "MTAuNCkuhQMYQWNVcmkGoWNkb2N4XUEgcmVzb3VyY2Ugb3IgYW4gZW50aXR5LCBhcyBzY2hlbWU6Ly9pZCwgc3VjaCBhcyBo" +
       "b3N0Oi8vPDMyIGhleCBkaWdpdHM+IG9yIG5vdGVzLm5vdGU6Ly88aWQ+LoUBGExlTGV2ZWyDGEAYQRhCoWNkb2N4OEEgbGV2" +
@@ -1326,26 +1375,38 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "bidzIGlkLCBhIGRvdCBhbmQgYSBuYW1lLCBzdWNoIGFzIG5vdGVzLnJlaW5kZXguhQFrbWF4QXR0ZW1wdHMDAaFjZG9jeERI" +
       "b3cgbWFueSBhdHRlbXB0cyBhIGpvYiBvZiB0aGUga2luZCBnZXRzLCBieSBkZWZhdWx0LiAzIHdoZW4gYWJzZW50LoUCaXRp" +
       "bWVvdXRNcwMBoWNkb2N4QUhvdyBsb25nIG9uZSBhdHRlbXB0IG1heSBydW4uIEFuIGhvdXIgd2hlbiBhYnNlbnQsIGF0IG1v" +
-      "c3QgYSBkYXkuAKFjZG9jeCpBIGtpbmQgb2Ygam9iIGEgcGx1Z2luJ3Mgc2VydmVyIGhhbGYgcnVucy6BhABnRXh0SG9zdIaH" +
-      "AGNsb2cYgACAAqJjZG9jeCVXcml0ZXMgYSBsaW5lIHRvIHJvb2tlcnkgc2VydmUncyBsb2cubXNwYXJyb3cubGV2ZWxjdXNl" +
-      "hwFram9iUHJvZ3Jlc3MYYQCAAKNjZG9jeCxTYXlzIGhvdyBmYXIgdGhlIGpvYiBvZiB0aGUgY2FsbCdzIHRva2VuIGlzLm1z" +
-      "cGFycm93LmxldmVsY3VzZW5yb29rZXJ5LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWSHAmZqb2JMb2cYgQCAAKNjZG9jeDhX" +
-      "cml0ZXMgYSBsaW5lIHRvIHRoZSBsb2cgb2YgdGhlIGpvYiBvZiB0aGUgY2FsbCdzIHRva2VuLm1zcGFycm93LmxldmVsY3Vz" +
-      "ZW5yb29rZXJ5LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWSHA2ZleGl0ZWQYggCAAqJjZG9jeCdTYXlzIGEgcGx1Z2luJ3Mg" +
-      "d29ya2VyIGVuZGVkIGJ5IGl0c2VsZi5tc3BhcnJvdy5sZXZlbGN1c2WHBGZoYW5kbGUYgwCAAKNjZG9jeIFSdW5zIHRoZSBq" +
-      "b2JzIG9mIGEga2luZCBpbiB0aGUgc2VydmVyIGhhbGYgb2YgdGhlIHRva2VuJ3MgcGx1Z2luLCBmcm9tIG5vdyB1bnRpbCBp" +
-      "dCBzdG9wcy4gVGhlIGtpbmQgaXMgdW5kZXIgdGhlIHBsdWdpbidzIG93biBpZC5tc3BhcnJvdy5sZXZlbGN1c2Vucm9va2Vy" +
-      "eS5lcnJvcnOCcGludmFsaWRfYXJndW1lbnRxcGVybWlzc2lvbl9kZW5pZWSHBWh1bmhhbmRsZQYAgAGjY2RvY3hSU3RvcHMg" +
-      "cnVubmluZyB0aGUgam9icyBvZiBhIGtpbmQgdGhlIHRva2VuJ3MgcGx1Z2luIGhhbmRsZXMuIEl0cyBxdWV1ZWQgam9icyB3" +
-      "YWl0Lm1zcGFycm93LmxldmVsY3VzZW5yb29rZXJ5LmVycm9yc4FxcGVybWlzc2lvbl9kZW5pZWShY2RvY3iEV2hhdCB0aGUg" +
-      "ZXh0ZW5zaW9uIGhvc3QgdGVsbHMgcm9va2VyeSBzZXJ2ZS4gVGhlIHRva2VuIGluIGEgY2FsbCdzIG1ldGFkYXRhIG5hbWVz" +
-      "IHRoZSBwbHVnaW4sIG9yIHRoZSBqb2IgZm9yIGpvYlByb2dyZXNzIGFuZCBqb2JMb2cuh4QYQGpMZXZlbC52aWV3AKFjZG9j" +
+      "c3QgYSBkYXkuAKFjZG9jeCpBIGtpbmQgb2Ygam9iIGEgcGx1Z2luJ3Mgc2VydmVyIGhhbGYgcnVucy6FARiUaVN0ZXBTdGF0" +
+      "ZYUYhRiGGIcYiBiJoWNkb2N4G0hvdyBhIHN0ZXAgb2YgYSBqb2Igc3RhbmRzLoYAGJVkU3RlcIeFAGJpZAYAoWNkb2N4NUl0" +
+      "cyBpZCwgc3RhYmxlIHdpdGhpbiB0aGUgYXR0ZW1wdCwgYXQgbW9zdCAxMDAgYnl0ZXMuhQFnb3JkaW5hbAMAoWNkb2N4Tldo" +
+      "ZXJlIGl0IGNvbWVzIGluIHRoZSBhdHRlbXB0LCBmcm9tIDEsIGluIHRoZSBvcmRlciBzdGVwcyB3ZXJlIGZpcnN0IHJlcG9y" +
+      "dGVkLoUCZG5hbWUGAKFjZG9jeBxJdHMgbmFtZSwgYXQgbW9zdCAyMDAgYnl0ZXMuhQNlc3RhdGUYlAChY2RvY2xXaGVyZSBp" +
+      "dCBpcy6FBGdzdW1tYXJ5BgGhY2RvY3hFT25lIGxpbmUgYWJvdXQgaXQsIHRoZSBjYXVzZSBmaXJzdCB3aGVuIGl0IGZhaWxl" +
+      "ZCwgYXQgbW9zdCA1MDAgYnl0ZXMuhQVpc3RhcnRlZEF0CAGhY2RvY3BXaGVuIGl0IHN0YXJ0ZWQuhQZnZW5kZWRBdAgBoWNk" +
+      "b2NuV2hlbiBpdCBlbmRlZC4AoWNkb2N4IEEgbmFtZWQgcGFydCBvZiBhIGpvYidzIGF0dGVtcHQugYQAZ0V4dEhvc3SHhwBj" +
+      "bG9nGIAAgAKiY2RvY3glV3JpdGVzIGEgbGluZSB0byByb29rZXJ5IHNlcnZlJ3MgbG9nLm1zcGFycm93LmxldmVsY3VzZYcB" +
+      "a2pvYlByb2dyZXNzGGEAgACjY2RvY3gsU2F5cyBob3cgZmFyIHRoZSBqb2Igb2YgdGhlIGNhbGwncyB0b2tlbiBpcy5tc3Bh" +
+      "cnJvdy5sZXZlbGN1c2Vucm9va2VyeS5lcnJvcnOBcXBlcm1pc3Npb25fZGVuaWVkhwJmam9iTG9nGIEAgACjY2RvY3g4V3Jp" +
+      "dGVzIGEgbGluZSB0byB0aGUgbG9nIG9mIHRoZSBqb2Igb2YgdGhlIGNhbGwncyB0b2tlbi5tc3BhcnJvdy5sZXZlbGN1c2Vu" +
+      "cm9va2VyeS5lcnJvcnOBcXBlcm1pc3Npb25fZGVuaWVkhwNmZXhpdGVkGIIAgAKiY2RvY3gnU2F5cyBhIHBsdWdpbidzIHdv" +
+      "cmtlciBlbmRlZCBieSBpdHNlbGYubXNwYXJyb3cubGV2ZWxjdXNlhwRmaGFuZGxlGIMAgACjY2RvY3iBUnVucyB0aGUgam9i" +
+      "cyBvZiBhIGtpbmQgaW4gdGhlIHNlcnZlciBoYWxmIG9mIHRoZSB0b2tlbidzIHBsdWdpbiwgZnJvbSBub3cgdW50aWwgaXQg" +
+      "c3RvcHMuIFRoZSBraW5kIGlzIHVuZGVyIHRoZSBwbHVnaW4ncyBvd24gaWQubXNwYXJyb3cubGV2ZWxjdXNlbnJvb2tlcnku" +
+      "ZXJyb3JzgnBpbnZhbGlkX2FyZ3VtZW50cXBlcm1pc3Npb25fZGVuaWVkhwVodW5oYW5kbGUGAIABo2Nkb2N4UlN0b3BzIHJ1" +
+      "bm5pbmcgdGhlIGpvYnMgb2YgYSBraW5kIHRoZSB0b2tlbidzIHBsdWdpbiBoYW5kbGVzLiBJdHMgcXVldWVkIGpvYnMgd2Fp" +
+      "dC5tc3BhcnJvdy5sZXZlbGN1c2Vucm9va2VyeS5lcnJvcnOBcXBlcm1pc3Npb25fZGVuaWVkhwdnam9iU3RlcBiVAIAAo2Nk" +
+      "b2N4LlJlcG9ydHMgYSBzdGVwIG9mIHRoZSBqb2Igb2YgdGhlIGNhbGwncyB0b2tlbi5tc3BhcnJvdy5sZXZlbGN1c2Vucm9v" +
+      "a2VyeS5lcnJvcnOCcGludmFsaWRfYXJndW1lbnRxcGVybWlzc2lvbl9kZW5pZWShY2RvY3iNV2hhdCB0aGUgZXh0ZW5zaW9u" +
+      "IGhvc3QgdGVsbHMgcm9va2VyeSBzZXJ2ZS4gVGhlIHRva2VuIGluIGEgY2FsbCdzIG1ldGFkYXRhIG5hbWVzIHRoZSBwbHVn" +
+      "aW4sIG9yIHRoZSBqb2IgZm9yIGpvYlByb2dyZXNzLCBqb2JTdGVwIGFuZCBqb2JMb2cujIQYQGpMZXZlbC52aWV3AKFjZG9j" +
       "dVNlZSBpdCBhbmQgaXRzIHN0YXRlLoQYQWlMZXZlbC51c2UAoWNkb2N4NVdvcmsgd2l0aCBpdDogb3BlbiBzZXNzaW9ucywg" +
       "cmVhZCBhbmQgd3JpdGUgaXRzIGRhdGEuhBhCbExldmVsLm1hbmFnZQChY2RvY3g1Q2hhbmdlIGl0LCBhY3Qgb24gaXQgYXMg" +
       "cm9vdCwgYW5kIGdyYW50IGxldmVscyBvbiBpdC6EGENuTG9nTGV2ZWwuZGVidWcAoWNkb2N1RGV0YWlsIGZvciBkZWJ1Z2dp" +
       "bmcuhBhEbUxvZ0xldmVsLmluZm8AoWNkb2NwTm9ybWFsIHByb2dyZXNzLoQYRW1Mb2dMZXZlbC53YXJuAKFjZG9jdVNvbWV0" +
-      "aGluZyB0byBsb29rIGF0LoQYRm5Mb2dMZXZlbC5lcnJvcgChY2RvY3FTb21ldGhpbmcgZmFpbGVkLlghAeEF90HavG0oh6ph" +
-      "wFHhLYycKqejeUGkrUhqDr91+ZprgoIAGISCAgag",
+      "aGluZyB0byBsb29rIGF0LoQYRm5Mb2dMZXZlbC5lcnJvcgChY2RvY3FTb21ldGhpbmcgZmFpbGVkLoQYhXFTdGVwU3RhdGUu" +
+      "cGVuZGluZwChY2RvY3ZSZXBvcnRlZCwgbm90IHN0YXJ0ZWQuhBiGcVN0ZXBTdGF0ZS5ydW5uaW5nAKFjZG9jalVuZGVyIHdh" +
+      "eS6EGIdzU3RlcFN0YXRlLnN1Y2NlZWRlZAChY2RvY25JdCBlbmRlZCB3ZWxsLoQYiHBTdGVwU3RhdGUuZmFpbGVkAKFjZG9j" +
+      "b0l0IGVuZGVkIGJhZGx5LoQYiXFTdGVwU3RhdGUuc2tpcHBlZAChY2RvY25Ob3RoaW5nIHRvIGRvLlghAduSuWhHAwy7C+tI" +
+      "8vS9U4ZCLGadPSTJldsgRZfDVRcsgoIAGISCAgag",
     methods: {
       "ExtHost.log": { kind: "unary", level: "use", idempotent: false },
       "ExtHost.jobProgress": { kind: "unary", level: "use", idempotent: false },
@@ -1353,6 +1414,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "ExtHost.exited": { kind: "unary", level: "use", idempotent: false },
       "ExtHost.handle": { kind: "unary", level: "use", idempotent: false },
       "ExtHost.unhandle": { kind: "unary", level: "use", idempotent: true },
+      "ExtHost.jobStep": { kind: "unary", level: "use", idempotent: false },
     },
   },
   "rookery.plugin": {

@@ -185,6 +185,8 @@ LogItem: type {
   text: String
   /// Structured data that goes with it, such as the task of an apply.
   fields?: ValueMap
+  /// The step it belongs to.
+  step?: String
 }
 
 /// Where something is reached on the network.
@@ -217,6 +219,38 @@ Progress: type {
   total?: u64
   /// What it is doing now.
   note?: String
+}
+
+/// How a step of a job stands.
+StepState: enum {
+  /// Reported, not started.
+  pending: Self
+  /// Under way.
+  running: Self
+  /// It ended well.
+  succeeded: Self
+  /// It ended badly.
+  failed: Self
+  /// Nothing to do.
+  skipped: Self
+}
+
+/// A named part of a job's attempt.
+Step: type {
+  /// Its id, stable within the attempt, at most 100 bytes.
+  id: String
+  /// Where it comes in the attempt, from 1, in the order steps were first reported.
+  ordinal: u64
+  /// Its name, at most 200 bytes.
+  name: String
+  /// Where it is.
+  state: StepState
+  /// One line about it, the cause first when it failed, at most 500 bytes.
+  summary?: String
+  /// When it started.
+  started_at?: Timestamp
+  /// When it ended.
+  ended_at?: Timestamp
 }
 
 /// A plugin's id, such as incus: lowercase letters, digits and -.

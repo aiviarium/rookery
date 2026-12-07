@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/status"
@@ -73,6 +74,25 @@ func (h *Host) hostFacet() (*node.Facet, error) {
 				return nil, err
 			}
 			return nil, run.Progress(ctx, rk.Progress{Done: sval.Uint(m, "done"), Total: sval.Uint(m, "total"), Note: sval.String(m, "note")})
+		}),
+		"ExtHost.jobStep": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
+			m, err := in(call, "Step")
+			if err != nil {
+				return nil, err
+			}
+			run, err := job(call)
+			if err != nil {
+				return nil, err
+			}
+			s := rk.Step{ID: sval.String(m, "id"), Name: sval.String(m, "name"),
+				State: rk.StepState(t.EnumName(m["state"])), Summary: sval.String(m, "summary")}
+			if at := stepTime(m["startedAt"]); !at.IsZero() {
+				s.StartedAt = &at
+			}
+			if at := stepTime(m["endedAt"]); !at.IsZero() {
+				s.EndedAt = &at
+			}
+			return nil, run.Step(ctx, s)
 		}),
 		"ExtHost.jobLog": session.HandlerFunc(func(ctx context.Context, call *session.ServerCall) (any, error) {
 			m, err := in(call, "JobLine")
@@ -146,6 +166,17 @@ func (h *Host) hostFacet() (*node.Facet, error) {
 			return nil, nil
 		}),
 	})
+}
+
+// stepTime is a timestamp of a step, zero when absent.
+func stepTime(v any) time.Time {
+	switch t := v.(type) {
+	case cbor.Time:
+		return t.Time().UTC()
+	case time.Time:
+		return t.UTC()
+	}
+	return time.Time{}
 }
 
 // ownKind checks that a job kind is under a plugin's own id.

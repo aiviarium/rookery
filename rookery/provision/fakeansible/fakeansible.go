@@ -35,6 +35,9 @@ const Play = "Apply the profile"
 type Ansible struct {
 	// Delay is how long each task takes.
 	Delay time.Duration
+	// PlayName, if set, names the play a task belongs to; by default
+	// every task is in the one play, Play.
+	PlayName func(task string) string
 	// BeforeRun, if set, runs once at the start of Run after recording
 	// the invocation.
 	BeforeRun func(ctx context.Context)
@@ -112,7 +115,11 @@ func (a *Ansible) Run(ctx context.Context, inv provision.Invocation, out io.Writ
 			skipped++
 		}
 		fmt.Fprintf(out, "\nTASK [rookery : %s] ***\n%s: [localhost]\n", name, status)
-		e := provision.Event{Play: Play, Task: name, Status: status, Ms: uint64(a.Delay.Milliseconds())}
+		play := Play
+		if a.PlayName != nil {
+			play = a.PlayName(name)
+		}
+		e := provision.Event{Play: play, Task: name, Status: status, Ms: uint64(a.Delay.Milliseconds())}
 		if status == "failed" {
 			e.Message = "the profile asked for a failure"
 		}

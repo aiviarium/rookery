@@ -2,7 +2,7 @@
   {
     "interface": "rookery.host@1",
     "version": "1.16.0",
-    "hash": "01378b9fea76bd1cec9c0a6256fc5456d986f45b7c6c1fb6d9f778b32d98b8884f",
+    "hash": "018cbbd444e6eadb5800d86807b9bb8536512cea242071ebfd06280270a9f84b25",
     "implementers": "host.<id>, published by rookeryd on every managed host",
     "vectors": "vectors/rookery.host@1.json",
     "types": 149,
@@ -13,7 +13,7 @@
   {
     "interface": "rookery.provisioner@1",
     "version": "1.0.0",
-    "hash": "010279414f50adb0747db5b7ee83873ee39bc601ae3191472dadc20c2a310bd868",
+    "hash": "01703e96e9ee07175ce26c0c2a665600843645eedcedac5f06451858d73c44b959",
     "implementers": "host.<id>.prov.<plugin>.<type>, published by a node's rookeryd for each provisioner type its features offer",
     "vectors": "vectors/rookery.provisioner@1.json",
     "types": 25,
@@ -68,7 +68,7 @@
   {
     "interface": "rookery.machines@1",
     "version": "1.0.0",
-    "hash": "01fdf0f644e670f44dea63740d66f760dc093c6c728d0d169e9c9bbee2d9fbf364",
+    "hash": "01fb0d9585887ba0c4e48df3dbcf6b1816cf83c47672e05fb7a41cd29ff1eae1ec",
     "implementers": "rookery.machines on node rookery",
     "vectors": "vectors/rookery.machines@1.json",
     "types": 38,
@@ -79,7 +79,7 @@
   {
     "interface": "rookery.services@1",
     "version": "1.0.0",
-    "hash": "0114902db9de86c1764fab9e070d4d8e57c5171d1ec99e63425c9034ef724f62b8",
+    "hash": "01c94dfe59220f7f61af79bae4c29b3bda94d5a2cf47063f601642222698a631b4",
     "implementers": "rookery.services on node rookery",
     "vectors": "vectors/rookery.services@1.json",
     "types": 61,
@@ -155,14 +155,14 @@
   },
   {
     "interface": "rookery.jobs@1",
-    "version": "1.0.0",
-    "hash": "01c84a693601606cc8091ecb2c8f22cc06d64c0a9a2d81e066c3a5e1a17ff75ee7",
+    "version": "1.1.0",
+    "hash": "01c3b6ecc1ffebfa544df175c1c65f068fe1a4a355c602b1484f02a1224e956e00",
     "implementers": "rookery.jobs on node rookery",
     "vectors": "vectors/rookery.jobs@1.json",
-    "types": 33,
+    "types": 35,
     "services": 2,
     "methods": 11,
-    "sigils": 12
+    "sigils": 17
   },
   {
     "interface": "rookery.audit@1",

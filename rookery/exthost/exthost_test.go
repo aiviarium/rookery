@@ -93,6 +93,7 @@ type progress struct {
 	mu    sync.Mutex
 	notes []string
 	lines []string
+	steps []rk.Step
 }
 
 func (p *progress) Job() rk.Job { return rk.Job{Kind: "echo.build"} }
@@ -108,6 +109,12 @@ func (p *progress) Progress(_ context.Context, pr rk.Progress) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.notes = append(p.notes, pr.Note)
+	return nil
+}
+func (p *progress) Step(_ context.Context, s rk.Step) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.steps = append(p.steps, s)
 	return nil
 }
 
@@ -313,6 +320,10 @@ func TestHostRelaysAndResolvesTokens(t *testing.T) {
 	run.mu.Lock()
 	if strings.Join(run.notes, ",") != "halfway" || strings.Join(run.lines, ",") != "building 21" {
 		t.Errorf("progress %v, log %v", run.notes, run.lines)
+	}
+	if len(run.steps) != 2 || run.steps[0].ID != "build" || run.steps[0].Name != "Build" ||
+		run.steps[0].State != rk.StepRunning || run.steps[1].State != rk.StepSucceeded {
+		t.Errorf("steps %+v", run.steps)
 	}
 	run.mu.Unlock()
 }
