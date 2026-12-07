@@ -417,6 +417,7 @@ func TestInstallDockerStopsWhenAnImageCannotBePulled(t *testing.T) {
 func stageNames(t *testing.T, stage string) []string {
 	t.Helper()
 	a := installAnswers()
+	a.Mesh = true // a Compose project keeps its mesh (Defaults)
 	i := &Installer{o: Options{InsideDocker: true, DockerStage: stage}, a: a}
 	return stepNames(i)
 }

@@ -90,10 +90,36 @@ func hubSession(ctx context.Context, e *Env, c config.Client) (*node.Node, error
 	if mn != nil {
 		go func() { _ = n.Wait(context.Background()); done() }()
 	}
-	if c.Mesh != "" {
+	switch {
+	case c.Mesh != "" && !onMesh(c.Hub):
+		dropPersonMesh(e, c)
+	case c.Mesh != "":
 		renewIfDue(ctx, e, n, c, mn)
 	}
 	return n, nil
+}
+
+// dropPersonMesh removes the mesh key, certificate and settings an
+// earlier release kept for a person whose hub is on its edge now, and
+// says how to remove a mesh service it installed on the system. A
+// failure is only a warning: the hub is reached on its edge either way.
+func dropPersonMesh(e *Env, c config.Client) {
+	if !c.SystemMesh {
+		if err := os.RemoveAll(c.Mesh); err != nil {
+			fmt.Fprintf(e.Stderr, "rookery: warning: cannot remove this machine's mesh files in %s: %v\n", c.Mesh, err)
+			return
+		}
+	}
+	c.Mesh, c.SystemMesh = "", false
+	if err := writeClient(c); err != nil {
+		fmt.Fprintf(e.Stderr, "rookery: warning: %v\n", err)
+		return
+	}
+	fmt.Fprintln(e.Stderr, "rookery: the hub is on its edge, so this machine's mesh settings are removed")
+	if _, err := os.Stat(filepath.Join(install.UnitDir, install.MeshUnit)); err == nil {
+		fmt.Fprintf(e.Stderr, "rookery: remove the mesh service an earlier release installed with: sudo systemctl disable --now %s && sudo rm -r %s %s\n",
+			install.MeshUnit, filepath.Join(install.UnitDir, install.MeshUnit), config.MeshDir)
+	}
 }
 
 // renewIfDue renews at half-life; a failure is only a warning, since the
@@ -509,8 +535,21 @@ func serverInstallRemote(ctx context.Context, e *Env, o install.RemoteOptions, j
 		return err
 	}
 	fmt.Fprintln(e.Stderr)
-	// The mesh stays for tunnels; the hub and the sign-in are on the
-	// edge, when the server has one.
-	j.hub = r.Edge
-	return joinAndLogin(ctx, e, r.Invite.Token, j)
+	if r.Invite != nil {
+		// A server that keeps a mesh and has no edge yet.
+		return joinAndLogin(ctx, e, r.Invite.Token, j)
+	}
+	c := config.Client{Hub: r.Edge, Pin: r.Pin, CAFile: r.CAFile}
+	if cur, err := loadClient(); err == nil {
+		c.RedirectPort = cur.RedirectPort
+	}
+	if err := writeClient(c); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "The hub is %s.\n", c.Hub)
+	if j.noLogin {
+		fmt.Fprintln(e.Stdout, "Sign in with: rookery login")
+		return nil
+	}
+	return login(ctx, e, c, j.device, j.noBrowser)
 }

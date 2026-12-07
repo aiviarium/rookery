@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/aiviarium/sparrow/go/session"
 
@@ -41,12 +42,26 @@ func (d *Daemon) setHub(ctx context.Context, call *session.ServerCall, c *caller
 	if err := d.writeIdentity(primary, fallbacks); err != nil {
 		return nil, err
 	}
+	if li := d.linkNow(); li != nil && li.hub != primary {
+		// Link again on the new address once this answer has left
+		// (rookery.network.leaving_the_mesh.relink_in_place).
+		d.mu.Lock()
+		relink := d.relink
+		d.mu.Unlock()
+		if relink != nil {
+			time.AfterFunc(relinkAfter, relink)
+		}
+	}
 	out := make([]any, len(fallbacks))
 	for i, f := range fallbacks {
 		out[i] = f
 	}
 	return d.t.MustStruct("SetHub", map[string]any{"primary": primary, "fallbacks": out}), nil
 }
+
+// relinkAfter is how long set_hub waits before it ends a link on another
+// address, so that its answer leaves first.
+const relinkAfter = time.Second
 
 // writeIdentity keeps the new hub address in memory for the next dial and
 // in host.json atomically.

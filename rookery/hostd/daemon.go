@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"sort"
 	"strings"
@@ -32,10 +33,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 )
 
-// Timeouts of the hub link.
+// Timeouts of the hub link: a redial starts at about half a second and
+// doubles up to 30 seconds, with jitter (rookery.network.links.redial).
 const (
 	DialTimeout = 30 * time.Second
-	BackoffMin  = time.Second
+	BackoffMin  = 500 * time.Millisecond
 	BackoffMax  = 30 * time.Second
 )
 
@@ -46,9 +48,12 @@ type Options struct {
 	Log     *slog.Logger
 	// Dial, if set, replaces dialing the hub of host.json (tests).
 	Dial func(ctx context.Context) (transport.Conn, error)
-	// DialURL, if set, replaces hubclient.Dial, which dials one hub
+	// DialURL, if set, replaces hubclient.DialLink, which dials one hub
 	// address, for tests of the fallbacks.
 	DialURL func(ctx context.Context, url, pin string) (transport.Conn, error)
+	// Link, if set, tunes hubclient.DialLink (tests: a short QUIC timeout,
+	// the WebSocket fallback's port).
+	Link hubclient.LinkOptions
 	// LspDir, if set, replaces LspDir, where more language servers are declared (tests).
 	LspDir string
 	// Holder, if set, starts a role's terminal holder of a build serving
@@ -146,12 +151,17 @@ type Daemon struct {
 	queue       *queue
 	urls        *urlStore
 	mesh        *meshState
-	cpu         cpuSample
-	apl         applyState
-	self        selfState
-	svcs        services
-	stor        storageState
-	wins        windowsState
+	// linked is how the hub link runs now; nil while it is down.
+	linked *linkInfo
+	// relink ends the current link so that the next dial uses a new hub
+	// address (set_hub).
+	relink context.CancelFunc
+	cpu    cpuSample
+	apl    applyState
+	self   selfState
+	svcs   services
+	stor   storageState
+	wins   windowsState
 
 	accountMu   sync.Mutex
 	accountSeen map[string]AccountSeen
@@ -366,13 +376,19 @@ func (d *Daemon) link(ctx context.Context, n *node.Node) error {
 		if ctx.Err() != nil {
 			break
 		}
+		if errors.Is(err, errRelink) {
+			d.log.Info(err.Error())
+			backoff = bmin
+			continue
+		}
 		if time.Since(start) > bmax {
 			backoff = bmin
 		}
-		d.log.Warn("the hub link is down; dialing again", "in", backoff, "err", err)
+		wait := jitter(backoff)
+		d.log.Warn("the hub link is down; dialing again", "in", wait, "err", err)
 		select {
 		case <-ctx.Done():
-		case <-time.After(backoff):
+		case <-time.After(wait):
 		}
 		backoff = min(backoff*2, bmax)
 	}
@@ -396,11 +412,37 @@ func (d *Daemon) hubSession(c *session.Config) {
 	}
 }
 
+// jitter spreads a wait over 75% to 125% of d, so hosts that lost the
+// hub together do not all dial at the same moment.
+func jitter(d time.Duration) time.Duration {
+	return d*3/4 + rand.N(d/2+1)
+}
+
+// linkInfo is how the hub link runs: the hub address it reached, its
+// transport and its key exchange group (rookery.network.links.link_status).
+type linkInfo struct {
+	hub       string
+	transport string
+	group     string
+	since     time.Time
+}
+
+// linkNow answers how the hub link runs now, nil while it is down.
+func (d *Daemon) linkNow() *linkInfo {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.linked == nil {
+		return nil
+	}
+	l := *d.linked
+	return &l
+}
+
 // connect dials the hub once and holds the session until it ends.
 func (d *Daemon) connect(ctx context.Context, n *node.Node) error {
 	dctx, cancel := context.WithTimeout(ctx, DialTimeout)
 	defer cancel()
-	conn, err := d.dialHub(dctx)
+	conn, li, err := d.dialLink(dctx)
 	if err != nil {
 		return err
 	}
@@ -410,52 +452,92 @@ func (d *Daemon) connect(ctx context.Context, n *node.Node) error {
 		_ = conn.Close(status.Unavailable, "handshake failed")
 		return fmt.Errorf("the hub refused the link: %w", err)
 	}
+	lctx, relink := context.WithCancel(ctx)
+	defer relink()
+	d.mu.Lock()
+	d.linked, d.relink = li, relink
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		d.linked, d.relink = nil, nil
+		d.mu.Unlock()
+	}()
 	// A reconnect carries the hub's schema again: the services' offers
 	// follow it.
 	d.offerUsesAll(ctx)
-	d.log.Info("linked to the hub", "node", d.Node())
-	return n.Wait(ctx)
+	d.log.Info("linked to the hub", "node", d.Node(), "hub", li.hub, "transport", li.transport, "group", li.group)
+	if li.group != "" && !strings.Contains(li.group, "MLKEM") {
+		d.log.Warn("the hub link settled on a classical key exchange", "group", li.group, "hub", li.hub)
+	}
+	go d.afterLinked(lctx, li)
+	err = n.Wait(lctx)
+	if ctx.Err() == nil && lctx.Err() != nil {
+		// set_hub asked for a new link: the next dial uses the new
+		// address at once.
+		n.Close()
+		return errRelink
+	}
+	return err
 }
 
-// dialHub opens a transport connection to the hub of host.json: a new
-// TLS (QUIC) handshake through the mesh. It tries the primary address,
-// then each fallback in order; a host that reached a fallback keeps the
-// identity it has and does not reorder anything.
+// errRelink ends a link that set_hub replaced.
+var errRelink = errors.New("the hub address changed; linking again")
+
+// dialHub opens a transport connection to the hub of host.json, as
+// dialLink does.
 func (d *Daemon) dialHub(ctx context.Context) (transport.Conn, error) {
+	c, _, err := d.dialLink(ctx)
+	return c, err
+}
+
+// dialLink opens a transport connection to the hub of host.json: QUIC
+// first, then WebSocket, as rookery.network.links says. It tries the
+// primary address, then each fallback in order; a host that reached a
+// fallback keeps the identity it has and does not reorder anything.
+func (d *Daemon) dialLink(ctx context.Context) (transport.Conn, *linkInfo, error) {
 	if d.o.Dial != nil {
-		return d.o.Dial(ctx)
+		c, err := d.o.Dial(ctx)
+		return c, &linkInfo{transport: "test", since: time.Now()}, err
 	}
 	d.mu.Lock()
 	hub, fallbacks, pin := d.id.Hub, append([]string(nil), d.id.HubFallbacks...), d.id.Pin
 	d.mu.Unlock()
 	p, err := tlspin.Parse(pin)
 	if err != nil {
-		return nil, fmt.Errorf("the hub's pin in host.json: %w", err)
+		return nil, nil, fmt.Errorf("the hub's pin in host.json: %w", err)
 	}
-	dial := d.o.DialURL
-	if dial == nil {
-		dial = func(ctx context.Context, url, pin string) (transport.Conn, error) {
-			return hubclient.Dial(ctx, url, p, nil)
+	dial := func(ctx context.Context, u string) (transport.Conn, *linkInfo, error) {
+		if d.o.DialURL != nil {
+			c, err := d.o.DialURL(ctx, u, pin)
+			return c, &linkInfo{hub: u, transport: "test", since: time.Now()}, err
 		}
+		l, err := hubclient.DialLink(ctx, u, p, d.o.Link)
+		if err != nil {
+			return nil, nil, err
+		}
+		return l.Conn, &linkInfo{hub: u, transport: l.Transport, group: l.Group, since: time.Now()}, nil
 	}
 	var last error
 	for _, u := range append([]string{hub}, fallbacks...) {
 		if u == "" {
 			continue
 		}
-		conn, err := dial(ctx, u, pin)
+		conn, li, err := dial(ctx, u)
 		if err == nil {
 			if u != hub {
 				d.log.Info("reached the hub at a fallback", "hub", u)
 			}
-			return conn, nil
+			return conn, li, nil
 		}
+		// A key that is not the pin is logged with the key it was shown
+		// (in err), and the next address is tried.
+		d.log.Warn("cannot link to the hub at this address", "hub", u, "err", err)
 		last = err
 	}
 	if last == nil {
 		last = errors.New("host.json names no hub address")
 	}
-	return nil, last
+	return nil, nil, last
 }
 
 // caller is who a call acts for.

@@ -246,7 +246,7 @@ func runServerUpgradeApply(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	o := upgrade.Options{Layout: upgrade.DefaultLayout(), Version: e.Version, Request: req,
+	o := upgrade.Options{Layout: upgrade.DefaultLayout(), Version: e.Version, Request: req, NewSecretKey: e.Wiring.NewSecretKey,
 		Log: func(level, text string) { fmt.Fprintf(e.Stdout, "%s: %s\n", level, text) }}
 	if c.Release != nil {
 		o.Source = release.Source{Repo: c.Release.Repo, URL: c.Release.URL}

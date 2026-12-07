@@ -25,6 +25,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/localsock"
+	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/zitadel"
 )
@@ -81,13 +82,23 @@ func (i *Installer) steps() []step {
 		{name: "sparrow", plan: "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", do: i.sparrowStep},
 		{name: "bun", plan: "Bun " + BunVersion + " as " + BunPath + ", for evaluating plugins and building their client halves", do: i.bunStep},
 		{name: "bubblewrap", plan: "bubblewrap from Ubuntu's packages, when missing: the jail plugin definitions are evaluated in", do: i.bubblewrap},
-		{name: "mesh", plan: "Nebula as " + MeshUnit + ": the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", do: i.meshStep},
-		{name: "mesh files", plan: "the mesh's CAs, the control host's certificate and " + meshProfile, docker: DockerStageFiles, dockerOnly: true, do: i.meshFilesStep},
-		{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", do: i.docker},
-		{name: "images", plan: "load --images, or pull the images that are missing", do: i.images},
-		{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", docker: DockerStageFiles, do: i.secrets},
-		{name: "docker network", plan: "the Docker network " + Network, do: i.network},
 	}
+	if i.a.Mesh {
+		s = append(s,
+			step{name: "mesh", plan: "Nebula as " + MeshUnit + ", kept until every host has moved to the edge: the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", do: i.meshStep},
+			step{name: "mesh files", plan: "the mesh's CAs, the control host's certificate and " + meshProfile, docker: DockerStageFiles, dockerOnly: true, do: i.meshFilesStep},
+			step{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing, started after the mesh", do: i.docker})
+	} else {
+		if n := i.a.Network(); n.Edge != "" {
+			s = append(s, step{name: "names", plan: n.HubName + " and " + n.IdentityName + " at " + n.Edge + " in /etc/hosts, so this server reaches its edge by name", do: i.namesStep})
+		}
+		s = append(s, step{name: "docker", plan: "Docker from Ubuntu's packages (docker.io), when missing", do: i.docker})
+	}
+	s = append(s,
+		step{name: "images", plan: "load --images, or pull the images that are missing", do: i.images},
+		step{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", docker: DockerStageFiles, do: i.secrets},
+		step{name: "docker network", plan: "the Docker network " + Network, do: i.network},
+	)
 	if i.a.Zitadel() {
 		s = append(s,
 			step{name: "postgres", plan: PostgresImage + " as " + PostgresName + ", Zitadel's database, on 127.0.0.1:" + strconv.Itoa(i.a.PostgresPort), do: i.postgres},
@@ -119,10 +130,14 @@ func (i *Installer) steps() []step {
 	if i.nest() {
 		s = append(s, step{name: "nest", plan: i.nestPlan(), do: i.nestStep})
 	}
+	outside := "only SSH"
+	if i.a.Mesh {
+		outside += ", UDP " + strconv.Itoa(nebcfg.Port)
+	}
 	s = append(s,
-		step{name: "firewall", plan: "nftables: only SSH, UDP 4242" + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", do: i.firewall},
+		step{name: "firewall", plan: "nftables: " + outside + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", do: i.firewall},
 	)
-	if !i.a.NoInvite {
+	if !i.a.NoInvite && i.a.Mesh {
 		s = append(s, step{name: "invite", plan: "a one-time invite for your own machine, valid for a day", docker: DockerStageFinish, do: i.inviteStep})
 	}
 	kept := s[:0]
@@ -568,17 +583,30 @@ ALTER ROLE %[1]s PASSWORD '%[2]s';
 
 // certified says whether the install keeps Rookery's CA: for Zitadel, or
 // for the hub's name on an edge.
-func (i *Installer) certified() bool { return i.a.Zitadel() || !i.a.Private }
+func (i *Installer) certified() bool {
+	if i.a.Mesh {
+		return i.a.Zitadel() || !i.a.Private
+	}
+	return i.a.EdgeTLS() == EdgeCA
+}
 
 // proxied says whether the proxy runs: for Zitadel, or to fetch the hub's
 // certificate from Let's Encrypt.
-func (i *Installer) proxied() bool { return i.a.Zitadel() || i.a.EdgeTLS() == EdgeACME }
+func (i *Installer) proxied() bool {
+	return i.a.Zitadel() || i.a.EdgeTLS() == EdgeACME || i.hubOn443()
+}
+
+// hubOn443 says whether the proxy serves the hub's WebSocket on TCP 443
+// under the hub's name: on every edge but a Compose project's.
+func (i *Installer) hubOn443() bool { return i.a.Network().Edge != "" && !i.a.Docker }
 
 // caNames are the names Rookery's CA certifies: the mesh's, and the edge's
 // unless Let's Encrypt certifies them.
 func (i *Installer) caNames() (hub []string, identity string) {
 	n := i.networkConfig()
-	hub = []string{nebcfg.HubName}
+	if i.a.Mesh {
+		hub = []string{nebcfg.HubName}
+	}
 	if n.EdgeTLS == EdgeCA {
 		hub = append(hub, n.HubName)
 	}
@@ -641,6 +669,8 @@ func (i *Installer) certificates(ctx context.Context) (string, error) {
 		return "", err
 	}
 	i.unitsChanged = i.unitsChanged || changed
+	// The proxy serves the hub's certificate too, under the hub's name.
+	i.certChanged = i.certChanged || changed
 	return d + "; " + hd, nil
 }
 
@@ -851,7 +881,7 @@ func acmeFile(name, ext string) string {
 // certificate for the hub's own key (reuse_private_keys, the key put in
 // its storage before), which the hub reads, so the pin stays. Clients
 // that dial an address send no SNI, so default_sni picks the certificate.
-func caddyfile(n network, zitadel bool, email, certDir string) string {
+func caddyfile(n network, zitadel bool, email, certDir string, hubWS bool) string {
 	login := `
 	@login path /ui/v2/login /ui/v2/login/*
 	handle @login {
@@ -861,19 +891,32 @@ func caddyfile(n network, zitadel bool, email, certDir string) string {
 		reverse_proxy h2c://` + ZitadelName + `:8080
 	}
 `
+	defaultName := n.IdentityName
+	if !zitadel {
+		defaultName = n.HubName
+	}
+	hubURL := "https://" + net.JoinHostPort(n.HubName, strconv.Itoa(n.HubPort))
 	if n.EdgeTLS != EdgeACME {
-		return `{
+		g := `{
 	admin off
 	persist_config off
 	auto_https disable_redirects
 	skip_install_trust
-	default_sni ` + n.IdentityName + `
+	default_sni ` + defaultName + `
 }
-
+`
+		if !hubWS {
+			return g + `
 https://:443 {
 	tls ` + filepath.Join(certDir, identityCertFile) + ` ` + filepath.Join(certDir, identityKeyFile) + `
 ` + login + `}
 `
+		}
+		if zitadel {
+			g += "\nhttps://" + n.IdentityName + ":443 {\n\ttls " + filepath.Join(certDir, identityCertFile) + " " + filepath.Join(certDir, identityKeyFile) + "\n" + login + "}\n"
+		}
+		return g + "\nhttps://" + n.HubName + ":443 {\n\ttls " + filepath.Join(certDir, proxyHubCert) + " " + filepath.Join(certDir, proxyHubKey) + "\n" +
+			hubSite(n, hubURL, filepath.Join(certDir, proxyHubCA)) + "}\n"
 	}
 	acme := `issuer acme {
 			disable_tlsalpn_challenge
@@ -882,20 +925,46 @@ https://:443 {
 	if email != "" {
 		g += "\temail " + email + "\n"
 	}
-	g += "\tdefault_sni " + n.IdentityName + "\n}\n"
+	g += "\tdefault_sni " + defaultName + "\n}\n"
 	if zitadel {
 		g += "\n" + n.IdentityName + " {\n\ttls {\n\t\t" + acme + "\n\t}\n" + login + "}\n"
 	}
-	hub := "https://" + net.JoinHostPort(n.HubName, strconv.Itoa(n.HubPort))
-	g += "\n" + n.HubName + " {\n\ttls {\n\t\treuse_private_keys\n\t\t" + acme + "\n\t}\n\tredir " + hub + "{uri}\n}\n"
-	return g
+	g += "\n" + n.HubName + " {\n\ttls {\n\t\treuse_private_keys\n\t\t" + acme + "\n\t}\n"
+	if hubWS {
+		return g + hubSite(n, hubURL, "") + "}\n"
+	}
+	return g + "\tredir " + hubURL + "{uri}\n}\n"
 }
+
+// hubSite is the hub's site on 443: its WebSocket endpoint goes to the
+// hub's edge listener, where every session signs in, and everything
+// else to the hub's own port. The certificate it serves has the hub's
+// key, so the pin holds there too. ca, if set, is Rookery's CA, which
+// certifies the hub's name on its listener; else the system's roots do.
+func hubSite(n network, hubURL, ca string) string {
+	trust := ""
+	if ca != "" {
+		trust = "\t\t\ttls_trust_pool file " + ca + "\n"
+	}
+	return "\t@ws path /sparrow/ws\n\thandle @ws {\n\t\treverse_proxy https://" + net.JoinHostPort(n.Edge, strconv.Itoa(n.HubPort)) + " {\n" +
+		"\t\t\ttransport http {\n\t\t\t\ttls_server_name " + n.HubName + "\n" + strings.ReplaceAll(trust, "\t\t\t", "\t\t\t\t") + "\t\t\t}\n\t\t}\n\t}\n" +
+		"\thandle {\n\t\tredir " + hubURL + "{uri}\n\t}\n"
+}
+
+// The hub's certificate, its key and Rookery's CA, in the proxy's
+// certificate directory when it serves the hub's WebSocket under Rookery's
+// CA.
+const (
+	proxyHubCert = "hub.pem"
+	proxyHubKey  = "hub.key"
+	proxyHubCA   = "ca.pem"
+)
 
 // proxyConfigStep writes the Caddyfile the proxy container reads, with
 // the identity provider's certificate where the state volume holds it.
 func (i *Installer) proxyConfigStep(ctx context.Context) (string, error) {
 	path := filepath.Join(config.EtcDir, "Caddyfile")
-	changed, err := writeIfChanged(path, []byte(caddyfile(i.a.Network(), i.a.Zitadel(), i.a.AdminEmail, config.SecretsDir(config.DataDir))), 0o644)
+	changed, err := writeIfChanged(path, []byte(caddyfile(i.a.Network(), i.a.Zitadel(), i.a.AdminEmail, config.SecretsDir(config.DataDir), i.hubOn443())), 0o644)
 	if err != nil {
 		return "", err
 	}
@@ -911,6 +980,9 @@ func (i *Installer) proxy(ctx context.Context) (string, error) {
 	args := []string{}
 	for _, h := range n.ProxyListen() {
 		args = append(args, "-p", net.JoinHostPort(h, strconv.Itoa(n.IdentityPort))+":443")
+	}
+	if i.hubOn443() && n.IdentityPort != 443 && !n.EdgeOnMesh() {
+		args = append(args, "-p", net.JoinHostPort(n.Edge, "443")+":443")
 	}
 	if acme {
 		// Let's Encrypt's HTTP-01 challenge comes to port 80 of the edge.
@@ -930,19 +1002,32 @@ func (i *Installer) proxy(ctx context.Context) (string, error) {
 	}
 	args = append(args, ProxyImage)
 	files := func() (string, []file, error) {
-		fs := []file{{name: "etc/caddy/Caddyfile", data: []byte(caddyfile(n, i.a.Zitadel(), i.a.AdminEmail, "/certs")), mode: 0o644}}
+		fs := []file{{name: "etc/caddy/Caddyfile", data: []byte(caddyfile(n, i.a.Zitadel(), i.a.AdminEmail, "/certs", i.hubOn443())), mode: 0o644}}
 		if acme {
 			return "/", fs, nil
 		}
-		cert, err := os.ReadFile(secretPath(identityCertFile))
-		if err != nil {
-			return "", nil, err
+		fs = append(fs, file{name: "certs/", mode: 0o700})
+		var copies [][3]string
+		if i.a.Zitadel() {
+			copies = append(copies, [3]string{secretPath(identityCertFile), identityCertFile, "0644"}, [3]string{secretPath(identityKeyFile), identityKeyFile, "0600"})
 		}
-		key, err := os.ReadFile(secretPath(identityKeyFile))
-		if err != nil {
-			return "", nil, err
+		if i.hubOn443() {
+			copies = append(copies, [3]string{hubCertFile(), proxyHubCert, "0644"},
+				[3]string{filepath.Join(config.HubDir(config.DataDir), config.HubKeyFile), proxyHubKey, "0600"},
+				[3]string{config.CAFile, proxyHubCA, "0644"})
 		}
-		return "/", append(fs, file{name: "certs/", mode: 0o700}, file{name: "certs/identity.pem", data: cert, mode: 0o644}, file{name: "certs/identity.key", data: key, mode: 0o600}), nil
+		for _, c := range copies {
+			b, err := os.ReadFile(c[0])
+			if err != nil {
+				return "", nil, err
+			}
+			mode := int64(0o600)
+			if c[2] == "0644" {
+				mode = 0o644
+			}
+			fs = append(fs, file{name: "certs/" + c[1], data: b, mode: mode})
+		}
+		return "/", fs, nil
 	}
 	detail, err := i.container(ctx, ProxyName, args, files, true)
 	if err != nil {
@@ -1023,7 +1108,11 @@ func (i *Installer) identity(ctx context.Context) (string, error) {
 // the hub's name, so Let's Encrypt certifies the hub's own key and its pin
 // stays. It is written only when missing or different.
 func (i *Installer) seedHubKey(uid, gid int) error {
-	key, err := os.ReadFile(filepath.Join(config.HubDir(config.DataDir), config.HubKeyFile))
+	keyFile := filepath.Join(config.HubDir(config.DataDir), config.HubKeyFile)
+	if _, err := hubKey(keyFile, uid, gid); err != nil {
+		return fmt.Errorf("the hub's key: %w", err)
+	}
+	key, err := os.ReadFile(keyFile)
 	if err != nil {
 		return fmt.Errorf("the hub's key: %w", err)
 	}
@@ -1183,10 +1272,15 @@ func keepEdits(c, cur *config.Server) {
 
 func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	n := i.networkConfig()
+	names := []string{"hub", "127.0.0.1", "localhost"}
+	if i.a.Mesh {
+		names = []string{nebcfg.HubName, "hub", n.Address, "127.0.0.1", "localhost"}
+	}
 	h := config.Hub{
-		Listen:    n.HubListen(),
-		Names:     []string{nebcfg.HubName, "hub", n.Address, "127.0.0.1", "localhost"},
-		Anonymous: true,
+		Listen: n.HubListen(),
+		Names:  names,
+		// Anonymous sessions only join the mesh, and only off the edge.
+		Anonymous: i.a.Mesh,
 		Enroll:    true,
 		Bootstrap: config.Bootstrap{Principal: BootstrapAccount, CredentialFile: secretPath(bootstrapFile)},
 	}
@@ -1223,8 +1317,10 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	} else {
 		h.OIDC = &config.OIDC{Issuer: i.issuer(), ClientID: i.a.OIDCClient, Audience: i.a.OIDCAudience}
 	}
-	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile),
-		Hub: h, Mesh: i.serverMesh(), Install: i.saved}
+	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile), Hub: h, Install: i.saved}
+	if i.a.Mesh {
+		c.Mesh = i.serverMesh()
+	}
 	if i.a.Zitadel() {
 		c.Zitadel = &config.Zitadel{OrgID: i.zitadel.OrgID, ProjectID: i.zitadel.ProjectID, KeyFile: secretPath(usersKeyFile)}
 	}
@@ -1276,6 +1372,21 @@ func (i *Installer) waitLinked(ctx context.Context) (string, error) {
 func jsonIndent(v any) ([]byte, error) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	return append(b, '\n'), err
+}
+
+// namesStep puts the edge's names in /etc/hosts at the edge's address,
+// so that the hub reaches the identity provider, and this server its
+// edge, without a round trip through DNS or a proxy in front of it.
+func (i *Installer) namesStep(ctx context.Context) (string, error) {
+	n := i.a.Network()
+	changed, err := hostsfile.Update(hostsfile.Path, map[string]string{n.HubName: n.Edge, n.IdentityName: n.Edge})
+	if err != nil {
+		return "", err
+	}
+	if changed {
+		return "written", nil
+	}
+	return "in place", nil
 }
 
 // inviteStep makes an invite for the owner's own machine, over the local

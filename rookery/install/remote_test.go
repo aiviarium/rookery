@@ -18,6 +18,8 @@ type fakeServer struct {
 	files map[string][]byte
 	cmds  []string
 	key   pki.KeyPair
+	// mesh says an earlier release left a mesh on the server.
+	mesh bool
 }
 
 func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args ...string) ([]byte, error) {
@@ -26,6 +28,13 @@ func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args
 	switch {
 	case strings.HasPrefix(cmd, "sha256sum"):
 		return nil, nil
+	case strings.HasPrefix(cmd, "test -e "):
+		if f.mesh {
+			return []byte("mesh\n"), nil
+		}
+		return nil, nil
+	case strings.HasPrefix(cmd, "cat ") && strings.HasSuffix(cmd, "ca.pem'"):
+		return []byte("-----BEGIN CERTIFICATE-----\n"), nil
 	case strings.Contains(cmd, "cat > "):
 		b, _ := io.ReadAll(stdin)
 		path := strings.ReplaceAll(strings.Fields(cmd[strings.Index(cmd, "cat > ")+6:])[0], "'", "")
@@ -46,13 +55,48 @@ func (f *fakeServer) ssh(_ context.Context, stdin io.Reader, out io.Writer, args
 	return nil, nil
 }
 
+// A new server gets no mesh: no offline CA, no control host's
+// certificate and no invite, and the result is the edge and its pin.
+func TestInstallRemoteWithoutMesh(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	f := &fakeServer{files: map[string][]byte{}}
+	bin := filepath.Join(t.TempDir(), "rookery")
+	if err := os.WriteFile(bin, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	r, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh, Out: &out,
+		Answers: Answers{AdminEmail: "ada@example.com"}})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if r.Invite != nil || r.Edge != "https://hub.example.com:7443" || r.Pin != "00" || r.CAFile != "" {
+		t.Fatalf("remote %+v", r)
+	}
+	all := strings.Join(f.cmds, "\n")
+	for _, no := range []string{"mesh keygen", "mesh invite", "--offline-ca", "--overlay"} {
+		if strings.Contains(all, no) {
+			t.Errorf("a server without a mesh got %s:\n%s", no, all)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.Dir, "offline-ca.key")); err == nil {
+		t.Error("an offline CA was made for a server without a mesh")
+	}
+	// A private edge brings Rookery's CA home.
+	r, err = InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh,
+		Answers: Answers{AdminEmail: "ada@example.com", Private: true, EdgeAddress: "10.8.0.1"}})
+	if err != nil || r.CAFile == "" {
+		t.Fatalf("private: %v %+v", err, r)
+	}
+}
+
 func TestInstallRemote(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	kp, err := pki.NewKeyPair()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeServer{files: map[string][]byte{}, key: kp}
+	f := &fakeServer{files: map[string][]byte{}, key: kp, mesh: true}
 	bin := filepath.Join(t.TempDir(), "rookery")
 	if err := os.WriteFile(bin, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
@@ -63,7 +107,7 @@ func TestInstallRemote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if r.Invite.Token != "rkinv1.x" || r.Address != "203.0.113.7" || r.Edge != "https://hub.example.com:7443" {
+	if r.Invite != nil || r.Address != "203.0.113.7" || r.Edge != "https://hub.example.com:7443" {
 		t.Fatalf("remote %+v", r)
 	}
 	// Only certificates go to the server, never the offline key.
@@ -103,13 +147,16 @@ func TestInstallRemote(t *testing.T) {
 	if strings.Contains(install, "--hub-port") {
 		t.Errorf("a default port was passed: %s", install)
 	}
-	last := f.cmds[len(f.cmds)-3 : len(f.cmds)-1]
-	if !strings.Contains(last[0], "server firewall confirm") || !strings.Contains(last[1], "mesh invite --local --json --name 'laptop'") {
-		t.Fatalf("the last commands: %q", last)
+	if last := f.cmds[len(f.cmds)-2]; !strings.Contains(last, "server firewall confirm") {
+		t.Fatalf("the last commands: %q", f.cmds)
 	}
-	// A second run keeps the same offline CA; a private one has no edge.
-	if r, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh, Answers: Answers{Private: true}}); err != nil || r.Edge != "" {
+	// A second run keeps the same offline CA; a private one an earlier
+	// release made has no edge, and gets a mesh invite.
+	if r, err := InstallRemote(context.Background(), RemoteOptions{Target: "root@203.0.113.7", Binary: bin, SSH: f.ssh, Answers: Answers{Private: true}, InviteName: "laptop"}); err != nil || r.Edge != "" || r.Invite == nil || r.Invite.Token != "rkinv1.x" {
 		t.Fatal(err)
+	}
+	if last := f.cmds[len(f.cmds)-1]; !strings.Contains(last, "mesh invite --local --json --name 'laptop'") {
+		t.Fatalf("the last command: %q", last)
 	}
 	if !strings.Contains(f.cmds[len(f.cmds)-2], "'--private'") && !strings.Contains(strings.Join(f.cmds, "\n"), "'--private'") {
 		t.Fatal("--private was not passed on")

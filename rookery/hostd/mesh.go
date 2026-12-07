@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,12 +89,14 @@ func (m *meshState) cert() (certInfo, error) {
 	ci := certInfo{fingerprint: pki.Fingerprint(c), groups: c.Groups(), notBefore: c.NotBefore(), notAfter: c.NotAfter()}
 	if ns := c.Networks(); len(ns) > 0 {
 		ci.address = ns[0].Addr().String()
+		ci.network = ns[0].Masked()
 	}
 	return ci, nil
 }
 
 type certInfo struct {
 	address             string
+	network             netip.Prefix
 	fingerprint         string
 	groups              []string
 	notBefore, notAfter time.Time

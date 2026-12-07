@@ -3,7 +3,6 @@ package hosts_test
 import (
 	"bytes"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,33 +19,20 @@ import (
 	"github.com/aiviarium/rookery/rookery/hostadd/hostaddtest"
 	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
-	"github.com/aiviarium/rookery/rookery/mesh/meshtest"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
-	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
-// newEnrolWorld is a world whose serve has a state directory and a mesh
-// authority, without Nebula: invites are made, never redeemed.
+// newEnrolWorld is a world whose serve has a state directory and an edge:
+// host invites are made, never redeemed.
 func newEnrolWorld(t *testing.T) (*world, string) {
 	t.Helper()
 	t.Parallel()
 	e := testenv.New(t)
 	o := e.ServeOptions()
 	o.StateDir = t.TempDir()
-	net := []netip.Prefix{meshtest.Network}
-	online, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, net, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	offline, err := pki.NewCA("rookery-offline", nebcfg.OfflineGroups, net, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := &meshtest.Mesh{T: t, Online: online, Offline: offline, LighthouseListen: "127.0.0.1:4242"}
-	o.Mesh = e.MeshOptions(m, authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: []byte("pin")})
+	o.EdgeURL = "https://hub.example.test:7443"
+	o.HubPin = func() (string, error) { return strings.Repeat("ab", 32), nil }
 	e.Serve(o, true)
 	return &world{e: e, p: o.State, ada: e.Client(testenv.AdminToken), fake: &fakeansible.Ansible{}}, o.StateDir
 }
@@ -150,7 +136,7 @@ func TestAddOverSSH(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the host did not join within 30 s")
 	}
-	if !strings.HasPrefix(token, "rk") || len(token) < 20 {
+	if !strings.HasPrefix(token, "rkhost1.") || len(token) < 20 {
 		t.Fatalf("the invite: %q", token)
 	}
 	x, err := w.p.Hosts().GetByName(w.e.Ctx, "web-1")

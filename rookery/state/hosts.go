@@ -251,7 +251,9 @@ func (x hubLinks) Get(ctx context.Context, node string) (rk.HubLink, error) {
 }
 
 func (x hubLinks) Put(ctx context.Context, l rk.HubLink) error {
-	if l.Node == "" || l.SecretName == "" || len(l.Credential) == 0 {
+	// A node the hub's enrolment adopted has its credential in the hub's
+	// secrets (enr-…), which Rookery keeps when it can read it.
+	if l.Node == "" || l.SecretName == "" || len(l.Credential) == 0 && !strings.HasPrefix(l.SecretName, "enr-") {
 		return fmt.Errorf("a hub link needs a node, a secret name and a credential: %w", rk.ErrInvalid)
 	}
 	err := x.s.write(ctx, func(tx *sql.Tx, n *notes) error {

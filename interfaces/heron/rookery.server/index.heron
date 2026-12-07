@@ -1,4 +1,4 @@
-// rookery.server 1.6.0, generated from its document by heron's
+// rookery.server 1.7.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
 import("std/types@2", "std/sparrow@2")
@@ -30,6 +30,54 @@ server: service {
   move(request: Move): call(MoveResult)
   /// The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only.
   problems(): call(List(ServerProblem))
+  /// Sets the edge address, where people, hosts and machines reach the hub and the identity provider, and starts serving the edge there as an install with `--edge-address` does. The job asks the upgrade unit to install again with the new address and streams its log until the server restarts, which ends it. Admins only.
+  set_edge_address(address: String): call(JobRef)
+  /// Removes the mesh an earlier release set up: its daemon, certificate authorities, certificates, keys, names and firewall rules. Without force it refuses with failed_precondition, naming the hosts that haven't moved to the edge yet. With force it removes the mesh anyway and answers those hosts. With no mesh it answers at once, with no hosts and no job. Admins only.
+  remove_mesh(request: RemoveMesh): call(RemoveMeshResult)
+}
+
+/// How to remove the mesh.
+RemoveMesh: type {
+  /// Remove it even though some hosts haven't moved to the edge.
+  force?: Bool
+}
+
+/// The answer to remove_mesh.
+RemoveMeshResult: type {
+  /// The hosts that hadn't moved to the edge, by name.
+  not_moved: List(String)
+  /// The job that removes the mesh. Absent when there was no mesh.
+  job?: JobRef
+}
+
+/// Where the server is reached.
+ServerNetwork: type {
+  /// The edge address. Absent on a server installed without an edge.
+  edge?: String
+  /// The hub's base URL on the edge.
+  hub?: String
+  /// The link that adds the hub to the Sparrow desktop app: sparrow://connect with the hub's edge URL.
+  connect?: String
+  /// How the hosts are moving off the mesh an earlier release set up. Absent when the server has no mesh.
+  mesh?: MeshMove
+}
+
+/// How the hosts are moving off the mesh.
+MeshMove: type {
+  /// The hosts linked over the edge, by name.
+  moved: List(String)
+  /// The hosts that haven't moved yet, and why.
+  waiting: List(HostWaiting)
+  /// Why the hosts can't move at all, such as a server without an edge address. Absent when they can.
+  blocked?: String
+}
+
+/// A host that hasn't moved to the edge yet.
+HostWaiting: type {
+  /// The host's name.
+  host: String
+  /// Why: offline, behind (its daemon is older than the server's build and is updating), or linking (it is told the edge's address and links there next).
+  reason: String
 }
 
 /// A backup in the server's backups folder.
@@ -121,6 +169,8 @@ ServerInfo: type {
   can_upgrade?: Bool
   /// The web build the hub serves, and how the last follow of the server's upgrade went. Absent when the server keeps no web builds.
   web?: ServerWeb
+  /// Where the server is reached, and how its hosts are moving off the mesh.
+  network?: ServerNetwork
 }
 
 /// The web build the hub serves, and how the last follow of the server's upgrade went.
@@ -213,7 +263,7 @@ ServerProblem: type {
   attrs: Map(String, String)
 }
 
-rookery_server_v1: sparrow.interface("rookery.server", version = "1.6.0", case = camel, doc_key = "doc") {
+rookery_server_v1: sparrow.interface("rookery.server", version = "1.7.0", case = camel, doc_key = "doc") {
   service(server, id = 0, name = "Server") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -259,6 +309,14 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.6.0", case =
     problems = method<idempotent>(5) {
       annotation("sparrow.level", "manage")
     }
+    set_edge_address = method<unwrap>(12) {
+      annotation("rookery.errors", ["invalid_argument", "failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
+    remove_mesh = method<unwrap>(13) {
+      annotation("rookery.errors", ["failed_precondition", "unavailable"])
+      annotation("sparrow.level", "manage")
+    }
   }
 
   Uri = alias(65)
@@ -279,4 +337,9 @@ rookery_server_v1: sparrow.interface("rookery.server", version = "1.6.0", case =
   Move = struct(136)
   HostMoved = struct(137)
   MoveResult = struct(138)
+  RemoveMesh = struct(139)
+  RemoveMeshResult = struct(140)
+  ServerNetwork = struct(141)
+  MeshMove = struct(142)
+  HostWaiting = struct(143)
 }

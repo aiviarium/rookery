@@ -703,8 +703,13 @@ func (w *agents) pass(ctx context.Context) {
 			continue
 		}
 		key := buildKey(ag.Build)
+		// While the server keeps a mesh, a host that is behind has not
+		// moved to the edge: it updates even with updates turned off, as
+		// the mesh can only go once every host runs a daemon that needs
+		// none.
+		moving := w.d.Mesh != nil && w.d.Mesh() != nil
 		switch {
-		case !auto:
+		case !auto && !moving:
 			w.say(nodeID, false, "a host's rookeryd is out of date; updating as hosts link is off", "host", x.Name)
 		case w.tried[nodeID] == key:
 			w.say(nodeID, true, "a host's rookeryd is still out of date after its update; not trying again until it runs another build or Rookery restarts", "host", x.Name)

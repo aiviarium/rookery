@@ -330,6 +330,14 @@ func (f *serverFacet) restoreJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 		return nil, rk.Fail(9, "server.restore_asked", err.Error())
 	}
 	logf(rk.LogInfo, "asked the upgrade unit to restore "+name)
+	return followUnit(ctx, run, ch, id, "restore")
+}
+
+// followUnit follows what the upgrade unit was asked for, by the
+// request's id, into the job's log, until the server restarts or the unit
+// says how it ended. what names it in the job's errors.
+func followUnit(ctx context.Context, run rk.JobRun, ch facet.Restorer, id, what string) (rk.Value, error) {
+	logf := func(level, text string) { _ = run.Log(ctx, rk.LogLine{Level: level, Text: text}) }
 	ctx, cancel := context.WithTimeout(ctx, UpgradeTimeout)
 	defer cancel()
 	started := time.Now()
@@ -356,10 +364,10 @@ func (f *serverFacet) restoreJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 		case mine && (st.State == upgrade.Restarting || st.State == upgrade.Done):
 			return rk.Values{"to": st.To, "state": st.State}, nil
 		case mine && (st.State == upgrade.RolledBack || st.State == upgrade.Failed):
-			return nil, rk.Fail(9, "server.restore_"+st.State, st.Message)
+			return nil, rk.Fail(9, "server."+what+"_"+st.State, st.Message)
 		case !mine && time.Since(started) > UnitStartTimeout:
 			ch.Withdraw()
-			return nil, rk.Fail(14, "server.restore_unit", "the upgrade unit did not start within "+UnitStartTimeout.String()+"; see `systemctl status "+install.UpgradeUnit+"` on the server")
+			return nil, rk.Fail(14, "server."+what+"_unit", "the upgrade unit did not start within "+UnitStartTimeout.String()+"; see `systemctl status "+install.UpgradeUnit+"` on the server")
 		}
 		select {
 		case <-ctx.Done():

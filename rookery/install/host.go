@@ -34,13 +34,18 @@ WantedBy=multi-user.target
 `
 }
 
-// StartHost runs Nebula and rookeryd on a host that just joined: the
-// rookery-mesh unit with the binary in place, then rookeryd.
+// StartHost runs rookeryd on a host that just joined, with the binary in
+// place, and the rookery-mesh unit first on a host an earlier release put
+// on the mesh.
 func StartHost(ctx context.Context, sys System) error {
 	if sys == nil {
 		sys = Exec{}
 	}
-	if err := StartMeshUnit(ctx, sys); err != nil {
+	if _, err := os.Stat(meshProfile); err == nil {
+		if err := StartMeshUnit(ctx, sys); err != nil {
+			return err
+		}
+	} else if err := placeBinary(); err != nil {
 		return err
 	}
 	// box is rookery under another name, for programs on the host.

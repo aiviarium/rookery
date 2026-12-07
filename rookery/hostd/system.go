@@ -67,6 +67,13 @@ func (d *Daemon) status(ctx context.Context, call *session.ServerCall, c *caller
 	if st, ok := d.storageStatus(); ok {
 		f["storage"] = st
 	}
+	if li := d.linkNow(); li != nil && li.hub != "" {
+		lf := map[string]any{"hub": li.hub, "transport": li.transport, "since": li.since.UTC()}
+		if li.group != "" {
+			lf["group"] = li.group
+		}
+		f["link"] = d.t.MustStruct("HostLink", lf)
+	}
 	return d.t.MustStruct("HostStatus", f), nil
 }
 

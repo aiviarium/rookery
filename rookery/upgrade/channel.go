@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,6 +48,14 @@ func (s State) Ended() bool { return s.State == Done || s.State == RolledBack ||
 // upgrading.
 const ActionRestore = "restore"
 
+// ActionEdge makes the upgrade unit install the server again with the
+// edge address EdgeAddress; ActionRemoveMesh removes the mesh an earlier
+// release set up and installs the server again without it.
+const (
+	ActionEdge       = "edge"
+	ActionRemoveMesh = "remove-mesh"
+)
+
 // Request is what rookery serve asks of the upgrade unit.
 type Request struct {
 	ID string `json:"id"`
@@ -61,6 +70,8 @@ type Request struct {
 	Backup      string `json:"backup,omitempty"`
 	Force       bool   `json:"force,omitempty"`
 	KeepAddress bool   `json:"keepAddress,omitempty"`
+	// EdgeAddress is the edge's new address, for ActionEdge.
+	EdgeAddress string `json:"edgeAddress,omitempty"`
 }
 
 // Line is a line of the upgrade's log.
@@ -203,8 +214,18 @@ func readRequest(l Layout) (Request, error) {
 	if err := json.NewDecoder(io.LimitReader(fd, 4096)).Decode(&r); err != nil {
 		return Request{}, fmt.Errorf("the request: %w", err)
 	}
-	if r.Action != "" && r.Action != ActionRestore {
+	switch r.Action {
+	case "", ActionRestore, ActionRemoveMesh:
+	case ActionEdge:
+		if _, err := netip.ParseAddr(r.EdgeAddress); err != nil {
+			return Request{}, fmt.Errorf("the request names %q, which is not an IP address", r.EdgeAddress)
+		}
+		return r, nil
+	default:
 		return Request{}, fmt.Errorf("the request names the action %q, which is not one rookery knows", r.Action)
+	}
+	if r.Action == ActionRemoveMesh {
+		return r, nil
 	}
 	if r.Action == ActionRestore {
 		if !backup.Valid(r.Backup) {

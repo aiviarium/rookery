@@ -300,6 +300,20 @@ HostStatus: type {
   build?: Bytes
   /// Free space on the root filesystem and the agent account's quota. Absent where the filesystem cannot be read.
   storage?: StorageStatus
+  /// How the host's link to the hub runs. Absent from a rookeryd of an earlier release.
+  link?: HostLink
+}
+
+/// How a host's link to the hub runs.
+HostLink: type {
+  /// The hub address the link reached, such as https://hub.example.com:7443.
+  hub: String
+  /// quic, or websocket when QUIC could not get through.
+  transport: String
+  /// The TLS key exchange group the link settled on, such as X25519MLKEM768. Absent when the transport does not say.
+  group?: String
+  /// When the link came up.
+  since: Timestamp
 }
 
 /// How much room the host has, read cheaply.
@@ -2174,6 +2188,7 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.21.0", case = ca
   Applied = struct(130)
   FileRoot = struct(131)
   HostStatus = struct(132)
+  HostLink = struct(476)
   Memory = struct(133)
   Filesystem = struct(134)
   NetInterface = struct(135)

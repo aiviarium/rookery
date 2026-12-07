@@ -301,6 +301,8 @@ export namespace host {
     build?: Uint8Array
     /** Free space on the root filesystem and the agent account's quota. Absent where the filesystem cannot be read. */
     storage?: StorageStatus
+    /** How the host's link to the hub runs. Absent from a rookeryd of an earlier release. */
+    link?: HostLink
   }
 
   /** Memory in bytes. */
@@ -1586,6 +1588,18 @@ export namespace host {
   export interface QueueState {
     /** The tiers, by name. */
     tiers: QueueTier[]
+  }
+
+  /** How a host's link to the hub runs. */
+  export interface HostLink {
+    /** The hub address the link reached, such as https://hub.example.com:7443. */
+    hub: string
+    /** quic, or websocket when QUIC could not get through. */
+    transport: string
+    /** The TLS key exchange group the link settled on, such as X25519MLKEM768. Absent when the transport does not say. */
+    group?: string
+    /** When the link came up. */
+    since: Date
   }
 
   /** What Rookery does with a host. Readers handle values they don't know. */
@@ -5500,6 +5514,8 @@ export namespace server {
     canUpgrade?: boolean
     /** The web build the hub serves, and how the last follow of the server's upgrade went. Absent when the server keeps no web builds. */
     web?: ServerWeb
+    /** Where the server is reached, and how its hosts are moving off the mesh. */
+    network?: ServerNetwork
   }
 
   /** How the last upgrade of the server is. Readers treat values they don't know as failed. */
@@ -5591,6 +5607,50 @@ export namespace server {
     notConnected: string[]
   }
 
+  /** How to remove the mesh. */
+  export interface RemoveMesh {
+    /** Remove it even though some hosts haven't moved to the edge. */
+    force?: boolean
+  }
+
+  /** The answer to remove_mesh. */
+  export interface RemoveMeshResult {
+    /** The hosts that hadn't moved to the edge, by name. */
+    notMoved: string[]
+    /** The job that removes the mesh. Absent when there was no mesh. */
+    job?: JobRef
+  }
+
+  /** Where the server is reached. */
+  export interface ServerNetwork {
+    /** The edge address. Absent on a server installed without an edge. */
+    edge?: string
+    /** The hub's base URL on the edge. */
+    hub?: string
+    /** The link that adds the hub to the Sparrow desktop app: sparrow://connect with the hub's edge URL. */
+    connect?: string
+    /** How the hosts are moving off the mesh an earlier release set up. Absent when the server has no mesh. */
+    mesh?: MeshMove
+  }
+
+  /** How the hosts are moving off the mesh. */
+  export interface MeshMove {
+    /** The hosts linked over the edge, by name. */
+    moved: string[]
+    /** The hosts that haven't moved yet, and why. */
+    waiting: HostWaiting[]
+    /** Why the hosts can't move at all, such as a server without an edge address. Absent when they can. */
+    blocked?: string
+  }
+
+  /** A host that hasn't moved to the edge yet. */
+  export interface HostWaiting {
+    /** The host's name. */
+    host: string
+    /** Why: offline, behind (its daemon is older than the server's build and is updating), or linking (it is told the edge's address and links there next). */
+    reason: string
+  }
+
   /** The web build the hub serves, and how the last follow of the server's upgrade went. */
   export interface ServerWeb {
     /** The digest of the build the hub serves. Absent when it serves none. */
@@ -5663,6 +5723,10 @@ export namespace server {
     "Server.move": { input: Move; output: MoveResult; kind: "unary" }
     /** Restores a backup from the server's backups folder as restore does, keeping this machine's own address fields from server.json, so a server moved here from another address keeps the one it has. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. */
     "Server.restoreHere": { input: string; output: JobRef; kind: "unary" }
+    /** Sets the edge address, where people, hosts and machines reach the hub and the identity provider, and starts serving the edge there as an install with `--edge-address` does. The job asks the upgrade unit to install again with the new address and streams its log until the server restarts, which ends it. Admins only. */
+    "Server.setEdgeAddress": { input: string; output: JobRef; kind: "unary" }
+    /** Removes the mesh an earlier release set up: its daemon, certificate authorities, certificates, keys, names and firewall rules. Without force it refuses with failed_precondition, naming the hosts that haven't moved to the edge yet. With force it removes the mesh anyway and answers those hosts. With no mesh it answers at once, with no hosts and no job. Admins only. */
+    "Server.removeMesh": { input: RemoveMesh; output: RemoveMeshResult; kind: "unary" }
   }
 }
 
@@ -5931,7 +5995,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
     version: "1.21.0",
-    hash: "01642f1efb8be6745ffe7be976baa6dc992e99a9a29ea2362492608412508dd4d8",
+    hash: "01841f32bd1962ec6fea628d0a513eb35d3f0271ab7d42e8bbc95b75179a8beb85",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6323,8 +6387,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.6.0",
-    hash: "01c106a8f745263c54aea95342516dff2b6bd28fe11a6b92adbad4b687bd6c7f8b",
+    version: "1.7.0",
+    hash: "01eb0248cd81035cb1759cfb8f54bfdc454ddec1ba4d7b59926734dda854fc3559",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
@@ -6338,6 +6402,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Server.uploadBackup": { kind: "unary", level: "manage", idempotent: false },
       "Server.move": { kind: "unary", level: "manage", idempotent: false },
       "Server.restoreHere": { kind: "unary", level: "manage", idempotent: false },
+      "Server.setEdgeAddress": { kind: "unary", level: "manage", idempotent: false },
+      "Server.removeMesh": { kind: "unary", level: "manage", idempotent: false },
     },
   },
   "rookery.web": {

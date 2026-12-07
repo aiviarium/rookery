@@ -51,6 +51,16 @@ type Options struct {
 	BeforeReplace func(ctx context.Context, version string) error
 	// Units are restarted in this order.
 	Units []string
+	// Reinstall installs the server again from the answers server.json
+	// keeps, for the network actions (default: install.Run, as `rookery
+	// server install --yes` does).
+	Reinstall func(ctx context.Context, a install.Answers, out io.Writer) error
+	// RemoveMesh takes the mesh's daemon and files away (default:
+	// install.RemoveMesh).
+	RemoveMesh func(ctx context.Context) error
+	// NewSecretKey makes a sealing key, which installing again needs only
+	// when the server lost its own.
+	NewSecretKey func() string
 }
 
 // DefaultHealthTimeout is how long the server has to come up on the new
@@ -101,8 +111,11 @@ func (r *run) fail(state, format string, args ...any) State {
 // Apply upgrades the server. The state it ends in is the answer; an error
 // is for what stopped it from saying so.
 func Apply(ctx context.Context, o Options) (State, error) {
-	if o.Request.Action == ActionRestore {
+	switch o.Request.Action {
+	case ActionRestore:
 		return restoreApply(ctx, o)
+	case ActionEdge, ActionRemoveMesh:
+		return networkApply(ctx, o)
 	}
 	if o.OS == "" {
 		o.OS = runtime.GOOS

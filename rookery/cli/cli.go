@@ -174,6 +174,8 @@ func commands() []command {
 		{"server restore", "ARCHIVE [--force] [--keep-address]", "restore a backup on this server (root on the server); it checks every file first and puts the old files back if the server does not come up", runServerRestore},
 		{"server restore-here", "NAME [--no-follow] [--local]", "restore a backup from the server's backups folder, keeping this machine's address", runServerRestoreHere},
 		{"server move", "--to URL [--local]", "tell every connected host the server's new hub address, with the current one as fallback", runServerMove},
+		{"server edge", "ADDRESS [--no-follow] [--local]", "set the edge address, where people and hosts reach the hub, and serve the edge there", runServerEdge},
+		{"server remove-mesh", "[--force] [--no-follow] [--local]", "remove the mesh an earlier release set up, once every host has moved to the edge (or at once with --force)", runServerRemoveMesh},
 		{"server auto-upgrade", "[on|off] [--local]", "whether the server upgrades itself to a newer release (off unless turned on)", runServerAutoUpgrade},
 		{"server doctor", "", "check this server and say how to fix each problem", runServerDoctor},
 		{"hub-config", "--config FILE", "write the sparrow hub's config from the server's hub section (the rookery-hub unit runs this before the hub)", runHubConfig},
