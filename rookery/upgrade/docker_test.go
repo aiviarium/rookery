@@ -123,3 +123,28 @@ func hasArg(got []string, want string) bool {
 	}
 	return false
 }
+
+// The services that share the mesh's network namespace come up together,
+// because caddy and serve depend on the mesh container that the upgrade
+// replaces.
+func TestDockerUpgraderRecreatesTheMeshNamespace(t *testing.T) {
+	_, project := projectFile(t)
+	sys := &fakeDocker{}
+	u := &DockerUpgrader{Project: project, System: sys, Healthy: func(context.Context, string) error { return nil },
+		HealthTimeout: time.Second, HealthEvery: time.Millisecond, Out: io.Discard}
+	if _, err := u.Handle(context.Background(), Request{ID: "abc", Version: "0.9.1"}); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range sys.calls {
+		if hasArg(c, "up") && hasArg(c, "-d") && !hasArg(c, "upgrader") {
+			found = true
+			if got := strings.Join(c[len(c)-4:], " "); got != "mesh caddy hub serve" {
+				t.Fatalf("the services are %q: %v", got, c)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no up of the services: %v", sys.calls)
+	}
+}

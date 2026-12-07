@@ -130,22 +130,26 @@ func (i *Installer) offlineKey(ca cert.Certificate) (*pki.CA, error) {
 	return pki.ParseCA(pki.MustPEM(ca), k)
 }
 
-func (i *Installer) meshStep(ctx context.Context) (string, error) {
+// meshFiles makes the mesh's files without touching the Linux host: its
+// CAs, the control host's key and certificate, and the profile. Docker
+// mode's mesh container mounts them, and the setup makes them in the
+// project's state volume.
+func (i *Installer) meshFiles(ctx context.Context) ([]string, error) {
 	overlay := i.a.overlay()
 	ctl := i.a.ControlAddress()
 	uid, gid, err := i.ids()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var did []string
 	if _, err := ensureDir(config.MeshDir, 0o755, 0, 0); err != nil {
-		return "", err
+		return nil, err
 	}
 	if _, err := ensureDir(meshCADir, 0o755, 0, 0); err != nil {
-		return "", err
+		return nil, err
 	}
 	if _, err := ensureDir(config.MeshStateDir, 0o755, uid, gid); err != nil {
-		return "", err
+		return nil, err
 	}
 
 	// The online CA: Rookery's. Its key is left for rookery serve, which
@@ -153,16 +157,16 @@ func (i *Installer) meshStep(ctx context.Context) (string, error) {
 	if _, err := os.Stat(meshOnlineCert); errors.Is(err, os.ErrNotExist) {
 		ca, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, []netip.Prefix{overlay}, OnlineCALife)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if err := config.WriteFile(meshOnlineKey, ca.KeyPEM(), 0o600); err != nil {
-			return "", err
+			return nil, err
 		}
 		if err := os.Chown(meshOnlineKey, uid, gid); err != nil {
-			return "", err
+			return nil, err
 		}
 		if err := config.WriteFile(meshOnlineCert, ca.CertPEM(), 0o644); err != nil {
-			return "", err
+			return nil, err
 		}
 		did = append(did, "the online CA")
 	}
@@ -173,55 +177,55 @@ func (i *Installer) meshStep(ctx context.Context) (string, error) {
 		switch {
 		case i.a.OfflineCA != "":
 			if pemBytes, err = os.ReadFile(i.a.OfflineCA); err != nil {
-				return "", fmt.Errorf("--offline-ca: %w", err)
+				return nil, fmt.Errorf("--offline-ca: %w", err)
 			}
 			if _, err := pki.ParseCA(pemBytes, nil); err != nil {
-				return "", fmt.Errorf("--offline-ca: %w", err)
+				return nil, fmt.Errorf("--offline-ca: %w", err)
 			}
 		case i.a.Single || i.a.OfflineCAOut != "":
 			ca, err := NewOfflineCA(overlay)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			keyPath := secretPath(meshOfflineKeyFile)
 			if !i.a.Single {
 				keyPath = i.a.OfflineCAOut + ".key"
 				if err := config.WriteFile(i.a.OfflineCAOut+".crt", ca.CertPEM(), 0o644); err != nil {
-					return "", err
+					return nil, err
 				}
 			}
 			if err := config.WriteFile(keyPath, ca.KeyPEM(), 0o600); err != nil {
-				return "", err
+				return nil, err
 			}
 			pemBytes = ca.CertPEM()
 		default:
-			return "", errors.New("there is no offline CA; pass --single, --offline-ca-out PATH, or install from your own machine with `rookery server install root@ADDRESS`")
+			return nil, errors.New("there is no offline CA; pass --single, --offline-ca-out PATH, or install from your own machine with `rookery server install root@ADDRESS`")
 		}
 		if err := config.WriteFile(meshOfflineCert, pemBytes, 0o644); err != nil {
-			return "", err
+			return nil, err
 		}
 		did = append(did, "the offline CA's certificate")
 	} else if i.a.OfflineCA != "" {
 		have, _ := os.ReadFile(meshOfflineCert)
 		got, err := os.ReadFile(i.a.OfflineCA)
 		if err != nil {
-			return "", fmt.Errorf("--offline-ca: %w", err)
+			return nil, fmt.Errorf("--offline-ca: %w", err)
 		}
 		if !bytes.Equal(bytes.TrimSpace(have), bytes.TrimSpace(got)) {
-			return "", fmt.Errorf("this server trusts another offline CA (%s); remove %s to start the mesh over", meshOfflineCert, config.MeshDir)
+			return nil, fmt.Errorf("this server trusts another offline CA (%s); remove %s to start the mesh over", meshOfflineCert, config.MeshDir)
 		}
 	}
 	online, err := pki.LoadCA(meshOnlineCert, "")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	offline, err := pki.LoadCA(meshOfflineCert, "")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	bundle := pki.Bundle(online.Cert, offline.Cert)
 	if ch, err := writeIfChanged(meshBundle, bundle, 0o644); err != nil {
-		return "", err
+		return nil, err
 	} else if ch {
 		i.meshChanged = true
 	}
@@ -229,7 +233,7 @@ func (i *Installer) meshStep(ctx context.Context) (string, error) {
 	// The control host's key and certificate, from the offline CA.
 	pubPEM, madeKey, err := EnsureHostKey(meshHostKey)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if madeKey {
 		did = append(did, "the control host's key")
@@ -240,45 +244,68 @@ func (i *Installer) meshStep(ctx context.Context) (string, error) {
 		switch {
 		case i.a.ControlCert != "":
 			if crt, err = os.ReadFile(i.a.ControlCert); err != nil {
-				return "", fmt.Errorf("--control-cert: %w", err)
+				return nil, fmt.Errorf("--control-cert: %w", err)
 			}
 			if err := config.WriteFile(meshHostCert+".new", crt, 0o644); err != nil {
-				return "", err
+				return nil, err
 			}
 			if !controlCertOK(meshHostCert+".new", pub, offline.Cert, ctl) {
 				_ = os.Remove(meshHostCert + ".new")
-				return "", fmt.Errorf("--control-cert is not the control host's: it must be for %s's key, at %s, from the offline CA", meshHostKey, ctl)
+				return nil, fmt.Errorf("--control-cert is not the control host's: it must be for %s's key, at %s, from the offline CA", meshHostKey, ctl)
 			}
 			_ = os.Remove(meshHostCert + ".new")
 		default:
 			ca, err := i.offlineKey(offline.Cert)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			if ca == nil {
-				return "", errors.New("the control host's certificate is missing or ends within 30 days, and the offline CA's key is not here; run `rookery server install root@ADDRESS` from the machine that holds it")
+				return nil, errors.New("the control host's certificate is missing or ends within 30 days, and the offline CA's key is not here; run `rookery server install root@ADDRESS` from the machine that holds it")
 			}
 			c, err := ca.Sign(ControlRequest(overlay, pub))
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			crt = pki.MustPEM(c)
 		}
 		if err := config.WriteFile(meshHostCert, crt, 0o644); err != nil {
-			return "", err
+			return nil, err
 		}
 		i.meshChanged = true
 		did = append(did, "the control host's certificate")
 	}
 
-	// The profile and the unit.
+	// The profile the mesh container runs.
 	p := i.controlProfile()
 	b, _ := jsonIndent(p)
 	if ch, err := writeIfChanged(meshProfile, b, 0o644); err != nil {
-		return "", err
+		return nil, err
 	} else if ch {
 		i.meshChanged = true
 	}
+	return did, nil
+}
+
+// meshFilesStep is the Docker setup's files stage for the mesh.
+func (i *Installer) meshFilesStep(ctx context.Context) (string, error) {
+	did, err := i.meshFiles(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(did) == 0 {
+		return "exist", nil
+	}
+	return "made " + joinAnd(did), nil
+}
+
+func (i *Installer) meshStep(ctx context.Context) (string, error) {
+	ctl := i.a.ControlAddress()
+	did, err := i.meshFiles(ctx)
+	if err != nil {
+		return "", err
+	}
+	// The unit.
+	p := i.controlProfile()
 	unitChanged, err := writeIfChanged(filepath.Join(UnitDir, MeshUnit), []byte(meshUnit()), 0o644)
 	if err != nil {
 		return "", err

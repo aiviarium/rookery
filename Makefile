@@ -22,7 +22,7 @@ MACHINE_IMAGE ?= rookery-machine
 
 DOMAIN    = ./rookery/... ./interfaces/...
 
-.PHONY: help e2e-check go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines go-test e2e-nest \
+.PHONY: help e2e-check go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines e2e-docker go-test e2e-nest \
 	bun-check bun-deps host-bundle host-bundle-check exthost-test plugin-definitions apply-contract machine-images engine-contract dev-hub \
 	cross dist sh-check vale
 
@@ -36,6 +36,7 @@ help:
 	@echo "go-test        go test ./... over the workspace, the 30 s budget"
 	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container, then hosts, applies and machines"
 	@echo "e2e-machines   a node in an Incus container makes machines, from a server in the test's process"
+	@echo "e2e-docker     Docker mode's whole install on this machine's Docker: images, install, the local host, backup and restore"
 	@echo "e2e-nest       rookery server install --nest over SSH: the server is a nest of its own and makes a machine"
 	@echo "bun-check      biome, tsc and bun test for sdk/ and host/"
 	@echo "host-bundle    build the extension host into rookery/exthost/bundle"
@@ -137,6 +138,11 @@ e2e: machine-images
 
 e2e-machines: machine-images
 	$(E2E) -timeout $(E2E_TIMEOUT) -run TestMachines ./
+
+# Docker mode's whole install on this machine's Docker. It is not in CI:
+# a later testing pass runs it.
+e2e-docker:
+	scripts/e2e-docker.sh
 
 # The server as a nest of its own, which makes a real machine.
 NEST_TIMEOUT ?= 15m

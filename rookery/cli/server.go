@@ -7,7 +7,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -18,16 +20,17 @@ import (
 // installFlags are the flags of `server install`, which write into their
 // own copy of the answers.
 type installFlags struct {
-	plan, yes  bool
-	docker     bool
-	insideD    bool
-	localHost  bool
-	dir        string
-	a          install.Answers
-	nest       replacingFlag
-	ro         install.RemoteOptions
-	sshOptions multiFlag
-	j          joinFlags
+	plan, yes   bool
+	docker      bool
+	insideD     bool
+	dockerStage string
+	localHost   bool
+	dir         string
+	a           install.Answers
+	nest        replacingFlag
+	ro          install.RemoteOptions
+	sshOptions  multiFlag
+	j           joinFlags
 }
 
 // bind defines the flags; each takes the value in f as its default.
@@ -39,6 +42,7 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&f.dir, "dir", "", "with --docker: the project folder (default ~/.rookery/docker)")
 	fs.BoolVar(&f.localHost, "local-host", false, "with --docker: add a host container beside the server, which joins it by itself")
 	fs.BoolVar(&f.insideD, "inside-docker", false, "run the setup inside the server's own container (used by --docker)")
+	fs.StringVar(&f.dockerStage, "docker-stage", "", "with --inside-docker: the stage: files, config or finish")
 	fs.StringVar(&a.Address, "address", a.Address, "this server's public address, where machines reach its lighthouse (default: the address of the default route)")
 	fs.StringVar(&a.AdminEmail, "admin-email", a.AdminEmail, "the email address of the first admin, made in Zitadel")
 	fs.IntVar(&a.HubPort, "hub-port", a.HubPort, "the hub's port, TCP and UDP (default 7443)")
@@ -126,8 +130,16 @@ func runServerInstall(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	if f.insideD {
+		switch f.dockerStage {
+		case install.DockerStageFiles, install.DockerStageConfig, install.DockerStageFinish:
+		default:
+			return usagef("--inside-docker needs --docker-stage %s, %s or %s", install.DockerStageFiles, install.DockerStageConfig, install.DockerStageFinish)
+		}
 		return install.Run(ctx, install.Options{Answers: f.a, Plan: f.plan, Yes: f.yes, In: e.Stdin, Out: e.Stdout,
-			NewSecretKey: e.Wiring.NewSecretKey, Version: e.Version, InsideDocker: true, LocalHost: f.localHost})
+			NewSecretKey: e.Wiring.NewSecretKey, Version: e.Version, InsideDocker: true, DockerStage: f.dockerStage})
+	}
+	if f.dockerStage != "" {
+		return usagef("--docker-stage is for --inside-docker, which the Docker project's setup runs")
 	}
 	if f.docker {
 		if target != "" {
@@ -172,11 +184,8 @@ func refuseOutsideDocker(f *installFlags) error {
 	if f.a.Nest || f.a.NestName != "" || len(f.a.NestFeatures) > 0 {
 		bad = append(bad, "--nest, --nest-name, --nest-feature")
 	}
-	if f.a.Single {
-		bad = append(bad, "--single")
-	}
 	if f.a.OfflineCAOut != "" || f.a.OfflineCA != "" || f.a.ControlCert != "" {
-		bad = append(bad, "--offline-ca-out, --offline-ca, --control-cert")
+		return usagef("Docker mode keeps the mesh's offline CA in the project's state volume, as --single does: leave out --offline-ca-out, --offline-ca and --control-cert")
 	}
 	if f.a.NoFirewallConfirm {
 		bad = append(bad, "--no-firewall-confirm")
@@ -186,6 +195,24 @@ func refuseOutsideDocker(f *installFlags) error {
 	}
 	if f.a.PostgresPort != 0 {
 		bad = append(bad, "--postgres-port")
+	}
+	if f.a.Private {
+		bad = append(bad, "--private")
+	}
+	if f.a.Relay != "" {
+		bad = append(bad, "--relay")
+	}
+	if f.a.IdentityPort != 0 {
+		bad = append(bad, "--identity-port")
+	}
+	if f.a.OIDCIssuer != "" || f.a.OIDCClient != "" || f.a.OIDCAudience != "" {
+		bad = append(bad, "--oidc-issuer, --oidc-client, --oidc-audience")
+	}
+	if f.a.HubPort == install.DockerEdgePort {
+		bad = append(bad, "--hub-port "+strconv.Itoa(install.DockerEdgePort))
+	}
+	if ip := net.ParseIP(f.a.EdgeAddress); ip != nil && ip.IsUnspecified() && f.a.Domain == "" && (f.a.HubName == "" || f.a.IdentityName == "") {
+		bad = append(bad, "an edge address of "+f.a.EdgeAddress+" without --domain, --hub-name and --identity-name")
 	}
 	if f.ro.SSHKey != "" || len(f.sshOptions) > 0 || f.ro.Binary != "" || f.j.noLogin || f.j.noBrowser || f.j.device {
 		bad = append(bad, "the SSH options")
@@ -199,14 +226,22 @@ func refuseOutsideDocker(f *installFlags) error {
 func runServerStatus(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server status")
 	asJSON := fs.Bool("json", false, "print JSON")
+	docker := fs.String("docker", "", "the Docker project folder whose services and server status to show")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	if !onServer() {
+	var s *install.ServerStatus
+	if *docker != "" {
+		var err error
+		if s, err = install.DockerStatus(ctx, nil, *docker); err != nil {
+			return err
+		}
+	} else if !onServer() {
 		// From another machine: what the server says of itself.
 		return printRemoteStatus(ctx, e, *asJSON)
+	} else {
+		s = install.Status(ctx, nil)
 	}
-	s := install.Status(ctx, nil)
 	if *asJSON {
 		enc := json.NewEncoder(e.Stdout)
 		enc.SetIndent("", "  ")

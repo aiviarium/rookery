@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/aiviarium/sparrow/go/keyauth"
@@ -152,6 +153,9 @@ func (c *Hub) Sparrow(dir string) (*SparrowHub, error) {
 			// Relays forward to the overlay listener: the edge's URLs
 			// have its port.
 			_, port, _ = net.SplitHostPort(s.Listen[0].Addr)
+		}
+		if e.PublicPort != 0 {
+			port = strconv.Itoa(e.PublicPort)
 		}
 		s.PublicURL = "https://" + net.JoinHostPort(e.Name, port)
 		if e.CertFile != "" {

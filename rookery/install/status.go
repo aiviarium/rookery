@@ -64,6 +64,7 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 		return s
 	}
 	s.Installed = true
+	docker := sc.Install != nil && sc.Install.Docker
 	oidc := sc.Hub.OIDC
 	units := []string{HubUnit, ServeUnit}
 	_, meshErr := os.Stat(meshProfile)
@@ -74,13 +75,15 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	if _, err := os.Stat(hostd.IdentityFile); err == nil {
 		units = append(units, HostdUnit)
 	}
-	for _, u := range units {
-		out, _ := i.run(ctx, "systemctl", "is-active", u)
-		c := Component{Name: u, State: out, OK: out == "active"}
-		if !c.OK {
-			c.Fix = fmt.Sprintf("journalctl -u %s -n 50; then sudo systemctl restart %s", u, u)
+	if !docker {
+		for _, u := range units {
+			out, _ := i.run(ctx, "systemctl", "is-active", u)
+			c := Component{Name: u, State: out, OK: out == "active"}
+			if !c.OK {
+				c.Fix = fmt.Sprintf("journalctl -u %s -n 50; then sudo systemctl restart %s", u, u)
+			}
+			add(c)
 		}
-		add(c)
 	}
 	var containers []string
 	if oidc != nil && oidc.IntrospectionClientSecretFile == secretPath(hubSecretFile) {
@@ -88,19 +91,21 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 	} else if e := sc.Hub.Edge; e != nil && e.CertFile != "" {
 		containers = append(containers, ProxyName)
 	}
-	if _, err := exec.LookPath("docker"); err != nil {
-		add(Component{Name: "docker", State: "missing", Fix: "run sudo rookery server install again"})
-	} else {
-		for _, name := range containers {
-			out, err := i.run(ctx, "docker", "inspect", "-f", "{{.State.Status}}", name)
-			if err != nil {
-				out = "missing"
+	if !docker {
+		if _, err := exec.LookPath("docker"); err != nil {
+			add(Component{Name: "docker", State: "missing", Fix: "run sudo rookery server install again"})
+		} else {
+			for _, name := range containers {
+				out, err := i.run(ctx, "docker", "inspect", "-f", "{{.State.Status}}", name)
+				if err != nil {
+					out = "missing"
+				}
+				c := Component{Name: name, State: out, OK: out == "running"}
+				if !c.OK {
+					c.Fix = fmt.Sprintf("docker logs %s; then docker start %s, or run sudo rookery server install again", name, name)
+				}
+				add(c)
 			}
-			c := Component{Name: name, State: out, OK: out == "running"}
-			if !c.OK {
-				c.Fix = fmt.Sprintf("docker logs %s; then docker start %s, or run sudo rookery server install again", name, name)
-			}
-			add(c)
 		}
 	}
 	// The hub, through its endpoints and GET /sparrow/auth.
@@ -158,7 +163,7 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 			add(releaseComponent(st.Version, r))
 		}
 	}
-	if meshErr == nil {
+	if meshErr == nil && !docker {
 		add(i.meshComponent(ctx))
 	}
 	if oidc != nil {

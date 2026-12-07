@@ -68,3 +68,21 @@ func TestReadServerRefusesUnknownFields(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A Docker project serves the edge on an internal port and publishes it at
+// the public hub port, so the edge's URL takes PublicPort.
+func TestPublicPortInTheEdgeURL(t *testing.T) {
+	h := &Hub{Listen: []string{"10.42.0.1:7443"},
+		Edge: &HubEdge{Name: "hub.localhost", Listen: []string{"0.0.0.0:7444"}, PublicPort: 7443}}
+	s, err := h.Sparrow("/srv/rookery/hub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.PublicURL != "https://hub.localhost:7443" {
+		t.Fatalf("PublicURL = %q", s.PublicURL)
+	}
+	h.Edge.PublicPort = 0
+	if s, _ = h.Sparrow("/srv/rookery/hub"); s.PublicURL != "https://hub.localhost:7444" {
+		t.Fatalf("without PublicPort, PublicURL = %q", s.PublicURL)
+	}
+}

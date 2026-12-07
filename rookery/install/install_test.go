@@ -259,7 +259,7 @@ func TestEdgeProblems(t *testing.T) {
 func TestCaddyfile(t *testing.T) {
 	a := Answers{Address: "54.37.87.209", HubName: "hub.example.com", IdentityName: "idp.example.com"}
 	a.Defaults()
-	c := caddyfile(a.Network(), true, "ada@example.com")
+	c := caddyfile(a.Network(), true, "ada@example.com", "/certs")
 	for _, want := range []string{"email ada@example.com", "idp.example.com {", "hub.example.com {", "reuse_private_keys", "disable_tlsalpn_challenge",
 		"redir https://hub.example.com:7443{uri}", "reverse_proxy h2c://rookery-zitadel:8080", "persist_config off"} {
 		if !strings.Contains(c, want) {
@@ -269,12 +269,12 @@ func TestCaddyfile(t *testing.T) {
 	if strings.Count(c, "disable_tlsalpn_challenge") != 2 || strings.Count(c, "reuse_private_keys") != 1 {
 		t.Errorf("Caddyfile:\n%s", c)
 	}
-	if c := caddyfile(a.Network(), false, ""); strings.Contains(c, "idp.example.com {") || strings.Contains(c, "email") {
+	if c := caddyfile(a.Network(), false, "", "/certs"); strings.Contains(c, "idp.example.com {") || strings.Contains(c, "email") {
 		t.Errorf("without Zitadel:\n%s", c)
 	}
 	a = Answers{Address: "10.77.44.10"}
 	a.Defaults()
-	if c := caddyfile(a.Network(), true, ""); !strings.Contains(c, "tls /certs/identity.pem") || !strings.Contains(c, "default_sni id.10-77-44-10.sslip.io") {
+	if c := caddyfile(a.Network(), true, "", "/certs"); !strings.Contains(c, "tls /certs/identity.pem") || !strings.Contains(c, "default_sni id.10-77-44-10.sslip.io") {
 		t.Errorf("Rookery's CA:\n%s", c)
 	}
 	if got := acmeFile("hub.example.com", "crt"); got != "/var/lib/rookery/proxy/caddy/certificates/acme-v02.api.letsencrypt.org-directory/hub.example.com/hub.example.com.crt" {

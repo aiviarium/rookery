@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/mesh/daemon"
 	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
@@ -20,6 +21,9 @@ const MinFreeBytes = 4 << 30
 // Preflight lists every problem that would stop the install, each with
 // its fix. It changes nothing.
 func (i *Installer) Preflight(ctx context.Context) []Problem {
+	if i.o.InsideDocker {
+		return i.dockerPreflight()
+	}
 	var p []Problem
 	add := func(what, fix string) { p = append(p, Problem{what, fix}) }
 	if os.Geteuid() != 0 {
@@ -83,6 +87,20 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 	}
 	if i.a.Zitadel() && !ours[PostgresName] {
 		p = append(p, portFree("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(i.a.PostgresPort)), "--postgres-port")...)
+	}
+	return p
+}
+
+// dockerPreflight checks what a setup inside the server's own container
+// needs: root, and room in the state volume. The outer CLI checks the host
+// and the ports, and the image needs no systemd, tun device or apt.
+func (i *Installer) dockerPreflight() []Problem {
+	var p []Problem
+	if os.Geteuid() != 0 {
+		p = append(p, Problem{"the setup runs as root in its container", "run it as the container's root: docker compose run --rm setup server install --inside-docker …"})
+	}
+	if free, ok := freeBytes(config.DataDir); ok && free < MinFreeBytes {
+		p = append(p, Problem{fmt.Sprintf("%s has %d MiB free; the state needs %d MiB", config.DataDir, free>>20, MinFreeBytes>>20), "give the project's state volume more space"})
 	}
 	return p
 }

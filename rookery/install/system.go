@@ -51,6 +51,35 @@ func (Exec) Run(ctx context.Context, stdin io.Reader, name string, args ...strin
 	return out, nil
 }
 
+// Stream implements Streamer: it runs a command with a longer timeout and
+// copies its standard output to out as it comes.
+func (Exec) Stream(ctx context.Context, stdin io.Reader, out io.Writer, timeout time.Duration, name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin = stdin
+	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C")
+	cmd.WaitDelay = 5 * time.Second
+	if out == nil {
+		out = io.Discard
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = io.MultiWriter(out, &stdout)
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("%s %s did not finish within %v", name, strings.Join(args, " "), timeout)
+	}
+	if err != nil {
+		msg := tail(stderr.Bytes())
+		if msg == "" {
+			msg = tail(stdout.Bytes())
+		}
+		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, msg)
+	}
+	return nil
+}
+
 func tail(b []byte) string {
 	s := strings.TrimSpace(string(b))
 	if len(s) > 800 {
