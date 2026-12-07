@@ -85,6 +85,7 @@ func commands() []command {
 		{"machine list", "[--json]", "the machines provisioners made", runMachineList},
 		{"machine create", "NAME --provisioner P [K=V...] [--type T] [--feature F]", "make a machine that joins as a host and is applied", runMachineCreate},
 		{"machine delete", "NAME [--no-follow]", "destroy a machine and remove its host", runMachineDelete},
+		{"machine retry", "NAME [--no-follow]", "repeat the failed work of a failed machine: make it again from where it stopped, or remove it again", runMachineRetry},
 		{"machine start", "NAME", "start a machine", machinePower(true)},
 		{"machine stop", "NAME", "stop a machine", machinePower(false)},
 		{"machine exec", "NAME -- COMMAND...", "run a command in a machine through its engine", runMachineExec},

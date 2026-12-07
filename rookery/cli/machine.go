@@ -399,6 +399,29 @@ func runMachineDelete(ctx context.Context, e *Env, args []string) error {
 	return c.followRef(ctx, e, res, *noFollow)
 }
 
+func runMachineRetry(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "machine retry")
+	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
+	pos, err := leading(fs, args, 1, "machine retry NAME [--no-follow]")
+	if err != nil {
+		return err
+	}
+	c, err := openProvisioning(ctx, e)
+	if err != nil {
+		return err
+	}
+	defer c.n.Close()
+	id, err := c.machineByName(ctx, pos[0])
+	if err != nil {
+		return err
+	}
+	res, err := c.call(ctx, "retry the machine", machinesFacet, "Machines.retry", id)
+	if err != nil {
+		return err
+	}
+	return c.followRef(ctx, e, res, *noFollow)
+}
+
 func machinePower(running bool) func(ctx context.Context, e *Env, args []string) error {
 	verb := map[bool]string{true: "start", false: "stop"}[running]
 	return func(ctx context.Context, e *Env, args []string) error {
