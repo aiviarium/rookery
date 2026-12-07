@@ -25,6 +25,7 @@ func TestRelayFirewallRules(t *testing.T) {
 		"policy drop",
 		`iif "lo" accept`,
 		"ct state established,related accept",
+		"meta l4proto { icmp, ipv6-icmp } accept",
 		"tcp dport 22 accept",
 		"tcp dport 80 accept",
 		"tcp dport 443 accept",

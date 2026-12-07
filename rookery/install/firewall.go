@@ -133,6 +133,7 @@ table inet %[1]s {
 		iif "lo" accept
 		ct state established,related accept
 		ct state invalid drop
+		meta l4proto { icmp, ipv6-icmp } accept
 		tcp dport %[2]d accept
 		tcp dport 80 accept
 		tcp dport 443 accept
