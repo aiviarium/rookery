@@ -492,7 +492,7 @@ func (d *Daemon) provisioner(typ string, config map[string]any) machine.Provisio
 		p.Config = config
 		return p
 	case docker.Type:
-		return &docker.Provisioner{Version: d.o.Version, Config: config}
+		return &docker.Provisioner{Version: d.o.Version, Commit: d.o.Commit, Config: config}
 	}
 	return nil
 }

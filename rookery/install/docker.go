@@ -56,18 +56,7 @@ const DockerStepTimeout = 10 * time.Minute
 
 // DockerTag is the image tag of this build: its release version, or
 // dev-<commit12> for a build that is not a release.
-func DockerTag(version, commit string) string {
-	if release.ValidTag(version) {
-		return strings.TrimPrefix(version, "v")
-	}
-	if commit == "" {
-		return "dev"
-	}
-	if len(commit) > 12 {
-		commit = commit[:12]
-	}
-	return "dev-" + commit
-}
+func DockerTag(version, commit string) string { return release.ImageTag(version, commit) }
 
 // DockerDir is the default project folder: ~/.rookery/docker, or
 // %USERPROFILE%\.rookery\docker on Windows.

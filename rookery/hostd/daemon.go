@@ -45,7 +45,9 @@ const (
 type Options struct {
 	Layout  Layout
 	Version string
-	Log     *slog.Logger
+	// Commit is the commit the program was built from.
+	Commit string
+	Log    *slog.Logger
 	// Dial, if set, replaces dialing the hub of host.json (tests).
 	Dial func(ctx context.Context) (transport.Conn, error)
 	// DialURL, if set, replaces hubclient.DialLink, which dials one hub

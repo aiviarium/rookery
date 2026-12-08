@@ -37,7 +37,7 @@ started from the machine image, that joins Rookery as a host:
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `image` | `rookery-machine` | The machine image, which runs systemd. The nest builds it from Rookery's recipe the first time it is used |
+| `image` | `rookery-machine` | The machine image, which runs systemd. The nest pulls the one published with its release the first time it is used, or builds it from Rookery's recipe when it can't |
 | `cpus` | none | How many CPUs it may use, such as 2 |
 | `memory` | none | How much memory it may use, such as 4GiB |
 | `network` | the default bridge | The Docker network it is on |

@@ -17,6 +17,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/machine"
 	machineimage "github.com/aiviarium/rookery/rookery/machine/image"
+	"github.com/aiviarium/rookery/rookery/release"
 )
 
 // Type is the provisioner's type.
@@ -24,6 +25,10 @@ const Type = "docker/container"
 
 // DefaultImage is the machine image (make machine-images NAME=…).
 const DefaultImage = "rookery-machine:latest"
+
+// PublishedImage is where a build's machine image is published, tagged as
+// release.ImageTag names it.
+const PublishedImage = "ghcr.io/aiviarium/rookery-machine"
 
 // labelToken is the label of the token a container was made for.
 const labelToken = "rookery-token"
@@ -36,6 +41,9 @@ type Provisioner struct {
 	// Connect makes the engine; nil: the local socket.
 	Connect func() (Engine, error)
 	Version string
+	// Commit is the commit the program was built from, which tags a
+	// development build's published machine image.
+	Commit string
 	// Config is the offering feature's config on this host: its image is
 	// the default of the argument, and sysbox makes the machine's runtime
 	// sysbox-runc.
@@ -69,7 +77,7 @@ func (p *Provisioner) Arguments() []schema.Field {
 		network = machine.UI(network, "default", v)
 	}
 	return []schema.Field{
-		machine.UI(machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest builds it the first time.", p.image()), "mono", true),
+		machine.UI(machine.Arg("image", machine.Text, "Image", "The machine image, which runs systemd; the nest pulls the published one the first time, or builds it.", p.image()), "mono", true),
 		machine.UI(cpus, "placeholder", "No limit"),
 		machine.UI(memory, "placeholder", "No limit"),
 		network,
@@ -196,15 +204,8 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 	if ok, err := e.HasImage(ctx, image); err != nil {
 		return machine.Provisioned{}, unavailable(err)
 	} else if !ok && image == DefaultImage {
-		// The nest builds the machine image from the recipe in this
-		// program, once; later machines start from it.
-		ev.Log("info", "building the machine image "+image+" on this nest; this takes a minute or two, once")
-		bctx, err := machineimage.Context()
-		if err != nil {
+		if image, err = p.machineImage(ctx, e, ev); err != nil {
 			return machine.Provisioned{}, err
-		}
-		if err := e.Build(ctx, image, "machine", bctx, nil); err != nil {
-			return machine.Provisioned{}, unavailable(err)
 		}
 	} else if !ok {
 		return machine.Provisioned{}, machine.Precondition("machine.no_image", "pull or build it on the nest, or leave the image empty for the machine image",
@@ -228,6 +229,36 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 	}
 	ev.Progress(2, 2, "running")
 	return p.provisioned(ctx, e, id)
+}
+
+// machineImage is the machine image of this build: the one it published,
+// pulled the first time, or else built once on the nest from the recipe in
+// this program (a build that published none, or a nest that can't reach
+// the registry).
+func (p *Provisioner) machineImage(ctx context.Context, e Engine, ev machine.Events) (string, error) {
+	if tag := release.ImageTag(p.Version, p.Commit); tag != "dev" {
+		published := PublishedImage + ":" + tag
+		if ok, err := e.HasImage(ctx, published); err != nil {
+			return "", unavailable(err)
+		} else if ok {
+			return published, nil
+		}
+		ev.Log("info", "pulling the machine image "+published)
+		err := e.Pull(ctx, published)
+		if err == nil {
+			return published, nil
+		}
+		ev.Log("warn", fmt.Sprintf("can't pull %s (%v); building the machine image on this nest instead", published, err))
+	}
+	ev.Log("info", "building the machine image "+DefaultImage+" on this nest; this takes a minute or two, once")
+	bctx, err := machineimage.Context()
+	if err != nil {
+		return "", err
+	}
+	if err := e.Build(ctx, DefaultImage, "machine", bctx, nil); err != nil {
+		return "", unavailable(err)
+	}
+	return DefaultImage, nil
 }
 
 func state(s string) string {

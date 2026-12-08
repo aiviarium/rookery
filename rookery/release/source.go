@@ -245,6 +245,22 @@ func (s Source) Open(ctx context.Context, tag, name string) (io.ReadCloser, erro
 	return s.open(ctx, s.file(tag, name), DownloadTimeout)
 }
 
+// ImageTag is the tag of the images a build publishes: its release
+// version, or dev-<commit12> for a build that is not a release, and dev
+// without a commit.
+func ImageTag(version, commit string) string {
+	if ValidTag(version) {
+		return strings.TrimPrefix(version, "v")
+	}
+	if commit == "" {
+		return "dev"
+	}
+	if len(commit) > 12 {
+		commit = commit[:12]
+	}
+	return "dev-" + commit
+}
+
 // ValidTag reports whether s is a release's version as a tag: vMAJOR.MINOR.PATCH,
 // with a pre-release suffix of letters, digits, dots and dashes.
 func ValidTag(s string) bool {

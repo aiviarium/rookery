@@ -99,6 +99,8 @@ type Engine interface {
 	// Build builds an image from a tar build context, with the stage
 	// target, and tags it; log gets the build's output.
 	Build(ctx context.Context, tag, target string, context []byte, log io.Writer) error
+	// Pull pulls an image, REPO:TAG, from its registry.
+	Pull(ctx context.Context, ref string) error
 	Logs(ctx context.Context, id string, tail int, follow bool, w io.Writer) error
 	// Networks are the networks' names, but Compose projects' own.
 	Networks(ctx context.Context) ([]string, error)
@@ -432,6 +434,34 @@ func (c *Client) Build(ctx context.Context, tag, target string, context []byte, 
 		}
 		if m.Stream != "" && log != nil {
 			_, _ = io.WriteString(log, m.Stream)
+		}
+	}
+}
+
+// Pull pulls an image. The engine answers a stream of JSON messages of
+// the layers' progress, and an error is one of them.
+func (c *Client) Pull(ctx context.Context, ref string) error {
+	repo, tag := ref, "latest"
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		repo, tag = ref[:i], ref[i+1:]
+	}
+	resp, err := c.req(ctx, c.long, http.MethodPost, "/images/create", url.Values{"fromImage": {repo}, "tag": {tag}}, nil, "")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var m struct {
+			Error string `json:"error"`
+		}
+		if err := dec.Decode(&m); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if m.Error != "" {
+			return fmt.Errorf("pulling %s: %s", ref, m.Error)
 		}
 	}
 }
