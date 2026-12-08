@@ -20,13 +20,12 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/release"
 )
 
 // Docker mode (spec: rookery.setup.docker_install): the server runs as a
 // Compose project of published images on a machine that has only Docker.
-// The mesh container's network namespace is the host: hub and serve join
+// The edge container's network namespace is the host: hub and serve join
 // it, serve serves the sign-in in it, and every secret lives in the state
 // volume where it lives on a host.
 const (
@@ -37,7 +36,7 @@ const (
 	DockerMachineImageRepo = "ghcr.io/aiviarium/rookery-machine"
 	// DockerProjectName names the Compose project.
 	DockerProjectName = "rookery"
-	// DockerEdgePort is the hub's edge port inside the mesh container's
+	// DockerEdgePort is the hub's edge port inside the edge container's
 	// network namespace, which the project publishes at the public hub
 	// port.
 	DockerEdgePort = 7444
@@ -80,9 +79,9 @@ type DockerCompose struct {
 	Tag          string
 	HubName      string
 	IdentityName string
-	// Address is the server's own address. The mesh container's
+	// Address is the server's own address. The edge container's
 	// namespace is the host, so it holds the address on its loopback and
-	// the local host container reaches the lighthouse there.
+	// the local host container reaches the hub there.
 	Address   string
 	Ports     []string
 	LocalHost bool
@@ -97,12 +96,11 @@ func addressPrefix(address string) string {
 	return address + "/32"
 }
 
-// dockerPorts are the published ports: Nebula's UDP port on every
-// address, and the edge's HTTPS and hub ports on edge.
+// dockerPorts are the published ports: the edge's HTTPS and hub ports on
+// edge.
 func dockerPorts(edge string, hubPort int) []string {
 	edgePort := strconv.Itoa(hubPort) + ":" + strconv.Itoa(DockerEdgePort)
 	return []string{
-		net.JoinHostPort("0.0.0.0", "4242:4242/udp"),
 		net.JoinHostPort(edge, "443:443/tcp"),
 		net.JoinHostPort(edge, edgePort+"/tcp"),
 		net.JoinHostPort(edge, edgePort+"/udp"),
@@ -110,19 +108,17 @@ func dockerPorts(edge string, hubPort int) []string {
 }
 
 // dockerComposeTemplate writes the project the design lists: hub, serve,
-// mesh, a one-off setup service, the upgrader, and a host beside it with
+// the edge that holds their network namespace, a one-off setup service, the upgrader, and a host beside it with
 // --local-host.
 var dockerComposeTemplate = template.Must(template.New("compose").Parse(`name: ` + DockerProjectName + `
 services:
-  mesh:
+  edge:
     image: ` + DockerImageRepo + `:{{.Tag}}
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c"]
-    command: ["ip addr replace {{.Address}} dev lo && exec rookery mesh daemon --config ` + filepath.Join(config.MeshDir, nebcfg.FileName) + `"]
+    command: ["ip addr replace {{.Address}} dev lo && exec sleep infinity"]
     cap_add:
       - NET_ADMIN
-    devices:
-      - /dev/net/tun
     ports:
 {{range .Ports}}      - "{{.}}"
 {{end}}    volumes:
@@ -131,23 +127,24 @@ services:
     networks:
       default:
         aliases:
+          - hub
           - "{{.HubName}}"
           - "{{.IdentityName}}"
   hub:
     image: ` + DockerImageRepo + `:{{.Tag}}
     restart: unless-stopped
-    network_mode: service:mesh
+    network_mode: service:edge
     entrypoint: ["/bin/sh", "-c"]
     command: ["rookery hub-config --config ` + config.ServerFile + ` && exec /usr/lib/rookery/sparrow hub -config ` + filepath.Join(config.HubDir(config.DataDir), config.SparrowConfigFile) + ` -addr-file ` + filepath.Join(config.HubDir(config.DataDir), config.AddrsFile) + `"]
     volumes:
       - etc:` + config.EtcDir + `:ro
       - state:` + config.DataDir + `
     depends_on:
-      - mesh
+      - edge
   serve:
     image: ` + DockerImageRepo + `:{{.Tag}}
     restart: unless-stopped
-    network_mode: service:mesh
+    network_mode: service:edge
     command: ["serve", "--config", "` + config.ServerFile + `"]
     volumes:
       - etc:` + config.EtcDir + `
@@ -155,7 +152,7 @@ services:
     tmpfs:
       - /run/rookery
     depends_on:
-      - mesh
+      - edge
       - hub
   setup:
     image: ` + DockerImageRepo + `:{{.Tag}}
@@ -285,12 +282,6 @@ func dockerSetupArgs(a Answers) []string {
 	if a.HubPort != 0 {
 		args = append(args, "--hub-port", strconv.Itoa(a.HubPort))
 	}
-	if a.Overlay != "" {
-		args = append(args, "--overlay", a.Overlay)
-	}
-	if a.NoInvite {
-		args = append(args, "--no-invite")
-	}
 	if a.NoPasswords {
 		args = append(args, "--no-passwords")
 	}
@@ -305,7 +296,7 @@ func dockerAnswerProblems(a Answers) ProblemsError {
 		add("--private is for a Linux host: a Docker project publishes its edge on this machine", "leave out --private, or install on a Linux host")
 	}
 	if a.Relay != "" {
-		add("--relay is for a Linux host's mesh", "leave out --relay: a Docker project's edge is published on this machine")
+		add("--relay is for a Linux host", "leave out --relay: a Docker project's edge is published on this machine")
 	}
 	if a.IdentityPort != 0 {
 		add("--identity-port is for a Linux host's edge", "leave out --identity-port: a Docker project publishes port 443")
@@ -339,7 +330,6 @@ func dockerProjectRunning(ctx context.Context, sys System, project, service stri
 func dockerPortProblems(edge string, hubPort int) ProblemsError {
 	var p ProblemsError
 	edgeFix := "free it (Linux: `sudo ss -lntup 'sport = :443'`; tailscale serve holds 443 on its tailnet address only), or publish the edge elsewhere with `--edge-address ADDR`, such as 127.0.0.2 on Linux. Without `--domain`, its names come from sslip.io and resolve to that address."
-	nebulaFix := "Nebula's UDP port is fixed: stop the other Nebula or Rookery server holding it."
 	check := func(network, addr, fix string) {
 		// A non-root CLI cannot bind a port below 1024 to try it, and
 		// Docker's proxy binds it as root: permission is not a taken port.
@@ -366,7 +356,6 @@ func dockerPortProblems(edge string, hubPort int) ProblemsError {
 	check("tcp", net.JoinHostPort(edge, "443"), edgeFix)
 	check("tcp", net.JoinHostPort(edge, strconv.Itoa(hubPort)), edgeFix)
 	check("udp", net.JoinHostPort(edge, strconv.Itoa(hubPort)), edgeFix)
-	check("udp", net.JoinHostPort("0.0.0.0", strconv.Itoa(nebcfg.Port)), nebulaFix)
 	return p
 }
 
@@ -415,8 +404,10 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	}
 	a.Defaults()
 	project := filepath.Join(dir, dockerCompose)
-	meshWasRunning := dockerProjectRunning(ctx, o.System, project, "mesh")
-	if !meshWasRunning {
+	// A project of an earlier release has a mesh service where the edge
+	// is now.
+	wasRunning := dockerProjectRunning(ctx, o.System, project, "edge") || dockerProjectRunning(ctx, o.System, project, "mesh")
+	if !wasRunning {
 		if p := dockerPortProblems(a.EdgeAddress, a.HubPort); len(p) > 0 {
 			return p
 		}
@@ -447,10 +438,11 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	if err := runLong(ctx, o.System, nil, o.Out, "docker", stage(DockerStageConfig)...); err != nil {
 		return fmt.Errorf("the setup's config stage: %w", err)
 	}
-	if meshWasRunning {
-		// The mesh container is the host the services share: a changed
-		// profile only takes effect when it is made again.
-		if err := def("recreating the services on the changed mesh", "docker", "compose", "-f", project, "up", "-d", "--force-recreate", "mesh", "hub", "serve"); err != nil {
+	if wasRunning {
+		// The edge container is the host the services share: a changed
+		// address only takes effect when it is made again, and an earlier
+		// release's mesh service goes.
+		if err := def("recreating the services on the changed edge", "docker", "compose", "-f", project, "up", "-d", "--force-recreate", "--remove-orphans", "edge", "hub", "serve"); err != nil {
 			return err
 		}
 	}
@@ -500,22 +492,22 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 		return sys.Run(ctx, stdin, "docker", append([]string{"compose", "-f", project, "exec", "-T"}, args...)...)
 	}
 	// The host container is on the project's network, not the host's, so
-	// the server's address is not local to it: route the lighthouse
-	// through the mesh container, which holds the address in its
-	// namespace. A reinstall recreates the mesh container, so the route
-	// is replaced each time, joined or not.
+	// the server's address is not local to it: route it through the edge
+	// container, which holds the address in its namespace. A reinstall
+	// recreates the edge container, so the route is replaced each time,
+	// joined or not.
 	if ip := net.ParseIP(address); ip != nil && !ip.IsLoopback() {
-		if b, err := run(nil, "host", "getent", "hosts", "mesh"); err == nil {
-			var meshIP string
+		if b, err := run(nil, "host", "getent", "hosts", "edge"); err == nil {
+			var edgeIP string
 			for _, f := range strings.Fields(string(b)) {
 				if net.ParseIP(f).To4() != nil {
-					meshIP = f
+					edgeIP = f
 					break
 				}
 			}
-			if meshIP != "" {
-				if _, err := run(nil, "host", "ip", "route", "replace", address+"/32", "via", meshIP); err != nil {
-					return fmt.Errorf("routing %s through the mesh container at %s: %w", address, meshIP, err)
+			if edgeIP != "" {
+				if _, err := run(nil, "host", "ip", "route", "replace", address+"/32", "via", edgeIP); err != nil {
+					return fmt.Errorf("routing %s through the edge container at %s: %w", address, edgeIP, err)
 				}
 			}
 		}
@@ -674,7 +666,7 @@ func localNest(ctx context.Context, sys System, project string, out io.Writer) (
 }
 
 // networkConfig is where the services listen and how they are named. In
-// Docker the mesh container's namespace is the host, so the answers give
+// Docker the edge container's namespace is the host, so the answers give
 // it unchanged.
 func (i *Installer) networkConfig() network { return i.a.Network() }
 
@@ -691,7 +683,6 @@ type ComposeSystem struct {
 var composeServiceForUnit = map[string]string{
 	HubUnit:   "hub",
 	ServeUnit: "serve",
-	MeshUnit:  "mesh",
 }
 
 // Run implements System.
@@ -753,7 +744,7 @@ func DockerStatus(ctx context.Context, sys System, dir string) (*ServerStatus, e
 	for _, e := range entries {
 		byService[e.service] = e
 	}
-	services := []string{"mesh", "hub", "serve", "upgrader"}
+	services := []string{"edge", "hub", "serve", "upgrader"}
 	// A project of an earlier release still has the identity stack's
 	// services, which keep running until the accounts move.
 	for _, legacy := range LegacyComposeServices {
@@ -855,11 +846,15 @@ func jsonField(m map[string]json.RawMessage, name string) string {
 var LegacyComposeServices = []string{"postgres", "zitadel", "login", "caddy"}
 
 // UpServices are the services an upgrade brings up, in the order they
-// depend on each other: the mesh, whose network namespace the others share
-// and which the upgrade replaces, the proxy of an earlier release's
+// depend on each other: the edge, whose network namespace the others share
+// and which the upgrade replaces (an earlier release's mesh, when a
+// rollback puts its project back), the proxy of an earlier release's
 // project, which shares it too, then the hub and serve.
 func UpServices(project string) []string {
-	out := []string{"mesh"}
+	out := []string{"edge"}
+	if !composeHasService(project, "edge") && composeHasService(project, "mesh") {
+		out[0] = "mesh"
+	}
 	if composeHasService(project, "caddy") {
 		out = append(out, "caddy")
 	}
@@ -926,7 +921,7 @@ func DockerBackup(ctx context.Context, sys System, dir, out string) error {
 // DockerRestore restores an archive on a Docker project: it copies the
 // archive into the upgrader, which runs the server's restore against the
 // project's Compose file, then restarts the services the database feeds.
-func DockerRestore(ctx context.Context, sys System, dir, archive string, force, keepAddress bool, offlineCA string) error {
+func DockerRestore(ctx context.Context, sys System, dir, archive string, force, keepAddress bool) error {
 	if sys == nil {
 		sys = Exec{}
 	}
@@ -952,15 +947,6 @@ func DockerRestore(ctx context.Context, sys System, dir, archive string, force, 
 	}
 	if keepAddress {
 		args = append(args, "--keep-address")
-	}
-	if offlineCA != "" {
-		// The key is copied in beside the archive, and read there.
-		key := filepath.Join(config.DataDir, "restore-offline-ca.key")
-		if err := runDocker(ctx, sys, "compose", "-f", project, "cp", offlineCA, "upgrader:"+key); err != nil {
-			return fmt.Errorf("copying the offline CA's key in: %w", err)
-		}
-		defer func() { _ = runDocker(ctx, sys, "compose", "-f", project, "exec", "-T", "upgrader", "rm", "-f", key) }()
-		args = append(args, "--offline-ca", key)
 	}
 	if err := runLong(ctx, sys, nil, io.Discard, "docker", args...); err != nil {
 		return fmt.Errorf("restoring the backup in its container: %w", err)

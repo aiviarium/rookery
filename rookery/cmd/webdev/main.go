@@ -1,6 +1,6 @@
 // Command webdev runs a Rookery to develop and test clients against, in one
 // process on loopback: a hub with the Web Profile, `rookery serve` on a
-// SQLite state with the mesh and a folder of plugins as a source, a
+// SQLite state and a folder of plugins as a source, a
 // rookeryd in single mode as host web-1, and a node forge-1 whose
 // provisioners are the Incus and Docker fakes. Rookery has no UI; a client's
 // end-to-end tests run against this, with the client's web build as
@@ -62,13 +62,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/localsock"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
-	"github.com/aiviarium/rookery/rookery/mesh/pki"
 	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/profiles"
@@ -256,10 +254,6 @@ func run(ctx context.Context, opts options) error {
 	if err != nil {
 		return err
 	}
-	mesh, err := meshOptions(dir)
-	if err != nil {
-		return err
-	}
 	backup, err := devBackup(dir, keyText, bootstrap)
 	if err != nil {
 		return err
@@ -274,7 +268,6 @@ func run(ctx context.Context, opts options) error {
 		Dial:                dial,
 		BootstrapCredential: bootstrap,
 		Hub:                 hubctl.Options{IssuerID: devIssuer, ConfirmWithin: 2 * time.Second, MinInterval: 50 * time.Millisecond, Resync: time.Second, Timeout: 3 * time.Second},
-		Mesh:                mesh,
 		Backup:              backup,
 		SocketPath:          sock,
 		EdgeURL:             "https://" + ln.Addr().String(),
@@ -468,41 +461,7 @@ func devBackup(dir, keyText, bootstrap string) (*facet.Backup, error) {
 	}
 	return &facet.Backup{
 		ServerFile: server, SecretKeyFile: sealKey, BootstrapFile: boot, HubKeyFile: hubKey,
-		MeshCerts:  []string{filepath.Join(dir, "online.crt"), filepath.Join(dir, "offline.crt")},
 		BackupsDir: backups,
-	}, nil
-}
-
-// meshOptions are a mesh with fresh CAs. Nothing runs Nebula: the
-// authority signs and revokes, which is what the console shows.
-func meshOptions(dir string) (*serve.MeshOptions, error) {
-	network := netip.MustParsePrefix("10.42.0.0/16")
-	online, err := pki.NewCA("rookery-online", nebcfg.OnlineGroups, []netip.Prefix{network}, 24*time.Hour)
-	if err != nil {
-		return nil, err
-	}
-	offline, err := pki.NewCA("rookery-offline", nebcfg.OfflineGroups, []netip.Prefix{network}, 24*time.Hour)
-	if err != nil {
-		return nil, err
-	}
-	files := map[string][]byte{"online.crt": online.CertPEM(), "online.key": online.KeyPEM(), "offline.crt": offline.CertPEM()}
-	for name, b := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
-			return nil, err
-		}
-	}
-	return &serve.MeshOptions{
-		Config: authority.Config{Network: network, HubPort: 7443,
-			Lighthouses: []nebcfg.Lighthouse{{Overlay: "10.42.0.1", Public: []string{"127.0.0.1:4242"}}},
-			Hub: func() (authority.HubAccess, error) {
-				return authority.HubAccess{URL: "https://hub.mesh.internal:7443/sparrow/wt", Pin: make([]byte, 32)}, nil
-			},
-			TLSCA:    []byte("webdev"),
-			Identity: &authority.Identity{Issuer: "https://id.invalid", ClientID: "rookery"},
-			Import: authority.ImportFiles{OnlineCert: filepath.Join(dir, "online.crt"), OnlineKey: filepath.Join(dir, "online.key"),
-				OfflineCert: filepath.Join(dir, "offline.crt")}},
-		BlocklistFile: filepath.Join(dir, "blocklist"),
-		Poll:          time.Second,
 	}, nil
 }
 
@@ -513,7 +472,7 @@ func startHost(ctx context.Context, p rk.State, dir string, dial func(context.Co
 	if err != nil {
 		return "", "", "", nil, err
 	}
-	nodeID := authority.HostNode(x.ID)
+	nodeID := hosts.NodeID(x.ID)
 	link, err := hubctl.EnsureLink(ctx, p, nodeID)
 	if err != nil {
 		return "", "", "", nil, err
@@ -567,11 +526,6 @@ func startHost(ctx context.Context, p rk.State, dir string, dial func(context.Co
 	// services have a host to run on without Docker on this machine.
 	if _, err := (profiles.Store{P: p}).Put(ctx, x, 0, provision.Profile{Type: provision.TypeManaged,
 		Features: []provision.FeatureUse{{Feature: "docker/engine"}}}, "webdev"); err != nil {
-		return "", "", "", nil, err
-	}
-	// A mesh address on record, for the services' mesh ports.
-	if _, err := p.Mesh().Allocate(ctx, rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: id},
-		rk.MeshRange{First: netip.MustParseAddr("10.42.1.10"), Last: netip.MustParseAddr("10.42.1.10")}); err != nil {
 		return "", "", "", nil, err
 	}
 	if err := hostd.WriteAppliedRecord(l, provision.TypeManaged, "docker/engine"); err != nil {

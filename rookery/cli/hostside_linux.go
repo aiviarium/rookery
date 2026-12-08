@@ -100,7 +100,7 @@ func runHostJoin(ctx context.Context, e *Env, args []string) error {
 // rookeryd so that its next dial uses the new address.
 func runHostRehome(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "host rehome")
-	hub := fs.String("hub", "", "the hub's base URL, such as https://hub.mesh.internal:7443")
+	hub := fs.String("hub", "", "the hub's base URL, such as https://hub.example.com:7443")
 	if err := parse(fs, args); err != nil {
 		return err
 	}

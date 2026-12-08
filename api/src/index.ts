@@ -231,7 +231,7 @@ export type PluginId = string
 
 // ---- rookery.host@1
 
-/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, the host's mesh configuration, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd. */
+/** The host controller: status, updates and power, sessions as byte streams, files, units, logs, processes, applying a bundle, browser URLs a program asks to open, port forwards, endpoint dialing, and Compose projects and volumes on its Docker engine. Methods at use act as the agent account; methods at manage act as root or change the host. Sessions of the agent account are shared; those of other accounts are their opener's. Lasting terminals run programs and coding agents that outlive rookeryd. */
 export namespace host {
   /** A terminal's size. */
   export interface TermSize {
@@ -331,7 +331,7 @@ export namespace host {
 
   /** A network interface. */
   export interface NetInterface {
-    /** Its name, such as eth0 or nebula1. */
+    /** Its name, such as eth0 or wg0. */
     name: string
     /** Its addresses, with prefix length. */
     addresses: string[]
@@ -863,80 +863,6 @@ export namespace host {
     | { variant: "log"; value: LogItem }
     | { variant: "task"; value: TaskEvent }
     | { variant: "result"; value: ApplyResult }
-
-  /** A Nebula lighthouse. */
-  export interface Lighthouse {
-    /** Its overlay address. */
-    overlay: string
-    /** Where it is reached from outside, as host:port. */
-    public: string[]
-  }
-
-  /** A mesh configuration that reverts unless it is confirmed. */
-  export interface PendingConfig {
-    /** Its revision. */
-    revision: number
-    /** When it reverts. */
-    revertAt: Date
-  }
-
-  /** The host's place on the mesh. */
-  export interface MeshStatus {
-    /** Its overlay address. */
-    address: string
-    /** The groups its certificate names. */
-    groups: string[]
-    /** Its certificate's fingerprint. */
-    fingerprint: Uint8Array
-    /** When its certificate expires. It renews at half-life. */
-    expiresAt: Date
-    /** The CAs it trusts. */
-    caFingerprints: Uint8Array[]
-    /** The revision of its configuration. */
-    revision: number
-    /** A change waiting for confirmation. */
-    pending?: PendingConfig
-    /** How many certificates it blocks. */
-    blocklistSize: number
-  }
-
-  /** One inbound rule of the host's Nebula firewall. */
-  export interface FirewallRule {
-    /** A port, a range such as 1000-2000, or any. */
-    port: string
-    /** tcp or udp. Absent: both. */
-    protocol?: Protocol
-    /** The groups that may reach it. Empty: no one. */
-    groups: string[]
-  }
-
-  /** The host's mesh configuration, as Rookery computes it. */
-  export interface MeshConfig {
-    /** Its revision. Each change has a higher one. */
-    revision: number
-    /** The CAs to trust. */
-    caCertificates: Uint8Array[]
-    /** Fingerprints of revoked certificates. */
-    blocklist: Uint8Array[]
-    /** The lighthouses. */
-    lighthouses: Lighthouse[]
-    /** The inbound firewall. */
-    firewall: FirewallRule[]
-    /** The TUN device's MTU, at least 1280. */
-    mtu: number
-    /** Revert unless Mesh.confirm comes within this. 0: confirmed at once. */
-    confirmWithinMs: number
-    /** The mesh's stable names, such as hub.mesh.internal, and their overlay addresses, for /etc/hosts. */
-    names?: Record<string, string>
-  }
-
-  /** A certificate the host just got. */
-  export interface Renewed {
-    /** Its fingerprint. */
-    fingerprint: Uint8Array
-    /** When it expires. */
-    expiresAt: Date
-  }
 
   /** A socket listening on the host. */
   export interface Listener {
@@ -1741,7 +1667,7 @@ export namespace host {
 
   /** The hub a host reaches, and the addresses it tries when that one does not answer. */
   export interface SetHub {
-    /** The hub's base URL, such as https://hub.mesh.internal:7443. */
+    /** The hub's base URL, such as https://hub.example.com:7443. */
     primary: string
     /** Addresses to try, in order, when the primary does not answer. */
     fallbacks: string[]
@@ -1867,14 +1793,6 @@ export namespace host {
     "Processes.signal": { input: ProcessSignal; output: null; kind: "unary" }
     /** Unpacks a bundle, runs it with ansible-playbook on the host and streams its output. Cancelling the call stops it. */
     "Apply.apply": { input: ApplyRequest; output: ApplyEvent; kind: "serverStream" }
-    /** The host's overlay address, groups, certificate and configuration. */
-    "Mesh.status": { input: null; output: MeshStatus; kind: "unary" }
-    /** Applies a mesh configuration, which reverts by itself unless it is confirmed in time. */
-    "Mesh.configure": { input: MeshConfig; output: null; kind: "unary" }
-    /** Confirms a pending configuration, from a new session, so it stays. */
-    "Mesh.confirm": { input: number; output: null; kind: "unary" }
-    /** Makes a new key pair now and gets a certificate for it from rookery.mesh. */
-    "Mesh.renew": { input: null; output: Renewed; kind: "unary" }
     /** The sockets listening on the host, to forward ports to. */
     "Network.listeners": { input: null; output: Listener[]; kind: "unary" }
     /** A TCP connection to a port on the host's loopback that a feature of the last good apply declares (Network.ports). The port is dialed before the first byte. */
@@ -2208,8 +2126,6 @@ export namespace hosts {
     state: HostState
     /** Its labels. */
     labels: Labels
-    /** Its overlay address. */
-    address?: string
     /** The version of its rookeryd. */
     version?: string
     /** Whether its rookeryd is another build than the one the server offers for its system (rookery.release). */
@@ -2459,13 +2375,13 @@ export namespace hosts {
     problem?: Precondition
   }
 
-  /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
+  /** A one-time credential that lets a machine join Rookery. Its token is shown once. */
   export interface Invite {
     /** Its id, to revoke it by. */
     id: string
     /** Who it is for. */
     kind: InviteKind
-    /** The invite itself, for rookery mesh join or rookery host join. A secret. */
+    /** The invite itself, for rookery host join. A secret. */
     token: string
     /** When it stops working. */
     expiresAt: Date
@@ -2964,7 +2880,7 @@ export namespace services {
     host?: number
     /** tcp by default. */
     protocol?: Protocol
-    /** mesh by default. */
+    /** local by default. */
     bind?: PortBind
   }
 
@@ -3215,7 +3131,7 @@ export namespace services {
     protocol: Protocol
     /** The host address it is bound to. */
     address?: string
-    /** Where to connect to it: the bound address, or the host's mesh address for a port bound to every address. */
+    /** Where to connect to it: the bound address, or the host's address for a port bound to every address. */
     reach?: string
   }
 
@@ -3419,275 +3335,6 @@ export namespace services {
     "Volumes.remove": { input: VolumeRef; output: null; kind: "unary" }
     /** Removes Rookery's volumes on a host that nothing mounts and no service's deployed revision names, and answers their names. */
     "Volumes.prune": { input: PruneVolumes; output: string[]; kind: "unary" }
-  }
-}
-
-// ---- rookery.mesh@1
-
-/** Rookery as the Nebula mesh's certificate authority: invites, joining, renewal, the CAs, issued certificates and revocation. */
-export namespace mesh {
-  /** An invite for a person's machine. */
-  export interface PersonInvite {
-    /** Who it is for, for the list. */
-    name?: string
-    /** How long it works. A day by default and at most. */
-    expiresInMs?: number
-    /** How many machines may join with it. 1 by default. */
-    uses?: number
-  }
-
-  /** An invite, without its token. */
-  export interface InviteInfo {
-    /** Its id. */
-    id: string
-    /** Who it is for. */
-    kind: InviteKind
-    /** Who it is for, by name, or the host it adds. */
-    label: string
-    /** The host, for a host invite. */
-    host?: HostId
-    /** When it was made. */
-    createdAt: Date
-    /** Who made it. */
-    createdBy: Principal
-    /** When it stops working. */
-    expiresAt: Date
-    /** How many times it can still be used. */
-    uses: number
-  }
-
-  /** Joining the mesh with an invite. */
-  export interface JoinRequest {
-    /** The invite's token. */
-    invite: string
-    /** The Nebula public key the machine made. Its private key never leaves it. */
-    publicKey: Uint8Array
-    /** The machine's hostname, for the record. */
-    hostname?: string
-  }
-
-  /** A Nebula lighthouse. */
-  export interface Lighthouse {
-    /** Its overlay address. */
-    overlay: string
-    /** Where it is reached from outside, as host:port. */
-    public: string[]
-  }
-
-  /** How to reach the hub over the mesh. */
-  export interface HubAccess {
-    /** Its WebTransport URL. */
-    url: string
-    /** Its WebSocket URL, the fallback. */
-    webSocketUrl?: string
-    /** The SHA-256 of the hub's SubjectPublicKeyInfo. */
-    pin: Uint8Array
-  }
-
-  /** What a host gets on joining. */
-  export interface JoinedHost {
-    /** Its id. Its node is host.<32 hex digits>. */
-    id: HostId
-    /** Its link credential for the hub, presented as ["link", credential]. A secret. */
-    credential: Uint8Array
-  }
-
-  /** Where people sign in. */
-  export interface Identity {
-    /** The OIDC issuer URL. */
-    issuer: string
-    /** The client ID for PKCE sign-in. */
-    clientId: string
-  }
-
-  /** A Nebula certificate Rookery signed. */
-  export interface Certificate {
-    /** The certificate. */
-    certificate: Uint8Array
-    /** The CAs to trust. */
-    caCertificates: Uint8Array[]
-    /** Its fingerprint. */
-    fingerprint: Uint8Array
-    /** The overlay address it names. */
-    address: string
-    /** The groups it names. */
-    groups: string[]
-    /** When it expires. */
-    notAfter: Date
-  }
-
-  /** Everything a machine needs on the mesh. */
-  export interface Joined {
-    /** Its certificate. */
-    certificate: Certificate
-    /** The lighthouses. */
-    lighthouses: Lighthouse[]
-    /** The hub. */
-    hub: HubAccess
-    /** The CA of TLS on the mesh, as PEM, to trust for the sign-in pages. */
-    tlsCa: Uint8Array
-    /** For a host invite: its id and hub credential. */
-    host?: JoinedHost
-    /** For a person's invite: where to sign in. */
-    identity?: Identity
-    /** The mesh's stable names, such as hub.mesh.internal, and their overlay addresses, for /etc/hosts or a resolver in the process. Rookery hands them out because the lighthouse's DNS serves only one name per host. */
-    names?: Record<string, string>
-  }
-
-  /** A new certificate for the caller. */
-  export interface RenewRequest {
-    /** The new Nebula public key the caller made. */
-    publicKey: Uint8Array
-    /** The fingerprint of the certificate being renewed. A person's machine names it, since a person may have several; the first renewal after joining claims the machine's certificate for the caller. */
-    current?: Uint8Array
-  }
-
-  /** Which CA. */
-  export type CaRole = "online" | "offline"
-
-  /** A CA the mesh trusts. */
-  export interface CaInfo {
-    /** Its fingerprint. */
-    fingerprint: Uint8Array
-    /** Its name. */
-    name: string
-    /** Which CA it is. */
-    role: CaRole
-    /** When it starts being valid. */
-    notBefore: Date
-    /** When it expires. */
-    notAfter: Date
-    /** The groups it may sign. */
-    groups: string[]
-    /** The networks it may sign addresses in. */
-    networks: string[]
-    /** Whether Rookery signs with it now. False for a CA on its way in or out. */
-    signing: boolean
-  }
-
-  /** The mesh's certificate authority. */
-  export interface CaStatus {
-    /** The overlay network, such as 10.42.0.0/16. */
-    network: string
-    /** The CAs every machine trusts. */
-    cas: CaInfo[]
-    /** How many certificates are valid now. */
-    issued: number
-    /** How many are on the blocklist. */
-    revoked: number
-  }
-
-  /** What to revoke. */
-  export type RevokeTarget =
-    | { variant: "certificate"; value: Uint8Array }
-    | { variant: "host"; value: HostId }
-    | { variant: "principal"; value: Principal }
-
-  /** A revocation. */
-  export interface RevokeRequest {
-    /** What to revoke. */
-    target: RevokeTarget
-    /** Why, for the record. */
-    reason?: string
-  }
-
-  /** A certificate on the blocklist. */
-  export interface Revocation {
-    /** The certificate. */
-    fingerprint: Uint8Array
-    /** Its host. */
-    host?: HostId
-    /** Its person. */
-    principal?: Principal
-    /** When it was revoked. */
-    at: Date
-    /** Who revoked it. */
-    by: Principal
-    /** Why. */
-    reason?: string
-    /** When the certificate expires anyway, after which the entry is dropped. */
-    notAfter: Date
-  }
-
-  /** A certificate Rookery signed. */
-  export interface CertificateInfo {
-    /** Its fingerprint. */
-    fingerprint: Uint8Array
-    /** Its host. */
-    host?: HostId
-    /** Its person. */
-    principal?: Principal
-    /** Its overlay address. */
-    address: string
-    /** Its groups. */
-    groups: string[]
-    /** When it was signed. */
-    notBefore: Date
-    /** When it expires. */
-    notAfter: Date
-    /** Whether it is on the blocklist. */
-    revoked: boolean
-  }
-
-  /** Which certificates, newest first. */
-  export interface CertificateQuery {
-    /** Only this host's. */
-    host?: HostId
-    /** Only this person's. */
-    principal?: Principal
-    /** Also those that expired. */
-    expired: boolean
-    /** At most this many items. The callee may give fewer, and caps it. */
-    limit?: number
-    /** Go on after this position, from next of the previous page. */
-    after?: Cursor
-  }
-
-  /** A page of certificates. */
-  export interface CertificatePage {
-    /** The certificates. */
-    certificates: CertificateInfo[]
-    /** Where the next page starts. Absent on the last page. */
-    next?: Cursor
-  }
-
-  /** A one-time credential that lets a machine join the mesh. Its token is shown once. */
-  export interface Invite {
-    /** Its id, to revoke it by. */
-    id: string
-    /** Who it is for. */
-    kind: InviteKind
-    /** The invite itself, for rookery mesh join or rookery host join. A secret. */
-    token: string
-    /** When it stops working. */
-    expiresAt: Date
-    /** How many times it can still be used. */
-    uses: number
-  }
-
-  /** Who an invite is for. */
-  export type InviteKind = "person" | "host"
-
-  /** Every method, by Service.method. */
-  export interface Methods {
-    /** Makes an invite for a person's machine. Hosts get theirs from rookery.hosts. */
-    "Invites.invite": { input: PersonInvite; output: Invite; kind: "unary" }
-    /** The invites that still work. */
-    "Invites.list": { input: null; output: InviteInfo[]; kind: "unary" }
-    /** Ends an invite that was not used up. */
-    "Invites.revoke": { input: string; output: null; kind: "unary" }
-    /** Redeems an invite: signs a certificate for the caller's public key and says how to reach the hub. */
-    "Join.join": { input: JoinRequest; output: Joined; kind: "unary" }
-    /** Signs a new certificate for the calling host or person, whose address and groups Rookery knows. */
-    "Join.renew": { input: RenewRequest; output: Certificate; kind: "unary" }
-    /** The CAs, the overlay network and how many certificates are valid. */
-    "Ca.status": { input: null; output: CaStatus; kind: "unary" }
-    /** The certificates Rookery signed. */
-    "Ca.certificates": { input: CertificateQuery; output: CertificatePage; kind: "unary" }
-    /** Puts certificates on the blocklist, which goes to every host at once. */
-    "Ca.revoke": { input: RevokeRequest; output: Revocation[]; kind: "unary" }
-    /** The blocklist. */
-    "Ca.revocations": { input: null; output: Revocation[]; kind: "unary" }
   }
 }
 
@@ -5572,7 +5219,7 @@ export namespace server {
     canUpgrade?: boolean
     /** The web build the hub serves, and how the last follow of the server's upgrade went. Absent when the server keeps no web builds. */
     web?: ServerWeb
-    /** Where the server is reached, and how its hosts are moving off the mesh. */
+    /** Where the server is reached. */
     network?: ServerNetwork
     /** Whether the server still keeps the identity stack of an earlier release, which Rookery no longer upgrades or backs up. `migrate_identity` moves its people off it. */
     identityStack?: boolean
@@ -5645,7 +5292,7 @@ export namespace server {
 
   /** Where the server moves to. */
   export interface Move {
-    /** The new hub's base URL, such as https://hub.mesh.internal:7443. */
+    /** The new hub's base URL, such as https://hub.example.com:7443. */
     to: string
   }
 
@@ -5667,20 +5314,6 @@ export namespace server {
     notConnected: string[]
   }
 
-  /** How to remove the mesh. */
-  export interface RemoveMesh {
-    /** Remove it even though some hosts haven't moved to the edge. */
-    force?: boolean
-  }
-
-  /** The answer to remove_mesh. */
-  export interface RemoveMeshResult {
-    /** The hosts that hadn't moved to the edge, by name. */
-    notMoved: string[]
-    /** The job that removes the mesh. Absent when there was no mesh. */
-    job?: JobRef
-  }
-
   /** Where the server is reached. */
   export interface ServerNetwork {
     /** The edge address. Absent on a server installed without an edge. */
@@ -5689,28 +5322,8 @@ export namespace server {
     hub?: string
     /** The link that adds the hub to the Sparrow desktop app: sparrow://connect with the hub's edge URL. */
     connect?: string
-    /** How the hosts are moving off the mesh an earlier release set up. Absent when the server has no mesh. */
-    mesh?: MeshMove
     /** The server's link to the relay that carries its edge. Absent when no relay does. */
     relay?: RelayStatus
-  }
-
-  /** How the hosts are moving off the mesh. */
-  export interface MeshMove {
-    /** The hosts linked over the edge, by name. */
-    moved: string[]
-    /** The hosts that haven't moved yet, and why. */
-    waiting: HostWaiting[]
-    /** Why the hosts can't move at all, such as a server without an edge address. Absent when they can. */
-    blocked?: string
-  }
-
-  /** A host that hasn't moved to the edge yet. */
-  export interface HostWaiting {
-    /** The host's name. */
-    host: string
-    /** Why: offline, behind (its daemon is older than the server's build and is updating), or linking (it is told the edge's address and links there next). */
-    reason: string
   }
 
   /** The server's link to its relay. */
@@ -5791,13 +5404,13 @@ export namespace server {
     "Server.setAutoUpgrade": { input: boolean; output: ServerInfo; kind: "unary" }
     /** Upgrades the server to a release: fetches it, checks it against the release's SHA256SUMS, replaces the program keeping the one before, restarts the units and rolls back if the new program does not come up healthy. The job streams its log until the server restarts, which ends it; status then answers how the upgrade came out. Hosts follow the server's version as they link. Before it starts, it checks every installed plugin's requires against the release's manifest, and refuses with failed_precondition, naming each blocker, unless force is set. */
     "Server.upgrade": { input: UpgradeRequest; output: JobRef; kind: "unary" }
-    /** A backup of the server as a byte stream: a consistent copy of Rookery's state, which holds the built-in issuer's accounts, the mesh's CA certificates and the files its sealed values need. It holds secrets: keep it as safely as the offline CA. Admins only. Check it against its sha256. */
+    /** A backup of the server as a byte stream: a consistent copy of Rookery's state, which holds the built-in issuer's accounts and the files its sealed values need. It holds secrets: keep it safe. Admins only. Check it against its sha256. */
     "Server.backup": { input: null; output: ServerBackup; kind: "unary" }
     /** The last warnings and errors rookery serve logged since it started, newest first, at most 200. Admins only. */
     "Server.problems": { input: null; output: ServerProblem[]; kind: "unary" }
     /** The backups in the server's backups folder, newest first. Admins only. */
     "Server.backups": { input: null; output: Backup[]; kind: "unary" }
-    /** Restores a backup from the server's backups folder: the state, the keys and the mesh's certificates go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. */
+    /** Restores a backup from the server's backups folder: the state and the keys go back, with the server stopped and started again. The job streams its log until the server restarts, which ends it; status then answers how it came out. Admins only. */
     "Server.restore": { input: string; output: JobRef; kind: "unary" }
     /** A backup's bytes from the server's backups folder, as a byte stream, after its record. Admins only. Check it against its manifest. */
     "Server.downloadBackup": { input: DownloadBackupInput; output: BackupData; kind: "unary" }
@@ -5809,8 +5422,6 @@ export namespace server {
     "Server.restoreHere": { input: string; output: JobRef; kind: "unary" }
     /** Sets the edge address, where people, hosts and machines reach the hub and the identity provider, and starts serving the edge there as an install with `--edge-address` does. The job asks the upgrade unit to install again with the new address and streams its log until the server restarts, which ends it. Admins only. */
     "Server.setEdgeAddress": { input: string; output: JobRef; kind: "unary" }
-    /** Removes the mesh an earlier release set up: its daemon, certificate authorities, certificates, keys, names and firewall rules. Without force it refuses with failed_precondition, naming the hosts that haven't moved to the edge yet. With force it removes the mesh anyway and answers those hosts. With no mesh it answers at once, with no hosts and no job. Admins only. */
-    "Server.removeMesh": { input: RemoveMesh; output: RemoveMeshResult; kind: "unary" }
     /** Moves the people of the identity stack that an earlier release installed into the built-in issuer, keeping each one's subject, then stops the stack and serves the issuer at the stack's name and port. The job's result holds an invite for each person, which sets their first credential and lasts 7 days; it holds links, so keep it as safely as a backup. Nothing is removed: the stack's containers and data stay until the call is made again with remove_stack. A person imported by an earlier run is skipped, so a run that stopped can be repeated. Refuses with failed_precondition when the server keeps no stack. The job fails with failed_precondition, before it changes anything and naming each problem, when the server runs as a Docker Compose project, Zitadel cannot be reached or two people share a login. The job ends once the server is back, which a restart in between does not interrupt: it succeeds when the server serves the issuer, and fails with failed_precondition and the reason migration.rolled_back, naming the cause, when the server did not come up healthy on it and the stack and its configuration are back as they were. Admins only. */
     "Server.migrateIdentity": { input: MigrateIdentity; output: JobRef; kind: "unary" }
   }
@@ -6017,7 +5628,7 @@ export namespace local {
   export interface Nest {
     /** The host's id; its node is host.<hex>. */
     id: HostId
-    /** The hub's base URL on the mesh. */
+    /** The hub's base URL on loopback. */
     hub: string
     /** The SHA-256 of the hub certificate's public key. */
     pin: Uint8Array
@@ -6029,7 +5640,7 @@ export namespace local {
   export interface Methods {
     /** This server's state. */
     "Local.status": { input: null; output: Status; kind: "unary" }
-    /** Adds this server as a nest host: a host with a hub link and a profile, and no certificate of its own, since its rookeryd uses the server's Nebula. */
+    /** Adds this server as a nest host: a host with a hub link and a profile, whose rookeryd links to the hub on loopback. */
     "Local.enrolNest": { input: NestRequest; output: Nest; kind: "unary" }
   }
 }
@@ -6044,7 +5655,6 @@ export interface Interfaces {
   "rookery.provisioners": provisioners.Methods
   "rookery.machines": machines.Methods
   "rookery.services": services.Methods
-  "rookery.mesh": mesh.Methods
   "rookery.plugins": plugins.Methods
   "rookery.access": access.Methods
   "rookery.vcs": vcs.Methods
@@ -6075,8 +5685,8 @@ export interface Descriptor {
 export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.host": {
     name: "rookery.host",
-    version: "1.21.0",
-    hash: "01841f32bd1962ec6fea628d0a513eb35d3f0271ab7d42e8bbc95b75179a8beb85",
+    version: "1.22.0",
+    hash: "01172559167f480ccb6ddf949766d3c1ba9f293a1a527cbe9463f8512b9448869e",
     methods: {
       "Host.status": { kind: "unary", level: "use", idempotent: true },
       "Host.stats": { kind: "unary", level: "use", idempotent: true },
@@ -6123,10 +5733,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Processes.list": { kind: "unary", level: "use", idempotent: true },
       "Processes.signal": { kind: "unary", level: "manage", idempotent: false },
       "Apply.apply": { kind: "serverStream", level: "manage", idempotent: false },
-      "Mesh.status": { kind: "unary", level: "use", idempotent: true },
-      "Mesh.configure": { kind: "unary", level: "manage", idempotent: false },
-      "Mesh.confirm": { kind: "unary", level: "manage", idempotent: true },
-      "Mesh.renew": { kind: "unary", level: "manage", idempotent: false },
       "Network.listeners": { kind: "unary", level: "use", idempotent: true },
       "Network.connect": { kind: "unary", level: "use", idempotent: false },
       "Network.dial": { kind: "unary", level: "manage", idempotent: false },
@@ -6190,8 +5796,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.hosts": {
     name: "rookery.hosts",
-    version: "1.7.0",
-    hash: "01038b9499a3c1678ca2f3e95b23661c1f97c661f0fe19c462f76c4f209f71d583",
+    version: "1.8.0",
+    hash: "018d43ab95677206c55137cf38cc521ace6224599fd37f82701f5230dfd84333b7",
     methods: {
       "Hosts.list": { kind: "unary", level: "use", idempotent: true },
       "Hosts.get": { kind: "unary", level: "use", idempotent: true },
@@ -6253,8 +5859,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.services": {
     name: "rookery.services",
-    version: "1.1.0",
-    hash: "01b08d604a0ed1218c2b73146dcd030a055eb03476fe3fcd6b1a01d5112319b212",
+    version: "1.2.0",
+    hash: "01248542f990fef055f5980ee0eccad12f3dbd5dd8689974377f137a00d0ffe851",
     methods: {
       "Services.list": { kind: "unary", level: "use", idempotent: true },
       "Services.get": { kind: "unary", level: "use", idempotent: true },
@@ -6279,22 +5885,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Volumes.update": { kind: "unary", level: "use", idempotent: false },
       "Volumes.remove": { kind: "unary", level: "use", idempotent: false },
       "Volumes.prune": { kind: "unary", level: "use", idempotent: false },
-    },
-  },
-  "rookery.mesh": {
-    name: "rookery.mesh",
-    version: "1.2.0",
-    hash: "01ea83a113ce729a41a2ceb10012b50b967157372e10e7ec2cd1fd6b2944745f97",
-    methods: {
-      "Invites.invite": { kind: "unary", level: "manage", idempotent: false },
-      "Invites.list": { kind: "unary", level: "manage", idempotent: true },
-      "Invites.revoke": { kind: "unary", level: "manage", idempotent: true },
-      "Join.join": { kind: "unary", level: "use", idempotent: false },
-      "Join.renew": { kind: "unary", level: "use", idempotent: false },
-      "Ca.status": { kind: "unary", level: "use", idempotent: true },
-      "Ca.certificates": { kind: "unary", level: "manage", idempotent: true },
-      "Ca.revoke": { kind: "unary", level: "manage", idempotent: false },
-      "Ca.revocations": { kind: "unary", level: "manage", idempotent: true },
     },
   },
   "rookery.plugins": {
@@ -6474,8 +6064,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.server": {
     name: "rookery.server",
-    version: "1.9.0",
-    hash: "0157963d24c0dec36179b26af492fa697a9e852126ec6a4b9837052dd7f9b316a3",
+    version: "1.10.0",
+    hash: "0171349aa0262ebee02872ac0951c7851bd02979188cf226c7332d14c6d3b3568c",
     methods: {
       "Server.status": { kind: "unary", level: "use", idempotent: true },
       "Server.checkRelease": { kind: "unary", level: "manage", idempotent: false },
@@ -6490,7 +6080,6 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
       "Server.move": { kind: "unary", level: "manage", idempotent: false },
       "Server.restoreHere": { kind: "unary", level: "manage", idempotent: false },
       "Server.setEdgeAddress": { kind: "unary", level: "manage", idempotent: false },
-      "Server.removeMesh": { kind: "unary", level: "manage", idempotent: false },
       "Server.migrateIdentity": { kind: "unary", level: "manage", idempotent: false },
     },
   },
@@ -6520,7 +6109,7 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   "rookery.local": {
     name: "rookery.local",
     version: "1.1.0",
-    hash: "01d6f2c49c03581b63407e5e41071661c55ba6b5400fa4dc8d8b809cc0feefa179",
+    hash: "01c982e8ac78034b18f6649984d9f7c8a921a302a0b3f2cdb1d0b32b142d1c6af0",
     methods: {
       "Local.status": { kind: "unary", level: "use", idempotent: true },
       "Local.enrolNest": { kind: "unary", level: "use", idempotent: false },

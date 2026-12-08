@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net/netip"
 	"path/filepath"
 	"strings"
 
@@ -12,13 +11,13 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/dockerhost/dockerfake"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/docker"
 	"github.com/aiviarium/rookery/rookery/machine/docker/fakedocker"
 	"github.com/aiviarium/rookery/rookery/machine/incus"
 	"github.com/aiviarium/rookery/rookery/machine/incus/fakeincus"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -28,19 +27,15 @@ import (
 // and Docker containers from the engine fakes, so the console's machines
 // and provisioners have something to show. Its machines run nothing: a
 // command in one answers with what it would have run, and one made to
-// become a host fails to join, as nothing here is a mesh.
+// become a host fails to join, as nothing here can reach the hub.
 func startNode(ctx context.Context, p rk.State, dir string, dial func(context.Context) (transport.Conn, error), log *slog.Logger) (<-chan struct{}, error) {
 	x, err := p.Hosts().Create(ctx, rk.Host{Name: "forge-1", Type: rk.HostNest, Labels: map[string]string{"env": "dev"}})
 	if err != nil {
 		return nil, err
 	}
-	nodeID := authority.HostNode(x.ID)
+	nodeID := hosts.NodeID(x.ID)
 	link, err := hubctl.EnsureLink(ctx, p, nodeID)
 	if err != nil {
-		return nil, err
-	}
-	if _, err := p.Mesh().Allocate(ctx, rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: strings.TrimPrefix(nodeID, "host.")},
-		rk.MeshRange{First: netip.MustParseAddr("10.42.1.11"), Last: netip.MustParseAddr("10.42.1.11")}); err != nil {
 		return nil, err
 	}
 	hdir := filepath.Join(dir, "forge-1")
@@ -94,7 +89,7 @@ func fakeRun(_ context.Context, _ string, cmd []string, _ []byte, stdout, stderr
 		_, _ = io.WriteString(stdout, "running\n")
 		return 0, true
 	case len(cmd) > 2 && cmd[0] == machine.BinaryPath && cmd[1] == "host" && cmd[2] == "join":
-		_, _ = io.WriteString(stderr, "webdev's machines join no mesh: make one without a host\n")
+		_, _ = io.WriteString(stderr, "webdev's machines cannot join as hosts: make one without a host\n")
 		return 1, true
 	case len(cmd) > 0 && cmd[0] == "sha256sum":
 		return 1, true

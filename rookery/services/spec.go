@@ -93,6 +93,8 @@ type Health struct {
 
 // The values of the spec's enums, by their names in the interface.
 const (
+	// BindMesh is an earlier release's bind to the mesh, which binds to
+	// loopback now, as BindLocal.
 	BindMesh   = "mesh"
 	BindLocal  = "local"
 	BindPublic = "public"
@@ -262,7 +264,7 @@ func Check(s Spec) []Problem {
 		default:
 			bad("bind is mesh, local or public", "ports", idx(i), "bind")
 		}
-		k := fmt.Sprintf("%s/%d/%s", orDefault(p.Bind, BindMesh), p.hostPort(), orDefault(p.Protocol, "tcp"))
+		k := fmt.Sprintf("%s/%d/%s", orDefault(p.Bind, BindLocal), p.hostPort(), orDefault(p.Protocol, "tcp"))
 		if published[k] {
 			bad(fmt.Sprintf("host port %d is published twice", p.hostPort()), "ports", idx(i), "host")
 		}

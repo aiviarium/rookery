@@ -30,7 +30,7 @@ type installFlags struct {
 	nest        replacingFlag
 	ro          install.RemoteOptions
 	sshOptions  multiFlag
-	j           joinFlags
+	j           loginFlags
 	relay       bool
 }
 
@@ -48,7 +48,7 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&a.AdminEmail, "admin-email", a.AdminEmail, "the email address of the first admin, who gets an invite to the sign-in rookery serve serves")
 	fs.IntVar(&a.HubPort, "hub-port", a.HubPort, "the hub's port, TCP and UDP (default 7443)")
 	fs.IntVar(&a.IdentityPort, "identity-port", a.IdentityPort, "the sign-in's HTTPS port (default 443)")
-	fs.BoolVar(&a.Private, "private", a.Private, "no client edge: the hub and the sign-in are on the mesh only, as hub.mesh.internal and id.mesh.internal")
+	fs.BoolVar(&a.Private, "private", a.Private, "put the edge on a private address (--edge-address), such as a LAN, WireGuard or Tailscale one, and nothing on a public address")
 	fs.StringVar(&a.EdgeAddress, "edge-address", a.EdgeAddress, "the address the client edge (the hub and the sign-in) listens on, such as a Tailscale address (default: --address); Let's Encrypt certifies a public one, Rookery's CA any other")
 	fs.StringVar(&a.Domain, "domain", a.Domain, "name the hub hub.DOMAIN and the identity provider id.DOMAIN (default: names on sslip.io for the edge's address)")
 	fs.StringVar(&a.HubName, "hub-name", a.HubName, "the hub's name on the edge (default hub.DOMAIN)")
@@ -59,13 +59,7 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&a.OIDCAudience, "oidc-audience", a.OIDCAudience, "with --oidc-issuer: the audience the hub expects (default: the client ID)")
 	fs.BoolVar(&a.NoPasswords, "no-passwords", a.NoPasswords, "turn passwords off at the built-in issuer, so that only passkeys sign in (--no-passwords=false turns them on again)")
 	fs.StringVar(&a.Sparrow, "sparrow", "", "install the hub's sparrow program from this file (the Sparrow release's sparrow-linux-ARCH) instead of downloading it")
-	fs.StringVar(&a.Overlay, "overlay", a.Overlay, "the mesh's overlay network (default "+install.DefaultOverlay+")")
-	fs.BoolVar(&a.Single, "single", false, "keep both mesh CAs on this server (a lab: whoever holds the server holds every identity on the mesh)")
-	fs.StringVar(&a.OfflineCAOut, "offline-ca-out", "", "make the offline CA as PATH.crt and PATH.key; move PATH.key off this server afterwards")
-	fs.StringVar(&a.OfflineCA, "offline-ca", "", "the offline CA's certificate (its key stays elsewhere)")
-	fs.StringVar(&a.ControlCert, "control-cert", "", "with --offline-ca: this host's certificate, signed by the offline CA (rookery mesh keygen makes its key)")
 	fs.BoolVar(&a.NoFirewallConfirm, "no-firewall-confirm", false, "leave the firewall to `rookery server firewall confirm` from a new SSH connection; it reverts otherwise")
-	fs.BoolVar(&a.NoInvite, "no-invite", false, "do not make an invite for the first machine")
 	fs.BoolVar(&a.Nest, "nest", a.Nest, "make this server a nest of its own, which makes machines with Incus and Docker here; a server that is one stays one")
 	fs.StringVar(&a.NestName, "nest-name", a.NestName, "with --nest: the server's host name in Rookery (default: its host name)")
 	f.nest.list = append([]string(nil), a.NestFeatures...)
@@ -73,7 +67,7 @@ func (f *installFlags) bind(fs *flag.FlagSet) {
 	fs.StringVar(&f.ro.SSHKey, "ssh-key", "", "over SSH: the private key (default: ssh's)")
 	fs.Var(&f.sshOptions, "ssh-option", "over SSH: an ssh -o option, repeatable")
 	fs.StringVar(&f.ro.Binary, "binary", "", "over SSH: the rookery binary for the server (default: this one)")
-	fs.BoolVar(&f.j.noLogin, "no-login", false, "over SSH: join the mesh here, and sign in later")
+	fs.BoolVar(&f.j.noLogin, "no-login", false, "over SSH: sign in here later")
 	fs.BoolVar(&f.j.noBrowser, "no-browser", false, "over SSH: print the sign-in URL and do not open a browser")
 	fs.BoolVar(&f.j.device, "device", false, "over SSH: sign in with a code on another device")
 }
@@ -190,9 +184,6 @@ func refuseOutsideDocker(f *installFlags) error {
 	if f.a.Nest || f.a.NestName != "" || len(f.a.NestFeatures) > 0 {
 		bad = append(bad, "--nest, --nest-name, --nest-feature")
 	}
-	if f.a.OfflineCAOut != "" || f.a.OfflineCA != "" || f.a.ControlCert != "" {
-		return usagef("Docker mode keeps the mesh's offline CA in the project's state volume, as --single does: leave out --offline-ca-out, --offline-ca and --control-cert")
-	}
 	if f.a.NoFirewallConfirm {
 		bad = append(bad, "--no-firewall-confirm")
 	}
@@ -264,8 +255,8 @@ func runServerStatus(ctx context.Context, e *Env, args []string) error {
 			return err
 		}
 		if *docker == "" {
-			// How the hosts move off the mesh, from rookery serve, when
-			// it answers on its local socket.
+			// The edge and the relay, from rookery serve, when it answers
+			// on its local socket.
 			if i, err := serverCall(ctx, e, true, "the server's status", "Server.status", nil); err == nil {
 				i.Network.print(e)
 			}

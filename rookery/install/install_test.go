@@ -32,12 +32,12 @@ func plan(t *testing.T, o Options) (string, error) {
 }
 
 func TestPlan(t *testing.T) {
-	// An earlier release's private server, which keeps its mesh.
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true, Mesh: true}, Yes: true, Version: "test"})
+	// A private server, its edge on the private network.
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Private: true, EdgeAddress: "10.0.0.5"}, Yes: true, Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"https://hub.mesh.internal:7443", "the sign-in rookery serve serves at https://id.mesh.internal", "first administrator", "firewall", "first admin ada@example.com", "server config", "edge             none", "kept until every host has moved"} {
+	for _, want := range []string{"https://hub.10-0-0-5.sslip.io:7443", "the sign-in rookery serve serves at https://id.10-0-0-5.sslip.io", "first administrator", "firewall", "first admin ada@example.com", "server config"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the plan lacks %q:\n%s", want, out)
 		}
@@ -81,8 +81,8 @@ func stepNames(i *Installer) []string {
 // No install runs a container: the sign-in is rookery serve's, and
 // another provider leaves it out with its first administrator.
 func TestStepsRunNoIdentityContainers(t *testing.T) {
-	with := stepNames(&Installer{a: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true}})
-	without := stepNames(&Installer{a: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com", OIDCClient: "cli", Single: true, Private: true}})
+	with := stepNames(&Installer{a: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Private: true, EdgeAddress: "10.0.0.5"}})
+	without := stepNames(&Installer{a: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com", OIDCClient: "cli", Private: true, EdgeAddress: "10.0.0.5"}})
 	has := func(l []string, n string) bool { return slices.Contains(l, n) }
 	for _, n := range []string{"docker", "images", "docker network", "postgres", "databases", "login pages", "proxy", "identity"} {
 		if has(with, n) || has(without, n) {
@@ -96,13 +96,13 @@ func TestStepsRunNoIdentityContainers(t *testing.T) {
 
 func TestQuestions(t *testing.T) {
 	// --yes asks nothing and says what is missing.
-	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", Single: true}, Yes: true})
+	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5"}, Yes: true})
 	var p ProblemsError
 	if !errors.As(err, &p) || !strings.Contains(err.Error(), "--admin-email") {
 		t.Fatalf("err %v", err)
 	}
 	// Interactive: the one question without a default.
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", Single: true}, Interactive: true, In: strings.NewReader("ada@example.com\n")})
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5"}, Interactive: true, In: strings.NewReader("ada@example.com\n")})
 	if err != nil || !strings.Contains(out, "first admin ada@example.com") {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -114,70 +114,56 @@ func TestQuestions(t *testing.T) {
 }
 
 func TestNetwork(t *testing.T) {
-	// An earlier release's private server keeps its mesh, and its hub
-	// on it, until it is given an edge.
-	a := Answers{Address: "10.0.0.5", Private: true, Mesh: true}
+	// Loopback and the private edge, under Rookery's CA.
+	a := Answers{Address: "10.0.0.5", Private: true, EdgeAddress: "10.0.0.5"}
 	a.Defaults()
 	n := a.Network()
-	if got := strings.Join(n.HubListen(), " "); got != "127.0.0.1:7443 10.42.0.1:7443" {
-		t.Fatalf("listen %s", got)
-	}
-	if n.Issuer() != "https://id.mesh.internal" || n.HubWeb() != "https://hub.mesh.internal:7443" || n.Public != "10.0.0.5" {
-		t.Fatalf("names %s %s %s", n.Issuer(), n.HubWeb(), n.Public)
-	}
-	// Without a mesh: loopback and the private edge, under Rookery's CA.
-	a = Answers{Address: "10.0.0.5", Private: true, EdgeAddress: "10.0.0.5"}
-	a.Defaults()
-	n = a.Network()
 	if got := strings.Join(n.HubListen(), " "); got != "127.0.0.1:7443" || n.EdgeListen() != "10.0.0.5:7443" || n.Address != "" {
 		t.Fatalf("listen %s, edge %s, overlay %q", got, n.EdgeListen(), n.Address)
 	}
 	if n.HubWeb() != "https://hub.10-0-0-5.sslip.io:7443" || n.EdgeTLS != EdgeCA {
 		t.Fatalf("names %s %s", n.HubWeb(), n.EdgeTLS)
 	}
-}
-
-func TestMeshNeedsAnOfflineCA(t *testing.T) {
-	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Mesh: true}, Yes: true})
-	if err == nil || !strings.Contains(err.Error(), "offline CA") {
-		t.Fatalf("err %v", err)
+	// A Docker project's hub listens on every address of the edge
+	// container, inside the project.
+	a = Answers{Address: "192.0.2.2", Docker: true}
+	a.Defaults()
+	if got := strings.Join(a.Network().HubListen(), " "); got != "0.0.0.0:7443" {
+		t.Fatalf("Docker listen %s", got)
 	}
-	// A new server has no mesh, and needs no offline CA.
-	if _, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com"}, Yes: true}); err != nil {
-		t.Fatal(err)
-	}
-	_, err = plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", ControlCert: "c.crt", Mesh: true}, Yes: true})
-	if err == nil || !strings.Contains(err.Error(), "--offline-ca") {
-		t.Fatalf("err %v", err)
+	a = Answers{Address: "2001:db8::2", Docker: true}
+	a.Defaults()
+	if got := strings.Join(a.Network().HubListen(), " "); got != "0.0.0.0:7443 [2001:db8::2]:7443" {
+		t.Fatalf("Docker IPv6 listen %s", got)
 	}
 }
 
 func TestFirewallRules(t *testing.T) {
-	r := FirewallRules("10.42.0.1", 22, "", 7443, nil, nil)
-	for _, want := range []string{"policy drop", "tcp dport 22 accept", "udp dport 4242 accept", `iifname "nebula1" accept`, "ct original ip daddr 10.42.0.1 drop", "delete table inet rookery_fw"} {
+	r := FirewallRules(22, "", 7443, nil, nil)
+	for _, want := range []string{"policy drop", "tcp dport 22 accept", "delete table inet rookery_fw"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("the rules lack %q:\n%s", want, r)
 		}
 	}
-	if strings.Contains(r, "7443") {
-		t.Errorf("a private server opens the hub:\n%s", r)
+	if strings.Contains(r, "7443") || strings.Contains(r, "4242") || strings.Contains(r, "nebula") {
+		t.Errorf("a server without an edge opens the hub or a mesh:\n%s", r)
 	}
-	r = FirewallRules("10.42.0.1", 22, "54.37.87.209", 7443, []int{443, 80}, nil)
+	r = FirewallRules(22, "54.37.87.209", 7443, []int{443, 80}, nil)
 	for _, want := range []string{"ip daddr 54.37.87.209 tcp dport 7443 accept", "ip daddr 54.37.87.209 udp dport 7443 accept",
 		"ip daddr 54.37.87.209 tcp dport 443 accept", "ip daddr 54.37.87.209 tcp dport 80 accept"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("the rules lack %q:\n%s", want, r)
 		}
 	}
-	if r := FirewallRules("10.42.0.1", 22, "2001:db8::1", 7443, []int{443}, nil); !strings.Contains(r, "ip6 daddr 2001:db8::1 tcp dport 7443 accept") {
+	if r := FirewallRules(22, "2001:db8::1", 7443, []int{443}, nil); !strings.Contains(r, "ip6 daddr 2001:db8::1 tcp dport 7443 accept") {
 		t.Errorf("IPv6 edge:\n%s", r)
 	}
 }
 
 func TestFirewallRulesNest(t *testing.T) {
-	r := FirewallRules("10.42.0.1", 22, "54.37.87.209", 7443, nil, []string{"incusbr*", "lab0"})
+	r := FirewallRules(22, "54.37.87.209", 7443, nil, []string{"incusbr*", "lab0"})
 	for _, want := range []string{`iifname "incusbr*" udp dport { 53, 67, 547 } accept`, `iifname "incusbr*" tcp dport 53 accept`,
-		`iifname "lab0" udp dport { 53, 67, 547 } accept`, "udp dport 4242 accept", "ct original ip daddr 10.42.0.1 drop"} {
+		`iifname "lab0" udp dport { 53, 67, 547 } accept`} {
 		if !strings.Contains(r, want) {
 			t.Errorf("the rules lack %q:\n%s", want, r)
 		}
@@ -186,7 +172,7 @@ func TestFirewallRulesNest(t *testing.T) {
 	if strings.Contains(r, `iifname "incusbr*" accept`) || strings.Contains(r, `iifname "lab0" accept`) {
 		t.Errorf("a bridge is let in whole:\n%s", r)
 	}
-	if strings.Contains(FirewallRules("10.42.0.1", 22, "", 7443, nil, nil), "incusbr") {
+	if strings.Contains(FirewallRules(22, "", 7443, nil, nil), "incusbr") {
 		t.Error("a server that is no nest opens the Incus bridges")
 	}
 }
@@ -211,14 +197,14 @@ func TestNestAnswers(t *testing.T) {
 		{Answers{NestName: "x"}, "are for --nest"},
 		{Answers{NestFeatures: []string{"incus/server"}}, "are for --nest"},
 	} {
-		tc.a.Address, tc.a.AdminEmail, tc.a.Single = "203.0.113.5", "a@example.com", true
+		tc.a.Address, tc.a.AdminEmail = "203.0.113.5", "a@example.com"
 		err := Run(context.Background(), Options{Answers: tc.a, Plan: true, Yes: true})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: %v, want %q", tc.a, err, tc.want)
 		}
 	}
 	var out strings.Builder
-	a = Answers{Address: "203.0.113.5", AdminEmail: "a@example.com", Single: true, Nest: true, NestName: "box1", NestFeatures: []string{"incus/server"}}
+	a = Answers{Address: "203.0.113.5", AdminEmail: "a@example.com", Nest: true, NestName: "box1", NestFeatures: []string{"incus/server"}}
 	if err := Run(context.Background(), Options{Answers: a, Plan: true, Yes: true, Out: &out}); err != nil {
 		t.Fatal(err)
 	}
@@ -280,15 +266,15 @@ func TestEdgeProblems(t *testing.T) {
 			t.Errorf("private edge %s: %v\n%s", edge, err, out)
 		}
 	}
-	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, HubName: "same.example.com", IdentityName: "same.example.com"}, Yes: true})
+	_, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", HubName: "same.example.com", IdentityName: "same.example.com"}, Yes: true})
 	if err == nil || !strings.Contains(err.Error(), "same name") {
 		t.Fatalf("err %v", err)
 	}
-	_, err = plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, HubName: "bad_name"}, Yes: true})
+	_, err = plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "a@example.com", HubName: "bad_name"}, Yes: true})
 	if err == nil || !strings.Contains(err.Error(), "not a DNS name") {
 		t.Fatalf("err %v", err)
 	}
-	out, err := plan(t, Options{Answers: Answers{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Domain: "example.com"}, Yes: true})
+	out, err := plan(t, Options{Answers: Answers{Address: "54.37.87.209", AdminEmail: "a@example.com", Domain: "example.com"}, Yes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,17 +285,12 @@ func TestEdgeProblems(t *testing.T) {
 	}
 }
 
-// The sign-in listens on loopback, on the mesh's address while a mesh is
-// kept, and on the edge's, at the identity port.
-func TestIssuerListensOnTheMeshAndTheEdge(t *testing.T) {
-	a := Answers{Address: "54.37.87.209", HubName: "hub.example.com", IdentityName: "idp.example.com", IdentityPort: 8443, Mesh: true}
+// The sign-in listens on loopback and on the edge, at the identity port.
+func TestIssuerListensOnTheEdge(t *testing.T) {
+	a := Answers{Address: "54.37.87.209", HubName: "hub.example.com", IdentityName: "idp.example.com", IdentityPort: 8443}
 	a.Defaults()
-	if got := strings.Join(a.Network().IssuerListen(), " "); got != "127.0.0.1:8443 10.42.0.1:8443 54.37.87.209:8443" {
-		t.Errorf("listen %s", got)
-	}
-	a.Mesh = false
 	if got := strings.Join(a.Network().IssuerListen(), " "); got != "127.0.0.1:8443 54.37.87.209:8443" {
-		t.Errorf("listen without a mesh %s", got)
+		t.Errorf("listen %s", got)
 	}
 	if got := a.Network().Issuer(); got != "https://idp.example.com:8443" {
 		t.Errorf("issuer %s", got)
@@ -325,59 +306,17 @@ func TestDesktopLink(t *testing.T) {
 	}
 }
 
-// A relay: the edge on the control host's overlay address, Let's Encrypt
-// through the relay, nothing more open on the server, and the relay let
-// in to the proxy over Nebula.
-func TestRelay(t *testing.T) {
-	o := Options{Answers: Answers{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "10.42.1.5", Mesh: true,
-		HubName: "hub.cloud.example.com", IdentityName: "idp.example.com"}, Yes: true}
-	out, err := plan(t, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"through the relay at 10.42.1.5", "https://hub.cloud.example.com:7443", "the sign-in rookery serve serves at https://idp.example.com"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the plan lacks %q:\n%s", want, out)
-		}
-	}
-	i := &Installer{o: o, a: o.Answers}
-	i.a.Defaults()
-	n := i.a.Network()
-	if !n.EdgeOnMesh() || n.EdgeTLS != EdgeACME || n.EdgeListen() != "" || strings.Join(n.IssuerListen(), " ") != "127.0.0.1:443 10.42.0.1:443" {
-		t.Fatalf("network %+v", n)
-	}
-	p := i.controlProfile()
-	var cidrs []string
-	for _, r := range p.Firewall.Inbound {
-		if r.CIDR != "" {
-			cidrs = append(cidrs, r.Port+"/"+r.CIDR)
-		}
-	}
-	if strings.Join(cidrs, " ") != "80/10.42.1.5/32 443/10.42.1.5/32" || p.Names["idp.example.com"] != "10.42.0.1" || p.Names["hub.cloud.example.com"] != "10.42.0.1" {
-		t.Fatalf("control profile %+v %v", p.Firewall.Inbound, p.Names)
-	}
-	for _, bad := range []Answers{
-		{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "10.42.1.5"},
-		{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "192.0.2.1", Domain: "example.com"},
-		{Address: "54.37.87.209", AdminEmail: "a@example.com", Single: true, Relay: "10.42.1.5", Domain: "example.com", EdgeAddress: "54.37.87.209"},
-	} {
-		if _, err := plan(t, Options{Answers: bad, Yes: true}); err == nil {
-			t.Errorf("%+v was taken", bad)
-		}
-	}
-}
-
 // An install keeps its flags in server.json, so that an upgrade or an
 // install again needs none: the address and overlay as they were
 // resolved, the rest as they were given, nothing that is for the first
 // time only.
 func TestSavedAnswers(t *testing.T) {
 	given := Answers{Address: "192.0.2.10", AdminEmail: "ada@example.com", Domain: "example.net", Nest: true, NestFeatures: []string{"incus/server"},
-		Sparrow: "/tmp/sparrow", Single: true, NoInvite: true, NoFirewallConfirm: true, OfflineCAOut: "/tmp/ca"}
+		Sparrow: "/tmp/sparrow", NoFirewallConfirm: true}
 	resolved := given
 	resolved.Defaults()
 	saved := Saved(given, resolved)
-	if saved.Address != "192.0.2.10" || saved.Overlay != DefaultOverlay || saved.Domain != "example.net" || saved.HubName != "" || saved.HubPort != 0 {
+	if saved.Address != "192.0.2.10" || saved.Domain != "example.net" || saved.HubName != "" || saved.HubPort != 0 {
 		t.Fatalf("saved: %+v", saved)
 	}
 	b, err := json.Marshal(saved)
@@ -396,7 +335,6 @@ func TestSavedAnswers(t *testing.T) {
 	}
 	// A plan from the saved answers alone says what the install did.
 	again := FromSaved(saved)
-	again.Single = true // the test machine has no offline CA yet; a server has
 	out, err := plan(t, Options{Answers: again, Yes: true})
 	if err != nil || !strings.Contains(out, "hub.example.net") {
 		t.Fatalf("%v\n%s", err, out)
@@ -459,7 +397,7 @@ func TestHubFront(t *testing.T) {
 	if f := installer(docker).hubFront(); f != nil {
 		t.Errorf("a Compose project's: %+v", f)
 	}
-	private := Answers{Address: "10.0.0.5", Private: true, Mesh: true}
+	private := Answers{Address: "10.0.0.5", Private: true}
 	if f := installer(private).hubFront(); f != nil {
 		t.Errorf("a private server without an edge: %+v", f)
 	}
@@ -494,13 +432,11 @@ func TestFirstPartyRelay(t *testing.T) {
 	if f := (&Installer{a: a}).hubFront(); f == nil || f.Name != "hub.example.com" || f.Target != RelayBind+":7443" || len(f.Listen) != 0 {
 		t.Errorf("the hub's front: %+v", f)
 	}
-	if rules := FirewallRules("", 22, "", n.HubPort, nil, nil); strings.Contains(rules, "7443") || strings.Contains(rules, "198.51.100.7") {
+	if rules := FirewallRules(22, "", n.HubPort, nil, nil); strings.Contains(rules, "7443") || strings.Contains(rules, "198.51.100.7") {
 		t.Errorf("the firewall lets the edge in:\n%s", rules)
 	}
-	// A server that keeps its mesh moves off it before it takes a relay,
-	// and the link is checked before anything runs.
+	// The link is checked before anything runs.
 	for _, bad := range []Answers{
-		{Address: "10.0.0.5", AdminEmail: "a@example.com", Single: true, Mesh: true, RelayLink: link},
 		{Address: "10.0.0.5", AdminEmail: "a@example.com", RelayLink: "rkrelay1.damaged"},
 		{Address: "10.0.0.5", AdminEmail: "a@example.com", RelayLink: link, EdgeAddress: "198.51.100.8"},
 	} {
@@ -560,11 +496,11 @@ func TestNoPasswords(t *testing.T) {
 		t.Fatal("a server installed without the flag has passwords off")
 	}
 
-	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true})
+	out, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true})
 	if err != nil || !strings.Contains(out, "passkeys only") {
 		t.Fatalf("the plan: %v\n%s", err, out)
 	}
-	if _, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Single: true, Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true}); err == nil ||
+	if _, err := plan(t, Options{Answers: Answers{Address: "10.0.0.5", OIDCIssuer: "https://id.example.com/", OIDCClient: "cli", Private: true, EdgeAddress: "10.0.0.5", NoPasswords: true}, Yes: true}); err == nil ||
 		!strings.Contains(err.Error(), "--no-passwords") {
 		t.Fatalf("--no-passwords with another provider: %v", err)
 	}

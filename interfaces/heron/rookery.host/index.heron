@@ -122,18 +122,6 @@ apply: service {
   apply(request: ApplyRequest): call(Stream(ApplyEvent))
 }
 
-/// The host's Nebula: its certificate, its CAs, its blocklist and its firewall.
-mesh: service {
-  /// The host's overlay address, groups, certificate and configuration.
-  status(): call(MeshStatus)
-  /// Applies a mesh configuration, which reverts by itself unless it is confirmed in time.
-  configure(request: MeshConfig): call
-  /// Confirms a pending configuration, from a new session, so it stays.
-  confirm(request: u64): call
-  /// Makes a new key pair now and gets a certificate for it from rookery.mesh.
-  renew(): call(Renewed)
-}
-
 /// Port forwards and endpoint dialing, as byte streams.
 network: service {
   /// The sockets listening on the host, to forward ports to.
@@ -382,7 +370,7 @@ Filesystem: type {
 
 /// A network interface.
 NetInterface: type {
-  /// Its name, such as eth0 or nebula1.
+  /// Its name, such as eth0 or wg0.
   name: String
   /// Its addresses, with prefix length.
   addresses: List(String)
@@ -987,80 +975,6 @@ ApplyEvent: union {
   task: TaskEvent
   /// The apply ended. Always the last event.
   result: ApplyResult
-}
-
-/// A Nebula lighthouse.
-Lighthouse: type {
-  /// Its overlay address.
-  overlay: String
-  /// Where it is reached from outside, as host:port.
-  public: List(String)
-}
-
-/// A mesh configuration that reverts unless it is confirmed.
-PendingConfig: type {
-  /// Its revision.
-  revision: u64
-  /// When it reverts.
-  revert_at: Timestamp
-}
-
-/// The host's place on the mesh.
-MeshStatus: type {
-  /// Its overlay address.
-  address: String
-  /// The groups its certificate names.
-  groups: List(String)
-  /// Its certificate's fingerprint.
-  fingerprint: Bytes
-  /// When its certificate expires. It renews at half-life.
-  expires_at: Timestamp
-  /// The CAs it trusts.
-  ca_fingerprints: List(Bytes)
-  /// The revision of its configuration.
-  revision: u64
-  /// A change waiting for confirmation.
-  pending?: PendingConfig
-  /// How many certificates it blocks.
-  blocklist_size: u64
-}
-
-/// One inbound rule of the host's Nebula firewall.
-FirewallRule: type {
-  /// A port, a range such as 1000-2000, or any.
-  port: String
-  /// tcp or udp. Absent: both.
-  protocol?: Protocol
-  /// The groups that may reach it. Empty: no one.
-  groups: List(String)
-}
-
-/// The host's mesh configuration, as Rookery computes it.
-MeshConfig: type {
-  /// Its revision. Each change has a higher one.
-  revision: u64
-  /// The CAs to trust.
-  ca_certificates: List(Bytes)
-  /// Fingerprints of revoked certificates.
-  blocklist: List(Bytes)
-  /// The lighthouses.
-  lighthouses: List(Lighthouse)
-  /// The inbound firewall.
-  firewall: List(FirewallRule)
-  /// The TUN device's MTU, at least 1280.
-  mtu: u64
-  /// Revert unless Mesh.confirm comes within this. 0: confirmed at once.
-  confirm_within_ms: u64
-  /// The mesh's stable names, such as hub.mesh.internal, and their overlay addresses, for /etc/hosts.
-  names?: Map(String, String)
-}
-
-/// A certificate the host just got.
-Renewed: type {
-  /// Its fingerprint.
-  fingerprint: Bytes
-  /// When it expires.
-  expires_at: Timestamp
 }
 
 /// A socket listening on the host.
@@ -1789,7 +1703,7 @@ WindowAction: enum {
 
 /// The hub a host reaches, and the addresses it tries when that one does not answer.
 SetHub: type {
-  /// The hub's base URL, such as https://hub.mesh.internal:7443.
+  /// The hub's base URL, such as https://hub.example.com:7443.
   primary: String
   /// Addresses to try, in order, when the primary does not answer.
   fallbacks: List(String)
@@ -1815,7 +1729,7 @@ WindowEvent: type {
   at: Timestamp
 }
 
-rookery_host_v1: sparrow.interface("rookery.host", version = "1.21.0", case = camel, doc_key = "doc") {
+rookery_host_v1: sparrow.interface("rookery.host", version = "1.22.0", case = camel, doc_key = "doc") {
   service(host, id = 0, name = "Host") {
     status = method<idempotent>(0) {
       annotation("sparrow.level", "use")
@@ -1997,23 +1911,6 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.21.0", case = ca
   service(apply, id = 9, name = "Apply") {
     apply = method<unwrap>(75) {
       annotation("rookery.errors", ["invalid_argument", "failed_precondition", "data_loss"])
-      annotation("sparrow.level", "manage")
-    }
-  }
-  service(mesh, id = 10, name = "Mesh") {
-    status = method<idempotent>(80) {
-      annotation("sparrow.level", "use")
-    }
-    configure = method<unwrap>(81) {
-      annotation("rookery.errors", ["invalid_argument", "aborted"])
-      annotation("sparrow.level", "manage")
-    }
-    confirm = method<idempotent, unwrap>(82) {
-      annotation("rookery.errors", ["not_found"])
-      annotation("sparrow.level", "manage")
-    }
-    renew = method(83) {
-      annotation("rookery.errors", ["unavailable"])
       annotation("sparrow.level", "manage")
     }
   }
@@ -2239,12 +2136,6 @@ rookery_host_v1: sparrow.interface("rookery.host", version = "1.21.0", case = ca
   TaskEvent = struct(189)
   ApplyResult = struct(190)
   ApplyEvent = union(191)
-  Lighthouse = struct(192)
-  PendingConfig = struct(193)
-  MeshStatus = struct(194)
-  FirewallRule = struct(195)
-  MeshConfig = struct(196)
-  Renewed = struct(197)
   Listener = struct(199)
   PortConnect = struct(200)
   EndpointDial = struct(201)

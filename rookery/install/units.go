@@ -17,8 +17,8 @@ import (
 func hubUnit() string {
 	return `[Unit]
 Description=Rookery hub (Sparrow)
-After=network-online.target ` + MeshUnit + `
-Wants=network-online.target ` + MeshUnit + `
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 User=` + config.Account + `
@@ -58,9 +58,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-# The mesh's state exists only on a server still on the mesh; "-" lets
-# systemd skip it when it's missing.
-ReadWritePaths=-` + config.MeshStateDir + ` ` + config.ServeDir(config.DataDir) + ` ` + config.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + ` ` + acmeDir() + `
+ReadWritePaths=` + config.ServeDir(config.DataDir) + ` ` + config.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + ` ` + acmeDir() + `
 
 [Install]
 WantedBy=multi-user.target

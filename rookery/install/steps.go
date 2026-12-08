@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -18,10 +17,9 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/hostsfile"
 	"github.com/aiviarium/rookery/rookery/issuer"
 	"github.com/aiviarium/rookery/rookery/localsock"
-	"github.com/aiviarium/rookery/rookery/mesh/hostsfile"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
 // ReadyTimeout bounds each wait for a service to come up.
@@ -68,19 +66,16 @@ func (i *Installer) steps() []step {
 		{name: "binary", plan: "this binary as " + BinaryPath, do: i.binary},
 		{name: "sparrow", plan: "the sparrow program of Sparrow " + SparrowTag() + " as " + SparrowPath + ", which runs the hub", do: i.sparrowStep},
 	}
-	if i.a.Mesh {
-		s = append(s,
-			step{name: "mesh", plan: "Nebula as " + MeshUnit + ", kept until every host has moved to the edge: the CAs, the lighthouse at " + i.a.ControlAddress().String() + ", the mesh's names in /etc/hosts", do: i.meshStep},
-			step{name: "mesh files", plan: "the mesh's CAs, the control host's certificate and " + meshProfile, docker: DockerStageFiles, dockerOnly: true, do: i.meshFilesStep})
-	} else {
-		if n := i.a.Network(); n.Edge != "" {
-			s = append(s, step{name: "names", plan: n.HubName + " and " + n.IdentityName + " at " + n.Bind + " in /etc/hosts, so this server reaches its edge by name", do: i.namesStep})
-		}
-		if n := i.a.Network(); n.Relayed() {
-			s = append(s, step{name: "relay", plan: "pair with the relay at " + n.Relay + " when given its link, and run " + RelayLinkUnit + ", which carries the edge from it to " + RelayBind, do: i.relayStep})
-		} else if relayLinked() {
-			s = append(s, step{name: "no relay", plan: "stop " + RelayLinkUnit + " and forget the relay: the edge is no longer relayed", do: i.noRelayStep})
-		}
+	if i.meshLeft {
+		s = append(s, step{name: "mesh leftovers", plan: "stop and remove " + MeshUnit + " and the files of the mesh an earlier release ran", do: i.meshLeftoversStep})
+	}
+	if n := i.a.Network(); n.Edge != "" {
+		s = append(s, step{name: "names", plan: n.HubName + " and " + n.IdentityName + " at " + n.Bind + " in /etc/hosts, so this server reaches its edge by name", do: i.namesStep})
+	}
+	if n := i.a.Network(); n.Relayed() {
+		s = append(s, step{name: "relay", plan: "pair with the relay at " + n.Relay + " when given its link, and run " + RelayLinkUnit + ", which carries the edge from it to " + RelayBind, do: i.relayStep})
+	} else if relayLinked() {
+		s = append(s, step{name: "no relay", plan: "stop " + RelayLinkUnit + " and forget the relay: the edge is no longer relayed", do: i.noRelayStep})
 	}
 	s = append(s, step{name: "secrets", plan: "generate the keys and passwords, into files only root or rookery can read", docker: DockerStageFiles, do: i.secrets})
 	if i.certified() {
@@ -97,16 +92,9 @@ func (i *Installer) steps() []step {
 	if i.nest() {
 		s = append(s, step{name: "nest", plan: i.nestPlan(), do: i.nestStep})
 	}
-	outside := "only SSH"
-	if i.a.Mesh {
-		outside += ", UDP " + strconv.Itoa(nebcfg.Port)
-	}
 	s = append(s,
-		step{name: "firewall", plan: "nftables: " + outside + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", do: i.firewall},
+		step{name: "firewall", plan: "nftables: only SSH" + i.edgePlan() + " from outside" + i.guestPlan() + ", reverting by itself unless confirmed", do: i.firewall},
 	)
-	if !i.a.NoInvite && i.a.Mesh {
-		s = append(s, step{name: "invite", plan: "a one-time invite for your own machine, valid for a day", docker: DockerStageFinish, do: i.inviteStep})
-	}
 	kept := s[:0]
 	for _, st := range s {
 		if i.o.InsideDocker {
@@ -131,9 +119,6 @@ func (i *Installer) edgePlan() string {
 	n := i.a.Network()
 	if n.Edge == "" {
 		return ""
-	}
-	if n.EdgeOnMesh() {
-		return " (the edge is on the mesh, through the relay at " + n.Relay + ")"
 	}
 	if n.Relayed() {
 		return " (the edge comes through the relay at " + n.Relay + ", over a link this server dials)"
@@ -364,21 +349,15 @@ func (i *Installer) secrets(ctx context.Context) (string, error) {
 // certified says whether the install keeps Rookery's CA: for the
 // built-in issuer's name, or for the hub's name on an edge.
 func (i *Installer) certified() bool {
-	if i.a.Mesh {
-		return i.a.Embedded() || !i.a.Private
-	}
 	return i.a.EdgeTLS() == EdgeCA
 }
 
-// caNames are the names Rookery's CA certifies: the mesh's, and the edge's
-// unless Let's Encrypt certifies them.
+// caNames are the names Rookery's CA certifies: the edge's, unless Let's
+// Encrypt certifies them.
 func (i *Installer) caNames() (hub []string, identity string) { return caNamesOf(&i.a) }
 
 func caNamesOf(a *Answers) (hub []string, identity string) {
 	n := a.Network()
-	if a.Mesh {
-		hub = []string{nebcfg.HubName}
-	}
 	if n.EdgeTLS == EdgeCA {
 		hub = append(hub, n.HubName)
 	}
@@ -453,14 +432,14 @@ func keepEdits(c, cur *config.Server) {
 func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	n := i.networkConfig()
 	names := []string{"hub", "127.0.0.1", "localhost"}
-	if i.a.Mesh {
-		names = []string{nebcfg.HubName, "hub", n.Address, "127.0.0.1", "localhost"}
+	if n.Address != "" {
+		names = append(names, n.Address)
 	}
 	h := config.Hub{
 		Listen: n.HubListen(),
 		Names:  names,
 		// Anonymous sessions are for the listeners that don't sign in:
-		// loopback, and the mesh while one is kept, where mesh hosts join.
+		// loopback, and a Docker project's own address in its namespace.
 		// The edge's listeners and the sources its relays forward sign in
 		// (config.Hub.Sparrow; rookery.network.edge.no_anonymous_on_edge).
 		Anonymous: true,
@@ -475,7 +454,7 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 	if n.Edge != "" {
 		h.Edge = &config.HubEdge{Name: n.HubName}
 		if i.o.InsideDocker {
-			// The mesh container's namespace is the host: the hub serves
+			// The edge container's namespace is the host: the hub serves
 			// the edge on DockerEdgePort, which the project publishes at
 			// the public hub port.
 			h.Edge.Listen = []string{net.JoinHostPort("0.0.0.0", strconv.Itoa(DockerEdgePort))}
@@ -502,9 +481,6 @@ func (i *Installer) serverConfig(ctx context.Context) (string, error) {
 		}
 	}
 	c := config.Server{DataDir: config.DataDir, SecretKeyFile: secretPath(sealKeyFile), Hub: h, Install: i.saved, ACME: acme, HubFront: i.hubFront()}
-	if i.a.Mesh {
-		c.Mesh = i.serverMesh()
-	}
 	if i.a.Embedded() {
 		iss := embeddedIssuer(n, i.o.InsideDocker, &config.IssuerAdmin{Email: i.a.AdminEmail, Name: adminName(i.a.AdminEmail)}, i.a.NoPasswords)
 		if n.EdgeTLS == EdgeACME && acme == nil {
@@ -542,7 +518,7 @@ func adminName(email string) string {
 func embeddedIssuer(n network, inDocker bool, admin *config.IssuerAdmin, noPasswords bool) *config.Issuer {
 	listen := n.IssuerListen()
 	if inDocker {
-		// The project publishes the sign-in's port from the mesh
+		// The project publishes the sign-in's port from the edge
 		// container, whose namespace holds the edge's address only
 		// as the host's.
 		listen = []string{net.JoinHostPort("0.0.0.0", strconv.Itoa(n.IdentityPort))}
@@ -629,11 +605,6 @@ func (i *Installer) waitLinked(ctx context.Context) (string, error) {
 	return fmt.Sprintf("linked, hub document revision %d", st.Revision), nil
 }
 
-func jsonIndent(v any) ([]byte, error) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	return append(b, '\n'), err
-}
-
 // namesStep puts the edge's names in /etc/hosts at the edge's address,
 // so that the hub reaches the sign-in, and this server its edge, without
 // a round trip through DNS.
@@ -649,13 +620,21 @@ func (i *Installer) namesStep(ctx context.Context) (string, error) {
 	return "in place", nil
 }
 
-// inviteStep makes an invite for the owner's own machine, over the local
-// socket, so the install ends with something to join with.
-func (i *Installer) inviteStep(ctx context.Context) (string, error) {
-	inv, err := localsock.NewInvite(ctx, config.SocketPath, "the owner's machine")
-	if err != nil {
+// meshLeftoversStep takes away the mesh an earlier release ran, which
+// server.json still names: installing again writes server.json without it
+// (rookery.network.mesh_leftovers.server_leftovers).
+func (i *Installer) meshLeftoversStep(ctx context.Context) (string, error) {
+	if err := RemoveMesh(ctx, i.sys); err != nil {
 		return "", err
 	}
-	i.invite, i.inviteUntil = inv.Token, inv.ExpiresAt
-	return "one use, valid until " + inv.ExpiresAt.Local().Format("15:04 on Jan 2"), nil
+	return "removed", nil
+}
+
+// writeIfChanged writes a file unless it holds b already, and reports
+// whether it wrote it.
+func writeIfChanged(path string, b []byte, mode os.FileMode) (bool, error) {
+	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, b) {
+		return false, os.Chmod(path, mode)
+	}
+	return true, config.WriteFile(path, b, mode)
 }

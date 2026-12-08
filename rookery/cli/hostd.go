@@ -279,7 +279,7 @@ func waitOnline(ctx context.Context, e *Env, name, facet string) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s did not come online within %v: %w (on the host: journalctl -u rookeryd -u rookery-mesh)", name, HostWait, err)
+			return fmt.Errorf("%s did not come online within %v: %w (on the host: journalctl -u rookeryd)", name, HostWait, err)
 		}
 		select {
 		case <-ctx.Done():

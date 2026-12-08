@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,8 +27,6 @@ func TestPersistenceAcrossReopen(t *testing.T) {
 	must(t, err)
 	must(t, a.HubLinks().Put(c, rk.HubLink{Node: "rookery", SecretName: "rk-1", Credential: []byte("link-credential-text")}))
 	must(t, a.Grants().Put(c, rk.Grant{Principal: "user:ada", Facet: "rookery.hosts", Level: "use"}))
-	_, err = a.Mesh().Allocate(c, rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: "h1"}, rk.MeshRange{First: netip.MustParseAddr("10.42.0.1"), Last: netip.MustParseAddr("10.42.0.9")})
-	must(t, err)
 	job, err := a.Jobs().Enqueue(c, rk.NewJob{Kind: "x.y", Params: rk.Values{"n": int64(2)}})
 	must(t, err)
 	_, err = a.Storage().Set(c, gkey("k"), rk.Values{"v": "kept"}, nil)
@@ -61,9 +58,6 @@ func TestPersistenceAcrossReopen(t *testing.T) {
 	}
 	if gs, _ := b.Grants().List(c); len(gs) != 1 {
 		t.Fatalf("grants: %+v", gs)
-	}
-	if m, err := b.Mesh().Address(c, rk.MeshOwner{Kind: rk.MeshOwnerHost, ID: "h1"}); err != nil || m.Address != netip.MustParseAddr("10.42.0.1") {
-		t.Fatalf("mesh: %+v %v", m, err)
 	}
 	if j, err := b.Jobs().Get(c, job.ID); err != nil || j.Kind != "x.y" || j.Params["n"] != int64(2) {
 		t.Fatalf("job: %+v %v", j, err)
@@ -349,5 +343,21 @@ func TestACancelledWriteLeavesTheStoreUsable(t *testing.T) {
 	}
 	if _, err := s.Hosts().Create(c, rk.Host{Name: "a", Type: rk.HostManaged}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The mesh's tables are gone once the migrations have run
+// (rookery.network.mesh_leftovers).
+func TestMeshTablesDropped(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "rookery.db")
+	statetest.NewAt(t, path).Close()
+	db, err := sql.Open("sqlite3", "file:"+path+"?mode=ro")
+	must(t, err)
+	defer db.Close()
+	var n int
+	must(t, db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'mesh_%'").Scan(&n))
+	if n != 0 {
+		t.Fatalf("%d mesh tables are left", n)
 	}
 }

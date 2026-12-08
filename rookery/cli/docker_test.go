@@ -25,22 +25,9 @@ func TestDockerRefusesLinuxOnlyFlags(t *testing.T) {
 	if err := refuseOutsideDocker(&installFlags{a: install.Answers{Address: "192.0.2.1", AdminEmail: "ada@example.com"}}); err != nil {
 		t.Fatalf("--docker refused a plain install: %v", err)
 	}
-	// --single is what Docker mode does anyway.
-	if err := refuseOutsideDocker(&installFlags{a: install.Answers{Address: "192.0.2.1", AdminEmail: "ada@example.com", Single: true}}); err != nil {
-		t.Fatalf("--docker refused --single: %v", err)
-	}
 	// An unspecified edge address is fine when the names are given.
 	if err := refuseOutsideDocker(&installFlags{a: install.Answers{EdgeAddress: "0.0.0.0", HubName: "hub.example.test", IdentityName: "id.example.test"}}); err != nil {
 		t.Fatalf("--docker refused names with 0.0.0.0: %v", err)
-	}
-}
-
-func TestDockerRefusesTheOfflineCAFlags(t *testing.T) {
-	for _, a := range []install.Answers{{OfflineCAOut: "ca"}, {OfflineCA: "ca.crt"}, {ControlCert: "c.crt"}} {
-		err := refuseOutsideDocker(&installFlags{a: a})
-		if err == nil || !strings.Contains(err.Error(), "state volume") {
-			t.Errorf("%+v: %v", a, err)
-		}
 	}
 }
 

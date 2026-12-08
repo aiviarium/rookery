@@ -4,7 +4,6 @@
 //
 //	/etc/rookery/server.json   the hub (its hub section) and rookery serve
 //	/etc/rookery/ca.pem        the CA of the identity provider's certificate
-//	/etc/rookery/mesh/         the control host's mesh, root's
 //	/var/lib/rookery/          the data directory:
 //	  hub/                     the sparrow hub's config and state, addrs.json and web modules
 //	  serve/                   rookery serve's files
@@ -37,17 +36,9 @@ const (
 	ServerFile = EtcDir + "/server.json"
 	CAFile     = EtcDir + "/ca.pem"
 	Account    = "rookery"
-	// MeshDir is the control host's (or a host's) mesh: the profile
-	// (mesh.json), the CAs, the certificate and its key, all root's.
+	// MeshDir is where an earlier release kept the mesh on the server or
+	// a host, which this release only takes away.
 	MeshDir = EtcDir + "/mesh"
-	// MeshOnlineCert and MeshOfflineCert are the mesh's CA certificates,
-	// which rookery serve imports into the database the first time.
-	MeshOnlineCert  = MeshDir + "/ca/online.crt"
-	MeshOfflineCert = MeshDir + "/ca/offline.crt"
-	// MeshStateDir is the rookery account's part of the mesh: the
-	// blocklist rookery serve writes and the daemon reloads.
-	MeshStateDir  = DataDir + "/mesh"
-	BlocklistFile = MeshStateDir + "/blocklist"
 	// RelayFile is the server's pairing with its relay: the relay's
 	// address, pin and credential, readable by the rookery account only.
 	RelayFile = EtcDir + "/relay.json"
@@ -61,10 +52,6 @@ func RelayStatusFile(dataDir string) string { return filepath.Join(dataDir, "rel
 const (
 	hubDir   = "hub"
 	serveDir = "serve"
-	// MeshOnlineKeyFile, in rookery serve's directory, is the online CA's
-	// key as the install leaves it. rookery serve imports it into the
-	// database, sealed, and removes the file.
-	MeshOnlineKeyFile = "mesh-online-ca.key"
 )
 
 // UpgradeDir is where an upgrade of the server keeps its files, root's:
@@ -104,7 +91,9 @@ type Server struct {
 	// Hub is the hub's part, which `rookery hub-config` turns into the
 	// sparrow hub's config.
 	Hub Hub `json:"hub"`
-	// Mesh runs the mesh's certificate authority.
+	// Mesh is the mesh an earlier release ran. This release runs none:
+	// it only reads it, as the sign that the mesh's leftovers are still
+	// to take away (rookery.network.mesh_leftovers.server_leftovers).
 	Mesh *ServerMesh `json:"mesh,omitempty"`
 	// Issuer is the built-in issuer rookery serve runs: it is hub.oidc's
 	// issuer. Nil when people sign in at another OpenID provider.
@@ -237,13 +226,10 @@ type Hub struct {
 	// OIDC is how people sign in; nil turns sign-in off.
 	OIDC *OIDC `json:"oidc,omitempty"`
 	// Anonymous lets a client with no credential in on the Listen
-	// addresses: it is anon:public, which the grants let only join the
-	// mesh (rookery.mesh Join.join). Those are loopback and the overlay,
-	// where the invite's certificate is what got the machine this far. On
-	// the edge a client always signs in.
+	// addresses, loopback and a Docker project's own address, as
+	// anon:public. On the edge a client always signs in.
 	Anonymous bool `json:"anonymous,omitempty"`
-	// Edge is where people reach the hub without the mesh; nil keeps it
-	// on loopback and the overlay only.
+	// Edge is where people reach the hub; nil keeps it on loopback only.
 	Edge *HubEdge `json:"edge,omitempty"`
 	// Enroll lets programs that sign in with a key ask to become nodes
 	// (sparrow.hub.enroll); an administrator adopts them, or they bring an
@@ -506,7 +492,8 @@ func ReadSecret(path string) (string, error) {
 	return v, nil
 }
 
-// ServerMesh is what rookery serve needs of the mesh.
+// ServerMesh is server.json's mesh of an earlier release, kept so that
+// such a server.json still reads.
 type ServerMesh struct {
 	// Network is the overlay, such as 10.42.0.0/16.
 	Network     string           `json:"network"`
@@ -539,9 +526,8 @@ type Client struct {
 	Socket string `json:"socket,omitempty"`
 	// RedirectPort is the loopback port of the sign-in redirect.
 	RedirectPort int `json:"redirectPort,omitempty"`
-	// Mesh is this machine's mesh directory (`rookery mesh join`). The
-	// CLI runs Nebula in user space from it to reach the hub, unless
-	// SystemMesh says the system's Nebula (rookery-mesh) carries it.
+	// Mesh and SystemMesh are an earlier release's mesh on this machine,
+	// which the CLI takes away (rookery.network.mesh_leftovers).
 	Mesh       string `json:"mesh,omitempty"`
 	SystemMesh bool   `json:"systemMesh,omitempty"`
 }
@@ -607,7 +593,7 @@ func UserDir() (string, error) {
 }
 
 // LoadClient finds the CLI's config: the user's own, written by
-// `rookery login --hub` or `rookery mesh join`, else, on the server, what
+// `rookery login --hub`, else, on the server, what
 // the hub's addrs.json and ca.pem say.
 func LoadClient() (*Client, string, error) {
 	var tried []string

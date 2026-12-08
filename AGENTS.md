@@ -6,7 +6,7 @@ Skills for tasks on this product are in .agents/skills; regenerate them with her
 
 # Working on Rookery
 
-Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`), the daemon on each host and the mesh, on Sparrow and Nebula. Hosts are applied with Ansible from bundles it builds; plugins, defined in Heron, add features and client halves that are web modules.
+Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`), and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds; plugins, defined in Heron, add features and client halves that are web modules.
 
 Name the spec rules a pull request implements as `rookery.<section>.<rule>`; after a spec change merges, move the pin with `heron run setup --update`.
 
@@ -16,12 +16,12 @@ Name the spec rules a pull request implements as `rookery.<section>.<rule>`; aft
 | --- | --- |
 | `rookery/cli/` | The command line; `cli.go` has the table of commands |
 | `rookery/install/` | `rookery server install` here and over SSH, `server status` and `doctor`, the firewall and the units |
-| `rookery/serve/` + facets | `rookery serve`, its slice of the hub, and the facets of node `rookery` (`hosts`, `profiles`, `provisioners`, `machines`, `mesh`, `plugins`, `console`, `jobs`, `access`, `audit`, `secrets`); `serve.Modules` lists them |
+| `rookery/serve/` + facets | `rookery serve`, its slice of the hub, and the facets of node `rookery` (`hosts`, `profiles`, `provisioners`, `machines`, `plugins`, `console`, `jobs`, `access`, `audit`, `secrets`); `serve.Modules` lists them |
 | `rookery/state/` + `rookery/rk/` | Rookery's own state on SQLite, and the contract it implements |
 | plugin system | `rookery/plugin/` (the plugin kinds, a Heron package), `plugindef/` (reading `plugin.heron` with Heron's library), and `pluginmanager/`: installing a plugin, its record and its client half |
 | `rookery/plugins/` | The plugins that come with Rookery, embedded, each defined by its `plugin.heron` |
 | `rookery/term/` | Terminals: the headless emulator, the holder, key encoding and recorded casts |
-| `rookery/mesh/` | Nebula: the CAs, certificates, config, the TUN daemon, user space, and a mesh for tests |
+| `rookery/meshleftover/` | What an earlier release's Nebula mesh left on a machine, so the server and hosts can take it away |
 | `rookery/machine/` | `rookery.provisioner@1` in Go: Incus and Docker clients and fakes, the image and cloud-init seeds |
 | `rookery/provision/` | Applying: the Ansible role (embedded), bundles and a fake Ansible |
 | `rookery/cmd/webdev/` | A hub with fakes for a client's console: `make dev-hub`; flags in `-help` |

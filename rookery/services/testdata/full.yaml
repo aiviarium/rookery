@@ -17,7 +17,7 @@ services:
     ports:
       - target: 80
         published: "80"
-        host_ip: 100.64.0.7
+        host_ip: 127.0.0.1
         protocol: tcp
       - target: 443
         published: "8443"

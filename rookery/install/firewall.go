@@ -13,11 +13,9 @@ import (
 	"time"
 
 	"github.com/aiviarium/rookery/rookery/config"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
-// The host firewall: from outside only SSH, Nebula's port and the client
-// edge are open. The edge is the hub's port (TCP and UDP) on the edge's
+// The host firewall: from outside only SSH and the client edge are open. The edge is the hub's port (TCP and UDP) on the edge's
 // address, and the TCP ports of rookery serve's sign-in and of Let's
 // Encrypt's challenge there. A private install has no edge. It is
 // applied with an automatic revert: unless `rookery server firewall
@@ -40,38 +38,27 @@ const (
 	RelayFirewallUnit  = "rookery-relay-firewall.service"
 )
 
-// FirewallRules is the nft script: it replaces the table whole. control
-// is the control host's overlay address on a server that keeps a mesh, ""
-// without one: then Nebula's port and nebula1 are not let in. edge, if
+// FirewallRules is the nft script: it replaces the table whole. edge, if
 // set, is the edge's address, where the hub's port is open, and edgeTCP
-// are its further TCP ports.
-// bridges, on a server that is a nest of its own, are the Incus bridges
-// its machines are on (names may end in *): they get DHCP and DNS from
-// the bridge's dnsmasq here. Everything else of theirs passes forward, and
-// they reach the lighthouse on Nebula's port, which is open, and the hub
-// over the mesh.
-func FirewallRules(control string, sshPort int, edge string, hubPort int, edgeTCP []int, bridges []string) string {
-	head := "# Written by rookery server install. Only SSH and Nebula from outside;\n# the hub and the sign-in are on the mesh (nebula1).\n"
-	if control == "" {
-		head = "# Written by rookery server install. Only SSH from outside.\n"
-	}
+// are its further TCP ports. bridges, on a server that is a nest of its
+// own, are the Incus bridges its machines are on (names may end in *):
+// they get DHCP and DNS from the bridge's dnsmasq here, and everything
+// else of theirs passes forward.
+func FirewallRules(sshPort int, edge string, hubPort int, edgeTCP []int, bridges []string) string {
+	head := "# Written by rookery server install. Only SSH from outside.\n"
 	edgeRules := ""
 	if edge != "" {
 		fam := "ip"
 		if ip, err := netip.ParseAddr(edge); err == nil && !ip.Unmap().Is4() {
 			fam = "ip6"
 		}
-		head = "# Written by rookery server install. From outside: SSH, Nebula, and the\n# client edge at " + edge + " (the hub and the sign-in here).\n"
-		if control == "" {
-			head = "# Written by rookery server install. From outside: SSH and the edge at\n# " + edge + " (the hub and the sign-in here).\n"
-		}
+		head = "# Written by rookery server install. From outside: SSH and the edge at\n# " + edge + " (the hub and the sign-in here).\n"
 		edgeRules = fmt.Sprintf("\t\t%[1]s daddr %[2]s tcp dport %[3]d accept\n\t\t%[1]s daddr %[2]s udp dport %[3]d accept\n", fam, edge, hubPort)
 		for _, p := range edgeTCP {
 			edgeRules += fmt.Sprintf("\t\t%s daddr %s tcp dport %d accept\n", fam, edge, p)
 		}
 	}
-	if control == "" {
-		return head + fmt.Sprintf(`table inet %[1]s
+	return head + fmt.Sprintf(`table inet %[1]s
 delete table inet %[1]s
 table inet %[1]s {
 	chain input {
@@ -92,35 +79,6 @@ table inet %[1]s {
 	}
 }
 `, FirewallTable, sshPort, edgeRules, guestRules(bridges))
-	}
-	guests := guestRules(bridges)
-	return head + fmt.Sprintf(`table inet %[1]s
-delete table inet %[1]s
-table inet %[1]s {
-	chain input {
-		type filter hook input priority filter; policy drop;
-		iif "lo" accept
-		ct state established,related accept
-		ct state invalid drop
-		meta l4proto { icmp, ipv6-icmp } accept
-		tcp dport %[3]d accept
-		udp dport %[4]d accept
-%[5]s		udp sport { 67, 547 } udp dport { 68, 546 } accept
-%[6]s		iifname "nebula1" accept
-		iifname "docker0" accept
-		iifname "br-*" accept
-	}
-	chain forward {
-		type filter hook forward priority filter - 1; policy accept;
-		iifname "nebula1" accept
-		iifname "docker0" accept
-		iifname "br-*" accept
-		# A port a container publishes on the control host's overlay
-		# address answers only from the overlay.
-		ct original ip daddr %[2]s drop
-	}
-}
-`, FirewallTable, control, sshPort, nebcfg.Port, edgeRules, guests)
 }
 
 // RelayFirewallRules is the relay host's nft script: it replaces the table
@@ -191,7 +149,7 @@ func firewallUnit() string {
 	return `[Unit]
 Description=Rookery host firewall (nftables)
 After=network-pre.target
-Before=network.target ` + MeshUnit + `
+Before=network.target
 
 [Service]
 Type=oneshot
@@ -204,8 +162,7 @@ WantedBy=multi-user.target
 `
 }
 
-// relayFirewallUnit loads the relay host's firewall at boot. It has no mesh
-// unit to run before: a relay keeps no overlay.
+// relayFirewallUnit loads the relay host's firewall at boot.
 func relayFirewallUnit(file string) string {
 	return `[Unit]
 Description=Rookery relay host firewall (nftables)
@@ -231,9 +188,8 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	}
 	n := i.a.Network()
 	edge := n.Edge
-	if n.EdgeOnMesh() || n.Relayed() {
-		// A relay reaches it over nebula1, which the rules let in, or
-		// over the link this server dials out.
+	if n.Relayed() {
+		// A relay reaches it over the link this server dials out.
 		edge = ""
 	}
 	var bridges []string
@@ -247,7 +203,7 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	if edge != "" && n.EdgeTLS == EdgeACME {
 		edgeTCP = append(edgeTCP, 80)
 	}
-	rules := FirewallRules(n.Address, 22, edge, n.HubPort, edgeTCP, bridges)
+	rules := FirewallRules(22, edge, n.HubPort, edgeTCP, bridges)
 	fileChanged, err := writeIfChanged(FirewallFile, []byte(rules), 0o644)
 	if err != nil {
 		return "", err
@@ -266,14 +222,10 @@ func (i *Installer) firewall(ctx context.Context) (string, error) {
 	if err := ConfirmFirewall(ctx, i.sys); err != nil {
 		return "", err
 	}
-	mesh := ""
-	if n.Address != "" {
-		mesh = ", UDP " + strconv.Itoa(nebcfg.Port)
-	}
 	if edge != "" {
-		return "applied and kept: from outside only SSH" + mesh + " and the edge at " + n.Edge, nil
+		return "applied and kept: from outside only SSH and the edge at " + n.Edge, nil
 	}
-	return "applied and kept: only SSH" + mesh + " from outside", nil
+	return "applied and kept: only SSH from outside", nil
 }
 
 func (i *Installer) revertPending(ctx context.Context) bool {

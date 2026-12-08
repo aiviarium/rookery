@@ -61,4 +61,4 @@ if (-not (($path -split ';') -contains $dir)) {
     Write-Host "Add $dir to your Path to run it as rookery:"
     Write-Host "  [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';$dir', 'User')"
 }
-Write-Host 'Next: rookery server install root@ADDRESS sets up a server; rookery mesh join INVITE joins one.'
+Write-Host 'Next: rookery server install root@ADDRESS sets up a server; rookery login --hub URL --pin PIN signs in to one.'

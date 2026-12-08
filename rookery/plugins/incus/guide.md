@@ -65,10 +65,8 @@ applied with its profile:
 | `nesting` | `true` | Whether containers can run in it (for containers) |
 | `network_config` | DHCP | cloud-init's network configuration (for VMs) |
 
-Rookery gives each machine the profile `rookery-nebula`, which adds `/dev/net/tun` so
-the machine runs Nebula with an identity of its own. The nest's rookeryd pushes
-its own `rookery` binary and a one-time invite into the machine through Incus's
-file API, and runs `rookery host join` there.
+The nest's rookeryd pushes its own `rookery` binary and a one-time invite into
+the machine through Incus's file API, and runs `rookery host join` there.
 
 `rookery machine start|stop|exec|logs|delete NAME` act on the machine through
 the nest. Deleting a machine removes its host.

@@ -38,7 +38,7 @@ func runServerBackup(ctx context.Context, e *Env, args []string) error {
 		} else {
 			fmt.Fprintf(e.Stdout, "wrote %s\n", *out)
 		}
-		fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the offline CA.")
+		fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the server itself.")
 		return nil
 	}
 	if *out != "" {
@@ -124,7 +124,7 @@ func runServerBackup(ctx context.Context, e *Env, args []string) error {
 		return fmt.Errorf("writing %s: %w", target, err)
 	}
 	fmt.Fprintf(e.Stdout, "wrote %s (%s, %d bytes, SHA-256 %s)\n", target, sval.String(f, "name"), size, hex.EncodeToString(sum))
-	fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the offline CA.")
+	fmt.Fprintln(e.Stderr, "It holds secrets: keep it as safely as the server itself.")
 	return nil
 }
 

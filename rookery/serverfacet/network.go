@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/aiviarium/sparrow/go/session"
-	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/rookery/facet"
@@ -21,7 +20,7 @@ import (
 )
 
 // NetworkKind is the job that changes where the server is reached: its
-// edge address, or its mesh's removal.
+// edge address.
 const NetworkKind = "server.network"
 
 // unitChannel is the upgrade unit, as the network job asks it.
@@ -75,77 +74,8 @@ func (f *serverFacet) enqueueNetwork(ctx context.Context, by, action, address st
 	return f.t.MustStruct("JobRef", map[string]any{"id": value.UUID(j.ID), "kind": j.Kind, "subject": j.Subject}), nil
 }
 
-// removeMesh removes the mesh an earlier release set up, through the
-// upgrade unit; without force only once every host has moved.
-func (f *serverFacet) removeMesh(ctx context.Context, call *session.ServerCall) (any, error) {
-	who, err := f.d.Who(ctx, call)
-	if err != nil {
-		return nil, err
-	}
-	if err := facet.NeedAdmin(who); err != nil {
-		return nil, err
-	}
-	in, err := call.Input()
-	if err != nil {
-		return nil, err
-	}
-	r, err := f.t.Fields("RemoveMesh", in)
-	if err != nil {
-		return nil, err
-	}
-	force, _ := r["force"].(bool)
-	if f.d.Mesh == nil || f.d.Mesh() == nil {
-		return f.t.Struct("RemoveMeshResult", map[string]any{"notMoved": []any{}})
-	}
-	notMoved, err := f.notMoved(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(notMoved) > 0 && !force {
-		return nil, &session.Error{Code: status.FailedPrecondition, Message: "these hosts haven't moved to the edge yet: " + strings.Join(notMoved, ", ") +
-			"; remove the mesh anyway with force, and point each at the edge as root on it (rookery host rehome --hub URL)"}
-	}
-	if f.unitChannel() == nil {
-		return nil, rk.Fail(9, "server.no_upgrade_unit", "this server cannot remove its mesh itself: run `rookery server install` on it once")
-	}
-	if err := canStart(f.d); err != nil {
-		return nil, err
-	}
-	job, err := f.enqueueNetwork(ctx, who.Principal, upgrade.ActionRemoveMesh, "")
-	if err != nil {
-		return nil, err
-	}
-	names := make([]any, 0, len(notMoved))
-	for _, n := range notMoved {
-		names = append(names, n)
-	}
-	return f.t.Struct("RemoveMeshResult", map[string]any{"notMoved": names, "job": job})
-}
-
-// notMoved are the hosts still on the mesh, not moved to a direct link:
-// none without a mesh, and every host before the first look at them.
-func (f *serverFacet) notMoved(ctx context.Context) ([]string, error) {
-	if f.d.Mesh == nil || f.d.Mesh() == nil {
-		return nil, nil
-	}
-	var notMoved []string
-	if f.d.MeshMove != nil {
-		notMoved = f.d.MeshMove().NotMoved()
-	}
-	if notMoved == nil {
-		hosts, err := allHosts(ctx, f.d)
-		if err != nil {
-			return nil, err
-		}
-		for _, x := range hosts {
-			notMoved = append(notMoved, x.Name)
-		}
-	}
-	return notMoved, nil
-}
-
-// networkJob asks the upgrade unit to set the edge address or remove the
-// mesh, and follows it until the server restarts.
+// networkJob asks the upgrade unit to set the edge address, and follows
+// it until the server restarts.
 func (f *serverFacet) networkJob(ctx context.Context, run rk.JobRun) (rk.Value, error) {
 	job := run.Job()
 	action, _ := job.Params["action"].(string)
@@ -162,10 +92,7 @@ func (f *serverFacet) networkJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	if err := ch.Ask(upgrade.Request{ID: id, Action: action, EdgeAddress: address, Job: hex.EncodeToString(job.ID[:]), By: by}); err != nil {
 		return nil, rk.Fail(9, "server.network_asked", err.Error())
 	}
-	what := "remove the mesh"
-	if action == upgrade.ActionEdge {
-		what = "set the edge address to " + address
-	}
+	what := "set the edge address to " + address
 	logf := func(level, text string) { _ = run.Log(ctx, rk.LogLine{Level: level, Text: text}) }
 	logf(rk.LogInfo, "asked the upgrade unit to "+what)
 	st, err := followUnit(ctx, ch, id, "network", logf)
@@ -175,8 +102,8 @@ func (f *serverFacet) networkJob(ctx context.Context, run rk.JobRun) (rk.Value, 
 	return rk.Values{"to": st.To, "state": st.State}, nil
 }
 
-// network is ServerInfo's network: the edge, the desktop app's link, and
-// how the hosts are moving off the mesh.
+// network is ServerInfo's network: the edge, the desktop app's link and
+// the relay.
 func (f *serverFacet) network() map[string]any {
 	n := map[string]any{}
 	if f.d.EdgeAddress != "" {
@@ -193,23 +120,6 @@ func (f *serverFacet) network() map[string]any {
 			pin, _ = f.d.HubPin()
 		}
 		n["connect"] = install.DesktopLink(f.d.EdgeURL, name, pin)
-	}
-	if f.d.MeshMove != nil {
-		if m := f.d.MeshMove(); m != nil {
-			waiting := []any{}
-			for _, w := range m.Waiting {
-				waiting = append(waiting, f.t.MustStruct("HostWaiting", map[string]any{"host": w.Host, "reason": w.Reason}))
-			}
-			moved := []any{}
-			for _, h := range m.Moved {
-				moved = append(moved, h)
-			}
-			mm := map[string]any{"moved": moved, "waiting": waiting}
-			if m.Blocked != "" {
-				mm["blocked"] = m.Blocked
-			}
-			n["mesh"] = f.t.MustStruct("MeshMove", mm)
-		}
 	}
 	if st := f.relayStatus(); st != nil {
 		if st.Address == "" {
@@ -244,18 +154,4 @@ func (f *serverFacet) relayStatus() *relay.Status {
 		return &relay.Status{Error: err.Error()}
 	}
 	return st
-}
-
-// meshProblem is the problem a server that keeps a mesh but has no edge
-// reports: its hosts can't move until it has one.
-func (f *serverFacet) meshProblem() (any, bool) {
-	if f.d.MeshMove == nil {
-		return nil, false
-	}
-	m := f.d.MeshMove()
-	if m == nil || m.Blocked == "" {
-		return nil, false
-	}
-	return f.t.MustStruct("ServerProblem", map[string]any{"at": time.Now().UTC().Truncate(time.Millisecond), "level": "warn", "message": m.Blocked,
-		"attrs": map[string]any{"fix": "rookery server edge ADDRESS"}}), true
 }

@@ -150,7 +150,6 @@ type Daemon struct {
 	terms       *terminals
 	queue       *queue
 	urls        *urlStore
-	mesh        *meshState
 	// linked is how the hub link runs now; nil while it is down.
 	linked *linkInfo
 	// relink ends the current link so that the next dial uses a new hub
@@ -211,7 +210,6 @@ func New(o Options) (*Daemon, error) {
 	d.terms = newTerminals(d)
 	d.queue = newQueue(d.layout.Queue, d.log, d.o.Now)
 	d.urls = newURLs(d.layout.OpenRules, d.log, d.o.Now)
-	d.mesh = newMeshState(d)
 	return d, nil
 }
 
@@ -273,6 +271,9 @@ func (d *Daemon) setQuarantined(q map[string]string) {
 func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if d.hasMesh() {
+		d.removeMesh(ctx)
+	}
 	hostFacet, err := d.facet(d.hubCaller)
 	if err != nil {
 		return err
@@ -338,10 +339,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 	go d.sessions.tidy(ctx)
 	go d.watchStorage(ctx)
 	go func() { _, _ = d.build() }() // Host.status reports it
-	d.mesh.mu.Lock()
-	d.mesh.ctx = ctx
-	d.mesh.mu.Unlock()
-	go d.mesh.run(ctx)
 	defer d.sessions.shutdown()
 	defer d.terms.shutdown()
 	return d.link(ctx, hub)
@@ -469,7 +466,6 @@ func (d *Daemon) connect(ctx context.Context, n *node.Node) error {
 	if li.group != "" && !strings.Contains(li.group, "MLKEM") {
 		d.log.Warn("the hub link settled on a classical key exchange", "group", li.group, "hub", li.hub)
 	}
-	go d.afterLinked(lctx, li)
 	err = n.Wait(lctx)
 	if ctx.Err() == nil && lctx.Err() != nil {
 		// set_hub asked for a new link: the next dial uses the new
@@ -654,11 +650,6 @@ func (d *Daemon) handlers() map[string]handler {
 		"Processes.signal": d.signalProcess,
 
 		"Apply.apply": d.apply,
-
-		"Mesh.status":    d.meshStatus,
-		"Mesh.configure": d.meshConfigure,
-		"Mesh.confirm":   d.meshConfirm,
-		"Mesh.renew":     d.meshRenew,
 
 		"Network.listeners": d.listeners,
 		"Network.connect":   d.connectPort,

@@ -52,7 +52,7 @@ cleanup() {
     "$bin" server status --docker "$dir" >&2 2>/dev/null || true
     echo "--- e2e-docker: the local host" >&2
     docker compose -f "$dir/compose.yaml" exec -T serve rookery host list --local >&2 2>/dev/null || true
-    for service in serve hub mesh; do
+    for service in serve hub edge; do
       echo "--- e2e-docker: $service logs" >&2
       docker compose -f "$dir/compose.yaml" logs --tail 40 "$service" >&2 2>/dev/null || true
     done
@@ -149,10 +149,10 @@ after=$(restart_counts)
 [ "$before" = "$after" ] || die "a service restarted within 15 s:"$'\n'"$before"$'\n'"$after"
 
 step "Check that no identity containers run"
-# The sign-in is serve's own: the project has the mesh, the hub, serve, the
+# The sign-in is serve's own: the project has the edge, the hub, serve, the
 # upgrader and the local host, and nothing else.
 services=$(docker compose -f "$dir/compose.yaml" config --services | sort | tr '\n' ' ')
-[ "$services" = "host hub mesh serve upgrader " ] || die "the project's services are: $services"
+[ "$services" = "edge host hub serve upgrader " ] || die "the project's services are: $services"
 
 step "Check the local host"
 wait_until "the local host to connect" 120 host_connected || die "the local host did not connect"
@@ -186,8 +186,9 @@ if ! printf '%s\n' "$listing" | grep -qx 'state/rookery.db' || printf '%s\n' "$l
   die "the backup holds no state, or an identity folder"
 fi
 
-if ! tar xzOf "$dir/b.tar.gz" manifest.json | grep -q '"offline_ca": true'; then
-  die "the backup does not record the single-machine offline CA"
+# No mesh is left to back up (rookery.network.mesh_leftovers).
+if printf '%s\n' "$listing" | grep -q '^mesh/' || tar xzOf "$dir/b.tar.gz" manifest.json | grep -q '"offline_ca"'; then
+  die "the backup holds a mesh"
 fi
 backup="$work/e2e-backup-$sha12-$$.tar.gz"
 mv "$dir/b.tar.gz" "$backup"
@@ -213,13 +214,13 @@ wait_until "the installed server to be healthy" 180 status_ok || die "the server
 step "Restore the first project's backup onto it, and check its status"
 "$bin" server restore --docker "$dir" "$backup" --force
 wait_until "the restored server to be healthy" 180 status_ok || die "the restored server is unhealthy"
-# The offline CA's key came back with the archive, and is the restored CA's.
-docker compose -f "$dir/compose.yaml" exec -T serve cat /var/lib/rookery/secrets/mesh-offline-ca.key > "$dir/key"
-tar xzOf "$backup" secrets/mesh-offline-ca.key > "$dir/archive-key"
-cmp -s "$dir/key" "$dir/archive-key" || die "the offline CA's key was not restored"
-docker compose -f "$dir/compose.yaml" exec -T serve cat /etc/rookery/mesh/ca/offline.crt > "$dir/ca.crt"
-tar xzOf "$backup" mesh/ca/offline.crt > "$dir/archive-ca.crt"
-cmp -s "$dir/ca.crt" "$dir/archive-ca.crt" || die "the offline CA's certificate is not the restored one"
+# The restored server has no mesh, and its seal key is the archive's.
+if docker compose -f "$dir/compose.yaml" exec -T serve test -e /etc/rookery/mesh; then
+  die "the restored server has a mesh directory"
+fi
+docker compose -f "$dir/compose.yaml" exec -T serve cat /var/lib/rookery/secrets/seal.key > "$dir/key"
+tar xzOf "$backup" secrets/seal.key > "$dir/archive-key"
+cmp -s "$dir/key" "$dir/archive-key" || die "the seal key was not restored"
 
 echo
 echo "e2e-docker passed."

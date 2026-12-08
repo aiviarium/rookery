@@ -428,7 +428,7 @@ func (c *Client) State(ctx context.Context, name string) (State, error) {
 	}
 	sortStrings(names)
 	for _, n := range names {
-		if n == "lo" || strings.HasPrefix(n, "nebula") || strings.HasPrefix(n, "docker") || strings.HasPrefix(n, "incusbr") {
+		if n == "lo" || strings.HasPrefix(n, "docker") || strings.HasPrefix(n, "incusbr") {
 			continue
 		}
 		for _, a := range m.Network[n].Addresses {

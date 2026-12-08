@@ -19,7 +19,7 @@ func legacy(in config.Install) *config.Server {
 	c.Hub.OIDC = &config.OIDC{Issuer: "https://id.10-0-0-5.sslip.io", ClientID: "oldclient", Audience: "project", CAFile: "/etc/rookery/ca.pem",
 		IntrospectionURL: "https://id.10-0-0-5.sslip.io/oauth/v2/introspect", IntrospectionClientID: "intro", IntrospectionClientSecretFile: "/etc/rookery/secrets/intro"}
 	c.Hub.Edge = &config.HubEdge{CertFile: "/etc/rookery/secrets/hub-cert.pem"}
-	c.Mesh = &config.ServerMesh{Network: DefaultOverlay, HubPort: 7443}
+	c.Mesh = &config.ServerMesh{Network: "10.42.0.0/16", HubPort: 7443}
 	return c
 }
 
@@ -28,7 +28,7 @@ func legacy(in config.Install) *config.Server {
 // kept as a fresh install keeps it. What the stack had is gone from
 // server.json, and nothing else changes.
 func TestEmbedIssuer(t *testing.T) {
-	cur := legacy(config.Install{Address: "10.0.0.5", AdminEmail: "ada@example.test", Overlay: DefaultOverlay})
+	cur := legacy(config.Install{Address: "10.0.0.5", AdminEmail: "ada@example.test", Overlay: "10.42.0.0/16"})
 	got, err := EmbedIssuer(cur)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestEmbedIssuer(t *testing.T) {
 // A server whose names Let's Encrypt certifies gets them from rookery serve
 // once the proxy that did stops, under the hub's own key.
 func TestEmbedIssuerWithLetsEncrypt(t *testing.T) {
-	cur := legacy(config.Install{Address: "203.0.113.10", AdminEmail: "ada@example.test", Overlay: DefaultOverlay})
+	cur := legacy(config.Install{Address: "203.0.113.10", AdminEmail: "ada@example.test", Overlay: "10.42.0.0/16"})
 	cur.Hub.OIDC.Issuer = "https://id.203-0-113-10.sslip.io"
 	got, err := EmbedIssuer(cur)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestEmbedIssuerRefuses(t *testing.T) {
 		"no edge for ACME": {func(c *config.Server) { c.Install.Address = "203.0.113.10"; c.Hub.Edge = nil }, "no edge"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cur := legacy(config.Install{Address: "10.0.0.5", AdminEmail: "ada@example.test", Overlay: DefaultOverlay})
+			cur := legacy(config.Install{Address: "10.0.0.5", AdminEmail: "ada@example.test", Overlay: "10.42.0.0/16"})
 			c.edit(cur)
 			if _, err := EmbedIssuer(cur); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error: %v; want one naming %q", err, c.want)

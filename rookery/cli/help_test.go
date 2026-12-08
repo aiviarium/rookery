@@ -36,10 +36,10 @@ func TestJSON(t *testing.T) {
 		t.Errorf("first group: %+v", ref.Groups[0])
 	}
 	found := false
-	for _, f := range seen["mesh invite"].Flags {
+	for _, f := range seen["host invite"].Flags {
 		found = found || (f.Name == "expires" && f.Value == "DURATION")
 	}
 	if !found {
-		t.Errorf("mesh invite has no --expires DURATION: %+v", seen["mesh invite"].Flags)
+		t.Errorf("host invite has no --expires DURATION: %+v", seen["host invite"].Flags)
 	}
 }

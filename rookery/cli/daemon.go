@@ -2,12 +2,10 @@ package cli
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,8 +18,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/logring"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 	"github.com/aiviarium/rookery/rookery/migrateidentity"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
@@ -150,7 +146,6 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	o.EdgeURL = serverEdgeURL(c)
 	if o.EdgeURL != "" && c.Install != nil {
 		a := install.FromSaved(c.Install)
-		a.Mesh = c.Mesh != nil
 		a.Defaults()
 		n := a.Network()
 		o.EdgeAddress, o.EdgeName = n.Edge, n.HubName
@@ -213,11 +208,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if c.Release != nil {
 		o.ReleaseSource = release.Source{Repo: c.Release.Repo, URL: c.Release.URL}
 	}
-	if c.Mesh != nil {
-		if o.Mesh, err = meshOptions(c); err != nil {
-			return err
-		}
-	}
+	o.MeshLeftovers = c.Mesh != nil
 	if err := e.Wiring.ServePlugins(ctx, st, c, &o); err != nil {
 		return err
 	}
@@ -234,49 +225,4 @@ func warnIgnored(log *slog.Logger, c *config.Server) {
 		}
 		log.Warn("server.json " + name + " is ignored: rookery serve keeps its state in a file and runs none of the platform's parts")
 	}
-}
-
-// meshOptions turn server.json's mesh into the authority's configuration.
-func meshOptions(c *config.Server) (*serve.MeshOptions, error) {
-	m := c.Mesh
-	network, err := netip.ParsePrefix(m.Network)
-	if err != nil {
-		return nil, fmt.Errorf("server.json mesh.network: %w", err)
-	}
-	var lhs []nebcfg.Lighthouse
-	for _, l := range m.Lighthouses {
-		lhs = append(lhs, nebcfg.Lighthouse{Overlay: l.Overlay, Public: l.Public})
-	}
-	var tlsCA []byte
-	if m.TLSCAFile != "" {
-		if tlsCA, err = os.ReadFile(m.TLSCAFile); err != nil {
-			return nil, fmt.Errorf("the mesh's TLS CA: %w", err)
-		}
-	}
-	hubDir := config.HubDir(c.DataDir)
-	cfg := authority.Config{Network: network, Lighthouses: lhs, HubPort: m.HubPort, MTU: m.MTU, TLSCA: tlsCA,
-		Import: authority.ImportFiles{OnlineCert: config.MeshOnlineCert, OfflineCert: config.MeshOfflineCert,
-			OnlineKey: filepath.Join(config.ServeDir(c.DataDir), config.MeshOnlineKeyFile)},
-		Hub: func() (authority.HubAccess, error) {
-			eps, err := config.ReadEndpoints(hubDir)
-			if err != nil {
-				return authority.HubAccess{}, err
-			}
-			pin, err := hex.DecodeString(eps.Pin)
-			if err != nil {
-				return authority.HubAccess{}, err
-			}
-			a := authority.HubAccess{Pin: pin}
-			if len(eps.WebTransport) > 0 {
-				a.URL = eps.WebTransport[0]
-			}
-			if len(eps.WebSocket) > 0 {
-				a.WebSocketURL = eps.WebSocket[0]
-			}
-			return a, nil
-		}}
-	if o := c.Hub.OIDC; o != nil {
-		cfg.Identity = &authority.Identity{Issuer: o.Issuer, ClientID: o.ClientID}
-	}
-	return &serve.MeshOptions{Config: cfg, BlocklistFile: m.BlocklistFile}, nil
 }

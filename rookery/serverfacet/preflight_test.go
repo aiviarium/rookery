@@ -22,7 +22,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
@@ -231,40 +230,5 @@ func TestUpgradeWithPluginsThatFit(t *testing.T) {
 	}
 	if _, err := call(t, e, n, "Server.upgrade", testenv.Types(n, serverfacet.Name).MustStruct("UpgradeRequest", map[string]any{})); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A release that runs no mesh waits for the hosts still on it
-// (rookery.network.mesh_leftovers.upgrade_waits_for_mesh_hosts).
-func TestUpgradeWaitsForMeshHosts(t *testing.T) {
-	src := mirror(t, "v3.0.0", map[string]map[string]string{
-		"v3.0.0": {"rookery.plugin-api": "2.0.0"},
-		"v2.1.0": {"rookery.plugin-api": "1.4.0", "rookery.mesh": "1.0.0"},
-	})
-	move := &facet.MeshMove{Moved: []string{"alpha"}, Waiting: []facet.HostWaiting{{Host: "zeta", Reason: facet.WaitingOffline}, {Host: "beta", Reason: facet.WaitingBehind}}}
-	e, n, _ := preflightWorld(t, src, func(d *facet.Deps) {
-		d.Mesh = func() *authority.Authority { return &authority.Authority{} }
-		d.MeshMove = func() *facet.MeshMove { return move }
-	})
-	tp := testenv.Types(n, serverfacet.Name)
-	info, err := call(t, e, n, "Server.checkRelease", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "Rookery 3.0.0 runs no mesh, and these hosts are still on it: beta, zeta. They would lose their link. Let them move to a direct link first (each needs to be online), or upgrade with force and run rookery host rehome as root on each."
-	if got := blockers(t, n, info); len(got) != 1 || got[0] != want {
-		t.Fatalf("blockers: %q", got)
-	}
-	if _, err := call(t, e, n, "Server.upgrade", tp.MustStruct("UpgradeRequest", map[string]any{})); code(err) != status.FailedPrecondition || !strings.Contains(err.Error(), want) {
-		t.Fatalf("upgrade: %v", err)
-	}
-	// A release that still runs the mesh has no such blocker.
-	if _, err := call(t, e, n, "Server.upgrade", tp.MustStruct("UpgradeRequest", map[string]any{"version": "2.1.0"})); err != nil {
-		t.Fatalf("upgrade to 2.1.0: %v", err)
-	}
-	// Once every host moved, the release has none either.
-	move = &facet.MeshMove{Moved: []string{"alpha", "beta", "zeta"}, Waiting: []facet.HostWaiting{}}
-	if _, err := call(t, e, n, "Server.upgrade", tp.MustStruct("UpgradeRequest", map[string]any{})); err != nil {
-		t.Fatalf("upgrade after the move: %v", err)
 	}
 }

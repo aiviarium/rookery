@@ -1,7 +1,6 @@
 package services
 
 import (
-	"fmt"
 	"path"
 	"regexp"
 	"strconv"
@@ -27,9 +26,6 @@ const ComposeService = "app"
 type Target struct {
 	// ID is the service's id in hex.
 	ID string
-	// MeshAddress is the host's mesh address, for ports bound to the
-	// mesh; "" when it has none.
-	MeshAddress string
 }
 
 // Rendered is a spec made into a Compose project.
@@ -173,13 +169,9 @@ func Render(s Spec, t Target) (Rendered, error) {
 	}
 	for _, p := range s.Ports {
 		addr := ""
-		switch orDefault(p.Bind, BindMesh) {
-		case BindMesh:
-			if t.MeshAddress == "" {
-				return Rendered{}, fmt.Errorf("port %d is bound to the mesh, but the host has no mesh address: bind it local or public", p.Container)
-			}
-			addr = t.MeshAddress
-		case BindLocal:
+		switch orDefault(p.Bind, BindLocal) {
+		case BindLocal, BindMesh:
+			// An earlier release's mesh bind is loopback now.
 			addr = "127.0.0.1"
 		case BindPublic:
 			addr = "0.0.0.0"

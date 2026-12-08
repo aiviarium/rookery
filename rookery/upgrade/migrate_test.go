@@ -174,8 +174,10 @@ func TestMoveToTheBuiltInIssuer(t *testing.T) {
 	if o.Issuer != "https://id.mesh.internal" || o.ClientID != "rookery-client" || o.Audience != "rookery-client" || o.IntrospectionURL != "" || o.CAFile != "/etc/rookery/ca.pem" {
 		t.Fatalf("hub.oidc after: %+v", o)
 	}
-	if got := strings.Join(c.Issuer.Listen, " "); got != "127.0.0.1:443 10.42.0.1:443" {
-		t.Fatalf("the sign-in listens on %s, where the proxy did", got)
+	// This release runs no mesh: the sign-in keeps loopback, without the
+	// mesh's address the proxy also had.
+	if got := strings.Join(c.Issuer.Listen, " "); got != "127.0.0.1:443" {
+		t.Fatalf("the sign-in listens on %s", got)
 	}
 	// The stack's people-facing end stops first; nothing is removed.
 	if got := m.sys.docker("stop"); !slices.Equal(got, install.LegacyStackContainers) {

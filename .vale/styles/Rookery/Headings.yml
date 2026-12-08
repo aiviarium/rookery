@@ -34,7 +34,6 @@ exceptions:
   - VNC
   - Wi-Fi
   - AGENT.md
-  - Nebula
   - Incus
   - Sparrow
   - Bun

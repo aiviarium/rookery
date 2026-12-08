@@ -1,8 +1,7 @@
-// Package hostsfile keeps the mesh's stable names in /etc/hosts, in a
-// block of its own, for programs that resolve through the system: the
-// hub's clients on the control host, rookeryd on hosts, and a person's
-// machine that runs system Nebula. The rest of the file
-// is left as it is.
+// Package hostsfile keeps the server's edge names in /etc/hosts, in a
+// block of its own, so that the server reaches its edge by name. The rest
+// of the file is left as it is. The block's markers are those of the mesh
+// an earlier release ran, which kept its names there too.
 package hostsfile
 
 import (

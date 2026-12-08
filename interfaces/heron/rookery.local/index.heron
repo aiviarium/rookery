@@ -8,7 +8,7 @@ include("../lib.heron")
 local: service {
   /// This server's state.
   status(): call(Status)
-  /// Adds this server as a nest host: a host with a hub link and a profile, and no certificate of its own, since its rookeryd uses the server's Nebula.
+  /// Adds this server as a nest host: a host with a hub link and a profile, whose rookeryd links to the hub on loopback.
   enrol_nest(request: NestRequest): call(Nest)
 }
 
@@ -40,7 +40,7 @@ NestRequest: type {
 Nest: type {
   /// The host's id; its node is host.\<hex>.
   id: HostId
-  /// The hub's base URL on the mesh.
+  /// The hub's base URL on loopback.
   hub: String
   /// The SHA-256 of the hub certificate's public key.
   pin: Bytes

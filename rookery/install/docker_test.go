@@ -16,7 +16,6 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
-	"github.com/aiviarium/rookery/rookery/mesh/nebcfg"
 )
 
 // fakeSystem records the commands a helper runs, with their standard
@@ -99,8 +98,8 @@ func TestComposeServices(t *testing.T) {
 	text, _ := composeFor(t, false)
 	d := parseCompose(t, text)
 	for _, name := range []string{"hub", "serve"} {
-		if got := d.Services[name].NetworkMode; got != "service:mesh" {
-			t.Errorf("%s's network mode is %q, not the mesh's", name, got)
+		if got := d.Services[name].NetworkMode; got != "service:edge" {
+			t.Errorf("%s's network mode is %q, not the edge's", name, got)
 		}
 	}
 	hub := d.Services["hub"]
@@ -110,13 +109,18 @@ func TestComposeServices(t *testing.T) {
 	if cmd := strings.Join(hub.Command, " "); !strings.Contains(cmd, config.SparrowConfigFile) || !strings.Contains(cmd, config.AddrsFile) {
 		t.Errorf("hub's command is %q", cmd)
 	}
-	mesh := d.Services["mesh"]
-	want := filepath.Join(config.MeshDir, nebcfg.FileName)
-	if cmd := strings.Join(mesh.Command, " "); !strings.Contains(cmd, want) {
-		t.Errorf("mesh's command is %q, want %s", cmd, want)
+	// The edge only holds the namespace: no Nebula, no tun device.
+	edge := d.Services["edge"]
+	if cmd := strings.Join(edge.Command, " "); cmd != "ip addr replace 192.0.2.2/32 dev lo && exec sleep infinity" {
+		t.Errorf("edge's command is %q", cmd)
 	}
-	if cmd := strings.Join(mesh.Command, " "); !strings.Contains(cmd, "ip addr replace 192.0.2.2/32 dev lo") {
-		t.Errorf("mesh's command lacks the server's address: %q", cmd)
+	// Sparrow names the hub's 0.0.0.0 listener hub, which the other
+	// containers reach through the edge.
+	if !containsString(edge.Networks["default"].Aliases, "hub") {
+		t.Errorf("the edge's aliases are %v", edge.Networks["default"].Aliases)
+	}
+	if _, ok := d.Services["mesh"]; ok || strings.Contains(text, "/dev/net/tun") {
+		t.Errorf("the project keeps the mesh:\n%s", text)
 	}
 	// The sign-in is rookery serve's: no identity container is in the project.
 	for _, gone := range []string{"postgres", "zitadel", "login", "caddy"} {
@@ -136,10 +140,13 @@ func TestComposeServices(t *testing.T) {
 	if _, ok := d.Services["host"]; ok {
 		t.Errorf("the project has a host without --local-host:\n%s", text)
 	}
-	for _, port := range []string{"0.0.0.0:4242:4242/udp", "127.0.0.1:443:443/tcp", "127.0.0.1:7443:7444/tcp", "127.0.0.1:7443:7444/udp"} {
-		if !containsString(d.Services["mesh"].Ports, port) {
-			t.Errorf("mesh lacks the port %q: %v", port, d.Services["mesh"].Ports)
+	for _, port := range []string{"127.0.0.1:443:443/tcp", "127.0.0.1:7443:7444/tcp", "127.0.0.1:7443:7444/udp"} {
+		if !containsString(d.Services["edge"].Ports, port) {
+			t.Errorf("edge lacks the port %q: %v", port, d.Services["edge"].Ports)
 		}
+	}
+	if len(d.Services["edge"].Ports) != 3 {
+		t.Errorf("edge publishes %v", d.Services["edge"].Ports)
 	}
 }
 
@@ -148,8 +155,8 @@ func TestComposeIPv6Ports(t *testing.T) {
 		Address: "2001:db8::1/128", Ports: dockerPorts("::1", 7443)})
 	d := parseCompose(t, text)
 	for _, port := range []string{"[::1]:443:443/tcp", "[::1]:7443:7444/tcp", "[::1]:7443:7444/udp"} {
-		if !containsString(d.Services["mesh"].Ports, port) {
-			t.Errorf("mesh lacks the bracketed port %q: %v", port, d.Services["mesh"].Ports)
+		if !containsString(d.Services["edge"].Ports, port) {
+			t.Errorf("edge lacks the bracketed port %q: %v", port, d.Services["edge"].Ports)
 		}
 	}
 }
@@ -190,13 +197,16 @@ func TestComposeLocalHost(t *testing.T) {
 
 func TestDockerSetupArgs(t *testing.T) {
 	a := Answers{Address: "192.0.2.5", AdminEmail: "ada@example.test", EdgeAddress: "127.0.0.1", HubPort: 7443,
-		Overlay: DefaultOverlay, Domain: "localhost", HubName: "hub.localhost", IdentityName: "id.localhost", NoInvite: true}
+		Domain: "localhost", HubName: "hub.localhost", IdentityName: "id.localhost"}
 	got := strings.Join(dockerSetupArgs(a), " ")
 	for _, want := range []string{"--address 192.0.2.5", "--admin-email ada@example.test", "--edge-address 127.0.0.1",
-		"--domain localhost", "--hub-name hub.localhost", "--identity-name id.localhost", "--hub-port 7443", "--overlay 10.42.0.0/16", "--no-invite"} {
+		"--domain localhost", "--hub-name hub.localhost", "--identity-name id.localhost", "--hub-port 7443"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the args lack %q: %s", want, got)
 		}
+	}
+	if strings.Contains(got, "--overlay") {
+		t.Errorf("the args name an overlay: %s", got)
 	}
 }
 
@@ -407,7 +417,6 @@ func TestInstallDockerStopsWhenAnImageCannotBePulled(t *testing.T) {
 func stageNames(t *testing.T, stage string) []string {
 	t.Helper()
 	a := installAnswers()
-	a.Mesh = true // a Compose project keeps its mesh (Defaults)
 	i := &Installer{o: Options{InsideDocker: true, DockerStage: stage}, a: a}
 	return stepNames(i)
 }
@@ -417,24 +426,13 @@ func TestDockerStageSteps(t *testing.T) {
 		stage string
 		want  []string
 	}{
-		{DockerStageFiles, []string{"directories", "mesh files", "secrets", "certificates"}},
+		{DockerStageFiles, []string{"directories", "secrets", "certificates"}},
 		{DockerStageConfig, []string{"server config"}},
-		{DockerStageFinish, []string{"hub and serve", "first administrator", "invite"}},
+		{DockerStageFinish, []string{"hub and serve", "first administrator"}},
 	} {
 		got := stageNames(t, tc.stage)
 		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
 			t.Errorf("stage %s is %v, want %v", tc.stage, got, tc.want)
-		}
-	}
-}
-
-func TestHostStepsDropDockerOnly(t *testing.T) {
-	got := stepNames(&Installer{a: Answers{Address: "10.0.0.5", AdminEmail: "ada@example.com", Single: true, Private: true}})
-	for _, skip := range []string{"mesh files"} {
-		for _, n := range got {
-			if n == skip {
-				t.Errorf("the host install keeps the Docker-only step %q: %v", skip, got)
-			}
 		}
 	}
 }
@@ -489,7 +487,6 @@ func TestComposeSystem(t *testing.T) {
 	}{
 		{[]string{"stop", HubUnit}, []string{"docker", "compose", "-f", "/p/compose.yaml", "stop", "hub"}},
 		{[]string{"start", ServeUnit}, []string{"docker", "compose", "-f", "/p/compose.yaml", "up", "-d", "serve"}},
-		{[]string{"restart", MeshUnit}, []string{"docker", "compose", "-f", "/p/compose.yaml", "restart", "mesh"}},
 		{[]string{"is-active", ServeUnit}, []string{"docker", "compose", "-f", "/p/compose.yaml", "ps", "-q", "--status", "running", "serve"}},
 	} {
 		out, err := c.Run(context.Background(), nil, "systemctl", tc.args...)
@@ -550,7 +547,7 @@ func dockerStatusSystem(entries string, inner string, innerErr error) *fakeSyste
 func TestDockerStatusNDJSON(t *testing.T) {
 	dir, project := composeProject(t, true)
 	entries := ""
-	for _, s := range []string{"mesh", "hub", "serve", "upgrader", "host"} {
+	for _, s := range []string{"edge", "hub", "serve", "upgrader", "host"} {
 		entries += fmt.Sprintf("{\"Service\":%q,\"State\":\"running\",\"Health\":\"healthy\"}\n", s)
 	}
 	inner := `{"installed":true,"components":[{"name":"rookery serve","ok":true,"state":"linked"}],"serve":{"linked":true,"version":"0.9.0"}}`
@@ -568,7 +565,7 @@ func TestDockerStatusNDJSON(t *testing.T) {
 			t.Errorf("%s is not ok: %+v", c.Name, c)
 		}
 	}
-	want := "mesh hub serve upgrader host rookery serve"
+	want := "edge hub serve upgrader host rookery serve"
 	if strings.Join(names, " ") != want {
 		t.Errorf("components are %v, want %s", names, want)
 	}
@@ -587,7 +584,7 @@ func TestDockerStatusNDJSON(t *testing.T) {
 
 func TestDockerStatusArrayAndMissing(t *testing.T) {
 	dir, _ := composeProject(t, false)
-	entries := `[{"Service":"mesh","State":"running","Health":""},{"Service":"hub","State":"restarting","Health":"starting"}]`
+	entries := `[{"Service":"edge","State":"running","Health":""},{"Service":"hub","State":"restarting","Health":"starting"}]`
 	s, err := DockerStatus(context.Background(), dockerStatusSystem(entries, `{"components":[]}`, nil), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -596,8 +593,8 @@ func TestDockerStatusArrayAndMissing(t *testing.T) {
 	for _, c := range s.Components {
 		byName[c.Name] = c
 	}
-	if byName["mesh"].State != "running" || !byName["mesh"].OK {
-		t.Errorf("mesh is %+v", byName["mesh"])
+	if byName["edge"].State != "running" || !byName["edge"].OK {
+		t.Errorf("edge is %+v", byName["edge"])
 	}
 	if byName["hub"].OK || byName["hub"].Fix == "" {
 		t.Errorf("hub is %+v", byName["hub"])
@@ -637,46 +634,35 @@ func TestDockerStatusNeedsTheProject(t *testing.T) {
 func TestDockerRestoreSequence(t *testing.T) {
 	dir, project := composeProject(t, false)
 	archive := filepath.Join(dir, "backup.tar.gz")
-	key := filepath.Join(dir, "offline-ca.key")
 	if err := os.WriteFile(archive, []byte("archive"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(key, []byte("key"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	sys := &fakeSystem{}
-	if err := DockerRestore(context.Background(), sys, dir, archive, true, false, key); err != nil {
+	if err := DockerRestore(context.Background(), sys, dir, archive, true, false); err != nil {
 		t.Fatal(err)
 	}
-	if len(sys.calls) != 6 {
+	if len(sys.calls) != 4 {
 		t.Fatalf("calls = %v", sys.calls)
 	}
 	copied := sys.calls[0]
 	if !containsAll(copied, "docker", "compose", "-f", project, "cp", archive) || !strings.HasPrefix(copied[len(copied)-1], "upgrader:/var/lib/rookery/restore-") {
 		t.Fatalf("the copy is %v", copied)
 	}
-	keyCopy := sys.calls[1]
-	if !containsAll(keyCopy, "compose", "-f", project, "cp", key) || !strings.HasSuffix(keyCopy[len(keyCopy)-1], "upgrader:/var/lib/rookery/restore-offline-ca.key") {
-		t.Fatalf("the key's copy is %v", keyCopy)
-	}
-	restore := sys.calls[2]
-	if !containsAll(restore, "compose", "-f", project, "exec", "-T", "upgrader", "rookery", "server", "restore", "--compose", "/project/compose.yaml", "--force", "--offline-ca", "/var/lib/rookery/restore-offline-ca.key") {
+	restore := sys.calls[1]
+	if !containsAll(restore, "compose", "-f", project, "exec", "-T", "upgrader", "rookery", "server", "restore", "--compose", "/project/compose.yaml", "--force") || containsAll(restore, "--offline-ca") {
 		t.Fatalf("the restore is %v", restore)
 	}
-	if !containsAll(sys.calls[3], "compose", "-f", project, "restart", "hub", "serve") {
-		t.Fatalf("the restart is %v", sys.calls[3])
+	if !containsAll(sys.calls[2], "compose", "-f", project, "restart", "hub", "serve") {
+		t.Fatalf("the restart is %v", sys.calls[2])
 	}
-	if !containsAll(sys.calls[4], "exec", "-T", "upgrader", "rm", "-f", "/var/lib/rookery/restore-offline-ca.key") {
-		t.Fatalf("the key's remove is %v", sys.calls[4])
-	}
-	if !containsAll(sys.calls[5], "exec", "-T", "upgrader", "rm", "-f") {
-		t.Fatalf("the remove is %v", sys.calls[5])
+	if !containsAll(sys.calls[3], "exec", "-T", "upgrader", "rm", "-f") {
+		t.Fatalf("the remove is %v", sys.calls[3])
 	}
 }
 
 func TestDockerRestoreNeedsTheArchive(t *testing.T) {
 	dir, _ := composeProject(t, false)
-	if err := DockerRestore(context.Background(), &fakeSystem{}, dir, filepath.Join(dir, "none.tar.gz"), false, false, ""); err == nil {
+	if err := DockerRestore(context.Background(), &fakeSystem{}, dir, filepath.Join(dir, "none.tar.gz"), false, false); err == nil {
 		t.Fatal("a missing archive was restored")
 	}
 }

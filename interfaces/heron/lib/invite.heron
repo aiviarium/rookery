@@ -1,13 +1,13 @@
-// Library types of rookery.hosts, rookery.mesh, written once. Generated from
+// Library types of rookery.hosts, written once. Generated from
 // their documents by heron's scripts/sparrow-import; edit it as source.
 
-/// A one-time credential that lets a machine join the mesh. Its token is shown once.
+/// A one-time credential that lets a machine join Rookery. Its token is shown once.
 Invite: type {
   /// Its id, to revoke it by.
   id: Uuid
   /// Who it is for.
   kind: InviteKind
-  /// The invite itself, for rookery mesh join or rookery host join. A secret.
+  /// The invite itself, for rookery host join. A secret.
   token: String
   /// When it stops working.
   expires_at: Timestamp

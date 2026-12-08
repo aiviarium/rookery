@@ -165,4 +165,4 @@ case ":$PATH:" in
   *":$dir:"*) ;;
   *) printf 'Add %s to your PATH to run it as rookery.\n' "$dir" ;;
 esac
-printf 'Next: rookery server install root@ADDRESS sets up a server; rookery mesh join INVITE joins one.\n'
+printf 'Next: rookery server install root@ADDRESS sets up a server; rookery login --hub URL --pin PIN signs in to one.\n'

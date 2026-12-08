@@ -24,7 +24,7 @@ import (
 )
 
 // The server as a nest of its own (--nest): a host whose rookeryd runs
-// beside the hub and rookery serve, on the server's own Nebula, so a
+// beside the hub and rookery serve and links to the hub on loopback, so a
 // one-machine set-up can make machines.
 
 // DefaultNestFeatures are the self-nest's features unless --nest-feature
@@ -74,7 +74,7 @@ func (i *Installer) nestPlan() string {
 		return "keep this server's own host and its rookeryd (" + HostdUnit + ") as they are"
 	}
 	return "this server as the nest " + i.a.nestName() + " with " + strings.Join(i.a.nestFeatures(), ", ") +
-		", its rookeryd (" + HostdUnit + ") on the server's Nebula, applied once"
+		", its rookeryd (" + HostdUnit + ") linked to the hub on loopback, applied once"
 }
 
 // local is a session on rookery serve's local socket.
@@ -217,8 +217,7 @@ func (i *Installer) socket() string {
 }
 
 // enrolNest adds the server as a host on the local socket, and writes
-// host.json and the hub credential. The mesh files stay the control
-// host's.
+// host.json and the hub credential.
 func (i *Installer) enrolNest(ctx context.Context, ls *local, l hostd.Layout) (*hostd.Identity, error) {
 	t, err := ls.types("rookery.local")
 	if err != nil {
@@ -268,8 +267,7 @@ func (i *Installer) enrolNest(ctx context.Context, ls *local, l hostd.Layout) (*
 }
 
 // hostdUnit installs and starts rookeryd, restarting it when its unit,
-// the binary or the enrolment changed. Unlike StartHost it leaves the
-// mesh's unit alone: that is the server's.
+// the binary or the enrolment changed.
 func (i *Installer) hostdUnit(ctx context.Context, enrolled bool) (bool, error) {
 	if i.o.NestLayout != nil {
 		return false, nil // a test's rookeryd runs in its process

@@ -4,7 +4,7 @@ import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
 /// containers with systemd that join as hosts.
 docker: plugin(
   name = "Docker",
-  version = "0.10.0",
+  version = "0.11.0",
   icon = "container",
   license = "MIT OR Apache-2.0",
   requires = Requires(rookery = "^1.6.0"),

@@ -143,10 +143,10 @@ func hasArg(got []string, want string) bool {
 	return false
 }
 
-// The services that share the mesh's network namespace come up together,
-// because hub and serve depend on the mesh container that the upgrade
+// The services that share the edge's network namespace come up together,
+// because hub and serve depend on the edge container that the upgrade
 // replaces.
-func TestDockerUpgraderRecreatesTheMeshNamespace(t *testing.T) {
+func TestDockerUpgraderRecreatesTheEdgeNamespace(t *testing.T) {
 	_, project := projectFile(t)
 	sys := &fakeDocker{}
 	u := &DockerUpgrader{Project: project, System: sys, Healthy: func(context.Context, string) error { return nil },
@@ -154,14 +154,14 @@ func TestDockerUpgraderRecreatesTheMeshNamespace(t *testing.T) {
 	if _, err := u.Handle(context.Background(), Request{ID: "abc", Version: "0.9.1"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := upped(t, sys); got != "mesh hub serve" {
+	if got := upped(t, sys); got != "edge hub serve" {
 		t.Fatalf("the services are %q: %v", got, sys.calls)
 	}
 }
 
-// A project of an earlier release has a proxy in the mesh's namespace
+// A project of an earlier release has a proxy in the edge's namespace
 // too, which comes up with it.
-func TestDockerUpgraderKeepsAnEarlierReleasesProxyWithTheMesh(t *testing.T) {
+func TestDockerUpgraderKeepsAnEarlierReleasesProxyWithTheEdge(t *testing.T) {
 	_, project := projectFile(t)
 	old, _ := os.ReadFile(project)
 	if err := os.WriteFile(project, append(old, []byte("  caddy:\n    image: example.test/proxy:1\n")...), 0o600); err != nil {
@@ -173,8 +173,100 @@ func TestDockerUpgraderKeepsAnEarlierReleasesProxyWithTheMesh(t *testing.T) {
 	if _, err := u.Handle(context.Background(), Request{ID: "abc", Version: "0.9.1"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := upped(t, sys); got != "mesh caddy hub serve" {
+	if got := upped(t, sys); got != "edge caddy hub serve" {
 		t.Fatalf("the services are %q: %v", got, sys.calls)
+	}
+}
+
+// meshProject is a project an earlier release wrote, whose mesh service
+// held the namespace and ran Nebula.
+const meshProject = `name: rookery
+services:
+  mesh:
+    image: ` + install.DockerImageRepo + `:0.9.0
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ip addr replace 192.0.2.2/32 dev lo && exec rookery mesh daemon --config /etc/rookery/mesh/nebula.yml"]
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    ports:
+      - "0.0.0.0:4242:4242/udp"
+      - "127.0.0.1:443:443/tcp"
+    networks:
+      default:
+        aliases:
+          - "hub.example.test"
+  hub:
+    image: ` + install.DockerImageRepo + `:0.9.0
+    network_mode: service:mesh
+    depends_on:
+      - mesh
+  serve:
+    image: ` + install.DockerImageRepo + `:0.9.0
+    network_mode: service:mesh
+    depends_on:
+      - mesh
+      - hub
+`
+
+// An upgrade from a mesh release turns its mesh service into the edge and
+// removes the old container as an orphan; a rollback brings the mesh back
+// (rookery.network.mesh_leftovers.server_leftovers).
+func TestDockerUpgraderTurnsTheMeshIntoTheEdge(t *testing.T) {
+	dir := t.TempDir()
+	project := filepath.Join(dir, "compose.yaml")
+	if err := os.WriteFile(project, []byte(meshProject), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sys := &fakeDocker{}
+	u := &DockerUpgrader{Project: project, System: sys, Healthy: func(context.Context, string) error { return nil },
+		HealthTimeout: time.Second, HealthEvery: time.Millisecond, Out: io.Discard}
+	if _, err := u.Handle(context.Background(), Request{ID: "abc", Version: "0.9.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := upped(t, sys); got != "--remove-orphans edge hub serve" {
+		t.Fatalf("the services are %q: %v", got, sys.calls)
+	}
+	b, _ := os.ReadFile(project)
+	text := string(b)
+	for _, want := range []string{"  edge:\n", "ip addr replace 192.0.2.2/32 dev lo && exec sleep infinity", "network_mode: service:edge", "      - edge\n      - hub", "aliases:\n          - hub\n          - \"hub.example.test\"", "- NET_ADMIN", `"127.0.0.1:443:443/tcp"`, ":0.9.1"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the project lacks %q:\n%s", want, text)
+		}
+	}
+	for _, gone := range []string{"mesh", "/dev/net/tun", "devices:", "4242"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("the project keeps %q:\n%s", gone, text)
+		}
+	}
+	if again, changed := install.EdgeFromMesh(text); changed || again != text {
+		t.Errorf("a second rewrite changed the project:\n%s", again)
+	}
+
+	// The release does not come up: the mesh project and its mesh are back.
+	sys = &fakeDocker{}
+	if err := os.WriteFile(project, []byte(meshProject), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u = &DockerUpgrader{Project: project, System: sys, Healthy: func(context.Context, string) error { return errors.New("down") },
+		HealthTimeout: 20 * time.Millisecond, HealthEvery: time.Millisecond, Out: io.Discard}
+	st, err := u.Handle(context.Background(), Request{ID: "abc", Version: "0.9.1"})
+	if err != nil || st.State != RolledBack {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if b, _ := os.ReadFile(project); string(b) != meshProject {
+		t.Fatalf("the project after the rollback:\n%s", b)
+	}
+	var ups []string
+	for _, c := range sys.calls {
+		if hasArg(c, "up") && !hasArg(c, "upgrader") {
+			ups = append(ups, strings.Join(c[slices.Index(c, "-d")+1:], " "))
+		}
+	}
+	if len(ups) != 2 || ups[1] != "--remove-orphans mesh hub serve" {
+		t.Fatalf("the ups: %q", ups)
 	}
 }
 

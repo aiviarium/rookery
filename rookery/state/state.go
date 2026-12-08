@@ -1,5 +1,5 @@
 // Package state is Rookery's own state on SQLite: hosts, hub links and
-// grants, the mesh, jobs, stored values, sealed secrets, grants on
+// grants, jobs, stored values, sealed secrets, grants on
 // resources, the audit record and the installed plugins, in one file that
 // one process uses at a time. *Store implements rk.State.
 //
@@ -197,7 +197,6 @@ func (s *Store) Close() {
 func (s *Store) Hosts() rk.Hosts       { return hosts{s} }
 func (s *Store) HubLinks() rk.HubLinks { return hubLinks{s} }
 func (s *Store) Grants() rk.Grants     { return hubGrants{s} }
-func (s *Store) Mesh() rk.Mesh         { return meshStore{s} }
 func (s *Store) Changes() rk.Changes   { return changes{s} }
 func (s *Store) Jobs() rk.Jobs         { return s.jobs }
 func (s *Store) Storage() rk.Storage   { return storage{s} }

@@ -5,19 +5,20 @@
 Rookery manages machines with root access, so it matters where its parts can be
 reached from.
 
-**Rookery's services are on its own mesh, not on the internet.** A server's
-host firewall lets in only SSH and Nebula's UDP port. The hub, the sign-in and
-everything else listen on the mesh's addresses.
+**Only the edge faces people.** A server's host firewall lets in SSH and the
+edge: the hub's port and the sign-in's HTTPS on the edge address. With
+`--private` the edge is on a private network (a LAN, WireGuard or Tailscale),
+and with a relay nothing but SSH is open on the server. Everything else listens
+on loopback.
 
 For each part:
 
 - **The hub** checks every caller: people by their OpenID access tokens,
   Rookery and the hosts by link credentials. Grants decide what each may call,
   and `manage` on a host means root on it.
-- **The mesh** decides who can reach whom. Rookery is its certificate
-  authority. The offline CA signs the infrastructure's certificates; keep its
-  key off the server (`rookery mesh ca export`). With `--single` both CAs are
-  on the server, and whoever holds the server holds every identity on the mesh.
+- **The edge** carries TLS for the hub and the sign-in: certificates from
+  Let's Encrypt on a public address, or from Rookery's own CA on a private
+  one. Clients pin the hub's key.
 - **The server's secrets** are files in `/var/lib/rookery/secrets`, readable
   by root or the `rookery` account. Secrets in the database are sealed. The
   local socket gives root on the server admin access without a token, for
@@ -25,8 +26,8 @@ For each part:
 - **`rookeryd`** on a host dials out to the hub and listens only on a unix
   socket, where box and services reach it. It knows the agent by the socket's
   peer credentials.
-- **Invites** are one-time credentials: a host invite for an hour, a mesh
-  invite for a day. Treat them as passwords until they are used.
+- **Invites** are one-time credentials: a host invite works for an hour at
+  most. Treat them as passwords until they are used.
 - **The agent account** is for coding agents, which run code they wrote
   themselves. Don't put anything on a host that an agent on it shouldn't be
   able to read.
@@ -58,5 +59,5 @@ credit to you, unless you'd rather not be named.
 Things that follow from the section above aren't vulnerabilities. Examples are
 `manage` on a host giving root there, or root on the server reaching the local
 socket. Ways around those limits are, such as a caller with `view` doing
-something only `manage` may, a machine on the mesh reaching what its
-certificate's groups shouldn't, or a call getting in without a credential.
+something only `manage` may, a port reachable from outside that the firewall
+should close, or a call getting in without a credential.

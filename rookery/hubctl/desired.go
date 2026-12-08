@@ -56,9 +56,6 @@ const (
 func BuiltinGrants(issuerID string) []rk.Grant {
 	out := []rk.Grant{
 		{Principal: "node:rookery", Facet: "host.*", Level: "manage"},
-		// Joining the mesh works before anyone signs in: the invite is the
-		// capability, and the facet lets an anonymous caller only join.
-		{Principal: "*", Facet: "rookery.mesh", Level: "use"},
 	}
 	if issuerID == "" {
 		return out

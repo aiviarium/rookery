@@ -19,9 +19,7 @@ import (
 	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/facet"
-	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
@@ -74,8 +72,6 @@ func newWorldWith(t *testing.T, edit func(*facet.Backup)) (*world, func(*testing
 		SecretKeyFile: put(t, filepath.Join(dir, "secrets", "seal.key"), "seal-key-bytes"),
 		BootstrapFile: put(t, filepath.Join(dir, "secrets", "hub-bootstrap"), "bootstrap"),
 		HubKeyFile:    put(t, filepath.Join(dir, "hub", "selfsigned.key"), "hub-key"),
-		MeshCerts:     []string{put(t, filepath.Join(dir, "mesh", "online.crt"), "online cert"), filepath.Join(dir, "mesh", "offline.crt")},
-		OfflineCAKey:  put(t, filepath.Join(dir, "secrets", install.OfflineCAKeyFile), "offline-ca-key"),
 		BackupsDir:    filepath.Join(dir, "backups"),
 	}
 	if edit != nil {
@@ -140,7 +136,7 @@ func TestBackupArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"secrets/seal.key": "seal-key-bytes", "secrets/hub-bootstrap": "bootstrap", "etc/server.json": `{"dataDir":"/d"}`,
-		"hub/selfsigned.key": "hub-key", "mesh/ca/online.crt": "online cert", backup.OfflineCAKeyName: "offline-ca-key"}
+		"hub/selfsigned.key": "hub-key"}
 	if len(m.Files) != len(want)+1 || len(files) != len(m.Files)+1 {
 		t.Fatalf("manifest %+v, archive holds %d files", m.Files, len(files))
 	}
@@ -156,11 +152,13 @@ func TestBackupArchive(t *testing.T) {
 			t.Fatalf("%s: %q", f.Path, data)
 		}
 	}
-	if len(m.Skipped) != 1 || m.Skipped[0].Path != "mesh/ca/offline.crt" || len(m.Excluded) == 0 {
-		t.Fatalf("skipped %+v, excluded %v", m.Skipped, m.Excluded)
+	if len(m.Skipped) != 0 || len(m.Excluded) == 0 || m.OfflineCA {
+		t.Fatalf("skipped %+v, excluded %v, offline CA %v", m.Skipped, m.Excluded, m.OfflineCA)
 	}
-	if !m.OfflineCA {
-		t.Fatal("the manifest does not record the offline CA key")
+	for name := range files {
+		if strings.HasPrefix(name, "mesh/") {
+			t.Fatalf("the archive holds %s", name)
+		}
 	}
 	// The snapshot is a database that opens and has the hosts.
 	db := filepath.Join(t.TempDir(), "rookery.db")

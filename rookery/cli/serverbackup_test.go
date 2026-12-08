@@ -31,7 +31,7 @@ func TestServerBackupWritesAFile(t *testing.T) {
 	})
 	out := filepath.Join(t.TempDir(), "backup.tar.gz")
 	code, stdout, stderr := run(t, e, "server", "backup", "--out", out)
-	if code != 0 || !strings.Contains(stdout, "wrote "+out) || !strings.Contains(stderr, "offline CA") {
+	if code != 0 || !strings.Contains(stdout, "wrote "+out) || strings.Contains(stderr, "offline CA") {
 		t.Fatalf("%d\n%s\n%s", code, stdout, stderr)
 	}
 	fi, err := os.Stat(out)
@@ -107,17 +107,6 @@ func TestServerBackupUploadAndList(t *testing.T) {
 	code, out, _ = run(t, e, "server", "backup", "list")
 	if code != 0 || !strings.Contains(out, name) || !strings.Contains(out, "CREATED") {
 		t.Fatalf("text: %d %s", code, out)
-	}
-}
-
-// A key file cannot travel over the hub: restore-here names the server's
-// own command for it.
-func TestServerRestoreHereOfflineCANeedsTheServer(t *testing.T) {
-	_, e := hubEnv(t, testenv.AdminToken)
-	const name = "rookery-backup-20260101T000000Z.tar.gz"
-	code, _, errOut := run(t, e, "server", "restore-here", name, "--offline-ca", "/tmp/offline-ca.key")
-	if code == 0 || !strings.Contains(errOut, "--offline-ca needs the key on the server") {
-		t.Fatalf("%d\n%s", code, errOut)
 	}
 }
 

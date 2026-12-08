@@ -118,8 +118,7 @@ jobs:
         with:
           cache: check
       # Built with the workspace's Go: a release binary built with an
-      # older Go refuses a module that needs a newer one (Nebula needs
-      # 1.27.3).
+      # older Go refuses a module that needs a newer one.
       - name: golangci-lint
         run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
       - run: make build vet kex-check e2e-check fmt-check lint gen-check

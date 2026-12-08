@@ -20,9 +20,9 @@ import (
 	"github.com/aiviarium/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/hosts"
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
-	"github.com/aiviarium/rookery/rookery/mesh/authority"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -34,7 +34,7 @@ func hostEnv(t *testing.T) (*Env, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := hubctl.EnsureLink(te.Ctx, p, authority.HostNode(h.ID))
+	link, err := hubctl.EnsureLink(te.Ctx, p, hosts.NodeID(h.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func hostEnv(t *testing.T) (*Env, string) {
 	if err := os.MkdirAll(filepath.Join(dir, "home", "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	id := &hostd.Identity{ID: strings.TrimPrefix(authority.HostNode(h.ID), "host."), Name: "anvil"}
+	id := &hostd.Identity{ID: strings.TrimPrefix(hosts.NodeID(h.ID), "host."), Name: "anvil"}
 	d, err := hostd.New(hostd.Options{Layout: l, Version: "test", Log: te.Log, Identity: id, Credential: link.Credential, Dial: te.Dial,
 		Update: `echo "Upgraded 0 packages"`, Holder: testenv.Holders(t)})
 	if err != nil {
@@ -173,7 +173,7 @@ func TestHostQuarantinedShownInListAndStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeID := authority.HostNode(stHost.ID)
+	nodeID := hosts.NodeID(stHost.ID)
 	link, err := hubctl.EnsureLink(te.Ctx, p, nodeID)
 	if err != nil {
 		t.Fatal(err)

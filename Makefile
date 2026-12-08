@@ -76,11 +76,6 @@ lint:
 	@if command -v $(LINT) >/dev/null 2>&1; then L=$(LINT); else L="$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(LINT_VERSION)"; fi; \
 	$$L run ./rookery/... ./interfaces/...
 
-# The tests of embedded Nebula skip themselves under -race (a data race in
-# Nebula 1.12.0, see rookery/internal/race), so they run again without it:
-# those tests alone, by name. A new one goes into NEBULA_RUN.
-NEBULA_TESTS = ./rookery/mesh/... ./rookery/meshclient/... ./rookery/meshfacet/... ./rookery/hostd/...
-NEBULA_RUN = ^(TestJoin|TestReloadsTheBlocklist|TestQUICInitialPacketsFit|TestFirewallAndRevocation|TestPersonJoinsRenewsAndIsRevoked|TestHostJoinsAndRenews|TestInvites|TestJoinAndRenewOverTheMesh|TestJoinRenewRevokeThroughTheHub)$$
 # Single-threaded tests that the race detector only slows: the copy of
 # charmbracelet/x/vt's own tests.
 NORACE_TESTS = ./rookery/term/vt/
@@ -96,7 +91,6 @@ TEST_SHARD ?= 0
 test:
 ifeq ($(TEST_SHARD),0)
 	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule
-	$(GO) test -timeout $(TEST_TIMEOUT) -run '$(NEBULA_RUN)' $(NEBULA_TESTS)
 	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
 endif
 	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$' | awk 'NR % $(TEST_SHARDS) == $(TEST_SHARD)')
