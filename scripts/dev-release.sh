@@ -5,7 +5,10 @@
 # file names in DIST_DIR, writes SHA256SUMS-<sha> over the stamped files, and
 # publishes them: it creates the dev release when it is missing, moves the
 # dev tag to this commit (the only tag it writes), uploads with --clobber,
-# and deletes the assets of commits older than the last 20 on origin/main.
+# and deletes the assets of commits older than the last 20 on origin/main,
+# keeping the JS tarballs (*.tgz) of the last 300: other projects' lockfiles
+# pin them by commit, and a pin that outlives its tarball breaks their
+# installs. One tarball a commit keeps the release under GitHub's 1000 assets.
 # A vX.Y.Z tag still publishes a real release; this touches none of those.
 #
 #   scripts/dev-release.sh [--dry-run] DIST_DIR SHA
@@ -52,7 +55,7 @@ done
 (cd "$dir" && sha256sum -- * > "SHA256SUMS-$sha")
 
 target="${GITHUB_SHA:-$(git rev-parse HEAD)}"
-notes="Rolling builds of main, stamped with the commit. Not a release: use a vX.Y.Z release for anything you install. Assets of the last 20 commits are kept."
+notes="Rolling builds of main, stamped with the commit. Not a release: use a vX.Y.Z release for anything you install. Assets of the last 20 commits are kept, and the JS tarballs of the last 300."
 
 if [ "$dry" = 1 ]; then
   echo "dry run: $dir is stamped; these commands were not run:"
@@ -60,7 +63,7 @@ if [ "$dry" = 1 ]; then
   echo "git tag -f dev $target && git push -f origin refs/tags/dev"
   echo "gh release upload dev --clobber $(cd "$dir" && echo *)"
   echo "gh release edit dev --prerelease --latest=false"
-  echo "# then, every asset whose stamp is not one of the last 20 commits of origin/main: gh release delete-asset dev NAME -y"
+  echo "# then, every asset whose stamp is not one of the last 20 commits of origin/main (300 for a .tgz): gh release delete-asset dev NAME -y"
   exit 0
 fi
 
@@ -79,18 +82,23 @@ git push -f origin refs/tags/dev
 gh release upload dev --clobber -- "$dir"/*
 gh release edit dev --prerelease --latest=false
 
-# The assets of the last 20 commits of origin/main stay; the rest go. An
-# asset with no stamp in its name is left alone.
+# The assets of the last 20 commits of origin/main stay, and the tarballs
+# of the last 300; the rest go. An asset with no stamp in its name is left
+# alone.
 ref=origin/main
 if ! git rev-parse --verify -q "$ref" >/dev/null 2>&1; then
   echo "dev-release: no $ref here; keeping only this commit's assets" >&2
   kept=$sha
+  kept_tgz=$sha
 else
   kept=$(git log -20 --format=%H "$ref" | cut -c1-12)
+  kept_tgz=$(git log -300 --format=%H "$ref" | cut -c1-12)
 fi
 for name in $(gh release view dev --json assets --jq '.assets[].name'); do
   if ! [[ "$name" =~ $stamp ]]; then continue; fi
-  if printf '%s\n' "$kept" | grep -qx "${BASH_REMATCH[1]}"; then continue; fi
+  keep=$kept
+  if [[ "$name" == *.tgz ]]; then keep=$kept_tgz; fi
+  if printf '%s\n' "$keep" | grep -qx "${BASH_REMATCH[1]}"; then continue; fi
   echo "dev-release: deleting $name"
   gh release delete-asset dev "$name" -y
 done

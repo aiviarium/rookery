@@ -231,7 +231,8 @@ jobs:
   # (scripts/dev-release.sh). The build above stamped the JS tarballs
   # (DEV_SHA); this job stamps the other file names, which the checks in
   # the build read unstamped, and prunes the assets of commits older than
-  # the last 20. Tags and pull requests stop at the build.
+  # the last 20, keeping the JS tarballs of the last 300, which other
+  # projects pin. Tags and pull requests stop at the build.
   dev:
     name: dev prerelease
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -248,8 +249,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The prune keeps the assets of the last 20 commits of main.
-          fetch-depth: 50
+          # The prune keeps the assets of the last 20 commits of main and
+          # the tarballs of the last 300.
+          fetch-depth: 400
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.work
