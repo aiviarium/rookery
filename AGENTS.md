@@ -43,7 +43,7 @@ Name the spec rules a pull request implements as `rookery.<section>.<rule>`; aft
 
 Sparrow is pinned in `rookery/go.mod`: a release or a main commit's pseudo-version.
 
-A pull request's CI stays under 5 minutes from push to result, with every cache restore under 30 s, `go test` of the workspace under 30 s warm and one end-to-end test under 20 s unless it makes real machines; one over budget says why or brings it back, and a flaky test is quarantined the day it is seen. A job that can't keep to it, such as `machines`, runs nightly and on main instead, and on a pull request only with the `machines` label; the Go cache is keyed on go.sum and the week and trimmed to what each run used, so it never grows.
+A pull request's CI stays under 5 minutes from push to result, with every cache restore under 30 s, `go test` of the workspace under 30 s warm and one end-to-end test under 20 s unless it makes real machines; one over budget says why or brings it back, and a flaky test is quarantined the day it is seen. A job that can't keep to it, such as `machines` and the macOS and Windows builds (`cross`), runs only nightly and by hand (`gh workflow run ci.yml`), never on a pull request or a push to main. Every pull-request job is one make target, so `make build vet kex-check e2e-check fmt-check lint gen-check test integration sh-check` runs the same checks locally, with the same Go and golangci-lint; the Go cache is keyed on go.sum and the week and trimmed to what each run used, so it never grows.
 
 A release is a pushed tag `vX.Y.Z`: `make dist` builds the files and `.github/workflows/release.yml` publishes them, a suffix such as `-rc.1` making a pre-release; `rookery version --json` prints the release manifest.
 

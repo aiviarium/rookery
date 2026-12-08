@@ -10,11 +10,10 @@ on:
   push:
     branches: [main]
   pull_request:
-    # labeled: adding the machines label runs the machines job.
-    types: [opened, synchronize, reopened, labeled]
+  # Nightly and by hand only: the real-machines job and the macOS and
+  # Windows builds, which are not on a pull request's or main's path
+  # (mono#260).
   workflow_dispatch:
-  # Nightly: the real-machines job, whatever changed, with the full e2e
-  # and the apply contract.
   schedule:
     - cron: '17 3 * * *'
 permissions:
@@ -35,8 +34,6 @@ jobs:
     outputs:
       go: ${{ steps.f.outputs.go }}
       integration: ${{ steps.f.outputs.integration }}
-      machines: ${{ steps.f.outputs.machines }}
-      apply: ${{ steps.f.outputs.apply }}
       scripts: ${{ steps.f.outputs.scripts }}
     steps:
       - uses: actions/checkout@v7
@@ -72,24 +69,6 @@ jobs:
               - '.golangci.yml'
               - '.github/workflows/ci.yml'
               - '.github/actions/go/**'
-            machines:
-              - 'rookery/machine/**'
-              - 'rookery/resources/**'
-              - 'rookery/provisioners/**'
-              - 'rookery/hostd/**'
-              - 'rookery/e2e/**'
-              - 'rookery/plugins/incus/**'
-              - 'rookery/plugins/docker/**'
-              - 'Makefile'
-              - '.github/workflows/ci.yml'
-            # What an apply runs: the role, the built-in plugins and their
-            # tasks (the apply contract).
-            apply:
-              - 'rookery/provision/**'
-              - 'rookery/plugins/**'
-              - 'rookery/machine/image/**'
-              - 'rookery/e2e/contract_test.go'
-              - 'rookery/e2e/boxes_test.go'
             scripts:
               - 'install.sh'
               - 'install.ps1'
@@ -137,11 +116,10 @@ jobs:
           cache: false
       - run: bash scripts/spec-check.sh
 
-  # The CLI for macOS and Windows, beside check, with a cache of its own:
-  # each system is a whole set of build outputs.
+  # The CLI for macOS and Windows, nightly and by hand (and in a release),
+  # with a cache of its own: each system is a whole set of build outputs.
   cross:
-    needs: changes
-    if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -206,29 +184,19 @@ jobs:
       - run: make integration
       - uses: ./.github/actions/go/save
 
-  # Real machines: the engine fakes' contract against
-  # Incus and Docker on the runner, and an e2e. They take 15 minutes and
-  # more, so they are not on a pull request's path: they run nightly, on
-  # main and by hand, and on a pull request labelled machines. There, a
-  # change to provisioning runs the machines alone (make e2e-machines): a
-  # node in an Incus container, joined to a server in the test's process,
-  # makes an Incus container, a Docker container and an Incus VM that join
-  # and are applied. Nightly, on main and by hand the full e2e runs
-  # instead: the install over SSH, then hosts, applies and the same
-  # machines. The apply contract (the fake Ansible against
-  # ansible-playbook) runs when what an apply runs changes, and nightly.
-  # The machine images are cached by their recipe and the week, so they
-  # are rebuilt when the recipe changes and once a week for Ubuntu's
-  # updates.
+  # Real machines: the engine fakes' contract against Incus and Docker on
+  # the runner, the full e2e (the install over SSH, then hosts, applies and
+  # machines), the server as a nest, and the apply contract (the fake
+  # Ansible against ansible-playbook). They take 15 minutes and more, so
+  # they run only nightly and by hand, never on a pull request or a push
+  # to main (mono#260). Locally: make engine-contract e2e e2e-nest
+  # apply-contract. The machine images are cached by their recipe and the
+  # week, so they are rebuilt when the recipe changes and once a week for
+  # Ubuntu's updates.
   machines:
-    needs: [changes, check, test]
-    if: >-
-      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && (needs.changes.outputs.go == 'true' ||
-        needs.changes.outputs.machines == 'true' || needs.changes.outputs.apply == 'true')) ||
-      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'machines'))
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 70 }}
+    timeout-minutes: 70
     env:
       MACHINE_IMAGE: rookery-machine
     steps:
@@ -276,25 +244,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: The machines, from a server in the test's process
-        if: github.event_name == 'pull_request' && needs.changes.outputs.machines == 'true'
-        run: sg incus-admin -c "make e2e-machines E2E_TIMEOUT=15m"
       - name: The whole e2e, from the install over SSH
-        if: github.event_name != 'pull_request'
         run: sg incus-admin -c "make e2e E2E_TIMEOUT=20m"
       - name: The server as a nest of its own
-        if: github.event_name != 'pull_request'
         run: sg incus-admin -c "make e2e-nest NEST_TIMEOUT=20m"
       - name: The apply contract
-        if: needs.changes.outputs.apply == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: sg incus-admin -c "make apply-contract"
       - uses: ./.github/actions/go/save
 
   # One check for branch protection: it fails when a job that ran failed,
-  # and passes when the paths skipped them.
+  # and passes when the paths skipped them. The nightly jobs (cross,
+  # machines) report on their own run.
   ci:
     if: always()
-    needs: [check, cross, test, scripts, integration, machines]
+    needs: [check, test, scripts, integration, spec]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
