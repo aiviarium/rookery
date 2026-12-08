@@ -4,7 +4,7 @@ import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
 /// join as hosts.
 incus: plugin(
   name = "Incus",
-  version = "0.8.0",
+  version = "0.9.0",
   icon = "boxes",
   license = "MIT OR Apache-2.0",
   requires = Requires(rookery = "^1.6.0"),
