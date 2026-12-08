@@ -185,7 +185,7 @@ func (s *site) hubLogin(b *browser) *web.Login {
 // as a person of the issuer in its admin and member groups. Once the
 // administrator is active the file holds no link.
 func TestFirstAdministratorSignsIn(t *testing.T) {
-	s := newSite(t)
+	s := newSite(t, func(o *Options) { o.AdminEmail = "ada@example.test" })
 	file := filepath.Join(t.TempDir(), "first-admin-link.json")
 
 	done, err := s.iss.keepFirstAdmin(s.ctx, file)
@@ -210,6 +210,13 @@ func TestFirstAdministratorSignsIn(t *testing.T) {
 	b := s.browser()
 	if res, body := b.redeem(link.URL, "Ada Example", "correct horse battery"); res.StatusCode != 200 {
 		t.Fatalf("redeeming: %d %s", res.StatusCode, body)
+	}
+
+	// The install's administrator e-mail address signs in as the login does.
+	b2 := s.browser()
+	_, page := b2.get("/device")
+	if _, body := b2.post("/login", page, url.Values{"next": {"/device"}, "login": {"ada@example.test"}, "password": {"correct horse battery"}}); !strings.Contains(body, "Signed in") {
+		t.Fatalf("signing in with the e-mail address: %s", body)
 	}
 
 	l := s.hubLogin(b)

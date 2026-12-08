@@ -40,8 +40,12 @@ func wireIssuer(ctx context.Context, c *config.Server, st *state.Store, log *slo
 			return hubfront.Split(l, h.Name, h.Target, proxyheader.TakesHeader(h.Target), log.With("part", "hubfront"))
 		}
 	}
+	adminEmail := ""
+	if ic.Admin != nil {
+		adminEmail = ic.Admin.Email
+	}
 	iss, err := issuer.New(ctx, issuer.Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: oc.Issuer, IssuerID: id,
-		Redirects: ic.Redirects, HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, Front: front, Log: log})
+		Redirects: ic.Redirects, HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, AdminEmail: adminEmail, Front: front, Log: log})
 	if err != nil {
 		return fmt.Errorf("the sign-in: %w", err)
 	}

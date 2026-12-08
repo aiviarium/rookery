@@ -78,6 +78,9 @@ type Options struct {
 	Redirects []string
 	// NoPasswords turns passwords off: only passkeys sign in.
 	NoPasswords bool
+	// AdminEmail is the first administrator's e-mail address, which signs
+	// in as the login the invite sets does.
+	AdminEmail string
 	// TrustedProxies may set X-Forwarded-For.
 	TrustedProxies []netip.Prefix
 	// HSTS is for an issuer with a publicly trusted certificate.
@@ -95,8 +98,10 @@ type Issuer struct {
 	front func(net.Listener) net.Listener
 	// issuerID is the name the hub gives the issuer.
 	issuerID string
-	log      *slog.Logger
-	now      func() time.Time
+	// adminEmail is the first administrator's.
+	adminEmail string
+	log        *slog.Logger
+	now        func() time.Time
 	// certWait is how long Serve waits between looks for its certificate
 	// (default 5 seconds).
 	certWait time.Duration
@@ -123,7 +128,7 @@ func New(ctx context.Context, o Options) (*Issuer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Issuer{sign: s, front: o.Front, issuerID: o.IssuerID, log: log, now: now}, nil
+	return &Issuer{sign: s, front: o.Front, issuerID: o.IssuerID, adminEmail: o.AdminEmail, log: log, now: now}, nil
 }
 
 // Handler serves the issuer's pages and endpoints.
@@ -471,7 +476,7 @@ func (i *Issuer) Import(ctx context.Context, in Imported, by string) (rk.Link, e
 // redeemed. The link is the caller's to hand to its operator once.
 func (i *Issuer) FirstAdmin(ctx context.Context) (rk.Link, error) {
 	expires := i.now().Add(signin.InviteLifetime)
-	link, err := i.sign.FirstAdministrator(ctx)
+	link, err := i.sign.FirstAdministrator(ctx, i.adminEmail)
 	if err != nil {
 		return rk.Link{}, wrap(err)
 	}
