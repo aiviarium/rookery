@@ -13,6 +13,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 
 	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/machines/store"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
@@ -76,7 +77,18 @@ func (h *hostsFacet) update(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
+	h.audit(ctx, c, "host.update", x, nil)
 	return h.info(ctx, x, c), nil
+}
+
+// audit records a change to a host in rookery.audit, which an
+// administrator reads to say who changed what (rookery.platform.audit.host_changes_audited).
+func (h *hostsFacet) audit(ctx context.Context, c rk.Actor, action string, x rk.Host, details rk.Values) {
+	if details == nil {
+		details = rk.Values{}
+	}
+	details["name"] = x.Name
+	facet.Base{D: h.d}.Audit(ctx, facet.Caller{Actor: c}, action, Resource(x.ID), details, nil)
 }
 
 // machineOf is the machine a host is, if one is.
@@ -127,6 +139,7 @@ func (h *hostsFacet) remove(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
+	h.audit(ctx, c, "host.remove", x, rk.Values{"job": j.ID})
 	return h.jobRef(j), nil
 }
 

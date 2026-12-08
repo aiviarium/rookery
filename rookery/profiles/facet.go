@@ -134,6 +134,7 @@ func (f *profilesFacet) put(ctx context.Context, call *session.ServerCall) (any,
 	if err != nil {
 		return nil, err
 	}
+	facet.Base{D: f.d}.Audit(ctx, facet.Caller{Actor: c}, "profile.save", facet.HostResource(h.ID), rk.Values{"name": h.Name, "revision": r.Revision}, nil)
 	return f.profileOut(ctx, h, r)
 }
 

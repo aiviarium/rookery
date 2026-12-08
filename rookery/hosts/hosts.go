@@ -269,6 +269,7 @@ func (h *hostsFacet) invite(ctx context.Context, call *session.ServerCall) (any,
 	if !c.Local && strings.HasPrefix(c.Principal, "user:") {
 		_ = h.d.State.Access().SetOwner(ctx, Resource(x.ID), c.Principal)
 	}
+	h.audit(ctx, c, "host.invite", x, rk.Values{"type": string(x.Type)})
 	token := inv.String()
 	// The invite is named by its host: the hub's token has no id of its
 	// own, and removing the pending host is how an invite is withdrawn.

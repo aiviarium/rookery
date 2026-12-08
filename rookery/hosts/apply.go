@@ -104,6 +104,7 @@ func (h *hostsFacet) applyHost(ctx context.Context, call *session.ServerCall) (a
 	if err != nil {
 		return nil, err
 	}
+	h.audit(ctx, c, "host.apply", x, rk.Values{"job": j.ID, "check": check})
 	return h.jobRef(j), nil
 }
 
