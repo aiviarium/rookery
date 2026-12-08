@@ -33,7 +33,7 @@ jobs:
       # The prose rules of .vale.ini on the plugins' guides.
       - name: Vale
         env:
-          VALE_VERSION: 3.25.1
+          VALE_VERSION: 3.28.1
         run: |
           curl -fsSL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
             | tar -xz -C "$RUNNER_TEMP" vale
