@@ -28,6 +28,8 @@ type Fake struct {
 	Images []string
 	// Built are the images Build made.
 	Built []string
+	// Registry are the images Pull finds; Pulled are the ones it pulled.
+	Registry, Pulled []string
 
 	mu         sync.Mutex
 	containers map[string]*container // by id
@@ -218,6 +220,20 @@ func (f *Fake) Build(ctx context.Context, tag, target string, context []byte, lo
 		f.Images = append(f.Images, tag)
 	}
 	f.Built = append(f.Built, tag)
+	return nil
+}
+
+// Pull adds the image when the registry has it.
+func (f *Fake) Pull(ctx context.Context, ref string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !contains(f.Registry, ref) {
+		return fmt.Errorf("pulling %s: manifest unknown", ref)
+	}
+	if f.Images != nil {
+		f.Images = append(f.Images, ref)
+	}
+	f.Pulled = append(f.Pulled, ref)
 	return nil
 }
 

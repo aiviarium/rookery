@@ -9,6 +9,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machine/docker"
 	"github.com/aiviarium/rookery/rookery/machine/docker/fakedocker"
+	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
 )
 
@@ -126,5 +127,47 @@ func TestTheNestBuildsTheMachineImage(t *testing.T) {
 	}
 	if len(f.Built) != 1 || f.Built[0] != docker.DefaultImage {
 		t.Fatalf("built %v", f.Built)
+	}
+}
+
+// TestTheNestPullsThePublishedMachineImage: a build that published its
+// machine image starts machines from it, and builds it only when the pull
+// fails.
+func TestTheNestPullsThePublishedMachineImage(t *testing.T) {
+	published := docker.PublishedImage + ":1.2.3"
+	for _, c := range []struct {
+		name     string
+		registry []string
+		image    string
+	}{
+		{"published", []string{published}, published},
+		{"unreachable", nil, docker.DefaultImage},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := fakedocker.New(t.TempDir())
+			f.Images, f.Registry = []string{}, c.registry
+			p := docker.New()
+			p.Version = "v1.2.3"
+			p.Connect = func() (docker.Engine, error) { return f, nil }
+			req := machine.CreateRequest{Name: "dock", Token: [16]byte{1}, Arguments: rk.Values{"image": docker.DefaultImage},
+				Labels: map[string]string{machine.LabelMachine: "01"}}
+			if _, err := p.Create(context.Background(), req, machine.Discard); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.Made["dock"].Image; got != c.image {
+				t.Fatalf("made from %s, want %s (pulled %v, built %v)", got, c.image, f.Pulled, f.Built)
+			}
+			if built := len(f.Built) > 0; built != (c.image == docker.DefaultImage) {
+				t.Fatalf("built %v", f.Built)
+			}
+		})
+	}
+}
+
+func TestImageTag(t *testing.T) {
+	for _, c := range [][3]string{{"v1.2.3", "", "1.2.3"}, {"1.2.3-rc.1", "", "1.2.3-rc.1"}, {"dev", "0123456789abcdef", "dev-0123456789ab"}, {"", "", "dev"}} {
+		if got := release.ImageTag(c[0], c[1]); got != c[2] {
+			t.Errorf("ImageTag(%q, %q) = %s, want %s", c[0], c[1], got, c[2])
+		}
 	}
 }

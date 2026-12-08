@@ -661,6 +661,27 @@ func (d *Daemon) entry(l journalLine) value.Struct {
 	return d.t.MustStruct("JournalEntry", f)
 }
 
+// containerFile is where systemd says it runs in a container.
+var containerFile = "/run/systemd/container"
+
+// inContainer reports whether this host is a container, such as a Docker
+// install's local host.
+func inContainer() bool {
+	_, err := os.Stat(containerFile)
+	return err == nil
+}
+
+// ownTransports are the journal matches that keep a container host's log
+// to its own: the kernel's ring buffer and the audit log are the machine's
+// it runs on, which the journal of a privileged container reads too
+// (mono#240). journalctl ORs matches of one field.
+func ownTransports(container bool) []string {
+	if !container {
+		return nil
+	}
+	return []string{"_TRANSPORT=journal", "_TRANSPORT=stdout", "_TRANSPORT=syslog"}
+}
+
 // journal builds the journalctl command line of a query.
 func (d *Daemon) journal(call *session.ServerCall, follow bool) ([]string, int, error) {
 	f, err := d.input(call, "LogQuery")
@@ -677,6 +698,8 @@ func (d *Daemon) journal(call *session.ServerCall, follow bool) ([]string, int, 
 			return nil, 0, err
 		}
 		args = append(args, "-u", unit)
+	} else {
+		args = append(args, ownTransports(inContainer())...)
 	}
 	if p, ok := f["priority"]; ok && p != nil {
 		if p.(uint64) > 7 {

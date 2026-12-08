@@ -129,7 +129,7 @@ func runHostd(ctx context.Context, e *Env, args []string) error {
 		l = hostd.SingleLayout(*single)
 	}
 	log := logger(e.Stderr, "info")
-	d, err := hostd.New(hostd.Options{Layout: l, Version: e.Version, Log: log})
+	d, err := hostd.New(hostd.Options{Layout: l, Version: e.Version, Commit: e.Commit, Log: log})
 	if err != nil {
 		return err
 	}
