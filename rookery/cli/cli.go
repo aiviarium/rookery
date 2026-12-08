@@ -162,7 +162,7 @@ func commands() []command {
 		{"server run", "[--config FILE] [--address ADDR/BITS] | --check | --parts | --restart PART", "run a Docker install's hub and rookery serve in one container, starting a part again when it stops, and carry out its upgrades (the container runs this)", runServerRun},
 		{"server upgrader", "--project DIR [--finish]", "turn an earlier release's Docker project into the one rookery service (its upgrader runs this once)", runServerUpgrader},
 		{"server refresh", "[--docker [--dir DIR]]", "bring the units and the hub's program in step with this program, after an upgrade replaced it", runServerRefresh},
-		{"server uninstall", "--docker DIR [--purge [--yes]]", "remove a Docker install's containers and network, keeping its volumes and folder unless --purge", runServerUninstall},
+		{"server uninstall", "[--docker DIR] [--purge [--yes]]", "stop and remove the server (as root on it) or a Docker install's containers, keeping its data unless --purge", runServerUninstall},
 		{"server backup", "[--out FILE] [--local]", "write a backup of the server (its state and the keys that open it); it holds secrets", runServerBackup},
 		{"server backup upload", "FILE [--local]", "keep a local backup archive in the server's backups folder", runServerBackupUpload},
 		{"server backup list", "[--json] [--local]", "list the backups in the server's backups folder, newest first", runServerBackupList},
