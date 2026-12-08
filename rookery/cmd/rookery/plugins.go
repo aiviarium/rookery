@@ -22,7 +22,7 @@ func servePlugins(_ context.Context, st *state.Store, c *config.Server, o *serve
 		log = slog.New(slog.DiscardHandler)
 	}
 	dir := config.ServeDir(c.DataDir)
-	modules := config.ModulesDir(config.HubDir(c.DataDir))
+	modules := config.AssetsDir(config.HubDir(c.DataDir))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
@@ -35,7 +35,7 @@ func servePlugins(_ context.Context, st *state.Store, c *config.Server, o *serve
 	// The plugins' records, as rookery.plugins reads them.
 	o.PluginRecords = wiring.PluginRecords(pstore)
 
-	m := pluginmanager.New(pluginmanager.Options{Store: pstore, ModulesDir: modules, Jobs: st.Jobs(), Log: log.With("part", "plugins")})
+	m := pluginmanager.New(pluginmanager.Options{Store: pstore, AssetsDir: modules, Jobs: st.Jobs(), Log: log.With("part", "plugins")})
 	o.Hub.Dynamic = m
 	o.PluginManager = wiring.PluginManager(m, pstore)
 	o.Background = append(o.Background, m.Run)

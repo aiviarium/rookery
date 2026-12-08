@@ -67,7 +67,7 @@ func startPlugins(t *testing.T, dir string) *pluginEnv {
 	t.Cleanup(func() { h.Close(2 * time.Second) })
 	e := &pluginEnv{t: t, ctx: ctx, hub: h, modules: t.TempDir()}
 	p := statetest.New(t)
-	e.plugins = pluginmanager.New(pluginmanager.Options{Store: pluginmanager.NewMemoryStore(), ModulesDir: e.modules, Log: log})
+	e.plugins = pluginmanager.New(pluginmanager.Options{Store: pluginmanager.NewMemoryStore(), AssetsDir: e.modules, Log: log})
 	if _, err := e.plugins.InstallDir(ctx, dir, "builtin", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -133,8 +133,8 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 // A plugin's client half, as its definition names it: node rookery
-// publishes it in the web.modules of rookery.p.<plugin>, in the plugin's
-// namespace, and the hub's web server serves the file by its hash.
+// names it in the asset manifest of rookery.p.<plugin>, in the plugin's
+// namespace, and the hub serves the manifest and the file by their hash.
 func TestClientHalfThroughTheHub(t *testing.T) {
 	dir := t.TempDir()
 	client := []byte("export default { activate() {} }\n")
@@ -155,12 +155,9 @@ fixture: plugin(name = "Fixture", version = "2.0.0", client = "client.js")
 	eventually(t, "the hub lists rookery.p.fixture", func() bool { return ada.PeerFacet("rookery.p.fixture") != nil })
 
 	f := ada.PeerFacet("rookery.p.fixture")
-	es, err := web.FacetEntries(f)
-	if err != nil || len(es) != 1 {
-		t.Fatalf("web.modules: %v, %v", es, err)
-	}
-	if es[0].ID != "rookery.p.fixture.client" || es[0].Version != "2.0.0" {
-		t.Fatalf("the module: %s %s", es[0].ID, es[0].Version)
+	mh, ok, err := web.ManifestHash(f)
+	if err != nil || !ok {
+		t.Fatalf("sparrow.assets: %v %v", ok, err)
 	}
 
 	ws, err := web.NewServer(web.ServerOptions{
@@ -168,22 +165,37 @@ fixture: plugin(name = "Fixture", version = "2.0.0", client = "client.js")
 		Auth: web.AuthenticatorFunc(func(*http.Request) (*web.Login, error) {
 			return &web.Login{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}}, nil
 		}),
-		Host:    e.hub,
-		Modules: &web.ModuleDir{Dir: e.modules},
+		Host:   e.hub,
+		Assets: e.hub.AssetSource(&web.AssetDir{Dir: e.modules}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	hs := httptest.NewServer(ws)
 	defer hs.Close()
-	resp, err := http.Get(hs.URL + web.FileName(es[0].Hash, "js"))
+	get := func(h []byte) []byte {
+		t.Helper()
+		resp, err := http.Get(hs.URL + web.AssetURL(h))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("GET %s: %d %q", web.AssetURL(h), resp.StatusCode, body)
+		}
+		return body
+	}
+	man, err := web.DecodeManifest(get(mh))
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 || !bytes.Equal(body, client) {
-		t.Fatalf("GET the module: %d %q", resp.StatusCode, body)
+	es, rejected := web.ModulesOf("rookery.p.fixture", man)
+	if len(rejected) != 0 || len(es) != 1 || es[0].ID != "rookery.p.fixture.client" || es[0].Version != "2.0.0" {
+		t.Fatalf("the web modules: %v, %v", es, rejected)
+	}
+	if body := get(es[0].Hash); !bytes.Equal(body, client) {
+		t.Fatalf("GET the module: %q", body)
 	}
 
 	// Disabled, it no longer publishes its client half.

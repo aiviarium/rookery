@@ -58,7 +58,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=` + config.ServeDir(config.DataDir) + ` ` + config.ModulesDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + ` ` + acmeDir() + `
+ReadWritePaths=` + config.ServeDir(config.DataDir) + ` ` + config.AssetsDir(config.HubDir(config.DataDir)) + ` ` + config.UpgradeRequestDir + ` ` + config.WebBuildsDir(config.HubDir(config.DataDir)) + ` ` + acmeDir() + `
 
 [Install]
 WantedBy=multi-user.target
@@ -194,8 +194,8 @@ func Refresh(ctx context.Context, sys System, out io.Writer) error {
 }
 
 // upgradeDirs makes the directories a release adds to a server: the
-// upgrade's (root's, and the one where rookery serve asks) and the web
-// builds'. The install and the refresh after an upgrade both make them.
+// upgrade's (root's, and the one where rookery serve asks), the web
+// builds' and the hub's assets, which took the place of its modules. The install and the refresh after an upgrade both make them.
 func (i *Installer) upgradeDirs() error {
 	uid, gid, err := i.ids()
 	if err != nil {
@@ -206,7 +206,8 @@ func (i *Installer) upgradeDirs() error {
 		mode     os.FileMode
 		uid, gid int
 	}{{config.UpgradeDir, 0o755, 0, 0}, {config.UpgradeRequestDir, 0o750, uid, gid},
-		{config.WebBuildsDir(config.HubDir(config.DataDir)), 0o750, uid, gid}} {
+		{config.WebBuildsDir(config.HubDir(config.DataDir)), 0o750, uid, gid},
+		{config.AssetsDir(config.HubDir(config.DataDir)), 0o750, uid, gid}} {
 		if _, err := ensureDir(d.path, d.mode, d.uid, d.gid); err != nil {
 			return err
 		}

@@ -23,8 +23,8 @@ func TestImplementsConsoleInterface(t *testing.T) {
 		t.Fatal(err)
 	}
 	conform.AssertImplements(t, f, interfaces.Console)
-	if _, ok := f.Def.Annotations[web.AnnModules]; ok {
-		t.Fatal("web.modules: Rookery ships no UI")
+	if _, ok := f.Def.Annotations[web.AnnAssets]; ok {
+		t.Fatal("sparrow.assets: Rookery ships no UI")
 	}
 }
 

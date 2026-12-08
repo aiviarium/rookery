@@ -5,7 +5,7 @@
 //	/etc/rookery/server.json   the hub (its hub section) and rookery serve
 //	/etc/rookery/ca.pem        the CA of the identity provider's certificate
 //	/var/lib/rookery/          the data directory:
-//	  hub/                     the sparrow hub's config and state, addrs.json and web modules
+//	  hub/                     the sparrow hub's config and state, addrs.json and web assets
 //	  serve/                   rookery serve's files
 //	  secrets/                 every generated secret, readable by rookery only
 //	/run/rookery/rookery.sock  the local socket

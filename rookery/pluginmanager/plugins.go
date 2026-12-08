@@ -23,9 +23,9 @@ import (
 // Options configure a Manager.
 type Options struct {
 	Store Store
-	// ModulesDir is where client halves' files go for the hub's web
-	// server (the hub's modules directory); "" serves none.
-	ModulesDir string
+	// AssetsDir is where client halves and their manifests go for the
+	// hub (the hub's assets directory); "" serves none.
+	AssetsDir string
 	// Jobs fails a plugin's waiting jobs when it is uninstalled; nil
 	// fails none. rk.Jobs has it.
 	Jobs JobQueue
@@ -269,7 +269,7 @@ func (m *Manager) Run(ctx context.Context) error {
 
 // Facets are the plugin facets node rookery publishes at the hub: for
 // each running plugin with a client half, rookery.p.<plugin>, which
-// carries it in web.modules and has no methods.
+// names it in its asset manifest and has no methods.
 func (m *Manager) Facets() []*node.Facet {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -296,7 +296,7 @@ func (m *Manager) refresh() {
 		if mod == nil {
 			continue
 		}
-		if old := m.facets[id]; old != nil && bytes.Equal(old.hash, mod.Hash) {
+		if old := m.facets[id]; old != nil && bytes.Equal(old.hash, mod.ManifestHash) {
 			next[id] = old
 			continue
 		}
@@ -305,7 +305,7 @@ func (m *Manager) refresh() {
 			m.log.Warn("cannot publish a plugin's client half", "plugin", id, "err", err)
 			continue
 		}
-		next[id] = &published{hash: mod.Hash, facet: f}
+		next[id] = &published{hash: mod.ManifestHash, facet: f}
 		changed = true
 	}
 	if len(next) != len(m.facets) {
@@ -318,20 +318,21 @@ func (m *Manager) refresh() {
 	}
 }
 
-// moduleFacet is rookery.p.<plugin> with the client half in web.modules.
+// moduleFacet is rookery.p.<plugin>, whose sparrow.assets annotation names
+// the manifest holding the client half.
 func moduleFacet(plugin, version string, mod *Module) (*node.Facet, error) {
 	f, err := node.NewFacet(FacetPrefix+plugin, version).Build()
 	if err != nil {
 		return nil, err
 	}
-	f.Def.Annotations[web.AnnModules] = cbor.AppendRaw(cbor.AppendArrayHead(nil, 1), mod.Entry)
+	f.Def.Annotations[web.AnnAssets] = cbor.AppendBytes(nil, mod.ManifestHash)
 	return f, nil
 }
 
 // buildClient reads a plugin's client half, an ES module file, as it is,
 // and writes it where the hub serves it.
 func (m *Manager) buildClient(man *plugindef.Manifest, dir string) (*Module, error) {
-	if m.o.ModulesDir == "" {
+	if m.o.AssetsDir == "" {
 		return nil, nil
 	}
 	entry := filepath.Join(dir, man.Entry.Client)
@@ -348,7 +349,7 @@ func (m *Manager) buildClient(man *plugindef.Manifest, dir string) (*Module, err
 	if err != nil {
 		return nil, err
 	}
-	if err := WriteModule(m.o.ModulesDir, mod); err != nil {
+	if err := WriteModule(m.o.AssetsDir, mod); err != nil {
 		return nil, fmt.Errorf("write the module: %w", err)
 	}
 	return mod, nil
