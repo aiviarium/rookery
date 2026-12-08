@@ -9,5 +9,5 @@ packages.{
 }
 
 tools.{
-  vale = { version = "v3.28.1", checksum = "sha256:acdd228d35205d038403a8a38790e6bb68685e47be22f3fda601c7539bceb152" }
+  vale = { version = "v3.28.1", checksum = "sha256:af6f439e73162cfd2e311aa9424c2c5f8293b3a00a5140b480d197c87b511579" }
 }
