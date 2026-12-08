@@ -17,8 +17,13 @@ if [ -z "$heron" ]; then
 fi
 # heron run setup syncs the prose styles of the spec's lints, which needs
 # Vale: pinned, a CI tool, so the styles come out the same.
+# The version is heron.lock's and CI's (mono's mise.toml).
+vale_version=v3.28.1
 if ! command -v vale >/dev/null; then
-  [ -x .heron/bin/vale ] || GOBIN="$PWD/.heron/bin" go install github.com/vale-cli/vale/v3/cmd/vale@v3.25.1
+  if [ ! -x .heron/bin/vale ] || [ "$(cat .heron/bin/vale.version 2>/dev/null)" != "$vale_version" ]; then
+    GOBIN="$PWD/.heron/bin" go install "github.com/vale-cli/vale/v3/cmd/vale@$vale_version"
+    echo "$vale_version" > .heron/bin/vale.version
+  fi
   export PATH="$PWD/.heron/bin:$PATH"
 fi
 "$heron" run setup
