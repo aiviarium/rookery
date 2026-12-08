@@ -195,3 +195,20 @@ func TestInstallFlagsOverSaved(t *testing.T) {
 		t.Fatal("two targets")
 	}
 }
+
+// server uninstall takes a server over SSH, and refuses what does not go with one.
+func TestServerUninstallUsage(t *testing.T) {
+	e := &Env{Version: "test"}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"server", "uninstall", "192.0.2.7", "--docker", "/srv/rookery"}, "does not take one over SSH"},
+		{[]string{"server", "uninstall", "--ssh-key", "/home/ada/.ssh/id_test"}, "give it as [USER@]HOST"},
+		{[]string{"server", "uninstall", "192.0.2.7", "192.0.2.8"}, "unexpected arguments"},
+	} {
+		if code, _, errOut := run(t, e, c.args...); code != 2 || !strings.Contains(errOut, c.want) {
+			t.Errorf("%v: code %d, %s", c.args, code, errOut)
+		}
+	}
+}
