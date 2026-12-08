@@ -305,14 +305,17 @@ func (r *replacingFlag) Set(v string) error {
 // runServerUninstall removes a Docker install (rookery.setup.docker.docker_uninstall).
 func runServerUninstall(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server uninstall")
-	docker := fs.String("docker", "", "the Docker project folder to remove")
-	purge := fs.Bool("purge", false, "remove the volumes and the folder too, after a confirmation")
-	yes := fs.Bool("yes", false, "with --purge: confirm removing the volumes and the folder")
+	docker := fs.String("docker", "", "the Docker project folder to remove; without it, the server installed with systemd on this machine")
+	purge := fs.Bool("purge", false, "remove the data too, after a confirmation: a Docker install's volumes and folder, or /etc/rookery, /var/lib/rookery, the account and the firewall")
+	yes := fs.Bool("yes", false, "with --purge: confirm removing the data")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	if *docker == "" {
-		return usagef("rookery server uninstall --docker DIR [--purge [--yes]]: only a Docker install is removed this way")
+	if *docker != "" {
+		return install.UninstallDocker(ctx, install.DockerUninstallOptions{Dir: *docker, Purge: *purge, Yes: *yes, In: e.Stdin, Out: e.Stdout})
 	}
-	return install.UninstallDocker(ctx, install.DockerUninstallOptions{Dir: *docker, Purge: *purge, Yes: *yes, In: e.Stdin, Out: e.Stdout})
+	if os.Geteuid() != 0 {
+		return errors.New("server uninstall: run it as root on the server, such as with sudo, or pass --docker DIR for a Docker install")
+	}
+	return install.Uninstall(ctx, install.UninstallOptions{Purge: *purge, Yes: *yes, In: e.Stdin, Out: e.Stdout})
 }

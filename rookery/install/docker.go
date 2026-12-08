@@ -1,7 +1,6 @@
 package install
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -1311,15 +1310,8 @@ func UninstallDocker(ctx context.Context, o DockerUninstallOptions) error {
 			volumes[i] = name + "_" + v
 		}
 		fmt.Fprintf(o.Out, "This removes the server for good: the volumes %s and the folder %s.\n", strings.Join(volumes, ", "), o.Dir)
-		if !o.Yes {
-			if o.In == nil {
-				return errors.New("pass --yes to remove the volumes and the folder")
-			}
-			fmt.Fprint(o.Out, "Type yes to go on: ")
-			line, _ := bufio.NewReader(o.In).ReadString('\n')
-			if strings.TrimSpace(line) != "yes" {
-				return errors.New("nothing was removed")
-			}
+		if err := confirmPurge(o.Yes, o.In, o.Out, "pass --yes to remove the volumes and the folder"); err != nil {
+			return err
 		}
 	}
 	args := []string{"compose", "-f", project, "down", "--remove-orphans"}
