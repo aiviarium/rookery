@@ -302,20 +302,56 @@ func (r *replacingFlag) Set(v string) error {
 	return nil
 }
 
-// runServerUninstall removes a Docker install (rookery.setup.docker.docker_uninstall).
+// runServerUninstall removes a server installed with systemd, here or over
+// SSH, or a Docker install (rookery.setup.docker.docker_uninstall).
 func runServerUninstall(ctx context.Context, e *Env, args []string) error {
+	var target string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		target, args = args[0], args[1:]
+	}
 	fs := flags(e, "server uninstall")
-	docker := fs.String("docker", "", "the Docker project folder to remove; without it, the server installed with systemd on this machine")
+	docker := fs.String("docker", "", "the Docker project folder to remove; without it, the server installed with systemd on this machine or at [USER@]HOST")
 	purge := fs.Bool("purge", false, "remove the data too, after a confirmation: a Docker install's volumes and folder, or /etc/rookery, /var/lib/rookery, the account and the firewall")
 	yes := fs.Bool("yes", false, "with --purge: confirm removing the data")
-	if err := parse(fs, args); err != nil {
-		return err
+	var ro install.RemoteOptions
+	var sshOptions multiFlag
+	fs.StringVar(&ro.SSHKey, "ssh-key", "", "over SSH: the private key (default: ssh's)")
+	fs.Var(&sshOptions, "ssh-option", "over SSH: an ssh -o option, repeatable")
+	fs.StringVar(&ro.Binary, "binary", "", "over SSH: the rookery binary that uninstalls on the server (default: this one)")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return err
+		}
+		return usageError{err}
+	}
+	switch {
+	case fs.NArg() == 1 && target == "":
+		target = fs.Arg(0)
+	case fs.NArg() > 0:
+		return usagef("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	if target == "" && (ro.SSHKey != "" || len(sshOptions) > 0 || ro.Binary != "") {
+		return usagef("--ssh-key, --ssh-option and --binary are for a server over SSH: give it as [USER@]HOST")
 	}
 	if *docker != "" {
+		if target != "" {
+			return usagef("--docker removes a Docker install on this machine; it does not take one over SSH")
+		}
 		return install.UninstallDocker(ctx, install.DockerUninstallOptions{Dir: *docker, Purge: *purge, Yes: *yes, In: e.Stdin, Out: e.Stdout})
 	}
+	if target != "" {
+		if !strings.Contains(target, "@") {
+			target = "root@" + target
+		}
+		ro.Target, ro.SSHOptions, ro.Out = target, sshOptions, e.Stderr
+		err := install.UninstallRemote(ctx, ro, install.RemoteUninstall{Purge: *purge, Yes: *yes, In: e.Stdin})
+		if install.IsUsage(err) {
+			return usageError{err}
+		}
+		return err
+	}
 	if os.Geteuid() != 0 {
-		return errors.New("server uninstall: run it as root on the server, such as with sudo, or pass --docker DIR for a Docker install")
+		return errors.New("server uninstall: run it as root on the server, such as with sudo, give the server as [USER@]HOST to remove it over SSH, or pass --docker DIR for a Docker install")
 	}
 	return install.Uninstall(ctx, install.UninstallOptions{Purge: *purge, Yes: *yes, In: e.Stdin, Out: e.Stdout})
 }
