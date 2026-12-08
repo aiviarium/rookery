@@ -73,6 +73,9 @@ type Deps struct {
 	// Restore is the upgrade unit for a restore, in place of Upgrade
 	// (tests); nil uses Upgrade.
 	Restore Restorer
+	// Docker says the server is a Docker install, whose nests make machines
+	// with the Docker engine rather than Incus.
+	Docker bool
 	// IdentityStack says the server still keeps the identity stack of an
 	// earlier release, which Rookery no longer upgrades or backs up.
 	IdentityStack bool

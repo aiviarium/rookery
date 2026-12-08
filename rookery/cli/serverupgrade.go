@@ -74,8 +74,16 @@ func runServerUpgrade(ctx context.Context, e *Env, args []string) error {
 	noFollow := fs.Bool("no-follow", false, "do not stream the job's log; wait for the server to say how the upgrade came out")
 	force := fs.Bool("force", false, "upgrade even when installed plugins would stop working on the release, or it has no manifest to check them against")
 	noWeb := fs.Bool("no-web", false, "do not take the client web build from the web source along")
+	docker := fs.String("docker", "", "with --image: the Docker project folder whose image to move")
+	image := fs.Bool("image", false, "with --docker: move the project's image to the release that runs, or to --to, and recreate its container")
 	if err := parse(fs, args); err != nil {
 		return err
+	}
+	if *docker != "" || *image {
+		if *docker == "" || !*image {
+			return usagef("rookery server upgrade --docker DIR --image [--to VERSION]: the server's own upgrade goes through the hub, and --image moves the project's image")
+		}
+		return install.UpgradeDockerImage(ctx, install.DockerImageOptions{Dir: *docker, To: *to, Out: e.Stdout})
 	}
 	if *to != "" && !upgrade.ValidVersion(*to) {
 		return usagef("%q is not a release's version, such as 0.9.1", *to)
@@ -267,8 +275,13 @@ func runServerUpgradeApply(ctx context.Context, e *Env, args []string) error {
 // after an upgrade replaced it.
 func runServerRefresh(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "server refresh")
+	docker := fs.Bool("docker", false, "in a Docker install's container: fetch the hub's program into --dir")
+	dir := fs.String("dir", install.DockerProgramDir, "where a Docker install's upgrade keeps the programs")
 	if err := parse(fs, args); err != nil {
 		return err
+	}
+	if *docker {
+		return install.RefreshDocker(ctx, *dir, e.Stdout)
 	}
 	return install.Refresh(ctx, nil, e.Stdout)
 }

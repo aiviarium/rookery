@@ -301,3 +301,18 @@ func (r *replacingFlag) Set(v string) error {
 	r.list = append(r.list, v)
 	return nil
 }
+
+// runServerUninstall removes a Docker install (rookery.setup.docker.docker_uninstall).
+func runServerUninstall(ctx context.Context, e *Env, args []string) error {
+	fs := flags(e, "server uninstall")
+	docker := fs.String("docker", "", "the Docker project folder to remove")
+	purge := fs.Bool("purge", false, "remove the volumes and the folder too, after a confirmation")
+	yes := fs.Bool("yes", false, "with --purge: confirm removing the volumes and the folder")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	if *docker == "" {
+		return usagef("rookery server uninstall --docker DIR [--purge [--yes]]: only a Docker install is removed this way")
+	}
+	return install.UninstallDocker(ctx, install.DockerUninstallOptions{Dir: *docker, Purge: *purge, Yes: *yes, In: e.Stdin, Out: e.Stdout})
+}

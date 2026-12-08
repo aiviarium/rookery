@@ -82,6 +82,12 @@ func Status(ctx context.Context, sys System) *ServerStatus {
 			add(c)
 		}
 	}
+	if docker {
+		// The parts `rookery server run` keeps in the container.
+		for _, c := range partComponents(ctx) {
+			add(c)
+		}
+	}
 	// The hub, through its endpoints and GET /sparrow/auth.
 	if eps, err := config.ReadEndpoints(config.HubDir(sc.DataDir)); err != nil {
 		add(Component{Name: "hub", State: "unknown", Detail: err.Error(), Fix: "run this as root (sudo), or check journalctl -u " + HubUnit})
