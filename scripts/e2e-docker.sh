@@ -51,8 +51,8 @@ cleanup() {
     echo "--- e2e-docker: server status" >&2
     "$bin" server status --docker "$dir" >&2 2>/dev/null || true
     echo "--- e2e-docker: the local host" >&2
-    docker compose -f "$dir/compose.yaml" exec -T serve rookery host list --local >&2 2>/dev/null || true
-    for service in serve hub edge; do
+    docker compose -f "$dir/compose.yaml" exec -T rookery rookery host list --local >&2 2>/dev/null || true
+    for service in rookery host; do
       echo "--- e2e-docker: $service logs" >&2
       docker compose -f "$dir/compose.yaml" logs --tail 40 "$service" >&2 2>/dev/null || true
     done
@@ -108,7 +108,7 @@ PY
 
 host_connected() {
   local out
-  out=$(docker compose -f "$dir/compose.yaml" exec -T serve rookery host list --local --json 2>/dev/null) || return 1
+  out=$(docker compose -f "$dir/compose.yaml" exec -T rookery rookery host list --local --json 2>/dev/null) || return 1
   python3 - "$out" <<'PY'
 import json, sys
 try:
@@ -149,10 +149,26 @@ after=$(restart_counts)
 [ "$before" = "$after" ] || die "a service restarted within 15 s:"$'\n'"$before"$'\n'"$after"
 
 step "Check that no identity containers run"
-# The sign-in is serve's own: the project has the edge, the hub, serve, the
-# upgrader and the local host, and nothing else.
+# The sign-in is serve's own: the project has the one rookery service and
+# the local host, and nothing else (rookery.setup.docker.docker_install).
 services=$(docker compose -f "$dir/compose.yaml" config --services | sort | tr '\n' ' ')
-[ "$services" = "edge host hub serve upgrader " ] || die "the project's services are: $services"
+[ "$services" = "host rookery " ] || die "the project's services are: $services"
+# No container is given the Docker socket (rookery.setup.docker.docker_no_socket).
+if docker compose -f "$dir/compose.yaml" config | grep -q docker.sock; then
+  die "a service mounts the Docker socket"
+fi
+
+step "Check the parts in the one container"
+# rookery server run keeps the hub and rookery serve, and starts one that
+# stops again (rookery.setup.docker.docker_one_process).
+parts() { docker compose -f "$dir/compose.yaml" exec -T rookery rookery server run --parts; }
+parts | python3 -c 'import json,sys; p={x["name"]: x for x in json.load(sys.stdin)}; sys.exit(0 if set(p)=={"hub","serve"} and all(x["running"] for x in p.values()) else 1)' ||
+  die "the parts are not hub and serve, running"
+hub_pid=$(parts | python3 -c 'import json,sys; print({x["name"]: x for x in json.load(sys.stdin)}["hub"]["pid"])')
+docker compose -f "$dir/compose.yaml" exec -T rookery sh -c "kill $hub_pid" || die "the hub's process $hub_pid could not be stopped"
+hub_back() { parts | python3 -c 'import json,sys; p={x["name"]: x for x in json.load(sys.stdin)}; sys.exit(0 if p["hub"]["running"] and p["hub"]["restarts"]>=1 else 1)'; }
+wait_until "the hub to start again" 60 hub_back || die "the hub did not start again"
+wait_until "the project to be healthy again" 120 status_ok || die "the project is unhealthy after the hub stopped"
 
 step "Check the local host"
 wait_until "the local host to connect" 120 host_connected || die "the local host did not connect"
@@ -160,7 +176,7 @@ wait_until "the local host to connect" 120 host_connected || die "the local host
 step "Make a machine on the local nest"
 # A fresh install makes machines with no further step: the local host is
 # a nest whose Docker engine makes them (rookery.setup.docker_local_nest).
-rk() { docker compose -f "$dir/compose.yaml" exec -T serve rookery --local "$@"; }
+rk() { docker compose -f "$dir/compose.yaml" exec -T rookery rookery --local "$@"; }
 provisioner_ready() { rk provisioner list 2>/dev/null | grep -q "docker/container"; }
 wait_until "the local nest's provisioner" 120 provisioner_ready || die "the local host offers no docker/container provisioner"
 rk machine create box1 --provisioner docker/container --type managed || die "the local nest could not make a machine"
@@ -215,12 +231,23 @@ step "Restore the first project's backup onto it, and check its status"
 "$bin" server restore --docker "$dir" "$backup" --force
 wait_until "the restored server to be healthy" 180 status_ok || die "the restored server is unhealthy"
 # The restored server has no mesh, and its seal key is the archive's.
-if docker compose -f "$dir/compose.yaml" exec -T serve test -e /etc/rookery/mesh; then
+if docker compose -f "$dir/compose.yaml" exec -T rookery test -e /etc/rookery/mesh; then
   die "the restored server has a mesh directory"
 fi
-docker compose -f "$dir/compose.yaml" exec -T serve cat /var/lib/rookery/secrets/seal.key > "$dir/key"
+docker compose -f "$dir/compose.yaml" exec -T rookery cat /var/lib/rookery/secrets/seal.key > "$dir/key"
 tar xzOf "$backup" secrets/seal.key > "$dir/archive-key"
 cmp -s "$dir/key" "$dir/archive-key" || die "the seal key was not restored"
+
+step "Uninstall, keeping the volumes, and install into the folder again"
+# rookery.setup.docker.docker_uninstall: the containers go, the volumes
+# and folder stay, and an install finds the server as it was.
+"$bin" server uninstall --docker "$dir"
+[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ] || die "containers are left after the uninstall"
+"$bin" server install --docker --dir "$dir" --local-host --domain localhost \
+  --edge-address "$edge" --admin-email admin@example.test --yes
+wait_until "the server to be healthy after the uninstall" 180 status_ok || die "the server is unhealthy after an uninstall and an install"
+docker compose -f "$dir/compose.yaml" exec -T rookery cat /var/lib/rookery/secrets/seal.key > "$dir/key"
+cmp -s "$dir/key" "$dir/archive-key" || die "the install after the uninstall did not find the server as it was"
 
 echo
 echo "e2e-docker passed."

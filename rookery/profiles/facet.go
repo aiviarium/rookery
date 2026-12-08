@@ -328,9 +328,9 @@ func (f *profilesFacet) catalogue(ctx context.Context, call *session.ServerCall)
 		if ft.Description != "" {
 			fi["description"] = ft.Description
 		}
-		if len(ft.Recommended) > 0 {
+		if recommended := f.recommended(ft.ID, ft.Recommended); len(recommended) > 0 {
 			rs := []any{}
-			for _, x := range ft.Recommended {
+			for _, x := range recommended {
 				rs = append(rs, f.t.Enum("HostType."+x))
 			}
 			fi["recommended"] = rs
@@ -338,6 +338,41 @@ func (f *profilesFacet) catalogue(ctx context.Context, call *session.ServerCall)
 		features = append(features, f.t.MustStruct("FeatureInfo", fi))
 	}
 	return f.t.Struct("Catalogue", map[string]any{"types": types, "role": role, "features": features})
+}
+
+// The features a Docker install recommends for a nest in place of the
+// plugins' own choice: its nests run in containers on Docker, where Incus
+// can't make machines and the Docker engine can.
+const (
+	incusServerFeature  = "incus/server"
+	dockerEngineFeature = "docker/engine"
+)
+
+// recommended are the host types a feature is recommended for, as the
+// catalogue says them: the plugin's, except that a Docker install
+// recommends the Docker engine for a nest instead of the Incus server.
+func (f *profilesFacet) recommended(feature string, types []string) []string {
+	if !f.d.Docker {
+		return types
+	}
+	switch feature {
+	case incusServerFeature:
+		out := []string{}
+		for _, t := range types {
+			if t != "nest" {
+				out = append(out, t)
+			}
+		}
+		return out
+	case dockerEngineFeature:
+		for _, t := range types {
+			if t == "nest" {
+				return types
+			}
+		}
+		return append(append([]string(nil), types...), "nest")
+	}
+	return types
 }
 
 func strs(l []string) []any {

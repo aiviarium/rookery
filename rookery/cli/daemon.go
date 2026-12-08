@@ -195,6 +195,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 			log.Warn("moving off the identity stack of an earlier release is not possible: "+err.Error(), "err", err)
 		}
 	}
+	o.Docker = c.Install != nil && c.Install.Docker
 	wireHubFront(c, log, &o)
 	if c.ACME != nil {
 		if err := wireACME(c, log, &o); err != nil {

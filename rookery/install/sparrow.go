@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/release"
@@ -46,22 +47,33 @@ func SparrowTag() string {
 
 // sparrowStep installs the sparrow program of SparrowTag as SparrowPath:
 // from --sparrow, or else downloaded and checked against the release's
-// SHA256SUMS (and its signature). It does nothing when the program there
-// is already the same.
+// SHA256SUMS. It does nothing when the program there is already the same.
 func (i *Installer) sparrowStep(ctx context.Context) (string, error) {
-	if i.a.Sparrow != "" {
-		bin, err := os.ReadFile(i.a.Sparrow)
+	detail, err := installSparrow(ctx, SparrowPath, i.a.Sparrow)
+	if err == nil && strings.HasPrefix(detail, "installed") {
+		i.unitsChanged = true
+	}
+	return detail, err
+}
+
+// installSparrow installs the sparrow program of SparrowTag at path: from
+// the file from, or else downloaded and checked against the release's
+// SHA256SUMS. It does nothing when the program there is already the same,
+// and says which it did.
+func installSparrow(ctx context.Context, path, from string) (string, error) {
+	if from != "" {
+		bin, err := os.ReadFile(from)
 		if err != nil {
 			return "", err
 		}
-		if cur, err := os.ReadFile(SparrowPath); err == nil && bytes.Equal(cur, bin) {
+		if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, bin) {
 			return "up to date", nil
 		}
-		return "installed from " + i.a.Sparrow, i.writeSparrow(bin)
+		return "installed from " + from, writeSparrow(path, bin)
 	}
 	tag := SparrowTag()
 	if tag == "" {
-		return "", fmt.Errorf("this rookery names no Sparrow release (a build with a replaced or pseudo-version Sparrow); install %s by hand", SparrowPath)
+		return "", fmt.Errorf("%w; install %s by hand", errNoSparrowTag, path)
 	}
 	name := "sparrow-linux-" + runtime.GOARCH
 	src := release.Source{Repo: sparrowRepo}
@@ -73,7 +85,7 @@ func (i *Installer) sparrowStep(ctx context.Context) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("the Sparrow release %s has no %s", tag, name)
 	}
-	if cur, err := os.ReadFile(SparrowPath); err == nil {
+	if cur, err := os.ReadFile(path); err == nil {
 		if sum := sha256.Sum256(cur); bytes.Equal(sum[:], want) {
 			return "up to date (" + tag + ")", nil
 		}
@@ -90,16 +102,12 @@ func (i *Installer) sparrowStep(ctx context.Context) (string, error) {
 	if sum := sha256.Sum256(bin); !bytes.Equal(sum[:], want) {
 		return "", fmt.Errorf("the %s of the Sparrow release %s does not match its SHA256SUMS", name, tag)
 	}
-	return "installed " + tag, i.writeSparrow(bin)
+	return "installed " + tag, writeSparrow(path, bin)
 }
 
-func (i *Installer) writeSparrow(bin []byte) error {
-	if err := os.MkdirAll(filepath.Dir(SparrowPath), 0o755); err != nil {
+func writeSparrow(path string, bin []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := config.WriteFile(SparrowPath, bin, 0o755); err != nil {
-		return err
-	}
-	i.unitsChanged = true
-	return nil
+	return config.WriteFile(path, bin, 0o755)
 }

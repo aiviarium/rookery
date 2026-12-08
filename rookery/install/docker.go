@@ -1,6 +1,7 @@
 package install
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -10,7 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"strconv"
 	"strings"
 	"text/template"
@@ -21,13 +22,14 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
 	"github.com/aiviarium/rookery/rookery/release"
+	"github.com/aiviarium/rookery/rookery/supervise"
 )
 
-// Docker mode (spec: rookery.setup.docker_install): the server runs as a
-// Compose project of published images on a machine that has only Docker.
-// The edge container's network namespace is the host: hub and serve join
-// it, serve serves the sign-in in it, and every secret lives in the state
-// volume where it lives on a host.
+// Docker mode (spec: rookery.setup.docker): the server runs as one
+// container of one published image on a machine that has only Docker.
+// `rookery server run`, the container's first process, runs the hub and
+// rookery serve in it; the container's network namespace is the host, and
+// every secret lives in the state volume where it lives on a host.
 const (
 	// DockerImageRepo is where the release publishes the server image.
 	DockerImageRepo = "ghcr.io/aiviarium/rookery"
@@ -36,10 +38,14 @@ const (
 	DockerMachineImageRepo = "ghcr.io/aiviarium/rookery-machine"
 	// DockerProjectName names the Compose project.
 	DockerProjectName = "rookery"
-	// DockerEdgePort is the hub's edge port inside the edge container's
-	// network namespace, which the project publishes at the public hub
-	// port.
+	// DockerService is the project's one long-running service.
+	DockerService = "rookery"
+	// DockerEdgePort is the hub's edge port inside the container's network
+	// namespace, which the project publishes at the public hub port.
 	DockerEdgePort = 7444
+	// SuperviseSocket is where `rookery server run` takes requests for its
+	// parts, in the container's own /run/rookery.
+	SuperviseSocket = "/run/rookery/supervise.sock"
 
 	dockerCompose = "compose.yaml"
 )
@@ -73,13 +79,16 @@ func DockerDir() (string, error) {
 	return filepath.Join(home, ".rookery", "docker"), nil
 }
 
+// DockerProject is the Compose file of the project in dir.
+func DockerProject(dir string) string { return filepath.Join(dir, dockerCompose) }
+
 // DockerCompose is what the Compose template needs. Ports is made by
 // dockerPorts, and the project holds no secret.
 type DockerCompose struct {
 	Tag          string
 	HubName      string
 	IdentityName string
-	// Address is the server's own address. The edge container's
+	// Address is the server's own address, as a prefix. The container's
 	// namespace is the host, so it holds the address on its loopback and
 	// the local host container reaches the hub there.
 	Address   string
@@ -107,73 +116,36 @@ func dockerPorts(edge string, hubPort int) []string {
 	}
 }
 
-// dockerComposeTemplate writes the project the design lists: hub, serve,
-// the edge that holds their network namespace, a one-off setup service, the upgrader, and a host beside it with
-// --local-host.
+// dockerComposeTemplate writes the project: the one rookery service, and a
+// host beside it with --local-host (rookery.setup.docker.docker_install,
+// docker_volumes, docker_no_socket, docker_local_host).
 var dockerComposeTemplate = template.Must(template.New("compose").Parse(`name: ` + DockerProjectName + `
 services:
-  edge:
+  ` + DockerService + `:
     image: ` + DockerImageRepo + `:{{.Tag}}
     restart: unless-stopped
-    entrypoint: ["/bin/sh", "-c"]
-    command: ["ip addr replace {{.Address}} dev lo && exec sleep infinity"]
+    command: ["server", "run", "--config", "` + config.ServerFile + `", "--address", "{{.Address}}"]
     cap_add:
       - NET_ADMIN
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "rookery", "server", "run", "--check"]
+      interval: 30s
+      timeout: 10s
+      start_period: 1m
     ports:
 {{range .Ports}}      - "{{.}}"
 {{end}}    volumes:
       - etc:` + config.EtcDir + `
       - state:` + config.DataDir + `
+    tmpfs:
+      - /run/rookery
     networks:
       default:
         aliases:
           - hub
           - "{{.HubName}}"
           - "{{.IdentityName}}"
-  hub:
-    image: ` + DockerImageRepo + `:{{.Tag}}
-    restart: unless-stopped
-    network_mode: service:edge
-    entrypoint: ["/bin/sh", "-c"]
-    command: ["rookery hub-config --config ` + config.ServerFile + ` && exec /usr/lib/rookery/sparrow hub -config ` + filepath.Join(config.HubDir(config.DataDir), config.SparrowConfigFile) + ` -addr-file ` + filepath.Join(config.HubDir(config.DataDir), config.AddrsFile) + `"]
-    volumes:
-      - etc:` + config.EtcDir + `:ro
-      - state:` + config.DataDir + `
-    depends_on:
-      - edge
-  serve:
-    image: ` + DockerImageRepo + `:{{.Tag}}
-    restart: unless-stopped
-    network_mode: service:edge
-    command: ["serve", "--config", "` + config.ServerFile + `"]
-    volumes:
-      - etc:` + config.EtcDir + `
-      - state:` + config.DataDir + `
-    tmpfs:
-      - /run/rookery
-    depends_on:
-      - edge
-      - hub
-  setup:
-    image: ` + DockerImageRepo + `:{{.Tag}}
-    profiles:
-      - setup
-    volumes:
-      - etc:` + config.EtcDir + `
-      - state:` + config.DataDir + `
-  upgrader:
-    image: ` + DockerImageRepo + `:{{.Tag}}
-    restart: unless-stopped
-    command: ["server", "upgrader", "--project", "/project"]
-    environment:
-      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-` + DockerProjectName + `}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./:/project
-      - etc:` + config.EtcDir + `
-      - state:` + config.DataDir + `
-    depends_on:
-      - serve
 {{if .LocalHost}}  host:
     image: ` + DockerMachineImageRepo + `:{{.Tag}}
     restart: unless-stopped
@@ -226,15 +198,6 @@ func pullImages(ctx context.Context, sys System, out io.Writer, tag string, loca
 		}
 	}
 	return nil
-}
-
-// Compose renders the Docker project.
-func Compose(c DockerCompose) (string, error) {
-	var b strings.Builder
-	if err := dockerComposeTemplate.Execute(&b, c); err != nil {
-		return "", err
-	}
-	return b.String(), nil
 }
 
 // Streamer runs a long command and copies its standard output as it
@@ -304,6 +267,9 @@ func dockerAnswerProblems(a Answers) ProblemsError {
 	if a.OIDCIssuer != "" || a.OIDCClient != "" || a.OIDCAudience != "" {
 		add("--oidc-issuer, --oidc-client and --oidc-audience are for a Linux host", "leave them out: a Docker project serves its own sign-in")
 	}
+	if a.AdminEmail == "" {
+		add("the admin's email address is not given", "add --admin-email ADDRESS: the first administrator's invite is for it")
+	}
 	if a.HubPort == DockerEdgePort {
 		add(fmt.Sprintf("the hub's port %d is the edge's port inside the project", DockerEdgePort), "pass --hub-port with another port, such as 7443")
 	}
@@ -314,6 +280,22 @@ func dockerAnswerProblems(a Answers) ProblemsError {
 		}
 	}
 	return p
+}
+
+// localhostNames gives an edge on this machine's loopback address
+// localhost's names, which resolve there without DNS: a router's rebinding
+// protection drops sslip.io's answers for it (mono#210).
+func localhostNames(a *Answers) {
+	if a.Domain == "" && a.HubName == "" && a.IdentityName == "" && localhostEdge(a.EdgeAddress) {
+		a.Domain = "localhost"
+	}
+}
+
+// localhostEdge reports whether an edge address is the one localhost's
+// names resolve to: 127.0.0.1 or ::1.
+func localhostEdge(address string) bool {
+	ip := net.ParseIP(address)
+	return ip != nil && (ip.Equal(net.IPv4(127, 0, 0, 1)) || ip.Equal(net.IPv6loopback))
 }
 
 // dockerProjectRunning reports whether the project's service runs.
@@ -375,6 +357,20 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 		}
 		return nil
 	}
+	// Every answer is checked before Docker is asked for anything, so a
+	// missing flag changes nothing (mono#209).
+	a := o.Answers
+	if a.EdgeAddress == "" {
+		a.EdgeAddress = "127.0.0.1"
+	}
+	a.Docker = true
+	if a.AdminEmail != "" && !strings.Contains(a.AdminEmail, "@") {
+		return fmt.Errorf("%q is not an email address: pass --admin-email NAME@DOMAIN", a.AdminEmail)
+	}
+	if p := dockerAnswerProblems(a); len(p) > 0 {
+		return p
+	}
+	localhostNames(&a)
 	if err := def("Docker is not installed or does not answer; install Docker (Docker Desktop on macOS and Windows)", "docker", "version"); err != nil {
 		return err
 	}
@@ -391,22 +387,15 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	a := o.Answers
-	if a.EdgeAddress == "" {
-		a.EdgeAddress = "127.0.0.1"
-	}
-	a.Docker = true
-	if a.AdminEmail != "" && !strings.Contains(a.AdminEmail, "@") {
-		return fmt.Errorf("%q is not an email address: pass --admin-email NAME@DOMAIN", a.AdminEmail)
-	}
-	if p := dockerAnswerProblems(a); len(p) > 0 {
-		return p
-	}
 	a.Defaults()
-	project := filepath.Join(dir, dockerCompose)
-	// A project of an earlier release has a mesh service where the edge
-	// is now.
-	wasRunning := dockerProjectRunning(ctx, o.System, project, "edge") || dockerProjectRunning(ctx, o.System, project, "mesh")
+	project := DockerProject(dir)
+	// A project of an earlier release runs the server as the services edge
+	// (or mesh), hub and serve.
+	legacy := LegacyDockerProject(project)
+	wasRunning := dockerProjectRunning(ctx, o.System, project, DockerService)
+	for _, s := range []string{"edge", "mesh"} {
+		wasRunning = wasRunning || legacy && dockerProjectRunning(ctx, o.System, project, s)
+	}
 	if !wasRunning {
 		if p := dockerPortProblems(a.EdgeAddress, a.HubPort); len(p) > 0 {
 			return p
@@ -426,7 +415,7 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 		return err
 	}
 	stage := func(s string) []string {
-		args := []string{"compose", "-f", project, "run", "--rm", "setup", "server", "install", "--inside-docker", "--docker-stage", s}
+		args := []string{"compose", "-f", project, "run", "--rm", "--no-deps", DockerService, "server", "install", "--inside-docker", "--docker-stage", s}
 		args = append(args, dockerSetupArgs(a)...)
 		return append(args, "--yes")
 	}
@@ -438,25 +427,27 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	if err := runLong(ctx, o.System, nil, o.Out, "docker", stage(DockerStageConfig)...); err != nil {
 		return fmt.Errorf("the setup's config stage: %w", err)
 	}
+	// The services of an earlier release's project go, and the one
+	// service runs on the volumes they had (rookery.setup.docker.docker_from_services).
+	if err := def("bringing the server up", "docker", "compose", "-f", project, "up", "-d", "--remove-orphans"); err != nil {
+		return err
+	}
 	if wasRunning {
-		// The edge container is the host the services share: a changed
-		// address only takes effect when it is made again, and an earlier
-		// release's mesh service goes.
-		if err := def("recreating the services on the changed edge", "docker", "compose", "-f", project, "up", "-d", "--force-recreate", "--remove-orphans", "edge", "hub", "serve"); err != nil {
+		// The hub and rookery serve read the configuration the setup wrote
+		// when they start.
+		if err := def("restarting the hub and rookery serve on the new configuration", "docker", "compose", "-f", project, "exec", "-T", DockerService,
+			"rookery", "server", "run", "--restart", "hub", "--restart", "serve"); err != nil {
 			return err
 		}
 	}
-	if err := def("bringing the services up", "docker", "compose", "-f", project, "up", "-d"); err != nil {
-		return err
-	}
 	caFile := filepath.Join(dir, "ca.pem")
-	if err := runLong(ctx, o.System, nil, o.Out, "docker", "compose", "-f", project, "cp", "serve:"+config.CAFile, caFile); err != nil {
+	if err := runLong(ctx, o.System, nil, o.Out, "docker", "compose", "-f", project, "cp", DockerService+":"+config.CAFile, caFile); err != nil {
 		return fmt.Errorf("copying the CA into the project folder: %w", err)
 	}
 	if err := os.Chmod(caFile, 0o600); err != nil {
 		return err
 	}
-	finish := []string{"compose", "-f", project, "exec", "-T", "serve", "rookery", "server", "install", "--inside-docker", "--docker-stage", DockerStageFinish}
+	finish := []string{"compose", "-f", project, "exec", "-T", DockerService, "rookery", "server", "install", "--inside-docker", "--docker-stage", DockerStageFinish}
 	finish = append(finish, dockerSetupArgs(a)...)
 	finish = append(finish, "--yes")
 	fmt.Fprintln(o.Out, "Finishing the server's setup: the hub, serve, the first administrator and the invite.")
@@ -492,12 +483,12 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 		return sys.Run(ctx, stdin, "docker", append([]string{"compose", "-f", project, "exec", "-T"}, args...)...)
 	}
 	// The host container is on the project's network, not the host's, so
-	// the server's address is not local to it: route it through the edge
-	// container, which holds the address in its namespace. A reinstall
-	// recreates the edge container, so the route is replaced each time,
-	// joined or not.
+	// the server's address is not local to it: route it through the server's
+	// container, which holds the address in its namespace. A reinstall may
+	// recreate that container, so the route is replaced each time, joined
+	// or not.
 	if ip := net.ParseIP(address); ip != nil && !ip.IsLoopback() {
-		if b, err := run(nil, "host", "getent", "hosts", "edge"); err == nil {
+		if b, err := run(nil, "host", "getent", "hosts", DockerService); err == nil {
 			var edgeIP string
 			for _, f := range strings.Fields(string(b)) {
 				if net.ParseIP(f).To4() != nil {
@@ -507,7 +498,7 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 			}
 			if edgeIP != "" {
 				if _, err := run(nil, "host", "ip", "route", "replace", address+"/32", "via", edgeIP); err != nil {
-					return fmt.Errorf("routing %s through the edge container at %s: %w", address, edgeIP, err)
+					return fmt.Errorf("routing %s through the server's container at %s: %w", address, edgeIP, err)
 				}
 			}
 		}
@@ -529,7 +520,7 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 	}); err != nil {
 		return err
 	}
-	bin, err := run(nil, "serve", "cat", BinaryPath)
+	bin, err := run(nil, DockerService, "cat", BinaryPath)
 	if err != nil {
 		return fmt.Errorf("reading the server's binary: %w", err)
 	}
@@ -537,7 +528,7 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 		"cat >"+BinaryPath+".new && chmod 0755 "+BinaryPath+".new && mv "+BinaryPath+".new "+BinaryPath); err != nil {
 		return fmt.Errorf("putting the binary on the local host: %w", err)
 	}
-	inviteArgs := []string{"serve", "rookery", "host", "invite", LocalHostName, "--local", "--json", "--type", "nest"}
+	inviteArgs := []string{DockerService, "rookery", "host", "invite", LocalHostName, "--local", "--json", "--type", "nest"}
 	for _, f := range LocalNestFeatures {
 		inviteArgs = append(inviteArgs, "--feature", f)
 	}
@@ -583,9 +574,9 @@ const LocalOnlineTimeout = 2 * time.Minute
 // the host is now, for the summary.
 func localNest(ctx context.Context, sys System, project string, out io.Writer) (string, error) {
 	serve := func(args ...string) ([]byte, error) {
-		return sys.Run(ctx, nil, "docker", append([]string{"compose", "-f", project, "exec", "-T", "serve", "rookery"}, args...)...)
+		return sys.Run(ctx, nil, "docker", append([]string{"compose", "-f", project, "exec", "-T", DockerService, "rookery"}, args...)...)
 	}
-	again := "docker compose -f " + project + " exec serve rookery apply " + LocalHostName + " --local"
+	again := "docker compose -f " + project + " exec " + DockerService + " rookery apply " + LocalHostName + " --local"
 	type hostInfo struct {
 		Name            string  `json:"name"`
 		State           string  `json:"state"`
@@ -658,7 +649,7 @@ func localNest(ctx context.Context, sys System, project string, out io.Writer) (
 		return "a local nest, applied, which makes machines with Docker", nil
 	}
 	fmt.Fprintln(out, "Applying the local host, which installs Docker in its container.")
-	if err := runLong(ctx, sys, nil, out, "docker", "compose", "-f", project, "exec", "-T", "serve", "rookery", "apply", LocalHostName, "--local"); err != nil {
+	if err := runLong(ctx, sys, nil, out, "docker", "compose", "-f", project, "exec", "-T", DockerService, "rookery", "apply", LocalHostName, "--local"); err != nil {
 		fmt.Fprintf(out, "The local host's apply failed: %v\nThe server works; apply the host again with: %s\n", err, again)
 		return "", fmt.Errorf("its apply failed; apply it again with: %s", again)
 	}
@@ -673,58 +664,96 @@ func (i *Installer) networkConfig() network { return i.a.Network() }
 // issuer is the sign-in's issuer.
 func (i *Installer) issuer() string { return i.a.Issuer() }
 
-// ComposeSystem runs systemctl's stop, start, restart and is-active for
-// Rookery's units as Compose commands on the project's services.
-type ComposeSystem struct {
-	Project string
-	Inner   System
+// SupervisorSystem runs systemctl's stop, start, restart and is-active for
+// the hub's and rookery serve's units as requests to `rookery server run`
+// on its socket, inside a Docker install's container; daemon-reload does
+// nothing there. Everything else runs on Inner.
+type SupervisorSystem struct {
+	// Socket is the supervisor's socket (default SuperviseSocket).
+	Socket string
+	Inner  System
 }
 
-var composeServiceForUnit = map[string]string{
+var supervisedPart = map[string]string{
 	HubUnit:   "hub",
 	ServeUnit: "serve",
 }
 
 // Run implements System.
-func (c ComposeSystem) Run(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
+func (c SupervisorSystem) Run(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
 	inner := c.Inner
 	if inner == nil {
 		inner = Exec{}
 	}
-	service, mapped := "", false
-	if name == "systemctl" && len(args) == 2 {
-		service, mapped = composeServiceForUnit[args[1]]
+	sock := c.Socket
+	if sock == "" {
+		sock = SuperviseSocket
 	}
-	if !mapped {
+	if name != "systemctl" || len(args) == 0 {
 		return inner.Run(ctx, stdin, name, args...)
 	}
-	compose := func(verb ...string) ([]byte, error) {
-		return inner.Run(ctx, nil, "docker", append([]string{"compose", "-f", c.Project}, verb...)...)
+	if args[0] == "daemon-reload" {
+		return nil, nil
+	}
+	if len(args) != 2 {
+		return inner.Run(ctx, stdin, name, args...)
+	}
+	part, ok := supervisedPart[args[1]]
+	if !ok {
+		return nil, fmt.Errorf("a Docker install has no unit %s", args[1])
 	}
 	switch args[0] {
-	case "stop":
-		return compose("stop", service)
-	case "start":
-		return compose("up", "-d", service)
-	case "restart":
-		return compose("restart", service)
+	case "stop", "start", "restart":
+		_, err := supervise.Call(ctx, sock, args[0], part)
+		return nil, err
 	case "is-active":
-		out, err := compose("ps", "-q", "--status", "running", service)
+		parts, err := supervise.Call(ctx, sock, supervise.OpStatus, "")
 		if err != nil {
-			return out, err
+			return nil, err
 		}
-		if strings.TrimSpace(string(out)) == "" {
-			return out, fmt.Errorf("%s is not running", service)
+		for _, p := range parts {
+			if p.Name == part && p.Running {
+				return []byte("active\n"), nil
+			}
 		}
-		return []byte("active\n"), nil
+		return []byte("inactive\n"), fmt.Errorf("%s is not running", part)
 	}
 	return inner.Run(ctx, stdin, name, args...)
 }
 
-// DockerStatus shows the project's services and the server's own status
-// from inside its serve service.
+// partComponents are the parts `rookery server run` keeps, with their
+// restarts, for the server's status inside its container; none when the
+// supervisor doesn't answer (rookery.setup.docker.docker_status).
+func partComponents(ctx context.Context) []Component {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	parts, err := supervise.Call(ctx, SuperviseSocket, supervise.OpStatus, "")
+	if err != nil {
+		return nil
+	}
+	out := make([]Component, 0, len(parts))
+	for _, p := range parts {
+		c := Component{Name: "part " + p.Name, State: "running", OK: p.Running, Detail: fmt.Sprintf("%d restart(s)", p.Restarts)}
+		switch {
+		case p.Held:
+			c.State, c.Fix = "stopped", "rookery server run --restart "+p.Name+" (in the container) starts it"
+		case !p.Running:
+			c.State, c.Fix = "starting again", "docker compose logs --tail 50 "+DockerService
+		}
+		if p.LastError != "" && p.Restarts > 0 {
+			c.Detail += ", last stop: " + p.LastError
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// DockerStatus shows the project's containers, the image's version and the
+// server's own status from inside its container: the parts, the version
+// that runs, the endpoints and the desktop link
+// (rookery.setup.docker.docker_status).
 func DockerStatus(ctx context.Context, sys System, dir string) (*ServerStatus, error) {
-	project := filepath.Join(dir, dockerCompose)
+	project := DockerProject(dir)
 	if _, err := os.Stat(project); err != nil {
 		return nil, fmt.Errorf("%s is not a Docker project: %w", dir, err)
 	}
@@ -744,12 +773,20 @@ func DockerStatus(ctx context.Context, sys System, dir string) (*ServerStatus, e
 	for _, e := range entries {
 		byService[e.service] = e
 	}
-	services := []string{"edge", "hub", "serve", "upgrader"}
-	// A project of an earlier release still has the identity stack's
-	// services, which keep running until the accounts move.
-	for _, legacy := range LegacyComposeServices {
-		if composeHasService(project, legacy) {
-			services = append(services, legacy)
+	server := DockerService
+	services := []string{DockerService}
+	if LegacyDockerProject(project) {
+		// An earlier release's project, which its next upgrade turns into
+		// the one service.
+		server = "serve"
+		services = []string{"edge", "hub", "serve", "upgrader"}
+		if !composeHasService(project, "edge") {
+			services[0] = "mesh"
+		}
+		for _, legacy := range LegacyComposeServices {
+			if composeHasService(project, legacy) {
+				services = append(services, legacy)
+			}
 		}
 	}
 	if composeHasService(project, "host") {
@@ -763,14 +800,25 @@ func DockerStatus(ctx context.Context, sys System, dir string) (*ServerStatus, e
 			if e.health != "" {
 				c.Detail = e.health
 			}
-			c.OK = e.state == "running" && (e.health == "" || e.health == "healthy")
+			c.OK = e.state == "running" && (e.health == "" || e.health == "healthy" || e.health == "starting")
 		}
 		if !c.OK {
 			c.Fix = fmt.Sprintf("docker compose -f %s logs --tail 50 %s", project, name)
 		}
 		s.Components = append(s.Components, c)
 	}
-	out, err = sys.Run(ctx, nil, "docker", "compose", "-f", project, "exec", "-T", "serve", "rookery", "server", "status", "--json")
+	image := Component{Name: "image", State: "missing", Fix: "rookery server upgrade --docker " + dir + " --image"}
+	if b, err := os.ReadFile(project); err == nil {
+		if tag := RookeryImageTag(string(b)); tag != "" {
+			image.State, image.OK, image.Detail = "release", true, DockerImageRepo+":"+tag
+			image.Fix = ""
+		}
+	}
+	s.Components = append(s.Components, image)
+	if c, ok := dockerNames(ctx, project); ok {
+		s.Components = append(s.Components, c)
+	}
+	out, err = sys.Run(ctx, nil, "docker", "compose", "-f", project, "exec", "-T", server, "rookery", "server", "status", "--json")
 	var inner ServerStatus
 	if e := json.Unmarshal(bytes.TrimSpace(out), &inner); e != nil {
 		detail := strings.TrimSpace(string(out))
@@ -778,12 +826,78 @@ func DockerStatus(ctx context.Context, sys System, dir string) (*ServerStatus, e
 			detail = err.Error()
 		}
 		s.Components = append(s.Components, Component{Name: "rookery serve", State: "unknown", Detail: detail,
-			Fix: fmt.Sprintf("docker compose -f %s logs --tail 50 serve", project)})
+			Fix: fmt.Sprintf("docker compose -f %s logs --tail 50 %s", project, server)})
 	} else {
 		s.Components = append(s.Components, inner.Components...)
 		s.Endpoints, s.Serve, s.DesktopLink = inner.Endpoints, inner.Serve, inner.DesktopLink
 	}
 	return s, nil
+}
+
+// lookupName resolves a name as this machine's clients do; tests replace
+// it.
+var lookupName = net.DefaultResolver.LookupHost
+
+// dockerNames checks that the hub's and the sign-in's names resolve on this
+// machine to the address the project publishes its edge on, as a client
+// here resolves them: answers that a resolver drops, as a router's DNS
+// rebinding protection does for sslip.io, make the server unreachable
+// though it answers inside its container (mono#210). It answers false for
+// a project it can't read the names of.
+func dockerNames(ctx context.Context, project string) (Component, bool) {
+	doc, err := readComposeFile(project)
+	if err != nil {
+		return Component{}, false
+	}
+	svc, ok := doc.Services[DockerService]
+	if !ok {
+		return Component{}, false
+	}
+	var names []string
+	for _, a := range svc.Networks["default"].Aliases {
+		if a != "hub" {
+			names = append(names, a)
+		}
+	}
+	edge := ""
+	for _, p := range svc.Ports {
+		if host, ok := strings.CutSuffix(p, ":443:443/tcp"); ok {
+			edge = strings.Trim(host, "[]")
+		}
+	}
+	if len(names) == 0 || edge == "" {
+		return Component{}, false
+	}
+	anyAddr := net.ParseIP(edge) != nil && net.ParseIP(edge).IsUnspecified()
+	c := Component{Name: "names", State: "resolving", OK: true, Detail: strings.Join(names, ", ") + " on this machine"}
+	for _, n := range names {
+		lctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		addrs, err := lookupName(lctx, n)
+		cancel()
+		switch {
+		case err != nil || len(addrs) == 0:
+			c.State, c.OK = "unresolved", false
+			c.Detail = fmt.Sprintf("%s does not resolve on this machine", n)
+		case !anyAddr && !containsIP(addrs, edge):
+			c.State, c.OK = "elsewhere", false
+			c.Detail = fmt.Sprintf("%s resolves to %s, not the edge at %s", n, strings.Join(addrs, ", "), edge)
+		default:
+			continue
+		}
+		c.Fix = "a resolver may drop answers for private addresses (a router's DNS rebinding protection does for sslip.io): install again with --domain localhost on 127.0.0.1, or --domain with names your DNS serves, or add the names to the hosts file"
+		break
+	}
+	return c, true
+}
+
+func containsIP(addrs []string, ip string) bool {
+	want := net.ParseIP(ip)
+	for _, a := range addrs {
+		if got := net.ParseIP(a); got != nil && got.Equal(want) {
+			return true
+		}
+	}
+	return false
 }
 
 // composePS is one service of `docker compose ps --format json`.
@@ -845,44 +959,127 @@ func jsonField(m map[string]json.RawMessage, name string) string {
 // leaves running.
 var LegacyComposeServices = []string{"postgres", "zitadel", "login", "caddy"}
 
-// UpServices are the services an upgrade brings up, in the order they
-// depend on each other: the edge, whose network namespace the others share
-// and which the upgrade replaces (an earlier release's mesh, when a
-// rollback puts its project back), the proxy of an earlier release's
-// project, which shares it too, then the hub and serve.
-func UpServices(project string) []string {
-	out := []string{"edge"}
-	if !composeHasService(project, "edge") && composeHasService(project, "mesh") {
-		out[0] = "mesh"
-	}
-	if composeHasService(project, "caddy") {
-		out = append(out, "caddy")
-	}
-	return append(out, "hub", "serve")
+// LegacyDockerProject reports whether the Compose file at path is an
+// earlier release's project, whose server runs as the services hub and
+// serve beside an edge (or mesh) service.
+func LegacyDockerProject(path string) bool {
+	return composeHasService(path, "serve") && !composeHasService(path, DockerService)
 }
 
 // composeHasService reports whether a Compose file has a service.
 func composeHasService(path, name string) bool {
-	b, err := os.ReadFile(path)
+	doc, err := readComposeFile(path)
 	if err != nil {
-		return false
-	}
-	var doc struct {
-		Services map[string]any `yaml:"services"`
-	}
-	if yaml.Unmarshal(b, &doc) != nil {
 		return false
 	}
 	_, ok := doc.Services[name]
 	return ok
 }
 
-// ComposeDirHost is the project folder as Compose sees it on the host.
-func ComposeDirHost(dir string) string {
-	if runtime.GOOS == "windows" {
-		return strings.ReplaceAll(dir, `\`, "/")
+// composeFile is what Rookery reads of a Compose file.
+type composeFile struct {
+	Services map[string]struct {
+		Image    string   `yaml:"image"`
+		Command  []string `yaml:"command"`
+		Ports    []string `yaml:"ports"`
+		Networks map[string]struct {
+			Aliases []string `yaml:"aliases"`
+		} `yaml:"networks"`
+	} `yaml:"services"`
+}
+
+func readComposeFile(path string) (*composeFile, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
-	return dir
+	var doc composeFile
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &doc, nil
+}
+
+// edgeAddressRE finds the address an earlier release's edge (or mesh)
+// service put on its loopback device.
+var edgeAddressRE = regexp.MustCompile(`ip addr replace (\S+) dev lo`)
+
+// OneServiceProject renders the one-service project that replaces an
+// earlier release's at path, on the same volumes, address, names, ports
+// and local host, with the image tag
+// (rookery.setup.docker.docker_from_services). It refuses a project that
+// still runs an earlier release's identity stack, which would go with it.
+func OneServiceProject(path, tag string) (string, error) {
+	doc, err := readComposeFile(path)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range LegacyComposeServices {
+		if _, ok := doc.Services[s]; ok {
+			return "", fmt.Errorf("the project still runs an earlier release's identity stack (%s): run `rookery server migrate-identity --remove-stack` first", s)
+		}
+	}
+	edge, ok := doc.Services["edge"]
+	if !ok {
+		if edge, ok = doc.Services["mesh"]; !ok {
+			return "", errors.New("the project has no edge service to take the address and ports from")
+		}
+	}
+	c := DockerCompose{Tag: tag}
+	_, c.LocalHost = doc.Services["host"]
+	for _, arg := range edge.Command {
+		if m := edgeAddressRE.FindStringSubmatch(arg); m != nil {
+			c.Address = m[1]
+		}
+	}
+	if c.Address == "" {
+		return "", errors.New("the project's edge service names no address")
+	}
+	for _, p := range edge.Ports {
+		// A mesh service published the Nebula port too, which goes.
+		if !strings.HasSuffix(p, ":4242/udp") {
+			c.Ports = append(c.Ports, p)
+		}
+	}
+	var names []string
+	for _, a := range edge.Networks["default"].Aliases {
+		if a != "hub" {
+			names = append(names, a)
+		}
+	}
+	if len(names) != 2 {
+		return "", fmt.Errorf("the project's edge service has the names %v, not the hub's and the sign-in's", names)
+	}
+	c.HubName, c.IdentityName = names[0], names[1]
+	return Compose(c)
+}
+
+// Compose renders the Docker project.
+func Compose(c DockerCompose) (string, error) {
+	var b strings.Builder
+	if err := dockerComposeTemplate.Execute(&b, c); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// rookeryImageRE matches a Rookery server image's tag. The machine image is
+// a different repository (it has -machine after rookery), so it is not
+// matched.
+var rookeryImageRE = regexp.MustCompile(regexp.QuoteMeta(DockerImageRepo+":") + `[^\s"',]+`)
+
+// RewriteRookeryImage points every Rookery server image in a Compose file
+// at tag. The machine image is a different repository, so it is left as
+// it is.
+func RewriteRookeryImage(compose, tag string) string {
+	return rookeryImageRE.ReplaceAllString(compose, DockerImageRepo+":"+tag)
+}
+
+// RookeryImageTag is the tag of the first Rookery server image in a
+// Compose file, "" when there is none.
+func RookeryImageTag(compose string) string {
+	m := rookeryImageRE.FindString(compose)
+	return strings.TrimPrefix(m, DockerImageRepo+":")
 }
 
 // runDocker runs one docker command for the project helpers.
@@ -891,14 +1088,14 @@ func runDocker(ctx context.Context, sys System, args ...string) error {
 	return err
 }
 
-// DockerBackup runs the server's backup inside the project's serve
-// service and copies the archive out. out defaults to a backup name in
-// the project folder.
+// DockerBackup runs the server's backup inside the project's container and
+// copies the archive out. out defaults to a backup name in the project
+// folder (rookery.setup.docker.docker_backup).
 func DockerBackup(ctx context.Context, sys System, dir, out string) error {
 	if sys == nil {
 		sys = Exec{}
 	}
-	project := filepath.Join(dir, dockerCompose)
+	project := DockerProject(dir)
 	name := "backup-" + randHex(6) + ".tar.gz"
 	inside := filepath.Join(config.DataDir, name)
 	if out == "" {
@@ -907,41 +1104,46 @@ func DockerBackup(ctx context.Context, sys System, dir, out string) error {
 	if _, err := os.Stat(out); err == nil {
 		return fmt.Errorf("%s exists: a backup is never written over a file; name another", out)
 	}
-	args := []string{"compose", "-f", project, "exec", "-T", "serve", "rookery", "server", "backup", "--local", "--out", inside}
+	args := []string{"compose", "-f", project, "exec", "-T", DockerService, "rookery", "server", "backup", "--local", "--out", inside}
 	if err := runDocker(ctx, sys, args...); err != nil {
 		return fmt.Errorf("backing the server up in its container: %w", err)
 	}
-	defer func() { _ = runDocker(ctx, sys, "compose", "-f", project, "exec", "-T", "serve", "rm", "-f", inside) }()
-	if err := runDocker(ctx, sys, "compose", "-f", project, "cp", "serve:"+inside, out); err != nil {
+	defer func() {
+		_ = runDocker(ctx, sys, "compose", "-f", project, "exec", "-T", DockerService, "rm", "-f", inside)
+	}()
+	if err := runDocker(ctx, sys, "compose", "-f", project, "cp", DockerService+":"+inside, out); err != nil {
 		return fmt.Errorf("copying the backup out: %w", err)
 	}
 	return nil
 }
 
 // DockerRestore restores an archive on a Docker project: it copies the
-// archive into the upgrader, which runs the server's restore against the
-// project's Compose file, then restarts the services the database feeds.
+// archive into the server's container and runs the server's restore there,
+// with the supervisor stopping rookery serve and starting it and the hub
+// again on what the archive brought.
 func DockerRestore(ctx context.Context, sys System, dir, archive string, force, keepAddress bool) error {
 	if sys == nil {
 		sys = Exec{}
 	}
-	project := filepath.Join(dir, dockerCompose)
+	project := DockerProject(dir)
 	if _, err := os.Stat(archive); err != nil {
 		return fmt.Errorf("the archive: %w", err)
 	}
 	if _, err := os.Stat(project); err != nil {
 		return fmt.Errorf("%s is not a Docker project: %w", dir, err)
 	}
+	if LegacyDockerProject(project) {
+		return fmt.Errorf("%s is an earlier release's project: upgrade it first (`rookery server upgrade --docker %s --image`)", dir, dir)
+	}
 	name := "restore-" + randHex(6) + ".tar.gz"
 	inside := filepath.Join(config.DataDir, name)
-	if err := runLong(ctx, sys, nil, io.Discard, "docker", "compose", "-f", project, "cp", archive, "upgrader:"+inside); err != nil {
+	if err := runLong(ctx, sys, nil, io.Discard, "docker", "compose", "-f", project, "cp", archive, DockerService+":"+inside); err != nil {
 		return fmt.Errorf("copying the archive in: %w", err)
 	}
 	defer func() {
-		_ = runDocker(ctx, sys, "compose", "-f", project, "exec", "-T", "upgrader", "rm", "-f", inside)
+		_ = runDocker(ctx, sys, "compose", "-f", project, "exec", "-T", DockerService, "rm", "-f", inside)
 	}()
-	args := []string{"compose", "-f", project, "exec", "-T", "upgrader", "rookery", "server", "restore", inside,
-		"--compose", "/project/" + dockerCompose}
+	args := []string{"compose", "-f", project, "exec", "-T", DockerService, "rookery", "server", "restore", inside, "--supervised"}
 	if force {
 		args = append(args, "--force")
 	}
@@ -951,8 +1153,198 @@ func DockerRestore(ctx context.Context, sys System, dir, archive string, force, 
 	if err := runLong(ctx, sys, nil, io.Discard, "docker", args...); err != nil {
 		return fmt.Errorf("restoring the backup in its container: %w", err)
 	}
-	if err := runDocker(ctx, sys, "compose", "-f", project, "restart", "hub", "serve"); err != nil {
-		return fmt.Errorf("restarting the services after the restore: %w", err)
+	return nil
+}
+
+// DockerHealthTimeout bounds waiting for a recreated container's server.
+var DockerHealthTimeout = 3 * time.Minute
+
+// dockerServeHealthy asks the server in the project's container for its
+// status: rookery serve answers, runs version when one is given, and holds
+// its hub link.
+func dockerServeHealthy(ctx context.Context, sys System, project, version string) error {
+	out, err := sys.Run(ctx, nil, "docker", "compose", "-f", project, "exec", "-T", DockerService, "rookery", "server", "status", "--json")
+	var st ServerStatus
+	if e := json.Unmarshal(bytes.TrimSpace(out), &st); e != nil {
+		if err != nil {
+			return fmt.Errorf("the server's status: %w", err)
+		}
+		return fmt.Errorf("the server's status: %w", e)
+	}
+	switch {
+	case st.Serve == nil:
+		return errors.New("rookery serve does not answer yet")
+	case version != "" && strings.TrimPrefix(st.Serve.Version, "v") != strings.TrimPrefix(version, "v"):
+		return fmt.Errorf("rookery serve runs %s", st.Serve.Version)
+	case !st.Serve.Linked:
+		return errors.New("rookery serve is not linked to the hub yet")
 	}
 	return nil
+}
+
+// DockerImageOptions is one `server upgrade --docker DIR --image`.
+type DockerImageOptions struct {
+	Dir string
+	// To is the release to move to; "" is the release the server runs.
+	To     string
+	System System
+	Out    io.Writer
+	// HealthTimeout and HealthEvery bound the wait for the server on the
+	// new image (default DockerHealthTimeout and 2 s).
+	HealthTimeout, HealthEvery time.Duration
+}
+
+// UpgradeDockerImage moves the project's image to a release: it pulls the
+// image, recreates the server's container on it, and returns to the
+// previous image when the server doesn't come up healthy
+// (rookery.setup.docker.docker_image_moved).
+func UpgradeDockerImage(ctx context.Context, o DockerImageOptions) error {
+	if o.System == nil {
+		o.System = Exec{}
+	}
+	if o.Out == nil {
+		o.Out = io.Discard
+	}
+	if o.HealthTimeout == 0 {
+		o.HealthTimeout = DockerHealthTimeout
+	}
+	if o.HealthEvery == 0 {
+		o.HealthEvery = 2 * time.Second
+	}
+	project := DockerProject(o.Dir)
+	current, err := os.ReadFile(project)
+	if err != nil {
+		return fmt.Errorf("%s is not a Docker project: %w", o.Dir, err)
+	}
+	if LegacyDockerProject(project) {
+		return fmt.Errorf("%s is an earlier release's project, which the server's own upgrade turns into one container: run `rookery server upgrade` through the hub", o.Dir)
+	}
+	to := strings.TrimPrefix(o.To, "v")
+	if to == "" {
+		out, err := o.System.Run(ctx, nil, "docker", "compose", "-f", project, "exec", "-T", DockerService, "rookery", "server", "status", "--json")
+		var st ServerStatus
+		if e := json.Unmarshal(bytes.TrimSpace(out), &st); e != nil || st.Serve == nil {
+			return fmt.Errorf("the release the server runs is not known (%v); name one with --to", err)
+		}
+		to = strings.TrimPrefix(st.Serve.Version, "v")
+	}
+	if !release.ValidTag("v" + to) {
+		return fmt.Errorf("%q is not a release's version, such as 0.9.1", to)
+	}
+	from := RookeryImageTag(string(current))
+	if from == to {
+		fmt.Fprintf(o.Out, "The project's image is %s already.\n", to)
+		return nil
+	}
+	image := DockerImageRepo + ":" + to
+	if err := runLong(ctx, o.System, nil, o.Out, "docker", "pull", image); err != nil {
+		return pullError{image, err}
+	}
+	previous := project + ".previous"
+	if err := config.WriteFile(previous, current, 0o600); err != nil {
+		return fmt.Errorf("keeping the project: %w", err)
+	}
+	if err := config.WriteFile(project, []byte(RewriteRookeryImage(string(current), to)), 0o600); err != nil {
+		return err
+	}
+	up := func() error { return runDocker(ctx, o.System, "compose", "-f", project, "up", "-d", DockerService) }
+	fmt.Fprintf(o.Out, "Recreating the server's container on %s.\n", image)
+	cause := ""
+	if err := up(); err != nil {
+		cause = err.Error()
+	} else if err := WaitDockerServe(ctx, o.System, project, to, o.HealthTimeout, o.HealthEvery); err != nil {
+		cause = err.Error()
+	}
+	if cause == "" {
+		_ = os.Remove(previous)
+		fmt.Fprintf(o.Out, "The project runs %s.\n", image)
+		return nil
+	}
+	fmt.Fprintf(o.Out, "The server did not come up on %s: %s\nReturning to %s.\n", to, cause, from)
+	if err := config.WriteFile(project, current, 0o600); err != nil {
+		return fmt.Errorf("%s; and putting the project back failed: %w (it is kept as %s)", cause, err, previous)
+	}
+	if err := up(); err != nil {
+		return fmt.Errorf("%s; and recreating the container on %s failed: %w", cause, from, err)
+	}
+	_ = os.Remove(previous)
+	return fmt.Errorf("the server did not come up on %s (%s); the project runs %s again", to, cause, from)
+}
+
+// DockerUninstallOptions is one `server uninstall --docker DIR`.
+type DockerUninstallOptions struct {
+	Dir string
+	// Purge removes the volumes and the folder too, after a confirmation
+	// that names them; Yes gives it.
+	Purge, Yes bool
+	System     System
+	In         io.Reader
+	Out        io.Writer
+}
+
+// UninstallDocker stops and removes the project's containers and network,
+// keeping its volumes and folder, so that an install into the folder finds
+// the server as it was; with Purge, after a confirmation, it removes them
+// too (rookery.setup.docker.docker_uninstall).
+func UninstallDocker(ctx context.Context, o DockerUninstallOptions) error {
+	if o.System == nil {
+		o.System = Exec{}
+	}
+	if o.Out == nil {
+		o.Out = io.Discard
+	}
+	project := DockerProject(o.Dir)
+	if _, err := os.Stat(project); err != nil {
+		return fmt.Errorf("%s is not a Docker project: %w", o.Dir, err)
+	}
+	fmt.Fprintf(o.Out, "To keep a backup first: rookery server backup --docker %s\n", o.Dir)
+	if o.Purge {
+		volumes := []string{"etc", "state"}
+		if composeHasService(project, "host") {
+			volumes = append(volumes, "host-docker", "host-containerd")
+		}
+		name := DockerProjectName
+		if n := os.Getenv("COMPOSE_PROJECT_NAME"); n != "" {
+			name = n
+		}
+		for i, v := range volumes {
+			volumes[i] = name + "_" + v
+		}
+		fmt.Fprintf(o.Out, "This removes the server for good: the volumes %s and the folder %s.\n", strings.Join(volumes, ", "), o.Dir)
+		if !o.Yes {
+			if o.In == nil {
+				return errors.New("pass --yes to remove the volumes and the folder")
+			}
+			fmt.Fprint(o.Out, "Type yes to go on: ")
+			line, _ := bufio.NewReader(o.In).ReadString('\n')
+			if strings.TrimSpace(line) != "yes" {
+				return errors.New("nothing was removed")
+			}
+		}
+	}
+	args := []string{"compose", "-f", project, "down", "--remove-orphans"}
+	if o.Purge {
+		args = append(args, "--volumes")
+	}
+	if err := runLong(ctx, o.System, nil, o.Out, "docker", args...); err != nil {
+		return fmt.Errorf("removing the project's containers: %w", err)
+	}
+	if !o.Purge {
+		fmt.Fprintf(o.Out, "The containers and network are gone; the volumes and %s are kept, and `rookery server install --docker --dir %s` brings the server back.\n", o.Dir, o.Dir)
+		return nil
+	}
+	if err := os.RemoveAll(o.Dir); err != nil {
+		return fmt.Errorf("removing %s: %w", o.Dir, err)
+	}
+	fmt.Fprintln(o.Out, "The server, its volumes and its folder are gone.")
+	return nil
+}
+
+// WaitDockerServe waits until the server in the project's container is
+// healthy: rookery serve answers, runs version when one is given, and
+// holds its hub link.
+func WaitDockerServe(ctx context.Context, sys System, project, version string, timeout, every time.Duration) error {
+	return poll(ctx, "the server in its container", timeout, every, func(ctx context.Context) error {
+		return dockerServeHealthy(ctx, sys, project, version)
+	})
 }

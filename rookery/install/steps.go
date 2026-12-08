@@ -548,7 +548,7 @@ func (i *Installer) firstAdmin(ctx context.Context) (string, error) {
 	link, err := waitAdminLink(ctx, adminLinkFile(), ReadyTimeout, time.Second)
 	if err != nil {
 		if i.o.InsideDocker {
-			return "", fmt.Errorf("%w; see `docker compose logs serve`", err)
+			return "", fmt.Errorf("%w; see `docker compose logs rookery`", err)
 		}
 		return "", fmt.Errorf("%w; see journalctl -u %s", err, ServeUnit)
 	}
@@ -598,7 +598,7 @@ func (i *Installer) waitLinked(ctx context.Context) (string, error) {
 		return nil
 	}); err != nil {
 		if i.o.InsideDocker {
-			return "", fmt.Errorf("%w; see `docker compose logs hub serve`", err)
+			return "", fmt.Errorf("%w; see `docker compose logs rookery`", err)
 		}
 		return "", fmt.Errorf("%w; see journalctl -u %s -u %s", err, ServeUnit, HubUnit)
 	}

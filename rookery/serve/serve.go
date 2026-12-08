@@ -123,6 +123,9 @@ type Options struct {
 	// Identity manages the identity provider's accounts (rookery.accounts);
 	// nil: Rookery installed none.
 	Identity rk.IdentityProvider
+	// Docker says the server is a Docker install, whose nests make machines
+	// with the Docker engine (rookery.setup.docker.docker_local_nest).
+	Docker bool
 	// IdentityStack says the server still keeps the identity stack of an
 	// earlier release (rookery.server reports it).
 	IdentityStack bool
@@ -243,7 +246,7 @@ func (s *Server) Deps() facet.Deps {
 	return facet.Deps{State: s.o.State, Log: s.log, Nodes: s, Caller: s.caller, HubURL: s.o.HubURL, EdgeURL: s.o.EdgeURL, EdgeAddress: s.o.EdgeAddress, EdgeName: s.o.EdgeName, HubPin: s.o.HubPin, Plugins: plugins,
 		Runtime: s.o.PluginManager, PluginRecords: s.o.PluginRecords, StateDir: s.o.StateDir,
 		Release: s.o.Release, ReleaseSource: s.o.ReleaseSource, Upgrade: s.o.Upgrade, Backup: s.o.Backup, Problems: s.o.Problems, ReleaseCheckEvery: s.o.ReleaseCheckEvery, AgentsEvery: s.o.AgentsEvery, RelayStatusFile: s.o.RelayStatusFile,
-		Web: s.o.Web, WebDir: s.o.WebDir, WebFollow: s.follow, Identity: s.o.Identity, IdentityStack: s.o.IdentityStack, IdentityMove: s.o.IdentityMove, MigrationResult: s.o.MigrationResult,
+		Web: s.o.Web, WebDir: s.o.WebDir, WebFollow: s.follow, Identity: s.o.Identity, IdentityStack: s.o.IdentityStack, Docker: s.o.Docker, IdentityMove: s.o.IdentityMove, MigrationResult: s.o.MigrationResult,
 		Hub: func() *node.Node {
 			if c := s.controller(); c != nil {
 				return c.NodeHandle()

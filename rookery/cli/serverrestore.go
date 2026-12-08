@@ -1,12 +1,11 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -28,7 +27,7 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 	keep := fs.Bool("keep-address", false, "keep this machine's address fields from server.json, for a server moved to a new address")
 	cfgPath := fs.String("config", config.ServerFile, "server.json")
 	docker := fs.String("docker", "", "restore into the Docker project in this folder, inside its serve service")
-	compose := fs.String("compose", "", "restore inside the Docker project this Compose file describes (used by --docker)")
+	supervised := fs.Bool("supervised", false, "restore inside a Docker install's container, where `rookery server run` stops and starts rookery serve (used by --docker)")
 	// The archive may come before or after the flags.
 	var rest []string
 	for len(args) > 0 {
@@ -48,21 +47,10 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 	if *docker != "" {
 		return install.DockerRestore(ctx, install.Exec{}, *docker, archive, *force, *keep)
 	}
-	if *compose != "" {
-		c, err := config.ReadServer(*cfgPath)
-		if err != nil {
-			return err
-		}
-		o := backup.RestoreOptions{Server: c, ServerFile: *cfgPath, NewestSchema: state.NewestVersion(), Force: *force, KeepAddress: *keep,
-			HubURL: install.HubURL(c), Version: e.Version,
-			System: install.ComposeSystem{Project: *compose, Inner: install.Exec{}},
-			Healthy: func(ctx context.Context) error {
-				return composeHealthy(ctx, *compose, e.Version)
-			},
-			Log: func(level, text string) { fmt.Fprintf(e.Stdout, "%s: %s\n", level, text) }}
-		return backup.Restore(ctx, o, archive)
-	}
-	if os.Geteuid() != 0 {
+	sys := install.System(install.Exec{})
+	if *supervised {
+		sys = hubWithServe{install.SupervisorSystem{}}
+	} else if os.Geteuid() != 0 {
 		return errors.New("restoring a server needs root: run it with sudo")
 	}
 	c, err := config.ReadServer(*cfgPath)
@@ -70,31 +58,9 @@ func runServerRestore(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	o := backup.RestoreOptions{Server: c, ServerFile: *cfgPath, NewestSchema: state.NewestVersion(), Force: *force, KeepAddress: *keep,
-		HubURL: install.HubURL(c), Version: e.Version, System: install.Exec{},
+		HubURL: install.HubURL(c), Version: e.Version, System: sys,
 		Log: func(level, text string) { fmt.Fprintf(e.Stdout, "%s: %s\n", level, text) }}
 	return backup.Restore(ctx, o, archive)
-}
-
-// composeHealthy asks the project's serve service for its status: it is
-// linked to the hub, and runs the version the restore expects.
-func composeHealthy(ctx context.Context, project, version string) error {
-	out, err := install.Exec{}.Run(ctx, nil, "docker", "compose", "-f", project, "exec", "-T", "serve", "rookery", "server", "status", "--json")
-	var s install.ServerStatus
-	if e := json.Unmarshal(bytes.TrimSpace(out), &s); e != nil {
-		if err != nil {
-			return err
-		}
-		return fmt.Errorf("reading rookery serve's status: %w", e)
-	}
-	switch {
-	case s.Serve == nil:
-		return errors.New("rookery serve does not answer on its socket")
-	case !s.Serve.Linked:
-		return errors.New("rookery serve is not linked to the hub")
-	case version != "" && s.Serve.Version != version:
-		return fmt.Errorf("rookery serve runs %s", s.Serve.Version)
-	}
-	return nil
 }
 
 // runServerRestoreHere restores a backup through the hub, keeping this
@@ -187,4 +153,18 @@ func waitRestoreHere(ctx context.Context, e *Env, job string, followErr error) e
 		case <-time.After(upgradePoll):
 		}
 	}
+}
+
+// hubWithServe restarts the hub each time a restore starts rookery serve,
+// in a Docker install's container: the hub reads the files the restore
+// put in place, or put back, only when it starts.
+type hubWithServe struct{ install.System }
+
+func (h hubWithServe) Run(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
+	if name == "systemctl" && len(args) == 2 && args[0] == "start" && args[1] == install.ServeUnit {
+		if out, err := h.System.Run(ctx, nil, "systemctl", "restart", install.HubUnit); err != nil {
+			return out, err
+		}
+	}
+	return h.System.Run(ctx, stdin, name, args...)
 }

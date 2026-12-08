@@ -65,6 +65,11 @@ type Options struct {
 	// NewSecretKey makes a sealing key, which installing again needs only
 	// when the server lost its own.
 	NewSecretKey func() string
+	// Docker is an upgrade inside a Docker install's container, in
+	// DockerLayout: System is the supervisor's, there are no unit files,
+	// the hub's program beside the binary is kept and put back with it,
+	// and the refresh fetches that program (rookery.setup.docker.docker_upgrade).
+	Docker bool
 }
 
 // DefaultHealthTimeout is how long the server has to come up on the new
@@ -95,6 +100,14 @@ func (o Options) withDefaults() Options {
 // is for what stopped it from saying so.
 func Apply(ctx context.Context, o Options) (State, error) {
 	o = o.withDefaults()
+	if o.Docker && o.Request.Action != "" {
+		st := State{ID: o.Request.ID, State: Failed, Action: o.Request.Action, From: o.Version, Job: o.Request.Job, At: time.Now().UTC(),
+			Message: "a Docker install doesn't take the " + o.Request.Action + " action through the hub; nothing was changed. Restore one with `rookery server restore --docker DIR`, and change its edge with `rookery server install --docker`"}
+		if err := os.MkdirAll(o.Layout.Dir, 0o755); err != nil {
+			return st, err
+		}
+		return st, o.Layout.WriteState(st)
+	}
 	switch o.Request.Action {
 	case ActionRestore:
 		return restoreApply(ctx, o)
@@ -102,6 +115,27 @@ func Apply(ctx context.Context, o Options) (State, error) {
 		return networkApply(ctx, o)
 	case ActionMigrateIdentity, ActionRemoveIdentityStack:
 		return migrateApply(ctx, o)
+	}
+	files := unitFiles
+	keep := func(ctx context.Context, j *sparrowupgrade.Journal) error { return keepState(j, o.Layout) }
+	restore := func(ctx context.Context, j *sparrowupgrade.Journal) error { return restoreState(ctx, j, o) }
+	if o.Docker {
+		files = nil
+		keep = func(ctx context.Context, j *sparrowupgrade.Journal) error {
+			if err := keepDockerSparrow(j, o.Layout); err != nil {
+				return err
+			}
+			return keepState(j, o.Layout)
+		}
+		restore = func(ctx context.Context, j *sparrowupgrade.Journal) error {
+			if err := restoreDockerSparrow(j, o.Layout); err != nil {
+				return err
+			}
+			return restoreState(ctx, j, o)
+		}
+		if o.Refresh == nil {
+			o.Refresh = dockerRefresh(o)
+		}
 	}
 	healthy := o.Healthy
 	if healthy == nil {
@@ -128,15 +162,15 @@ func Apply(ctx context.Context, o Options) (State, error) {
 			units := append([]string(nil), o.Units...)
 			// A server that is a nest of its own runs rookeryd, which takes the
 			// new program on its restart.
-			if _, err := os.Stat(filepath.Join(o.Layout.UnitDir, install.HostdUnit)); err == nil {
+			if _, err := os.Stat(filepath.Join(o.Layout.UnitDir, install.HostdUnit)); err == nil && !o.Docker {
 				units = append(units, install.HostdUnit)
 			}
 			return units
 		},
-		UnitFiles:  unitFiles,
+		UnitFiles:  files,
 		BeforeMode: 0o755,
-		Keep:       func(ctx context.Context, j *sparrowupgrade.Journal) error { return keepState(j, o.Layout) },
-		Restore:    func(ctx context.Context, j *sparrowupgrade.Journal) error { return restoreState(ctx, j, o) },
+		Keep:       keep,
+		Restore:    restore,
 	})
 }
 

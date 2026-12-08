@@ -7,15 +7,18 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/supervise"
 )
 
 // fakeSystem records the commands a helper runs, with their standard
@@ -94,59 +97,51 @@ func parseCompose(t *testing.T, text string) composeDoc {
 	return d
 }
 
+// The project is one rookery service that runs `rookery server run`, on
+// the volumes etc and state, with no Docker socket and no secret
+// (rookery.setup.docker.docker_install, docker_one_process, docker_volumes,
+// docker_no_socket).
 func TestComposeServices(t *testing.T) {
 	text, _ := composeFor(t, false)
 	d := parseCompose(t, text)
-	for _, name := range []string{"hub", "serve"} {
-		if got := d.Services[name].NetworkMode; got != "service:edge" {
-			t.Errorf("%s's network mode is %q, not the edge's", name, got)
+	if len(d.Services) != 1 {
+		t.Fatalf("the project's services are %v, not the one rookery service:\n%s", d.Services, text)
+	}
+	r := d.Services[DockerService]
+	if r.Image != DockerImageRepo+":0.9.0" {
+		t.Errorf("the image is %q", r.Image)
+	}
+	if cmd := strings.Join(r.Command, " "); cmd != "server run --config "+config.ServerFile+" --address 192.0.2.2/32" {
+		t.Errorf("the command is %q", cmd)
+	}
+	for _, v := range []string{"etc:" + config.EtcDir, "state:" + config.DataDir} {
+		if !containsString(r.Volumes, v) {
+			t.Errorf("the volumes are %v, without %s", r.Volumes, v)
 		}
 	}
-	hub := d.Services["hub"]
-	if strings.Join(hub.Entrypoint, " ") != "/bin/sh -c" {
-		t.Errorf("hub's entrypoint is %v", hub.Entrypoint)
+	if strings.Contains(text, "docker.sock") || strings.Contains(text, "- ./") {
+		t.Errorf("the project mounts the Docker socket or a folder:\n%s", text)
 	}
-	if cmd := strings.Join(hub.Command, " "); !strings.Contains(cmd, config.SparrowConfigFile) || !strings.Contains(cmd, config.AddrsFile) {
-		t.Errorf("hub's command is %q", cmd)
-	}
-	// The edge only holds the namespace: no Nebula, no tun device.
-	edge := d.Services["edge"]
-	if cmd := strings.Join(edge.Command, " "); cmd != "ip addr replace 192.0.2.2/32 dev lo && exec sleep infinity" {
-		t.Errorf("edge's command is %q", cmd)
-	}
-	// Sparrow names the hub's 0.0.0.0 listener hub, which the other
-	// containers reach through the edge.
-	if !containsString(edge.Networks["default"].Aliases, "hub") {
-		t.Errorf("the edge's aliases are %v", edge.Networks["default"].Aliases)
-	}
-	if _, ok := d.Services["mesh"]; ok || strings.Contains(text, "/dev/net/tun") {
-		t.Errorf("the project keeps the mesh:\n%s", text)
-	}
-	// The sign-in is rookery serve's: no identity container is in the project.
-	for _, gone := range []string{"postgres", "zitadel", "login", "caddy"} {
-		if _, ok := d.Services[gone]; ok {
-			t.Errorf("the project has the service %s, which rookery serve replaced", gone)
+	// Sparrow names the hub's 0.0.0.0 listener hub, which the local host
+	// reaches by name, as it does the edge's names.
+	for _, a := range []string{"hub", "hub.example.com", "id.example.com"} {
+		if !containsString(r.Networks["default"].Aliases, a) {
+			t.Errorf("the aliases are %v, without %s", r.Networks["default"].Aliases, a)
 		}
 	}
-	if p := d.Services["setup"].Profiles; len(p) != 1 || p[0] != "setup" {
-		t.Errorf("setup's profiles are %v", p)
+	if !containsString(r.Tmpfs, "/run/rookery") {
+		t.Errorf("the tmpfs is %v", r.Tmpfs)
 	}
 	if len(d.Secrets) != 0 {
 		t.Errorf("the project has top-level secrets: %v", d.Secrets)
 	}
-	if strings.Count(text, "- ./") != 1 || !strings.Contains(text, "- ./:/project") {
-		t.Errorf("the project has a relative source besides the upgrader's:\n%s", text)
-	}
-	if _, ok := d.Services["host"]; ok {
-		t.Errorf("the project has a host without --local-host:\n%s", text)
-	}
 	for _, port := range []string{"127.0.0.1:443:443/tcp", "127.0.0.1:7443:7444/tcp", "127.0.0.1:7443:7444/udp"} {
-		if !containsString(d.Services["edge"].Ports, port) {
-			t.Errorf("edge lacks the port %q: %v", port, d.Services["edge"].Ports)
+		if !containsString(r.Ports, port) {
+			t.Errorf("the service lacks the port %q: %v", port, r.Ports)
 		}
 	}
-	if len(d.Services["edge"].Ports) != 3 {
-		t.Errorf("edge publishes %v", d.Services["edge"].Ports)
+	if len(r.Ports) != 3 {
+		t.Errorf("the service publishes %v", r.Ports)
 	}
 }
 
@@ -155,8 +150,8 @@ func TestComposeIPv6Ports(t *testing.T) {
 		Address: "2001:db8::1/128", Ports: dockerPorts("::1", 7443)})
 	d := parseCompose(t, text)
 	for _, port := range []string{"[::1]:443:443/tcp", "[::1]:7443:7444/tcp", "[::1]:7443:7444/udp"} {
-		if !containsString(d.Services["edge"].Ports, port) {
-			t.Errorf("edge lacks the bracketed port %q: %v", port, d.Services["edge"].Ports)
+		if !containsString(d.Services[DockerService].Ports, port) {
+			t.Errorf("the service lacks the bracketed port %q: %v", port, d.Services[DockerService].Ports)
 		}
 	}
 }
@@ -257,18 +252,18 @@ func TestInstallDockerCommandOrder(t *testing.T) {
 		what  string
 		exact bool
 	}{
-		{"run --rm setup server install --inside-docker --docker-stage files", false},
-		{"run --rm setup server install --inside-docker --docker-stage config", false},
-		{prefix + " up -d", true},
-		{"cp serve:" + config.CAFile + " " + filepath.Join(dir, "ca.pem"), false},
-		{"exec -T serve rookery server install --inside-docker --docker-stage finish", false},
+		{"run --rm --no-deps rookery server install --inside-docker --docker-stage files", false},
+		{"run --rm --no-deps rookery server install --inside-docker --docker-stage config", false},
+		{prefix + " up -d --remove-orphans", true},
+		{"cp rookery:" + config.CAFile + " " + filepath.Join(dir, "ca.pem"), false},
+		{"exec -T rookery rookery server install --inside-docker --docker-stage finish", false},
 		{"exec -T host test -f " + hostd.IdentityFile, false},
 		{"exec -T host systemctl is-system-running", false},
-		{"exec -T serve cat " + BinaryPath, false},
+		{"exec -T rookery cat " + BinaryPath, false},
 		{"exec -T host /usr/local/bin/rookery host join -", false},
-		{"exec -T serve rookery host list --local --json --name local", false},
-		{"exec -T serve rookery profile show local --local --json", false},
-		{"exec -T serve rookery apply local --local", false},
+		{"exec -T rookery rookery host list --local --json --name local", false},
+		{"exec -T rookery rookery profile show local --local --json", false},
+		{"exec -T rookery rookery apply local --local", false},
 	}
 	last := -1
 	for _, s := range stages {
@@ -283,6 +278,13 @@ func TestInstallDockerCommandOrder(t *testing.T) {
 	}
 	if index("docker image inspect "+DockerImageRepo+":0.9.0") > index("--docker-stage files") {
 		t.Errorf("an image was pulled after the setup began: %v", calls)
+	}
+	// A first install restarts nothing: the parts read the configuration
+	// when the container starts.
+	for _, c := range calls {
+		if strings.Contains(c, "--restart") {
+			t.Errorf("a first install restarted a part: %s", c)
+		}
 	}
 	for _, image := range []string{DockerMachineImageRepo + ":0.9.0"} {
 		index("docker pull " + image)
@@ -473,48 +475,58 @@ func TestDockerPortProblems(t *testing.T) {
 	}
 }
 
-func TestComposeSystem(t *testing.T) {
-	sys := &fakeSystem{out: func(name string, args []string) []byte {
-		if containsAll(args, "ps", "-q") {
-			return []byte("abc123\n")
-		}
-		return nil
+// The units' systemctl commands are requests to the supervisor inside a
+// Docker install's container (rookery.setup.docker.docker_upgrade).
+func TestSupervisorSystem(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "s.sock")
+	sup := &supervise.Supervisor{FirstPause: 10 * time.Millisecond, StopTimeout: time.Second, Parts: []supervise.Part{
+		{Name: "hub", Command: func() *exec.Cmd { return exec.Command("sleep", "60") }},
+		{Name: "serve", Command: func() *exec.Cmd { return exec.Command("sleep", "60") }},
 	}}
-	c := ComposeSystem{Project: "/p/compose.yaml", Inner: sys}
-	for _, tc := range []struct {
-		args []string
-		want []string
-	}{
-		{[]string{"stop", HubUnit}, []string{"docker", "compose", "-f", "/p/compose.yaml", "stop", "hub"}},
-		{[]string{"start", ServeUnit}, []string{"docker", "compose", "-f", "/p/compose.yaml", "up", "-d", "serve"}},
-		{[]string{"is-active", ServeUnit}, []string{"docker", "compose", "-f", "/p/compose.yaml", "ps", "-q", "--status", "running", "serve"}},
-	} {
-		out, err := c.Run(context.Background(), nil, "systemctl", tc.args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := sys.calls[len(sys.calls)-1]
-		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
-			t.Errorf("%v ran %v, want %v", tc.args, got, tc.want)
-		}
-		if tc.args[0] == "is-active" && strings.TrimSpace(string(out)) != "active" {
-			t.Errorf("is-active answered %q", out)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = sup.Run(ctx) }()
+	go func() { _ = sup.Serve(ctx, sock) }()
+	inner := &fakeSystem{}
+	c := SupervisorSystem{Socket: sock, Inner: inner}
+	active := func() bool {
+		out, err := c.Run(ctx, nil, "systemctl", "is-active", ServeUnit)
+		return err == nil && strings.TrimSpace(string(out)) == "active"
+	}
+	for end := time.Now().Add(10 * time.Second); !active(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("serve is not active")
 		}
 	}
-	empty := &fakeSystem{}
-	if _, err := (ComposeSystem{Project: "/p/compose.yaml", Inner: empty}).Run(context.Background(), nil, "systemctl", "is-active", ServeUnit); err == nil {
-		t.Error("is-active of a stopped service did not fail")
+	if _, err := c.Run(ctx, nil, "systemctl", "stop", ServeUnit); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := c.Run(context.Background(), nil, "systemctl", "daemon-reload"); err != nil {
-		t.Error(err)
+	if active() {
+		t.Fatal("serve is active after a stop")
 	}
-	if got := strings.Join(sys.calls[len(sys.calls)-1], " "); got != "systemctl daemon-reload" {
-		t.Errorf("another command ran %q instead of passing through", got)
+	if _, err := c.Run(ctx, nil, "systemctl", "start", ServeUnit); err != nil || !active() {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err := c.Run(ctx, nil, "systemctl", "restart", HubUnit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Run(ctx, nil, "systemctl", "daemon-reload"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Run(ctx, nil, "systemctl", "restart", HostdUnit); err == nil {
+		t.Error("a unit a Docker install doesn't have restarted")
+	}
+	if _, err := c.Run(ctx, nil, "rookery", "version"); err != nil {
+		t.Fatal(err)
+	}
+	if len(inner.calls) != 1 || strings.Join(inner.calls[0], " ") != "rookery version" {
+		t.Errorf("the inner system ran %v", inner.calls)
 	}
 }
 
 func composeProject(t *testing.T, withHost bool) (string, string) {
 	t.Helper()
+	stubNames(t, map[string][]string{"hub.example.com": {"127.0.0.1"}, "id.example.com": {"127.0.0.1"}})
 	dir := t.TempDir()
 	text, _ := composeFor(t, withHost)
 	path := filepath.Join(dir, dockerCompose)
@@ -530,7 +542,7 @@ func dockerStatusSystem(entries string, inner string, innerErr error) *fakeSyste
 			if name == "docker" && containsAll(args, "ps", "-a") {
 				return []byte(entries)
 			}
-			if name == "docker" && containsAll(args, "exec", "serve", "rookery", "server", "status") {
+			if name == "docker" && containsAll(args, "exec", "server", "status") {
 				return []byte(inner)
 			}
 			return nil
@@ -547,10 +559,10 @@ func dockerStatusSystem(entries string, inner string, innerErr error) *fakeSyste
 func TestDockerStatusNDJSON(t *testing.T) {
 	dir, project := composeProject(t, true)
 	entries := ""
-	for _, s := range []string{"edge", "hub", "serve", "upgrader", "host"} {
+	for _, s := range []string{"rookery", "host"} {
 		entries += fmt.Sprintf("{\"Service\":%q,\"State\":\"running\",\"Health\":\"healthy\"}\n", s)
 	}
-	inner := `{"installed":true,"components":[{"name":"rookery serve","ok":true,"state":"linked"}],"serve":{"linked":true,"version":"0.9.0"}}`
+	inner := `{"installed":true,"components":[{"name":"part hub","ok":true,"state":"running","detail":"0 restart(s)"},{"name":"rookery serve","ok":true,"state":"linked"}],"serve":{"linked":true,"version":"0.9.0"}}`
 	s, err := DockerStatus(context.Background(), dockerStatusSystem(entries, inner, nil), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -565,7 +577,7 @@ func TestDockerStatusNDJSON(t *testing.T) {
 			t.Errorf("%s is not ok: %+v", c.Name, c)
 		}
 	}
-	want := "edge hub serve upgrader host rookery serve"
+	want := "rookery host image names part hub rookery serve"
 	if strings.Join(names, " ") != want {
 		t.Errorf("components are %v, want %s", names, want)
 	}
@@ -584,7 +596,7 @@ func TestDockerStatusNDJSON(t *testing.T) {
 
 func TestDockerStatusArrayAndMissing(t *testing.T) {
 	dir, _ := composeProject(t, false)
-	entries := `[{"Service":"edge","State":"running","Health":""},{"Service":"hub","State":"restarting","Health":"starting"}]`
+	entries := `[{"Service":"rookery","State":"restarting","Health":"unhealthy"}]`
 	s, err := DockerStatus(context.Background(), dockerStatusSystem(entries, `{"components":[]}`, nil), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -593,14 +605,11 @@ func TestDockerStatusArrayAndMissing(t *testing.T) {
 	for _, c := range s.Components {
 		byName[c.Name] = c
 	}
-	if byName["edge"].State != "running" || !byName["edge"].OK {
-		t.Errorf("edge is %+v", byName["edge"])
+	if byName["rookery"].OK || byName["rookery"].Fix == "" {
+		t.Errorf("rookery is %+v", byName["rookery"])
 	}
-	if byName["hub"].OK || byName["hub"].Fix == "" {
-		t.Errorf("hub is %+v", byName["hub"])
-	}
-	if byName["serve"].State != "missing" || byName["serve"].OK {
-		t.Errorf("serve is %+v", byName["serve"])
+	if byName["image"].Detail != DockerImageRepo+":0.9.0" || !byName["image"].OK {
+		t.Errorf("the image is %+v", byName["image"])
 	}
 	if _, ok := byName["zitadel"]; ok {
 		t.Error("a project made by this release lists the earlier identity stack")
@@ -641,22 +650,19 @@ func TestDockerRestoreSequence(t *testing.T) {
 	if err := DockerRestore(context.Background(), sys, dir, archive, true, false); err != nil {
 		t.Fatal(err)
 	}
-	if len(sys.calls) != 4 {
+	if len(sys.calls) != 3 {
 		t.Fatalf("calls = %v", sys.calls)
 	}
 	copied := sys.calls[0]
-	if !containsAll(copied, "docker", "compose", "-f", project, "cp", archive) || !strings.HasPrefix(copied[len(copied)-1], "upgrader:/var/lib/rookery/restore-") {
+	if !containsAll(copied, "docker", "compose", "-f", project, "cp", archive) || !strings.HasPrefix(copied[len(copied)-1], "rookery:/var/lib/rookery/restore-") {
 		t.Fatalf("the copy is %v", copied)
 	}
 	restore := sys.calls[1]
-	if !containsAll(restore, "compose", "-f", project, "exec", "-T", "upgrader", "rookery", "server", "restore", "--compose", "/project/compose.yaml", "--force") || containsAll(restore, "--offline-ca") {
+	if !containsAll(restore, "compose", "-f", project, "exec", "-T", "rookery", "server", "restore", "--supervised", "--force") {
 		t.Fatalf("the restore is %v", restore)
 	}
-	if !containsAll(sys.calls[2], "compose", "-f", project, "restart", "hub", "serve") {
-		t.Fatalf("the restart is %v", sys.calls[2])
-	}
-	if !containsAll(sys.calls[3], "exec", "-T", "upgrader", "rm", "-f") {
-		t.Fatalf("the remove is %v", sys.calls[3])
+	if !containsAll(sys.calls[2], "exec", "-T", "rookery", "rm", "-f") {
+		t.Fatalf("the remove is %v", sys.calls[2])
 	}
 }
 
@@ -692,17 +698,104 @@ func containsAll(got []string, want ...string) bool {
 	return true
 }
 
-// A project made by an earlier release has the identity stack's services,
-// which the status lists beside the new ones while they run.
-func TestDockerStatusListsALegacyStack(t *testing.T) {
+// legacyCompose is a project an earlier release wrote: an edge whose
+// namespace the hub and serve share, a setup service and an upgrader with
+// the Docker socket.
+const legacyCompose = `name: rookery
+services:
+  edge:
+    image: ghcr.io/aiviarium/rookery:0.9.0
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ip addr replace 192.0.2.2/32 dev lo && exec sleep infinity"]
+    cap_add:
+      - NET_ADMIN
+    ports:
+      - "127.0.0.1:443:443/tcp"
+      - "127.0.0.1:7443:7444/tcp"
+      - "127.0.0.1:7443:7444/udp"
+    volumes:
+      - etc:/etc/rookery
+      - state:/var/lib/rookery
+    networks:
+      default:
+        aliases:
+          - hub
+          - "hub.example.com"
+          - "id.example.com"
+  hub:
+    image: ghcr.io/aiviarium/rookery:0.9.0
+    network_mode: service:edge
+  serve:
+    image: ghcr.io/aiviarium/rookery:0.9.0
+    network_mode: service:edge
+    command: ["serve", "--config", "/etc/rookery/server.json"]
+  setup:
+    image: ghcr.io/aiviarium/rookery:0.9.0
+    profiles:
+      - setup
+  upgrader:
+    image: ghcr.io/aiviarium/rookery:0.9.0
+    command: ["server", "upgrader", "--project", "/project"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./:/project
+  host:
+    image: ghcr.io/aiviarium/rookery-machine:0.9.0
+volumes:
+  state:
+  etc:
+`
+
+// An earlier release's project turns into the one service on the same
+// address, names, ports and local host (rookery.setup.docker.docker_from_services).
+func TestOneServiceProject(t *testing.T) {
+	path := filepath.Join(t.TempDir(), dockerCompose)
+	if err := os.WriteFile(path, []byte(legacyCompose), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !LegacyDockerProject(path) {
+		t.Fatal("an earlier release's project is not recognised")
+	}
+	got, err := OneServiceProject(path, "0.10.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Compose(DockerCompose{Tag: "0.10.0", HubName: "hub.example.com", IdentityName: "id.example.com",
+		Address: "192.0.2.2/32", Ports: dockerPorts("127.0.0.1", 7443), LocalHost: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("the one-service project is\n%s\nwant\n%s", got, want)
+	}
+	if err := os.WriteFile(path, []byte(got), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if LegacyDockerProject(path) {
+		t.Error("the one-service project counts as an earlier release's")
+	}
+	// A project that still runs the identity stack stays as it is.
+	stack := strings.Replace(legacyCompose, "services:\n", "services:\n  zitadel:\n    image: example.test/identity:1\n", 1)
+	if err := os.WriteFile(path, []byte(stack), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OneServiceProject(path, "0.10.0"); err == nil || !strings.Contains(err.Error(), "identity stack") {
+		t.Errorf("a project with the identity stack: %v", err)
+	}
+}
+
+// The status of an earlier release's project lists its services, and asks
+// rookery serve in its serve service.
+func TestDockerStatusOfAnEarlierProject(t *testing.T) {
 	dir := t.TempDir()
-	text, _ := composeFor(t, false)
-	text = strings.Replace(text, "services:\n", "services:\n  zitadel:\n    image: example.test/identity:1\n  caddy:\n    image: example.test/proxy:1\n", 1)
+	text := strings.Replace(legacyCompose, "services:\n", "services:\n  zitadel:\n    image: example.test/identity:1\n", 1)
 	if err := os.WriteFile(filepath.Join(dir, dockerCompose), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	entries := `[{"Service":"zitadel","State":"running"},{"Service":"caddy","State":"exited"}]`
-	s, err := DockerStatus(context.Background(), dockerStatusSystem(entries, `{"components":[]}`, nil), dir)
+	entries := `[{"Service":"zitadel","State":"running"},{"Service":"serve","State":"running"}]`
+	sys := dockerStatusSystem(entries, `{"components":[]}`, nil)
+	s, err := DockerStatus(context.Background(), sys, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +803,199 @@ func TestDockerStatusListsALegacyStack(t *testing.T) {
 	for _, c := range s.Components {
 		byName[c.Name] = c
 	}
-	if !byName["zitadel"].OK || byName["caddy"].OK {
-		t.Errorf("the legacy services are %+v and %+v", byName["zitadel"], byName["caddy"])
+	if !byName["zitadel"].OK || !byName["serve"].OK || byName["edge"].OK {
+		t.Errorf("the services are %+v", s.Components)
+	}
+	if _, ok := byName["rookery"]; ok {
+		t.Error("an earlier project lists the one service")
+	}
+	last := sys.calls[len(sys.calls)-1]
+	if !containsAll(last, "exec", "-T", "serve", "rookery", "server", "status", "--json") {
+		t.Errorf("the server's status came from %v", last)
+	}
+}
+
+// healthyDocker answers a project whose server runs version.
+func healthyDocker(version string, failUp func(args []string) error) *fakeSystem {
+	return &fakeSystem{fail: func(name string, args []string) error {
+		if failUp != nil && containsAll(args, "up") {
+			return failUp(args)
+		}
+		return nil
+	}, out: func(name string, args []string) []byte {
+		if containsAll(args, "server", "status", "--json") {
+			return []byte(`{"serve":{"linked":true,"version":"` + version + `"}}`)
+		}
+		return nil
+	}}
+}
+
+// --image moves the project to the release that runs, pulls it, recreates
+// the container and waits for the server on it
+// (rookery.setup.docker.docker_image_moved).
+func TestUpgradeDockerImage(t *testing.T) {
+	dir, project := composeProject(t, true)
+	sys := healthyDocker("0.9.4", nil)
+	if err := UpgradeDockerImage(context.Background(), DockerImageOptions{Dir: dir, System: sys, HealthEvery: time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(project)
+	if !strings.Contains(string(b), DockerImageRepo+":0.9.4") || !strings.Contains(string(b), DockerMachineImageRepo+":0.9.0") {
+		t.Errorf("the project is\n%s", b)
+	}
+	var calls []string
+	for _, c := range sys.calls {
+		calls = append(calls, strings.Join(c, " "))
+	}
+	joined := strings.Join(calls, "\n")
+	if !strings.Contains(joined, "docker pull "+DockerImageRepo+":0.9.4") || !strings.Contains(joined, "up -d rookery") {
+		t.Errorf("the calls are\n%s", joined)
+	}
+	if _, err := os.Stat(project + ".previous"); err == nil {
+		t.Error("the previous project is left behind")
+	}
+}
+
+// A server that doesn't come up on the new image returns to the previous
+// one.
+func TestUpgradeDockerImageReturns(t *testing.T) {
+	dir, project := composeProject(t, false)
+	before, _ := os.ReadFile(project)
+	sys := healthyDocker("0.9.0", nil)
+	err := UpgradeDockerImage(context.Background(), DockerImageOptions{Dir: dir, To: "0.9.5", System: sys,
+		HealthTimeout: 50 * time.Millisecond, HealthEvery: time.Millisecond})
+	if err == nil || !strings.Contains(err.Error(), "runs 0.9.0 again") {
+		t.Fatalf("UpgradeDockerImage: %v", err)
+	}
+	if after, _ := os.ReadFile(project); string(after) != string(before) {
+		t.Errorf("the project is not back:\n%s", after)
+	}
+	ups := 0
+	for _, c := range sys.calls {
+		if containsAll(c, "up", "-d", "rookery") {
+			ups++
+		}
+	}
+	if ups != 2 {
+		t.Errorf("the container was recreated %d times, not twice: %v", ups, sys.calls)
+	}
+}
+
+// An uninstall keeps the volumes and folder; --purge removes them only
+// after a confirmation (rookery.setup.docker.docker_uninstall).
+func TestUninstallDocker(t *testing.T) {
+	dir, _ := composeProject(t, true)
+	sys := &fakeSystem{}
+	var out strings.Builder
+	if err := UninstallDocker(context.Background(), DockerUninstallOptions{Dir: dir, System: sys, Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sys.calls) != 1 || !containsAll(sys.calls[0], "down", "--remove-orphans") || containsAll(sys.calls[0], "--volumes") {
+		t.Errorf("the calls are %v", sys.calls)
+	}
+	if !strings.HasPrefix(out.String(), "To keep a backup first: rookery server backup --docker "+dir) {
+		t.Errorf("the backup command is not first:\n%s", out.String())
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal("the folder went without --purge")
+	}
+	sys = &fakeSystem{}
+	out.Reset()
+	if err := UninstallDocker(context.Background(), DockerUninstallOptions{Dir: dir, Purge: true, System: sys, In: strings.NewReader("no\n"), Out: &out}); err == nil {
+		t.Fatal("a purge went on without a yes")
+	}
+	if len(sys.calls) != 0 {
+		t.Errorf("a refused purge ran %v", sys.calls)
+	}
+	if !strings.Contains(out.String(), "rookery_host-docker") || !strings.Contains(out.String(), dir) {
+		t.Errorf("the confirmation doesn't name the volumes and folder:\n%s", out.String())
+	}
+	if err := UninstallDocker(context.Background(), DockerUninstallOptions{Dir: dir, Purge: true, Yes: true, System: sys, Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	if !containsAll(sys.calls[0], "down", "--volumes") {
+		t.Errorf("the purge ran %v", sys.calls)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("the folder is left after --purge")
+	}
+}
+
+// stubNames answers name lookups from names, as this machine's resolver
+// would.
+func stubNames(t *testing.T, names map[string][]string) {
+	t.Helper()
+	old := lookupName
+	lookupName = func(_ context.Context, n string) ([]string, error) {
+		if a, ok := names[n]; ok {
+			return a, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	t.Cleanup(func() { lookupName = old })
+}
+
+// The status says when the names don't resolve on this machine to the
+// edge, though the server answers inside its container (mono#210).
+func TestDockerStatusNames(t *testing.T) {
+	dir, _ := composeProject(t, false)
+	entries := `[{"Service":"rookery","State":"running","Health":"healthy"}]`
+	names := func() Component {
+		s, err := DockerStatus(context.Background(), dockerStatusSystem(entries, `{"components":[]}`, nil), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range s.Components {
+			if c.Name == "names" {
+				return c
+			}
+		}
+		t.Fatalf("no names component: %+v", s.Components)
+		return Component{}
+	}
+	if c := names(); !c.OK {
+		t.Errorf("names that resolve to the edge: %+v", c)
+	}
+	stubNames(t, map[string][]string{"hub.example.com": {"127.0.0.1"}})
+	if c := names(); c.OK || c.State != "unresolved" || !strings.Contains(c.Detail, "id.example.com") || !strings.Contains(c.Fix, "--domain localhost") {
+		t.Errorf("a name that doesn't resolve: %+v", c)
+	}
+	stubNames(t, map[string][]string{"hub.example.com": {"192.0.2.7"}, "id.example.com": {"127.0.0.1"}})
+	if c := names(); c.OK || c.State != "elsewhere" {
+		t.Errorf("a name that resolves elsewhere: %+v", c)
+	}
+}
+
+// A missing --admin-email stops the install before Docker is asked for
+// anything (mono#209).
+func TestInstallDockerChecksTheAnswersFirst(t *testing.T) {
+	sys := &fakeSystem{}
+	a := installAnswers()
+	a.AdminEmail = ""
+	err := InstallDocker(context.Background(), DockerOptions{Dir: filepath.Join(t.TempDir(), "p"), Answers: a, Version: "v0.9.0", System: sys})
+	if err == nil || !strings.Contains(err.Error(), "--admin-email") {
+		t.Fatalf("InstallDocker: %v", err)
+	}
+	if len(sys.calls) != 0 {
+		t.Errorf("the install ran %v", sys.calls)
+	}
+}
+
+// On 127.0.0.1 the names default to localhost's, not sslip.io's (mono#210).
+func TestDockerOnLoopbackUsesLocalhost(t *testing.T) {
+	for _, tc := range []struct {
+		edge, domain, hub string
+	}{
+		{"127.0.0.1", "", "hub.localhost"},
+		{"::1", "", "hub.localhost"},
+		{"127.0.0.1", "example.test", "hub.example.test"},
+		{"192.0.2.10", "", "hub.192-0-2-10.sslip.io"},
+	} {
+		a := Answers{AdminEmail: "ada@example.test", EdgeAddress: tc.edge, Domain: tc.domain, Docker: true}
+		localhostNames(&a)
+		a.Defaults()
+		if a.HubName != tc.hub {
+			t.Errorf("an edge on %s with the domain %q: the hub is %s, want %s", tc.edge, tc.domain, a.HubName, tc.hub)
+		}
 	}
 }
