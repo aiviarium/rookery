@@ -10,5 +10,13 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": ["src"]
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
 }

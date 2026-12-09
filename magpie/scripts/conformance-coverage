@@ -1,24 +1,7 @@
 #!/usr/bin/env bash
 # Checks that every rule of the storage contract whose subject is the backend
 # has a check named by its path (storage.conformance.check_per_rule). It reads
-# the specs checkout beside this one, MAGPIE_SPECS, or the packages heron.lock
-# pins, which it installs with heron when none is there.
+# the spec in spec/magpie of this repository.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-spec="${MAGPIE_SPECS:-}"
-for d in "$spec" "$PWD/.heron/packages/github.com/aiviarium/specs/magpie/spec" "$PWD/../specs/magpie/spec" "$PWD/../../specs/magpie/spec"; do
-  if [ -n "$d" ] && [ -d "$d/storage" ]; then
-    spec="$d"
-    break
-  fi
-done
-
-if [ -z "$spec" ] || [ ! -d "$spec/storage" ]; then
-  # heron is the checkout's own, built from heron/ (scripts/heron); HERON names another binary.
-  heron="${HERON:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/scripts/heron}"
-  "$heron" run setup >/dev/null
-  spec="$PWD/.heron/packages/github.com/aiviarium/specs/magpie/spec"
-fi
-
-go run ./internal/conformance/cmd -specs "$spec" -root .
+go run ./internal/conformance/cmd -specs ../spec/magpie -root .

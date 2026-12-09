@@ -1,0 +1,10 @@
+go 1.27.4
+
+// This repository's own modules. Sparrow's resolve through go.mod, or from a
+// checkout beside this one in the file scripts/go-work writes. rookery/e2e
+// stays out: it is its own module, checked with its own go.mod.
+use (
+	./interfaces
+	./magpie
+	./rookery
+)

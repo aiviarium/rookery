@@ -15,7 +15,7 @@ actors: section {
   @lens(contributor)
   author: actor {{
     Someone who writes or changes the Magpie spec, following Heron's
-    [authoring guide](https://ovh-dev-1.tail11f3ff.ts.net:8443/heron/guide/).
+    [authoring guide](https://aiviarium.github.io/sparrow/heron/).
   }}
 
   @lens(contributor)

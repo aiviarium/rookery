@@ -11,20 +11,24 @@ import (
 	"testing"
 )
 
-// The dependency direction is Crow on Rookery and Parrot on Rookery, never the
-// other way, and Rookery and Magpie stand beside each other on Sparrow, neither
-// depending on the other (the standing rules of the monorepo). So nothing
-// Rookery ships, that is its code, config, plugin lists, settings, interfaces,
-// tests and comments, names Crow, Parrot or Magpie. A client is "a client".
+// Rookery and Magpie stand beside each other on Sparrow in this repository,
+// neither depending on the other. So nothing Rookery ships, that is its code,
+// config, plugin lists, settings, interfaces, tests and comments, names
+// Magpie. A client is "a client".
 //
-// The check reads every file git tracks, except the ones in skipped below, and
-// fails on a line that names one of them, in words (Crow, crow-web,
-// crow_x, Parrot's, magpie.data) or in camel case (CrowShell, MagpieAPI). Words that merely contain
-// the letters, such as crowd, don't match, nor does a JSON escape such as \u003crow.
+// The check reads the files git tracks in the folders Rookery ships (shipped
+// below), except the ones in skipped, and fails on a line that names Magpie,
+// in words (Magpie, magpie.data) or in camel case (MagpieAPI). Words that
+// merely contain the letters, such as magpieces, don't match.
 var names = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:crow|parrots?|magpies?)(?:[^a-z]|$)`),
-	regexp.MustCompile(`Crow[A-Z]|Parrot[A-Z]|Magpie[A-Z]`),
+	regexp.MustCompile(`(?i)(?:^|[^a-z0-9])magpies?(?:[^a-z]|$)`),
+	regexp.MustCompile(`Magpie[A-Z]`),
 }
+
+// shipped are the paths of Rookery's own files: the program and its parts,
+// the interfaces, the installers, and Rookery's spec and guide. Magpie's
+// folders, and the files that serve both, are not Rookery's to keep clear.
+var shipped = []string{"rookery/", "interfaces/", "api/", "recipes/", "docker/", "spec/rookery/", "docs/rookery/", "install.sh", "install.ps1"}
 
 // skipped are the paths the check does not read, each with its reason.
 var skipped = []struct {
@@ -39,10 +43,10 @@ var skipped = []struct {
 
 // allowed are the files that may name them although the check reads
 // them, each with its reason. A new entry needs a reason that holds up: the
-// answer to "it is a comment about Crow" is to reword the comment.
+// answer to "it is a comment about Magpie" is to reword the comment.
 var allowed = map[string]string{
-	"rookery/internal/deprule/names_test.go":   "this check, which has to say the names to find them",
-	"rookery/internal/deprule/deprule_test.go": "the module check, which has to say the modules to refuse them",
+	"rookery/internal/deprule/names_test.go":   "this check, which has to say the name to find it",
+	"rookery/internal/deprule/deprule_test.go": "the module check, which has to say the module to refuse it",
 }
 
 func TestNoClientNames(t *testing.T) {
@@ -60,7 +64,7 @@ func TestNoClientNames(t *testing.T) {
 	read := 0
 files:
 	for _, rel := range strings.Split(strings.TrimRight(out.String(), "\x00"), "\x00") {
-		if rel == "" {
+		if rel == "" || !isShipped(rel) {
 			continue
 		}
 		for _, s := range skipped {
@@ -87,7 +91,7 @@ files:
 		for n, line := range strings.Split(string(data), "\n") {
 			for _, re := range names {
 				if re.MatchString(line) {
-					t.Errorf("%s:%d names Crow, Parrot or Magpie, which Rookery never does (reword it, say \"a client\"): %s", rel, n+1, strings.TrimSpace(clip(line)))
+					t.Errorf("%s:%d names Magpie, which Rookery never does (reword it, say \"a client\"): %s", rel, n+1, strings.TrimSpace(clip(line)))
 					break
 				}
 			}
@@ -96,6 +100,15 @@ files:
 	if read < 100 {
 		t.Fatalf("read only %d files: is the check run from a git checkout?", read)
 	}
+}
+
+func isShipped(rel string) bool {
+	for _, p := range shipped {
+		if strings.HasPrefix(rel, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func clip(s string) string {

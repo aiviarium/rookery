@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// others are the module paths of the Aiviarium projects Magpie must not
-// depend on.
-var others = []string{"github.com/aiviarium/aiviarium/rookery", "github.com/aiviarium/aiviarium/crow", "github.com/aiviarium/aiviarium/parrot"}
+// others are the module paths of the projects Magpie must not depend on: the
+// ones beside it in this repository.
+var others = []string{"github.com/aiviarium/rookery/rookery", "github.com/aiviarium/rookery/interfaces"}
 
 // Magpie, its commands and its tests included, depends on no other project's
 // module, directly or not.
@@ -48,11 +48,12 @@ func other(p string) string {
 
 func TestOther(t *testing.T) {
 	for p, want := range map[string]string{
-		"github.com/aiviarium/aiviarium/rookery":            "github.com/aiviarium/aiviarium/rookery",
-		"github.com/aiviarium/aiviarium/parrot/agent":       "github.com/aiviarium/aiviarium/parrot",
-		"github.com/aiviarium/aiviarium/crowd":              "",
-		"github.com/aiviarium/sparrow/go/session": "",
-		"github.com/aiviarium/rookery/magpie/data":        "",
+		"github.com/aiviarium/rookery/rookery":     "github.com/aiviarium/rookery/rookery",
+		"github.com/aiviarium/rookery/rookery/cli": "github.com/aiviarium/rookery/rookery",
+		"github.com/aiviarium/rookery/interfaces":  "github.com/aiviarium/rookery/interfaces",
+		"github.com/aiviarium/rookery/rookery2":    "",
+		"github.com/aiviarium/sparrow/go/session":  "",
+		"github.com/aiviarium/rookery/magpie/data": "",
 	} {
 		if got := other(p); got != want {
 			t.Errorf("other(%q) = %q, want %q", p, got, want)

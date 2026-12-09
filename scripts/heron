@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs the heron of the Sparrow checkout beside this repository (sparrow.rev
+# names its commit), built into .cache/bin: the same heron checks the specs
+# and writes the interface documents here and in CI. SPARROW_DIR names
+# another checkout. Go's build cache makes the rebuild a link step.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+sparrow="${SPARROW_DIR:-$root/../sparrow}"
+[ -d "$sparrow/heron/cmd/heron" ] || { echo "heron: no Sparrow checkout at $sparrow: clone aiviarium/sparrow beside this repository at the commit in sparrow.rev, or set SPARROW_DIR" >&2; exit 1; }
+bin="$root/.cache/bin"
+mkdir -p "$bin"
+tmp="$(mktemp "$bin/.heron.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+(cd "$sparrow/heron" && GOWORK=off go build -o "$tmp" ./cmd/heron)
+# A rename, so a heron another check is running keeps its file.
+mv -f "$tmp" "$bin/heron"
+trap - EXIT
+exec "$bin/heron" "$@"

@@ -1,7 +1,7 @@
 import(
   "std/schema@1",
   "std/site@1",
-  "../../sparrow/spec/",
+  "../../../sparrow/spec/sparrow/",
 )
 
 rookery: package(version = "0.1.0-draft", sealed = true) {

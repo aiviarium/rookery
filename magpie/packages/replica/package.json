@@ -8,7 +8,7 @@
   "description": "The live documents' Yjs replica, which magpie serve runs on Bun over a stdio pipe. Its bundle is replica/bundle, which magpie embeds; bun run build writes it again",
   "dependencies": {
     "@aiviarium/magpie-docs": "workspace:*",
-    "@aiviarium/sparrow": "workspace:*",
+    "@aiviarium/sparrow": "file:../../../../sparrow/packages/sparrow",
     "@hocuspocus/extension-database": "^4.9.0",
     "@hocuspocus/server": "^4.9.0",
     "lib0": "^0.2.114",

@@ -31,7 +31,7 @@ const (
 )
 
 // newServerEnv serves magpie.server with a release source whose newest
-// release, v0.2.0, has no release.json, and an upgrade channel in a
+// release, v0.2.0, has no magpie-release.json, and an upgrade channel in a
 // directory of the test's.
 func newServerEnv(t *testing.T) (*env, upgrade.Channel, string) {
 	t.Helper()

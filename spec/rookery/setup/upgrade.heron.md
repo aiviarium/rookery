@@ -4,7 +4,7 @@ The server upgrades itself from its release source, on a call from any client, a
 over SSH.
 
 <rule id="release_source" refs="system.server">
-<must>take releases from one release source: by default Aiviarium's Forgejo package `https://forge.helight.dev/api/packages/aiviarium/generic/rookery`, or a GitHub repository, whose latest release is the newest, or another mirror; a mirror, Forgejo's included, holds a file `latest/latest` (or, in an older mirror, `latest`) with the newest tag and, for each tag, a folder of that name with the release's files, each as `rookery-<os>-<arch>`, a `SHA256SUMS` and a `release.json`</must>
+<must>take releases from one release source: by default the GitHub releases of `aiviarium/rookery`, whose latest release is the newest, or another GitHub repository, or a mirror; a mirror holds a file `latest/latest` (or, in an older mirror, `latest`) with the newest tag and, for each tag, a folder of that name with the release's files, each as `rookery-<os>-<arch>`, a `SHA256SUMS` and a `release.json`</must>
 </rule>
 
 <rule id="release_check" refs="system.server">

@@ -1,6 +1,6 @@
 // Open questions about the Rookery spec. The spec never imports this tree.
 
-import("../spec/")
+import("../rookery/")
 
 @display("Contracts")
 contracts: question(owner = "maintainers") {{

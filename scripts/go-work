@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Writes .cache/go.work, this repository's modules with the Sparrow checkout
+# beside it, and prints its path: export GOWORK=$(scripts/go-work) builds
+# against the source that sparrow.rev names. go.mod requires Sparrow's modules
+# at v0.0.0, and the replace lines here point them at the checkout (a go.work
+# of use lines alone does not resolve them). SPARROW_DIR names another
+# checkout. rookery/e2e is in this one, so the Makefile's e2e targets use it.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+sparrow="$(cd "${SPARROW_DIR:-$root/../sparrow}" 2>/dev/null && pwd)" || { echo "go-work: no Sparrow checkout at ${SPARROW_DIR:-$root/../sparrow}: clone aiviarium/sparrow beside this repository at the commit in sparrow.rev, or set SPARROW_DIR" >&2; exit 1; }
+head="$(git -C "$sparrow" rev-parse HEAD 2>/dev/null || true)"
+[ "$head" = "$(cat "$root/sparrow.rev")" ] || echo "go-work: warning: $sparrow is at ${head:-no commit}, not at sparrow.rev" >&2
+mkdir -p "$root/.cache"
+{
+  echo "go $(sed -n 's/^go //p' "$root/go.work")"
+  echo "use ($(for m in rookery interfaces magpie rookery/e2e; do printf '\n\t%s' "$root/$m"; done)"
+  echo ")"
+  for m in go signin upgrade heron; do echo "replace github.com/aiviarium/sparrow/$m => $sparrow/$m"; done
+} > "$root/.cache/go.work"
+echo "$root/.cache/go.work"

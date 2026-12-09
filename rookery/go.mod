@@ -74,11 +74,3 @@ require (
 )
 
 replace github.com/aiviarium/rookery/interfaces => ../interfaces
-
-replace github.com/aiviarium/sparrow/go => ../../sparrow/go
-
-replace github.com/aiviarium/sparrow/signin => ../../sparrow/signin
-
-replace github.com/aiviarium/sparrow/upgrade => ../../sparrow/upgrade
-
-replace github.com/aiviarium/sparrow/heron => ../../heron

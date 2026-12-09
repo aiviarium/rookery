@@ -10,20 +10,23 @@ import (
 	"testing"
 )
 
-// Magpie depends only on Sparrow, and the projects beside it or on top of it
-// stay out of it entirely (the standing rules of the monorepo). So no file
-// Magpie tracks, that is its code, config, interfaces, generated files, tests,
-// comments and Markdown, names Rookery, Crow or Parrot, in its path or its
-// text. Another project is "a client", "a host" or "a version-control facet".
+// Magpie depends only on Sparrow, and Rookery, which shares its repository,
+// stays out of it entirely. So no file Magpie tracks, that is its code,
+// config, interfaces, generated files, tests, comments and Markdown, names
+// Rookery, in its path or its text. Another project is "a client", "a host"
+// or "a version-control facet". The repository's own address, aiviarium/rookery,
+// is no name: it is where Magpie's module and releases live.
 //
-// The check fails on a path or a line that names one of them, in words
-// (Rookery, rookeryd, crow-web, parrot_x, Parrot's) or in camel case
-// (RookeryAPI, CrowShell). Words that merely contain the letters, such as
-// crowd or rook, don't match, nor does a JSON escape such as <row.
+// The check fails on a path or a line that names Rookery, in words (Rookery,
+// rookeryd) or in camel case (RookeryAPI). Words that merely contain the
+// letters, such as rook, don't match.
 var names = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:rookeryd?|crow|parrots?)(?:[^a-z]|$)`),
-	regexp.MustCompile(`Rookery[A-Z]|Crow[A-Z]|Parrot[A-Z]`),
+	regexp.MustCompile(`(?i)(?:^|[^a-z0-9])rookeryd?(?:[^a-z]|$)`),
+	regexp.MustCompile(`Rookery[A-Z]`),
 }
+
+// repository is this repository's address, which is not a name to refuse.
+const repository = "aiviarium/rookery"
 
 // allowed are the files that may name them, each with its reason. A new entry
 // needs a reason that holds up: the answer to "it is a comment about another
@@ -78,6 +81,7 @@ func TestNoOtherNames(t *testing.T) {
 }
 
 func named(s string) bool {
+	s = strings.ReplaceAll(s, repository, "")
 	for _, re := range names {
 		if re.MatchString(s) {
 			return true
@@ -88,9 +92,9 @@ func named(s string) bool {
 
 func TestNamed(t *testing.T) {
 	for s, want := range map[string]bool{
-		"Rookery keeps it": true, "rookeryd": true, "crow-web": true, "parrot_x": true, "Parrot's": true,
-		"RookeryAPI": true, "CrowShell": true, "ROOKERY_TEST": true,
-		"crowd": false, "the project ROOK": false, "Rook": false, `<row`: false, "magpie.data": false,
+		"Rookery keeps it": true, "rookeryd": true, "RookeryAPI": true, "ROOKERY_TEST": true,
+		"Rook": false, "the project ROOK": false, `<row`: false, "magpie.data": false,
+		"github.com/aiviarium/rookery/magpie/api": false, "releases of aiviarium/rookery": false,
 	} {
 		if got := named(s); got != want {
 			t.Errorf("named(%q) = %v, want %v", s, got, want)

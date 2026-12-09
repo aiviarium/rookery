@@ -1,19 +1,11 @@
-// Magpie's tree: the spec it implements, imported as a sealed package from
-// aiviarium/specs at the commit heron.lock pins, with the specs it imports
-// installed beside it. Nothing here amends the spec; `heron run setup`
-// installs them before the tree checks (scripts/spec-check.sh).
+// Magpie's tree: the spec it implements, in spec/magpie, which imports
+// Sparrow's from the checkout beside this repository (sparrow.rev names its
+// commit). Nothing here amends the spec.
 import(
   "std/impl@1",
-  "git+https://github.com/aiviarium/specs//magpie/spec@v0",
-  "git+https://github.com/aiviarium/specs//sparrow/spec@v2",
+  "../spec/magpie/",
 )
 
 project(".") {
   implements = [magpie]
-
-  /// Installs the spec packages heron.lock pins; with --update, moves the
-  /// pins to the newest commit of each package's folder.
-  setup(update: Bool = false): task do {
-    install_packages(update = update)
-  }
 }
