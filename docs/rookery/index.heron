@@ -1,7 +1,7 @@
 import(
   "std/schema@1",
   "std/site@1",
-  "../spec/",
+  "../../spec/rookery/",
 )
 
 rookery_docs: package(version = "0.1.0-draft") {
@@ -32,7 +32,7 @@ rookery_docs: package(version = "0.1.0-draft") {
 site {
   subject = rookery
   urls = "clean"
-  url = "https://ovh-dev-1.tail11f3ff.ts.net:8443/rookery/"
+  url = "https://aiviarium.github.io/rookery/"
   depth = 3
   theme = "./theme"
   lenses = [user, contributor, explore]

@@ -8,10 +8,10 @@ The machine downloads the program from a URL you give, usually a release asset. 
 
 ```bash
 v=v0.21.0   # the release you want
-curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/$v/SHA256SUMS | grep ' rookery-linux-amd64$'
+curl -fsSL https://github.com/aiviarium/rookery/releases/download/$v/SHA256SUMS | grep ' rookery-linux-amd64$'
 
 rookery machine seed cloud-1 --type nest --feature docker/engine \
-  --binary-url https://forge.helight.dev/api/packages/aiviarium/generic/rookery/$v/rookery-linux-amd64 \
+  --binary-url https://github.com/aiviarium/rookery/releases/download/$v/rookery-linux-amd64 \
   --sha256 HEX --out cloud-1.yaml
 ```
 

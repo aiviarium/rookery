@@ -88,7 +88,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 // store does not hold a process lock yet; SQLite does (storage.backend.one_process).
 func TestOneProcess(t *testing.T) {
 	t.Run("storage.backend.one_process", func(t *testing.T) {
-		t.Skip("mono#171: the pg store holds no process lock yet")
+		t.Skip("the pg store holds no process lock yet")
 	})
 }
 

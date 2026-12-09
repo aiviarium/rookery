@@ -8,7 +8,7 @@ import (
 )
 
 // A Docker install recommends the Docker engine for a nest, not the Incus
-// server, which can't make machines there (mono#234).
+// server, which can't make machines there.
 func TestDockerRecommendsTheEngineForANest(t *testing.T) {
 	plain, docker := &profilesFacet{}, &profilesFacet{d: facet.Deps{Docker: true}}
 	if got := plain.recommended(incusServerFeature, []string{"nest"}); !slices.Equal(got, []string{"nest"}) {

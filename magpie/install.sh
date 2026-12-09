@@ -3,7 +3,7 @@
 # the release for this machine, checked against the release's SHA256SUMS and,
 # with openssl 3.5 or newer, the signature of that list (SHA256SUMS.sig).
 #
-#   curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/magpie/latest/install.sh | sh
+#   curl -fsSL https://github.com/aiviarium/rookery/releases/latest/download/magpie-install.sh | sh
 #       the command line, into ~/.local/bin (/usr/local/bin as root), on Linux or macOS
 #   ... | sudo sh -s -- server [FLAGS]
 #       then `magpie server install FLAGS` on this machine (Ubuntu 24.04)
@@ -14,8 +14,9 @@
 # file:///tmp/dist.
 set -eu
 
-# The releases: a Forgejo generic package, whose versions are the tags; latest/latest names the newest.
-base=https://forge.helight.dev/api/packages/aiviarium/generic/magpie
+# The releases: this repository's GitHub Releases, whose tags are the versions;
+# each holds magpie's files beside the others'.
+base=https://github.com/aiviarium/rookery/releases
 version=${MAGPIE_VERSION:-latest}
 mode=client
 case "${1:-}" in
@@ -65,11 +66,7 @@ fi
 if [ -n "${MAGPIE_DOWNLOAD_URL:-}" ]; then
   url=${MAGPIE_DOWNLOAD_URL%/}
 else
-  if [ "$version" = latest ]; then
-    version=$(curl -fsSL --retry 3 --connect-timeout 20 --max-time 60 "$base/latest/latest") || fail "could not read $base/latest/latest"
-    version=$(printf %s "$version" | tr -d '[:space:]')
-  fi
-  url=$base/$version
+  if [ "$version" = latest ]; then url=$base/latest/download; else url=$base/download/$version; fi
 fi
 
 work=$(mktemp -d)

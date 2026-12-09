@@ -3,16 +3,16 @@
 # certificates. For one release it keeps /bin/sh, iproute2 and the Docker
 # CLI, with which an earlier release's project turns into the one rookery
 # service (rookery.setup.docker.docker_from_services); the image after that
-# drops them. The
-# release workflow builds it for linux/amd64 and linux/arm64 and publishes
-# it to ghcr.io/aiviarium/rookery.
+# drops them. It is built for linux/amd64 and linux/arm64 and published to
+# ghcr.io/aiviarium/rookery.
 #
 # The rookery binary comes from the build context, where `make dist` put it
 # as dist/rookery-linux-<arch>; the Sparrow hub is fetched from the release
-# the Go module names, checked against its SHA256SUMS, as the install does.
+# the build argument SPARROW_VERSION names, checked against its SHA256SUMS, as
+# the install does.
 FROM debian:stable-slim
 
-LABEL org.opencontainers.image.source="https://github.com/aiviarium/aiviarium" \
+LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 
 ARG TARGETARCH
@@ -42,11 +42,11 @@ RUN useradd --system --home-dir /var/lib/rookery --no-create-home \
       --shell /usr/sbin/nologin --user-group rookery
 
 # The Sparrow hub: the Sparrow release SPARROW_VERSION names (a tag such as
-# v0.21.0), from its Forgejo generic package, checked as the install checks it.
+# v0.21.0), from its GitHub release, checked as the install checks it.
 RUN set -eux; \
     test -n "${SPARROW_VERSION}"; \
     mkdir -p /usr/lib/rookery /tmp/sparrow-dl; \
-    base="https://forge.helight.dev/api/packages/aiviarium/generic/sparrow/${SPARROW_VERSION}"; \
+    base="https://github.com/aiviarium/sparrow/releases/download/${SPARROW_VERSION}"; \
     curl -fsSL -o "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" "${base}/sparrow-linux-${TARGETARCH}"; \
     curl -fsSL -o /tmp/sparrow-dl/SHA256SUMS "${base}/SHA256SUMS"; \
     (cd /tmp/sparrow-dl && grep " sparrow-linux-${TARGETARCH}\$" SHA256SUMS | sha256sum -c -); \

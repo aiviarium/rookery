@@ -8,7 +8,7 @@ it in one of two ways:
 - **A Rookery server:** from your own machine, `rookery server install
   root@ADDRESS` once the server has booted from its disk.
 - **A host of a Rookery server you have,** such as a
-  [nest](https://aiviarium.helight.dev/rookery/learn/use/machines/) for Incus and
+  [nest](../../docs/rookery/learn/use/machines.heron.md) for Incus and
   Docker machines: make an invite with `rookery host invite NAME --type nest
   --expires 24h --json | jq -r .token > invite`, copy the file to the rescue
   system and pass `--invite invite`. On its first
@@ -39,7 +39,7 @@ Everything on the disks is lost. Copy what you need from the server first.
 3. Fetch the script and run it:
 
 ```bash
-curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/recipes.tar.gz | tar xz
+curl -fsSL https://github.com/aiviarium/rookery/releases/latest/download/recipes.tar.gz | tar xz
 cd recipes/rescue-install
 ./install.sh --disks /dev/nvme0n1,/dev/nvme1n1 --key ~/.ssh/authorized_keys --hostname big
 ```

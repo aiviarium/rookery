@@ -673,8 +673,8 @@ func inContainer() bool {
 
 // ownTransports are the journal matches that keep a container host's log
 // to its own: the kernel's ring buffer and the audit log are the machine's
-// it runs on, which the journal of a privileged container reads too
-// (mono#240). journalctl ORs matches of one field.
+// it runs on, which the journal of a privileged container reads too.
+// journalctl ORs matches of one field.
 func ownTransports(container bool) []string {
 	if !container {
 		return nil

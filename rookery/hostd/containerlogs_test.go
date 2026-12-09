@@ -8,7 +8,7 @@ import (
 )
 
 // A container host's log leaves out the kernel's and the audit log, which
-// are the machine's it runs on (mono#240).
+// are the machine's it runs on.
 func TestContainerLogsAreItsOwn(t *testing.T) {
 	if got := ownTransports(false); got != nil {
 		t.Errorf("a machine's log is narrowed: %v", got)

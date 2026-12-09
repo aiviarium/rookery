@@ -63,7 +63,7 @@ IFS=, read -r -a disk <<<"$disks"
 for d in "${disk[@]}"; do
   [[ -b $d ]] || fail "No disk $d."
   # A disk that holds the running system is not one to install on.
-  if lsblk -nro MOUNTPOINT "$d" | grep -qx /; then fail "$d holds the running system."; fi
+  if lsblk -nro MOUNTPOINT "$d" | grep -x / >/dev/null; then fail "$d holds the running system."; fi
 done
 if [[ -z $mac ]]; then
   card=$(ip -o route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
@@ -194,7 +194,7 @@ ConditionPathExists=/etc/rookery/invite
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'curl -fsSL --retry 5 --max-time 120 -o /run/rookery-install.sh https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.sh && sh /run/rookery-install.sh host - < /etc/rookery/invite && rm -f /etc/rookery/invite'
+ExecStart=/bin/sh -c 'curl -fsSL --retry 5 --max-time 120 -o /run/rookery-install.sh https://github.com/aiviarium/rookery/releases/latest/download/install.sh && sh /run/rookery-install.sh host - < /etc/rookery/invite && rm -f /etc/rookery/invite'
 Restart=on-failure
 RestartSec=30
 TimeoutStartSec=15min

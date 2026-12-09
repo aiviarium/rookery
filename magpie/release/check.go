@@ -15,7 +15,7 @@ type Check struct {
 	Notes   string
 	Checked time.Time
 	Problem string
-	// Manifest is the latest release's release.json, read when the
+	// Manifest is the latest release's magpie-release.json, read when the
 	// release was first seen; ManifestProblem why it could not be.
 	Manifest        []byte
 	ManifestProblem string
@@ -25,7 +25,7 @@ type Check struct {
 func (c Check) ReleaseManifest() (*compat.Manifest, string) {
 	if len(c.Manifest) == 0 {
 		if c.ManifestProblem == "" {
-			return nil, "its release.json was not read yet"
+			return nil, "its magpie-release.json was not read yet"
 		}
 		return nil, c.ManifestProblem
 	}

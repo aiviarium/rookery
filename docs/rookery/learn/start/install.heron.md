@@ -13,7 +13,7 @@ Rookery is one program, `rookery`. The install script puts it in place and check
 On Linux and macOS:
 
 ```bash
-curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.sh | sh
+curl -fsSL https://github.com/aiviarium/rookery/releases/latest/download/install.sh | sh
 ```
 
 The script downloads the release asset for this machine from GitHub, such as `rookery-linux-amd64`. It checks the file against the release's `SHA256SUMS` and installs it as `~/.local/bin/rookery` (`/usr/local/bin/rookery` as root). It tells you when that directory is not on your `PATH`. `ROOKERY_INSTALL_DIR` picks another directory, and `ROOKERY_VERSION=v0.7.0` another release.
@@ -21,7 +21,7 @@ The script downloads the release asset for this machine from GitHub, such as `ro
 On Windows:
 
 ```powershell
-irm https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.ps1 | iex
+irm https://github.com/aiviarium/rookery/releases/latest/download/install.ps1 | iex
 ```
 
 The script installs `rookery.exe`, checked in the same way. On Windows and macOS, `rookery` is a client: it signs in and calls the hub. The server and rookeryd need Linux.
@@ -44,7 +44,7 @@ When the command line and the server it reaches don't fit, each command says so 
 On a fresh Ubuntu 24.04 or 26.04 machine, as root:
 
 ```bash
-curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.sh | sudo sh -s -- server --admin-email you@example.com
+curl -fsSL https://github.com/aiviarium/rookery/releases/latest/download/install.sh | sudo sh -s -- server --admin-email you@example.com
 ```
 
 The script installs the program as `/usr/local/bin/rookery` and runs `rookery server install` with the flags you give it. [The server](#learn.use.server) explains the install and its flags.
@@ -62,7 +62,7 @@ That ends with you signed in at the hub's public address. Add `--domain DOMAIN` 
 Take an invite from `rookery host invite` to the machine, and run this there as root:
 
 ```bash
-curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.sh | sudo sh -s -- host INVITE
+curl -fsSL https://github.com/aiviarium/rookery/releases/latest/download/install.sh | sudo sh -s -- host INVITE
 ```
 
 The script installs the program and runs `rookery host join INVITE`. The machine needs outbound access to the server's edge. See [Hosts](#learn.use.hosts).

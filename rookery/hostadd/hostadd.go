@@ -351,7 +351,7 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 	}
 	if c.KeyExchange != ssh.KeyExchangeMLKEM768X25519 {
 		// It still goes on: hosts on OpenSSH before 9.9, such as Ubuntu
-		// 24.04, offer no hybrid key exchange (mono#153).
+		// 24.04, offer no hybrid key exchange.
 		fmt.Fprintf(o.Out, "Warning: %s offers no post-quantum key exchange (it negotiated %s; OpenSSH has one from 9.9), so this login, which carries the invite, could be decrypted later from a recording.\n", addr, c.KeyExchange)
 	}
 	c.ByOwnKey = used != nil && bytes.Equal(used.Marshal(), own.PublicKey().Marshal())

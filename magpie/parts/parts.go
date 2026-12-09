@@ -36,7 +36,7 @@ type Storages struct {
 	Settings settings.Storage
 	// Sources is made once the entities are.
 	Sources func(sources.Deps) (sources.Storage, error)
-	// The apps reach their tables themselves until mono#95 moves them onto
+	// The apps reach their tables themselves until a later change moves them onto
 	// the primitives: the backend makes them with its database.
 	Documents func(documents.Options) (*documents.Documents, error)
 	Issues    func(issues.Options) (*issues.Issues, error)

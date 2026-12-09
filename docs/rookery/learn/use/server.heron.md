@@ -54,20 +54,20 @@ Over SSH, these apply as well: `--binary FILE` gives the Linux program for the s
 
 ## The edge {#the_edge}
 
-People reach the hub and the sign-in pages on the server's client edge, with nothing to trust by hand. Hosts and machines reach the same edge over their own links. By default the edge is the server's public address, and its names come from [sslip.io](https://sslip.io), which answers a name with the address in it. A server at 54.37.87.209 gets these:
+People reach the hub and the sign-in pages on the server's client edge, with nothing to trust by hand. Hosts and machines reach the same edge over their own links. By default the edge is the server's public address, and its names come from [sslip.io](https://sslip.io), which answers a name with the address in it. A server at 192.0.2.10 gets these:
 
 | Part | URL |
 | --- | --- |
-| Hub | `https://hub.54-37-87-209.sslip.io:7443` |
-| Zitadel, the issuer | `https://id.54-37-87-209.sslip.io` |
+| Hub | `https://hub.192-0-2-10.sslip.io:7443` |
+| Zitadel, the issuer | `https://id.192-0-2-10.sslip.io` |
 
 The proxy in front of Zitadel, Caddy, fetches the certificates from Let's Encrypt over HTTP-01 on port 80, and renews them. The hub's certificate is issued for the hub's own key, so its pin doesn't change, and the hub reads the renewed file by itself. sslip.io isn't on the Public Suffix List, so its names share Let's Encrypt's limit of new certificates per domain with everyone else who uses it. sslip.io has a raised limit, but a domain of your own is safer:
 
 ```bash
-rookery server install root@54.37.87.209 --domain cloud.example.com --admin-email ada@example.com
+rookery server install root@192.0.2.10 --domain cloud.example.com --admin-email ada@example.com
 ```
 
-That needs two DNS records, both pointing at the edge: `hub.cloud.example.com A 54.37.87.209` and `id.cloud.example.com A 54.37.87.209`. The hub's record must be DNS only, since a proxy such as Cloudflare's carries neither UDP 7443 nor WebTransport. The identity provider's may sit behind Cloudflare's proxy, because the certificate comes over HTTP-01 only. Set Cloudflare's SSL mode to Full (strict), and don't redirect `/.well-known/acme-challenge/` on port 80. On the server itself both names point at its edge address in `/etc/hosts`, so the hub's token checks and the install's calls to Zitadel stay on the machine.
+That needs two DNS records, both pointing at the edge: `hub.cloud.example.com A 192.0.2.10` and `id.cloud.example.com A 192.0.2.10`. The hub's record must be DNS only, since a proxy such as Cloudflare's carries neither UDP 7443 nor WebTransport. The identity provider's may sit behind Cloudflare's proxy, because the certificate comes over HTTP-01 only. Set Cloudflare's SSL mode to Full (strict), and don't redirect `/.well-known/acme-challenge/` on port 80. On the server itself both names point at its edge address in `/etc/hosts`, so the hub's token checks and the install's calls to Zitadel stay on the machine.
 
 On the edge, everyone signs in.
 

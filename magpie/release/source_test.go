@@ -69,9 +69,9 @@ func TestMirrorSource(t *testing.T) {
 	}
 }
 
-// A Forgejo generic package: the newest version in latest/latest, which
+// A mirror whose newest version is in latest/latest, which
 // wins over an older mirror's latest.
-func TestForgejoMirror(t *testing.T) {
+func TestMirrorLatest(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/generic/tools/latest/latest", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("v1.2.0\n")) })
 	mux.HandleFunc("/generic/tools/latest", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("v0.1.0\n")) })
@@ -95,7 +95,7 @@ func TestGitHubSource(t *testing.T) {
 	if err != nil || tag != "v2.0.0" || !strings.HasSuffix(notes, "v2.0.0") {
 		t.Fatalf("%q %q %v", tag, notes, err)
 	}
-	if s.Name() != "github.com/example/tools" || (release.Source{}).Name() != release.DefaultURL || (release.Source{Repo: release.DefaultRepo}).Name() != release.DefaultURL {
+	if s.Name() != "github.com/example/tools" || (release.Source{}).Name() != "github.com/"+release.DefaultRepo {
 		t.Fatal(s.Name())
 	}
 	bad := release.Source{Repo: "example/other", API: srv.URL}

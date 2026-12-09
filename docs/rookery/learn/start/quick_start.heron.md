@@ -73,7 +73,7 @@ rookery logs dev-1 --unit rookeryd -n 20
 When you can only reach the server's console, install from there as root:
 
 ```bash
-curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.sh | sudo sh -s -- server --admin-email you@example.com
+curl -fsSL https://github.com/aiviarium/rookery/releases/latest/download/install.sh | sudo sh -s -- server --admin-email you@example.com
 ```
 
 It ends with the hub's address and pin. On your machine, sign in with `rookery login --hub https://hub.ADDRESS.sslip.io:7443 --pin PIN`, or open the desktop link it prints.

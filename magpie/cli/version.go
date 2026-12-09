@@ -10,7 +10,7 @@ import (
 
 func runVersion(_ context.Context, e *Env, args []string) error {
 	fs := flags(e, "version")
-	asJSON := fs.Bool("json", false, "print the release manifest, release.json: what this program provides and requires")
+	asJSON := fs.Bool("json", false, "print the release manifest, magpie-release.json: what this program provides and requires")
 	if err := parse(fs, args); err != nil {
 		return err
 	}

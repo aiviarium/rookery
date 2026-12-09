@@ -936,7 +936,7 @@ func stubNames(t *testing.T, names map[string][]string) {
 }
 
 // The status says when the names don't resolve on this machine to the
-// edge, though the server answers inside its container (mono#210).
+// edge, though the server answers inside its container.
 func TestDockerStatusNames(t *testing.T) {
 	dir, _ := composeProject(t, false)
 	entries := `[{"Service":"rookery","State":"running","Health":"healthy"}]`
@@ -967,7 +967,7 @@ func TestDockerStatusNames(t *testing.T) {
 }
 
 // A missing --admin-email stops the install before Docker is asked for
-// anything (mono#209).
+// anything.
 func TestInstallDockerChecksTheAnswersFirst(t *testing.T) {
 	sys := &fakeSystem{}
 	a := installAnswers()
@@ -981,7 +981,7 @@ func TestInstallDockerChecksTheAnswersFirst(t *testing.T) {
 	}
 }
 
-// On 127.0.0.1 the names default to localhost's, not sslip.io's (mono#210).
+// On 127.0.0.1 the names default to localhost's, not sslip.io's.
 func TestDockerOnLoopbackUsesLocalhost(t *testing.T) {
 	for _, tc := range []struct {
 		edge, domain, hub string

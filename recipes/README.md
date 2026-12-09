@@ -15,5 +15,5 @@ or over SSH. A server that hosts Incus and Docker machines is a host of type
 ## Get the recipes
 
 ```bash
-curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/recipes.tar.gz | tar xz
+curl -fsSL https://github.com/aiviarium/rookery/releases/latest/download/recipes.tar.gz | tar xz
 ```

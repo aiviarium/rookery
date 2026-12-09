@@ -1,15 +1,8 @@
-# Rookery: rookery/ (the domain, the CLI, cmd/) and interfaces/
-# in one Go workspace (go.work), with api/ in TypeScript.
-# Every job of .github/workflows/ci.yml is one target here, and runs the
-# same way on a laptop.
+# What scripts/check does not: the real-machine suites (nightly, and by hand),
+# the release files and a hub with fakes for developing clients.
 
 GO        ?= go
-GOFLAGS   ?=
-LINT      ?= golangci-lint
-LINT_VERSION ?= v2.14.0
-# Unit tests are bounded: nothing may stall. The bound is per test
-# binary, and CI runs many at once on a few cores, which stretches a
-# package's wall time several times over: the bound is for hangs, not speed.
+# The bound is for hangs, not speed.
 TEST_TIMEOUT ?= 3m
 E2E_TIMEOUT  ?= 5m
 # The apply contract installs a desktop for real.
@@ -20,20 +13,9 @@ CONTRACT_TIMEOUT ?= 15m
 # INCUS="sg incus-admin -c".
 MACHINE_IMAGE ?= rookery-machine
 
-DOMAIN    = ./rookery/... ./interfaces/...
-
-.PHONY: help e2e-check go-check build vet lint fmt-check test dep-direction gen-check integration e2e e2e-machines e2e-docker go-test e2e-nest \
-	apply-contract machine-images engine-contract dev-hub \
-	cross dist sh-check vale
+.PHONY: help e2e e2e-machines e2e-docker e2e-nest apply-contract machine-images engine-contract dev-hub cross dist
 
 help:
-	@echo "go-check       build, vet, lint, gofmt and the unit tests (CI's first job)"
-	@echo "kex-check      nothing outside tests restricts TLS key exchange to classical groups"
-	@echo "e2e-check      rookery/e2e: go.mod tidy, and vet with the e2e tag (its tests compile)"
-	@echo "test           the unit tests of rookery/ and interfaces/ (no Postgres)"
-	@echo "dep-direction  the dependency checks alone: no other project's name in what Rookery ships, no Postgres in Rookery"
-	@echo "integration    the whole binary on its SQLite state"
-	@echo "go-test        go test ./... over the workspace, the 30 s budget"
 	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container, then hosts, applies and machines"
 	@echo "e2e-machines   a node in an Incus container makes machines, from a server in the test's process"
 	@echo "e2e-docker     Docker mode's whole install on this machine's Docker: images, install, the local host, backup and restore"
@@ -43,81 +25,15 @@ help:
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
 	@echo "dev-hub        a Rookery with fakes on loopback for developing clients (FRONTEND=dir serves a web build)"
 	@echo "cross          build the CLI for macOS and Windows, as a check"
-	@echo "dist           the release's files in $(DIST): rookery for each system, webdev, the install scripts, the JS packages, release.json, cli.json and SHA256SUMS"
-	@echo "sh-check       the shell syntax of install.sh and the recipes, and install.sh against signed releases"
-	@echo "vale           Vale on the plugins' guides"
+	@echo "dist           the release's files in $(DIST): rookery and magpie for each system, webdev, the install scripts, the JS packages, the manifests, cli.json and SHA256SUMS"
+	@echo "The checks are scripts/check."
 
-go-check: build vet kex-check fmt-check lint test gen-check
-
-build:
-	$(GO) build $(DOMAIN)
-
-vet:
-	$(GO) vet $(DOMAIN)
-
-# No code outside tests restricts TLS key exchange to classical groups: Go
-# offers the hybrid post-quantum X25519MLKEM768 by default (mono#153).
-# The e2e module is its own, outside the workspace: it must follow the
-# Sparrow and other versions the workspace moves to, and its tests (behind
-# the e2e tag) must compile, though only `make e2e*` runs them (mono#164).
-e2e-check:
-	@cd rookery/e2e && GOWORK=off $(GO) mod tidy -diff >/dev/null || { echo "rookery/e2e/go.mod is stale: run cd rookery/e2e && GOWORK=off go mod tidy"; exit 1; }
-	cd rookery/e2e && GOWORK=off $(GO) vet -tags e2e ./...
-
-kex-check:
-	@out=$$(grep -rn --include='*.go' --exclude='*_test.go' 'CurvePreferences' rookery interfaces | grep -v 'X25519MLKEM768'; \
-	  grep -rnE 'tls(secp)?mlkem=0' --include='*.go' --include='*.mod' --include='*.work' --include='*.yml' . | grep -v '^./Makefile:'); \
-	if [ -n "$$out" ]; then echo "key exchange restricted to classical groups; offer X25519MLKEM768:"; echo "$$out"; exit 1; fi
-
-fmt-check:
-	@out=$$(gofmt -l rookery interfaces); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
-
-# --allow-parallel-runners: the checks may run another golangci-lint at the
-# same time, and golangci-lint otherwise stops at that run's lock.
-lint:
-	@if command -v $(LINT) >/dev/null 2>&1; then L=$(LINT); else L="$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(LINT_VERSION)"; fi; \
-	$$L run --allow-parallel-runners ./rookery/... ./interfaces/...
-
-# Single-threaded tests that the race detector only slows: the copy of
-# charmbracelet/x/vt's own tests.
-NORACE_TESTS = ./rookery/term/vt/
-
-# CI splits the race tests into TEST_SHARDS jobs (package by package, round
-# robin); shard 0 also runs the rest. Locally it is one run of everything.
-TEST_SHARDS ?= 1
-TEST_SHARD ?= 0
-# -count=1 stays only where a test reads what Go's test cache can't see:
-# deprule runs `go list` and `git ls-files`, integration builds Sparrow with
-# `go build`, and e2e and engine-contract use
-# Incus and Docker.
-test:
-ifeq ($(TEST_SHARD),0)
-	$(GO) test -count=1 -timeout $(TEST_TIMEOUT) ./rookery/internal/deprule
-	$(GO) test -timeout $(TEST_TIMEOUT) $(NORACE_TESTS)
-endif
-	$(GO) test -race -timeout $(TEST_TIMEOUT) $$($(GO) list $(DOMAIN) | grep -v '/rookery/term/vt$$' | awk 'NR % $(TEST_SHARDS) == $(TEST_SHARD)')
-
-# Rookery names none of the projects that depend on it or sit beside it (the dependency
-# direction), and never reaches Postgres. They are among the unit tests
-# of `make test`, so CI's test job runs them; this runs them alone.
-dep-direction:
-	$(GO) test -count=1 ./rookery/internal/deprule
-
-gen-check:
-	interfaces/heron/generate.sh --check
-	cd interfaces && $(GO) run ./cmd/gen -check
-
-integration:
-	$(GO) test -race -timeout $(TEST_TIMEOUT) -run Integration -count=1 ./rookery/cmd/...
-
-go-test:
-	$(GO) test -timeout $(TEST_TIMEOUT) $(DOMAIN)
-
-# rookery/e2e is its own module, outside the workspace. It needs Incus (a
+# rookery/e2e is its own module, outside go.work (GOWORK from the environment
+# may name a workspace that has it, as scripts/go-work writes). It needs Incus (a
 # member of incus-admin) and Docker. e2e is the
 # whole of it, from the install over SSH; e2e-machines only the machines,
-# from a server in the test's process (pull requests run it).
-E2E = cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) GOWORK=off $(GO) test -tags e2e -count=1 -v
+# from a server in the test's process.
+E2E = cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) GOWORK=$${GOWORK:-off} $(GO) test -tags e2e -count=1 -v
 
 e2e: machine-images
 	$(E2E) -timeout $(E2E_TIMEOUT) -run TestInstallOverSSH ./
@@ -162,7 +78,8 @@ dev-hub:
 # install.ps1 fetch them; webdev-linux-amd64, the hub with fakes that
 # clients' CI runs against; the install scripts; release.json, the
 # release manifest the program for this machine prints; and SHA256SUMS
-# over all of them. VERSION is a tag without its v.
+# over all of them, with Magpie's files under magpie- names (magpie/Makefile).
+# VERSION is a tag without its v.
 DIST    ?= dist
 VERSION ?= $(shell git describe --tags --match 'v*' 2>/dev/null | sed 's/^v//')
 COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null)
@@ -184,18 +101,9 @@ dist:
 	scripts/pack-js.sh $(DIST) $(VERSION)
 	$(DIST)/rookery-$(HOST_TARGET) version --json > $(DIST)/release.json
 	$(DIST)/rookery-$(HOST_TARGET) help --json > $(DIST)/cli.json
-	cd $(DIST) && sha256sum rookery-* webdev-* install.sh install.ps1 recipes.tar.gz release.json cli.json > SHA256SUMS
+	$(MAKE) -C magpie dist-files DIST=$(abspath $(DIST)) VERSION=$(VERSION) COMMIT=$(COMMIT)
+	cd $(DIST) && sha256sum rookery-* webdev-* magpie-* install.sh install.ps1 recipes.tar.gz release.json cli.json > SHA256SUMS
 
 cross:
 	@for t in darwin/amd64 darwin/arm64 windows/amd64; do \
 	  CGO_ENABLED=0 GOOS=$${t%/*} GOARCH=$${t#*/} $(GO) build -o /dev/null ./rookery/cmd/rookery || exit 1; done
-
-sh-check:
-	sh -n install.sh
-	bash -n recipes/rescue-install/install.sh
-	@if command -v shellcheck >/dev/null; then shellcheck install.sh scripts/test-install.sh recipes/rescue-install/install.sh; fi
-	sh scripts/test-install.sh
-
-vale:
-	vale --output=line --minAlertLevel=warning rookery/plugins/*/guide.md
-

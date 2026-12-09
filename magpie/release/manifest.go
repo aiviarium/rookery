@@ -1,5 +1,5 @@
 // Package release is what a Magpie release says about itself: its
-// manifest, release.json, which `magpie version --json` prints and every
+// manifest, magpie-release.json, which `magpie version --json` prints and every
 // release publishes beside its files.
 package release
 
@@ -24,7 +24,7 @@ const devVersion = "0.0.0-dev"
 // noCommit stands in for the commit of a build that records none.
 const noCommit = "0000000000000000000000000000000000000000"
 
-// Manifest is this program's release manifest (release.json): every
+// Manifest is this program's release manifest (magpie-release.json): every
 // interface it serves and the Sparrow protocol, and what it needs of a
 // hub: the protocol, and the administration interface whose slice facets
 // it controls its slice through. Each requirement is the caret of the

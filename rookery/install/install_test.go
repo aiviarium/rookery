@@ -185,8 +185,8 @@ func TestManagedBridges(t *testing.T) {
 }
 
 func TestNestAnswers(t *testing.T) {
-	a := Answers{Nest: true, NestName: "ovh-dev-1"}
-	if a.nestName() != "ovh-dev-1" || !slices.Equal(a.nestFeatures(), DefaultNestFeatures) {
+	a := Answers{Nest: true, NestName: "nest-1"}
+	if a.nestName() != "nest-1" || !slices.Equal(a.nestFeatures(), DefaultNestFeatures) {
 		t.Fatalf("%s %v", a.nestName(), a.nestFeatures())
 	}
 	for _, tc := range []struct {

@@ -130,9 +130,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
   -o "$dist" ./rookery/cmd/rookery
 cp "$dist" "$bin"
 chmod 0755 "$bin"
-# The monorepo's Sparrow has no version of its own: the hub is the newest Sparrow release.
-sparrow_version=$(curl -fsSL --max-time 30 https://forge.helight.dev/api/packages/aiviarium/generic/sparrow/latest/latest | tr -d '[:space:]')
-[ -n "$sparrow_version" ] || die "no Sparrow release at https://forge.helight.dev/api/packages/aiviarium/generic/sparrow"
+# The hub is the newest Sparrow release.
+sparrow_version=$(curl -fsSLI --max-time 30 -o /dev/null -w '%{url_effective}' https://github.com/aiviarium/sparrow/releases/latest | sed 's#.*/##')
+[ -n "$sparrow_version" ] && [ "$sparrow_version" != latest ] || die "no Sparrow release at https://github.com/aiviarium/sparrow/releases"
 docker build -f docker/rookery.Dockerfile --build-arg "SPARROW_VERSION=$sparrow_version" -t "$server_image" . >/dev/null
 docker build -f rookery/machine/image/Dockerfile --target machine -t "$machine_image" rookery/machine/image >/dev/null
 

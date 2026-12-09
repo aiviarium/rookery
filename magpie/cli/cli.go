@@ -40,7 +40,7 @@ func commands() []command {
 		{"server restore", "PATH [--force]", "put a backup back, with the server stopped and started around it", runServerRestore},
 		{"login", "[--hub URL --pin PIN [--sign-in-ca-pin PIN]] [--device]", "sign in to the hub for the server commands", runLogin},
 		{"logout", "", "forget the hub's sign-in", runLogout},
-		{"version", "[--json]", "print the version, or with --json the release manifest (release.json)", runVersion},
+		{"version", "[--json]", "print the version, or with --json the release manifest (magpie-release.json)", runVersion},
 		{"help", "[COMMAND] [--markdown]", "explain a command, or list them all", runHelp},
 	}
 }

@@ -23,26 +23,18 @@ import (
 	"github.com/aiviarium/sparrow/go/releasesig"
 )
 
-// Forge is the base of the Forgejo generic packages Aiviarium's releases
-// are published as: Forge+"rookery" is Rookery's, Forge+"sparrow" Sparrow's.
-const Forge = "https://forge.helight.dev/api/packages/aiviarium/generic/"
-
-// DefaultURL is where Rookery's releases are published: a mirror.
-const DefaultURL = Forge + "rookery"
-
-// DefaultRepo is the GitHub repository Rookery was released from before;
-// a source that names it reads DefaultURL instead.
+// DefaultRepo is the GitHub repository Rookery's releases are published from.
 const DefaultRepo = "aiviarium/rookery"
 
-// Source is where releases come from: a mirror, by default DefaultURL, or a
-// GitHub repository, whose latest release is the newest and whose files are
-// the release's assets. A mirror is a folder that holds the newest version
-// in a file latest/latest (or, in an older mirror, latest), and for each
-// version a folder of that name (such as v0.9.0) with the release's files:
-// the layout of a Forgejo generic package, whose versions are the tags.
+// Source is where releases come from: a GitHub repository, by default
+// DefaultRepo, whose latest release is the newest and whose files are the
+// release's assets, or a mirror. A mirror is a folder that holds the newest
+// version in a file latest/latest (or, in an older mirror, latest), and for
+// each version a folder of that name (such as v0.9.0) with the release's
+// files.
 type Source struct {
-	// Repo is OWNER/NAME on GitHub. Empty, or DefaultRepo, reads DefaultURL
-	// unless API or Downloads is set.
+	// Repo is OWNER/NAME on GitHub (default: DefaultRepo), read unless URL
+	// is set.
 	Repo string `json:"repo,omitempty"`
 	// URL is the base URL of a mirror.
 	URL string `json:"url,omitempty"`
@@ -88,9 +80,6 @@ func (s Source) Name() string {
 func (s Source) mirror() string {
 	if s.URL != "" {
 		return strings.TrimRight(s.URL, "/")
-	}
-	if (s.Repo == "" || s.Repo == DefaultRepo) && s.API == "" && s.Downloads == "" {
-		return DefaultURL
 	}
 	return ""
 }

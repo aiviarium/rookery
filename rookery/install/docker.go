@@ -272,7 +272,7 @@ func dockerAnswerProblems(a Answers) ProblemsError {
 
 // localhostNames gives an edge on this machine's loopback address
 // localhost's names, which resolve there without DNS: a router's rebinding
-// protection drops sslip.io's answers for it (mono#210).
+// protection drops sslip.io's answers for it.
 func localhostNames(a *Answers) {
 	if a.Domain == "" && a.HubName == "" && a.IdentityName == "" && localhostEdge(a.EdgeAddress) {
 		a.Domain = "localhost"
@@ -346,7 +346,7 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 		return nil
 	}
 	// Every answer is checked before Docker is asked for anything, so a
-	// missing flag changes nothing (mono#209).
+	// missing flag changes nothing.
 	a := o.Answers
 	if a.EdgeAddress == "" {
 		a.EdgeAddress = "127.0.0.1"
@@ -830,7 +830,7 @@ var lookupName = net.DefaultResolver.LookupHost
 // machine to the address the project publishes its edge on, as a client
 // here resolves them: answers that a resolver drops, as a router's DNS
 // rebinding protection does for sslip.io, make the server unreachable
-// though it answers inside its container (mono#210). It answers false for
+// though it answers inside its container. It answers false for
 // a project it can't read the names of.
 func dockerNames(ctx context.Context, project string) (Component, bool) {
 	doc, err := readComposeFile(project)
