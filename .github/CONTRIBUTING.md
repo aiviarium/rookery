@@ -93,7 +93,7 @@ one. What we ask:
 - **No unattended submissions.** Issues and pull requests opened by an agent
   with nobody reading them will be closed.
 - **Prose passes Vale.** The repository has style rules that catch the usual
-  machine phrasing in documentation. They have to pass, see below.
+  machine phrasing in documentation. They have to pass: `scripts/check spec`.
 
 Issues and commit messages may be written with a model too. We'd ask you to
 write the core of an issue yourself first, even if a model tidies it
@@ -101,29 +101,32 @@ afterwards. A short account in your own words tells us more than a formatted pag
 
 ## Making the change
 
-Everything runs through `make`, the same way as in CI. Go and Docker
-cover most of it; `make help` lists the targets:
+The checks are `scripts/check LANE...`, the same lanes CI runs, against a
+checkout of Sparrow beside this one (the README says how). `scripts/check -l`
+lists them:
 
 ```bash
-make go-check       # build, vet, lint, gofmt and the unit tests
-make pg-up && make platform-test integration   # the platform on Postgres
+scripts/check go rookery integration   # build, vet, lint, the unit tests and the whole binary
+scripts/check magpie magpie-pg         # Magpie, on Postgres in Docker
+scripts/check spec                     # the specs and the documentation
 make e2e-machines   # real machines in Incus and Docker, from a server in the test's process
 make e2e            # the install and real machines in Incus (needs Incus and Docker)
 ```
 
-The [building reference](https://aiviarium.helight.dev/rookery/learn/reference/building/)
+The [building reference](../docs/rookery/learn/reference/building.heron.md)
 has the rest. Most behaviour is tested in one process with fakes, which
 doesn't settle whether a change works on a real machine. Try a change that
 touches a host on one as well: a server, a node's machine or a laptop
-Rookery installed. Say in the pull request what you tried it on.
+Rookery installed. Say in the pull request what you tried it on. CI runs
+when a change lands on `main`, not on a pull request, so say which lanes you ran.
 
 A pull request is ready when:
 
-- The `make` targets of what it touches pass.
+- The lanes of what it touches pass.
 - You ran the change on a real host, when it touches anything a host does.
 - Behaviour that changed has a test.
-- The guide in aiviarium/specs (`rookery/docs/`) is updated in a pull
-  request there, and `make vale` doesn't report warnings.
+- The spec in `spec/` comes first and the pages in `docs/rookery/` follow it;
+  `scripts/check spec` passes.
 - What the command line does, another program can do through the same
   facets: a capability is a facet method first, and then a command.
 - Commits have a short subject that says what changed.

@@ -4,42 +4,48 @@
 
 | Path | Holds |
 | --- | --- |
-| `rookery/` | The Go module of the domain. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the relay, provisioning and machines have packages of their own |
-| `platform/` | The Go module of the platform. It has the store on Postgres, data, jobs, documents, secrets and the plugin runtime. `rookery serve` does not run it; it takes the plugin runtime only. Rookery's own state, SQLite, is `rookery/state` |
-| `rookery/` | The Go module of the domain. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own |
-| `platform/` | The Go module of the platform. It has the store on Postgres, data, jobs, documents and secrets. `rookery serve` does not run it; Rookery's own state, SQLite, is `rookery/state` |
-| `rookery/` | The Go module. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own |
+| `rookery/` | The Go module of Rookery. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own. Its state is SQLite, in `state/` |
 | `interfaces/` | The interface documents of every facet, with test vectors and their generator |
-| `api/` | `@rookery/api`, the TypeScript types of every interface. The console that uses them is Crow's |
+| `api/` | `@aiviarium/rookery-api`, the TypeScript types of every interface |
 | `rookery/plugin/` | The Heron kinds a plugin's `plugin.heron` is written in, at the version of Rookery's plugin API |
 | `rookery/plugins/` | The built-in plugins, embedded in the program with their Heron definitions |
 | `rookery/provision/ansible/` | The Ansible role an apply runs on a host, embedded in the program |
+| `magpie/` | Magpie, the platform layer: its own Go module, program and installer |
+| `spec/`, `docs/rookery/` | The specs, in Heron, and these pages |
 | `recipes/rescue-install/` | Installing Ubuntu from a provider's rescue system |
 
 ## Build {#build}
 
-Building needs Go, at the version `go.work` names.
+Building needs Go, at the version `go.work` names, and a checkout of Sparrow beside this repository at the commit in `sparrow.rev`. The go.mod files require Sparrow's modules at `v0.0.0`, and `scripts/go-work` writes the workspace file that points them at the checkout.
 
 ```bash
+export GOWORK=$(scripts/go-work)
 go build -o rookery ./rookery/cmd/rookery
 ./rookery version
 ```
 
 The program embeds the role and the built-in plugins, both of which are committed. A release sets the version and commit with `-ldflags "-X main.version=0.5.0 -X main.commit=SHA"`. Without them, `rookery version` prints `dev`.
 
-`make dist` builds what a release publishes: the program for each system, `webdev-linux-amd64` (the hub with fakes that clients test against), the install scripts, `release.json` and `SHA256SUMS` over all of them. `release.json` is what `rookery version --json` prints: the interfaces and contracts the release provides, such as `rookery.hosts 1.4.0`, `rookery.plugin-api` and each plugin capability, and the ones its command line requires.
+`make dist` builds what a release publishes: the programs of Rookery and Magpie for each system, `webdev-linux-amd64` (the hub with fakes that clients test against), the install scripts, the manifests `release.json` and `magpie-release.json`, and `SHA256SUMS` over all of them. `release.json` is what `rookery version --json` prints: the interfaces and contracts the release provides, such as `rookery.hosts 1.4.0`, `rookery.plugin-api` and each plugin capability, and the ones its command line requires. The release workflow runs it for a tag `vX.Y.Z` and attaches the files to a GitHub release.
 
 After changing a built-in plugin's `plugin.heron`, raise its version there. The program embeds the definitions as they are, and nothing is generated from them.
 
 ## Check {#check}
 
-`make help` lists every target:
+`scripts/check LANE...` runs the checks CI runs, one job for each lane, and `scripts/check -l` lists them. It builds against the Sparrow checkout beside the repository, or the one `SPARROW_DIR` names.
 
-| Target | Runs |
+| Lane | Runs |
 | --- | --- |
-| `make go-check` | Build, vet, golangci-lint, gofmt, the unit tests and `gen-check`, which checks every generated file |
-| `make test` | The unit tests of `rookery/` and `interfaces/`, with no Postgres |
-| `make integration` | The whole program on its SQLite state |
+| `go` | gofmt, build, vet and golangci-lint of every module |
+| `gen` | The interface documents and generated files, which must regenerate with no diff |
+| `rookery` | The unit tests of `rookery/` and `interfaces/` |
+| `integration` | The whole program on its SQLite state |
+| `magpie` | Magpie's tests that need no Postgres, and the conformance coverage of its spec |
+| `magpie-pg`, `magpie-s3` | Magpie's tests on Postgres and its byte stores on S3, in throwaway Docker containers |
+| `js` | The Bun workspace: lint, types, tests, and that the replica's bundle is current |
+| `spec` | `heron check`, `lint` and `fmt` on the specs and these pages, and Vale on the plugins' guides |
+| `sh` | The install scripts: syntax, shellcheck and an install against signed releases |
+| `plugins` | A built-in plugin that changed has a new version |
 
 Unit tests have a 60 s budget and must not need Postgres, Incus or Docker.
 
@@ -53,6 +59,8 @@ Unit tests have a 60 s budget and must not need Postgres, Incus or Docker.
 | `make engine-contract` | Incus and Docker | The fakes of Incus and Docker against the real engines |
 | `make machine-images` | Incus and Docker | Builds the machine image `rookery-machine` for both, and its variant `rookery-machine-apply` that the e2e's hosts start from |
 
+CI runs them nightly, with the macOS and Windows builds, and on request.
+
 ## The docs {#the_docs}
 
-These pages and the spec are in [aiviarium/specs](https://github.com/aiviarium/specs), under `rookery/docs/` and `rookery/spec/`, and `heron generate docs` builds them. The [command reference](#cli) comes from the program's own flags: `rookery help --json` writes it, each release publishes it as `cli.json`, and these pages pin that file in `references.json` of aiviarium/specs.
+These pages are in `docs/rookery/` and the spec in `spec/rookery/`. `scripts/heron` builds the `heron` of the Sparrow checkout, and `scripts/heron generate docs` builds them. The [command reference](#cli) is a copy of what the program's own flags say: `rookery help --json` writes it, and each release publishes it as `cli.json`.

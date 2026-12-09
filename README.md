@@ -1,19 +1,27 @@
-<h1><a href="https://github.com/aiviarium/rookery"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/aiviarium/.github/main/brand/lockups/lockup-rookery.svg"><img src="https://raw.githubusercontent.com/aiviarium/.github/main/brand/lockups/lockup-rookery-light.svg" alt="Rookery" height="56"></picture></a><br><a href="https://github.com/aiviarium/rookery/actions/workflows/ci.yml"><img src="https://aiviarium-badges.helight.workers.dev/rookery/github/actions/workflow/status/aiviarium/rookery/ci.yml?branch=main&label=CI" alt="CI"></a> <a href="https://github.com/aiviarium/rookery/releases"><img src="https://aiviarium-badges.helight.workers.dev/rookery/github/v/release/aiviarium/rookery?include_prereleases" alt="Release"></a> <a href="#license"><img src="https://aiviarium-badges.helight.workers.dev/rookery/github/license/aiviarium/rookery" alt="License"></a></h1>
-Provisioning and management for development machines.
+# Rookery
+
+[![CI](https://github.com/aiviarium/rookery/actions/workflows/ci.yml/badge.svg)](https://github.com/aiviarium/rookery/actions/workflows/ci.yml)
+
+Provisioning and management for development machines, on
+[Sparrow](https://github.com/aiviarium/sparrow).
 
 Rookery installs and manages Ubuntu hosts: servers, workstations, laptops and
-the Incus and Docker machines that nests make. It serves its hub on an edge,
-signs people in itself, or through another OpenID provider, and speaks only
-Sparrow: Rookery, every host and every client are nodes and clients of one
-Sparrow hub. Hosts are applied from profiles with Ansible, locally on the host,
-and plugins add features. The console is a web module that opens in the
-Sparrow desktop app.
-
-It's one program, `rookery`, written in Go: the CLI, the server's units and the
-host daemon.
+the Incus and Docker machines that nests make. Rookery, every host and every
+client are nodes and clients of one Sparrow hub, which the server serves on an
+edge and signs people in to itself or through another OpenID provider. Hosts
+are applied from profiles with Ansible, locally on the host, and plugins add
+features. It's one program, `rookery`, written in Go: the CLI, the server's
+units and the host daemon.
 
 Rookery is at an early stage, so try a profile on a machine from a nest before
 real hardware.
+
+This repository also holds **Magpie**, the platform layer on Sparrow:
+application primitives (collections, entities, jobs, schedules, hooks,
+connections, blobs, events, settings and sealing) behind storage interfaces,
+on Postgres or SQLite, and the first-party apps built on them: documents,
+issues and messages. It has its own module, program and installer in
+[`magpie/`](magpie/README.md).
 
 ## Install
 
@@ -54,22 +62,33 @@ signs in there. A host Rookery can't reach over SSH enrols itself with
 
 ## Documentation
 
-The documentation is at [aiviarium.helight.dev/rookery](https://aiviarium.helight.dev/rookery/), built with the spec from [aiviarium/specs](https://github.com/aiviarium/specs) (`rookery/`).
+The pages are in [`docs/rookery/`](docs/rookery/learn/overview.heron.md), beside the spec
+they describe in [`spec/rookery/`](spec/rookery/).
 
-- [Getting started](https://aiviarium.helight.dev/rookery/learn/start/install/) installs Rookery and brings up a first host.
-- [Using Rookery](https://aiviarium.helight.dev/rookery/learn/use/server/): the server, the edge, hosts, profiles, machines, plugins and access.
-- [Deploying](https://aiviarium.helight.dev/rookery/learn/deploy/routes/): enrolling over SSH, the join line and cloud-init.
-- [Extending](https://aiviarium.helight.dev/rookery/learn/extend/plugins/): plugins, their features, data, and host and client halves.
-- [Reference](https://aiviarium.helight.dev/rookery/learn/reference/box/): `box`, paths and units, names, and building from source.
-- [Command line](https://aiviarium.helight.dev/rookery/learn/reference/cli/): every command and flag, from `rookery help --json`.
+- [Getting started](docs/rookery/learn/start/install.heron.md) installs Rookery and brings up a first host.
+- [Using Rookery](docs/rookery/learn/use/server.heron.md): the server, the edge, hosts, profiles, machines, plugins and access.
+- [Deploying](docs/rookery/learn/deploy/routes.heron.md): enrolling over SSH, the join line and cloud-init.
+- [Extending](docs/rookery/learn/extend/plugins.heron.md): plugins, their features, data, and host and client halves.
+- [Reference](docs/rookery/learn/reference/building.heron.md): paths and units, names, and building from source.
 
-Working on Rookery itself: [AGENTS.md](AGENTS.md) and `make help`.
+## Building
+
+Rookery builds against a checkout of Sparrow beside it, at the commit in
+[`sparrow.rev`](sparrow.rev):
+
+```bash
+git clone https://github.com/aiviarium/sparrow
+git -C sparrow checkout "$(cat rookery/sparrow.rev)"
+cd rookery && scripts/check -l   # the lanes; scripts/check go rookery magpie runs three
+```
+
+[AGENTS.md](AGENTS.md) has the layout and the conventions.
 
 ## Contributing and security
 
 [CONTRIBUTING.md](.github/CONTRIBUTING.md) says what Rookery is meant to be and how
-changes get in. A pull request starts with an issue. [SECURITY.md](.github/SECURITY.md)
-says how to report a vulnerability and what is meant to be reachable from where.
+changes get in. [SECURITY.md](.github/SECURITY.md) says how to report a
+vulnerability and what is meant to be reachable from where.
 
 ## License
 

@@ -21,4 +21,4 @@ include(
   "./rookery_web_v1.heron.md",
 )
 
-| Every interface Rookery publishes, one page each, generated from Rookery's interface references (scripts/references.mjs).
+| Every interface Rookery publishes, one page each, copied from the interface documents in `interfaces/`.

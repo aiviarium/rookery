@@ -6,7 +6,7 @@ facets, and a sketch of the console's. Each is written in Heron, with
 `std/sparrow`. Everything else here is generated from that source.
 
 The reference of every interface is on the
-[site](https://aiviarium.helight.dev/rookery/learn/reference/interfaces/).
+[reference](../docs/rookery/learn/reference/interfaces.heron.md).
 
 ## Layout
 
@@ -68,7 +68,7 @@ a new major version.
 
 ## Rules for every interface
 
-They follow the [topology](https://aiviarium.helight.dev/rookery/) of Rookery's spec, `rookery.topology`. Check each one before a change is merged.
+They follow the [topology](../spec/rookery/topology.heron.md) of Rookery's spec, `rookery.topology`. Check each one before a change is merged.
 
 - [ ] **No assumed client.** The method works the same from the CLI, the
   module, another server, a node acting for a person, a service account or
