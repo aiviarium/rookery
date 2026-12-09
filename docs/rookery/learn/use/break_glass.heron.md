@@ -1,0 +1,93 @@
+# Break-glass {#break_glass}
+
+Nothing in the normal path is the only way in.
+
+| What fails | The way in |
+| --- | --- |
+| The hub | On the server, `rookery` talks to `rookery serve` over its local socket. The hub's bootstrap admin credential is a file there |
+| Zitadel | The local socket works without a token |
+| `rookery serve` | Hosts keep running, and terminals and files still go through the hub |
+| A host's link or the firewall | SSH on port 22, which the firewall always lets in, and `rookery host rehome` from root on the host |
+| SSH as well | The provider's console or rescue system, or `incus console` for a machine |
+
+## The local socket {#the_local_socket}
+
+On the server, root and the `rookery` account can call `rookery serve` at `/run/rookery/rookery.sock`. This works while the hub is down, and you don't need to sign in:
+
+```bash
+sudo rookery host list --local
+```
+
+## Check and repair {#check_and_repair}
+
+```bash
+sudo rookery server status
+sudo rookery server doctor
+journalctl -u rookery-hub -u rookery-serve -n 100
+docker logs rookery-zitadel
+```
+
+`doctor` prints the command that fixes each problem it finds. Running `rookery server install` again puts back whatever is missing and changes nothing else.
+
+## The firewall {#the_firewall}
+
+The server's firewall lets SSH in from anywhere. A firewall that locks you out reverts by itself after 3 minutes unless it was confirmed. From the provider's console:
+
+```bash
+sudo rookery server firewall revert
+```
+
+## A host whose link is down {#a_host_whose_link_is_down}
+
+A host that can't reach the hub stays running, and links again when it can. If it has lost its credential or its hub address, point it at the edge from root on the host, without enrolling again:
+
+```bash
+sudo rookery host rehome --hub https://hub.example.com:7443
+```
+
+Enrolling it again is the other way, with an invite over SSH or from its console:
+
+```bash
+rookery host invite dev-1
+sudo rookery host join INVITE     # on the host
+```
+
+`journalctl -u rookeryd` on the host shows why it doesn't connect.
+
+## Back up the server {#back_up_the_server}
+
+```sh
+rookery server backup --out rookery-backup.tar.gz           # from your machine, as an admin
+sudo rookery server backup --local --out rookery-backup.tar.gz   # on the server, when the hub is down
+```
+
+The command writes the archive to the file you name with mode 0600. It refuses a file that exists. The server builds it from a consistent copy of its state, which it takes while it runs, so there is no need to stop anything. The command checks the archive's SHA-256 against the one the server gave.
+
+What is in the archive:
+
+- `state/rookery.db`: hosts, hub links, grants, jobs, secrets, audit and plugin records.
+- `secrets/seal.key`, which opens everything sealed in the state, and `secrets/hub-bootstrap`, the hub's bootstrap credential.
+- `etc/server.json`, and `hub/selfsigned.key`, whose public key every client and host pins.
+- `manifest.json`, with the SHA-256 of each file.
+
+What isn't in it:
+
+- Zitadel's database. Its accounts need their own backup.
+- Plugin folders and web builds, which Rookery rebuilds from the state.
+
+The archive holds secrets. Keep it off the server, encrypted, and readable by as few people as possible. Restoring is by hand for now: unpack the files and put each where its path says.
+
+An upgrade keeps a copy of the state before it switches programs, and puts it back if it rolls back, so the old program doesn't meet a database that a newer one has changed.
+
+## A host whose rookeryd predates in-band interface documents {#a_host_whose_rookeryd_predates_in_band_interface_documents}
+
+Every rookeryd now brings the interface documents of its facets to the hub, so a host built from an older release still links. One built before that change brings none: the hub quarantines its facets, `rookery host list` shows them as quarantined, and the host can't be updated through its own facet. Enrol it again over SSH, which needs no shell on the server:
+
+```bash
+rookery host remove dev-1
+rookery host add dev-1 root@ADDRESS
+```
+
+## Secrets on the server {#secrets_on_the_server}
+
+The generated secrets are in `/var/lib/rookery/secrets`, one file each, readable only by root or the `rookery` account. They include the hub's bootstrap credential, `hub-bootstrap`, the key that seals secrets in the state file, `seal.key`, and, with Zitadel, its database's passwords and its admin password. `rookery server backup` takes the secrets the server needs with the state. Zitadel's database is the one part it leaves out.

@@ -56,6 +56,9 @@ const (
 	KindFolder  = "folder"
 	KindGit     = "git"
 	KindDev     = "dev"
+	// KindRelease is a release address whose releases hold the plugins as
+	// BundleFile; it always follows releases.
+	KindRelease = "release"
 )
 
 // DevCommit is the commit string recorded for plugins loaded from a local
@@ -654,6 +657,8 @@ func fetch(ctx context.Context, src Source, commit string) (string, Snapshot, er
 		return head, sn, err
 	case KindDev:
 		return "", nil, errors.New("a dev plugin is loaded from its folder at start")
+	case KindRelease:
+		return "", nil, fmt.Errorf("%w: a release source's plugins are read when it is checked; check it again", rk.ErrPrecondition)
 	}
 	return "", nil, errors.New("the built-in source is read from the release")
 }

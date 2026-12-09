@@ -1,0 +1,62 @@
+import(
+  "std/schema@1",
+  "std/site@1",
+  "../spec/",
+)
+
+rookery_docs: package(version = "0.1.0-draft") {
+  include(
+    "./learn/",
+  )
+
+  @display("Rookery")
+  front: home {
+    tagline = "Development machines for people and coding agents, on a Sparrow hub"
+    | Rookery provisions and manages development machines. It administers a Sparrow hub, links
+    | every machine to it directly or through a relay, and offers the shared services its
+    | features and plugins build on.
+
+    @display("Read the overview")
+    overview: action { to = learn.overview }
+
+    @display("Read the spec")
+    read_spec: action { to = rookery.topology }
+  }
+
+  @icon("graduation-cap")
+  learn {}
+
+  | The pages for people who read about Rookery, and the site that shows them beside the spec.
+}
+
+site {
+  subject = rookery
+  urls = "clean"
+  url = "https://ovh-dev-1.tail11f3ff.ts.net:8443/rookery/"
+  depth = 3
+  theme = "./theme"
+  lenses = [user, contributor, explore]
+  area(rookery_docs.learn)
+  group("Specification") {
+    area(rookery.topology, rookery.hub) {
+      title = "Nodes and the hub"
+      description = "The nodes and facets Rookery serves, the paths calls take, and how Rookery owns its hub."
+    }
+    area(rookery.platform)
+    area(rookery.identity)
+    area(rookery.network)
+    area(rookery.hosts)
+    area(rookery.terminals)
+    area(rookery.repositories)
+    area(rookery.applying)
+    area(rookery.plugins)
+    area(rookery.machines)
+    area(rookery.services)
+    area(rookery.clients)
+    area(rookery.setup)
+    area(rookery.actors, rookery.system) {
+      title = "Actors and parts"
+      description = "The people and agents Rookery serves or who build from this spec, and the parts its rules bind."
+    }
+  }
+}

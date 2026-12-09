@@ -224,8 +224,26 @@ func TestLspGopls(t *testing.T) {
 			t.Skip("gopls is not installed")
 		}
 	}
+	// gopls runs the go command, which the host looks for on the system's
+	// PATH and in the account's ~/go/bin. A machine whose Go comes from a
+	// version manager (CI's mise) has it on neither, so the test's own go
+	// goes into the account's ~/go/bin.
+	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Skipf("no go command: %v", err)
+	}
+	goCmd := filepath.Join(strings.TrimSpace(string(goroot)), "bin", "go")
 	dir := t.TempDir()
-	h := startWith(t, func(o *hostd.Options) { o.LspDir = dir })
+	h := startWith(t, func(o *hostd.Options) {
+		o.LspDir = dir
+		bin := filepath.Join(o.Layout.Home, "go", "bin")
+		if err := os.MkdirAll(bin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(goCmd, filepath.Join(bin, "go")); err != nil {
+			t.Fatal(err)
+		}
+	})
 	declare(t, dir, map[string]any{"name": "gopls-test", "languages": []string{"go"}, "command": []string{gopls}})
 	ws := t.TempDir()
 	src := "package main\n\nfunc main() {\n\tvar x int = \"not a number\"\n\t_ = x\n}\n"

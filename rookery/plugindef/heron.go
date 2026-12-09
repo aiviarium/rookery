@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aiviarium/heron/library"
+	"github.com/aiviarium/sparrow/heron/library"
 	"github.com/aiviarium/sparrow/go/status"
 
 	"github.com/aiviarium/rookery/rookery/plugin"

@@ -7,16 +7,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 docs="$here/../documents"
-# heron is our own tool: pinned so that every checkout writes the same bytes.
-version=26489e73c472583612fb332be039a2d6b26fd2f0
-heron="${HERON:-}"
-if [ -z "$heron" ]; then
-  heron="$here/.heron/bin/heron"
-  if [ ! -x "$heron" ] || [ "$(cat "$here/.heron/bin/version" 2>/dev/null)" != "$version" ]; then
-    GOBIN="$here/.heron/bin" go install "github.com/aiviarium/heron/cmd/heron@$version"
-    echo "$version" > "$here/.heron/bin/version"
-  fi
-fi
+# heron is the checkout's own, built from heron/ (scripts/heron); HERON names another binary.
+heron="${HERON:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/scripts/heron}"
 check=false
 [ "${1:-}" = "--check" ] && check=true
 stale=0

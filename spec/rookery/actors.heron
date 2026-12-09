@@ -1,0 +1,36 @@
+@icon("users")
+actors: section {
+  | The people and agents who use Rookery, write this spec or build from it.
+
+  operator: actor {{
+    A person who installs and administers a Rookery server: an administrator, by the identity
+    provider's role or Rookery's own administrators group.
+  }}
+
+  member: actor {{
+    A person signed in to the server who uses the hosts, projects and services they are
+    granted.
+  }}
+
+  agent: actor<agent> {{
+    A coding agent, or a person working through one, that runs on a host as the host's agent
+    account and calls Rookery like any other client.
+  }}
+
+  plugin_author: actor {{
+    Someone who writes a plugin: the features, configuration, actions and migrations its
+    definition declares.
+  }}
+
+  @lens(contributor)
+  author: actor {{
+    Someone who writes or changes the Rookery spec, following Heron's
+    [authoring guide](https://ovh-dev-1.tail11f3ff.ts.net:8443/heron/guide/).
+  }}
+
+  @lens(contributor)
+  implementer: actor<agent> {{
+    An agent, or a person working the same way, that builds or changes a Rookery
+    implementation from this spec alone.
+  }}
+}

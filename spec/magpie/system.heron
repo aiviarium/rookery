@@ -1,0 +1,47 @@
+@lens(contributor)
+@icon("blocks")
+system: section {
+  | The parts of Magpie this spec talks about, each named by the role it plays as seen from
+  | outside. A rule references the part whose behaviour it states; how the parts are built and
+  | divided into programs is the implementation's business.
+
+  server: part {{
+    Magpie itself: the Sparrow node that serves the primitives to apps, checks every call
+    against the caller, and runs jobs and upkeep.
+  }}
+
+  hub: part {{
+    The [Sparrow hub](#sparrow.hub) Magpie is a node of: one it joins, run by someone else, or
+    one its install sets up. Every client reaches Magpie through it.
+  }}
+
+  replica: part {{
+    The process beside the server that holds open documents for live collaborative editing.
+  }}
+
+  issuer: part {{
+    Magpie's own sign-in, when it runs one: Sparrow's [embedded sign-in](#sparrow.sign_in), which
+    Magpie serves as the OpenID Connect provider its people sign in through.
+  }}
+
+  command_line: part {{
+    The `magpie` command: on a server, the commands that install, run and upgrade it; elsewhere,
+    a client of a server's `magpie.server` through the hub.
+  }}
+
+  client: part {{
+    Any program that calls Magpie's facets through the hub: an app, a console, an agent or the
+    command line.
+  }}
+
+  backend: part {{
+    The database that holds every record of the primitives: Postgres for a server that many
+    people share, or SQLite for light mode, local development and a single machine. An
+    operator chooses it when installing Magpie.
+  }}
+
+  blob_store: part {{
+    Where the bytes of blobs are kept: a directory on the server's filesystem, or an
+    S3-compatible store. An operator chooses it when installing Magpie.
+  }}
+}

@@ -520,6 +520,18 @@ func startHost(ctx context.Context, p rk.State, dir string, dial func(context.Co
 		if err := os.WriteFile(filepath.Join(lspDir, "gopls.json"), []byte(decl), 0o644); err != nil {
 			return "", "", "", nil, err
 		}
+		// gopls runs go, which the host looks for on the system's PATH and in
+		// the home's go/bin; a Go from a version manager is on neither, so
+		// this machine's go goes into the home's go/bin.
+		if out, err := exec.Command("go", "env", "GOROOT").Output(); err == nil {
+			bin := filepath.Join(root, "go", "bin")
+			if err := os.MkdirAll(bin, 0o755); err != nil {
+				return "", "", "", nil, err
+			}
+			if err := os.Symlink(filepath.Join(strings.TrimSpace(string(out)), "bin", "go"), filepath.Join(bin, "go")); err != nil && !os.IsExist(err) {
+				return "", "", "", nil, err
+			}
+		}
 	}
 	id = strings.TrimPrefix(nodeID, "host.")
 	// docker/engine as if applied, on a fake engine, so the console's

@@ -1,0 +1,7 @@
+include(
+  "./routes.heron.md",
+  "./ssh.heron.md",
+  "./cloud.heron.md",
+)
+
+| The ways a machine becomes a host. Each one ends in `rookery host join` with a one-time invite.

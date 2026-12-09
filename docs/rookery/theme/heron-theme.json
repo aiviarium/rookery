@@ -1,0 +1,11 @@
+{
+  "extends": "heron:flair",
+  "tokens": "./tokens.json",
+  "logo": "lockup-rookery-text.svg",
+  "logoLight": "lockup-rookery-text-light.svg",
+  "wordmark": true,
+  "icon": "rookery-16.svg",
+  "iconLight": "rookery-16-light.svg",
+  "lockup": "lockup-rookery-text.svg",
+  "lockupLight": "lockup-rookery-text-light.svg"
+}

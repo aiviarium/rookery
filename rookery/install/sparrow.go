@@ -21,13 +21,22 @@ import (
 // the hub and Rookery's own Sparrow code always match.
 const (
 	SparrowPath = "/usr/lib/rookery/sparrow"
-	sparrowRepo = "aiviarium/sparrow"
 	sparrowMod  = "github.com/aiviarium/sparrow/go"
+	// sparrowURL is where Sparrow's releases are published.
+	sparrowURL = release.Forge + "sparrow"
 )
 
+// sparrowTag is the release tag of the Sparrow this program ships with, set
+// by the release build (-ldflags "-X ...install.sparrowTag=v0.6.0"): in the
+// monorepo Sparrow's module is the checkout's own, with no version of its own.
+var sparrowTag string
+
 // SparrowTag is the release tag of the Sparrow this program is built with,
-// such as v0.5.0; "" in a build without module information.
+// such as v0.5.0; "" in a build that names none.
 func SparrowTag() string {
+	if sparrowTag != "" {
+		return sparrowTag
+	}
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
 		return ""
@@ -76,7 +85,7 @@ func installSparrow(ctx context.Context, path, from string) (string, error) {
 		return "", fmt.Errorf("%w; install %s by hand", errNoSparrowTag, path)
 	}
 	name := "sparrow-linux-" + runtime.GOARCH
-	src := release.Source{Repo: sparrowRepo}
+	src := release.Source{URL: sparrowURL}
 	sums, err := src.Sums(ctx, tag)
 	if err != nil {
 		return "", fmt.Errorf("the Sparrow release %s: %w", tag, err)

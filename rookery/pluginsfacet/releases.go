@@ -5,16 +5,25 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
+	"github.com/aiviarium/rookery/rookery/webbuild"
 )
+
+// BundleFile is the release file that holds a release source's plugins: a
+// gzipped tar archive of their folders.
+const BundleFile = "rookery-plugin.tar.gz"
 
 // A git source that follows releases takes the commit of the newest
 // published release, not of a ref: GitHub's latest release of its
-// repository, or a mirror's latest file. What the release is (its
+// repository, or a mirror's latest file. A release source has no
+// repository: its plugins are the release's BundleFile, and its commit is
+// their content's. What the release is (its
 // version, where its files are and their SHA-256) is kept by commit, so a
 // plugin installed from that commit gives its tasks the release's files
 // to fetch, checked, and profile config never names a version.
@@ -40,6 +49,9 @@ var (
 // releaseSource is where a source's releases come from: its release
 // address when it has one, else GitHub's releases of its repository.
 func releaseSource(src Source) (release.Source, error) {
+	if src.Kind == KindRelease {
+		return release.Source{URL: src.Location}, nil
+	}
 	if src.ReleaseURL != "" {
 		return release.Source{URL: src.ReleaseURL}, nil
 	}
@@ -72,22 +84,35 @@ func (s Store) Release(ctx context.Context, src [16]byte, commit string) (*Relea
 
 // resolveRelease finds the newest published release of a source: its
 // tag's commit (the commit a peeled annotated tag points at, when it is
-// one) and what the release is, its SHA256SUMS included.
-func resolveRelease(ctx context.Context, src Source) (string, ReleaseInfo, error) {
+// one) and what the release is, its SHA256SUMS included. For a release
+// source it also answers the plugins, read from the release's BundleFile,
+// whose content is the commit.
+func resolveRelease(ctx context.Context, src Source) (string, ReleaseInfo, Snapshot, error) {
 	rs, err := releaseSource(src)
 	if err != nil {
-		return "", ReleaseInfo{}, err
+		return "", ReleaseInfo{}, nil, err
 	}
 	tag, _, err := rs.Latest(ctx)
 	if err != nil {
-		return "", ReleaseInfo{}, fmt.Errorf("the newest release from %s: %w", rs.Name(), err)
+		return "", ReleaseInfo{}, nil, fmt.Errorf("the newest release from %s: %w", rs.Name(), err)
 	}
 	if release.PreRelease(tag) {
-		return "", ReleaseInfo{}, fmt.Errorf("the newest release from %s, %s, is a pre-release, which a source that follows releases passes over", rs.Name(), tag)
+		return "", ReleaseInfo{}, nil, fmt.Errorf("the newest release from %s, %s, is a pre-release, which a source that follows releases passes over", rs.Name(), tag)
+	}
+	if src.Kind == KindRelease {
+		sums, err := rs.Sums(ctx, tag)
+		if err != nil {
+			return "", ReleaseInfo{}, nil, fmt.Errorf("release %s has no SHA256SUMS yet (%v); the source stays where it is", tag, err)
+		}
+		sn, err := readBundle(ctx, rs, tag, sums[BundleFile])
+		if err != nil {
+			return "", ReleaseInfo{}, nil, err
+		}
+		return snapshotCommit(sn), releaseInfo(rs, tag, sums), sn, nil
 	}
 	out, err := git(ctx, "", "ls-remote", src.Location, "refs/tags/"+tag, "refs/tags/"+tag+"^{}")
 	if err != nil {
-		return "", ReleaseInfo{}, err
+		return "", ReleaseInfo{}, nil, err
 	}
 	var commit string
 	for _, line := range strings.Split(out, "\n") {
@@ -100,17 +125,46 @@ func resolveRelease(ctx context.Context, src Source) (string, ReleaseInfo, error
 		}
 	}
 	if commit == "" {
-		return "", ReleaseInfo{}, fmt.Errorf("%s has no tag %s, which the release %s names", src.Location, tag, tag)
+		return "", ReleaseInfo{}, nil, fmt.Errorf("%s has no tag %s, which the release %s names", src.Location, tag, tag)
 	}
 	sums, err := rs.Sums(ctx, tag)
 	if err != nil {
-		return "", ReleaseInfo{}, fmt.Errorf("release %s has no SHA256SUMS yet (%v); the source stays where it is", tag, err)
+		return "", ReleaseInfo{}, nil, fmt.Errorf("release %s has no SHA256SUMS yet (%v); the source stays where it is", tag, err)
 	}
+	return commit, releaseInfo(rs, tag, sums), nil, nil
+}
+
+func releaseInfo(rs release.Source, tag string, sums map[string][]byte) ReleaseInfo {
 	info := ReleaseInfo{Tag: tag, Version: strings.TrimPrefix(tag, "v"), Base: rs.Base(tag), SHA256: map[string]string{}}
 	for n, sum := range sums {
 		info.SHA256[n] = hex.EncodeToString(sum)
 	}
-	return commit, info, nil
+	return info
+}
+
+// readBundle reads the plugins of a release's BundleFile, checked against
+// its SHA-256 in the release's SHA256SUMS.
+func readBundle(ctx context.Context, rs release.Source, tag string, sum []byte) (Snapshot, error) {
+	if sum == nil {
+		return nil, fmt.Errorf("%w: release %s from %s has no %s in its SHA256SUMS", rk.ErrInvalid, tag, rs.Name(), BundleFile)
+	}
+	dir, err := os.MkdirTemp("", "rookery-source-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	archive, err := rs.Download(ctx, tag, BundleFile, dir, sum)
+	if err != nil {
+		return nil, err
+	}
+	content := filepath.Join(dir, "content")
+	if err := os.MkdirAll(content, 0o755); err != nil {
+		return nil, err
+	}
+	if _, _, err := webbuild.UnpackAny(archive, content, UploadLimits()); err != nil {
+		return nil, fmt.Errorf("%w: %s of release %s: %v", rk.ErrInvalid, BundleFile, tag, err)
+	}
+	return readTree(content)
 }
 
 // checkVersions refuses a commit whose plugins aren't the release's
@@ -141,7 +195,7 @@ func checkVersions(ctx context.Context, sn Snapshot, info ReleaseInfo) error {
 // to the newest release, a pinned one only learns of a newer one, whose
 // snapshot and release are kept for review and accept.
 func (f *pluginsFacet) readRelease(ctx context.Context, src *Source) error {
-	commit, info, err := resolveRelease(ctx, *src)
+	commit, info, sn, err := resolveRelease(ctx, *src)
 	if err != nil {
 		return err
 	}
@@ -149,12 +203,14 @@ func (f *pluginsFacet) readRelease(ctx context.Context, src *Source) error {
 		src.Latest, src.LatestVersion = "", ""
 		return nil
 	}
-	got, sn, err := fetch(ctx, *src, commit)
-	if err != nil {
-		return err
-	}
-	if got != commit {
-		return fmt.Errorf("the source gave %s for %s", got, commit)
+	if sn == nil {
+		var got string
+		if got, sn, err = fetch(ctx, *src, commit); err != nil {
+			return err
+		}
+		if got != commit {
+			return fmt.Errorf("the source gave %s for %s", got, commit)
+		}
 	}
 	if err := checkVersions(ctx, sn, info); err != nil {
 		return err

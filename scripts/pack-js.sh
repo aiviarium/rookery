@@ -36,6 +36,6 @@ for name in api; do
     fs.writeFileSync(file, JSON.stringify(p, null, 2) + "\n");
   ' "$stage/$name/package.json" "$version"
   (cd "$stage/$name" && npm pack --silent --pack-destination "$stage" >/dev/null)
-  mv "$stage"/rookery-"$name"-"$version".tgz "$out/rookery-$name-$stamp.tgz"
+  mv "$stage"/aiviarium-rookery-"$name"-"$version".tgz "$out/rookery-$name-$stamp.tgz"
   echo "rookery-$name-$stamp.tgz"
 done

@@ -4,7 +4,9 @@
     # The firewall rules the features ask for.
     rookery_firewall_rules: []
     # The features' own names for these.
-    rookery_user: "{{ rookery_agent if rookery_type == 'workstation' else 'root' }}"
+    # The account sessions run as: the workstation's agent, or the agent
+    # account rookeryd has on any other host (rookery_host_agent), else root.
+    rookery_user: "{{ rookery_agent if rookery_type == 'workstation' else (rookery_host_agent | default('root', true)) }}"
     rookery_level: "{{ rookery_type }}"
     rookery_plugin_features: "{{ rookery_features | map(attribute='id') | list }}"
 - name: Read the account the features install for

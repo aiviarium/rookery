@@ -53,6 +53,18 @@ func (d *Daemon) record() Record {
 	return d.apl.rec
 }
 
+// accountVars adds the account the features install for: the folder of a
+// single-machine install, or on a host the agent account sessions,
+// terminals and feature services run as, so the features install for it
+// rather than for root wherever it exists.
+func (d *Daemon) accountVars(local map[string]any) {
+	if d.layout.Single {
+		local["rookery_home"] = d.layout.Home
+	} else if a, err := d.resolve("agent"); err == nil {
+		local["rookery_host_agent"] = a.Name
+	}
+}
+
 // hostType is the type and features the host was applied as; managed
 // before its first apply.
 func (d *Daemon) hostType() (string, []string) {
@@ -155,9 +167,7 @@ func (d *Daemon) apply(ctx context.Context, call *session.ServerCall, c *caller)
 	}
 	local := map[string]any{"rookery_etc": filepath.Dir(d.layout.Identity), "rookery_applied_type": d.record().Type,
 		"rookery_start_services": d.systemd(), "rookery_single": d.layout.Single, provision.FeaturesVar: roleFeatures}
-	if d.layout.Single {
-		local["rookery_home"] = d.layout.Home
-	}
+	d.accountVars(local)
 	lb, _ := json.MarshalIndent(local, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, provision.LocalVarsFile), lb, 0o600); err != nil {
 		return nil, err

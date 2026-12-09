@@ -1,0 +1,2 @@
+The lockups and icons are copied unchanged from aiviarium/.github@63b9743 brand/lockups/ and
+brand/icons/, light variants included. Copy them again to update.

@@ -140,9 +140,11 @@ func TestPluginCommands(t *testing.T) {
 	if code, out, errOut = run(t, e, "plugin", "install", srcs[1].ID, "shelf", "--yes", "--no-follow"); code != 0 || !strings.Contains(out, "feature shelf/books") {
 		t.Fatalf("plugin install: %d %q %s", code, out, errOut)
 	}
-	if code, out, _ = run(t, e, "plugin", "search", srcs[1].ID, "--installed"); code != 0 || !strings.Contains(out, "shelf") {
-		t.Fatalf("plugin search --installed: %q", out)
-	}
+	// The install runs as a job that --no-follow doesn't wait for.
+	eventually(t, "plugin search --installed lists shelf", func() bool {
+		code, out, _ := run(t, e, "plugin", "search", srcs[1].ID, "--installed")
+		return code == 0 && strings.Contains(out, "shelf")
+	})
 	if code, out, _ = run(t, e, "plugin", "search", srcs[1].ID, "--available"); code != 0 || strings.Contains(out, "shelf") {
 		t.Fatalf("plugin search --available after installing: %q", out)
 	}

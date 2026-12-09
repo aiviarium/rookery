@@ -1,0 +1,34 @@
+/dist/
+/build/
+/bin/
+*.exe
+*.test
+*.out
+*.db
+*.db-wal
+*.db-shm
+node_modules/
+.DS_Store
+.pack/
+
+# heron generate output of the interface trees, and its pinned binary.
+.heron/
+
+# heron's install of the spec packages, and the binary scripts/spec-check.sh builds.
+.heron/
+# The prose styles `heron run setup` writes for the spec's lints.
+.vale/styles/Claude/
+.vale/styles/Coach/
+.vale/styles/Direct/
+.vale/styles/GenZ/
+.vale/styles/Human/
+.vale/styles/Simple/
+.vale/styles/Std/
+.vale/styles/config/
+
+# heron:begin (managed by heron; edits inside are replaced)
+# from heron agents
+/.agents/AGENTS.md
+/.agents/context/
+/.agents/heron.json
+# heron:end

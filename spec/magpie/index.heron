@@ -1,0 +1,58 @@
+import(
+  "std/schema@1",
+  "std/site@1",
+  "../../sparrow/spec/",
+)
+
+magpie: package(version = "0.1.0-draft", sealed = true) {
+  include(
+    "./node/",
+    "./services/",
+    "./projects/",
+    "./people/",
+    "./storage/",
+    "./actors.heron",
+    "./system.heron",
+  )
+
+  node: feature(node.own_node) {}
+
+  services: feature(services.shared_services) {}
+
+  projects: feature(projects.work_in_projects) {}
+
+  people: feature(people.one_record, people.layered_settings) {}
+
+  storage: feature(storage.any_backend, primitives_not_features) {}
+
+  @display("Primitives, not features")
+  primitives_not_features: goal(measure = "Every app on Magpie keeps its data through the primitives, with no table, query or migration of its own.") {{
+    Magpie offers primitives that apps are built from: collections, entities, jobs, blobs,
+    events, settings and sealing. An app's own concepts, such as a
+    document, an issue or a message, are rows, entities and jobs, never a special case in the
+    store.
+  }}
+
+  @display("No database for apps")
+  no_database_for_apps: nongoal {{
+    Access to the database for apps: raw SQL, a schema or role of their own, or a
+    type of one backend. They reach their data through the primitives alone.
+  }}
+
+  @display("No document databases")
+  no_document_databases: nongoal {{
+    A backend on a document database such as Firestore or DynamoDB. The primitives need
+    free-form filters, transactions across rows, search and change feeds.
+  }}
+
+  | Magpie is a private platform on Sparrow: application primitives behind interfaces of their
+  | own, kept in Postgres on a server for many people or in SQLite on a single machine, with
+  | blob bytes on a filesystem or in S3-compatible storage.
+  |
+  | Magpie is the node `magpie` of a [Sparrow hub](#sparrow.hub). It manages a slice of the hub's
+  | document and shares the hub with whatever else runs there, or installs a hub of its own.
+  |
+  | Version 0.1.0-draft of the Magpie spec: what Magpie does as seen from its boundary, by the
+  | apps and people who call it and the operators who run it, and what each primitive guarantees
+  | about what it keeps, whatever the backend. It doesn't say how Magpie is built.
+}

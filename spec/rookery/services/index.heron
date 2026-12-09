@@ -1,0 +1,9 @@
+include("./services.heron.md")
+
+| Container services on hosts: their specs and revisions, deploys as jobs, and the volumes
+| they keep.
+
+services_on_hosts: goal(measure = "A service deployed, changed and rolled back on a host takes only calls to `rookery.services`, never a shell on the host.") {{
+  People run containerised services on their hosts from a typed spec with revisions, deploy
+  and roll them back as jobs, and keep their data in volumes that outlive a deploy.
+}}

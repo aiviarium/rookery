@@ -72,9 +72,11 @@ kex-check:
 fmt-check:
 	@out=$$(gofmt -l rookery interfaces); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
+# --allow-parallel-runners: the checks may run another golangci-lint at the
+# same time, and golangci-lint otherwise stops at that run's lock.
 lint:
 	@if command -v $(LINT) >/dev/null 2>&1; then L=$(LINT); else L="$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(LINT_VERSION)"; fi; \
-	$$L run ./rookery/... ./interfaces/...
+	$$L run --allow-parallel-runners ./rookery/... ./interfaces/...
 
 # Single-threaded tests that the race detector only slows: the copy of
 # charmbracelet/x/vt's own tests.
@@ -165,7 +167,9 @@ DIST    ?= dist
 VERSION ?= $(shell git describe --tags --match 'v*' 2>/dev/null | sed 's/^v//')
 COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null)
 RELEASE_TARGETS = linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
-LDFLAGS = -s -w -X main.version=$(or $(VERSION),0.0.0-dev+$(shell git rev-parse --short HEAD)) -X main.commit=$(COMMIT)
+# SPARROW_TAG: the release of the Sparrow this Rookery installs as its hub.
+SPARROW_TAG ?=
+LDFLAGS = -s -w -X main.version=$(or $(VERSION),0.0.0-dev+$(shell git rev-parse --short HEAD)) -X main.commit=$(COMMIT) $(if $(SPARROW_TAG),-X github.com/aiviarium/rookery/rookery/install.sparrowTag=$(SPARROW_TAG))
 HOST_TARGET = $(shell $(GO) env GOHOSTOS)-$(shell $(GO) env GOHOSTARCH)$(if $(filter windows,$(shell $(GO) env GOHOSTOS)),.exe)
 
 dist:
@@ -176,10 +180,11 @@ dist:
 	@echo webdev-linux-amd64
 	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "-s -w" -o $(DIST)/webdev-linux-amd64 ./rookery/cmd/webdev
 	cp install.sh install.ps1 $(DIST)/
+	tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - recipes | gzip -n > $(DIST)/recipes.tar.gz
 	scripts/pack-js.sh $(DIST) $(VERSION)
 	$(DIST)/rookery-$(HOST_TARGET) version --json > $(DIST)/release.json
 	$(DIST)/rookery-$(HOST_TARGET) help --json > $(DIST)/cli.json
-	cd $(DIST) && sha256sum rookery-* webdev-* install.sh install.ps1 release.json cli.json > SHA256SUMS
+	cd $(DIST) && sha256sum rookery-* webdev-* install.sh install.ps1 recipes.tar.gz release.json cli.json > SHA256SUMS
 
 cross:
 	@for t in darwin/amd64 darwin/arm64 windows/amd64; do \

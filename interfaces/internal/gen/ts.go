@@ -13,7 +13,7 @@ import (
 )
 
 // APIFile is the TypeScript file gen writes outside interfaces/, by path
-// relative to it: @rookery/api's, every published interface, for clients.
+// relative to it: @aiviarium/rookery-api's, every published interface, for clients.
 const APIFile = "../api/src/index.ts"
 
 // TSFiles are the TypeScript files.

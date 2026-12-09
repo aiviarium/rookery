@@ -23,17 +23,26 @@ import (
 	"github.com/aiviarium/sparrow/go/releasesig"
 )
 
-// DefaultRepo is where Rookery's releases are published.
+// Forge is the base of the Forgejo generic packages Aiviarium's releases
+// are published as: Forge+"rookery" is Rookery's, Forge+"sparrow" Sparrow's.
+const Forge = "https://forge.helight.dev/api/packages/aiviarium/generic/"
+
+// DefaultURL is where Rookery's releases are published: a mirror.
+const DefaultURL = Forge + "rookery"
+
+// DefaultRepo is the GitHub repository Rookery was released from before;
+// a source that names it reads DefaultURL instead.
 const DefaultRepo = "aiviarium/rookery"
 
-// Source is where releases come from. By default that is the GitHub
-// repository Rookery is released from: the newest release is the
-// repository's latest, and its files are the release's assets. A mirror
-// takes URL instead: a folder that holds a file latest with the newest
-// version in it, and for each version a folder of that name (such as
-// v0.9.0) with the release's files.
+// Source is where releases come from: a mirror, by default DefaultURL, or a
+// GitHub repository, whose latest release is the newest and whose files are
+// the release's assets. A mirror is a folder that holds the newest version
+// in a file latest/latest (or, in an older mirror, latest), and for each
+// version a folder of that name (such as v0.9.0) with the release's files:
+// the layout of a Forgejo generic package, whose versions are the tags.
 type Source struct {
-	// Repo is OWNER/NAME on GitHub; DefaultRepo when URL is empty too.
+	// Repo is OWNER/NAME on GitHub. Empty, or DefaultRepo, reads DefaultURL
+	// unless API or Downloads is set.
 	Repo string `json:"repo,omitempty"`
 	// URL is the base URL of a mirror.
 	URL string `json:"url,omitempty"`
@@ -68,7 +77,22 @@ func (s Source) Name() string {
 	if s.URL != "" {
 		return s.URL
 	}
+	if m := s.mirror(); m != "" {
+		return m
+	}
 	return "github.com/" + s.repo()
+}
+
+// mirror is the address of the mirror the source reads, or "" when it reads
+// a GitHub repository.
+func (s Source) mirror() string {
+	if s.URL != "" {
+		return strings.TrimRight(s.URL, "/")
+	}
+	if (s.Repo == "" || s.Repo == DefaultRepo) && s.API == "" && s.Downloads == "" {
+		return DefaultURL
+	}
+	return ""
 }
 
 func (s Source) repo() string {
@@ -142,14 +166,21 @@ func (s Source) open(ctx context.Context, u string, timeout time.Duration) (io.R
 // Latest is the version of the newest release, as the source names it:
 // v0.9.0.
 func (s Source) Latest(ctx context.Context) (tag, notes string, err error) {
-	if s.URL != "" {
-		b, err := s.get(ctx, strings.TrimRight(s.URL, "/")+"/latest", 256, RequestTimeout)
+	if m := s.mirror(); m != "" {
+		u := m + "/latest/latest"
+		b, err := s.get(ctx, u, 256, RequestTimeout)
+		var se *statusError
+		if errors.As(err, &se) && se.code == http.StatusNotFound {
+			// An older mirror keeps the newest version in a file latest.
+			u = m + "/latest"
+			b, err = s.get(ctx, u, 256, RequestTimeout)
+		}
 		if err != nil {
 			return "", "", err
 		}
 		tag = strings.TrimSpace(string(b))
 		if !ValidTag(tag) {
-			return "", "", fmt.Errorf("%s/latest holds %q, which is not a version", s.URL, tag)
+			return "", "", fmt.Errorf("%s holds %q, which is not a version", u, tag)
 		}
 		return tag, "", nil
 	}
@@ -172,8 +203,8 @@ func (s Source) Latest(ctx context.Context) (tag, notes string, err error) {
 }
 
 func (s Source) file(tag, name string) string {
-	if s.URL != "" {
-		return strings.TrimRight(s.URL, "/") + "/" + url.PathEscape(tag) + "/" + url.PathEscape(name)
+	if m := s.mirror(); m != "" {
+		return m + "/" + url.PathEscape(tag) + "/" + url.PathEscape(name)
 	}
 	d := s.Downloads
 	if d == "" {

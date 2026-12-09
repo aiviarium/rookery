@@ -3340,13 +3340,13 @@ export namespace services {
 
 // ---- rookery.plugins@2
 
-/** Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
+/** Plugin sources pinned by commit, which follow a ref or published releases, take their plugins from a release's archive or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions. */
 export namespace plugins {
   /** A plugin source's id, a UUIDv7. */
   export type SourceId = string
 
   /** Where a source's plugins come from. */
-  export type SourceKind = "builtin" | "folder" | "git" | "dev"
+  export type SourceKind = "builtin" | "folder" | "git" | "dev" | "release"
 
   /** A place plugins are installed from, pinned to a commit. */
   export interface PluginSource {
@@ -3384,9 +3384,9 @@ export namespace plugins {
 
   /** A source to add. */
   export interface AddSource {
-    /** folder or git. */
+    /** folder, git or release. */
     kind: SourceKind
-    /** The folder, or the repository's URL. */
+    /** The folder, the repository's URL, or the release address. */
     location: string
     /** The branch or tag to follow. The repository's default branch by default. */
     ref?: string
@@ -5889,8 +5889,8 @@ export const descriptors: { readonly [K in keyof Interfaces]: Descriptor } = {
   },
   "rookery.plugins": {
     name: "rookery.plugins",
-    version: "2.8.0",
-    hash: "01aed72bf104e0d93ace3f848ab77cd9c18da1809b3d4f1e4a01efe59a24acc155",
+    version: "2.9.0",
+    hash: "01d3fa292583db6acd38370d915da3954c2c1c7f6f5f38a3fad77632896ccdfa52",
     methods: {
       "Sources.list": { kind: "unary", level: "use", idempotent: true },
       "Sources.add": { kind: "unary", level: "manage", idempotent: false },

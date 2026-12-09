@@ -1,0 +1,18 @@
+include(
+  "./sessions.heron.md",
+  "./status.heron.md",
+  "./code.heron.md",
+)
+
+| Terminals and processes on hosts, the status that programs in them report, and editing
+| code where it lives.
+
+terminals_that_last: goal(measure = "A full-screen TUI survives a daemon restart and reattaches with the right screen.") {{
+  People and agents run shells, TUIs and long-running agent CLIs on hosts, watch them from
+  any client and pick them up again later, without anything on the host dropping them.
+}}
+
+programs_report_status: goal(measure = "A CLI that reports its status shows working, blocked or done in every client within a second of the change, with no screen reading.") {{
+  A program in a terminal says what it is doing, and every client shows it, so nothing has to
+  read the screen to find out.
+}}

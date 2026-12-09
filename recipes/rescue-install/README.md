@@ -39,8 +39,7 @@ Everything on the disks is lost. Copy what you need from the server first.
 3. Fetch the script and run it:
 
 ```bash
-curl -fsSL https://github.com/aiviarium/rookery/archive/refs/heads/main.tar.gz \
-  | tar xz --strip-components=1 --wildcards '*/recipes'
+curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/recipes.tar.gz | tar xz
 cd recipes/rescue-install
 ./install.sh --disks /dev/nvme0n1,/dev/nvme1n1 --key ~/.ssh/authorized_keys --hostname big
 ```

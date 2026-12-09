@@ -1,0 +1,101 @@
+import(
+  "std/schema@1",
+  "std/site@1",
+  "../../sparrow/spec/",
+)
+
+rookery: package(version = "0.1.0-draft", sealed = true) {
+  include(
+    "./topology.heron.md",
+    "./platform/",
+    "./network/",
+    "./identity/",
+    "./hosts/",
+    "./terminals/",
+    "./repositories/",
+    "./applying/",
+    "./plugins/",
+    "./machines/",
+    "./services/",
+    "./hub/",
+    "./clients/",
+    "./setup/",
+    "./actors.heron",
+    "./system.heron",
+  )
+
+  platform: feature(platform.shared_services) {}
+
+  network: feature(network.reachable_anywhere) {}
+
+  identity: feature(identity.one_identity) {}
+
+  hosts: feature(hosts.any_machine) {}
+
+  terminals: feature(terminals.terminals_that_last, terminals.programs_report_status) {}
+
+  repositories: feature(repositories.repositories_in_place) {}
+  applying: feature(applying.declared_hosts) {}
+
+  plugins: feature(plugins.safe_extension, actors.plugin_author) {}
+
+  machines: feature(machines.machines_on_demand) {}
+  services: feature(services.services_on_hosts) {}
+
+  hub: feature(hub.owned_hub) {}
+
+  @display("Clients")
+  clients: feature(clients.same_api) {}
+
+  setup: feature(setup.no_dead_ends, repeatable_setup) {}
+
+  @display("API first")
+  api_first: goal(measure = "Every capability the console and the CLI offer is a facet another client can call.") {{
+    Every capability is a facet any caller may use. The command line and the console are
+    clients like any other and use no private surface.
+  }}
+
+  @display("Extensible")
+  extensible: goal(measure = "A new kind of host, provisioner, plugin or caller lands without a change to what exists.") {{
+    New kinds of hosts, provisioners, plugins and callers fit in without changing what
+    exists: contracts come before implementations, and nothing is hard-wired that a contract
+    could describe.
+  }}
+
+  @display("Repeatable setup")
+  repeatable_setup: goal(measure = "Running any setup command a second time changes nothing that was already set up.") {{
+    Setting up a server, a host or a person's machine is one command, over SSH or on the
+    machine itself, and running it again resumes or changes nothing.
+  }}
+
+  @display("Survives its own failures")
+  survives_failures: goal(measure = "A restart of the server or the hub drops no terminal, file transfer or forward on a host.") {{
+    A crash or an upgrade of one part never takes the others down: hosts keep running and
+    their terminals, files and forwards keep working while the server restarts.
+  }}
+
+  no_shell: nongoal {{
+    A user interface of its own. Rookery serves facets; separate clients draw any console or
+    application over them.
+  }}
+
+  no_http_api: nongoal {{
+    An HTTP, JSON-RPC or WebSocket API beside Sparrow. Every call and every stream is a
+    Sparrow call, the inbound webhooks of plugins aside.
+  }}
+
+  no_migration: nongoal {{
+    Migration from the systems Rookery replaced, or compatibility layers for them. Moving a
+    server off the sign-in stack of Rookery's own earlier releases is the one move it makes
+    ([migration](#identity.migration)).
+  }}
+
+  | Rookery provisions and manages development machines for people and coding agents. It is
+  | a node of a [Sparrow hub](#sparrow.hub) that it deploys and administers, the controller
+  | every machine links to over that hub's edge, and the grants, jobs and secrets its own
+  | features and its plugins build on.
+  |
+  | Version 0.1.0-draft of the Rookery spec: what Rookery does as seen from its boundary, by
+  | its operators, its people, its hosts and the clients that call it. It doesn't say how
+  | Rookery is built.
+}

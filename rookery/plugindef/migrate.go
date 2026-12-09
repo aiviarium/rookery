@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"maps"
 
-	"github.com/aiviarium/heron/library"
+	"github.com/aiviarium/sparrow/heron/library"
 
 	"github.com/aiviarium/rookery/rookery/rk"
 )

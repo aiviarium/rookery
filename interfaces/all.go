@@ -31,8 +31,8 @@ var (
 	Services = define("rookery.services", "1.2.0", "rookery.services on node rookery",
 		"Docker services on hosts that have docker/engine applied: structured specs with revisions, deploys and rollbacks as jobs, start, stop, status, logs and a shell in a container, and the volumes on those hosts.")
 	// Plugins is plugin sources and installed plugins.
-	Plugins = define("rookery.plugins", "2.8.0", "rookery.plugins on node rookery",
-		"Plugin sources pinned by commit, which follow a ref or published releases or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
+	Plugins = define("rookery.plugins", "2.9.0", "rookery.plugins on node rookery",
+		"Plugin sources pinned by commit, which follow a ref or published releases, take their plugins from a release's archive or take a folder's content from a client's upload, reviewing plugins as their definitions evaluate, installing and upgrading them as reviewed, and the installed plugins with their stored definitions.").
 		retire(schema.SpaceType, 141, 143).retire(schema.SpaceType, 579, 586).
 		retire(schema.SpaceService, 2, 2).retire(schema.SpaceMethod, 20, 21)
 	// Access is grants on resources.

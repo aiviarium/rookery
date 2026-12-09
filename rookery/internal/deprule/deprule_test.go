@@ -11,7 +11,7 @@ import (
 
 // others are the module paths of the Aiviarium projects Rookery must not
 // depend on: those that depend on it, and those beside it on Sparrow.
-var others = []string{"github.com/aiviarium/crow", "github.com/aiviarium/parrot", "github.com/aiviarium/magpie"}
+var others = []string{"github.com/aiviarium/aiviarium/crow", "github.com/aiviarium/aiviarium/parrot", "github.com/aiviarium/rookery/magpie"}
 
 // Rookery, its commands and its tests included, depends on no other project's
 // module, directly or not, and never on Postgres: its state is SQLite.

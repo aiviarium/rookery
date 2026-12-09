@@ -1,7 +1,8 @@
 <!-- heron:begin -->
+This repository is managed with Heron: its agent files are generated and gitignored.
+After a clone or a pull, run heron agents to write them.
+Read .agents/AGENTS.md first: it holds the project map, the commands and the rules.
 The spec is the source of truth: index.heron. Find and read it with the heron MCP tools (search, read, impact) or heron query; check it with heron check.
-
-Skills for tasks on this product are in .agents/skills; regenerate them with heron agents, never edit them.
 <!-- heron:end -->
 
 # Working on Rookery
@@ -26,7 +27,7 @@ Name the spec rules a pull request implements as `rookery.<section>.<rule>`; aft
 | `rookery/provision/` | Applying: the Ansible role (embedded), bundles and a fake Ansible |
 | `rookery/cmd/webdev/` | A hub with fakes for a client's console: `make dev-hub`; flags in `-help` |
 | `interfaces/` | The Sparrow interface documents of the facets and their test vectors; change them only through `go run ./cmd/gen` |
-| `api/` | `@rookery/api`: the TypeScript types of every interface, generated |
+| `api/` | `@aiviarium/rookery-api`: the TypeScript types of every interface, generated |
 
 ## Checks
 
@@ -41,9 +42,9 @@ Name the spec rules a pull request implements as `rookery.<section>.<rule>`; aft
 
 ## Pins, CI and releases
 
-Sparrow is pinned in `rookery/go.mod`: a release or a main commit's pseudo-version.
+Sparrow and Heron are the monorepo's own: `go.work` and the replaces in `rookery/go.mod` build against `sparrow/` and `heron/`. A release names the Sparrow it installs as its hub with `make dist SPARROW_TAG=vX.Y.Z`.
 
-A pull request's CI stays under 5 minutes from push to result, with every cache restore under 30 s, `go test` of the workspace under 30 s warm and one end-to-end test under 20 s unless it makes real machines; one over budget says why or brings it back, and a flaky test is quarantined the day it is seen. A job that can't keep to it, such as `machines` and the macOS and Windows builds (`cross`), runs only nightly and by hand (`gh workflow run ci.yml`), never on a pull request or a push to main. Every pull-request job is one make target, so `make build vet kex-check e2e-check fmt-check lint gen-check test integration sh-check` runs the same checks locally, with the same Go and golangci-lint; the Go cache is keyed on go.sum and the week and trimmed to what each run used, so it never grows.
+A pull request's CI stays under 5 minutes from push to result, with `go test` of the workspace under 30 s warm and one end-to-end test under 20 s unless it makes real machines; one over budget says why or brings it back, and a flaky test is quarantined the day it is seen. The real machines (`make engine-contract e2e e2e-nest apply-contract`) and the macOS and Windows builds (`make cross`) run only nightly and by hand (`gh workflow run ci.yml`), never on a pull request or a push to main. Rookery's suites in the monorepo's `scripts/ci/suites/` are make targets, so `make build vet kex-check e2e-check fmt-check lint gen-check test integration sh-check` runs the same checks locally, with the same Go and golangci-lint (`mise.toml`).
 
 A release is a pushed tag `vX.Y.Z`: `make dist` builds the files and `.github/workflows/release.yml` publishes them, a suffix such as `-rc.1` making a pre-release; `rookery version --json` prints the release manifest.
 

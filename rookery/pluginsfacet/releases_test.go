@@ -282,3 +282,94 @@ func TestAGitSourceSwitchesToReleasesInPlace(t *testing.T) {
 		t.Fatalf("a ref and releases: %v", err)
 	}
 }
+
+// bundle is a release's rookery-plugin.tar.gz with notes and shelf at a
+// version.
+func bundle(t *testing.T, version string) []byte {
+	t.Helper()
+	files := map[string]string{}
+	for n, b := range heronFiles(t, map[string]string{
+		"notes/plugin.json": `{"id":"notes","version":"` + version + `","name":"Notes","entry":{"definition":"plugin.ts","client":"client.js"},"permissions":["jobs"]}`,
+		"notes/plugin.ts":   "// evaluated by the test's runtime\n",
+		"notes/client.js":   "export default {}\n",
+		"shelf/plugin.json": `{"id":"shelf","version":"` + version + `","name":"Shelf","entry":{"definition":"plugin.ts"},"permissions":["machines:apply"]}`,
+		"shelf/plugin.ts":   "// evaluated by the test's runtime\n",
+	}) {
+		files["rookery-plugin/"+n] = b
+	}
+	return tgz(t, files)
+}
+
+func TestAReleaseSource(t *testing.T) {
+	w := newWorld(t)
+	w.defineReleases()
+	var mu sync.Mutex
+	latest, files := "", map[string][]byte{}
+	publish := func(tag string, b []byte, listed bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		latest = tag
+		files[tag+"/"+pluginsfacet.BundleFile] = b
+		sum := sha256.Sum256(b)
+		if listed {
+			files[tag+"/SHA256SUMS"] = []byte(hex.EncodeToString(sum[:]) + "  " + pluginsfacet.BundleFile + "\n")
+		} else {
+			files[tag+"/SHA256SUMS"] = []byte(hex.EncodeToString(sum[:]) + "  tools-linux-amd64\n")
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		rest := strings.TrimPrefix(req.URL.Path, "/pkg/")
+		if rest == "latest/latest" {
+			fmt.Fprintln(rw, latest)
+			return
+		}
+		if b, ok := files[rest]; ok {
+			_, _ = rw.Write(b)
+			return
+		}
+		http.NotFound(rw, req)
+	}))
+	t.Cleanup(srv.Close)
+
+	add := func(f map[string]any) (any, error) {
+		f["kind"] = w.t.Enum("SourceKind.release")
+		return w.call(t, "Sources.add", w.t.MustStruct("AddSource", f))
+	}
+	if _, err := add(map[string]any{"location": srv.URL + "/pkg", "ref": "main"}); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a release source with a ref: %v", err)
+	}
+	if _, err := add(map[string]any{"location": "/srv/plugins"}); session.Code(err) != status.InvalidArgument {
+		t.Fatalf("a release source that is no URL: %v", err)
+	}
+
+	publish("v1.0.0", bundle(t, "1.0.0"), true)
+	res, err := add(map[string]any{"location": srv.URL + "/pkg/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, _ := w.t.Fields("SourceAdded", res)
+	srcID := [16]byte(added["source"].(value.UUID))
+	w.succeeds(t, added["job"])
+	src := w.source(t, srcID)
+	c1 := sval.String(src, "commit")
+	if !strings.HasPrefix(c1, "sha256:") || sval.String(src, "version") != "1.0.0" || src["releases"] != true || sval.String(src, "location") != srv.URL+"/pkg" {
+		t.Fatalf("the source: %v", src)
+	}
+	if ps := sval.List(src, "plugins"); len(ps) != 2 {
+		t.Fatalf("its plugins: %v", ps)
+	}
+
+	// A release whose SHA256SUMS doesn't list the archive is refused.
+	publish("v1.1.0", bundle(t, "1.1.0"), false)
+	w.jobFails(t, w.must(t, "Sources.check", w.t.MustStruct("CheckUpdates", map[string]any{"source": value.UUID(srcID)})), "plugins.source_unreadable")
+
+	// A newer release is a candidate, with its version.
+	publish("v1.1.0", bundle(t, "1.1.0"), true)
+	w.succeeds(t, w.must(t, "Sources.check", w.t.MustStruct("CheckUpdates", map[string]any{"source": value.UUID(srcID)})))
+	src = w.source(t, srcID)
+	if sval.String(src, "commit") != c1 || sval.String(src, "latestVersion") != "1.1.0" || sval.String(src, "latest") == "" {
+		t.Fatalf("after v1.1.0: %v", src)
+	}
+}

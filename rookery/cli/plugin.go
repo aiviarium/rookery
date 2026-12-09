@@ -165,17 +165,17 @@ func runPluginSourceAdd(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "plugin source add")
 	ref := fs.String("ref", "", "the branch or tag to follow (git)")
 	releases := fs.Bool("releases", false, "follow the newest published release instead of a ref (git): GitHub's releases of the repository, or --release-url")
-	releaseURL := fs.String("release-url", "", "with --releases, a mirror of the release files: URL/latest holds the newest tag, URL/TAG/FILE the files")
+	releaseURL := fs.String("release-url", "", "with --releases, a mirror of the release files: URL/latest/latest (or URL/latest) holds the newest tag, URL/TAG/FILE the files")
 	var trust multiFlag
 	fs.Var(&trust, "trust", "install only plugins signed by this public key, ed25519:<base64>, mldsa65-ed25519:<base64> or mldsa65-ed25519:sha256:<hex> (repeatable)")
 	noFollow := fs.Bool("no-follow", false, "print the job and return without following it")
-	pos, err := leading(fs, args, 2, "plugin source add folder|git LOCATION [--ref REF | --releases [--release-url URL]] [--trust KEY]...")
+	pos, err := leading(fs, args, 2, "plugin source add folder|git|release LOCATION [--ref REF | --releases [--release-url URL]] [--trust KEY]...")
 	if err != nil {
 		return err
 	}
 	kind := pos[0]
-	if kind != "folder" && kind != "git" {
-		return usagef("a source is a folder or git, not %s", kind)
+	if kind != "folder" && kind != "git" && kind != "release" {
+		return usagef("a source is a folder, git or release (a release address whose releases hold %s), not %s", "rookery-plugin.tar.gz", kind)
 	}
 	return pluginsCall(ctx, e, "add the source", "Sources.add", func(t *sval.Types) (any, error) {
 		f := map[string]any{"kind": t.Enum("SourceKind." + kind), "location": pos[1]}

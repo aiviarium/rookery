@@ -1,0 +1,10 @@
+include("./repositories.heron.md")
+include("./forges.heron.md")
+
+| Version control on hosts: reading and changing the repositories there through one
+| interface, whatever system holds them.
+
+repositories_in_place: goal(measure = "A client reads history and diffs, commits, pushes and manages linked working copies of a host's checkout with calls alone.") {{
+  People and agents read and change the repositories on their hosts from any client, through
+  an interface that doesn't assume Git, so that other version control systems fit it too.
+}}

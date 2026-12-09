@@ -69,7 +69,7 @@ runcmd:
 }
 
 // InstallScript is the installer a host's user-data runs.
-const InstallScript = "https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh"
+const InstallScript = "https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.sh"
 
 // JoinScript is the line that joins any Linux machine as a host from its
 // shell: the installer installs Rookery and joins with the invite.

@@ -1,0 +1,23 @@
+{
+  "mcp": {
+    "servers": {
+      "heron": {
+        "type": "local",
+        "command": [
+          "heron",
+          "mcp"
+        ]
+      }
+    },
+    "heron": {
+      "type": "local",
+      "command": [
+        "heron",
+        "mcp"
+      ]
+    }
+  },
+  "instructions": [
+    ".agents/AGENTS.md"
+  ]
+}

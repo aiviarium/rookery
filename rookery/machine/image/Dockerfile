@@ -11,7 +11,7 @@
 # e2e's hosts and the apply contract: their applies then check more than
 # they install. build.sh makes it as $NAME-apply.
 FROM ubuntu:24.04 AS machine
-LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
+LABEL org.opencontainers.image.source="https://github.com/aiviarium/aiviarium" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 container=docker
 # systemd-resolved is only a recommends of systemd. It takes the name servers

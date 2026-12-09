@@ -194,7 +194,7 @@ ConditionPathExists=/etc/rookery/invite
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'curl -fsSL --retry 5 --max-time 120 -o /run/rookery-install.sh https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh && sh /run/rookery-install.sh host - < /etc/rookery/invite && rm -f /etc/rookery/invite'
+ExecStart=/bin/sh -c 'curl -fsSL --retry 5 --max-time 120 -o /run/rookery-install.sh https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.sh && sh /run/rookery-install.sh host - < /etc/rookery/invite && rm -f /etc/rookery/invite'
 Restart=on-failure
 RestartSec=30
 TimeoutStartSec=15min

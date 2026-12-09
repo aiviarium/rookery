@@ -3,14 +3,13 @@
 # %LOCALAPPDATA%\Programs\rookery (or ROOKERY_INSTALL_DIR). Servers and hosts
 # run on Linux; on Windows rookery is the CLI that reaches them.
 #
-#   irm https://raw.githubusercontent.com/aiviarium/rookery/main/install.ps1 | iex
+#   irm https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.ps1 | iex
 #
 # ROOKERY_VERSION picks a release tag such as v0.7.0 (default: the latest).
 # ROOKERY_DOWNLOAD_URL takes the files from another place than the release.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$repo = 'aiviarium/rookery'
 $asset = 'rookery-windows-amd64.exe'
 $dir = if ($env:ROOKERY_INSTALL_DIR) { $env:ROOKERY_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\rookery' }
 $version = if ($env:ROOKERY_VERSION) { $env:ROOKERY_VERSION } else { 'latest' }
@@ -27,10 +26,13 @@ if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -
 
 $url = if ($env:ROOKERY_DOWNLOAD_URL) {
     $env:ROOKERY_DOWNLOAD_URL.TrimEnd('/')
-} elseif ($version -eq 'latest') {
-    "https://github.com/$repo/releases/latest/download"
 } else {
-    "https://github.com/$repo/releases/download/$version"
+    # The releases: a Forgejo generic package, whose versions are the tags; latest/latest names the newest.
+    $base = 'https://forge.helight.dev/api/packages/aiviarium/generic/rookery'
+    if ($version -eq 'latest') {
+        try { $version = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$base/latest/latest").Content.Trim() } catch { Fail "could not read $base/latest/latest" }
+    }
+    "$base/$version"
 }
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ("rookery-" + [Guid]::NewGuid())

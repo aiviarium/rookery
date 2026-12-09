@@ -1,0 +1,9 @@
+# Magpie
+
+Magpie is a private, internal PaaS on [Sparrow](https://github.com/aiviarium/sparrow). It provides application primitives—collections, entities, jobs, schedules, hooks, connections, blobs, events, settings and sealing—behind clean storage interfaces, with Postgres and SQLite backends and filesystem or S3-compatible blob storage.
+
+Magpie depends only on Sparrow. It installs and runs on its own, with its own CLI and installer, joins any local or remote Sparrow hub, and serves any client that speaks its interfaces.
+
+**Status: early.** The platform's code is here with its history; it doesn't run as its own node yet.
+
+Dual-licensed under MIT (`LICENSE-MIT`) or Apache-2.0 (`LICENSE-APACHE`), at your option. The notices of the third-party code bundled with Magpie are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

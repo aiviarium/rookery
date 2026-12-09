@@ -1,0 +1,10 @@
+include(
+  "./plugins.heron.md",
+  "./features.heron.md",
+  "./services.heron.md",
+  "./program_status.heron.md",
+  "./data.heron.md",
+  "./client_halves.heron.md",
+)
+
+| Writing plugins: features, services, data and client halves.

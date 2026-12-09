@@ -1,0 +1,179 @@
+package store_test
+
+import (
+	"github.com/aiviarium/rookery/magpie/pg/migrations"
+
+	"bytes"
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/aiviarium/rookery/magpie/api"
+	"github.com/aiviarium/rookery/magpie/api/apitest"
+	"github.com/aiviarium/rookery/magpie/jobs"
+	"github.com/aiviarium/rookery/magpie/pg/pgtest"
+	"github.com/aiviarium/rookery/magpie/pg/store"
+	"github.com/aiviarium/rookery/magpie/seal"
+)
+
+func open(t *testing.T, url string, key *seal.Key) *store.Store {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	s, err := store.Open(ctx, store.Options{URL: url, Key: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
+}
+
+func newKey(t *testing.T) *seal.Key {
+	k, err := seal.ParseKey(seal.Generate())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func TestFacilities(t *testing.T) {
+	apitest.RunFacilities(t, func(t *testing.T) func() api.Facilities {
+		url, key := pgtest.URL(t), newKey(t)
+		return func() api.Facilities {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			s, err := store.Open(ctx, store.Options{URL: url, Key: key,
+				Jobs: jobs.Options{Lease: 600 * time.Millisecond, Backoff: 20 * time.Millisecond}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(s.Close)
+			return s
+		}
+	})
+}
+
+func TestMigrateIsIdempotent(t *testing.T) {
+	url := pgtest.URL(t)
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	t.Run("storage.backend.migrations_in_order", func(t *testing.T) {
+		n, err := store.Migrate(ctx, pool)
+		if err != nil || n != 0 {
+			t.Fatalf("a migrated database migrates again: %d %v", n, err)
+		}
+		ms, _ := migrations.Migrations()
+		var have int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM magpie.schema_migrations").Scan(&have); err != nil || have != len(ms) {
+			t.Fatalf("%d migrations recorded, want %d (%v)", have, len(ms), err)
+		}
+	})
+	t.Run("storage.backend.newer_schema_refused", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, "INSERT INTO magpie.schema_migrations (version, name) VALUES (9999, 'future')"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Migrate(ctx, pool); err == nil {
+			t.Fatal("an unknown migration is accepted")
+		}
+	})
+}
+
+// A second process cannot take a database this one holds. The Postgres
+// store does not hold a process lock yet; SQLite does (storage.backend.one_process).
+func TestOneProcess(t *testing.T) {
+	t.Run("storage.backend.one_process", func(t *testing.T) {
+		t.Skip("mono#171: the pg store holds no process lock yet")
+	})
+}
+
+func TestSecretsAreSealedAtRest(t *testing.T) {
+	url, key := pgtest.URL(t), newKey(t)
+	s := open(t, url, key)
+	ctx := context.Background()
+	link := api.SecretKey{Namespace: "magpie", Name: "link"}
+	if err := s.Secrets().Set(ctx, link, []byte("plain-secret-value"), "node:magpie"); err != nil {
+		t.Fatal(err)
+	}
+	var a []byte
+	if err := s.Pool().QueryRow(ctx, "SELECT sealed FROM magpie.secrets").Scan(&a); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(a, []byte("plain")) {
+		t.Fatal("a value is stored in the clear")
+	}
+	// Under another key nothing opens.
+	other := open(t, url, newKey(t))
+	if _, err := other.Secrets().Get(ctx, link); err == nil {
+		t.Fatal("a secret opens under another key")
+	}
+	// A sealed value moved to another row does not open there.
+	for _, k := range []api.SecretKey{{Namespace: "magpie", Name: "copy"}, {Namespace: "magpie", Name: "link", Owner: "user:ada"}, {Namespace: "notes", Name: "link"}} {
+		if _, err := s.Pool().Exec(ctx, "INSERT INTO magpie.secrets (namespace, owner, name, sealed, updated_by) VALUES ($1, $2, $3, $4, '')",
+			k.Namespace, k.Owner, k.Name, a); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Secrets().Get(ctx, k); err == nil {
+			t.Fatalf("a sealed value copied to %+v opens", k)
+		}
+	}
+	// A rename seals the value again under its new name.
+	if err := s.Secrets().Rename(ctx, link, "link2", "node:magpie"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.Secrets().Get(ctx, api.SecretKey{Namespace: "magpie", Name: "link2"}); err != nil || string(v) != "plain-secret-value" {
+		t.Fatalf("after a rename: %q %v", v, err)
+	}
+}
+
+// A person's picture is a blob; when the blob goes, so does the picture.
+func TestAvatars(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	s := open(t, pgtest.URL(t), newKey(t))
+	u, err := s.Users().Seen(ctx, "user:ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob := [16]byte{0x01, 0x90, 7}
+	if _, err := s.Pool().Exec(ctx, "INSERT INTO magpie.blobs (id, sha256, size, content_type, name, created_by) VALUES ($1, '\\x00', 1, 'image/png', 'me.png', 'user:ada')", blob); err != nil {
+		t.Fatal(err)
+	}
+	u, err = s.Users().SetProfile(ctx, u.ID, api.ProfileChange{Avatar: &blob})
+	if err != nil || u.Avatar == nil || *u.Avatar != blob {
+		t.Fatalf("set: %+v %v", u.Avatar, err)
+	}
+	if ok, err := s.Users().IsAvatar(ctx, blob); err != nil || !ok {
+		t.Fatalf("is a picture: %v %v", ok, err)
+	}
+	if _, err := s.Pool().Exec(ctx, "DELETE FROM magpie.blobs WHERE id = $1", blob); err != nil {
+		t.Fatal(err)
+	}
+	if u, err = s.Users().Get(ctx, u.ID); err != nil || u.Avatar != nil {
+		t.Fatalf("after the blob went: %+v %v", u.Avatar, err)
+	}
+	if u, err = s.Users().SetProfile(ctx, u.ID, api.ProfileChange{Avatar: &[16]byte{}}); err != nil || u.Avatar != nil {
+		t.Fatalf("taken away: %+v %v", u.Avatar, err)
+	}
+}
+
+// The hosts, mesh and plugins are no longer kept here: their tables are gone.
+func TestNoHostState(t *testing.T) {
+	s := open(t, pgtest.URL(t), newKey(t))
+	for _, name := range []string{"hosts", "hub_links", "hub_grants", "mesh_addresses", "mesh_certificates", "mesh_invites",
+		"plugins", "plugin_interfaces", "web_keys"} {
+		var n int
+		if err := s.Pool().QueryRow(context.Background(),
+			"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'magpie' AND table_name = $1", name).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Errorf("magpie.%s is still there", name)
+		}
+	}
+}

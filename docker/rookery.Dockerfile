@@ -12,7 +12,7 @@
 # the Go module names, checked against its SHA256SUMS, as the install does.
 FROM debian:stable-slim
 
-LABEL org.opencontainers.image.source="https://github.com/aiviarium/rookery" \
+LABEL org.opencontainers.image.source="https://github.com/aiviarium/aiviarium" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 
 ARG TARGETARCH
@@ -41,20 +41,15 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 RUN useradd --system --home-dir /var/lib/rookery --no-create-home \
       --shell /usr/sbin/nologin --user-group rookery
 
-# The Sparrow hub: the release rookery/go.mod names, checked as the
-# install checks it. A pseudo-version names a commit on Sparrow's main,
-# whose files are in the rolling dev release, stamped with its short SHA.
+# The Sparrow hub: the Sparrow release SPARROW_VERSION names (a tag such as
+# v0.21.0), from its Forgejo generic package, checked as the install checks it.
 RUN set -eux; \
     test -n "${SPARROW_VERSION}"; \
     mkdir -p /usr/lib/rookery /tmp/sparrow-dl; \
-    tag="${SPARROW_VERSION}"; suffix=""; \
-    sha=$(printf '%s' "${SPARROW_VERSION}" | sed -n 's/^v.*[.-][0-9]\{14\}-\([0-9a-f]\{12\}\)$/\1/p'); \
-    if [ -n "$sha" ]; then tag=dev; suffix="-$sha"; fi; \
-    base="https://github.com/aiviarium/sparrow/releases/download/${tag}"; \
-    curl -fsSL -o "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}${suffix}" "${base}/sparrow-linux-${TARGETARCH}${suffix}"; \
-    curl -fsSL -o /tmp/sparrow-dl/SHA256SUMS "${base}/SHA256SUMS${suffix}"; \
-    (cd /tmp/sparrow-dl && grep " sparrow-linux-${TARGETARCH}${suffix}\$" SHA256SUMS | sha256sum -c -); \
-    mv "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}${suffix}" "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}"; \
+    base="https://forge.helight.dev/api/packages/aiviarium/generic/sparrow/${SPARROW_VERSION}"; \
+    curl -fsSL -o "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" "${base}/sparrow-linux-${TARGETARCH}"; \
+    curl -fsSL -o /tmp/sparrow-dl/SHA256SUMS "${base}/SHA256SUMS"; \
+    (cd /tmp/sparrow-dl && grep " sparrow-linux-${TARGETARCH}\$" SHA256SUMS | sha256sum -c -); \
     install -m 0755 "/tmp/sparrow-dl/sparrow-linux-${TARGETARCH}" /usr/lib/rookery/sparrow; \
     rm -rf /tmp/sparrow-dl
 

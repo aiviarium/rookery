@@ -232,9 +232,22 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 	ref := strings.TrimSpace(sval.String(a, "ref"))
 	releases, _ := a["releases"].(bool)
 	releaseURL := strings.TrimRight(strings.TrimSpace(sval.String(a, "releaseUrl")), "/")
+	if kind == KindRelease {
+		// A release source always follows its releases, from its location.
+		loc = strings.TrimRight(loc, "/")
+		switch {
+		case !strings.HasPrefix(loc, "https://") && !strings.HasPrefix(loc, "http://"):
+			return nil, f.t.Invalid([]string{"location"}, "a release source's location is an http or https URL")
+		case ref != "":
+			return nil, f.t.Invalid([]string{"ref"}, "a release source follows its releases, not a ref")
+		case releaseURL != "":
+			return nil, f.t.Invalid([]string{"releaseUrl"}, "a release source's location is its release address")
+		}
+		releases = true
+	}
 	switch {
-	case kind != KindFolder && kind != KindGit:
-		return nil, f.t.Invalid([]string{"kind"}, "a source added is a folder or a git repository; the built-in one is always there")
+	case kind != KindFolder && kind != KindGit && kind != KindRelease:
+		return nil, f.t.Invalid([]string{"kind"}, "a source added is a folder, a git repository or a release address; the built-in one is always there")
 	case loc == "":
 		return nil, f.t.Invalid([]string{"location"}, "name the folder or the repository's URL")
 	case strings.HasPrefix(loc, "-") || strings.HasPrefix(ref, "-") || strings.ContainsAny(loc+ref, "\x00\n"):
@@ -246,8 +259,10 @@ func (f *pluginsFacet) addSource(ctx context.Context, call *session.ServerCall) 
 	case kind == KindFolder && releases:
 		return nil, f.t.Invalid([]string{"releases"}, "a folder has no releases; a git source follows them")
 	}
-	if err := f.checkFollow(loc, ref, releases, releaseURL); err != nil {
-		return nil, err
+	if kind != KindRelease {
+		if err := f.checkFollow(loc, ref, releases, releaseURL); err != nil {
+			return nil, err
+		}
 	}
 	if kind == KindFolder {
 		loc = filepath.Clean(loc)

@@ -1,0 +1,5 @@
+# heron:begin
+[mcp_servers.heron]
+command = "heron"
+args = ["mcp"]
+# heron:end

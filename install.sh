@@ -3,7 +3,7 @@
 # the release for this machine, checked against the release's SHA256SUMS and,
 # with openssl 3.5 or newer, the signature of that list (SHA256SUMS.sig).
 #
-#   curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | sh
+#   curl -fsSL https://forge.helight.dev/api/packages/aiviarium/generic/rookery/latest/install.sh | sh
 #       the CLI, into ~/.local/bin (/usr/local/bin as root), on Linux or macOS
 #   ... | sudo sh -s -- server [FLAGS]
 #       then `rookery server install FLAGS` on this machine (Ubuntu 24.04)
@@ -16,7 +16,8 @@
 # On Windows use install.ps1.
 set -eu
 
-repo=aiviarium/rookery
+# The releases: a Forgejo generic package, whose versions are the tags; latest/latest names the newest.
+base=https://forge.helight.dev/api/packages/aiviarium/generic/rookery
 version=${ROOKERY_VERSION:-latest}
 mode=client
 case "${1:-}" in
@@ -68,10 +69,12 @@ fi
 
 if [ -n "${ROOKERY_DOWNLOAD_URL:-}" ]; then
   url=${ROOKERY_DOWNLOAD_URL%/}
-elif [ "$version" = latest ]; then
-  url=https://github.com/$repo/releases/latest/download
 else
-  url=https://github.com/$repo/releases/download/$version
+  if [ "$version" = latest ]; then
+    version=$(curl -fsSL --retry 3 --connect-timeout 20 --max-time 60 "$base/latest/latest") || fail "could not read $base/latest/latest"
+    version=$(printf %s "$version" | tr -d '[:space:]')
+  fi
+  url=$base/$version
 fi
 
 work=$(mktemp -d)

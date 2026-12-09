@@ -1,0 +1,38 @@
+@lens(contributor)
+@icon("blocks")
+system: section {
+  | The parts of Rookery this spec talks about, each named by the role it plays as seen from
+  | outside. A rule references the part whose behaviour it states; how the parts are built
+  | and divided into programs is the implementation's business.
+
+  server: part {{
+    Rookery itself: the node `rookery` of the hub and the hub's controller. It keeps the
+    records, runs the platform's services and jobs, keeps the link to its relay if it has one,
+    and is the only writer of the hub's configuration.
+  }}
+
+  hub: part {{
+    The [Sparrow hub](#sparrow.hub) the server deploys and administers. Every client, host and
+    service reaches Rookery through it.
+  }}
+
+  host_daemon: part {{
+    The daemon on every host, the node `host.<id>`: it dials the hub's edge and runs the
+    host's sessions, files, applies, features and provisioners, as root.
+  }}
+
+  relay: part {{
+    A [relay](#network.relay.relay): the program on a machine with a public address that
+    carries the edge for a server that has none, forwarding bytes it never decrypts.
+  }}
+
+  command_line: part {{
+    The `rookery` command: a Sparrow client on a person's machine, and on a host or the server
+    the commands that set that machine up.
+  }}
+
+  client: part {{
+    Any program that calls Rookery's facets through the hub: the command line, a web console,
+    an agent or another service.
+  }}
+}

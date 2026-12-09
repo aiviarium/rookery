@@ -1,0 +1,22 @@
+include(
+  "./overview.heron.md",
+  "./start/",
+  "./use/",
+  "./deploy/",
+  "./extend/",
+  "./reference/",
+)
+
+@display("Getting started")
+start {}
+
+@display("Using Rookery")
+use {}
+
+@display("Deploying")
+deploy {}
+
+@display("Extending")
+extend {}
+
+| What Rookery is and how its pieces fit, for people who use or run it.
