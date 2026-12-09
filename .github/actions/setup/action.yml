@@ -1,0 +1,40 @@
+name: Setup
+description: >-
+  Sparrow at the commit in sparrow.rev, checked out beside this repository
+  (which a job checks out at ./repo), Go at the workspace's version with a
+  cache for the job, and GOWORK naming a workspace file that builds against
+  that Sparrow.
+inputs:
+  job:
+    description: The name of the Go cache, one for each job
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: rev
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: echo "rev=$(cat repo/sparrow.rev)" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v7
+      with:
+        repository: aiviarium/sparrow
+        ref: ${{ steps.rev.outputs.rev }}
+        path: sparrow
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: repo/go.work
+        cache: false
+    # A run saves its caches under the key of its sources and starts from the
+    # newest of the same go.sum files. GitHub drops the oldest caches when the
+    # repository passes its limit.
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: go-${{ inputs.job }}-${{ hashFiles('repo/**/go.sum', 'sparrow/**/go.sum') }}-${{ hashFiles('repo/**/*.go') }}
+        restore-keys: go-${{ inputs.job }}-${{ hashFiles('repo/**/go.sum', 'sparrow/**/go.sum') }}-
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      run: echo "GOWORK=$(repo/scripts/go-work)" >> "$GITHUB_ENV"

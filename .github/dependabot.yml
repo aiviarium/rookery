@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: [/rookery, /platform, /interfaces, /rookery/e2e]
+    directories: [/rookery, /interfaces, /magpie, /rookery/e2e]
     labels: [dependencies]
     open-pull-requests-limit: 0
     schedule:
@@ -16,7 +16,7 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: npm
-    directories: [/, /web]
+    directory: /
     labels: [dependencies]
     open-pull-requests-limit: 0
     schedule:

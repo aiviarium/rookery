@@ -1,4 +1,4 @@
-# golangci-lint for the Go workspace (make lint).
+# golangci-lint for the Go workspace (scripts/check go).
 version: "2"
 linters:
   # errcheck, govet, ineffassign, staticcheck and unused.

@@ -1,59 +1,52 @@
 name: Release
-# The rookery binary for every system, from one Linux runner: Go
-# cross-compiles it with no C, and it embeds
-# the Ansible role and the built-in plugins. A tag
-# vX.Y.Z publishes the files as release X.Y.Z, where install.sh and
-# install.ps1 fetch them, with webdev-linux-amd64 for clients' CI, the
-# release manifest release.json, the command reference cli.json and
-# SHA256SUMS over every file. Run by hand
-# (gh workflow run release.yml --ref BRANCH) it is a rehearsal: the files
-# are uploaded as a workflow artifact and nothing is published. A push to
-# main also publishes them, stamped with the commit, to the rolling dev
-# prerelease (the dev job).
+# A pushed tag vX.Y.Z publishes the release files to a GitHub Release, where
+# install.sh, install.ps1 and magpie-install.sh fetch them: the rookery and
+# magpie programs for every system, built on this one Linux runner (Go
+# cross-compiles with no C), webdev-linux-amd64 for clients' CI, the manifests
+# release.json and magpie-release.json, the command reference cli.json, the
+# JS packages and SHA256SUMS over them all. A suffix such as -rc.1 makes a
+# pre-release, which the installers' "latest" passes over. The server and
+# machine images go to ghcr.io too, once the repository variable SPARROW_TAG
+# names the Sparrow release the server image installs as its hub.
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: repo
+    env:
+      # The Sparrow release this Rookery installs as its hub: set the
+      # repository variable SPARROW_TAG (such as v0.6.0) before tagging.
+      SPARROW_TAG: ${{ vars.SPARROW_TAG }}
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/go
         with:
-          cache: release
-      # A tag vX.Y.Z builds version X.Y.Z; any other build is a development one.
-      # A push to main also sets DEV_SHA, so the pack scripts stamp the JS
-      # tarballs with the commit for the rolling dev prerelease (the dev
-      # job); tags and pull requests build as today.
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: release
       - name: The version
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version=${GITHUB_REF_NAME#v}
-            if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-              echo "::error::$GITHUB_REF_NAME is not a version tag such as v1.2.0 or v1.2.0-rc.1"
-              exit 1
-            fi
-            echo "VERSION=$version" >> "$GITHUB_ENV"
+          version=${GITHUB_REF_NAME#v}
+          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::$GITHUB_REF_NAME is not a version tag such as v1.2.0 or v1.2.0-rc.1"
+            exit 1
           fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
-            echo "DEV_SHA=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
-          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          [ -n "$SPARROW_TAG" ] || echo "::warning::SPARROW_TAG is not set; this release installs no Sparrow hub by itself"
       - run: make dist
       # SHA256SUMS.sig: a composite ML-DSA-65 and Ed25519 signature of
-      # SHA256SUMS with the org's release key (sparrow.compat.signatures). The
-      # key is the org secret AIVIARIUM_RELEASE_SIGNING_KEY, which relsign reads
-      # only from the environment. Until it exists, releases go out unsigned
-      # with a warning, and verifiers warn and check the sums alone.
-      # relsign is our own code, pinned to the sparrow tag whose release key
-      # list and signature format the verifiers here embed.
+      # SHA256SUMS with the release key, which relsign reads only from the
+      # environment. Without the secret the release goes out unsigned with a
+      # warning, and installers warn and check the sums alone. relsign is
+      # built from the Sparrow checkout, whose release key list and signature
+      # format the installers embed.
       - name: Sign
         env:
           AIVIARIUM_RELEASE_SIGNING_KEY: ${{ secrets.AIVIARIUM_RELEASE_SIGNING_KEY }}
@@ -62,22 +55,23 @@ jobs:
             echo "::warning::AIVIARIUM_RELEASE_SIGNING_KEY is not set; this release has no SHA256SUMS.sig"
             exit 0
           fi
-          go run github.com/aiviarium/sparrow/go/cmd/relsign@v0.3.0 sign dist/SHA256SUMS
-          go run github.com/aiviarium/sparrow/go/cmd/relsign@v0.3.0 verify dist/SHA256SUMS
-      # install.sh against these files, and the program and its manifest
-      # say the tag's version.
+          go run github.com/aiviarium/sparrow/go/cmd/relsign sign dist/SHA256SUMS
+          go run github.com/aiviarium/sparrow/go/cmd/relsign verify dist/SHA256SUMS
+      # The installers against these files, and the programs and their
+      # manifests say the tag's version.
       - name: Install from the files
         run: |
-          ROOKERY_DOWNLOAD_URL="file://$PWD/dist" ROOKERY_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
-          "$RUNNER_TEMP/bin/rookery" --version
-          "$RUNNER_TEMP/bin/rookery" help >/dev/null
-          "$RUNNER_TEMP/bin/rookery" version --json | cmp - dist/release.json
-          if [ -n "${VERSION:-}" ]; then
-            test "$("$RUNNER_TEMP/bin/rookery" --version)" = "rookery $VERSION"
-            test "$(jq -r .version dist/release.json)" = "$VERSION"
-            test "$(jq -r .commit dist/release.json)" = "$GITHUB_SHA"
-          fi
-          cat dist/release.json
+          bin="$RUNNER_TEMP/bin"
+          ROOKERY_DOWNLOAD_URL="file://$PWD/dist" ROOKERY_INSTALL_DIR="$bin" sh install.sh
+          MAGPIE_DOWNLOAD_URL="file://$PWD/dist" MAGPIE_INSTALL_DIR="$bin" sh magpie/install.sh
+          "$bin/rookery" help >/dev/null
+          "$bin/rookery" version --json | cmp - dist/release.json
+          "$bin/magpie" version --json | cmp - dist/magpie-release.json
+          test "$("$bin/rookery" --version)" = "rookery $VERSION"
+          for m in release magpie-release; do
+            test "$(jq -r .version dist/$m.json)" = "$VERSION"
+            test "$(jq -r .commit dist/$m.json)" = "$GITHUB_SHA"
+          done
       # webdev starts and prints its line of JSON.
       - name: Start webdev
         run: |
@@ -94,16 +88,15 @@ jobs:
           exit 1
       - uses: actions/upload-artifact@v4
         with:
-          name: rookery-dist
-          path: dist/
+          name: dist
+          path: repo/dist/
           if-no-files-found: error
 
-  # The server and machine images, for every architecture the release
-  # supports. A tag publishes <version>; a push to main publishes
-  # dev-<sha12> and moves dev.
+  # The server and machine images for both architectures, from the files
+  # built above. They need the Sparrow release the server image installs.
   images:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: [build]
+    needs: build
+    if: vars.SPARROW_TAG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -113,7 +106,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
-          name: rookery-dist
+          name: dist
           path: dist
       # arm64 images run their RUN steps under emulation on this amd64 runner.
       - uses: docker/setup-qemu-action@v3
@@ -123,39 +116,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The tags, and the Sparrow release the hub comes from (the version
-      # rookery's go.mod names, as install/sparrow.go reads it).
-      - name: Tags
-        id: tags
-        run: |
-          echo "SPARROW_VERSION=$(awk '$1=="github.com/aiviarium/sparrow/go" {print $2}' rookery/go.mod)" >> "$GITHUB_ENV"
-          server=ghcr.io/aiviarium/rookery
-          machine=ghcr.io/aiviarium/rookery-machine
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version=${GITHUB_REF_NAME#v}
-            {
-              echo "version=$version"
-              echo "server<<EOF"
-              echo "$server:$version"
-              echo EOF
-              echo "machine<<EOF"
-              echo "$machine:$version"
-              echo EOF
-            } >> "$GITHUB_OUTPUT"
-          else
-            sha=$(git rev-parse --short=12 HEAD)
-            {
-              echo "version=dev-$sha"
-              echo "server<<EOF"
-              echo "$server:dev-$sha"
-              echo "$server:dev"
-              echo EOF
-              echo "machine<<EOF"
-              echo "$machine:dev-$sha"
-              echo "$machine:dev"
-              echo EOF
-            } >> "$GITHUB_OUTPUT"
-          fi
+      - id: v
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - name: Server image
         uses: docker/build-push-action@v6
         with:
@@ -164,9 +126,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            ROOKERY_VERSION=${{ steps.tags.outputs.version }}
-            SPARROW_VERSION=${{ env.SPARROW_VERSION }}
-          tags: ${{ steps.tags.outputs.server }}
+            ROOKERY_VERSION=${{ steps.v.outputs.version }}
+            SPARROW_VERSION=${{ vars.SPARROW_TAG }}
+          tags: ghcr.io/${{ github.repository_owner }}/rookery:${{ steps.v.outputs.version }}
       - name: Machine image
         uses: docker/build-push-action@v6
         with:
@@ -175,11 +137,10 @@ jobs:
           target: machine
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.tags.outputs.machine }}
+          tags: ghcr.io/${{ github.repository_owner }}/rookery-machine:${{ steps.v.outputs.version }}
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -190,103 +151,30 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with:
-          name: rookery-dist
+          name: dist
           path: dist
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*
       # The notes start with what the release provides and requires, from
-      # its manifest; GitHub's list of pull requests follows.
-      - name: Notes header
-        run: |
-          m=dist/release.json
-          {
-            echo "Rookery $(jq -r .version $m)"
-            echo
-            printf 'Provides: %s, plugin API %s (capabilities %s), Sparrow protocol %s\n' \
-              "$(jq -r '.provides | to_entries | map(select(.key | test("^rookery\\.(plugin-api|capability\\.)") | not) | select(.key != "sparrow.protocol")) | map("\(.key) \(.value)") | join(", ")' $m)" \
-              "$(jq -r '.provides["rookery.plugin-api"]' $m)" \
-              "$(jq -r '.provides | keys | map(select(startswith("rookery.capability.")) | ltrimstr("rookery.capability.")) | join(", ")' $m)" \
-              "$(jq -r '.provides["sparrow.protocol"] | split(".")[0]' $m)"
-            echo "Requires: $(jq -r '.requires | to_entries | map("\(.key) \(.value)") | join(", ")' $m)"
-            echo "Install: \`curl -fsSL https://raw.githubusercontent.com/aiviarium/rookery/main/install.sh | ROOKERY_VERSION=$GITHUB_REF_NAME sh\`, or \`rookery update\` where it is installed."
-            echo "Check downloads against SHA256SUMS, or with \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\`."
-          } > notes-header.md
-          cat notes-header.md
+      # its manifest; GitHub's list of changes follows.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A tag such as v0.8.0-rc.1 is a pre-release, which the install
-          # scripts' "latest" passes over.
+          m=dist/release.json
+          VERSION=${GITHUB_REF_NAME#v}
+          {
+            echo "Rookery $VERSION"
+            echo
+            echo "Provides: $(jq -r '.provides | to_entries | map("\(.key) \(.value)") | join(", ")' $m)"
+            echo "Requires: $(jq -r '.requires | to_entries | map("\(.key) \(.value)") | join(", ")' $m)"
+            echo "Install: \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | ROOKERY_VERSION=$GITHUB_REF_NAME sh\`, or \`rookery update\` where it is installed."
+            echo "Check downloads against SHA256SUMS, or with \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\`."
+          } > "$RUNNER_TEMP/notes.md"
           prerelease=
           case "$GITHUB_REF_NAME" in *-*) prerelease=--prerelease ;; esac
           # A release made on GitHub's page exists already, and only lacks the files.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Rookery ${GITHUB_REF_NAME#v}" --generate-notes --notes-file notes-header.md $prerelease
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Rookery $VERSION" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" $prerelease
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
-
-  # A push to main publishes the release files, stamped with the commit
-  # (<name>-<sha12>), to one rolling prerelease named dev
-  # (scripts/dev-release.sh). The build above stamped the JS tarballs
-  # (DEV_SHA); this job stamps the other file names, which the checks in
-  # the build read unstamped, and prunes the assets of commits older than
-  # the last 20, keeping the JS tarballs of the last 300, which other
-  # projects pin. Tags and pull requests stop at the build.
-  dev:
-    name: dev prerelease
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    concurrency:
-      group: dev-release
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # The prune keeps the assets of the last 20 commits of main and
-          # the tarballs of the last 300.
-          fetch-depth: 400
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.work
-          cache: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: rookery-dist
-          path: dist
-      # Stamps the file names the pack scripts left unstamped, writes
-      # SHA256SUMS-<sha>, and publishes to the dev prerelease.
-      - name: The dev prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sha=$(git rev-parse --short=12 HEAD)
-          echo "DEV_SHA=$sha" >> "$GITHUB_ENV"
-          scripts/dev-release.sh dist "$sha"
-      # SHA256SUMS-<sha>.sig: a composite ML-DSA-65 and Ed25519 signature of
-      # the stamped sums with the org's release key, as the build signs
-      # SHA256SUMS. Until the secret exists, builds go out unsigned with a
-      # warning, and verifiers warn and check the sums alone.
-      # relsign is our own code, pinned to the sparrow tag whose release key
-      # list and signature format the verifiers here embed.
-      - name: Sign
-        env:
-          GH_TOKEN: ${{ github.token }}
-          AIVIARIUM_RELEASE_SIGNING_KEY: ${{ secrets.AIVIARIUM_RELEASE_SIGNING_KEY }}
-        run: |
-          if [ -z "$AIVIARIUM_RELEASE_SIGNING_KEY" ]; then
-            echo "::warning::AIVIARIUM_RELEASE_SIGNING_KEY is not set; this build has no SHA256SUMS-$DEV_SHA.sig"
-            exit 0
-          fi
-          go run github.com/aiviarium/sparrow/go/cmd/relsign@v0.3.0 sign "dist/SHA256SUMS-$DEV_SHA"
-          go run github.com/aiviarium/sparrow/go/cmd/relsign@v0.3.0 verify "dist/SHA256SUMS-$DEV_SHA"
-          gh release upload dev "dist/SHA256SUMS-$DEV_SHA.sig" --clobber
-      - uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: dist/*

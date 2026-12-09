@@ -1,142 +1,48 @@
 name: CI
-# Rookery's CI: each job is one make target, chosen by the paths a change
-# touches. AGENTS.md has the budgets it keeps to. The jobs of a pull request
-# run side by side, so it waits for the slowest of them, not their sum.
-# Go's build and test caches are kept between runs, so unchanged packages
-# do not run again: runs on main save them, trimmed to what the run used,
-# pull requests only restore them, and each starts afresh every week
-# (.github/actions/go). The caches job keeps the newest of each.
+# One job for each lane of scripts/check, running side by side, so a push
+# waits for the slowest lane. The commands are the script's: scripts/check LANE
+# runs a job's check on a laptop. Runs on pushes to main, nightly and by hand,
+# never on a pull request. The nightly and manual runs add two lanes that
+# need more than a push is worth: the macOS and Windows builds, and the real
+# machines.
 on:
   push:
     branches: [main]
-  pull_request:
-  # Nightly and by hand only: the real-machines job and the macOS and
-  # Windows builds, which are not on a pull request's or main's path
-  # (mono#260).
   workflow_dispatch:
   schedule:
     - cron: '17 3 * * *'
 permissions:
   contents: read
-# A pull request's newer push cancels its older run. Every push to main
-# runs to the end, so the caches it saves are there and the machines job
-# finishes; schedule and manual runs keep to their ref.
-concurrency:
-  group: go-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+defaults:
+  run:
+    working-directory: repo
 jobs:
-  changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      go: ${{ steps.f.outputs.go }}
-      integration: ${{ steps.f.outputs.integration }}
-      scripts: ${{ steps.f.outputs.scripts }}
-    steps:
-      - uses: actions/checkout@v7
-      # Plans go into the spec (aiviarium/specs) or an issue, never here.
-      - name: No plan files
-        run: |
-          plans=$(git ls-files | grep -iE '(^|/)(plans|roadmap)/|(^|/)(plan|roadmap)[^/]*\.md$|(^|/)status\.md$' || true)
-          if [ -n "$plans" ]; then
-            echo "::error::Plan files: write what they decide into the spec in aiviarium/specs, and open work as an issue"
-            echo "$plans"
-            exit 1
-          fi
-      # A built-in plugin's version is what installed hosts see; raise it with the change.
-      - name: Plugin versions
-        if: github.event_name == 'pull_request'
-        run: |
-          git fetch --no-tags --depth=200 origin "$GITHUB_BASE_REF"
-          scripts/plugin-version-check.sh "origin/$GITHUB_BASE_REF"
-      - uses: dorny/paths-filter@v3
-        id: f
-        with:
-          filters: |
-            # api is here for the dependency-direction check
-            # (rookery/internal/deprule): it reads every tracked source
-            # file, so a name in any of them has to run it.
-            go:
-              - 'rookery/**'
-              - 'interfaces/**'
-              - 'api/**'
-              - 'go.work'
-              - 'go.work.sum'
-              - 'Makefile'
-              - '.golangci.yml'
-              - '.github/workflows/ci.yml'
-              - '.github/actions/go/**'
-            scripts:
-              - 'install.sh'
-              - 'install.ps1'
-              - 'scripts/**'
-              - 'recipes/**'
-              - 'Makefile'
-              - '.github/workflows/ci.yml'
-            integration:
-              - 'rookery/cmd/**'
-              - 'rookery/plugindef/**'
-              - 'rookery/pluginmanager/**'
-              - 'interfaces/**'
-              - 'go.work'
-              - 'go.work.sum'
-              - '.github/workflows/ci.yml'
-
-  # Build, vet, lint, gofmt and the generated documents.
-  check:
-    needs: changes
-    if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
+  go:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/go
         with:
-          cache: check
-      # Built with the workspace's Go: a release binary built with an
-      # older Go refuses a module that needs a newer one.
-      - name: golangci-lint
-        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
-      - run: make build vet kex-check e2e-check fmt-check lint gen-check
-      - uses: ./.github/actions/go/save
-
-  # The tree in index.heron: Rookery's spec at the commit heron.lock pins,
-  # checked with heron.
-  spec:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v5
+          path: repo
+      - uses: ./repo/.github/actions/setup
         with:
-          go-version: stable
-          cache: false
-      - run: bash scripts/spec-check.sh
+          job: go
+      - run: scripts/check go
 
-  # The CLI for macOS and Windows, nightly and by hand (and in a release),
-  # with a cache of its own: each system is a whole set of build outputs.
-  cross:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+  gen:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/go
         with:
-          cache: cross
-      - run: make cross
-      - uses: ./.github/actions/go/save
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: gen
+      - run: scripts/check gen
 
-  # The unit tests, beside check. Rookery's state is SQLite, so they need no
-  # service.
-  # The race tests in four shards side by side, so the job stays within the
-  # 5-minute budget (mono#149).
-  test:
-    needs: changes
-    if: needs.changes.outputs.go == 'true' || github.event_name != 'pull_request'
+  # The race tests in four shards, so the job stays under the push's budget.
+  rookery:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -145,65 +51,172 @@ jobs:
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/go
         with:
-          cache: test
-      # The host's language-server tests run the real gopls.
-      - name: gopls
-        run: go install golang.org/x/tools/gopls@v0.24.0
-      - run: make test TEST_SHARDS=4 TEST_SHARD=${{ matrix.shard }}
-      - uses: ./.github/actions/go/save
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: rookery
+      # The host's language-server tests run the real gopls and skip without it.
+      - run: go install golang.org/x/tools/gopls@v0.24.0
+      - run: scripts/check rookery
+        env:
+          SHARDS: 4
+          SHARD: ${{ matrix.shard }}
 
-  # The install script and the recipes' scripts parse.
-  scripts:
-    needs: changes
-    if: needs.changes.outputs.scripts == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@v7
-      - run: sudo apt-get install -y -q shellcheck
-      - run: make sh-check
-      # Ubuntu's openssl is older than 3.5, which checks the signature;
-      # Alpine's is current, and its busybox is the least install.sh gets.
-      - name: install.sh with openssl 3.5
-        run: docker run --rm -v "$PWD:/w:ro" -w /w alpine:3.22 sh -c 'apk add -q curl openssl && openssl version && sh scripts/test-install.sh'
-
-  # The whole binary on its SQLite state. It also runs on main after every
-  # merge.
   integration:
-    needs: changes
-    if: needs.changes.outputs.integration == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/go
         with:
-          cache: integration
-      - run: make integration
-      - uses: ./.github/actions/go/save
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: integration
+      - run: scripts/check integration
 
-  # Real machines: the engine fakes' contract against Incus and Docker on
-  # the runner, the full e2e (the install over SSH, then hosts, applies and
-  # machines), the server as a nest, and the apply contract (the fake
-  # Ansible against ansible-playbook). They take 15 minutes and more, so
-  # they run only nightly and by hand, never on a pull request or a push
-  # to main (mono#260). Locally: make engine-contract e2e e2e-nest
+  magpie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: magpie
+      - run: scripts/check magpie
+
+  # Postgres and Garage run in throwaway containers on the runner's Docker.
+  magpie-pg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: magpie-pg
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # The replica's tests run its bundle on Bun.
+          bun-version: 1.4.3
+      - run: scripts/check magpie-pg
+
+  magpie-s3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: magpie-s3
+      - run: scripts/check magpie-s3
+
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: js
+      # The replica's bundle is committed and compared with a fresh build, which
+      # differs from one Bun release to the next, so Bun is pinned here: move
+      # it with the bundle (make -C magpie replica-bundle).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: scripts/check js
+
+  spec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: spec
+      # Vale is pinned: its rules change what the guides have to say.
+      - name: Vale
+        env:
+          VALE_VERSION: 3.28.1
+        run: |
+          curl -fsSL "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" vale
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: scripts/check spec
+
+  # The install scripts, with shellcheck and actionlint (pinned: its checks grow).
+  sh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      - name: actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: scripts/check sh
+
+  # A built-in plugin's version is what installed hosts see: a changed plugin
+  # has a new one since the push's base.
+  plugins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          fetch-depth: 0
+      - run: scripts/check plugins
+        env:
+          BASE: ${{ github.event.before }}
+
+  # The CLIs for macOS and Windows, nightly and by hand.
+  cross:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: cross
+      - run: scripts/check cross
+
+  # Real machines: the engine fakes' contract against Incus and Docker on the
+  # runner, the full e2e (the install over SSH, then hosts, applies and
+  # machines), the server as a nest, and the apply contract (the fake Ansible
+  # against ansible-playbook). They take 15 minutes and more, so they run
+  # nightly and by hand only. Locally: make engine-contract e2e e2e-nest
   # apply-contract. The machine images are cached by their recipe and the
   # week, so they are rebuilt when the recipe changes and once a week for
   # Ubuntu's updates.
   machines:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     env:
       MACHINE_IMAGE: rookery-machine
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/go
         with:
-          cache: machines
+          path: repo
+      - uses: ./repo/.github/actions/setup
+        with:
+          job: machines
       - name: KVM for the runner's user
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -231,7 +244,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/rookery-machine-images
-          key: machine-images-${{ hashFiles('rookery/machine/image/**') }}-${{ steps.week.outputs.week }}
+          key: machine-images-${{ hashFiles('repo/rookery/machine/image/**') }}-${{ steps.week.outputs.week }}
       # Both variants, the machine and its apply variant, in one file.
       - name: Machine images
         run: |
@@ -250,46 +263,3 @@ jobs:
         run: sg incus-admin -c "make e2e-nest NEST_TIMEOUT=20m"
       - name: The apply contract
         run: sg incus-admin -c "make apply-contract"
-      - uses: ./.github/actions/go/save
-
-  # One check for branch protection: it fails when a job that ran failed,
-  # and passes when the paths skipped them. The nightly jobs (cross,
-  # machines) report on their own run.
-  ci:
-    if: always()
-    needs: [check, test, scripts, integration, spec]
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: The jobs' results
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "$RESULTS"
-          for r in $RESULTS; do
-            case $r in success|skipped) ;; *) exit 1 ;; esac
-          done
-
-  # Every run on main saves a new cache for each job, so this deletes the
-  # older ones on main, keeping the newest of each job's Go cache: the
-  # repository's caches stay far under GitHub's 10 GB, where it would evict
-  # the ones still in use.
-  caches:
-    if: always() && github.event_name != 'pull_request'
-    needs: [check, cross, test, integration, machines]
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      actions: write
-    steps:
-      - name: Delete all but the newest Go cache of each job on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          gh api --paginate "repos/$REPO/actions/caches?ref=refs/heads/main&key=go-&per_page=100" --jq '.actions_caches[]' |
-            jq -rs 'group_by(.key | sub("-[0-9a-f]{64}-.*$"; ""))[] | sort_by(.created_at) | .[:-1][] | "\(.id) \(.key)"' |
-            while read -r id key; do
-              echo "delete $key"
-              gh api -X DELETE "repos/$REPO/actions/caches/$id" --silent || true
-            done

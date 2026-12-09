@@ -7,16 +7,26 @@ node_modules/
 *.credentials.json
 *.qcow2
 *.iso
+*.exe
+*.test
+*.out
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
 secrets/
 !/platform/secrets/
-.claude/*
-# The skills are a link to .agents/skills, which every agent reads.
-!.claude/skills
 
-# heron generate output of the interface trees, and its pinned binary.
+# What scripts/check and the Makefile write: Sparrow's workspace file, the
+# heron binary, scratch space.
+.cache/
+.pack/
+/magpie/bin/
+
+# heron generate output of the interface trees.
 .heron/
 
-# The prose styles `heron run setup` writes for the spec's lints.
+# The prose styles `vale sync` writes for the spec's lints.
 .vale/styles/Claude/
 .vale/styles/Coach/
 .vale/styles/Direct/
@@ -25,13 +35,3 @@ secrets/
 .vale/styles/Simple/
 .vale/styles/Std/
 .vale/styles/config/
-
-
-# heron:begin (managed by heron; edits inside are replaced)
-# from heron agents
-/.agents/AGENTS.md
-/.agents/context/
-/.agents/heron.json
-/.agents/skills/install-rookery/
-/.claude/skills
-# heron:end

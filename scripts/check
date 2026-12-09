@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# The checks, by lane: scripts/check [LANE...] runs the lanes named (every push
+# lane when none is), and CI runs one job for each. A lane stops at its first
+# failure; one that needs a tool this machine lacks says so and skips.
+#   go          gofmt, build, vet, golangci-lint, the key-exchange guard, the e2e module compiles
+#   gen         the interface documents and files regenerate without a diff
+#   rookery     unit tests of rookery/ and interfaces/ (SHARDS=n SHARD=i runs one slice of them)
+#   integration the whole rookery binary on its SQLite state
+#   magpie      unit tests of magpie and the conformance coverage of its spec
+#   magpie-pg   every magpie test on Postgres, in Docker
+#   magpie-s3   magpie's byte stores on S3, in Docker
+#   js          the Bun workspace: lint, types, tests and the replica bundle current
+#   spec        heron check, lint and fmt on the specs and the guide; Vale on the plugins' guides
+#   sh          the install scripts parse, pass shellcheck and install against signed releases
+#   plugins     a built-in plugin that changed has a new version since BASE (default HEAD~1)
+#   cross       (nightly) the programs build for macOS and Windows
+# Sparrow comes from the checkout beside this repository, at the commit in
+# sparrow.rev (SPARROW_DIR names another). A GOWORK in the environment wins
+# over the workspace scripts/go-work writes for it.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+root=$PWD
+export SPARROW_DIR="${SPARROW_DIR:-$root/../sparrow}"
+lanes="go gen rookery integration magpie magpie-pg magpie-s3 js spec sh plugins"
+mods=(rookery interfaces magpie)
+have() { command -v "$1" >/dev/null 2>&1; }
+log() { printf '\n== %s\n' "$*"; }
+skip() { printf 'skip: %s\n' "$*"; }
+gowork() { if [ -z "${GOWORK:-}" ] && [ -d "$SPARROW_DIR" ]; then GOWORK=$(scripts/go-work); export GOWORK; fi; }
+heron() { "$root/scripts/heron" version >/dev/null && "$root/.cache/bin/heron" "$@"; }
+
+lane_go() {
+  gowork
+  log gofmt
+  out=$(gofmt -l "${mods[@]}"); [ -z "$out" ] || { echo "gofmt needed:"; echo "$out"; return 1; }
+  for m in "${mods[@]}"; do log "build and vet $m"; (cd "$m" && go build ./... && go vet ./...); done
+  log "key exchange"
+  out=$({ git grep -n CurvePreferences -- '*.go' ':!*_test.go' | grep -v X25519MLKEM768; git grep -nE 'tls(secp)?mlkem=0' -- '*.go' '*.mod' '*.work' '*.yml' ':!scripts/check'; } || true)
+  [ -z "$out" ] || { echo "key exchange restricted to classical groups; offer X25519MLKEM768:"; echo "$out"; return 1; }
+  log "e2e module"
+  if go list -m 2>/dev/null | grep -x github.com/aiviarium/rookery/rookery/e2e >/dev/null; then (cd rookery/e2e && go vet -tags e2e ./...); else skip "this workspace has no rookery/e2e"; fi
+  if grep -q 'sparrow.* v0\.0\.0' rookery/e2e/go.mod; then skip "rookery/e2e go.mod tidy: Sparrow is not pinned yet"
+  else (cd rookery/e2e && GOWORK=off go mod tidy -diff >/dev/null) || { echo "rookery/e2e/go.mod is stale: cd rookery/e2e && GOWORK=off go mod tidy"; return 1; }; fi
+  log lint
+  if have golangci-lint; then l=(golangci-lint); else l=(go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0); fi
+  "${l[@]}" run --allow-parallel-runners ./rookery/... ./interfaces/...
+  (cd magpie && "${l[@]}" run --allow-parallel-runners ./...)
+}
+
+lane_gen() {
+  gowork
+  heron version >/dev/null
+  for d in interfaces magpie/interfaces; do
+    log "$d"
+    HERON="$root/.cache/bin/heron" "$d/heron/generate.sh" --check
+    (cd "$d" && go run ./cmd/gen -check)
+  done
+}
+
+lane_rookery() {
+  gowork
+  # deprule reads git, and vt's tests are single-threaded: neither is for the race detector.
+  pkgs=$(go list ./rookery/... ./interfaces/... | grep -Ev '/rookery/(term/vt|internal/deprule)$' | awk -v n="${SHARDS:-1}" -v i="${SHARD:-0}" 'NR % n == i')
+  # shellcheck disable=SC2086 # one package per word
+  go test -p 4 -race -timeout 3m $pkgs
+  if [ "${SHARD:-0}" = 0 ]; then
+    go test -count=1 -timeout 3m ./rookery/internal/deprule
+    go test -timeout 3m ./rookery/term/vt/
+  fi
+}
+
+lane_integration() { gowork; go test -p 4 -race -timeout 3m -run Integration -count=1 ./rookery/cmd/...; }
+
+lane_magpie() {
+  gowork
+  # The packages whose tests need no Postgres; magpie-pg runs the rest.
+  (cd magpie && go test -p 4 -race -timeout 3m ./api ./seal/... ./jobs/... ./events/... ./filter/... ./interfaces/... ./cli ./config ./install ./slicectl ./release ./backup ./backups ./dbdump ./blobs/bytestore/... ./sqlite/... \
+    ./internal/codes ./internal/deprule ./internal/dyn ./internal/ids ./internal/names ./internal/plain ./internal/rank ./internal/signal)
+  magpie/scripts/conformance-coverage
+}
+
+lane_magpie_pg() { gowork; magpie/scripts/test-pg.sh; }
+lane_magpie_s3() { gowork; magpie/scripts/test-s3.sh; }
+
+lane_js() {
+  have bun || { echo "js: Bun is needed (https://bun.sh)" >&2; return 1; }
+  [ -d "$SPARROW_DIR/packages/sparrow" ] || { echo "js: no Sparrow checkout at $SPARROW_DIR" >&2; return 1; }
+  # @aiviarium/sparrow is linked from the checkout, which builds its dist.
+  (cd "$SPARROW_DIR/packages/sparrow" && bun install && bun run build)
+  bun install --frozen-lockfile
+  for p in api magpie/packages/api; do log "$p"; (cd "$p" && bun run typecheck); done
+  for p in magpie/packages/docs magpie/packages/replica; do log "$p"; (cd "$p" && bun run check); done
+  log "replica bundle"
+  mkdir -p .cache
+  cp magpie/replica/bundle/main.js .cache/bundle-committed.js
+  (cd magpie/packages/replica && bun run build >/dev/null)
+  cmp -s magpie/replica/bundle/main.js .cache/bundle-committed.js || { mv .cache/bundle-committed.js magpie/replica/bundle/main.js; echo "magpie/replica/bundle is stale: run make -C magpie replica-bundle and commit it"; return 1; }
+}
+
+lane_spec() {
+  have vale || { echo "spec: Vale is needed (https://vale.sh): heron's prose lints and the guides' check run it" >&2; return 1; }
+  vale sync >/dev/null
+  for d in . magpie spec/rookery spec/magpie spec/planning docs/rookery; do log "heron $d"; (cd "$d" && heron check && heron lint && heron fmt --check); done
+  log "vale on the plugins' guides"
+  vale --output=line --minAlertLevel=warning rookery/plugins/*/guide.md
+}
+
+lane_sh() {
+  sh -n install.sh; sh -n magpie/install.sh; bash -n recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/pack-js.sh scripts/e2e-docker.sh magpie/scripts/*.sh
+  if have shellcheck; then shellcheck install.sh magpie/install.sh scripts/test-install.sh magpie/scripts/test-install.sh recipes/rescue-install/install.sh scripts/check scripts/heron scripts/go-work scripts/pack-js.sh magpie/scripts/test-pg.sh magpie/scripts/test-s3.sh; else skip "no shellcheck"; fi
+  if have actionlint; then actionlint; else skip "no actionlint"; fi
+  sh scripts/test-install.sh; (cd magpie && sh scripts/test-install.sh)
+  # Ubuntu's openssl is older than 3.5, which checks the signature; Alpine's is current.
+  if have docker && docker info >/dev/null 2>&1; then
+    docker run --rm --security-opt label=disable -v "$PWD:/w:ro" -w /w alpine:3.22 sh -c 'apk add -q curl openssl && openssl version && sh scripts/test-install.sh && cd magpie && sh scripts/test-install.sh'
+  else skip "install.sh with openssl 3.5 needs Docker"; fi
+}
+
+lane_plugins() {
+  git rev-parse --verify -q "${BASE:-HEAD~1}^{commit}" >/dev/null || { skip "no ${BASE:-HEAD~1} to compare with"; return; }
+  scripts/plugin-version-check.sh "${BASE:-HEAD~1}"
+}
+
+lane_cross() {
+  gowork
+  for t in darwin/amd64 darwin/arm64 windows/amd64; do
+    echo "$t"; CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./rookery/cmd/rookery ./magpie/cmd/magpie
+  done
+}
+
+[ "${1:-}" = -l ] && { echo "$lanes cross"; exit; }
+# shellcheck disable=SC2086 # the default lanes are words
+[ $# -gt 0 ] || set -- $lanes
+for lane in "$@"; do
+  case " $lanes cross " in *" $lane "*) ;; *) echo "check: no lane $lane; the lanes are $lanes cross" >&2; exit 2 ;; esac
+  log "lane $lane"; start=$SECONDS
+  "lane_${lane//-/_}"
+  echo "lane $lane: ok in $((SECONDS - start)) s"
+done

@@ -1,4 +1,4 @@
-# golangci-lint for the module (make lint).
+# golangci-lint for the module (scripts/check go).
 version: "2"
 linters:
   # errcheck, govet, ineffassign, staticcheck and unused.
