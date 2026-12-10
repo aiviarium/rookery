@@ -41,7 +41,7 @@ func (b base) indexPerson(ctx context.Context, u api.User) {
 		return
 	}
 	ix.root.Do(func() {
-		if _, err := b.d.Platform.Access().Grant(ctx, api.ResourceGrant{Resource: PeopleURI, Principal: "*", Level: api.LevelView, CreatedBy: "node:magpie"}); err != nil {
+		if _, err := b.d.Platform.Access().Grant(ctx, api.ResourceGrant{Resource: PeopleURI, Principal: "*", Level: api.LevelView, CreatedBy: api.System.Principal}); err != nil {
 			b.d.Log.Warn("cannot let everyone see people", "err", err)
 		}
 	})

@@ -43,6 +43,11 @@ type Failure struct {
 	Message string
 	// Reason is a stable dotted code for programs, when there is one.
 	Reason string
+	// Fix says what to do next, when there is something.
+	Fix string
+	// Retryable says the same work may succeed when tried again
+	// unchanged.
+	Retryable bool
 }
 
 // FailureError is an error that carries a failure as it is, such as a
@@ -63,6 +68,29 @@ type Progress struct {
 	Note  string
 }
 
+// StepState is how a step of a job stands.
+type StepState string
+
+// Step states.
+const (
+	StepPending   StepState = "pending"
+	StepRunning   StepState = "running"
+	StepSucceeded StepState = "succeeded"
+	StepFailed    StepState = "failed"
+	StepSkipped   StepState = "skipped"
+)
+
+// Step is a named part of a job's attempt.
+type Step struct {
+	ID        string // stable within the attempt, at most 100 bytes
+	Ordinal   uint64 // from 1, in the order steps were first reported; set by the store
+	Name      string // at most 200 bytes
+	State     StepState
+	Summary   string // one line, the cause first when it failed; at most 500 bytes
+	StartedAt *time.Time
+	EndedAt   *time.Time
+}
+
 // Actor is who a call acts for.
 type Actor struct {
 	// Principal is user:<sub>, node:<id>, or "local" on the local socket.
@@ -73,16 +101,28 @@ type Actor struct {
 	// Local is set for the local socket: break-glass, root or the
 	// magpie account, holding every level.
 	Local bool
+	// Plugin is set when a plugin's host half makes the call through the
+	// extension host: the plugin's id. Principal is then the person the
+	// invocation serves (user:<sub>), or "" when it serves no one, as in
+	// a job. A plugin's own names are its namespace, and
+	// it reaches what the person may reach, as far as its grants allow.
+	Plugin string
+	// Permissions are, for a plugin, those its manifest asks for: they
+	// say which of Rookery's facets it may call.
+	Permissions []string
 }
+
+// ForPlugin reports whether a plugin's host half acts.
+func (a Actor) ForPlugin() bool { return a.Plugin != "" }
 
 // System is the actor of Magpie's own work, such as its jobs. It holds
 // every level.
-var System = Actor{Principal: "node:magpie"}
+var System = Actor{Principal: "node:rookery"}
 
 // Trusted reports whether the actor holds every level whatever the
 // grants say: the local socket and Magpie itself.
 func (a Actor) Trusted() bool {
-	return a.Local || a.Principal == System.Principal
+	return a.Plugin == "" && (a.Local || a.Principal == System.Principal)
 }
 
 // Facilities are the platform's parts that the domain, apps and other
@@ -129,7 +169,8 @@ type Job struct {
 	Result          Value
 	Failure         *Failure
 	Progress        *Progress
-	Attempt         int // the current or last attempt, from 1; 0 before the first
+	Steps           []Step // filled by get and watch; empty in list
+	Attempt         int    // the current or last attempt, from 1; 0 before the first
 	MaxAttempts     int
 	CancelRequested bool
 	LogSize         uint64 // the seq of its last log item
@@ -188,6 +229,8 @@ type LogLine struct {
 	Level  string // debug, info, warn or error
 	Text   string
 	Fields Values
+	// Step is the step it belongs to, by id; "" for none.
+	Step string
 }
 
 // LogItem is a line of a job's log, as kept.
@@ -230,6 +273,9 @@ type JobRun interface {
 	Log(ctx context.Context, lines ...LogLine) error
 	// Progress says how far the job is.
 	Progress(ctx context.Context, p Progress) error
+	// Step reports a step of the job's attempt, replacing one with the
+	// same id.
+	Step(ctx context.Context, s Step) error
 }
 
 // Claimed is a job the worker took.
@@ -502,6 +548,13 @@ type Entry struct {
 	UpdatedAt time.Time
 }
 
+// StorageSet is one value of Storage.SetMany.
+type StorageSet struct {
+	Key        StorageKey
+	Value      Value
+	IfRevision *uint64
+}
+
 // StorageList selects stored values by prefix, in key order.
 type StorageList struct {
 	Namespace string
@@ -523,6 +576,10 @@ type Storage interface {
 	// Delete removes a value and answers whether there was one;
 	// ErrConflict when ifRevision does not hold.
 	Delete(ctx context.Context, k StorageKey, ifRevision *uint64) (bool, error)
+	// SetMany stores values together, in one transaction: none is stored
+	// when one fails, each under its own ifRevision rule. It answers the
+	// new revision of each, in order.
+	SetMany(ctx context.Context, sets []StorageSet) ([]uint64, error)
 	List(ctx context.Context, l StorageList) (entries []Entry, next string, err error)
 }
 

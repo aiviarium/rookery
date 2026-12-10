@@ -104,6 +104,25 @@ func (x storage) Set(ctx context.Context, k api.StorageKey, v api.Value, ifRevis
 	return uint64(rev), err
 }
 
+// SetMany implements api.Storage: the sets in one transaction.
+func (x storage) SetMany(ctx context.Context, sets []api.StorageSet) ([]uint64, error) {
+	out := make([]uint64, len(sets))
+	err := dbtx.Begin(ctx, x.s.w, func(ctx context.Context, _ *sql.Tx) error {
+		for i, st := range sets {
+			rev, err := x.Set(ctx, st.Key, st.Value, st.IfRevision)
+			if err != nil {
+				return fmt.Errorf("%s: %w", st.Key.Key, err)
+			}
+			out[i] = rev
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (x storage) Delete(ctx context.Context, k api.StorageKey, ifRevision *uint64) (bool, error) {
 	if err := checkStorageKey(k); err != nil {
 		return false, err

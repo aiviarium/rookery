@@ -47,6 +47,9 @@ type Queue interface {
 	Heartbeat(ctx context.Context, id [16]byte, fence uint64, lease time.Duration) (api.Reported, error)
 	Append(ctx context.Context, id [16]byte, fence uint64, lines []api.LogLine) error
 	SetProgress(ctx context.Context, id [16]byte, fence uint64, p api.Progress) error
+	// SetStep records a step of the attempt, replacing one with the same
+	// id and numbering a new one next.
+	SetStep(ctx context.Context, id [16]byte, fence uint64, s api.Step) error
 	// Finish ends an attempt: succeeded with result, or failed. A failed
 	// one is queued again after retryIn while attempts are left, unless
 	// retryIn is negative. A job a cancel was asked for ends cancelled.
@@ -411,6 +414,37 @@ func (r *run) Log(ctx context.Context, lines ...api.LogLine) error {
 		}
 	}
 	return r.j.q.Append(ctx, r.job.ID, r.fence, lines)
+}
+
+// Step implements api.JobRun.
+func (r *run) Step(ctx context.Context, s api.Step) error {
+	if err := checkStep(s); err != nil {
+		return err
+	}
+	return r.j.q.SetStep(ctx, r.job.ID, r.fence, s)
+}
+
+// checkStep refuses a step no store keeps, with the invalid code callers
+// of progress get for bad input.
+func checkStep(s api.Step) error {
+	invalid := func(what string) error {
+		return api.Fail(3, "jobs.step_invalid", "a step's "+what)
+	}
+	if s.ID == "" || len(s.ID) > 100 {
+		return invalid("id is 1 to 100 bytes")
+	}
+	if s.Name == "" || len(s.Name) > 200 {
+		return invalid("name is 1 to 200 bytes")
+	}
+	switch s.State {
+	case api.StepPending, api.StepRunning, api.StepSucceeded, api.StepFailed, api.StepSkipped:
+	default:
+		return invalid("state is pending, running, succeeded, failed or skipped")
+	}
+	if len(s.Summary) > 500 {
+		return invalid("summary is at most 500 bytes")
+	}
+	return nil
 }
 
 func (r *run) Progress(ctx context.Context, p api.Progress) error {

@@ -1049,7 +1049,7 @@ func (s *Issues) retitle(ctx context.Context, i Issue) {
 	if i.Description == nil || s.o.Documents == nil {
 		return
 	}
-	if _, err := s.o.Documents.Rename(ctx, *i.Description, i.Title, "node:magpie"); err != nil {
+	if _, err := s.o.Documents.Rename(ctx, *i.Description, i.Title, api.System.Principal); err != nil {
 		s.log.Warn("cannot rename an issue's description", "issue", i.URI(), "err", err)
 	}
 }

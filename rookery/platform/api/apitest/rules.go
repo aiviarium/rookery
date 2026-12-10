@@ -61,6 +61,8 @@ func runFacilityRules(t *testing.T, f api.Facilities) {
 	t.Run("storage.jobs.cancel_wins", func(t *testing.T) { jobsCancelWins(t, f) })
 	t.Run("storage.jobs.fail_queued_by_prefix", func(t *testing.T) { jobsFailQueued(t, f) })
 	t.Run("storage.jobs.job_signal", func(t *testing.T) { jobsJobSignal(t, f) })
+	t.Run("storage.jobs.steps_kept", func(t *testing.T) { jobsSteps(t, f) })
+	t.Run("storage.storage_values.set_many_together", func(t *testing.T) { valuesSetMany(t, f) })
 	run("storage.jobs.recover_interrupted", func(t *testing.T) { jobsRecover(t, func() api.Facilities { return f }) })
 	run("storage.jobs.reclaim_lapsed", func(t *testing.T) { jobsFenced(t, f, "t.reclaim") })
 	run("storage.jobs.fenced_changes", func(t *testing.T) { jobsFenced(t, f, "t.fence") })
@@ -800,5 +802,104 @@ func jobsFenced(t *testing.T, f api.Facilities, kind string) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the old worker did not try to log")
+	}
+}
+
+func jobsSteps(t *testing.T, f api.Facilities) {
+	c, j := ctx(t), f.Jobs()
+	type seen struct {
+		attempt int
+		steps   []api.Step
+		bad     []error
+	}
+	got := make(chan seen, 2)
+	j.Handle("t.steps", api.JobHandlerFunc(func(ctx context.Context, r api.JobRun) (api.Value, error) {
+		id := r.Job().ID
+		now, _ := j.Get(ctx, id)
+		if r.Job().Attempt > 1 {
+			got <- seen{attempt: r.Job().Attempt, steps: now.Steps}
+			return nil, nil
+		}
+		at := time.Now().UTC().Truncate(time.Millisecond)
+		for _, st := range []api.Step{
+			{ID: "connect", Name: "Connect", State: api.StepRunning, StartedAt: &at},
+			{ID: "play:a", Name: "a", State: api.StepRunning},
+			{ID: "connect", Name: "Connect", State: api.StepSucceeded, Summary: "done", StartedAt: &at, EndedAt: &at},
+		} {
+			if err := r.Step(ctx, st); err != nil {
+				return nil, err
+			}
+		}
+		var bad []error
+		for _, st := range []api.Step{
+			{Name: "no id", State: api.StepRunning},
+			{ID: "no name", State: api.StepRunning},
+			{ID: "bad state", Name: "x", State: "done"},
+			{ID: "long", Name: "x", State: api.StepRunning, Summary: string(make([]byte, 501))},
+		} {
+			bad = append(bad, r.Step(ctx, st))
+		}
+		if err := r.Log(ctx, api.LogLine{Level: api.LogInfo, Text: "in connect", Step: "connect"}); err != nil {
+			return nil, err
+		}
+		now, _ = j.Get(ctx, id)
+		got <- seen{attempt: 1, steps: now.Steps, bad: bad}
+		return nil, api.Fail(14, "t.again", "again")
+	}), api.HandlerOptions{MaxAttempts: 2})
+	wctx, stop := context.WithCancel(c)
+	done := make(chan struct{})
+	go func() { defer close(done); _ = j.Work(wctx) }()
+	defer func() { stop(); <-done }()
+	x, err := j.Enqueue(c, api.NewJob{Kind: "t.steps"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := <-got
+	if len(first.steps) != 2 {
+		t.Fatalf("the steps: %+v", first.steps)
+	}
+	if st := first.steps[0]; st.ID != "connect" || st.Ordinal != 1 || st.State != api.StepSucceeded || st.Summary != "done" ||
+		st.StartedAt == nil || st.EndedAt == nil {
+		t.Fatalf("the replaced step: %+v", st)
+	}
+	if st := first.steps[1]; st.ID != "play:a" || st.Ordinal != 2 || st.State != api.StepRunning {
+		t.Fatalf("the second step: %+v", st)
+	}
+	for i, err := range first.bad {
+		var fe *api.FailureError
+		if !errors.As(err, &fe) || fe.Failure.Code != 3 || fe.Failure.Reason != "jobs.step_invalid" {
+			t.Errorf("bad step %d: %v", i, err)
+		}
+	}
+	items, err := j.Log(c, x.ID, 0, 0)
+	if err != nil || len(items) != 1 || items[0].Step != "connect" {
+		t.Fatalf("a log line's step: %+v %v", items, err)
+	}
+	select {
+	case second := <-got:
+		if second.attempt != 2 || len(second.steps) != 0 {
+			t.Fatalf("the next attempt: %+v", second)
+		}
+	case <-c.Done():
+		t.Fatal("no second attempt")
+	}
+}
+
+func valuesSetMany(t *testing.T, f api.Facilities) {
+	c, s := ctx(t), f.Storage()
+	k := func(key string) api.StorageKey {
+		return api.StorageKey{Namespace: "t", Scope: api.StorageGlobal, Key: "many." + key}
+	}
+	zero := uint64(0)
+	revs, err := s.SetMany(c, []api.StorageSet{{Key: k("a"), Value: "1"}, {Key: k("b"), Value: int64(2), IfRevision: &zero}})
+	if err != nil || len(revs) != 2 || revs[0] != 1 || revs[1] != 1 {
+		t.Fatalf("set many: %v %v", revs, err)
+	}
+	// One that fails stores none: b is at revision 1 now.
+	if _, err := s.SetMany(c, []api.StorageSet{{Key: k("a"), Value: "changed"}, {Key: k("b"), Value: int64(3), IfRevision: &zero}}); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("a failing set: %v", err)
+	}
+	if e, err := s.Get(c, k("a")); err != nil || e == nil || e.Value != "1" || e.Revision != 1 {
+		t.Fatalf("a after the failed set: %+v %v", e, err)
 	}
 }

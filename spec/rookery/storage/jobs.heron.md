@@ -78,6 +78,10 @@ A number of a job that goes up by one each time a worker claims it.
 <must>number a job's log lines from 1, one more for each line across all its attempts, and keep each with its time, its attempt, its level, `debug`, `info`, `warn` or `error`, its text and its fields</must>
 </rule>
 
+<rule id="steps_kept" refs="system.backend">
+<must>keep the steps a [claim](#storage.jobs.claim)'s holder reports for the attempt, each by its id with its name, its state, `pending`, `running`, `succeeded`, `failed` or `skipped`, a summary and its times, numbered from 1 in the order first reported, a step with an id already reported replacing that one in place, a log line keeping the step it names, and the next attempt starting with none</must>
+</rule>
+
 ## Ending attempts {#ending}
 
 <rule id="finish_attempt" refs="system.backend">

@@ -27,16 +27,18 @@ const jobCols = `id, kind, coalesce(subject, ''), params, state, attempt, max_at
 	progress, result, failure, log_size, created_by, parent, created_at, started_at, finished_at`
 
 type failureJSON struct {
-	Code    uint64 `json:"code"`
-	Message string `json:"message"`
-	Reason  string `json:"reason,omitempty"`
+	Code      uint64 `json:"code"`
+	Message   string `json:"message"`
+	Reason    string `json:"reason,omitempty"`
+	Fix       string `json:"fix,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
 }
 
 func failureBytes(f *api.Failure) []byte {
 	if f == nil {
 		return nil
 	}
-	b, _ := json.Marshal(failureJSON{f.Code, f.Message, f.Reason})
+	b, _ := json.Marshal(failureJSON{f.Code, f.Message, f.Reason, f.Fix, f.Retryable})
 	return b
 }
 
@@ -48,7 +50,7 @@ func parseFailure(b []byte) *api.Failure {
 	if json.Unmarshal(b, &f) != nil {
 		return &api.Failure{Code: 13, Message: "an unreadable failure"}
 	}
-	return &api.Failure{Code: f.Code, Message: f.Message, Reason: f.Reason}
+	return &api.Failure{Code: f.Code, Message: f.Message, Reason: f.Reason, Fix: f.Fix, Retryable: f.Retryable}
 }
 
 type progressJSON struct {
@@ -157,7 +159,67 @@ func parentArg(p *[16]byte) any {
 
 func (q queue) Get(ctx context.Context, id [16]byte) (api.Job, error) {
 	j, err := scanJob(dbtx.On(ctx, q.s.w).QueryRowContext(ctx, "SELECT "+jobCols+" FROM jobs WHERE id = ?", idArg(id)))
-	return j, notFound(err, "job "+ids.Hex(id))
+	if err != nil {
+		return j, notFound(err, "job "+ids.Hex(id))
+	}
+	j.Steps, err = q.steps(ctx, id)
+	return j, err
+}
+
+// steps reads a job's steps, in the order they were first reported.
+func (q queue) steps(ctx context.Context, id [16]byte) ([]api.Step, error) {
+	rows, err := dbtx.On(ctx, q.s.w).QueryContext(ctx, `SELECT step_id, ordinal, name, state, summary, started_at, ended_at
+		FROM job_steps WHERE job_id = ? ORDER BY ordinal`, idArg(id))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []api.Step
+	for rows.Next() {
+		var st api.Step
+		var ordinal int64
+		var state string
+		var started, ended sql.NullInt64
+		if err := rows.Scan(&st.ID, &ordinal, &st.Name, &state, &st.Summary, &started, &ended); err != nil {
+			return nil, err
+		}
+		st.Ordinal, st.State = uint64(ordinal), api.StepState(state)
+		st.StartedAt, st.EndedAt = atp(started), atp(ended)
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+// SetStep implements jobs.Queue.
+func (q queue) SetStep(ctx context.Context, id [16]byte, fence uint64, st api.Step) error {
+	return dbtx.Begin(ctx, q.s.w, func(ctx context.Context, tx *sql.Tx) error {
+		var held int64
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM jobs WHERE id = ? AND fence = ? AND state = 'running'`,
+			idArg(id), int64(fence)).Scan(&held)
+		if errors.Is(err, sql.ErrNoRows) {
+			return lostClaim(id, fence)
+		}
+		if err != nil {
+			return err
+		}
+		// A new step goes after the ones the attempt reported before it.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO job_steps (job_id, step_id, ordinal, name, state, summary, started_at, ended_at)
+			VALUES (?, ?, (SELECT coalesce(max(ordinal), 0) + 1 FROM job_steps WHERE job_id = ?), ?, ?, ?, ?, ?)
+			ON CONFLICT (job_id, step_id) DO UPDATE SET name = excluded.name, state = excluded.state, summary = excluded.summary,
+				started_at = excluded.started_at, ended_at = excluded.ended_at`,
+			idArg(id), st.ID, idArg(id), st.Name, string(st.State), st.Summary, microsArg(st.StartedAt), microsArg(st.EndedAt)); err != nil {
+			return err
+		}
+		dbtx.AfterCommit(ctx, func() { q.s.signal(signal.Job(id)) })
+		return nil
+	})
+}
+
+func microsArg(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC().UnixMicro()
 }
 
 func (q queue) List(ctx context.Context, jq api.JobQuery) (api.JobPage, error) {
@@ -262,7 +324,7 @@ func (q queue) Log(ctx context.Context, id [16]byte, after uint64, limit int) ([
 	if limit <= 0 {
 		limit = 1000
 	}
-	rows, err := dbtx.On(ctx, q.s.w).QueryContext(ctx, `SELECT seq, at, attempt, level, text, fields FROM job_log
+	rows, err := dbtx.On(ctx, q.s.w).QueryContext(ctx, `SELECT seq, at, attempt, level, text, fields, step FROM job_log
 		WHERE job_id = ? AND seq > ? ORDER BY seq LIMIT ?`, idArg(id), int64(after), limit)
 	if err != nil {
 		return nil, err
@@ -273,11 +335,11 @@ func (q queue) Log(ctx context.Context, id [16]byte, after uint64, limit int) ([
 		var it api.LogItem
 		var seq, atn int64
 		var attempt int64
-		var fields sql.NullString
-		if err := rows.Scan(&seq, &atn, &attempt, &it.Level, &it.Text, &fields); err != nil {
+		var fields, step sql.NullString
+		if err := rows.Scan(&seq, &atn, &attempt, &it.Level, &it.Text, &fields, &step); err != nil {
 			return nil, err
 		}
-		it.Seq, it.At, it.Attempt = uint64(seq), at(atn), int(attempt)
+		it.Seq, it.At, it.Attempt, it.Step = uint64(seq), at(atn), int(attempt), step.String
 		if fields.Valid {
 			if it.Fields, err = dyn.UnmarshalValues([]byte(fields.String)); err != nil {
 				return nil, err
@@ -314,6 +376,11 @@ func (q queue) Claim(ctx context.Context, kinds []string, worker string, lease t
 				claimed_by = ?, claimed_until = ?, started_at = coalesce(started_at, ?)
 			WHERE id = ? RETURNING fence, claimed_until`, worker, now()+int64(lease/time.Microsecond), now(), idArg(id)).
 			Scan(&fence, &until); err != nil {
+			return err
+		}
+		// A new attempt starts with no steps: what the last one reported
+		// is kept no longer.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM job_steps WHERE job_id = ?`, idArg(id)); err != nil {
 			return err
 		}
 		dbtx.AfterCommit(ctx, func() { q.s.signal(signal.Job(id)) })
@@ -373,8 +440,12 @@ func (q queue) Append(ctx context.Context, id [16]byte, fence uint64, lines []ap
 				}
 				fields = string(b)
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO job_log (job_id, seq, at, attempt, level, text, fields) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				idArg(id), base+int64(i)+1, atn, attempt, l.Level, l.Text, fields); err != nil {
+			var step any
+			if l.Step != "" {
+				step = l.Step
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO job_log (job_id, seq, at, attempt, level, text, fields, step) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				idArg(id), base+int64(i)+1, atn, attempt, l.Level, l.Text, fields, step); err != nil {
 				if isCheck(err) {
 					return fmt.Errorf("a log line: %v: %w", err, api.ErrInvalid)
 				}

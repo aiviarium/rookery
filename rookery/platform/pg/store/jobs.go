@@ -29,16 +29,18 @@ const jobCols = `id, kind, coalesce(subject, ''), params, state, attempt, max_at
 	progress, result, failure, log_size, created_by, parent, created_at, started_at, finished_at`
 
 type failureJSON struct {
-	Code    uint64 `json:"code"`
-	Message string `json:"message"`
-	Reason  string `json:"reason,omitempty"`
+	Code      uint64 `json:"code"`
+	Message   string `json:"message"`
+	Reason    string `json:"reason,omitempty"`
+	Fix       string `json:"fix,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
 }
 
 func failureBytes(f *api.Failure) []byte {
 	if f == nil {
 		return nil
 	}
-	b, _ := json.Marshal(failureJSON{f.Code, f.Message, f.Reason})
+	b, _ := json.Marshal(failureJSON{f.Code, f.Message, f.Reason, f.Fix, f.Retryable})
 	return b
 }
 
@@ -50,7 +52,7 @@ func parseFailure(b []byte) *api.Failure {
 	if json.Unmarshal(b, &f) != nil {
 		return &api.Failure{Code: 13, Message: "an unreadable failure"}
 	}
-	return &api.Failure{Code: f.Code, Message: f.Message, Reason: f.Reason}
+	return &api.Failure{Code: f.Code, Message: f.Message, Reason: f.Reason, Fix: f.Fix, Retryable: f.Retryable}
 }
 
 type progressJSON struct {
@@ -139,7 +141,53 @@ func (q queue) Insert(ctx context.Context, n api.NewJob) (api.Job, error) {
 
 func (q queue) Get(ctx context.Context, id [16]byte) (api.Job, error) {
 	j, err := scanJob(dbtx.On(ctx, q.s.pool).QueryRow(ctx, "SELECT "+jobCols+" FROM magpie.jobs WHERE id = $1", id))
-	return j, notFound(err, "job "+ids.Hex(id))
+	if err != nil {
+		return j, notFound(err, "job "+ids.Hex(id))
+	}
+	j.Steps, err = q.steps(ctx, id)
+	return j, err
+}
+
+// steps reads a job's steps, in the order they were first reported.
+func (q queue) steps(ctx context.Context, id [16]byte) ([]api.Step, error) {
+	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `SELECT step_id, ordinal, name, state, summary, started_at, ended_at
+		FROM magpie.job_steps WHERE job_id = $1 ORDER BY ordinal`, id)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (api.Step, error) {
+		var st api.Step
+		var ordinal int32
+		var state string
+		err := r.Scan(&st.ID, &ordinal, &st.Name, &state, &st.Summary, &st.StartedAt, &st.EndedAt)
+		st.Ordinal, st.State = uint64(ordinal), api.StepState(state)
+		return st, err
+	})
+	if len(out) == 0 {
+		out = nil
+	}
+	return out, err
+}
+
+// SetStep implements jobs.Queue. Touching the job's row checks the claim
+// and tells its watchers.
+func (q queue) SetStep(ctx context.Context, id [16]byte, fence uint64, st api.Step) error {
+	return dbtx.Begin(ctx, q.s.pool, func(ctx context.Context, tx pgx.Tx) error {
+		t, err := tx.Exec(ctx, `UPDATE magpie.jobs SET progress = progress WHERE id = $1 AND fence = $2 AND state = 'running'`, id, int64(fence))
+		if err != nil {
+			return err
+		}
+		if t.RowsAffected() == 0 {
+			return lostClaim(id, fence)
+		}
+		// A new step goes after the ones the attempt reported before it.
+		_, err = tx.Exec(ctx, `INSERT INTO magpie.job_steps (job_id, step_id, ordinal, name, state, summary, started_at, ended_at)
+			VALUES ($1, $2, (SELECT coalesce(max(ordinal), 0) + 1 FROM magpie.job_steps WHERE job_id = $1), $3, $4, $5, $6, $7)
+			ON CONFLICT (job_id, step_id) DO UPDATE SET name = excluded.name, state = excluded.state, summary = excluded.summary,
+				started_at = excluded.started_at, ended_at = excluded.ended_at`,
+			id, st.ID, st.Name, string(st.State), st.Summary, st.StartedAt, st.EndedAt)
+		return err
+	})
 }
 
 func (q queue) List(ctx context.Context, jq api.JobQuery) (api.JobPage, error) {
@@ -207,7 +255,7 @@ func (q queue) Log(ctx context.Context, id [16]byte, after uint64, limit int) ([
 	if _, err := q.Get(ctx, id); err != nil {
 		return nil, err
 	}
-	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `SELECT seq, at, attempt, level, text, fields FROM magpie.job_log
+	rows, err := dbtx.On(ctx, q.s.pool).Query(ctx, `SELECT seq, at, attempt, level, text, fields, step FROM magpie.job_log
 		WHERE job_id = $1 AND seq > $2 ORDER BY seq LIMIT $3`, id, int64(after), limit)
 	if err != nil {
 		return nil, err
@@ -217,10 +265,14 @@ func (q queue) Log(ctx context.Context, id [16]byte, after uint64, limit int) ([
 		var seq int64
 		var attempt int32
 		var fields []byte
-		if err := r.Scan(&seq, &it.At, &attempt, &it.Level, &it.Text, &fields); err != nil {
+		var step *string
+		if err := r.Scan(&seq, &it.At, &attempt, &it.Level, &it.Text, &fields, &step); err != nil {
 			return it, err
 		}
 		it.Seq, it.Attempt = uint64(seq), int(attempt)
+		if step != nil {
+			it.Step = *step
+		}
 		var err error
 		it.Fields, err = dyn.UnmarshalValues(fields)
 		return it, err
@@ -232,11 +284,16 @@ func secs(d time.Duration) float64 { return d.Seconds() }
 func (q queue) Claim(ctx context.Context, kinds []string, worker string, lease time.Duration) (*api.Claimed, error) {
 	var fence int64
 	var until time.Time
-	row := dbtx.On(ctx, q.s.pool).QueryRow(ctx, `UPDATE magpie.jobs SET state = 'running', attempt = attempt + 1, fence = fence + 1,
-			claimed_by = $2, claimed_until = now() + make_interval(secs => $3), started_at = coalesce(started_at, now())
-		WHERE id = (SELECT id FROM magpie.jobs WHERE state = 'queued' AND kind = ANY($1) AND run_after <= now()
-		            ORDER BY run_after, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING fence, claimed_until, id`, kinds, worker, secs(lease))
+	// A new attempt starts with no steps: what the last one reported is
+	// kept no longer.
+	row := dbtx.On(ctx, q.s.pool).QueryRow(ctx, `WITH claimed AS (
+			UPDATE magpie.jobs SET state = 'running', attempt = attempt + 1, fence = fence + 1,
+				claimed_by = $2, claimed_until = now() + make_interval(secs => $3), started_at = coalesce(started_at, now())
+			WHERE id = (SELECT id FROM magpie.jobs WHERE state = 'queued' AND kind = ANY($1) AND run_after <= now()
+			            ORDER BY run_after, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+			RETURNING fence, claimed_until, id),
+		cleared AS (DELETE FROM magpie.job_steps WHERE job_id IN (SELECT id FROM claimed))
+		SELECT fence, claimed_until, id FROM claimed`, kinds, worker, secs(lease))
 	var id [16]byte
 	err := row.Scan(&fence, &until, &id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -272,8 +329,12 @@ func (q queue) Append(ctx context.Context, id [16]byte, fence uint64, lines []ap
 	levels := make([]string, len(lines))
 	texts := make([]string, len(lines))
 	fields := make([]*string, len(lines))
+	steps := make([]*string, len(lines))
 	for i, l := range lines {
 		levels[i], texts[i] = l.Level, l.Text
+		if l.Step != "" {
+			steps[i] = &l.Step
+		}
 		if l.Fields != nil {
 			b, err := dyn.Marshal(l.Fields)
 			if err != nil {
@@ -288,10 +349,10 @@ func (q queue) Append(ctx context.Context, id [16]byte, fence uint64, lines []ap
 	t, err := dbtx.On(ctx, q.s.pool).Exec(ctx, `WITH job AS (
 			UPDATE magpie.jobs SET log_size = log_size + $3 WHERE id = $1 AND fence = $2 AND state = 'running'
 			RETURNING id, attempt, log_size - $3 AS base)
-		INSERT INTO magpie.job_log (job_id, seq, attempt, level, text, fields)
-		SELECT job.id, job.base + l.n, job.attempt, l.level, l.text, l.fields::jsonb
-		FROM job, unnest($4::text[], $5::text[], $6::text[]) WITH ORDINALITY AS l(level, text, fields, n)`,
-		id, int64(fence), len(lines), levels, texts, fields)
+		INSERT INTO magpie.job_log (job_id, seq, attempt, level, text, fields, step)
+		SELECT job.id, job.base + l.n, job.attempt, l.level, l.text, l.fields::jsonb, l.step
+		FROM job, unnest($4::text[], $5::text[], $6::text[], $7::text[]) WITH ORDINALITY AS l(level, text, fields, step, n)`,
+		id, int64(fence), len(lines), levels, texts, fields, steps)
 	if err != nil {
 		if isCheck(err) {
 			return fmt.Errorf("a log line: %v: %w", err, api.ErrInvalid)

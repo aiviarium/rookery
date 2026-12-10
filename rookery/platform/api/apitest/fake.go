@@ -117,6 +117,7 @@ func timep(t time.Time) *time.Time { return &t }
 
 type fakeJob struct {
 	job          api.Job
+	steps        []api.Step
 	fence        uint64
 	worker       string
 	claimedUntil time.Time
@@ -127,6 +128,7 @@ type fakeJob struct {
 
 func (j *fakeJob) view() api.Job {
 	out := j.job
+	out.Steps = append([]api.Step(nil), j.steps...)
 	out.Params = cloneM(j.job.Params)
 	out.Result = cloneV(j.job.Result)
 	if j.job.Failure != nil {
@@ -302,6 +304,7 @@ func (q fakeQueue) Claim(_ context.Context, kinds []string, worker string, lease
 	best.fence++
 	best.worker, best.claimedUntil = worker, now.Add(lease)
 	best.job.State, best.job.Attempt = api.JobRunning, best.job.Attempt+1
+	best.steps = nil
 	if best.job.StartedAt == nil {
 		best.job.StartedAt = timep(now)
 	}
@@ -348,6 +351,27 @@ func (q fakeQueue) Append(_ context.Context, id [16]byte, fence uint64, lines []
 		l.Fields = cloneM(l.Fields)
 		j.log = append(j.log, api.LogItem{Seq: j.job.LogSize, At: time.Now(), Attempt: j.job.Attempt, LogLine: l})
 	}
+	q.changed(id, false)
+	return nil
+}
+
+func (q fakeQueue) SetStep(_ context.Context, id [16]byte, fence uint64, st api.Step) error {
+	q.b.mu.Lock()
+	defer q.b.mu.Unlock()
+	j, err := q.held(id, fence)
+	if err != nil {
+		return err
+	}
+	for i, old := range j.steps {
+		if old.ID == st.ID {
+			st.Ordinal = old.Ordinal
+			j.steps[i] = st
+			q.changed(id, false)
+			return nil
+		}
+	}
+	st.Ordinal = uint64(len(j.steps) + 1)
+	j.steps = append(j.steps, st)
 	q.changed(id, false)
 	return nil
 }
@@ -1175,6 +1199,43 @@ func (x fakeStorage) Set(_ context.Context, k api.StorageKey, v api.Value, ifRev
 	}
 	x.b.stored[id] = &api.Entry{Key: k.Key, Value: cloneV(v), Revision: rev + 1, UpdatedAt: time.Now()}
 	return rev + 1, nil
+}
+
+func (x fakeStorage) SetMany(_ context.Context, sets []api.StorageSet) ([]uint64, error) {
+	x.b.mu.Lock()
+	defer x.b.mu.Unlock()
+	out := make([]uint64, len(sets))
+	next := map[string]*api.Entry{}
+	for i, st := range sets {
+		if err := checkStorageKey(st.Key); err != nil {
+			return nil, err
+		}
+		b, err := dyn.Marshal(st.Value)
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > 1<<20 {
+			return nil, fmt.Errorf("a stored value is at most 1 MiB: %w", api.ErrInvalid)
+		}
+		id := storageID(st.Key)
+		e, ok := next[id]
+		if !ok {
+			e = x.b.stored[id]
+		}
+		var rev uint64
+		if e != nil {
+			rev = e.Revision
+		}
+		if st.IfRevision != nil && *st.IfRevision != rev {
+			return nil, fmt.Errorf("%s is at revision %d, not %d: %w", st.Key.Key, rev, *st.IfRevision, api.ErrConflict)
+		}
+		next[id] = &api.Entry{Key: st.Key.Key, Value: cloneV(st.Value), Revision: rev + 1, UpdatedAt: time.Now()}
+		out[i] = rev + 1
+	}
+	for id, e := range next {
+		x.b.stored[id] = e
+	}
+	return out, nil
 }
 
 func (x fakeStorage) Delete(_ context.Context, k api.StorageKey, ifRevision *uint64) (bool, error) {

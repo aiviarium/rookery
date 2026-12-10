@@ -5,7 +5,7 @@
 //
 // Who may do what:
 //
-//   - Magpie itself (node:magpie) and the local socket hold every level.
+//   - The system (api.System) and the local socket hold every level.
 //   - Members of the built-in group admins do too.
 //   - A person (user:<sub>) is recorded on each call (Users.Seen); one who
 //     is disabled is refused everything.
