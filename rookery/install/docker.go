@@ -171,13 +171,17 @@ services:
       - /run
       - /run/lock
     volumes:
+      - host-etc:/etc/rookery
+      - host-state:/var/lib/rookeryd
       - host-docker:/var/lib/docker
       - host-containerd:/var/lib/containerd
 {{end}}volumes:
   state:
   etc:
 {{if .Postgres}}  postgres:
-{{end}}{{if .LocalHost}}  host-docker:
+{{end}}{{if .LocalHost}}  host-etc:
+  host-state:
+  host-docker:
   host-containerd:
 {{end}}`))
 
@@ -506,13 +510,13 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 	}
 	nest := ""
 	if o.LocalHost {
-		if err := joinLocalHost(ctx, o.System, project, a.Address, o.Out); err != nil {
+		fresh, err := joinLocalHost(ctx, o.System, project, a.Address, o.Out)
+		if err != nil {
 			return fmt.Errorf("adding the local host: %w", err)
 		}
 		// A failed apply leaves a working server: the install finishes,
 		// and says how to apply the host again (rookery.setup.docker_local_nest_failure).
-		var err error
-		if nest, err = localNest(ctx, o.System, project, o.Out); err != nil {
+		if nest, err = localNest(ctx, o.System, project, fresh, o.Out); err != nil {
 			nest = "a local host container, joined, but not a nest yet: " + err.Error()
 		}
 	}
@@ -527,8 +531,10 @@ func InstallDocker(ctx context.Context, o DockerOptions) error {
 
 // joinLocalHost copies the server's binary into the host container, makes
 // an invite for it and joins it over exec's standard input, so the token
-// is never on a command line.
-func joinLocalHost(ctx context.Context, sys System, project, address string, out io.Writer) error {
+// is never on a command line. A container made again keeps the enrolment
+// in its volumes and starts rookeryd from it; then joinLocalHost reports
+// it fresh, to be applied again (rookery.setup.docker.docker_local_kept).
+func joinLocalHost(ctx context.Context, sys System, project, address string, out io.Writer) (fresh bool, _ error) {
 	run := func(stdin io.Reader, args ...string) ([]byte, error) {
 		return sys.Run(ctx, stdin, "docker", append([]string{"compose", "-f", project, "exec", "-T"}, args...)...)
 	}
@@ -548,14 +554,18 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 			}
 			if edgeIP != "" {
 				if _, err := run(nil, "host", "ip", "route", "replace", address+"/32", "via", edgeIP); err != nil {
-					return fmt.Errorf("routing %s through the server's container at %s: %w", address, edgeIP, err)
+					return false, fmt.Errorf("routing %s through the server's container at %s: %w", address, edgeIP, err)
 				}
 			}
 		}
 	}
-	if _, err := run(nil, "host", "test", "-f", hostd.IdentityFile); err == nil {
-		fmt.Fprintln(out, "The local host joined already.")
-		return nil
+	_, notJoined := run(nil, "host", "test", "-f", hostd.IdentityFile)
+	joined := notJoined == nil
+	if joined {
+		if _, err := run(nil, "host", "systemctl", "is-active", "--quiet", "rookeryd"); err == nil {
+			fmt.Fprintln(out, "The local host joined already.")
+			return false, nil
+		}
 	}
 	if err := poll(ctx, "the host container's systemd", 2*time.Minute, time.Second, func(ctx context.Context) error {
 		b, err := run(nil, "host", "systemctl", "is-system-running")
@@ -568,15 +578,22 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 		}
 		return fmt.Errorf("systemd says %q", strings.TrimSpace(string(b)))
 	}); err != nil {
-		return err
+		return false, err
 	}
 	bin, err := run(nil, DockerService, "cat", BinaryPath)
 	if err != nil {
-		return fmt.Errorf("reading the server's binary: %w", err)
+		return false, fmt.Errorf("reading the server's binary: %w", err)
 	}
 	if _, err := run(bytes.NewReader(bin), "host", "sh", "-c",
 		"cat >"+BinaryPath+".new && chmod 0755 "+BinaryPath+".new && mv "+BinaryPath+".new "+BinaryPath); err != nil {
-		return fmt.Errorf("putting the binary on the local host: %w", err)
+		return false, fmt.Errorf("putting the binary on the local host: %w", err)
+	}
+	if joined {
+		if _, err := run(nil, "host", BinaryPath, "host", "start"); err != nil {
+			return false, fmt.Errorf("starting the local host's rookeryd again: %w", err)
+		}
+		fmt.Fprintln(out, "The local host's container is new: rookeryd runs again as the host it was, which is applied again.")
+		return true, nil
 	}
 	inviteArgs := []string{DockerService, "rookery", "host", "invite", LocalHostName, "--local", "--json", "--type", "nest"}
 	for _, f := range LocalNestFeatures {
@@ -585,10 +602,9 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 	b, err := run(nil, inviteArgs...)
 	if err != nil {
 		if strings.Contains(err.Error(), "exists") {
-			fmt.Fprintf(out, "The local host exists already; it was left as it is.\n")
-			return nil
+			return false, fmt.Errorf("rookery has a host %s, but its container holds no enrolment, so it can't be that host: remove it with `docker compose -f %s exec %s rookery --local host remove %s` and install again", LocalHostName, project, DockerService, LocalHostName)
 		}
-		return fmt.Errorf("inviting the local host: %w", err)
+		return false, fmt.Errorf("inviting the local host: %w", err)
 	}
 	var inv struct {
 		Invite struct {
@@ -596,13 +612,13 @@ func joinLocalHost(ctx context.Context, sys System, project, address string, out
 		} `json:"invite"`
 	}
 	if err := json.Unmarshal(b, &inv); err != nil || inv.Invite.Token == "" {
-		return fmt.Errorf("the local host's invite is not in %s", strings.TrimSpace(string(b)))
+		return false, fmt.Errorf("the local host's invite is not in %s", strings.TrimSpace(string(b)))
 	}
 	if _, err := run(strings.NewReader(inv.Invite.Token+"\n"), "host", BinaryPath, "host", "join", "-"); err != nil {
-		return fmt.Errorf("joining the local host: %w", err)
+		return false, fmt.Errorf("joining the local host: %w", err)
 	}
 	fmt.Fprintln(out, "The local host joined.")
-	return nil
+	return false, nil
 }
 
 // The local host is a nest whose Docker engine, inside its container,
@@ -620,9 +636,9 @@ const LocalOnlineTimeout = 2 * time.Minute
 // localNest makes the local host a nest with LocalNestFeatures and applies
 // it, through rookery serve's local socket. A profile someone changed is
 // left as it is (rookery.setup.docker_local_profile_kept), and a host
-// applied at its current revision is not applied again. It answers what
-// the host is now, for the summary.
-func localNest(ctx context.Context, sys System, project string, out io.Writer) (string, error) {
+// applied at its current revision is not applied again unless its
+// container is fresh. It answers what the host is now, for the summary.
+func localNest(ctx context.Context, sys System, project string, fresh bool, out io.Writer) (string, error) {
 	serve := func(args ...string) ([]byte, error) {
 		return sys.Run(ctx, nil, "docker", append([]string{"compose", "-f", project, "exec", "-T", DockerService, "rookery"}, args...)...)
 	}
@@ -695,7 +711,7 @@ func localNest(ctx context.Context, sys System, project string, out io.Writer) (
 		fmt.Fprintf(out, "The local host's profile was changed to a %s; it is left as it is.\n", prof.Type)
 		return "a local host container, which joined by itself", nil
 	}
-	if host.Applied != nil && host.Applied.OK && host.Applied.Revision == host.ProfileRevision {
+	if !fresh && host.Applied != nil && host.Applied.OK && host.Applied.Revision == host.ProfileRevision {
 		return "a local nest, applied, which makes machines with Docker", nil
 	}
 	fmt.Fprintln(out, "Applying the local host, which installs Docker in its container.")
@@ -1269,7 +1285,7 @@ func UninstallDocker(ctx context.Context, o DockerUninstallOptions) error {
 	if o.Purge {
 		volumes := []string{"etc", "state"}
 		if composeHasService(project, "host") {
-			volumes = append(volumes, "host-docker", "host-containerd")
+			volumes = append(volumes, "host-etc", "host-state", "host-docker", "host-containerd")
 		}
 		name := dockerProjectName(project)
 		for i, v := range volumes {

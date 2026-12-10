@@ -72,6 +72,7 @@ func commands() []command {
 		{"host add", "NAME [USER@]ADDRESS [--key F] [--password-stdin]", "enrol a host over SSH, once", runHostAdd},
 		{"host join", "INVITE|- [--agent NAME]", "enrol this host with an invite (as root on the host)", runHostJoin},
 		{"host rehome", "--hub URL", "point this host at another hub (as root on the host; no invite)", runHostRehome},
+		{"host start", "", "install and start rookeryd from this host's enrolment, as after its system was made again (as root on the host)", runHostStart},
 		{"host status", "HOST [--json]", "who a host is and how it is doing", runHostStatus},
 		{"host update", "HOST...|--all [--force] [--no-follow]", "update hosts' rookeryd to the server's build, as a job", runHostUpdate},
 		{"host auto-update", "[on|off]", "whether hosts' rookeryd is updated as they link (on unless turned off)", runHostAutoUpdate},

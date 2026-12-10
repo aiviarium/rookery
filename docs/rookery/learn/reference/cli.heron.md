@@ -110,6 +110,14 @@ rookery host rehome --hub URL
 | --- | --- |
 | `--hub VALUE` | the hub's base URL, such as https://hub.example.com:7443 |
 
+### `rookery host start` {#cli_rookery_host_start}
+
+Install and start rookeryd from this host's enrolment, as after its system was made again (as root on the host).
+
+```text
+rookery host start
+```
+
 ### `rookery host status` {#cli_rookery_host_status}
 
 Who a host is and how it is doing.

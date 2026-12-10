@@ -354,6 +354,61 @@ func localHostSystem(invite, profile string) *fakeSystem {
 	}}
 }
 
+// A local host container made again keeps its enrolment in its volumes:
+// the install starts its rookeryd again and applies it, though it was
+// applied at its revision, and invites nothing. One whose rookeryd runs is
+// left as it is (rookery.setup.docker.docker_local_kept).
+func TestInstallDockerStartsAMadeAgainLocalHost(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		dir := t.TempDir()
+		for _, name := range []string{"ca.pem", "admin-password"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sys := &fakeSystem{fail: func(name string, args []string) error {
+			switch {
+			case name == "docker" && containsAll(args, "image", "inspect"):
+				return errors.New("missing")
+			case name == "docker" && containsAll(args, "systemctl", "is-active") && !running:
+				return errors.New("inactive")
+			}
+			return nil
+		}, out: func(name string, args []string) []byte {
+			switch {
+			case name != "docker":
+			case containsAll(args, "systemctl", "is-system-running"):
+				return []byte("running\n")
+			case containsAll(args, "host", "list"):
+				return []byte(`[{"name":"local","state":"online","profileRevision":2,"applied":{"revision":2,"ok":true}}]`)
+			case containsAll(args, "profile", "show"):
+				return []byte(`{"type":"nest","features":[{"feature":"docker/engine"}]}`)
+			}
+			return nil
+		}}
+		var out strings.Builder
+		if err := InstallDocker(context.Background(), DockerOptions{Dir: dir, LocalHost: true, Answers: installAnswers(),
+			Version: "v0.9.0", System: sys, Out: &out}); err != nil {
+			t.Fatal(err)
+		}
+		started, applied := false, false
+		for _, call := range sys.calls {
+			line := strings.Join(call, " ")
+			started = started || strings.Contains(line, "exec -T host "+BinaryPath+" host start")
+			applied = applied || strings.Contains(line, "rookery apply local --local")
+			if strings.Contains(line, "host invite") || strings.Contains(line, "host join") {
+				t.Errorf("rookeryd running %v: the install joined the host again: %s", running, line)
+			}
+		}
+		if started == running || applied == running {
+			t.Errorf("rookeryd running %v: started %v, applied %v\n%s", running, started, applied, out.String())
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, dockerCompose)); !strings.Contains(string(b), "host-etc:/etc/rookery") || !strings.Contains(string(b), "host-state:/var/lib/rookeryd") {
+			t.Errorf("the host's enrolment is not on volumes:\n%s", b)
+		}
+	}
+}
+
 // TestInstallDockerMakesABareLocalHostANest: a local host an earlier
 // install joined as a bare managed host becomes a nest with the Docker
 // engine and is applied; one whose profile someone changed is left alone.

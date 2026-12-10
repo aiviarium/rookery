@@ -118,6 +118,27 @@ func runHostRehome(ctx context.Context, e *Env, args []string) error {
 	return install.StartHost(ctx, nil)
 }
 
+// runHostStart installs rookeryd's unit and starts it from the enrolment
+// the host has: in a container made again, whose enrolment a volume kept
+// (rookery.setup.docker.docker_local_kept).
+func runHostStart(ctx context.Context, e *Env, args []string) error {
+	if err := parse(flags(e, "host start"), args); err != nil {
+		return err
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("rookery host start needs root: it installs rookeryd's unit and starts it; run it with sudo")
+	}
+	id, err := hostd.LoadIdentity(hostd.SystemLayout().Identity)
+	if err != nil {
+		return fmt.Errorf("this host has not joined: join it with rookery host join: %w", err)
+	}
+	if err := install.StartHost(ctx, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "rookeryd runs as %s (systemctl status rookeryd).\n", id.Node())
+	return nil
+}
+
 func runHostd(ctx context.Context, e *Env, args []string) error {
 	fs := flags(e, "hostd")
 	single := fs.String("single", "", "run from DIR as this user, every account mapped to it (development)")

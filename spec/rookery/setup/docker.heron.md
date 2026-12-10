@@ -93,6 +93,11 @@ A server runs as one container of one published image, on a machine that has onl
 <must>keep the local host's Docker engine state in a volume of its own, so that its machines survive a recreated container</must>
 </rule>
 
+<rule id="docker_local_kept" refs="system.command_line">
+<must>keep the local host's enrolment and rookeryd's state in volumes of their own, and when an install finds a container that holds the enrolment but runs no rookeryd, put the binary into it, start rookeryd with `rookery host start` and apply the host again</must>
+<then>a container made again, by an upgrade of its image or an uninstall that kept the volumes, is the same host, with its machines, and a nest again once it is applied</then>
+</rule>
+
 <rule id="docker_local_profile_kept" refs="system.command_line">
 <must>change the profile of an existing local host only while it is still a bare managed host without features, and leave a profile someone changed as it is</must>
 </rule>
