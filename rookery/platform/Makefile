@@ -29,8 +29,8 @@ pg-up:
 	  docker run -d --name $(PG_NAME) -e POSTGRES_USER=magpie -e POSTGRES_PASSWORD=magpie-test \
 	    -p 127.0.0.1:$(PG_PORT):5432 $(PG_IMAGE) -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null; \
 	else docker start $(PG_NAME) >/dev/null; fi
-	@for i in $$(seq 1 60); do docker exec $(PG_NAME) pg_isready -U magpie -q && break; sleep 0.5; done; \
-	docker exec $(PG_NAME) pg_isready -U magpie -q || { echo "Postgres did not start within 30 s; see docker logs $(PG_NAME)"; exit 1; }
+	@for i in $$(seq 1 60); do docker exec $(PG_NAME) pg_isready -h 127.0.0.1 -U magpie -q && break; sleep 0.5; done; \
+	docker exec $(PG_NAME) pg_isready -h 127.0.0.1 -U magpie -q || { echo "Postgres did not start within 30 s; see docker logs $(PG_NAME)"; exit 1; }
 	@echo "export MAGPIE_TEST_POSTGRES='$(PG_URL)'"
 
 pg-down:
