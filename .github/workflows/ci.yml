@@ -75,7 +75,7 @@ jobs:
           job: integration
       - run: scripts/check integration
 
-  magpie:
+  platform:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -84,11 +84,11 @@ jobs:
           path: repo
       - uses: ./repo/.github/actions/setup
         with:
-          job: magpie
-      - run: scripts/check magpie
+          job: platform
+      - run: scripts/check platform
 
   # Postgres and Garage run in throwaway containers on the runner's Docker.
-  magpie-pg:
+  pg:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -97,14 +97,14 @@ jobs:
           path: repo
       - uses: ./repo/.github/actions/setup
         with:
-          job: magpie-pg
+          job: pg
       - uses: oven-sh/setup-bun@v2
         with:
           # The replica's tests run its bundle on Bun.
           bun-version: 1.4.3
-      - run: scripts/check magpie-pg
+      - run: scripts/check pg
 
-  magpie-s3:
+  s3:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -113,8 +113,8 @@ jobs:
           path: repo
       - uses: ./repo/.github/actions/setup
         with:
-          job: magpie-s3
-      - run: scripts/check magpie-s3
+          job: s3
+      - run: scripts/check s3
 
   js:
     runs-on: ubuntu-latest
@@ -128,7 +128,7 @@ jobs:
           job: js
       # The replica's bundle is committed and compared with a fresh build, which
       # differs from one Bun release to the next, so Bun is pinned here: move
-      # it with the bundle (make -C magpie replica-bundle).
+      # it with the bundle (make -C rookery/platform replica-bundle).
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3

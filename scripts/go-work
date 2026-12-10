@@ -13,7 +13,7 @@ head="$(git -C "$sparrow" rev-parse HEAD 2>/dev/null || true)"
 mkdir -p "$root/.cache"
 {
   echo "go $(sed -n 's/^go //p' "$root/go.work")"
-  echo "use ($(for m in rookery interfaces magpie rookery/e2e; do printf '\n\t%s' "$root/$m"; done)"
+  echo "use ($(for m in rookery rookery/e2e; do printf '\n\t%s' "$root/$m"; done)"
   echo ")"
   for m in go signin upgrade heron; do echo "replace github.com/aiviarium/sparrow/$m => $sparrow/$m"; done
 } > "$root/.cache/go.work"

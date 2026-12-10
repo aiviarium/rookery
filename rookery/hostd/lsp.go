@@ -19,7 +19,7 @@ import (
 	"github.com/aiviarium/sparrow/go/session"
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // LspDir is where a host declares more language servers: one JSON file each,

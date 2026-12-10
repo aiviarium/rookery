@@ -32,7 +32,7 @@ Commands take a host by its name, or by its node name `host.<id>`. A plugin sour
 | | `host.<id>.f2.<plugin>.<feature>`, an applied feature, whose methods `rookery run` calls |
 | | `host.<id>.prov.<plugin>.<type>`, a provisioner a nest offers |
 
-The interfaces are in `interfaces/` of the repository, such as `rookery.host@1` and `rookery.provisioner@1`.
+The interfaces are in `rookery/interfaces/` of the repository, such as `rookery.host@1` and `rookery.provisioner@1`.
 
 ## Principals {#principals}
 

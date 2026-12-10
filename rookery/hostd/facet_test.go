@@ -7,8 +7,8 @@ import (
 
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/interfaces"
-	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 )
 
 // rookeryd serves every method of rookery.host@1.

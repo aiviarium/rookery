@@ -12,7 +12,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // runServerMigrateIdentity moves the people of the identity stack that an

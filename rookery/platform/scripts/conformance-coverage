@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Checks that every rule of the storage contract whose subject is the backend
+# has a check named by its path (storage.conformance.check_per_rule). It reads
+# the spec in spec/rookery of this repository.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+go run ./internal/conformance/cmd -specs ../../spec/rookery -root .

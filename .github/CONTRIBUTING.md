@@ -107,7 +107,7 @@ lists them:
 
 ```bash
 scripts/check go rookery integration   # build, vet, lint, the unit tests and the whole binary
-scripts/check magpie magpie-pg         # Magpie, on Postgres in Docker
+scripts/check platform pg              # the platform, and on Postgres in Docker
 scripts/check spec                     # the specs and the documentation
 make e2e-machines   # real machines in Incus and Docker, from a server in the test's process
 make e2e            # the install and real machines in Incus (needs Incus and Docker)

@@ -9,7 +9,7 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 
-	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/release"
 )
 

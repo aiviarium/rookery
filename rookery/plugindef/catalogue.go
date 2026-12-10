@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // PackageEntry is a package a plugin adds to the catalogue: its id, its

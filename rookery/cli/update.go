@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // Updating hosts' rookeryd to the server's build, through the hub: the

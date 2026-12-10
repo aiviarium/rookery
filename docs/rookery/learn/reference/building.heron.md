@@ -4,19 +4,19 @@
 
 | Path | Holds |
 | --- | --- |
-| `rookery/` | The Go module of Rookery. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own. Its state is SQLite, in `state/` |
-| `interfaces/` | The interface documents of every facet, with test vectors and their generator |
+| `rookery/` | The one Go module of Rookery. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own. Its state is SQLite, in `state/` |
+| `rookery/interfaces/` | The interface documents of every facet, with test vectors and their generator |
 | `api/` | `@aiviarium/rookery-api`, the TypeScript types of every interface |
 | `rookery/plugin/` | The Heron kinds a plugin's `plugin.heron` is written in, at the version of Rookery's plugin API |
 | `rookery/plugins/` | The built-in plugins, embedded in the program with their Heron definitions |
 | `rookery/provision/ansible/` | The Ansible role an apply runs on a host, embedded in the program |
-| `magpie/` | Magpie, the platform layer: its own Go module, program and installer |
+| `rookery/platform/` | The platform: the primitives and the first-party apps, with a program and installer of their own for now |
 | `spec/`, `docs/rookery/` | The specs, in Heron, and these pages |
 | `recipes/rescue-install/` | Installing Ubuntu from a provider's rescue system |
 
 ## Build {#build}
 
-Building needs Go, at the version `go.work` names, and a checkout of Sparrow beside this repository at the commit in `sparrow.rev`. The go.mod files require Sparrow's modules at `v0.0.0`, and `scripts/go-work` writes the workspace file that points them at the checkout.
+Building needs Go, at the version `go.work` names, and a checkout of Sparrow beside this repository at the commit in `sparrow.rev`. The go.mod requires Sparrow's modules at `v0.0.0`, and `scripts/go-work` writes the workspace file that points them at the checkout.
 
 ```bash
 export GOWORK=$(scripts/go-work)
@@ -36,12 +36,12 @@ After changing a built-in plugin's `plugin.heron`, raise its version there. The 
 
 | Lane | Runs |
 | --- | --- |
-| `go` | gofmt, build, vet and golangci-lint of every module |
+| `go` | gofmt, build, vet and golangci-lint of the module |
 | `gen` | The interface documents and generated files, which must regenerate with no diff |
-| `rookery` | The unit tests of `rookery/` and `interfaces/` |
+| `rookery` | The unit tests of `rookery/` outside `rookery/platform/` |
 | `integration` | The whole program on its SQLite state |
-| `magpie` | Magpie's tests that need no Postgres, and the conformance coverage of its spec |
-| `magpie-pg`, `magpie-s3` | Magpie's tests on Postgres and its byte stores on S3, in throwaway Docker containers |
+| `platform` | The platform's tests that need no Postgres, and the conformance coverage of the storage spec |
+| `pg`, `s3` | The platform's tests on Postgres and its byte stores on S3, in throwaway Docker containers |
 | `js` | The Bun workspace: lint, types, tests, and that the replica's bundle is current |
 | `spec` | `heron check`, `lint` and `fmt` on the specs and these pages, and Vale on the plugins' guides |
 | `sh` | The install scripts: syntax, shellcheck and an install against signed releases |

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostd"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // Desktop.reportWindow is local only, and Desktop.watchWindows answers the

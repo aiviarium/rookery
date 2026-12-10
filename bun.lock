@@ -12,14 +12,14 @@
         "typescript": "^5.9.3",
       },
     },
-    "magpie/packages/api": {
+    "rookery/platform/packages/api": {
       "name": "@aiviarium/magpie-api",
       "version": "0.1.0",
       "devDependencies": {
         "typescript": "^5.9.3",
       },
     },
-    "magpie/packages/docs": {
+    "rookery/platform/packages/docs": {
       "name": "@aiviarium/magpie-docs",
       "version": "0.1.0",
       "dependencies": {
@@ -35,12 +35,12 @@
         "typescript": "^5.9.3",
       },
     },
-    "magpie/packages/replica": {
+    "rookery/platform/packages/replica": {
       "name": "@aiviarium/magpie-replica",
       "version": "0.1.0",
       "dependencies": {
         "@aiviarium/magpie-docs": "workspace:*",
-        "@aiviarium/sparrow": "file:../../../../sparrow/packages/sparrow",
+        "@aiviarium/sparrow": "file:../../../../../sparrow/packages/sparrow",
         "@hocuspocus/extension-database": "^4.9.0",
         "@hocuspocus/server": "^4.9.0",
         "lib0": "^0.2.114",
@@ -56,11 +56,11 @@
     },
   },
   "packages": {
-    "@aiviarium/magpie-api": ["@aiviarium/magpie-api@workspace:magpie/packages/api"],
+    "@aiviarium/magpie-api": ["@aiviarium/magpie-api@workspace:rookery/platform/packages/api"],
 
-    "@aiviarium/magpie-docs": ["@aiviarium/magpie-docs@workspace:magpie/packages/docs"],
+    "@aiviarium/magpie-docs": ["@aiviarium/magpie-docs@workspace:rookery/platform/packages/docs"],
 
-    "@aiviarium/magpie-replica": ["@aiviarium/magpie-replica@workspace:magpie/packages/replica"],
+    "@aiviarium/magpie-replica": ["@aiviarium/magpie-replica@workspace:rookery/platform/packages/replica"],
 
     "@aiviarium/rookery-api": ["@aiviarium/rookery-api@workspace:api"],
 

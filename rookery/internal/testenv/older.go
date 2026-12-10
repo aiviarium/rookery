@@ -6,7 +6,7 @@ import (
 	"github.com/aiviarium/sparrow/go/node"
 	"github.com/aiviarium/sparrow/go/schema"
 
-	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 )
 
 // OlderInterface is an earlier document of d, as a release before this one

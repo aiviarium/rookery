@@ -7,7 +7,7 @@ import (
 	"github.com/aiviarium/sparrow/go/compat"
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 )
 

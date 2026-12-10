@@ -24,7 +24,7 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/plugindef"

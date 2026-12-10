@@ -206,7 +206,7 @@ daemon's facets, and a plugin's for `rookery.vcs`, the third.
 </rule>
 
 <rule id="written_once" refs="system.server">
-<must>define each interface once, as a Heron service in `interfaces/<name>/`, which `std/sparrow` makes a facet with nothing written for it, with a `sparrow.facet` block only where it sets flags, names or [authored views](#clients.views), and publish the interface document that `sparrow generate sparrow` writes from it</must>
+<must>define each interface once, as a Heron service in `rookery/interfaces/heron/<name>/`, which `std/sparrow` makes a facet with nothing written for it, with a `sparrow.facet` block only where it sets flags, names or [authored views](#clients.views), and publish the interface document that `sparrow generate sparrow` writes from it</must>
 <then>no schema is built in code and no second interface format exists</then>
 </rule>
 

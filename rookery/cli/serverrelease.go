@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // The server's version and the newest release, through rookery.server:

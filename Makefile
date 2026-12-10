@@ -78,7 +78,8 @@ dev-hub:
 # install.ps1 fetch them; webdev-linux-amd64, the hub with fakes that
 # clients' CI runs against; the install scripts; release.json, the
 # release manifest the program for this machine prints; and SHA256SUMS
-# over all of them, with Magpie's files under magpie- names (magpie/Makefile).
+# over all of them, with the platform program's files under magpie- names
+# (rookery/platform/Makefile).
 # VERSION is a tag without its v.
 DIST    ?= dist
 VERSION ?= $(shell git describe --tags --match 'v*' 2>/dev/null | sed 's/^v//')
@@ -101,7 +102,7 @@ dist:
 	scripts/pack-js.sh $(DIST) $(VERSION)
 	$(DIST)/rookery-$(HOST_TARGET) version --json > $(DIST)/release.json
 	$(DIST)/rookery-$(HOST_TARGET) help --json > $(DIST)/cli.json
-	$(MAKE) -C magpie dist-files DIST=$(abspath $(DIST)) VERSION=$(VERSION) COMMIT=$(COMMIT)
+	$(MAKE) -C rookery/platform dist-files DIST=$(abspath $(DIST)) VERSION=$(VERSION) COMMIT=$(COMMIT)
 	cd $(DIST) && sha256sum rookery-* webdev-* magpie-* install.sh install.ps1 recipes.tar.gz release.json cli.json > SHA256SUMS
 
 cross:

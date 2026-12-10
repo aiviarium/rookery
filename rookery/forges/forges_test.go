@@ -13,9 +13,9 @@ import (
 	"github.com/aiviarium/sparrow/go/transport/mem"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/interfaces"
-	"github.com/aiviarium/rookery/interfaces/conform"
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // fakeHost stands in for the agent's machine: it answers the CLIs from

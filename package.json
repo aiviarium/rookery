@@ -4,6 +4,6 @@
   "description": "One Bun workspace for the JavaScript packages: Rookery's and Magpie's client packages and the live documents' replica. Sparrow's TypeScript package comes from a checkout beside this one (sparrow.rev).",
   "workspaces": [
     "api",
-    "magpie/packages/*"
+    "rookery/platform/packages/*"
   ]
 }

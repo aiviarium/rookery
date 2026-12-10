@@ -14,10 +14,10 @@ import (
 	"github.com/aiviarium/sparrow/go/value"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/hostadd"
 	"github.com/aiviarium/rookery/rookery/hostadd/hostaddtest"
 	"github.com/aiviarium/rookery/rookery/hosts"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/rk"

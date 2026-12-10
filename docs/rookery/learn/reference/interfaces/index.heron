@@ -19,4 +19,4 @@ include(
   "./rookery_vcs_v1.heron.md",
 )
 
-| Every interface Rookery publishes, one page each, copied from the interface documents in `interfaces/`.
+| Every interface Rookery publishes, one page each, copied from the interface documents in `rookery/interfaces/`.

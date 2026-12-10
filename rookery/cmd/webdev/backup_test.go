@@ -11,8 +11,8 @@ import (
 
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/backup"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // TestBackupAndList checks the dev hub backs up its temp files, keeps an

@@ -15,10 +15,10 @@ import (
 
 	"github.com/aiviarium/sparrow/go/value"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 func runServerBackup(ctx context.Context, e *Env, args []string) error {

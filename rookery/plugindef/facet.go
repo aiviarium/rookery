@@ -9,7 +9,7 @@ import (
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/schema"
 
-	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 )
 
 // desc is a type of a feature's facet as a definition declares it, before

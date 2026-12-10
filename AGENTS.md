@@ -1,16 +1,16 @@
 # Working on Rookery
 
-Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`) and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds, and plugins, defined in Heron, add features. Magpie, in `magpie/`, is the platform layer on Sparrow with its own module, program and guide: read `magpie/AGENTS.md` before you change it.
+Rookery provisions and manages development machines: one Go program, `rookery`, that is the CLI, the server (`rookery serve`) and the daemon on each host, on Sparrow. Hosts are applied with Ansible from bundles it builds, and plugins, defined in Heron, add features. Its platform, formerly Magpie, in `rookery/platform/`, holds the primitives and the first-party apps, with its own program and guide for now: read `rookery/platform/AGENTS.md` before you change it.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `rookery/` | The Go module of Rookery. `cli/` has the table of commands, `install/` the server install, `serve/` and its facets the server, `state/` its SQLite state, `hostd/` the host daemon, `machine/` the Incus and Docker provisioner, `provision/` the Ansible role and bundles, `term/` terminals |
+| `rookery/` | The one Go module of Rookery. `cli/` has the table of commands, `install/` the server install, `serve/` and its facets the server, `state/` its SQLite state, `hostd/` the host daemon, `machine/` the Incus and Docker provisioner, `provision/` the Ansible role and bundles, `term/` terminals |
 | `rookery/plugin/`, `rookery/plugins/` | The plugin kinds (a Heron package) and the built-in plugins, embedded, each defined by its `plugin.heron` |
-| `interfaces/` | The Sparrow interface documents of the facets and their test vectors; change them only through `go run ./cmd/gen` |
+| `rookery/interfaces/` | The Sparrow interface documents of the facets and their test vectors; change them only through `go run ./cmd/gen` |
 | `api/` | `@aiviarium/rookery-api`: the TypeScript types of every interface, generated |
-| `magpie/` | Magpie: the primitives, the first-party apps, its program, its interfaces and its replica |
+| `rookery/platform/` | The platform: the primitives, the first-party apps, its program, its interfaces and its replica |
 | `spec/` | The spec, in Heron: `rookery/`, one package for the whole system, Magpie's sections merged in. `index.heron` imports it |
 | `docs/rookery/` | The pages for people, in Heron |
 | `scripts/`, `recipes/`, `docker/` | The checks and release tools, the host recipes, the server image |
@@ -34,11 +34,11 @@ What Rookery does is specified in `spec/rookery/` before it is built. Name the s
 
 ## Changes that need a step more
 
-- A new interface or a change to one: edit `interfaces/`, then `cd interfaces && go run ./cmd/gen`. `scripts/check gen` fails while the generated files are stale. Magpie's are `make -C magpie gen`.
+- A new interface or a change to one: edit `rookery/interfaces/`, then `cd rookery/interfaces && go run ./cmd/gen`. `scripts/check gen` fails while the generated files are stale. The platform's are `make -C rookery/platform gen`.
 - A built-in plugin: edit `rookery/plugins/ID/` and raise the `version` of its `plugin` node in `plugin.heron`. A change to the plugin kinds, `rookery/plugin/package.heron`, raises its `version` too, and a breaking one is a new major.
 - A migration of the state is a new numbered file in `rookery/state/migrations/`. One that ran is never edited.
 - Long work is a job: the method returns a job id, followed with `rookery.jobs.watch`.
-- The replica's bundle, `magpie/replica/bundle`, is built by Bun and committed: `make -C magpie replica-bundle` after changing `magpie/packages/replica`.
+- The replica's bundle, `rookery/platform/replica/bundle`, is built by Bun and committed: `make -C rookery/platform replica-bundle` after changing `rookery/platform/packages/replica`.
 
 ## CI and releases
 

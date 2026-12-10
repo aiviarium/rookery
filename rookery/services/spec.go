@@ -17,7 +17,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/schema"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // Spec is a ServiceSpec as Go holds it: the plain form of the interface's

@@ -33,7 +33,7 @@ import (
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/wire"
 
-	"github.com/aiviarium/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces"
 	mstore "github.com/aiviarium/rookery/rookery/machines/store"
 	"github.com/aiviarium/rookery/rookery/rk"
 )

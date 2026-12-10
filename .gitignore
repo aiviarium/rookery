@@ -21,7 +21,7 @@ secrets/
 # heron binary, scratch space.
 .cache/
 .pack/
-/magpie/bin/
+/rookery/platform/bin/
 
 # heron generate output of the interface trees.
 .heron/

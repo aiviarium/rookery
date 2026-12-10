@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aiviarium/rookery/interfaces"
-	"github.com/aiviarium/rookery/interfaces/conform"
+	"github.com/aiviarium/rookery/rookery/interfaces"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 )
 
 type fakePackages struct {

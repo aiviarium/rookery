@@ -16,12 +16,12 @@ units and the host daemon.
 Rookery is at an early stage, so try a profile on a machine from a nest before
 real hardware.
 
-This repository also holds **Magpie**, the platform layer on Sparrow:
-application primitives (collections, entities, jobs, schedules, hooks,
-connections, blobs, events, settings and sealing) behind storage interfaces,
-on Postgres or SQLite, and the first-party apps built on them: documents,
-issues and messages. It has its own module, program and installer in
-[`magpie/`](magpie/README.md).
+Rookery's platform, formerly Magpie, holds the application primitives
+(collections, entities, jobs, schedules, hooks, connections, blobs, events,
+settings and sealing) behind storage interfaces, on Postgres or SQLite, and
+the first-party apps built on them: documents, issues and messages. It is in
+[`rookery/platform/`](rookery/platform/README.md), part of the rookery
+module, with its own program and installer for now.
 
 ## Install
 
@@ -79,7 +79,7 @@ Rookery builds against a checkout of Sparrow beside it, at the commit in
 ```bash
 git clone https://github.com/aiviarium/sparrow
 git -C sparrow checkout "$(cat rookery/sparrow.rev)"
-cd rookery && scripts/check -l   # the lanes; scripts/check go rookery magpie runs three
+cd rookery && scripts/check -l   # the lanes; scripts/check go rookery platform runs three
 ```
 
 [AGENTS.md](AGENTS.md) has the layout and the conventions.

@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: [/rookery, /interfaces, /magpie, /rookery/e2e]
+    directories: [/rookery, /rookery/e2e]
     labels: [dependencies]
     open-pull-requests-limit: 0
     schedule:

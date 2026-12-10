@@ -10,7 +10,7 @@ import (
 
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // The window policy's events (rookery.host Desktop). The desktop session's

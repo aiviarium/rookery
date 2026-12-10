@@ -12,8 +12,8 @@ import (
 
 	"github.com/aiviarium/sparrow/go/session"
 
-	"github.com/aiviarium/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 )
 
 // setHub writes the hub address and its fallbacks to host.json and

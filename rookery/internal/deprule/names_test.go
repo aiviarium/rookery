@@ -11,24 +11,29 @@ import (
 	"testing"
 )
 
-// Rookery and Magpie stand beside each other on Sparrow in this repository,
-// neither depending on the other. So nothing Rookery ships, that is its code,
-// config, plugin lists, settings, interfaces, tests and comments, names
-// Magpie. A client is "a client".
+// Magpie was a project beside Rookery on Sparrow; its platform is part of
+// Rookery now, and its name goes with it. So nothing Rookery ships, that is
+// its code, config, plugin lists, settings, interfaces, tests and comments,
+// names Magpie.
 //
 // The check reads the files git tracks in the folders Rookery ships (shipped
-// below), except the ones in skipped, and fails on a line that names Magpie,
-// in words (Magpie, magpie.data) or in camel case (MagpieAPI). Words that
-// merely contain the letters, such as magpieces, don't match.
+// below), except the ones in skipped and unrenamed, and fails on a line that
+// names Magpie, in words (Magpie, magpie.data) or in camel case (MagpieAPI).
+// Words that merely contain the letters, such as magpieces, don't match.
 var names = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:^|[^a-z0-9])magpies?(?:[^a-z]|$)`),
 	regexp.MustCompile(`Magpie[A-Z]`),
 }
 
 // shipped are the paths of Rookery's own files: the program and its parts,
-// the interfaces, the installers, and Rookery's spec and guide. Magpie's
-// folders, and the files that serve both, are not Rookery's to keep clear.
-var shipped = []string{"rookery/", "interfaces/", "api/", "recipes/", "docker/", "spec/rookery/", "docs/rookery/", "install.sh", "install.ps1"}
+// the interfaces, the installers, and Rookery's spec and guide.
+var shipped = []string{"rookery/", "api/", "recipes/", "docker/", "spec/rookery/", "docs/rookery/", "install.sh", "install.ps1"}
+
+// unrenamed are the folders that still say the old name, each with its reason.
+// The list only shrinks.
+var unrenamed = map[string]string{
+	"rookery/platform/": "the platform's node, program, deployment names and client packages, which are renamed or removed with the parts they belong to",
+}
 
 // skipped are the paths the check does not read, each with its reason.
 var skipped = []struct {
@@ -45,8 +50,7 @@ var skipped = []struct {
 // them, each with its reason. A new entry needs a reason that holds up: the
 // answer to "it is a comment about Magpie" is to reword the comment.
 var allowed = map[string]string{
-	"rookery/internal/deprule/names_test.go":   "this check, which has to say the name to find it",
-	"rookery/internal/deprule/deprule_test.go": "the module check, which has to say the module to refuse it",
+	"rookery/internal/deprule/names_test.go": "this check, which has to say the name to find it",
 }
 
 func TestNoClientNames(t *testing.T) {
@@ -74,6 +78,11 @@ files:
 		}
 		if _, ok := allowed[rel]; ok {
 			continue
+		}
+		for p := range unrenamed {
+			if strings.HasPrefix(rel, p) {
+				continue files
+			}
 		}
 		p := filepath.Join(root, rel)
 		if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {

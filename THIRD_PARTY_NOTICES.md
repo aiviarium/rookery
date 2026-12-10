@@ -32,7 +32,7 @@ SOFTWARE.
 
 ## Hocuspocus
 
-The documents' replica (`magpie/packages/replica`) bundles Hocuspocus's server and
+The documents' replica (`rookery/platform/packages/replica`) bundles Hocuspocus's server and
 database extension (`@hocuspocus/server` and
 `@hocuspocus/extension-database`), MIT-licensed:
 
