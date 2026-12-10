@@ -6,27 +6,30 @@ package testenv
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/aiviarium/sparrow/go/admin"
+	"github.com/aiviarium/sparrow/go/bridge/host"
+	"github.com/aiviarium/sparrow/go/bridge/httphost"
 	"github.com/aiviarium/sparrow/go/cbor"
 	"github.com/aiviarium/sparrow/go/hub"
 	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/go/node"
-	"github.com/aiviarium/sparrow/go/session"
-	"github.com/aiviarium/sparrow/go/status"
 	"github.com/aiviarium/sparrow/go/transport"
 	"github.com/aiviarium/sparrow/go/transport/mem"
 	"github.com/aiviarium/sparrow/go/transport/webtransport"
+	"github.com/aiviarium/sparrow/go/web"
 	"github.com/aiviarium/sparrow/go/wire"
 
 	"github.com/aiviarium/rookery/rookery/hubctl"
@@ -68,6 +71,8 @@ type Env struct {
 	Log   *slog.Logger
 	// HubDir is the hub's state folder.
 	HubDir string
+	// tickets sign in the sessions of the hub's bridges (Bridge).
+	tickets *web.Tickets
 }
 
 // Logger logs to the test when ROOKERY_TEST_LOG is set.
@@ -98,6 +103,8 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 		t.Fatal(err)
 	}
 	log := Logger(t)
+	tickets := &web.Tickets{Secret: make([]byte, 32), Audience: "rookery-test"}
+	_, _ = rand.Read(tickets.Secret)
 	h, err := hub.New(hub.Options{
 		Store:     store,
 		Bootstrap: []hub.Credential{{Token: BootstrapCredential, Principal: BootstrapPrincipal}},
@@ -112,7 +119,8 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 			if h.Auth == nil {
 				return hub.Actor{Principal: hub.AnonymousPrincipal}, nil
 			}
-			return hub.Actor{}, &session.Error{Code: status.Unauthenticated, Message: "credential rejected"}
+			// The sessions of the hub's bridges present tickets.
+			return hub.TicketAuth(tickets)(ctx, h)
 		},
 		ConnectTimeout: 2 * time.Second,
 		Logger:         log,
@@ -128,7 +136,7 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { h.Close(2 * time.Second) })
-	return &Env{T: t, Hub: h, State: storetest.New(t), Ctx: ctx, Log: log, HubDir: dir}
+	return &Env{T: t, Hub: h, State: storetest.New(t), Ctx: ctx, Log: log, HubDir: dir, tickets: tickets}
 }
 
 // Dial connects to the hub in memory.
@@ -205,6 +213,23 @@ func (e *Env) Client(token string) *node.Node {
 	}
 	e.T.Cleanup(n.Close)
 	return n
+}
+
+// Bridge serves the hub's HTTP bridge, as `sparrow hub` hosts it, to the
+// test people's tokens, until the test ends.
+func (e *Env) Bridge() *httptest.Server {
+	e.T.Helper()
+	auth := &web.StaticTokens{Tokens: []web.StaticToken{
+		{Token: AdminToken, Principal: AdminPrincipal, Groups: []string{AdminGroup}},
+		{Token: MemberToken, Principal: MemberPrincipal, Groups: []string{MemberGroup}},
+		{Token: NobodyToken, Principal: NobodyPrincipal},
+	}}
+	hosted := host.New(host.Options{Hub: e.Hub, Auth: auth, Tickets: e.tickets, Logger: e.Log})
+	mux := http.NewServeMux()
+	httphost.New(hosted).Mount(mux)
+	srv := httptest.NewTLSServer(mux)
+	e.T.Cleanup(func() { srv.Close(); hosted.Close() })
+	return srv
 }
 
 // Anonymous connects a client with no credential.

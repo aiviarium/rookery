@@ -34,12 +34,12 @@ var authored = []struct {
 	}{
 		"": {"", []string{
 			"watch()",
-			"apply(host<-item[changed.id])",
+			"apply(host<-item[id], check<-false)",
 		}},
 		"host": {"HostId", []string{
 			"get(<-input[])",
-			"apply(host<-input[])",
-			"remove(id<-input[])",
+			"apply(host<-input[], check<-false)",
+			"remove(id<-input[], destroyMachine<-false)",
 			"update(id<-input[])",
 			"runAction(host<-input[])",
 		}},
@@ -54,7 +54,7 @@ var authored = []struct {
 		}},
 		"machine": {"MachineId", []string{
 			"get(<-input[])",
-			"logs(id<-input[], follow<-true)",
+			"logs(id<-input[], tail<-literal, follow<-true)",
 			"retry(<-input[])",
 			"refresh(<-input[])",
 			"setPower(id<-input[])",

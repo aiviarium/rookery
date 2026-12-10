@@ -449,10 +449,11 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.8.0", case = camel, i
       {show = {
         call = {method = watch},
         display = {
-          fields = [[changed, name], [changed, state], [changed, last_seen_at]],
+          path = [changed],
+          fields = [[name], [state], [last_seen_at]],
           each = [
-            {link = {view = "host", label = "Open", input = {type = HostId, set = [{to = [], from = {item = [changed, id]}}]}}},
-            {action = {call = {method = apply, set = [{to = [host], from = {item = [changed, id]}}]}, label = "Apply"}},
+            {link = {view = "host", label = "Open", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}}},
+            {action = {call = {method = apply, set = [{to = [host], from = {item = [id]}}, {to = [check], from = {value = {bool = false}}}]}, label = "Apply"}},
           ],
         },
       }},
@@ -464,8 +465,8 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.8.0", case = camel, i
     input = HostId,
     body = [
       {show = {call = {method = get, set = [{to = [], from = {input = []}}]}}},
-      {action = {call = {method = apply, set = [{to = [host], from = {input = []}}]}, label = "Apply"}},
-      {action = {call = {method = remove, set = [{to = [id], from = {input = []}}]}, label = "Remove", confirm = "Remove this host?"}},
+      {action = {call = {method = apply, set = [{to = [host], from = {input = []}}, {to = [check], from = {value = {bool = false}}}]}, label = "Apply"}},
+      {action = {call = {method = remove, set = [{to = [id], from = {input = []}}, {to = [destroy_machine], from = {value = {bool = false}}}]}, label = "Remove", confirm = "Remove this host?"}},
       {form = {call = {method = update, set = [{to = [id], from = {input = []}}]}, label = "Update"}},
       {form = {call = {method = run_action, set = [{to = [host], from = {input = []}}]}, label = "Run an action"}},
     ],
