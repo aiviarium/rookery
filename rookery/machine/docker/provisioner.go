@@ -218,7 +218,7 @@ func (p *Provisioner) Create(ctx context.Context, r machine.CreateRequest, ev ma
 	ev.Log("info", fmt.Sprintf("making the container %s from %s", r.Name, image))
 	id, err := e.Create(ctx, NewContainer{Name: r.Name, Image: image, Hostname: r.Name, Labels: labels, Privileged: runtime != "sysbox-runc", CgroupnsPrivate: true,
 		Tmpfs: []string{"/run", "/run/lock"}, StopSignal: "SIGRTMIN+3", Network: machine.TextOf(args, "network"), NanoCPUs: nano, Memory: mem,
-		Runtime: runtime})
+		Runtime: runtime, Restart: "unless-stopped"}) // rookery.machines.machine_power_kept
 	if err != nil {
 		return machine.Provisioned{}, unavailable(err)
 	}

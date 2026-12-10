@@ -97,6 +97,10 @@ Rookery decides, or a state its provisioner reports, such as `stopped`.
 <must>start or stop a machine through the provisioner that made it, as a job, when `rookery.machines` is asked for `set_power`, which needs `use` on it, and refuse a machine with a job running</must>
 </rule>
 
+<rule id="machine_power_kept" refs="system.host_daemon">
+<must>start a machine again when its engine starts, as after the nest rebooted or its container was made again, unless it was stopped: an Incus instance by its last state, a Docker container by the restart policy `unless-stopped`</must>
+</rule>
+
 <rule id="machine_refresh" refs="system.server">
 <must>ask the provisioner what a machine is doing now and store its state, address and endpoints, when `rookery.machines` is asked for `refresh`, which needs `view` on it; a machine with no engine id is answered unchanged</must>
 </rule>

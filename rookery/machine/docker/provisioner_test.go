@@ -30,7 +30,8 @@ func TestMachineIsAPrivilegedSystemdContainer(t *testing.T) {
 		t.Fatalf("made %+v", got)
 	}
 	n := f.Made["dock"]
-	if !n.Privileged || !n.CgroupnsPrivate || n.StopSignal != "SIGRTMIN+3" || n.Memory != 512<<20 || n.Labels[machine.LabelMachine] != "01" || n.Hostname != "dock" {
+	if !n.Privileged || !n.CgroupnsPrivate || n.StopSignal != "SIGRTMIN+3" || n.Memory != 512<<20 || n.Labels[machine.LabelMachine] != "01" || n.Hostname != "dock" ||
+		n.Restart != "unless-stopped" {
 		t.Fatalf("asked for %+v", n)
 	}
 	if again, err := p.Create(ctx, req, machine.Discard); err != nil || again.ID != got.ID {

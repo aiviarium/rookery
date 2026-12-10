@@ -79,6 +79,9 @@ type NewContainer struct {
 	Memory   int64
 	Devices  []string
 	CapAdd   []string
+	// Restart is the restart policy's name, such as unless-stopped; empty
+	// is Docker's default, no.
+	Restart string
 }
 
 // Engine is the part of the Docker Engine API the provisioner uses.
@@ -350,6 +353,9 @@ func (c *Client) Create(ctx context.Context, n NewContainer) (string, error) {
 	}
 	if len(n.CapAdd) > 0 {
 		hc["CapAdd"] = n.CapAdd
+	}
+	if n.Restart != "" {
+		hc["RestartPolicy"] = map[string]string{"Name": n.Restart}
 	}
 	var devs []map[string]string
 	for _, d := range n.Devices {
