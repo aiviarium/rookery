@@ -1,7 +1,7 @@
 // rookery.sources 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib/platform.heron")
 
 /// Registered repositories.
@@ -884,3 +884,10 @@ rookery_sources_v1: sparrow.interface("rookery.sources", version = "1.0.0", case
   AddSource = struct(167)
   UpdateSource = struct(168)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Registered repositories, their change requests, and the statuses apps set on them.
+@display("Sources")
+@icon("folder-tree")
+rookery_sources: sparrow.facet("rookery.sources", version = "1.0.0", case = camel, implements = rookery_sources_v1) {}

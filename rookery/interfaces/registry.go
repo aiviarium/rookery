@@ -35,8 +35,9 @@ const (
 //go:embed documents/*.sparrow
 var documents embed.FS
 
-// The facet documents of the trees that write a facet beside their
-// interface, to author its views (facets/<name>.sparrow).
+// The facet documents the trees write beside their interfaces, which
+// describe each facet and carry the views its tree authors
+// (facets/<name>.sparrow).
 //
 //go:embed facets/*.sparrow
 var facetDocuments embed.FS
@@ -89,8 +90,8 @@ func (d *Def) build() {
 }
 
 // Authored returns the annotations of the facet the interface's tree
-// writes beside it, which carry the facet's authored views, or nil when it
-// writes none. The facet is the interface's: the same definitions with
+// writes beside it, which carry the facet's title, icon and doc and its
+// authored views, or nil when it writes none. The facet is the interface's: the same definitions with
 // their ids.
 func (d *Def) Authored() (schema.Annotations, error) {
 	b, err := facetDocuments.ReadFile("facets/" + d.Name + ".sparrow")

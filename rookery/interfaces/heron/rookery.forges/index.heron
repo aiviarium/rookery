@@ -1,7 +1,7 @@
 // rookery.forges 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// Code hosts the agent account is signed in to through their official CLIs.
@@ -121,3 +121,10 @@ rookery_forges_v1: sparrow.interface("rookery.forges", version = "1.0.0", case =
   Clone = struct(132)
   CloneEvent = struct(133)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Code hosts the agent account is signed in to through their official CLIs.
+@display("Forges")
+@icon("git-branch")
+rookery_forges: sparrow.facet("rookery.forges", version = "1.0.0", case = camel, implements = rookery_forges_v1) {}

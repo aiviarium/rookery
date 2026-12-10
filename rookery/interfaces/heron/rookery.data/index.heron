@@ -1,7 +1,7 @@
 // rookery.data 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib/platform.heron")
 
 /// Reading and writing rows.
@@ -709,3 +709,10 @@ rookery_data_v1: sparrow.interface("rookery.data", version = "1.1.0", case = cam
   FeedRequest = struct(172)
   FeedEvent = struct(173)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Rows of collections: reading and writing them, results that stay current, and the change feed.
+@display("Data")
+@icon("database")
+rookery_data: sparrow.facet("rookery.data", version = "1.1.0", case = camel, implements = rookery_data_v1) {}

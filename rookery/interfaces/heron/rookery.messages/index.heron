@@ -1,7 +1,7 @@
 // rookery.messages 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib/platform.heron")
 
 /// Channels, and direct and group conversations.
@@ -404,3 +404,10 @@ rookery_messages_v1: sparrow.interface("rookery.messages", version = "1.0.0", ca
   ConversationEvent = union(147)
   InboxEvent = union(148)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Channels, and direct and group conversations, and their messages.
+@display("Messages")
+@icon("message-square")
+rookery_messages: sparrow.facet("rookery.messages", version = "1.0.0", case = camel, implements = rookery_messages_v1) {}

@@ -1,7 +1,7 @@
 // rookery.jobs 1.2.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// Jobs and how to follow them.
@@ -306,6 +306,9 @@ rookery_jobs_v1: sparrow.interface("rookery.jobs", version = "1.2.0", case = cam
 
 // The views of the jobs: the main one lists them, and view job follows one
 // (rookery.clients.views.jobs_views).
+/// Jobs and how to follow them, and leases for one worker at a time.
+@display("Jobs")
+@icon("workflow")
 rookery_jobs: sparrow.facet("rookery.jobs", version = "1.2.0", case = camel, implements = rookery_jobs_v1) {
   view("", {
     title = "Jobs",

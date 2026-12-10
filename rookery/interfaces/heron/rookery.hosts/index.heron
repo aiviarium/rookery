@@ -1,7 +1,7 @@
 // rookery.hosts 1.7.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 include("../lib/invite.heron")
 
@@ -442,6 +442,9 @@ rookery_hosts_v1: sparrow.interface("rookery.hosts", version = "1.8.0", case = c
 
 // The views of the hosts: the main one lists them live, and view host acts on one
 // (rookery.clients.views.hosts_views).
+/// The hosts Rookery manages: their records, invites and applies.
+@display("Hosts")
+@icon("server")
 rookery_hosts: sparrow.facet("rookery.hosts", version = "1.8.0", case = camel, implements = rookery_hosts_v1) {
   view("", {
     title = "Hosts",
@@ -450,6 +453,8 @@ rookery_hosts: sparrow.facet("rookery.hosts", version = "1.8.0", case = camel, i
         call = {method = watch},
         display = {
           path = [changed],
+          key = [changed, id],
+          remove = [removed],
           fields = [[name], [state], [last_seen_at]],
           each = [
             {link = {view = "host", label = "Open", input = {type = HostId, set = [{to = [], from = {item = [id]}}]}}},

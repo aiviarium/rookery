@@ -1,7 +1,7 @@
 // rookery.plugins 2.10.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// Plugin sources.
@@ -465,3 +465,10 @@ rookery_plugins_v2: sparrow.interface("rookery.plugins", version = "2.10.0", cas
   PackageCatalogue = struct(601)
   PackageEntry = struct(602)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Plugin sources, and the plugins installed from them.
+@display("Plugins")
+@icon("plug")
+rookery_plugins: sparrow.facet("rookery.plugins", version = "2.10.0", case = camel, implements = rookery_plugins_v2) {}

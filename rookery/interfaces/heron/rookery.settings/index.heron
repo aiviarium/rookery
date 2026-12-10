@@ -1,7 +1,7 @@
 // rookery.settings 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib/platform.heron")
 
 /// Settings.
@@ -184,3 +184,10 @@ rookery_settings_v1: sparrow.interface("rookery.settings", version = "1.0.0", ca
   SettingDeclaration = struct(135)
   SettingNamespace = struct(136)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Settings, and where each value is set.
+@display("Settings")
+@icon("settings")
+rookery_settings: sparrow.facet("rookery.settings", version = "1.0.0", case = camel, implements = rookery_settings_v1) {}

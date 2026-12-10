@@ -1,7 +1,7 @@
 // rookery.local 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// This server's own state.
@@ -64,3 +64,10 @@ rookery_local_v1: sparrow.interface("rookery.local", version = "1.1.0", case = c
   NestRequest = struct(129)
   Nest = struct(130)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// This server's own state, and the server as a nest host of its own.
+@display("Local")
+@icon("target")
+rookery_local: sparrow.facet("rookery.local", version = "1.1.0", case = camel, implements = rookery_local_v1) {}

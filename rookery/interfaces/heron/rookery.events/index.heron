@@ -1,7 +1,7 @@
 // rookery.events 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib/platform.heron")
 
 /// Events, at most once.
@@ -80,3 +80,10 @@ rookery_events_v1: sparrow.interface("rookery.events", version = "1.0.0", case =
   EventSubscribe = struct(131)
   Event = struct(132)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Events, sent at most once to those who may receive them.
+@display("Events")
+@icon("radio")
+rookery_events: sparrow.facet("rookery.events", version = "1.0.0", case = camel, implements = rookery_events_v1) {}

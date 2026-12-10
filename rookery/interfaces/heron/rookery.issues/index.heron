@@ -1,7 +1,7 @@
 // rookery.issues 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib/platform.heron")
 
 /// Issues.
@@ -712,3 +712,10 @@ rookery_issues_v1: sparrow.interface("rookery.issues", version = "1.0.0", case =
   View = struct(158)
   SaveView = struct(159)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Issues, their comments and their labels.
+@display("Issues")
+@icon("circle-alert")
+rookery_issues: sparrow.facet("rookery.issues", version = "1.0.0", case = camel, implements = rookery_issues_v1) {}

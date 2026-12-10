@@ -20,7 +20,8 @@ import (
 // they set.
 //
 // A call is written "method(path, ...)": the parts of its input the view
-// sets, from where.
+// sets, from where, and for a stream the parts of an item its display keeps
+// an entry by and removes one by.
 var authored = []struct {
 	def   *interfaces.Def
 	views map[string]struct {
@@ -33,7 +34,7 @@ var authored = []struct {
 		calls []string
 	}{
 		"": {"", []string{
-			"watch()",
+			"watch() by changed.id, removing removed",
 			"apply(host<-item[id], check<-false)",
 		}},
 		"host": {"HostId", []string{
@@ -144,9 +145,16 @@ func TestOnlyThreeFacetsAuthorViews(t *testing.T) {
 	}
 }
 
-// A facet describes its definitions by sparrow.doc, from the doc comments
-// of its interface.
+// A facet describes itself and its definitions by sparrow.title,
+// sparrow.icon and sparrow.doc, from its tree's facet block and the doc
+// comments of its interface (rookery.clients.views.forms_from_types).
 func TestFacetsDescribeThemselves(t *testing.T) {
+	for _, d := range interfaces.All() {
+		a := conform.Facet(d, "").Annotations
+		if viewsiface.Title(a, "") == "" || viewsiface.Icon(a) == "" || viewsiface.Doc(a) == "" {
+			t.Errorf("%s has the title %q, the icon %q and the doc %q", d.Name, viewsiface.Title(a, ""), viewsiface.Icon(a), viewsiface.Doc(a))
+		}
+	}
 	f := conform.Facet(interfaces.Hosts, "")
 	m, _ := f.Method(0)
 	if m == nil || viewsiface.Doc(m.Annotations) == "" {
@@ -304,6 +312,7 @@ func (c *checker) show(s viewsiface.Show, input, item *schema.TypeRef) {
 		out := m.Output
 		if out.Kind == schema.RefStream {
 			out = *out.Elem
+			c.keys(s.Display, out)
 		}
 		cur = &out
 	}
@@ -321,6 +330,36 @@ func (c *checker) show(s viewsiface.Show, input, item *schema.TypeRef) {
 		c.follow(shown, p, "a field shown")
 	}
 	c.elements(s.Display.Each, input, &shown)
+}
+
+// keys writes the key and the remove of a display of a stream after its
+// call, and holds a watch of things, whose items end the things there are
+// with a synced marker, to one entry for each thing
+// (sparrow.views.rendering.watched).
+func (c *checker) keys(d *viewsiface.Display, item schema.TypeRef) {
+	c.t.Helper()
+	var by []string
+	if d != nil && d.Key != nil {
+		c.follow(item, d.Key, "a display's key")
+		by = append(by, "by "+c.names(item, d.Key))
+	}
+	if d != nil && d.Remove != nil {
+		c.follow(item, d.Remove, "a display's remove")
+		by = append(by, "removing "+c.names(item, d.Remove))
+	}
+	if len(by) > 0 {
+		c.calls[len(c.calls)-1] += " " + strings.Join(by, ", ")
+		return
+	}
+	td := c.f.Type(c.settle(item).ID)
+	if td == nil || td.Kind != schema.KindUnion {
+		return
+	}
+	for _, v := range td.Fields {
+		if v.Name == "synced" {
+			c.t.Errorf("view %q shows the watch %s item by item: its display needs a key and a remove", c.view, td.Name)
+		}
+	}
 }
 
 // link checks a link's input: the type its view takes, set from values at

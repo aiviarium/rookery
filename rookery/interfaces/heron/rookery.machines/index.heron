@@ -1,7 +1,7 @@
 // rookery.machines 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// What provisioners made.
@@ -261,6 +261,9 @@ rookery_machines_v1: sparrow.interface("rookery.machines", version = "1.1.0", ca
 
 // The views of the machines: the main one lists them, and view machine acts on one
 // (rookery.clients.views.machines_views).
+/// The machines provisioners made, and what to do with them.
+@display("Machines")
+@icon("box")
 rookery_machines: sparrow.facet("rookery.machines", version = "1.1.0", case = camel, implements = rookery_machines_v1) {
   view("", {
     title = "Machines",

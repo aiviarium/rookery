@@ -1,7 +1,7 @@
 // rookery.spaces 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib/platform.heron")
 
 /// Spaces.
@@ -134,3 +134,10 @@ rookery_spaces_v1: sparrow.interface("rookery.spaces", version = "1.0.0", case =
   UpdateSpace = struct(131)
   SpaceKind = struct(132)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Spaces, where people keep what they work on.
+@display("Spaces")
+@icon("house")
+rookery_spaces: sparrow.facet("rookery.spaces", version = "1.0.0", case = camel, implements = rookery_spaces_v1) {}

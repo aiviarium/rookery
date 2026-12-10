@@ -1,7 +1,7 @@
 // rookery.provisioners 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// The provisioners at the hub.
@@ -48,3 +48,10 @@ rookery_provisioners_v1: sparrow.interface("rookery.provisioners", version = "1.
   Detail = struct(523)
   Health = struct(524)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// The provisioners at the hub.
+@display("Provisioners")
+@icon("blocks")
+rookery_provisioners: sparrow.facet("rookery.provisioners", version = "1.0.0", case = camel, implements = rookery_provisioners_v1) {}

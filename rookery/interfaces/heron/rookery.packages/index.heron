@@ -1,7 +1,7 @@
 // rookery.packages 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// Packages a host's package managers can search and show.
@@ -65,3 +65,10 @@ rookery_packages_v1: sparrow.interface("rookery.packages", version = "1.0.0", ca
   PackageList = struct(130)
   Package = struct(131)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Packages a host's package managers can search and show.
+@display("Packages")
+@icon("package")
+rookery_packages: sparrow.facet("rookery.packages", version = "1.0.0", case = camel, implements = rookery_packages_v1) {}

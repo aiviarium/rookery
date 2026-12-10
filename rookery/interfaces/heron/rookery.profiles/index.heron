@@ -1,7 +1,7 @@
 // rookery.profiles 1.4.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// Hosts' profiles and what they can hold.
@@ -244,3 +244,10 @@ rookery_profiles_v1: sparrow.interface("rookery.profiles", version = "1.4.0", ca
   FeatureSecretInfo = struct(141)
   HostType = enum(560, sigils = [560, 561, 562])
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Hosts' profiles and what they can hold.
+@display("Profiles")
+@icon("list-checks")
+rookery_profiles: sparrow.facet("rookery.profiles", version = "1.4.0", case = camel, implements = rookery_profiles_v1) {}

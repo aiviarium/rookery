@@ -1,7 +1,7 @@
 // rookery.notify 1.0.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib/platform.heron")
 
 /// Notifications.
@@ -166,3 +166,10 @@ rookery_notify_v1: sparrow.interface("rookery.notify", version = "1.0.0", case =
   Answer = struct(135)
   Preference = struct(136)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// Notifications, and the answers they offer.
+@display("Notifications")
+@icon("bell")
+rookery_notify: sparrow.facet("rookery.notify", version = "1.0.0", case = camel, implements = rookery_notify_v1) {}

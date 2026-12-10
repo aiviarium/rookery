@@ -2,8 +2,8 @@
 # Writes documents/<interface>.sparrow, the canonical interface documents
 # Go embeds, from the Heron tree of each interface here, with
 # `heron generate sparrow`, and facets/<facet>.sparrow, the facet document
-# of a tree that writes a `sparrow.facet` of its name: that facet carries the
-# views its tree authors. With --check it writes nothing and fails when a
+# of the `sparrow.facet` of its name each tree writes: that facet carries its
+# title, icon and doc and the views its tree authors. With --check it writes nothing and fails when a
 # document is stale. HERON names a heron binary; otherwise the version
 # below is built into .heron/bin.
 set -euo pipefail

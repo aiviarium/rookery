@@ -13,7 +13,7 @@ interface's tree. Rookery publishes no web module, web build or client code.
 </rule>
 
 <rule id="forms_from_types" refs="system.server">
-<must>describe every facet, service, method, type and field a person reads or fills in with Sparrow's description annotations, `sparrow.title`, `sparrow.doc`, `sparrow.icon`, `sparrow.examples` and `sparrow.constraints` with the `password` format for a secret, written from the doc comments and annotations of the interface's tree</must>
+<must>describe every facet, service, method, type and field a person reads or fills in with Sparrow's description annotations, `sparrow.title`, `sparrow.doc`, `sparrow.icon`, `sparrow.examples` and `sparrow.constraints` with the `password` format for a secret, written from the doc comments and annotations of the interface's tree, a facet's own from those of the facet block its tree writes of the interface's name</must>
 <then>a renderer draws every form and label from the schema alone</then>
 </rule>
 
@@ -27,7 +27,7 @@ interface's tree. Rookery publishes no web module, web build or client code.
 </rule>
 
 <rule id="hosts_views" refs="system.server">
-<must>author in `rookery.hosts` a main view that shows `watch` as a live list of each host's name, state and last contact, with a link to the view `host` and an `apply` action for the item's host, and a view `host`, whose input is a `HostId`, that shows `get` and offers `apply`, `remove` with a confirmation, and forms of `update` and `run_action`, each with the host set from the input</must>
+<must>author in `rookery.hosts` a main view that shows `watch` as a live list of each host's name, state and last contact, one row for each host by its id, which a change replaces and a removal drops, with a link to the view `host` and an `apply` action for the item's host, and a view `host`, whose input is a `HostId`, that shows `get` and offers `apply`, `remove` with a confirmation, and forms of `update` and `run_action`, each with the host set from the input</must>
 </rule>
 
 <rule id="machines_views" refs="system.server">

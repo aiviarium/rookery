@@ -1,7 +1,7 @@
 // rookery.feature 1.1.0, generated from its document by heron's
 // scripts/sparrow-import; edit it as source.
 
-import("std/sparrow@3")
+import("std/sparrow@3", "std/site@2")
 include("../lib.heron")
 
 /// The feature as applied.
@@ -72,3 +72,10 @@ rookery_feature_v1: sparrow.interface("rookery.feature", version = "1.1.0", case
   ActionState = struct(130)
   AccountSeen = struct(131)
 }
+
+// The facet of the interface, described for those who list facets
+// (rookery.clients.views.forms_from_types).
+/// A plugin feature as the host's last apply made it.
+@display("Feature")
+@icon("puzzle")
+rookery_feature: sparrow.facet("rookery.feature", version = "1.1.0", case = camel, implements = rookery_feature_v1) {}
