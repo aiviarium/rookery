@@ -25,6 +25,21 @@ func TestUserDirHonoursTheOverride(t *testing.T) {
 	}
 }
 
+// A config file the CLI can't read, such as one an older rookery wrote,
+// is named with how to replace it.
+func TestUnreadableClientSaysSignInAgain(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv(ConfigDirEnv, d)
+	p := filepath.Join(d, "config.json")
+	if err := os.WriteFile(p, []byte(`{"hub": "https://hub.example.test:7443", "pin": "00", "mesh": {}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := LoadClient()
+	if err == nil || !strings.Contains(err.Error(), "rookery login --hub") || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), `"mesh"`) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestStateFileIsInTheServeDirectory(t *testing.T) {
 	if got, want := StoreFile("/srv/rookery"), filepath.Join(ServeDir("/srv/rookery"), "store.db"); got != want {
 		t.Fatalf("StoreFile = %s, want %s", got, want)

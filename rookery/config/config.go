@@ -617,7 +617,9 @@ func LoadClient() (*Client, string, error) {
 		if err := Read(p, &c); err == nil {
 			return &c, p, nil
 		} else if !os.IsNotExist(err) {
-			return nil, p, err
+			// Such as a file an older rookery wrote: signing in again
+			// writes it anew, and nothing migrates it.
+			return nil, p, fmt.Errorf("%w: sign in again with `rookery login --hub https://HOST:PORT --pin PIN`, which replaces this file", err)
 		}
 		tried = append(tried, p)
 	}
