@@ -4,7 +4,7 @@ import(
   "../../../sparrow/spec/sparrow/",
 )
 
-rookery: package(version = "0.1.0-draft", sealed = true) {
+rookery: package(version = "0.2.0-draft", sealed = true) {
   include(
     "./topology.heron.md",
     "./platform/",
@@ -17,6 +17,9 @@ rookery: package(version = "0.1.0-draft", sealed = true) {
     "./plugins/",
     "./machines/",
     "./services/",
+    "./storage/",
+    "./projects/",
+    "./people/",
     "./hub/",
     "./clients/",
     "./setup/",
@@ -42,6 +45,12 @@ rookery: package(version = "0.1.0-draft", sealed = true) {
   machines: feature(machines.machines_on_demand) {}
   services: feature(services.services_on_hosts) {}
 
+  storage: feature(storage.any_backend, primitives_not_features) {}
+
+  projects: feature(projects.work_in_projects) {}
+
+  people: feature(people.one_record, people.layered_settings) {}
+
   hub: feature(hub.owned_hub) {}
 
   @display("Clients")
@@ -50,9 +59,9 @@ rookery: package(version = "0.1.0-draft", sealed = true) {
   setup: feature(setup.no_dead_ends, repeatable_setup) {}
 
   @display("API first")
-  api_first: goal(measure = "Every capability the console and the CLI offer is a facet another client can call.") {{
-    Every capability is a facet any caller may use. The command line and the console are
-    clients like any other and use no private surface.
+  api_first: goal(measure = "Every capability the command line and a renderer offer is a facet another client can call, over Sparrow or a bridged protocol.") {{
+    Every capability is a facet any caller may use. The command line and every renderer of
+    Rookery's views are clients like any other and use no private surface.
   }}
 
   @display("Extensible")
@@ -74,28 +83,47 @@ rookery: package(version = "0.1.0-draft", sealed = true) {
     their terminals, files and forwards keep working while the server restarts.
   }}
 
+  @display("Primitives, not features")
+  primitives_not_features: goal(measure = "Every app on Rookery, its own records and its first-party apps included, keeps its data through the primitives, with no table, query or migration of its own.") {{
+    Rookery offers primitives that apps are built from: collections, entities, jobs, blobs,
+    events, settings and sealing. An app's own concepts, such as a host, a document, an issue
+    or a message, are rows, entities and jobs, never a special case in the store.
+  }}
+
   no_shell: nongoal {{
-    A user interface of its own. Rookery serves facets; separate clients draw any console or
-    application over them.
+    A user interface of its own: a web console, a web build, client code of plugins or a
+    screen for a feature. Rookery serves facets and their views, which stock renderers draw.
   }}
 
   no_http_api: nongoal {{
-    An HTTP, JSON-RPC or WebSocket API beside Sparrow. Every call and every stream is a
-    Sparrow call, the inbound webhooks of plugins aside.
+    An HTTP, JSON-RPC, gRPC or WebSocket API beside Sparrow. Every call is a Sparrow call, and
+    the hub's bridges carry it over the other protocols.
+  }}
+
+  @display("No database for apps")
+  no_database_for_apps: nongoal {{
+    Access to the database for apps and plugins: raw SQL, a schema or role of their own, or a
+    type of one backend. They reach their data through the primitives alone.
+  }}
+
+  @display("No document databases")
+  no_document_databases: nongoal {{
+    A backend on a document database such as Firestore or DynamoDB. The primitives need
+    free-form filters, transactions across rows, search and change feeds.
   }}
 
   no_migration: nongoal {{
-    Migration from the systems Rookery replaced, or compatibility layers for them. Moving a
-    server off the sign-in stack of Rookery's own earlier releases is the one move it makes
-    ([migration](#identity.migration)).
+    Migration from the systems Rookery replaced, from its own releases before the one
+    backend, or compatibility layers for them. Such a server is installed afresh.
   }}
 
-  | Rookery provisions and manages development machines for people and coding agents. It is
-  | a node of a [Sparrow hub](#sparrow.hub) that it deploys and administers, the controller
-  | every machine links to over that hub's edge, and the grants, jobs and secrets its own
-  | features and its plugins build on.
+  | Rookery provisions and manages development machines for people and coding agents, and is
+  | the platform their work runs on. It is a node of a [Sparrow hub](#sparrow.hub) that it
+  | deploys and administers, the controller every machine links to over that hub's edge, the
+  | primitives its apps and plugins keep their data through, on Postgres or SQLite, and the
+  | first-party apps built on them: documents, issues, messages and sources.
   |
-  | Version 0.1.0-draft of the Rookery spec: what Rookery does as seen from its boundary, by
+  | Version 0.2.0-draft of the Rookery spec: what Rookery does as seen from its boundary, by
   | its operators, its people, its hosts and the clients that call it. It doesn't say how
   | Rookery is built.
 }

@@ -2,18 +2,19 @@
 @icon("blocks")
 system: section {
   | The parts of Rookery this spec talks about, each named by the role it plays as seen from
-  | outside. A rule references the part whose behaviour it states; how the parts are built
-  | and divided into programs is the implementation's business.
+  | outside. A rule references the part whose behaviour it states. [The system's
+  | shape](#topology.shape) says which program each part runs in.
 
   server: part {{
-    Rookery itself: the node `rookery` of the hub and the hub's controller. It keeps the
-    records, runs the platform's services and jobs, keeps the link to its relay if it has one,
-    and is the only writer of the hub's configuration.
+    Rookery itself: `rookery serve`, the node `rookery` of the hub and the hub's controller. It
+    keeps every record, serves the platform's primitives, the apps, the machine facets and the
+    embedded issuer, runs the jobs and keeps the link to its relay if it has one, and is the only
+    writer of its slice of the hub's configuration.
   }}
 
   hub: part {{
-    The [Sparrow hub](#sparrow.hub) the server deploys and administers. Every client, host and
-    service reaches Rookery through it.
+    The [Sparrow hub](#sparrow.hub) the server administers. Every client, host and service
+    reaches Rookery through it, over Sparrow or a protocol the hub bridges.
   }}
 
   host_daemon: part {{
@@ -32,7 +33,18 @@ system: section {
   }}
 
   client: part {{
-    Any program that calls Rookery's facets through the hub: the command line, a web console,
-    an agent or another service.
+    Any program that calls Rookery's facets through the hub: the command line, a renderer
+    drawing Rookery's views, an API explorer, an agent or another service.
+  }}
+
+  backend: part {{
+    The one database that holds every record the server keeps: Postgres on a
+    [server install](#topology.shape.server_install), SQLite on a
+    [single-machine install](#topology.shape.single_machine).
+  }}
+
+  blob_store: part {{
+    Where the bytes of blobs are kept: a directory on the server's filesystem, or an
+    S3-compatible store. An operator chooses it when installing Rookery.
   }}
 }

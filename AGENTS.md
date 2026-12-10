@@ -11,7 +11,7 @@ Rookery provisions and manages development machines: one Go program, `rookery`, 
 | `interfaces/` | The Sparrow interface documents of the facets and their test vectors; change them only through `go run ./cmd/gen` |
 | `api/` | `@aiviarium/rookery-api`: the TypeScript types of every interface, generated |
 | `magpie/` | Magpie: the primitives, the first-party apps, its program, its interfaces and its replica |
-| `spec/` | The specs, in Heron: `rookery/`, `magpie/` and open questions in `planning/`. `index.heron` and `magpie/index.heron` import them |
+| `spec/` | The spec, in Heron: `rookery/`, one package for the whole system, Magpie's sections merged in. `index.heron` imports it |
 | `docs/rookery/` | The pages for people, in Heron |
 | `scripts/`, `recipes/`, `docker/` | The checks and release tools, the host recipes, the server image |
 

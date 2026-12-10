@@ -3,8 +3,8 @@ actors: section {
   | The people and agents who use Rookery, write this spec or build from it.
 
   operator: actor {{
-    A person who installs and administers a Rookery server: an administrator, by the identity
-    provider's role or Rookery's own administrators group.
+    A person who installs and administers a Rookery server: an administrator by the embedded
+    issuer's role `admin`, or the hub's bootstrap administrator.
   }}
 
   member: actor {{
@@ -18,8 +18,14 @@ actors: section {
   }}
 
   plugin_author: actor {{
-    Someone who writes a plugin: the features, configuration, actions and migrations its
+    Someone who writes a plugin: the features, configuration, actions, migrations and views its
     definition declares.
+  }}
+
+  @display("App author")
+  app_author: actor {{
+    Someone who builds an app on Rookery's primitives: its collections, entities, jobs and the
+    rest, as a plugin's feature service or any other principal.
   }}
 
   @lens(contributor)
@@ -31,6 +37,7 @@ actors: section {
   @lens(contributor)
   implementer: actor<agent> {{
     An agent, or a person working the same way, that builds or changes a Rookery
-    implementation from this spec alone.
+    implementation, a storage backend or the conformance suite that checks one, from this spec
+    alone.
   }}
 }
