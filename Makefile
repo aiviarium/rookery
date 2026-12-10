@@ -13,13 +13,16 @@ CONTRACT_TIMEOUT ?= 15m
 # INCUS="sg incus-admin -c".
 MACHINE_IMAGE ?= rookery-machine
 
-.PHONY: help e2e e2e-machines e2e-docker e2e-nest apply-contract machine-images engine-contract cross dist
+.PHONY: help e2e e2e-machines e2e-docker e2e-nest e2e-relay e2e-single e2e-vm apply-contract machine-images engine-contract cross dist
 
 help:
-	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container, then hosts, applies and machines"
+	@echo "e2e            rookery server install root@ADDRESS over SSH into an Incus container, then hosts, applies and machines; a relay; a single machine"
 	@echo "e2e-machines   a node in an Incus container makes machines, from a server in the test's process"
 	@echo "e2e-docker     Docker mode's whole install on this machine's Docker: images, install, the local host, backup and restore"
 	@echo "e2e-nest       rookery server install --nest over SSH: the server is a nest of its own and makes a machine"
+	@echo "e2e-relay      a server with no route in behind a relay: install both over SSH, sign in and link a host through it"
+	@echo "e2e-single     a single-machine install in a container, which joins as its own host"
+	@echo "e2e-vm         e2e, e2e-relay and e2e-single inside an Incus VM with Incus and Docker of its own"
 	@echo "apply-contract the fake Ansible against ansible-playbook, in an Incus container"
 	@echo "machine-images the machine images for Docker and Incus and their apply variant, rebuilt when the recipe changes or weekly"
 	@echo "engine-contract the Incus and Docker fakes against the real engines here"
@@ -35,7 +38,7 @@ help:
 E2E = export GOWORK=$${GOWORK:-$$(scripts/go-work)} && cd rookery/e2e && ROOKERY_MACHINE_IMAGE=$(MACHINE_IMAGE) $(GO) test -tags e2e -count=1 -v
 
 e2e: machine-images
-	$(E2E) -timeout $(E2E_TIMEOUT) -run TestInstallOverSSH ./
+	$(E2E) -timeout $(E2E_TIMEOUT) -run 'TestInstallOverSSH|TestServerRelay|TestSingleMachine' ./
 
 e2e-machines: machine-images
 	$(E2E) -timeout $(E2E_TIMEOUT) -run TestMachines ./
@@ -49,6 +52,17 @@ e2e-docker:
 NEST_TIMEOUT ?= 15m
 e2e-nest: machine-images
 	$(E2E) -timeout $(NEST_TIMEOUT) -run TestServerNest ./
+
+e2e-relay:
+	$(E2E) -timeout $(E2E_TIMEOUT) -run TestServerRelay ./
+
+e2e-single:
+	$(E2E) -timeout $(E2E_TIMEOUT) -run TestSingleMachine ./
+
+# The whole system in one Incus VM, nothing of it on this machine.
+VM_TIMEOUT ?= 75m
+e2e-vm: machine-images
+	$(E2E) -timeout $(VM_TIMEOUT) -run TestInVM ./
 
 apply-contract: machine-images
 	$(E2E) -timeout $(CONTRACT_TIMEOUT) -run TestApplyContract ./

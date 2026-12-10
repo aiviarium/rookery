@@ -36,7 +36,7 @@ func newPerson(ctx context.Context, spkiPin string) *person {
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			// The edge's names, whatever this machine's DNS does.
 			if host, port, err := net.SplitHostPort(addr); err == nil && strings.HasSuffix(host, "."+sslip) {
-				addr = net.JoinHostPort(address, port)
+				addr = net.JoinHostPort(edge, port)
 			}
 			return dialer.DialContext(ctx, network, addr)
 		},

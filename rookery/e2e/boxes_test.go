@@ -50,7 +50,7 @@ var proxyEnv = "Environment=https_proxy=http://127.0.0.1:3142 no_proxy=localhost
 
 // edgeNames is the hosts-file line that gives the edge's hub and sign-in
 // names to a container, which has no DNS of its own here.
-func edgeNames() string { return address + " hub." + sslip + " id." + sslip }
+func edgeNames() string { return edge + " hub." + sslip + " id." + sslip }
 
 // startBox starts a container from the apply image on the bridge at
 // addr, with nesting for Docker and Incus in it, a TUN device, apt

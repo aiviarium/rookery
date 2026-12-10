@@ -176,7 +176,8 @@ jobs:
 
   # Real machines: the engine fakes' contract against Incus and Docker on the
   # runner, the full e2e (the install over SSH, then hosts, applies and
-  # machines), the server as a nest, and the apply contract (the fake Ansible
+  # machines; a server behind a relay; a single machine), the server as a
+  # nest, and the apply contract (the fake Ansible
   # against ansible-playbook). They take 15 minutes and more, so they run
   # nightly and by hand only. Locally: make engine-contract e2e e2e-nest
   # apply-contract. The machine images are cached by their recipe and the

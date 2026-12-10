@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,7 +26,7 @@ import (
 // nest into a container), through its socket proxied into the nest, on
 // the e2e's bridge. ROOKERY_E2E_VM=0 leaves the VM out, for a machine
 // whose Incus cannot boot VMs; so does a machine without a /dev/kvm this
-// user can open.
+// user can open, or whose Incus has no VM driver.
 
 // withVM says whether the e2e makes the Incus VM.
 func withVM() bool { return noVM() == "" }
@@ -40,6 +41,10 @@ func noVM() string {
 		return fmt.Sprintf("no KVM here (%v)", err)
 	}
 	_ = f.Close()
+	var server struct{ Environment struct{ Driver string } }
+	if out, err := exec.Command("incus", "query", "/1.0").Output(); err == nil && json.Unmarshal(out, &server) == nil && !strings.Contains(server.Environment.Driver, "qemu") {
+		return fmt.Sprintf("this machine's Incus runs no VMs (drivers %q)", server.Environment.Driver)
+	}
 	return ""
 }
 
@@ -374,7 +379,7 @@ func provisionMachines(t *testing.T, images <-chan machineFiles, applied, names 
 // nest).
 func nestNames(t *testing.T, node, vmDNS string) {
 	t.Helper()
-	raw := fmt.Sprintf("address=/%s/%s", sslip, address)
+	raw := fmt.Sprintf("address=/%s/%s", sslip, edge)
 	if vmDNS != "" {
 		raw += "\nlisten-address=" + vmDNS
 	}
