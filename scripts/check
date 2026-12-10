@@ -55,7 +55,8 @@ lane_gen() {
 lane_rookery() {
   gowork
   # deprule reads git, and vt's tests are single-threaded: neither is for the race detector.
-  pkgs=$(go list ./rookery/... | grep -Ev '/rookery/(term/vt|internal/deprule|platform(/.*)?)$' | awk -v n="${SHARDS:-1}" -v i="${SHARD:-0}" 'NR % n == i')
+  # The store's tests run on both backends in the pg lane.
+  pkgs=$(go list ./rookery/... | grep -Ev '/rookery/(term/vt|internal/deprule|store|platform(/.*)?)$' | awk -v n="${SHARDS:-1}" -v i="${SHARD:-0}" 'NR % n == i')
   # shellcheck disable=SC2086 # one package per word
   go test -p 4 -race -timeout 3m $pkgs
   if [ "${SHARD:-0}" = 0 ]; then
