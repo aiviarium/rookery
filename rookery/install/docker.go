@@ -1284,6 +1284,9 @@ func UninstallDocker(ctx context.Context, o DockerUninstallOptions) error {
 	fmt.Fprintf(o.Out, "To keep a backup first: rookery server backup --docker %s\n", o.Dir)
 	if o.Purge {
 		volumes := []string{"etc", "state"}
+		if composeHasService(project, "postgres") {
+			volumes = append(volumes, "postgres")
+		}
 		if composeHasService(project, "host") {
 			volumes = append(volumes, "host-etc", "host-state", "host-docker", "host-containerd")
 		}
