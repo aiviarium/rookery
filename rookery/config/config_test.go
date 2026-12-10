@@ -26,8 +26,8 @@ func TestUserDirHonoursTheOverride(t *testing.T) {
 }
 
 func TestStateFileIsInTheServeDirectory(t *testing.T) {
-	if got, want := StateFile("/srv/rookery"), filepath.Join(ServeDir("/srv/rookery"), "rookery.db"); got != want {
-		t.Fatalf("StateFile = %s, want %s", got, want)
+	if got, want := StoreFile("/srv/rookery"), filepath.Join(ServeDir("/srv/rookery"), "store.db"); got != want {
+		t.Fatalf("StoreFile = %s, want %s", got, want)
 	}
 }
 

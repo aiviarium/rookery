@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 )
 
@@ -23,7 +23,7 @@ import (
 // (rookery.network.edge.set_edge_address_call).
 func TestEdgeAddress(t *testing.T) {
 	e := testenv.New(t)
-	st := statetest.New(t)
+	st := storetest.New(t)
 	dir := t.TempDir()
 	l := upgrade.Layout{Dir: filepath.Join(dir, "upgrade"), RequestDir: filepath.Join(dir, "upgrade", "request"), UnitDir: filepath.Join(dir, "units")}
 	put(t, filepath.Join(l.UnitDir, install.UpgradePath), "")
@@ -101,7 +101,7 @@ func TestEdgeAddress(t *testing.T) {
 // file says, and a link that never ran is down.
 func TestRelayStatus(t *testing.T) {
 	e := testenv.New(t)
-	st := statetest.New(t)
+	st := storetest.New(t)
 	var who testenv.Actor
 	who.Set(rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}})
 	file := filepath.Join(t.TempDir(), "relay-status.json")

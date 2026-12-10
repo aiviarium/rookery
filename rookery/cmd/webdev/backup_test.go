@@ -70,7 +70,7 @@ func TestBackupAndList(t *testing.T) {
 		}
 		held[hdr.Name] = true
 	}
-	for _, want := range []string{"manifest.json", "state/rookery.db", "secrets/seal.key", "etc/server.json", "hub/selfsigned.key"} {
+	for _, want := range []string{"manifest.json", "state/store.db", "secrets/seal.key", "etc/server.json", "hub/selfsigned.key"} {
 		if !held[want] {
 			t.Errorf("the backup has no %s", want)
 		}

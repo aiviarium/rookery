@@ -15,7 +15,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
 	"github.com/aiviarium/rookery/rookery/release"
-	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/store"
 	sparrowupgrade "github.com/aiviarium/sparrow/upgrade"
 )
 
@@ -217,7 +217,7 @@ func keepState(j *sparrowupgrade.Journal, l Layout) error {
 	if sp == "" {
 		return nil
 	}
-	switch err := state.Snapshot(context.Background(), sp, stateBefore(l)); {
+	switch err := store.SnapshotFile(context.Background(), sp, stateBefore(l)); {
 	case err == nil:
 		// It holds sealed values and credentials, and before/ is open.
 		if err := os.Chmod(stateBefore(l), 0o600); err != nil {

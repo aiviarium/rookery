@@ -5,9 +5,9 @@
 #   go          gofmt, build, vet, golangci-lint, the key-exchange guard, the e2e module compiles
 #   gen         the interface documents and files regenerate without a diff
 #   rookery     unit tests of rookery/ outside its platform (SHARDS=n SHARD=i runs one slice of them)
-#   integration the whole rookery binary on its SQLite state
+#   integration the whole rookery binary on its SQLite store
 #   platform    unit tests of rookery/platform/ and the conformance coverage of the storage spec
-#   pg          every test of rookery/platform/ on Postgres, in Docker
+#   pg          every test of rookery/platform/ and rookery/store/ on Postgres, in Docker
 #   s3          the platform's byte stores on S3, in Docker
 #   js          the Bun workspace: lint, types, tests and the replica bundle current
 #   spec        heron check, lint and fmt on the specs and the guide; Vale on the plugins' guides

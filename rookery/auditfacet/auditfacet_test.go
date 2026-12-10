@@ -16,11 +16,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestImplementsInterface(t *testing.T) {
-	f, err := auditfacet.Build(facet.Deps{State: statetest.New(t),
+	f, err := auditfacet.Build(facet.Deps{State: storetest.New(t),
 		Caller: func(context.Context, *session.ServerCall) rk.Actor { return rk.System }})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func code(err error) status.Code {
 func TestAuditIsForAdministrators(t *testing.T) {
 	t.Parallel()
 	e := testenv.New(t)
-	p := statetest.New(t)
+	p := storetest.New(t)
 	var who testenv.Actor
 	f, err := auditfacet.Build(facet.Deps{State: p, Caller: who.Get})
 	if err != nil {

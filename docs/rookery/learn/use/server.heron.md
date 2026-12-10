@@ -223,7 +223,7 @@ rookery server upgrade --docker ~/rookery --image
 
 `rookery serve` keeps everything in one database: hosts, profiles, hub links, plugins, grants, jobs, secrets, the audit log, people and their accounts, and the apps' documents, issues and messages. A server uses Postgres, Ubuntu's own unless `--database` names yours. Blobs are files under `/var/lib/rookery/blobs`, or in S3-compatible storage. Secrets in the database are sealed with the key in `secretKeyFile`. Only one `rookery serve` uses a database at a time: a second fails at start and says so.
 
-A server of a release before the one database keeps its state in `state.db`. This release doesn't start on it and doesn't upgrade it: install the server afresh and enrol its hosts again.
+A server of a release before the one database keeps its state in `serve/rookery.db` in its data directory. This release doesn't start on it and doesn't upgrade it: install the server afresh and enrol its hosts again.
 
 ## On your own machine {#on_your_own_machine}
 

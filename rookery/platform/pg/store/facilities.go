@@ -713,16 +713,7 @@ func (x storage) List(ctx context.Context, l api.StorageList) ([]api.Entry, stri
 
 type access struct{ s *Store }
 
-func checkPrincipal(p string) error {
-	if _, _, guest := api.GuestOf(p); p == "*" || guest {
-		return nil
-	}
-	kind, id, ok := strings.Cut(p, ":")
-	if !ok || id == "" || kind != "user" && kind != "group" && kind != "node" {
-		return fmt.Errorf("%q is not a principal such as user:<sub>, group:<name>, node:<id>, peer:<hub>/user:<sub> or *: %w", p, api.ErrInvalid)
-	}
-	return nil
-}
+func checkPrincipal(p string) error { return api.CheckPrincipal(p) }
 
 func scanGrant(row pgx.Row) (api.ResourceGrant, error) {
 	var g api.ResourceGrant

@@ -23,7 +23,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func code(err error) status.Code {
@@ -60,7 +60,7 @@ func newWorld(t *testing.T) (*world, func(*testing.T) (map[string]any, io.Reader
 func newWorldWith(t *testing.T, edit func(*facet.Backup)) (*world, func(*testing.T) (map[string]any, io.Reader, error)) {
 	e := testenv.New(t)
 	dir := t.TempDir()
-	st := statetest.New(t)
+	st := storetest.New(t)
 	for _, n := range []string{"forge", "anvil"} {
 		if _, err := st.Hosts().Create(e.Ctx, rk.Host{Name: n, Type: rk.HostManaged}); err != nil {
 			t.Fatal(err)
@@ -148,7 +148,7 @@ func TestBackupArchive(t *testing.T) {
 		if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != f.SHA256 || int64(len(data)) != f.Size {
 			t.Fatalf("%s does not match the manifest", f.Path)
 		}
-		if f.Path != "state/rookery.db" && string(data) != want[f.Path] {
+		if f.Path != "state/store.db" && string(data) != want[f.Path] {
 			t.Fatalf("%s: %q", f.Path, data)
 		}
 	}
@@ -161,9 +161,9 @@ func TestBackupArchive(t *testing.T) {
 		}
 	}
 	// The snapshot is a database that opens and has the hosts.
-	db := filepath.Join(t.TempDir(), "rookery.db")
-	put(t, db, string(files["state/rookery.db"]))
-	s := statetest.NewAt(t, db)
+	db := filepath.Join(t.TempDir(), "store.db")
+	put(t, db, string(files["state/store.db"]))
+	s := storetest.NewAt(t, db)
 	page, err := s.Hosts().List(w.e.Ctx, rk.HostQuery{})
 	if err != nil || len(page.Hosts) != 2 {
 		t.Fatalf("the snapshot's hosts: %+v, %v", page, err)

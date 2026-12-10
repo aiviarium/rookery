@@ -16,11 +16,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/interfaces/conform"
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestImplementsCatalogueInterface(t *testing.T) {
-	f, err := Build(facet.Deps{State: statetest.New(t)})
+	f, err := Build(facet.Deps{State: storetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func testFacet(t *testing.T, p rk.State, nodes facet.NodeStates, caller hostCall
 }
 
 func TestListFiltersAndPages(t *testing.T) {
-	f := testFacet(t, statetest.New(t), nil, nil)
+	f := testFacet(t, storetest.New(t), nil, nil)
 	page, err := f.list(context.Background(), listInput{Limit: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestListFiltersAndPages(t *testing.T) {
 }
 
 func TestSearchWithoutHost(t *testing.T) {
-	f := testFacet(t, statetest.New(t), fakeNodes{}, nil)
+	f := testFacet(t, storetest.New(t), fakeNodes{}, nil)
 	res, err := f.search(context.Background(), searchInput{Text: "gimp", Source: "apt"})
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestSearchWithoutHost(t *testing.T) {
 }
 
 func TestSearchMergesTheHost(t *testing.T) {
-	p := statetest.New(t)
+	p := storetest.New(t)
 	h, err := p.Hosts().Create(context.Background(), rk.Host{Name: "studio", Type: rk.HostWorkstation})
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestSearchMergesTheHost(t *testing.T) {
 }
 
 func TestSearchHostFailure(t *testing.T) {
-	p := statetest.New(t)
+	p := storetest.New(t)
 	if _, err := p.Hosts().Create(context.Background(), rk.Host{Name: "studio", Type: rk.HostWorkstation}); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestSearchHostFailure(t *testing.T) {
 }
 
 func TestSearchUnknownHost(t *testing.T) {
-	f := testFacet(t, statetest.New(t), fakeNodes{}, &fakeHost{})
+	f := testFacet(t, storetest.New(t), fakeNodes{}, &fakeHost{})
 	if _, err := f.search(context.Background(), searchInput{Text: "gimp", Source: "apt", Host: "nobody"}); session.Code(err) != status.NotFound {
 		t.Fatalf("an unknown host gave %v", err)
 	}
@@ -168,7 +168,7 @@ func TestSearchUnknownHost(t *testing.T) {
 // the same id.
 func TestPluginEntries(t *testing.T) {
 	core := Core()
-	f := testFacet(t, statetest.New(t), nil, nil)
+	f := testFacet(t, storetest.New(t), nil, nil)
 	f.source = func() []Entry {
 		return []Entry{
 			{ID: "apt:zebra", Label: "Zebra", Description: "A package no core entry has.", Group: "cli"},

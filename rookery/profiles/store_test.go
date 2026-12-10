@@ -8,14 +8,14 @@ import (
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 // TestRevisionZeroIsNotFound: revisions start at 1, so 0 is not the current
 // profile, and a revision that was never written is not found either.
 func TestRevisionZeroIsNotFound(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func (s stateWithStorage) Storage() rk.Storage { return s.storage }
 // failed write leaves neither.
 func TestPutIsAtomic(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)

@@ -67,15 +67,15 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/agentfixture"
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/localsock"
+	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/provision/fakeansible"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state"
+	rkstore "github.com/aiviarium/rookery/rookery/store"
 	"github.com/aiviarium/rookery/rookery/term/holder"
 )
 
@@ -238,7 +238,7 @@ func run(ctx context.Context, opts options) error {
 		return err
 	}
 
-	p, err := state.Open(ctx, state.Options{Path: filepath.Join(dir, "state.db"), Key: key, Log: log})
+	p, err := rkstore.Open(ctx, rkstore.Options{Path: filepath.Join(dir, "store.db"), Key: key, Log: log})
 	if err != nil {
 		return err
 	}

@@ -16,11 +16,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/secretsfacet"
 	"github.com/aiviarium/rookery/rookery/services"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestImplementsInterface(t *testing.T) {
-	f, err := secretsfacet.Build(facet.Deps{State: statetest.New(t),
+	f, err := secretsfacet.Build(facet.Deps{State: storetest.New(t),
 		Caller: func(context.Context, *session.ServerCall) rk.Actor { return rk.System }})
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestServiceSecrets(t *testing.T) {
 func TestTrustedReachRookeryNamespace(t *testing.T) {
 	t.Parallel()
 	e := testenv.New(t)
-	p := statetest.New(t)
+	p := storetest.New(t)
 	var who testenv.Actor
 	f, err := secretsfacet.Build(facet.Deps{State: p, Caller: who.Get})
 	if err != nil {

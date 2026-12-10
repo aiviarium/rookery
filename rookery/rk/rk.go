@@ -5,8 +5,9 @@ package rk
 
 import (
 	"context"
-	"errors"
 	"time"
+
+	"github.com/aiviarium/rookery/rookery/platform/api"
 )
 
 // State is everything the domain keeps: one part per concern, so a part
@@ -25,15 +26,12 @@ type State interface {
 }
 
 // Errors every implementation returns, wrapped or not; test with errors.Is.
+// They are the platform's, which keeps Rookery's records and facilities.
 var (
-	// ErrNotFound means the thing asked for does not exist.
-	ErrNotFound = errors.New("not found")
-	// ErrExists means a create or rename collides with what exists.
-	ErrExists = errors.New("already exists")
-	// ErrInvalid means the input breaks a rule the state keeps.
-	ErrInvalid = errors.New("invalid")
-	// ErrClosed means the state was closed.
-	ErrClosed = errors.New("state closed")
+	ErrNotFound = api.ErrNotFound
+	ErrExists   = api.ErrExists
+	ErrInvalid  = api.ErrInvalid
+	ErrClosed   = api.ErrClosed
 )
 
 // Changes tells of changes to the desired state.

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every Magpie test on Postgres, in a throwaway container on a free port.
+# Every test of the platform and of Rookery's store on Postgres, in a
+# throwaway container on a free port.
 # Needs Docker; says so and skips without it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,4 +14,4 @@ for _ in $(seq 60); do docker exec "$name" pg_isready -h 127.0.0.1 -U magpie -q 
 docker exec "$name" pg_isready -h 127.0.0.1 -U magpie -q || { echo "Postgres did not start within 30 s" >&2; exit 1; }
 port=$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')
 MAGPIE_TEST_POSTGRES="postgres://magpie:magpie-test@127.0.0.1:$port/postgres?sslmode=disable" \
-  go test -p "${TEST_PARALLEL:-4}" -race -timeout 5m ./...
+  go test -p "${TEST_PARALLEL:-4}" -race -timeout 5m ./... ../store/...

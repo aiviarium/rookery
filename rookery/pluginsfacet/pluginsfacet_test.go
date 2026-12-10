@@ -34,12 +34,12 @@ import (
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
 func TestImplementsPluginsInterface(t *testing.T) {
-	f, err := pluginsfacet.Build(facet.Deps{State: statetest.New(t)})
+	f, err := pluginsfacet.Build(facet.Deps{State: storetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

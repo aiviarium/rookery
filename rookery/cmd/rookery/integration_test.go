@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/seal"
 
 	"github.com/aiviarium/rookery/rookery/cli"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/localsock"
-	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/store"
 )
 
 // TestIntegrationServe runs the sparrow hub (after `rookery hub-config`)
@@ -54,13 +54,13 @@ func TestIntegrationServe(t *testing.T) {
 		return &cli.Env{Version: "test", Stdout: os.Stderr, Stderr: os.Stderr, Wiring: cli.Wiring{NewSecretKey: seal.Generate, ServePlugins: servePlugins}}
 	}
 
-	// A host made in the state file before the server starts shows in the
+	// A host made in the store before the server starts shows in the
 	// list. The file belongs to one process at a time, so it is closed
 	// again before rookery serve opens it.
 	if err := os.MkdirAll(serveDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	st, err := state.OpenFile(ctx, config.StateFile(dir), keyFile, nil)
+	st, err := openStore(ctx, dir, keyFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,8 +148,8 @@ func TestIntegrationServe(t *testing.T) {
 		t.Fatal("rookery serve still publishes rookery.spaces")
 	}
 	n.Close()
-	if _, err := os.Stat(config.StateFile(dir)); err != nil {
-		t.Fatalf("the state file is not in rookery serve's directory: %v", err)
+	if _, err := os.Stat(config.StoreFile(dir)); err != nil {
+		t.Fatalf("the store's file is not in rookery serve's directory: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(serveDir, "blobs")); err == nil {
 		t.Fatal("rookery serve made a blobs directory")
@@ -166,7 +166,7 @@ func TestIntegrationServe(t *testing.T) {
 	if code := stop(); code != 0 {
 		t.Fatalf("rookery serve exited %d after the restart", code)
 	}
-	st, err = state.OpenFile(ctx, config.StateFile(dir), keyFile, nil)
+	st, err = openStore(ctx, dir, keyFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,4 +177,13 @@ func TestIntegrationServe(t *testing.T) {
 	}
 	cancel()
 	<-hubDone
+}
+
+// openStore opens rookery serve's SQLite store in the data directory dir.
+func openStore(ctx context.Context, dir, keyFile string) (*store.Store, error) {
+	key, err := seal.LoadKey(keyFile)
+	if err != nil {
+		return nil, err
+	}
+	return store.Open(ctx, store.Options{Path: config.StoreFile(dir), Key: key})
 }

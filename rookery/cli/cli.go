@@ -17,7 +17,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/plugindef"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/store"
 )
 
 // Wiring is what cmd/rookery gives the CLI: the platform's implementation,
@@ -27,7 +27,7 @@ type Wiring struct {
 	NewSecretKey func() string
 	// ServePlugins adds the plugin manager and the plugins' records to
 	// `rookery serve` before it starts.
-	ServePlugins func(ctx context.Context, st *state.Store, c *config.Server, o *serve.Options) error
+	ServePlugins func(ctx context.Context, st *store.Store, c *config.Server, o *serve.Options) error
 	// EvaluatePlugin reads the plugin in a folder and evaluates its
 	// definition, for `rookery plugin check`; nil evaluates it with
 	// plugindef.ReadDir.

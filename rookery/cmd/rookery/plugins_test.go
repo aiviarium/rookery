@@ -27,7 +27,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 // pluginEnv is a hub with the Web Profile on, `rookery serve` on a fake
@@ -66,7 +66,7 @@ func startPlugins(t *testing.T, dir string) *pluginEnv {
 	}
 	t.Cleanup(func() { h.Close(2 * time.Second) })
 	e := &pluginEnv{t: t, ctx: ctx, hub: h, modules: t.TempDir()}
-	p := statetest.New(t)
+	p := storetest.New(t)
 	e.plugins = pluginmanager.New(pluginmanager.Options{Store: pluginmanager.NewMemoryStore(), AssetsDir: e.modules, Log: log})
 	if _, err := e.plugins.InstallDir(ctx, dir, "builtin", ""); err != nil {
 		t.Fatal(err)

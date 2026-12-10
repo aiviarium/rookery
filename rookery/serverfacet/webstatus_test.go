@@ -13,7 +13,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
@@ -58,7 +58,7 @@ func TestStatusCarriesTheWebBuild(t *testing.T) {
 	}
 	follow := &facet.WebFollow{}
 	follow.Set(facet.WebFollowResult{Digest: sum, By: "user:ada", At: time.Now().UTC(), Err: "the source did not answer"})
-	f, err := serverfacet.Build(facet.Deps{State: statetest.New(t), Web: st, WebFollow: follow,
+	f, err := serverfacet.Build(facet.Deps{State: storetest.New(t), Web: st, WebFollow: follow,
 		Release: release.New("2.0.0", "", t.TempDir()), ReleaseSource: release.Source{URL: "https://example.test"}})
 	if err != nil {
 		t.Fatal(err)

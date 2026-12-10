@@ -12,11 +12,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/profiles"
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestImplementsProfilesInterface(t *testing.T) {
-	f, err := profiles.Build(facet.Deps{State: statetest.New(t)})
+	f, err := profiles.Build(facet.Deps{State: storetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestImplementsProfilesInterface(t *testing.T) {
 
 func TestStore(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func TestStore(t *testing.T) {
 // made by the caller, and answers not found for a revision it has not got.
 func TestRestore(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestRestore(t *testing.T) {
 // still lists and forgets those of the features it drops.
 func TestRestoreSecrets(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestRestoreSecrets(t *testing.T) {
 // TestPrune: the newest 50 revisions and the one last applied are kept.
 func TestPrune(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +181,7 @@ func TestPrune(t *testing.T) {
 
 func TestStoreSecrets(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	h, err := p.Hosts().Create(ctx, rk.Host{Name: "forge", Type: rk.HostNest})
 	if err != nil {
 		t.Fatal(err)

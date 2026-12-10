@@ -10,13 +10,13 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/pluginmanager"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/store"
 )
 
 // servePlugins adds the plugin manager's pieces to `rookery serve`: the
 // plugins' records and the plugin manager, which publishes their client
 // halves.
-func servePlugins(_ context.Context, st *state.Store, c *config.Server, o *serve.Options) error {
+func servePlugins(_ context.Context, st *store.Store, c *config.Server, o *serve.Options) error {
 	log := o.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)

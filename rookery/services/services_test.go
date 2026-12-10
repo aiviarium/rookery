@@ -31,11 +31,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/provision"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/services"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestImplementsServicesInterface(t *testing.T) {
-	f, err := services.Build(facet.Deps{State: statetest.New(t)})
+	f, err := services.Build(facet.Deps{State: storetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

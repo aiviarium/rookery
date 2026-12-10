@@ -4,7 +4,7 @@
 
 | Path | Holds |
 | --- | --- |
-| `rookery/` | The one Go module of Rookery. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own. Its state is SQLite, in `state/` |
+| `rookery/` | The one Go module of Rookery. The program is in `cmd/rookery`, the CLI in `cli/` and rookeryd in `hostd/`. The install, the mesh, provisioning and machines have packages of their own. Its records are on the platform's storage, in `store/` |
 | `rookery/interfaces/` | The interface documents of every facet, with test vectors and their generator |
 | `api/` | `@aiviarium/rookery-api`, the TypeScript types of every interface |
 | `rookery/plugin/` | The Heron kinds a plugin's `plugin.heron` is written in, at the version of Rookery's plugin API |

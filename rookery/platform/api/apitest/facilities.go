@@ -764,8 +764,8 @@ func access(t *testing.T, f api.Facilities) {
 	if gs, _ := a.Grants(c, "host://h2"); gs.Owner != "user:bob" {
 		t.Fatalf("owner: %+v", gs)
 	}
-	// A node is granted like a person; plugin principals are no more.
-	for _, bad := range []string{"plugin:lint", "node:"} {
+	// A node is granted like a person.
+	for _, bad := range []string{"plugin:", "node:"} {
 		_, err = a.Grant(c, api.ResourceGrant{Resource: "host://h1", Principal: bad, Level: api.LevelUse})
 		is(t, err, api.ErrInvalid, bad)
 	}

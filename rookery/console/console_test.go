@@ -14,11 +14,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestImplementsConsoleInterface(t *testing.T) {
-	f, err := console.Build(facet.Deps{State: statetest.New(t)})
+	f, err := console.Build(facet.Deps{State: storetest.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

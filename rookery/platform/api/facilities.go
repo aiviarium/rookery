@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -856,6 +857,27 @@ func GuestOf(principal string) (hub, sub string, ok bool) {
 	}
 	return hub, sub, true
 }
+
+// CheckPrincipal checks that p is one of the forms of a principal:
+// user:<sub>, group:<name>, node:<id>, plugin:<id>, peer:<hub>/user:<sub>
+// or *.
+func CheckPrincipal(p string) error {
+	if _, _, guest := GuestOf(p); p == "*" || guest {
+		return nil
+	}
+	kind, id, ok := strings.Cut(p, ":")
+	switch {
+	case ok && kind == "plugin" && pluginID.MatchString(id) && id != "rookery":
+		return nil
+	case ok && id != "" && (kind == "user" || kind == "group" || kind == "node"):
+		return nil
+	}
+	return fmt.Errorf("%q is not a principal such as user:<sub>, group:<name>, node:<id>, plugin:<id>, peer:<hub>/user:<sub> or *: %w", p, ErrInvalid)
+}
+
+// pluginID is a plugin's id: lower-case letters, digits and -, starting
+// with a letter, at most 40 of them.
+var pluginID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
 // UserQuery selects people, by name.
 type UserQuery struct {

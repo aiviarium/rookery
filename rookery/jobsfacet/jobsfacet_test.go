@@ -19,11 +19,11 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/jobsfacet"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestImplementsInterface(t *testing.T) {
-	f, err := jobsfacet.Build(facet.Deps{State: statetest.New(t),
+	f, err := jobsfacet.Build(facet.Deps{State: storetest.New(t),
 		Caller: func(context.Context, *session.ServerCall) rk.Actor { return rk.System }})
 	if err != nil {
 		t.Fatal(err)

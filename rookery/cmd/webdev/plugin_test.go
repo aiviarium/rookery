@@ -28,7 +28,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/pluginfake"
 	"github.com/aiviarium/rookery/rookery/plugin"
 	"github.com/aiviarium/rookery/rookery/plugindef"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestMain(m *testing.M) {
@@ -285,7 +285,7 @@ func hostUUID(t *testing.T, hexID string) value.UUID {
 
 func TestLoadDevPluginsValidation(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	recs := pluginfake.NewPluginRecords()
 	rt := pluginfake.NewPluginManager(recs)
 

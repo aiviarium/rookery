@@ -8,7 +8,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/internal/stored"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 type inner struct {
@@ -33,7 +33,7 @@ type record struct {
 func TestRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	r := stored.Records{Storage: statetest.New(t).Storage(), Namespace: "test"}
+	r := stored.Records{Storage: storetest.New(t).Storage(), Namespace: "test"}
 	at := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	in := record{ID: [16]byte{1, 2}, Name: "n", Count: -3, Ratio: 0.5, At: at, Data: []byte{9},
 		Inner: []inner{{Port: 22}, {Port: 80, Hint: "web"}}, Ptr: &inner{Port: 1},

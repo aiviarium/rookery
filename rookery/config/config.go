@@ -77,17 +77,24 @@ func HubDir(data string) string { return filepath.Join(data, hubDir) }
 // the plugins' folders.
 func ServeDir(data string) string { return filepath.Join(data, serveDir) }
 
-// StateFile is Rookery's own state, the SQLite database of rookery serve, in
-// its directory.
-func StateFile(data string) string { return filepath.Join(ServeDir(data), "rookery.db") }
+// StoreFile is the SQLite database of rookery serve's store, in its
+// directory, when server.json names no Postgres database.
+func StoreFile(data string) string { return filepath.Join(ServeDir(data), "store.db") }
+
+// EarlierStoreFile is the store of a release before the one backend, on
+// which rookery serve refuses to start (rookery.setup.upgrade.no_earlier_store).
+func EarlierStoreFile(data string) string { return filepath.Join(ServeDir(data), "rookery.db") }
 
 // Server is server.json.
 type Server struct {
 	// DataDir is the data directory; HubDir, ServeDir and SecretsDir are
 	// in it.
 	DataDir string `json:"dataDir"`
-	// SecretKeyFile holds the key that seals secrets in the state.
+	// SecretKeyFile holds the key that seals secrets in the store.
 	SecretKeyFile string `json:"secretKeyFile"`
+	// Database is the server's Postgres database; nil keeps the store in
+	// SQLite, StoreFile.
+	Database *Database `json:"database,omitempty"`
 	// Hub is the hub's part, which `rookery hub-config` turns into the
 	// sparrow hub's config.
 	Hub Hub `json:"hub"`
@@ -135,7 +142,7 @@ type LegacyZitadel struct {
 
 // legacyServer reads server.json with the fields of older releases that
 // Rookery no longer has, so that an existing file still reads: the
-// database's URL (Rookery's state is a SQLite file, StateFile), the
+// database's URL of a stack before the one store, the
 // address of a webhooks listener that is gone, the platform's settings,
 // the plugins' settings, whose one switch ran plugin code on the server,
 // and the identity stack of an install that predates the built-in issuer,
@@ -147,6 +154,24 @@ type legacyServer struct {
 	Settings        json.RawMessage `json:"settings"`
 	LegacyIdentity  json.RawMessage `json:"zitadel"`
 	Plugins         json.RawMessage `json:"plugins"`
+}
+
+// Database names a Postgres database by a file that holds its URL, which
+// may carry a password, so it stays out of server.json.
+type Database struct {
+	URLFile string `json:"urlFile"`
+}
+
+// DatabaseURL is the Postgres URL server.json names, or "" for SQLite.
+func (c *Server) DatabaseURL() (string, error) {
+	if c.Database == nil {
+		return "", nil
+	}
+	u, err := ReadSecret(c.Database.URLFile)
+	if err != nil {
+		return "", fmt.Errorf("the database's URL: %w", err)
+	}
+	return u, nil
 }
 
 // LegacyIdentity says server.json is an earlier release's, whose identity

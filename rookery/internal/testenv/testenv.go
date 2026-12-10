@@ -32,8 +32,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubctl"
 	"github.com/aiviarium/rookery/rookery/internal/tlspin"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 // The test environment's credentials.
@@ -63,7 +63,7 @@ var (
 type Env struct {
 	T     testing.TB
 	Hub   *hub.Hub
-	State *state.Store
+	State *store.Store
 	Ctx   context.Context
 	Log   *slog.Logger
 	// HubDir is the hub's state folder.
@@ -125,7 +125,7 @@ func NewFor(t testing.TB, life time.Duration) *Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { h.Close(2 * time.Second) })
-	return &Env{T: t, Hub: h, State: statetest.New(t), Ctx: ctx, Log: log, HubDir: dir}
+	return &Env{T: t, Hub: h, State: storetest.New(t), Ctx: ctx, Log: log, HubDir: dir}
 }
 
 // Dial connects to the hub in memory.

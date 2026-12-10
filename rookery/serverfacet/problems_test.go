@@ -14,7 +14,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/logring"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestProblemsAreTheLoggedWarningsForAdmins(t *testing.T) {
@@ -25,7 +25,7 @@ func TestProblemsAreTheLoggedWarningsForAdmins(t *testing.T) {
 	log.Warn("a host did not answer", "host", "studio", "token", "made-up-token")
 	log.Error("the hub link dropped", "err", "connection reset")
 	var who testenv.Actor
-	f, err := serverfacet.Build(facet.Deps{State: statetest.New(t), Caller: who.Get, Problems: ring})
+	f, err := serverfacet.Build(facet.Deps{State: storetest.New(t), Caller: who.Get, Problems: ring})
 	if err != nil {
 		t.Fatal(err)
 	}

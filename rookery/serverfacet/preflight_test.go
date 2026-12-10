@@ -25,7 +25,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 )
 
@@ -110,7 +110,7 @@ func preflightWorld(t *testing.T, src release.Source, opts ...func(*facet.Deps))
 	recs := &records{m: map[string]facet.PluginRecord{}}
 	var who testenv.Actor
 	who.Set(rk.Actor{Principal: "user:ada"})
-	d := facet.Deps{State: statetest.New(t), Caller: who.Get, PluginRecords: recs, ReleaseSource: src,
+	d := facet.Deps{State: storetest.New(t), Caller: who.Get, PluginRecords: recs, ReleaseSource: src,
 		Release: release.New("2.0.0", "", t.TempDir()), Upgrade: &upgrade.Channel{L: l}}
 	for _, o := range opts {
 		o(&d)

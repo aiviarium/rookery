@@ -18,7 +18,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/migrateidentity"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 )
 
@@ -78,7 +78,7 @@ func newRig(t *testing.T, u facet.Restorer, mv facet.IdentityMover, stack bool) 
 	put(t, filepath.Join(l.UnitDir, install.UpgradePath), "")
 	var who testenv.Actor
 	who.Set(rk.Actor{Principal: testenv.AdminPrincipal, Groups: []string{testenv.AdminGroup}})
-	d := facet.Deps{State: statetest.New(t), Caller: who.Get, Upgrade: &upgrade.Channel{L: l}, Restore: u, IdentityStack: stack, MigrationResult: kept}
+	d := facet.Deps{State: storetest.New(t), Caller: who.Get, Upgrade: &upgrade.Channel{L: l}, Restore: u, IdentityStack: stack, MigrationResult: kept}
 	if mv != nil {
 		d.IdentityMove = mv
 	}

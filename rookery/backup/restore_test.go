@@ -63,7 +63,7 @@ func makeState(t *testing.T, path string, version int, hosts bool) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite3", path)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,14 +74,13 @@ func makeState(t *testing.T, path string, version int, hosts bool) {
 	if _, err := db.Exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'test', 0)", version); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("CREATE TABLE hosts (id BLOB)"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("CREATE TABLE hub_links (id BLOB)"); err != nil {
-		t.Fatal(err)
+	for _, table := range []string{"storage (namespace TEXT, key TEXT)", "entities (id BLOB)", "blobs (id BLOB)"} {
+		if _, err := db.Exec("CREATE TABLE " + table); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if hosts {
-		if _, err := db.Exec("INSERT INTO hosts (id) VALUES (x'00')"); err != nil {
+		if _, err := db.Exec("INSERT INTO storage (namespace, key) VALUES ('rookery', 'records/hosts/00')"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,7 +144,7 @@ func write(t *testing.T, path, text string) string {
 // install is a server's directories with the files a restore replaces.
 func install(t *testing.T, dir string) (*config.Server, map[string]string) {
 	t.Helper()
-	state := config.StateFile(dir)
+	state := config.StoreFile(dir)
 	makeState(t, state, 1, false)
 	old := map[string]string{
 		"state":       string(must(t, state)),
@@ -189,7 +188,7 @@ func TestRestorePutsTheArchiveBack(t *testing.T) {
 	if got := string(must(t, filepath.Join(config.HubDir(dir), "selfsigned.key"))); got != "hub-key" {
 		t.Fatalf("hub key %q", got)
 	}
-	v, err := stateVersion(config.StateFile(dir))
+	v, err := stateVersion(config.StoreFile(dir))
 	if err != nil || v != 1 {
 		t.Fatalf("state version %d, %v", v, err)
 	}
@@ -238,7 +237,7 @@ func TestRestoreSkipsTheMeshAndOwnsTheRest(t *testing.T) {
 			t.Fatalf("the restore put %s back: %v", p, err)
 		}
 	}
-	for _, want := range []string{"relay.json", "seal.key", "rookery.db", "selfsigned.key"} {
+	for _, want := range []string{"relay.json", "seal.key", "store.db", "selfsigned.key"} {
 		if !slices.Contains(owned, want) {
 			t.Fatalf("the restore did not give %s to the rookery account: %v", want, owned)
 		}
@@ -296,7 +295,7 @@ func TestRestoreRefusesDataWithoutForce(t *testing.T) {
 	archive := makeArchive(t, dir)
 	c, _ := install(t, dir)
 	// The install holds a host already.
-	addHost(t, config.StateFile(dir))
+	addHost(t, config.StoreFile(dir))
 	o := opts(c)
 	if err := backup.Restore(context.Background(), o, archive); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("err %v", err)
@@ -306,7 +305,7 @@ func TestRestoreRefusesDataWithoutForce(t *testing.T) {
 func TestRestoreRefusesABadChecksum(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "bad.tar.gz")
-	files := map[string]string{"state/rookery.db": "", "secrets/seal.key": "abc", "etc/server.json": "{}", "hub/selfsigned.key": "key"}
+	files := map[string]string{"state/store.db": "", "secrets/seal.key": "abc", "etc/server.json": "{}", "hub/selfsigned.key": "key"}
 	var list []backup.ManifestFile
 	for name, text := range files {
 		list = append(list, backup.ManifestFile{Path: name, SHA256: sum([]byte(text)), Size: int64(len(text))})
@@ -321,6 +320,25 @@ func TestRestoreRefusesABadChecksum(t *testing.T) {
 	o := opts(c)
 	o.Force = true
 	if err := backup.Restore(context.Background(), o, path); err == nil || !strings.Contains(err.Error(), "does not match its manifest") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// An archive of a release before the one backend is refused, saying to
+// install afresh (rookery.setup.upgrade.no_earlier_store).
+func TestRestoreRefusesAnEarlierStore(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "earlier.tar.gz")
+	files := map[string]string{"state/rookery.db": "", "secrets/seal.key": "abc", "etc/server.json": "{}", "hub/selfsigned.key": "key"}
+	var list []backup.ManifestFile
+	for name, text := range files {
+		list = append(list, backup.ManifestFile{Path: name, SHA256: sum([]byte(text)), Size: int64(len(text))})
+	}
+	writeArchive(t, path, backup.Manifest{Version: backup.Version, Files: list}, files)
+	c, _ := install(t, dir)
+	o := opts(c)
+	o.Force = true
+	if err := backup.Restore(context.Background(), o, path); err == nil || !strings.Contains(err.Error(), "install the server afresh") {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -346,18 +364,18 @@ func TestRestoreRollsBackWhenTheServerDoesNotComeUp(t *testing.T) {
 
 func addHost(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("INSERT INTO hosts (id) VALUES (x'01')"); err != nil {
+	if _, err := db.Exec("INSERT INTO storage (namespace, key) VALUES ('rookery', 'records/hosts/01')"); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func stateVersion(path string) (int, error) {
-	db, err := sql.Open("sqlite3", path)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return 0, err
 	}
@@ -375,7 +393,7 @@ func rewriteState(t *testing.T, path string, version int) {
 	db := filepath.Join(dir, "state.db")
 	makeState(t, db, version, true)
 	b := must(t, db)
-	replaceInArchive(t, path, "state/rookery.db", b)
+	replaceInArchive(t, path, "state/store.db", b)
 }
 
 // replaceInArchive rewrites one file in an archive, with its manifest

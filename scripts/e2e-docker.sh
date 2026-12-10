@@ -197,7 +197,7 @@ step "Back up"
 listing=$(tar tzf "$dir/b.tar.gz")
 # The sign-in's accounts are in the state, which the archive holds; no
 # identity database or container goes with it.
-if ! printf '%s\n' "$listing" | grep -qx 'state/rookery.db' || printf '%s\n' "$listing" | grep -q '^identity/'; then
+if ! printf '%s\n' "$listing" | grep -qx 'state/store.db' || printf '%s\n' "$listing" | grep -q '^identity/'; then
   echo "e2e-docker: the backup holds:" >&2
   printf '%s\n' "$listing" >&2
   die "the backup holds no state, or an identity folder"

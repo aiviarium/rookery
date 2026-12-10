@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/aiviarium/rookery/rookery/seal"
+	"github.com/aiviarium/rookery/rookery/platform/seal"
 
 	"github.com/aiviarium/rookery/rookery/cli"
 )

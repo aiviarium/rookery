@@ -7,7 +7,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func TestIsAdmin(t *testing.T) {
@@ -46,7 +46,7 @@ func TestPluginMay(t *testing.T) {
 // The level is the highest the principal, a forwarded group and * hold.
 func TestAccessLevel(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	d := facet.Deps{State: p}
 	const res = "host://00000000000000000000000000000001"
 	a := rk.Actor{Principal: "user:mo", Groups: []string{"group:member", "group:ops"}}

@@ -15,7 +15,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/facet"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 )
 
@@ -58,7 +58,7 @@ func newWorld(t *testing.T) *world {
 		_, _ = rw.Write(w.archive)
 	}))
 	t.Cleanup(w.srv.Close)
-	w.d = facet.Deps{State: statetest.New(t), Web: &webbuild.Store{Dir: t.TempDir()}, WebClient: w.srv.Client()}
+	w.d = facet.Deps{State: storetest.New(t), Web: &webbuild.Store{Dir: t.TempDir()}, WebClient: w.srv.Client()}
 	return w
 }
 

@@ -12,7 +12,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serverfacet"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 )
 
@@ -49,7 +49,7 @@ func (r fakeRun) Step(context.Context, rk.Step) error         { return nil }
 // plain restore does not.
 func TestRestoreHerePassesKeepAddress(t *testing.T) {
 	e := testenv.New(t)
-	st := statetest.New(t)
+	st := storetest.New(t)
 	dir := t.TempDir()
 	const name = "rookery-backup-20260101T000000Z.tar.gz"
 	put(t, filepath.Join(dir, "backups", name), "archive")

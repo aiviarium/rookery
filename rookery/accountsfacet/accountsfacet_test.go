@@ -16,7 +16,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/interfaces/conform/sval"
 	"github.com/aiviarium/rookery/rookery/internal/testenv"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func code(err error) status.Code {
@@ -28,7 +28,7 @@ func code(err error) status.Code {
 }
 
 func TestImplementsInterface(t *testing.T) {
-	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Identity: &testenv.IdentityProvider{},
+	f, err := accountsfacet.Build(facet.Deps{State: storetest.New(t), Identity: &testenv.IdentityProvider{},
 		Caller: func(context.Context, *session.ServerCall) rk.Actor { return rk.System }})
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestExternalIssuerAnswersUnavailable(t *testing.T) {
 	t.Parallel()
 	e := testenv.New(t)
 	var who testenv.Actor
-	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Caller: who.Get})
+	f, err := accountsfacet.Build(facet.Deps{State: storetest.New(t), Caller: who.Get})
 	if err != nil || f == nil {
 		t.Fatalf("a facet without a provider: %v, %v", f, err)
 	}
@@ -183,7 +183,7 @@ func TestNotYourOwnAccount(t *testing.T) {
 	e := testenv.New(t)
 	idp := &testenv.IdentityProvider{People: []rk.Account{{Subject: "root1", Login: "root@example.test", State: rk.AccountActive}}}
 	var who testenv.Actor
-	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Identity: idp, Caller: who.Get})
+	f, err := accountsfacet.Build(facet.Deps{State: storetest.New(t), Identity: idp, Caller: who.Get})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestRoleAndUnlock(t *testing.T) {
 		{Subject: "mo1", Login: "mo@example.test", State: rk.AccountLocked, Role: "member"},
 	}}
 	var who testenv.Actor
-	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Identity: idp, Caller: who.Get})
+	f, err := accountsfacet.Build(facet.Deps{State: storetest.New(t), Identity: idp, Caller: who.Get})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestOwnCredentials(t *testing.T) {
 		{Subject: "mo1", Login: "mo@example.test", State: rk.AccountActive, Role: "member"},
 	}}
 	var who testenv.Actor
-	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Identity: idp, Caller: who.Get})
+	f, err := accountsfacet.Build(facet.Deps{State: storetest.New(t), Identity: idp, Caller: who.Get})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestFirstAdminIsForTheLocalSocket(t *testing.T) {
 	e := testenv.New(t)
 	idp := &testenv.IdentityProvider{}
 	var who testenv.Actor
-	f, err := accountsfacet.Build(facet.Deps{State: statetest.New(t), Identity: idp, Caller: who.Get})
+	f, err := accountsfacet.Build(facet.Deps{State: storetest.New(t), Identity: idp, Caller: who.Get})
 	if err != nil {
 		t.Fatal(err)
 	}

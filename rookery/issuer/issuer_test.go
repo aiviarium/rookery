@@ -32,9 +32,9 @@ import (
 	"github.com/aiviarium/sparrow/go/web"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/seal"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 const issuerID = "login.example.test"
@@ -53,7 +53,7 @@ func newSite(t *testing.T, mod ...func(*Options)) *site {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
-	st := statetest.New(t)
+	st := storetest.New(t)
 	key, err := seal.ParseKey(seal.Generate())
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func newSite(t *testing.T, mod ...func(*Options)) *site {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
 	s.http = &http.Client{Transport: tr}
-	o := Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: s.base, IssuerID: issuerID,
+	o := Options{Storage: st.Signin(), Key: key, Audit: st.Audit(), Issuer: s.base, IssuerID: issuerID,
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
 	for _, m := range mod {
 		m(&o)

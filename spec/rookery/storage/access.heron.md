@@ -10,13 +10,13 @@ lower-case letters, digits, `-` and `.`: a space `space://<id>`, one global row 
 </term>
 
 <term id="principal">
-Who a grant is for: a person `user:<sub>`, a group `group:<name>`, a node `node:<id>`, a guest from a peer hub `peer:<hub>/user:<sub>`, or `*` for
-everyone signed in.
+Who a grant is for: a person `user:<sub>`, a group `group:<name>`, a node `node:<id>`, a plugin acting on its own `plugin:<id>`, a guest from a peer hub `peer:<hub>/user:<sub>`, or `*` for
+everyone signed in. A plugin's id is at most 40 lower-case letters, digits and `-`, starts with a letter, and isn't `rookery`.
 </term>
 
 <term id="principal_set" aliases={["principal set"]}>
 The principals a call acts as: its acting principal, each group the hub forwards with the call,
-and `*`.
+and `*` when the acting principal is a person or a node.
 </term>
 
 <term id="level">

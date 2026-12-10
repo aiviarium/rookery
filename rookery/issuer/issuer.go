@@ -9,7 +9,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,11 +22,10 @@ import (
 	"github.com/aiviarium/rookery/rookery/proxyheader"
 	"github.com/aiviarium/sparrow/go/names"
 	"github.com/aiviarium/sparrow/signin"
-	"github.com/aiviarium/sparrow/signin/sqlitestore"
 
 	"github.com/aiviarium/rookery/rookery/config"
+	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/seal"
 )
 
 // What Rookery gives the sign-in: the one client the programs that sign in
@@ -64,9 +62,8 @@ const sealContext = "signin"
 
 // Options configure New.
 type Options struct {
-	// DB is the writer of Rookery's state, in which the sign-in keeps its
-	// own tables.
-	DB *sql.DB
+	// Storage is the sign-in's tables, in Rookery's store, migrated.
+	Storage signin.Storage
 	// Key seals the sign-in's signing keys.
 	Key *seal.Key
 	// Audit records the security events the sign-in reports.
@@ -109,11 +106,8 @@ type Issuer struct {
 
 var _ rk.IdentityProvider = (*Issuer)(nil)
 
-// New makes the sign-in's tables when they are missing and the issuer.
+// New makes the issuer on the sign-in's tables.
 func New(ctx context.Context, o Options) (*Issuer, error) {
-	if err := sqlitestore.Migrate(ctx, o.DB); err != nil {
-		return nil, err
-	}
 	log := o.Log
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
@@ -122,7 +116,7 @@ func New(ctx context.Context, o Options) (*Issuer, error) {
 	if now == nil {
 		now = time.Now
 	}
-	s, err := signin.New(ctx, signin.Options{Storage: sqlitestore.Storage{DB: o.DB}, Sealer: sealer{o.Key}, Audit: auditor{o.Audit},
+	s, err := signin.New(ctx, signin.Options{Storage: o.Storage, Sealer: sealer{o.Key}, Audit: auditor{o.Audit},
 		Issuer: o.Issuer, IssuerID: o.IssuerID, ClientID: ClientID, Brand: Brand, CookiePrefix: CookiePrefix, Roles: roles,
 		Passwords: !o.NoPasswords, Redirects: o.Redirects, TrustedProxies: o.TrustedProxies, HSTS: o.HSTS, Now: o.Now, Log: log.With("part", "signin")})
 	if err != nil {

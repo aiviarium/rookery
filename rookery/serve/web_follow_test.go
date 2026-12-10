@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 	"github.com/aiviarium/rookery/rookery/webfacet"
 )
@@ -24,7 +24,7 @@ func TestWebMarkForAnotherVersionIsIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &webbuild.Store{Dir: t.TempDir()}
-	s := New(Options{State: statetest.New(t), Web: st, StateDir: dir, Version: "2.0.0"})
+	s := New(Options{State: storetest.New(t), Web: st, StateDir: dir, Version: "2.0.0"})
 	s.followWebAfterUpgrade(context.Background())
 	if _, err := os.Stat(webfacet.FollowMarkerPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("the marker is still there: %v", err)

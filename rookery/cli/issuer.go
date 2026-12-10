@@ -13,10 +13,10 @@ import (
 	"github.com/aiviarium/rookery/rookery/hubfront"
 	"github.com/aiviarium/rookery/rookery/issuer"
 	"github.com/aiviarium/rookery/rookery/migrateidentity"
+	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/proxyheader"
-	"github.com/aiviarium/rookery/rookery/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/store"
 	"github.com/aiviarium/rookery/rookery/zitadelread"
 )
 
@@ -24,7 +24,7 @@ import (
 // names: it serves the sign-in, keeps the first administrator's invite and,
 // with acme, fetches the certificates of the issuer's name and the hub's.
 // The issuer is also how rookery.accounts manages accounts.
-func wireIssuer(ctx context.Context, c *config.Server, st *state.Store, log *slog.Logger, o *serve.Options) error {
+func wireIssuer(ctx context.Context, c *config.Server, st *store.Store, log *slog.Logger, o *serve.Options) error {
 	ic, oc := c.Issuer, c.Hub.OIDC
 	key, err := seal.LoadKey(c.SecretKeyFile)
 	if err != nil {
@@ -44,7 +44,7 @@ func wireIssuer(ctx context.Context, c *config.Server, st *state.Store, log *slo
 	if ic.Admin != nil {
 		adminEmail = ic.Admin.Email
 	}
-	iss, err := issuer.New(ctx, issuer.Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: oc.Issuer, IssuerID: id,
+	iss, err := issuer.New(ctx, issuer.Options{Storage: st.Signin(), Key: key, Audit: st.Audit(), Issuer: oc.Issuer, IssuerID: id,
 		Redirects: ic.Redirects, HSTS: c.ACME != nil, NoPasswords: ic.NoPasswords, AdminEmail: adminEmail, Front: front, Log: log})
 	if err != nil {
 		return fmt.Errorf("the sign-in: %w", err)
@@ -67,7 +67,7 @@ func wireIssuer(ctx context.Context, c *config.Server, st *state.Store, log *slo
 // imports them into an issuer on the state that serves nothing yet, so the
 // state is touched only when a move starts. The invites it makes are kept
 // in a file of rookery serve's directory.
-func wireMove(c *config.Server, st *state.Store, log *slog.Logger, o *serve.Options) error {
+func wireMove(c *config.Server, st *store.Store, log *slog.Logger, o *serve.Options) error {
 	zc, err := zitadelread.FromServer(c)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func wireMove(c *config.Server, st *state.Store, log *slog.Logger, o *serve.Opti
 			if err != nil {
 				return nil, fmt.Errorf("the sign-in's sealing key: %w", err)
 			}
-			return issuer.New(ctx, issuer.Options{DB: st.DB(), Key: key, Audit: st.Audit(), Issuer: c.Hub.OIDC.Issuer, IssuerID: id, Log: log})
+			return issuer.New(ctx, issuer.Options{Storage: st.Signin(), Key: key, Audit: st.Audit(), Issuer: c.Hub.OIDC.Issuer, IssuerID: id, Log: log})
 		},
 		InvitesFile: migrateInvites(c),
 		Docker:      c.Install != nil && c.Install.Docker,

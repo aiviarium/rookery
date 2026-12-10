@@ -21,7 +21,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/localsock"
-	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/store"
 )
 
 // DefaultHealthTimeout is how long a restored server has to come up, and
@@ -132,7 +132,7 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 	if st.identity() {
 		return fmt.Errorf("backup: %s holds the database of an earlier release's identity stack, which this release does not restore: restore it with the release that made it", path)
 	}
-	has, err := state.HasData(ctx, config.StateFile(dataDir))
+	has, err := store.HasData(ctx, config.StoreFile(dataDir))
 	if err != nil {
 		return fmt.Errorf("backup: looking for data to replace: %w", err)
 	}
@@ -300,6 +300,9 @@ func stage(ctx context.Context, o RestoreOptions, path string) (*staged, error) 
 	if st.manifest.Version != Version {
 		return fail(fmt.Errorf("backup: %s is version %d; this rookery reads version %d", path, st.manifest.Version, Version))
 	}
+	if st.listed(earlierStoreName) {
+		return fail(fmt.Errorf("backup: %s holds the store of a release before the one backend, which this release does not restore: install the server afresh and enrol its hosts again", path))
+	}
 	for _, name := range Required {
 		if !st.listed(name) {
 			return fail(fmt.Errorf("backup: %s does not hold %s; make it with `rookery server backup`", path, name))
@@ -314,12 +317,12 @@ func stage(ctx context.Context, o RestoreOptions, path string) (*staged, error) 
 			return fail(fmt.Errorf("backup: %s in %s does not match its manifest", mf.Path, path))
 		}
 	}
-	v, err := state.FileVersion(ctx, st.file("state/rookery.db"))
+	v, err := store.FileVersion(ctx, st.file(StoreName))
 	if err != nil {
-		return fail(fmt.Errorf("backup: the archive's state: %w", err))
+		return fail(fmt.Errorf("backup: the archive's store: %w", err))
 	}
 	if o.NewestSchema > 0 && v > o.NewestSchema {
-		return fail(fmt.Errorf("backup: %s was made by a newer rookery (state %d); this one knows %d: upgrade rookery first", path, v, o.NewestSchema))
+		return fail(fmt.Errorf("backup: %s was made by a newer rookery (store %d); this one knows %d: upgrade rookery first", path, v, o.NewestSchema))
 	}
 	return st, nil
 }
@@ -343,8 +346,8 @@ func (s *staged) listed(name string) bool {
 func destOf(o RestoreOptions, name string) (string, bool) {
 	data, base := o.Server.DataDir, filepath.Base(name)
 	switch {
-	case name == "state/rookery.db":
-		return config.StateFile(data), true
+	case name == StoreName:
+		return config.StoreFile(data), true
 	case name == "etc/server.json":
 		return o.ServerFile, true
 	case strings.HasPrefix(name, "etc/") && base != "":
@@ -413,7 +416,7 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 		r.log("info", "put server.json back")
 	}
 	// The state goes next, then the keys it needs and the rest.
-	for _, name := range []string{"state/rookery.db", "secrets/seal.key", "secrets/hub-bootstrap", "hub/selfsigned.key"} {
+	for _, name := range []string{StoreName, "secrets/seal.key", "secrets/hub-bootstrap", "hub/selfsigned.key"} {
 		if src := r.st.file(name); src != "" {
 			if err := r.replaceFile(name, src); err != nil {
 				return err
@@ -424,7 +427,7 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 	// The other files of the archive, but the mesh's.
 	for _, mf := range r.st.manifest.Files {
 		switch mf.Path {
-		case "etc/server.json", "state/rookery.db", "secrets/seal.key", "secrets/hub-bootstrap",
+		case "etc/server.json", StoreName, "secrets/seal.key", "secrets/hub-bootstrap",
 			"hub/selfsigned.key":
 			continue
 		}
@@ -442,7 +445,7 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 	// A state written by an older rookery may have left its write-ahead
 	// log beside the one it replaced.
 	for _, ext := range []string{"-wal", "-shm"} {
-		_ = os.Remove(config.StateFile(r.o.Server.DataDir) + ext)
+		_ = os.Remove(config.StoreFile(r.o.Server.DataDir) + ext)
 	}
 	return nil
 }

@@ -1,7 +1,7 @@
-// Package statetest opens a state.Store for a test: on a copy of a
+// Package storetest opens a store.Store for a test: on a copy of a
 // database that is migrated once, with a test sealing key and jobs that
 // lease and wait for a few hundred milliseconds.
-package statetest
+package storetest
 
 import (
 	"context"
@@ -12,29 +12,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aiviarium/rookery/rookery/jobs"
-	"github.com/aiviarium/rookery/rookery/seal"
-	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/platform/jobs"
+	"github.com/aiviarium/rookery/rookery/platform/seal"
+	"github.com/aiviarium/rookery/rookery/platform/sqlite/migrations"
+	"github.com/aiviarium/rookery/rookery/store"
 )
 
 // New opens a store on a new database in the test's directory, closed
 // when the test ends.
-func New(tb testing.TB) *state.Store {
+func New(tb testing.TB) *store.Store {
 	tb.Helper()
-	return NewAt(tb, filepath.Join(tb.TempDir(), "rookery.db"))
+	return NewAt(tb, filepath.Join(tb.TempDir(), "store.db"))
 }
 
 // NewAt opens a store on the database at path, which a copy of the
 // migrated template makes when there is none. A test opens the same path a
 // second time to see what survives a restart, after closing the first.
-func NewAt(tb testing.TB, path string) *state.Store {
+func NewAt(tb testing.TB, path string) *store.Store {
 	tb.Helper()
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		if err := copyFile(template(tb), path); err != nil {
 			tb.Fatal(err)
 		}
 	}
-	s, err := state.Open(context.Background(), Options(tb, path))
+	s, err := store.Open(context.Background(), Options(tb, path))
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -47,13 +48,13 @@ func NewAt(tb testing.TB, path string) *state.Store {
 var keyText = seal.Generate()
 
 // Options are the options the tests' stores open with.
-func Options(tb testing.TB, path string) state.Options {
+func Options(tb testing.TB, path string) store.Options {
 	tb.Helper()
 	k, err := seal.ParseKey(keyText)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	return state.Options{
+	return store.Options{
 		Path:        path,
 		Key:         k,
 		Synchronous: "off",
@@ -72,12 +73,12 @@ func template(tb testing.TB) string {
 		err = os.MkdirAll(dir, 0o700)
 	}
 	if err != nil {
-		dir, err = os.MkdirTemp("", "rookery-state-")
+		dir, err = os.MkdirTemp("", "rookery-store-")
 		if err != nil {
 			tb.Fatal(err)
 		}
 	}
-	path := filepath.Join(dir, "state-template-"+state.MigrationsHash()+".db")
+	path := filepath.Join(dir, "store-template-"+migrations.Hash()+".db")
 	if _, err := os.Stat(path); err == nil {
 		return path
 	}
@@ -90,7 +91,7 @@ func template(tb testing.TB) string {
 	defer os.RemoveAll(tmp)
 	built := filepath.Join(tmp, "template.db")
 	o := Options(tb, built)
-	s, err := state.Open(context.Background(), o)
+	s, err := store.Open(context.Background(), o)
 	if err != nil {
 		tb.Fatal(err)
 	}

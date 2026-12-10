@@ -9,9 +9,9 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/migrateidentity"
-	"github.com/aiviarium/rookery/rookery/seal"
+	"github.com/aiviarium/rookery/rookery/platform/seal"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 func issuerConfig(t *testing.T) *config.Server {
@@ -35,7 +35,7 @@ func issuerConfig(t *testing.T) *config.Server {
 func TestWireIssuer(t *testing.T) {
 	c := issuerConfig(t)
 	var o serve.Options
-	if err := wireIssuer(context.Background(), c, statetest.New(t), slog.New(slog.DiscardHandler), &o); err != nil {
+	if err := wireIssuer(context.Background(), c, storetest.New(t), slog.New(slog.DiscardHandler), &o); err != nil {
 		t.Fatal(err)
 	}
 	if o.Identity == nil || len(o.Background) != 3 {
@@ -46,7 +46,7 @@ func TestWireIssuer(t *testing.T) {
 	c = issuerConfig(t)
 	c.Issuer.Admin = nil
 	o = serve.Options{}
-	if err := wireIssuer(context.Background(), c, statetest.New(t), slog.New(slog.DiscardHandler), &o); err != nil {
+	if err := wireIssuer(context.Background(), c, storetest.New(t), slog.New(slog.DiscardHandler), &o); err != nil {
 		t.Fatal(err)
 	}
 	if len(o.Background) != 2 {
@@ -56,7 +56,7 @@ func TestWireIssuer(t *testing.T) {
 	// A sealing key that is not there stops the server before it serves.
 	c = issuerConfig(t)
 	c.SecretKeyFile = filepath.Join(t.TempDir(), "none")
-	if err := wireIssuer(context.Background(), c, statetest.New(t), slog.New(slog.DiscardHandler), &serve.Options{}); err == nil {
+	if err := wireIssuer(context.Background(), c, storetest.New(t), slog.New(slog.DiscardHandler), &serve.Options{}); err == nil {
 		t.Fatal("an issuer without its sealing key")
 	}
 }
@@ -89,7 +89,7 @@ func TestWireMoveKnowsDockerProjects(t *testing.T) {
 		c.Zitadel = &config.LegacyZitadel{OrgID: "org-1", ProjectID: "project-1", KeyFile: filepath.Join(c.DataDir, "key.json")}
 		c.Install = &config.Install{Docker: docker}
 		var o serve.Options
-		if err := wireMove(c, statetest.New(t), slog.New(slog.DiscardHandler), &o); err != nil {
+		if err := wireMove(c, storetest.New(t), slog.New(slog.DiscardHandler), &o); err != nil {
 			t.Fatal(err)
 		}
 		m, ok := o.IdentityMove.(*migrateidentity.Mover)

@@ -7,7 +7,7 @@ import (
 
 	"github.com/aiviarium/rookery/rookery/machine"
 	"github.com/aiviarium/rookery/rookery/machines/store"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 // TestAPreLifecycleFailureReadsAsFailed: a machine stored before the
@@ -15,7 +15,7 @@ import (
 // host join, is read as failed and retryable, and stays so on every read.
 func TestAPreLifecycleFailureReadsAsFailed(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	s := store.Store{P: p}
 	host := [16]byte{1}
 	old := store.Machine{ID: store.NewID(), Name: "old-failed", Provisioner: "host.01.prov.docker.container",
@@ -53,7 +53,7 @@ func TestAPreLifecycleFailureReadsAsFailed(t *testing.T) {
 // when the machine still runs.
 func TestALaterFailureIsNotBackfilled(t *testing.T) {
 	ctx := context.Background()
-	s := store.Store{P: statetest.New(t)}
+	s := store.Store{P: storetest.New(t)}
 	host := [16]byte{2}
 	later := store.Machine{ID: store.NewID(), Name: "running", Provisioner: "host.02.prov.docker.container",
 		Host: &host, State: machine.StateRunning, CreatedAt: time.Now().UTC().Truncate(time.Millisecond),

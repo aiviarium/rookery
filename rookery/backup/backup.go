@@ -78,9 +78,16 @@ var Excluded = []string{
 // offline CA key, which a restore skips.
 const OfflineCAKeyName = "secrets/mesh-offline-ca.key"
 
+// StoreName is the SQLite store's consistent copy in an archive.
+const StoreName = "state/store.db"
+
+// earlierStoreName is the store of a release before the one backend in an
+// archive it made, which a restore refuses.
+const earlierStoreName = "state/rookery.db"
+
 // Required are the files every archive holds. A restore refuses one
 // without them.
-var Required = []string{"state/rookery.db", "secrets/seal.key", "etc/server.json", "hub/selfsigned.key"}
+var Required = []string{StoreName, "secrets/seal.key", "etc/server.json", "hub/selfsigned.key"}
 
 // Snapshotter is a state that takes a consistent copy of itself.
 type Snapshotter interface {
@@ -92,7 +99,7 @@ const RelayFileName = "etc/relay.json"
 
 // Options say what a backup holds and where it reads it.
 type Options struct {
-	// State is a consistent copy of Rookery's state.
+	// State is a consistent copy of Rookery's store.
 	State Snapshotter
 	// ServerFile, SecretKeyFile, BootstrapFile and HubKeyFile are the
 	// files the server runs from.
@@ -143,12 +150,12 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(work)
-	db := filepath.Join(work, "state.db")
+	db := filepath.Join(work, "store.db")
 	if err := o.State.Snapshot(ctx, db); err != nil {
 		return nil, err
 	}
 	srcs := []source{
-		{"state/rookery.db", db, false},
+		{StoreName, db, false},
 		{"secrets/seal.key", o.SecretKeyFile, false},
 		{"secrets/hub-bootstrap", o.BootstrapFile, false},
 		{"etc/server.json", o.ServerFile, false},

@@ -8,7 +8,7 @@ import (
 	"github.com/aiviarium/rookery/rookery/backup"
 	"github.com/aiviarium/rookery/rookery/config"
 	"github.com/aiviarium/rookery/rookery/install"
-	"github.com/aiviarium/rookery/rookery/state"
+	"github.com/aiviarium/rookery/rookery/store"
 	sparrowupgrade "github.com/aiviarium/sparrow/upgrade"
 )
 
@@ -33,7 +33,7 @@ func restoreApply(ctx context.Context, o Options) (State, error) {
 	path := backup.Path(filepath.Join(c.DataDir, "backups"), o.Request.Backup)
 	j.Logf("info", "restoring %s", path)
 	err = backup.Restore(ctx, backup.RestoreOptions{
-		Server: c, ServerFile: o.Layout.ServerFile, NewestSchema: state.NewestVersion(),
+		Server: c, ServerFile: o.Layout.ServerFile, NewestSchema: store.NewestVersion(),
 		Force: o.Request.Force, KeepAddress: o.Request.KeepAddress, HubURL: install.HubURL(c),
 		Version: o.Version, System: o.System, Service: install.ServeUnit, Units: o.Units, Socket: o.Layout.Socket,
 		Healthy:       func(ctx context.Context) error { return defaultHealthy(ctx, o, o.Version) },

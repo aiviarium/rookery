@@ -20,8 +20,8 @@ import (
 	"github.com/aiviarium/rookery/rookery/install"
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 // program is a stand-in for the rookery program: a script that says its
@@ -325,11 +325,11 @@ func TestARollbackRestoresTheState(t *testing.T) {
 	if err := os.WriteFile(w.l.ServerFile, []byte(`{"dataDir":"`+data+`"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sp := config.StateFile(data)
+	sp := config.StoreFile(data)
 	if err := os.MkdirAll(filepath.Dir(sp), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s, err := state.Open(context.Background(), statetest.Options(t, sp))
+	s, err := store.Open(context.Background(), storetest.Options(t, sp))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestARollbackRestoresTheState(t *testing.T) {
 			t.Fatalf("%s is still there", ext)
 		}
 	}
-	back, err := state.Open(context.Background(), statetest.Options(t, sp))
+	back, err := store.Open(context.Background(), storetest.Options(t, sp))
 	if err != nil {
 		t.Fatalf("the restored state does not open: %v", err)
 	}

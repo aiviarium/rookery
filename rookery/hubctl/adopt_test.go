@@ -10,7 +10,7 @@ import (
 
 	mstore "github.com/aiviarium/rookery/rookery/machines/store"
 	"github.com/aiviarium/rookery/rookery/rk"
-	"github.com/aiviarium/rookery/rookery/state/statetest"
+	"github.com/aiviarium/rookery/rookery/store/storetest"
 )
 
 // A failed machine keeps its host record, but its enrolled hub node is not
@@ -18,7 +18,7 @@ import (
 // (rookery.machines.failed_keeps_resources, retry_skips_done_steps).
 func TestAdoptEnrolledSkipsAFailedMachine(t *testing.T) {
 	ctx := context.Background()
-	p := statetest.New(t)
+	p := storetest.New(t)
 	x, err := p.Hosts().Create(ctx, rk.Host{Name: "studio", Type: rk.HostManaged})
 	if err != nil {
 		t.Fatal(err)

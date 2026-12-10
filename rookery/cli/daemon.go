@@ -22,7 +22,6 @@ import (
 	"github.com/aiviarium/rookery/rookery/release"
 	"github.com/aiviarium/rookery/rookery/rk"
 	"github.com/aiviarium/rookery/rookery/serve"
-	"github.com/aiviarium/rookery/rookery/state"
 	"github.com/aiviarium/rookery/rookery/upgrade"
 	"github.com/aiviarium/rookery/rookery/webbuild"
 )
@@ -123,9 +122,9 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if err := os.MkdirAll(serveDir, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
 	}
-	st, err := state.OpenFile(ctx, config.StateFile(c.DataDir), c.SecretKeyFile, log)
+	st, err := openStore(ctx, c, log)
 	if err != nil {
-		return fmt.Errorf("cannot open the state %s: %w", config.StateFile(c.DataDir), err)
+		return err
 	}
 	defer st.Close()
 	// rookery serve runs as the rookery account; its own uid is that
