@@ -27,10 +27,6 @@ A job may name a subject, the resource it acts on, such as `host://<id>`.
 <must>report applying a host as a connect step, a step for the host's own tasks and one step per feature in the order they run, mark a step failed at its first failed task with the task and what it said as its summary, and start the failed job's failure message with that step's name and summary</must>
 </rule>
 
-<rule id="no_leases" refs="system.server">
-<must>answer the calls of the interface's `Leases` service as unimplemented, since Rookery keeps no leases</must>
-</rule>
-
 <rule id="rookery_jobs_jobs_methods" refs="system.server">
 <must>offer each `Jobs` method of `rookery.jobs` as its declaration gives it: `cancel` at `use` cancels a job: a queued one at once, a running one at its next check; `enqueue` at `use` starts a job of a kind; `get` at `use` answers one job; `list` at `use` answers the jobs the caller may see, newest first; `log` at `use` answers a part of a job's log after a seq; `retry` at `use` runs a failed or cancelled job again with the same parameters, as a new job; `watch` at `use` answers a job's state, then its log and progress as they come, until it ends or the caller ends the call</must>
 </rule>

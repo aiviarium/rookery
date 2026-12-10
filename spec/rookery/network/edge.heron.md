@@ -31,7 +31,7 @@ server with no public address.
 </rule>
 
 <rule id="signed_in_edge" refs="system.hub">
-<must>accept on the edge, and through a relay, only sessions that present a credential: a person's, a host's link credential or a key for enrolling</must>
+<must>accept on the edge, and through a relay, only sessions and bridged calls that present a credential: a person's, a host's link credential or a key for enrolling</must>
 </rule>
 
 <rule id="no_anonymous_on_edge" refs="system.hub">

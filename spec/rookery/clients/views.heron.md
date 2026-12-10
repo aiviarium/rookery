@@ -1,10 +1,11 @@
-# The console {#console}
+# Views {#views}
 
-Rookery publishes no web module. Any client may draw a console for every `rookery.console`
-facet it finds.
+People reach Rookery through views, Sparrow's `sparrow.views` values, that a stock renderer draws: the hub derives a
+view of every facet from its schema and descriptions, and a few facets author theirs in their
+interface's tree. Rookery publishes no web module, web build or client code.
 
 <rule id="admin_parity" refs="system.server">
-<must>offer through its facets everything the console administers: people, groups, grants, plugins and sources with their keys, profiles, hosts and their invites, machines, provisioners, jobs and audit</must>
+<must>offer through its facets everything an administrator does: people, groups, grants, plugins and sources with their keys, profiles, hosts and their invites, machines, provisioners, jobs and audit</must>
 </rule>
 
 <rule id="cli_only" refs="system.command_line">
@@ -12,21 +13,31 @@ facet it finds.
 </rule>
 
 <rule id="forms_from_types" refs="system.server">
-<must>annotate every struct a client fills in with labels, help, defaults, secrets, choices and groups, so a client draws its form from the schema alone</must>
+<must>describe every facet, service, method, type and field a person reads or fills in with Sparrow's description annotations, `sparrow.title`, `sparrow.doc`, `sparrow.icon`, `sparrow.examples` and `sparrow.constraints` with the `password` format for a secret, written from the doc comments and annotations of the interface's tree</must>
+<then>a renderer draws every form and label from the schema alone</then>
 </rule>
 
-<rule id="console_host_page" refs="system.server">
-<must>answer in one call what a host's page shows, its name, state and when it last spoke, the jobs running on it that the caller may see and the caller's level on it, when `rookery.console` is asked for `host_page`, which needs `use`, and answer not found for a host that is not there</must>
+<rule id="derived_by_default" refs="system.server">
+<must>author views only for `rookery.hosts`, `rookery.machines` and `rookery.jobs`, and leave every other facet to the main view the hub derives</must>
+<rationale>a derived view can't bind a listed item to the calls that act on it, and these three lists are where people act on items: every long call ends in a job</rationale>
 </rule>
 
-<rule id="console_overview" refs="system.server">
-<must>answer in one call what the start page shows, at most 50 hosts with problems first and a count of hosts by state, the jobs running that the caller may see, the jobs that failed in the last day and the caller's unread notifications, when `rookery.console` is asked for `overview`, which needs `use`</must>
+<rule id="no_client_code" refs="system.server">
+<must_not>serve code, files or modules for a client to load, for itself or for a plugin</must_not>
 </rule>
 
-<rule id="web_set_source" refs="system.server">
-<must>replace the web source with the address, checksum or checksum address a call gives, fetching nothing and dropping what the previous source left as candidate, when `rookery.web` is asked for `set_source`, which needs `manage`; the address is `https`, or `http` with a checksum or on loopback, and a server that keeps no web builds refuses</must>
+<rule id="hosts_views" refs="system.server">
+<must>author in `rookery.hosts` a main view that shows `watch` as a live list of each host's name, state and last contact, with a link to the view `host` and an `apply` action for the item's host, and a view `host`, whose input is a `HostId`, that shows `get` and offers `apply`, `remove` with a confirmation, and forms of `update` and `run_action`, each with the host set from the input</must>
 </rule>
 
-<rule id="web_remove_source" refs="system.server">
-<must>remove the web source and its candidate, keeping the versions already unpacked, when `rookery.web` is asked for `remove_source`, which needs `manage`</must>
+<rule id="machines_views" refs="system.server">
+<must>author in `rookery.machines` a main view that shows `list` with each machine's name, state and provisioner, a link to the view `machine` and a `destroy` action with a confirmation for the item's machine, and a view `machine`, whose input is a `MachineId`, that shows `get` and `logs`, and offers `retry`, `refresh` and forms of `set_power` and `exec`, each with the machine set from the input</must>
+</rule>
+
+<rule id="jobs_views" refs="system.server">
+<must>author in `rookery.jobs` a main view that shows `list` with each job's kind, subject, state and start, and a link to the view `job` for the item's job, and a view `job`, whose input is a `JobId`, that shows `watch` as a live stream of the job's steps and log, and offers `cancel` and `retry`, each with the job set from the input</must>
+</rule>
+
+<rule id="views_tested_as_values" refs="system.server">
+<must>check each authored view as a value, by the views its tree compiles to and the calls each of its elements leads to, with no browser</must>
 </rule>

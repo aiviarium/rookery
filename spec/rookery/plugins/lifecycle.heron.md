@@ -5,7 +5,7 @@
 </rule>
 
 <rule id="stored_definition" refs="system.server">
-<must>keep the exact definition installed, with its version, source and commit, and read that stored definition for profiles, catalogues, clients and every apply</must>
+<must>keep the exact definition installed, with its version, source and commit, and read that stored definition for profiles, catalogues, views and every apply</must>
 </rule>
 
 <rule id="profile_migration" refs="system.server">

@@ -15,7 +15,7 @@ evaluating a definition has no sandbox around it beyond what Heron's library clo
 <term id="plugin_kinds" aliases={["plugin kinds"]}>
 Rookery's Heron package of the kinds a definition is written in, `rookery/plugin`, at the version
 of Rookery's plugin API. A definition imports it as
-`git+https://github.com/aiviarium/rookery//rookery/plugin@v1`, so an author's `heron` installs the
+`git+https://github.com/aiviarium/rookery//rookery/plugin@v2`, so an author's `heron` installs the
 same package the server carries.
 </term>
 
@@ -23,7 +23,7 @@ same package the server carries.
 
 | Kind                     | Stands in                         | Declares                                                                                                     |
 | ------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `plugin`                 | the root of `plugin.heron`, once  | The plugin: its `name`, `version`, `icon`, `license`, `requires` and `permissions`, and the files of its `catalogue`, `interfaces` and `client` |
+| `plugin`                 | the root of `plugin.heron`, once  | The plugin: its `name`, `version`, `icon`, `license`, `requires` and `permissions`, and the files of its `catalogue` and `interfaces` |
 | `feature`                | a plugin                          | A host feature: its `label`, `host_types`, `recommended`, `requires`, `packages`, `tasks`, `script`, `units` and `guide`, and its record type `Config` |
 | `action`                 | a feature                         | An action, whose parameters are its input: its `label`, `account`, `confirm`, `result`, `role`, `hidden`, `group`, `terminal` and `job` |
 | `secret`                 | a feature                         | A declared secret: its `label`, and the `file` and `mode` it's written with                                 |
@@ -123,7 +123,7 @@ A plugin with one feature, its configuration, two actions, a secret, a service a
 migration steps:
 
 ```heron
-import("git+https://github.com/aiviarium/rookery//rookery/plugin@v1")
+import("git+https://github.com/aiviarium/rookery//rookery/plugin@v2")
 
 /// A notes service on a host, kept running beside its command line.
 notes: plugin(
@@ -131,7 +131,7 @@ notes: plugin(
   version = "1.4.0",
   icon = "notebook",
   license = "MIT OR Apache-2.0",
-  requires = Requires(rookery = "^1.6.0"),
+  requires = Requires(rookery = "^2.0.0"),
   permissions = [machines_apply],
   interfaces = ["interfaces/acme.notes.cbor"],
 ) {
@@ -296,37 +296,22 @@ no longer applies.
 <must>mark a definition as one that migrates when it has a migration step</must>
 </rule>
 
-## Definitions in TypeScript {#typescript}
+## Views {#views}
 
-Earlier releases read a definition from `plugin.ts`, with its metadata in `plugin.json`. A
-source can still hold plugins written that way after an upgrade.
+A plugin offers people no code and no files of its own to draw it. Its feature facets get the
+view the hub derives from what the definition describes, and its feature services' facets carry
+the views their interface sources author, or build them as they run.
 
-<rule id="typescript_refused" refs="system.server">
-<when>a plugin folder of a source holds `plugin.ts` or `plugin.json` and lacks `plugin.heron`</when>
-<must>list the plugin when reading the source, by the id its `plugin.json` gives or else by its folder's name, mark its review refused with `plugins.definition_format`, and fail its install or accept with that reason</must>
-<then>the other plugins of its source review and install as usual</then>
+<rule id="no_client_half" refs="system.server">
+<must>publish nothing of a plugin for clients to load, and take a definition in the [plugin kinds](#plugins.definitions.plugin_kinds) 2.0, whose `plugin` has no `client`, as the only format</must>
+<then>a definition that names `client` doesn't evaluate, and its review says why</then>
 </rule>
 
-<rule id="typescript_message" refs="system.server">
-<must>word that refusal as `{id}: plugin.ts definitions are no longer read. Write the definition as plugin.heron in the rookery/plugin kinds.`, with the placeholder replaced</must>
+<rule id="feature_descriptions" refs="system.host_daemon">
+<must>describe a feature facet from its definition with Sparrow's description annotations: a node's `label` as `sparrow.title`, its doc comment as `sparrow.doc`, the plugin's `icon` as `sparrow.icon` of the facet, and a secret's member with `sparrow.constraints` of the format `password`</must>
+<then>the view the hub derives for a feature facet labels every action and field as the definition does</then>
 </rule>
 
-<rule id="typescript_installed" refs="system.server">
-<while>a plugin installed from a `plugin.ts` definition stays installed</while>
-<must>keep reading its stored definition for profiles, catalogues, clients and every apply, and refuse only moving it to a commit that lacks `plugin.heron`</must>
-</rule>
-
-<rule id="typescript_command_line" refs="system.command_line">
-<when>it checks, signs or uploads a folder whose plugin has `plugin.ts` or `plugin.json` and lacks `plugin.heron`</when>
-<must>refuse before calling the server, print the same message and exit with a status other than 0</must>
-</rule>
-
-## Client modules {#client}
-
-<rule id="client_modules" refs="system.server">
-<must>publish the ES module file a definition's `client` names, as it is, as a web module of its own, `rookery.p.<plugin>.client`, and build it from nothing else</must>
-</rule>
-
-<rule id="client_module_file" refs="system.server">
-<must>refuse a plugin whose `client` names a file that is missing from its folder or that doesn't end in `.js` or `.mjs`</must>
+<rule id="service_views" refs="system.server">
+<must>publish the interface documents a plugin's `interfaces` names with the `sparrow.views` annotations their trees compile, so a feature service's facet that claims one carries its authored views, and let a feature service's facet that implements `sparrow.views` build its views itself</must>
 </rule>

@@ -1,12 +1,13 @@
 # Services {#services}
 
-Rookery's own shared services, each one facet of the node `rookery` with an interface of its own.
-Rookery's features, its plugins and its clients use them for Rookery's own resources: hosts,
-services, machines and jobs.
+Rookery's shared services are facets of the node `rookery`, each with an interface of its own
+([interfaces](#topology.interfaces)). Rookery's own parts, its first-party apps, its features,
+its plugins and every other app use the same ones, under one access model.
 
-| Facet                 | Offers                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `rookery.access`      | Grants on Rookery's resources ([grants](#platform.access))                                              |
-| `rookery.jobs`        | Rookery's jobs and their logs, followed with `watch`                                                    |
-| `rookery.secrets`     | Sealed values ([storage and secrets](#platform.secrets))                                                |
-| `rookery.audit`       | The audit log of changes that need one                                                                  |
+<rule id="app_collections_apart" refs="system.server">
+<must>keep each app's collections apart from Rookery's own and from other apps', and let an app reach only its own namespace's through the data service unless a grant says otherwise</must>
+</rule>
+
+<rule id="own_parts_as_apps" refs="system.server">
+<must>reach the primitives from its own parts through the same storage interfaces the facets serve apps from, never through a backend's types</must>
+</rule>

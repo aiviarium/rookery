@@ -2,7 +2,6 @@ include(
   "./links.heron.md",
   "./edge.heron.md",
   "./relay.heron.md",
-  "./mesh_leftovers.heron.md",
 )
 
 | How every machine reaches the hub: hosts and machines dial the hub's edge themselves, and a

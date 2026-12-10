@@ -1,11 +1,13 @@
 include(
   "./cli.heron.md",
-  "./console.heron.md",
+  "./views.heron.md",
+  "./bridges.heron.md",
 )
 
-| The clients that call Rookery: the command line and any graphical console.
+| The clients that call Rookery: the command line, renderers that draw its views, and programs
+| that speak another protocol through the hub's bridges. Rookery draws no screen of its own.
 
-same_api: goal(measure = "Every console action has a facet call behind it, and scripts get the same JSON as the schema.") {{
-  The command line and the console call the same facets any client can, and offer the same
-  administration.
+same_api: goal(measure = "Every administration task has a facet call behind it, and scripts, renderers and bridged callers get the same values as the schema.") {{
+  The command line, a renderer and a program on another protocol call the same facets any
+  client can, and offer the same administration.
 }}

@@ -2,8 +2,8 @@
 
 <term id="plugin">
 A folder with its [definition](#plugins.definitions), `plugin.heron`, the tasks, scripts, files
-and guides its features name, and optionally its interface documents, its package catalogue and a
-client module.
+and guides its features name, and optionally its interface documents and its package
+catalogue.
 </term>
 
 <term id="definition">

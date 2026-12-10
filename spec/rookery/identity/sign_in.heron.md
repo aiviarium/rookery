@@ -1,9 +1,9 @@
 # Signing in {#sign_in}
 
-Rookery signs its people in itself by default: the server serves Sparrow's
-[embedded sign-in](#sparrow.sign_in) as its issuer, so signing in needs no container, database
-server or other program. Any other OpenID Connect provider, such as Zitadel, Keycloak or Okta,
-can take its place.
+Rookery signs its people in itself: the server serves Sparrow's
+[embedded sign-in](#sparrow.sign_in) as its issuer, so signing in needs no container, identity
+server or other program. A [single-machine install](#topology.shape.single_machine) signs nobody
+in: its person is the local hub's administrator.
 
 | Who                         | Principal                         | Authenticated by                                                |
 | --------------------------- | --------------------------------- | --------------------------------------------------------------- |
@@ -18,29 +18,24 @@ The issuer the server serves itself: Sparrow's embedded sign-in, with Rookery as
 [embedder](#sparrow.parts.embedder).
 </term>
 
-<term id="external_issuer" aliases={["external issuer"]}>
-An OpenID Connect provider that someone else runs, named at install with `--oidc-issuer`,
-which the hub trusts instead of the [embedded issuer](#identity.sign_in.embedded_issuer).
-</term>
-
 ## The embedded issuer {#embedded}
 
-<rule id="embedded_by_default" refs="system.command_line">
-<must>turn the embedded issuer on at install unless `--oidc-issuer` names an external one, and list it among the hub's trusted issuers with the client `rookery-client`</must>
+<rule id="one_issuer" refs="system.command_line">
+<must>turn the embedded issuer on at every [server install](#topology.shape.server_install) and list it as the hub's one trusted issuer, with the client `rookery-client`, and take no option that names another issuer</must>
+<rationale>no install needs another provider; a second path through sign-in is code without a user</rationale>
 </rule>
 
 <rule id="served_by_server" refs="system.server">
-<must>serve the embedded issuer from its own program, keeping its records in the server's own state on the SQLite backend and sealing its keys with the key that seals the state's other secrets</must>
+<must>serve the embedded issuer from its own process, keeping its records in the [backend](#system.backend) through the sign-in's store for it, Postgres or SQLite, and sealing its keys with the key that seals the server's other secrets</must>
 <then>a server signs people in with no container, database server or program beside the server and the hub</then>
 </rule>
 
 <rule id="issuer_address" refs="system.server">
 <must>serve the embedded issuer at the identity provider's name and port on the edge, with a certificate from Let's Encrypt on a public edge and from Rookery's own authority otherwise</must>
-<then>the issuer keeps the name, and so the issuer ID, that a server installed earlier gave its identity provider</then>
 </rule>
 
 <rule id="issuer_client" refs="system.server">
-<must>register one client, `rookery-client`, with any loopback redirect on `127.0.0.1` and, when the hub serves a web build, the hub's web address</must>
+<must>register one client, `rookery-client`, with any loopback redirect on `127.0.0.1`</must>
 </rule>
 
 <rule id="issuer_roles" refs="system.server">
@@ -70,12 +65,12 @@ which the hub trusts instead of the [embedded issuer](#identity.sign_in.embedded
 ## Accounts {#accounts}
 
 <rule id="directory" refs="system.server">
-<while>the embedded issuer is on</while>
+<while>it runs as a [server install](#topology.shape.server_install)</while>
 <must>offer administrators its accounts through `rookery.accounts`: list, invite with a one-time link, deactivate, reactivate, remove, reset a sign-in, change a role and end a pause of password sign-in</must>
 </rule>
 
 <rule id="own_credentials" refs="system.server">
-<while>the embedded issuer is on</while>
+<while>it runs as a [server install](#topology.shape.server_install)</while>
 <must>let every signed-in person list their own credentials, remove one and get a link that adds one, through `rookery.accounts`</must>
 </rule>
 
@@ -92,8 +87,12 @@ which the hub trusts instead of the [embedded issuer](#identity.sign_in.embedded
 </rule>
 
 <rule id="profile_from_issuer" refs="system.server">
-<must>read a person's name, login and email address from the embedded issuer's account the first time Rookery sees them and whenever an administrator lists the accounts</must>
+<must>make a person's [record](#people.people), with the account's subject as its id and the account's name, login and email address, in the same transaction as each account the issuer makes, and leave later changes of the record to the person</must>
 <rationale>the hub passes on only a caller's principal and groups</rationale>
+</rule>
+
+<rule id="remove_keeps_record" refs="system.server">
+<must>disable a removed account's record, which stays so that history keeps its name</must>
 </rule>
 
 <rule id="rookery_accounts_accounts_methods" refs="system.server">
@@ -120,21 +119,8 @@ which the hub trusts instead of the [embedded issuer](#identity.sign_in.embedded
 <must>offer `reset` of `rookery.accounts` as its declaration gives it: at `manage`, it resets an account's sign-in and answers the link that sets a new credential</must>
 </rule>
 
-## An external issuer {#external}
-
-<rule id="external_issuer_flags" refs="system.command_line">
-<must>trust the external issuer that `--oidc-issuer` names, with the client `--oidc-client` and the audience `--oidc-audience`, the client ID unless given, and leave the embedded issuer off</must>
-</rule>
-
-<rule id="external_groups" refs="system.hub">
-<must>read a person's groups from the external issuer's `groups` claim</must>
-</rule>
-
-<rule id="external_accounts" refs="system.server">
-<while>the issuer is an external one</while>
-<must>answer `rookery.accounts` with `unavailable`, saying that accounts are managed at that issuer</must>
-</rule>
+## The command line {#command_line}
 
 <rule id="device_sign_in" refs="system.command_line">
-<must>sign in with PKCE in a browser, or with the device grant when asked, at whichever issuer the hub trusts</must>
+<must>sign in with PKCE in a browser, or with the device grant when asked, at the embedded issuer</must>
 </rule>

@@ -52,10 +52,6 @@ A server runs as one container of one published image, on a machine that has onl
 <must>move the project's image to the release that runs, or to the one `--to` names, with `rookery server upgrade --docker DIR --image`, pulling it and recreating the `rookery` container, and return to the previous image when the server doesn't come up healthy</must>
 </rule>
 
-<rule id="docker_from_services" refs="system.server">
-<must>turn a project an earlier release wrote, with the services `edge`, `mesh`, `hub`, `serve`, `setup` and `upgrader`, into the one `rookery` service on the volumes it had during the upgrade to the first release that runs one container, removing the services it replaces, and restore the earlier project when that upgrade returns</must>
-</rule>
-
 ## Status and removal {#docker_status_and_removal}
 
 <rule id="docker_status" refs="system.command_line">

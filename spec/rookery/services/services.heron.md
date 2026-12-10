@@ -26,7 +26,7 @@ specs and their revisions, `Deploys` for what runs, and `Volumes` for the host's
 </rule>
 
 <rule id="ports_bound" refs="system.server">
-<must>bind each published port as the spec says, to loopback by default or to every address, and bind a port that a spec binds to the mesh, as earlier releases allowed, to loopback</must>
+<must>bind each published port as the spec says, to loopback by default or to every address</must>
 </rule>
 
 <rule id="deploy_is_a_job" refs="system.server">

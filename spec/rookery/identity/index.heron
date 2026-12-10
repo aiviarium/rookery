@@ -1,11 +1,10 @@
 include(
   "./sign_in.heron.md",
-  "./migration.heron.md",
 )
 
-| How people sign in: the issuer Rookery serves itself, or another OpenID Connect provider.
+| How people sign in: at the issuer the server serves itself, and nowhere else.
 
-one_identity: goal(measure = "A person signs in once, through the server's own issuer or any OIDC provider, and the hub and Rookery agree on who they are.") {{
-  Each person has one identity, signs in through the server's own issuer or any OIDC
-  provider, and is known by the same principal and groups to the hub and to Rookery.
+one_identity: goal(measure = "A person signs in once, at the server's own issuer, and the hub and Rookery agree on who they are.") {{
+  Each person has one identity, signs in at the server's own issuer, and is known by the same
+  principal and groups to the hub and to Rookery.
 }}
