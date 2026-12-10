@@ -119,9 +119,6 @@ type Backup struct {
 	// BackupsDir is the server's backups folder, where it keeps the
 	// archives a restore, a download or an upload names.
 	BackupsDir string
-	// LegacyIdentity says an earlier release's identity stack still runs,
-	// whose database a backup does not take.
-	LegacyIdentity bool
 }
 
 // BackupFor is where an installed server with this server.json (read from
@@ -129,7 +126,7 @@ type Backup struct {
 func BackupFor(c *config.Server, serverFile string) *Backup {
 	b := &Backup{ServerFile: serverFile, SecretKeyFile: c.SecretKeyFile, BootstrapFile: c.Hub.Bootstrap.CredentialFile,
 		HubKeyFile: filepath.Join(config.HubDir(c.DataDir), config.HubKeyFile),
-		RelayFile:  config.RelayFile, BackupsDir: filepath.Join(c.DataDir, "backups"), LegacyIdentity: c.LegacyIdentity()}
+		RelayFile:  config.RelayFile, BackupsDir: filepath.Join(c.DataDir, "backups")}
 	return b
 }
 

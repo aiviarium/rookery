@@ -129,9 +129,6 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 		return err
 	}
 	defer os.RemoveAll(st.dir)
-	if st.identity() {
-		return fmt.Errorf("backup: %s holds the database of an earlier release's identity stack, which this release does not restore: restore it with the release that made it", path)
-	}
 	has, err := store.HasData(ctx, config.StoreFile(dataDir))
 	if err != nil {
 		return fmt.Errorf("backup: looking for data to replace: %w", err)
@@ -179,10 +176,6 @@ func Restore(ctx context.Context, o RestoreOptions, path string) error {
 	return nil
 }
 
-// identityDump is the name of an earlier release's identity database in
-// an archive.
-const identityDump = "zitadel.dump"
-
 // safeName reports whether an archive's name stays under the folder it is
 // unpacked into.
 func safeName(name string) bool {
@@ -209,7 +202,6 @@ type staged struct {
 }
 
 func (s *staged) file(name string) string { return s.files[name] }
-func (s *staged) identity() bool          { _, ok := s.files["identity/"+identityDump]; return ok }
 
 // stage reads the archive into dir, checks every file against the
 // manifest and the state against this program's newest migration. It
@@ -259,7 +251,7 @@ func stage(ctx context.Context, o RestoreOptions, path string) (*staged, error) 
 			}
 			continue
 		}
-		if _, ok := destOf(o, h.Name); !ok && !meshLeftover(h.Name) || !safeName(h.Name) || strings.Contains(h.Name, "..") {
+		if _, ok := destOf(o, h.Name); !ok || !safeName(h.Name) || strings.Contains(h.Name, "..") {
 			// A file a later format added, or one that leaves the
 			// archive's own folders: it is skipped.
 			if _, err := io.Copy(io.Discard, tr); err != nil {
@@ -354,21 +346,10 @@ func destOf(o RestoreOptions, name string) (string, bool) {
 		return filepath.Join(o.EtcDir, filepath.FromSlash(strings.TrimPrefix(name, "etc/"))), true
 	case strings.HasPrefix(name, "secrets/") && base != "":
 		return filepath.Join(config.SecretsDir(data), base), true
-	case strings.HasPrefix(name, "identity/") && base != "":
-		// An earlier release's identity files are read so that the
-		// restore can say it does not take them, not put back.
-		return filepath.Join(config.SecretsDir(data), base), true
 	case strings.HasPrefix(name, "hub/") && base != "":
 		return filepath.Join(config.HubDir(data), base), true
 	}
 	return "", false
-}
-
-// meshLeftover reports whether an archive's file is the mesh of an earlier
-// release: its CA certificates and offline key, which are checked against
-// the manifest and not restored (rookery.network.mesh_leftovers.restore_without_mesh).
-func meshLeftover(name string) bool {
-	return strings.HasPrefix(name, "mesh/") || name == OfflineCAKeyName
 }
 
 // restoreRun is one restore, with what it replaced so that it can undo it.
@@ -424,15 +405,11 @@ func (r *restoreRun) putFiles(ctx context.Context) error {
 			r.log("info", "put "+name+" back")
 		}
 	}
-	// The other files of the archive, but the mesh's.
+	// The other files of the archive.
 	for _, mf := range r.st.manifest.Files {
 		switch mf.Path {
 		case "etc/server.json", StoreName, "secrets/seal.key", "secrets/hub-bootstrap",
 			"hub/selfsigned.key":
-			continue
-		}
-		if meshLeftover(mf.Path) {
-			r.log("info", "skipped "+mf.Path+": this release runs no mesh")
 			continue
 		}
 		if src := r.st.file(mf.Path); src != "" {
@@ -587,7 +564,7 @@ func (r *restoreRun) defaultHealthy(ctx context.Context) error {
 }
 
 // keepAddress takes this machine's address fields from from, leaving the
-// archive's admin, identity and mesh settings.
+// archive's admin and identity settings.
 func keepAddress(to, from *config.Server) {
 	to.Hub.Listen = append([]string(nil), from.Hub.Listen...)
 	to.Hub.Names = append([]string(nil), from.Hub.Names...)

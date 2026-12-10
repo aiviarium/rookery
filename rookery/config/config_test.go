@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,28 +41,7 @@ func writeServer(t *testing.T, body string) string {
 	return p
 }
 
-// A server.json an older release wrote still reads: the fields Rookery no
-// longer has are named in Ignored, for rookery serve to warn about.
-func TestReadServerReadsPastRemovedFields(t *testing.T) {
-	c, err := ReadServer(writeServer(t, minimalServer+`, "databaseUrlFile": "/srv/rookery/secrets/database-url", "hooks": ":8444",
-		"settings": {"defaults": {"rookery.timezone": "\"Europe/Berlin\""}}, "plugins": {}, "log": "debug"`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"databaseUrlFile", "hooks", "plugins"}; !slices.Equal(c.Ignored, want) {
-		t.Fatalf("Ignored = %v, want %v", c.Ignored, want)
-	}
-	if c.DataDir != "/srv/rookery" || c.Log != "debug" || c.Settings == nil || len(c.Settings.Defaults) != 1 {
-		t.Fatalf("the other fields: %+v", c)
-	}
-
-	c, err = ReadServer(writeServer(t, minimalServer))
-	if err != nil || len(c.Ignored) != 0 {
-		t.Fatalf("a current server.json: %v, Ignored %v", err, c.Ignored)
-	}
-}
-
-// Fields no release ever had are refused as before.
+// Fields server.json has none of are refused.
 func TestReadServerRefusesUnknownFields(t *testing.T) {
 	if _, err := ReadServer(writeServer(t, minimalServer+`, "databaseUrl": "postgres://example.test/rookery"`)); err == nil || !strings.Contains(err.Error(), "databaseUrl") {
 		t.Fatalf("err = %v", err)
@@ -85,33 +63,6 @@ func TestPublicPortInTheEdgeURL(t *testing.T) {
 	h.Edge.PublicPort = 0
 	if s, _ = h.Sparrow("/srv/rookery/hub"); s.PublicURL != "https://hub.localhost:7444" {
 		t.Fatalf("without PublicPort, PublicURL = %q", s.PublicURL)
-	}
-}
-
-// A server.json of an earlier release names the identity stack it set up.
-// It reads, and says so, for the server to keep trusting that issuer.
-func TestReadServerKnowsAnEarlierReleasesIdentityStack(t *testing.T) {
-	c, err := ReadServer(writeServer(t, minimalServer+`, "zitadel": {"orgId": "org", "projectId": "project", "keyFile": "/srv/rookery/secrets/zitadel-users-key.json"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !c.LegacyIdentity() || c.Issuer != nil {
-		t.Fatalf("legacy %v, issuer %+v", c.LegacyIdentity(), c.Issuer)
-	}
-	if z := c.Zitadel; z == nil || z.OrgID != "org" || z.ProjectID != "project" || z.KeyFile != "/srv/rookery/secrets/zitadel-users-key.json" {
-		t.Fatalf("the Zitadel it names: %+v", z)
-	}
-	// Writing it again leaves the stack out: the file is a current one.
-	out := filepath.Join(t.TempDir(), "server.json")
-	if err := Write(out, c, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if again, err := ReadServer(out); err != nil || again.LegacyIdentity() || again.Zitadel != nil {
-		t.Fatalf("written again: %+v, %v", again, err)
-	}
-	c, err = ReadServer(writeServer(t, minimalServer))
-	if err != nil || c.LegacyIdentity() {
-		t.Fatalf("a current server.json: %v, legacy %v", err, c.LegacyIdentity())
 	}
 }
 

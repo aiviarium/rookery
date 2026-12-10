@@ -1,12 +1,10 @@
 // Package backup writes and restores a whole Rookery server as one
 // archive: a consistent copy of its state, which holds the built-in
-// issuer's accounts and keys, the mesh's CA certificates and the files its
-// sealed values need.
+// issuer's accounts and keys and the files its sealed values need.
 //
 // The archive is one tar.gz, with manifest.json first. Every file it
 // holds is listed there with its SHA-256 and size, and a restore checks
-// them all before it changes anything. The offline CA's key is in it only
-// on a single-machine install, which keeps the key itself.
+// them all before it changes anything.
 package backup
 
 import (
@@ -47,9 +45,6 @@ type Manifest struct {
 	Skipped   []Skipped      `json:"skipped,omitempty"`
 	Excluded  []string       `json:"excluded"`
 	Restoring string         `json:"restoring"`
-	// OfflineCA records that an earlier release's archive holds the mesh's
-	// offline CA key, which a restore now skips.
-	OfflineCA bool `json:"offline_ca,omitempty"`
 }
 
 // ManifestFile is a file of the archive with its SHA-256 in hex.
@@ -70,13 +65,8 @@ type Skipped struct {
 
 // Excluded is what a backup never holds.
 var Excluded = []string{
-	"the offline CA's key, unless this machine keeps it (a single-machine install)",
 	"plugin folders (rebuilt from the state)",
 }
-
-// OfflineCAKeyName is where an earlier release's archive holds the mesh's
-// offline CA key, which a restore skips.
-const OfflineCAKeyName = "secrets/mesh-offline-ca.key"
 
 // StoreName is the SQLite store's consistent copy in an archive.
 const StoreName = "state/store.db"
@@ -111,9 +101,6 @@ type Options struct {
 	// relay credential: a restored server keeps its relay. "" or missing
 	// when it has none.
 	RelayFile string
-	// LegacyIdentity says an earlier release's identity stack still runs:
-	// its database is not in the archive, and the manifest says so.
-	LegacyIdentity bool
 	// Version is the rookery program's version, which the manifest keeps.
 	Version string
 	// Now is the clock, for tests.
@@ -166,9 +153,6 @@ func Create(ctx context.Context, o Options, out string) (*Archive, error) {
 	}
 	m := Manifest{Version: Version, Created: now.UTC(), Rookery: o.Version, Excluded: Excluded,
 		Restoring: "Run `rookery server restore ARCHIVE` as root on the server: it checks every file against this manifest before it changes anything. Unpacking by hand skips those checks."}
-	if o.LegacyIdentity {
-		m.Skipped = append(m.Skipped, Skipped{Path: "identity/", Reason: "this server still runs an earlier release's identity stack, whose database is not in this archive: back it up with that stack's own tools"})
-	}
 	var present []source
 	modes := map[string]os.FileMode{}
 	for _, s := range srcs {

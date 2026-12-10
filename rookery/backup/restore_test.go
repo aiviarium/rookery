@@ -94,9 +94,6 @@ func makeArchive(t *testing.T, dir string) string {
 
 // archiveFiles says what an archive holds besides the required files.
 type archiveFiles struct {
-	// legacyIdentity is a server that still runs an earlier release's
-	// identity stack.
-	legacyIdentity bool
 	// relay puts the server's pairing with its relay in the archive.
 	relay bool
 }
@@ -107,13 +104,12 @@ func makeArchiveWith(t *testing.T, dir string, f archiveFiles) string {
 	db := filepath.Join(dir, "state.db")
 	makeState(t, db, 1, true)
 	o := backup.Options{
-		State:          snapshot{src: db},
-		ServerFile:     write(t, filepath.Join(current, "etc", "server.json"), `{"dataDir":"`+dir+`"}`),
-		SecretKeyFile:  write(t, filepath.Join(current, "secrets", "seal.key"), "seal-key"),
-		BootstrapFile:  write(t, filepath.Join(current, "secrets", "hub-bootstrap"), "bootstrap"),
-		HubKeyFile:     write(t, filepath.Join(current, "hub", "selfsigned.key"), "hub-key"),
-		Version:        "test",
-		LegacyIdentity: f.legacyIdentity,
+		State:         snapshot{src: db},
+		ServerFile:    write(t, filepath.Join(current, "etc", "server.json"), `{"dataDir":"`+dir+`"}`),
+		SecretKeyFile: write(t, filepath.Join(current, "secrets", "seal.key"), "seal-key"),
+		BootstrapFile: write(t, filepath.Join(current, "secrets", "hub-bootstrap"), "bootstrap"),
+		HubKeyFile:    write(t, filepath.Join(current, "hub", "selfsigned.key"), "hub-key"),
+		Version:       "test",
 	}
 	if f.relay {
 		o.RelayFile = write(t, filepath.Join(current, "etc", "relay.json"), `{"address":"198.51.100.7","credential":"made-up-credential"}`)
@@ -198,26 +194,11 @@ func TestRestorePutsTheArchiveBack(t *testing.T) {
 	}
 }
 
-// An earlier release's archive holds the mesh's CA and offline key, which
-// a restore skips; the relay pairing it holds, written by root then, goes
-// back to the rookery account as the install gives it
-// (rookery.network.mesh_leftovers.restore_without_mesh).
-func TestRestoreSkipsTheMeshAndOwnsTheRest(t *testing.T) {
+// A restore gives the files it puts back, the relay pairing among them, to
+// the rookery account as the install gives them.
+func TestRestoreOwnsTheRest(t *testing.T) {
 	dir := t.TempDir()
 	archive := makeArchiveWith(t, dir, archiveFiles{relay: true})
-	files := readArchive(t, archive)
-	m := manifestOf(t, files)
-	for name, data := range map[string][]byte{
-		"mesh/ca/offline.crt":   []byte("made-up offline CA"),
-		"mesh/online.crt":       []byte("made-up online cert"),
-		backup.OfflineCAKeyName: []byte("made-up offline key"),
-	} {
-		m.Files = append(m.Files, backup.ManifestFile{Path: name, Size: int64(len(data)), SHA256: sum(data)})
-		files[name] = data
-	}
-	m.OfflineCA = true
-	files[backup.ManifestName], _ = json.Marshal(m)
-	writeTar(t, archive, files)
 
 	c, _ := install(t, dir)
 	o := opts(c)
@@ -227,15 +208,8 @@ func TestRestoreSkipsTheMeshAndOwnsTheRest(t *testing.T) {
 		owned = append(owned, strings.TrimSuffix(filepath.Base(path), ".restore"))
 		return nil
 	}
-	var logged []string
-	o.Log = func(level, text string) { logged = append(logged, text) }
 	if err := backup.Restore(context.Background(), o, archive); err != nil {
 		t.Fatal(err)
-	}
-	for _, p := range []string{filepath.Join(dir, "mesh"), filepath.Join(config.SecretsDir(dir), "mesh-offline-ca.key")} {
-		if _, err := os.Stat(p); !os.IsNotExist(err) {
-			t.Fatalf("the restore put %s back: %v", p, err)
-		}
 	}
 	for _, want := range []string{"relay.json", "seal.key", "store.db", "selfsigned.key"} {
 		if !slices.Contains(owned, want) {
@@ -244,9 +218,6 @@ func TestRestoreSkipsTheMeshAndOwnsTheRest(t *testing.T) {
 	}
 	if slices.Contains(owned, "server.json") {
 		t.Fatalf("the restore gave server.json away: %v", owned)
-	}
-	if !slices.ContainsFunc(logged, func(l string) bool { return strings.Contains(l, "skipped mesh/ca/offline.crt") }) {
-		t.Fatalf("the log does not say the mesh was skipped: %v", logged)
 	}
 }
 
@@ -491,55 +462,6 @@ func writeTar(t *testing.T, path string, files map[string][]byte) {
 func sum(b []byte) string {
 	h := sha256.Sum256(b)
 	return fmt.Sprintf("%x", h)
-}
-
-// A server that still runs an earlier release's identity stack says in
-// its backup that the stack's database is not in it.
-func TestBackupSaysALegacyIdentityStackIsNotInIt(t *testing.T) {
-	dir := t.TempDir()
-	files := readArchive(t, makeArchiveWith(t, dir, archiveFiles{legacyIdentity: true}))
-	m := manifestOf(t, files)
-	if !slices.ContainsFunc(m.Skipped, func(s backup.Skipped) bool { return s.Path == "identity/" }) {
-		t.Fatalf("the manifest's skipped files: %+v", m.Skipped)
-	}
-	for name := range files {
-		if strings.HasPrefix(name, "identity/") {
-			t.Fatalf("the archive holds %s", name)
-		}
-	}
-	other := readArchive(t, makeArchiveWith(t, t.TempDir(), archiveFiles{}))
-	if m := manifestOf(t, other); slices.ContainsFunc(m.Skipped, func(s backup.Skipped) bool { return s.Path == "identity/" }) {
-		t.Fatalf("an install without the stack skips %+v", m.Skipped)
-	}
-}
-
-// An archive of an earlier release holds the identity stack's database,
-// which the built-in issuer cannot take: the restore says so before it
-// changes anything.
-func TestRestoreRefusesAnEarlierReleasesIdentityDump(t *testing.T) {
-	dir := t.TempDir()
-	archive := makeArchive(t, dir)
-	files := readArchive(t, archive)
-	m := manifestOf(t, files)
-	dump := []byte("made-up identity dump")
-	m.Files = append(m.Files, backup.ManifestFile{Path: "identity/zitadel.dump", Size: int64(len(dump)), SHA256: sum(dump)})
-	files["identity/zitadel.dump"] = dump
-	files[backup.ManifestName], _ = json.Marshal(m)
-	writeTar(t, archive, files)
-
-	c, old := install(t, dir)
-	o := opts(c)
-	o.Force = true
-	err := backup.Restore(context.Background(), o, archive)
-	if err == nil || !strings.Contains(err.Error(), "earlier release's identity stack") {
-		t.Fatalf("err %v", err)
-	}
-	if got := string(must(t, filepath.Join(config.SecretsDir(dir), "seal.key"))); got != old["seal"] {
-		t.Fatalf("the restore changed the seal key to %q", got)
-	}
-	if calls := o.System.(*fakeSystem).calls; len(calls) != 0 {
-		t.Fatalf("the restore changed something first: %v", calls)
-	}
 }
 
 // A server restored from a backup keeps its relay: the pairing, with its

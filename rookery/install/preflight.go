@@ -45,10 +45,6 @@ func (i *Installer) Preflight(ctx context.Context) []Problem {
 			add(fmt.Sprintf("%s has %d MiB free; the state needs %d MiB", dir, free>>20, MinFreeBytes>>20), "free some space on "+dir)
 		}
 	}
-	if c, err := config.ReadServer(config.ServerFile); err == nil && c.LegacyIdentity() {
-		add("this server still runs the identity stack of an earlier release, which this install would replace with the sign-in rookery serve serves, with new accounts",
-			"keep it as it is: `rookery server upgrade` updates the program and leaves the stack running")
-	}
 	// Ports, unless Rookery's own services hold them (a second run).
 	ours := i.running(ctx)
 	n := i.a.Network()

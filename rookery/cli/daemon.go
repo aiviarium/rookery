@@ -114,7 +114,6 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if e.Wiring.ServePlugins == nil {
 		return fmt.Errorf("this build has no plugins")
 	}
-	warnIgnored(log, c)
 	serveDir := config.ServeDir(c.DataDir)
 	if err := os.MkdirAll(serveDir, 0o700); err != nil {
 		return fmt.Errorf("rookery serve's directory: %w", err)
@@ -199,16 +198,4 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	return serve.New(o).Run(ctx)
-}
-
-// warnIgnored says which fields of server.json rookery serve no longer
-// reads, so an old file is not mistaken for one that works.
-func warnIgnored(log *slog.Logger, c *config.Server) {
-	for _, name := range c.Ignored {
-		if name == "zitadel" {
-			log.Warn("server.json still names the identity stack of an earlier release: it runs on as the provider hub.oidc names, and rookery.accounts answers unavailable while it does")
-			continue
-		}
-		log.Warn("server.json " + name + " is ignored: rookery serve keeps its state in a file and runs none of the platform's parts")
-	}
 }

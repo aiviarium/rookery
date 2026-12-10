@@ -5,8 +5,7 @@
 | Path | Holds |
 | --- | --- |
 | `/usr/local/bin/rookery` | The program |
-| `/etc/rookery/server.json` | Configures `rookery serve` and, in `hub`, the hub. It holds the data directory, the seal key's file, the `hooks` listener, and the hub's listeners, names and OpenID settings. `rookery` on the server derives its client config from it |
-| `/etc/rookery/server.json` | Configures `rookery serve` and, in `hub`, the hub. It holds the data directory, the seal key's file, the mesh, the `hooks` listener, and the hub's listeners, names and OpenID settings. `rookery` on the server derives its client config from it |
+| `/etc/rookery/server.json` | Configures `rookery serve` and, in `hub`, the hub. It holds the data directory, the seal key's file, and the hub's listeners, names and OpenID settings. `rookery` on the server derives its client config from it |
 | `/etc/rookery/ca.pem` | Rookery's own CA, which signs the sign-in pages' certificate |
 | `/etc/rookery/firewall.nft` | The firewall's rules |
 | `/var/lib/rookery/secrets/` | Every generated secret, one file each, readable by root or `rookery` |

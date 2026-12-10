@@ -53,11 +53,6 @@ type world struct {
 }
 
 func newWorld(t *testing.T) (*world, func(*testing.T) (map[string]any, io.Reader, error)) {
-	return newWorldWith(t, nil)
-}
-
-// newWorldWith makes the world after edit has changed the backup's settings.
-func newWorldWith(t *testing.T, edit func(*facet.Backup)) (*world, func(*testing.T) (map[string]any, io.Reader, error)) {
 	e := testenv.New(t)
 	dir := t.TempDir()
 	st := storetest.New(t)
@@ -73,9 +68,6 @@ func newWorldWith(t *testing.T, edit func(*facet.Backup)) (*world, func(*testing
 		BootstrapFile: put(t, filepath.Join(dir, "secrets", "hub-bootstrap"), "bootstrap"),
 		HubKeyFile:    put(t, filepath.Join(dir, "hub", "selfsigned.key"), "hub-key"),
 		BackupsDir:    filepath.Join(dir, "backups"),
-	}
-	if edit != nil {
-		edit(b)
 	}
 	f, err := serverfacet.Build(facet.Deps{State: st, StateDir: filepath.Join(dir, "serve"), Backup: b, Caller: w.who.Get})
 	if err != nil {
@@ -152,8 +144,8 @@ func TestBackupArchive(t *testing.T) {
 			t.Fatalf("%s: %q", f.Path, data)
 		}
 	}
-	if len(m.Skipped) != 0 || len(m.Excluded) == 0 || m.OfflineCA {
-		t.Fatalf("skipped %+v, excluded %v, offline CA %v", m.Skipped, m.Excluded, m.OfflineCA)
+	if len(m.Skipped) != 0 || len(m.Excluded) == 0 {
+		t.Fatalf("skipped %+v, excluded %v", m.Skipped, m.Excluded)
 	}
 	for name := range files {
 		if strings.HasPrefix(name, "mesh/") {
@@ -197,48 +189,6 @@ func TestBackupMethodsAreForAdminsOnly(t *testing.T) {
 		if code(err) != status.PermissionDenied {
 			t.Fatalf("%s: %v", m, err)
 		}
-	}
-}
-
-// A server that still runs an earlier release's identity stack says that
-// the stack's database is not in its backup.
-func TestBackupSaysALegacyIdentityStackIsNotInIt(t *testing.T) {
-	w, call := newWorldWith(t, func(b *facet.Backup) { b.LegacyIdentity = true })
-	w.who.Set(rk.Actor{Principal: "local", Local: true})
-	_, rd, err := call(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := io.ReadAll(rd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gz, err := gzip.NewReader(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m serverfacet.Manifest
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, _ := io.ReadAll(tr)
-		if strings.HasPrefix(h.Name, "identity/") {
-			t.Fatalf("the archive holds %s", h.Name)
-		}
-		if h.Name == "manifest.json" {
-			if err := json.Unmarshal(data, &m); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if len(m.Skipped) == 0 || m.Skipped[0].Path != "identity/" {
-		t.Fatalf("skipped %+v", m.Skipped)
 	}
 }
 

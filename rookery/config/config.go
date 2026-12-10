@@ -22,7 +22,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -39,9 +38,6 @@ const (
 	ServerFile = EtcDir + "/server.json"
 	CAFile     = EtcDir + "/ca.pem"
 	Account    = "rookery"
-	// MeshDir is where an earlier release kept the mesh on the server or
-	// a host, which this release only takes away.
-	MeshDir = EtcDir + "/mesh"
 	// RelayFile is the server's pairing with its relay: the relay's
 	// address, pin and credential, readable by the rookery account only.
 	RelayFile = EtcDir + "/relay.json"
@@ -107,10 +103,6 @@ type Server struct {
 	// Hub is the hub's part, which `rookery hub-config` turns into the
 	// sparrow hub's config.
 	Hub Hub `json:"hub"`
-	// Mesh is the mesh an earlier release ran. This release runs none:
-	// it only reads it, as the sign that the mesh's leftovers are still
-	// to take away (rookery.network.mesh_leftovers.server_leftovers).
-	Mesh *ServerMesh `json:"mesh,omitempty"`
 	// Issuer is the built-in issuer rookery serve runs: it is hub.oidc's
 	// issuer. Nil when people sign in at another OpenID provider.
 	Issuer *Issuer `json:"issuer,omitempty"`
@@ -130,37 +122,6 @@ type Server struct {
 	// upgrade or an install again needs no flags. Nothing reads it but
 	// the install.
 	Install *Install `json:"install,omitempty"`
-
-	// Ignored are the fields of an older server.json that ReadServer
-	// read past: databaseUrlFile, hooks, plugins and the Zitadel stack's.
-	Ignored []string `json:"-"`
-	// Zitadel is what an earlier release's server.json recorded of the
-	// Zitadel it set up, which migrate-identity reads people from; nil
-	// without it. Writing server.json leaves it out.
-	Zitadel *LegacyZitadel `json:"-"`
-}
-
-// LegacyZitadel is the Zitadel of an earlier release, as its server.json
-// named it: the organisation and project the people are in, and the
-// machine key, readable by the rookery account, that manages them.
-type LegacyZitadel struct {
-	OrgID     string `json:"orgId"`
-	ProjectID string `json:"projectId"`
-	KeyFile   string `json:"keyFile"`
-}
-
-// legacyServer reads server.json with the fields of older releases that
-// Rookery no longer has, so that an existing file still reads: the
-// database's URL of a stack before the one store, the
-// address of a webhooks listener that is gone, the plugins' settings, whose one switch ran plugin code on the server,
-// and the identity stack of an install that predates the built-in issuer,
-// which keeps running at hub.oidc's issuer as an external provider.
-type legacyServer struct {
-	Server
-	DatabaseURLFile json.RawMessage `json:"databaseUrlFile"`
-	Hooks           json.RawMessage `json:"hooks"`
-	LegacyIdentity  json.RawMessage `json:"zitadel"`
-	Plugins         json.RawMessage `json:"plugins"`
 }
 
 // Database names a Postgres database by a file that holds its URL, which
@@ -237,10 +198,6 @@ func (c *Server) DatabaseURL() (string, error) {
 	}
 	return u, nil
 }
-
-// LegacyIdentity says server.json is an earlier release's, whose identity
-// stack (containers made then) still runs at hub.oidc's issuer.
-func (c *Server) LegacyIdentity() bool { return slices.Contains(c.Ignored, "zitadel") }
 
 // ReleaseSource names where releases come from: a GitHub repository, or a
 // mirror (see release.Source).
@@ -502,24 +459,9 @@ type ACME struct {
 
 // ReadServer reads and checks server.json.
 func ReadServer(path string) (*Server, error) {
-	var l legacyServer
-	if err := Read(path, &l); err != nil {
+	var c Server
+	if err := Read(path, &c); err != nil {
 		return nil, err
-	}
-	c := l.Server
-	for _, f := range []struct {
-		v    json.RawMessage
-		name string
-	}{{l.DatabaseURLFile, "databaseUrlFile"}, {l.Hooks, "hooks"}, {l.LegacyIdentity, "zitadel"}, {l.Plugins, "plugins"}} {
-		if f.v != nil {
-			c.Ignored = append(c.Ignored, f.name)
-		}
-	}
-	if l.LegacyIdentity != nil {
-		// A file that does not read still marks the stack, and the
-		// migration says what is missing from it.
-		c.Zitadel = new(LegacyZitadel)
-		_ = json.Unmarshal(l.LegacyIdentity, c.Zitadel)
 	}
 	switch {
 	case c.DataDir == "":
@@ -574,26 +516,6 @@ func ReadSecret(path string) (string, error) {
 	return v, nil
 }
 
-// ServerMesh is server.json's mesh of an earlier release, kept so that
-// such a server.json still reads.
-type ServerMesh struct {
-	// Network is the overlay, such as 10.42.0.0/16.
-	Network     string           `json:"network"`
-	Lighthouses []MeshLighthouse `json:"lighthouses"`
-	HubPort     int              `json:"hubPort"`
-	MTU         int              `json:"mtu,omitempty"`
-	// BlocklistFile is the control host's blocklist, which serve writes.
-	BlocklistFile string `json:"blocklistFile"`
-	// TLSCAFile is the CA of TLS on the mesh, handed to joining machines.
-	TLSCAFile string `json:"tlsCaFile"`
-}
-
-// MeshLighthouse is a lighthouse.
-type MeshLighthouse struct {
-	Overlay string   `json:"overlay"`
-	Public  []string `json:"public"`
-}
-
 // Client is the CLI's own config file: which hub to reach and how to
 // trust it. On the server, LoadClient derives it from the hub's files.
 type Client struct {
@@ -608,10 +530,6 @@ type Client struct {
 	Socket string `json:"socket,omitempty"`
 	// RedirectPort is the loopback port of the sign-in redirect.
 	RedirectPort int `json:"redirectPort,omitempty"`
-	// Mesh and SystemMesh are an earlier release's mesh on this machine,
-	// which the CLI takes away (rookery.network.mesh_leftovers).
-	Mesh       string `json:"mesh,omitempty"`
-	SystemMesh bool   `json:"systemMesh,omitempty"`
 }
 
 // Read reads a JSON file into v, refusing unknown fields.
